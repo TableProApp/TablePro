@@ -171,12 +171,15 @@ fn session_action(
 
 pub(super) const NEW_TERMINAL: &str = "new-terminal";
 pub(super) const OPEN_CLI: &str = "open-cli";
+// The connection tree's Open in item, for the session its row names.
+pub(super) const OPEN_CLI_IN: &str = "open-cli-in";
 
 // The terminal's actions exist only while its module is on, so its menu items and Ctrl+` go with it.
 pub(super) fn show_terminal(window: &adw::ApplicationWindow, input: &InputSender<SessionWindowInput>, on: bool) {
     if !on {
         window.remove_action(NEW_TERMINAL);
         window.remove_action(OPEN_CLI);
+        window.remove_action(OPEN_CLI_IN);
         return;
     }
     if window.lookup_action(NEW_TERMINAL).is_some() {
@@ -200,6 +203,15 @@ pub(super) fn show_terminal(window: &adw::ApplicationWindow, input: &InputSender
             })
             .build()
     }));
+    let named = input.clone();
+    window.add_action_entries([gio::ActionEntry::<adw::ApplicationWindow>::builder(OPEN_CLI_IN)
+        .parameter_type(Some(&<(String, String)>::static_variant_type()))
+        .activate(move |_, _, target| {
+            if let Some((key, client)) = target.and_then(crate::ui::session_target::client_from_variant) {
+                named.deliver(SessionWindowInput::OpenCliIn(key, client));
+            }
+        })
+        .build()]);
 }
 
 // Open in Client is off where the session in front has no client to offer or Safe Mode refuses one, as Export
@@ -209,10 +221,7 @@ pub(super) fn sync_terminal(window: &adw::ApplicationWindow, front: Option<&tabl
     let Some(action) = window.lookup_action(OPEN_CLI).and_downcast::<gio::SimpleAction>() else {
         return;
     };
-    let offered = front.and_then(crate::services::terminal::offer).is_some_and(|offer| {
-        offer.gate != tablepro_terminal::CliGate::Refuse && offer.route == tablepro_terminal::CliRoute::Direct
-    });
-    action.set_enabled(offered);
+    action.set_enabled(front.and_then(crate::services::terminal::openable_client).is_some());
 }
 
 /// Stateful, so the main menu shows the levels as radio items with the
@@ -344,10 +353,23 @@ mod tests {
         // A plain window has no session in front, so neither names one to open in.
         WidgetExt::activate_action(&*window, "win.new-terminal", None).expect("win.new-terminal");
         assert!(receiver.try_recv().is_err());
+        // A tree row names its own session, whichever is in front.
+        let key = SessionKey::File("file:///srv/app.db".to_owned());
+        WidgetExt::activate_action(
+            &*window,
+            "win.open-cli-in",
+            Some(&crate::ui::session_target::with_client(&key, "sqlite3")),
+        )
+        .expect("win.open-cli-in");
+        assert!(matches!(
+            receiver.try_recv(),
+            Ok(SessionWindowInput::OpenCliIn(sent, client)) if sent == key && client == "sqlite3"
+        ));
 
         show_terminal(&window, &input, false);
         assert!(window.lookup_action(NEW_TERMINAL).is_none());
         assert!(window.lookup_action(OPEN_CLI).is_none());
+        assert!(window.lookup_action(OPEN_CLI_IN).is_none());
     }
 
     #[gtk4::test]

@@ -678,6 +678,9 @@ crates/app/src/ui/terminal/tab.rs
 crates/app/src/ui/terminal/tests.rs
 crates/app/src/ui/terminal/theme.rs
 crates/app/src/ui/terminal/view/a11y.rs
+crates/app/src/ui/terminal/view/bidi.rs
+crates/app/src/ui/terminal/view/box_table.rs
+crates/app/src/ui/terminal/view/builtin.rs
 crates/app/src/ui/terminal/view/imp.rs
 crates/app/src/ui/terminal/view/input.rs
 crates/app/src/ui/terminal/view/keys.rs
@@ -685,6 +688,7 @@ crates/app/src/ui/terminal/view/mod.rs
 crates/app/src/ui/terminal/view/render.rs
 crates/app/src/ui/text_view_teardown.rs
 crates/app/src/ui/unsaved_secret_toast.rs
+crates/app/src/ui/web_link.rs
 crates/app/src/ui/welcome_view.rs
 crates/app/src/ui/window_geometry.rs
 crates/app/src/ui/workspace/assistant.rs

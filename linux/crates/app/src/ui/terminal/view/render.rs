@@ -5,6 +5,9 @@ use gtk4::prelude::*;
 use gtk4::{gdk, graphene, gsk, pango};
 use tablepro_terminal::{CursorStyle, Frame, FrameCell, Underline};
 
+use super::bidi::{self, VisualOrder};
+use super::builtin;
+
 // Shaped runs a grid reuses; a scrollback of new text would grow it without end.
 const GLYPH_CACHE_LIMIT: usize = 8192;
 
@@ -16,6 +19,8 @@ pub(crate) struct CellMetrics {
     pub(crate) underline_offset: f64,
     pub(crate) line: f64,
     pub(crate) strike_offset: f64,
+    // Device pixels per logical one, which the drawn glyphs snap to.
+    pub(crate) scale: f64,
 }
 
 impl Default for CellMetrics {
@@ -53,6 +58,7 @@ impl CellMetrics {
             underline_offset: (ascent + 1.0 / scale).min(height - 1.0 / scale),
             line: 1.0 / scale,
             strike_offset: ascent * 0.65,
+            scale,
         }
     }
 
@@ -99,13 +105,16 @@ struct Glyph {
 struct Style {
     bold: bool,
     italic: bool,
+    // In a right-to-left run, so the shaper mirrors a bracket.
+    rtl: bool,
 }
 
 impl Style {
-    fn of(cell: &FrameCell) -> Self {
+    fn of(cell: &FrameCell, rtl: bool) -> Self {
         Self {
             bold: cell.flags & FrameCell::BOLD != 0,
             italic: cell.flags & FrameCell::ITALIC != 0,
+            rtl,
         }
     }
 }
@@ -146,7 +155,12 @@ impl GlyphCache {
         let mut glyphs = Vec::new();
         let mut x = 0;
         let length = i32::try_from(text.len()).unwrap_or(i32::MAX);
-        for item in pango::itemize(context, text, 0, length, &attributes, None) {
+        // An explicit base, whatever the desktop's: a lone bracket on a right-to-left desktop would mirror otherwise.
+        let base = match style.rtl {
+            true => pango::Direction::Rtl,
+            false => pango::Direction::Ltr,
+        };
+        for item in pango::itemize_with_base_dir(context, base, text, 0, length, &attributes, None) {
             let start = usize::try_from(item.offset()).unwrap_or_default();
             let end = start + usize::try_from(item.length()).unwrap_or_default();
             let Some(piece) = text.get(start..end) else {
@@ -187,8 +201,9 @@ struct Run {
 }
 
 impl Painter<'_> {
-    // One row at the origin: backgrounds that differ from the frame's, glyphs grouped by font and color, decorations.
-    pub(crate) fn row(&mut self, frame: &Frame, y: u16) -> Option<gsk::RenderNode> {
+    // One row at the origin, each cell at its column in `order`: backgrounds that differ from the frame's, glyphs
+    // grouped by font and color, the drawn box and block characters, decorations.
+    pub(crate) fn row(&mut self, frame: &Frame, y: u16, order: Option<&VisualOrder>) -> Option<gsk::RenderNode> {
         let snapshot = gtk4::Snapshot::new();
         let cells = frame.row_cells(y);
         let start = usize::from(y) * usize::from(frame.cols);
@@ -202,42 +217,64 @@ impl Painter<'_> {
                 );
             }
         };
-        let mut runs: Vec<Run> = Vec::new();
-        for (offset, cell) in cells.iter().enumerate() {
-            if cell.width == 0 {
+        // Column by column as drawn; the second half of a wide character carries its first half's color.
+        for column in 0..frame.cols {
+            let logical = usize::from(bidi::logical(order, column));
+            let lead = match cells.get(logical) {
+                Some(cell) if cell.width == 0 && logical > 0 => cells.get(logical - 1),
+                found => found,
+            };
+            let Some(cell) = lead else {
                 continue;
-            }
-            let x = u16::try_from(offset).unwrap_or(u16::MAX);
-            let span = u16::from(cell.width);
+            };
             let filled = cell.bg != frame.background && cell.bg & 0xff != 0;
             match (&mut background, filled) {
-                (Some((_, to, color)), true) if *to == x && *color == cell.bg => *to = x + span,
+                (Some((_, to, color)), true) if *to == column && *color == cell.bg => *to = column + 1,
                 (_, true) => {
                     flush(&snapshot, background.take());
-                    background = Some((x, x + span, cell.bg));
+                    background = Some((column, column + 1, cell.bg));
                 }
                 (_, false) => flush(&snapshot, background.take()),
             }
         }
         flush(&snapshot, background);
+        let mut runs: Vec<Run> = Vec::new();
+        let mut drawn: Vec<(u32, u16, u8, u32)> = Vec::new();
         for (offset, cell) in cells.iter().enumerate() {
             let text = frame.cell_text(start + offset);
             if cell.width == 0 || text.is_empty() || text == " " || cell.flags & FrameCell::INVISIBLE != 0 {
                 continue;
             }
             let x = u16::try_from(offset).unwrap_or(u16::MAX);
-            self.push_glyphs(&mut runs, text, Style::of(cell), cell.fg, x, cell.width);
+            let at = bidi::visual(order, x);
+            if let Some(scalar) = builtin::builtin(text) {
+                drawn.push((scalar, at, cell.width, cell.fg));
+                continue;
+            }
+            let rtl = order.is_some_and(|order| order.is_rtl(x));
+            self.push_glyphs(&mut runs, text, Style::of(cell, rtl), cell.fg, at, cell.width);
         }
         for run in &runs {
             if let Some(node) = text_node(run, metrics) {
                 snapshot.append_node(&node);
             }
         }
+        for (scalar, at, width, color) in drawn {
+            builtin::draw(&snapshot, scalar, self.cell_box(at, width), opaque(color), metrics);
+        }
         for (offset, cell) in cells.iter().enumerate() {
             let x = u16::try_from(offset).unwrap_or(u16::MAX);
-            decorate(&snapshot, cell, metrics, x);
+            decorate(&snapshot, cell, metrics, bidi::visual(order, x));
         }
         snapshot.to_node()
+    }
+
+    fn cell_box(&self, column: u16, cells: u8) -> builtin::Cell {
+        builtin::Cell {
+            left: self.metrics.x(column),
+            width: self.metrics.width * f64::from(cells.max(1)),
+            height: self.metrics.height,
+        }
     }
 
     // A glyph narrower than its cells, as a fallback font's wide character often is, sits in their middle.
@@ -262,8 +299,16 @@ impl Painter<'_> {
         }
     }
 
-    // The cell under a block cursor, drawn again in the color the cursor leaves readable.
-    pub(crate) fn cell(&mut self, frame: &Frame, x: u16, y: u16, color: u32) -> Option<gsk::RenderNode> {
+    // The cell under a block cursor at logical column x, drawn again at its column in `order` in the color the
+    // cursor leaves readable.
+    pub(crate) fn cell(
+        &mut self,
+        frame: &Frame,
+        x: u16,
+        y: u16,
+        color: u32,
+        order: Option<&VisualOrder>,
+    ) -> Option<gsk::RenderNode> {
         let index = usize::from(y) * usize::from(frame.cols) + usize::from(x);
         let cell = frame.cells().get(index)?;
         let text = frame.cell_text(index);
@@ -271,7 +316,20 @@ impl Painter<'_> {
         if text.is_empty() || text == " " || cell.flags & FrameCell::INVISIBLE != 0 {
             return None;
         }
-        self.styled(text, Style::of(cell), x, color, cell.width)
+        let at = bidi::visual(order, x);
+        if let Some(scalar) = builtin::builtin(text) {
+            let snapshot = gtk4::Snapshot::new();
+            builtin::draw(
+                &snapshot,
+                scalar,
+                self.cell_box(at, cell.width),
+                opaque(color),
+                self.metrics,
+            );
+            return snapshot.to_node();
+        }
+        let rtl = order.is_some_and(|order| order.is_rtl(x));
+        self.styled(text, Style::of(cell, rtl), at, color, cell.width)
     }
 
     // Text placed at a column of a row at the origin, as the preedit is drawn.

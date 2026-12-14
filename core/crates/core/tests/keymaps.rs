@@ -237,6 +237,21 @@ fn the_decided_rows_are_in_the_file() {
             "{id}"
         );
     }
+    // A source with a key of its own for a terminal gives the same chord everywhere.
+    let mut terminal_keys = Vec::new();
+    for summary in keymap::presets().expect("the bundled presets") {
+        for platform in summary.platforms.iter().copied() {
+            if let Some(found) = chord(&summary.id, platform, KeymapAction::NewTerminalTab) {
+                terminal_keys.push((summary.id.clone(), found));
+            }
+        }
+    }
+    assert_eq!(terminal_keys.len(), 3, "{terminal_keys:?}");
+    assert!(
+        terminal_keys
+            .iter()
+            .all(|(id, found)| *id == terminal_keys[0].0 && found == "alt+f12")
+    );
     // DBeaver's macOS Control chords stay Control.
     assert_eq!(
         chord("dbeaver", Platform::MacOs, KeymapAction::FormatQuery).as_deref(),

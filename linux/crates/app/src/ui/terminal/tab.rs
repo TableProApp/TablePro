@@ -105,6 +105,8 @@ mod imp {
         pub(super) toasts: adw::ToastOverlay,
         pub(super) menu: OnceCell<gtk::PopoverMenu>,
         pub(super) actions: OnceCell<gio::SimpleActionGroup>,
+        // The link under the point the menu opened at, which Open Link and Copy Link act on.
+        pub(super) link: RefCell<Option<String>>,
         pub(super) settings: RefCell<Weak<AppSettings>>,
         pub(super) guards: RefCell<Vec<HandlerGuard>>,
         pub(super) handlers: RefCell<Handlers>,
@@ -308,9 +310,9 @@ impl TerminalTab {
             }
         });
         let tab = self.downgrade();
-        view.connect_context_menu(move |_, x, y| {
+        view.connect_context_menu(move |_, x, y, link| {
             if let Some(tab) = tab.upgrade() {
-                tab.popup_menu(x, y);
+                tab.popup_menu(x, y, link);
             }
         });
     }
@@ -345,7 +347,7 @@ impl TerminalTab {
 
     fn install_actions(&self) {
         let group = gio::SimpleActionGroup::new();
-        let entries: [(&str, TabAction); 5] = [
+        let entries: [(&str, TabAction); 7] = [
             ("copy", |tab| {
                 tab.imp().view.copy_selection();
             }),
@@ -357,6 +359,19 @@ impl TerminalTab {
                 }
             }),
             ("find", |tab| tab.open_find()),
+            ("open-link", |tab| {
+                let link = tab.imp().link.borrow().clone();
+                if let Some(link) = link
+                    && !crate::ui::web_link::open(&tab.imp().view, &link)
+                {
+                    tab.imp().view.error_bell();
+                }
+            }),
+            ("copy-link", |tab| {
+                if let Some(link) = tab.imp().link.borrow().as_deref() {
+                    tab.imp().view.clipboard().set_text(link);
+                }
+            }),
         ];
         for (name, run) in entries {
             let action = gio::SimpleAction::new(name, None);
@@ -372,8 +387,15 @@ impl TerminalTab {
         let _ = self.imp().actions.set(group);
     }
 
-    fn menu_model() -> gio::Menu {
+    // With a link under the point, its items lead, as a browser's link menu does.
+    fn menu_model(link: bool) -> gio::Menu {
         let menu = gio::Menu::new();
+        if link {
+            let links = gio::Menu::new();
+            links.append(Some(&crate::i18n::gettext("_Open Link")), Some("terminal.open-link"));
+            links.append(Some(&crate::i18n::gettext("Copy Lin_k")), Some("terminal.copy-link"));
+            menu.append_section(None, &links);
+        }
         let edit = gio::Menu::new();
         edit.append(Some(&crate::i18n::gettext("_Copy")), Some("terminal.copy"));
         edit.append(Some(&crate::i18n::gettext("_Paste")), Some("terminal.paste"));
@@ -398,18 +420,23 @@ impl TerminalTab {
         }
     }
 
-    fn popup_menu(&self, x: f64, y: f64) {
+    fn popup_menu(&self, x: f64, y: f64, link: Option<String>) {
         let imp = self.imp();
         let session = imp.view.session();
         let running = session.as_ref().is_some_and(|session| session.exit_status().is_none());
         self.set_action_enabled("copy", session.as_ref().is_some_and(Session::has_selection));
         self.set_action_enabled("paste", running);
         self.set_action_enabled("clear", running);
+        self.set_action_enabled("open-link", link.as_deref().is_some_and(crate::ui::web_link::openable));
+        self.set_action_enabled("copy-link", link.is_some());
+        let model = Self::menu_model(link.is_some());
+        imp.link.replace(link);
         let menu = imp.menu.get_or_init(|| {
-            let menu = crate::ui::context_menu::context_menu(Some(&Self::menu_model()));
+            let menu = crate::ui::context_menu::context_menu(None::<&gio::MenuModel>);
             menu.set_parent(self);
             menu
         });
+        menu.set_menu_model(Some(&model));
         let (x, y) = imp
             .view
             .compute_point(self, &gtk::graphene::Point::new(x as f32, y as f32))
@@ -815,6 +842,41 @@ impl TerminalTab {
     pub(crate) fn status_title(&self) -> Option<String> {
         let imp = self.imp();
         (imp.stack.visible_child_name().as_deref() == Some(STATE_PAGE)).then(|| imp.status.title().to_string())
+    }
+
+    // The menu a right click at a point of the view opens: each item's action and whether it is enabled.
+    #[cfg(test)]
+    pub(crate) fn menu_at(&self, x: f64, y: f64) -> Vec<(String, bool)> {
+        self.popup_menu(x, y, self.imp().view.link_at(x, y));
+        let imp = self.imp();
+        let Some(model) = imp.menu.get().and_then(gtk::PopoverMenu::menu_model) else {
+            return Vec::new();
+        };
+        if let Some(menu) = imp.menu.get() {
+            menu.popdown();
+        }
+        let mut items = Vec::new();
+        for section in 0..model.n_items() {
+            let Some(inner) = model.item_link(section, "section") else {
+                continue;
+            };
+            for position in 0..inner.n_items() {
+                let Some(action) = inner
+                    .item_attribute_value(position, "action", None)
+                    .and_then(|value| value.get::<String>())
+                else {
+                    continue;
+                };
+                let name = action.trim_start_matches("terminal.");
+                let enabled = imp
+                    .actions
+                    .get()
+                    .and_then(|group| group.lookup_action(name))
+                    .is_some_and(|found| found.is_enabled());
+                items.push((action, enabled));
+            }
+        }
+        items
     }
 
     #[cfg(test)]

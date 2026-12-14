@@ -39,6 +39,13 @@ pub(crate) fn offer(session: &Session) -> Option<ClientOffer> {
     })
 }
 
+// The client an Open in item names: none where Safe Mode refuses one or the route is not direct.
+pub(crate) fn openable_client(session: &Session) -> Option<&'static str> {
+    offer(session)
+        .filter(|offer| offer.gate != CliGate::Refuse && offer.route == CliRoute::Direct)
+        .and_then(|offer| offer.clients.first().copied())
+}
+
 pub(crate) fn gate_of(level: SafeModeLevel) -> CliGate {
     cli_gate(level)
 }
