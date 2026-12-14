@@ -29,6 +29,8 @@ final class TerminalSurfaceView: NSView {
 
     // The newest fetch, which link and accessibility reads use until the next one.
     private(set) var lastFrame: TerminalFrame?
+    // The reader fetched a frame, so its text model has one to read even after a fetch that failed.
+    private(set) var hasFrame = false
     private(set) var cols = 0
     private(set) var rows = 0
     private(set) var cursor: TerminalCursor?
@@ -41,6 +43,8 @@ final class TerminalSurfaceView: NSView {
     var linkTracking: NSTrackingArea?
     var hoveredLink: UInt32 = 0
     var accessibilityChangePending = false
+    // A trackpad's fractions of a row, until they add up to one.
+    var scrollRemainder: CGFloat = 0
 
     init(session: TerminalTabSession) {
         self.session = session
@@ -93,6 +97,9 @@ final class TerminalSurfaceView: NSView {
         }
         metricsChanged()
         appearanceChanged()
+        // A setting changed while the tab showed no view had no one to hear it, so the program gets both again.
+        try? session.core.setTheme(theme: palette.theme)
+        session.core.setOptionAsAlt(optionAsAlt: TerminalPreferences.optionAsAlt())
         requestFrame()
     }
 
@@ -135,6 +142,7 @@ final class TerminalSurfaceView: NSView {
     private func ensureReader() -> TerminalFrameReader? {
         if readerRevision != session.revision {
             lastFrame = nil
+            hasFrame = false
             reader = nil
             reader = TerminalFrameReader(session.core)
             readerRevision = session.revision
@@ -145,7 +153,13 @@ final class TerminalSurfaceView: NSView {
     }
 
     func render() {
-        guard window != nil, let reader = ensureReader(), let frame = reader.fetch() else { return }
+        guard window != nil, let reader = ensureReader() else { return }
+        // A fetch ends the last frame whether or not it returns a new one, so nothing reads the old one after.
+        lastFrame = nil
+        guard let frame = reader.fetch() else {
+            requestFrame()
+            return
+        }
         let resized = frame.cols != cols || frame.rows != rows
         let redrawAll = fullRedraw || frame.isFullRedraw || resized
         cols = frame.cols
@@ -170,6 +184,7 @@ final class TerminalSurfaceView: NSView {
         let changed = frame.generation != generation
         generation = frame.generation
         lastFrame = frame
+        hasFrame = true
         cursor = frame.cursor
         placeCursor(frame.cursor)
         placePreedit()
@@ -356,6 +371,7 @@ final class TerminalSurfaceView: NSView {
     // The tab went away or the program was replaced: frames from the old reader must not be read again.
     func releaseReader() {
         lastFrame = nil
+        hasFrame = false
         reader = nil
         readerRevision = -1
         clock.stop()

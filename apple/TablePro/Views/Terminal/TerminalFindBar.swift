@@ -107,9 +107,15 @@ final class TerminalFindBar: NSView, NSSearchFieldDelegate {
     }
 
     @objc func close() {
-        search?.cancel()
-        session.core.clearSearch()
+        cancel()
         onClose?()
+    }
+
+    // The search lives in the session, which outlives the bar.
+    func cancel() {
+        search?.cancel()
+        search = nil
+        session.core.clearSearch()
     }
 
     private func show(_ state: TerminalSearchState?) {

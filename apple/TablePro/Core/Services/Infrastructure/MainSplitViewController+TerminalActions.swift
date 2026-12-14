@@ -32,8 +32,10 @@ extension MainSplitViewController {
         }
     }
 
-    var terminalClientOffer: TerminalCLIRegistry.Client? {
-        terminalCoordinator?.terminalClientOffer()
+    // The workspace the rail names, which may not be the one the window shows.
+    func terminalClientOffer(forHosted connectionId: UUID) -> TerminalCLIRegistry.Client? {
+        guard AppModuleSettings.shared.isEnabled(.terminal) else { return nil }
+        return workspaces.workspace(for: connectionId)?.sessionState?.coordinator.terminalClientOffer()
     }
 
     // Nil while the module is off, so no command reaches the terminal code.

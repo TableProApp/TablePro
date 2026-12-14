@@ -67,7 +67,7 @@ extension TerminalSurfaceView: @preconcurrency NSTextInputClient {
         updateLinkCursor()
         guard session.isRunning, let action = TerminalKeyRouting.modifierAction(keyCode: event.keyCode, flags: event.modifierFlags)
         else { return }
-        send(action, event: event, translationFlags: event.modifierFlags, text: nil, composing: false)
+        send(action, event: event, translationFlags: event.modifierFlags, text: nil, composing: false, unshifted: nil)
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
@@ -93,6 +93,18 @@ extension TerminalSurfaceView: @preconcurrency NSTextInputClient {
         composing: Bool
     ) {
         let unshifted = event.characters(byApplyingModifiers: [])?.unicodeScalars.first.map(\.value)
+        send(action, event: event, translationFlags: translationFlags, text: text, composing: composing, unshifted: unshifted)
+    }
+
+    // A flags-changed event carries no characters, so it passes no unshifted one.
+    func send(
+        _ action: TerminalKeyAction,
+        event: NSEvent,
+        translationFlags: NSEvent.ModifierFlags,
+        text: String?,
+        composing: Bool,
+        unshifted: UInt32?
+    ) {
         let key = TerminalKeyEvent(
             key: terminalKeyCodes[event.keyCode] ?? 0,
             mods: TerminalKeyRouting.mods(event.modifierFlags),

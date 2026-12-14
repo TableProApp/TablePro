@@ -141,6 +141,8 @@ final class TerminalTabSession {
     // The tab is gone: nothing reads this session again.
     func end() {
         wake.detach()
+        onTitleChange = nil
+        observer = nil
         core.close()
         releaseTrustAnchors()
     }

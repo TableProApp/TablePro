@@ -12,6 +12,7 @@ import Testing
 struct TerminalCLILauncherTests {
     private final class Calls {
         var log: [String] = []
+        var located: [String] = []
     }
 
     private enum Opened: Error {
@@ -38,6 +39,7 @@ struct TerminalCLILauncherTests {
             checkRoute: { calls.log.append("route"); try route($0) },
             locate: { names, _ in
                 calls.log.append("locate")
+                calls.located = names
                 return found ? .found(path: "/usr/local/bin/\(names[0])", source: .shellPath) : .notFound(searched: names)
             },
             detectFlavour: { _ in calls.log.append("flavour"); return .unidentified },
@@ -56,10 +58,18 @@ struct TerminalCLILauncherTests {
         )
     }
 
-    private func launch(_ dependencies: TerminalCLILauncher.Dependencies, _ session: ConnectionSession) async -> Error? {
+    private func launch(
+        _ dependencies: TerminalCLILauncher.Dependencies,
+        _ session: ConnectionSession,
+        stillWanted: @escaping @MainActor () -> Bool = { true }
+    ) async -> Error? {
         do {
-            _ = try await TerminalCLILauncher(dependencies: dependencies)
-                .launch(session: session, size: TerminalLaunch.size(fitting: nil, scale: 2), appearance: NSApp.effectiveAppearance)
+            _ = try await TerminalCLILauncher(dependencies: dependencies).launch(
+                session: session,
+                size: TerminalLaunch.size(fitting: nil, scale: 2),
+                appearance: NSApp.effectiveAppearance,
+                stillWanted: stillWanted
+            )
             return nil
         } catch {
             return error
@@ -92,7 +102,7 @@ struct TerminalCLILauncherTests {
         }
         #expect(info.code == "cli.tls_mode_unsupported")
         #expect(info.terminal?.tlsMode == .verifyFull)
-        #expect(calls.log == ["route", "locate", "check"])
+        #expect(calls.log == ["route", "check"])
         #expect(!calls.log.contains("secret"))
     }
 
@@ -106,7 +116,7 @@ struct TerminalCLILauncherTests {
             return
         }
         #expect(names == ["mysql", "mariadb"])
-        #expect(calls.log == ["route", "locate"])
+        #expect(calls.log == ["route", "check", "check", "locate"])
     }
 
     @Test("Read-Only Safe Mode refuses before the Keychain, and offers to change the level")
@@ -120,7 +130,7 @@ struct TerminalCLILauncherTests {
             return
         }
         #expect(readOnly)
-        #expect(calls.log == ["route", "locate", "check", "authorize"])
+        #expect(calls.log == ["route", "check", "locate", "authorize"])
         let presentation = (error as? TerminalLaunchFailure)?.presentation(for: TerminalCLIRegistry.psql)
         #expect(presentation?.actions == [.changeSafeMode])
     }
@@ -131,7 +141,28 @@ struct TerminalCLILauncherTests {
         let error = await launch(dependencies(calls), session(.mysql))
 
         #expect(error is Opened)
-        #expect(calls.log == ["route", "locate", "flavour", "check", "authorize", "secret", "root", "open"])
+        #expect(calls.log == ["route", "check", "check", "locate", "flavour", "authorize", "secret", "root", "open"])
+    }
+
+    @Test("A name whose plan refuses the target is never looked for: MariaDB's client on Preferred")
+    func refusedNamesAreNotLocated() async {
+        let calls = Calls()
+        _ = await launch(dependencies(calls), session(.mariadb, mode: .preferred))
+
+        #expect(calls.located == ["mysql"])
+    }
+
+    @Test("A launch the tab, the connection or the module withdrew reads no secret and starts nothing")
+    func withdrawnLaunchStops() async {
+        let calls = Calls()
+        let error = await launch(dependencies(calls), session(.postgresql), stillWanted: { false })
+
+        guard case .cancelled = error as? TerminalLaunchFailure else {
+            Issue.record("expected a cancel, got \(String(describing: error))")
+            return
+        }
+        #expect(!calls.log.contains("secret"))
+        #expect(!calls.log.contains("open"))
     }
 
     @Test("A Safe Mode cancel shows nothing")

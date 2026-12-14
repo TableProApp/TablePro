@@ -8,7 +8,15 @@ import Foundation
 final class TerminalSessions {
     static let shared = TerminalSessions()
 
+    private struct PendingLaunch {
+        let connectionId: UUID?
+        let tabId: UUID?
+    }
+
     private var entries: [UUID: TerminalTabSession] = [:]
+    // Opens still running: a tab close, a disconnect or the module going off withdraws them, and a result that
+    // arrives after is closed at once.
+    private var launches: [UUID: PendingLaunch] = [:]
     private var statusChanges: AnyCancellable?
     private let events: AppEvents
 
@@ -22,6 +30,24 @@ final class TerminalSessions {
 
     var isFollowingConnections: Bool {
         statusChanges != nil
+    }
+
+    func beginLaunch(connectionId: UUID? = nil, tabId: UUID? = nil) -> UUID {
+        let ticket = UUID()
+        launches[ticket] = PendingLaunch(connectionId: connectionId, tabId: tabId)
+        return ticket
+    }
+
+    func isLaunchCurrent(_ ticket: UUID) -> Bool {
+        launches[ticket] != nil
+    }
+
+    func finishLaunch(_ ticket: UUID) {
+        launches.removeValue(forKey: ticket)
+    }
+
+    var hasPendingLaunches: Bool {
+        !launches.isEmpty
     }
 
     func register(_ session: TerminalTabSession) {
@@ -39,6 +65,7 @@ final class TerminalSessions {
     }
 
     func end(tabId: UUID) {
+        launches = launches.filter { $0.value.tabId != tabId }
         entries.removeValue(forKey: tabId)?.end()
         followConnectionsWhileClientsRun()
     }
@@ -51,6 +78,7 @@ final class TerminalSessions {
 
     // Before the connection's transport goes. The tab stays, showing that its client ended.
     func end(connectionId: UUID) {
+        launches = launches.filter { $0.value.connectionId != connectionId }
         for session in sessions(forConnection: connectionId) {
             session.endForDisconnect()
         }
@@ -65,6 +93,7 @@ final class TerminalSessions {
         }
         let ending = Array(entries.values)
         entries.removeAll()
+        launches.removeAll()
         followConnectionsWhileClientsRun()
         for session in ending {
             session.end()

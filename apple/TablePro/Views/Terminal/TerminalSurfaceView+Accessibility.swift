@@ -5,7 +5,7 @@ import TableProFFI
 // conversion, so no offset here is the view's own.
 extension TerminalSurfaceView {
     private var model: TerminalTextModel? {
-        lastFrame == nil ? nil : reader?.textModel
+        hasFrame ? reader?.textModel : nil
     }
 
     override func isAccessibilityElement() -> Bool {

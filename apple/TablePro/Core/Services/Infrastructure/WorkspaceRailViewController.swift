@@ -761,7 +761,7 @@ internal final class WorkspaceRailViewController: NSViewController {
         let host = WindowManager.shared.window(for: connectionId)?.contentViewController as? MainSplitViewController
         guard let host, let context = host.menuValidationContext(forHosted: connectionId) else { return [] }
         var tools = serverTools(offeredWith: context)
-        if let client = host.terminalClientOffer {
+        if let client = host.terminalClientOffer(forHosted: connectionId) {
             tools.append(WorkspaceRailServerTool(
                 title: TerminalCLIRegistry.openTitle(for: client),
                 command: #selector(MainSplitViewController.openTerminalClient(_:)),

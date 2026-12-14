@@ -61,32 +61,48 @@ struct TerminalCLILauncher {
 
     let dependencies: Dependencies
 
+    // `stillWanted` is asked before the Keychain and again right before the core starts the client. A close, a disconnect
+    // or the module going off after that last check leaves the started client to the caller, which closes it when the
+    // result arrives, as the core's own open returns a client its late cancel did not stop (core ADR 0133).
     func launch(
         session: ConnectionSession,
         size: TerminalSize,
-        appearance: NSAppearance
+        appearance: NSAppearance,
+        stillWanted: @MainActor () -> Bool = { true }
     ) async throws -> Launch {
-        guard session.isConnected else { throw TerminalLaunchFailure.notConnected }
+        guard session.reportedStatus.isConnected else { throw TerminalLaunchFailure.notConnected }
         let saved = session.connection
         guard let entry = TerminalCLIRegistry.entry(for: saved.type, serverVersion: session.driver?.serverVersion) else {
             throw TerminalLaunchFailure.unsupported
         }
         try refusing { try dependencies.checkRoute(TerminalCLIRegistry.route(for: saved.enabledTunnelKinds)) }
 
-        let names = entry.clients.map(\.name)
+        // Only the names whose plan takes the target are looked for, as the menu offers them; a target none takes
+        // is refused with the first one's reason.
+        let target = TerminalCLIRegistry.target(for: session.effectiveConnection ?? saved, engine: entry.engine)
+        var candidates: [TerminalCLIRegistry.Client] = []
+        var firstRefusal: Error?
+        for client in entry.clients {
+            do {
+                try refusing { try dependencies.checkTarget(target, client.flavour) }
+                candidates.append(client)
+            } catch {
+                firstRefusal = firstRefusal ?? error
+            }
+        }
+        guard !candidates.isEmpty else { throw firstRefusal ?? TerminalLaunchFailure.unsupported }
+        let names = candidates.map(\.name)
         guard case .found(let path, _) = await dependencies.locate(names, entry.family) else {
             throw TerminalLaunchFailure.toolNotFound(names: names)
         }
-        let client = TerminalCLIRegistry.client(named: (path as NSString).lastPathComponent) ?? entry.clients[0]
-        var flavour = client.flavour
+        let client = TerminalCLIRegistry.client(named: (path as NSString).lastPathComponent) ?? candidates[0]
         if entry.family == .mySQL {
+            // A `mysql` that is MariaDB's client, or the other way round, is checked as what its --version says.
             let detected = await dependencies.detectFlavour(path)
-            if detected != .unidentified {
-                flavour = detected
+            if detected != .unidentified, detected != client.flavour {
+                try refusing { try dependencies.checkTarget(target, detected) }
             }
         }
-        let target = TerminalCLIRegistry.target(for: session.effectiveConnection ?? saved, engine: entry.engine)
-        try refusing { try dependencies.checkTarget(target, flavour) }
 
         let decision = await dependencies.authorize(OperationRequest(
             connectionId: saved.id,
@@ -106,6 +122,7 @@ struct TerminalCLILauncher {
             throw TerminalLaunchFailure.denied(reason: reason, readOnly: cause == .readOnly)
         }
 
+        guard stillWanted() else { throw TerminalLaunchFailure.cancelled }
         let secret = await dependencies.readSecret(session)
         let anchors = Self.needsSystemRoots(target) ? try await dependencies.trustAnchors() : nil
         do {
@@ -118,6 +135,7 @@ struct TerminalCLILauncher {
                 rootsFile: anchors?.url.path,
                 credentialRoot: root.path
             )
+            guard stillWanted() else { throw TerminalLaunchFailure.cancelled }
             let wake = TerminalWake()
             let opened = try await refusing {
                 try await dependencies.open(TerminalLaunch.request(command, size: size, appearance: appearance), wake)

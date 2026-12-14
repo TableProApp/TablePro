@@ -65,6 +65,7 @@ final class TerminalTabController: NSViewController, TerminalTabSessionObserver 
         if session.observer === self {
             session.observer = nil
         }
+        findBar?.cancel()
         surface.releaseReader()
     }
 
@@ -90,6 +91,10 @@ final class TerminalTabController: NSViewController, TerminalTabSessionObserver 
         guard case .exited(let code, let signal) = session.state else {
             scrollView.isHidden = false
             surface.requestFrame()
+            // A Reopen brings the surface back with no appearance callback, so it takes the keys here.
+            if findBar == nil, let window = view.window {
+                window.makeFirstResponder(surface)
+            }
             return
         }
         surface.render()

@@ -108,9 +108,14 @@ extension TerminalSurfaceView {
     }
 
     override func scrollWheel(with event: NSEvent) {
+        if event.phase == .began {
+            scrollRemainder = 0
+        }
         let delta = event.hasPreciseScrollingDeltas ? event.scrollingDeltaY / metrics.cellHeight : event.scrollingDeltaY
-        let rows = Int(delta.rounded())
+        scrollRemainder += delta
+        let rows = Int(scrollRemainder.rounded(.towardZero))
         guard rows != 0 else { return }
+        scrollRemainder -= CGFloat(rows)
         if forwardsMouse(event) {
             let button: TerminalMouseButton = rows > 0 ? .four : .five
             for _ in 0..<min(abs(rows), 10) {
