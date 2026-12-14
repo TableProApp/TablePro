@@ -1,6 +1,6 @@
 # 0053: The Flatpak may start the terminal's programs on the host
 
-- **Status**: Accepted; amends 0008
+- **Status**: Accepted; amends 0008; the first host start amended by 0054
 - **Date**: 2026-12-14
 
 ## Context

@@ -76,6 +76,7 @@ pub struct TerminalView {
     pub(super) theme: Cell<Theme>,
     pub(super) font: RefCell<pango::FontDescription>,
     pub(super) metrics: Cell<CellMetrics>,
+    measured_scale: Cell<f64>,
     pub(super) grid: Cell<(u16, u16)>,
     pub(super) scene: RefCell<Scene>,
     rows: RefCell<HashMap<(u32, [u64; 2]), gsk::RenderNode>>,
@@ -94,6 +95,7 @@ pub struct TerminalView {
     syncing: Cell<bool>,
     scrollbar: Cell<Scrollbar>,
     adjustment_handler: RefCell<Option<(gtk::Adjustment, glib::SignalHandlerId)>>,
+    surface_handler: RefCell<Option<(gdk::Surface, glib::SignalHandlerId)>>,
 }
 
 impl Default for TerminalView {
@@ -109,6 +111,7 @@ impl Default for TerminalView {
             theme: Cell::new(Theme::default()),
             font: RefCell::new(pango::FontDescription::from_string("Monospace 11")),
             metrics: Cell::default(),
+            measured_scale: Cell::new(0.0),
             grid: Cell::new((80, 24)),
             scene: RefCell::default(),
             rows: RefCell::default(),
@@ -127,6 +130,7 @@ impl Default for TerminalView {
             syncing: Cell::default(),
             scrollbar: Cell::default(),
             adjustment_handler: RefCell::default(),
+            surface_handler: RefCell::default(),
         }
     }
 }
@@ -189,7 +193,24 @@ impl ObjectImpl for TerminalView {
 impl WidgetImpl for TerminalView {
     fn realize(&self) {
         self.parent_realize();
+        // A fractional scale, such as 125%, changes the surface's scale and can leave the integer factor as it was.
+        if let Some(surface) = self.obj().native().and_then(|native| native.surface()) {
+            let weak = self.obj().downgrade();
+            let handler = surface.connect_scale_notify(move |_| {
+                if let Some(view) = weak.upgrade() {
+                    view.imp().remeasure();
+                }
+            });
+            self.surface_handler.replace(Some((surface, handler)));
+        }
         self.remeasure();
+    }
+
+    fn unrealize(&self) {
+        if let Some((surface, handler)) = self.surface_handler.take() {
+            surface.disconnect(handler);
+        }
+        self.parent_unrealize();
     }
 
     fn map(&self) {
@@ -622,9 +643,11 @@ impl TerminalView {
 
     pub(super) fn remeasure(&self) {
         let view = self.obj();
-        let scale = f64::from(view.scale_factor());
+        let scale = self.scale();
         let metrics = CellMetrics::measure(&view.pango_context(), &self.font.borrow(), scale);
-        if metrics != self.metrics.get() {
+        // A move between fractional scales can keep the logical cell and still change its size in device pixels.
+        let rescaled = (self.measured_scale.replace(scale) - scale).abs() > f64::EPSILON;
+        if metrics != self.metrics.get() || rescaled {
             self.metrics.set(metrics);
             self.glyphs.borrow_mut().clear();
             self.rows.borrow_mut().clear();
@@ -648,9 +671,17 @@ impl TerminalView {
         self.remeasure();
     }
 
+    // The surface's own scale, fractional on a 125% or 150% display, where the widget's factor rounds up.
+    pub(super) fn scale(&self) -> f64 {
+        let view = self.obj();
+        view.native()
+            .and_then(|native| native.surface())
+            .map_or_else(|| f64::from(view.scale_factor()), |surface| surface.scale())
+    }
+
     pub(super) fn term_size(&self) -> TermSize {
         let (cols, rows) = self.grid.get();
-        let (cell_width_px, cell_height_px) = self.metrics.get().device_px(f64::from(self.obj().scale_factor()));
+        let (cell_width_px, cell_height_px) = self.metrics.get().device_px(self.scale());
         TermSize {
             cols,
             rows,
@@ -672,7 +703,7 @@ impl TerminalView {
 
     pub(super) fn surface(&self) -> SurfaceSize {
         let view = self.obj();
-        let scale = f64::from(view.scale_factor());
+        let scale = self.scale();
         let (cell_width_px, cell_height_px) = self.metrics.get().device_px(scale);
         let px = |logical: i32| (f64::from(logical) * scale).round().max(0.0) as u32;
         SurfaceSize {
@@ -695,7 +726,7 @@ impl TerminalView {
         y: f64,
         state: gdk::ModifierType,
     ) -> MouseEvent {
-        let scale = f64::from(self.obj().scale_factor());
+        let scale = self.scale();
         MouseEvent {
             action,
             button,
@@ -760,7 +791,7 @@ impl TerminalView {
         sent
     }
 
-    // A key or a committed text typed while the view looks at the scrollback brings the prompt back.
+    // A key, a committed text or a paste while the view looks at the scrollback brings the prompt back.
     pub(super) fn follow_input(&self, session: &Session) {
         let bar = self.scrollbar.get();
         if bar.offset + bar.len < bar.total {

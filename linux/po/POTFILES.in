@@ -756,6 +756,7 @@ crates/app/src/ui/workspace/tests/references.rs
 crates/app/src/ui/workspace/tests/sessions.rs
 crates/app/src/ui/workspace/tests/shell.rs
 crates/app/src/ui/workspace/tests/tab_title.rs
+crates/app/src/ui/workspace/tests/terminal.rs
 crates/app/src/ui/workspace/transaction_banner.rs
 crates/app/src/ui/workspace/unsaved_icon.rs
 crates/app/src/ui/workspace/window_tabs.rs

@@ -88,6 +88,10 @@ impl TerminalView {
     }
 
     // For a change to what the screen shows that queues no Redraw, as after the program exited.
+    pub(crate) fn follow_input(&self, session: &Session) {
+        self.imp().follow_input(session);
+    }
+
     pub(crate) fn refresh_soon(&self) {
         self.imp().schedule_refresh();
     }

@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Once};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Instant;
 
 use secrecy::{ExposeSecret, SecretString};
 use tablepro_core::{Credentials, TlsConfig, TlsMode};
@@ -162,6 +163,14 @@ impl Prechecked {
     pub(crate) fn client(&self) -> &'static str {
         self.names.first().copied().unwrap_or_default()
     }
+
+    // What a question names before the lookup picked one: the client, or each the open may find.
+    pub(crate) fn candidates(&self) -> String {
+        match self.names.as_slice() {
+            [first, second] => crate::i18n::gettext_f("{first} or {second}", &[("first", first), ("second", second)]),
+            names => names.join(", "),
+        }
+    }
 }
 
 // `client` names one client, or None for the first the session offers.
@@ -243,6 +252,10 @@ pub(crate) async fn prepare_client(
 ) -> Result<SessionConfig, OpenRefusal> {
     // Only an answer counts: an open begun at Off that finds Confirm Writes at the spawn has none.
     let confirmed = checked.confirmed;
+    // A Flatpak that may not reach the host cannot run the client, so it says that rather than read the keyring.
+    if tablepro_process::flatpak::is_flatpak() && !tablepro_process::flatpak::host_access() {
+        return Err(OpenRefusal::HostUnavailable);
+    }
     let request = session
         .client_request()
         .await
@@ -293,11 +306,16 @@ pub(crate) fn passes(gate: CliGate, confirmed: bool) -> bool {
     }
 }
 
+// A folder only gets old enough to sweep a minute after its client's lock, so a later launch tries again.
 fn sweep_once() {
-    static SWEPT: Once = Once::new();
-    SWEPT.call_once(|| {
-        super::credential_root::sweep();
-    });
+    static SWEPT: Mutex<Option<Instant>> = Mutex::new(None);
+    let mut last = SWEPT.lock().unwrap_or_else(PoisonError::into_inner);
+    if last.is_some_and(|at| at.elapsed() < super::credential_root::STALE_AFTER) {
+        return;
+    }
+    *last = Some(Instant::now());
+    drop(last);
+    super::credential_root::sweep();
 }
 
 fn request_secret(request: &ConnectRequest) -> Option<SecretString> {
@@ -348,7 +366,7 @@ fn plan(inputs: PlanInputs<'_>) -> Result<SessionConfig, OpenRefusal> {
         ToolLookup::Host(tool) => {
             cli_route(route).map_err(|_| OpenRefusal::Route(route))?;
             if target.engine == CliEngine::Sqlite {
-                target.database = host_database(&target.database)?;
+                target.database = host_text(&target.database, true)?;
             }
             // The roots bundle sits in the credential root, which the host shares; the connection's own files may not.
             for file in [
@@ -357,8 +375,12 @@ fn plan(inputs: PlanInputs<'_>) -> Result<SessionConfig, OpenRefusal> {
                 &mut target.tls.ca_file,
             ] {
                 if let Some(path) = file.as_mut() {
-                    *path = host_file(path)?;
+                    *path = host_file(path, false)?;
                 }
+            }
+            // A socket's folder or file must be the host's too: /run/postgresql and /run/mysqld are shared as they are.
+            if target.host.starts_with('/') {
+                target.host = host_text(&target.host, false)?;
             }
             let credentials = CredentialRoot::acquire(root)
                 .and_then(|root| root.session_dir())
@@ -387,17 +409,21 @@ fn host_sees(path: &Path) -> bool {
         PathBuf::from("/media"),
         PathBuf::from("/run/media"),
         PathBuf::from("/mnt"),
+        PathBuf::from("/run/postgresql"),
+        PathBuf::from("/run/mysqld"),
         gtk4::glib::user_runtime_dir().join("doc"),
     ];
-    shared_path(path, &shared)
+    // psql takes the socket's folder, which is the shared folder itself.
+    let socket_folders = [Path::new("/run/postgresql"), Path::new("/run/mysqld")];
+    socket_folders.contains(&path) || shared_path(path, &shared)
 }
 
 // The file a link names is the one the host must see: a link in the home folder can point into the sandbox's /tmp.
 // A file that is not there is left to plan_cli, which refuses it.
-fn host_file(path: &Path) -> Result<PathBuf, OpenRefusal> {
+fn host_file(path: &Path, missing_ok: bool) -> Result<PathBuf, OpenRefusal> {
     let real = match std::fs::canonicalize(path) {
         Ok(real) => real,
-        Err(_) if !path.exists() => return Ok(path.to_path_buf()),
+        Err(_) if missing_ok && !path.exists() => return Ok(path.to_path_buf()),
         Err(_) => return Err(OpenRefusal::SandboxedFile),
     };
     match host_sees(&real) || real.starts_with(super::credential_root()) {
@@ -406,8 +432,9 @@ fn host_file(path: &Path) -> Result<PathBuf, OpenRefusal> {
     }
 }
 
-fn host_database(database: &str) -> Result<String, OpenRefusal> {
-    host_file(Path::new(database))?
+// A missing database is left to plan_cli, which refuses it rather than let sqlite3 make one.
+fn host_text(path: &str, missing_ok: bool) -> Result<String, OpenRefusal> {
+    host_file(Path::new(path), missing_ok)?
         .into_os_string()
         .into_string()
         .map_err(|_| OpenRefusal::SandboxedFile)
@@ -596,6 +623,14 @@ mod tests {
         assert!(!shared_path(Path::new("/var/app/shop.db"), &shared));
         assert!(!shared_path(Path::new("/home/me/../other/shop.db"), &shared));
         assert!(!shared_path(Path::new("/home/me"), &shared));
+    }
+
+    #[test]
+    fn only_a_missing_database_goes_on_unresolved() {
+        let gone = Path::new("/nonexistent-tablepro/client.key");
+
+        assert!(matches!(host_file(gone, false), Err(OpenRefusal::SandboxedFile)));
+        assert_eq!(host_file(gone, true).ok().as_deref(), Some(gone));
     }
 
     #[test]

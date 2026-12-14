@@ -112,9 +112,15 @@ impl WorkspaceModel {
         }
     }
 
+    // AdwTabView moves the focus to the page it selects only from the page that held it, so the terminal takes it
+    // here, from the sidebar's search too; a start that ends late then leaves it where the user put it since.
     fn new_terminal_tab(&mut self, open: TerminalOpen) -> Option<Uuid> {
         let page = self.open_tab(TabSpec::Terminal { open })?;
-        self.index.id_of(&page)
+        let id = self.index.id_of(&page)?;
+        if let Some(slot) = self.terminal_slot(id) {
+            slot.tab.view().grab_focus();
+        }
+        Some(id)
     }
 
     fn start_shell(&self, id: Uuid) {
@@ -128,12 +134,28 @@ impl WorkspaceModel {
             slot.tab.show_state(TerminalState::NoHostAccess);
             return;
         }
+        // The host's shell can take a moment to find; a tab closed meanwhile starts none.
+        let mut config = shell_config();
+        let closed = Arc::clone(&slot.closed);
+        config.guard_launch(move || match closed.load(Ordering::Acquire) {
+            true => Err(tablepro_terminal::LaunchRefused),
+            false => Ok(()),
+        });
+        self.name_terminal(id, String::new());
         let shown = slot.tab.clone();
-        slot.tab.start(shell_config(), move |started| {
+        slot.tab.start(config, move |started| {
             if let Err(error) = started {
                 shown.show_state(failed_state(&error, None));
             }
         });
+    }
+
+    // A new program starts with no title of its own, whatever the last one in the tab set.
+    fn name_terminal(&self, id: Uuid, name: String) {
+        if let Some(WorkspaceTab::Terminal(slot)) = self.workspace_tabs.borrow_mut().get_mut(&id) {
+            slot.title = name;
+        }
+        self.retitle_tab(id);
     }
 
     // A Reopen pressed again while the last one prepares or starts does nothing.
@@ -177,7 +199,7 @@ impl WorkspaceModel {
         let Some(parent) = self.dialog_parent() else {
             return;
         };
-        let dialog = confirm_dialog(checked.client(), &self.label.name());
+        let dialog = confirm_dialog(&checked.candidates(), &self.label.name());
         let input = self.input.clone();
         glib::spawn_future_local(async move {
             if crate::workspace::respond(&dialog, &parent).await == OPEN {
@@ -252,16 +274,16 @@ impl WorkspaceModel {
             }
         };
         // Until the program sets a title, the tab names the client it found.
-        if let tablepro_terminal::SessionCommand::Program { program, .. } = &config.command
-            && let Some(name) = program.path().file_name().and_then(std::ffi::OsStr::to_str)
-        {
-            if let Some(WorkspaceTab::Terminal(slot)) = self.workspace_tabs.borrow_mut().get_mut(&id)
-                && slot.title.is_empty()
-            {
-                slot.title = name.to_owned();
-            }
-            self.retitle_tab(id);
-        }
+        let name = match &config.command {
+            tablepro_terminal::SessionCommand::Program { program, .. } => program
+                .path()
+                .file_name()
+                .and_then(std::ffi::OsStr::to_str)
+                .unwrap_or_default()
+                .to_owned(),
+            _ => String::new(),
+        };
+        self.name_terminal(id, name);
         let shown = slot.tab.clone();
         let session = self.context.active.get();
         slot.tab.start(*config, move |started| {

@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 // Older than any client still running could have written, as the FFI's sweep is asked with.
-const STALE_AFTER: Duration = Duration::from_secs(60);
+pub(crate) const STALE_AFTER: Duration = Duration::from_secs(60);
 
 // Under the runtime folder, which is tmpfs and the user's alone; a Flatpak's app folder in it has the same path on the
 // host, where its client reads the files.
@@ -17,6 +17,24 @@ pub(crate) fn credential_root() -> PathBuf {
 // before the first client starts.
 pub(crate) fn sweep() -> usize {
     tablepro_terminal::sweep_stale(&credential_root(), STALE_AFTER)
+}
+
+// Started with the module on, the last run's folders go now, and once more after they are old enough to go, for a
+// run that ended less than a minute ago (Linux ADR 0054).
+pub(crate) fn sweep_at_start() {
+    static STARTED: std::sync::Once = std::sync::Once::new();
+    STARTED.call_once(|| {
+        let spawned = std::thread::Builder::new()
+            .name("tablepro-term-sweep".to_owned())
+            .spawn(|| {
+                sweep();
+                std::thread::sleep(STALE_AFTER);
+                sweep();
+            });
+        if let Err(error) = spawned {
+            tracing::debug!(%error, "no thread to sweep the terminal's folders");
+        }
+    });
 }
 
 #[cfg(test)]

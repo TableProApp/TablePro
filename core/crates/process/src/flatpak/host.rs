@@ -28,8 +28,14 @@ const LOOKUP: &str = "for name do found=$(command -v -- \"$name\") && case $foun
 
 pub(super) struct Ran {
     pub(super) output: Vec<u8>,
-    pub(super) status: u32,
+    // None for a probe whose output was complete while something it started kept running, past the grace.
+    pub(super) status: Option<u32>,
 }
+
+// Told the output so far and where this read began, it says whether the output is whole.
+type Done<'a> = Option<&'a mut dyn FnMut(&[u8], usize) -> bool>;
+
+const EXIT_GRACE: Duration = Duration::from_secs(1);
 
 // stdin and stderr are /dev/null and stdout a pipe; past the deadline the process's group is killed.
 pub(super) fn run(
@@ -38,6 +44,7 @@ pub(super) fn run(
     cwd: PathBuf,
     deadline: Duration,
     limit: usize,
+    done: Done<'_>,
 ) -> Result<Ran, FlatpakError> {
     let ends_at = Instant::now() + deadline;
     let link = HostLink::shared()?;
@@ -61,20 +68,24 @@ pub(super) fn run(
             let _ = exit.send(status);
         }),
     })?;
-    let read = read_until(reader, ends_at, limit);
-    let status = match read {
-        Ok(_) => exited
-            .recv_timeout(ends_at.saturating_duration_since(Instant::now()))
-            .ok(),
-        Err(_) => None,
-    };
-    match (read, status) {
-        (Ok(output), Some(status)) => Ok(Ran { output, status }),
-        _ => {
+    let (output, complete) = match read_until(reader, ends_at, limit, done) {
+        Ok(read) => read,
+        Err(error) => {
             let _ = link.signal(pid, libc::SIGKILL, true);
-            Err(FlatpakError::TimedOut)
+            return Err(error);
+        }
+    };
+    // A probe's output is whole once its end marker came; a job its startup files left behind gets only the grace.
+    let left = ends_at.saturating_duration_since(Instant::now());
+    let wait = if complete { left.min(EXIT_GRACE) } else { left };
+    let status = exited.recv_timeout(wait).ok();
+    if status.is_none() {
+        let _ = link.signal(pid, libc::SIGKILL, true);
+        if !complete {
+            return Err(FlatpakError::TimedOut);
         }
     }
+    Ok(Ran { output, status })
 }
 
 fn io_failed() -> FlatpakError {
@@ -83,7 +94,13 @@ fn io_failed() -> FlatpakError {
     }
 }
 
-fn read_until(reader: PipeReader, ends_at: Instant, limit: usize) -> Result<Vec<u8>, FlatpakError> {
+// The output, and whether it stopped once `done` found it whole rather than at the end of the pipe.
+fn read_until(
+    reader: PipeReader,
+    ends_at: Instant,
+    limit: usize,
+    mut done: Done<'_>,
+) -> Result<(Vec<u8>, bool), FlatpakError> {
     let mut output = Vec::new();
     let mut chunk = [0u8; 16 * 1024];
     loop {
@@ -100,11 +117,15 @@ fn read_until(reader: PipeReader, ends_at: Instant, limit: usize) -> Result<Vec<
             Err(_) => return Err(io_failed()),
         }
         match rustix::io::read(&reader, &mut chunk) {
-            Ok(0) => return Ok(output),
+            Ok(0) => return Ok((output, false)),
             Ok(read) => {
+                let before = output.len();
                 output.extend_from_slice(chunk.get(..read).unwrap_or_default());
                 if output.len() > limit {
                     return Err(FlatpakError::TimedOut);
+                }
+                if done.as_mut().is_some_and(|done| done(&output, before)) {
+                    return Ok((output, true));
                 }
             }
             Err(Errno::INTR | Errno::AGAIN) => {}
@@ -172,10 +193,13 @@ fn passwd() -> Result<Passwd, FlatpakError> {
         PathBuf::from("/"),
         LOOKUP_DEADLINE,
         SMALL_LIMIT,
+        None,
     )?;
-    match exit_code(ran.status) {
-        (Some(0), _) => Ok(parse_passwd(&ran.output)),
-        (code, _) => Err(FlatpakError::Failed { exit: code }),
+    match ran.status.map(exit_code) {
+        Some((Some(0), _)) => Ok(parse_passwd(&ran.output)),
+        other => Err(FlatpakError::Failed {
+            exit: other.and_then(|(code, _)| code),
+        }),
     }
 }
 
@@ -205,10 +229,29 @@ fn resolve() -> Result<ResolvedEnvironment, EnvironmentError> {
     let shell = passwd.shell.unwrap_or_else(|| PathBuf::from("/bin/sh"));
     let home = passwd.home;
     let mut base = vec![(OsString::from("PATH"), OsString::from(BASE_PATH))];
-    for name in ["USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE"] {
+    // The graphical session's own variables come from the login, not from startup files, and these name the same
+    // display and runtime folder on the host. The sandbox's bus address is its proxy's, so the host's is derived.
+    for name in [
+        "USER",
+        "LOGNAME",
+        "LANG",
+        "LC_ALL",
+        "LC_CTYPE",
+        "XDG_RUNTIME_DIR",
+        "WAYLAND_DISPLAY",
+        "DISPLAY",
+        "XDG_SESSION_TYPE",
+        "XDG_CURRENT_DESKTOP",
+    ] {
         if let Some(value) = std::env::var_os(name) {
             base.push((OsString::from(name), value));
         }
+    }
+    if let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR") {
+        let mut bus = OsString::from("unix:path=");
+        bus.push(runtime);
+        bus.push("/bus");
+        base.push((OsString::from("DBUS_SESSION_BUS_ADDRESS"), bus));
     }
     let probe = HostProbe::new(&shell, home.clone(), base)?;
     let argv = probe.argv.iter().map(PathBuf::from).collect();
@@ -216,14 +259,16 @@ fn resolve() -> Result<ResolvedEnvironment, EnvironmentError> {
     let cwd = home
         .filter(|home| home.is_absolute())
         .unwrap_or_else(|| PathBuf::from("/"));
-    let ran = run(argv, env, cwd, PROBE_DEADLINE, PROBE_LIMIT).map_err(|error| match error {
+    let mut complete = probe.complete();
+    let ran = run(argv, env, cwd, PROBE_DEADLINE, PROBE_LIMIT, Some(&mut complete)).map_err(|error| match error {
         FlatpakError::TimedOut => EnvironmentError::TimedOut {
             shell: shell.clone(),
             after: PROBE_DEADLINE,
         },
         _ => EnvironmentError::Sandboxed,
     })?;
-    let (code, _) = exit_code(ran.status);
+    drop(complete);
+    let code = ran.status.and_then(|status| exit_code(status).0);
     probe.read(&ran.output, code, started.elapsed())
 }
 
@@ -232,15 +277,18 @@ pub(super) fn host_path() -> String {
     path_of(&environment())
 }
 
+// The directories as the resolver reads them, a bash `~` expanded and empty or relative entries gone, since the
+// lookup's /bin/sh may be another shell.
 fn path_of(snapshot: &Snapshot) -> String {
+    if snapshot.environment.is_err() {
+        return BASE_PATH.to_owned();
+    }
     snapshot
-        .environment
-        .as_ref()
+        .effective_path_value()
+        .into_string()
         .ok()
-        .and_then(|environment| environment.get("PATH"))
-        .and_then(OsStr::to_str)
         .filter(|path| !path.is_empty())
-        .map_or_else(|| BASE_PATH.to_owned(), str::to_owned)
+        .unwrap_or_else(|| BASE_PATH.to_owned())
 }
 
 pub(super) fn locate(names: &[&str]) -> Result<Vec<(String, Program)>, FlatpakError> {
@@ -265,6 +313,7 @@ fn lookup(names: &[&str], path: String) -> Result<Vec<(String, Program)>, Flatpa
         PathBuf::from("/"),
         LOOKUP_DEADLINE,
         SMALL_LIMIT,
+        None,
     )?;
     Ok(parse_lookup(&ran.output, names))
 }
@@ -292,9 +341,11 @@ pub(super) fn output(program: &Program, args: &[&str], timeout: Duration) -> Res
     if let Ok(lang) = std::env::var("LANG") {
         env.push(("LANG".to_owned(), lang));
     }
-    let ran = run(argv, env, PathBuf::from("/"), timeout, SMALL_LIMIT)?;
-    match exit_code(ran.status) {
-        (Some(0), _) => Ok(ran.output),
-        (code, _) => Err(FlatpakError::Failed { exit: code }),
+    let ran = run(argv, env, PathBuf::from("/"), timeout, SMALL_LIMIT, None)?;
+    match ran.status.map(exit_code) {
+        Some((Some(0), _)) => Ok(ran.output),
+        other => Err(FlatpakError::Failed {
+            exit: other.and_then(|(code, _)| code),
+        }),
     }
 }

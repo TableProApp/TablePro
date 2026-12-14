@@ -245,13 +245,13 @@ impl TerminalTab {
             "go-up-symbolic",
             crate::i18n::gettext("Previous Match"),
             crate::i18n::gettext("Previous match"),
-            SearchDirection::Newer,
+            SearchDirection::Older,
         );
         let next = button(
             "go-down-symbolic",
             crate::i18n::gettext("Next Match"),
             crate::i18n::gettext("Next match"),
-            SearchDirection::Older,
+            SearchDirection::Newer,
         );
         imp.matches.add_css_class("dim-label");
         imp.matches.add_css_class("numeric");
@@ -282,8 +282,9 @@ impl TerminalTab {
             }
         };
         entry.connect_activate(stepper(SearchDirection::Older));
-        entry.connect_next_match(stepper(SearchDirection::Older));
-        entry.connect_previous_match(stepper(SearchDirection::Newer));
+        // Older is up, into the history the search starts from; the arrows go the way their matches lie.
+        entry.connect_next_match(stepper(SearchDirection::Newer));
+        entry.connect_previous_match(stepper(SearchDirection::Older));
         let tab = self.downgrade();
         entry.connect_stop_search(move |_| {
             if let Some(tab) = tab.upgrade() {
@@ -609,6 +610,10 @@ impl TerminalTab {
         imp.starting.set(true);
         imp.lost.set(false);
         imp.banner.set_revealed(false);
+        let focused = self
+            .root()
+            .and_then(|root| root.focus())
+            .map(|widget| widget.downgrade());
         // A new program has none of the last one's matches; whatever was asked of the old session is stale.
         imp.search_generation.fetch_add(1, Ordering::AcqRel);
         imp.search_bar.set_search_mode(false);
@@ -668,7 +673,7 @@ impl TerminalTab {
             imp.running.set(true);
             match imp.view.attach(session.clone()) {
                 Ok(()) => {
-                    if tab.focus_is_ours() {
+                    if tab.focus_is_ours(focused.and_then(|widget| widget.upgrade()).as_ref()) {
                         imp.view.grab_focus();
                     }
                     done(Ok(()));
@@ -694,6 +699,8 @@ impl TerminalTab {
         }
         let (title, description) = state.page();
         imp.status.set_title(&title);
+        // The page reads its description as markup, and a refusal can name a file with & or < in it.
+        let description = glib::markup_escape_text(&description);
         imp.status
             .set_description((!description.is_empty()).then_some(description.as_str()));
         if let Some(reopen) = imp.status.child() {
@@ -727,15 +734,19 @@ impl TerminalTab {
         }
     }
 
-    // A start that finishes late takes the keyboard, unless the user went on typing in a field meanwhile.
-    fn focus_is_ours(&self) -> bool {
+    // A start that finishes late takes the keyboard only from where it was when the start began, or from this tab
+    // while it is in front, and never from a field the user went on typing in, Find in Terminal included.
+    fn focus_is_ours(&self, focused: Option<&gtk::Widget>) -> bool {
+        if !self.is_mapped() {
+            return false;
+        }
         let Some(focus) = self.root().and_then(|root| root.focus()) else {
             return true;
         };
-        if focus == *self.upcast_ref::<gtk::Widget>() || focus.is_ancestor(self) {
-            return true;
+        if focus.is::<gtk::Text>() || focus.is::<gtk::TextView>() || focus.is::<gtk::Editable>() {
+            return false;
         }
-        !(focus.is::<gtk::Text>() || focus.is::<gtk::TextView>() || focus.is::<gtk::Editable>())
+        focus.is_ancestor(self) || focused == Some(&focus)
     }
 
     pub(crate) fn is_running(&self) -> bool {
@@ -790,7 +801,6 @@ impl TerminalTab {
         }
     }
 
-    #[cfg(test)]
     pub(crate) fn view(&self) -> TerminalView {
         self.imp().view.clone()
     }

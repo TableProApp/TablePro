@@ -12,6 +12,7 @@ LINT_EXCEPTIONS = ROOT / "build-aux" / "flatpak" / "lint-exceptions.json"
 SYS_CRATE = ROOT.parent / "core" / "crates" / "ghostty-vt-sys"
 LOCK = SYS_CRATE / "ghostty-vt.lock"
 BUILD_RS = SYS_CRATE / "build.rs"
+MAKE_DIST = ROOT / "build-aux" / "packaging" / "make-dist.sh"
 
 
 def lock_records():
@@ -33,6 +34,10 @@ def module(manifest, name):
 
 
 class FlatpakTerminalTest(unittest.TestCase):
+    # A build from the source tarball has the terminal on by default, and ghostty-vt-sys never downloads.
+    def test_the_source_tarball_carries_the_fetch_script(self):
+        self.assertIn("scripts/ghostty-vt/fetch.sh", MAKE_DIST.read_text(encoding="utf-8"))
+
     # core ADR 0132: the Flatpak builds libghostty-vt from the same checked tarballs and Zig as build.rs does.
     def test_the_module_fetches_what_the_lock_pins(self):
         records = lock_records()
