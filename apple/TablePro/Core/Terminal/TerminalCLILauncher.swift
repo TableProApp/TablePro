@@ -29,6 +29,11 @@ struct TerminalCLILauncher {
         var checkTarget: (TerminalCliTarget, TerminalCliFlavour) throws -> Void
         var authorize: (OperationRequest) async -> OperationDecision
         var safeModeLevel: @MainActor (UUID) -> SafeModeLevel
+        // The environment the client starts in: the login shell's tool variables over the app's.
+        var environment: @MainActor () -> [String: String] = {
+            let own = ProcessInfo.processInfo.environment
+            return ShellEnvironmentService.shared.lastKnown?.applying(to: own) ?? own
+        }
         var readSecret: (ConnectionSession) async -> String?
         var trustAnchors: () async throws -> SystemTrustAnchorFile?
         var credentialRoot: () throws -> URL
@@ -116,14 +121,12 @@ struct TerminalCLILauncher {
         guard stillWanted() else { throw TerminalLaunchFailure.cancelled }
         let secret = await dependencies.readSecret(session)
         guard stillWanted() else { throw TerminalLaunchFailure.cancelled }
-        let anchors = Self.needsSystemRoots(target) ? try await dependencies.trustAnchors() : nil
+        let anchors = Self.needsSystemRoots(target, environment: dependencies.environment())
+            ? try await dependencies.trustAnchors() : nil
         do {
             guard stillWanted() else { throw TerminalLaunchFailure.cancelled }
             // A level changed while the Keychain answered decides again, so a switch to Read-Only stops the client.
-            while dependencies.safeModeLevel(saved.id) != approvedLevel {
-                approvedLevel = try await authorize(client, on: saved)
-                guard stillWanted() else { throw TerminalLaunchFailure.cancelled }
-            }
+            approvedLevel = try await reconfirm(approvedLevel, client: client, on: saved, stillWanted: stillWanted)
             let root = try dependencies.credentialRoot()
             let command = TerminalCommand.cli(
                 target: target,
@@ -138,11 +141,33 @@ struct TerminalCLILauncher {
             let opened = try await refusing {
                 try await dependencies.open(TerminalLaunch.request(command, size: size, appearance: appearance), wake)
             }
+            // The core's open probes the client's version before it spawns, so a level changed in that time decides
+            // again too, and a refusal closes the client it started.
+            do {
+                _ = try await reconfirm(approvedLevel, client: client, on: saved, stillWanted: { true })
+            } catch {
+                opened.close()
+                throw error
+            }
             return Launch(client: client, session: opened, wake: wake, trustAnchors: anchors)
         } catch {
             anchors?.remove()
             throw error
         }
+    }
+
+    private func reconfirm(
+        _ approved: SafeModeLevel,
+        client: TerminalCLIRegistry.Client,
+        on connection: DatabaseConnection,
+        stillWanted: @MainActor () -> Bool
+    ) async throws -> SafeModeLevel {
+        var level = approved
+        while dependencies.safeModeLevel(connection.id) != level {
+            level = try await authorize(client, on: connection)
+            guard stillWanted() else { throw TerminalLaunchFailure.cancelled }
+        }
+        return level
     }
 
     // The level the gate decided at, read before it asks, as the gate reads it.
@@ -167,11 +192,25 @@ struct TerminalCLILauncher {
         }
     }
 
-    // A verifying mode with no CA file of its own checks the server against the system's roots, written as PEM.
-    static func needsSystemRoots(_ target: TerminalCliTarget) -> Bool {
+    // A verifying mode with no CA file of its own checks the server against the system's roots, written as PEM. psql
+    // follows the driver's rule instead, so a PGSSLROOTCERT or ~/.postgresql/root.crt the session trusts stays the one.
+    static func needsSystemRoots(
+        _ target: TerminalCliTarget,
+        environment: [String: String] = ProcessInfo.processInfo.environment,
+        fileExists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }
+    ) -> Bool {
+        if target.engine == .postgres {
+            return LibPQSystemTrustRule.usesSystemTrustAnchors(
+                verifiesHostname: target.tls.mode == .verifyFull,
+                caCertificatePath: target.tls.caFile ?? "",
+                host: target.host,
+                environment: environment,
+                fileExists: fileExists
+            )
+        }
         switch target.tls.mode {
-        case .verifyCa, .verifyFull, .strict: target.tls.caFile?.isEmpty ?? true
-        case .disable, .prefer, .require: false
+        case .verifyCa, .verifyFull, .strict: return target.tls.caFile?.isEmpty ?? true
+        case .disable, .prefer, .require: return false
         }
     }
 

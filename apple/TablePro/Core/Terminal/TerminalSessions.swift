@@ -1,5 +1,6 @@
 import Combine
 import Foundation
+import TableProFFI
 
 // Every terminal tab's program, by the tab that shows it. Closing the tab ends it; the module going off or the app
 // quitting ends them all. A client also ends with its connection, so the registry follows connection status only while
@@ -95,6 +96,18 @@ final class TerminalSessions {
     }
 
     // The module went off or the app is quitting. With `closingTabs`, every window drops its terminal tabs too.
+    // The core hangs up at once and kills after its grace on a thread that ends with the app, so a quit waits for the
+    // programs to go, up to past that grace.
+    func endAllAndWait(limit: Duration = .seconds(3)) async {
+        var running = entries.values.map { pid_t(bitPattern: $0.core.pid()) }.filter { $0 > 0 }
+        endAll()
+        let deadline = ContinuousClock.now + limit
+        while !running.isEmpty, ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(50))
+            running = running.filter { kill($0, 0) == 0 || errno == EPERM }
+        }
+    }
+
     func endAll(closingTabs: Bool = false) {
         if closingTabs {
             for coordinator in MainContentCoordinator.activeCoordinators.values {

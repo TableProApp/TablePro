@@ -89,6 +89,34 @@ struct TerminalCLIRegistryTests {
         #expect(TerminalCLIRegistry.target(for: browsing, engine: .postgres, database: "").database == "billing")
     }
 
+    @Test("The saved name the window falls back to opens the database the session resolved it to")
+    func shownSavedNameOpensTheResolvedOne() {
+        let saved = TestFixtures.makeConnection(database: "${DB_NAME}", type: .postgresql)
+        var resolved = saved
+        resolved.database = "shop"
+        var session = session(saved)
+        session.effectiveConnection = resolved
+        #expect(TerminalCLIRegistry.target(for: session, engine: .postgres, database: "${DB_NAME}").database == "shop")
+    }
+
+    @Test("psql keeps the roots libpq would read, and Verify CA gets no system roots, as the driver does")
+    func psqlTrustRoots() {
+        var connection = TestFixtures.makeConnection(type: .postgresql)
+        connection.host = "db.test"
+        connection.sslConfig = SSLConfiguration(mode: .verifyIdentity)
+        let identity = TerminalCLIRegistry.target(for: session(connection), engine: .postgres)
+        connection.sslConfig = SSLConfiguration(mode: .verifyCa)
+        let authority = TerminalCLIRegistry.target(for: session(connection), engine: .postgres)
+        let home = ["HOME": "/home/tp"]
+
+        #expect(TerminalCLILauncher.needsSystemRoots(identity, environment: home, fileExists: { _ in false }))
+        #expect(!TerminalCLILauncher.needsSystemRoots(identity, environment: home, fileExists: { _ in true }))
+        #expect(!TerminalCLILauncher.needsSystemRoots(
+            identity, environment: home.merging(["PGSSLROOTCERT": "/tmp/ca.pem"]) { $1 }, fileExists: { _ in false }
+        ))
+        #expect(!TerminalCLILauncher.needsSystemRoots(authority, environment: home, fileExists: { _ in false }))
+    }
+
     @Test("A Redis index comes from the field, the database name or the browsed database, as the driver reads it")
     func redisIndex() {
         var connection = TestFixtures.makeConnection(database: "db7", type: .redis)

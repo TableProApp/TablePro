@@ -140,7 +140,14 @@ enum TerminalCLIRegistry {
             port = socket.port
         }
         // The window's own database comes first: another window's switch, or one still under way, moves the session's.
-        let browsed = shown?.nilIfEmpty ?? session.browseDatabase
+        // The saved name the window falls back to may hold an environment reference only the effective connection
+        // resolved, so it stands for that one.
+        let browsed: String?
+        if let shown = shown?.nilIfEmpty {
+            browsed = shown == session.connection.database ? connection.database : shown
+        } else {
+            browsed = session.browseDatabase
+        }
         let database: String
         switch engine {
         case .sqlite: database = (connection.database as NSString).expandingTildeInPath

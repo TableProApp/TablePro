@@ -11,9 +11,12 @@ enum AppModuleTermination {
     static func stopModuleWork() async {
         hasBegun = true
         LiveMessageSessions.shared.endAll()
-        TerminalSessions.shared.endAll()
-        guard RoutineDebugSessions.shared.hasActiveSessions else { return }
-        await RoutineDebugSessions.shared.stopAll(timeout: stopLimit)
+        // The programs' wait runs beside the debug stop, so the two limits do not add up.
+        async let terminals: Void = TerminalSessions.shared.endAllAndWait()
+        if RoutineDebugSessions.shared.hasActiveSessions {
+            await RoutineDebugSessions.shared.stopAll(timeout: stopLimit)
+        }
+        await terminals
     }
 
     // True when `work` returned before the limit. Work still running at the limit is left to the process exit.
