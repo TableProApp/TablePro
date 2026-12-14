@@ -4,7 +4,7 @@ import TableProFFI
 
 // Every terminal tab's program, by the tab that shows it. Closing the tab ends it; the module going off or the app
 // quitting ends them all. A client also ends with its connection, so the registry follows connection status only while
-// a client runs.
+// a client runs or opens.
 @MainActor
 final class TerminalSessions {
     static let shared = TerminalSessions()
@@ -44,6 +44,7 @@ final class TerminalSessions {
         }
         let ticket = UUID()
         launches[ticket] = PendingLaunch(owner: owner, connectionId: connectionId, tabId: tabId, cancel: CancelToken())
+        followConnectionsWhileClientsRun()
         return ticket
     }
 
@@ -63,6 +64,7 @@ final class TerminalSessions {
 
     func finishLaunch(_ ticket: UUID) {
         launches.removeValue(forKey: ticket)
+        followConnectionsWhileClientsRun()
     }
 
     private func withdraw(where matches: (PendingLaunch) -> Bool) {
@@ -70,6 +72,7 @@ final class TerminalSessions {
             launches.removeValue(forKey: ticket)
             launch.cancel.cancel()
         }
+        followConnectionsWhileClientsRun()
     }
 
     var hasPendingLaunches: Bool {
@@ -156,6 +159,7 @@ final class TerminalSessions {
 
     private func followConnectionsWhileClientsRun() {
         let clients = entries.values.contains { $0.kind.connectionId != nil }
+            || launches.values.contains { $0.connectionId != nil }
         switch (clients, statusChanges) {
         case (true, nil):
             statusChanges = events.connectionStatusChanged

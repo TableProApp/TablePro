@@ -109,7 +109,9 @@ extension TerminalSurfaceView {
         let end = TerminalCellPoint(x: UInt16(clamping: cell.x), y: UInt32(clamping: cell.y))
         let extended = try? session.core.extendSelection(to: end, rectangle: NSEvent.modifierFlags.contains(.option))
         if extended != true {
+            // The core cleared the selection, and mouseUp no longer sees a drag to report.
             endSelectionDrag()
+            selectionChangePending = true
         }
         requestFrame()
     }

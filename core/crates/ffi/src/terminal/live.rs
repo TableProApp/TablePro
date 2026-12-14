@@ -64,6 +64,10 @@ pub(crate) async fn open(
     }
     let tasks = crate::runtime::tasks()?;
     off_the_caller(move || {
+        // The blocking pool can start this after a cancel that came while it waited.
+        if abandoned.is_cancelled() {
+            return Err(CoreError::Cancelled);
+        }
         let config = config(request);
         if abandoned.is_cancelled() {
             return Err(CoreError::Cancelled);

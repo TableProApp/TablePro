@@ -88,6 +88,36 @@ struct TerminalSessionsTests {
         #expect(tokens[4].isCancelled())
     }
 
+    @Test("A client still opening follows its connection, whose loss cancels the open")
+    func pendingClientFollowsItsConnection() async {
+        let events = AppEvents()
+        let sessions = TerminalSessions(events: events)
+        let connection = UUID()
+        guard let shell = sessions.beginLaunch() else {
+            Issue.record("a launch was refused")
+            return
+        }
+        #expect(!sessions.isFollowingConnections, "a shell has no connection")
+        guard let client = sessions.beginLaunch(connectionId: connection),
+              let token = sessions.cancelToken(for: client)
+        else {
+            Issue.record("a launch was refused")
+            return
+        }
+        #expect(sessions.isFollowingConnections)
+
+        events.connectionStatusChanged.send(ConnectionStatusChange(connectionId: connection, status: .error("lost")))
+        for _ in 0..<100 where !token.isCancelled() {
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+
+        #expect(token.isCancelled())
+        #expect(!sessions.isLaunchCurrent(client))
+        #expect(sessions.isLaunchCurrent(shell))
+        #expect(!sessions.isFollowingConnections)
+        sessions.finishLaunch(shell)
+    }
+
     @Test("Ending a session breaks what its callbacks hold, so a closed terminal frees its core")
     func endedSessionIsFreed() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("tp-free-\(UUID().uuidString)")
