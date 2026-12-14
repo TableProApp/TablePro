@@ -144,6 +144,7 @@ class DetectChangedPathsTests(unittest.TestCase):
             "linux/build-aux/rpm/tablepro.spec",
             "linux/crates/app/meson.build",
             "linux/crates/app/Cargo.toml",
+            "linux/meson.options",
             ".github/workflows/linux-zig-packages.yml",
             ".github/workflows/linux-packages.yml",
             "core/crates/ghostty-vt-sys/ghostty-vt.lock",
@@ -159,6 +160,7 @@ class DetectChangedPathsTests(unittest.TestCase):
             "linux/build-aux/zig/README.md",
             "core/crates/terminal/src/lib.rs",
             "Cargo.lock",
+            "Cargo.toml",
             ".github/workflows/build-linux.yml",
         ]:
             with self.subTest(path=path):

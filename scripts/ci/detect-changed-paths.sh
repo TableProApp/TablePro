@@ -150,10 +150,11 @@ case "$SUITE" in
         SKIP="linux/.*\\.md\$|$FUZZ" ;;
     zig-packages)
         # The zig0.17 packages and what decides whether and how the .deb and .rpm build the terminal: the packaging
-        # folders whole, the app's features, and the manifests and build inputs of the terminal's crates. Their sources
-        # and Cargo.lock alone run the ordinary package builds, which leave the terminal out.
+        # folders whole, the app's features and the Meson option, and the manifests and build inputs of the terminal's
+        # crates. Anything else, such as their sources, the workspace's manifest and Cargo.lock, waits for Sunday's
+        # nightly.
         PATTERNS=('linux/build-aux/(zig|packaging|debian|rpm)/' '\.github/actions/linux-package-disk/'
-            'linux/crates/app/(meson\.build|Cargo\.toml)$' 'core/crates/terminal/Cargo\.toml$'
+            'linux/crates/app/(meson\.build|Cargo\.toml)$' 'linux/meson\.options$' 'core/crates/terminal/Cargo\.toml$'
             'core/crates/ghostty-vt-sys/(Cargo\.toml|ghostty-vt\.lock|build\.rs)$'
             'scripts/ci/detect-changed-paths\.sh$' '\.github/workflows/(ci|linux-zig-packages|linux-packages)\.yml$')
         SKIP='linux/.*\.md$' ;;

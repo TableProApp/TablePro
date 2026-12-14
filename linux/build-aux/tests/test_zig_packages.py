@@ -1,3 +1,4 @@
+import json
 import re
 import unittest
 from pathlib import Path
@@ -9,6 +10,7 @@ CONTROL = ROOT / "build-aux" / "debian" / "control"
 RULES = ROOT / "build-aux" / "debian" / "rules"
 SPEC = ROOT / "build-aux" / "rpm" / "tablepro.spec"
 SMOKE_TEST = ROOT / "build-aux" / "packaging" / "smoke-test.sh"
+BUNDLE = ROOT / "build-aux" / "about" / "bundled" / "ghostty-vt-sys" / "manifest.json"
 TERMINAL_UI = ROOT / "crates" / "app" / "src" / "ui" / "terminal"
 PROFILE = "pkg.tablepro.terminal"
 
@@ -78,6 +80,21 @@ class ZigPackagesTest(unittest.TestCase):
         self.assertRegex(spec, r"(?m)^Source2:\s+APSL-2\.0\.txt$")
         self.assertRegex(spec, r"(?m)^cp -p %\{SOURCE2\} \.$")
         self.assertRegex(spec, r"(?m)^%license LICENSE APSL-2\.0\.txt$")
+
+    # make-sources.sh vendors the tarballs ghostty-vt.lock pins, and debian/copyright and the spec's Provides describe
+    # them from the bundle, so the bundle must name the same tarballs and release.
+    def test_the_ghostty_vt_bundle_describes_the_tarballs_the_lock_pins(self):
+        lock = records(SYS_CRATE / "ghostty-vt.lock")
+        bundle = json.loads(BUNDLE.read_text(encoding="utf-8"))
+        self.assertEqual(bundle["files"], "vendor/ghostty-vt/*")
+        self.assertEqual(bundle["source"], lock["ghostty-vt-source"]["url"])
+        components = {component["name"]: component for component in bundle["components"]}
+        version = re.fullmatch(r"libghostty-vt-(.+)\.tar\.gz", lock["ghostty-vt-source"]["file"]).group(1)
+        self.assertEqual(components["libghostty-vt"]["version"], version)
+        for name, component in components.items():
+            if "source" in component:
+                with self.subTest(component=name):
+                    self.assertEqual(component["source"], lock["ghostty-vt-deps"]["url"])
 
     # smoke-test.sh tells a binary with the terminal by a text that only the terminal's own module compiles in.
     def test_the_smoke_tests_probe_is_text_only_the_terminal_builds_in(self):
