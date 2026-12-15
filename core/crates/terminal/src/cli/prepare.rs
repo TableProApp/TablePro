@@ -138,6 +138,7 @@ fn mongo_options(options: &NetworkOptions) -> Option<CliMongo> {
         seed_list: options.dns_seed_list,
         replica_set: options.replica_set().map(str::to_owned),
         more_hosts,
+        options: Vec::new(),
     })
 }
 

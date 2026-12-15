@@ -155,6 +155,15 @@ pub struct TerminalCliMongo {
     pub replica_set: Option<String>,
     // Members after the host, each a seed the client finds the set from.
     pub more_hosts: Vec<TerminalCliHost>,
+    // URI options the connection adds, such as readPreference. The plan leaves out any mongosh has no use for.
+    #[uniffi(default = [])]
+    pub options: Vec<TerminalCliMongoOption>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct TerminalCliMongoOption {
+    pub name: String,
+    pub value: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]

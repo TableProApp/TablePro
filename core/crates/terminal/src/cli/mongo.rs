@@ -3,7 +3,10 @@
 // URI, the log and the history. Its TLS options go in the URI; it has no option naming the server's certificate.
 
 use std::fmt::Write as _;
+use std::fs::File;
+use std::io::Read as _;
 use std::net::Ipv6Addr;
+use std::path::Path;
 
 use tablepro_core::TlsMode;
 use zeroize::Zeroizing;
@@ -13,6 +16,31 @@ use super::{CliClient, CliField, CliPlan, CliRefusal, CliTarget, CredentialFile,
 pub(super) const SCRIPT: &str = "connect.js";
 pub(super) const IDENTITY: &str = "client.pem";
 const CLIENT: CliClient = CliClient::Mongosh;
+
+const DIRECT: &str = "directConnection";
+const LOAD_BALANCED: &str = "loadBalanced";
+
+// The options of a connection that pick its servers or say what a read or write means, spelled as mongosh's driver
+// does. It refuses a name it does not know, so any other, which only tunes the app's own driver, is left out.
+const CARRIED: [&str; 14] = [
+    DIRECT,
+    LOAD_BALANCED,
+    "srvMaxHosts",
+    "srvServiceName",
+    "readPreference",
+    "readPreferenceTags",
+    "maxStalenessSeconds",
+    "readConcernLevel",
+    "w",
+    "wtimeoutMS",
+    "journal",
+    "retryReads",
+    "retryWrites",
+    "localThresholdMS",
+];
+
+// As tablepro-net's PEM files.
+const IDENTITY_FILE_MAX: u64 = 1024 * 1024;
 
 pub(super) fn plan(inputs: &Inputs<'_>) -> Result<CliPlan, CliRefusal> {
     let target = inputs.target;
@@ -28,7 +56,7 @@ pub(super) fn plan(inputs: &Inputs<'_>) -> Result<CliPlan, CliRefusal> {
     let uri = uri(inputs, identity_path.as_ref().and_then(|path| path.to_str()))?;
     files.push(CredentialFile {
         name: SCRIPT,
-        contents: script(&uri, target.user.trim(), inputs.secret),
+        contents: script(&uri, target.user.trim(), inputs.secret, database_after_login(target)),
     });
     Ok(CliPlan {
         program: inputs.tool.program.clone(),
@@ -42,7 +70,7 @@ pub(super) fn plan(inputs: &Inputs<'_>) -> Result<CliPlan, CliRefusal> {
 pub(super) fn check(target: &CliTarget) -> Result<(), CliRefusal> {
     tls_options(target.tls.mode)?;
     let mongo = &target.mongo;
-    if target.relay_port.is_some() && (mongo.seed_list || several(target)) {
+    if target.relay_port.is_some() && (mongo.seed_list || !mongo.more_hosts.is_empty() || finds_members(target)) {
         return Err(CliRefusal::HostsNotRelayed { client: CLIENT });
     }
     // mongosh checks the name it dials and has no option naming another, which a relay's address never is.
@@ -57,9 +85,31 @@ pub(super) fn check(target: &CliTarget) -> Result<(), CliRefusal> {
     Ok(())
 }
 
-// A replica set or a list of members is a set the client finds; one host alone is the server.
-fn several(target: &CliTarget) -> bool {
-    replica_set(target).is_some() || !target.mongo.more_hosts.is_empty()
+// A replica set or a list of members is a set the client finds, unless the connection names one host as the server.
+fn finds_members(target: &CliTarget) -> bool {
+    match carried(target, DIRECT) {
+        Some(direct) => !is_true(direct),
+        None => replica_set(target).is_some() || !target.mongo.more_hosts.is_empty(),
+    }
+}
+
+// The driver reads an option's name without case, and takes the first of two.
+fn carried<'a>(target: &'a CliTarget, name: &str) -> Option<&'a str> {
+    let options = target.mongo.options.iter();
+    let mut named = options.filter(|option| option.name.eq_ignore_ascii_case(name));
+    named.find_map(|option| nonblank(Some(&option.value)))
+}
+
+fn is_true(value: &str) -> bool {
+    value.eq_ignore_ascii_case("true")
+}
+
+// A login to a seed list with no authentication database is checked where the list's TXT record says, else in admin,
+// as the core's driver does. A database in the URI would take admin's place, so it is chosen once logged in.
+fn database_after_login(target: &CliTarget) -> Option<&str> {
+    let mongo = &target.mongo;
+    let unnamed = mongo.seed_list && nonblank(mongo.auth_database.as_deref()).is_none();
+    nonblank(Some(&target.database)).filter(|_| unnamed && !target.user.trim().is_empty())
 }
 
 fn replica_set(target: &CliTarget) -> Option<&str> {
@@ -119,8 +169,14 @@ fn uri(inputs: &Inputs<'_>, identity: Option<&str>) -> Result<String, CliRefusal
     };
     let database = nonblank(Some(&target.database));
     let mut options: Vec<(&str, String)> = Vec::new();
-    if !mongo.seed_list {
-        options.push(("directConnection", (!several(target)).to_string()));
+    let load_balanced = carried(target, LOAD_BALANCED).is_some_and(is_true);
+    if !mongo.seed_list && !load_balanced && carried(target, DIRECT).is_none() {
+        options.push((DIRECT, (!finds_members(target)).to_string()));
+    }
+    for name in CARRIED {
+        if let Some(value) = carried(target, name) {
+            options.push((name, value.to_owned()));
+        }
     }
     if let Some(name) = replica_set(target) {
         options.push(("replicaSet", name.to_owned()));
@@ -150,7 +206,10 @@ fn uri(inputs: &Inputs<'_>, identity: Option<&str>) -> Result<String, CliRefusal
     if let Some(path) = identity {
         options.push(("tlsCertificateKeyFile", path.to_owned()));
     }
-    let path = database.map(|_| percent_encoded(&target.database)).unwrap_or_default();
+    let path = database
+        .filter(|_| database_after_login(target).is_none())
+        .map(|_| percent_encoded(&target.database))
+        .unwrap_or_default();
     let mut uri = format!("{scheme}://{}/{path}", hosts.join(","));
     for (index, (name, value)) in options.iter().enumerate() {
         let separator = if index == 0 { '?' } else { '&' };
@@ -159,30 +218,81 @@ fn uri(inputs: &Inputs<'_>, identity: Option<&str>) -> Result<String, CliRefusal
     Ok(uri)
 }
 
-// mongosh takes one file holding both the certificate and its key, as the core's driver reads them.
+// mongosh takes one file holding both the certificate and its key. A connection naming only the certificate's file keeps
+// the key in it too, as the macOS driver reads it.
 fn identity_file(inputs: &Inputs<'_>) -> Result<Option<Zeroizing<Vec<u8>>>, CliRefusal> {
     let identity = inputs.client_identity();
-    let (Some(certificate), Some(key)) = (identity.certificate, identity.key) else {
+    let Some(certificate) = identity.certificate else {
         return Ok(None);
     };
-    let read = |path: &std::path::Path| {
-        std::fs::read(path)
-            .map(Zeroizing::new)
-            .map_err(|_| CliRefusal::MissingFile { path: path.to_owned() })
-    };
-    let mut combined = read(certificate)?;
-    if key != certificate {
-        if !combined.ends_with(b"\n") {
-            combined.push(b'\n');
+    let mut combined = read_pem(certificate)?;
+    if let Some(key) = identity.key.filter(|key| *key != certificate) {
+        let key = read_pem(key)?;
+        // Room for both up front, so no copy of either is left behind by a reallocation.
+        let mut joined = Zeroizing::new(Vec::with_capacity(combined.len() + 1 + key.len()));
+        joined.extend_from_slice(&combined);
+        if !joined.ends_with(b"\n") {
+            joined.push(b'\n');
         }
-        combined.extend_from_slice(&read(key)?);
+        joined.extend_from_slice(&key);
+        combined = joined;
+    }
+    // Its passphrase is a secret of its own, which no plan carries.
+    if is_encrypted(&combined) {
+        return Err(CliRefusal::ClientIdentityUnsupported { client: CLIENT });
     }
     Ok(Some(combined))
 }
 
-fn script(uri: &str, user: &str, secret: Option<&str>) -> Zeroizing<Vec<u8>> {
+// PKCS#8 says so in its label, the older formats in a header line.
+fn is_encrypted(pem: &[u8]) -> bool {
+    pem.split(|byte| *byte == b'\n').any(|line| {
+        line.starts_with(b"-----BEGIN ENCRYPTED PRIVATE KEY")
+            || (line.starts_with(b"Proc-Type:") && line.windows(9).any(|word| word == b"ENCRYPTED"))
+    })
+}
+
+// A FIFO waits for a writer and a device has no end, so either would hang the launch or fill memory.
+fn read_pem(path: &Path) -> Result<Zeroizing<Vec<u8>>, CliRefusal> {
+    let missing = || CliRefusal::MissingFile { path: path.to_owned() };
+    if !std::fs::metadata(path).map_err(|_| missing())?.is_file() {
+        return Err(missing());
+    }
+    let file = open_pem(path).map_err(|_| missing())?;
+    // What was opened may not be what was looked at a moment before.
+    let opened = file.metadata().map_err(|_| missing())?;
+    if !opened.is_file() {
+        return Err(missing());
+    }
+    if opened.len() > IDENTITY_FILE_MAX {
+        return Err(CliRefusal::ClientIdentityUnsupported { client: CLIENT });
+    }
+    let mut contents = Zeroizing::new(Vec::with_capacity(
+        usize::try_from(opened.len()).unwrap_or_default() + 1,
+    ));
+    file.take(opened.len())
+        .read_to_end(&mut contents)
+        .map_err(|_| missing())?;
+    Ok(contents)
+}
+
+#[cfg(unix)]
+fn open_pem(path: &Path) -> std::io::Result<File> {
+    use rustix::fs::{Mode, OFlags, open};
+
+    open(path, OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NONBLOCK, Mode::empty())
+        .map(File::from)
+        .map_err(Into::into)
+}
+
+#[cfg(not(unix))]
+fn open_pem(path: &Path) -> std::io::Result<File> {
+    File::open(path)
+}
+
+fn script(uri: &str, user: &str, secret: Option<&str>, database: Option<&str>) -> Zeroizing<Vec<u8>> {
     // Room for every escape up front, so no copy of the password is left behind by a reallocation.
-    let room = 32 + 6 * (uri.len() + user.len() + secret.map_or(0, str::len));
+    let room = 64 + 6 * (uri.len() + user.len() + secret.map_or(0, str::len) + database.map_or(0, str::len));
     let mut text = Zeroizing::new(String::with_capacity(room));
     text.push_str("db = connect(");
     text.push_str(&js_string(uri));
@@ -193,7 +303,13 @@ fn script(uri: &str, user: &str, secret: Option<&str>) -> Zeroizing<Vec<u8>> {
         text.push_str(", ");
         js_string_into(&mut text, secret.unwrap_or_default());
     }
-    text.push_str(");\n");
+    text.push(')');
+    if let Some(database) = database {
+        text.push_str(".getSiblingDB(");
+        text.push_str(&js_string(database));
+        text.push(')');
+    }
+    text.push_str(";\n");
     Zeroizing::new(std::mem::take(&mut *text).into_bytes())
 }
 

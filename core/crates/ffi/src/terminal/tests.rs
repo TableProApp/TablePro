@@ -993,6 +993,10 @@ fn a_macos_target_carries_its_mongodb_and_oracle_options_to_the_plan() {
             host: "db2.example".into(),
             port: 27018,
         }],
+        options: vec![TerminalCliMongoOption {
+            name: "readPreference".into(),
+            value: "secondary".into(),
+        }],
     });
     target.oracle = Some(TerminalCliOracle {
         sid: true,
@@ -1007,6 +1011,8 @@ fn a_macos_target_carries_its_mongodb_and_oracle_options_to_the_plan() {
     assert_eq!(planned.mongo.replica_set.as_deref(), Some("rs0"));
     assert!(planned.mongo.seed_list);
     assert_eq!(planned.mongo.more_hosts.len(), 1);
+    assert_eq!(planned.mongo.options[0].name, "readPreference");
+    assert_eq!(planned.mongo.options[0].value, "secondary");
     assert_eq!(
         planned.oracle,
         tablepro_terminal::CliOracle {

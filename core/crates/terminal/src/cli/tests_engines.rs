@@ -15,6 +15,13 @@ fn with_tls(engine: CliEngine, mode: TlsMode, server_name: Option<&str>) -> CliT
     target
 }
 
+fn mongo_option(name: &str, value: &str) -> CliMongoOption {
+    CliMongoOption {
+        name: name.into(),
+        value: value.into(),
+    }
+}
+
 fn mongo_script(target: &CliTarget, secret: Option<&str>, roots: Option<&Path>) -> String {
     let plan = plan_with(target, secret, CliFlavour::Unidentified, roots);
     assert_eq!(args(&plan), ["--nodb", "--shell", &in_folder("connect.js")]);
@@ -70,12 +77,21 @@ fn mongosh_resolves_a_seed_list_and_takes_its_authentication_database() {
 
     let script = mongo_script(&seeded, None, None);
 
+    assert_eq!(
+        script,
+        "db = connect(\"mongodb+srv://db.example.com/?tls=true&tlsAllowInvalidCertificates=true\", \"app\", \
+         \"\").getSiblingDB(\"sales\");\n"
+    );
+    seeded.mongo.auth_database = Some("users".into());
+    let script = mongo_script(&seeded, None, None);
     assert!(
-        script.starts_with(
-            "db = connect(\"mongodb+srv://db.example.com/sales?tls=true&tlsAllowInvalidCertificates=true\""
-        ),
+        script.contains("mongodb+srv://db.example.com/sales?authSource=users&"),
         "{script}"
     );
+    assert!(script.ends_with("\");\n"), "{script}");
+    seeded.mongo.auth_database = None;
+    seeded.user = String::new();
+    assert!(mongo_script(&seeded, None, None).contains("mongodb+srv://db.example.com/sales?tls=true&"));
 }
 
 #[test]
@@ -107,7 +123,8 @@ fn mongosh_finds_a_replica_set_from_every_member() {
 #[test]
 fn mongosh_keeps_each_tls_mode_it_has_and_refuses_strict() {
     let roots = absolute("roots dir/roots.pem");
-    let encoded = roots.display().to_string().replace('/', "%2F").replace(' ', "%20");
+    let encoded = mongo::percent_encoded(&roots.display().to_string());
+    assert!(!encoded.contains(['/', '\\', ':', ' ']), "{encoded}");
     for (mode, options) in [
         (TlsMode::Prefer, "tls=true&tlsAllowInvalidCertificates=true".to_owned()),
         (TlsMode::Require, "tls=true&tlsAllowInvalidCertificates=true".to_owned()),
@@ -183,6 +200,51 @@ fn a_relay_reaches_one_mongodb_server_never_a_set() {
     assert_eq!(check_cli(&seeded, CliFlavour::Unidentified), refused);
     assert_eq!(check_cli(&set, CliFlavour::Unidentified), refused);
     assert_eq!(check_cli(&blank_set, CliFlavour::Unidentified), Ok(()));
+    let mut listed = relayed(CliEngine::MongoDb, TlsMode::Disable);
+    listed.mongo.more_hosts = vec![CliHost {
+        host: "db2.example.com".into(),
+        port: 27017,
+    }];
+    assert_eq!(check_cli(&listed, CliFlavour::Unidentified), refused);
+
+    // One member named as the server is dialled alone, as the macOS driver dials a tunnel's forward.
+    set.mongo.options = vec![mongo_option("directconnection", "true")];
+    let script = mongo_script(&set, None, None);
+    assert!(
+        script.contains("mongodb://127.0.0.1:61000/sales?directConnection=true&replicaSet=rs0&"),
+        "{script}"
+    );
+    set.mongo.options = vec![mongo_option("directConnection", "false")];
+    assert_eq!(check_cli(&set, CliFlavour::Unidentified), refused);
+}
+
+#[test]
+fn mongosh_takes_the_options_that_pick_its_servers_and_what_it_reads_and_writes() {
+    let mut tuned = target(CliEngine::MongoDb, TlsMode::Disable);
+    tuned.mongo.options = vec![
+        mongo_option("readpreference", "secondaryPreferred"),
+        mongo_option("readPreferenceTags", "dc:ny,rack:1"),
+        mongo_option("w", " majority "),
+        mongo_option("journal", ""),
+        mongo_option("socketCheckIntervalMS", "5000"),
+        mongo_option("tlsInsecure", "true"),
+        mongo_option("authSource", "other"),
+    ];
+
+    let script = mongo_script(&tuned, None, None);
+
+    assert!(
+        script.contains(
+            "/sales?directConnection=true&readPreference=secondaryPreferred&readPreferenceTags=dc%3Any%2Crack%3A1&\
+             w=majority&authSource=sales&tls=false\""
+        ),
+        "{script}"
+    );
+
+    let mut balanced = target(CliEngine::MongoDb, TlsMode::Disable);
+    balanced.mongo.options = vec![mongo_option("loadBalanced", "true")];
+    let script = mongo_script(&balanced, None, None);
+    assert!(script.contains("/sales?loadBalanced=true&authSource=sales"), "{script}");
 }
 
 #[test]
@@ -228,7 +290,7 @@ fn mongosh_gets_the_certificate_and_its_key_in_one_file_only_over_tls() {
     let plan = plan_with(&identified, None, CliFlavour::Unidentified, None);
 
     assert_eq!(file_text(&plan, "client.pem"), "CERT\nKEY\n");
-    let encoded = in_folder("client.pem").replace('/', "%2F");
+    let encoded = mongo::percent_encoded(&in_folder("client.pem"));
     assert!(
         file_text(&plan, "connect.js").contains(&format!("&tlsCertificateKeyFile={encoded}\"")),
         "{}",
@@ -245,6 +307,64 @@ fn mongosh_gets_the_certificate_and_its_key_in_one_file_only_over_tls() {
         CliRefusal::MissingFile {
             path: folder.path().join("gone.key")
         }
+    );
+}
+
+#[test]
+fn mongosh_reads_a_certificate_file_that_holds_its_key() {
+    let folder = tempfile::tempdir().unwrap();
+    let combined = folder.path().join("client.pem");
+    std::fs::write(&combined, "CERT\nKEY\n").unwrap();
+    let mut identified = target(CliEngine::MongoDb, TlsMode::Require);
+    identified.tls.client_cert = Some(combined.clone());
+
+    for key in [None, Some(combined)] {
+        identified.tls.client_key = key;
+        let plan = plan_with(&identified, None, CliFlavour::Unidentified, None);
+        assert_eq!(file_text(&plan, "client.pem"), "CERT\nKEY\n");
+    }
+}
+
+#[test]
+fn mongosh_refuses_a_key_with_a_passphrase_and_a_file_that_is_no_key() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = |name: &str, contents: &[u8]| {
+        let path = folder.path().join(name);
+        std::fs::write(&path, contents).unwrap();
+        path
+    };
+    let certificate = file("client.crt", b"-----BEGIN CERTIFICATE-----\nENCRYPTED\n");
+    let refused_with = |key: PathBuf| {
+        let mut identified = target(CliEngine::MongoDb, TlsMode::Require);
+        identified.tls.client_cert = Some(certificate.clone());
+        identified.tls.client_key = Some(key);
+        plan_cli(&identified, None, &tool(CliFlavour::Unidentified), None, &session_dir()).err()
+    };
+    let unsupported = Some(CliRefusal::ClientIdentityUnsupported {
+        client: CliClient::Mongosh,
+    });
+
+    assert_eq!(
+        refused_with(file("pkcs8.key", b"-----BEGIN ENCRYPTED PRIVATE KEY-----\n")),
+        unsupported
+    );
+    assert_eq!(
+        refused_with(file(
+            "rsa.key",
+            b"-----BEGIN RSA PRIVATE KEY-----\r\nProc-Type: 4,ENCRYPTED\r\n"
+        )),
+        unsupported
+    );
+    assert_eq!(refused_with(file("plain.key", b"-----BEGIN PRIVATE KEY-----\n")), None);
+    assert_eq!(
+        refused_with(file("huge.key", &vec![b'a'; 1024 * 1024 + 1])),
+        unsupported
+    );
+    assert_eq!(
+        refused_with(folder.path().to_owned()),
+        Some(CliRefusal::MissingFile {
+            path: folder.path().to_owned()
+        })
     );
 }
 
@@ -406,15 +526,13 @@ fn clickhouse_client_refuses_a_password_xml_cannot_hold() {
 #[test]
 fn the_single_clickhouse_binary_runs_its_client() {
     let folder = tempfile::tempdir().unwrap();
-    let binary = folder.path().join("clickhouse");
+    let binary = folder
+        .path()
+        .join(format!("clickhouse{}", std::env::consts::EXE_SUFFIX));
     #[cfg(unix)]
     std::os::unix::fs::symlink(std::env::current_exe().unwrap(), &binary).unwrap();
     #[cfg(windows)]
-    let binary = {
-        let exe = folder.path().join("clickhouse.exe");
-        std::fs::copy(std::env::current_exe().unwrap(), &exe).unwrap();
-        exe
-    };
+    std::fs::copy(std::env::current_exe().unwrap(), &binary).unwrap();
     let single = CliTool {
         program: Program::absolute(&binary).unwrap(),
         flavour: CliFlavour::Unidentified,
@@ -821,6 +939,7 @@ fn a_mongodb_request_carries_its_seed_list_authentication_database_and_members()
                     port: 27018
                 },
             ],
+            options: Vec::new(),
         }
     );
     let broken = NetworkOptions {

@@ -71,6 +71,14 @@ pub struct CliMongo {
     pub replica_set: Option<String>,
     // Members after the host, each a seed the client finds the set from.
     pub more_hosts: Vec<CliHost>,
+    // URI options the connection adds, such as readPreference. The plan takes the ones its client needs and knows.
+    pub options: Vec<CliMongoOption>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CliMongoOption {
+    pub name: String,
+    pub value: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

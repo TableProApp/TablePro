@@ -281,9 +281,6 @@ struct TerminalCLIRegistryTests {
             #expect(TerminalCLIRegistry.entry(for: connection, serverVersion: nil) == nil, "\(mechanism)")
         }
         connection.additionalFields["mongoAuthMechanism"] = nil
-        connection.additionalFields["mongoParam_authMechanism"] = "PLAIN"
-        #expect(TerminalCLIRegistry.entry(for: connection, serverVersion: nil) == nil)
-        connection.additionalFields["mongoParam_authMechanism"] = nil
         connection.additionalFields["mongoHosts"] = "db1:notaport,db2"
         #expect(TerminalCLIRegistry.entry(for: connection, serverVersion: nil) == nil)
     }
@@ -308,6 +305,39 @@ struct TerminalCLIRegistryTests {
 
         connection.additionalFields["mongoAuthSource"] = "users"
         #expect(TerminalCLIRegistry.target(for: session(connection), engine: .mongoDb).mongo?.authDatabase == "users")
+    }
+
+    @Test("A MongoDB target carries the read preference, the write concern and the options typed with its URI")
+    func mongoOptions() {
+        var connection = TestFixtures.makeConnection(database: "shop", type: .mongodb)
+        connection.additionalFields["mongoReadPreference"] = "secondary"
+        connection.additionalFields["mongoWriteConcern"] = "majority"
+        connection.additionalFields["mongoReplicaSet"] = "rs0"
+        connection.additionalFields["mongoParam_directConnection"] = "true"
+        connection.additionalFields["mongoParam_readPreference"] = "primary"
+        connection.additionalFields["mongoParam_authSource"] = "other"
+
+        let target = TerminalCLIRegistry.target(for: session(connection), engine: .mongoDb)
+
+        #expect(target.mongo?.options == [
+            TerminalCliMongoOption(name: "readPreference", value: "secondary"),
+            TerminalCliMongoOption(name: "w", value: "majority"),
+            TerminalCliMongoOption(name: "directConnection", value: "true"),
+        ])
+    }
+
+    @Test("A replica set member behind a tunnel is dialled alone, as the driver dials the forward")
+    func mongoReplicaSetThroughTunnel() {
+        var connection = TestFixtures.makeConnection(type: .mongodb)
+        connection.additionalFields["mongoReplicaSet"] = "rs0"
+        var relayed = TerminalCLIRegistry.target(for: session(connection), engine: .mongoDb)
+        relayed.relayPort = 61_000
+        #expect((try? terminalCliCheck(target: relayed, flavour: .unidentified)) == nil)
+
+        connection.additionalFields["mongoParam_directConnection"] = "true"
+        relayed = TerminalCLIRegistry.target(for: session(connection), engine: .mongoDb)
+        relayed.relayPort = 61_000
+        #expect(throws: Never.self) { try terminalCliCheck(target: relayed, flavour: .unidentified) }
     }
 
     @Test("A DNS seed list authenticates against admin and keeps TLS on, as the driver connects")

@@ -12,8 +12,8 @@ use tablepro_process::{Program, ProgramError};
 use tablepro_session::runtime::Tasks;
 use tablepro_session::{ConnectRequest, RequestTarget, Session as DbSession};
 use tablepro_terminal::{
-    CellPoint, CliClient, CliEngine, CliField, CliFlavour, CliGate, CliHost, CliMongo, CliOpen, CliOracle,
-    CliOracleEncryption, CliOracleRole, CliPrepareError, CliRefusal, CliRoute, CliSource, CliTarget, CliTls,
+    CellPoint, CliClient, CliEngine, CliField, CliFlavour, CliGate, CliHost, CliMongo, CliMongoOption, CliOpen,
+    CliOracle, CliOracleEncryption, CliOracleRole, CliPrepareError, CliRefusal, CliRoute, CliSource, CliTarget, CliTls,
     CredentialError, CredentialRoot, Frame, Key, KeyAction, KeyEvent, KeyOptions, LaunchRefused, Mods, MouseAction,
     MouseButton, MouseEvent, OptionAsAlt, Rgb, ScrollTarget, SearchDirection, SearchMatch, SearchState, Session,
     SessionCommand, SessionConfig, SessionDir, SessionError, SessionEvent, SessionView, SurfaceSize, TermSize,
@@ -1310,6 +1310,14 @@ impl From<TerminalCliMongo> for CliMongo {
                 .map(|member| CliHost {
                     host: member.host,
                     port: member.port,
+                })
+                .collect(),
+            options: mongo
+                .options
+                .into_iter()
+                .map(|option| CliMongoOption {
+                    name: option.name,
+                    value: option.value,
                 })
                 .collect(),
         }

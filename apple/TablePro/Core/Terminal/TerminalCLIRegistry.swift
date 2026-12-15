@@ -77,9 +77,8 @@ enum TerminalCLIRegistry {
             && fields[KerberosAuthFields.gssEncryptionFieldId] == "require":
             return nil
         case .mongoDb:
-            let mechanism = mongoAuthMechanism(fields).uppercased()
-            guard mechanism.isEmpty || mechanism.hasPrefix("SCRAM-") else { return nil }
-            if let hosts = fields[MongoField.hosts]?.nilIfEmpty, mongoHosts(hosts, defaultPort: connection.port) == nil {
+            guard connection.mongoAuthMechanism?.uppercased().hasPrefix("SCRAM-") ?? true else { return nil }
+            if let hosts = fields[mongoHostList]?.nilIfEmpty, mongoHosts(hosts, defaultPort: connection.port) == nil {
                 return nil
             }
         case .sqlServer:
@@ -256,15 +255,7 @@ enum TerminalCLIRegistry {
 
 // MongoDB, SQL Server and Oracle settings the client takes, read as their drivers read them.
 extension TerminalCLIRegistry {
-    private enum MongoField {
-        static let hosts = "mongoHosts"
-        static let useSrv = "mongoUseSrv"
-        static let replicaSet = "mongoReplicaSet"
-        static let authSource = "mongoAuthSource"
-        static let authMechanism = "mongoAuthMechanism"
-        static let parameterPrefix = "mongoParam_"
-    }
-
+    private static let mongoHostList = "mongoHosts"
     private static let sqlServerAuthMethod = "mssqlAuthMethod"
 
     private enum OracleField {
@@ -273,16 +264,6 @@ extension TerminalCLIRegistry {
         static let sid = "oracleSID"
         static let role = "oracleRole"
         static let networkEncryption = "oracleNetworkEncryption"
-    }
-
-    // The driver takes a mechanism typed as a URI option too.
-    private static func mongoAuthMechanism(_ fields: [String: String]) -> String {
-        if let chosen = fields[MongoField.authMechanism]?.nilIfEmpty { return chosen }
-        return fields.first { key, value in
-            key.hasPrefix(MongoField.parameterPrefix)
-                && key.dropFirst(MongoField.parameterPrefix.count).lowercased() == "authmechanism"
-                && !value.isEmpty
-        }?.value ?? ""
     }
 
     // Each `host[:port]` of the list, an IPv6 address in brackets; nil when one cannot be read.
@@ -316,33 +297,39 @@ extension TerminalCLIRegistry {
     // The driver's own rules: a DNS seed list for Atlas's hosts, TLS a seed list cannot go without, and an auth
     // database the driver always names, so the client never reads one from the seed list's DNS record instead.
     private static func applyMongo(_ connection: DatabaseConnection, relayed: Bool, to target: inout TerminalCliTarget) {
-        let fields = connection.additionalFields
-        let seedList = fields[MongoField.useSrv] == "true" || connection.host.hasSuffix(".mongodb.net")
-        if seedList, target.tls.mode == .disable {
+        if connection.usesMongoSrv, target.tls.mode == .disable {
             target.tls.mode = .require
         }
         var moreHosts: [TerminalCliHost] = []
-        if let raw = fields[MongoField.hosts]?.nilIfEmpty, let hosts = mongoHosts(raw, defaultPort: connection.port) {
+        if let raw = connection.additionalFields[mongoHostList]?.nilIfEmpty,
+           let hosts = mongoHosts(raw, defaultPort: connection.port) {
             if !relayed, connection.localSocketEndpoint == nil, let first = hosts.first {
                 target.host = first.host
                 target.port = first.port
             }
             moreHosts = Array(hosts.dropFirst())
         }
-        let authDatabase: String
-        if let explicit = fields[MongoField.authSource]?.nilIfEmpty {
-            authDatabase = explicit
-        } else if seedList || connection.database.isEmpty {
-            authDatabase = "admin"
-        } else {
-            authDatabase = connection.database
-        }
         target.mongo = TerminalCliMongo(
-            authDatabase: authDatabase,
-            seedList: seedList,
-            replicaSet: fields[MongoField.replicaSet]?.nilIfEmpty,
-            moreHosts: moreHosts
+            authDatabase: MongoToolsConnectionString.authenticationDatabase(for: connection),
+            seedList: connection.usesMongoSrv,
+            replicaSet: connection.mongoReplicaSet,
+            moreHosts: moreHosts,
+            options: mongoOptions(connection, tls: target.tls.mode)
         )
+    }
+
+    // The connection's own fields first, then what was typed or pasted with its URI, as the driver orders them; the
+    // core keeps the ones mongosh has a use for.
+    private static func mongoOptions(_ connection: DatabaseConnection, tls mode: TlsModeTag) -> [TerminalCliMongoOption] {
+        let chosen = [("readPreference", connection.mongoReadPreference), ("w", connection.mongoWriteConcern)]
+            .compactMap { name, value in value.map { (key: name, value: $0) } }
+        let typed = MongoTypedParameters.sent(
+            by: connection,
+            besides: chosen.map(\.key),
+            tls: mode != .disable,
+            skipsVerification: mode == .prefer || mode == .require
+        )
+        return (chosen + typed).map { TerminalCliMongoOption(name: $0.key, value: $0.value) }
     }
 
     // The service or SID the connection names, else its database field, as the driver picks.
