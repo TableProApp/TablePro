@@ -35,7 +35,7 @@ pub(crate) fn cli_gate(_level: SafeModeTag) -> Result<TerminalCliGate, CoreError
     Err(unavailable())
 }
 
-pub(crate) fn cli_route(_route: TerminalCliRoute) -> Result<(), CoreError> {
+pub(crate) fn cli_route(_route: TerminalCliRoute, _relayed: bool) -> Result<(), CoreError> {
     Err(unavailable())
 }
 
@@ -293,6 +293,7 @@ mod tests {
                 server_name: None,
             },
             redis_database: None,
+            relay_port: None,
         };
         let cli = TerminalCommand::Cli {
             target: target.clone(),
@@ -313,7 +314,7 @@ mod tests {
         );
         assert_eq!(code(terminal_cli_gate(SafeModeTag::Silent)), "terminal.unavailable");
         assert_eq!(
-            code(terminal_cli_route(TerminalCliRoute::Direct)),
+            code(terminal_cli_route(TerminalCliRoute::Direct, false)),
             "terminal.unavailable"
         );
         assert_eq!(

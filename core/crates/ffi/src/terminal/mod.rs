@@ -131,6 +131,10 @@ pub struct TerminalCliTarget {
     pub user: String,
     pub tls: TerminalCliTls,
     pub redis_database: Option<u32>,
+    // The port of the app's own relay on 127.0.0.1 the client dials in place of host and port, which still name the
+    // server.
+    #[uniffi(default = None)]
+    pub relay_port: Option<u16>,
 }
 
 // An empty path counts as none.
@@ -371,10 +375,11 @@ pub fn terminal_cli_gate(level: SafeModeTag) -> Result<TerminalCliGate, CoreErro
     engine::cli_gate(level)
 }
 
-// Only a route the app does not relay reaches the same server from the client.
+// A direct route without a relay, or a tunnel or proxy through the relay the app holds for it on 127.0.0.1; a remote
+// file never.
 #[uniffi::export]
-pub fn terminal_cli_route(route: TerminalCliRoute) -> Result<(), CoreError> {
-    engine::cli_route(route)
+pub fn terminal_cli_route(route: TerminalCliRoute, relayed: bool) -> Result<(), CoreError> {
+    engine::cli_route(route, relayed)
 }
 
 // What the client's plan refuses from the target alone, before a secret, a tool or a file: the check an offer makes

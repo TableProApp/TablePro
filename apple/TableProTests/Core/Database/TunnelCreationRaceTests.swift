@@ -412,3 +412,74 @@ struct TunnelCloseDuringCreationTests {
         #expect(await !manager.hasTunnel(connectionId: id))
     }
 }
+
+// The first runner's exit is handled after the second tunnel is listed, as a stop that returns before the process ends
+// allows; it used to take the second tunnel's entry, leaving that process unwatched and never stopped.
+struct TunnelLateExitTests {
+    private static let lateExit = SubprocessTermination(exitCode: 0, wasRequested: true)
+
+    @Test("A replaced tunnel command's late exit leaves the tunnel that replaced it listed and stoppable")
+    func tunnelCommandLateExit() async throws {
+        let first = HeldReadinessRunner(held: false, portInArguments: HeldReadinessRunner.port(after: "--listen"))
+        let second = HeldReadinessRunner(held: false, portInArguments: HeldReadinessRunner.port(after: "--listen"))
+        let runners = RunnerQueue([first, second])
+        let manager = TunnelCommandManager(runnerFactory: { runners.next() }, tools: ToolEnvironmentStub.nothingInstalled)
+        let config = TunnelCommandConfiguration(method: .custom, command: "/bin/echo --listen {port}")
+        let id = UUID()
+        _ = try await manager.createTunnel(connectionId: id, config: config, remoteHost: "db.internal", remotePort: 5_432)
+        let port = try await manager.createTunnel(connectionId: id, config: config, remoteHost: "db.internal", remotePort: 5_432)
+
+        await manager.handleTermination(connectionId: id, runner: first, result: Self.lateExit)
+
+        #expect(await manager.getLocalPort(connectionId: id) == port)
+        try await manager.closeTunnel(connectionId: id)
+        #expect(second.stopCount == 1)
+    }
+
+    @Test("A replaced Cloudflare tunnel's late exit leaves the tunnel that replaced it listed and stoppable")
+    func cloudflareLateExit() async throws {
+        let first = HeldReadinessRunner(held: false, portInArguments: HeldReadinessRunner.port(after: "--url"))
+        let second = HeldReadinessRunner(held: false, portInArguments: HeldReadinessRunner.port(after: "--url"))
+        let runners = RunnerQueue([first, second])
+        let manager = CloudflareTunnelManager(runnerFactory: { runners.next() }, tools: ToolEnvironmentStub.nothingInstalled)
+        let config = CloudflareConfiguration(accessHostname: "db.example.com", binaryPath: "/bin/echo")
+        let id = UUID()
+        _ = try await manager.createTunnel(connectionId: id, config: config)
+        let port = try await manager.createTunnel(connectionId: id, config: config)
+
+        await manager.handleTermination(connectionId: id, runner: first, result: Self.lateExit)
+
+        #expect(await manager.getLocalPort(connectionId: id) == port)
+        try await manager.closeTunnel(connectionId: id)
+        #expect(second.stopCount == 1)
+    }
+
+    @Test("A replaced Cloud SQL proxy's late exit leaves the proxy that replaced it listed with its key file")
+    func cloudSQLLateExit() async throws {
+        let first = HeldReadinessRunner(held: false, portInArguments: HeldReadinessRunner.port(after: "--port"))
+        let second = HeldReadinessRunner(held: false, portInArguments: HeldReadinessRunner.port(after: "--port"))
+        let runners = RunnerQueue([first, second])
+        let manager = CloudSQLProxyManager(
+            runnerFactory: { runners.next() },
+            tools: ToolEnvironmentStub.nothingInstalled,
+            ownsListener: { _, _ in true }
+        )
+        let config = CloudSQLProxyConfiguration(
+            instanceConnectionName: "proj:region:inst",
+            authMode: .serviceAccountKey,
+            binaryPath: "/bin/echo"
+        )
+        let key = "{\"type\":\"service_account\"}"
+        let id = UUID()
+        _ = try await manager.createTunnel(connectionId: id, config: config, serviceAccountKeyJSON: key)
+        let port = try await manager.createTunnel(connectionId: id, config: config, serviceAccountKeyJSON: key)
+
+        await manager.handleTermination(connectionId: id, runner: first, result: Self.lateExit)
+
+        #expect(await manager.getLocalPort(connectionId: id) == port)
+        let secondKey = try #require(second.argument(after: "--credentials-file"))
+        #expect(FileManager.default.fileExists(atPath: secondKey))
+        try await manager.closeTunnel(connectionId: id)
+        #expect(second.stopCount == 1)
+    }
+}

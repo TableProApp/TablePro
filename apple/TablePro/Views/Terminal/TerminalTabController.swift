@@ -139,8 +139,10 @@ final class TerminalTabController: NSViewController, TerminalTabSessionObserver 
 
     private func exitMessage(code: Int32?, signal: Int32?) -> String {
         var lines: [String] = []
-        if session.endedByDisconnect {
+        if session.endCause == .disconnect {
             lines.append(String(localized: "The connection closed."))
+        } else if session.endCause == .relayClosed {
+            lines.append(String(localized: "The connection's tunnel or proxy closed."))
         } else if let signal {
             lines.append(String(format: String(localized: "Ended by signal %lld."), Int64(signal)))
         } else if let code {

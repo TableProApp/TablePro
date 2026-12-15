@@ -3,6 +3,7 @@ import Foundation
 @testable import TablePro
 import TableProFFI
 import TableProPluginKit
+import TableProSSHConfig
 import TableProTestSupport
 import TableProUIModels
 import Testing
@@ -20,6 +21,7 @@ struct TerminalCLILauncherTests {
         var decisions: [OperationDecision?] = []
         var environment: [String: String] = [:]
         var request: TerminalRequest?
+        var relayed: Bool?
         var cancel: CancelToken?
         var wanted = true
         var opens = 0
@@ -39,15 +41,32 @@ struct TerminalCLILauncherTests {
         return session
     }
 
+    // What a connect through an SSH tunnel leaves in the session: the relay's port on loopback, the server behind it.
+    private func tunnelled(_ type: DatabaseType, mode: SSLMode = .disabled) -> ConnectionSession {
+        var ssh = SSHConfiguration()
+        ssh.enabled = true
+        ssh.host = "bastion.test"
+        ssh.username = "tp"
+        let connection = DatabaseConnection(
+            name: "", host: "db.internal", port: type.defaultPort, database: "shop",
+            username: "tp", type: type, sshConfig: ssh, sslConfig: SSLConfiguration(mode: mode)
+        )
+        var session = ConnectionSession(connection: connection)
+        session.effectiveConnection = DatabaseManager.shared.tunneledConnection(from: connection, localPort: 61_000)
+        session.status = .connected
+        return session
+    }
+
     private func dependencies(
         _ calls: Calls,
-        route: @escaping (TerminalCliRoute) throws -> Void = { _ in },
+        route: @escaping (TerminalCliRoute, Bool) throws -> Void = { _, _ in },
         found: Bool = true,
         decision: OperationDecision? = nil,
-        detected: TerminalCliFlavour = .mySql
+        detected: TerminalCliFlavour = .mySql,
+        listed: Int? = 61_000
     ) -> TerminalCLILauncher.Dependencies {
         TerminalCLILauncher.Dependencies(
-            checkRoute: { calls.log.append("route"); try route($0) },
+            checkRoute: { calls.log.append("route"); calls.relayed = $1; try route($0, $1) },
             locate: { names, _ in
                 calls.log.append("locate")
                 calls.located = names
@@ -81,6 +100,7 @@ struct TerminalCLILauncherTests {
                 calls.cancel = cancel
                 throw Opened.reached
             },
+            listedRelayPort: { _ in calls.log.append("relay"); return listed },
             environment: { calls.environment }
         )
     }
@@ -107,12 +127,15 @@ struct TerminalCLILauncherTests {
         }
     }
 
-    @Test("Each tunnel the app relays is refused before the Keychain is read", arguments: [
+    @Test("A tunnel with no relay in the session is refused before the Keychain is read", arguments: [
         TerminalCliRoute.sshTunnel, .socks, .cloudSql, .cloudflare, .tunnelCommand, .remoteFile,
     ])
     func tunnelsComeBeforeTheKeychain(route: TerminalCliRoute) async {
         let calls = Calls()
-        let error = await launch(dependencies(calls, route: { _ in try terminalCliRoute(route: route) }), session(.postgresql))
+        let error = await launch(
+            dependencies(calls, route: { _, relayed in try terminalCliRoute(route: route, relayed: relayed) }),
+            session(.postgresql)
+        )
 
         guard case .refused(let info) = error as? TerminalLaunchFailure else {
             Issue.record("expected a refusal, got \(String(describing: error))")
@@ -414,6 +437,102 @@ struct TerminalCLILauncherTests {
         _ = await launch(dependencies(calls, detected: .mariaDb), session(.mysql), only: TerminalCLIRegistry.mariadb)
 
         #expect(calls.located == ["mariadb"])
+    }
+
+    @Test("A tunnelled connection's client dials the session's relay on the tunnel's route, keeping the server's name")
+    func tunnelledClientDialsTheRelay() async {
+        let calls = Calls()
+        let error = await launch(
+            dependencies(calls, route: { try terminalCliRoute(route: $0, relayed: $1) }),
+            tunnelled(.postgresql, mode: .verifyIdentity)
+        )
+
+        #expect(error is Opened)
+        #expect(calls.relayed == true)
+        guard case .cli(let target, let route, _, _, _, _)? = calls.request?.command else {
+            Issue.record("expected a client request, got \(String(describing: calls.request))")
+            return
+        }
+        #expect(route == .sshTunnel)
+        #expect(target.host == "db.internal")
+        #expect(target.port == 5432)
+        #expect(target.relayPort == 61_000)
+    }
+
+    @Test("A relay a redial is rebuilding opens no client before the Keychain: its port is about to move")
+    func recoveringRelayIsNotConnected() async {
+        var recovering = tunnelled(.postgresql)
+        recovering.recovery = ConnectionRecoveryProgress(attempt: 1, cause: "SSH tunnel disconnected.")
+        var unsure = tunnelled(.postgresql)
+        unsure.liveness = .recovering
+        var direct = session(.postgresql)
+        direct.liveness = .recovering
+
+        for session in [recovering, unsure] {
+            let calls = Calls()
+            let error = await launch(dependencies(calls), session)
+            guard case .notConnected = error as? TerminalLaunchFailure else {
+                Issue.record("expected not connected, got \(String(describing: error))")
+                continue
+            }
+            #expect(calls.log == ["route"])
+        }
+        let directError = await launch(dependencies(Calls()), direct)
+        #expect(directError is Opened)
+    }
+
+    @Test("A relay its tunnel manager no longer lists opens no client: it died while the connect still ran")
+    func unlistedRelayIsNotConnected() async {
+        for listed in [nil, 61_001] {
+            let calls = Calls()
+            let error = await launch(dependencies(calls, listed: listed), tunnelled(.postgresql))
+
+            guard case .notConnected = error as? TerminalLaunchFailure else {
+                Issue.record("expected not connected for \(String(describing: listed)), got \(String(describing: error))")
+                continue
+            }
+            #expect(calls.log.last == "relay")
+            #expect(calls.request == nil)
+        }
+        let direct = Calls()
+        _ = await launch(dependencies(direct, listed: nil), session(.postgresql))
+        #expect(!direct.log.contains("relay"))
+        #expect(direct.log.last == "open")
+    }
+
+    @Test("Safe Mode turned stricter while the tunnel manager answers decides again, and its refusal stops the client")
+    func safeModeChangedDuringRelayLookup() async {
+        let calls = Calls()
+        calls.decisions = [nil, .denied(reason: "Read-Only", cause: .readOnly)]
+        var dependencies = dependencies(calls)
+        dependencies.listedRelayPort = { _ in
+            calls.log.append("relay")
+            calls.level = .readOnly
+            return 61_000
+        }
+        let error = await launch(dependencies, tunnelled(.postgresql))
+
+        guard case .denied(_, readOnly: true) = error as? TerminalLaunchFailure else {
+            Issue.record("expected a Read-Only refusal, got \(String(describing: error))")
+            return
+        }
+        #expect(calls.log.filter { $0 == "authorize" }.count == 2)
+        #expect(!calls.log.contains("open"))
+    }
+
+    @Test("A relayed MySQL client in Verify Identity is refused, naming the name check, before the Keychain")
+    func relayedVerifyIdentityIsRefused() async {
+        let calls = Calls()
+        let error = await launch(dependencies(calls), tunnelled(.mysql, mode: .verifyIdentity))
+
+        guard case .refused(let info) = error as? TerminalLaunchFailure else {
+            Issue.record("expected a refusal, got \(String(describing: error))")
+            return
+        }
+        #expect(info.code == "cli.server_name_unsupported")
+        #expect(!calls.log.contains("secret"))
+        let presentation = (error as? TerminalLaunchFailure)?.presentation(for: TerminalCLIRegistry.mysql)
+        #expect(presentation?.actions == [.editConnection])
     }
 
     @Test("A Safe Mode cancel shows nothing")

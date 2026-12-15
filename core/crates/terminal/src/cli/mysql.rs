@@ -6,7 +6,10 @@ use std::ffi::OsString;
 use tablepro_core::{TlsMode, is_local_socket_host};
 use zeroize::Zeroizing;
 
-use super::{CliClient, CliField, CliFlavour, CliPlan, CliRefusal, CliTarget, CredentialFile, Inputs, joined, plain};
+use super::{
+    CliClient, CliField, CliFlavour, CliPlan, CliRefusal, CliTarget, CredentialFile, Inputs, is_loopback_address,
+    joined, plain,
+};
 
 pub(super) const OPTION_FILE: &str = "my.cnf";
 const NO_LOGIN_FILE: &str = "mylogin.cnf";
@@ -33,7 +36,7 @@ pub(super) fn plan(inputs: &Inputs<'_>) -> Result<CliPlan, CliRefusal> {
     }
     let mut env_remove = vec!["MYSQL_PWD"];
     // A host that is a path names the server's socket file, as the core's driver reads it.
-    match is_local_socket_host(&target.host) {
+    match dials_socket(target) {
         true => {
             // With no --host either client takes the host from these, and MariaDB's then dials it over TCP and sends it
             // the password.
@@ -43,9 +46,10 @@ pub(super) fn plan(inputs: &Inputs<'_>) -> Result<CliPlan, CliRefusal> {
         }
         false => {
             // Both families read a host spelled `localhost` as their default socket unless told to dial TCP.
+            let (host, port) = target.dialled();
             args.push("--protocol=TCP".into());
-            args.push(joined("--host=", &target.host));
-            args.push(joined("--port=", target.port.to_string()));
+            args.push(joined("--host=", host));
+            args.push(joined("--port=", port.to_string()));
         }
     }
     if !target.user.is_empty() {
@@ -71,20 +75,42 @@ pub(super) fn plan(inputs: &Inputs<'_>) -> Result<CliPlan, CliRefusal> {
 }
 
 pub(super) fn check(target: &CliTarget, flavour: CliFlavour) -> Result<(), CliRefusal> {
+    let refused = CliRefusal::ServerNameUnsupported {
+        client: client(flavour),
+    };
     // MySQL's client checks the name it dials and has no option naming another; MariaDB's has none either. The driver
     // checks a socket's server as `localhost` when no name is given, so that name asks for nothing the client misses.
-    let socket_localhost = is_local_socket_host(&target.host)
+    let socket_localhost = dials_socket(target)
         && target
             .tls
             .server_name
             .as_deref()
             .is_some_and(|name| name.eq_ignore_ascii_case("localhost"));
     if target.server_name_override().is_some() && !socket_localhost {
-        return Err(CliRefusal::ServerNameUnsupported {
-            client: client(flavour),
-        });
+        return Err(refused);
     }
-    tls_mode_args(flavour, target.tls.mode).map(drop)
+    tls_mode_args(flavour, target.tls.mode)?;
+    if target.tls.mode == TlsMode::VerifyFull && !checks_the_servers_name(target, flavour) {
+        return Err(refused);
+    }
+    Ok(())
+}
+
+fn dials_socket(target: &CliTarget) -> bool {
+    target.relay_port.is_none() && is_local_socket_host(&target.host)
+}
+
+// Only Verify Full checks a name. MySQL's client checks the host it dials, which through a relay is 127.0.0.1, and a
+// socket's server as `localhost`. MariaDB's checks no name at all dialling 127.0.0.1, ::1 or a socket, only the chain
+// (MariaDB 13.0.2, apple/scripts/probes/check-terminal-relay-routes.sh), so there it keeps Required and Verify CA only.
+fn checks_the_servers_name(target: &CliTarget, flavour: CliFlavour) -> bool {
+    let (dialled, _) = target.dialled();
+    match flavour {
+        CliFlavour::MariaDb => !dials_socket(target) && !is_loopback_address(dialled),
+        CliFlavour::MySql | CliFlavour::Unidentified => {
+            dials_socket(target) || dialled.eq_ignore_ascii_case(target.checked_name())
+        }
+    }
 }
 
 fn client(flavour: CliFlavour) -> CliClient {

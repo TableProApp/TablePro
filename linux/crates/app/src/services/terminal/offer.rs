@@ -139,6 +139,7 @@ mod tests {
                 ..CliTls::disabled()
             },
             redis_database: None,
+            relay_port: None,
         }
     }
 

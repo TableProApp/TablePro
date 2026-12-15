@@ -10282,7 +10282,7 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
-     void uniffi_tablepro_ffi_fn_func_terminal_cli_route(RustBuffer @route,ref UniffiRustCallStatus _uniffi_out_err
+     void uniffi_tablepro_ffi_fn_func_terminal_cli_route(RustBuffer @route,sbyte @relayed,ref UniffiRustCallStatus _uniffi_out_err
     );
 
     #if NET8_0_OR_GREATER
@@ -18489,8 +18489,8 @@ static class _UniFFILib {
         }
         {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_terminal_cli_route();
-            if (checksum != 37018) {
-                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_terminal_cli_route` checksum `37018`, library returned `{checksum}`");
+            if (checksum != 51496) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_terminal_cli_route` checksum `51496`, library returned `{checksum}`");
             }
         }
         {
@@ -49628,7 +49628,8 @@ internal record TerminalCliTarget (
     string Database, 
     string User, 
     TerminalCliTls Tls, 
-    uint? RedisDatabase
+    uint? RedisDatabase, 
+    ushort? RelayPort = null
 ) {
 }
 
@@ -49643,7 +49644,8 @@ class FfiConverterTypeTerminalCliTarget: FfiConverterRustBuffer<TerminalCliTarge
             Database: FfiConverterString.INSTANCE.Read(stream),
             User: FfiConverterString.INSTANCE.Read(stream),
             Tls: FfiConverterTypeTerminalCliTls.INSTANCE.Read(stream),
-            RedisDatabase: FfiConverterOptionalUInt32.INSTANCE.Read(stream)
+            RedisDatabase: FfiConverterOptionalUInt32.INSTANCE.Read(stream),
+            RelayPort: FfiConverterOptionalUInt16.INSTANCE.Read(stream)
         );
     }
 
@@ -49655,7 +49657,8 @@ class FfiConverterTypeTerminalCliTarget: FfiConverterRustBuffer<TerminalCliTarge
             + FfiConverterString.INSTANCE.AllocationSize(value.Database)
             + FfiConverterString.INSTANCE.AllocationSize(value.User)
             + FfiConverterTypeTerminalCliTls.INSTANCE.AllocationSize(value.Tls)
-            + FfiConverterOptionalUInt32.INSTANCE.AllocationSize(value.RedisDatabase);
+            + FfiConverterOptionalUInt32.INSTANCE.AllocationSize(value.RedisDatabase)
+            + FfiConverterOptionalUInt16.INSTANCE.AllocationSize(value.RelayPort);
     }
 
     public override void Write(TerminalCliTarget value, BigEndianStream stream) {
@@ -49666,6 +49669,7 @@ class FfiConverterTypeTerminalCliTarget: FfiConverterRustBuffer<TerminalCliTarge
             FfiConverterString.INSTANCE.Write(value.User, stream);
             FfiConverterTypeTerminalCliTls.INSTANCE.Write(value.Tls, stream);
             FfiConverterOptionalUInt32.INSTANCE.Write(value.RedisDatabase, stream);
+            FfiConverterOptionalUInt16.INSTANCE.Write(value.RelayPort, stream);
     }
 }
 
@@ -81336,10 +81340,10 @@ internal static class CoreMethods {
 
 
     /// <exception cref="CoreException"></exception>
-    public static void TerminalCliRoute(TerminalCliRoute @route) {
+    public static void TerminalCliRoute(TerminalCliRoute @route, bool @relayed) {
         
     _UniffiHelpers.RustCallWithError(FfiConverterTypeCoreError.INSTANCE, (ref UniffiRustCallStatus _status) =>
-    _UniFFILib.uniffi_tablepro_ffi_fn_func_terminal_cli_route(FfiConverterTypeTerminalCliRoute.INSTANCE.Lower(@route), ref _status)
+    _UniFFILib.uniffi_tablepro_ffi_fn_func_terminal_cli_route(FfiConverterTypeTerminalCliRoute.INSTANCE.Lower(@route), FfiConverterBoolean.INSTANCE.Lower(@relayed), ref _status)
 );
     }
 
