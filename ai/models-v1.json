@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-14T20:57:24Z",
+  "generated": "2026-12-15T20:11:37Z",
   "providers": {
     "anthropic": {
       "default": "claude-opus-5-5",
@@ -34,6 +34,7 @@
           "name": "Claude Fable 5.1",
           "output": 128000,
           "reasoning": {
+            "default": "high",
             "efforts": [
               "low",
               "medium",
