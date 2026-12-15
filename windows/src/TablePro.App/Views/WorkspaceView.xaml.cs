@@ -716,6 +716,9 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
             case { Kind: TabKind.NewTable }:
                 AddNewTable(tab.Schema, index);
                 break;
+            case { Kind: TabKind.Processes }:
+                AddProcesses(index);
+                break;
             case { Kind: TabKind.Terminal }:
                 // A terminal's program ended with the tab, so a reconnect does not start another.
                 break;
@@ -2003,7 +2006,8 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
     private bool Accepts(TabViewItem tab) =>
         HolderOf(tab) is { } source
         && _connection.IsSame(source._connection.Origin)
-        && !(source.Host is { IsPrimary: true } && source.TabCount == 1);
+        && !(source.Host is { IsPrimary: true } && source.TabCount == 1)
+        && !(tab.Content is ProcessesTabView && ProcessesItem is { } open && !ReferenceEquals(open, tab));
 
     private void OnExternalTornOutTabsDropped(TabView sender, TabViewExternalTornOutTabsDroppedEventArgs args)
     {

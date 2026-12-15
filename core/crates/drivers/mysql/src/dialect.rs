@@ -1,4 +1,5 @@
 use tablepro_core::ServerInfo;
+use tablepro_core::admin::ActivityDialect;
 use tablepro_core::column::{
     BoolStorage, ColumnInfo, ColumnKind, ColumnType, FloatWidth, IntegerKind, IntegerWidth, SqlExpression,
     TemporalZone, TextLength,
@@ -231,6 +232,10 @@ impl SqlDialect for MySqlDialect {
     }
 
     fn ddl(&self) -> Option<&dyn DdlDialect> {
+        Some(self)
+    }
+
+    fn activity(&self) -> Option<&dyn ActivityDialect> {
         Some(self)
     }
 

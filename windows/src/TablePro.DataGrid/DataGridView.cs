@@ -570,6 +570,40 @@ public sealed partial class DataGridView : UserControl, IGridWindow
         RaiseStatusChanges();
     }
 
+    // For a list read on a timer: the view, sort and selection stay, the selection on row where the host names one.
+    public void ReplaceData(IGridData data, int? row)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        var (x, y, sort, kind) = (_viewX, _viewY, _sort, _selection.Kind);
+        var (anchorRow, anchorColumn) = (row ?? _selection.AnchorRow, _selection.AnchorColumn);
+        var (focusRow, focusColumn) = (row ?? _selection.FocusRow, _selection.FocusColumn);
+        SetData(data);
+        // Not through Sort, which says the order out loud on every read.
+        _sort = sort;
+        RebindHeaders();
+        // Everything, kept as such, would take in the rows that are new beside the one named.
+        if (kind == SelectionKind.Rows || (kind == SelectionKind.All && row is not null))
+        {
+            _selection.SelectRows(anchorRow, extend: false, anchorColumn);
+            _selection.SelectRows(focusRow, extend: true, focusColumn);
+        }
+        else
+        {
+            _selection.Select(anchorRow, anchorColumn, extend: false);
+            _selection.Select(focusRow, focusColumn, extend: true);
+            if (kind == SelectionKind.All)
+            {
+                _selection.SelectAll();
+            }
+        }
+        _selection.Clamp(RowCount, ColumnCount);
+        // ScrollTo clamps to the ScrollViewer's extent, which takes the new height in a layout pass.
+        _scroller.UpdateLayout();
+        ScrollTo(x, y);
+        UpdateSelectionBoxes();
+        UpdateFocusBox();
+    }
+
     // The data's RowCount grew, as rows of a running query arrived.
     public void RowsChanged()
     {

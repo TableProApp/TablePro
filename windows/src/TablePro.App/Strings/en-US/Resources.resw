@@ -4906,6 +4906,177 @@ New fingerprint: {2}</value>
   <data name="MaintenanceCheckMode" xml:space="preserve">
     <value>Check mode</value>
   </data>
+  <data name="ProcessesTitle" xml:space="preserve">
+    <value>Server processes</value>
+  </data>
+  <data name="ProcessesCommands.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Server process commands</value>
+  </data>
+  <data name="ProcessesCancelButton.Label" xml:space="preserve">
+    <value>Cancel query</value>
+  </data>
+  <data name="ProcessesCancelButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Stop the selected session's statement and leave the session open</value>
+  </data>
+  <data name="ProcessesTerminateButton.Label" xml:space="preserve">
+    <value>Terminate session</value>
+  </data>
+  <data name="ProcessesTerminateButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>End the selected session</value>
+  </data>
+  <data name="ProcessesRefreshButton.Label" xml:space="preserve">
+    <value>Refresh</value>
+  </data>
+  <data name="ProcessesRefreshButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Read the sessions again</value>
+  </data>
+  <data name="ProcessesIntervalButton.Label" xml:space="preserve">
+    <value>Auto refresh</value>
+  </data>
+  <data name="ProcessesIntervalButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>How often the sessions are read again while this tab shows</value>
+  </data>
+  <data name="ProcessesIntervalOff" xml:space="preserve">
+    <value>Off</value>
+  </data>
+  <data name="ProcessesInterval_one" xml:space="preserve">
+    <value>Every {0:N0} second</value>
+    <comment>{0} is the number of seconds between two reads.</comment>
+  </data>
+  <data name="ProcessesInterval_other" xml:space="preserve">
+    <value>Every {0:N0} seconds</value>
+    <comment>{0} is the number of seconds between two reads.</comment>
+  </data>
+  <data name="ProcessesGrid.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Sessions</value>
+  </data>
+  <data name="ProcessesLoadingRing.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Reading the sessions</value>
+  </data>
+  <data name="ProcessesQueryText.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>The selected session's statement</value>
+  </data>
+  <data name="ProcessesQueryText.PlaceholderText" xml:space="preserve">
+    <value>Select a session to see its statement</value>
+  </data>
+  <data name="ProcessesEmptyTitle.Text" xml:space="preserve">
+    <value>No other sessions</value>
+  </data>
+  <data name="ProcessesEmptyText.Text" xml:space="preserve">
+    <value>The server lists only the sessions this login is allowed to see.</value>
+  </data>
+  <data name="ProcessesStatusReading" xml:space="preserve">
+    <value>Reading the sessions...</value>
+  </data>
+  <data name="ProcessesStatusCount_one" xml:space="preserve">
+    <value>{0:N0} session</value>
+    <comment>{0} is the number of sessions listed.</comment>
+  </data>
+  <data name="ProcessesStatusCount_other" xml:space="preserve">
+    <value>{0:N0} sessions</value>
+    <comment>{0} is the number of sessions listed.</comment>
+  </data>
+  <data name="ProcessesStatusReadOnly" xml:space="preserve">
+    <value>This connection is read only, so it can't change them.</value>
+    <comment>Follows the number of sessions listed.</comment>
+  </data>
+  <data name="ProcessesStatusFailed" xml:space="preserve">
+    <value>Could not read the sessions</value>
+  </data>
+  <data name="ProcessesStatusStopped" xml:space="preserve">
+    <value>Stopped</value>
+  </data>
+  <data name="ProcessesReadFailed" xml:space="preserve">
+    <value>Could not read the sessions</value>
+  </data>
+  <data name="ProcessesColumnId" xml:space="preserve">
+    <value>ID</value>
+  </data>
+  <data name="ProcessesColumnUser" xml:space="preserve">
+    <value>User</value>
+  </data>
+  <data name="ProcessesColumnDatabase" xml:space="preserve">
+    <value>Database</value>
+  </data>
+  <data name="ProcessesColumnClient" xml:space="preserve">
+    <value>Client</value>
+  </data>
+  <data name="ProcessesColumnApplication" xml:space="preserve">
+    <value>Application</value>
+  </data>
+  <data name="ProcessesColumnCommand" xml:space="preserve">
+    <value>Command</value>
+  </data>
+  <data name="ProcessesColumnState" xml:space="preserve">
+    <value>State</value>
+  </data>
+  <data name="ProcessesColumnOpenTransactions" xml:space="preserve">
+    <value>Open transactions</value>
+  </data>
+  <data name="ProcessesColumnSeconds" xml:space="preserve">
+    <value>Duration</value>
+    <comment>How long the session has been in its state, as 1:02:03.</comment>
+  </data>
+  <data name="ProcessesColumnQuery" xml:space="preserve">
+    <value>Query</value>
+  </data>
+  <data name="ProcessesCancelAction" xml:space="preserve">
+    <value>Cancel query</value>
+  </data>
+  <data name="ProcessesTerminateAction" xml:space="preserve">
+    <value>Terminate session</value>
+  </data>
+  <data name="ProcessesCancelTitle" xml:space="preserve">
+    <value>Cancel the query of session {0}?</value>
+    <comment>{0} is the session's ID.</comment>
+  </data>
+  <data name="ProcessesCancelKeep" xml:space="preserve">
+    <value>Keep running</value>
+    <comment>Closes the question without cancelling the query.</comment>
+  </data>
+  <data name="ProcessesTerminateTitle" xml:space="preserve">
+    <value>Terminate session {0}?</value>
+    <comment>{0} is the session's ID.</comment>
+  </data>
+  <data name="ProcessesTerminateMessage" xml:space="preserve">
+    <value>Its connection closes and the server rolls back its open transaction.</value>
+  </data>
+  <data name="ProcessesCancelDone" xml:space="preserve">
+    <value>Cancelled the query of session {0}</value>
+    <comment>{0} is the session's ID.</comment>
+  </data>
+  <data name="ProcessesTerminateDone" xml:space="preserve">
+    <value>Terminated session {0}</value>
+    <comment>{0} is the session's ID.</comment>
+  </data>
+  <data name="ProcessesEnding" xml:space="preserve">
+    <value>The server is ending session {0}</value>
+    <comment>{0} is the session's ID.</comment>
+  </data>
+  <data name="ProcessesEndingMessage" xml:space="preserve">
+    <value>It leaves the list once its open transaction is rolled back.</value>
+  </data>
+  <data name="ProcessesCancelFailed" xml:space="preserve">
+    <value>Could not cancel the query of session {0}</value>
+    <comment>{0} is the session's ID.</comment>
+  </data>
+  <data name="ProcessesTerminateFailed" xml:space="preserve">
+    <value>Could not terminate session {0}</value>
+    <comment>{0} is the session's ID.</comment>
+  </data>
+  <data name="ProcessesCancelChanged" xml:space="preserve">
+    <value>It ended or moved on to another statement after it was listed.</value>
+  </data>
+  <data name="ProcessesTerminateChanged" xml:space="preserve">
+    <value>It ended after it was listed.</value>
+  </data>
+  <data name="ProcessesUnknown" xml:space="preserve">
+    <value>The server did not answer about session {0}</value>
+    <comment>{0} is the session's ID.</comment>
+  </data>
+  <data name="ProcessesUnknownMessage" xml:space="preserve">
+    <value>Refresh the list to see whether it ran.</value>
+  </data>
   <data name="DropViewTitle" xml:space="preserve">
     <value>Drop view '{0}'</value>
   </data>
@@ -5210,6 +5381,24 @@ New fingerprint: {2}</value>
     <value>The connection would run other statements than the ones shown. Try again.</value>
   </data>
   <data name="Error_catalog_safe_mode_changed" xml:space="preserve">
+    <value>The connection's Safe Mode changed. Try again to see what it asks.</value>
+  </data>
+  <data name="Error_admin_unsupported" xml:space="preserve">
+    <value>This database engine can't do that.</value>
+  </data>
+  <data name="Error_admin_unreadable" xml:space="preserve">
+    <value>The server's process list couldn't be read.</value>
+  </data>
+  <data name="Error_admin_not_confirmed" xml:space="preserve">
+    <value>This action asks first. Try again to answer it.</value>
+  </data>
+  <data name="Error_admin_already_run" xml:space="preserve">
+    <value>This action already ran.</value>
+  </data>
+  <data name="Error_admin_not_as_planned" xml:space="preserve">
+    <value>The connection would run another statement than the one shown. Try again.</value>
+  </data>
+  <data name="Error_admin_safe_mode_changed" xml:space="preserve">
     <value>The connection's Safe Mode changed. Try again to see what it asks.</value>
   </data>
   <data name="ExportRunningRows_one" xml:space="preserve">
@@ -10643,6 +10832,9 @@ New fingerprint: {2}</value>
   </data>
   <data name="MenuImportSqlFile.Text" xml:space="preserve">
     <value>Import SQL file...</value>
+  </data>
+  <data name="MenuProcesses.Text" xml:space="preserve">
+    <value>Server processes</value>
   </data>
   <data name="ObjectMenuExportDatabase" xml:space="preserve">
     <value>Export database...</value>

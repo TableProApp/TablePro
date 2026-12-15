@@ -130,14 +130,19 @@ struct PostgreSQLDashboardProviderTests {
         #expect(!catalog.activeQueryCountQuery.contains("state ="))
     }
 
-    @Test("The current catalog filters client backends and active sessions")
+    // A role without pg_read_all_stats reads another role's session with a null backend_type and its usename.
+    @Test("The current catalog keeps client backends and the sessions whose details the server hides")
     func currentCatalogFilters() {
         let catalog = PostgreSQLActivityCatalog.current
+        let isClient = "(backend_type OPERATOR(pg_catalog.=) 'client backend' "
+            + "OR (backend_type IS NULL AND usename IS NOT NULL AND datname IS NOT NULL))"
         #expect(catalog.connectionCountQuery == """
             SELECT pg_catalog.count(*) FROM pg_catalog.pg_stat_activity \
-            WHERE backend_type OPERATOR(pg_catalog.=) 'client backend'
+            WHERE \(isClient)
             """)
-        #expect(catalog.sessionsQuery.contains("AND backend_type OPERATOR(pg_catalog.=) 'client backend'"))
+        #expect(catalog.sessionsQuery.contains("AND \(isClient)"))
+        #expect(catalog.activityQuery.contains("CASE WHEN \(isClient) THEN 1 ELSE 0 END AS is_client"))
+        #expect(catalog.activityQuery.contains("WHERE \(isClient) OR state OPERATOR(pg_catalog.=) 'active'"))
         #expect(catalog.slowQueriesQuery.contains("WHERE state OPERATOR(pg_catalog.=) 'active'"))
     }
 
@@ -169,6 +174,27 @@ struct PostgreSQLDashboardProviderTests {
             #expect(!sql.contains("SELECT count(") && !sql.contains("(now()"), "\(sql)")
         }
         #expect(provider.killSessionSQL(processId: "42") == "SELECT pg_catalog.pg_terminate_backend(42)")
+    }
+
+    @Test("A false answer means the session had ended, whichever way the server spells it")
+    func falseAnswerReachedNoSession() {
+        let provider = PostgreSQLDashboardProvider(activityCatalog: .current, metricSet: .full)
+        func reply(_ text: String) -> QueryResult {
+            QueryResult(
+                columns: ["pg_terminate_backend"],
+                columnTypes: [],
+                rows: [[.text(text)]],
+                rowsAffected: 0,
+                executionTime: 0,
+                error: nil
+            )
+        }
+        for answer in ["f", "false", "0"] {
+            #expect(!provider.reachedSession(reply(answer)), "\(answer)")
+        }
+        for answer in ["t", "true", "1"] {
+            #expect(provider.reachedSession(reply(answer)), "\(answer)")
+        }
     }
 
     @Test("CockroachDB is asked only for the metrics it has")

@@ -8,6 +8,7 @@
 //! connection whose response may be half read is discarded rather than
 //! reused.
 
+mod activity;
 mod cancel;
 mod capabilities;
 mod catalog;
