@@ -62,7 +62,6 @@ async fn replace_replaces_existing_database_atomically() {
 
     let tables = query(created.as_ref(), "SELECT count(*) FROM sqlite_schema").await;
     assert_eq!(tables.rows[0][0], Value::Int(0), "the old tables survived the replace");
-    // The permission bits the replacement keeps are Unix's own.
     #[cfg(unix)]
     {
         let mode = std::fs::metadata(&file.path).unwrap().permissions().mode() & 0o777;
@@ -125,8 +124,7 @@ async fn reconnect_new_database_with_for_reopen_keeps_tables() {
     reopened.close().await.unwrap();
 }
 
-/// A file name Windows cannot spell (`?` is in its reserved set) opens
-/// as the literal path only on Unix.
+// Windows reserves `?`, so the name with one is Unix's alone.
 #[cfg(unix)]
 #[tokio::test]
 async fn path_with_question_mark_and_percent41_opens_literal_file() {
@@ -145,6 +143,29 @@ async fn path_with_question_mark_and_percent41_opens_literal_file() {
         .map(|entry| entry.unwrap().file_name())
         .collect();
     assert_eq!(names, [std::ffi::OsString::from("odd?mode=memory&x=%41.sqlite3")]);
+    assert!(
+        std::fs::metadata(&path).unwrap().len() > 0,
+        "the table did not reach the named file"
+    );
+}
+
+#[tokio::test]
+async fn path_with_uri_characters_and_percent41_opens_literal_file() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("odd%41mode=memory&x.sqlite3");
+    create_database(&path).await.unwrap();
+
+    let opened = connect(FileEndpoint::open_existing(path.clone()).unwrap(), writable())
+        .await
+        .unwrap();
+    apply(opened.as_ref(), &["CREATE TABLE on_disk (a)"]).await.unwrap();
+    opened.close().await.unwrap();
+
+    let names: Vec<_> = std::fs::read_dir(directory.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert_eq!(names, [std::ffi::OsString::from("odd%41mode=memory&x.sqlite3")]);
     assert!(
         std::fs::metadata(&path).unwrap().len() > 0,
         "the table did not reach the named file"
@@ -292,8 +313,7 @@ async fn replace_refuses_a_file_this_process_holds() {
 }
 
 /// Opening a FIFO read-only would wait for a writer, with every other
-/// open in the process waiting behind it. A FIFO is a Unix thing, and
-/// `mkfifo` makes one only there.
+/// open in the process waiting behind it.
 #[cfg(unix)]
 #[tokio::test]
 async fn a_fifo_is_no_database() {

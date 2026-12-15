@@ -1236,6 +1236,9 @@
   <data name="Error_driver_not_a_database" xml:space="preserve">
     <value>This file isn't a database TablePro can open.</value>
   </data>
+  <data name="Error_driver_busy" xml:space="preserve">
+    <value>The database is busy: another connection holds the file, or the server has no room for another connection.</value>
+  </data>
   <data name="Error_driver_database_not_found" xml:space="preserve">
     <value>This database doesn't exist on the server:</value>
   </data>
