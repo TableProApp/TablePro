@@ -294,6 +294,17 @@ struct TerminalSessionsTests {
         #expect(!session.relayed)
     }
 
+    @Test("Events that arrived during the launch drain once the owner has registered the session, not while it is made")
+    func firstDrainWaitsForTheOwner() async throws {
+        final class Drains { var count = 0 }
+        let wake = TerminalWake()
+        wake.eventsPending()
+        let drains = Drains()
+        wake.attach { drains.count += 1 }
+        #expect(drains.count == 0)
+        try await waitUntil { drains.count == 1 }
+    }
+
     @Test("A program's notification carries the tab's title, and leaves Notification Center once the tab has the keyboard")
     func notificationCarriesTheTabTitle() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("tp-notify-\(UUID().uuidString)")
@@ -383,7 +394,7 @@ extension GlobalStateSuites {
             }
             #expect(session.hasPromptMarks)
 
-            session.handle(.exited(code: 0, signal: nil))
+            session.handle(.exited(exitCode: 0, exitSignal: nil))
             #expect(core.hasPromptMarks())
             #expect(!session.hasPromptMarks)
         }

@@ -307,7 +307,7 @@ impl Terminal {
         }
     }
 
-    fn format(&mut self, selection: Option<&GhosttySelection>, unwrap: bool) -> String {
+    pub(super) fn format(&mut self, selection: Option<&GhosttySelection>, unwrap: bool) -> String {
         let Some(out) = self.format_bytes(
             GHOSTTY_FORMATTER_FORMAT_PLAIN,
             GHOSTTY_FORMATTER_EXTRAS_DEFAULT,

@@ -100,7 +100,9 @@ enum TerminalKeyRouting {
         let relevant: NSEvent.ModifierFlags = [.command, .control, .option, .shift]
         let pressed = event.modifierFlags.intersection(relevant)
         let command = !pressed.intersection([.command, .control]).isEmpty
-        let unshifted = (KeyboardLayout.current.character(for: event.keyCode, command: command)
+        // The layout translates an arrow or a function key to a control character; the menu stores AppKit's own.
+        let functionKey = event.charactersIgnoringModifiers?.first.flatMap { $0.isFunctionKey ? $0 : nil }
+        let unshifted = (functionKey ?? KeyboardLayout.current.character(for: event.keyCode, command: command)
             ?? event.charactersIgnoringModifiers?.first).map { String($0).lowercased() }
         let shifted = event.charactersIgnoringModifiers?.lowercased()
         var found: [NSMenuItem] = []
@@ -123,5 +125,13 @@ enum TerminalKeyRouting {
             }
         }
         return found
+    }
+}
+
+private extension Character {
+    // NSUpArrowFunctionKey through NSModeSwitchFunctionKey, in the range AppKit reserves for them.
+    var isFunctionKey: Bool {
+        guard let scalar = unicodeScalars.first, unicodeScalars.count == 1 else { return false }
+        return (0xF700...0xF8FF).contains(scalar.value)
     }
 }

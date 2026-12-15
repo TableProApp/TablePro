@@ -272,11 +272,14 @@ fn a_running_command_that_pushed_its_prompt_out_of_the_scrollback_still_selects(
     for line in 1..=12_000 {
         terminal.write(format!("{line}\r\n").as_bytes());
     }
-    terminal.write(b"last");
-
     assert!(terminal.select_last_output().expect("select"));
     let text = terminal.selection_text().expect("a selection");
-    assert!(text.ends_with("\n11999\n12000\nlast"), "{}", &text[text.len() - 40..]);
+    assert!(text.ends_with("\n11999\n12000"), "{}", &text[text.len() - 40..]);
+
+    terminal.write(b"progress 90%\r");
+    assert!(terminal.select_last_output().expect("select"));
+    let text = terminal.selection_text().expect("a selection");
+    assert!(text.ends_with("\n12000\nprogress 90%"), "{}", &text[text.len() - 40..]);
     assert!(text.lines().all(|line| !line.contains("seq")));
     assert!(text.lines().count() > 9_000);
 }

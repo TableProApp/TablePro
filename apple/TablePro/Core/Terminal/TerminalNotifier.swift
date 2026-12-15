@@ -134,7 +134,7 @@ final class TerminalNotifier {
         defer { delivery = nil }
         // The first notification asks for permission, and the prompt can stay up for minutes, so each tab is read again
         // before its request goes.
-        guard pending.keys.contains(where: isWanted), await authorization.ensureAuthorized() else {
+        guard await authorization.ensureAuthorized(while: { pending.keys.contains(where: isWanted) }) else {
             pending.removeAll()
             return
         }

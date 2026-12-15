@@ -82,18 +82,21 @@ impl Terminal {
 
     // A running command that printed more than the scrollback holds has pushed its own prompt out, and the library
     // names no output with no prompt left. Every row kept is then that command's.
-    fn output_past_its_prompt(&self) -> Option<GhosttySelection> {
-        let cursor = self.cursor_on_screen()?;
-        if (0..=cursor.y).any(|row| self.row_mark(row) != Some(GHOSTTY_ROW_SEMANTIC_NONE)) {
+    fn output_past_its_prompt(&mut self) -> Option<GhosttySelection> {
+        let cursor = self.cursor_on_screen()?.y;
+        if (0..=cursor).any(|row| self.row_mark(row) != Some(GHOSTTY_ROW_SEMANTIC_NONE)) {
             return None;
         }
-        let last = match cursor.x {
-            0 => cursor.y.checked_sub(1)?,
-            _ => cursor.y,
-        };
+        // A carriage return leaves the cursor at the start of a row that still shows text, so the row is read.
+        let cursor_row = self.rows(cursor, cursor)?;
+        let blank = self.format(Some(&cursor_row), true).trim().is_empty();
+        self.rows(0, if blank { cursor.checked_sub(1)? } else { cursor })
+    }
+
+    fn rows(&self, first: u32, last: u32) -> Option<GhosttySelection> {
         let (cols, _) = self.size();
         Some(GhosttySelection {
-            start: self.screen_ref(GhosttyPointCoordinate { x: 0, y: 0 })?,
+            start: self.screen_ref(GhosttyPointCoordinate { x: 0, y: first })?,
             end: self.screen_ref(GhosttyPointCoordinate {
                 x: cols.saturating_sub(1),
                 y: last,

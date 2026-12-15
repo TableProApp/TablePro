@@ -34,10 +34,12 @@ final class TerminalWake: TerminalListener, @unchecked Sendable {
         }
     }
 
+    // The first drain waits for the next turn, when the owner has put the session in its tab: a notification raised
+    // during the launch finds no tab before that.
     @MainActor
     func attach(_ drain: @escaping @MainActor () -> Void) {
         state.withLock { $0.drain = drain }
-        drain()
+        eventsPending()
     }
 
     @MainActor

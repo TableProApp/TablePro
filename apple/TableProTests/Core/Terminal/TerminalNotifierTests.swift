@@ -15,10 +15,12 @@ struct TerminalNotifierTests {
         var broughtForward = 0
     }
 
-    private func notifier(window: Window, enabled: Bool = true) -> TerminalNotifier {
+    private func notifier(
+        window: Window, enabled: Bool = true, authorization: NotificationAuthorization? = nil
+    ) -> TerminalNotifier {
         TerminalNotifier(
             presenter: presenter,
-            authorization: NotificationAuthorization(presenter: presenter),
+            authorization: authorization ?? NotificationAuthorization(presenter: presenter),
             categories: NotificationCategoryRegistry(presenter: presenter),
             router: NotificationRouter(),
             settings: { NotificationSettings(isEnabled: enabled) },
@@ -108,6 +110,25 @@ struct TerminalNotifierTests {
         #expect(presenter.permissionRequests == 1)
         #expect(Set(presenter.posted.map(\.content.body)) == ["second", "other"])
         #expect(presenter.posted.count == 2)
+    }
+
+    @Test("A notification raised while another feature's permission prompt is up waits for its answer")
+    func anotherFeaturesPromptIsShared() async throws {
+        presenter.status = .notDetermined
+        presenter.holdsPermissionPrompt = true
+        let authorization = NotificationAuthorization(presenter: presenter)
+        let asking = Task { await authorization.ensureAuthorized() }
+        try await waitUntil { presenter.permissionRequests == 1 }
+
+        let notifier = notifier(window: Window(), authorization: authorization)
+        let sending = notifier.notify(tabId: tab, tabTitle: "zsh", title: "", body: "done")
+        try await waitUntil { presenter.statusReads == 2 }
+        presenter.answerPermission()
+        await sending?.value
+
+        #expect(await asking.value)
+        #expect(presenter.permissionRequests == 1)
+        #expect(presenter.posted.map(\.content.body) == ["done"])
     }
 
     @Test("A module turned off before its notification is sent never asks for permission")
