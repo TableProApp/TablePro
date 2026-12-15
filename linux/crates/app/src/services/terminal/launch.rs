@@ -11,7 +11,7 @@ use tablepro_session::{ConnectRequest, RequestTarget, Session};
 use tablepro_terminal::{
     CliEngine, CliGate, CliLaunch, CliOpen, CliPrepareError, CliRefusal, CliRoute, CliTarget, CredentialError,
     CredentialRoot, LaunchRefused, SessionCommand, SessionConfig, SessionDir, SessionError, TermSize, check_cli,
-    cli_route, plan_cli, prepare, refused_by_every_client,
+    cli_route, plan_cli, prepare, refused_by_every_client, same_client,
 };
 
 use super::flatpak_tool::{self, ToolLookup};
@@ -217,14 +217,18 @@ pub(crate) fn precheck(session: &Session, client: Option<&str>) -> Result<Preche
     let names = match client {
         None if offered.is_empty() => return Err(first_refusal(&target)),
         None => offered,
-        Some(name) => match offered.iter().find(|offered| **offered == name) {
-            Some(found) => vec![*found],
-            None => {
+        Some(name) => {
+            let named: Vec<_> = offered
+                .into_iter()
+                .filter(|offered| same_client(offered, name))
+                .collect();
+            if named.is_empty() {
                 return Err(check_cli(&target, flavour_of(name))
                     .err()
                     .map_or(OpenRefusal::NoClient, OpenRefusal::Check));
             }
-        },
+            named
+        }
     };
     Ok(Prechecked {
         engine,
@@ -659,6 +663,17 @@ mod tests {
             matches!(refused, Some(OpenRefusal::Check(CliRefusal::TlsModeUnsupported { .. }))),
             "{refused:?}"
         );
+    }
+
+    #[test]
+    fn an_open_that_names_clickhouse_client_finds_the_single_clickhouse_binary_too() {
+        let request =
+            tablepro_session::fakes::FakeConnector::network_request("ch.example.com", 8123).expect("a request");
+        let (fake, _runtime) = session("clickhouse", Some(request), tablepro_core::SafeModeLevel::Silent);
+
+        let checked = precheck(&fake.session, Some("clickhouse-client")).expect("an offer");
+
+        assert_eq!(checked.names, ["clickhouse-client", "clickhouse"]);
     }
 
     #[test]

@@ -389,6 +389,10 @@ fn launch_cli(
     if abandoned.is_cancelled() {
         return Err(CoreError::Cancelled);
     }
+    // While the target still names the connection's own CA file, which the bundle below takes the place of.
+    if let Some(refused) = refused_by_every_client(&target) {
+        return Err(refusal(&refused));
+    }
     let credential_root = PathBuf::from(credential_root);
     let roots = trusted_roots(&target.tls, &credential_root, || read_roots(&session));
     if abandoned.is_cancelled() {
@@ -396,15 +400,15 @@ fn launch_cli(
     }
     let roots = roots?;
     // The bundle holds the CA file too, so the client reads it in place of the file alone.
-    if let Some(roots) = &roots {
-        target.tls.ca_file = Some(roots.path.clone());
+    if roots.is_some() {
+        target.tls.ca_file = None;
     }
     let prepared = prepare(&CliOpen {
         target: &target,
         route,
         secret: secret.as_ref().map(ExposeSecret::expose_secret),
         tool: Path::new(&tool_path),
-        roots_file: None,
+        roots_file: roots.as_ref().map(|roots| roots.path.as_path()),
         credential_root: &credential_root,
     });
     // A cancel during the --version probe outranks what the probe then found.
@@ -534,8 +538,8 @@ fn trusted_roots(
 
 // The platform's store and the connection's CA file as ca_bundle_pem exports them: what the MySQL, MongoDB and SQL
 // Server drivers read, and on Linux what the platform verifier PostgreSQL, Redis and ClickHouse connect with reads too
-// (ARCHITECTURE.md, TLS). The Mozilla roots
-// sqlx adds for MySQL ship only as trust anchors, with no certificate to write, so the client trusts less, never more.
+// (ARCHITECTURE.md, TLS). The Mozilla roots sqlx adds for MySQL ship only as trust anchors, with no certificate to
+// write, so the client trusts less, never more.
 fn core_roots(
     engine: CliEngine,
     tls: Option<&TlsConfig>,
@@ -1739,6 +1743,60 @@ mod tests {
         assert!(matches!(read, Err(CoreError::Cancelled)), "{:?}", code(read));
         assert!(matches!(failed, Err(CoreError::Cancelled)), "{:?}", code(failed));
         assert!(!probed.exists());
+    }
+
+    // The stand-in sqlcmd answers `-?` as the Go build does and then sleeps.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn sqlcmd_takes_the_system_s_roots_everywhere_and_a_ca_file_of_the_connection_s_only_on_linux() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let folder = tempfile::tempdir().unwrap();
+        let tool = folder.path().join("sqlcmd");
+        std::fs::write(
+            &tool,
+            "#!/bin/sh\n[ \"$1\" = '-?' ] && echo 'Version: v1.11.0' && exit 0\nsleep 0.2\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let root = folder.path().join("credentials");
+        let session = database(false);
+        let launch = |ca_file: Option<PathBuf>| {
+            let job = CliJob {
+                session: Arc::clone(&session),
+                open: super::super::sample_open(tool.to_str().unwrap(), root.to_str().unwrap(), true),
+                target: CliTarget {
+                    engine: CliEngine::SqlServer,
+                    host: "db.example".into(),
+                    port: 1433,
+                    database: "shop".into(),
+                    user: "app".into(),
+                    tls: CliTls {
+                        mode: TlsMode::VerifyFull,
+                        ca_file,
+                        ..CliTls::disabled()
+                    },
+                    redis_database: None,
+                    relay_port: None,
+                    mongo: CliMongo::default(),
+                    oracle: CliOracle::default(),
+                },
+                route: CliRoute::Direct,
+                secret: None,
+                abandoned: CancellationToken::new(),
+            };
+            let listener = Box::new(Calls(Box::new(|| {})));
+            launch_cli(job, listener, crate::runtime::tasks().unwrap(), |_| {
+                Ok(b"tp-roots".to_vec())
+            })
+        };
+
+        let system = launch(None);
+        let own = launch(Some(folder.path().join("ca.pem")));
+
+        assert_eq!(code(system), None);
+        let refused = (!cfg!(target_os = "linux")).then_some("cli.ca_file_unsupported");
+        assert_eq!(code(own).as_deref(), refused);
     }
 
     #[cfg(unix)]

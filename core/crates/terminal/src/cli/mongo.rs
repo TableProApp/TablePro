@@ -1,6 +1,7 @@
 // mongosh 2.14 reads no password from its environment or a file of its own, so the login goes into a script in the
 // credential folder that `--shell` runs before the prompt: `connect(uri, user, password)` keeps the password out of the
-// URI, the log and the history. Its TLS options go in the URI; it has no option naming the server's certificate.
+// URI, the log and the history. With none, the script has mongosh ask, as the other clients do, since no MongoDB user
+// has an empty one. Its TLS options go in the URI; it has no option naming the server's certificate.
 
 use std::fmt::Write as _;
 use std::fs::File;
@@ -297,12 +298,14 @@ fn script(uri: &str, user: &str, secret: Option<&str>, database: Option<&str>) -
     let mut text = Zeroizing::new(String::with_capacity(room));
     text.push_str("db = connect(");
     text.push_str(&js_string(uri));
-    // A named user without a password logs in with an empty one, as the driver does.
     if !user.is_empty() {
         text.push_str(", ");
         text.push_str(&js_string(user));
         text.push_str(", ");
-        js_string_into(&mut text, secret.unwrap_or_default());
+        match secret {
+            Some(secret) => js_string_into(&mut text, secret),
+            None => text.push_str("passwordPrompt()"),
+        }
     }
     text.push(')');
     if let Some(database) = database {

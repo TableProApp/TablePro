@@ -24,7 +24,7 @@ mod probe;
 mod redis;
 mod sqlserver;
 
-pub use clients::{flavour_named, offered_clients, refused_by_every_client};
+pub use clients::{flavour_named, offered_clients, refused_by_every_client, same_client};
 pub use prepare::{CliLaunch, CliOpen, CliPrepareError, CliSource, prepare, target_from_request};
 pub use probe::{classify_flavour, detect_flavour, version_argument};
 

@@ -64,10 +64,12 @@ fn mongosh_checks_the_user_where_the_driver_does() {
 }
 
 #[test]
-fn mongosh_without_a_password_logs_the_named_user_in_with_an_empty_one() {
-    let script = mongo_script(&target(CliEngine::MongoDb, TlsMode::Disable), None, None);
+fn mongosh_without_a_password_asks_for_the_named_user_s() {
+    for none in [None, Some("")] {
+        let script = mongo_script(&target(CliEngine::MongoDb, TlsMode::Disable), none, None);
 
-    assert!(script.ends_with(", \"app\", \"\");\n"), "{script}");
+        assert!(script.ends_with(", \"app\", passwordPrompt());\n"), "{script}");
+    }
 }
 
 #[test]
@@ -80,7 +82,7 @@ fn mongosh_resolves_a_seed_list_and_takes_its_authentication_database() {
     assert_eq!(
         script,
         "db = connect(\"mongodb+srv://db.example.com/?tls=true&tlsAllowInvalidCertificates=true\", \"app\", \
-         \"\").getSiblingDB(\"sales\");\n"
+         passwordPrompt()).getSiblingDB(\"sales\");\n"
     );
     seeded.mongo.auth_database = Some("users".into());
     let script = mongo_script(&seeded, None, None);
@@ -88,7 +90,7 @@ fn mongosh_resolves_a_seed_list_and_takes_its_authentication_database() {
         script.contains("mongodb+srv://db.example.com/sales?authSource=users&"),
         "{script}"
     );
-    assert!(script.ends_with("\");\n"), "{script}");
+    assert!(script.ends_with("passwordPrompt());\n"), "{script}");
     seeded.mongo.auth_database = None;
     seeded.user = String::new();
     assert!(mongo_script(&seeded, None, None).contains("mongodb+srv://db.example.com/sales?tls=true&"));
@@ -582,6 +584,10 @@ fn the_single_clickhouse_binary_runs_its_client() {
     let plan = plan_cli(&clickhouse(TlsMode::Disable), None, &single, None, &session_dir()).unwrap();
 
     assert_eq!(args(&plan)[0], "client");
+    assert!(same_client("clickhouse-client", "clickhouse"));
+    assert!(same_client("psql", "psql"));
+    assert!(!same_client("mysql", "mariadb"));
+    assert!(!same_client("clickhouse", "psql"));
 }
 
 fn sqlserver(mode: TlsMode) -> CliTarget {

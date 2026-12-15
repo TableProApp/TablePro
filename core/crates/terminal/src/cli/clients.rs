@@ -65,6 +65,12 @@ pub fn refused_by_every_client(target: &CliTarget) -> Option<CliRefusal> {
     first
 }
 
+// Whether two names start one client, so an open that names it finds either.
+pub fn same_client(name: &str, other: &str) -> bool {
+    const CLICKHOUSE: [&str; 2] = ["clickhouse-client", "clickhouse"];
+    name == other || (CLICKHOUSE.contains(&name) && CLICKHOUSE.contains(&other))
+}
+
 // The flavour a client's name is checked as before its `--version` is read.
 pub fn flavour_named(name: &str) -> CliFlavour {
     [
