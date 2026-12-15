@@ -572,6 +572,7 @@ fn target(engine: TerminalCliEngine, host: &str, database: &str) -> TerminalCliT
             server_name: Some(String::new()),
         },
         redis_database: None,
+        relay_port: None,
     }
 }
 
@@ -617,6 +618,38 @@ async fn a_connection_s_client_opens_through_the_export_and_its_credential_folde
             .contains("tp-cli-ok")
     );
     assert_eq!(std::fs::read_dir(&credentials).unwrap().count(), 0);
+}
+
+// cat stands in for psql: it reads no option psql takes and exits, so the open itself is what the test checks.
+#[tokio::test]
+async fn a_tunnelled_client_opens_through_the_export_only_with_the_apps_relay() {
+    let folder = tempfile::tempdir().unwrap();
+    let credentials = folder.path().join("credentials");
+    let root = credentials.to_str().unwrap();
+    let relayed = TerminalCliTarget {
+        relay_port: Some(61_000),
+        ..target(TerminalCliEngine::Postgres, "db.test", "app")
+    };
+
+    let refused = open_terminal(
+        sample_request(cli(relayed.clone(), TerminalCliRoute::RemoteFile, "/bin/cat", root)),
+        listener().0,
+    )
+    .await;
+    let (listener, wakes) = listener();
+    let session = open_terminal(
+        sample_request(cli(relayed, TerminalCliRoute::SshTunnel, "/bin/cat", root)),
+        listener,
+    )
+    .await
+    .unwrap();
+    let (events, _) = until_exit(&session, &wakes);
+
+    assert_eq!(failure_of(refused).0, "cli.route_unsupported");
+    assert!(
+        matches!(events.last(), Some(TerminalEvent::Exited { .. })),
+        "{events:?}"
+    );
 }
 
 #[tokio::test]
@@ -719,11 +752,19 @@ async fn the_gates_route_and_sweep_answer_as_the_engine_does() {
         terminal_cli_gate(SafeModeTag::SafeMode),
         Ok(TerminalCliGate::Confirm { .. })
     ));
-    assert_eq!(terminal_cli_route(TerminalCliRoute::Direct), Ok(()));
-    assert_eq!(
-        failure_of(terminal_cli_route(TerminalCliRoute::Socks)).0,
-        "cli.route_unsupported"
-    );
+    assert_eq!(terminal_cli_route(TerminalCliRoute::Direct, false), Ok(()));
+    assert_eq!(terminal_cli_route(TerminalCliRoute::Socks, true), Ok(()));
+    for (route, relayed) in [
+        (TerminalCliRoute::Socks, false),
+        (TerminalCliRoute::Direct, true),
+        (TerminalCliRoute::RemoteFile, true),
+    ] {
+        assert_eq!(
+            failure_of(terminal_cli_route(route, relayed)).0,
+            "cli.route_unsupported",
+            "{route:?} {relayed}"
+        );
+    }
     assert_eq!(
         failure_of(terminal_cli_flavour("mysql".into()).await).0,
         "launch.not_absolute"

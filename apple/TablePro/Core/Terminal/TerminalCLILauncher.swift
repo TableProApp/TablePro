@@ -23,7 +23,7 @@ enum TerminalLaunchFailure: Error {
 @MainActor
 struct TerminalCLILauncher {
     struct Dependencies {
-        var checkRoute: (TerminalCliRoute) throws -> Void
+        var checkRoute: (TerminalCliRoute, Bool) throws -> Void
         var locate: ([String], ToolFamily) async -> ToolLocation
         var detectFlavour: (String) async -> TerminalCliFlavour
         var checkTarget: (TerminalCliTarget, TerminalCliFlavour) throws -> Void
@@ -41,7 +41,7 @@ struct TerminalCLILauncher {
 
         static func live(gate: any ExecutionGate) -> Dependencies {
             Dependencies(
-                checkRoute: { try terminalCliRoute(route: $0) },
+                checkRoute: { try terminalCliRoute(route: $0, relayed: $1) },
                 locate: { await ShellEnvironmentService.shared.locate($0, family: $1) },
                 detectFlavour: { (try? await terminalCliFlavour(toolPath: $0)) ?? .unidentified },
                 checkTarget: { try terminalCliCheck(target: $0, flavour: $1) },
@@ -62,6 +62,8 @@ struct TerminalCLILauncher {
         let session: TerminalSession
         let wake: TerminalWake
         let trustAnchors: SystemTrustAnchorFile?
+        // Dials the relay the app holds for the session, which goes when its tunnel or proxy does.
+        let relayed: Bool
     }
 
     private static let logger = Logger(subsystem: "com.TablePro", category: "Terminal")
@@ -84,11 +86,17 @@ struct TerminalCLILauncher {
         guard let entry = TerminalCLIRegistry.entry(for: saved, serverVersion: session.driver?.serverVersion) else {
             throw TerminalLaunchFailure.unsupported
         }
-        try refusing { try dependencies.checkRoute(TerminalCLIRegistry.route(for: saved.enabledTunnelKinds)) }
+        var target = TerminalCLIRegistry.target(for: session, engine: entry.engine, database: shown)
+        let route = TerminalCLIRegistry.route(for: saved.enabledTunnelKinds)
+        let relayed = target.relayPort != nil
+        try refusing { try dependencies.checkRoute(route, relayed) }
+        // A redial rebuilds the relay on another port, so its old one names no server the app holds.
+        if relayed, session.recovery != nil || session.liveness != .live {
+            throw TerminalLaunchFailure.notConnected
+        }
 
         // Only the names whose plan takes the target are looked for, as the menu offers them; a target none takes
         // is refused with the first one's reason.
-        var target = TerminalCLIRegistry.target(for: session, engine: entry.engine, database: shown)
         let environment = dependencies.environment()
         if target.engine == .postgres, target.tls.caFile?.isEmpty ?? true {
             target.tls.caFile = Self.libpqRootFile(environment: environment)
@@ -133,7 +141,7 @@ struct TerminalCLILauncher {
             let root = try dependencies.credentialRoot()
             let command = TerminalCommand.cli(
                 target: target,
-                route: .direct,
+                route: route,
                 secret: secret,
                 toolPath: path,
                 rootsFile: anchors?.url.path,
@@ -153,7 +161,7 @@ struct TerminalCLILauncher {
                 opened.close()
                 throw error
             }
-            return Launch(client: client, session: opened, wake: wake, trustAnchors: anchors)
+            return Launch(client: client, session: opened, wake: wake, trustAnchors: anchors, relayed: relayed)
         } catch {
             anchors?.remove()
             throw error
@@ -330,8 +338,16 @@ extension TerminalLaunchFailure {
         case "cli.route_unsupported":
             return ErrorPresentation(
                 title: title,
-                message: String(localized: "This connection goes through a tunnel or proxy only TablePro opens, so a client here would not reach the same server."),
+                message: String(localized: "This connection reaches its database through a transport only TablePro speaks, so a client here would not reach the same database."),
                 details: details
+            )
+        case "cli.server_name_unsupported":
+            return ErrorPresentation(
+                title: title,
+                message: String(localized: "Verify Identity checks the server's name, and this client checks only the address it dials, which here is a local one."),
+                recoverySuggestion: String(localized: "Change the connection's TLS mode, or connect in the query editor."),
+                details: details,
+                actions: [.editConnection]
             )
         case "cli.tls_mode_unsupported":
             return ErrorPresentation(
@@ -349,7 +365,7 @@ extension TerminalLaunchFailure {
                 details: details,
                 actions: [.editConnection]
             )
-        case "cli.server_name_unsupported", "cli.host_list_unsupported", "cli.control_character", "cli.missing_field",
+        case "cli.host_list_unsupported", "cli.control_character", "cli.missing_field",
              "cli.not_absolute", "cli.missing_file":
             return ErrorPresentation(
                 title: title,

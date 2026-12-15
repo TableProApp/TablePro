@@ -38,7 +38,7 @@ struct TerminalCLIRegistryTests {
         #expect(TerminalCLIRegistry.exitedTitle(for: nil) == String(localized: "Shell Exited"))
     }
 
-    @Test("Only a direct route reaches the same server, and each tunnel maps to the core's route")
+    @Test("Each tunnel maps to the core's route, and a remote SQLite session to a remote file no client reaches")
     func routes() {
         #expect(TerminalCLIRegistry.route(for: []) == .direct)
         #expect(TerminalCLIRegistry.route(for: [.ssh]) == .sshTunnel)
@@ -47,6 +47,58 @@ struct TerminalCLIRegistryTests {
         #expect(TerminalCLIRegistry.route(for: [.cloudflare]) == .cloudflare)
         #expect(TerminalCLIRegistry.route(for: [.tunnelCommand]) == .tunnelCommand)
         #expect(TerminalCLIRegistry.route(for: [.remoteFile]) == .remoteFile)
+        #expect(TerminalCLIRegistry.route(for: [.remoteDatabaseSession]) == .remoteFile)
+    }
+
+    @Test("Through a tunnel the client dials its relay and keeps the server's name and port, as the driver does")
+    func relayedTarget() {
+        var connection = TestFixtures.makeConnection(database: "shop", type: .postgresql)
+        connection.host = "db.internal"
+        connection.port = 6432
+        connection.sslConfig = SSLConfiguration(mode: .verifyIdentity)
+        var tunnelled = session(connection)
+        tunnelled.effectiveConnection = DatabaseManager.shared.tunneledConnection(from: connection, localPort: 61_000)
+
+        let target = TerminalCLIRegistry.target(for: tunnelled, engine: .postgres)
+
+        #expect(target.host == "db.internal")
+        #expect(target.port == 6432)
+        #expect(target.relayPort == 61_000)
+        #expect(target.tls.mode == .verifyFull)
+        #expect(throws: Never.self) { try terminalCliCheck(target: target, flavour: .unidentified) }
+
+        var unnamed = connection
+        unnamed.host = ""
+        tunnelled.effectiveConnection = DatabaseManager.shared.tunneledConnection(from: unnamed, localPort: 61_000)
+        #expect(TerminalCLIRegistry.target(for: tunnelled, engine: .postgres).host == "127.0.0.1")
+    }
+
+    @Test("A saved field naming a tunnel's server makes no relay: only the connect's own tunnel does")
+    func savedRelayFieldsAreIgnored() {
+        var connection = TestFixtures.makeConnection(database: "shop", type: .postgresql)
+        connection.host = "127.0.0.1"
+        connection.additionalFields[DatabaseConnection.preTunnelHostKey] = "db.internal"
+        connection.additionalFields[DatabaseConnection.preTunnelPortKey] = "5432"
+
+        let target = TerminalCLIRegistry.target(for: session(connection), engine: .postgres)
+
+        #expect(target.relayPort == nil)
+        #expect(target.host == "127.0.0.1")
+    }
+
+    @Test("A relayed MySQL-family client keeps Verify CA and loses Verify Identity, which checks a name it cannot")
+    func relayedMySQLModes() {
+        var connection = TestFixtures.makeConnection(database: "shop", type: .mysql)
+        connection.host = "db.internal"
+        var tunnelled = session(connection)
+        for (mode, allowed) in [(SSLMode.verifyCa, true), (.verifyIdentity, false)] {
+            connection.sslConfig = SSLConfiguration(mode: mode, caCertificatePath: "/tmp/ca.pem")
+            tunnelled.effectiveConnection = DatabaseManager.shared.tunneledConnection(from: connection, localPort: 61_000)
+            let target = TerminalCLIRegistry.target(for: tunnelled, engine: .mySql)
+            for flavour in [TerminalCliFlavour.mySql, .mariaDb] {
+                #expect(((try? terminalCliCheck(target: target, flavour: flavour)) != nil) == allowed, "\(mode) \(flavour)")
+            }
+        }
     }
 
     private func session(_ connection: DatabaseConnection, browsing database: String? = nil) -> ConnectionSession {

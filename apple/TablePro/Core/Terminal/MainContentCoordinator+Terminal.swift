@@ -68,7 +68,8 @@ extension MainContentCoordinator {
                 kind: .client(launch.client, connectionId: self.connectionId, database: database),
                 core: launch.session,
                 wake: launch.wake,
-                trustAnchors: launch.trustAnchors
+                trustAnchors: launch.trustAnchors,
+                relayed: launch.relayed
             ))
             return true
         }
@@ -118,7 +119,12 @@ extension MainContentCoordinator {
                 self?.reopenTerminal(tabId: tabId)
             }) { launch in
                 guard stillEnded() else { return false }
-                tabSession.replace(core: launch.session, wake: launch.wake, trustAnchors: launch.trustAnchors)
+                tabSession.replace(
+                    core: launch.session,
+                    wake: launch.wake,
+                    trustAnchors: launch.trustAnchors,
+                    relayed: launch.relayed
+                )
                 return true
             }
         }

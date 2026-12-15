@@ -38,7 +38,8 @@ pub enum CliSource<'a> {
     File(&'a FileEndpoint),
 }
 
-// A request carries no SOCKS, Cloud SQL, Cloudflare or tunnel command relay; the saved connection's owner refuses those.
+// A request carries no SOCKS, Cloud SQL, Cloudflare or tunnel command relay, and the core's own SSH tunnel holds no port
+// a client can dial, so a target from a request never names a relay.
 pub fn target_from_request(driver_id: &str, source: CliSource<'_>) -> Option<(CliTarget, CliRoute)> {
     let engine = CliEngine::from_driver_id(driver_id)?;
     match (engine, source) {
@@ -53,6 +54,7 @@ pub fn target_from_request(driver_id: &str, source: CliSource<'_>) -> Option<(Cl
                 user: String::new(),
                 tls: CliTls::disabled(),
                 redis_database: None,
+                relay_port: None,
             };
             Some((target, CliRoute::Direct))
         }
@@ -92,6 +94,7 @@ pub fn target_from_request(driver_id: &str, source: CliSource<'_>) -> Option<(Cl
                 user,
                 tls,
                 redis_database,
+                relay_port: None,
             };
             let route = match ssh_tunnel {
                 true => CliRoute::SshTunnel,
@@ -158,7 +161,7 @@ impl CliPrepareError {
 
 // Runs the client's `--version` for a MySQL-family engine, so call it off the UI thread.
 pub fn prepare(open: &CliOpen<'_>) -> Result<CliLaunch, CliPrepareError> {
-    cli_route(open.route)?;
+    cli_route(open.route, open.target.relay_port.is_some())?;
     let program = Program::absolute(open.tool)?;
     let flavour = match open.target.engine {
         CliEngine::MySql | CliEngine::MariaDb => detect_flavour(&program),

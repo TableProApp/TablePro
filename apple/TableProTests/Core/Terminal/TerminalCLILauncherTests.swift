@@ -19,6 +19,7 @@ struct TerminalCLILauncherTests {
         var decisions: [OperationDecision?] = []
         var environment: [String: String] = [:]
         var request: TerminalRequest?
+        var relayed: Bool?
     }
 
     private enum Opened: Error {
@@ -35,15 +36,31 @@ struct TerminalCLILauncherTests {
         return session
     }
 
+    // What a connect through an SSH tunnel leaves in the session: the relay's port on loopback, the server behind it.
+    private func tunnelled(_ type: DatabaseType, mode: SSLMode = .disabled) -> ConnectionSession {
+        var ssh = SSHConfiguration()
+        ssh.enabled = true
+        ssh.host = "bastion.test"
+        ssh.username = "tp"
+        let connection = DatabaseConnection(
+            name: "", host: "db.internal", port: type.defaultPort, database: "shop",
+            username: "tp", type: type, sshConfig: ssh, sslConfig: SSLConfiguration(mode: mode)
+        )
+        var session = ConnectionSession(connection: connection)
+        session.effectiveConnection = DatabaseManager.shared.tunneledConnection(from: connection, localPort: 61_000)
+        session.status = .connected
+        return session
+    }
+
     private func dependencies(
         _ calls: Calls,
-        route: @escaping (TerminalCliRoute) throws -> Void = { _ in },
+        route: @escaping (TerminalCliRoute, Bool) throws -> Void = { _, _ in },
         found: Bool = true,
         decision: OperationDecision? = nil,
         detected: TerminalCliFlavour = .mySql
     ) -> TerminalCLILauncher.Dependencies {
         TerminalCLILauncher.Dependencies(
-            checkRoute: { calls.log.append("route"); try route($0) },
+            checkRoute: { calls.log.append("route"); calls.relayed = $1; try route($0, $1) },
             locate: { names, _ in
                 calls.log.append("locate")
                 calls.located = names
@@ -100,12 +117,15 @@ struct TerminalCLILauncherTests {
         }
     }
 
-    @Test("Each tunnel the app relays is refused before the Keychain is read", arguments: [
+    @Test("A tunnel with no relay in the session is refused before the Keychain is read", arguments: [
         TerminalCliRoute.sshTunnel, .socks, .cloudSql, .cloudflare, .tunnelCommand, .remoteFile,
     ])
     func tunnelsComeBeforeTheKeychain(route: TerminalCliRoute) async {
         let calls = Calls()
-        let error = await launch(dependencies(calls, route: { _ in try terminalCliRoute(route: route) }), session(.postgresql))
+        let error = await launch(
+            dependencies(calls, route: { _, relayed in try terminalCliRoute(route: route, relayed: relayed) }),
+            session(.postgresql)
+        )
 
         guard case .refused(let info) = error as? TerminalLaunchFailure else {
             Issue.record("expected a refusal, got \(String(describing: error))")
@@ -269,6 +289,63 @@ struct TerminalCLILauncherTests {
         _ = await launch(dependencies(calls, detected: .mariaDb), session(.mysql), only: TerminalCLIRegistry.mariadb)
 
         #expect(calls.located == ["mariadb"])
+    }
+
+    @Test("A tunnelled connection's client dials the session's relay on the tunnel's route, keeping the server's name")
+    func tunnelledClientDialsTheRelay() async {
+        let calls = Calls()
+        let error = await launch(
+            dependencies(calls, route: { try terminalCliRoute(route: $0, relayed: $1) }),
+            tunnelled(.postgresql, mode: .verifyIdentity)
+        )
+
+        #expect(error is Opened)
+        #expect(calls.relayed == true)
+        guard case .cli(let target, let route, _, _, _, _)? = calls.request?.command else {
+            Issue.record("expected a client request, got \(String(describing: calls.request))")
+            return
+        }
+        #expect(route == .sshTunnel)
+        #expect(target.host == "db.internal")
+        #expect(target.port == 5432)
+        #expect(target.relayPort == 61_000)
+    }
+
+    @Test("A relay a redial is rebuilding opens no client before the Keychain: its port is about to move")
+    func recoveringRelayIsNotConnected() async {
+        var recovering = tunnelled(.postgresql)
+        recovering.recovery = ConnectionRecoveryProgress(attempt: 1, cause: "SSH tunnel disconnected.")
+        var unsure = tunnelled(.postgresql)
+        unsure.liveness = .recovering
+        var direct = session(.postgresql)
+        direct.liveness = .recovering
+
+        for session in [recovering, unsure] {
+            let calls = Calls()
+            let error = await launch(dependencies(calls), session)
+            guard case .notConnected = error as? TerminalLaunchFailure else {
+                Issue.record("expected not connected, got \(String(describing: error))")
+                continue
+            }
+            #expect(calls.log == ["route"])
+        }
+        let directError = await launch(dependencies(Calls()), direct)
+        #expect(directError is Opened)
+    }
+
+    @Test("A relayed MySQL client in Verify Identity is refused, naming the name check, before the Keychain")
+    func relayedVerifyIdentityIsRefused() async {
+        let calls = Calls()
+        let error = await launch(dependencies(calls), tunnelled(.mysql, mode: .verifyIdentity))
+
+        guard case .refused(let info) = error as? TerminalLaunchFailure else {
+            Issue.record("expected a refusal, got \(String(describing: error))")
+            return
+        }
+        #expect(info.code == "cli.server_name_unsupported")
+        #expect(!calls.log.contains("secret"))
+        let presentation = (error as? TerminalLaunchFailure)?.presentation(for: TerminalCLIRegistry.mysql)
+        #expect(presentation?.actions == [.editConnection])
     }
 
     @Test("A Safe Mode cancel shows nothing")

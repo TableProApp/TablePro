@@ -77,8 +77,8 @@ pub(crate) fn cli_gate(level: SafeModeTag) -> Result<TerminalCliGate, CoreError>
     Ok(gate_of(level.into()).into())
 }
 
-pub(crate) fn cli_route(route: TerminalCliRoute) -> Result<(), CoreError> {
-    route_of(route.into()).map_err(|refused| refusal(&refused))
+pub(crate) fn cli_route(route: TerminalCliRoute, relayed: bool) -> Result<(), CoreError> {
+    route_of(route.into(), relayed).map_err(|refused| refusal(&refused))
 }
 
 pub(crate) fn cli_check(target: TerminalCliTarget, flavour: TerminalCliFlavour) -> Result<(), CoreError> {
@@ -225,7 +225,7 @@ pub(crate) async fn open_cli(
     }
     pass_gate(session.safe_mode(), open.confirmed)?;
     let engine = client_engine(&session).ok_or_else(no_client)?;
-    route_of(session_route(&session)).map_err(|refused| refusal(&refused))?;
+    route_of(session_route(&session), false).map_err(|refused| refusal(&refused))?;
     // The target as the offer reads it: one no client takes is refused before the keyring and the roots, and the plan
     // still checks the one the refresh gives.
     let (mut offered, _) = client_target(&session.current_request()).ok_or_else(no_client)?;
@@ -1263,6 +1263,7 @@ impl From<TerminalCliTarget> for CliTarget {
             user: target.user,
             tls: target.tls.into(),
             redis_database: target.redis_database,
+            relay_port: target.relay_port,
         }
     }
 }
@@ -1458,6 +1459,7 @@ mod tests {
                 user: String::new(),
                 tls: CliTls::disabled(),
                 redis_database: None,
+                relay_port: None,
             },
             route: CliRoute::Direct,
             secret: None,
@@ -1617,6 +1619,7 @@ mod tests {
                         ..CliTls::disabled()
                     },
                     redis_database: None,
+                    relay_port: None,
                 },
                 route: CliRoute::Direct,
                 secret: None,

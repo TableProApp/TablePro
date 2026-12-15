@@ -119,6 +119,7 @@ extension DatabaseManager {
         guard let manager = activeTunnelManager(for: connection) else { return }
         let connectionId = connection.id
         let connectionName = connection.name
+        TerminalSessions.shared.endRelayed(connectionId: connectionId)
         Task {
             do {
                 try await manager.closeTunnel(connectionId: connectionId)
@@ -135,6 +136,7 @@ extension DatabaseManager {
 
     // The driver and the session stay; the session's reconnect loop redials through a rebuilt tunnel.
     func recoverDeadTunnel(connectionId: UUID, kind: String, disconnectedMessage: String) {
+        TerminalSessions.shared.endRelayed(connectionId: connectionId)
         guard let session = activeSessions[connectionId] else { return }
         Self.logger.warning("\(kind, privacy: .public) tunnel died for connection: \(session.connection.name)")
         beginRecovery(for: connectionId, cause: .transportClosed(disconnectedMessage))

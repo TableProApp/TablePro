@@ -46,6 +46,10 @@ extension DatabaseManager {
         if !enabledKinds.isEmpty, !ownsAttempt() {
             throw CancellationError()
         }
+        if !enabledKinds.isEmpty {
+            // The tunnel built next replaces the one a client may still dial, on another port.
+            TerminalSessions.shared.endRelayed(connectionId: connection.id)
+        }
         switch enabledKinds.first {
         case .cloudflare:
             return try await buildCloudflareEffectiveConnection(for: connection, deadline: deadline)

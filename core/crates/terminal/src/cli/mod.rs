@@ -22,6 +22,9 @@ mod redis;
 pub use prepare::{CliLaunch, CliOpen, CliPrepareError, CliSource, prepare, target_from_request};
 pub use probe::{classify_flavour, detect_flavour};
 
+// Where the app's own relays listen on this machine.
+const RELAY_ADDRESS: &str = "127.0.0.1";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum CliEngine {
     Postgres,
@@ -41,6 +44,9 @@ pub struct CliTarget {
     pub user: String,
     pub tls: CliTls,
     pub redis_database: Option<u32>,
+    // A port of the app's own relay on 127.0.0.1, such as an SSH tunnel's forward, which the client dials in place of
+    // host and port. host still names the server, for TLS and the client's password lookup.
+    pub relay_port: Option<u16>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,12 +61,25 @@ pub struct CliTls {
 }
 
 impl CliTarget {
-    // A name to check that differs from the host dialled; with TLS off there is no certificate to check it against.
+    // The address and port the client connects to.
+    fn dialled(&self) -> (&str, u16) {
+        match self.relay_port {
+            Some(port) => (RELAY_ADDRESS, port),
+            None => (self.host.as_str(), self.port),
+        }
+    }
+
+    // A name to check that differs from the host; with TLS off there is no certificate to check it against.
     fn server_name_override(&self) -> Option<&str> {
         let tls = &self.tls;
         tls.server_name
             .as_deref()
             .filter(|name| tls.mode.encrypts() && !name.is_empty() && !name.eq_ignore_ascii_case(&self.host))
+    }
+
+    // The name the connection's driver checks the server's certificate against.
+    fn checked_name(&self) -> &str {
+        self.server_name_override().unwrap_or(&self.host)
     }
 }
 
@@ -270,11 +289,16 @@ pub fn cli_gate(level: SafeModeLevel) -> CliGate {
     }
 }
 
-// The client dials the host itself, so only a route the app does not relay reaches the same server.
-pub fn cli_route(route: CliRoute) -> Result<(), CliRefusal> {
-    match route {
-        CliRoute::Direct => Ok(()),
-        route => Err(CliRefusal::RouteUnsupported { route }),
+// A direct client dials the host itself. One behind a tunnel or proxy reaches the same server only through the relay
+// the app holds for the session on 127.0.0.1, so it needs that relay's port. A remote file has no server to dial.
+pub fn cli_route(route: CliRoute, relayed: bool) -> Result<(), CliRefusal> {
+    match (route, relayed) {
+        (CliRoute::Direct, false)
+        | (
+            CliRoute::SshTunnel | CliRoute::Socks | CliRoute::CloudSql | CliRoute::Cloudflare | CliRoute::TunnelCommand,
+            true,
+        ) => Ok(()),
+        (route, _) => Err(CliRefusal::RouteUnsupported { route }),
     }
 }
 
@@ -443,6 +467,10 @@ fn check_path(field: CliField, path: &Path) -> Result<(), CliRefusal> {
 
 fn is_ip_address(host: &str) -> bool {
     host.parse::<IpAddr>().is_ok()
+}
+
+fn is_loopback_address(host: &str) -> bool {
+    host.parse::<IpAddr>().is_ok_and(|address| address.is_loopback())
 }
 
 fn joined(flag: &str, value: impl AsRef<OsStr>) -> OsString {

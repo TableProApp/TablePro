@@ -188,7 +188,7 @@ pub(crate) fn precheck(session: &Session, client: Option<&str>) -> Result<Preche
     )
     .ok_or(OpenRefusal::NoClient)?;
     let route = session_route(session.ssh_config().is_some());
-    cli_route(route).map_err(|_| OpenRefusal::Route(route))?;
+    cli_route(route, false).map_err(|_| OpenRefusal::Route(route))?;
     let (mut target, _) = client_target(&session.current_request()).ok_or(OpenRefusal::NoClient)?;
     target.engine = engine;
     let (offered, family) = client_names(&target);
@@ -364,7 +364,7 @@ fn plan(inputs: PlanInputs<'_>) -> Result<SessionConfig, OpenRefusal> {
         })
         .map_err(OpenRefusal::Prepare)?,
         ToolLookup::Host(tool) => {
-            cli_route(route).map_err(|_| OpenRefusal::Route(route))?;
+            cli_route(route, false).map_err(|_| OpenRefusal::Route(route))?;
             if target.engine == CliEngine::Sqlite {
                 target.database = host_text(&target.database, true)?;
             }
@@ -491,6 +491,7 @@ mod tests {
                 ..CliTls::disabled()
             },
             redis_database: None,
+            relay_port: None,
         }
     }
 

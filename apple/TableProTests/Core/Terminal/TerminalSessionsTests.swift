@@ -83,6 +83,85 @@ struct TerminalSessionsTests {
         #expect(freed == nil)
     }
 
+    // sqlite3 on an empty file waits on its terminal until closed, standing in for any client.
+    private func openClient(in folder: URL) async throws -> (TerminalSession, TerminalWake) {
+        let root = folder.appendingPathComponent("credentials")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let database = folder.appendingPathComponent("tp.sqlite")
+        _ = FileManager.default.createFile(atPath: database.path, contents: Data())
+        let tls = TerminalCliTls(mode: .disable, caFile: nil, clientCert: nil, clientKey: nil, serverName: nil)
+        let target = TerminalCliTarget(engine: .sqlite, host: "", port: 0, database: database.path, user: "", tls: tls, redisDatabase: nil)
+        let request = TerminalLaunch.request(
+            .cli(target: target, route: .direct, secret: nil, toolPath: "/usr/bin/sqlite3", rootsFile: nil, credentialRoot: root.path),
+            size: TerminalSize(cols: 80, rows: 24, cellWidthPx: 16, cellHeightPx: 32),
+            appearance: NSApp.effectiveAppearance
+        )
+        let wake = TerminalWake()
+        return (try await openTerminal(request: request, listener: wake), wake)
+    }
+
+    @Test("A relay closing ends only the clients that dial it, and every launch on its connection, and the tabs stay")
+    func relayClosingEndsItsClients() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("tp-relay-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let registry = TerminalSessions(events: AppEvents())
+        defer { registry.endAll() }
+        let connection = UUID()
+        let other = UUID()
+        func client(_ connectionId: UUID, relayed: Bool) async throws -> TerminalTabSession {
+            let (core, wake) = try await openClient(in: folder)
+            let session = TerminalTabSession(
+                tabId: UUID(),
+                kind: .client(TerminalCLIRegistry.psql, connectionId: connectionId, database: "shop"),
+                core: core,
+                wake: wake,
+                relayed: relayed
+            )
+            registry.register(session)
+            return session
+        }
+        let relayed = try await client(connection, relayed: true)
+        let direct = try await client(connection, relayed: false)
+        let elsewhere = try await client(other, relayed: true)
+        let launch = registry.beginLaunch(connectionId: connection)
+        let otherLaunch = registry.beginLaunch(connectionId: other)
+
+        registry.endRelayed(connectionId: connection)
+
+        #expect(relayed.endCause == .relayClosed)
+        #expect(direct.endCause == nil)
+        #expect(elsewhere.endCause == nil)
+        #expect(launch.map(registry.isLaunchCurrent) == false)
+        #expect(otherLaunch.map(registry.isLaunchCurrent) == true)
+        #expect(registry.session(forTab: relayed.tabId) === relayed)
+
+        registry.end(connectionId: other)
+        #expect(elsewhere.endCause == .disconnect)
+    }
+
+    @Test("A Reopen clears why the last program ended and takes the new one's relay")
+    func reopenResetsTheEnd() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("tp-reopen-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let (core, wake) = try await openClient(in: folder)
+        let session = TerminalTabSession(
+            tabId: UUID(),
+            kind: .client(TerminalCLIRegistry.psql, connectionId: UUID(), database: "shop"),
+            core: core,
+            wake: wake,
+            relayed: true
+        )
+        defer { session.end() }
+        session.end(because: .relayClosed)
+        #expect(session.endCause == .relayClosed)
+
+        let (next, nextWake) = try await openClient(in: folder)
+        session.replace(core: next, wake: nextWake, trustAnchors: nil, relayed: false)
+
+        #expect(session.endCause == nil)
+        #expect(!session.relayed)
+    }
+
     @Test("A working-directory report reads as a path from a file URL or a bare path")
     func workingDirectory() {
         #expect(TerminalTabSession.path(fromWorkingDirectory: "file://host/Users/tp/src") == "/Users/tp/src")
