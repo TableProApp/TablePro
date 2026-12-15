@@ -69,26 +69,27 @@ enum TerminalCLIRegistry {
     // not reach.
     static func entry(for connection: DatabaseConnection, serverVersion: String?) -> Entry? {
         let fields = connection.additionalFields
-        switch connection.type {
+        let found = entry(for: connection.type, serverVersion: serverVersion)
+        switch found?.engine {
         case .redis where RedisConnectionMode.resolve(additionalFields: fields) != .standalone:
             return nil
-        case .postgresql where KerberosAuthFields.isSelected(in: fields)
+        case .postgres where KerberosAuthFields.isSelected(in: fields)
             && fields[KerberosAuthFields.gssEncryptionFieldId] == "require":
             return nil
-        case .mongodb:
+        case .mongoDb:
             let mechanism = mongoAuthMechanism(fields).uppercased()
             guard mechanism.isEmpty || mechanism.hasPrefix("SCRAM-") else { return nil }
             if let hosts = fields[MongoField.hosts]?.nilIfEmpty, mongoHosts(hosts, defaultPort: connection.port) == nil {
                 return nil
             }
-        case .mssql:
+        case .sqlServer:
             guard (fields[sqlServerAuthMethod]?.nilIfEmpty ?? "sql") == "sql",
                   !connection.username.trimmingCharacters(in: .whitespaces).isEmpty
             else { return nil }
         default:
             break
         }
-        return entry(for: connection.type, serverVersion: serverVersion)
+        return found
     }
 
     // The fields the connect resolved, since a saved one may hold an environment reference.
