@@ -3,6 +3,7 @@ import Foundation
 @testable import TablePro
 import TableProFFI
 import TableProPluginKit
+import TableProTestSupport
 import TableProUIModels
 import Testing
 
@@ -19,6 +20,9 @@ struct TerminalCLILauncherTests {
         var decisions: [OperationDecision?] = []
         var environment: [String: String] = [:]
         var request: TerminalRequest?
+        var cancel: CancelToken?
+        var wanted = true
+        var opens = 0
     }
 
     private enum Opened: Error {
@@ -71,9 +75,10 @@ struct TerminalCLILauncherTests {
             },
             trustAnchors: { calls.log.append("roots"); return nil },
             credentialRoot: { calls.log.append("root"); return FileManager.default.temporaryDirectory },
-            open: { request, _ in
+            open: { request, _, cancel in
                 calls.log.append("open")
                 calls.request = request
+                calls.cancel = cancel
                 throw Opened.reached
             },
             environment: { calls.environment }
@@ -84,6 +89,7 @@ struct TerminalCLILauncherTests {
         _ dependencies: TerminalCLILauncher.Dependencies,
         _ session: ConnectionSession,
         only: TerminalCLIRegistry.Client? = nil,
+        cancel: CancelToken? = nil,
         stillWanted: @escaping @MainActor () -> Bool = { true }
     ) async -> Error? {
         do {
@@ -92,6 +98,7 @@ struct TerminalCLILauncherTests {
                 size: TerminalLaunch.size(fitting: nil, scale: 2),
                 appearance: NSApp.effectiveAppearance,
                 only: only,
+                cancelToken: { cancel ?? CancelToken() },
                 stillWanted: stillWanted
             )
             return nil
@@ -252,6 +259,144 @@ struct TerminalCLILauncherTests {
         #expect(target.tls.caFile == rootFile.path)
         #expect(rootsFile == nil)
         #expect(!calls.log.contains("roots"))
+    }
+
+    // Stands in for the core's open while its --version probe runs: `during` changes what the app holds, then the open
+    // waits for its token, as the core's checks do, and answers Cancelled once it goes.
+    private func openThatWaits(_ calls: Calls, during change: @escaping @MainActor () -> Void) -> (
+        TerminalRequest, TerminalWake, CancelToken?
+    ) async throws -> TerminalSession {
+        { _, _, token in
+            calls.log.append("open")
+            calls.cancel = token
+            change()
+            try? await waitUntil(timeout: .seconds(5)) { token?.isCancelled() == true }
+            guard token?.isCancelled() == true else { throw Opened.reached }
+            throw CoreError.Cancelled
+        }
+    }
+
+    @Test("A launch's cancel cancels the core's open while its --version probe runs")
+    func cancelReachesTheOpen() async {
+        let calls = Calls()
+        let cancel = CancelToken()
+        var dependencies = dependencies(calls)
+        dependencies.open = openThatWaits(calls) { cancel.cancel() }
+        let error = await launch(dependencies, session(.mysql), cancel: cancel)
+
+        guard case .cancelled = error as? TerminalLaunchFailure else {
+            Issue.record("expected a cancel, got \(String(describing: error))")
+            return
+        }
+        #expect(calls.cancel?.isCancelled() == true)
+        #expect(calls.log.filter { $0 == "open" }.count == 1)
+    }
+
+    @Test("A withdrawal while the core's open runs cancels it before the client starts")
+    func withdrawalCancelsTheOpen() async {
+        let calls = Calls()
+        var dependencies = dependencies(calls)
+        dependencies.open = openThatWaits(calls) { calls.wanted = false }
+        let error = await launch(dependencies, session(.postgresql), stillWanted: { calls.wanted })
+
+        guard case .cancelled = error as? TerminalLaunchFailure else {
+            Issue.record("expected a cancel, got \(String(describing: error))")
+            return
+        }
+        #expect(calls.cancel?.isCancelled() == true)
+    }
+
+    @Test("Safe Mode turned Read-Only while the core's open runs cancels it and refuses, opening nothing more")
+    func safeModeChangedDuringTheOpen() async {
+        let calls = Calls()
+        calls.decisions = [nil, .denied(reason: "Read-Only", cause: .readOnly)]
+        var dependencies = dependencies(calls)
+        dependencies.open = openThatWaits(calls) { calls.level = .readOnly }
+        let error = await launch(dependencies, session(.postgresql))
+
+        guard case .denied(_, readOnly: true) = error as? TerminalLaunchFailure else {
+            Issue.record("expected a Read-Only refusal, got \(String(describing: error))")
+            return
+        }
+        #expect(calls.cancel?.isCancelled() == true)
+        #expect(calls.log.filter { $0 == "open" }.count == 1)
+        #expect(calls.log.filter { $0 == "authorize" }.count == 2)
+    }
+
+    // A client the core started, as its open returns one whose cancel came after its last check, in `folder`.
+    private func startedClient(in folder: URL) async throws -> TerminalSession {
+        let root = folder.appendingPathComponent("credentials")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let database = folder.appendingPathComponent("tp.sqlite")
+        _ = FileManager.default.createFile(atPath: database.path, contents: Data())
+        let tls = TerminalCliTls(mode: .disable, caFile: nil, clientCert: nil, clientKey: nil, serverName: nil)
+        let target = TerminalCliTarget(engine: .sqlite, host: "", port: 0, database: database.path, user: "", tls: tls, redisDatabase: nil)
+        let request = TerminalLaunch.request(
+            .cli(target: target, route: .direct, secret: nil, toolPath: "/usr/bin/sqlite3", rootsFile: nil, credentialRoot: root.path),
+            size: TerminalSize(cols: 80, rows: 24, cellWidthPx: 16, cellHeightPx: 32),
+            appearance: NSApp.effectiveAppearance
+        )
+        return try await openTerminal(request: request, listener: TerminalWake(), cancel: nil)
+    }
+
+    @Test("A client the core started across a Safe Mode change is discarded before the launch asks again")
+    func clientStartedAcrossALevelChangeIsDiscarded() async throws {
+        let calls = Calls()
+        calls.level = .alert
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("tp-late-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let late = try await startedClient(in: folder)
+        var dependencies = dependencies(calls)
+        dependencies.open = { _, _, _ in
+            calls.opens += 1
+            guard calls.opens == 1 else { throw Opened.reached }
+            calls.level = .silent
+            return late
+        }
+        dependencies.discard = { session in
+            calls.log.append("discard")
+            session.close()
+        }
+        let error = await launch(dependencies, session(.postgresql))
+
+        #expect(error as? Opened == .reached)
+        #expect(calls.opens == 2)
+        #expect(calls.log.filter { $0 == "discard" }.count == 1)
+        #expect(late.isClosed())
+    }
+
+    @Test("Safe Mode loosened while the core's open runs opens again at the new level")
+    func safeModeLoosenedDuringTheOpen() async {
+        let calls = Calls()
+        calls.level = .alert
+        var dependencies = dependencies(calls)
+        let waiting = openThatWaits(calls) { calls.level = .silent }
+        dependencies.open = { request, wake, token in
+            calls.opens += 1
+            guard calls.opens == 1 else {
+                calls.log.append("open")
+                throw Opened.reached
+            }
+            return try await waiting(request, wake, token)
+        }
+        let error = await launch(dependencies, session(.postgresql))
+
+        #expect(error as? Opened == .reached)
+        #expect(calls.opens == 2)
+    }
+
+    @Test("A cancel the core's open answers is no failure to show")
+    func cancelledOpenShowsNothing() async {
+        let calls = Calls()
+        var dependencies = dependencies(calls)
+        dependencies.open = { _, _, _ in throw CoreError.Cancelled }
+        let error = await launch(dependencies, session(.postgresql), cancel: CancelToken())
+
+        guard case .cancelled = error as? TerminalLaunchFailure else {
+            Issue.record("expected a cancel, got \(String(describing: error))")
+            return
+        }
+        #expect(TerminalLaunchFailure.cancelled.presentation(for: TerminalCLIRegistry.psql) == nil)
     }
 
     @Test("An unchanged level asks once")

@@ -46,7 +46,7 @@ struct TerminalGlyphRendererTests {
             appearance: appearance
         )
         let wake = TerminalWake()
-        let core = try await openTerminal(request: request, listener: wake)
+        let core = try await openTerminal(request: request, listener: wake, cancel: nil)
         defer { core.close() }
         let reader = try #require(TerminalFrameReader(core))
         try await waitUntil(timeout: .seconds(10)) {

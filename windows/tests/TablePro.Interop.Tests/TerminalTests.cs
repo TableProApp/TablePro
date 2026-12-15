@@ -132,6 +132,43 @@ public sealed class TerminalTests : IDisposable
     }
 
     [Fact]
+    public async Task TheFindCountFollowsOutputWithoutAStep()
+    {
+        using var probe = await TerminalProbe.OpenShellAsync();
+        probe.Type("echo tp-count\r");
+        Assert.True(await probe.ShowsLineAsync("tp-count"), probe.Screen());
+        var searched = await probe.Session.SearchAsync("tp-count");
+
+        probe.Type("echo tp-count\r");
+
+        Assert.True(
+            await probe.ShowsAsync(_ => probe.Session.SearchState().Total > searched.Total),
+            $"{searched.Total} then {probe.Session.SearchState().Total}");
+    }
+
+    // The drag's first cell stays on its content while the view scrolls, as an autoscroll past the top does.
+    [Fact]
+    public async Task ADragKeepsItsStartThroughAScroll()
+    {
+        using var probe = await TerminalProbe.OpenShellAsync();
+        probe.Type(PrintLines(40));
+        Assert.True(await probe.ShowsLineAsync("tp-line-40"), probe.Screen());
+
+        probe.Session.BeginSelection(new TerminalCell(0, 0));
+        Assert.True(probe.Session.ExtendSelection(new TerminalCell(5, 0), rectangle: false));
+        var start = probe.Session.SelectionText();
+        probe.Session.Scroll(new TerminalScroll.Delta(-10));
+        Assert.True(probe.Session.ExtendSelection(new TerminalCell(0, 0), rectangle: false));
+        Assert.True(probe.Session.EndSelection());
+        var lines = probe.Session.SelectionText()?.Split('\n') ?? [];
+
+        Assert.False(string.IsNullOrEmpty(start));
+        Assert.True(lines.Length >= 11, string.Join("|", lines));
+        Assert.Equal(start![..1], lines[^1].TrimEnd('\r'));
+        Assert.False(probe.Session.ExtendSelection(new TerminalCell(0, 1), rectangle: false));
+    }
+
+    [Fact]
     public async Task SelectAllCopiesWhatTheScreenShows()
     {
         using var probe = await TerminalProbe.OpenShellAsync();

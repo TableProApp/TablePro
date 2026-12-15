@@ -25,6 +25,9 @@ final class TerminalTabController: NSViewController, TerminalTabSessionObserver 
         surface.onFind = { [weak self] in
             self?.showFindBar()
         }
+        surface.onRender = { [weak self] in
+            self?.findBar?.refreshCount()
+        }
     }
 
     @available(*, unavailable)

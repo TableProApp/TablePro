@@ -90,7 +90,7 @@ internal static partial class Mapping
         new((ushort)Math.Clamp(cell.X, 0, ushort.MaxValue), (uint)Math.Max(0, cell.Y));
 
     public static TerminalSearchState TerminalSearchState(Native.TerminalSearchState state) =>
-        new((long)state.Total, state.Selected is { } selected ? (long)selected : null);
+        new((long)state.Total, state.Selected is { } selected ? (long)selected : null, state.Pending);
 
     public static TerminalSearchMatch TerminalSearchMatch(Native.TerminalSearchMatch found) => new(
         (long)found.Index,

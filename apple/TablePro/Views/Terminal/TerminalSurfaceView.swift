@@ -14,6 +14,7 @@ final class TerminalSurfaceView: NSView {
     var palette: TerminalPalette
     var onScrollbar: ((TerminalScrollbar) -> Void)?
     var onFind: (() -> Void)?
+    var onRender: (() -> Void)?
 
     private var rowLayers: [TerminalRowLayer] = []
     let cursorLayer = CALayer()
@@ -44,7 +45,10 @@ final class TerminalSurfaceView: NSView {
     // A selection changed, which accessibility hears once the frame that shows it is fetched.
     var selectionChangePending = false
     var keyTextAccumulator: [String]?
-    var dragAnchor: (x: Int, y: Int)?
+    // Where the pointer last was in a selection drag, whose first cell the core keeps on its content.
+    var selectionDragLocation: CGPoint?
+    // Scrolls while a selection drag is past the top or bottom row.
+    var dragAutoscroll: Timer?
     var linkTracking: NSTrackingArea?
     var hoveredLink: UInt32 = 0
     var accessibilityChangePending = false
@@ -103,6 +107,7 @@ final class TerminalSurfaceView: NSView {
         guard let window else {
             reportFocus(false)
             clock.stop()
+            endSelectionDrag()
             return
         }
         // A switch to another window keeps this one's first responder, so focus reports follow the key window too.
@@ -226,6 +231,7 @@ final class TerminalSurfaceView: NSView {
         fullRedraw = false
         lastScrollbar = frame.scrollbar
         onScrollbar?(frame.scrollbar)
+        onRender?()
         if changed {
             scheduleAccessibilityChange()
         }
@@ -416,6 +422,7 @@ final class TerminalSurfaceView: NSView {
 
     // The tab went away or the program was replaced: frames from the old reader must not be read again.
     func releaseReader() {
+        endSelectionDrag()
         lastFrame = nil
         hasFrame = false
         reader = nil
