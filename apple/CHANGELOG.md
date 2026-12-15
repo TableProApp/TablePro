@@ -11,13 +11,6 @@ Unreleased changes are files in `changelog.d/`.
 
 ## [0.91.1](https://github.com/TableProApp/TablePro/releases/tag/v0.91.1) - 2026-12-15
 
-The toolbar is centred with Run and Stop, the tab bar sits under it, and menus regroup into new Navigate and Data menus.
-The query editor's bar and the toolbar's Actions menu are gone; their commands are in the toolbar and the menu bar.
-The sidebar has Tables and Views, Queries, History and Search navigators, switched with Control-Command-1 to 4.
-Filter, add and save rows without SQL, with a bar that lists unsaved edits until you click Save.
-New Connection and the connection editor open as sheets, and Safe Mode is Off, Ask First, Ask with Touch ID or Password, or Read-Only.
-Settings has 11 panes with search, and each Assistant conversation keeps its own level.
-
 ### Added
 
 - A foreign key field in the inspector has Go to, which opens the row it points at. ([#4898](https://github.com/TableProApp/TablePro/pull/4898))
