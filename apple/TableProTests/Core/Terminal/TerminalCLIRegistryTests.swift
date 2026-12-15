@@ -13,7 +13,11 @@ struct TerminalCLIRegistryTests {
         #expect(TerminalCLIRegistry.entry(for: .mariadb)?.clients.map(\.name) == ["mariadb", "mysql"])
         #expect(TerminalCLIRegistry.entry(for: .sqlite)?.clients.map(\.name) == ["sqlite3"])
         #expect(TerminalCLIRegistry.entry(for: .redis)?.clients.map(\.name) == ["redis-cli"])
-        #expect(TerminalCLIRegistry.entry(for: .mongodb) == nil)
+        #expect(TerminalCLIRegistry.entry(for: .mongodb)?.clients.map(\.name) == ["mongosh"])
+        #expect(TerminalCLIRegistry.entry(for: .clickhouse)?.clients.map(\.name) == ["clickhouse-client", "clickhouse"])
+        #expect(TerminalCLIRegistry.entry(for: .mssql)?.clients.map(\.name) == ["sqlcmd"])
+        #expect(TerminalCLIRegistry.entry(for: .oracle)?.clients.map(\.name) == ["sqlplus"])
+        #expect(TerminalCLIRegistry.entry(for: .cassandra) == nil)
     }
 
     @Test("A MySQL connection to a server that names itself MariaDB offers MariaDB's client first")
@@ -28,12 +32,14 @@ struct TerminalCLIRegistryTests {
         #expect(TerminalCLIRegistry.mysql.flavour == .mySql)
         #expect(TerminalCLIRegistry.mariadb.flavour == .mariaDb)
         #expect(TerminalCLIRegistry.psql.flavour == .unidentified)
+        #expect(TerminalCLIRegistry.sqlcmd.flavour == .goSqlcmd)
     }
 
     @Test("Menu titles come from a closed set, never interpolated")
     func closedTitles() {
         #expect(TerminalCLIRegistry.openTitle(for: TerminalCLIRegistry.psql) == String(localized: "Open in psql"))
         #expect(TerminalCLIRegistry.openTitle(for: TerminalCLIRegistry.redisCli) == String(localized: "Open in redis-cli"))
+        #expect(TerminalCLIRegistry.openTitle(for: TerminalCLIRegistry.sqlplus) == String(localized: "Open in sqlplus"))
         #expect(TerminalCLIRegistry.openTitle(for: nil) == String(localized: "Open in Command-Line Client"))
         #expect(TerminalCLIRegistry.exitedTitle(for: nil) == String(localized: "Shell Exited"))
     }
@@ -262,5 +268,151 @@ struct TerminalCLIRegistryTests {
 
         #expect(TerminalCLILauncher.needsSystemRoots(target))
         #expect(target.redisDatabase == 3)
+    }
+
+    @Test("MongoDB offers mongosh only for a SCRAM login and a host list it can read")
+    func mongoLogins() {
+        var connection = TestFixtures.makeConnection(type: .mongodb)
+        #expect(TerminalCLIRegistry.entry(for: connection, serverVersion: nil) != nil)
+        connection.additionalFields["mongoAuthMechanism"] = "SCRAM-SHA-256"
+        #expect(TerminalCLIRegistry.entry(for: connection, serverVersion: nil) != nil)
+        for mechanism in ["MONGODB-X509", "MONGODB-AWS"] {
+            connection.additionalFields["mongoAuthMechanism"] = mechanism
+            #expect(TerminalCLIRegistry.entry(for: connection, serverVersion: nil) == nil, "\(mechanism)")
+        }
+        connection.additionalFields["mongoAuthMechanism"] = nil
+        connection.additionalFields["mongoHosts"] = "db1:notaport,db2"
+        #expect(TerminalCLIRegistry.entry(for: connection, serverVersion: nil) == nil)
+    }
+
+    @Test("A MongoDB target carries the host list, the replica set and the auth database the driver names")
+    func mongoTarget() throws {
+        var connection = TestFixtures.makeConnection(database: "shop", type: .mongodb)
+        connection.port = 27_017
+        connection.additionalFields["mongoHosts"] = "db1.test:27018, db2.test, [::1]:27019"
+        connection.additionalFields["mongoReplicaSet"] = "rs0"
+
+        let target = TerminalCLIRegistry.target(for: session(connection), engine: .mongoDb)
+
+        #expect(target.host == "db1.test")
+        #expect(target.port == 27_018)
+        let mongo = try #require(target.mongo)
+        #expect(mongo.moreHosts == [TerminalCliHost(host: "db2.test", port: 27_017), TerminalCliHost(host: "::1", port: 27_019)])
+        #expect(mongo.replicaSet == "rs0")
+        #expect(mongo.authDatabase == "shop")
+        #expect(!mongo.seedList)
+        #expect(throws: Never.self) { try terminalCliCheck(target: target, flavour: .unidentified) }
+
+        connection.additionalFields["mongoAuthSource"] = "users"
+        #expect(TerminalCLIRegistry.target(for: session(connection), engine: .mongoDb).mongo?.authDatabase == "users")
+    }
+
+    @Test("A MongoDB target carries the read preference, the write concern and the options typed with its URI")
+    func mongoOptions() {
+        var connection = TestFixtures.makeConnection(database: "shop", type: .mongodb)
+        connection.username = "app"
+        connection.additionalFields["mongoAuthMechanism"] = "SCRAM-SHA-256"
+        connection.additionalFields["mongoReadPreference"] = "secondary"
+        connection.additionalFields["mongoWriteConcern"] = "majority"
+        connection.additionalFields["mongoReplicaSet"] = "rs0"
+        connection.additionalFields["mongoParam_directConnection"] = "true"
+        connection.additionalFields["mongoParam_readPreference"] = "primary"
+        connection.additionalFields["mongoParam_authSource"] = "other"
+
+        let target = TerminalCLIRegistry.target(for: session(connection), engine: .mongoDb)
+
+        #expect(target.mongo?.options == [
+            TerminalCliMongoOption(name: "authMechanism", value: "SCRAM-SHA-256"),
+            TerminalCliMongoOption(name: "readPreference", value: "secondary"),
+            TerminalCliMongoOption(name: "w", value: "majority"),
+            TerminalCliMongoOption(name: "directConnection", value: "true"),
+        ])
+    }
+
+    @Test("A replica set member behind a tunnel is dialled alone, as the driver dials the forward")
+    func mongoReplicaSetThroughTunnel() {
+        var connection = TestFixtures.makeConnection(type: .mongodb)
+        connection.additionalFields["mongoReplicaSet"] = "rs0"
+        var relayed = TerminalCLIRegistry.target(for: session(connection), engine: .mongoDb)
+        relayed.relayPort = 61_000
+        #expect((try? terminalCliCheck(target: relayed, flavour: .unidentified)) == nil)
+
+        connection.additionalFields["mongoParam_directConnection"] = "true"
+        relayed = TerminalCLIRegistry.target(for: session(connection), engine: .mongoDb)
+        relayed.relayPort = 61_000
+        #expect(throws: Never.self) { try terminalCliCheck(target: relayed, flavour: .unidentified) }
+    }
+
+    @Test("A DNS seed list authenticates against admin and keeps TLS on, as the driver connects")
+    func mongoSeedList() {
+        var connection = TestFixtures.makeConnection(database: "shop", type: .mongodb)
+        connection.host = "cluster0.example.mongodb.net"
+        connection.sslConfig = SSLConfiguration(mode: .disabled)
+
+        let target = TerminalCLIRegistry.target(for: session(connection), engine: .mongoDb)
+
+        #expect(target.mongo?.seedList == true)
+        #expect(target.mongo?.authDatabase == "admin")
+        #expect(target.tls.mode == .require)
+    }
+
+    @Test("SQL Server offers sqlcmd only for a SQL login with a user")
+    func sqlServerLogins() {
+        var connection = TestFixtures.makeConnection(type: .mssql)
+        connection.username = "sa"
+        #expect(TerminalCLIRegistry.entry(for: connection, serverVersion: nil) != nil)
+        connection.additionalFields["mssqlAuthMethod"] = "sql"
+        #expect(TerminalCLIRegistry.entry(for: connection, serverVersion: nil) != nil)
+        for method in ["windows", "entra"] {
+            connection.additionalFields["mssqlAuthMethod"] = method
+            #expect(TerminalCLIRegistry.entry(for: connection, serverVersion: nil) == nil, "\(method)")
+        }
+        connection.additionalFields["mssqlAuthMethod"] = nil
+        connection.username = ""
+        #expect(TerminalCLIRegistry.entry(for: connection, serverVersion: nil) == nil)
+    }
+
+    @Test("SQL Server's Preferred is the encryption its driver asks for on Disabled, and Verify CA is refused")
+    func sqlServerModes() {
+        var connection = TestFixtures.makeConnection(type: .mssql)
+        connection.username = "sa"
+        connection.sslConfig = SSLConfiguration(mode: .preferred)
+        let preferred = TerminalCLIRegistry.target(for: session(connection), engine: .sqlServer)
+        #expect(preferred.tls.mode == .disable)
+        #expect(throws: Never.self) { try terminalCliCheck(target: preferred, flavour: .goSqlcmd) }
+
+        connection.sslConfig = SSLConfiguration(mode: .verifyCa)
+        let chainOnly = TerminalCLIRegistry.target(for: session(connection), engine: .sqlServer)
+        #expect((try? terminalCliCheck(target: chainOnly, flavour: .goSqlcmd)) == nil)
+
+        connection.sslConfig = SSLConfiguration(mode: .verifyIdentity)
+        let systemRoots = TerminalCLIRegistry.target(for: session(connection), engine: .sqlServer)
+        #expect(throws: Never.self) { try terminalCliCheck(target: systemRoots, flavour: .goSqlcmd) }
+        connection.sslConfig = SSLConfiguration(mode: .verifyIdentity, caCertificatePath: "/tmp/ca.pem")
+        let ownRoots = TerminalCLIRegistry.target(for: session(connection), engine: .sqlServer)
+        #expect((try? terminalCliCheck(target: ownRoots, flavour: .goSqlcmd)) == nil)
+    }
+
+    @Test("An Oracle target names the SID or service the driver dials, the role and the network encryption")
+    func oracleTarget() throws {
+        var connection = TestFixtures.makeConnection(database: "FREE", type: .oracle)
+        connection.username = "system"
+        #expect(TerminalCLIRegistry.target(for: session(connection), engine: .oracle).database == "FREE")
+        #expect(TerminalCLIRegistry.target(for: session(connection), engine: .oracle).oracle
+            == TerminalCliOracle(sid: false, role: .normal, encryption: .accepted))
+
+        connection.additionalFields["oracleConnectionType"] = "sid"
+        connection.additionalFields["oracleSID"] = "ORCL"
+        connection.additionalFields["oracleServiceName"] = "FREEPDB1"
+        connection.additionalFields["oracleRole"] = "sysdba"
+        connection.additionalFields["oracleNetworkEncryption"] = "required"
+        let target = TerminalCLIRegistry.target(for: session(connection), engine: .oracle)
+
+        #expect(target.database == "ORCL")
+        #expect(target.oracle == TerminalCliOracle(sid: true, role: .sysDba, encryption: .required))
+        #expect(throws: Never.self) { try terminalCliCheck(target: target, flavour: .unidentified) }
+
+        connection.additionalFields["oracleConnectionType"] = "service"
+        #expect(TerminalCLIRegistry.target(for: session(connection), engine: .oracle).database == "FREEPDB1")
     }
 }

@@ -12,22 +12,24 @@ use tablepro_process::{Program, ProgramError};
 use tablepro_session::runtime::Tasks;
 use tablepro_session::{ConnectRequest, RequestTarget, Session as DbSession};
 use tablepro_terminal::{
-    CellPoint, CliClient, CliEngine, CliField, CliFlavour, CliGate, CliOpen, CliPrepareError, CliRefusal, CliRoute,
-    CliSource, CliTarget, CliTls, ClipboardTargets, CredentialError, CredentialRoot, Frame, Key, KeyAction, KeyEvent,
-    KeyOptions, LaunchRefused, Mods, MouseAction, MouseButton, MouseEvent, OptionAsAlt, Rgb, ScrollTarget,
-    SearchDirection, SearchMatch, SearchState, Session, SessionCommand, SessionConfig, SessionDir, SessionError,
-    SessionEvent, SessionView, SurfaceSize, TermSize, TextModel, TextRange, TextUnit, Theme, Win32Key, check_cli,
-    cli_gate as gate_of, cli_route as route_of, detect_flavour, prepare, sweep_stale, target_from_request,
+    CellPoint, CliClient, CliEngine, CliField, CliFlavour, CliGate, CliHost, CliMongo, CliMongoOption, CliOpen,
+    CliOracle, CliOracleEncryption, CliOracleRole, CliPrepareError, CliRefusal, CliRoute, CliSource, CliTarget, CliTls,
+    ClipboardTargets, CredentialError, CredentialRoot, Frame, Key, KeyAction, KeyEvent, KeyOptions, LaunchRefused,
+    Mods, MouseAction, MouseButton, MouseEvent, OptionAsAlt, Rgb, ScrollTarget, SearchDirection, SearchMatch,
+    SearchState, Session, SessionCommand, SessionConfig, SessionDir, SessionError, SessionEvent, SessionView,
+    SurfaceSize, TermSize, TextModel, TextRange, TextUnit, Theme, Win32Key, check_cli, cli_gate as gate_of,
+    cli_route as route_of, detect_flavour, offered_clients, prepare, refused_by_every_client, sweep_stale,
+    target_from_request,
 };
 use tokio_util::sync::CancellationToken;
 
 use super::{
     TerminalCellPoint, TerminalCliClient, TerminalCliEngine, TerminalCliField, TerminalCliFlavour, TerminalCliGate,
-    TerminalCliOffer, TerminalCliOpen, TerminalCliRoute, TerminalCliTarget, TerminalCliTls, TerminalColor,
-    TerminalCommand, TerminalEnvVar, TerminalEvent, TerminalFailureInfo, TerminalKeyAction, TerminalKeyEvent,
-    TerminalListener, TerminalMouseAction, TerminalMouseButton, TerminalMouseEvent, TerminalOptionAsAlt,
-    TerminalRequest, TerminalScroll, TerminalSearchMatch, TerminalSearchState, TerminalSize, TerminalSurface,
-    TerminalTextRange, TerminalTheme,
+    TerminalCliMongo, TerminalCliOffer, TerminalCliOpen, TerminalCliOracle, TerminalCliOracleEncryption,
+    TerminalCliOracleRole, TerminalCliRoute, TerminalCliTarget, TerminalCliTls, TerminalColor, TerminalCommand,
+    TerminalEnvVar, TerminalEvent, TerminalFailureInfo, TerminalKeyAction, TerminalKeyEvent, TerminalListener,
+    TerminalMouseAction, TerminalMouseButton, TerminalMouseEvent, TerminalOptionAsAlt, TerminalRequest, TerminalScroll,
+    TerminalSearchMatch, TerminalSearchState, TerminalSize, TerminalSurface, TerminalTextRange, TerminalTheme,
 };
 use crate::error::{CoreError, ErrorInfo};
 use crate::host_env::ToolFamilyKind;
@@ -388,6 +390,10 @@ fn launch_cli(
     if abandoned.is_cancelled() {
         return Err(CoreError::Cancelled);
     }
+    // While the target still names the connection's own CA file, which the bundle below takes the place of.
+    if let Some(refused) = refused_by_every_client(&target) {
+        return Err(refusal(&refused));
+    }
     let credential_root = PathBuf::from(credential_root);
     let roots = trusted_roots(&target.tls, &credential_root, || read_roots(&session));
     if abandoned.is_cancelled() {
@@ -395,15 +401,15 @@ fn launch_cli(
     }
     let roots = roots?;
     // The bundle holds the CA file too, so the client reads it in place of the file alone.
-    if let Some(roots) = &roots {
-        target.tls.ca_file = Some(roots.path.clone());
+    if roots.is_some() {
+        target.tls.ca_file = None;
     }
     let prepared = prepare(&CliOpen {
         target: &target,
         route,
         secret: secret.as_ref().map(ExposeSecret::expose_secret),
         tool: Path::new(&tool_path),
-        roots_file: None,
+        roots_file: roots.as_ref().map(|roots| roots.path.as_path()),
         credential_root: &credential_root,
     });
     // A cancel during the --version probe outranks what the probe then found.
@@ -457,47 +463,9 @@ fn client_engine(session: &DbSession) -> Option<CliEngine> {
     }
 }
 
-// Only a client whose plan takes the session's target: locate_tool searches every name on PATH before an installer's
-// folder, so a refusing one listed at all could win. A `mysql` binary is taken for MySQL's until its --version says
-// otherwise, and prepare refuses it then.
+// A `mysql` binary is taken for MySQL's until its --version says otherwise, and prepare refuses it then.
 fn client_names(target: &CliTarget) -> (Vec<&'static str>, ToolFamilyKind) {
-    let (clients, family) = clients(target.engine);
-    let names = clients
-        .iter()
-        .filter(|(_, flavour)| check_cli(target, *flavour).is_ok())
-        .map(|(name, _)| *name)
-        .collect();
-    (names, family)
-}
-
-// The first client's refusal when none takes the target, as an offer then lists none.
-fn refused_by_every_client(target: &CliTarget) -> Option<CliRefusal> {
-    let mut first = None;
-    for (_, flavour) in clients(target.engine).0 {
-        match check_cli(target, *flavour) {
-            Ok(()) => return None,
-            Err(refused) => {
-                first.get_or_insert(refused);
-            }
-        }
-    }
-    first
-}
-
-fn clients(engine: CliEngine) -> (&'static [(&'static str, CliFlavour)], ToolFamilyKind) {
-    match engine {
-        CliEngine::Postgres => (&[("psql", CliFlavour::Unidentified)], ToolFamilyKind::Postgres),
-        CliEngine::MySql => (
-            &[("mysql", CliFlavour::MySql), ("mariadb", CliFlavour::MariaDb)],
-            ToolFamilyKind::MySql,
-        ),
-        CliEngine::MariaDb => (
-            &[("mariadb", CliFlavour::MariaDb), ("mysql", CliFlavour::MySql)],
-            ToolFamilyKind::MySql,
-        ),
-        CliEngine::Sqlite => (&[("sqlite3", CliFlavour::Unidentified)], ToolFamilyKind::Sqlite),
-        CliEngine::Redis => (&[("redis-cli", CliFlavour::Unidentified)], ToolFamilyKind::Other),
-    }
+    (offered_clients(target), target.engine.tool_family().into())
 }
 
 fn session_route(session: &DbSession) -> CliRoute {
@@ -522,7 +490,7 @@ fn client_target(request: &ConnectRequest) -> Option<(CliTarget, CliRoute)> {
             credentials,
             database: database.as_deref(),
             tls,
-            channel_binding: options.channel_binding,
+            options,
         },
         RequestTarget::File(file) => CliSource::File(file),
     };
@@ -569,9 +537,10 @@ fn trusted_roots(
     Ok(Some(RootsFile { dir, path }))
 }
 
-// The platform's store and the connection's CA file as ca_bundle_pem exports them: what the MySQL driver reads, and on
-// Linux what the platform verifier PostgreSQL and Redis connect with reads too (ARCHITECTURE.md, TLS). The Mozilla roots
-// sqlx adds for MySQL ship only as trust anchors, with no certificate to write, so the client trusts less, never more.
+// The platform's store and the connection's CA file as ca_bundle_pem exports them: what the MySQL, MongoDB and SQL
+// Server drivers read, and on Linux what the platform verifier PostgreSQL, Redis and ClickHouse connect with reads too
+// (ARCHITECTURE.md, TLS). The Mozilla roots sqlx adds for MySQL ship only as trust anchors, with no certificate to
+// write, so the client trusts less, never more.
 fn core_roots(
     engine: CliEngine,
     tls: Option<&TlsConfig>,
@@ -594,7 +563,9 @@ fn store_replaced(engine: CliEngine, env: impl Fn(&str) -> Option<OsString>) -> 
     let verifier_asks_the_system = cfg!(any(target_vendor = "apple", windows));
     let replaced = env("SSL_CERT_FILE").is_some()
         || env("SSL_CERT_DIR").is_some_and(|dirs| std::env::split_paths(&dirs).any(|dir| !dir.as_os_str().is_empty()));
-    verifier_asks_the_system && matches!(engine, CliEngine::Postgres | CliEngine::Redis) && replaced
+    verifier_asks_the_system
+        && matches!(engine, CliEngine::Postgres | CliEngine::Redis | CliEngine::ClickHouse)
+        && replaced
 }
 
 // What the session's notify hands to the runtime, so the app's listener never runs on a session thread or under its
@@ -1123,11 +1094,15 @@ fn refusal(refusal: &CliRefusal) -> CoreError {
             detail.client = Some((*client).into());
             detail.tls_mode = Some(TlsModeTag::from(*mode));
         }
-        CliRefusal::ServerNameUnsupported { client } | CliRefusal::HostListUnsupported { client } => {
+        CliRefusal::ServerNameUnsupported { client }
+        | CliRefusal::HostListUnsupported { client }
+        | CliRefusal::ClientIdentityUnsupported { client }
+        | CliRefusal::CaFileUnsupported { client }
+        | CliRefusal::HostsNotRelayed { client } => {
             detail.client = Some((*client).into());
         }
         CliRefusal::TrustRootsMissing { mode } => detail.tls_mode = Some(TlsModeTag::from(*mode)),
-        CliRefusal::RouteUnsupported { .. } => {}
+        CliRefusal::RouteUnsupported { .. } | CliRefusal::NoNativePort { .. } => {}
     }
     failure(&[refusal.code()], refusal.to_string(), path, detail)
 }
@@ -1344,6 +1319,54 @@ impl From<TerminalCliTarget> for CliTarget {
             tls: target.tls.into(),
             redis_database: target.redis_database,
             relay_port: target.relay_port,
+            mongo: target.mongo.map(Into::into).unwrap_or_default(),
+            oracle: target.oracle.map(Into::into).unwrap_or_default(),
+        }
+    }
+}
+
+impl From<TerminalCliMongo> for CliMongo {
+    fn from(mongo: TerminalCliMongo) -> Self {
+        let named = |name: Option<String>| name.map(|name| name.trim().to_owned()).filter(|name| !name.is_empty());
+        Self {
+            auth_database: named(mongo.auth_database),
+            seed_list: mongo.seed_list,
+            replica_set: named(mongo.replica_set),
+            more_hosts: mongo
+                .more_hosts
+                .into_iter()
+                .map(|member| CliHost {
+                    host: member.host,
+                    port: member.port,
+                })
+                .collect(),
+            options: mongo
+                .options
+                .into_iter()
+                .map(|option| CliMongoOption {
+                    name: option.name,
+                    value: option.value,
+                })
+                .collect(),
+        }
+    }
+}
+
+impl From<TerminalCliOracle> for CliOracle {
+    fn from(oracle: TerminalCliOracle) -> Self {
+        Self {
+            sid: oracle.sid,
+            role: match oracle.role {
+                TerminalCliOracleRole::Normal => CliOracleRole::Normal,
+                TerminalCliOracleRole::SysDba => CliOracleRole::SysDba,
+                TerminalCliOracleRole::SysOper => CliOracleRole::SysOper,
+            },
+            encryption: match oracle.encryption {
+                TerminalCliOracleEncryption::Rejected => CliOracleEncryption::Rejected,
+                TerminalCliOracleEncryption::Accepted => CliOracleEncryption::Accepted,
+                TerminalCliOracleEncryption::Requested => CliOracleEncryption::Requested,
+                TerminalCliOracleEncryption::Required => CliOracleEncryption::Required,
+            },
         }
     }
 }
@@ -1356,8 +1379,9 @@ impl From<TerminalCliTls> for CliTls {
             client_cert: given_path(tls.client_cert),
             client_key: given_path(tls.client_key),
             server_name: tls.server_name.filter(|name| !name.is_empty()),
-            // The macOS app's sessions are its own, and its target has no field for it.
+            // The macOS app's sessions are its own, and its target has no field for either.
             channel_binding: false,
+            certificate_login: false,
         }
     }
 }
@@ -1370,6 +1394,10 @@ impl From<TerminalCliEngine> for CliEngine {
             TerminalCliEngine::MariaDb => Self::MariaDb,
             TerminalCliEngine::Sqlite => Self::Sqlite,
             TerminalCliEngine::Redis => Self::Redis,
+            TerminalCliEngine::MongoDb => Self::MongoDb,
+            TerminalCliEngine::ClickHouse => Self::ClickHouse,
+            TerminalCliEngine::SqlServer => Self::SqlServer,
+            TerminalCliEngine::Oracle => Self::Oracle,
         }
     }
 }
@@ -1396,6 +1424,10 @@ impl From<CliEngine> for TerminalCliEngine {
             CliEngine::MariaDb => Self::MariaDb,
             CliEngine::Sqlite => Self::Sqlite,
             CliEngine::Redis => Self::Redis,
+            CliEngine::MongoDb => Self::MongoDb,
+            CliEngine::ClickHouse => Self::ClickHouse,
+            CliEngine::SqlServer => Self::SqlServer,
+            CliEngine::Oracle => Self::Oracle,
         }
     }
 }
@@ -1429,6 +1461,8 @@ impl From<TerminalCliFlavour> for CliFlavour {
         match flavour {
             TerminalCliFlavour::MySql => Self::MySql,
             TerminalCliFlavour::MariaDb => Self::MariaDb,
+            TerminalCliFlavour::GoSqlcmd => Self::GoSqlcmd,
+            TerminalCliFlavour::OdbcSqlcmd => Self::OdbcSqlcmd,
             TerminalCliFlavour::Unidentified => Self::Unidentified,
         }
     }
@@ -1439,6 +1473,8 @@ impl From<CliFlavour> for TerminalCliFlavour {
         match flavour {
             CliFlavour::MySql => Self::MySql,
             CliFlavour::MariaDb => Self::MariaDb,
+            CliFlavour::GoSqlcmd => Self::GoSqlcmd,
+            CliFlavour::OdbcSqlcmd => Self::OdbcSqlcmd,
             CliFlavour::Unidentified => Self::Unidentified,
         }
     }
@@ -1470,6 +1506,11 @@ impl From<CliClient> for TerminalCliClient {
             CliClient::MySqlUnidentified => Self::MySqlUnidentified,
             CliClient::RedisCli => Self::RedisCli,
             CliClient::Sqlite3 => Self::Sqlite3,
+            CliClient::Mongosh => Self::Mongosh,
+            CliClient::ClickHouseClient => Self::ClickHouseClient,
+            CliClient::Sqlcmd => Self::Sqlcmd,
+            CliClient::SqlcmdUnidentified => Self::SqlcmdUnidentified,
+            CliClient::Sqlplus => Self::Sqlplus,
         }
     }
 }
@@ -1540,6 +1581,8 @@ mod tests {
                 tls: CliTls::disabled(),
                 redis_database: None,
                 relay_port: None,
+                mongo: CliMongo::default(),
+                oracle: CliOracle::default(),
             },
             route: CliRoute::Direct,
             secret: None,
@@ -1700,6 +1743,8 @@ mod tests {
                     },
                     redis_database: None,
                     relay_port: None,
+                    mongo: CliMongo::default(),
+                    oracle: CliOracle::default(),
                 },
                 route: CliRoute::Direct,
                 secret: None,
@@ -1721,6 +1766,60 @@ mod tests {
         assert!(matches!(read, Err(CoreError::Cancelled)), "{:?}", code(read));
         assert!(matches!(failed, Err(CoreError::Cancelled)), "{:?}", code(failed));
         assert!(!probed.exists());
+    }
+
+    // The stand-in sqlcmd answers `-?` as the Go build does and then sleeps.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn sqlcmd_takes_the_system_s_roots_everywhere_and_a_ca_file_of_the_connection_s_only_on_linux() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let folder = tempfile::tempdir().unwrap();
+        let tool = folder.path().join("sqlcmd");
+        std::fs::write(
+            &tool,
+            "#!/bin/sh\n[ \"$1\" = '-?' ] && echo 'Version: v1.11.0' && exit 0\nsleep 0.2\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let root = folder.path().join("credentials");
+        let session = database(false);
+        let launch = |ca_file: Option<PathBuf>| {
+            let job = CliJob {
+                session: Arc::clone(&session),
+                open: super::super::sample_open(tool.to_str().unwrap(), root.to_str().unwrap(), true),
+                target: CliTarget {
+                    engine: CliEngine::SqlServer,
+                    host: "db.example".into(),
+                    port: 1433,
+                    database: "shop".into(),
+                    user: "app".into(),
+                    tls: CliTls {
+                        mode: TlsMode::VerifyFull,
+                        ca_file,
+                        ..CliTls::disabled()
+                    },
+                    redis_database: None,
+                    relay_port: None,
+                    mongo: CliMongo::default(),
+                    oracle: CliOracle::default(),
+                },
+                route: CliRoute::Direct,
+                secret: None,
+                abandoned: CancellationToken::new(),
+            };
+            let listener = Box::new(Calls(Box::new(|| {})));
+            launch_cli(job, listener, crate::runtime::tasks().unwrap(), |_| {
+                Ok(b"tp-roots".to_vec())
+            })
+        };
+
+        let system = launch(None);
+        let own = launch(Some(folder.path().join("ca.pem")));
+
+        assert_eq!(code(system), None);
+        let refused = (!cfg!(target_os = "linux")).then_some("cli.ca_file_unsupported");
+        assert_eq!(code(own).as_deref(), refused);
     }
 
     #[cfg(unix)]
@@ -1777,7 +1876,7 @@ mod tests {
 
     // The process's own variables stay as they are: each case passes the lookup it means.
     #[test]
-    fn a_store_the_environment_replaces_refuses_psql_and_redis_cli_where_the_verifier_asks_the_system() {
+    fn a_store_the_environment_replaces_refuses_the_clients_whose_verifier_asks_the_system() {
         let asks_the_system = cfg!(any(target_vendor = "apple", windows));
 
         let cases = [
@@ -1792,6 +1891,13 @@ mod tests {
             (CliEngine::Postgres, env(None, None), false),
             (CliEngine::MySql, env(Some("/tmp/tp-roots.pem"), None), false),
             (CliEngine::MariaDb, env(None, Some("/etc/tp-certs")), false),
+            (
+                CliEngine::ClickHouse,
+                env(Some("/tmp/tp-roots.pem"), None),
+                asks_the_system,
+            ),
+            (CliEngine::MongoDb, env(Some("/tmp/tp-roots.pem"), None), false),
+            (CliEngine::SqlServer, env(None, Some("/etc/tp-certs")), false),
         ];
 
         for (engine, lookup, refused) in cases {

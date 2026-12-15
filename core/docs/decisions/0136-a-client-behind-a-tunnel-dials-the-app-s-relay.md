@@ -1,6 +1,6 @@
 # 0136: A client behind a tunnel or proxy dials the app's relay
 
-- **Status**: Accepted; amends 0133
+- **Status**: Accepted; amends 0133; what a relay refuses the clients of 0138 is there
 - **Date**: 2026-12-15
 
 ## Context

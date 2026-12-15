@@ -310,6 +310,8 @@ mod tests {
             },
             redis_database: None,
             relay_port: None,
+            mongo: None,
+            oracle: None,
         };
         let cli = TerminalCommand::Cli {
             target: target.clone(),

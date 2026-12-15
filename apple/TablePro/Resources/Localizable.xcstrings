@@ -59047,6 +59047,9 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "clickhouse Exited" : {
+
+    },
     "ClickHouse returned HTTP %lld." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -59100,6 +59103,9 @@
           }
         }
       }
+    },
+    "clickhouse-client Exited" : {
+
     },
     "Clicking a table opens it in a preview tab that the next click reuses. Double-click a table or press Return to keep its tab." : {
       "localizations" : {
@@ -78696,7 +78702,16 @@
         }
       }
     },
+    "Couldn't Open clickhouse" : {
+
+    },
+    "Couldn't Open clickhouse-client" : {
+
+    },
     "Couldn't Open mariadb" : {
+
+    },
+    "Couldn't Open mongosh" : {
 
     },
     "Couldn't Open mysql" : {
@@ -78708,7 +78723,13 @@
     "Couldn't Open redis-cli" : {
 
     },
+    "Couldn't Open sqlcmd" : {
+
+    },
     "Couldn't Open sqlite3" : {
+
+    },
+    "Couldn't Open sqlplus" : {
 
     },
     "Couldn't Open the Command-Line Client" : {
@@ -154833,6 +154854,9 @@
         }
       }
     },
+    "mongosh Exited" : {
+
+    },
     "Monthly" : {
       "localizations" : {
         "fr" : {
@@ -177891,6 +177915,12 @@
         }
       }
     },
+    "Open in clickhouse" : {
+
+    },
+    "Open in clickhouse-client" : {
+
+    },
     "Open in Command-Line Client" : {
 
     },
@@ -177977,6 +178007,9 @@
       }
     },
     "Open in mariadb" : {
+
+    },
+    "Open in mongosh" : {
 
     },
     "Open in mysql" : {
@@ -178166,7 +178199,13 @@
     "Open in redis-cli" : {
 
     },
+    "Open in sqlcmd" : {
+
+    },
     "Open in sqlite3" : {
+
+    },
+    "Open in sqlplus" : {
 
     },
     "Open in Window" : {
@@ -239120,6 +239159,9 @@
         }
       }
     },
+    "sqlcmd Exited" : {
+
+    },
     "SQLite did not allow extension loading on this connection." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -239196,6 +239238,9 @@
           }
         }
       }
+    },
+    "sqlplus Exited" : {
+
     },
     "Square" : {
       "extractionState" : "manual",
@@ -258042,6 +258087,9 @@
     "The client cannot connect in this connection's TLS mode, %@." : {
 
     },
+    "The client cannot send this connection's client certificate." : {
+
+    },
     "The client cannot take one of this connection's settings as it is." : {
 
     },
@@ -258072,6 +258120,9 @@
           }
         }
       }
+    },
+    "The client checks certificates against the system's trusted roots and cannot use this connection's CA file." : {
+
     },
     "The client could not be started." : {
 
@@ -258147,6 +258198,12 @@
           }
         }
       }
+    },
+    "The client reaches one server through the tunnel, and this connection names several hosts or a DNS seed list." : {
+
+    },
+    "The client speaks ClickHouse's native protocol, whose port TablePro knows only for a direct connection on HTTP port 8123, 8443 or 443." : {
+
     },
     "The Cloud SQL Auth Proxy did not become ready in time: %@" : {
       "localizations" : {

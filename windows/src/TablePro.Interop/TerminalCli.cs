@@ -9,6 +9,12 @@ public enum TerminalClientEngine
     MariaDb,
     Sqlite,
     Redis,
+    MongoDb,
+    ClickHouse,
+    SqlServer,
+
+    // No core driver serves Oracle, so a Windows session never offers it.
+    Oracle,
 }
 
 public enum TerminalRoute
@@ -67,6 +73,13 @@ public enum TerminalClientName
     MySqlUnidentified,
     RedisCli,
     Sqlite3,
+    Mongosh,
+    ClickHouseClient,
+    Sqlcmd,
+
+    // An ODBC sqlcmd before 18, a Go one before 1.9, or one that named no version.
+    SqlcmdUnidentified,
+    Sqlplus,
 }
 
 // What a cli.* or terminal.* refusal names: the field at fault, the client, a byte limit and a TLS mode.

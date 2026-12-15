@@ -14903,8 +14903,28 @@ msgid "{client} would read the comma in the host as a list of hosts."
 msgstr "{client} sẽ đọc dấu phẩy trong host như một danh sách host."
 
 #: crates/app/src/services/terminal/launch.rs
+msgid "{client} uses ClickHouse's native protocol, whose port TablePro knows only for a direct connection on HTTP port 8123, 8443 or 443."
+msgstr "{client} dùng giao thức native của ClickHouse, mà TablePro chỉ biết cổng của nó khi kết nối trực tiếp qua cổng HTTP 8123, 8443 hoặc 443."
+
+#: crates/app/src/services/terminal/launch.rs
+msgid "{client} cannot send the connection's client certificate."
+msgstr "{client} không gửi được chứng chỉ client của kết nối."
+
+#: crates/app/src/services/terminal/launch.rs
+msgid "{client} checks certificates against the system's trusted roots and cannot use the connection's CA file."
+msgstr "{client} kiểm tra chứng chỉ theo các gốc tin cậy của hệ thống và không dùng được tệp CA của kết nối."
+
+#: crates/app/src/services/terminal/launch.rs
+msgid "{client} reaches one server through the tunnel, and the connection names several hosts or a DNS seed list."
+msgstr "{client} chỉ đến được một máy chủ qua tunnel, trong khi kết nối nêu nhiều host hoặc một DNS seed list."
+
+#: crates/app/src/services/terminal/launch.rs
 msgid "The database file {path} is missing."
 msgstr "Thiếu tệp cơ sở dữ liệu {path}."
+
+#: crates/app/src/services/terminal/launch.rs
+msgid "The file {path} is missing."
+msgstr "Thiếu tệp {path}."
 
 #: crates/app/src/services/terminal/launch.rs
 msgid "{client} cannot take the connection's settings as they are."

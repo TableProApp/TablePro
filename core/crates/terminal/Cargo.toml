@@ -14,7 +14,7 @@ uuid.workspace = true
 zeroize.workspace = true
 
 [target.'cfg(unix)'.dependencies]
-rustix = { workspace = true, features = ["process", "system"] }
+rustix = { workspace = true, features = ["fs", "process", "system"] }
 
 [target.'cfg(any(target_os = "macos", target_os = "linux", windows))'.dependencies]
 ghostty-vt-sys = { path = "../ghostty-vt-sys" }

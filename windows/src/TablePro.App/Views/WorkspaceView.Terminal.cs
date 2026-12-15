@@ -37,8 +37,9 @@ public sealed partial class WorkspaceView
     }
 
     // The database a client opens in: the connection's own, which a database picked in the workspace does not change.
+    // SQLite's is the file and Redis's a number, neither a name the menu shows.
     internal string? TerminalClientDatabase =>
-        TerminalOffer is { Engine: TerminalClientEngine.Postgres or TerminalClientEngine.MySql or TerminalClientEngine.MariaDb }
+        TerminalOffer is { Engine: not (TerminalClientEngine.Sqlite or TerminalClientEngine.Redis) }
             ? _session?.Database
             : null;
 

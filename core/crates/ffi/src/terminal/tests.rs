@@ -16,7 +16,7 @@ use tablepro_session::fakes::{FakeConnector, FakeCredentialSource};
 use tablepro_session::{ConnectError, ConnectRequest, CredentialSource, RefreshedRequest, RequestTarget};
 use tablepro_ssh::{SshAuth, SshConfig, SshDestination};
 use tablepro_storage::CredentialDemand;
-use tablepro_terminal::{FrameCell, FrameRow, Key, SessionCommand, SessionConfig, TermSize};
+use tablepro_terminal::{CliTarget, FrameCell, FrameRow, Key, SessionCommand, SessionConfig, TermSize};
 use tablepro_test_support::ConnectionScript;
 
 use super::live;
@@ -573,6 +573,8 @@ fn target(engine: TerminalCliEngine, host: &str, database: &str) -> TerminalCliT
         },
         redis_database: None,
         relay_port: None,
+        mongo: None,
+        oracle: None,
     }
 }
 
@@ -981,7 +983,97 @@ async fn a_session_offers_its_engine_s_client_with_its_route_and_its_gate() {
             ToolFamilyKind::Sqlite
         )
     );
-    assert_eq!(offer(network("mongodb"), SafeModeLevel::Silent), None);
+    assert_eq!(offer(network("cassandra"), SafeModeLevel::Silent), None);
+}
+
+#[tokio::test]
+async fn mongodb_clickhouse_and_sql_server_sessions_offer_their_own_clients() {
+    let on_port = |driver_id: &str, port: u16| {
+        let mut request = FakeConnector::network_request("db.example", port).unwrap();
+        request.metadata.driver_id = driver_id.into();
+        request
+    };
+    let names = |request: ConnectRequest| {
+        offer(request, SafeModeLevel::Silent).map(|offer| (offer.engine, offer.names, offer.family))
+    };
+
+    assert_eq!(
+        names(on_port("mongodb", 27017)),
+        Some((
+            TerminalCliEngine::MongoDb,
+            vec!["mongosh".to_owned()],
+            ToolFamilyKind::Mongo
+        ))
+    );
+    assert_eq!(
+        names(on_port("clickhouse", 8123)),
+        Some((
+            TerminalCliEngine::ClickHouse,
+            vec!["clickhouse-client".to_owned(), "clickhouse".to_owned()],
+            ToolFamilyKind::Other
+        ))
+    );
+    assert_eq!(names(on_port("clickhouse", 18123)), None);
+    assert_eq!(
+        names(on_port("mssql", 1433)),
+        Some((
+            TerminalCliEngine::SqlServer,
+            vec!["sqlcmd".to_owned()],
+            ToolFamilyKind::Other
+        ))
+    );
+    assert_eq!(
+        offer(tunnelled("mssql"), SafeModeLevel::ReadOnly).map(|offer| (offer.route, offer.gate)),
+        Some((TerminalCliRoute::SshTunnel, TerminalCliGate::Refuse))
+    );
+}
+
+#[test]
+fn a_macos_target_carries_its_mongodb_and_oracle_options_to_the_plan() {
+    let mut target = target(TerminalCliEngine::Oracle, "db.example", "XE");
+    target.mongo = Some(TerminalCliMongo {
+        auth_database: Some("  ".into()),
+        seed_list: true,
+        replica_set: Some(" rs0 ".into()),
+        more_hosts: vec![TerminalCliHost {
+            host: "db2.example".into(),
+            port: 27018,
+        }],
+        options: vec![TerminalCliMongoOption {
+            name: "readPreference".into(),
+            value: "secondary".into(),
+        }],
+    });
+    target.oracle = Some(TerminalCliOracle {
+        sid: true,
+        role: TerminalCliOracleRole::SysOper,
+        encryption: TerminalCliOracleEncryption::Requested,
+    });
+
+    let planned = CliTarget::from(target.clone());
+
+    assert_eq!(planned.engine, tablepro_terminal::CliEngine::Oracle);
+    assert_eq!(planned.mongo.auth_database, None);
+    assert_eq!(planned.mongo.replica_set.as_deref(), Some("rs0"));
+    assert!(planned.mongo.seed_list);
+    assert_eq!(planned.mongo.more_hosts.len(), 1);
+    assert_eq!(planned.mongo.options[0].name, "readPreference");
+    assert_eq!(planned.mongo.options[0].value, "secondary");
+    assert_eq!(
+        planned.oracle,
+        tablepro_terminal::CliOracle {
+            sid: true,
+            role: tablepro_terminal::CliOracleRole::SysOper,
+            encryption: tablepro_terminal::CliOracleEncryption::Requested,
+        }
+    );
+    let defaults = CliTarget::from(TerminalCliTarget {
+        mongo: None,
+        oracle: None,
+        ..target
+    });
+    assert_eq!(defaults.oracle, tablepro_terminal::CliOracle::default());
+    assert_eq!(defaults.mongo, tablepro_terminal::CliMongo::default());
 }
 
 // MariaDB's client refuses Prefer, since `--ssl` alone falls back to the clear, and MySQL's keeps it. Neither keeps

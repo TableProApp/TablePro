@@ -11538,6 +11538,18 @@ New fingerprint: {2}</value>
   <data name="Error_cli_host_list_unsupported" xml:space="preserve">
     <value>The client would read the comma in the host as a list of hosts.</value>
   </data>
+  <data name="Error_cli_no_native_port" xml:space="preserve">
+    <value>The client uses ClickHouse's native protocol, whose port TablePro knows only for a direct connection on HTTP port 8123, 8443 or 443.</value>
+  </data>
+  <data name="Error_cli_client_identity_unsupported" xml:space="preserve">
+    <value>The client cannot send the connection's client certificate.</value>
+  </data>
+  <data name="Error_cli_ca_file_unsupported" xml:space="preserve">
+    <value>The client checks certificates against the system's trusted roots and cannot use the connection's CA file.</value>
+  </data>
+  <data name="Error_cli_hosts_not_relayed" xml:space="preserve">
+    <value>The client reaches one server through the tunnel, and the connection names several hosts or a DNS seed list.</value>
+  </data>
   <data name="Error_cli_missing_file" xml:space="preserve">
     <value>A file the connection uses is missing.</value>
   </data>
