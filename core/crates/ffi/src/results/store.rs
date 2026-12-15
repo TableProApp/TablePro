@@ -1,6 +1,7 @@
 use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use memmap2::Mmap;
@@ -21,6 +22,9 @@ const JOIN_BELOW_ROWS: usize = 4_096;
 #[derive(Debug)]
 pub(crate) struct ResultStore {
     state: RwLock<StoreState>,
+    // Reads mark themselves before they wait for the state lock, so a spill in progress can stop instead of making
+    // the read wait for the file. The mark is held until the lock is acquired; an active reader needs no mark.
+    read_waiters: AtomicUsize,
 }
 
 #[derive(Debug)]
@@ -48,6 +52,41 @@ struct Spilled {
 impl Drop for Spilled {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+// The mark one read holds until it has the state lock; a spill checks the count before and during its write.
+struct ReadWaiter<'a>(&'a AtomicUsize);
+
+impl Drop for ReadWaiter<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Release);
+    }
+}
+
+// A spill file that is not a finished `Spilled` yet, so an error, an abort or an unsupported value leaves nothing
+// behind. The writer drops before this guard, which Windows needs before it removes the file.
+#[derive(Debug)]
+struct PartialSpill {
+    path: PathBuf,
+    armed: bool,
+}
+
+impl PartialSpill {
+    fn new(path: PathBuf) -> Self {
+        Self { path, armed: true }
+    }
+
+    fn keep(&mut self) {
+        self.armed = false;
+    }
+}
+
+impl Drop for PartialSpill {
+    fn drop(&mut self) {
+        if self.armed {
+            let _ = std::fs::remove_file(&self.path);
+        }
     }
 }
 
@@ -103,10 +142,13 @@ impl ResultStore {
                 cut: false,
                 spilled: None,
             }),
+            read_waiters: AtomicUsize::new(0),
         }
     }
 
     pub(super) fn read(&self) -> RwLockReadGuard<'_, StoreState> {
+        self.read_waiters.fetch_add(1, Ordering::Acquire);
+        let _waiting = ReadWaiter(&self.read_waiters);
         self.state.read().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -164,35 +206,57 @@ impl ResultStore {
     // spilled, empty, holding a value no typed lane keeps, or whose chunks no longer share the resolved columns stays
     // resident.
     pub(crate) fn spill(&self, dir: &Path) -> io::Result<bool> {
+        self.spill_until(dir, || self.read_waiters.load(Ordering::Acquire) > 0)
+    }
+
+    // The stop hook is a parameter so a test can end a spill after a known cell and check that its partial file went.
+    fn spill_until(&self, dir: &Path, mut abort: impl FnMut() -> bool) -> io::Result<bool> {
         let mut state = self.write();
         if state.spilled.is_some() || !state.finished || state.chunks.is_empty() || !state.spillable() {
+            return Ok(false);
+        }
+        // A read already waits for this lock, so writing the file would only hold it longer.
+        if abort() {
             return Ok(false);
         }
         let width = state.columns.len();
         std::fs::create_dir_all(dir)?;
         let path = dir.join(format!("tablepro-result-{}.spill", uuid::Uuid::new_v4()));
+        let mut partial = PartialSpill::new(path.clone());
         let mut writer = io::BufWriter::new(File::create(&path)?);
         spill::write_header(&mut writer, width as u32, state.rows)?;
         for chunk in &state.chunks {
             for row in 0..chunk.len() {
                 for column in 0..width {
+                    if abort() {
+                        return Ok(false);
+                    }
                     if !spill::write_cell(&mut writer, chunk.batch.cell(row, column))? {
-                        drop(writer);
-                        let _ = std::fs::remove_file(&path);
                         return Ok(false);
                     }
                 }
             }
         }
-        let written = writer.into_inner().map_err(io::Error::other)?;
+        let written = match writer.into_inner() {
+            Ok(written) => written,
+            // The flush failed, so the writer still holds the file; into_error drops it before the guard runs.
+            Err(error) => return Err(io::Error::other(error.into_error())),
+        };
         written.sync_all()?;
+        if abort() {
+            return Ok(false);
+        }
         drop(written);
         // Reopened read-only, since a read-only map needs a readable descriptor.
         let file = File::open(&path)?;
         // Safety: the file is fully written and is removed only once this map is dropped.
         let map = unsafe { Mmap::map(&file)? };
+        if abort() {
+            return Ok(false);
+        }
         state.chunks = Vec::new();
         state.spilled = Some(Spilled { map, path });
+        partial.keep();
         Ok(true)
     }
 
@@ -831,6 +895,61 @@ mod tests {
     }
 
     #[test]
+    fn a_read_marks_itself_before_waiting_for_the_store_lock() {
+        let store = Arc::new(store(2));
+        store.append(batch(0..10));
+        store.finish();
+        let held = store.write();
+        let reader = {
+            let store = Arc::clone(&store);
+            std::thread::spawn(move || store.full_text(0, 1))
+        };
+
+        let mut marked = false;
+        for _ in 0..1_000_000 {
+            if store.read_waiters.load(Ordering::Acquire) > 0 {
+                marked = true;
+                break;
+            }
+            std::thread::yield_now();
+        }
+        drop(held);
+
+        assert!(marked, "the read marks itself before it waits for the lock");
+        assert_eq!(reader.join().unwrap(), Some(Some("row 0".to_owned())));
+        assert_eq!(
+            store.read_waiters.load(Ordering::Acquire),
+            0,
+            "the mark clears once the read has the lock"
+        );
+    }
+
+    #[test]
+    fn a_read_that_waits_during_a_spill_leaves_no_partial_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store(2);
+        store.append(batch(0..100));
+        store.finish();
+
+        let mut checks = 0;
+        let spilled = store
+            .spill_until(dir.path(), || {
+                checks += 1;
+                checks == 5
+            })
+            .unwrap();
+
+        assert!(!spilled, "the read stopped the spill");
+        assert!(!store.is_spilled());
+        assert_eq!(store.full_text(99, 1), Some(Some("row 99".to_owned())));
+        assert_eq!(
+            std::fs::read_dir(dir.path()).unwrap().count(),
+            0,
+            "the partial file was removed"
+        );
+    }
+
+    #[test]
     fn an_unfinished_set_does_not_spill_and_a_spill_is_idempotent() {
         let dir = tempfile::tempdir().unwrap();
         let store = store(2);
@@ -886,5 +1005,10 @@ mod tests {
             "a value no typed lane keeps is not spilled"
         );
         assert!(!store.is_spilled());
+        assert_eq!(
+            std::fs::read_dir(dir.path()).unwrap().count(),
+            0,
+            "the file for the refused value was removed"
+        );
     }
 }
