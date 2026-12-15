@@ -13,12 +13,18 @@ use tablepro_process::Program;
 use thiserror::Error;
 use zeroize::Zeroizing;
 
+mod clickhouse;
+mod clients;
+mod mongo;
 mod mysql;
+mod oracle;
 mod postgres;
 mod prepare;
 mod probe;
 mod redis;
+mod sqlserver;
 
+pub use clients::{flavour_named, offered_clients, refused_by_every_client};
 pub use prepare::{CliLaunch, CliOpen, CliPrepareError, CliSource, prepare, target_from_request};
 pub use probe::{classify_flavour, detect_flavour};
 
@@ -32,6 +38,11 @@ pub enum CliEngine {
     MariaDb,
     Sqlite,
     Redis,
+    MongoDb,
+    ClickHouse,
+    SqlServer,
+    // No core driver serves Oracle, so only an app with its own builds this target.
+    Oracle,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -47,6 +58,51 @@ pub struct CliTarget {
     // A port of the app's own relay on 127.0.0.1, such as an SSH tunnel's forward, which the client dials in place of
     // host and port. host still names the server, for TLS and the client's password lookup.
     pub relay_port: Option<u16>,
+    pub mongo: CliMongo,
+    pub oracle: CliOracle,
+}
+
+// What a MongoDB connection names beyond its host, as the core's driver reads it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CliMongo {
+    pub auth_database: Option<String>,
+    // The host names a DNS seed list, which the client resolves to the servers.
+    pub seed_list: bool,
+    pub replica_set: Option<String>,
+    // Members after the host, each a seed the client finds the set from.
+    pub more_hosts: Vec<CliHost>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CliHost {
+    pub host: String,
+    pub port: u16,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct CliOracle {
+    // The database names a SID, not a service.
+    pub sid: bool,
+    pub role: CliOracleRole,
+    pub encryption: CliOracleEncryption,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum CliOracleRole {
+    #[default]
+    Normal,
+    SysDba,
+    SysOper,
+}
+
+// Oracle's native network encryption and checksum level, as SQLNET.ENCRYPTION_CLIENT spells it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum CliOracleEncryption {
+    Rejected,
+    #[default]
+    Accepted,
+    Requested,
+    Required,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -112,11 +168,14 @@ impl From<&TlsConfig> for CliTls {
     }
 }
 
-// MySQL's and MariaDB's clients take different TLS options and either can sit at `mysql`; every other engine has one.
+// MySQL's and MariaDB's clients take different TLS options and either can sit at `mysql`. Two sqlcmd builds check
+// another server name differently and both sit at `sqlcmd`. Every other engine has one client.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum CliFlavour {
     MySql,
     MariaDb,
+    // The sqlcmd whose `--version` prints its own version, which checks exactly the name -F gives.
+    GoSqlcmd,
     Unidentified,
 }
 
@@ -198,6 +257,12 @@ pub enum CliClient {
     MySqlUnidentified,
     RedisCli,
     Sqlite3,
+    Mongosh,
+    ClickHouseClient,
+    Sqlcmd,
+    // A sqlcmd whose `--version` did not name its own version.
+    SqlcmdUnidentified,
+    Sqlplus,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -253,6 +318,15 @@ pub enum CliRefusal {
 
     #[error("{client:?} would read the comma in the host as a list of hosts")]
     HostListUnsupported { client: CliClient },
+
+    #[error("the client speaks ClickHouse's native protocol, and HTTP port {port} names no native port it knows")]
+    NoNativePort { port: u16 },
+
+    #[error("{client:?} cannot present a client certificate")]
+    ClientIdentityUnsupported { client: CliClient },
+
+    #[error("{client:?} reaches one server through a relay, and the connection names several")]
+    HostsNotRelayed { client: CliClient },
 }
 
 impl CliRefusal {
@@ -267,6 +341,9 @@ impl CliRefusal {
             Self::ServerNameUnsupported { .. } => "cli.server_name_unsupported",
             Self::TrustRootsMissing { .. } => "cli.trust_roots_missing",
             Self::HostListUnsupported { .. } => "cli.host_list_unsupported",
+            Self::NoNativePort { .. } => "cli.no_native_port",
+            Self::ClientIdentityUnsupported { .. } => "cli.client_identity_unsupported",
+            Self::HostsNotRelayed { .. } => "cli.hosts_not_relayed",
         }
     }
 }
@@ -336,6 +413,10 @@ pub fn check_cli(target: &CliTarget, flavour: CliFlavour) -> Result<(), CliRefus
         CliEngine::MySql | CliEngine::MariaDb => mysql::check(target, flavour),
         CliEngine::Redis => redis::check(target),
         CliEngine::Sqlite => sqlite_database(target).map(drop),
+        CliEngine::MongoDb => mongo::check(target),
+        CliEngine::ClickHouse => clickhouse::check(target),
+        CliEngine::SqlServer => sqlserver::check(target, flavour),
+        CliEngine::Oracle => oracle::check(target),
     }
 }
 
@@ -360,6 +441,10 @@ pub fn plan_cli(
         CliEngine::MySql | CliEngine::MariaDb => mysql::plan(&inputs),
         CliEngine::Redis => redis::plan(&inputs),
         CliEngine::Sqlite => sqlite(&inputs),
+        CliEngine::MongoDb => mongo::plan(&inputs),
+        CliEngine::ClickHouse => clickhouse::plan(&inputs),
+        CliEngine::SqlServer => sqlserver::plan(&inputs),
+        CliEngine::Oracle => oracle::plan(&inputs),
     }
 }
 
@@ -488,3 +573,5 @@ fn plain(name: &'static str, value: impl Into<OsString>) -> CliEnvVar {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_engines;

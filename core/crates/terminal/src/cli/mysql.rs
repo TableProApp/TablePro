@@ -107,7 +107,7 @@ fn checks_the_servers_name(target: &CliTarget, flavour: CliFlavour) -> bool {
     let (dialled, _) = target.dialled();
     match flavour {
         CliFlavour::MariaDb => !dials_socket(target) && !is_loopback_address(dialled),
-        CliFlavour::MySql | CliFlavour::Unidentified => {
+        CliFlavour::MySql | CliFlavour::Unidentified | CliFlavour::GoSqlcmd => {
             dials_socket(target) || dialled.eq_ignore_ascii_case(target.checked_name())
         }
     }
@@ -117,7 +117,7 @@ fn client(flavour: CliFlavour) -> CliClient {
     match flavour {
         CliFlavour::MySql => CliClient::MySql,
         CliFlavour::MariaDb => CliClient::MariaDb,
-        CliFlavour::Unidentified => CliClient::MySqlUnidentified,
+        CliFlavour::Unidentified | CliFlavour::GoSqlcmd => CliClient::MySqlUnidentified,
     }
 }
 
@@ -158,8 +158,8 @@ fn mode_flags(flavour: CliFlavour, mode: TlsMode) -> Option<Vec<OsString>> {
         // MariaDB has no option that encrypts without checking: `--ssl` alone falls back to the clear.
         (CliFlavour::MariaDb, _) => vec!["--ssl".into(), "--ssl-verify-server-cert".into()],
         // Picking the wrong family's spelling either fails or, for the one MariaDB ignores, sends in the clear.
-        (CliFlavour::Unidentified, TlsMode::Disable | TlsMode::Prefer) => Vec::new(),
-        (CliFlavour::Unidentified, _) => return None,
+        (CliFlavour::Unidentified | CliFlavour::GoSqlcmd, TlsMode::Disable | TlsMode::Prefer) => Vec::new(),
+        (CliFlavour::Unidentified | CliFlavour::GoSqlcmd, _) => return None,
     })
 }
 

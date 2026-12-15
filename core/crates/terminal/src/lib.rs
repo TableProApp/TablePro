@@ -10,9 +10,10 @@ pub mod vt;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 pub use a11y::{Announcer, CellRect, TextEdit, TextModel, TextOffset, TextUnit, visible_text};
 pub use cli::{
-    CliClient, CliEngine, CliEnvValue, CliEnvVar, CliField, CliFlavour, CliGate, CliLaunch, CliOpen, CliPlan,
-    CliPrepareError, CliRefusal, CliRoute, CliSource, CliTarget, CliTls, CliTool, CredentialFile, check_cli,
-    classify_flavour, cli_gate, cli_route, detect_flavour, plan_cli, prepare, target_from_request,
+    CliClient, CliEngine, CliEnvValue, CliEnvVar, CliField, CliFlavour, CliGate, CliHost, CliLaunch, CliMongo, CliOpen,
+    CliOracle, CliOracleEncryption, CliOracleRole, CliPlan, CliPrepareError, CliRefusal, CliRoute, CliSource,
+    CliTarget, CliTls, CliTool, CredentialFile, check_cli, classify_flavour, cli_gate, cli_route, detect_flavour,
+    flavour_named, offered_clients, plan_cli, prepare, refused_by_every_client, target_from_request,
 };
 pub use credentials::{CredentialError, CredentialRoot, SessionDir, sweep_stale};
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]

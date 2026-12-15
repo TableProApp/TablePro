@@ -64,7 +64,7 @@ fn on_host(names: &[&'static str], engine: CliEngine) -> ToolLookup {
 }
 
 fn host_flavour(program: &Program, engine: CliEngine) -> CliFlavour {
-    if !matches!(engine, CliEngine::MySql | CliEngine::MariaDb) {
+    if !engine.probes_version() {
         return CliFlavour::Unidentified;
     }
     let name = program

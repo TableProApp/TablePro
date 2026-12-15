@@ -1,0 +1,72 @@
+# 0138: MongoDB, ClickHouse, SQL Server and Oracle open their own clients
+
+- **Status**: Accepted; amends 0133 and 0136
+- **Date**: 2026-12-15
+
+## Context
+
+[0133](0133-a-session-opens-its-own-client-in-a-terminal.md) plans psql, mysql, mariadb, sqlite3 and redis-cli, and [0136](0136-a-client-behind-a-tunnel-dials-the-app-s-relay.md) dials them through the app's relay. A MongoDB, ClickHouse, SQL Server or Oracle connection had no Open in client.
+
+Each of these four clients takes a password and TLS its own way. Measured on macOS with mongosh 2.14.4, clickhouse-client 26.11, sqlcmd 1.11 (built on Go) and 18.7 (ODBC), and sqlplus 23.26:
+
+- mongosh reads no password from its environment. A script run with `--nodb --shell` that calls `connect(uri, user, password)` logs in, and neither its log nor its history keeps the password. TLS is set in the URI: `tls`, `tlsCAFile`, `tlsAllowInvalidHostnames`, `tlsAllowInvalidCertificates`. No option names a server other than the host. `--version` prints the bare version.
+- clickhouse-client speaks only the native protocol, never the HTTP one the core's driver dials. It reads `CLICKHOUSE_PASSWORD`, but a password in the user's config file wins over it; `--config-file` replaces that file. `openSSL.client.verificationMode` is `none`, `relaxed` (the chain) or `strict` (the chain and the name), and `--tls-sni-override` sends and checks another name. Both builds, `clickhouse-client` and `clickhouse client`, behave the same.
+- sqlcmd reads `SQLCMDPASSWORD`, the ODBC one `OSQLPASSWORD` too. The Go one sends the password of the current context in `~/.sqlcmd/sqlconfig` in place of `SQLCMDPASSWORD`, to whichever server it dials. Without `-C` both builds check the certificate even for an encrypted login only. `-F` is the exact name to check on the Go one; the ODBC one also takes the host it dials. The ODBC one reads `SSL_CERT_FILE`, and the Go one does only on Linux. The Go one's `--version` prints `Version: v1.11.0`; the ODBC one exits 1.
+- sqlplus reads no password from its environment. `/nolog @connect.sql` with `CONNECT user/"password"@"(DESCRIPTION=...)"` logs in and never echoes the password, even with a `login.sql` that turns echo on. A `sqlnet.ora` in `TNS_ADMIN` sets Native Network Encryption. Its TCPS needs a wallet.
+
+## Decision
+
+- **One table of clients.** `CliEngine::clients` names each engine's clients, first choice first, with the flavour each name is taken for; `tool_family` and `probes_version` go with it. `offered_clients` and `refused_by_every_client` read it for the FFI's `terminal_client` and the Linux app's offer; `flavour_named` maps a client's name to its assumed flavour. macOS keeps its own `TerminalCLIRegistry`, since its sessions are Swift's, with the same names and order.
+- **New engines and clients.**
+
+  | Engine | Clients | Driver |
+  | --- | --- | --- |
+  | MongoDB | mongosh | core, macOS |
+  | ClickHouse | clickhouse-client, clickhouse | core, macOS |
+  | SQL Server | sqlcmd | core, macOS |
+  | Oracle | sqlplus | macOS only |
+
+- **The target.** `CliTarget.mongo` carries the auth database, whether the host names a DNS seed list, the replica set and the hosts after the first. `CliTarget.oracle` carries whether the database names a SID, the role and the Native Network Encryption level. `target_from_request` fills `mongo` from the request's options, with the core driver's auth database rule.
+- **mongosh.** The credential folder gets `connect.js`, one line that sets `db = connect(uri, user, password)` with each string escaped for JavaScript. The URI names the hosts, the database, `directConnection=true` for one host without a replica set, `replicaSet`, `authSource`, the TLS options and the client certificate and key, joined into one file in the folder. A seed list or more than one host behind a relay is refused with `cli.hosts_not_relayed`.
+- **clickhouse-client.** The credential folder gets `clickhouse-client.xml`, passed with `--config-file`, which holds the password and `openSSL.client`, so the user's own config never names another password. `CLICKHOUSE_PASSWORD`, `CLICKHOUSE_USER`, `CLICKHOUSE_HOST` and `CLICKHOUSE_PORT` are removed. The native port comes from the HTTP one: 8123 is 9000, 8443 and 443 are 9440. Any other port, and any relay, whose server port is the HTTP one, is refused with `cli.no_native_port`.
+- **sqlcmd.** The password goes in `SQLCMDPASSWORD`; `OSQLPASSWORD`, `OSQLUSER`, `SQLCMDUSER`, `SQLCMDSERVER` and `SQLCMDDBNAME` are removed. `HOME` (`USERPROFILE` on Windows) names an empty folder in the credential folder, so no saved context sends its password. No user is `-E`, the account's own login, as the core's integrated login is. `--version` decides the flavour: `GoSqlcmd`, else unidentified, which is checked as the ODBC one.
+- **sqlplus.** The credential folder gets `connect.sql`, which turns echo and substitution off, connects with a full descriptor and the role, and turns substitution back on; and `sqlnet.ora`, which sets `SQLNET.ENCRYPTION_CLIENT` and `SQLNET.CRYPTO_CHECKSUM_CLIENT` to the connection's level. `TNS_ADMIN` names the folder. A user outside `[A-Za-z0-9_$#]`, a host or service with `()='"` or a space, and a password with `"` or a control character are refused, since the descriptor and the quoted password have no escape.
+- **TLS modes.** A mode the client cannot keep is refused with `cli.tls_mode_unsupported`, never weakened:
+
+  | Mode | mongosh | clickhouse-client | sqlcmd | sqlplus |
+  | --- | --- | --- | --- | --- |
+  | Disable | `tls=false` | plain | `-No -C` | plain |
+  | Prefer | TLS, no check | refused | refused | refused |
+  | Require | TLS, no check | `none` | `-Nm -C` | refused |
+  | Verify CA | chain | `relaxed` | refused | refused |
+  | Verify Full | chain and host | `strict` | `-Nm` | refused |
+  | Strict | refused | refused | `-Ns` | refused |
+
+  sqlcmd's Disable encrypts the login and the rest only where the server insists, as SQL Server's own drivers do with encryption off and the macOS driver does on Disabled and Preferred; the core's driver encrypts nothing, so the client never sends less. mongosh's Prefer is TLS without the plain fallback. A name other than the host, set by the connection or kept behind a relay, is checked by clickhouse-client with `--tls-sni-override` and by the Go sqlcmd with `-F`; mongosh and the ODBC sqlcmd refuse it with `cli.server_name_unsupported`.
+- **Client certificates.** mongosh gets the certificate and key in one file. clickhouse-client names both in its config. sqlcmd has no option for one, so an encrypting mode with a client certificate is refused with `cli.client_identity_unsupported`.
+- **Trusted roots.** A verifying mode with no CA file gets the core's roots file: `tlsCAFile` for mongosh, `caConfig` with `loadDefaultCAFile` off for clickhouse-client, `SSL_CERT_FILE` for sqlcmd. ClickHouse joins the engines whose core driver asks the system's store, so a set `SSL_CERT_FILE` or `SSL_CERT_DIR` refuses its client on macOS and Windows as 0133 refuses the MySQL family's.
+- **macOS.** MongoDB offers mongosh only for a default or SCRAM login and a host list the driver reads too; the auth database is the one the driver names, `admin` for a seed list, so the client never takes one from DNS. SQL Server offers sqlcmd only for a SQL login with a user, and its Preferred plans as Disable, since the driver asks for the same encryption on both. Oracle's target names the SID or service the driver dials. The launch probes `--version` for sqlcmd as it does for the MySQL family.
+
+## Rationale
+
+- A script or config file in the credential folder keeps the password off argv and out of other users' reach, as the 0600 files of 0132 do; the folder is removed with the client.
+- Replacing clickhouse-client's config and sqlcmd's home is the only way to stop a saved password of the user's from standing in for the connection's.
+- The native port cannot be read from the HTTP one in general. The three defaults cover the servers ClickHouse ships, and a wrong guess would reach another service or none.
+- A relay carries one server. A seed list or a host list behind it would leave the client dialling servers the tunnel does not reach.
+
+## Consequences
+
+- Every new client needs the engine's own CLI installed by the user; TablePro bundles none.
+- The Go sqlcmd on macOS and Windows checks against the system's store and ignores `SSL_CERT_FILE`, so a connection with a CA file of its own fails the check where the driver passes. It trusts less, never more.
+- mongosh reads the auth database from a seed list's DNS record only on Linux and Windows, where the core driver does the same; this was not measured.
+- sqlplus through a relay follows a listener redirect to the server's own address, which the tunnel does not reach, as the macOS driver's default does not.
+- `--tls-sni-override` needs a clickhouse-client from 24.2 on. An older one refuses the option and does not start.
+- Through the FFI `TerminalCliTarget` gains `mongo` and `oracle`, both defaulting to none, so a binding built before them still plans the clients it knew.
+
+## Alternatives considered
+
+- **The password in mongosh's `--password` or the URI.** Both put it on argv, which any user of the Mac can read.
+- **`CLICKHOUSE_PASSWORD` alone.** A password in the user's own config wins over it, so the client would log in with another password than the connection's.
+- **`-P` for sqlcmd.** It puts the password on argv.
+- **Oracle Wallet for sqlplus.** It needs `mkstore` and a wallet per connection, and would give the client TCPS only on a Mac with the full client.
+- **Prefer for sqlcmd as `-No -C`.** It encrypts the session only where the server insists, which is less than Prefer promises.

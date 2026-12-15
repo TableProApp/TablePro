@@ -20,8 +20,18 @@ pub fn detect_flavour(program: &Program) -> CliFlavour {
 }
 
 // MariaDB prints `mariadb from 12.3.3-MariaDB, client 15.2 for ...`, MySQL `mysql  Ver 8.4.11 for macos26.6 on arm64`.
+// The sqlcmd built on Go prints `Version: v1.11.0`; the ODBC one refuses `--version` and exits 1.
 pub fn classify_flavour(name: &str, version_output: Option<&str>) -> CliFlavour {
-    match version_output.map(str::trim).filter(|output| !output.is_empty()) {
+    let output = version_output.map(str::trim).filter(|output| !output.is_empty());
+    if name.eq_ignore_ascii_case("sqlcmd") {
+        return match output {
+            Some(output) if output.lines().any(|line| line.trim_start().starts_with("Version: v")) => {
+                CliFlavour::GoSqlcmd
+            }
+            _ => CliFlavour::Unidentified,
+        };
+    }
+    match output {
         Some(output) if output.to_ascii_lowercase().contains("mariadb") => CliFlavour::MariaDb,
         Some(_) => CliFlavour::MySql,
         // The names MariaDB gave its clients in 11.0 are MariaDB's whatever the probe could not say.

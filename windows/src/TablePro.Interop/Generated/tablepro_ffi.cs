@@ -48996,6 +48996,74 @@ class FfiConverterTypeTerminalCellPoint: FfiConverterRustBuffer<TerminalCellPoin
 
 
 
+internal record TerminalCliHost (
+    string Host, 
+    ushort Port
+) {
+}
+
+class FfiConverterTypeTerminalCliHost: FfiConverterRustBuffer<TerminalCliHost> {
+    public static FfiConverterTypeTerminalCliHost INSTANCE = new FfiConverterTypeTerminalCliHost();
+
+    public override TerminalCliHost Read(BigEndianStream stream) {
+        return new TerminalCliHost(
+            Host: FfiConverterString.INSTANCE.Read(stream),
+            Port: FfiConverterUInt16.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(TerminalCliHost value) {
+        return 0
+            + FfiConverterString.INSTANCE.AllocationSize(value.Host)
+            + FfiConverterUInt16.INSTANCE.AllocationSize(value.Port);
+    }
+
+    public override void Write(TerminalCliHost value, BigEndianStream stream) {
+            FfiConverterString.INSTANCE.Write(value.Host, stream);
+            FfiConverterUInt16.INSTANCE.Write(value.Port, stream);
+    }
+}
+
+
+
+internal record TerminalCliMongo (
+    string? AuthDatabase, 
+    bool SeedList, 
+    string? ReplicaSet, 
+    TerminalCliHost[] MoreHosts
+) {
+}
+
+class FfiConverterTypeTerminalCliMongo: FfiConverterRustBuffer<TerminalCliMongo> {
+    public static FfiConverterTypeTerminalCliMongo INSTANCE = new FfiConverterTypeTerminalCliMongo();
+
+    public override TerminalCliMongo Read(BigEndianStream stream) {
+        return new TerminalCliMongo(
+            AuthDatabase: FfiConverterOptionalString.INSTANCE.Read(stream),
+            SeedList: FfiConverterBoolean.INSTANCE.Read(stream),
+            ReplicaSet: FfiConverterOptionalString.INSTANCE.Read(stream),
+            MoreHosts: FfiConverterSequenceTypeTerminalCliHost.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(TerminalCliMongo value) {
+        return 0
+            + FfiConverterOptionalString.INSTANCE.AllocationSize(value.AuthDatabase)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.SeedList)
+            + FfiConverterOptionalString.INSTANCE.AllocationSize(value.ReplicaSet)
+            + FfiConverterSequenceTypeTerminalCliHost.INSTANCE.AllocationSize(value.MoreHosts);
+    }
+
+    public override void Write(TerminalCliMongo value, BigEndianStream stream) {
+            FfiConverterOptionalString.INSTANCE.Write(value.AuthDatabase, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.SeedList, stream);
+            FfiConverterOptionalString.INSTANCE.Write(value.ReplicaSet, stream);
+            FfiConverterSequenceTypeTerminalCliHost.INSTANCE.Write(value.MoreHosts, stream);
+    }
+}
+
+
+
 internal record TerminalCliOffer (
     TerminalCliEngine Engine, 
     string[] Names, 
@@ -49104,6 +49172,40 @@ class FfiConverterTypeTerminalCliOpen: FfiConverterRustBuffer<TerminalCliOpen> {
 
 
 
+internal record TerminalCliOracle (
+    bool Sid, 
+    TerminalCliOracleRole Role, 
+    TerminalCliOracleEncryption Encryption
+) {
+}
+
+class FfiConverterTypeTerminalCliOracle: FfiConverterRustBuffer<TerminalCliOracle> {
+    public static FfiConverterTypeTerminalCliOracle INSTANCE = new FfiConverterTypeTerminalCliOracle();
+
+    public override TerminalCliOracle Read(BigEndianStream stream) {
+        return new TerminalCliOracle(
+            Sid: FfiConverterBoolean.INSTANCE.Read(stream),
+            Role: FfiConverterTypeTerminalCliOracleRole.INSTANCE.Read(stream),
+            Encryption: FfiConverterTypeTerminalCliOracleEncryption.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(TerminalCliOracle value) {
+        return 0
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.Sid)
+            + FfiConverterTypeTerminalCliOracleRole.INSTANCE.AllocationSize(value.Role)
+            + FfiConverterTypeTerminalCliOracleEncryption.INSTANCE.AllocationSize(value.Encryption);
+    }
+
+    public override void Write(TerminalCliOracle value, BigEndianStream stream) {
+            FfiConverterBoolean.INSTANCE.Write(value.Sid, stream);
+            FfiConverterTypeTerminalCliOracleRole.INSTANCE.Write(value.Role, stream);
+            FfiConverterTypeTerminalCliOracleEncryption.INSTANCE.Write(value.Encryption, stream);
+    }
+}
+
+
+
 internal record TerminalCliTarget (
     TerminalCliEngine Engine, 
     string Host, 
@@ -49112,7 +49214,9 @@ internal record TerminalCliTarget (
     string User, 
     TerminalCliTls Tls, 
     uint? RedisDatabase, 
-    ushort? RelayPort = null
+    ushort? RelayPort = null, 
+    TerminalCliMongo? Mongo = null, 
+    TerminalCliOracle? Oracle = null
 ) {
 }
 
@@ -49128,7 +49232,9 @@ class FfiConverterTypeTerminalCliTarget: FfiConverterRustBuffer<TerminalCliTarge
             User: FfiConverterString.INSTANCE.Read(stream),
             Tls: FfiConverterTypeTerminalCliTls.INSTANCE.Read(stream),
             RedisDatabase: FfiConverterOptionalUInt32.INSTANCE.Read(stream),
-            RelayPort: FfiConverterOptionalUInt16.INSTANCE.Read(stream)
+            RelayPort: FfiConverterOptionalUInt16.INSTANCE.Read(stream),
+            Mongo: FfiConverterOptionalTypeTerminalCliMongo.INSTANCE.Read(stream),
+            Oracle: FfiConverterOptionalTypeTerminalCliOracle.INSTANCE.Read(stream)
         );
     }
 
@@ -49141,7 +49247,9 @@ class FfiConverterTypeTerminalCliTarget: FfiConverterRustBuffer<TerminalCliTarge
             + FfiConverterString.INSTANCE.AllocationSize(value.User)
             + FfiConverterTypeTerminalCliTls.INSTANCE.AllocationSize(value.Tls)
             + FfiConverterOptionalUInt32.INSTANCE.AllocationSize(value.RedisDatabase)
-            + FfiConverterOptionalUInt16.INSTANCE.AllocationSize(value.RelayPort);
+            + FfiConverterOptionalUInt16.INSTANCE.AllocationSize(value.RelayPort)
+            + FfiConverterOptionalTypeTerminalCliMongo.INSTANCE.AllocationSize(value.Mongo)
+            + FfiConverterOptionalTypeTerminalCliOracle.INSTANCE.AllocationSize(value.Oracle);
     }
 
     public override void Write(TerminalCliTarget value, BigEndianStream stream) {
@@ -49153,6 +49261,8 @@ class FfiConverterTypeTerminalCliTarget: FfiConverterRustBuffer<TerminalCliTarge
             FfiConverterTypeTerminalCliTls.INSTANCE.Write(value.Tls, stream);
             FfiConverterOptionalUInt32.INSTANCE.Write(value.RedisDatabase, stream);
             FfiConverterOptionalUInt16.INSTANCE.Write(value.RelayPort, stream);
+            FfiConverterOptionalTypeTerminalCliMongo.INSTANCE.Write(value.Mongo, stream);
+            FfiConverterOptionalTypeTerminalCliOracle.INSTANCE.Write(value.Oracle, stream);
     }
 }
 
@@ -62945,7 +63055,12 @@ internal enum TerminalCliClient: int {
     MariaDb,
     MySqlUnidentified,
     RedisCli,
-    Sqlite3
+    Sqlite3,
+    Mongosh,
+    ClickHouseClient,
+    Sqlcmd,
+    SqlcmdUnidentified,
+    Sqlplus
 }
 
 class FfiConverterTypeTerminalCliClient: FfiConverterRustBuffer<TerminalCliClient> {
@@ -62960,6 +63075,11 @@ class FfiConverterTypeTerminalCliClient: FfiConverterRustBuffer<TerminalCliClien
             case 4: return TerminalCliClient.MySqlUnidentified;
             case 5: return TerminalCliClient.RedisCli;
             case 6: return TerminalCliClient.Sqlite3;
+            case 7: return TerminalCliClient.Mongosh;
+            case 8: return TerminalCliClient.ClickHouseClient;
+            case 9: return TerminalCliClient.Sqlcmd;
+            case 10: return TerminalCliClient.SqlcmdUnidentified;
+            case 11: return TerminalCliClient.Sqlplus;
             default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeTerminalCliClient.Read()", value));
         }
     }
@@ -62976,6 +63096,11 @@ class FfiConverterTypeTerminalCliClient: FfiConverterRustBuffer<TerminalCliClien
             case TerminalCliClient.MySqlUnidentified: stream.WriteInt(4); break;
             case TerminalCliClient.RedisCli: stream.WriteInt(5); break;
             case TerminalCliClient.Sqlite3: stream.WriteInt(6); break;
+            case TerminalCliClient.Mongosh: stream.WriteInt(7); break;
+            case TerminalCliClient.ClickHouseClient: stream.WriteInt(8); break;
+            case TerminalCliClient.Sqlcmd: stream.WriteInt(9); break;
+            case TerminalCliClient.SqlcmdUnidentified: stream.WriteInt(10); break;
+            case TerminalCliClient.Sqlplus: stream.WriteInt(11); break;
             default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeTerminalCliClient.Write()", value));
         }
     }
@@ -62992,7 +63117,11 @@ internal enum TerminalCliEngine: int {
     MySql,
     MariaDb,
     Sqlite,
-    Redis
+    Redis,
+    MongoDb,
+    ClickHouse,
+    SqlServer,
+    Oracle
 }
 
 class FfiConverterTypeTerminalCliEngine: FfiConverterRustBuffer<TerminalCliEngine> {
@@ -63006,6 +63135,10 @@ class FfiConverterTypeTerminalCliEngine: FfiConverterRustBuffer<TerminalCliEngin
             case 3: return TerminalCliEngine.MariaDb;
             case 4: return TerminalCliEngine.Sqlite;
             case 5: return TerminalCliEngine.Redis;
+            case 6: return TerminalCliEngine.MongoDb;
+            case 7: return TerminalCliEngine.ClickHouse;
+            case 8: return TerminalCliEngine.SqlServer;
+            case 9: return TerminalCliEngine.Oracle;
             default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeTerminalCliEngine.Read()", value));
         }
     }
@@ -63021,6 +63154,10 @@ class FfiConverterTypeTerminalCliEngine: FfiConverterRustBuffer<TerminalCliEngin
             case TerminalCliEngine.MariaDb: stream.WriteInt(3); break;
             case TerminalCliEngine.Sqlite: stream.WriteInt(4); break;
             case TerminalCliEngine.Redis: stream.WriteInt(5); break;
+            case TerminalCliEngine.MongoDb: stream.WriteInt(6); break;
+            case TerminalCliEngine.ClickHouse: stream.WriteInt(7); break;
+            case TerminalCliEngine.SqlServer: stream.WriteInt(8); break;
+            case TerminalCliEngine.Oracle: stream.WriteInt(9); break;
             default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeTerminalCliEngine.Write()", value));
         }
     }
@@ -63095,6 +63232,7 @@ class FfiConverterTypeTerminalCliField: FfiConverterRustBuffer<TerminalCliField>
 internal enum TerminalCliFlavour: int {
     MySql,
     MariaDb,
+    GoSqlcmd,
     Unidentified
 }
 
@@ -63106,7 +63244,8 @@ class FfiConverterTypeTerminalCliFlavour: FfiConverterRustBuffer<TerminalCliFlav
         switch (value) {
             case 1: return TerminalCliFlavour.MySql;
             case 2: return TerminalCliFlavour.MariaDb;
-            case 3: return TerminalCliFlavour.Unidentified;
+            case 3: return TerminalCliFlavour.GoSqlcmd;
+            case 4: return TerminalCliFlavour.Unidentified;
             default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeTerminalCliFlavour.Read()", value));
         }
     }
@@ -63119,7 +63258,8 @@ class FfiConverterTypeTerminalCliFlavour: FfiConverterRustBuffer<TerminalCliFlav
         switch (value) {
             case TerminalCliFlavour.MySql: stream.WriteInt(1); break;
             case TerminalCliFlavour.MariaDb: stream.WriteInt(2); break;
-            case TerminalCliFlavour.Unidentified: stream.WriteInt(3); break;
+            case TerminalCliFlavour.GoSqlcmd: stream.WriteInt(3); break;
+            case TerminalCliFlavour.Unidentified: stream.WriteInt(4); break;
             default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeTerminalCliFlavour.Write()", value));
         }
     }
@@ -63196,6 +63336,87 @@ class FfiConverterTypeTerminalCliGate : FfiConverterRustBuffer<TerminalCliGate>{
                 break;
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeTerminalCliGate.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+
+
+internal enum TerminalCliOracleEncryption: int {
+    Rejected,
+    Accepted,
+    Requested,
+    Required
+}
+
+class FfiConverterTypeTerminalCliOracleEncryption: FfiConverterRustBuffer<TerminalCliOracleEncryption> {
+    public static FfiConverterTypeTerminalCliOracleEncryption INSTANCE = new FfiConverterTypeTerminalCliOracleEncryption();
+
+    public override TerminalCliOracleEncryption Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1: return TerminalCliOracleEncryption.Rejected;
+            case 2: return TerminalCliOracleEncryption.Accepted;
+            case 3: return TerminalCliOracleEncryption.Requested;
+            case 4: return TerminalCliOracleEncryption.Required;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeTerminalCliOracleEncryption.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(TerminalCliOracleEncryption value) {
+        return 4;
+    }
+
+    public override void Write(TerminalCliOracleEncryption value, BigEndianStream stream) {
+        switch (value) {
+            case TerminalCliOracleEncryption.Rejected: stream.WriteInt(1); break;
+            case TerminalCliOracleEncryption.Accepted: stream.WriteInt(2); break;
+            case TerminalCliOracleEncryption.Requested: stream.WriteInt(3); break;
+            case TerminalCliOracleEncryption.Required: stream.WriteInt(4); break;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeTerminalCliOracleEncryption.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+
+
+internal enum TerminalCliOracleRole: int {
+    Normal,
+    SysDba,
+    SysOper
+}
+
+class FfiConverterTypeTerminalCliOracleRole: FfiConverterRustBuffer<TerminalCliOracleRole> {
+    public static FfiConverterTypeTerminalCliOracleRole INSTANCE = new FfiConverterTypeTerminalCliOracleRole();
+
+    public override TerminalCliOracleRole Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1: return TerminalCliOracleRole.Normal;
+            case 2: return TerminalCliOracleRole.SysDba;
+            case 3: return TerminalCliOracleRole.SysOper;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeTerminalCliOracleRole.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(TerminalCliOracleRole value) {
+        return 4;
+    }
+
+    public override void Write(TerminalCliOracleRole value, BigEndianStream stream) {
+        switch (value) {
+            case TerminalCliOracleRole.Normal: stream.WriteInt(1); break;
+            case TerminalCliOracleRole.SysDba: stream.WriteInt(2); break;
+            case TerminalCliOracleRole.SysOper: stream.WriteInt(3); break;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeTerminalCliOracleRole.Write()", value));
         }
     }
 }
@@ -69234,6 +69455,37 @@ class FfiConverterOptionalTypeTerminalCellPoint: FfiConverterRustBuffer<Terminal
 
 
 
+class FfiConverterOptionalTypeTerminalCliMongo: FfiConverterRustBuffer<TerminalCliMongo?> {
+    public static FfiConverterOptionalTypeTerminalCliMongo INSTANCE = new FfiConverterOptionalTypeTerminalCliMongo();
+
+    public override TerminalCliMongo? Read(BigEndianStream stream) {
+        if (stream.ReadByte() == 0) {
+            return null;
+        }
+        return FfiConverterTypeTerminalCliMongo.INSTANCE.Read(stream);
+    }
+
+    public override int AllocationSize(TerminalCliMongo? value) {
+        if (value == null) {
+            return 1;
+        } else {
+            return 1 + FfiConverterTypeTerminalCliMongo.INSTANCE.AllocationSize((TerminalCliMongo)value);
+        }
+    }
+
+    public override void Write(TerminalCliMongo? value, BigEndianStream stream) {
+        if (value == null) {
+            stream.WriteByte(0);
+        } else {
+            stream.WriteByte(1);
+            FfiConverterTypeTerminalCliMongo.INSTANCE.Write((TerminalCliMongo)value, stream);
+        }
+    }
+}
+
+
+
+
 class FfiConverterOptionalTypeTerminalCliOffer: FfiConverterRustBuffer<TerminalCliOffer?> {
     public static FfiConverterOptionalTypeTerminalCliOffer INSTANCE = new FfiConverterOptionalTypeTerminalCliOffer();
 
@@ -69258,6 +69510,37 @@ class FfiConverterOptionalTypeTerminalCliOffer: FfiConverterRustBuffer<TerminalC
         } else {
             stream.WriteByte(1);
             FfiConverterTypeTerminalCliOffer.INSTANCE.Write((TerminalCliOffer)value, stream);
+        }
+    }
+}
+
+
+
+
+class FfiConverterOptionalTypeTerminalCliOracle: FfiConverterRustBuffer<TerminalCliOracle?> {
+    public static FfiConverterOptionalTypeTerminalCliOracle INSTANCE = new FfiConverterOptionalTypeTerminalCliOracle();
+
+    public override TerminalCliOracle? Read(BigEndianStream stream) {
+        if (stream.ReadByte() == 0) {
+            return null;
+        }
+        return FfiConverterTypeTerminalCliOracle.INSTANCE.Read(stream);
+    }
+
+    public override int AllocationSize(TerminalCliOracle? value) {
+        if (value == null) {
+            return 1;
+        } else {
+            return 1 + FfiConverterTypeTerminalCliOracle.INSTANCE.AllocationSize((TerminalCliOracle)value);
+        }
+    }
+
+    public override void Write(TerminalCliOracle? value, BigEndianStream stream) {
+        if (value == null) {
+            stream.WriteByte(0);
+        } else {
+            stream.WriteByte(1);
+            FfiConverterTypeTerminalCliOracle.INSTANCE.Write((TerminalCliOracle)value, stream);
         }
     }
 }
@@ -77817,6 +78100,52 @@ class FfiConverterSequenceTypeTeamWaitingInfo: FfiConverterRustBuffer<TeamWaitin
 
         stream.WriteInt(value.Length);
         var writerFn = FfiConverterTypeTeamWaitingInfo.INSTANCE.Write;
+        value.ForEach(item => writerFn(item, stream));
+    }
+}
+
+
+
+
+class FfiConverterSequenceTypeTerminalCliHost: FfiConverterRustBuffer<TerminalCliHost[]> {
+    public static FfiConverterSequenceTypeTerminalCliHost INSTANCE = new FfiConverterSequenceTypeTerminalCliHost();
+
+    public override TerminalCliHost[]  Read(BigEndianStream stream) {
+        var length = stream.ReadInt();
+        if (length == 0) {
+            return [];
+        }
+
+        var result = new TerminalCliHost[length];
+        var readFn = FfiConverterTypeTerminalCliHost.INSTANCE.Read;
+        for (int i = 0; i < length; i++) {
+            result[i] = readFn(stream);
+        }
+        return result;
+    }
+
+    public override int AllocationSize(TerminalCliHost[]  value) {
+        var sizeForLength = 4;
+
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            return sizeForLength;
+        }
+
+        var allocationSizeFn = FfiConverterTypeTerminalCliHost.INSTANCE.AllocationSize;
+        var sizeForItems = value.Sum(item => allocationSizeFn(item));
+        return sizeForLength + sizeForItems;
+    }
+
+    public override void Write(TerminalCliHost[] value, BigEndianStream stream) {
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            stream.WriteInt(0);
+            return;
+        }
+
+        stream.WriteInt(value.Length);
+        var writerFn = FfiConverterTypeTerminalCliHost.INSTANCE.Write;
         value.ForEach(item => writerFn(item, stream));
     }
 }

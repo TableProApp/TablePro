@@ -131,8 +131,9 @@ struct TerminalCLILauncher {
             throw TerminalLaunchFailure.toolNotFound(names: names)
         }
         let client = TerminalCLIRegistry.client(named: (path as NSString).lastPathComponent) ?? candidates[0]
-        if entry.family == .mySQL {
-            // A `mysql` that is MariaDB's client, or the other way round, is checked as what its --version says.
+        if entry.family == .mySQL || entry.engine == .sqlServer {
+            // A `mysql` that is MariaDB's client, or the other way round, or a `sqlcmd` on ODBC rather than Go, is
+            // checked as what its --version says.
             let detected = await dependencies.detectFlavour(path)
             guard stillWanted() else { throw TerminalLaunchFailure.cancelled }
             if detected != client.flavour {
@@ -439,6 +440,24 @@ extension TerminalLaunchFailure {
                 recoverySuggestion: String(localized: "Choose the server's CA file in the connection's TLS settings."),
                 details: details,
                 actions: [.editConnection]
+            )
+        case "cli.no_native_port":
+            return ErrorPresentation(
+                title: title,
+                message: String(localized: "The client speaks ClickHouse's native protocol, whose port TablePro knows only for a direct connection on HTTP port 8123, 8443 or 443."),
+                details: details
+            )
+        case "cli.client_identity_unsupported":
+            return ErrorPresentation(
+                title: title,
+                message: String(localized: "The client cannot send this connection's client certificate."),
+                details: details
+            )
+        case "cli.hosts_not_relayed":
+            return ErrorPresentation(
+                title: title,
+                message: String(localized: "The client reaches one server through the tunnel, and this connection names several hosts or a DNS seed list."),
+                details: details
             )
         case "cli.host_list_unsupported", "cli.control_character", "cli.missing_field",
              "cli.not_absolute", "cli.missing_file":

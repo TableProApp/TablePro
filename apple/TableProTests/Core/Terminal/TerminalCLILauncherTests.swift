@@ -232,6 +232,26 @@ struct TerminalCLILauncherTests {
         #expect(!calls.log.contains("secret"))
     }
 
+    @Test("A sqlcmd on ODBC is checked as such before Safe Mode, and refused a name it cannot check through a tunnel")
+    func sqlcmdFlavourIsChecked() async {
+        let odbc = Calls()
+        let refused = await launch(dependencies(odbc, detected: .unidentified), tunnelled(.mssql, mode: .verifyIdentity))
+
+        guard case .refused(let info) = refused as? TerminalLaunchFailure else {
+            Issue.record("expected a refusal, got \(String(describing: refused))")
+            return
+        }
+        #expect(info.code == "cli.server_name_unsupported")
+        #expect(odbc.log.contains("flavour"))
+        #expect(!odbc.log.contains("authorize"))
+        #expect(!odbc.log.contains("secret"))
+
+        let go = Calls()
+        let opened = await launch(dependencies(go, detected: .goSqlcmd), tunnelled(.mssql, mode: .verifyIdentity))
+        #expect(opened is Opened)
+        #expect(go.located == ["sqlcmd"])
+    }
+
     @Test("Safe Mode turned stricter while the Keychain answers decides again, and its refusal stops the client")
     func safeModeChangedDuringSecretRead() async {
         let calls = Calls()
