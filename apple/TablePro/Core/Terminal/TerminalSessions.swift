@@ -4,22 +4,34 @@ import TableProFFI
 
 // Every terminal tab's program, by the tab that shows it. Closing the tab ends it; the module going off or the app
 // quitting ends them all. A client also ends with its connection, so the registry follows connection status only while
-// a client runs, and one that dials a tunnel's relay ends when DatabaseManager closes or rebuilds that relay.
+// a client runs or opens, and one that dials a tunnel's relay ends when DatabaseManager closes or rebuilds that relay.
 @MainActor
 final class TerminalSessions {
     static let shared = TerminalSessions()
 
-    private struct PendingLaunch {
+    private final class PendingLaunch {
         let owner: UUID?
         let connectionId: UUID?
         let tabId: UUID?
+        // One per open the launch makes; the core's open stops on it, its client's --version probe included, so a
+        // withdrawn launch starts nothing.
+        var tokens: [CancelToken] = []
+
+        init(owner: UUID?, connectionId: UUID?, tabId: UUID?) {
+            self.owner = owner
+            self.connectionId = connectionId
+            self.tabId = tabId
+        }
     }
 
     private var entries: [UUID: TerminalTabSession] = [:]
     private var closing: Set<pid_t> = []
-    // Opens still running: a tab close, a disconnect or the module going off withdraws them, and a result that
-    // arrives after is closed at once.
+    // Opens still running: a tab close, a disconnect or the module going off withdraws them and cancels their open,
+    // and a result that arrives after is closed at once.
     private var launches: [UUID: PendingLaunch] = [:]
+    // Withdrawn launches whose core open was under way: the core can still return a client it started, which goes to
+    // discard, so a quit waits for these too. One still at its Safe Mode question has no open to wait for.
+    private var withdrawn: Set<UUID> = []
     private var statusChanges: AnyCancellable?
     private let events: AppEvents
 
@@ -42,12 +54,22 @@ final class TerminalSessions {
         }
         let ticket = UUID()
         launches[ticket] = PendingLaunch(owner: owner, connectionId: connectionId, tabId: tabId)
+        followConnectionsWhileClientsRun()
         return ticket
+    }
+
+    // A token for one open of the launch, cancelled the moment the launch is withdrawn; nil once it is withdrawn or
+    // finished.
+    func cancelToken(for ticket: UUID) -> CancelToken? {
+        guard let launch = launches[ticket] else { return nil }
+        let token = CancelToken()
+        launch.tokens.append(token)
+        return token
     }
 
     // The window that asked closed, so nothing it started may land after.
     func withdrawLaunches(owner: UUID) {
-        launches = launches.filter { $0.value.owner != owner }
+        withdraw { $0.owner == owner }
     }
 
     func isLaunchCurrent(_ ticket: UUID) -> Bool {
@@ -56,6 +78,32 @@ final class TerminalSessions {
 
     func finishLaunch(_ ticket: UUID) {
         launches.removeValue(forKey: ticket)
+        withdrawn.remove(ticket)
+        followConnectionsWhileClientsRun()
+    }
+
+    private func withdraw(where matches: (PendingLaunch) -> Bool) {
+        for (ticket, launch) in launches where matches(launch) {
+            launches.removeValue(forKey: ticket)
+            if !launch.tokens.isEmpty {
+                withdrawn.insert(ticket)
+            }
+            for token in launch.tokens {
+                token.cancel()
+            }
+        }
+        followConnectionsWhileClientsRun()
+    }
+
+    // A program no tab will show, such as one an open returned after its launch was withdrawn. It may be in its grace
+    // after the hangup, so a quit right after waits for it.
+    func discard(_ core: TerminalSession) {
+        let pid = pid_t(bitPattern: core.pid())
+        core.close()
+        closing = closing.filter(Self.isRunning)
+        if pid > 0 {
+            closing.insert(pid)
+        }
     }
 
     var hasPendingLaunches: Bool {
@@ -77,7 +125,7 @@ final class TerminalSessions {
     }
 
     func end(tabId: UUID) {
-        launches = launches.filter { $0.value.tabId != tabId }
+        withdraw { $0.tabId == tabId }
         retire(entries.removeValue(forKey: tabId))
         followConnectionsWhileClientsRun()
     }
@@ -90,7 +138,7 @@ final class TerminalSessions {
 
     // Before the connection's transport goes. The tab stays, showing that its client ended.
     func end(connectionId: UUID) {
-        launches = launches.filter { $0.value.connectionId != connectionId }
+        withdraw { $0.connectionId == connectionId }
         for session in sessions(forConnection: connectionId) {
             session.end(because: .disconnect)
         }
@@ -100,7 +148,7 @@ final class TerminalSessions {
     // redial the old port, which any program on this Mac may hold next. Every launch on the connection goes too: one
     // still opening read the old port.
     func endRelayed(connectionId: UUID) {
-        launches = launches.filter { $0.value.connectionId != connectionId }
+        withdraw { $0.connectionId == connectionId }
         for session in sessions(forConnection: connectionId) where session.relayed {
             session.end(because: .relayClosed)
         }
@@ -109,14 +157,16 @@ final class TerminalSessions {
     // The module went off or the app is quitting. With `closingTabs`, every window drops its terminal tabs too.
     // The core hangs up at once and kills after its grace on a thread that ends with the app, so a quit waits for the
     // programs to go, up to past that grace.
+    // Withdrawn opens still running are waited for as well, and whatever they hand to discard.
     func endAllAndWait(limit: Duration = .seconds(3)) async {
-        var running = Array(closing) + entries.values.map { pid_t(bitPattern: $0.core.pid()) }.filter { $0 > 0 }
-        closing.removeAll()
+        var running = Set(entries.values.map { pid_t(bitPattern: $0.core.pid()) }.filter { $0 > 0 })
         endAll()
         let deadline = ContinuousClock.now + limit
-        while !running.isEmpty, ContinuousClock.now < deadline {
+        while ContinuousClock.now < deadline {
+            running = running.union(closing).filter(Self.isRunning)
+            closing.removeAll()
+            guard !running.isEmpty || !withdrawn.isEmpty else { return }
             try? await Task.sleep(for: .milliseconds(50))
-            running = running.filter(Self.isRunning)
         }
     }
 
@@ -143,7 +193,7 @@ final class TerminalSessions {
         }
         let ending = Array(entries.values)
         entries.removeAll()
-        launches.removeAll()
+        withdraw { _ in true }
         followConnectionsWhileClientsRun()
         for session in ending {
             session.end()
@@ -152,6 +202,7 @@ final class TerminalSessions {
 
     private func followConnectionsWhileClientsRun() {
         let clients = entries.values.contains { $0.kind.connectionId != nil }
+            || launches.values.contains { $0.connectionId != nil }
         switch (clients, statusChanges) {
         case (true, nil):
             statusChanges = events.connectionStatusChanged

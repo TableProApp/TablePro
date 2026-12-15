@@ -54,7 +54,9 @@ struct TerminalFrameTests {
         #expect(FileManager.default.createFile(atPath: database.path, contents: Data()))
 
         let wakes = Wakes()
-        let session = try await openTerminal(request: sqliteRequest(database: database.path, root: root.path), listener: wakes)
+        let session = try await openTerminal(
+            request: sqliteRequest(database: database.path, root: root.path), listener: wakes, cancel: nil
+        )
         defer { session.close() }
         let reader = try #require(TerminalFrameReader(session))
         let deadline = Task {

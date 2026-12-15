@@ -52,9 +52,55 @@ impl Drop for Live {
     }
 }
 
-pub(crate) async fn open(request: TerminalRequest, listener: Box<dyn TerminalListener>) -> Result<Live, CoreError> {
+// The client's `--version` probe runs inside config, so it runs off the caller. A cancel before or during it wins over
+// what it leads to, and the spawn's own guard asks last, as open_cli's does.
+pub(crate) async fn open(
+    request: TerminalRequest,
+    listener: Box<dyn TerminalListener>,
+    abandoned: CancellationToken,
+) -> Result<Live, CoreError> {
+    if abandoned.is_cancelled() {
+        return Err(CoreError::Cancelled);
+    }
     let tasks = crate::runtime::tasks()?;
-    off_the_caller(move || start(config(request)?, listener, tasks)).await
+    off_the_caller(move || {
+        // The blocking pool can start this after a cancel that came while it waited.
+        if abandoned.is_cancelled() {
+            return Err(CoreError::Cancelled);
+        }
+        let config = config(request);
+        if abandoned.is_cancelled() {
+            return Err(CoreError::Cancelled);
+        }
+        guarded_start(config?, listener, tasks, move || match abandoned.is_cancelled() {
+            true => Err(CoreError::Cancelled),
+            false => Ok(()),
+        })
+    })
+    .await
+}
+
+// The guard runs right before the spawn, with the terminal built; its refusal starts nothing and is what the call
+// returns.
+fn guarded_start(
+    mut config: SessionConfig,
+    listener: Box<dyn TerminalListener>,
+    tasks: Tasks,
+    last_word: impl FnOnce() -> Result<(), CoreError> + Send + 'static,
+) -> Result<Live, CoreError> {
+    let verdict = Arc::new(Mutex::new(None));
+    let recorded = Arc::clone(&verdict);
+    config.guard_launch(move || {
+        last_word().map_err(|error| {
+            *recorded.lock().unwrap_or_else(PoisonError::into_inner) = Some(error);
+            LaunchRefused
+        })
+    });
+    let started = start(config, listener, tasks);
+    match verdict.lock().unwrap_or_else(PoisonError::into_inner).take() {
+        Some(error) => Err(error),
+        None => started,
+    }
 }
 
 pub(super) fn start(
@@ -381,27 +427,16 @@ fn launch_cli(
     if let Some(roots) = roots {
         config.hold_until_exit(roots.dir);
     }
-    let verdict = Arc::new(Mutex::new(None));
-    let recorded = Arc::clone(&verdict);
-    config.guard_launch(move || {
-        let last_word = if abandoned.is_cancelled() {
+    // The guard's own error, with the codes these checks gave before the session asked them.
+    guarded_start(config, listener, tasks, move || {
+        if abandoned.is_cancelled() {
             Err(CoreError::Cancelled)
         } else if session.shutdown_signal().is_cancelled() {
             Err(session_closed())
         } else {
             pass_gate(session.safe_mode(), confirmed)
-        };
-        last_word.map_err(|error| {
-            *recorded.lock().unwrap_or_else(PoisonError::into_inner) = Some(error);
-            LaunchRefused
-        })
-    });
-    let started = start(config, listener, tasks);
-    // The guard's own error, with the codes these checks gave before the session asked them.
-    match verdict.lock().unwrap_or_else(PoisonError::into_inner).take() {
-        Some(error) => Err(error),
-        None => started,
-    }
+        }
+    })
 }
 
 fn session_closed() -> CoreError {
@@ -726,6 +761,20 @@ impl Live {
             .map_err(session_error)
     }
 
+    pub(crate) fn begin_selection(&self, at: TerminalCellPoint) -> Result<(), CoreError> {
+        self.session.begin_selection(at.into()).map_err(session_error)
+    }
+
+    pub(crate) fn extend_selection(&self, to: TerminalCellPoint, rectangle: bool) -> Result<bool, CoreError> {
+        self.session
+            .extend_selection(to.into(), rectangle)
+            .map_err(session_error)
+    }
+
+    pub(crate) fn end_selection(&self) -> bool {
+        self.session.end_selection()
+    }
+
     pub(crate) fn select_word(&self, at: TerminalCellPoint) -> Result<bool, CoreError> {
         self.session.select_word(at.into()).map_err(session_error)
     }
@@ -759,6 +808,14 @@ impl Live {
                 .map_err(session_error)
         })
         .await
+    }
+
+    pub(crate) fn search_state(&self) -> TerminalSearchState {
+        let (state, pending) = self.session.search_progress();
+        TerminalSearchState {
+            pending,
+            ..state.into()
+        }
     }
 
     pub(crate) fn search_step(&self, older: bool) -> Result<Option<TerminalSearchMatch>, CoreError> {
@@ -1228,6 +1285,7 @@ impl From<SearchState> for TerminalSearchState {
         Self {
             total: count(state.total),
             selected: state.selected.map(count),
+            pending: false,
         }
     }
 }

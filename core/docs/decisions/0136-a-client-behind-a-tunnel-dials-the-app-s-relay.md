@@ -40,7 +40,7 @@ The driver keeps the server's name for TLS through that port (`DriverConnectionC
   - A relayed launch needs a live session with no redial under way, on the port it began with, or it fails as not connected: a redial rebuilds the relay on another port.
   - Before the core opens a relayed client, the tunnel's manager must still list that port. A relay that dies while the connect still runs starts no recovery, so the session alone does not show it.
   - No launch opens while a disconnect of its connection runs, which ends the clients before it closes the tunnel.
-- **A relayed client lives as long as its relay.** `TerminalSessions.endRelayed(connectionId:)` ends the connection's relayed clients and withdraws its launches still opening. DatabaseManager calls it before it closes or replaces a tunnel:
+- **A relayed client lives as long as its relay.** `TerminalSessions.endRelayed(connectionId:)` ends the connection's relayed clients and withdraws its launches still opening, which cancels their opens in the core. DatabaseManager calls it before it closes or replaces a tunnel:
   - when a tunnel dies, before its recovery;
   - when it builds a tunnel for the connection, on a connect or a reconnect, a database switch's included;
   - when a failed connect, a reconnect that gives up or a cancelled ensure-connected closes it.
@@ -61,7 +61,7 @@ The driver keeps the server's name for TLS through that port (`DriverConnectionC
 
 - While a tunnelled connection is open, any local account's process can reach the server through its 127.0.0.1 port and must still log in. A server that admits the relay's far end with no login, such as Redis with no password or a pg_hba `trust` line for the bastion, is open to them, as it is today for the driver. A terminal adds no listener and no time to the relay's life.
 - A relay that dies leaves a window, a few milliseconds on the main actor, between its port closing and its clients ending. A client that sends a command then gets a refused connection, or redials a port another program bound in that window. That window is the contract; closing it would need the relay to outlive its tunnel.
-- A close after a launch's last check leaves the started client to the caller, which closes it when the result arrives, as in 0133. A relay that closes in that time, while the core reads the client's `--version` and spawns it, leaves that client one dial to the old port before the app closes it. That window is part of the same contract; a cancel the core's open honours would close it.
+- A relay that closes while the core opens a client cancels that open's token, which the core checks right before the spawn, as 0133 has it. One that closes after that check leaves the started client one dial to the old port before the app closes it. That window is part of the same contract.
 - A database switch that reconnects a tunnelled session ends its relayed clients.
 - On Linux and Windows two things change: MariaDB's client loses Verify Full on 127.0.0.1, ::1 and a socket, and psql never takes GSS encryption in a verifying mode.
 

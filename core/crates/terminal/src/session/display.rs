@@ -82,6 +82,25 @@ impl Session {
             .locked(true, |screen| screen.terminal.select(start, end, rectangle))?)
     }
 
+    // A drag's first cell, kept on its content while the viewport scrolls and output arrives.
+    pub fn begin_selection(&self, at: CellPoint) -> Result<(), SessionError> {
+        Ok(self
+            .inner()
+            .locked(true, |screen| screen.terminal.begin_selection(at))?)
+    }
+
+    // False with no drag under way; a first cell that left the scrollback or the screen ends the drag.
+    pub fn extend_selection(&self, to: CellPoint, rectangle: bool) -> Result<bool, SessionError> {
+        Ok(self
+            .inner()
+            .locked(true, |screen| screen.terminal.extend_selection(to, rectangle))?)
+    }
+
+    // False when the drag's first cell had gone, which clears the selection.
+    pub fn end_selection(&self) -> bool {
+        self.inner().locked(true, |screen| screen.terminal.end_selection())
+    }
+
     pub fn select_word(&self, at: CellPoint) -> Result<bool, SessionError> {
         Ok(self.inner().locked(true, |screen| screen.terminal.select_word(at))?)
     }
@@ -114,6 +133,13 @@ impl Session {
 
     pub fn search_state(&self) -> SearchState {
         self.inner().screen().terminal.search_state()
+    }
+
+    // The state as of the last feed, which each frame fetch makes, and whether the scrollback still has unread parts the
+    // count could grow from, under one lock and with no feed of its own.
+    pub fn search_progress(&self) -> (SearchState, bool) {
+        let screen = self.inner().screen();
+        (screen.terminal.search_snapshot(), screen.terminal.search_pending())
     }
 
     pub fn search_step(&self, direction: SearchDirection) -> Result<Option<SearchMatch>, SessionError> {

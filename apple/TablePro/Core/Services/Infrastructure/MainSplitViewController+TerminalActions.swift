@@ -32,6 +32,26 @@ extension MainSplitViewController {
         }
     }
 
+    // A rail entry's client: its own connection's workspace, which the window may not show, and the database the entry
+    // names, which its connection may not browse.
+    func terminalClientOffer(forHosted workspace: WorkspaceID) -> TerminalCLIRegistry.Client? {
+        guard let coordinator = hostedTerminalCoordinator(for: workspace.connectionId) else { return nil }
+        return coordinator.terminalClientOffer(database: coordinator.terminalDatabase(forContainer: workspace.container))
+    }
+
+    // Asked again here, since the menu may have stayed open while the connection changed.
+    func openTerminalClient(forHosted workspace: WorkspaceID) {
+        guard let coordinator = hostedTerminalCoordinator(for: workspace.connectionId) else { return }
+        let database = coordinator.terminalDatabase(forContainer: workspace.container)
+        guard coordinator.terminalClientOffer(database: database) != nil else { return }
+        coordinator.openTerminalClient(database: database)
+    }
+
+    private func hostedTerminalCoordinator(for connectionId: UUID) -> MainContentCoordinator? {
+        guard AppModuleSettings.shared.isEnabled(.terminal) else { return nil }
+        return workspaces.workspace(for: connectionId)?.sessionState?.coordinator
+    }
+
     // Nil while the module is off or the workspace shows no tabs, so no command reaches the terminal code.
     private var terminalCoordinator: MainContentCoordinator? {
         guard AppModuleSettings.shared.isEnabled(.terminal), currentPane == .content else { return nil }

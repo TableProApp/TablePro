@@ -133,6 +133,7 @@ pub struct Terminal {
     buttons: u16,
     formatter: GhosttyFormatter,
     search: GhosttySearch,
+    drag: Option<selection::DragStart>,
     view: Arc<AtomicBool>,
 }
 
@@ -160,6 +161,7 @@ impl Terminal {
             buttons: 0,
             formatter: null_mut(),
             search: null_mut(),
+            drag: None,
             view: Arc::new(AtomicBool::new(false)),
         };
         terminal.init(scrollback_lines)?;
