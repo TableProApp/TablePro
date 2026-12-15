@@ -95,7 +95,7 @@ struct TerminalCLILauncher {
     ) async throws -> Launch {
         guard session.reportedStatus.isConnected else { throw TerminalLaunchFailure.notConnected }
         let saved = session.connection
-        guard let entry = TerminalCLIRegistry.entry(for: saved, serverVersion: session.driver?.serverVersion) else {
+        guard let entry = TerminalCLIRegistry.entry(for: session) else {
             throw TerminalLaunchFailure.unsupported
         }
         var target = TerminalCLIRegistry.target(for: session, engine: entry.engine, database: shown)

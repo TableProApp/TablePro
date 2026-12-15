@@ -61,6 +61,11 @@ enum TerminalCLIRegistry {
         return entry(for: connection.type, serverVersion: serverVersion)
     }
 
+    // The fields the connect resolved, since a saved one may hold an environment reference.
+    static func entry(for session: ConnectionSession) -> Entry? {
+        entry(for: session.effectiveConnection ?? session.connection, serverVersion: session.driver?.serverVersion)
+    }
+
     static func client(named name: String) -> Client? {
         [psql, mysql, mariadb, sqlite3, redisCli].first { $0.name == name }
     }
