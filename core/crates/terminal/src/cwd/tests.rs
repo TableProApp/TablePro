@@ -43,7 +43,7 @@ fn another_machine_or_a_bare_path_names_nothing() {
     assert_eq!(on_mini("file://mini.example.com/home/tp"), None);
     assert_eq!(local_path("file://mini/home/tp", None), None);
     assert_eq!(on_mini("/Users/tp"), None);
-    assert_eq!(on_mini("kitty-shell-cwd://mini.local/Users/tp"), None);
+    assert_eq!(on_mini("x-shell-cwd://mini.local/Users/tp"), None);
     assert_eq!(on_mini("file://mini.local"), None);
     assert_eq!(on_mini(""), None);
 }
