@@ -5010,6 +5010,9 @@ New fingerprint: {2}</value>
   <data name="ProcessesColumnState" xml:space="preserve">
     <value>State</value>
   </data>
+  <data name="ProcessesColumnOpenTransactions" xml:space="preserve">
+    <value>Open transactions</value>
+  </data>
   <data name="ProcessesColumnSeconds" xml:space="preserve">
     <value>Duration</value>
     <comment>How long the session has been in its state, as 1:02:03.</comment>

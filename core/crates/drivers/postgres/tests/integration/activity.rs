@@ -4,7 +4,9 @@ use std::time::Duration;
 
 use secrecy::SecretString;
 use tablepro_core::admin::{ActivityDialect, ProcessAction, ProcessActivity, ProcessList, ServerProcess};
-use tablepro_core::{Connection, Credentials, EditorSession, QueryResult, RunEnd, TlsConfig, WorkspaceSettings};
+use tablepro_core::{
+    Connection, Credentials, EditorSession, QueryResult, RowLimit, RunEnd, TlsConfig, Value, WorkspaceSettings,
+};
 use tablepro_driver_postgres::PgDialect;
 use tablepro_test_fixtures::PostgresFixture;
 use tablepro_test_support::conformance::test_liveness;
@@ -27,7 +29,7 @@ async fn listed(connection: &dyn Connection) -> Vec<ServerProcess> {
     let result = connection
         .query_bound(
             &statement(&dialect.processes_sql()),
-            tablepro_core::RowLimit::EDITOR_DEFAULT,
+            RowLimit::EDITOR_DEFAULT,
             within(CALL),
         )
         .await
@@ -71,7 +73,9 @@ async fn id_of(session: &dyn EditorSession) -> i64 {
 }
 
 async fn act(admin: &dyn EditorSession, dialect: &PgDialect, action: ProcessAction, id: i64) -> bool {
-    let sql = dialect.process_action_sql(action, id).expect("a statement");
+    let sql = dialect
+        .process_action_sql(action, &ServerProcess::new(id))
+        .expect("a statement");
     let answer = run_ok(admin, &sql).await.rows();
     dialect.process_action_reached(answer.first().and_then(|row| row.first()))
 }
@@ -187,6 +191,41 @@ async fn a_login_without_the_privilege_still_sees_who_is_connected() {
         shown.iter().all(|process| process.user.is_some()),
         "the server's own background processes are listed: {shown:?}"
     );
+}
+
+#[tokio::test]
+#[ignore = "requires docker"]
+async fn a_replica_is_no_client_to_a_login_without_the_privilege() {
+    let fixture = start().await;
+    let connection = connect(&fixture, false).await;
+    setup(&*connection, &["CREATE ROLE watcher LOGIN PASSWORD 'watcher'"]).await;
+    let receive = "mkdir -p /tmp/wal && chown postgres /tmp/wal && \
+         (nohup gosu postgres pg_receivewal -U \"$POSTGRES_USER\" -D /tmp/wal >/tmp/wal.log 2>&1 &)";
+    fixture.exec(&["sh", "-c", receive]).await.expect("pg_receivewal");
+    let senders = statement("SELECT pid FROM pg_catalog.pg_stat_replication WHERE state = 'streaming'");
+    let mut sender = None;
+    for _ in 0..200 {
+        let result = connection
+            .query_bound(&senders, RowLimit::EDITOR_DEFAULT, within(CALL))
+            .await
+            .expect("the replicas");
+        sender = match result.cell(0, 0) {
+            Some(Value::Int32(pid)) => Some(i64::from(*pid)),
+            Some(Value::Int(pid)) => Some(*pid),
+            _ => None,
+        };
+        if sender.is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let sender = sender.expect("a replica that streams");
+
+    let watcher = connect_as(&fixture, "watcher", "watcher").await;
+    for reader in [&connection, &watcher] {
+        let seen = listed(&**reader).await;
+        assert!(!seen.iter().any(|process| process.id == sender), "{seen:?}");
+    }
 }
 
 #[tokio::test]

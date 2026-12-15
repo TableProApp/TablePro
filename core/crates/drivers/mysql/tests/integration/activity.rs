@@ -70,6 +70,10 @@ fn result_of(events: &Events) -> QueryResult {
     QueryResult::new(columns, events.rows())
 }
 
+fn missed(dialect: &MySqlDialect, end: &RunEnd) -> bool {
+    matches!(end, RunEnd::Failed(error) if dialect.process_action_missed(error))
+}
+
 async fn id_of(session: &dyn EditorSession) -> i64 {
     session_scalar(session, "SELECT CONNECTION_ID()")
         .await
@@ -86,7 +90,7 @@ async fn a_statement_is_cancelled_then_its_idle_session_ended() {
         let dialect = dialect(flavour, &*connection);
         let (worker, admin) = (session(&*connection).await, session(&*connection).await);
         let id = id_of(&*worker).await;
-        let kill = |action| dialect.process_action_sql(action, id).expect("a statement");
+        let kill = |action, process: &ServerProcess| dialect.process_action_sql(action, process).expect("a statement");
 
         let cancelling = async {
             let process = listed_until(&dialect, &*connection, id, |process| {
@@ -106,7 +110,7 @@ async fn a_statement_is_cancelled_then_its_idle_session_ended() {
                 again.iter().any(|now| now.is_still(&process, ProcessAction::Cancel)),
                 "{flavour:?}: the editor read the pool's session as another one: {again:?}"
             );
-            run_ok(&*admin, &kill(ProcessAction::Cancel)).await;
+            run_ok(&*admin, &kill(ProcessAction::Cancel, &process)).await;
             process
         };
         // SLEEP answers 1 when it is cut short, and MariaDB fails the statement instead.
@@ -125,7 +129,11 @@ async fn a_statement_is_cancelled_then_its_idle_session_ended() {
             assert_eq!(next.query, first.query, "{flavour:?}");
             assert!(next.is_still(&first, ProcessAction::Terminate), "{flavour:?}");
             assert!(!next.is_still(&first, ProcessAction::Cancel), "{flavour:?}: {next:?}");
-            run_ok(&*admin, &kill(ProcessAction::Cancel)).await;
+            if flavour == MysqlFlavour::Mariadb {
+                let (late, _) = run(&*admin, &kill(ProcessAction::Cancel, &first)).await;
+                assert!(missed(&dialect, &late.end), "{flavour:?}: {:?}", late.end);
+            }
+            run_ok(&*admin, &kill(ProcessAction::Cancel, &next)).await;
         };
         tokio::join!(run(&*worker, "SELECT SLEEP(60)"), repeating);
 
@@ -134,7 +142,7 @@ async fn a_statement_is_cancelled_then_its_idle_session_ended() {
         })
         .await;
         assert!(!idle.takes(ProcessAction::Cancel), "{flavour:?}");
-        run_ok(&*admin, &kill(ProcessAction::Terminate)).await;
+        run_ok(&*admin, &kill(ProcessAction::Terminate, &idle)).await;
         for attempt in 0.. {
             if !listed(&dialect, &*connection)
                 .await
@@ -146,8 +154,8 @@ async fn a_statement_is_cancelled_then_its_idle_session_ended() {
             assert!(attempt < 200, "{flavour:?}: the session outlived its end");
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
-        let (gone, _) = run(&*admin, &kill(ProcessAction::Terminate)).await;
-        assert!(matches!(gone.end, RunEnd::Failed(_)), "{flavour:?}: {:?}", gone.end);
+        let (gone, _) = run(&*admin, &kill(ProcessAction::Terminate, &idle)).await;
+        assert!(missed(&dialect, &gone.end), "{flavour:?}: {:?}", gone.end);
     }
 }
 

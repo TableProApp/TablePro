@@ -47054,6 +47054,7 @@ internal record ServerProcessInfo (
     string? Application, 
     string? Command, 
     string? State, 
+    long? OpenTransactions, 
     long? Seconds, 
     string? Query, 
     ProcessActivityTag Activity, 
@@ -47075,6 +47076,7 @@ class FfiConverterTypeServerProcessInfo: FfiConverterRustBuffer<ServerProcessInf
             Application: FfiConverterOptionalString.INSTANCE.Read(stream),
             Command: FfiConverterOptionalString.INSTANCE.Read(stream),
             State: FfiConverterOptionalString.INSTANCE.Read(stream),
+            OpenTransactions: FfiConverterOptionalInt64.INSTANCE.Read(stream),
             Seconds: FfiConverterOptionalInt64.INSTANCE.Read(stream),
             Query: FfiConverterOptionalString.INSTANCE.Read(stream),
             Activity: FfiConverterTypeProcessActivityTag.INSTANCE.Read(stream),
@@ -47093,6 +47095,7 @@ class FfiConverterTypeServerProcessInfo: FfiConverterRustBuffer<ServerProcessInf
             + FfiConverterOptionalString.INSTANCE.AllocationSize(value.Application)
             + FfiConverterOptionalString.INSTANCE.AllocationSize(value.Command)
             + FfiConverterOptionalString.INSTANCE.AllocationSize(value.State)
+            + FfiConverterOptionalInt64.INSTANCE.AllocationSize(value.OpenTransactions)
             + FfiConverterOptionalInt64.INSTANCE.AllocationSize(value.Seconds)
             + FfiConverterOptionalString.INSTANCE.AllocationSize(value.Query)
             + FfiConverterTypeProcessActivityTag.INSTANCE.AllocationSize(value.Activity)
@@ -47109,6 +47112,7 @@ class FfiConverterTypeServerProcessInfo: FfiConverterRustBuffer<ServerProcessInf
             FfiConverterOptionalString.INSTANCE.Write(value.Application, stream);
             FfiConverterOptionalString.INSTANCE.Write(value.Command, stream);
             FfiConverterOptionalString.INSTANCE.Write(value.State, stream);
+            FfiConverterOptionalInt64.INSTANCE.Write(value.OpenTransactions, stream);
             FfiConverterOptionalInt64.INSTANCE.Write(value.Seconds, stream);
             FfiConverterOptionalString.INSTANCE.Write(value.Query, stream);
             FfiConverterTypeProcessActivityTag.INSTANCE.Write(value.Activity, stream);
@@ -58884,6 +58888,7 @@ internal enum ProcessColumnTag: int {
     Application,
     Command,
     State,
+    OpenTransactions,
     Seconds,
     Query
 }
@@ -58901,8 +58906,9 @@ class FfiConverterTypeProcessColumnTag: FfiConverterRustBuffer<ProcessColumnTag>
             case 5: return ProcessColumnTag.Application;
             case 6: return ProcessColumnTag.Command;
             case 7: return ProcessColumnTag.State;
-            case 8: return ProcessColumnTag.Seconds;
-            case 9: return ProcessColumnTag.Query;
+            case 8: return ProcessColumnTag.OpenTransactions;
+            case 9: return ProcessColumnTag.Seconds;
+            case 10: return ProcessColumnTag.Query;
             default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeProcessColumnTag.Read()", value));
         }
     }
@@ -58920,8 +58926,9 @@ class FfiConverterTypeProcessColumnTag: FfiConverterRustBuffer<ProcessColumnTag>
             case ProcessColumnTag.Application: stream.WriteInt(5); break;
             case ProcessColumnTag.Command: stream.WriteInt(6); break;
             case ProcessColumnTag.State: stream.WriteInt(7); break;
-            case ProcessColumnTag.Seconds: stream.WriteInt(8); break;
-            case ProcessColumnTag.Query: stream.WriteInt(9); break;
+            case ProcessColumnTag.OpenTransactions: stream.WriteInt(8); break;
+            case ProcessColumnTag.Seconds: stream.WriteInt(9); break;
+            case ProcessColumnTag.Query: stream.WriteInt(10); break;
             default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeProcessColumnTag.Write()", value));
         }
     }

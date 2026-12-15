@@ -188,6 +188,7 @@ public sealed class ProcessesTab : IWorkspaceTab
     private static string CellText(ServerProcessInfo process, ProcessColumn column) => column switch
     {
         ProcessColumn.Id => process.Id.ToString(CultureInfo.InvariantCulture),
+        ProcessColumn.OpenTransactions => process.OpenTransactions?.ToString(CultureInfo.InvariantCulture) ?? string.Empty,
         ProcessColumn.Seconds => process.Seconds is { } seconds ? DurationText(seconds) : string.Empty,
         _ => TextOf(process, column) ?? string.Empty,
     };
@@ -423,6 +424,7 @@ public sealed class ProcessesTab : IWorkspaceTab
         Comparison<ServerProcessInfo> compare = order.Column switch
         {
             ProcessColumn.Id => (left, right) => left.Id.CompareTo(right.Id),
+            ProcessColumn.OpenTransactions => (left, right) => Nullable.Compare(left.OpenTransactions, right.OpenTransactions),
             ProcessColumn.Seconds => (left, right) => Nullable.Compare(left.Seconds, right.Seconds),
             _ => (left, right) => StringComparer.CurrentCultureIgnoreCase.Compare(
                 TextOf(left, order.Column), TextOf(right, order.Column)),

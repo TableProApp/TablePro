@@ -43,6 +43,19 @@ public sealed class ProcessesTabTests
     }
 
     [Fact]
+    public async Task OpenTransactionsSortAsNumbersAndAreBlankWhereTheEngineCountsNone()
+    {
+        await _tab.LoadAsync();
+        _server.Columns = [ProcessColumn.Id, ProcessColumn.OpenTransactions];
+        _server.Lists.Enqueue([Report with { OpenTransactions = 10 }, Idle with { OpenTransactions = 9 }, Backup]);
+        await _tab.LoadAsync();
+
+        _tab.Sort(new ProcessOrder(ProcessColumn.OpenTransactions, Ascending: false));
+
+        Assert.Equal<string?>(["10", "9", ""], _tab.Rows.Select(row => _tab.Cells(row)[1]));
+    }
+
+    [Fact]
     public async Task ADurationSortsByItsSecondsAndTheOrderOutlivesARefresh()
     {
         await _tab.LoadAsync();
@@ -353,6 +366,7 @@ public sealed class ProcessesTabTests
             null,
             null,
             null,
+            null,
             seconds,
             query,
             activity,
@@ -383,6 +397,15 @@ public sealed class ProcessesTabTests
 
         public int Reads { get; private set; }
 
+        public IReadOnlyList<ProcessColumn> Columns { get; set; } =
+        [
+            ProcessColumn.Id,
+            ProcessColumn.User,
+            ProcessColumn.Database,
+            ProcessColumn.Seconds,
+            ProcessColumn.Query,
+        ];
+
         public List<FakePlan> Plans { get; } = [];
 
         public async Task<ServerProcessList> ListAsync(CancellationToken cancellationToken)
@@ -408,15 +431,7 @@ public sealed class ProcessesTabTests
                 _last = next;
             }
 
-            return new ServerProcessList(
-                [
-                    ProcessColumn.Id,
-                    ProcessColumn.User,
-                    ProcessColumn.Database,
-                    ProcessColumn.Seconds,
-                    ProcessColumn.Query,
-                ],
-                _last);
+            return new ServerProcessList(Columns, _last);
         }
 
         public IProcessPlan Plan(ProcessAction action, ServerProcessInfo process)

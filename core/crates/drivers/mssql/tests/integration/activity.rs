@@ -105,9 +105,10 @@ async fn a_batch_shows_its_running_statement_and_the_longest_request_comes_first
             );
             for id in [first_id, second_id] {
                 let sql = dialect
-                    .process_action_sql(ProcessAction::Terminate, id)
+                    .process_action_sql(ProcessAction::Terminate, &ServerProcess::new(id))
                     .expect("a statement");
                 run_ok(&*admin, &sql).await;
+                until_missed(&*admin, &dialect, &sql).await;
             }
         };
         let (_, ()) = tokio::join!(ended(&*second, "WAITFOR DELAY '00:01:00'"), late);
@@ -124,6 +125,18 @@ async fn a_batch_shows_its_running_statement_and_the_longest_request_comes_first
             .any(|process| [first_id, second_id].contains(&process.id) && process.activity == ProcessActivity::Waiting),
         "{left:?}"
     );
+}
+
+// The server keeps the id until the session has rolled back, and then says it names none.
+async fn until_missed(admin: &dyn EditorSession, dialect: &MssqlDialect, sql: &str) {
+    for attempt in 0.. {
+        let (summary, _) = run(admin, sql).await;
+        if matches!(&summary.end, tablepro_core::RunEnd::Failed(error) if dialect.process_action_missed(error)) {
+            return;
+        }
+        assert!(attempt < 200, "the id still names a session: {:?}", summary.end);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
 }
 
 // A killed session loses its connection, which the run reports as an error or a failed statement.
@@ -153,7 +166,8 @@ async fn a_session_left_in_a_transaction_says_so_and_what_it_ran_last() {
     })
     .await;
 
-    assert_eq!(process.state.as_deref(), Some("sleeping in transaction"));
+    assert_eq!(process.state.as_deref(), Some("sleeping"));
+    assert_eq!(process.open_transactions, Some(1));
     assert!(process.seconds.is_some(), "{process:?}");
     assert!(process.session_key.is_some(), "{process:?}");
     assert!(process.query.is_some(), "{process:?}");

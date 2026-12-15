@@ -1,9 +1,17 @@
 //! MySQL's and MariaDB's sessions, from `information_schema.PROCESSLIST`.
 
-use tablepro_core::admin::{ActivityDialect, ProcessAction, ProcessActivity, ProcessUnsupported, QUERY_TEXT_LIMIT};
+use tablepro_core::DriverError;
+use tablepro_core::admin::{
+    ActivityDialect, ProcessAction, ProcessActivity, ProcessUnsupported, QUERY_TEXT_LIMIT, ServerProcess,
+};
 
+use crate::cancel::NO_SUCH_THREAD;
 use crate::dialect::MySqlDialect;
+use crate::errors::server_number;
 use crate::flavour::MySqlFlavour;
+
+/// ER_NO_SUCH_QUERY, MariaDB's answer to a KILL QUERY ID whose statement has ended.
+const NO_SUCH_QUERY: u16 = 1957;
 
 impl ActivityDialect for MySqlDialect {
     // A login without PROCESS reads its own account's sessions alone. HOST carries the client's port, which tells a
@@ -28,12 +36,22 @@ impl ActivityDialect for MySqlDialect {
         &[ProcessAction::Cancel, ProcessAction::Terminate]
     }
 
-    fn process_action_sql(&self, action: ProcessAction, id: i64) -> Result<String, ProcessUnsupported> {
-        let target = match action {
-            ProcessAction::Cancel => "QUERY",
-            ProcessAction::Terminate => "CONNECTION",
+    // MariaDB's number names one statement and no later one. MySQL takes the session alone.
+    fn process_action_sql(&self, action: ProcessAction, process: &ServerProcess) -> Result<String, ProcessUnsupported> {
+        let statement: Option<u64> = match self.flavour() {
+            MySqlFlavour::MariaDb => process.statement_key.as_deref().and_then(|key| key.parse().ok()),
+            MySqlFlavour::MySql => None,
         };
-        Ok(format!("KILL {target} {id}"))
+        let id = process.id;
+        Ok(match (action, statement) {
+            (ProcessAction::Terminate, _) => format!("KILL CONNECTION {id}"),
+            (ProcessAction::Cancel, Some(statement)) => format!("KILL QUERY ID {statement}"),
+            (ProcessAction::Cancel, None) => format!("KILL QUERY {id}"),
+        })
+    }
+
+    fn process_action_missed(&self, error: &DriverError) -> bool {
+        matches!(server_number(error), Some(NO_SUCH_THREAD | NO_SUCH_QUERY))
     }
 
     // A thread says it waits in its state, whatever command it runs.
@@ -53,16 +71,42 @@ mod tests {
 
     use super::*;
 
+    fn dialect_of(flavour: MySqlFlavour) -> MySqlDialect {
+        MySqlDialect::new(flavour, &ServerInfo::new(flavour.product(), "8.4.0", 8, 4, 0))
+    }
+
     fn dialect() -> MySqlDialect {
-        MySqlDialect::new(MySqlFlavour::MySql, &ServerInfo::new("MySQL", "8.4.0", 8, 4, 0))
+        dialect_of(MySqlFlavour::MySql)
+    }
+
+    fn sql(flavour: MySqlFlavour, action: ProcessAction, statement_key: &str) -> String {
+        let process = ServerProcess {
+            statement_key: Some(statement_key.to_owned()),
+            ..ServerProcess::new(7)
+        };
+        dialect_of(flavour)
+            .process_action_sql(action, &process)
+            .expect("a statement")
     }
 
     #[test]
     fn a_cancel_kills_the_statement_and_a_terminate_the_connection() {
-        let sql = |action| dialect().process_action_sql(action, 7).expect("a statement");
+        for flavour in [MySqlFlavour::MySql, MySqlFlavour::MariaDb] {
+            assert_eq!(sql(flavour, ProcessAction::Terminate, "912"), "KILL CONNECTION 7");
+        }
+        assert_eq!(sql(MySqlFlavour::MySql, ProcessAction::Cancel, "912"), "KILL QUERY 7");
+        assert_eq!(
+            sql(MySqlFlavour::MariaDb, ProcessAction::Cancel, "912"),
+            "KILL QUERY ID 912"
+        );
+    }
 
-        assert_eq!(sql(ProcessAction::Cancel), "KILL QUERY 7");
-        assert_eq!(sql(ProcessAction::Terminate), "KILL CONNECTION 7");
+    #[test]
+    fn a_statement_key_reaches_the_sql_as_a_number_or_not_at_all() {
+        assert_eq!(
+            sql(MySqlFlavour::MariaDb, ProcessAction::Cancel, "1; DROP TABLE orders"),
+            "KILL QUERY 7"
+        );
     }
 
     #[test]

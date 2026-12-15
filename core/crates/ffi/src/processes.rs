@@ -36,6 +36,7 @@ pub enum ProcessColumnTag {
     Application,
     Command,
     State,
+    OpenTransactions,
     Seconds,
     Query,
 }
@@ -50,6 +51,7 @@ impl From<ProcessColumn> for ProcessColumnTag {
             ProcessColumn::Application => Self::Application,
             ProcessColumn::Command => Self::Command,
             ProcessColumn::State => Self::State,
+            ProcessColumn::OpenTransactions => Self::OpenTransactions,
             ProcessColumn::Seconds => Self::Seconds,
             ProcessColumn::Query => Self::Query,
         }
@@ -127,6 +129,7 @@ pub struct ServerProcessInfo {
     pub application: Option<String>,
     pub command: Option<String>,
     pub state: Option<String>,
+    pub open_transactions: Option<i64>,
     pub seconds: Option<i64>,
     pub query: Option<String>,
     pub activity: ProcessActivityTag,
@@ -150,6 +153,7 @@ impl ServerProcessInfo {
             application: process.application,
             command: process.command,
             state: process.state,
+            open_transactions: process.open_transactions,
             seconds: process.seconds,
             query: process.query,
             activity: process.activity.into(),
@@ -169,6 +173,7 @@ impl From<ServerProcessInfo> for ServerProcess {
             application: info.application,
             command: info.command,
             state: info.state,
+            open_transactions: info.open_transactions,
             seconds: info.seconds,
             query: info.query,
             activity: info.activity.into(),
@@ -283,7 +288,7 @@ impl DatabaseSession {
         let activity = dialect.activity().ok_or_else(no_activity)?;
         let action = action.into();
         let process: ServerProcess = process.into();
-        let statement = activity.process_action_sql(action, process.id).map_err(unsupported)?;
+        let statement = activity.process_action_sql(action, &process).map_err(unsupported)?;
         let gate = gate_of(&session, action);
         Ok(Arc::new(ProcessActionPlan {
             session,
@@ -374,7 +379,7 @@ impl ActionStep {
         let dialect = self.session.current_dialect().ok_or_else(no_connection)?;
         let activity = dialect.activity().ok_or_else(no_activity)?;
         let replanned = activity
-            .process_action_sql(self.action, self.process.id)
+            .process_action_sql(self.action, &self.process)
             .map_err(unsupported)?;
         if replanned != self.statement {
             return Err(CoreError::failed(
@@ -404,6 +409,7 @@ impl ActionStep {
         Ok(match ran {
             Ok(RunEnd::Completed) if activity.process_action_reached(result.cell(0, 0)) => ProcessOutcome::Done,
             Ok(RunEnd::Completed) => ProcessOutcome::Changed,
+            Ok(RunEnd::Failed(error)) if activity.process_action_missed(&error) => ProcessOutcome::Changed,
             Ok(RunEnd::Failed(error)) => ProcessOutcome::Failed {
                 error: CoreError::from(error).into_info(),
             },

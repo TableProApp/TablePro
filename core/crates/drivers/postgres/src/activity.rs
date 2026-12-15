@@ -1,7 +1,9 @@
 //! PostgreSQL's sessions, from `pg_stat_activity`.
 
 use tablepro_core::Value;
-use tablepro_core::admin::{ActivityDialect, ProcessAction, ProcessActivity, ProcessUnsupported, QUERY_TEXT_LIMIT};
+use tablepro_core::admin::{
+    ActivityDialect, ProcessAction, ProcessActivity, ProcessUnsupported, QUERY_TEXT_LIMIT, ServerProcess,
+};
 
 use crate::dialect::PgDialect;
 
@@ -13,7 +15,8 @@ fn microseconds(column: &str) -> String {
 impl ActivityDialect for PgDialect {
     // Every name is qualified, since the connection's search_path can put a schema before pg_catalog. A login without
     // pg_read_all_stats reads another account's row with all but its ids and names null, backend_type included, so that
-    // row is kept as a session whose details the server hides. Its two keys are null with them.
+    // row is kept as a session whose details the server hides. Its two keys are null with them. The server's own processes
+    // have no user and a physical replica no database, which are all that tell them from a client there.
     fn processes_sql(&self) -> String {
         format!(
             "SELECT pid AS process_id, \
@@ -30,7 +33,7 @@ impl ActivityDialect for PgDialect {
              FROM pg_catalog.pg_stat_activity \
              WHERE pid OPERATOR(pg_catalog.<>) pg_catalog.pg_backend_pid() \
              AND (backend_type OPERATOR(pg_catalog.=) 'client backend' \
-             OR (backend_type IS NULL AND usename IS NOT NULL)) \
+             OR (backend_type IS NULL AND usename IS NOT NULL AND datname IS NOT NULL)) \
              ORDER BY COALESCE(state_change, backend_start) NULLS LAST, pid",
             session_key = microseconds("backend_start"),
             statement_key = microseconds("query_start"),
@@ -41,12 +44,12 @@ impl ActivityDialect for PgDialect {
         &[ProcessAction::Cancel, ProcessAction::Terminate]
     }
 
-    fn process_action_sql(&self, action: ProcessAction, id: i64) -> Result<String, ProcessUnsupported> {
+    fn process_action_sql(&self, action: ProcessAction, process: &ServerProcess) -> Result<String, ProcessUnsupported> {
         let function = match action {
             ProcessAction::Cancel => "pg_cancel_backend",
             ProcessAction::Terminate => "pg_terminate_backend",
         };
-        Ok(format!("SELECT pg_catalog.{function}({id})"))
+        Ok(format!("SELECT pg_catalog.{function}({})", process.id))
     }
 
     fn process_activity(&self, state: Option<&str>, _command: Option<&str>) -> ProcessActivity {
@@ -80,7 +83,11 @@ mod tests {
 
     #[test]
     fn an_action_calls_the_engine_s_own_function() {
-        let sql = |action| dialect().process_action_sql(action, 42).expect("a statement");
+        let sql = |action| {
+            dialect()
+                .process_action_sql(action, &ServerProcess::new(42))
+                .expect("a statement")
+        };
 
         assert_eq!(sql(ProcessAction::Cancel), "SELECT pg_catalog.pg_cancel_backend(42)");
         assert_eq!(

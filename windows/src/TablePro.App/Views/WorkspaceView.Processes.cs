@@ -22,9 +22,12 @@ public sealed partial class WorkspaceView
         }
     }
 
+    // One list per window is enough: a second one is neither opened, reopened nor dropped in from another window.
+    private TabViewItem? ProcessesItem =>
+        Tabs.TabItems.OfType<TabViewItem>().FirstOrDefault(item => item.Content is ProcessesTabView);
+
     public void OpenProcesses() => AddProcesses(null);
 
-    // One list per window is enough, so the one open comes forward, from Reopen closed tab as well.
     private void AddProcesses(int? index)
     {
         if (_share is not { } share || !CanShowProcesses)
@@ -32,7 +35,7 @@ public sealed partial class WorkspaceView
             return;
         }
 
-        if (Tabs.TabItems.OfType<TabViewItem>().FirstOrDefault(item => item.Content is ProcessesTabView) is { } open)
+        if (ProcessesItem is { } open)
         {
             Tabs.SelectedItem = open;
             return;

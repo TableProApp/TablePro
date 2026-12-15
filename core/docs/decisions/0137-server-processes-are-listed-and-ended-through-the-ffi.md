@@ -16,7 +16,7 @@ Four facts make an action less simple than the statement it sends:
 
 ## Decision
 
-`SqlDialect::activity()` gives an engine's `ActivityDialect`, and `None` where the engine has no list. The dialect answers the statement that lists the sessions, under the aliases `ProcessColumn` names, the actions the engine takes, the statement that runs one on an id, what a session's state means, and whether the server's reply says the session was reached. `ProcessList::read` maps every engine's rows by those aliases. An absent column is left out of the list, so an app shows only what the engine says.
+`SqlDialect::activity()` gives an engine's `ActivityDialect`, and `None` where the engine has no list. The dialect answers the statement that lists the sessions, under the aliases `ProcessColumn` names, the actions the engine takes, the statement that runs one on a session, what a session's state means, and whether the server's reply or its error says the session was already gone. `ProcessList::read` maps every engine's rows by those aliases. An absent column is left out of the list, so an app shows only what the engine says. A state is the server's own word: SQL Server calls a session `sleeping` whether or not it left a transaction open, so its count of open transactions is a column beside it.
 
 Each session carries a `session_key`, which tells it from a later one under the same id: the backend's start time on PostgreSQL, the client's host and port on MySQL and MariaDB, the connection id on SQL Server. A `statement_key` tells its statement from the next: the query's start time on PostgreSQL, the query id on MariaDB, and on MySQL the second the statement began, the finest it says. The session also carries the actions it takes now: an idle one has no statement to cancel, and one whose keys the server hides takes none, since nothing could tell it from its successor.
 
@@ -30,7 +30,7 @@ A plan runs once, on an editor session of its own in autocommit, because `KILL` 
 
 ## Rationale
 
-- Comparing identity on the connection that acts leaves a gap of a few round trips, milliseconds where the question before it can stay open for minutes. `KILL` takes no condition, so MySQL and SQL Server allow nothing smaller, and PostgreSQL goes the same way to keep one path and a statement a person can read.
+- Comparing identity on the connection that acts leaves a gap of a few round trips, milliseconds where the question before it can stay open for minutes. MariaDB closes it for a cancel with `KILL QUERY ID`, which names the statement and no later one. Elsewhere `KILL` takes no condition, so MySQL and SQL Server allow nothing smaller, and PostgreSQL goes the same way to keep one path and a statement a person can read.
 - A `false` reply counted as done would tell an administrator a session ended that the server never found.
 - Reading the list through the pool and acting through an editor session matches what each needs: the read is frequent and may be cancelled, the action must not share a transaction.
 
@@ -38,6 +38,7 @@ A plan runs once, on an editor session of its own in autocommit, because `KILL` 
 
 - A PostgreSQL role with `pg_signal_backend` but not `pg_read_all_stats` sees other roles' sessions and cannot act on them here.
 - A read that crosses a second's edge can date a MySQL statement one second off. The cancel then answers `Changed`, and the next list is right. Two runs of one text on one session that begin within the same second read as one.
+- To a PostgreSQL role that cannot read `backend_type`, another role's logical replication or parallel worker looks like a client. It is listed and takes no action.
 - An engine with no `ActivityDialect`, such as SQLite, answers `admin.unsupported`.
 - SQL Server offers Terminate alone: it has no statement that cancels another session's request.
 - Query text stops at 2,000 characters, cut by the server.

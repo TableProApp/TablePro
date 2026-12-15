@@ -1,6 +1,7 @@
 use std::fmt;
 
 use crate::column::ResultColumn;
+use crate::error::DriverError;
 use crate::query_result::QueryResult;
 use crate::value::Value;
 
@@ -22,12 +23,13 @@ pub enum ProcessColumn {
     Application,
     Command,
     State,
+    OpenTransactions,
     Seconds,
     Query,
 }
 
 impl ProcessColumn {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Id,
         Self::User,
         Self::Database,
@@ -35,6 +37,7 @@ impl ProcessColumn {
         Self::Application,
         Self::Command,
         Self::State,
+        Self::OpenTransactions,
         Self::Seconds,
         Self::Query,
     ];
@@ -48,6 +51,7 @@ impl ProcessColumn {
             Self::Application => "application",
             Self::Command => "command",
             Self::State => "state",
+            Self::OpenTransactions => "open_transactions",
             Self::Seconds => "seconds",
             Self::Query => "query_text",
         }
@@ -82,6 +86,8 @@ pub struct ServerProcess {
     pub application: Option<String>,
     pub command: Option<String>,
     pub state: Option<String>,
+    /// Where the engine counts them beside its state, which then says nothing of them.
+    pub open_transactions: Option<i64>,
     /// How long the session has been in the state it is in.
     pub seconds: Option<i64>,
     /// The statement it runs, or ran last where the engine keeps it.
@@ -90,6 +96,24 @@ pub struct ServerProcess {
 }
 
 impl ServerProcess {
+    pub fn new(id: i64) -> Self {
+        Self {
+            id,
+            session_key: None,
+            statement_key: None,
+            user: None,
+            database: None,
+            client: None,
+            application: None,
+            command: None,
+            state: None,
+            open_transactions: None,
+            seconds: None,
+            query: None,
+            activity: ProcessActivity::Other,
+        }
+    }
+
     /// A session with no key is one no action can be sure of reaching. Cancelling one that runs nothing does nothing,
     /// or stops the statement it starts next.
     pub fn takes(&self, action: ProcessAction) -> bool {
@@ -142,7 +166,8 @@ pub trait ActivityDialect: Send + Sync + fmt::Debug {
     /// In the order an app offers them.
     fn process_actions(&self) -> &'static [ProcessAction];
 
-    fn process_action_sql(&self, action: ProcessAction, id: i64) -> Result<String, ProcessUnsupported>;
+    /// Names the statement beside the session where the engine takes it, so a cancel cannot reach the next one.
+    fn process_action_sql(&self, action: ProcessAction, process: &ServerProcess) -> Result<String, ProcessUnsupported>;
 
     fn process_activity(&self, state: Option<&str>, command: Option<&str>) -> ProcessActivity;
 
@@ -150,6 +175,11 @@ pub trait ActivityDialect: Send + Sync + fmt::Debug {
     /// engine that says there what another says with an error.
     fn process_action_reached(&self, _reply: Option<&Value>) -> bool {
         true
+    }
+
+    /// Whether the server refused an action because its session or its statement was already gone.
+    fn process_action_missed(&self, _error: &DriverError) -> bool {
+        false
     }
 }
 
@@ -209,8 +239,14 @@ impl Places {
 fn process_at(dialect: &dyn ActivityDialect, places: &Places, row: &[Value]) -> Option<ServerProcess> {
     let text = |place: Option<usize>| place.and_then(|place| text_of(row.get(place)?));
     let column = |column| text(places.of_column(column));
+    let integer = |column| places.of_column(column).and_then(|place| integer_of(row.get(place)?));
     let state = column(ProcessColumn::State);
     let command = column(ProcessColumn::Command);
+    let open_transactions = integer(ProcessColumn::OpenTransactions);
+    let activity = match dialect.process_activity(state.as_deref(), command.as_deref()) {
+        ProcessActivity::Idle if open_transactions.is_some_and(|open| open > 0) => ProcessActivity::IdleInTransaction,
+        activity => activity,
+    };
     Some(ServerProcess {
         id: integer_of(row.get(places.id)?)?,
         session_key: text(places.session_key),
@@ -219,12 +255,11 @@ fn process_at(dialect: &dyn ActivityDialect, places: &Places, row: &[Value]) -> 
         database: column(ProcessColumn::Database),
         client: column(ProcessColumn::Client),
         application: column(ProcessColumn::Application),
-        activity: dialect.process_activity(state.as_deref(), command.as_deref()),
+        activity,
         command,
         state,
-        seconds: places
-            .of_column(ProcessColumn::Seconds)
-            .and_then(|place| integer_of(row.get(place)?)),
+        open_transactions,
+        seconds: integer(ProcessColumn::Seconds),
         query: column(ProcessColumn::Query),
     })
 }
@@ -267,10 +302,14 @@ mod tests {
             &[ProcessAction::Terminate]
         }
 
-        fn process_action_sql(&self, action: ProcessAction, id: i64) -> Result<String, ProcessUnsupported> {
+        fn process_action_sql(
+            &self,
+            action: ProcessAction,
+            process: &ServerProcess,
+        ) -> Result<String, ProcessUnsupported> {
             match action {
                 ProcessAction::Cancel => Err(ProcessUnsupported(action)),
-                ProcessAction::Terminate => Ok(format!("END {id}")),
+                ProcessAction::Terminate => Ok(format!("END {}", process.id)),
             }
         }
 
@@ -297,18 +336,11 @@ mod tests {
 
     fn session(activity: ProcessActivity, key: &str, query: &str) -> ServerProcess {
         ServerProcess {
-            id: 42,
             session_key: Some(key.to_owned()),
             statement_key: Some("first statement".to_owned()),
-            user: None,
-            database: None,
-            client: None,
-            application: None,
-            command: None,
-            state: None,
-            seconds: None,
             query: Some(query.to_owned()),
             activity,
+            ..ServerProcess::new(42)
         }
     }
 
@@ -374,6 +406,32 @@ mod tests {
         assert_eq!(list.processes[0].user, None);
         assert_eq!(list.processes[0].seconds, None);
         assert_eq!(list.processes[0].activity, ProcessActivity::Other);
+    }
+
+    #[test]
+    fn an_idle_session_the_server_counts_a_transaction_on_holds_it() {
+        let read = result(
+            &["process_id", "state", "open_transactions"],
+            vec![
+                vec![Value::Int(7), text("idle"), Value::Int32(1)],
+                vec![Value::Int(8), text("idle"), Value::Int32(0)],
+                vec![Value::Int(9), text("active"), Value::Int32(2)],
+            ],
+        );
+
+        let list = ProcessList::read(&Plain, &read).expect("a list");
+
+        assert_eq!(
+            list.processes
+                .iter()
+                .map(|process| (process.open_transactions, process.activity))
+                .collect::<Vec<_>>(),
+            [
+                (Some(1), ProcessActivity::IdleInTransaction),
+                (Some(0), ProcessActivity::Idle),
+                (Some(2), ProcessActivity::Running)
+            ]
+        );
     }
 
     #[test]
