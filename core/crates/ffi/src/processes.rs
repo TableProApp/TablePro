@@ -114,12 +114,13 @@ impl From<ProcessAction> for ProcessActionTag {
     }
 }
 
-/// One session, as the app lists it and hands it back to plan an action on it. `session_key` is never shown: it tells
-/// the session from a later one under the same id.
+/// One session, as the app lists it and hands it back to plan an action on it. The two keys are never shown: they
+/// tell the session from a later one under the same id, and its statement from the next.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct ServerProcessInfo {
     pub id: i64,
     pub session_key: Option<String>,
+    pub statement_key: Option<String>,
     pub user: Option<String>,
     pub database: Option<String>,
     pub client: Option<String>,
@@ -142,6 +143,7 @@ impl ServerProcessInfo {
                 .collect(),
             id: process.id,
             session_key: process.session_key,
+            statement_key: process.statement_key,
             user: process.user,
             database: process.database,
             client: process.client,
@@ -160,6 +162,7 @@ impl From<ServerProcessInfo> for ServerProcess {
         Self {
             id: info.id,
             session_key: info.session_key,
+            statement_key: info.statement_key,
             user: info.user,
             database: info.database,
             client: info.client,

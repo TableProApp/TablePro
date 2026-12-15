@@ -94,18 +94,40 @@ async fn a_statement_is_cancelled_then_its_idle_session_ended() {
             })
             .await;
             assert_eq!(process.query.as_deref(), Some("SELECT SLEEP(60)"), "{flavour:?}");
-            let again = read(&dialect, &result_of(&run_ok(&*admin, &dialect.processes_sql()).await));
+            // A read that crosses a second's edge dates MySQL's statement one second off, and the next does not.
+            let mut again = Vec::new();
+            for _ in 0..3 {
+                again = read(&dialect, &result_of(&run_ok(&*admin, &dialect.processes_sql()).await));
+                if again.iter().any(|now| now.is_still(&process, ProcessAction::Cancel)) {
+                    break;
+                }
+            }
             assert!(
                 again.iter().any(|now| now.is_still(&process, ProcessAction::Cancel)),
                 "{flavour:?}: the editor read the pool's session as another one: {again:?}"
             );
             run_ok(&*admin, &kill(ProcessAction::Cancel)).await;
+            process
         };
         // SLEEP answers 1 when it is cut short, and MariaDB fails the statement instead.
         let started = tokio::time::Instant::now();
-        let (_, ()) = tokio::join!(run(&*worker, "SELECT SLEEP(60)"), cancelling);
+        let (_, first) = tokio::join!(run(&*worker, "SELECT SLEEP(60)"), cancelling);
         assert!(started.elapsed() < Duration::from_secs(30), "{flavour:?}");
         assert_eq!(id_of(&*worker).await, id, "{flavour:?}");
+
+        // MySQL tells two statements apart by the second each began.
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        let repeating = async {
+            let next = listed_until(&dialect, &*connection, id, |process| {
+                process.activity == ProcessActivity::Running
+            })
+            .await;
+            assert_eq!(next.query, first.query, "{flavour:?}");
+            assert!(next.is_still(&first, ProcessAction::Terminate), "{flavour:?}");
+            assert!(!next.is_still(&first, ProcessAction::Cancel), "{flavour:?}: {next:?}");
+            run_ok(&*admin, &kill(ProcessAction::Cancel)).await;
+        };
+        tokio::join!(run(&*worker, "SELECT SLEEP(60)"), repeating);
 
         let idle = listed_until(&dialect, &*connection, id, |process| {
             process.activity == ProcessActivity::Idle

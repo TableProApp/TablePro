@@ -9,6 +9,7 @@ use crate::value::Value;
 pub const QUERY_TEXT_LIMIT: usize = 2000;
 
 const SESSION_KEY: &str = "session_key";
+const STATEMENT_KEY: &str = "statement_key";
 
 /// What a list says about a session, under the name its statement gives the column. A statement leaves out what its
 /// engine does not keep, and an app shows no column for it.
@@ -71,8 +72,10 @@ pub enum ProcessActivity {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServerProcess {
     pub id: i64,
-    /// What tells this session from a later one the server gives the same id.
+    /// What tells this session from a later one the server gives the same id, absent where the server hides it.
     pub session_key: Option<String>,
+    /// What tells the statement `query` shows from the next one, which can have the same text.
+    pub statement_key: Option<String>,
     pub user: Option<String>,
     pub database: Option<String>,
     pub client: Option<String>,
@@ -87,14 +90,16 @@ pub struct ServerProcess {
 }
 
 impl ServerProcess {
-    /// Cancelling a session that runs nothing does nothing, or stops the statement it starts next.
+    /// A session with no key is one no action can be sure of reaching. Cancelling one that runs nothing does nothing,
+    /// or stops the statement it starts next.
     pub fn takes(&self, action: ProcessAction) -> bool {
+        let runs_nothing = matches!(
+            self.activity,
+            ProcessActivity::Idle | ProcessActivity::IdleInTransaction
+        );
         match action {
-            ProcessAction::Cancel => !matches!(
-                self.activity,
-                ProcessActivity::Idle | ProcessActivity::IdleInTransaction
-            ),
-            ProcessAction::Terminate => true,
+            ProcessAction::Cancel => self.session_key.is_some() && self.statement_key.is_some() && !runs_nothing,
+            ProcessAction::Terminate => self.session_key.is_some(),
         }
     }
 
@@ -102,10 +107,8 @@ impl ServerProcess {
     /// same statement.
     pub fn is_still(&self, listed: &Self, action: ProcessAction) -> bool {
         let same_session = self.id == listed.id && self.session_key == listed.session_key;
-        match action {
-            ProcessAction::Cancel => same_session && self.takes(action) && self.query == listed.query,
-            ProcessAction::Terminate => same_session,
-        }
+        let same_statement = self.statement_key == listed.statement_key && self.query == listed.query;
+        self.takes(action) && same_session && (action == ProcessAction::Terminate || same_statement)
     }
 }
 
@@ -132,8 +135,8 @@ impl std::error::Error for ProcessUnsupported {}
 
 /// How one engine lists its sessions and ends one, reached through `SqlDialect::activity`.
 pub trait ActivityDialect: Send + Sync + fmt::Debug {
-    /// One read that names its columns by `ProcessColumn::alias`, with `session_key` beside them, the longest in its
-    /// state first and the reading session left out.
+    /// One read that names its columns by `ProcessColumn::alias`, with `session_key` and `statement_key` beside them,
+    /// the longest in its state first and the reading session left out. A key the server hides is NULL.
     fn processes_sql(&self) -> String;
 
     /// In the order an app offers them.
@@ -179,6 +182,7 @@ impl ProcessList {
 struct Places {
     id: usize,
     session_key: Option<usize>,
+    statement_key: Option<usize>,
     columns: [Option<usize>; ProcessColumn::ALL.len()],
 }
 
@@ -192,6 +196,7 @@ impl Places {
         Some(Self {
             id: find(ProcessColumn::Id.alias())?,
             session_key: find(SESSION_KEY),
+            statement_key: find(STATEMENT_KEY),
             columns: ProcessColumn::ALL.map(|column| find(column.alias())),
         })
     }
@@ -209,6 +214,7 @@ fn process_at(dialect: &dyn ActivityDialect, places: &Places, row: &[Value]) -> 
     Some(ServerProcess {
         id: integer_of(row.get(places.id)?)?,
         session_key: text(places.session_key),
+        statement_key: text(places.statement_key),
         user: column(ProcessColumn::User),
         database: column(ProcessColumn::Database),
         client: column(ProcessColumn::Client),
@@ -293,6 +299,7 @@ mod tests {
         ServerProcess {
             id: 42,
             session_key: Some(key.to_owned()),
+            statement_key: Some("first statement".to_owned()),
             user: None,
             database: None,
             client: None,
@@ -311,6 +318,7 @@ mod tests {
             &[
                 "PROCESS_ID",
                 "session_key",
+                "statement_key",
                 "user_name",
                 "state",
                 "seconds",
@@ -319,6 +327,7 @@ mod tests {
             vec![vec![
                 Value::UInt(42),
                 text("2026-12-15 app"),
+                text("first statement"),
                 text("app"),
                 text("active"),
                 Value::Int(3),
@@ -405,11 +414,29 @@ mod tests {
     fn a_cancel_is_for_the_statement_listed_and_a_terminate_for_the_session() {
         let listed = session(ProcessActivity::Running, "first", "SELECT 1");
         let moved_on = session(ProcessActivity::Running, "first", "SELECT 2");
+        let ran_again = ServerProcess {
+            statement_key: Some("second statement".to_owned()),
+            ..listed.clone()
+        };
         let finished = session(ProcessActivity::Idle, "first", "SELECT 1");
 
-        for now in [moved_on, finished] {
+        for now in [moved_on, ran_again, finished] {
             assert!(!now.is_still(&listed, ProcessAction::Cancel), "{now:?}");
             assert!(now.is_still(&listed, ProcessAction::Terminate), "{now:?}");
+        }
+    }
+
+    #[test]
+    fn a_session_the_server_hides_the_identity_of_takes_no_action() {
+        let hidden = ServerProcess {
+            session_key: None,
+            statement_key: None,
+            ..session(ProcessActivity::Other, "", "<insufficient privilege>")
+        };
+
+        for action in [ProcessAction::Cancel, ProcessAction::Terminate] {
+            assert!(!hidden.takes(action), "{action:?}");
+            assert!(!hidden.is_still(&hidden, action), "{action:?}");
         }
     }
 }

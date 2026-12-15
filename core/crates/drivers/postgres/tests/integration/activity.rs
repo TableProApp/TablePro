@@ -97,11 +97,24 @@ async fn a_statement_is_cancelled_and_its_session_stays() {
             "the editor read the pool's session as another one: {again:?}"
         );
         assert!(act(&*admin, &dialect, ProcessAction::Cancel, id).await);
+        process
     };
-    let ((summary, _), ()) = tokio::join!(run(&*worker, SLEEP), cancelling);
+    let ((summary, _), first) = tokio::join!(run(&*worker, SLEEP), cancelling);
 
     assert!(matches!(summary.end, RunEnd::Failed(_)), "{:?}", summary.end);
     assert_eq!(id_of(&*worker).await, id);
+
+    let repeating = async {
+        let next = listed_until(&*connection, id, |process| process.activity == ProcessActivity::Running).await;
+        assert_eq!(next.query, first.query);
+        assert!(next.is_still(&first, ProcessAction::Terminate));
+        assert!(
+            !next.is_still(&first, ProcessAction::Cancel),
+            "the same text run again read as the statement listed: {next:?}"
+        );
+        assert!(act(&*admin, &dialect, ProcessAction::Cancel, id).await);
+    };
+    tokio::join!(run(&*worker, SLEEP), repeating);
 }
 
 #[tokio::test]
@@ -165,6 +178,10 @@ async fn a_login_without_the_privilege_still_sees_who_is_connected() {
     assert!(seen.user.is_some() && seen.database.is_some(), "{seen:?}");
     assert_eq!(seen.state, None);
     assert_eq!(seen.activity, ProcessActivity::Other);
+    assert!(
+        !seen.takes(ProcessAction::Terminate) && !seen.takes(ProcessAction::Cancel),
+        "{seen:?}"
+    );
     let shown = listed(&*watcher).await;
     assert!(
         shown.iter().all(|process| process.user.is_some()),

@@ -3,7 +3,7 @@ namespace TablePro.Interop.Tests;
 public sealed class ProcessTests
 {
     private static readonly ServerProcessInfo Listed = new(
-        1, "key", "app", null, null, null, null, null, 0, "SELECT 1", ProcessActivity.Running, [ProcessAction.Terminate]);
+        1, "key", "statement", "app", null, null, null, null, null, 0, "SELECT 1", ProcessActivity.Running, [ProcessAction.Terminate]);
 
     [Fact]
     public async Task AnEngineWithNoSessionListOffersNoActionAndRefusesEveryCall()

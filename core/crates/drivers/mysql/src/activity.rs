@@ -3,13 +3,20 @@
 use tablepro_core::admin::{ActivityDialect, ProcessAction, ProcessActivity, ProcessUnsupported, QUERY_TEXT_LIMIT};
 
 use crate::dialect::MySqlDialect;
+use crate::flavour::MySqlFlavour;
 
 impl ActivityDialect for MySqlDialect {
     // A login without PROCESS reads its own account's sessions alone. HOST carries the client's port, which tells a
-    // session from one that took its id after a restart.
+    // session from one that took its id after a restart. MariaDB numbers every statement. MySQL says only for how many
+    // whole seconds one has run, so its key is the second it began: a read that crosses a second's edge can date it a
+    // second off, and a cancel then answers that the session changed.
     fn processes_sql(&self) -> String {
+        let statement_key = match self.flavour() {
+            MySqlFlavour::MariaDb => "QUERY_ID",
+            MySqlFlavour::MySql => "UNIX_TIMESTAMP() - TIME",
+        };
         format!(
-            "SELECT ID AS process_id, HOST AS session_key, USER AS user_name, DB AS database_name, HOST AS client, \
+            "SELECT ID AS process_id, HOST AS session_key, CAST({statement_key} AS CHAR) AS statement_key, USER AS user_name, DB AS database_name, HOST AS client, \
              COMMAND AS command, STATE AS state, TIME AS seconds, LEFT(INFO, {QUERY_TEXT_LIMIT}) AS query_text \
              FROM information_schema.PROCESSLIST \
              WHERE ID <> CONNECTION_ID() \
@@ -43,8 +50,6 @@ impl ActivityDialect for MySqlDialect {
 #[cfg(test)]
 mod tests {
     use tablepro_core::ServerInfo;
-
-    use crate::flavour::MySqlFlavour;
 
     use super::*;
 

@@ -28,7 +28,9 @@ public sealed partial class ProcessesTabView : UserControl, ITabContent, IProces
     // The grid moves its own selection while new rows go in, which picks no session.
     private bool _showing;
     private bool _readFailed;
-    private bool _gridIsTarget;
+
+    // What the Edit menu acts on: the part of the tab that had the focus last.
+    private TargetPart _target;
 
     internal ProcessesTabView(SessionShare<DatabaseSession> share)
     {
@@ -36,11 +38,8 @@ public sealed partial class ProcessesTabView : UserControl, ITabContent, IProces
         _connection = share.Session.Name;
         Title = Strings.Get("ProcessesTitle");
         _model = new ProcessesTab(new CoreTabSession(share), this, new CoreServerProcesses(share.Session), Title);
-        _model.StateChanged += (_, _) =>
-        {
-            UpdateCommands();
-            StateChanged?.Invoke(this, EventArgs.Empty);
-        };
+        _model.StateChanged += (_, _) => StateChanged?.Invoke(this, EventArgs.Empty);
+        _model.CommandsChanged += (_, _) => UpdateCommands();
         _timer = DispatcherQueue.CreateTimer();
         _timer.Tick += async (_, _) => await TickAsync().ConfigureAwait(true);
         CancelButton.Visibility = share.Session.ServerProcessActions().Contains(ProcessAction.Cancel)
@@ -51,14 +50,21 @@ public sealed partial class ProcessesTabView : UserControl, ITabContent, IProces
         ProcessesGrid.SelectedCellsChanged += (_, _) => PickRow();
         ProcessesGrid.GotFocus += (_, _) =>
         {
-            _gridIsTarget = true;
+            _target = TargetPart.Grid;
             PickRow();
         };
-        QueryText.GotFocus += (_, _) => _gridIsTarget = false;
+        QueryText.GotFocus += (_, _) => _target = TargetPart.Query;
         DisplaySettings.Follow(ProcessesGrid);
         AddIntervals();
         Loaded += OnShown;
         Unloaded += (_, _) => _timer.Stop();
+    }
+
+    private enum TargetPart
+    {
+        None,
+        Grid,
+        Query,
     }
 
     public event EventHandler? StateChanged;
@@ -83,7 +89,7 @@ public sealed partial class ProcessesTabView : UserControl, ITabContent, IProces
     {
     }
 
-    public bool GridIsTarget => _gridIsTarget && ProcessesGrid.Visibility == Visibility.Visible;
+    public bool GridIsTarget => _target == TargetPart.Grid && ProcessesGrid.Visibility == Visibility.Visible;
 
     public bool CanUndoEdit => false;
 
@@ -97,7 +103,8 @@ public sealed partial class ProcessesTabView : UserControl, ITabContent, IProces
     {
     }
 
-    public TextBox? MessagesTarget => QueryText.Visibility == Visibility.Visible ? QueryText : null;
+    public TextBox? MessagesTarget =>
+        _target == TargetPart.Query && QueryText.Visibility == Visibility.Visible ? QueryText : null;
 
     public async void Load() => await _model.LoadAsync().ConfigureAwait(true);
 
@@ -377,28 +384,36 @@ public sealed partial class ProcessesTabView : UserControl, ITabContent, IProces
             return;
         }
 
+        // The menu stays on the session as it was when it opened, whatever a refresh under it brings.
+        var process = _model.Selected;
         var menu = new MenuFlyout();
         GridMenus.AddCopies(menu, ProcessesGrid, rows: null);
         menu.Items.Add(new MenuFlyoutSeparator());
         if (CancelButton.Visibility == Visibility.Visible)
         {
             menu.Items.Add(GridMenus.Item(
-                "ProcessesCancelAction", _model.CanAct(ProcessAction.Cancel), () => Act(ProcessAction.Cancel), Symbol.Stop));
+                "ProcessesCancelAction", _model.CanAct(ProcessAction.Cancel), () => Act(ProcessAction.Cancel, process), Symbol.Stop));
         }
 
         menu.Items.Add(GridMenus.Item(
             "ProcessesTerminateAction",
             _model.CanAct(ProcessAction.Terminate),
-            () => Act(ProcessAction.Terminate),
+            () => Act(ProcessAction.Terminate, process),
             Symbol.Cancel));
         GridMenus.Show(menu, ProcessesGrid, args);
     }
 
-    private async void Act(ProcessAction action) => await _model.ActAsync(action).ConfigureAwait(true);
+    private async void Act(ProcessAction action, ServerProcessInfo? process)
+    {
+        if (process is not null)
+        {
+            await _model.ActAsync(action, process).ConfigureAwait(true);
+        }
+    }
 
-    private void OnCancelQuery(object sender, RoutedEventArgs e) => Act(ProcessAction.Cancel);
+    private void OnCancelQuery(object sender, RoutedEventArgs e) => Act(ProcessAction.Cancel, _model.Selected);
 
-    private void OnTerminate(object sender, RoutedEventArgs e) => Act(ProcessAction.Terminate);
+    private void OnTerminate(object sender, RoutedEventArgs e) => Act(ProcessAction.Terminate, _model.Selected);
 
     private void OnRefresh(object sender, RoutedEventArgs e) => Load();
 }

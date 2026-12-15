@@ -5,15 +5,20 @@ use tablepro_core::admin::{ActivityDialect, ProcessAction, ProcessActivity, Proc
 
 use crate::dialect::PgDialect;
 
+/// A timestamp column as text that reads the same whatever the connection's time zone and date style.
+fn microseconds(column: &str) -> String {
+    format!("(EXTRACT(EPOCH FROM {column}) OPERATOR(pg_catalog.*) 1000000)::pg_catalog.int8::pg_catalog.text")
+}
+
 impl ActivityDialect for PgDialect {
     // Every name is qualified, since the connection's search_path can put a schema before pg_catalog. A login without
     // pg_read_all_stats reads another account's row with all but its ids and names null, backend_type included, so that
-    // row is kept as a session whose details the server hides.
+    // row is kept as a session whose details the server hides. Its two keys are null with them.
     fn processes_sql(&self) -> String {
         format!(
             "SELECT pid AS process_id, \
-             pg_catalog.concat_ws(' ', (EXTRACT(EPOCH FROM backend_start) OPERATOR(pg_catalog.*) 1000000)::pg_catalog.int8, \
-             usename) AS session_key, \
+             {session_key} AS session_key, \
+             {statement_key} AS statement_key, \
              usename::pg_catalog.text AS user_name, \
              datname::pg_catalog.text AS database_name, \
              pg_catalog.host(client_addr) AS client, \
@@ -26,7 +31,9 @@ impl ActivityDialect for PgDialect {
              WHERE pid OPERATOR(pg_catalog.<>) pg_catalog.pg_backend_pid() \
              AND (backend_type OPERATOR(pg_catalog.=) 'client backend' \
              OR (backend_type IS NULL AND usename IS NOT NULL)) \
-             ORDER BY COALESCE(state_change, backend_start) NULLS LAST, pid"
+             ORDER BY COALESCE(state_change, backend_start) NULLS LAST, pid",
+            session_key = microseconds("backend_start"),
+            statement_key = microseconds("query_start"),
         )
     }
 

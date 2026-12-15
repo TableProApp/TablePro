@@ -116,7 +116,7 @@ public sealed class ProcessesTabTests
         _tab.Select(1);
         _view.Answer = false;
 
-        await _tab.ActAsync(ProcessAction.Terminate);
+        await _tab.ActAsync(ProcessAction.Terminate, _tab.Selected!);
 
         var plan = Assert.Single(_server.Plans);
         Assert.Equal((0, true), (plan.Runs, plan.Disposed));
@@ -132,7 +132,7 @@ public sealed class ProcessesTabTests
         _server.Lists.Enqueue([Backup, Report, Idle]);
         _server.Lists.Enqueue([Backup, Idle]);
 
-        await _tab.ActAsync(ProcessAction.Terminate);
+        await _tab.ActAsync(ProcessAction.Terminate, _tab.Selected!);
 
         Assert.Equal<string>(
             ["ask Terminate 7 END 7", "outcome Terminate 7 Done", "list 30 7 8", "list 30 8"],
@@ -147,7 +147,7 @@ public sealed class ProcessesTabTests
         await _tab.LoadAsync();
         _tab.Select(1);
 
-        await _tab.ActAsync(ProcessAction.Terminate);
+        await _tab.ActAsync(ProcessAction.Terminate, _tab.Selected!);
 
         Assert.Equal(5, _server.Reads);
         Assert.False(_tab.IsRunning);
@@ -160,7 +160,7 @@ public sealed class ProcessesTabTests
         await _tab.LoadAsync();
         _tab.Select(1);
 
-        await _tab.ActAsync(ProcessAction.Cancel);
+        await _tab.ActAsync(ProcessAction.Cancel, _tab.Selected!);
 
         Assert.Equal<string>(["outcome Cancel 7 Done", "list 30 7 8"], _view.Shown.Skip(2));
         Assert.False(Assert.Single(_server.Plans).Confirmed);
@@ -173,7 +173,7 @@ public sealed class ProcessesTabTests
         _tab.Select(1);
         _server.Outcome = new ProcessOutcome.Failed(Error("driver.server", "permission denied"));
 
-        await _tab.ActAsync(ProcessAction.Terminate);
+        await _tab.ActAsync(ProcessAction.Terminate, _tab.Selected!);
 
         Assert.Equal("outcome Terminate 7 Failed", _view.Shown[^1]);
         Assert.Equal(1, _server.Reads);
@@ -187,7 +187,7 @@ public sealed class ProcessesTabTests
         _tab.Select(1);
         _server.Refusal = Error("admin.safe_mode_changed", "changed");
 
-        await _tab.ActAsync(ProcessAction.Terminate);
+        await _tab.ActAsync(ProcessAction.Terminate, _tab.Selected!);
 
         Assert.Equal("outcome Terminate 7 Failed", _view.Shown[^1]);
     }
@@ -208,6 +208,38 @@ public sealed class ProcessesTabTests
 
         Assert.Equal(2, _server.Reads);
         Assert.Equal<string>(["list 30 7 8"], _view.Shown.Skip(2));
+    }
+
+    // The window writes its session to disk on StateChanged.
+    [Fact]
+    public async Task ATimedReadAndAPickTellTheWindowNothing()
+    {
+        await _tab.LoadAsync();
+        var (state, commands) = (0, 0);
+        _tab.StateChanged += (_, _) => state++;
+        _tab.CommandsChanged += (_, _) => commands++;
+
+        await _tab.TickAsync();
+        _tab.Select(1);
+
+        Assert.Equal((0, 2), (state, commands));
+        await _tab.LoadAsync();
+        Assert.Equal(2, state);
+    }
+
+    [Fact]
+    public async Task AnActionIsPlannedOnTheSessionAsItWasSeen()
+    {
+        await _tab.LoadAsync();
+        _tab.Select(1);
+        var seen = _tab.Selected!;
+        _server.Lists.Enqueue([Report with { StatementKey = "next", Query = "SELECT next" }]);
+        await _tab.TickAsync();
+
+        await _tab.ActAsync(ProcessAction.Cancel, seen);
+
+        Assert.Equal("SELECT next", _tab.Selected?.Query);
+        Assert.Equal(seen, Assert.Single(_server.Plans).Process);
     }
 
     [Fact]
@@ -248,7 +280,7 @@ public sealed class ProcessesTabTests
         var asking = new Gate();
         _view.Asking = asking;
 
-        var acting = _tab.ActAsync(ProcessAction.Terminate);
+        var acting = _tab.ActAsync(ProcessAction.Terminate, _tab.Selected!);
         await asking.Reached;
         await Task.WhenAll(_tab.CloseAsync(), _tab.CloseAsync());
         await acting;
@@ -271,6 +303,7 @@ public sealed class ProcessesTabTests
         new(
             id,
             key,
+            "statement of " + key,
             user,
             null,
             null,
@@ -336,15 +369,17 @@ public sealed class ProcessesTabTests
 
         public IProcessPlan Plan(ProcessAction action, ServerProcessInfo process)
         {
-            var plan = new FakePlan(this, process.Id);
+            var plan = new FakePlan(this, process);
             Plans.Add(plan);
             return plan;
         }
     }
 
-    private sealed class FakePlan(FakeServer server, long id) : IProcessPlan
+    private sealed class FakePlan(FakeServer server, ServerProcessInfo process) : IProcessPlan
     {
-        public string Statement => $"END {id}";
+        public ServerProcessInfo Process => process;
+
+        public string Statement => $"END {process.Id}";
 
         public SaveGate Gate => server.Gate;
 

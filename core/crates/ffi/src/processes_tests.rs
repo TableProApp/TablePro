@@ -13,9 +13,10 @@ const LIST: &str = "pg_stat_activity";
 const TERMINATE: &str = "pg_terminate_backend";
 const CANCEL: &str = "pg_cancel_backend";
 
-const COLUMNS: [&str; 6] = [
+const COLUMNS: [&str; 7] = [
     "process_id",
     "session_key",
+    "statement_key",
     "user_name",
     "state",
     "seconds",
@@ -38,6 +39,7 @@ fn row(id: i64, key: &str, state: &str, query: &str) -> Vec<Value> {
     vec![
         Value::Int(id),
         text(key),
+        text("first statement"),
         text("app"),
         text(state),
         Value::Int(8),
@@ -220,19 +222,33 @@ async fn a_session_that_took_the_id_since_the_list_is_left_alone() {
 
 #[tokio::test]
 async fn a_cancel_never_stops_the_statement_after_the_one_listed() {
-    let server = Server::new(
-        vec![row(7, "100 app", "active", "SELECT 1")],
-        runs(
-            vec![row(7, "100 app", "active", "DELETE FROM orders")],
-            CANCEL,
-            signalled("t"),
-        ),
-    );
+    let listed = row(7, "100 app", "active", "SELECT 1");
+    let mut same_text = listed.clone();
+    same_text[2] = Value::Text("second statement".to_owned());
 
-    let plan = server.plan(ProcessActionTag::Cancel).await;
+    for next in [row(7, "100 app", "active", "DELETE FROM orders"), same_text] {
+        let server = Server::new(vec![listed.clone()], runs(vec![next], CANCEL, signalled("t")));
 
+        let plan = server.plan(ProcessActionTag::Cancel).await;
+
+        assert_eq!(plan.run(true, None).await.unwrap(), ProcessOutcome::Changed);
+        assert_eq!(server.sent(CANCEL), 0);
+    }
+}
+
+#[tokio::test]
+async fn a_session_the_server_hides_the_identity_of_is_listed_and_takes_nothing() {
+    let mut hidden = row(7, "100 app", "active", "<insufficient privilege>");
+    hidden[1] = Value::Null;
+    hidden[2] = Value::Null;
+    let server = Server::new(vec![hidden.clone()], runs(vec![hidden], TERMINATE, signalled("t")));
+
+    let seen = server.session.server_processes(None).await.unwrap().processes;
+    assert_eq!((seen[0].id, seen[0].actions.as_slice()), (7, [].as_slice()));
+
+    let plan = server.plan(ProcessActionTag::Terminate).await;
     assert_eq!(plan.run(true, None).await.unwrap(), ProcessOutcome::Changed);
-    assert_eq!(server.sent(CANCEL), 0);
+    assert_eq!(server.sent(TERMINATE), 0);
 }
 
 #[tokio::test]

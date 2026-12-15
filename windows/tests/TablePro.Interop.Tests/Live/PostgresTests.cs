@@ -36,13 +36,14 @@ public sealed class PostgresTests : SqlEngineTests
         using var run = victim.Run(sql, cancellationToken: cancellationToken);
 
         ServerProcessInfo? listed = null;
-        while (listed is null)
+        for (var read = 0; listed is null && read < 200; read++)
         {
             await Task.Delay(50, cancellationToken);
             var list = await session.ServerProcessesAsync(cancellationToken);
             listed = list.Processes.SingleOrDefault(process => process.Query == sql);
         }
 
+        Assert.NotNull(listed);
         Assert.Equal(ProcessActivity.Running, listed.Activity);
         Assert.Equal([ProcessAction.Cancel, ProcessAction.Terminate], listed.Actions);
         using (var plan = session.PlanProcessAction(ProcessAction.Terminate, listed))

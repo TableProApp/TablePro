@@ -100,7 +100,11 @@ public sealed class ProcessesTab : IWorkspaceTab
         Title = title;
     }
 
+    // IsRunning changed. The window saves its session on this one, so a read on the timer never raises it.
     public event EventHandler? StateChanged;
+
+    // Selected or what CanAct answers changed.
+    public event EventHandler? CommandsChanged;
 
     public string Title { get; }
 
@@ -133,8 +137,7 @@ public sealed class ProcessesTab : IWorkspaceTab
 
     public SessionTab Snapshot() => new() { Kind = TabKind.Processes, Title = Title };
 
-    public bool CanAct(ProcessAction action) =>
-        !_acting && !IsRunning && !_work.IsClosed && !IsReadOnly && Selected is { } selected && selected.Actions.Contains(action);
+    public bool CanAct(ProcessAction action) => Selected is { } selected && CanAct(action, selected);
 
     public void Select(int row) => SetSelected(row >= 0 && row < Rows.Count ? Rows[row] : null);
 
@@ -151,9 +154,11 @@ public sealed class ProcessesTab : IWorkspaceTab
 
     public void Stop() => _stop?.Cancel();
 
-    public async Task ActAsync(ProcessAction action)
+    // On the session as the person saw it: a refresh since then can have put its next statement in Selected.
+    public async Task ActAsync(ProcessAction action, ServerProcessInfo process)
     {
-        if (CanAct(action) && Selected is { } process)
+        ArgumentNullException.ThrowIfNull(process);
+        if (CanAct(action, process))
         {
             await _work.RunAsync(cancellationToken => ActOnAsync(action, process, cancellationToken)).ConfigureAwait(true);
         }
@@ -195,6 +200,9 @@ public sealed class ProcessesTab : IWorkspaceTab
         ProcessColumn.Query => process.Query,
         _ => null,
     };
+
+    private bool CanAct(ProcessAction action, ServerProcessInfo process) =>
+        !_acting && !IsRunning && !_work.IsClosed && !IsReadOnly && process.Actions.Contains(action);
 
     private static int IndexOf(IReadOnlyList<ServerProcessInfo> rows, ServerProcessInfo process)
     {
@@ -283,13 +291,13 @@ public sealed class ProcessesTab : IWorkspaceTab
         var row = Selected is { } selected ? IndexOf(Rows, selected) : -1;
         Selected = row < 0 ? null : Rows[row];
         _view.ShowList(automatic);
-        StateChanged?.Invoke(this, EventArgs.Empty);
+        CommandsChanged?.Invoke(this, EventArgs.Empty);
     }
 
     private async Task ActOnAsync(ProcessAction action, ServerProcessInfo process, CancellationToken cancellationToken)
     {
         _acting = true;
-        StateChanged?.Invoke(this, EventArgs.Empty);
+        CommandsChanged?.Invoke(this, EventArgs.Empty);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         try
         {
@@ -396,12 +404,18 @@ public sealed class ProcessesTab : IWorkspaceTab
     private void SetSelected(ServerProcessInfo? process)
     {
         Selected = process;
-        StateChanged?.Invoke(this, EventArgs.Empty);
+        CommandsChanged?.Invoke(this, EventArgs.Empty);
     }
 
     private void SetStop(CancellationTokenSource? stop)
     {
+        var wasRunning = IsRunning;
         _stop = stop;
-        StateChanged?.Invoke(this, EventArgs.Empty);
+        if (wasRunning != IsRunning)
+        {
+            StateChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        CommandsChanged?.Invoke(this, EventArgs.Empty);
     }
 }
