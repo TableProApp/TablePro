@@ -1,4 +1,4 @@
-# 0048: Maintenance runs at once, its statements reviewed
+# 0050: Maintenance runs at once, its statements reviewed
 
 - **Status**: Accepted
 - **Date**: 2026-12-15

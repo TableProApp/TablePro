@@ -6,7 +6,7 @@ using TablePro.Interop;
 namespace TablePro.App.Views;
 
 // Maintenance the engine offers on the object, planned through the core and run at once under the bar
-// (windows 0048): an operation the engine refuses to wrap never lands in the write Save sends.
+// (windows 0050): an operation the engine refuses to wrap never lands in the write Save sends.
 public sealed partial class WorkspaceView
 {
     // An operation that names an object is offered on the kinds it names; one for the whole database is offered from

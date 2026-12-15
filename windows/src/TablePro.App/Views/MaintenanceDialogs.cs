@@ -8,7 +8,7 @@ using TablePro.Interop;
 namespace TablePro.App.Views;
 
 // The question before a maintenance operation runs: its options, the statements they plan, planned again as they
-// change, and the plan the Run button answers with (windows 0048).
+// change, and the plan the Run button answers with (windows 0050).
 internal static class MaintenanceDialogs
 {
     private const string MonoFont = "Cascadia Mono, Consolas, Courier New";
