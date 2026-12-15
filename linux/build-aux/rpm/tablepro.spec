@@ -28,7 +28,7 @@
 %endif
 
 Name:           tablepro
-Version:        0.1.0~beta.5
+Version:        0.1.0
 Release:        1%{?dist}
 Summary:        Work with your databases
 # build-aux/update-third-party-licenses.sh writes this tag from the
@@ -252,6 +252,9 @@ export CARGO_BUILD_JOBS=%{_smp_build_ncpus}
 %{_metainfodir}/app.tablepro.TablePro.metainfo.xml
 
 %changelog
+* Tue Dec 15 2026 TablePro Authors <hello@tablepro.app> - 0.1.0-1
+- First release
+
 * Wed Nov 18 2026 TablePro Authors <hello@tablepro.app> - 0.1.0~beta.5-1
 - Fifth beta
 
