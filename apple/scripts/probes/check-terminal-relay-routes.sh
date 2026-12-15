@@ -235,6 +235,8 @@ MARIADB_RELAY="$RELAY"
 printf '[client]\npassword="relay-secret"\n' > my.cnf
 
 maria=("$MARIADB_BIN/mariadb" --defaults-file="$WORK/my.cnf" --user=tp -BNe 'select 1')
+# A refusal counts only as the TLS check's own: a nonzero exit naming error 2026, never a timeout or another error.
+refused_by_tls() { [ "$1" -ne 0 ] && [[ "$2" == *"ERROR 2026"* ]]; }
 relayed=(--protocol=TCP --host=127.0.0.1 --port="$MARIADB_RELAY")
 verify=(--ssl --ssl-verify-server-cert)
 
@@ -251,8 +253,10 @@ out="$(limit "${maria[@]}" "${relayed[@]}" "${verify[@]}" --ssl-ca=ca.pem < /dev
     || miss "MariaDB's client through the relay with the right CA" "$out"
 
 out="$(limit "${maria[@]}" "${relayed[@]}" "${verify[@]}" --ssl-ca=other.pem < /dev/null 2>&1)"
-[ "$out" != 1 ] && pass "MariaDB's client dialling 127.0.0.1 still checks the chain: $(printf '%s' "$out" | head -1)" \
-    || miss "MariaDB's client through the relay should refuse a chain from another CA"
+status=$?
+refused_by_tls "$status" "$out" \
+    && pass "MariaDB's client dialling 127.0.0.1 still checks the chain: $(printf '%s' "$out" | head -1)" \
+    || miss "MariaDB's client through the relay should refuse a chain from another CA" "exit $status: $out"
 
 out="$(limit "${maria[@]}" --protocol=TCP --host=::1 --port="$MARIADB_PORT" "${verify[@]}" --ssl-ca=ca.pem < /dev/null 2>&1)"
 [ "$out" = 1 ] && pass "MariaDB's client dialling ::1 takes db.relay.test's certificate: no name check" \
@@ -270,7 +274,8 @@ out="$(limit "${socket[@]}" "${verify[@]}" --ssl-ca=ca.pem < /dev/null 2>&1)"
 [ "$out" = 1 ] && pass "MariaDB's client on a socket takes db.relay.test's certificate: no name check there either" \
     || miss "MariaDB's client on a socket with the right CA" "$out"
 out="$(limit "${socket[@]}" "${verify[@]}" --ssl-ca=other.pem < /dev/null 2>&1)"
-[ "$out" != 1 ] && pass "MariaDB's client on a socket still checks the chain" \
-    || miss "MariaDB's client on a socket should refuse a chain from another CA"
+status=$?
+refused_by_tls "$status" "$out" && pass "MariaDB's client on a socket still checks the chain: $(printf '%s' "$out" | head -1)" \
+    || miss "MariaDB's client on a socket should refuse a chain from another CA" "exit $status: $out"
 
 [ "$MISSES" -eq 0 ] || exit 1

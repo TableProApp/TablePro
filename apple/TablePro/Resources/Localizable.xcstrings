@@ -259490,6 +259490,9 @@
     "The connection's tunnel is closed." : {
 
     },
+    "The connection's tunnel or proxy closed." : {
+
+    },
     "The connections and groups of this project could not be saved. Nothing was changed." : {
 
     },
@@ -273788,6 +273791,9 @@
           }
         }
       }
+    },
+    "This connection reaches its database through a transport only TablePro speaks, so a client here would not reach the same database." : {
+
     },
     "This connection reaches only its own database, so it cannot switch to another." : {
 
@@ -295312,6 +295318,9 @@
           }
         }
       }
+    },
+    "Verify Identity checks the server's name, and this client checks only the address it dials, which here is a local one." : {
+
     },
     "Verify Identity does not work through a tunnel. DuckDB checks the certificate against 127.0.0.1 there, not against the server's name. Set SSL Mode to Verify Fingerprint, or to Required (skip verify)." : {
       "extractionState" : "manual",

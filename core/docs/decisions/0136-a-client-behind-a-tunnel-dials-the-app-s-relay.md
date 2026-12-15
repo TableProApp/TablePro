@@ -29,6 +29,7 @@ The driver keeps the server's name for TLS through that port (`DriverConnectionC
 - **The route needs a relay.** `cli_route(route, relayed)` accepts Direct only without a relay, SSH, SOCKS, Cloud SQL, Cloudflare and a tunnel command only with one, and a remote file never. `cli::prepare` passes whether the target has a relay. A target from a core session's request has none, so `open_cli_terminal` still refuses an SSH route.
 - **Each client keeps what the driver checks, or is refused.**
   - psql gets `--host=<name>`, `PGHOSTADDR=127.0.0.1` and `--port=<relay>` in every TLS mode, with its password line under `<name>:<relay>`, as the driver's connection string names them. Verify Full checks the server's name.
+  - psql gets `PGGSSENCMODE=disable` in Verify CA and Verify Full, direct or relayed. libpq takes GSS encryption over TLS whatever `sslmode` says, which would check no certificate; the driver turns it off too. GSS sign-in inside TLS still works.
   - redis-cli gets `-h 127.0.0.1 -p <relay>` and `--sni <name>` when the name is not an address. Its modes are 0133's.
   - MySQL's client checks the host it dials, so through a relay Verify Full is refused with `cli.server_name_unsupported` unless the server is 127.0.0.1 itself. Its other modes check no name and are kept.
   - MariaDB's client checks no name on 127.0.0.1, ::1 or a socket, so Verify Full is refused with `cli.server_name_unsupported` on each, direct or relayed. This replaces 0133's acceptance of a socket with the name `localhost` for MariaDB's client; MySQL's keeps it. Required and Verify CA are kept.
@@ -36,13 +37,15 @@ The driver keeps the server's name for TLS through that port (`DriverConnectionC
 - **On macOS.**
   - The registry reads the relay from the session's effective connection: the port the driver dialled, and `preTunnelHost` and `preTunnelPort` for the server. A saved row never names a relay, since `buildEffectiveConnection` clears both fields.
   - A remote SQLite session maps to the remote file route.
-  - A relayed launch needs a live session with no redial under way, or it fails as not connected: a redial rebuilds the relay on another port.
+  - A relayed launch needs a live session with no redial under way, on the port it began with, or it fails as not connected: a redial rebuilds the relay on another port.
+  - Before the core opens a relayed client, the tunnel's manager must still list that port. A relay that dies while the connect still runs starts no recovery, so the session alone does not show it.
+  - No launch opens while a disconnect of its connection runs, which ends the clients before it closes the tunnel.
 - **A relayed client lives as long as its relay.** `TerminalSessions.endRelayed(connectionId:)` ends the connection's relayed clients and withdraws its launches still opening. DatabaseManager calls it before it closes or replaces a tunnel:
   - when a tunnel dies, before its recovery;
   - when it builds a tunnel for the connection, on a connect or a reconnect, a database switch's included;
   - when a failed connect, a reconnect that gives up or a cancelled ensure-connected closes it.
 
-  A disconnect already ends every client of the connection. The tab stays, says the connection's tunnel or proxy closed, and offers Reopen, which dials the relay the session holds then.
+  A disconnect already ends every client of the connection. The tab stays, says the connection's tunnel or proxy closed, and offers Reopen, which dials the relay the session holds then. Cloud SQL, Cloudflare and a tunnel command report a death only for the process they list, so a replaced one that exits late leaves its successor listed and watched.
 - **No peer check is added.** The relays accept any local peer, for the driver too. What that means is under Consequences.
 
 ## Rationale
@@ -58,9 +61,9 @@ The driver keeps the server's name for TLS through that port (`DriverConnectionC
 
 - While a tunnelled connection is open, any local account's process can reach the server through its 127.0.0.1 port and must still log in. A server that admits the relay's far end with no login, such as Redis with no password or a pg_hba `trust` line for the bastion, is open to them, as it is today for the driver. A terminal adds no listener and no time to the relay's life.
 - A relay that dies leaves a window, a few milliseconds on the main actor, between its port closing and its clients ending. A client that sends a command then gets a refused connection, or redials a port another program bound in that window. That window is the contract; closing it would need the relay to outlive its tunnel.
-- A close after a launch's last check leaves the started client to the caller, which closes it when the result arrives, as in 0133.
+- A close after a launch's last check leaves the started client to the caller, which closes it when the result arrives, as in 0133. A relay that closes in that time, while the core reads the client's `--version` and spawns it, leaves that client one dial to the old port before the app closes it. That window is part of the same contract; a cancel the core's open honours would close it.
 - A database switch that reconnects a tunnelled session ends its relayed clients.
-- On Linux and Windows nothing changes but MariaDB's client, which loses Verify Full on 127.0.0.1, ::1 and a socket.
+- On Linux and Windows two things change: MariaDB's client loses Verify Full on 127.0.0.1, ::1 and a socket, and psql never takes GSS encryption in a verifying mode.
 
 ## Alternatives considered
 

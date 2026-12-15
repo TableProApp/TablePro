@@ -3,6 +3,7 @@ import Foundation
 @testable import TablePro
 import TableProFFI
 import TableProPluginKit
+import TableProSSHConfig
 import TableProUIModels
 import Testing
 
@@ -57,7 +58,8 @@ struct TerminalCLILauncherTests {
         route: @escaping (TerminalCliRoute, Bool) throws -> Void = { _, _ in },
         found: Bool = true,
         decision: OperationDecision? = nil,
-        detected: TerminalCliFlavour = .mySql
+        detected: TerminalCliFlavour = .mySql,
+        listed: Int? = 61_000
     ) -> TerminalCLILauncher.Dependencies {
         TerminalCLILauncher.Dependencies(
             checkRoute: { calls.log.append("route"); calls.relayed = $1; try route($0, $1) },
@@ -93,6 +95,7 @@ struct TerminalCLILauncherTests {
                 calls.request = request
                 throw Opened.reached
             },
+            listedRelayPort: { _ in calls.log.append("relay"); return listed },
             environment: { calls.environment }
         )
     }
@@ -331,6 +334,25 @@ struct TerminalCLILauncherTests {
         }
         let directError = await launch(dependencies(Calls()), direct)
         #expect(directError is Opened)
+    }
+
+    @Test("A relay its tunnel manager no longer lists opens no client: it died while the connect still ran")
+    func unlistedRelayIsNotConnected() async {
+        for listed in [nil, 61_001] {
+            let calls = Calls()
+            let error = await launch(dependencies(calls, listed: listed), tunnelled(.postgresql))
+
+            guard case .notConnected = error as? TerminalLaunchFailure else {
+                Issue.record("expected not connected for \(String(describing: listed)), got \(String(describing: error))")
+                continue
+            }
+            #expect(calls.log.last == "relay")
+            #expect(calls.request == nil)
+        }
+        let direct = Calls()
+        _ = await launch(dependencies(direct, listed: nil), session(.postgresql))
+        #expect(!direct.log.contains("relay"))
+        #expect(direct.log.last == "open")
     }
 
     @Test("A relayed MySQL client in Verify Identity is refused, naming the name check, before the Keychain")

@@ -130,8 +130,7 @@ extension MainContentCoordinator {
         }
     }
 
-    // Wanted while the module is on, the ticket stands and the session is the one the launch began on: a reconnect
-    // gives the session a new driver, and its client opens again from the new one.
+    // Wanted while the module is on and the ticket stands, and the database manager admits it.
     private func launchTerminalClient(
         session: ConnectionSession,
         ticket: UUID,
@@ -145,11 +144,12 @@ extension MainContentCoordinator {
         let launcher = TerminalCLILauncher(dependencies: .live(gate: executionGate))
         let connectionId = connectionId
         let generation = session.driverGeneration
+        let relayPort = TerminalCLIRegistry.relayPort(of: session)
         let stillWanted: @MainActor () -> Bool = { [weak self] in
-            guard let self, self.acceptsTerminalLaunch(ticket),
-                  let current = self.services.databaseManager.session(for: connectionId)
-            else { return false }
-            return current.driverGeneration == generation && current.reportedStatus.isConnected
+            guard let self, self.acceptsTerminalLaunch(ticket) else { return false }
+            return self.services.databaseManager.admitsTerminalLaunch(
+                connectionId: connectionId, generation: generation, relayPort: relayPort
+            )
         }
         Task { [weak self] in
             defer { TerminalSessions.shared.finishLaunch(ticket) }
@@ -228,5 +228,16 @@ extension MainContentCoordinator {
                 RecoveryActionPerformer.perform(action, connection: connection)
             }
         }
+    }
+}
+
+extension DatabaseManager {
+    // A launch opens on the driver and relay it began on: a reconnect gives the session a new driver, and its client
+    // opens again from the new one. A disconnect ends the clients before it closes the tunnel, so one admitted while
+    // it runs would dial a closing relay.
+    func admitsTerminalLaunch(connectionId: UUID, generation: UUID, relayPort: UInt16?) -> Bool {
+        guard !disconnectsInFlight.contains(connectionId), let current = session(for: connectionId) else { return false }
+        return current.driverGeneration == generation && current.reportedStatus.isConnected
+            && TerminalCLIRegistry.relayHolds(relayPort, in: current)
     }
 }

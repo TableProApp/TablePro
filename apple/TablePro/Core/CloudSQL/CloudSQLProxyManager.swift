@@ -287,12 +287,14 @@ actor CloudSQLProxyManager: TunnelManaging {
     private func startDeathWatch(connectionId: UUID, runner: any SupervisedProcessRunner) {
         Task { [weak self] in
             let result = await runner.termination
-            await self?.handleTermination(connectionId: connectionId, result: result)
+            await self?.handleTermination(connectionId: connectionId, runner: runner, result: result)
         }
     }
 
-    private func handleTermination(connectionId: UUID, result: SubprocessTermination) async {
-        guard let state = tunnels.removeValue(forKey: connectionId) else { return }
+    // A runner a newer tunnel replaced can end after that tunnel is listed; the entry is the newer one's.
+    func handleTermination(connectionId: UUID, runner: any SupervisedProcessRunner, result: SubprocessTermination) async {
+        guard let state = tunnels[connectionId], state.runner === runner else { return }
+        tunnels.removeValue(forKey: connectionId)
         Self.runnerRegistry.withLock { $0[connectionId] = nil }
         pidRecords.removeValue(forKey: connectionId)
         persistPidRecords()

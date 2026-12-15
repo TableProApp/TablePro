@@ -1184,6 +1184,25 @@ fn psql_through_a_relay_dials_it_and_keeps_the_servers_name_for_tls_and_its_pass
 }
 
 #[test]
+fn psql_in_a_verifying_mode_never_takes_gss_encryption_in_place_of_the_certificate_check() {
+    let roots = absolute("roots.pem");
+    for (mode, gss) in [
+        (TlsMode::Disable, None),
+        (TlsMode::Prefer, None),
+        (TlsMode::Require, None),
+        (TlsMode::VerifyCa, Some("disable")),
+        (TlsMode::VerifyFull, Some("disable")),
+    ] {
+        for connection in [target(CliEngine::Postgres, mode), relayed(CliEngine::Postgres, mode)] {
+            let plan = plan_with(&connection, None, CliFlavour::Unidentified, Some(&roots));
+
+            assert_eq!(env(&plan, "PGGSSENCMODE").as_deref(), gss, "{mode:?}");
+            assert_eq!(plan.env_remove.contains(&"PGGSSENCMODE"), gss.is_none(), "{mode:?}");
+        }
+    }
+}
+
+#[test]
 fn a_mysql_family_client_through_a_relay_keeps_only_the_modes_that_check_no_name() {
     let roots = absolute("roots.pem");
     let planned = |flavour: CliFlavour, mode: TlsMode| {

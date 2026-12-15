@@ -40,6 +40,11 @@ pub(super) fn plan(inputs: &Inputs<'_>) -> Result<CliPlan, CliRefusal> {
     }
 
     let mut env = vec![plain("PGSSLMODE", ssl_mode)];
+    // libpq takes GSS encryption over TLS whatever sslmode says, which would leave the certificate unchecked; the driver
+    // turns it off for every sign-in but Kerberos.
+    if matches!(target.tls.mode, TlsMode::VerifyCa | TlsMode::VerifyFull) {
+        env.push(plain("PGGSSENCMODE", "disable"));
+    }
     if let Some(roots) = roots {
         env.push(plain("PGSSLROOTCERT", roots));
     }

@@ -86,6 +86,49 @@ struct TerminalCLIRegistryTests {
         #expect(target.host == "127.0.0.1")
     }
 
+    @Test("A launch's relay holds while the session is live on the same port, and a direct launch has none to lose")
+    func relayHolds() {
+        let connection = TestFixtures.makeConnection(database: "shop", type: .postgresql)
+        var tunnelled = session(connection)
+        tunnelled.effectiveConnection = DatabaseManager.shared.tunneledConnection(from: connection, localPort: 61_000)
+        #expect(TerminalCLIRegistry.relayPort(of: tunnelled) == 61_000)
+        #expect(TerminalCLIRegistry.relayHolds(61_000, in: tunnelled))
+
+        var rebuilt = tunnelled
+        rebuilt.effectiveConnection = DatabaseManager.shared.tunneledConnection(from: connection, localPort: 61_001)
+        var recovering = tunnelled
+        recovering.recovery = ConnectionRecoveryProgress(attempt: 1, cause: "SSH tunnel disconnected.")
+        var unsure = tunnelled
+        unsure.liveness = .recovering
+        var gone = tunnelled
+        gone.effectiveConnection = nil
+        for moved in [rebuilt, recovering, unsure, gone] {
+            #expect(!TerminalCLIRegistry.relayHolds(61_000, in: moved))
+        }
+        #expect(TerminalCLIRegistry.relayHolds(nil, in: unsure))
+        #expect(TerminalCLIRegistry.relayPort(of: session(connection)) == nil)
+    }
+
+    @Test("A launch is admitted on the driver and relay it began on, and never while a disconnect tears them down")
+    func launchAdmission() {
+        let manager = DatabaseManager()
+        let connection = TestFixtures.makeConnection(database: "shop", type: .postgresql)
+        var tunnelled = session(connection)
+        tunnelled.effectiveConnection = DatabaseManager.shared.tunneledConnection(from: connection, localPort: 61_000)
+        manager.injectSession(tunnelled, for: connection.id)
+        defer { manager.removeSession(for: connection.id) }
+        let generation = tunnelled.driverGeneration
+
+        #expect(manager.admitsTerminalLaunch(connectionId: connection.id, generation: generation, relayPort: 61_000))
+        #expect(!manager.admitsTerminalLaunch(connectionId: connection.id, generation: UUID(), relayPort: 61_000))
+        #expect(!manager.admitsTerminalLaunch(connectionId: connection.id, generation: generation, relayPort: 61_001))
+        #expect(!manager.admitsTerminalLaunch(connectionId: UUID(), generation: generation, relayPort: nil))
+
+        manager.disconnectsInFlight.insert(connection.id)
+        #expect(!manager.admitsTerminalLaunch(connectionId: connection.id, generation: generation, relayPort: 61_000))
+        #expect(!manager.admitsTerminalLaunch(connectionId: connection.id, generation: generation, relayPort: nil))
+    }
+
     @Test("A relayed MySQL-family client keeps Verify CA and loses Verify Identity, which checks a name it cannot")
     func relayedMySQLModes() {
         var connection = TestFixtures.makeConnection(database: "shop", type: .mysql)

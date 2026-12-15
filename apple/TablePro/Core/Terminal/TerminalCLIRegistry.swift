@@ -117,6 +117,18 @@ enum TerminalCLIRegistry {
         }
     }
 
+    // Only a tunnel this connect opened names the server behind it; buildEffectiveConnection clears a saved field.
+    static func relayPort(of session: ConnectionSession) -> UInt16? {
+        guard let connection = session.effectiveConnection, connection.preTunnelPort != nil else { return nil }
+        return UInt16(exactly: connection.port)
+    }
+
+    // A redial rebuilds the relay on another port, so the old one names no server the app holds.
+    static func relayHolds(_ port: UInt16?, in session: ConnectionSession) -> Bool {
+        guard let port else { return true }
+        return session.recovery == nil && session.liveness == .live && relayPort(of: session) == port
+    }
+
     // The endpoint, transport and database the session reached: the server behind a tunnel's relay, else a local socket
     // before the TCP host; the TLS the driver negotiates, and the database or Redis index the window shows.
     @MainActor
@@ -136,13 +148,11 @@ enum TerminalCLIRegistry {
         )
         var host = connection.host
         var port = connection.port
-        var relayPort: UInt16?
-        // Only a tunnel this connect opened names the server behind it; buildEffectiveConnection clears a saved field.
-        if session.effectiveConnection != nil, let serverPort = connection.preTunnelPort {
+        let relayPort = relayPort(of: session)
+        if relayPort != nil, let serverPort = connection.preTunnelPort {
             // The client dials the relay and checks the name the driver checks through it (DriverConnectionConfig).
             host = connection.tunneledServerName ?? connection.host
             port = serverPort
-            relayPort = UInt16(exactly: connection.port)
         } else if let socket = connection.localSocketEndpoint {
             host = socket.path
             port = socket.port

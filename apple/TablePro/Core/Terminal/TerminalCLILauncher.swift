@@ -33,6 +33,8 @@ struct TerminalCLILauncher {
         var trustAnchors: () async throws -> SystemTrustAnchorFile?
         var credentialRoot: () throws -> URL
         var open: (TerminalRequest, TerminalWake) async throws -> TerminalSession
+        // The port the connection's tunnel manager lists, which a relay loses when it dies.
+        var listedRelayPort: (DatabaseConnection) async -> Int?
         // The environment the client starts in: the login shell's tool variables over the app's.
         var environment: @MainActor () -> [String: String] = {
             let own = ProcessInfo.processInfo.environment
@@ -52,7 +54,8 @@ struct TerminalCLILauncher {
                     try await Task.detached { try SystemTrustAnchors.shared.writeFile() }.value
                 },
                 credentialRoot: { try TerminalCredentialRoot.prepare() },
-                open: { try await openTerminal(request: $0, listener: $1) }
+                open: { try await openTerminal(request: $0, listener: $1) },
+                listedRelayPort: { await DatabaseManager.shared.listedRelayPort(for: $0) }
             )
         }
     }
@@ -90,8 +93,7 @@ struct TerminalCLILauncher {
         let route = TerminalCLIRegistry.route(for: saved.enabledTunnelKinds)
         let relayed = target.relayPort != nil
         try refusing { try dependencies.checkRoute(route, relayed) }
-        // A redial rebuilds the relay on another port, so its old one names no server the app holds.
-        if relayed, session.recovery != nil || session.liveness != .live {
+        guard TerminalCLIRegistry.relayHolds(target.relayPort, in: session) else {
             throw TerminalLaunchFailure.notConnected
         }
 
@@ -147,6 +149,10 @@ struct TerminalCLILauncher {
                 rootsFile: anchors?.url.path,
                 credentialRoot: root.path
             )
+            // A relay that died while the connect still ran leaves the session live, since no recovery starts then.
+            if let relayPort = target.relayPort, await dependencies.listedRelayPort(saved) != Int(relayPort) {
+                throw TerminalLaunchFailure.notConnected
+            }
             guard stillWanted() else { throw TerminalLaunchFailure.cancelled }
             let wake = TerminalWake()
             let opened = try await refusing {
