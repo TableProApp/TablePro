@@ -149,6 +149,69 @@ struct MainContentCoordinatorRefreshTests {
         #expect(tabManager.tabs[idx].content.query.contains("users"))
     }
 
+    @Test(
+        "Refresh keeps a large row total as an estimate",
+        .appSettings { $0.dataGrid.countRowsIfEstimateLessThan = 100_000 }
+    )
+    func refreshKeepsLargeRowCount() {
+        let (coordinator, tabManager) = makeCoordinator()
+        let tabId = addTableTab(to: tabManager)
+        guard let idx = tabManager.tabs.firstIndex(where: { $0.id == tabId }) else {
+            Issue.record("expected tab to exist")
+            return
+        }
+        tabManager.tabs[idx].pagination.totalRowCount = 5_000_000
+        tabManager.tabs[idx].pagination.isApproximateRowCount = true
+
+        coordinator.handleRefresh(hasPendingTableOps: false, onDiscard: {})
+        defer { coordinator.cancelAllQueryTasks() }
+
+        #expect(tabManager.tabs[idx].pagination.totalRowCount == 5_000_000)
+        #expect(tabManager.tabs[idx].pagination.isApproximateRowCount)
+    }
+
+    @Test(
+        "Refresh keeps a large exact total as an estimate",
+        .appSettings { $0.dataGrid.countRowsIfEstimateLessThan = 100_000 }
+    )
+    func refreshKeepsLargeExactRowCount() {
+        let (coordinator, tabManager) = makeCoordinator()
+        let tabId = addTableTab(to: tabManager)
+        guard let idx = tabManager.tabs.firstIndex(where: { $0.id == tabId }) else {
+            Issue.record("expected tab to exist")
+            return
+        }
+        tabManager.tabs[idx].pagination.totalRowCount = 5_000_000
+        tabManager.tabs[idx].pagination.isApproximateRowCount = false
+
+        coordinator.handleRefresh(hasPendingTableOps: false, onDiscard: {})
+        defer { coordinator.cancelAllQueryTasks() }
+
+        #expect(tabManager.tabs[idx].pagination.totalRowCount == 5_000_000)
+        #expect(tabManager.tabs[idx].pagination.isApproximateRowCount)
+    }
+
+    @Test(
+        "Refresh retires a small row total so the count reads again",
+        .appSettings { $0.dataGrid.countRowsIfEstimateLessThan = 100_000 }
+    )
+    func refreshRetiresSmallRowCount() {
+        let (coordinator, tabManager) = makeCoordinator()
+        let tabId = addTableTab(to: tabManager)
+        guard let idx = tabManager.tabs.firstIndex(where: { $0.id == tabId }) else {
+            Issue.record("expected tab to exist")
+            return
+        }
+        tabManager.tabs[idx].pagination.totalRowCount = 900
+        tabManager.tabs[idx].pagination.isApproximateRowCount = true
+
+        coordinator.handleRefresh(hasPendingTableOps: false, onDiscard: {})
+        defer { coordinator.cancelAllQueryTasks() }
+
+        #expect(tabManager.tabs[idx].pagination.totalRowCount == nil)
+        #expect(tabManager.tabs[idx].pagination.isApproximateRowCount == false)
+    }
+
     @Test("Refresh on a query tab does not execute or cancel anything")
     func refreshOnQueryTabIsNoOp() {
         let (coordinator, tabManager) = makeCoordinator()
