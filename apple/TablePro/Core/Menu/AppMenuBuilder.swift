@@ -23,6 +23,10 @@ enum AppMenuBuilder {
             MenuItemFactory.separator,
             MenuItemFactory.item(.settings, action: #selector(AppDelegate.openSettings(_:))),
             MenuItemFactory.item(
+                String(localized: "Support TablePro"),
+                action: #selector(AppDelegate.showSupport(_:))
+            ),
+            MenuItemFactory.item(
                 String(localized: "MCP Activity…"),
                 action: #selector(AppDelegate.openMCPActivity(_:))
             ),

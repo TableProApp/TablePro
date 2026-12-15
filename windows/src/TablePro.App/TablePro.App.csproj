@@ -38,6 +38,8 @@
     <Content Include="$(RepositoryRoot)core/resources/Chinook.sqlite"
              Link="Assets\Samples\Chinook.sqlite"
              CopyToOutputDirectory="PreserveNewest" />
+    <!-- The terminal's libraries and pseudo console host ask for their notices to travel with every copy. -->
+    <Content Include="Licenses\*.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <!-- Its license asks for the notice to travel with every copy. -->
     <Content Include="$(RepositoryRoot)core/resources/Chinook.LICENSE"
              Link="Assets\Samples\Chinook.LICENSE"
@@ -59,6 +61,7 @@
     <ProjectReference Include="../TablePro.DataGrid/TablePro.DataGrid.csproj" />
     <ProjectReference Include="../TablePro.Editor/TablePro.Editor.csproj" />
     <ProjectReference Include="../TablePro.Interop/TablePro.Interop.csproj" />
+    <ProjectReference Include="../TablePro.Terminal/TablePro.Terminal.csproj" />
   </ItemGroup>
 
 </Project>

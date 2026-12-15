@@ -20,6 +20,25 @@
             <TitleBar.IconSource>
                 <ImageIconSource ImageSource="ms-appx:///Assets/AppIcon.png" />
             </TitleBar.IconSource>
+            <!-- Set in code only while it holds something, since any right header makes the title bar taller. -->
+            <TitleBar.RightHeader>
+                <StackPanel x:Name="TitleBarEnd" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border x:Name="EnvironmentHost" />
+                    <Button
+                        x:Uid="TitleBarSupportButton"
+                        x:Name="SupportButton"
+                        Width="40"
+                        Height="32"
+                        Padding="0"
+                        Margin="0,0,12,0"
+                        Style="{StaticResource SubtleButtonStyle}"
+                        AutomationProperties.AutomationId="WorkspaceSupportButton"
+                        Click="OnSupportButton"
+                        Visibility="Collapsed">
+                        <FontIcon x:Name="SupportHeart" Glyph="&#xEB52;" FontSize="16" />
+                    </Button>
+                </StackPanel>
+            </TitleBar.RightHeader>
         </TitleBar>
 
         <MenuBar x:Name="AppMenuBar" Grid.Row="1" AutomationProperties.AutomationId="AppMenuBar">
@@ -42,6 +61,10 @@
                 <!-- The command palette. Its key and label come from the keymap in code, like the managed items below. -->
                 <MenuFlyoutItem x:Uid="MenuCommandPalette" x:Name="MenuCommandPalette" AutomationProperties.AutomationId="MenuCommandPalette" Click="OnCommandPalette" />
                 <MenuFlyoutItem x:Uid="MenuNewQueryTab" x:Name="MenuNewQueryTab" Click="OnNewQueryTab" IsEnabled="False" />
+                <!-- Shown only while Settings has the terminal on (docs/decisions/0048-terminal-tabs.md). -->
+                <MenuFlyoutItem x:Uid="MenuNewTerminalTab" x:Name="MenuNewTerminalTab" AutomationProperties.AutomationId="MenuNewTerminalTab" Click="OnNewTerminalTab" IsEnabled="False" Visibility="Collapsed">
+                    <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE756;" /></MenuFlyoutItem.Icon>
+                </MenuFlyoutItem>
                 <MenuFlyoutItem x:Uid="MenuCloseTab" x:Name="MenuCloseTab" Click="OnCloseTab" IsEnabled="False" />
                 <MenuFlyoutItem x:Uid="MenuReopenTab" x:Name="MenuReopenTab" Click="OnReopenTab" IsEnabled="False" />
                 <MenuFlyoutItem x:Uid="MenuMoveTab" x:Name="MenuMoveTab" Click="OnMoveTab" IsEnabled="False">
@@ -153,6 +176,10 @@
                 </MenuFlyoutItem>
                 <MenuFlyoutItem x:Uid="MenuImportSqlFile" x:Name="MenuImportSqlFile" AutomationProperties.AutomationId="MenuImportSqlFile" Click="OnImportSqlFile" IsEnabled="False">
                     <MenuFlyoutItem.Icon><SymbolIcon Symbol="Import" /></MenuFlyoutItem.Icon>
+                </MenuFlyoutItem>
+                <!-- Its text names the connection's client, set in code. -->
+                <MenuFlyoutItem x:Name="MenuOpenClient" AutomationProperties.AutomationId="MenuOpenClient" Click="OnOpenClient" Visibility="Collapsed">
+                    <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE756;" /></MenuFlyoutItem.Icon>
                 </MenuFlyoutItem>
                 <MenuFlyoutSeparator />
                 <MenuFlyoutItem x:Uid="MenuReconnect" x:Name="MenuReconnect" Click="OnReconnect" IsEnabled="False" />

@@ -33,6 +33,9 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
     // A server that does not answer holds the exit only this long; the process ends what is left.
     private static readonly TimeSpan CloseLimit = TimeSpan.FromSeconds(5);
 
+    // The title bar's width below which Support TablePro would crowd the tags and the caption buttons.
+    private const double SupportButtonMinimumWidth = 1000;
+
     private readonly Workbench _workbench;
     private readonly MainWindow _primary;
     private readonly HomeView? _home;
@@ -870,6 +873,18 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         AppWindow.SetPresenter(_presenter);
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(AppTitleBar);
+        // The title bar sizes a header's click-through area when the header is set, not when its content resizes.
+        TitleBarEnd.SizeChanged += (_, _) => AppTitleBar.RecomputeDragRegions();
+        // Pink sets the heart apart from the window's commands; a contrast theme keeps its own colours.
+        EngineIcons.Tint(SupportHeart, "pink");
+        AppTitleBar.SizeChanged += (_, args) =>
+        {
+            if (args.NewSize.Width != args.PreviousSize.Width)
+            {
+                ShowTitleBarEnd();
+            }
+        };
+        ShowTitleBarEnd();
         var tabContextMenu = new WindowContextMenu(
             this,
             point => Workspace?.ShowTabContextMenu(point) == true,
@@ -917,8 +932,11 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         _workbench.ScopeReadFailed += OnScopeReadFailed;
         _workbench.SettingsChanged += OnSettingsChanged;
         _workbench.LibraryChanged += OnLibraryChanged;
+        Root.KeyDown += OnRootKeyDown;
+        Root.GotFocus += OnRootGotFocus;
         _workbench.TeamLibraryChanged += OnTeamLibraryChanged;
         _workbench.TeamLibraryOwners.Discarded += OnTeamLibraryDiscarded;
+        _workbench.AccountChanged += OnAccountChanged;
         AppWindow.Closing += OnClosing;
         Closed += OnClosed;
         Closed += (_, _) => _primary.NoteActivation(this, active: false);
@@ -1058,10 +1076,18 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
 
     private async void OnLibraryChanged(object? sender, EventArgs e) => await RefreshMarksAsync();
 
-    private void OnSettingsChanged(object? sender, EventArgs e)
+    private async void OnSettingsChanged(object? sender, EventArgs e)
     {
         Themes.Apply(this, _workbench.Settings.Theme);
         ShowKeys();
+        UpdateCommands();
+        if (!_workbench.Settings.TerminalEnabled)
+        {
+            foreach (var open in _open.ToList())
+            {
+                await open.View.CloseTerminalTabsAsync().ConfigureAwait(true);
+            }
+        }
     }
 
     // An accelerator sits on one element, so each window sets its own; every keyed item gets a label, a space for none.
@@ -1213,7 +1239,8 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
                     {
                         open.Rename(saved.Name);
                         SessionChanged();
-                        if (ReferenceEquals(_front, open))
+                        // Off its page the window shows the Connections page's title and no cue; Show names it on return.
+                        if (ReferenceEquals(_front, open) && ReferenceEquals(Rail.Content, open.View))
                         {
                             ShowName(open);
                         }
@@ -1354,7 +1381,21 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         var tint = open is null ? null : ConnectionCue.Tint(theme, open.Color);
         ConnectionCue.Paint(AppTitleBar, tint);
         ConnectionCue.Paint(AppMenuBar, tint);
-        AppTitleBar.RightHeader = open is null ? null : ConnectionCue.Label(open.Tags, theme);
+        EnvironmentHost.Child = open is null ? null : ConnectionCue.Label(open.Tags, theme);
+        ShowTitleBarEnd();
+    }
+
+    // Support TablePro is the workspace's alone; the Connections page has its own link, and the Help menu keeps it.
+    private void ShowTitleBarEnd()
+    {
+        SupportButton.Visibility = _cue is not null
+            && AppTitleBar.ActualWidth >= SupportButtonMinimumWidth
+            && SupportPrompt.Shows(_workbench.HasPaid)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        AppTitleBar.RightHeader = EnvironmentHost.Child is null && SupportButton.Visibility == Visibility.Collapsed
+            ? null
+            : TitleBarEnd;
     }
 
     private void ShowHome()
@@ -2003,6 +2044,7 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         _workbench.ScopeReadFailed -= OnScopeReadFailed;
         _workbench.RecentFilesChanged -= OnRecentFilesChanged;
         _workbench.TeamLibraryOwners.Discarded -= OnTeamLibraryDiscarded;
+        _workbench.AccountChanged -= OnAccountChanged;
         if (IsPrimary)
         {
             return;
@@ -2199,6 +2241,7 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         var tab = workspace?.ActiveTab;
         var front = Rail.Content is WorkspaceView ? _front : null;
         MenuNewQueryTab.IsEnabled = workspace is not null;
+        ShowTerminalCommands(workspace);
         MenuCloseTab.IsEnabled = tab is not null;
         MenuReopenTab.IsEnabled = workspace?.CanReopenTab ?? false;
         MenuMoveTab.IsEnabled = workspace?.CanMoveActiveTab ?? false;
@@ -2280,6 +2323,7 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         MenuAddRow.IsEnabled = table is { CanAddRow: true } || query is { CanAddRow: true };
         MenuDuplicateRow.IsEnabled = table is { CanChangeRows: true } || query is { CanChangeRows: true };
         MenuDeleteRows.IsEnabled = table is { CanChangeRows: true } || query is { CanChangeRows: true };
+        ShowTerminalEditCommands(tab);
         _primary._sessionEnd?.Update();
     }
 
@@ -2294,6 +2338,16 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
     private async void OnExportConnections(object sender, RoutedEventArgs e) => await ExportConnectionsAsync();
 
     private void OnNewQueryTab(object sender, RoutedEventArgs e) => Workspace?.NewQueryTab();
+
+    private void OnNewTerminalTab(object sender, RoutedEventArgs e) => Workspace?.NewTerminalTab();
+
+    private async void OnOpenClient(object sender, RoutedEventArgs e)
+    {
+        if (Workspace is { } workspace)
+        {
+            await workspace.OpenClientTerminalAsync().ConfigureAwait(true);
+        }
+    }
 
     private void OnCommandPalette(object sender, RoutedEventArgs e) => ShowCommandPalette();
 
@@ -2506,6 +2560,9 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
     {
         switch (Workspace?.ActiveTab)
         {
+            case TerminalTabView terminal:
+                terminal.Copy();
+                break;
             case { MessagesTarget: { } messages }:
                 messages.CopySelectionToClipboard();
                 break;
@@ -2524,6 +2581,12 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
     private async void OnPaste(object sender, RoutedEventArgs e)
     {
         var tab = Workspace?.ActiveTab;
+        if (tab is TerminalTabView terminal)
+        {
+            await terminal.PasteAsync();
+            return;
+        }
+
         if (tab is { GridRows: { CanPaste: true } rows } && (tab.GridIsTarget || tab.Editor is null))
         {
             await rows.PasteAsync();
@@ -2567,6 +2630,12 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
 
     private void OnSelectAll(object sender, RoutedEventArgs e)
     {
+        if (Workspace?.ActiveTab is TerminalTabView terminal)
+        {
+            terminal.SelectAll();
+            return;
+        }
+
         if (Workspace?.ActiveTab?.MessagesTarget is { } messages)
         {
             messages.SelectAll();
@@ -2587,6 +2656,12 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
     // Find reaches the grid's rows when the grid, not the editor, had focus last.
     private void OnFind(object sender, RoutedEventArgs e)
     {
+        if (Workspace?.ActiveTab is TerminalTabView terminal)
+        {
+            terminal.OpenFind();
+            return;
+        }
+
         if (Workspace?.ActiveTab is { GridIsTarget: true } tab && FindableResults(tab) is { CanFind: true } results)
         {
             results.OpenFind();

@@ -1,0 +1,3 @@
+# One record: <name> <file> <sha256> <url>, the format of core/crates/ghostty-vt-sys/ghostty-vt.lock.
+# build-source.sh checks the tarball against it; zig0.17.spec checks the signature instead.
+zig-source zig-0.17.1.tar.xz 1e89bf06610b769a8c77676c6c8d54b093a0db60f4891f2f91014829012f0e24 https://ziglang.org/download/0.17.1/zig-0.17.1.tar.xz

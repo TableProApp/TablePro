@@ -138,15 +138,14 @@ struct NativeDumpDescriptor: Sendable {
         // Which install layouts the lookup scans after the shell's PATH, such as keg-only Homebrew clients.
         let toolFamily: ToolFamily
 
-        // Picks the binary to run for a known server version, when the engine's tools refuse
-        // some servers. Nil takes the lookup's first hit.
-        let toolForServer: (@Sendable (_ binary: String, _ serverVersion: String?, _ installed: [NativeDumpToolCandidate]) -> NativeDumpToolSelection)?
+        // Picks the binary when the engine's tools refuse some servers or archives. Nil takes the lookup's first hit.
+        let selectTool: NativeDumpToolSelector?
 
         // Says what the resolved binary actually is, for an engine whose tools forked their
         // options. It runs a process, so it runs once per resolution rather than once per
-        // argument list. Nil leaves the tool unidentified, which is what every engine but MySQL
+        // argument list. Nil keeps what the pick read, which is what every engine but MySQL
         // and MariaDB wants.
-        let identifyExecutable: (@Sendable (_ name: String, _ path: String) -> NativeDumpResolvedTool)?
+        let identifyExecutable: (@Sendable (_ name: String, _ path: String, _ versionText: String?) -> NativeDumpResolvedTool)?
 
         let backupArguments: @Sendable (Request, NativeDumpResolvedTool) throws -> [String]
         let restoreArguments: @Sendable (Request, NativeDumpResolvedTool) throws -> [String]
@@ -170,8 +169,8 @@ struct NativeDumpDescriptor: Sendable {
             restoreExitPolicy: NativeDumpExitPolicy = .zeroExitOnly,
             requiresUntranslatedMessages: Bool = false,
             toolFamily: ToolFamily = .other,
-            toolForServer: (@Sendable (_ binary: String, _ serverVersion: String?, _ installed: [NativeDumpToolCandidate]) -> NativeDumpToolSelection)? = nil,
-            identifyExecutable: (@Sendable (_ name: String, _ path: String) -> NativeDumpResolvedTool)? = nil,
+            selectTool: NativeDumpToolSelector? = nil,
+            identifyExecutable: (@Sendable (_ name: String, _ path: String, _ versionText: String?) -> NativeDumpResolvedTool)? = nil,
             backupArguments: @escaping @Sendable (Request, NativeDumpResolvedTool) throws -> [String],
             restoreArguments: @escaping @Sendable (Request, NativeDumpResolvedTool) throws -> [String],
             environment: @escaping @Sendable (Request) -> [String: String] = { _ in [:] },
@@ -189,7 +188,7 @@ struct NativeDumpDescriptor: Sendable {
             self.restoreExitPolicy = restoreExitPolicy
             self.requiresUntranslatedMessages = requiresUntranslatedMessages
             self.toolFamily = toolFamily
-            self.toolForServer = toolForServer
+            self.selectTool = selectTool
             self.identifyExecutable = identifyExecutable
             self.backupArguments = backupArguments
             self.restoreArguments = restoreArguments
@@ -214,8 +213,8 @@ struct NativeDumpDescriptor: Sendable {
 
         // What the app knows about the binary it resolved. An engine that declares no
         // `identifyExecutable` gets the plain answer, which is what its arguments already assume.
-        func identify(name: String, path: String) -> NativeDumpResolvedTool {
-            identifyExecutable?(name, path) ?? NativeDumpResolvedTool(name: name, path: path)
+        func identify(name: String, path: String, versionText: String?) -> NativeDumpResolvedTool {
+            identifyExecutable?(name, path, versionText) ?? NativeDumpResolvedTool(name: name, path: path, versionText: versionText)
         }
 
         func delivery(for kind: NativeDumpKind) -> OutputDelivery {

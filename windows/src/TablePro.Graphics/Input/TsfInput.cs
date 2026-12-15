@@ -2,15 +2,14 @@
 
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.Marshalling;
-using TablePro.Graphics;
 using TerraFX.Interop.Windows;
 using static TerraFX.Interop.Windows.E;
 using static TerraFX.Interop.Windows.S;
 using static TerraFX.Interop.Windows.Windows;
 
-namespace TablePro.Editor.Input;
+namespace TablePro.Graphics.Input;
 
-public enum CompositionUnderline
+internal enum CompositionUnderline
 {
     None,
     Solid,
@@ -19,7 +18,7 @@ public enum CompositionUnderline
     Squiggle,
 }
 
-public readonly record struct CompositionRun(int Start, int Length, CompositionUnderline Underline, bool Bold);
+internal readonly record struct CompositionRun(int Start, int Length, CompositionUnderline Underline, bool Bold);
 
 internal interface ITsfHost
 {

@@ -490,6 +490,7 @@ final class NativeDumpService: ObservableObject {
                 tool: tool,
                 kind: kind,
                 serverVersion: serverVersion,
+                fileURL: fileURL,
                 lookup: toolLookup
             )
             toolName = resolved.name
@@ -651,12 +652,13 @@ final class NativeDumpService: ObservableObject {
         tool: NativeDumpDescriptor.CommandLineTool,
         kind: NativeDumpKind,
         serverVersion: String?,
+        fileURL: URL,
         lookup: NativeDumpToolLookup
     ) async throws -> NativeDumpResolvedTool {
-        switch await resolve(tool: tool, kind: kind, serverVersion: serverVersion, lookup: lookup) {
-        case .found(let name, let path):
+        switch await resolve(tool: tool, kind: kind, serverVersion: serverVersion, fileURL: fileURL, lookup: lookup) {
+        case .found(let name, let path, let versionText):
             // Identifying what was found spawns the tool itself.
-            return await Task.detached { tool.identify(name: name, path: path) }.value
+            return await Task.detached { tool.identify(name: name, path: path, versionText: versionText) }.value
         case .incompatible(let message):
             throw NativeDumpError.incompatibleTool(message: message)
         case .missing(let searched):
@@ -669,24 +671,25 @@ final class NativeDumpService: ObservableObject {
     }
 
     enum ExecutableResolution: Equatable, Sendable {
-        case found(name: String, path: String)
+        case found(name: String, path: String, versionText: String?)
         case incompatible(String)
         case missing(searched: [String])
     }
 
-    // Concurrent because a server-matched pick probes each candidate's version, which spawns it.
+    // Concurrent because a pick probes each candidate's version, which spawns it.
     @concurrent
     nonisolated static func resolve(
         tool: NativeDumpDescriptor.CommandLineTool,
         kind: NativeDumpKind,
         serverVersion: String?,
+        fileURL: URL,
         lookup: NativeDumpToolLookup
     ) async -> ExecutableResolution {
         let candidates = tool.binaries(for: kind)
-        guard let selector = tool.toolForServer else {
+        guard let selector = tool.selectTool else {
             switch await lookup.locate(candidates, tool.toolFamily) {
             case .found(let path, _):
-                return .found(name: (path as NSString).lastPathComponent, path: path)
+                return .found(name: (path as NSString).lastPathComponent, path: path, versionText: nil)
             case .notFound(let searched):
                 return .missing(searched: searched)
             case .overrideNotExecutable:
@@ -710,9 +713,10 @@ final class NativeDumpService: ObservableObject {
                 continue
             }
             let installed = await lookup.locateAll(name, tool.toolFamily)
-            switch selector(name, serverVersion, installed.isEmpty ? [first] : installed) {
-            case .found(let path):
-                return .found(name: name, path: path)
+            let archive = kind == .restore ? fileURL : nil
+            switch selector(name, serverVersion, archive, installed.isEmpty ? [first] : installed) {
+            case .found(let path, let versionText):
+                return .found(name: name, path: path, versionText: versionText)
             case .incompatible(let message):
                 refusal = refusal ?? message
             case .missing:

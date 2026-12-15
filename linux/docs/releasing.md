@@ -161,6 +161,40 @@ Prefer the corrected beta through the same install source in [README, Install](.
 
 If the notice offers an earlier tested version, link its exact release and package instructions. Disabling a beta PPA or COPR project does not uninstall or downgrade its package. Switching Flatpak branches does not restore older data. Follow [After a downgrade](troubleshooting.md#after-a-downgrade) for newer-format refusals and restoration, keeping the newer files aside. The maintainer must test that path with the affected versions before recommending it.
 
+## The Zig packages
+
+The .deb and .rpm build the terminal only once the PPA and COPR carry `zig0.17`, the Zig 0.17 that libghostty-vt builds with ([ADR 0056](decisions/0056-the-deb-and-rpm-take-zig-from-a-zig0-17-package-of-our-own.md)). `.github/workflows/linux-zig-packages.yml` builds, tests and keeps it as artifacts, and publishes nothing. A maintainer publishes it once, then again for each new Zig, from a green run of the workflow on `main`:
+
+1. **PPA**: on the team's page, Create a new PPA with URL `zig`, display name `TablePro Zig`, for amd64 and arm64. On `tablepro` and `tablepro-beta`, Edit PPA dependencies: add `~tablepro/ubuntu/zig`. Download the run's `linux-zig-source-package` artifact, then for each series sign and upload its source package with the PPA key:
+
+   ```sh
+   debsign -k <fingerprint> zig0.17_0.17.1-0ppa1~26.04_source.changes
+   dput ppa:tablepro/zig zig0.17_0.17.1-0ppa1~26.04_source.changes
+   ```
+
+   Launchpad builds it in about an hour per series and architecture.
+
+2. **COPR**: create the project and build the run's source RPM, from any `linux-zig-rpm-<fedora>-X64` artifact, then let the TablePro projects install from it:
+
+   ```sh
+   copr-cli create @tablepro/zig        --chroot fedora-44-x86_64 --chroot fedora-44-aarch64        --chroot fedora-45-x86_64 --chroot fedora-45-aarch64 --follow-fedora-branching on
+   copr-cli build @tablepro/zig zig0.17-0.17.1-1.*.src.rpm
+   for project in tablepro tablepro-beta; do
+       for chroot in fedora-44-x86_64 fedora-44-aarch64 fedora-45-x86_64 fedora-45-aarch64; do
+           copr-cli edit-chroot "@tablepro/$project/$chroot" --repos 'copr://@tablepro/zig'
+       done
+   done
+   ```
+
+3. **The switch**, one pull request once both carry `zig0.17` for every series and release:
+   - `build-aux/debian/control` takes `zig0.17 <!pkg.tablepro.noterminal>`, and `debian/rules` builds the terminal unless that profile is set, since Launchpad sets none.
+   - The spec's `%bcond terminal` defaults to 1.
+   - `build-deb.sh` and `build-rpm.sh` add the Zig PPA and COPR project, as `add-rust-toolchain-ppa.sh` adds the toolchain's.
+   - `make-sources.sh` and `build-linux.yml`'s minimum Rust job install the build dependencies with `-P nocheck` to build no package, so they add `pkg.tablepro.noterminal` to it.
+   - `linux-packages.yml` and `build-packages.sh` pass `--terminal` to `smoke-test.sh`, and `test_zig_packages.py` follows.
+
+A new Zig changes `build-aux/zig/zig.lock`, the spec's `Version` and `%changelog`, and for a new minor the package's name; `test_zig_packages.py` checks them against `ghostty-vt.lock`.
+
 ## A future Flathub submission
 
 [ADR 0041, Context](decisions/0041-beta-repositories-and-release-packages.md#context) amends the older permission-policy history in ADRs 0008 and 0018. Passing the linter is not permission approval. A maintainer writes the manifest and submission by hand, discloses AI-assisted material as required, and obtains Flathub's permission review under its [current requirements](https://docs.flathub.org/docs/for-app-authors/requirements). A new app enters stable before it can use Flathub beta.

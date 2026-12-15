@@ -47886,6 +47886,9 @@
         }
       }
     },
+    "Buy a license or sponsor TablePro on GitHub" : {
+
+    },
     "Buy a License…" : {
       "localizations" : {
         "fr" : {
@@ -278611,6 +278614,9 @@
 
     },
     "This request is too large for Apple Intelligence. Select a smaller part of the statement." : {
+
+    },
+    "This restore needs %1$@ %2$@ or later." : {
 
     },
     "This result has no column named %@" : {

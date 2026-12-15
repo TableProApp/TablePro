@@ -1,4 +1,5 @@
 import SwiftUI
+import TableProFFI
 
 internal struct WelcomeActions {
     let newConnection: () -> Void
@@ -40,6 +41,8 @@ struct WelcomeActionsPanel: View {
                 .font(.title3)
                 .foregroundStyle(.secondary)
                 .accessibilityIdentifier("welcome-version-line")
+            SupportPromptLink(referrer: .welcome)
+                .font(.callout)
         }
     }
 

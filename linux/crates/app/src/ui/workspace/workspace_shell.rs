@@ -146,23 +146,14 @@ impl WorkspaceShell {
             move |_| shell.on_scope_changed()
         ));
         shell.connect_sidebar_bar();
+        shell.follow_support_prompt(services.shows_support_prompt());
         tree.follow_search(&imp.table_search);
         let _ = imp.tree.set(tree);
         crate::ui::picker::install_picker_actions(&shell, services.saved_connections.clone(), sender.clone());
         let _ = imp.sender.set(sender);
 
         let app = window.application();
-        imp.sidebar_header.pack_end(&primary_menu_button(app.as_ref()));
-        let session_menu = gtk::MenuButton::builder()
-            .icon_name(crate::ui::icons::VIEW_MORE)
-            .build();
-        crate::ui::a11y::describe_icon_button(&session_menu, &gettext("Session Menu"), None);
-        match app_menu(app.as_ref(), SESSION_MENU) {
-            Some(menu) => session_menu.set_menu_model(Some(&with_safe_mode(&menu))),
-            None => session_menu.set_sensitive(false),
-        }
-        imp.content_header.pack_end(&session_menu);
-        imp.safe_mode_button.set_menu_model(Some(&safe_mode_levels()));
+        shell.connect_header_menus(app.as_ref());
 
         super::workspace_actions::install(window, &shell);
         imp.history_gate
@@ -213,6 +204,23 @@ impl WorkspaceShell {
     /// The overview's new tab opens an editor on the session in front,
     /// and shows only while there is one. The overview selects the page
     /// it gets back.
+    fn connect_header_menus(&self, app: Option<&gtk::Application>) {
+        let imp = self.imp();
+        imp.sidebar_header.pack_end(&primary_menu_button(app));
+        // pack_end prepends, so packing it after the menu puts it on the menu's left.
+        imp.sidebar_header.pack_end(&imp.support_button.get());
+        let session_menu = gtk::MenuButton::builder()
+            .icon_name(crate::ui::icons::VIEW_MORE)
+            .build();
+        crate::ui::a11y::describe_icon_button(&session_menu, &gettext("Session Menu"), None);
+        match app_menu(app, SESSION_MENU) {
+            Some(menu) => session_menu.set_menu_model(Some(&with_safe_mode(&menu))),
+            None => session_menu.set_sensitive(false),
+        }
+        imp.content_header.pack_end(&session_menu);
+        imp.safe_mode_button.set_menu_model(Some(&safe_mode_levels()));
+    }
+
     fn connect_overview(&self, app: Option<&gtk::Application>) {
         let overview = self.imp().tab_overview.get();
         if let Some(menu) = app_menu(app, TAB_OVERVIEW_MENU) {
@@ -782,6 +790,14 @@ impl WorkspaceShell {
         ));
     }
 
+    fn follow_support_prompt(&self, shows: tokio::sync::watch::Receiver<bool>) {
+        let imp = self.imp();
+        imp.support_prompt.replace(Some(crate::ui::shell::follow_support_prompt(
+            &imp.support_button,
+            shows,
+        )));
+    }
+
     // Its controls act on the tree, which the Favorites scope does not list.
     fn show_sidebar_bar(&self) {
         let imp = self.imp();
@@ -1167,6 +1183,7 @@ impl WorkspaceShell {
             .set(imp.favorites_generation.get().wrapping_add(1));
         imp.favorites_watch.take();
         imp.favorites_availability.take();
+        imp.support_prompt.take();
         for watch in imp.watches.take() {
             watch.unwatch();
         }

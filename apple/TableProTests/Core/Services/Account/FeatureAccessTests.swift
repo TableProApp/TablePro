@@ -90,6 +90,18 @@ struct FeatureAccessTests {
         #expect(FeatureAccess.resolveSupportAudience(state: AccountState()) == .prospect)
     }
 
+    @Test("A standing support link shows only once the account opened and restored, and only to someone who has not paid")
+    func supportPromptWaitsForTheRestore() {
+        #expect(!FeatureAccess.resolveShowsSupportPrompt(state: AccountState(isOpen: true)))
+        #expect(!FeatureAccess.resolveShowsSupportPrompt(state: AccountState(isOpen: true, hasPaid: true)))
+        #expect(FeatureAccess.resolveShowsSupportPrompt(state: AccountState(isRestored: true, isOpen: true)))
+        #expect(!FeatureAccess.resolveShowsSupportPrompt(
+            state: AccountState(isRestored: true, isOpen: true, hasPaid: true)
+        ))
+        // An account that could not open is restored at once and reads as signed out.
+        #expect(!FeatureAccess.resolveShowsSupportPrompt(state: AccountState(isRestored: true)))
+    }
+
     @Test("Someone on a company server the core says has paid is never asked to buy")
     func companyServerIsCovered() {
         let state = AccountState(server: AccountSettingsContentTests.companyServer, hasPaid: true)
