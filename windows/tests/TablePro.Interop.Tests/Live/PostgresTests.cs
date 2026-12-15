@@ -27,7 +27,6 @@ public sealed class PostgresTests : SqlEngineTests
         $"CREATE TABLE {table} (id integer PRIMARY KEY, name varchar(100) NOT NULL, note text)";
 
     [Fact]
-[Fact]
     public async Task ASessionIsListedAndEndedAndAnsweredChangedTheSecondTime()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
