@@ -2510,6 +2510,18 @@ static class _UniFFILib {
     
     
     
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
 
     static _UniFFILib() {
         _UniFFILib.uniffiCheckContractApiVersion();
@@ -5414,6 +5426,61 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ulong uniffi_tablepro_ffi_fn_clone_maintenanceplan(ulong @handle,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     void uniffi_tablepro_ffi_fn_free_maintenanceplan(ulong @handle,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_method_maintenanceplan_gate(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ulong uniffi_tablepro_ffi_fn_method_maintenanceplan_run(ulong @ptr,sbyte @confirmed,RustBuffer @cancel
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_method_maintenanceplan_statements(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ulong uniffi_tablepro_ffi_fn_clone_mcpservice(ulong @handle,ref UniffiRustCallStatus _uniffi_out_err
     );
 
@@ -6933,6 +7000,28 @@ static class _UniFFILib {
     public static extern
 #endif
      ulong uniffi_tablepro_ffi_fn_method_databasesession_open_csv_import(ulong @ptr,RustBuffer @table,RustBuffer @cancel
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_method_databasesession_maintenance_operations(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ulong uniffi_tablepro_ffi_fn_method_databasesession_plan_maintenance(ulong @ptr,RustBuffer @operation,RustBuffer @options,RustBuffer @target,ref UniffiRustCallStatus _uniffi_out_err
     );
 
     #if NET8_0_OR_GREATER
@@ -14060,6 +14149,39 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ushort uniffi_tablepro_ffi_checksum_method_maintenanceplan_gate(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_maintenanceplan_run(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_maintenanceplan_statements(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ushort uniffi_tablepro_ffi_checksum_method_mcpservice_access_token(
     );
 
@@ -15282,6 +15404,28 @@ static class _UniFFILib {
     public static extern
 #endif
      ushort uniffi_tablepro_ffi_checksum_method_databasesession_open_csv_import(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_databasesession_maintenance_operations(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_databasesession_plan_maintenance(
     );
 
     #if NET8_0_OR_GREATER
@@ -19712,6 +19856,24 @@ static class _UniFFILib {
             }
         }
         {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_maintenanceplan_gate();
+            if (checksum != 12547) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_maintenanceplan_gate` checksum `12547`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_maintenanceplan_run();
+            if (checksum != 12444) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_maintenanceplan_run` checksum `12444`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_maintenanceplan_statements();
+            if (checksum != 18866) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_maintenanceplan_statements` checksum `18866`, library returned `{checksum}`");
+            }
+        }
+        {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_mcpservice_access_token();
             if (checksum != 13793) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_mcpservice_access_token` checksum `13793`, library returned `{checksum}`");
@@ -20381,6 +20543,18 @@ static class _UniFFILib {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_databasesession_open_csv_import();
             if (checksum != 47282) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_databasesession_open_csv_import` checksum `47282`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_databasesession_maintenance_operations();
+            if (checksum != 17650) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_databasesession_maintenance_operations` checksum `17650`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_databasesession_plan_maintenance();
+            if (checksum != 18111) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_databasesession_plan_maintenance` checksum `18111`, library returned `{checksum}`");
             }
         }
         {
@@ -26195,6 +26369,9 @@ internal interface IDatabaseSession {
     Task<ulong> ExportTable(TableName @table, ColumnSort? @sort, TableFilterArg? @filter, ExportFormatTag @format, string @path, ExportProgress? @progress, CancelToken? @cancel);
     /// <exception cref="CoreException"></exception>
     Task<CsvImport> OpenCsvImport(TableName @table, CancelToken? @cancel);
+    MaintenanceOpInfo[] MaintenanceOperations();
+    /// <exception cref="CoreException"></exception>
+    MaintenancePlan PlanMaintenance(MaintenanceOperationTag @operation, Dictionary<string, string> @options, MaintenanceTargetArg @target);
     /// <exception cref="CoreException"></exception>
     Task<TableKeys> TableKeys(TableName @table, CancelToken? @cancel);
     /// <exception cref="CoreException"></exception>
@@ -26571,6 +26748,23 @@ internal class DatabaseSession : IDatabaseSession, IDisposable {
         FfiConverterTypeCoreError.INSTANCE
     );
     }
+    
+    public MaintenanceOpInfo[] MaintenanceOperations() {
+        return CallWithPointer(thisPtr => FfiConverterSequenceTypeMaintenanceOpInfo.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_databasesession_maintenance_operations(thisPtr,  ref _status)
+)));
+    }
+    
+    
+    /// <exception cref="CoreException"></exception>
+    public MaintenancePlan PlanMaintenance(MaintenanceOperationTag @operation, Dictionary<string, string> @options, MaintenanceTargetArg @target) {
+        return CallWithPointer(thisPtr => FfiConverterTypeMaintenancePlan.INSTANCE.Lift(
+    _UniffiHelpers.RustCallWithError(FfiConverterTypeCoreError.INSTANCE, (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_databasesession_plan_maintenance(thisPtr, FfiConverterTypeMaintenanceOperationTag.INSTANCE.Lower(@operation), FfiConverterDictionaryStringString.INSTANCE.Lower(@options), FfiConverterTypeMaintenanceTargetArg.INSTANCE.Lower(@target), ref _status)
+)));
+    }
+    
     
     /// <exception cref="CoreException"></exception>
     public async Task<TableKeys> TableKeys(TableName @table, CancelToken? @cancel) {
@@ -29900,6 +30094,177 @@ class FfiConverterTypeKeyReader: FfiConverter<KeyReader, ulong> {
     }
 
     public override void Write(KeyReader value, BigEndianStream stream) {
+        stream.WriteULong(Lower(value));
+    }
+}
+
+
+
+/// <summary>
+/// One planned maintenance run, which runs only the statements it was
+/// planned with.
+/// </summary>
+internal interface IMaintenancePlan {
+    SaveGate Gate();
+    /// <exception cref="CoreException"></exception>
+    Task<MaintenanceOutcome> Run(bool @confirmed, CancelToken? @cancel);
+    string[] Statements();
+}
+/// <summary>
+/// One planned maintenance run, which runs only the statements it was
+/// planned with.
+/// </summary>
+internal class MaintenancePlan : IMaintenancePlan, IDisposable {
+    protected ulong pointer;
+    private int _wasDestroyed = 0;
+    private long _callCounter = 1;
+
+    public MaintenancePlan(ulong pointer) {
+        this.pointer = pointer;
+    }
+
+    ~MaintenancePlan() {
+        Destroy();
+    }
+
+    protected void FreeRustArcPtr() {
+        _UniffiHelpers.RustCall((ref UniffiRustCallStatus status) => {
+            _UniFFILib.uniffi_tablepro_ffi_fn_free_maintenanceplan(this.pointer, ref status);
+        });
+    }
+
+    protected ulong CloneRustArcPtr() {
+        return _UniffiHelpers.RustCall((ref UniffiRustCallStatus status) => {
+            return _UniFFILib.uniffi_tablepro_ffi_fn_clone_maintenanceplan(this.pointer, ref status);
+        });
+    }
+
+    public void Destroy()
+    {
+        // Only allow a single call to this method.
+        if (Interlocked.CompareExchange(ref _wasDestroyed, 1, 0) == 0)
+        {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (Interlocked.Decrement(ref _callCounter) == 0)
+            {
+                FreeRustArcPtr();
+            }
+        }
+    }
+
+    public void Dispose()
+    {
+        Destroy();
+        GC.SuppressFinalize(this); // Suppress finalization to avoid unnecessary GC overhead.
+    }
+
+    private void IncrementCallCounter() 
+    {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        long count;
+        do
+        {
+            count = Interlocked.Read(ref _callCounter);
+            if (count == 0L) throw new System.ObjectDisposedException(String.Format("'{0}' object has already been destroyed", this.GetType().Name));
+            if (count == long.MaxValue) throw new System.OverflowException(String.Format("'{0}' call counter would overflow", this.GetType().Name));
+
+        } while (Interlocked.CompareExchange(ref _callCounter, count + 1, count) != count);
+    }
+
+    private void DecrementCallCounter() 
+    {
+        // This decrement always matches the increment we performed above.
+        if (Interlocked.Decrement(ref _callCounter) == 0) {
+            FreeRustArcPtr();
+        }
+    }
+
+    internal void CallWithPointer(Action<ulong> action)
+    {
+        IncrementCallCounter();
+        try {
+            action(CloneRustArcPtr());
+        }
+        finally {
+            DecrementCallCounter();
+        }
+    }
+
+    internal T CallWithPointer<T>(Func<ulong, T> func)
+    {   
+        IncrementCallCounter();
+        try {
+            return func(CloneRustArcPtr());
+        }
+        finally {
+            DecrementCallCounter();
+        }
+    }
+
+    
+    public SaveGate Gate() {
+        return CallWithPointer(thisPtr => FfiConverterTypeSaveGate.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_maintenanceplan_gate(thisPtr,  ref _status)
+)));
+    }
+    
+    
+    /// <exception cref="CoreException"></exception>
+    public async Task<MaintenanceOutcome> Run(bool @confirmed, CancelToken? @cancel) {
+    return await _UniFFIAsync.UniffiRustCallAsync(
+        // Get rust future
+        CallWithPointer(thisPtr => {
+            return _UniFFILib.uniffi_tablepro_ffi_fn_method_maintenanceplan_run(thisPtr, FfiConverterBoolean.INSTANCE.Lower(@confirmed), FfiConverterOptionalTypeCancelToken.INSTANCE.Lower(@cancel));
+        }),
+        // Poll
+        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_rust_buffer(future, continuation, data),
+        // Complete
+        (ulong future, ref UniffiRustCallStatus status) => {
+            return _UniFFILib.ffi_tablepro_ffi_rust_future_complete_rust_buffer(future, ref status);
+        },
+        // Free
+        (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_rust_buffer(future),
+        // Lift
+        (result) => FfiConverterTypeMaintenanceOutcome.INSTANCE.Lift(result),
+        // Error
+        FfiConverterTypeCoreError.INSTANCE
+    );
+    }
+    
+    public string[] Statements() {
+        return CallWithPointer(thisPtr => FfiConverterSequenceString.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_maintenanceplan_statements(thisPtr,  ref _status)
+)));
+    }
+    
+    
+
+    
+}
+class FfiConverterTypeMaintenancePlan: FfiConverter<MaintenancePlan, ulong> {
+    public static FfiConverterTypeMaintenancePlan INSTANCE = new FfiConverterTypeMaintenancePlan();
+
+
+    public override ulong Lower(MaintenancePlan value) {
+        return value.CallWithPointer(thisPtr => thisPtr);
+    }
+
+    public override MaintenancePlan Lift(ulong value) {
+        return new MaintenancePlan(value);
+    }
+
+    public override MaintenancePlan Read(BigEndianStream stream) {
+        return Lift(stream.ReadULong());
+    }
+
+    public override int AllocationSize(MaintenancePlan value) {
+        return 8;
+    }
+
+    public override void Write(MaintenancePlan value, BigEndianStream stream) {
         stream.WriteULong(Lower(value));
     }
 }
@@ -43297,6 +43662,158 @@ class FfiConverterTypeLocatedTool: FfiConverterRustBuffer<LocatedTool> {
 
 
 
+/// <summary>
+/// One thing the server answered beyond a clean run.
+/// </summary>
+internal record MaintenanceNote (
+    MaintenanceNoteLevel Level, 
+    string Text
+) {
+}
+
+class FfiConverterTypeMaintenanceNote: FfiConverterRustBuffer<MaintenanceNote> {
+    public static FfiConverterTypeMaintenanceNote INSTANCE = new FfiConverterTypeMaintenanceNote();
+
+    public override MaintenanceNote Read(BigEndianStream stream) {
+        return new MaintenanceNote(
+            Level: FfiConverterTypeMaintenanceNoteLevel.INSTANCE.Read(stream),
+            Text: FfiConverterString.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(MaintenanceNote value) {
+        return 0
+            + FfiConverterTypeMaintenanceNoteLevel.INSTANCE.AllocationSize(value.Level)
+            + FfiConverterString.INSTANCE.AllocationSize(value.Text);
+    }
+
+    public override void Write(MaintenanceNote value, BigEndianStream stream) {
+            FfiConverterTypeMaintenanceNoteLevel.INSTANCE.Write(value.Level, stream);
+            FfiConverterString.INSTANCE.Write(value.Text, stream);
+    }
+}
+
+
+
+/// <summary>
+/// What the engine offers for one operation. `applies_to` names the
+/// object kinds the operation acts on, as the catalog names them.
+/// </summary>
+internal record MaintenanceOpInfo (
+    MaintenanceOperationTag Operation, 
+    MaintenanceScopeTag Scope, 
+    ObjectKindTag[] AppliesTo, 
+    MaintenanceOptionInfo[] Options
+) {
+}
+
+class FfiConverterTypeMaintenanceOpInfo: FfiConverterRustBuffer<MaintenanceOpInfo> {
+    public static FfiConverterTypeMaintenanceOpInfo INSTANCE = new FfiConverterTypeMaintenanceOpInfo();
+
+    public override MaintenanceOpInfo Read(BigEndianStream stream) {
+        return new MaintenanceOpInfo(
+            Operation: FfiConverterTypeMaintenanceOperationTag.INSTANCE.Read(stream),
+            Scope: FfiConverterTypeMaintenanceScopeTag.INSTANCE.Read(stream),
+            AppliesTo: FfiConverterSequenceTypeObjectKindTag.INSTANCE.Read(stream),
+            Options: FfiConverterSequenceTypeMaintenanceOptionInfo.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(MaintenanceOpInfo value) {
+        return 0
+            + FfiConverterTypeMaintenanceOperationTag.INSTANCE.AllocationSize(value.Operation)
+            + FfiConverterTypeMaintenanceScopeTag.INSTANCE.AllocationSize(value.Scope)
+            + FfiConverterSequenceTypeObjectKindTag.INSTANCE.AllocationSize(value.AppliesTo)
+            + FfiConverterSequenceTypeMaintenanceOptionInfo.INSTANCE.AllocationSize(value.Options);
+    }
+
+    public override void Write(MaintenanceOpInfo value, BigEndianStream stream) {
+            FfiConverterTypeMaintenanceOperationTag.INSTANCE.Write(value.Operation, stream);
+            FfiConverterTypeMaintenanceScopeTag.INSTANCE.Write(value.Scope, stream);
+            FfiConverterSequenceTypeObjectKindTag.INSTANCE.Write(value.AppliesTo, stream);
+            FfiConverterSequenceTypeMaintenanceOptionInfo.INSTANCE.Write(value.Options, stream);
+    }
+}
+
+
+
+/// <summary>
+/// One value an operation takes for the run. No choices is a toggle,
+/// which holds `true` or `false`.
+/// </summary>
+internal record MaintenanceOptionInfo (
+    string Key, 
+    string[] Choices, 
+    string Default
+) {
+}
+
+class FfiConverterTypeMaintenanceOptionInfo: FfiConverterRustBuffer<MaintenanceOptionInfo> {
+    public static FfiConverterTypeMaintenanceOptionInfo INSTANCE = new FfiConverterTypeMaintenanceOptionInfo();
+
+    public override MaintenanceOptionInfo Read(BigEndianStream stream) {
+        return new MaintenanceOptionInfo(
+            Key: FfiConverterString.INSTANCE.Read(stream),
+            Choices: FfiConverterSequenceString.INSTANCE.Read(stream),
+            Default: FfiConverterString.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(MaintenanceOptionInfo value) {
+        return 0
+            + FfiConverterString.INSTANCE.AllocationSize(value.Key)
+            + FfiConverterSequenceString.INSTANCE.AllocationSize(value.Choices)
+            + FfiConverterString.INSTANCE.AllocationSize(value.Default);
+    }
+
+    public override void Write(MaintenanceOptionInfo value, BigEndianStream stream) {
+            FfiConverterString.INSTANCE.Write(value.Key, stream);
+            FfiConverterSequenceString.INSTANCE.Write(value.Choices, stream);
+            FfiConverterString.INSTANCE.Write(value.Default, stream);
+    }
+}
+
+
+
+/// <summary>
+/// The object a run names, where a `table` with no `schema` is the
+/// engine's default schema and a `schema` alone names a whole schema
+/// where the engine has a form for one.
+/// </summary>
+internal record MaintenanceTargetArg (
+    string? Database, 
+    string? Schema, 
+    string? Table
+) {
+}
+
+class FfiConverterTypeMaintenanceTargetArg: FfiConverterRustBuffer<MaintenanceTargetArg> {
+    public static FfiConverterTypeMaintenanceTargetArg INSTANCE = new FfiConverterTypeMaintenanceTargetArg();
+
+    public override MaintenanceTargetArg Read(BigEndianStream stream) {
+        return new MaintenanceTargetArg(
+            Database: FfiConverterOptionalString.INSTANCE.Read(stream),
+            Schema: FfiConverterOptionalString.INSTANCE.Read(stream),
+            Table: FfiConverterOptionalString.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(MaintenanceTargetArg value) {
+        return 0
+            + FfiConverterOptionalString.INSTANCE.AllocationSize(value.Database)
+            + FfiConverterOptionalString.INSTANCE.AllocationSize(value.Schema)
+            + FfiConverterOptionalString.INSTANCE.AllocationSize(value.Table);
+    }
+
+    public override void Write(MaintenanceTargetArg value, BigEndianStream stream) {
+            FfiConverterOptionalString.INSTANCE.Write(value.Database, stream);
+            FfiConverterOptionalString.INSTANCE.Write(value.Schema, stream);
+            FfiConverterOptionalString.INSTANCE.Write(value.Table, stream);
+    }
+}
+
+
+
 internal record ManagedPolicyValues (
     string? AccountServerUrl, 
     bool? AllowOtherAccountServers, 
@@ -56489,6 +57006,236 @@ class FfiConverterTypeLockCauseTag: FfiConverterRustBuffer<LockCauseTag> {
             case LockCauseTag.Unanchored: stream.WriteInt(5); break;
             case LockCauseTag.PersonalStopped: stream.WriteInt(6); break;
             default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeLockCauseTag.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+
+
+/// <summary>
+/// How much a note says about the run. MySQL reports a failed REPAIR or
+/// a corrupt table as rows, and PostgreSQL a skipped VACUUM as a
+/// WARNING, both under a success, so the level is what tells them apart.
+/// </summary>
+internal enum MaintenanceNoteLevel: int {
+    Info,
+    Warning,
+    Problem
+}
+
+class FfiConverterTypeMaintenanceNoteLevel: FfiConverterRustBuffer<MaintenanceNoteLevel> {
+    public static FfiConverterTypeMaintenanceNoteLevel INSTANCE = new FfiConverterTypeMaintenanceNoteLevel();
+
+    public override MaintenanceNoteLevel Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1: return MaintenanceNoteLevel.Info;
+            case 2: return MaintenanceNoteLevel.Warning;
+            case 3: return MaintenanceNoteLevel.Problem;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeMaintenanceNoteLevel.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(MaintenanceNoteLevel value) {
+        return 4;
+    }
+
+    public override void Write(MaintenanceNoteLevel value, BigEndianStream stream) {
+        switch (value) {
+            case MaintenanceNoteLevel.Info: stream.WriteInt(1); break;
+            case MaintenanceNoteLevel.Warning: stream.WriteInt(2); break;
+            case MaintenanceNoteLevel.Problem: stream.WriteInt(3); break;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeMaintenanceNoteLevel.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+
+
+/// <summary>
+/// The operation a maintenance run names, as the app words it.
+/// </summary>
+internal enum MaintenanceOperationTag: int {
+    Vacuum,
+    Analyze,
+    Reindex,
+    Cluster,
+    Optimize,
+    Check,
+    Repair,
+    IntegrityCheck
+}
+
+class FfiConverterTypeMaintenanceOperationTag: FfiConverterRustBuffer<MaintenanceOperationTag> {
+    public static FfiConverterTypeMaintenanceOperationTag INSTANCE = new FfiConverterTypeMaintenanceOperationTag();
+
+    public override MaintenanceOperationTag Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1: return MaintenanceOperationTag.Vacuum;
+            case 2: return MaintenanceOperationTag.Analyze;
+            case 3: return MaintenanceOperationTag.Reindex;
+            case 4: return MaintenanceOperationTag.Cluster;
+            case 5: return MaintenanceOperationTag.Optimize;
+            case 6: return MaintenanceOperationTag.Check;
+            case 7: return MaintenanceOperationTag.Repair;
+            case 8: return MaintenanceOperationTag.IntegrityCheck;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeMaintenanceOperationTag.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(MaintenanceOperationTag value) {
+        return 4;
+    }
+
+    public override void Write(MaintenanceOperationTag value, BigEndianStream stream) {
+        switch (value) {
+            case MaintenanceOperationTag.Vacuum: stream.WriteInt(1); break;
+            case MaintenanceOperationTag.Analyze: stream.WriteInt(2); break;
+            case MaintenanceOperationTag.Reindex: stream.WriteInt(3); break;
+            case MaintenanceOperationTag.Cluster: stream.WriteInt(4); break;
+            case MaintenanceOperationTag.Optimize: stream.WriteInt(5); break;
+            case MaintenanceOperationTag.Check: stream.WriteInt(6); break;
+            case MaintenanceOperationTag.Repair: stream.WriteInt(7); break;
+            case MaintenanceOperationTag.IntegrityCheck: stream.WriteInt(8); break;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeMaintenanceOperationTag.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+
+
+/// <summary>
+/// What a run did. `Unknown` says the run may have landed in part: a
+/// statement that never answered leaves the server's state unproven.
+/// </summary>
+internal record MaintenanceOutcome {
+    
+    public record Done (
+        MaintenanceNote[] Notes
+    ) : MaintenanceOutcome {}
+    
+    public record Failed (
+        BoxedErrorInfo Error
+    ) : MaintenanceOutcome {}
+    
+    public record Unknown (
+        BoxedErrorInfo Error
+    ) : MaintenanceOutcome {}
+    
+
+    
+}
+
+class FfiConverterTypeMaintenanceOutcome : FfiConverterRustBuffer<MaintenanceOutcome>{
+    public static FfiConverterRustBuffer<MaintenanceOutcome> INSTANCE = new FfiConverterTypeMaintenanceOutcome();
+
+    public override MaintenanceOutcome Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1:
+                return new MaintenanceOutcome.Done(
+                    FfiConverterSequenceTypeMaintenanceNote.INSTANCE.Read(stream)
+                );
+            case 2:
+                return new MaintenanceOutcome.Failed(
+                    FfiConverterTypeBoxedErrorInfo.INSTANCE.Read(stream)
+                );
+            case 3:
+                return new MaintenanceOutcome.Unknown(
+                    FfiConverterTypeBoxedErrorInfo.INSTANCE.Read(stream)
+                );
+            default:
+                throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeMaintenanceOutcome.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(MaintenanceOutcome value) {
+        switch (value) {
+            case MaintenanceOutcome.Done variant_value:
+                return 4
+                    + FfiConverterSequenceTypeMaintenanceNote.INSTANCE.AllocationSize(variant_value.Notes);
+            case MaintenanceOutcome.Failed variant_value:
+                return 4
+                    + FfiConverterTypeBoxedErrorInfo.INSTANCE.AllocationSize(variant_value.Error);
+            case MaintenanceOutcome.Unknown variant_value:
+                return 4
+                    + FfiConverterTypeBoxedErrorInfo.INSTANCE.AllocationSize(variant_value.Error);
+            default:
+                throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeMaintenanceOutcome.AllocationSize()", value));
+        }
+    }
+
+    public override void Write(MaintenanceOutcome value, BigEndianStream stream) {
+        switch (value) {
+            case MaintenanceOutcome.Done variant_value:
+                stream.WriteInt(1);
+                FfiConverterSequenceTypeMaintenanceNote.INSTANCE.Write(variant_value.Notes, stream);
+                break;
+            case MaintenanceOutcome.Failed variant_value:
+                stream.WriteInt(2);
+                FfiConverterTypeBoxedErrorInfo.INSTANCE.Write(variant_value.Error, stream);
+                break;
+            case MaintenanceOutcome.Unknown variant_value:
+                stream.WriteInt(3);
+                FfiConverterTypeBoxedErrorInfo.INSTANCE.Write(variant_value.Error, stream);
+                break;
+            default:
+                throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeMaintenanceOutcome.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+
+
+/// <summary>
+/// Where an operation can act, as the app offers it.
+/// </summary>
+internal enum MaintenanceScopeTag: int {
+    Object,
+    ObjectOrDatabase,
+    Database
+}
+
+class FfiConverterTypeMaintenanceScopeTag: FfiConverterRustBuffer<MaintenanceScopeTag> {
+    public static FfiConverterTypeMaintenanceScopeTag INSTANCE = new FfiConverterTypeMaintenanceScopeTag();
+
+    public override MaintenanceScopeTag Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1: return MaintenanceScopeTag.Object;
+            case 2: return MaintenanceScopeTag.ObjectOrDatabase;
+            case 3: return MaintenanceScopeTag.Database;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeMaintenanceScopeTag.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(MaintenanceScopeTag value) {
+        return 4;
+    }
+
+    public override void Write(MaintenanceScopeTag value, BigEndianStream stream) {
+        switch (value) {
+            case MaintenanceScopeTag.Object: stream.WriteInt(1); break;
+            case MaintenanceScopeTag.ObjectOrDatabase: stream.WriteInt(2); break;
+            case MaintenanceScopeTag.Database: stream.WriteInt(3); break;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeMaintenanceScopeTag.Write()", value));
         }
     }
 }
@@ -74899,6 +75646,144 @@ class FfiConverterSequenceTypeLocatedTool: FfiConverterRustBuffer<LocatedTool[]>
 
 
 
+class FfiConverterSequenceTypeMaintenanceNote: FfiConverterRustBuffer<MaintenanceNote[]> {
+    public static FfiConverterSequenceTypeMaintenanceNote INSTANCE = new FfiConverterSequenceTypeMaintenanceNote();
+
+    public override MaintenanceNote[]  Read(BigEndianStream stream) {
+        var length = stream.ReadInt();
+        if (length == 0) {
+            return [];
+        }
+
+        var result = new MaintenanceNote[length];
+        var readFn = FfiConverterTypeMaintenanceNote.INSTANCE.Read;
+        for (int i = 0; i < length; i++) {
+            result[i] = readFn(stream);
+        }
+        return result;
+    }
+
+    public override int AllocationSize(MaintenanceNote[]  value) {
+        var sizeForLength = 4;
+
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            return sizeForLength;
+        }
+
+        var allocationSizeFn = FfiConverterTypeMaintenanceNote.INSTANCE.AllocationSize;
+        var sizeForItems = value.Sum(item => allocationSizeFn(item));
+        return sizeForLength + sizeForItems;
+    }
+
+    public override void Write(MaintenanceNote[] value, BigEndianStream stream) {
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            stream.WriteInt(0);
+            return;
+        }
+
+        stream.WriteInt(value.Length);
+        var writerFn = FfiConverterTypeMaintenanceNote.INSTANCE.Write;
+        value.ForEach(item => writerFn(item, stream));
+    }
+}
+
+
+
+
+class FfiConverterSequenceTypeMaintenanceOpInfo: FfiConverterRustBuffer<MaintenanceOpInfo[]> {
+    public static FfiConverterSequenceTypeMaintenanceOpInfo INSTANCE = new FfiConverterSequenceTypeMaintenanceOpInfo();
+
+    public override MaintenanceOpInfo[]  Read(BigEndianStream stream) {
+        var length = stream.ReadInt();
+        if (length == 0) {
+            return [];
+        }
+
+        var result = new MaintenanceOpInfo[length];
+        var readFn = FfiConverterTypeMaintenanceOpInfo.INSTANCE.Read;
+        for (int i = 0; i < length; i++) {
+            result[i] = readFn(stream);
+        }
+        return result;
+    }
+
+    public override int AllocationSize(MaintenanceOpInfo[]  value) {
+        var sizeForLength = 4;
+
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            return sizeForLength;
+        }
+
+        var allocationSizeFn = FfiConverterTypeMaintenanceOpInfo.INSTANCE.AllocationSize;
+        var sizeForItems = value.Sum(item => allocationSizeFn(item));
+        return sizeForLength + sizeForItems;
+    }
+
+    public override void Write(MaintenanceOpInfo[] value, BigEndianStream stream) {
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            stream.WriteInt(0);
+            return;
+        }
+
+        stream.WriteInt(value.Length);
+        var writerFn = FfiConverterTypeMaintenanceOpInfo.INSTANCE.Write;
+        value.ForEach(item => writerFn(item, stream));
+    }
+}
+
+
+
+
+class FfiConverterSequenceTypeMaintenanceOptionInfo: FfiConverterRustBuffer<MaintenanceOptionInfo[]> {
+    public static FfiConverterSequenceTypeMaintenanceOptionInfo INSTANCE = new FfiConverterSequenceTypeMaintenanceOptionInfo();
+
+    public override MaintenanceOptionInfo[]  Read(BigEndianStream stream) {
+        var length = stream.ReadInt();
+        if (length == 0) {
+            return [];
+        }
+
+        var result = new MaintenanceOptionInfo[length];
+        var readFn = FfiConverterTypeMaintenanceOptionInfo.INSTANCE.Read;
+        for (int i = 0; i < length; i++) {
+            result[i] = readFn(stream);
+        }
+        return result;
+    }
+
+    public override int AllocationSize(MaintenanceOptionInfo[]  value) {
+        var sizeForLength = 4;
+
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            return sizeForLength;
+        }
+
+        var allocationSizeFn = FfiConverterTypeMaintenanceOptionInfo.INSTANCE.AllocationSize;
+        var sizeForItems = value.Sum(item => allocationSizeFn(item));
+        return sizeForLength + sizeForItems;
+    }
+
+    public override void Write(MaintenanceOptionInfo[] value, BigEndianStream stream) {
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            stream.WriteInt(0);
+            return;
+        }
+
+        stream.WriteInt(value.Length);
+        var writerFn = FfiConverterTypeMaintenanceOptionInfo.INSTANCE.Write;
+        value.ForEach(item => writerFn(item, stream));
+    }
+}
+
+
+
+
 class FfiConverterSequenceTypeMatchedSpan: FfiConverterRustBuffer<MatchedSpan[]> {
     public static FfiConverterSequenceTypeMatchedSpan INSTANCE = new FfiConverterSequenceTypeMatchedSpan();
 
@@ -78710,6 +79595,52 @@ class FfiConverterSequenceTypeLocalUseInfo: FfiConverterRustBuffer<LocalUseInfo[
 
         stream.WriteInt(value.Length);
         var writerFn = FfiConverterTypeLocalUseInfo.INSTANCE.Write;
+        value.ForEach(item => writerFn(item, stream));
+    }
+}
+
+
+
+
+class FfiConverterSequenceTypeObjectKindTag: FfiConverterRustBuffer<ObjectKindTag[]> {
+    public static FfiConverterSequenceTypeObjectKindTag INSTANCE = new FfiConverterSequenceTypeObjectKindTag();
+
+    public override ObjectKindTag[]  Read(BigEndianStream stream) {
+        var length = stream.ReadInt();
+        if (length == 0) {
+            return [];
+        }
+
+        var result = new ObjectKindTag[length];
+        var readFn = FfiConverterTypeObjectKindTag.INSTANCE.Read;
+        for (int i = 0; i < length; i++) {
+            result[i] = readFn(stream);
+        }
+        return result;
+    }
+
+    public override int AllocationSize(ObjectKindTag[]  value) {
+        var sizeForLength = 4;
+
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            return sizeForLength;
+        }
+
+        var allocationSizeFn = FfiConverterTypeObjectKindTag.INSTANCE.AllocationSize;
+        var sizeForItems = value.Sum(item => allocationSizeFn(item));
+        return sizeForLength + sizeForItems;
+    }
+
+    public override void Write(ObjectKindTag[] value, BigEndianStream stream) {
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            stream.WriteInt(0);
+            return;
+        }
+
+        stream.WriteInt(value.Length);
+        var writerFn = FfiConverterTypeObjectKindTag.INSTANCE.Write;
         value.ForEach(item => writerFn(item, stream));
     }
 }

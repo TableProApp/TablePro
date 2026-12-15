@@ -1236,6 +1236,9 @@
   <data name="Error_driver_not_a_database" xml:space="preserve">
     <value>This file isn't a database TablePro can open.</value>
   </data>
+  <data name="Error_driver_busy" xml:space="preserve">
+    <value>The database is busy: another connection holds the file, or the server has no room for another connection.</value>
+  </data>
   <data name="Error_driver_database_not_found" xml:space="preserve">
     <value>This database doesn't exist on the server:</value>
   </data>
@@ -4804,6 +4807,104 @@ New fingerprint: {2}</value>
   </data>
   <data name="ObjectMenuCancelDrop" xml:space="preserve">
     <value>Cancel drop</value>
+  </data>
+  <data name="ObjectMenuMaintenance" xml:space="preserve">
+    <value>Maintenance</value>
+  </data>
+  <data name="ObjectMenuMaintenanceVacuum" xml:space="preserve">
+    <value>Vacuum...</value>
+  </data>
+  <data name="ObjectMenuMaintenanceAnalyze" xml:space="preserve">
+    <value>Analyze...</value>
+  </data>
+  <data name="ObjectMenuMaintenanceReindex" xml:space="preserve">
+    <value>Rebuild indexes...</value>
+  </data>
+  <data name="ObjectMenuMaintenanceCluster" xml:space="preserve">
+    <value>Cluster...</value>
+  </data>
+  <data name="ObjectMenuMaintenanceOptimize" xml:space="preserve">
+    <value>Optimize...</value>
+  </data>
+  <data name="ObjectMenuMaintenanceCheck" xml:space="preserve">
+    <value>Check...</value>
+  </data>
+  <data name="ObjectMenuMaintenanceRepair" xml:space="preserve">
+    <value>Repair...</value>
+  </data>
+  <data name="ObjectMenuMaintenanceIntegrityCheck" xml:space="preserve">
+    <value>Integrity check...</value>
+  </data>
+  <data name="MaintenanceVacuumTitle" xml:space="preserve">
+    <value>Vacuum '{0}'</value>
+  </data>
+  <data name="MaintenanceAnalyzeTitle" xml:space="preserve">
+    <value>Analyze '{0}'</value>
+  </data>
+  <data name="MaintenanceReindexTitle" xml:space="preserve">
+    <value>Rebuild indexes on '{0}'</value>
+  </data>
+  <data name="MaintenanceClusterTitle" xml:space="preserve">
+    <value>Cluster '{0}'</value>
+  </data>
+  <data name="MaintenanceOptimizeTitle" xml:space="preserve">
+    <value>Optimize '{0}'</value>
+  </data>
+  <data name="MaintenanceCheckTitle" xml:space="preserve">
+    <value>Check '{0}'</value>
+  </data>
+  <data name="MaintenanceRepairTitle" xml:space="preserve">
+    <value>Repair '{0}'</value>
+  </data>
+  <data name="MaintenanceIntegrityCheckTitle" xml:space="preserve">
+    <value>Integrity check on '{0}'</value>
+  </data>
+  <data name="MaintenanceAction" xml:space="preserve">
+    <value>Run</value>
+  </data>
+  <data name="MaintenanceMessage" xml:space="preserve">
+    <value>The statements below run now, one at a time.</value>
+  </data>
+  <data name="MaintenanceRunning" xml:space="preserve">
+    <value>Running maintenance on '{0}'</value>
+  </data>
+  <data name="MaintenanceDone" xml:space="preserve">
+    <value>Maintenance completed</value>
+  </data>
+  <data name="MaintenanceProblems" xml:space="preserve">
+    <value>The server reported problems</value>
+  </data>
+  <data name="MaintenanceNoteProblem" xml:space="preserve">
+    <value>Error: {0}</value>
+    <comment>{0} is what the server answered.</comment>
+  </data>
+  <data name="MaintenanceNoteWarning" xml:space="preserve">
+    <value>Warning: {0}</value>
+    <comment>{0} is what the server answered.</comment>
+  </data>
+  <data name="MaintenanceFailed" xml:space="preserve">
+    <value>Couldn't run maintenance</value>
+  </data>
+  <data name="MaintenanceStopped" xml:space="preserve">
+    <value>Maintenance stopped</value>
+  </data>
+  <data name="MaintenanceUnknown" xml:space="preserve">
+    <value>It may have run in part; check the server's state before running it again.</value>
+  </data>
+  <data name="MaintenanceFull" xml:space="preserve">
+    <value>Full</value>
+  </data>
+  <data name="MaintenanceFullDetail" xml:space="preserve">
+    <value>Rewrites the whole object and blocks access while it runs</value>
+  </data>
+  <data name="MaintenanceToggleAnalyze" xml:space="preserve">
+    <value>Analyze</value>
+  </data>
+  <data name="MaintenanceToggleVerbose" xml:space="preserve">
+    <value>Verbose</value>
+  </data>
+  <data name="MaintenanceCheckMode" xml:space="preserve">
+    <value>Check mode</value>
   </data>
   <data name="DropViewTitle" xml:space="preserve">
     <value>Drop view '{0}'</value>

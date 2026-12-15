@@ -44,6 +44,7 @@ mod library;
 mod library_contents;
 mod library_details;
 mod library_writes;
+mod maintenance;
 mod masking;
 mod mcp;
 mod plan;
@@ -196,6 +197,10 @@ pub use library_details::{
     connection_details_with_connect_timeout,
 };
 pub use library_writes::LibraryWriteReport;
+pub use maintenance::{
+    MaintenanceOpInfo, MaintenanceOperationTag, MaintenanceOptionInfo, MaintenanceOutcome, MaintenancePlan,
+    MaintenanceScopeTag, MaintenanceTargetArg,
+};
 pub use masking::{
     MaskReason, MaskStyleTag, MaskSuggestionInfo, PersonalDataHitInfo, SensitiveKindTag, ShareColumnChoice,
     ShareColumnMasking, ShareRefusal, ShareSummary,
