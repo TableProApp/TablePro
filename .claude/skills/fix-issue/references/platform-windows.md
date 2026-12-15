@@ -64,7 +64,7 @@ Pass `--platform windows`, which a Windows shell (Git Bash, MSYS2, Cygwin) picks
 
 ## Ship
 
-- A change only the Windows app shows adds its fragment to `windows/changelog.d/`, and a core change another app shows adds that app's fragment (`core/AGENTS.md`, Every change).
+- A change adds a fragment to each app that shows it: `windows/changelog.d/` for the Windows app, and the other app's own for a core change it shows too (`core/AGENTS.md`, Every change).
 - Commit scope `windows`, or `windows-<area>` for one area of the app.
 - Regenerated bindings ship in the same commit as the FFI change that made them (`windows/AGENTS.md`, Bindings).
 - A probe worth keeping becomes a test in the project it measures: `windows/tests/` for the .NET side, the crate's `tests/` for the core. A fact measured on a runner goes in the decision that relies on it, with the run id, as `windows/docs/decisions/0004-app-shell.md`, What the runner showed, does. A temporary branch or workflow never merges.

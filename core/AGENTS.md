@@ -42,5 +42,5 @@ It puts the checked tarballs and this host's Zig in `.cache/ghostty-vt`, where `
 ## Every change
 
 - Code style, tests and lint follow `linux/AGENTS.md`, Code style and Every change: the workspace lints, no `unwrap` outside tests, `tracing` for logs, comments that say why.
-- A user-visible change adds its fragment to the app that shows it, in that app's `changelog.d/`. A change no app shows adds none.
+- A user-visible change adds a fragment to each app that shows it, in that app's `changelog.d/`. A change no app shows adds none.
 - Commits and pull requests follow the root rules, with scope `core` or `core-<area>`.
