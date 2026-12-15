@@ -142,6 +142,7 @@ final class TerminalTabSession {
         self.relayed = relayed
         state = .running
         endCause = nil
+        notifier.withdraw(tabId: tabId)
         title = kind.client?.name ?? String(localized: "Terminal")
         onTitleChange?(title)
         revision &+= 1
@@ -223,9 +224,10 @@ final class TerminalTabSession {
         return await Task.detached { core.localWorkingDirectory() }.value
     }
 
-    // The shell marks its prompts (OSC 133) and its primary screen shows.
+    // The shell marks its prompts (OSC 133) and its primary screen shows. An ended program's screen is replaced by the
+    // exit pane, though the core keeps its marks.
     var hasPromptMarks: Bool {
-        core.hasPromptMarks()
+        isRunning && core.hasPromptMarks()
     }
 
     func jumpToPrompt(by count: Int32) {

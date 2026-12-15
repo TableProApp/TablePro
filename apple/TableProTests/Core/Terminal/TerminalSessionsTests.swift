@@ -363,5 +363,29 @@ extension GlobalStateSuites {
             session.handle(.clipboardWrite(text: "late", primary: false))
             #expect(clipboard.writes == ["yes"])
         }
+
+        @Test("The prompt commands need a shell that marks its prompts, and an ended program turns them off")
+        func promptCommandsFollowTheMarks() async throws {
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("tp-prompt-\(UUID().uuidString)")
+            defer { try? FileManager.default.removeItem(at: folder) }
+            let (core, wake) = try await TerminalSessionsTests.openClient(in: folder)
+            let session = TerminalTabSession(tabId: UUID(), kind: .shell, core: core, wake: wake)
+            defer { session.end() }
+            session.selectLastCommandOutput()
+            #expect(!session.hasPromptMarks)
+            #expect(core.selectionText() == nil)
+
+            let command = "\\033]133;A\\007$ \\033]133;B\\007ls\\r\\n\\033]133;C\\007one\\r\\ntwo\\r\\n\\033]133;D;0\\007"
+            printEscaped(command + "\\033]133;A\\007$ ", to: core)
+            try await waitUntil {
+                session.selectLastCommandOutput()
+                return core.selectionText() == "one\ntwo"
+            }
+            #expect(session.hasPromptMarks)
+
+            session.handle(.exited(code: 0, signal: nil))
+            #expect(core.hasPromptMarks())
+            #expect(!session.hasPromptMarks)
+        }
     }
 }

@@ -6,19 +6,20 @@ use std::time::{Duration, Instant};
 
 use ghostty_vt_sys::{
     GHOSTTY_CLIPBOARD_LOCATION_STANDARD, GHOSTTY_CLIPBOARD_WRITE_RESULT_DENIED, GHOSTTY_CLIPBOARD_WRITE_RESULT_SUCCESS,
-    GHOSTTY_COLOR_SCHEME_DARK, GHOSTTY_COLOR_SCHEME_LIGHT, GHOSTTY_SEMANTIC_PROMPT_PROMPT_START, GHOSTTY_SUCCESS,
+    GHOSTTY_COLOR_SCHEME_DARK, GHOSTTY_COLOR_SCHEME_LIGHT, GHOSTTY_SEMANTIC_PROMPT_OUTPUT_START,
+    GHOSTTY_SEMANTIC_PROMPT_PROMPT_START, GHOSTTY_SUCCESS, GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN,
     GHOSTTY_TERMINAL_DATA_PWD, GHOSTTY_TERMINAL_DATA_TITLE, GHOSTTY_TERMINAL_OPT_BELL,
     GHOSTTY_TERMINAL_OPT_CLIPBOARD_WRITE, GHOSTTY_TERMINAL_OPT_CLIPBOARD_WRITE_MAX_BYTES,
     GHOSTTY_TERMINAL_OPT_COLOR_SCHEME, GHOSTTY_TERMINAL_OPT_DESKTOP_NOTIFICATION, GHOSTTY_TERMINAL_OPT_PWD_CHANGED,
     GHOSTTY_TERMINAL_OPT_RENDER_HOLD, GHOSTTY_TERMINAL_OPT_RESET, GHOSTTY_TERMINAL_OPT_SEMANTIC_PROMPT,
     GHOSTTY_TERMINAL_OPT_SIZE, GHOSTTY_TERMINAL_OPT_TITLE_CHANGED, GHOSTTY_TERMINAL_OPT_USERDATA,
-    GHOSTTY_TERMINAL_OPT_WRITE_PTY, GhosttyClipboardContent, GhosttyClipboardWrite, GhosttyClipboardWriteReply,
-    GhosttyClipboardWriteResult, GhosttyColorScheme, GhosttySizeReportSize, GhosttyString, GhosttyTerminal,
-    GhosttyTerminalBellFn, GhosttyTerminalClipboardWriteFn, GhosttyTerminalColorSchemeFn, GhosttyTerminalData,
-    GhosttyTerminalDesktopNotification, GhosttyTerminalDesktopNotificationFn, GhosttyTerminalPwdChangedFn,
-    GhosttyTerminalRenderHoldFn, GhosttyTerminalResetFn, GhosttyTerminalSemanticPrompt,
-    GhosttyTerminalSemanticPromptFn, GhosttyTerminalSizeFn, GhosttyTerminalTitleChangedFn, GhosttyTerminalWritePtyFn,
-    ghostty_terminal_get, ghostty_terminal_set, sized_init,
+    GHOSTTY_TERMINAL_OPT_WRITE_PTY, GHOSTTY_TERMINAL_SCREEN_ALTERNATE, GhosttyClipboardContent, GhosttyClipboardWrite,
+    GhosttyClipboardWriteReply, GhosttyClipboardWriteResult, GhosttyColorScheme, GhosttySizeReportSize, GhosttyString,
+    GhosttyTerminal, GhosttyTerminalBellFn, GhosttyTerminalClipboardWriteFn, GhosttyTerminalColorSchemeFn,
+    GhosttyTerminalData, GhosttyTerminalDesktopNotification, GhosttyTerminalDesktopNotificationFn,
+    GhosttyTerminalPwdChangedFn, GhosttyTerminalRenderHoldFn, GhosttyTerminalResetFn, GhosttyTerminalScreen,
+    GhosttyTerminalSemanticPrompt, GhosttyTerminalSemanticPromptFn, GhosttyTerminalSizeFn,
+    GhosttyTerminalTitleChangedFn, GhosttyTerminalWritePtyFn, ghostty_terminal_get, ghostty_terminal_set, sized_init,
 };
 
 use super::error::{VtError, check};
@@ -67,6 +68,14 @@ pub enum Effect {
     Notification { title: String, body: String },
 }
 
+// What OSC 133 has marked on the primary screen since the last full reset.
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct ShellMarks {
+    pub(super) prompt: bool,
+    // A command's output has begun, so what stands above a prompt is a command's and not the shell's greeting.
+    pub(super) output: bool,
+}
+
 pub(super) struct Shared {
     pub(super) effects: Vec<Effect>,
     pub(super) size: GhosttySizeReportSize,
@@ -74,8 +83,7 @@ pub(super) struct Shared {
     pub(super) held_since: Option<Instant>,
     // The view showing this terminal has the keyboard, as the owner last said; a clipboard write needs it.
     pub(super) focused: bool,
-    // The shell has marked a prompt (OSC 133), so prompts can be jumped to and a command's output selected.
-    pub(super) prompts: bool,
+    pub(super) marks: ShellMarks,
     pub(super) notifications: NotificationBudget,
 }
 
@@ -92,7 +100,7 @@ impl Shared {
             dark: None,
             held_since: None,
             focused: false,
-            prompts: false,
+            marks: ShellMarks::default(),
             notifications: NotificationBudget::default(),
         }
     }
@@ -287,9 +295,16 @@ unsafe extern "C" fn on_render_hold(_raw: GhosttyTerminal, userdata: *mut c_void
 unsafe extern "C" fn on_reset(_raw: GhosttyTerminal, userdata: *mut c_void) {
     with_shared(userdata, |shared| {
         // A full reset drops the screen and the scrollback, and every prompt mark with them.
-        shared.prompts = false;
+        shared.marks = ShellMarks::default();
         shared.effects.push(Effect::Reset);
     });
+}
+
+// text/plain, with or without parameters such as a charset.
+fn is_plain_text(mime: &[u8]) -> bool {
+    mime.split(|byte| *byte == b';')
+        .next()
+        .is_some_and(|essence| essence.trim_ascii().eq_ignore_ascii_case(b"text/plain"))
 }
 
 // Everything a program can choose is checked here, while the write is still open, so a refused one reaches no app.
@@ -299,12 +314,10 @@ fn accept_clipboard_write(shared: &Shared, write: &GhosttyClipboardWrite) -> Opt
     }
     // SAFETY: the library lends `contents_len` entries at `contents` for the duration of the callback.
     let contents = unsafe { std::slice::from_raw_parts::<GhosttyClipboardContent>(write.contents, write.contents_len) };
-    let text = contents.iter().find_map(|content| {
-        let plain = borrowed(&content.mime)
-            .get(..10)
-            .is_some_and(|head| head.eq_ignore_ascii_case(b"text/plain"));
-        plain.then(|| borrowed(&content.data))
-    })?;
+    let text = contents
+        .iter()
+        .find(|content| is_plain_text(borrowed(&content.mime)))
+        .map(|content| borrowed(&content.data))?;
     if text.is_empty() || text.len() > CLIPBOARD_LIMIT {
         return None;
     }
@@ -376,7 +389,7 @@ unsafe extern "C" fn on_notification(
 }
 
 unsafe extern "C" fn on_semantic_prompt(
-    _raw: GhosttyTerminal,
+    raw: GhosttyTerminal,
     userdata: *mut c_void,
     event: *const GhosttyTerminalSemanticPrompt,
 ) {
@@ -385,7 +398,16 @@ unsafe extern "C" fn on_semantic_prompt(
     }
     // SAFETY: the library lends the event for the duration of the callback.
     let kind = unsafe { (*event).kind };
-    if kind == GHOSTTY_SEMANTIC_PROMPT_PROMPT_START {
-        with_shared(userdata, |shared| shared.prompts = true);
+    let mut screen: GhosttyTerminalScreen = GHOSTTY_TERMINAL_SCREEN_ALTERNATE;
+    // SAFETY: the terminal is live and ACTIVE_SCREEN writes a GhosttyTerminalScreen.
+    let result = unsafe { ghostty_terminal_get(raw, GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN, (&raw mut screen).cast()) };
+    // A mark on the alternate screen goes when the program leaves it.
+    if result != GHOSTTY_SUCCESS || screen == GHOSTTY_TERMINAL_SCREEN_ALTERNATE {
+        return;
     }
+    with_shared(userdata, |shared| match kind {
+        GHOSTTY_SEMANTIC_PROMPT_PROMPT_START => shared.marks.prompt = true,
+        GHOSTTY_SEMANTIC_PROMPT_OUTPUT_START => shared.marks.output = true,
+        _ => {}
+    });
 }

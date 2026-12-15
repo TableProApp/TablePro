@@ -67,12 +67,15 @@ fn a_clear_a_read_and_text_that_is_not_utf8_change_nothing() {
     assert_eq!(terminal.take_effects(), []);
 }
 
-// An OSC 5522 write of one text/plain representation, its MIME type and data in base64.
-fn osc_5522_write(data: &str) -> Vec<u8> {
-    format!(
-        "\x1b]5522;type=write\x1b\\\x1b]5522;type=wdata:mime=dGV4dC9wbGFpbg==;{data}\x1b\\\x1b]5522;type=wdata\x1b\\"
-    )
-    .into_bytes()
+const PLAIN: &str = "dGV4dC9wbGFpbg==";
+
+// An OSC 5522 write of each MIME type and its data, both in base64.
+fn osc_5522_write(representations: &[(&str, &str)]) -> Vec<u8> {
+    let data: String = representations
+        .iter()
+        .map(|(mime, data)| format!("\x1b]5522;type=wdata:mime={mime};{data}\x1b\\"))
+        .collect();
+    format!("\x1b]5522;type=write\x1b\\{data}\x1b]5522;type=wdata\x1b\\").into_bytes()
 }
 
 fn replied(effects: &[Effect], status: &str) -> bool {
@@ -85,20 +88,37 @@ fn replied(effects: &[Effect], status: &str) -> bool {
 fn an_osc_5522_write_is_held_to_the_same_rules_and_told_the_result() {
     let mut terminal = terminal(20, 5);
 
-    terminal.write(&osc_5522_write("aGk="));
+    terminal.write(&osc_5522_write(&[(PLAIN, "aGk=")]));
     let refused = terminal.take_effects();
     assert!(!refused.contains(&clipboard("hi", false)));
     assert!(replied(&refused, "EPERM"), "{refused:?}");
 
     terminal.set_focused(true);
-    terminal.write(&osc_5522_write("aGk="));
+    terminal.write(&osc_5522_write(&[(PLAIN, "aGk=")]));
     let accepted = terminal.take_effects();
     assert!(accepted.contains(&clipboard("hi", false)), "{accepted:?}");
     assert!(replied(&accepted, "DONE"), "{accepted:?}");
 
-    terminal.write(&osc_5522_write(""));
+    terminal.write(&osc_5522_write(&[(PLAIN, "")]));
     let empty = terminal.take_effects();
     assert!(!empty.contains(&clipboard("", false)), "{empty:?}");
+}
+
+#[test]
+fn only_a_whole_text_plain_type_is_text() {
+    let mut terminal = focused(20, 5);
+
+    // text/plain-custom, then text/plain; then text/plain;charset=utf-8.
+    terminal.write(&osc_5522_write(&[
+        ("dGV4dC9wbGFpbi1jdXN0b20=", "bm8="),
+        (PLAIN, "aGk="),
+    ]));
+    let mixed = terminal.take_effects();
+    assert!(mixed.contains(&clipboard("hi", false)), "{mixed:?}");
+
+    terminal.write(&osc_5522_write(&[("dGV4dC9wbGFpbjtjaGFyc2V0PXV0Zi04", "aGk=")]));
+    let parameters = terminal.take_effects();
+    assert!(parameters.contains(&clipboard("hi", false)), "{parameters:?}");
 }
 
 #[test]
@@ -214,13 +234,51 @@ fn at_a_prompt_the_last_command_s_output_is_selected() {
 }
 
 #[test]
-fn a_command_that_printed_nothing_selects_nothing() {
+fn a_command_that_printed_nothing_selects_nothing_and_drops_the_older_selection() {
     let mut terminal = terminal(20, 6);
 
-    terminal.write(&[FIRST, SILENT, PROMPT].concat());
+    terminal.write(&[FIRST, PROMPT].concat());
+    assert!(terminal.select_last_output().expect("select"));
+    assert_eq!(terminal.selection_text().as_deref(), Some("file1\nfile2"));
 
+    terminal.write(b"cd\r\n\x1b]133;C\x07\x1b]133;D;0\x07");
+    terminal.write(PROMPT);
+    assert!(!terminal.select_last_output().expect("select"));
+    assert_eq!(terminal.selection_text(), None);
+}
+
+#[test]
+fn a_greeting_above_the_first_prompt_is_no_command_s_output() {
+    let mut terminal = terminal(20, 6);
+
+    terminal.write(b"Last login: today\r\n");
+    terminal.write(PROMPT);
+    assert!(terminal.has_prompt_marks());
     assert!(!terminal.select_last_output().expect("select"));
     assert!(!terminal.has_selection());
+
+    terminal.write(b"ls\r\n\x1b]133;C\x07file1\r\n\x1b]133;D;0\x07");
+    terminal.write(PROMPT);
+    assert!(terminal.select_last_output().expect("select"));
+    assert_eq!(terminal.selection_text().as_deref(), Some("file1"));
+}
+
+#[test]
+fn a_running_command_that_pushed_its_prompt_out_of_the_scrollback_still_selects() {
+    let mut terminal = terminal(20, 6);
+
+    terminal.write(PROMPT);
+    terminal.write(b"seq 12000\r\n\x1b]133;C\x07");
+    for line in 1..=12_000 {
+        terminal.write(format!("{line}\r\n").as_bytes());
+    }
+    terminal.write(b"last");
+
+    assert!(terminal.select_last_output().expect("select"));
+    let text = terminal.selection_text().expect("a selection");
+    assert!(text.ends_with("\n11999\n12000\nlast"), "{}", &text[text.len() - 40..]);
+    assert!(text.lines().all(|line| !line.contains("seq")));
+    assert!(text.lines().count() > 9_000);
 }
 
 #[test]
@@ -256,6 +314,27 @@ fn a_full_reset_forgets_the_prompts() {
 
     terminal.write(PROMPT);
     assert!(terminal.has_prompt_marks());
+}
+
+#[test]
+fn the_owner_s_reset_forgets_the_prompts_too() {
+    let mut terminal = terminal(20, 6);
+
+    terminal.write(&[FIRST, PROMPT].concat());
+    terminal.reset();
+
+    assert!(!terminal.has_prompt_marks());
+}
+
+#[test]
+fn a_prompt_marked_on_the_alternate_screen_leaves_with_it() {
+    let mut terminal = terminal(20, 6);
+
+    terminal.write(b"$ tool\r\n\x1b[?1049h");
+    terminal.write(&[FIRST, PROMPT].concat());
+    terminal.write(b"\x1b[?1049l");
+
+    assert!(!terminal.has_prompt_marks());
 }
 
 #[test]

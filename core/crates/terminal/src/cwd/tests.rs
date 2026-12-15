@@ -91,7 +91,7 @@ fn a_folder_this_account_may_not_enter_is_refused() {
 #[test]
 fn only_a_folder_that_exists_is_handed_back() {
     let folder = tempfile::tempdir().expect("a temporary folder");
-    let path = folder.path().canonicalize().expect("the folder's path");
+    let path = folder.path().to_path_buf();
     let url = file_url(&path);
     assert_eq!(local_directory(&url), Some(path.clone()));
 

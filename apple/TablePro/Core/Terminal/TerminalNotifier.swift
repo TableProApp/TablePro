@@ -29,6 +29,12 @@ final class TerminalNotifier {
     private let placement: (UUID) -> Placement?
     private var registered = false
     private var delivered: Set<String> = []
+    // Each tab's newest request the system has not taken. One task hands them over, since a second caller is refused
+    // while the permission prompt is up and its message would be lost.
+    private var pending: [UUID: UNNotificationRequest] = [:]
+    private var delivery: Task<Void, Never>?
+    // The tab whose request the system is taking now; a withdrawal meanwhile clears it.
+    private var posting: UUID?
 
     init(
         presenter: any UserNotificationPresenting = SystemNotificationPresenter.shared,
@@ -58,13 +64,27 @@ final class TerminalNotifier {
     func notify(tabId: UUID, tabTitle: String, title: String, body: String) -> Task<Void, Never>? {
         guard settings().isEnabled, let place = placement(tabId), !place.windowIsKey else { return nil }
         register()
-        let request = request(tabId: tabId, tabTitle: tabTitle, title: title, body: body)
-        return Task { [weak self] in
-            await self?.deliver(request, tabId: tabId)
+        pending[tabId] = request(tabId: tabId, tabTitle: tabTitle, title: title, body: body)
+        if let delivery {
+            return delivery
         }
+        let task = Task { [weak self] in
+            guard let self else { return }
+            await deliverPending()
+        }
+        delivery = task
+        return task
     }
 
     func withdraw(tabId: UUID) {
+        pending[tabId] = nil
+        if posting == tabId {
+            posting = nil
+        }
+        removeDelivered(tabId: tabId)
+    }
+
+    private func removeDelivered(tabId: UUID) {
         let identifier = Self.identifier(for: tabId)
         guard delivered.remove(identifier) != nil else { return }
         presenter.removeDelivered(identifiers: [identifier])
@@ -72,6 +92,8 @@ final class TerminalNotifier {
 
     // The module went off: no notification of a terminal stays, and nothing of this one stays registered.
     func tearDown() {
+        pending.removeAll()
+        posting = nil
         if !delivered.isEmpty {
             presenter.removeDelivered(identifiers: Array(delivered))
             delivered.removeAll()
@@ -108,20 +130,33 @@ final class TerminalNotifier {
         return UNNotificationRequest(identifier: Self.identifier(for: tabId), content: content, trigger: nil)
     }
 
-    private func deliver(_ request: UNNotificationRequest, tabId: UUID) async {
-        // The first notification asks for permission; the dialog can stay up for minutes, so the window is read again.
-        guard await authorization.ensureAuthorized(), registered,
-              let place = placement(tabId), !place.windowIsKey else { return }
-        do {
-            try await presenter.post(request)
-            delivered.insert(request.identifier)
-            // The tab closed or the module went off while the system took it.
-            if !registered || placement(tabId) == nil {
-                withdraw(tabId: tabId)
-            }
-        } catch {
-            Self.logger.error("Could not post the terminal notification: \(error.publicLogShape, privacy: .public)")
+    private func deliverPending() async {
+        defer { delivery = nil }
+        // The first notification asks for permission, and the prompt can stay up for minutes, so each tab is read again
+        // before its request goes.
+        guard pending.keys.contains(where: isWanted), await authorization.ensureAuthorized() else {
+            pending.removeAll()
+            return
         }
+        while let (tabId, request) = pending.popFirst() {
+            guard isWanted(tabId) else { continue }
+            posting = tabId
+            do {
+                try await presenter.post(request)
+                delivered.insert(request.identifier)
+                // Withdrawn, or no longer wanted, while the system took it. A newer one may be pending, and stays.
+                if posting != tabId || !isWanted(tabId) {
+                    removeDelivered(tabId: tabId)
+                }
+            } catch {
+                Self.logger.error("Could not post the terminal notification: \(error.publicLogShape, privacy: .public)")
+            }
+            posting = nil
+        }
+    }
+
+    private func isWanted(_ tabId: UUID) -> Bool {
+        registered && settings().isEnabled && placement(tabId).map { !$0.windowIsKey } == true
     }
 
     private static func tabId(from userInfo: [AnyHashable: Any]) -> UUID? {

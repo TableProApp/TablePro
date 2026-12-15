@@ -509,8 +509,8 @@ impl TerminalSession {
         self.live.select_all()
     }
 
-    // The running command's output so far, or at a prompt the output above it. False with no OSC 133 marks, on the
-    // alternate screen, or when that command printed nothing.
+    // The running command's output so far, or at a prompt the output above it. False with no OSC 133 marks or on the
+    // alternate screen; false with nothing left selected when no command has run or the last one printed nothing.
     pub fn select_last_output(&self) -> Result<bool, CoreError> {
         self.live.select_last_output()
     }

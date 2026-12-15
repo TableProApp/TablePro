@@ -47,6 +47,7 @@ use ghostty_vt_sys::{
 
 pub use clear::Clear;
 pub use color::{Rgb, Theme};
+use effects::ShellMarks;
 pub use effects::{CLIPBOARD_LIMIT, Effect, NOTIFICATION_BURST, NOTIFICATION_WINDOW};
 pub use error::{Failure, PasteRefusal, VtError};
 pub(crate) use frame::HOLD_LIMIT;
@@ -326,6 +327,8 @@ impl Terminal {
         self.buttons = 0;
         // SAFETY: the terminal is live; the reset callback only touches Shared.
         unsafe { ghostty_terminal_reset(self.raw) }
+        // Only a program's own reset reaches the callback that forgets these.
+        self.shared().marks = ShellMarks::default();
     }
 
     pub fn mode(&self, mode: Mode) -> bool {

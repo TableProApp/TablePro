@@ -256,7 +256,7 @@ impl Terminal {
         self.unselect();
     }
 
-    fn unselect(&mut self) {
+    pub(super) fn unselect(&mut self) {
         if let Err(error) = self.set_option(GHOSTTY_TERMINAL_OPT_SELECTION, null()) {
             tracing::warn!(code = error.code(), "clearing the selection failed");
         }

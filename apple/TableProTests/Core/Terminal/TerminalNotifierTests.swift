@@ -1,5 +1,6 @@
 import Foundation
 @testable import TablePro
+import TableProTestSupport
 import Testing
 import UserNotifications
 
@@ -87,13 +88,61 @@ struct TerminalNotifierTests {
         #expect(presenter.posted.isEmpty)
     }
 
-    @Test("A tab closed, or a module turned off, while the system takes a notification leaves none behind")
+    @Test("Notifications raised while the permission prompt is up post once it is answered, each tab's newest, and a withdrawn one never")
+    func promptKeepsTheNewest() async throws {
+        presenter.status = .notDetermined
+        presenter.holdsPermissionPrompt = true
+        let notifier = notifier(window: Window())
+        let other = UUID()
+        let reopened = UUID()
+
+        let sending = notifier.notify(tabId: tab, tabTitle: "zsh", title: "", body: "first")
+        try await waitUntil { presenter.permissionRequests == 1 }
+        notifier.notify(tabId: reopened, tabTitle: "zsh", title: "", body: "old program")
+        notifier.notify(tabId: tab, tabTitle: "zsh", title: "", body: "second")
+        notifier.notify(tabId: other, tabTitle: "zsh", title: "", body: "other")
+        notifier.withdraw(tabId: reopened)
+        presenter.answerPermission()
+        await sending?.value
+
+        #expect(presenter.permissionRequests == 1)
+        #expect(Set(presenter.posted.map(\.content.body)) == ["second", "other"])
+        #expect(presenter.posted.count == 2)
+    }
+
+    @Test("A module turned off before its notification is sent never asks for permission")
+    func offBeforeTheSendAsksNothing() async {
+        presenter.status = .notDetermined
+        let notifier = notifier(window: Window())
+
+        let sending = notifier.notify(tabId: tab, tabTitle: "zsh", title: "", body: "done")
+        notifier.tearDown()
+        await sending?.value
+
+        #expect(presenter.permissionRequests == 0)
+        #expect(presenter.posted.isEmpty)
+    }
+
+    @Test("A tab closed or come back to, or a module turned off, while the system takes a notification leaves none behind")
     func goneDuringThePostLeavesNothing() async {
         let window = Window()
         let closing = notifier(window: window)
         presenter.onPost = { window.hasTab = false }
         await closing.notify(tabId: tab, tabTitle: "zsh", title: "", body: "done")?.value
         #expect(presenter.removedIdentifiers == [TerminalNotifier.identifier(for: tab)])
+
+        let returned = Window()
+        let returning = notifier(window: returned)
+        presenter.onPost = { returned.isKey = true }
+        let front = UUID()
+        await returning.notify(tabId: front, tabTitle: "zsh", title: "", body: "done")?.value
+        #expect(presenter.removedIdentifiers.last == TerminalNotifier.identifier(for: front))
+
+        let replaced = notifier(window: Window())
+        let reopened = UUID()
+        presenter.onPost = { replaced.withdraw(tabId: reopened) }
+        await replaced.notify(tabId: reopened, tabTitle: "zsh", title: "", body: "done")?.value
+        #expect(presenter.removedIdentifiers.last == TerminalNotifier.identifier(for: reopened))
 
         let tearing = notifier(window: Window())
         presenter.onPost = { tearing.tearDown() }
