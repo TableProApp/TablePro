@@ -49547,7 +49547,8 @@ internal record TerminalCliMongo (
     string? AuthDatabase, 
     bool SeedList, 
     string? ReplicaSet, 
-    TerminalCliHost[] MoreHosts
+    TerminalCliHost[] MoreHosts, 
+    TerminalCliMongoOption[] Options = null
 ) {
 }
 
@@ -49559,7 +49560,8 @@ class FfiConverterTypeTerminalCliMongo: FfiConverterRustBuffer<TerminalCliMongo>
             AuthDatabase: FfiConverterOptionalString.INSTANCE.Read(stream),
             SeedList: FfiConverterBoolean.INSTANCE.Read(stream),
             ReplicaSet: FfiConverterOptionalString.INSTANCE.Read(stream),
-            MoreHosts: FfiConverterSequenceTypeTerminalCliHost.INSTANCE.Read(stream)
+            MoreHosts: FfiConverterSequenceTypeTerminalCliHost.INSTANCE.Read(stream),
+            Options: FfiConverterSequenceTypeTerminalCliMongoOption.INSTANCE.Read(stream)
         );
     }
 
@@ -49568,7 +49570,8 @@ class FfiConverterTypeTerminalCliMongo: FfiConverterRustBuffer<TerminalCliMongo>
             + FfiConverterOptionalString.INSTANCE.AllocationSize(value.AuthDatabase)
             + FfiConverterBoolean.INSTANCE.AllocationSize(value.SeedList)
             + FfiConverterOptionalString.INSTANCE.AllocationSize(value.ReplicaSet)
-            + FfiConverterSequenceTypeTerminalCliHost.INSTANCE.AllocationSize(value.MoreHosts);
+            + FfiConverterSequenceTypeTerminalCliHost.INSTANCE.AllocationSize(value.MoreHosts)
+            + FfiConverterSequenceTypeTerminalCliMongoOption.INSTANCE.AllocationSize(value.Options);
     }
 
     public override void Write(TerminalCliMongo value, BigEndianStream stream) {
@@ -49576,6 +49579,37 @@ class FfiConverterTypeTerminalCliMongo: FfiConverterRustBuffer<TerminalCliMongo>
             FfiConverterBoolean.INSTANCE.Write(value.SeedList, stream);
             FfiConverterOptionalString.INSTANCE.Write(value.ReplicaSet, stream);
             FfiConverterSequenceTypeTerminalCliHost.INSTANCE.Write(value.MoreHosts, stream);
+            FfiConverterSequenceTypeTerminalCliMongoOption.INSTANCE.Write(value.Options, stream);
+    }
+}
+
+
+
+internal record TerminalCliMongoOption (
+    string Name, 
+    string Value
+) {
+}
+
+class FfiConverterTypeTerminalCliMongoOption: FfiConverterRustBuffer<TerminalCliMongoOption> {
+    public static FfiConverterTypeTerminalCliMongoOption INSTANCE = new FfiConverterTypeTerminalCliMongoOption();
+
+    public override TerminalCliMongoOption Read(BigEndianStream stream) {
+        return new TerminalCliMongoOption(
+            Name: FfiConverterString.INSTANCE.Read(stream),
+            Value: FfiConverterString.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(TerminalCliMongoOption value) {
+        return 0
+            + FfiConverterString.INSTANCE.AllocationSize(value.Name)
+            + FfiConverterString.INSTANCE.AllocationSize(value.Value);
+    }
+
+    public override void Write(TerminalCliMongoOption value, BigEndianStream stream) {
+            FfiConverterString.INSTANCE.Write(value.Name, stream);
+            FfiConverterString.INSTANCE.Write(value.Value, stream);
     }
 }
 
@@ -79034,6 +79068,52 @@ class FfiConverterSequenceTypeTerminalCliHost: FfiConverterRustBuffer<TerminalCl
 
         stream.WriteInt(value.Length);
         var writerFn = FfiConverterTypeTerminalCliHost.INSTANCE.Write;
+        value.ForEach(item => writerFn(item, stream));
+    }
+}
+
+
+
+
+class FfiConverterSequenceTypeTerminalCliMongoOption: FfiConverterRustBuffer<TerminalCliMongoOption[]> {
+    public static FfiConverterSequenceTypeTerminalCliMongoOption INSTANCE = new FfiConverterSequenceTypeTerminalCliMongoOption();
+
+    public override TerminalCliMongoOption[]  Read(BigEndianStream stream) {
+        var length = stream.ReadInt();
+        if (length == 0) {
+            return [];
+        }
+
+        var result = new TerminalCliMongoOption[length];
+        var readFn = FfiConverterTypeTerminalCliMongoOption.INSTANCE.Read;
+        for (int i = 0; i < length; i++) {
+            result[i] = readFn(stream);
+        }
+        return result;
+    }
+
+    public override int AllocationSize(TerminalCliMongoOption[]  value) {
+        var sizeForLength = 4;
+
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            return sizeForLength;
+        }
+
+        var allocationSizeFn = FfiConverterTypeTerminalCliMongoOption.INSTANCE.AllocationSize;
+        var sizeForItems = value.Sum(item => allocationSizeFn(item));
+        return sizeForLength + sizeForItems;
+    }
+
+    public override void Write(TerminalCliMongoOption[] value, BigEndianStream stream) {
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            stream.WriteInt(0);
+            return;
+        }
+
+        stream.WriteInt(value.Length);
+        var writerFn = FfiConverterTypeTerminalCliMongoOption.INSTANCE.Write;
         value.ForEach(item => writerFn(item, stream));
     }
 }
