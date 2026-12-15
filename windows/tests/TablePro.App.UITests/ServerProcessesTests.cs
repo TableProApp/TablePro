@@ -60,6 +60,17 @@ public sealed partial class ShellTests
         Assert.True(Retry.WhileFalse(
             () => app.TryFind("ProcessesCancelButton") is { IsEnabled: false }, AppSession.Wait, throwOnTimeout: false).Success);
         app.Screenshot("392-query-cancelled");
+
+        app.Find("ProcessesTerminateButton").AsButton().Invoke();
+        AppSession.WaitForText(app.Find("ProcessesQuestionStatement"), text => text.Length > 0);
+        app.PressDialogButton();
+        app.FindByNamePrefix("Terminated session", app.Find("ProcessesNotice"));
+        Assert.False(app.Find("ProcessesTerminateButton").IsEnabled);
+
+        // The grid's focus cell now lies on another session, which coming back to it does not pick.
+        app.Find("ProcessesRefreshButton").Focus();
+        app.Find("ProcessesGrid").Focus();
+        Assert.True(AppSession.Holds(() => !app.Find("ProcessesTerminateButton").IsEnabled));
     }
 
     private static int RowHolding(AutomationElement grid, string text)

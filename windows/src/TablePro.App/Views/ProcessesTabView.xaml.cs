@@ -51,7 +51,10 @@ public sealed partial class ProcessesTabView : UserControl, ITabContent, IProces
         ProcessesGrid.GotFocus += (_, _) =>
         {
             _target = TargetPart.Grid;
-            PickRow();
+            if (!_picked)
+            {
+                PickRow();
+            }
         };
         QueryText.GotFocus += (_, _) => _target = TargetPart.Query;
         NoticeBar.Closed += OnBarClosed;
@@ -61,6 +64,9 @@ public sealed partial class ProcessesTabView : UserControl, ITabContent, IProces
         Loaded += OnShown;
         Unloaded += (_, _) => _timer.Stop();
     }
+
+    // A session that ended takes the pick with it, and the focus coming back picks no other in its place.
+    private bool _picked;
 
     private enum TargetPart
     {
@@ -305,6 +311,7 @@ public sealed partial class ProcessesTabView : UserControl, ITabContent, IProces
     {
         if (!_showing)
         {
+            _picked = true;
             var range = ProcessesGrid.SelectionRange;
             _model.Select(range.RowCount == 1 ? range.FirstRow : -1);
         }
@@ -393,6 +400,11 @@ public sealed partial class ProcessesTabView : UserControl, ITabContent, IProces
         if (ProcessesGrid.HeaderColumnOf(args.OriginalSource) >= 0)
         {
             return;
+        }
+
+        if (_model.Selected is null)
+        {
+            PickRow();
         }
 
         // The menu stays on the session as it was when it opened, whatever a refresh under it brings.

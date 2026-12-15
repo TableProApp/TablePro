@@ -39,9 +39,10 @@ public enum ProcessActivity
     Other,
 }
 
-// Only the id is certain, and a server reuses it: SessionKey tells the session from a later one, StatementKey its statement.
+// Only the id is certain, and a server reuses it: SessionKey tells the session from a later one, StatementKey its statement, LinkGeneration its server.
 public sealed record ServerProcessInfo(
     long Id,
+    ulong LinkGeneration,
     string? SessionKey,
     string? StatementKey,
     string? User,
@@ -140,6 +141,7 @@ public sealed partial class DatabaseSession
 
     private static ServerProcessInfo ProcessOf(Native.ServerProcessInfo process) => new(
         process.Id,
+        process.LinkGeneration,
         process.SessionKey,
         process.StatementKey,
         process.User,
@@ -156,6 +158,7 @@ public sealed partial class DatabaseSession
 
     private static Native.ServerProcessInfo NativeProcess(ServerProcessInfo process) => new(
         process.Id,
+        process.LinkGeneration,
         process.SessionKey,
         process.StatementKey,
         process.User,

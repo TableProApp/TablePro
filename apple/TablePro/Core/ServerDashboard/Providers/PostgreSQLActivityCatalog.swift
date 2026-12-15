@@ -77,6 +77,9 @@ enum PostgreSQLActivityCatalog: Equatable, Sendable {
         OR (backend_type IS NULL AND usename IS NOT NULL AND datname IS NOT NULL))
         """
 
+    // A hidden session can also be a logical replica or a parallel worker, so nothing acts on one.
+    private static let isHidden = "CASE WHEN backend_type IS NULL THEN 1 ELSE 0 END AS is_hidden"
+
     private static let duration =
         "EXTRACT(EPOCH FROM (pg_catalog.now() OPERATOR(pg_catalog.-) query_start))::pg_catalog.int4 AS duration_secs"
 
@@ -86,7 +89,8 @@ enum PostgreSQLActivityCatalog: Equatable, Sendable {
             return """
                 SELECT pid, usename, datname, state,
                        \(Self.duration),
-                       pg_catalog.left(query, 1000) AS query
+                       pg_catalog.left(query, 1000) AS query,
+                       \(Self.isHidden)
                 FROM pg_catalog.pg_stat_activity
                 WHERE pid OPERATOR(pg_catalog.<>) pg_catalog.pg_backend_pid()
                   AND \(Self.isClientBackend)
@@ -156,7 +160,8 @@ enum PostgreSQLActivityCatalog: Equatable, Sendable {
                 SELECT pid, usename, datname, state,
                        \(Self.duration),
                        pg_catalog.left(query, 1000) AS query,
-                       \(flags)
+                       \(flags),
+                       \(Self.isHidden)
                 FROM pg_catalog.pg_stat_activity
                 WHERE \(Self.isClientBackend) OR state OPERATOR(pg_catalog.=) 'active'
                 ORDER BY query_start NULLS LAST
