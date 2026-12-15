@@ -49,10 +49,27 @@ pub(crate) fn replace(path: &Path) -> Result<(), DriverError> {
     }
     if let Err(error) = std::fs::rename(&temporary, path) {
         let _ = std::fs::remove_file(&temporary);
+        if windows_holds(&error) {
+            return Err(DriverError::Busy(BusyReason::FileLocked));
+        }
         return Err(file_error(error.kind(), path));
     }
     remove_sidecars(path)?;
     sync_folder(parent, path)
+}
+
+/// Windows refuses a rename onto a file another process holds open with
+/// the access denied and sharing violation codes, where Unix renames
+/// over one; either code here is the file being held, not a permission
+/// of its own.
+#[cfg(windows)]
+fn windows_holds(error: &std::io::Error) -> bool {
+    matches!(error.raw_os_error(), Some(5) | Some(32))
+}
+
+#[cfg(not(windows))]
+fn windows_holds(_: &std::io::Error) -> bool {
+    false
 }
 
 fn target(path: &Path) -> Result<(&Path, &OsStr), DriverError> {

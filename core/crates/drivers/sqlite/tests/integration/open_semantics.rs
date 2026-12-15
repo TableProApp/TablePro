@@ -3,6 +3,7 @@
 
 #![allow(clippy::disallowed_methods, reason = "a test makes its FIFO with mkfifo")]
 
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
@@ -61,8 +62,12 @@ async fn replace_replaces_existing_database_atomically() {
 
     let tables = query(created.as_ref(), "SELECT count(*) FROM sqlite_schema").await;
     assert_eq!(tables.rows[0][0], Value::Int(0), "the old tables survived the replace");
-    let mode = std::fs::metadata(&file.path).unwrap().permissions().mode() & 0o777;
-    assert_eq!(mode, 0o600);
+    // The permission bits the replacement keeps are Unix's own.
+    #[cfg(unix)]
+    {
+        let mode = std::fs::metadata(&file.path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+    }
     created.close().await.unwrap();
 }
 
@@ -120,6 +125,9 @@ async fn reconnect_new_database_with_for_reopen_keeps_tables() {
     reopened.close().await.unwrap();
 }
 
+/// A file name Windows cannot spell (`?` is in its reserved set) opens
+/// as the literal path only on Unix.
+#[cfg(unix)]
 #[tokio::test]
 async fn path_with_question_mark_and_percent41_opens_literal_file() {
     let directory = tempfile::tempdir().unwrap();
@@ -284,7 +292,9 @@ async fn replace_refuses_a_file_this_process_holds() {
 }
 
 /// Opening a FIFO read-only would wait for a writer, with every other
-/// open in the process waiting behind it.
+/// open in the process waiting behind it. A FIFO is a Unix thing, and
+/// `mkfifo` makes one only there.
+#[cfg(unix)]
 #[tokio::test]
 async fn a_fifo_is_no_database() {
     let directory = tempfile::tempdir().unwrap();
