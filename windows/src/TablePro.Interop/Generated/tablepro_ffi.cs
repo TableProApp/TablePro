@@ -47201,12 +47201,10 @@ class FfiConverterTypeServerMessage: FfiConverterRustBuffer<ServerMessage> {
 
 /// <summary>
 /// One session, as the app lists it and hands it back to plan an action on it. The two keys are never shown: they
-/// tell the session from a later one under the same id, and its statement from the next. Nor is
-/// `link_generation`, the connection it was listed on: a server that restarted since numbers its sessions from the start.
+/// tell the session from a later one under the same id, and its statement from the next.
 /// </summary>
 internal record ServerProcessInfo (
     long Id, 
-    ulong LinkGeneration, 
     string? SessionKey, 
     string? StatementKey, 
     string? User, 
@@ -47229,7 +47227,6 @@ class FfiConverterTypeServerProcessInfo: FfiConverterRustBuffer<ServerProcessInf
     public override ServerProcessInfo Read(BigEndianStream stream) {
         return new ServerProcessInfo(
             Id: FfiConverterInt64.INSTANCE.Read(stream),
-            LinkGeneration: FfiConverterUInt64.INSTANCE.Read(stream),
             SessionKey: FfiConverterOptionalString.INSTANCE.Read(stream),
             StatementKey: FfiConverterOptionalString.INSTANCE.Read(stream),
             User: FfiConverterOptionalString.INSTANCE.Read(stream),
@@ -47249,7 +47246,6 @@ class FfiConverterTypeServerProcessInfo: FfiConverterRustBuffer<ServerProcessInf
     public override int AllocationSize(ServerProcessInfo value) {
         return 0
             + FfiConverterInt64.INSTANCE.AllocationSize(value.Id)
-            + FfiConverterUInt64.INSTANCE.AllocationSize(value.LinkGeneration)
             + FfiConverterOptionalString.INSTANCE.AllocationSize(value.SessionKey)
             + FfiConverterOptionalString.INSTANCE.AllocationSize(value.StatementKey)
             + FfiConverterOptionalString.INSTANCE.AllocationSize(value.User)
@@ -47267,7 +47263,6 @@ class FfiConverterTypeServerProcessInfo: FfiConverterRustBuffer<ServerProcessInf
 
     public override void Write(ServerProcessInfo value, BigEndianStream stream) {
             FfiConverterInt64.INSTANCE.Write(value.Id, stream);
-            FfiConverterUInt64.INSTANCE.Write(value.LinkGeneration, stream);
             FfiConverterOptionalString.INSTANCE.Write(value.SessionKey, stream);
             FfiConverterOptionalString.INSTANCE.Write(value.StatementKey, stream);
             FfiConverterOptionalString.INSTANCE.Write(value.User, stream);

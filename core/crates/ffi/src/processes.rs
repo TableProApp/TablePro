@@ -15,7 +15,7 @@ use tablepro_core::{
     UserSql,
 };
 use tablepro_session::runtime::Tasks;
-use tablepro_session::{DefaultDeadlines, LinkGeneration, OperationKind, Session};
+use tablepro_session::{DefaultDeadlines, OperationKind, Session};
 use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
 
@@ -117,12 +117,10 @@ impl From<ProcessAction> for ProcessActionTag {
 }
 
 /// One session, as the app lists it and hands it back to plan an action on it. The two keys are never shown: they
-/// tell the session from a later one under the same id, and its statement from the next. Nor is
-/// `link_generation`, the connection it was listed on: a server that restarted since numbers its sessions from the start.
+/// tell the session from a later one under the same id, and its statement from the next.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct ServerProcessInfo {
     pub id: i64,
-    pub link_generation: u64,
     pub session_key: Option<String>,
     pub statement_key: Option<String>,
     pub user: Option<String>,
@@ -139,7 +137,7 @@ pub struct ServerProcessInfo {
 }
 
 impl ServerProcessInfo {
-    fn of(process: ServerProcess, listed_on: LinkGeneration, offered: &[ProcessAction]) -> Self {
+    fn of(process: ServerProcess, offered: &[ProcessAction]) -> Self {
         Self {
             actions: offered
                 .iter()
@@ -147,7 +145,6 @@ impl ServerProcessInfo {
                 .map(|action| (*action).into())
                 .collect(),
             id: process.id,
-            link_generation: listed_on.get(),
             session_key: process.session_key,
             statement_key: process.statement_key,
             user: process.user,
@@ -260,13 +257,10 @@ impl DatabaseSession {
             let mut builder = StatementBuilder::new();
             builder.push_sql(&activity.processes_sql());
             let statement = builder.finish();
-            let (listed_on, result) = session
+            let result = session
                 .run_cancellable(OperationKind::Metadata, &cancel, |lease, options| {
                     let statement = statement.clone();
-                    async move {
-                        let result = lease.query_bound(&statement, RowLimit::LARGEST, options).await?;
-                        Ok((lease.generation(), result))
-                    }
+                    async move { Ok(lease.query_bound(&statement, RowLimit::LARGEST, options).await?) }
                 })
                 .await?;
             let list = listed(activity, &result)?;
@@ -276,7 +270,7 @@ impl DatabaseSession {
                 processes: list
                     .processes
                     .into_iter()
-                    .map(|process| ServerProcessInfo::of(process, listed_on, offered))
+                    .map(|process| ServerProcessInfo::of(process, offered))
                     .collect(),
             })
         })
@@ -293,7 +287,6 @@ impl DatabaseSession {
         let dialect = session.current_dialect().ok_or_else(no_connection)?;
         let activity = dialect.activity().ok_or_else(no_activity)?;
         let action = action.into();
-        let listed_on = LinkGeneration::new(process.link_generation);
         let process: ServerProcess = process.into();
         let statement = activity.process_action_sql(action, &process).map_err(unsupported)?;
         let gate = gate_of(&session, action);
@@ -302,7 +295,6 @@ impl DatabaseSession {
             tasks: self.tasks().clone(),
             action,
             process,
-            listed_on,
             statement,
             gate,
             started: AtomicBool::new(false),
@@ -316,7 +308,6 @@ pub struct ProcessActionPlan {
     tasks: Tasks,
     action: ProcessAction,
     process: ServerProcess,
-    listed_on: LinkGeneration,
     statement: String,
     gate: SaveGate,
     started: AtomicBool,
@@ -359,7 +350,6 @@ impl ProcessActionPlan {
             session: self.session.clone(),
             action: self.action,
             process: self.process.clone(),
-            listed_on: self.listed_on,
             statement: self.statement.clone(),
             gate: self.gate,
             cancel: token(cancel),
@@ -378,7 +368,6 @@ struct ActionStep {
     session: Arc<Session>,
     action: ProcessAction,
     process: ServerProcess,
-    listed_on: LinkGeneration,
     statement: String,
     gate: SaveGate,
     cancel: CancellationToken,
@@ -397,10 +386,6 @@ impl ActionStep {
                 "admin.not_as_planned",
                 "the connection would run another statement than the one planned",
             ));
-        }
-        // Asked once the editor is open, so it runs on that same connection.
-        if self.session.link_generation() != self.listed_on {
-            return Ok(ProcessOutcome::Changed);
         }
         // The question can stay open for minutes, and a server hands a freed id to its next session.
         let (ran, result) = answer(editor, activity.processes_sql(), &self.cancel).await;

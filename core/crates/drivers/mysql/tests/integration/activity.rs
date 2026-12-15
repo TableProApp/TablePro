@@ -186,6 +186,51 @@ async fn a_thread_with_no_statement_takes_no_cancel() {
 
 #[tokio::test]
 #[ignore = "requires docker"]
+async fn a_replication_thread_takes_no_action() {
+    for flavour in FLAVOURS {
+        let fixture = start(flavour).await;
+        let connection = connect_root(&fixture).await;
+        let dialect = dialect(flavour, &*connection);
+        let admin = session(&*connection).await;
+        let replicate = match flavour {
+            MysqlFlavour::Mysql => [
+                "CHANGE REPLICATION SOURCE TO SOURCE_HOST = '127.0.0.1', SOURCE_PORT = 1, SOURCE_USER = 'nobody'",
+                "START REPLICA SQL_THREAD",
+            ],
+            MysqlFlavour::Mariadb => [
+                "CHANGE MASTER TO MASTER_HOST = '127.0.0.1', MASTER_PORT = 1, MASTER_USER = 'nobody'",
+                "START SLAVE SQL_THREAD",
+            ],
+        };
+        for sql in replicate {
+            run_ok(&*admin, sql).await;
+        }
+        if flavour == MysqlFlavour::Mariadb {
+            run_ok(&*admin, "SET GLOBAL sql_mode = 'ORACLE,EMPTY_STRING_IS_NULL'").await;
+        }
+        let connection = connect_root(&fixture).await;
+        let own = session(&*connection).await;
+        let own = listed_until(&dialect, &*connection, id_of(&*own).await, |_| true).await;
+        assert!(own.takes(ProcessAction::Terminate), "{flavour:?}: {own:?}");
+
+        for attempt in 0.. {
+            let seen = listed(&dialect, &*connection).await;
+            if let Some(thread) = seen
+                .iter()
+                .find(|process| process.user.as_deref() == Some("system user") && process.client.is_none())
+            {
+                assert!(!thread.takes(ProcessAction::Cancel), "{flavour:?}: {thread:?}");
+                assert!(!thread.takes(ProcessAction::Terminate), "{flavour:?}: {thread:?}");
+                break;
+            }
+            assert!(attempt < 200, "{flavour:?}: no replication thread in {seen:?}");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires docker"]
 async fn an_account_without_the_privilege_reads_its_own_sessions() {
     for flavour in FLAVOURS {
         let fixture = start(flavour).await;
@@ -197,7 +242,14 @@ async fn an_account_without_the_privilege_reads_its_own_sessions() {
 
         let seen = listed(&dialect, &*account).await;
 
-        assert!(seen.iter().any(|process| process.id == own), "{flavour:?}: {seen:?}");
+        let listed_own = seen.iter().find(|process| process.id == own).expect("its own session");
+        assert!(
+            listed_own.takes(ProcessAction::Terminate),
+            "{flavour:?}: {listed_own:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(1100)).await;
+        let later = listed_until(&dialect, &*account, own, |_| true).await;
+        assert_eq!(later.session_key, listed_own.session_key, "{flavour:?}");
         assert!(
             !seen.iter().any(|process| process.id == others),
             "{flavour:?}: {seen:?}"

@@ -181,7 +181,6 @@ async fn an_action_the_engine_lacks_is_refused_before_a_plan() {
         .unwrap()
         .processes
         .remove(0),
-        LinkGeneration::FIRST,
         &[],
     );
 
@@ -235,22 +234,6 @@ async fn a_cancel_never_stops_the_statement_after_the_one_listed() {
         assert_eq!(plan.run(true, None).await.unwrap(), ProcessOutcome::Changed);
         assert_eq!(server.sent(CANCEL), 0);
     }
-}
-
-#[tokio::test]
-async fn an_action_listed_on_a_connection_since_replaced_is_not_sent() {
-    let listed = vec![row(7, "localhost", "active", "SELECT 1")];
-    let server = Server::new(listed.clone(), runs(listed, TERMINATE, signalled("t")));
-    let mut process = server.session.server_processes(None).await.unwrap().processes.remove(0);
-    process.link_generation += 1;
-
-    let plan = server
-        .session
-        .plan_process_action(ProcessActionTag::Terminate, process)
-        .expect("a plan");
-
-    assert_eq!(plan.run(true, None).await.unwrap(), ProcessOutcome::Changed);
-    assert_eq!(server.sent(TERMINATE), 0);
 }
 
 #[tokio::test]

@@ -232,6 +232,31 @@ public sealed class ProcessesTabTests
     }
 
     [Fact]
+    public async Task AReadUnderWayBeforeTheActionConfirmsNoEnd()
+    {
+        await _tab.LoadAsync();
+        _tab.Select(1);
+        var process = _tab.Selected!;
+        var reading = new Gate();
+        _server.Reading = reading;
+        var ticking = _tab.TickAsync();
+        await reading.Reached;
+        _server.Reading = null;
+        _server.Lists.Enqueue([Backup, Idle]);
+        _server.Lists.Enqueue([Backup, Report, Idle]);
+        _server.Lists.Enqueue([Backup, Idle]);
+
+        var acting = _tab.ActAsync(ProcessAction.Terminate, process);
+        reading.Open();
+        await ticking;
+        await acting;
+
+        Assert.Equal<string>(
+            ["ask Terminate 7 END 7", "ending 7", "list 30 8", "list 30 7 8", "list 30 8", "outcome Terminate 7 Done"],
+            _view.Shown.Skip(2));
+    }
+
+    [Fact]
     public async Task AnEndNoListConfirmsIsNotSaidToBeOver()
     {
         await _tab.LoadAsync();
@@ -364,7 +389,6 @@ public sealed class ProcessesTabTests
         ProcessActivity activity = ProcessActivity.Running) =>
         new(
             id,
-            0,
             key,
             "statement of " + key,
             user,
