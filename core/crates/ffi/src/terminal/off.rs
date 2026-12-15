@@ -90,6 +90,10 @@ impl Live {
         match *self {}
     }
 
+    pub(crate) fn accept_clipboard_writes(&self, _primary: bool) {
+        match *self {}
+    }
+
     pub(crate) fn paste(&self, _text: &str, _allow_unsafe: bool) -> Result<(), CoreError> {
         match *self {}
     }
@@ -147,6 +151,14 @@ impl Live {
         match *self {}
     }
 
+    pub(crate) fn select_last_output(&self) -> Result<bool, CoreError> {
+        match *self {}
+    }
+
+    pub(crate) fn has_prompt_marks(&self) -> bool {
+        match *self {}
+    }
+
     pub(crate) fn clear_selection(&self) {
         match *self {}
     }
@@ -188,6 +200,10 @@ impl Live {
     }
 
     pub(crate) fn working_directory(&self) -> String {
+        match *self {}
+    }
+
+    pub(crate) fn local_working_directory(&self) -> Option<String> {
         match *self {}
     }
 

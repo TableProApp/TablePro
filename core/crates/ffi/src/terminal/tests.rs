@@ -825,6 +825,52 @@ async fn a_clear_leaves_the_cursor_s_row_alone_and_sends_the_program_nothing() {
     );
 }
 
+#[tokio::test]
+async fn shell_integration_reaches_the_app_as_events_a_selection_and_a_folder() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().canonicalize().unwrap();
+    let script = format!(
+        "printf '\\033]133;A\\007$ \\033]133;B\\007ls\\r\\n\\033]133;C\\007tp-out\\r\\n\\033]133;D;0\\007'; \
+            printf '\\033]7;file://localhost%s\\007\\033]133;A\\007tp-prompt ' '{}'; read line; \
+            printf '\\033]52;c;aGk=\\007\\033]777;notify;tp;done\\007'",
+        path.display()
+    );
+    let (session, wakes) = sh(&script);
+    shown(&session, &wakes, "tp-prompt").await;
+
+    assert!(session.has_prompt_marks());
+    assert!(session.select_last_output().unwrap());
+    assert_eq!(session.selection_text().as_deref(), Some("tp-out"));
+    assert_eq!(session.local_working_directory(), path.to_str().map(str::to_owned));
+
+    session.accept_clipboard_writes(false);
+    session.focus(true);
+    assert!(session.key(enter()));
+    let (events, _) = until_exit(&session, &wakes);
+    let told: Vec<&TerminalEvent> = events
+        .iter()
+        .filter(|event| {
+            matches!(
+                event,
+                TerminalEvent::ClipboardWrite { .. } | TerminalEvent::Notification { .. }
+            )
+        })
+        .collect();
+    assert_eq!(
+        told,
+        [
+            &TerminalEvent::ClipboardWrite {
+                text: "hi".into(),
+                primary: false
+            },
+            &TerminalEvent::Notification {
+                title: "tp".into(),
+                body: "done".into()
+            },
+        ]
+    );
+}
+
 fn network(driver_id: &str) -> ConnectRequest {
     let mut request = FakeConnector::network_request("db.example", 5432).unwrap();
     request.metadata.driver_id = driver_id.into();

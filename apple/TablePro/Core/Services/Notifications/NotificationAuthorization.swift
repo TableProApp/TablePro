@@ -1,19 +1,9 @@
-//
-//  NotificationAuthorization.swift
-//  TablePro
-//
-
 import Foundation
 import os
 import UserNotifications
 
-/// Asks for notification permission the first time a notification would actually be shown, which
-/// is what Apple's own guidance asks for: "Sending the request in context provides a better
-/// experience than automatically requesting authorization on first launch."
-///
-/// One requester for the whole app, because the options are frozen by the first grant. Apple:
-/// "Subsequent authorization requests don't prompt the person." Two services asking separately
-/// would mean whichever asked first decided what the other could ever do.
+// Asks for notification permission the first time a notification would actually be shown, as Apple's guidance asks. One
+// requester for the whole app, since the first grant freezes the options.
 @MainActor
 internal final class NotificationAuthorization {
     internal static let shared = NotificationAuthorization()
@@ -23,7 +13,7 @@ internal final class NotificationAuthorization {
     nonisolated private static let logger = Logger(subsystem: "com.TablePro", category: "Notifications")
 
     private let presenter: any UserNotificationPresenting
-    private var didRequest = false
+    private var request: Task<Void, Never>?
     private(set) var status: UNAuthorizationStatus = .notDetermined
 
     internal init(presenter: any UserNotificationPresenting = SystemNotificationPresenter.shared) {
@@ -36,19 +26,20 @@ internal final class NotificationAuthorization {
         return status
     }
 
-    /// Returns whether a notification may be posted right now. Callers must re-read anything
-    /// time-sensitive after awaiting this: the permission dialog is modal and the user can take
-    /// as long as they like over it, so state sampled before the call is stale after it.
-    internal func ensureAuthorized() async -> Bool {
+    // Whether a notification may be posted right now. The prompt stays up as long as the person likes, and every caller
+    // meanwhile waits on the same one, so read anything time-sensitive again after this returns. `isWanted` is read
+    // just before the prompt would show, so a feature turned off since asks for nothing.
+    internal func ensureAuthorized(while isWanted: @MainActor () -> Bool = { true }) async -> Bool {
         await refresh()
-
-        if status == .notDetermined, !didRequest {
-            didRequest = true
-            let granted = await presenter.requestAuthorization(options: Self.options)
-            Self.logger.info("Notification permission \(granted ? "granted" : "denied")")
-            await refresh()
+        guard status == .notDetermined else { return status == .authorized }
+        if request == nil {
+            guard isWanted() else { return false }
+            request = Task { [presenter] in
+                let granted = await presenter.requestAuthorization(options: Self.options)
+                Self.logger.info("Notification permission \(granted ? "granted" : "denied")")
+            }
         }
-
-        return status == .authorized
+        await request?.value
+        return await refresh() == .authorized
     }
 }

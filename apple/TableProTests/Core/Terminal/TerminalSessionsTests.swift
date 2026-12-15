@@ -5,6 +5,7 @@ import Foundation
 import TableProFFI
 import TableProTestSupport
 import Testing
+import UserNotifications
 
 @MainActor
 struct TerminalSessionsTests {
@@ -206,7 +207,7 @@ struct TerminalSessionsTests {
     }
 
     // sqlite3 on an empty file waits on its terminal until closed, standing in for any client.
-    private func openClient(in folder: URL) async throws -> (TerminalSession, TerminalWake) {
+    static func openClient(in folder: URL) async throws -> (TerminalSession, TerminalWake) {
         let root = folder.appendingPathComponent("credentials")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         let database = folder.appendingPathComponent("tp.sqlite")
@@ -231,7 +232,7 @@ struct TerminalSessionsTests {
         let connection = UUID()
         let other = UUID()
         func client(_ connectionId: UUID, relayed: Bool) async throws -> TerminalTabSession {
-            let (core, wake) = try await openClient(in: folder)
+            let (core, wake) = try await Self.openClient(in: folder)
             let session = TerminalTabSession(
                 tabId: UUID(),
                 kind: .client(TerminalCLIRegistry.psql, connectionId: connectionId, database: "shop"),
@@ -274,7 +275,7 @@ struct TerminalSessionsTests {
     func reopenResetsTheEnd() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("tp-reopen-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
-        let (core, wake) = try await openClient(in: folder)
+        let (core, wake) = try await Self.openClient(in: folder)
         let session = TerminalTabSession(
             tabId: UUID(),
             kind: .client(TerminalCLIRegistry.psql, connectionId: UUID(), database: "shop"),
@@ -286,17 +287,128 @@ struct TerminalSessionsTests {
         session.end(because: .relayClosed)
         #expect(session.endCause == .relayClosed)
 
-        let (next, nextWake) = try await openClient(in: folder)
+        let (next, nextWake) = try await Self.openClient(in: folder)
         session.replace(core: next, wake: nextWake, trustAnchors: nil, relayed: false)
 
         #expect(session.endCause == nil)
         #expect(!session.relayed)
     }
 
-    @Test("A working-directory report reads as a path from a file URL or a bare path")
-    func workingDirectory() {
-        #expect(TerminalTabSession.path(fromWorkingDirectory: "file://host/Users/tp/src") == "/Users/tp/src")
-        #expect(TerminalTabSession.path(fromWorkingDirectory: "/Users/tp") == "/Users/tp")
-        #expect(TerminalTabSession.path(fromWorkingDirectory: "x-shell-cwd://x") == nil)
+    @Test("A folder check that does not answer leaves the new shell at home")
+    func unansweredFolderCheckGivesUp() async {
+        let release = DispatchSemaphore(value: 0)
+        defer { release.signal() }
+        let folder = await TerminalTabSession.answered(within: .milliseconds(20)) {
+            release.wait()
+            return "/Volumes/gone"
+        }
+        #expect(folder == nil)
+        #expect(await TerminalTabSession.answered { "/tmp" } == "/tmp")
+    }
+
+    @Test("Events that arrived during the launch drain once the owner has registered the session, not while it is made")
+    func firstDrainWaitsForTheOwner() async throws {
+        final class Drains { var count = 0 }
+        let wake = TerminalWake()
+        wake.eventsPending()
+        let drains = Drains()
+        wake.attach { drains.count += 1 }
+        #expect(drains.count == 0)
+        try await waitUntil { drains.count == 1 }
+    }
+
+    @Test("A program's notification carries the tab's title, and leaves Notification Center once the tab has the keyboard")
+    func notificationCarriesTheTabTitle() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("tp-notify-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let presenter = RecordingNotificationPresenter()
+        let notifier = TerminalNotifier(
+            presenter: presenter,
+            authorization: NotificationAuthorization(presenter: presenter),
+            categories: NotificationCategoryRegistry(presenter: presenter),
+            router: NotificationRouter(),
+            settings: { NotificationSettings(isEnabled: true) },
+            placement: { _ in TerminalNotifier.Placement(windowIsKey: false, bringForward: {}) }
+        )
+        let (core, wake) = try await Self.openClient(in: folder)
+        let session = TerminalTabSession(
+            tabId: UUID(),
+            kind: .client(TerminalCLIRegistry.psql, connectionId: UUID(), database: "shop"),
+            core: core,
+            wake: wake,
+            notifier: notifier
+        )
+        defer { session.end() }
+
+        session.handle(.notification(title: "", body: "done"))
+
+        try await waitUntil { !presenter.posted.isEmpty }
+        #expect(presenter.posted.first?.content.title == session.title)
+        #expect(presenter.posted.first?.content.body == "done")
+
+        session.reportFocus(false)
+        #expect(presenter.removedIdentifiers.isEmpty)
+        session.reportFocus(true)
+        #expect(presenter.removedIdentifiers == [TerminalNotifier.identifier(for: session.tabId)])
+    }
+}
+
+extension GlobalStateSuites {
+    @Suite(.recordingClipboard)
+    @MainActor
+    struct TerminalShellIntegrationTests {
+        // sqlite3's .print turns octal escapes into the bytes a shell's integration sends.
+        private func printEscaped(_ escaped: String, to core: TerminalSession) {
+            _ = core.writeText(text: ".print \"\(escaped)\"\r")
+        }
+
+        @Test("A program's clipboard write lands only while its tab has the keyboard, and a new tab starts in its folder")
+        func clipboardAndStartingFolder() async throws {
+            let clipboard = try #require(RecordingClipboard.current)
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("tp-shell-\(UUID().uuidString)")
+            defer { try? FileManager.default.removeItem(at: folder) }
+            let (core, wake) = try await TerminalSessionsTests.openClient(in: folder)
+            let session = TerminalTabSession(tabId: UUID(), kind: .shell, core: core, wake: wake)
+            defer { session.end() }
+            #expect(await session.startingDirectoryForNewTab() == nil)
+
+            printEscaped("\\033]52;c;bm8=\\007\\033]7;file://localhost\(folder.path)\\007", to: core)
+            try await waitUntil { core.workingDirectory().hasSuffix(folder.path) }
+            #expect(await session.startingDirectoryForNewTab() == folder.path)
+            #expect(clipboard.writes.isEmpty)
+
+            session.reportFocus(true)
+            printEscaped("\\033]52;p;cHJpbWFyeQ==\\007\\033]52;c;eWVz\\007", to: core)
+            try await waitUntil { !clipboard.writes.isEmpty }
+            #expect(clipboard.writes == ["yes"])
+
+            session.reportFocus(false)
+            session.handle(.clipboardWrite(text: "late", primary: false))
+            #expect(clipboard.writes == ["yes"])
+        }
+
+        @Test("The prompt commands need a shell that marks its prompts, and an ended program turns them off")
+        func promptCommandsFollowTheMarks() async throws {
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("tp-prompt-\(UUID().uuidString)")
+            defer { try? FileManager.default.removeItem(at: folder) }
+            let (core, wake) = try await TerminalSessionsTests.openClient(in: folder)
+            let session = TerminalTabSession(tabId: UUID(), kind: .shell, core: core, wake: wake)
+            defer { session.end() }
+            session.selectLastCommandOutput()
+            #expect(!session.hasPromptMarks)
+            #expect(core.selectionText() == nil)
+
+            let command = "\\033]133;A\\007$ \\033]133;B\\007ls\\r\\n\\033]133;C\\007one\\r\\ntwo\\r\\n\\033]133;D;0\\007"
+            printEscaped(command + "\\033]133;A\\007$ ", to: core)
+            try await waitUntil {
+                session.selectLastCommandOutput()
+                return core.selectionText() == "one\ntwo"
+            }
+            #expect(session.hasPromptMarks)
+
+            session.handle(.exited(exitCode: 0, exitSignal: nil))
+            #expect(core.hasPromptMarks())
+            #expect(!session.hasPromptMarks)
+        }
     }
 }

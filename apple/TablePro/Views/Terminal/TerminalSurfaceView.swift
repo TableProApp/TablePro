@@ -159,7 +159,7 @@ final class TerminalSurfaceView: NSView {
     private func reportFocus(_ focused: Bool) {
         guard focusReported != focused else { return }
         focusReported = focused
-        _ = session.core.focus(gained: focused)
+        session.reportFocus(focused)
     }
 
     // The program hears focus once per change of the window's key state and this view's first responder together.

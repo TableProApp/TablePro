@@ -15,6 +15,18 @@ extension MainSplitViewController {
         terminalCoordinator?.clearSelectedTerminal()
     }
 
+    @objc func selectTerminalCommandOutput(_ sender: Any?) {
+        terminalCoordinator?.selectedTerminalSession?.selectLastCommandOutput()
+    }
+
+    @objc func jumpToPreviousTerminalPrompt(_ sender: Any?) {
+        terminalCoordinator?.selectedTerminalSession?.jumpToPrompt(by: -1)
+    }
+
+    @objc func jumpToNextTerminalPrompt(_ sender: Any?) {
+        terminalCoordinator?.selectedTerminalSession?.jumpToPrompt(by: 1)
+    }
+
     // Nil for an action that is not the terminal's. Open in <client> takes its title from the client the connection's
     // target allows, a title from the registry's closed set.
     func terminalMenuValidation(_ item: NSMenuItem) -> Bool? {
@@ -27,6 +39,10 @@ extension MainSplitViewController {
             return offer != nil
         case #selector(clearTerminal(_:)):
             return terminalCoordinator?.selectedTerminalSession?.isRunning == true
+        case #selector(selectTerminalCommandOutput(_:)),
+             #selector(jumpToPreviousTerminalPrompt(_:)),
+             #selector(jumpToNextTerminalPrompt(_:)):
+            return terminalCoordinator?.selectedTerminalSession?.hasPromptMarks == true
         default:
             return nil
         }

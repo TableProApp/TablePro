@@ -290,6 +290,17 @@ pub enum TerminalEvent {
         uri: String,
     },
     Bell,
+    // OSC 52 or OSC 1337 Copy, accepted while the view had focus (core ADR 0139). `primary` names the primary or
+    // selection target rather than the clipboard. Only the newest for each target waits in the queue.
+    ClipboardWrite {
+        text: String,
+        primary: bool,
+    },
+    // OSC 9 or OSC 777, within the terminal's rate limit. `title` is empty when the program sent none.
+    Notification {
+        title: String,
+        body: String,
+    },
     // Always the last event, and sent once.
     Exited {
         exit_code: Option<i32>,
@@ -500,9 +511,15 @@ impl TerminalSession {
         self.live.mouse(event, surface)
     }
 
-    // True when the program asked for focus reports and one was sent.
+    // True when the program asked for focus reports and one was sent. A clipboard write needs the focus.
     pub fn focus(&self, gained: bool) -> bool {
         self.live.focus(gained)
+    }
+
+    // Call once when the app puts ClipboardWrite on the system clipboard, `primary` too when it has a primary selection.
+    // Until then a program's write is refused as unsupported and raises no event.
+    pub fn accept_clipboard_writes(&self, primary: bool) {
+        self.live.accept_clipboard_writes(primary);
     }
 
     // `allow_unsafe` is the user's yes to terminal.paste_unsafe. terminal.paste_too_large and terminal.input_full
@@ -567,6 +584,17 @@ impl TerminalSession {
         self.live.select_all()
     }
 
+    // The running command's output so far, or at a prompt the output above it. False with no OSC 133 marks or on the
+    // alternate screen; false with nothing left selected when no command has run or the last one printed nothing.
+    pub fn select_last_output(&self) -> Result<bool, CoreError> {
+        self.live.select_last_output()
+    }
+
+    // The shell marks its prompts and the primary screen shows, so prompt jumps and select_last_output can act.
+    pub fn has_prompt_marks(&self) -> bool {
+        self.live.has_prompt_marks()
+    }
+
     pub fn clear_selection(&self) {
         self.live.clear_selection();
     }
@@ -614,6 +642,12 @@ impl TerminalSession {
 
     pub fn working_directory(&self) -> String {
         self.live.working_directory()
+    }
+
+    // The folder a new shell opened from this one may start in: an OSC 7 file URL on this machine naming a folder
+    // that exists now (core ADR 0139). None otherwise, and for a path that is not UTF-8.
+    pub fn local_working_directory(&self) -> Option<String> {
+        self.live.local_working_directory()
     }
 
     pub fn pid(&self) -> u32 {

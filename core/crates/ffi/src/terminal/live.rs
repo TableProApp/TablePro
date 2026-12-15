@@ -14,11 +14,12 @@ use tablepro_session::{ConnectRequest, RequestTarget, Session as DbSession};
 use tablepro_terminal::{
     CellPoint, CliClient, CliEngine, CliField, CliFlavour, CliGate, CliHost, CliMongo, CliMongoOption, CliOpen,
     CliOracle, CliOracleEncryption, CliOracleRole, CliPrepareError, CliRefusal, CliRoute, CliSource, CliTarget, CliTls,
-    CredentialError, CredentialRoot, Frame, Key, KeyAction, KeyEvent, KeyOptions, LaunchRefused, Mods, MouseAction,
-    MouseButton, MouseEvent, OptionAsAlt, Rgb, ScrollTarget, SearchDirection, SearchMatch, SearchState, Session,
-    SessionCommand, SessionConfig, SessionDir, SessionError, SessionEvent, SessionView, SurfaceSize, TermSize,
-    TextModel, TextRange, TextUnit, Theme, Win32Key, check_cli, cli_gate as gate_of, cli_route as route_of,
-    detect_flavour, offered_clients, prepare, refused_by_every_client, sweep_stale, target_from_request,
+    ClipboardTargets, CredentialError, CredentialRoot, Frame, Key, KeyAction, KeyEvent, KeyOptions, LaunchRefused,
+    Mods, MouseAction, MouseButton, MouseEvent, OptionAsAlt, Rgb, ScrollTarget, SearchDirection, SearchMatch,
+    SearchState, Session, SessionCommand, SessionConfig, SessionDir, SessionError, SessionEvent, SessionView,
+    SurfaceSize, TermSize, TextModel, TextRange, TextUnit, Theme, Win32Key, check_cli, cli_gate as gate_of,
+    cli_route as route_of, detect_flavour, offered_clients, prepare, refused_by_every_client, sweep_stale,
+    target_from_request,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -693,6 +694,13 @@ impl Live {
         self.session.focus(gained)
     }
 
+    pub(crate) fn accept_clipboard_writes(&self, primary: bool) {
+        self.session.accept_clipboard_writes(match primary {
+            true => ClipboardTargets::StandardAndPrimary,
+            false => ClipboardTargets::Standard,
+        });
+    }
+
     pub(crate) fn paste(&self, text: &str, allow_unsafe: bool) -> Result<(), CoreError> {
         self.session.paste(text, allow_unsafe).map_err(session_error)
     }
@@ -757,6 +765,14 @@ impl Live {
         self.session.select_all().map_err(session_error)
     }
 
+    pub(crate) fn select_last_output(&self) -> Result<bool, CoreError> {
+        self.session.select_last_output().map_err(session_error)
+    }
+
+    pub(crate) fn has_prompt_marks(&self) -> bool {
+        self.session.has_prompt_marks()
+    }
+
     pub(crate) fn clear_selection(&self) {
         self.session.clear_selection();
     }
@@ -818,6 +834,11 @@ impl Live {
 
     pub(crate) fn working_directory(&self) -> String {
         self.session.working_directory()
+    }
+
+    pub(crate) fn local_working_directory(&self) -> Option<String> {
+        let folder = self.session.local_working_directory()?;
+        folder.to_str().map(str::to_owned)
     }
 
     pub(crate) fn pid(&self) -> u32 {
@@ -1137,6 +1158,8 @@ impl From<SessionEvent> for TerminalEvent {
             SessionEvent::TitleChanged { title } => Self::TitleChanged { title },
             SessionEvent::WorkingDirectory { uri } => Self::WorkingDirectory { uri },
             SessionEvent::Bell => Self::Bell,
+            SessionEvent::ClipboardWrite { text, primary } => Self::ClipboardWrite { text, primary },
+            SessionEvent::Notification { title, body } => Self::Notification { title, body },
             SessionEvent::Exited { code, signal } => Self::Exited {
                 exit_code: code,
                 exit_signal: signal,

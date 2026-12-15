@@ -152,6 +152,9 @@ enum ShortcutAction: String, Codable, CaseIterable, Identifiable {
     // Terminal, listed only while the Terminal module is on
     case newTerminalTab
     case clearTerminal
+    case selectTerminalCommandOutput
+    case previousTerminalPrompt
+    case nextTerminalPrompt
 
     var id: String { rawValue }
 

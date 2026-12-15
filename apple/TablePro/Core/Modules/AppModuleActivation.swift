@@ -39,6 +39,7 @@ enum AppModuleActivation {
             CompareSyncRunRegistry.shared.endAll()
         case .terminal:
             TerminalSessions.shared.endAll(closingTabs: true)
+            TerminalNotifier.shared.tearDown()
         }
     }
 }

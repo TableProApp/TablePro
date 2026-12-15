@@ -1,5 +1,5 @@
 use super::{Session, SessionError};
-use crate::vt::{Effect, KeyEvent, KeyOptions, MouseEvent, SurfaceSize};
+use crate::vt::{ClipboardTargets, Effect, KeyEvent, KeyOptions, MouseEvent, SurfaceSize};
 
 // The most a single paste sends; a larger one is refused rather than queued.
 pub const PASTE_LIMIT: usize = 4 * 1024 * 1024;
@@ -38,10 +38,17 @@ impl Session {
         if self.is_closed() {
             return false;
         }
-        let bytes = self
-            .inner()
-            .locked(false, |screen| screen.terminal.encode_focus(gained));
+        let bytes = self.inner().locked(false, |screen| {
+            screen.terminal.set_focused(gained);
+            screen.terminal.encode_focus(gained)
+        });
         self.inner().send(bytes)
+    }
+
+    // An app that puts a program's clipboard writes on a clipboard says which; until then each is refused as unsupported.
+    pub fn accept_clipboard_writes(&self, targets: ClipboardTargets) {
+        self.inner()
+            .locked(false, |screen| screen.terminal.set_clipboard_targets(targets));
     }
 
     // The terminal decides what is unsafe for its current modes; `allow_unsafe` is the user's confirmation.

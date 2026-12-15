@@ -101,6 +101,29 @@ struct TerminalKeyRoutingTests {
         #expect(TerminalKeyRouting.enabledMenuItem(for: next, in: menu) === item)
     }
 
+    @Test("The prompt jumps' arrow keys reach their menu items")
+    @MainActor
+    func arrowKeysMatchTheirItems() throws {
+        let menu = NSMenu()
+        for (action, selector) in [
+            (ShortcutAction.previousTerminalPrompt, #selector(NSText.copy(_:))),
+            (ShortcutAction.nextTerminalPrompt, #selector(NSText.copy(_:))),
+        ] {
+            let item = MenuItemFactory.item(action, action: selector, keyboard: KeyboardSettings())
+            item.target = ValidatingTarget.shared
+            menu.addItem(item)
+        }
+        for (index, key, character) in [(0, kVK_UpArrow, NSUpArrowFunctionKey), (1, kVK_DownArrow, NSDownArrowFunctionKey)] {
+            let characters = String(Character(try #require(UnicodeScalar(character))))
+            let event = try #require(NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [.command, .shift, .option, .numericPad, .function],
+                timestamp: 0, windowNumber: 0, context: nil,
+                characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: UInt16(key)
+            ))
+            #expect(TerminalKeyRouting.enabledMenuItem(for: event, in: menu) === menu.items[index])
+        }
+    }
+
     @Test("A disabled unshifted item neither shadows the shifted one nor stops the search")
     @MainActor
     func shiftedChordIsNotShadowed() throws {

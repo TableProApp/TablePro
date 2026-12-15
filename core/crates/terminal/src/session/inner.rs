@@ -164,6 +164,8 @@ impl Inner {
                 Effect::WorkingDirectory(uri) => events.push(SessionEvent::WorkingDirectory { uri }),
                 Effect::Bell => events.push(SessionEvent::Bell),
                 Effect::RenderHold(_) | Effect::Reset => events.push(SessionEvent::Redraw),
+                Effect::ClipboardWrite { text, primary } => events.push(SessionEvent::ClipboardWrite { text, primary }),
+                Effect::Notification { title, body } => events.push(SessionEvent::Notification { title, body }),
             }
         }
         if !events.is_empty() {

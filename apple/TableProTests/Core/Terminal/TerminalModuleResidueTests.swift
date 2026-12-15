@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 @testable import TablePro
 import Testing
+import UserNotifications
 
 // An off module leaves nothing behind (apple/AGENTS.md, Scope): no terminal command in the menu bar, no Keyboard row,
 // no registry entry and no subscription.
@@ -11,6 +12,9 @@ struct TerminalModuleResidueTests {
         #selector(MainSplitViewController.newTerminalTab(_:)),
         #selector(MainSplitViewController.openTerminalClient(_:)),
         #selector(MainSplitViewController.clearTerminal(_:)),
+        #selector(MainSplitViewController.selectTerminalCommandOutput(_:)),
+        #selector(MainSplitViewController.jumpToPreviousTerminalPrompt(_:)),
+        #selector(MainSplitViewController.jumpToNextTerminalPrompt(_:)),
     ]
 
     private func terminalItems(in menu: NSMenu) -> [NSMenuItem] {
@@ -26,11 +30,11 @@ struct TerminalModuleResidueTests {
         #expect(terminalItems(in: bar).isEmpty)
     }
 
-    @Test("On: New Terminal Tab, Clear to Start and Open in a client exist, and turning the module off removes them")
+    @Test("On: New Terminal Tab, Clear to Start, Open in a client and the prompt commands exist, and off removes them")
     func togglesWithModule() {
         let built = MainMenuBuilder.build(keyboard: KeyboardSettings(), modules: [.terminal])
         let items = terminalItems(in: built.bar)
-        #expect(items.count == 3)
+        #expect(items.count == 6)
         let newTab = items.first { $0.action == #selector(MainSplitViewController.newTerminalTab(_:)) }
         #expect(newTab?.keyEquivalent == "t")
         #expect(newTab?.keyEquivalentModifierMask == [.command, .control])
@@ -38,22 +42,60 @@ struct TerminalModuleResidueTests {
         #expect(clear?.title == String(localized: "Clear to Start"))
         #expect(clear?.keyEquivalent == "k")
         #expect(clear?.keyEquivalentModifierMask == [.command, .option])
+        let previous = items.first { $0.action == #selector(MainSplitViewController.jumpToPreviousTerminalPrompt(_:)) }
+        #expect(previous?.keyEquivalent == String(Character(UnicodeScalar(NSUpArrowFunctionKey)!)))
+        #expect(previous?.keyEquivalentModifierMask == [.command, .shift, .option])
+        let output = items.first { $0.action == #selector(MainSplitViewController.selectTerminalCommandOutput(_:)) }
+        #expect(output?.keyEquivalent == "")
 
         MainMenuBuilder.applyModules([], keyboard: KeyboardSettings(), to: built.bar, windowsMenu: built.windowsMenu)
         #expect(terminalItems(in: built.bar).isEmpty)
+        let navigate = built.bar.items.first { $0.submenu?.title == NavigateMenuBuilder.title }?.submenu
+        #expect(navigate?.items.last?.isSeparatorItem == false)
 
         MainMenuBuilder.applyModules([.terminal], keyboard: KeyboardSettings(), to: built.bar, windowsMenu: built.windowsMenu)
-        #expect(terminalItems(in: built.bar).count == 3)
+        #expect(terminalItems(in: built.bar).count == 6)
+        MainMenuBuilder.applyModules([.terminal], keyboard: KeyboardSettings(), to: built.bar, windowsMenu: built.windowsMenu)
+        #expect(terminalItems(in: built.bar).count == 6)
     }
 
     @Test("Off: Settings > Keyboard lists no terminal row")
     func offListsNoKeyboardRow() {
         let off = ShortcutCategory.allCases.flatMap { ShortcutAction.settingsRows(in: $0, enabledModules: []) }
         let on = ShortcutCategory.allCases.flatMap { ShortcutAction.settingsRows(in: $0, enabledModules: [.terminal]) }
-        #expect(!off.contains(.newTerminalTab))
-        #expect(!off.contains(.clearTerminal))
-        #expect(on.contains(.newTerminalTab))
-        #expect(on.contains(.clearTerminal))
+        let terminal: [ShortcutAction] = [
+            .newTerminalTab, .clearTerminal, .selectTerminalCommandOutput, .previousTerminalPrompt, .nextTerminalPrompt,
+        ]
+        for action in terminal {
+            #expect(!off.contains(action))
+            #expect(on.contains(action))
+        }
+    }
+
+    @Test("Turning the module off withdraws terminal notifications and unregisters their category and handler")
+    func tearDownLeavesNoNotificationResidue() async {
+        let presenter = RecordingNotificationPresenter()
+        let categories = NotificationCategoryRegistry(presenter: presenter)
+        let router = NotificationRouter()
+        let tab = UUID()
+        let notifier = TerminalNotifier(
+            presenter: presenter,
+            authorization: NotificationAuthorization(presenter: presenter),
+            categories: categories,
+            router: router,
+            settings: { NotificationSettings(isEnabled: true) },
+            placement: { _ in TerminalNotifier.Placement(windowIsKey: false, bringForward: {}) }
+        )
+        #expect(!notifier.isRegistered)
+
+        await notifier.notify(tabId: tab, tabTitle: "zsh", title: "", body: "done")?.value
+        #expect(router.hasHandler(forCategory: TerminalNotifier.categoryId))
+
+        notifier.tearDown()
+        #expect(!notifier.isRegistered)
+        #expect(!router.hasHandler(forCategory: TerminalNotifier.categoryId))
+        #expect(!categories.allCategories.contains { $0.identifier == TerminalNotifier.categoryId })
+        #expect(presenter.removedIdentifiers == [TerminalNotifier.identifier(for: tab)])
     }
 
     @Test("Turning the module off ends every session and stops following connections")
