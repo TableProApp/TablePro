@@ -2729,6 +2729,7 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
 
         menu.Items.Add(ObjectMenuItem("ObjectMenuCopyName", Symbol.Copy, () => CopyText(entry.Name)));
         AddChangeItems(menu, entry);
+        AddMaintenanceItems(menu, entry);
         ShowMenu(menu, row, args);
     }
 

@@ -3788,6 +3788,11 @@ msgid "“{value}” is not a {option} this database takes."
 msgstr "“{value}” không phải {option} mà cơ sở dữ liệu này chấp nhận."
 
 #: crates/app/src/ui/error_text/ddl.rs
+#, rust-format
+msgid "This operation takes no {key} of “{value}”."
+msgstr "Thao tác này không nhận {key} là “{value}”."
+
+#: crates/app/src/ui/error_text/ddl.rs
 msgctxt "database option"
 msgid "name"
 msgstr "tên"

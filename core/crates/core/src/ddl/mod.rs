@@ -38,6 +38,7 @@ mod generated_column;
 mod identity_seed;
 mod identity_style;
 mod inbound_foreign_key;
+mod maintenance;
 mod order_renames;
 mod outbound_foreign_key;
 mod pending_structure;
@@ -103,6 +104,10 @@ pub use generated_column::{GeneratedColumn, GeneratedStorage};
 pub use identity_seed::IdentitySeed;
 pub use identity_style::IdentityStyle;
 pub use inbound_foreign_key::InboundForeignKey;
+pub use maintenance::{
+    MaintenanceInfo, MaintenanceKind, MaintenanceOption, MaintenanceOptions, MaintenanceScope, MaintenanceTarget,
+    checked_options, plan_maintenance, target_table, toggle,
+};
 pub use order_renames::order_renames;
 pub use outbound_foreign_key::OutboundForeignKey;
 pub use pending_structure::{PendingStructure, SaveBlocker};
