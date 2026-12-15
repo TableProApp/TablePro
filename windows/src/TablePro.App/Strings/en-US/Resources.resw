@@ -11341,7 +11341,7 @@ New fingerprint: {2}</value>
     <value>The connection checks the server's certificate, and no trusted certificates were found to check it with.</value>
   </data>
   <data name="Error_cli_server_name_unsupported" xml:space="preserve">
-    <value>The client cannot check a server name other than the host it connects to.</value>
+    <value>The client cannot check the server name this connection's TLS settings ask for.</value>
   </data>
   <data name="Error_cli_host_list_unsupported" xml:space="preserve">
     <value>The client would read the comma in the host as a list of hosts.</value>

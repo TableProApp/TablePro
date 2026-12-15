@@ -295328,6 +295328,9 @@
         }
       }
     },
+    "Verify Identity checks the server's name, and this client cannot check it when it dials a local address or socket, as it does here." : {
+
+    },
     "Verify Identity checks the server's name, and this client checks only the address it dials, which here is a local one." : {
 
     },

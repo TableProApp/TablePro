@@ -26,7 +26,7 @@ The driver keeps the server's name for TLS through that port (`DriverConnectionC
 ## Decision
 
 - **A target names the relay beside the server.** `CliTarget.relay_port` is the relay's port on 127.0.0.1. `host` and `port` stay the server's: TLS and a client's password lookup use them, and the client dials the relay.
-- **The route needs a relay.** `cli_route(route, relayed)` accepts Direct only without a relay, SSH, SOCKS, Cloud SQL, Cloudflare and a tunnel command only with one, and a remote file never. `cli::prepare` passes whether the target has a relay. A target from a core session's request has none, so `open_cli_terminal` still refuses an SSH route.
+- **The route needs a relay.** `cli_route(route, relayed)` accepts Direct only without a relay, SSH, SOCKS, Cloud SQL, Cloudflare and a tunnel command only with one, and a remote file never. `cli::prepare` passes whether the target has a relay. `check_cli`, and so every plan, refuses a SQLite target with a relay as a remote file, since sqlite3 opens a path on this machine. A target from a core session's request has none, so `open_cli_terminal` still refuses an SSH route.
 - **Each client keeps what the driver checks, or is refused.**
   - psql gets `--host=<name>`, `PGHOSTADDR=127.0.0.1` and `--port=<relay>` in every TLS mode, with its password line under `<name>:<relay>`, as the driver's connection string names them. Verify Full checks the server's name.
   - psql gets `PGGSSENCMODE=disable` in Verify CA and Verify Full, direct or relayed. libpq takes GSS encryption over TLS whatever `sslmode` says, which would check no certificate; the driver turns it off too. GSS sign-in inside TLS still works.
@@ -37,6 +37,7 @@ The driver keeps the server's name for TLS through that port (`DriverConnectionC
 - **On macOS.**
   - The registry reads the relay from the session's effective connection: the port the driver dialled, and `preTunnelHost` and `preTunnelPort` for the server. A saved row never names a relay, since `buildEffectiveConnection` clears both fields.
   - A remote SQLite session maps to the remote file route.
+  - A PostgreSQL connection with Kerberos sign-in and GSS Encryption at Required gets no client. The target carries no GSS setting, and psql's plan turns GSS encryption off in a verifying mode.
   - A relayed launch needs a live session with no redial under way, on the port it began with, or it fails as not connected: a redial rebuilds the relay on another port.
   - Before the core opens a relayed client, the tunnel's manager must still list that port. A relay that dies while the connect still runs starts no recovery, so the session alone does not show it.
   - No launch opens while a disconnect of its connection runs, which ends the clients before it closes the tunnel.
@@ -60,7 +61,8 @@ The driver keeps the server's name for TLS through that port (`DriverConnectionC
 ## Consequences
 
 - While a tunnelled connection is open, any local account's process can reach the server through its 127.0.0.1 port and must still log in. A server that admits the relay's far end with no login, such as Redis with no password or a pg_hba `trust` line for the bastion, is open to them, as it is today for the driver. A terminal adds no listener and no time to the relay's life.
-- A planned close or rebuild hangs its relayed clients up before the tunnel goes, and does not wait for them to exit. psql, mysql, mariadb and redis-cli end on the hangup. A client that ignores it is killed after the terminal's grace, and could redial the old port until then. That window is part of the contract.
+- A planned close or rebuild hangs its relayed clients up before the tunnel goes, and does not wait for them to exit. The hangup goes out on the terminal's own thread, so the tunnel can close a moment before it lands. psql, mysql, mariadb and redis-cli end on the hangup. A client that ignores it is killed after the terminal's grace, and could redial the old port until then. Both windows are part of the contract.
+- A tunnel command's death is seen once its output closes. A helper it started that keeps that output open delays it, and until then the manager still lists the relay, a launch is admitted to it and its clients run. The driver has the same delay today.
 - A relay that dies leaves a window, a few milliseconds on the main actor, between its port closing and its clients ending. A client that sends a command then gets a refused connection, or redials a port another program bound in that window. That window is the contract; closing it would need the relay to outlive its tunnel.
 - A relay that closes while the core opens a client cancels that open's token, which the core checks right before the spawn, as 0133 has it. One that closes after that check leaves the started client one dial to the old port before the app closes it. That window is part of the same contract.
 - A database switch that reconnects a tunnelled session ends its relayed clients.

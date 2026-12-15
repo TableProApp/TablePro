@@ -20,7 +20,7 @@ extension MainContentCoordinator {
     func terminalClientOffer(database: String? = nil) -> TerminalCLIRegistry.Client? {
         guard isTerminalAvailable,
               let session = services.databaseManager.session(for: connectionId), session.reportedStatus.isConnected,
-              let entry = TerminalCLIRegistry.entry(for: session.connection, serverVersion: session.driver?.serverVersion)
+              let entry = TerminalCLIRegistry.entry(for: session)
         else { return nil }
         let target = TerminalCLIRegistry.target(for: session, engine: entry.engine, database: database ?? newTabDatabaseName)
         return entry.clients.first { client in

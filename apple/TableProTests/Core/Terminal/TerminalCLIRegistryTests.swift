@@ -230,6 +230,29 @@ struct TerminalCLIRegistryTests {
         #expect(TerminalCLIRegistry.entry(for: connection, serverVersion: nil) == nil)
     }
 
+    @Test("A Kerberos sign-in that requires GSS encryption gets no client, since psql's plan cannot keep that")
+    func kerberosRequiringGSSEncryption() {
+        var connection = TestFixtures.makeConnection(type: .postgresql)
+        connection.additionalFields["awsAuth"] = KerberosAuthFields.method
+        for mode in KerberosAuthFields.gssEncryptionModes {
+            connection.additionalFields[KerberosAuthFields.gssEncryptionFieldId] = mode
+            #expect((TerminalCLIRegistry.entry(for: connection, serverVersion: nil) == nil) == (mode == "require"), "\(mode)")
+        }
+        connection.additionalFields["awsAuth"] = nil
+        #expect(TerminalCLIRegistry.entry(for: connection, serverVersion: nil) != nil)
+
+        // A saved environment reference counts as what the connect resolved it to.
+        var saved = TestFixtures.makeConnection(type: .postgresql)
+        saved.additionalFields["awsAuth"] = KerberosAuthFields.method
+        saved.additionalFields[KerberosAuthFields.gssEncryptionFieldId] = "${GSS_MODE}"
+        var resolved = saved
+        resolved.additionalFields[KerberosAuthFields.gssEncryptionFieldId] = "require"
+        var connected = session(saved)
+        #expect(TerminalCLIRegistry.entry(for: connected) != nil)
+        connected.effectiveConnection = resolved
+        #expect(TerminalCLIRegistry.entry(for: connected) == nil)
+    }
+
     @Test("A verifying mode with no CA file of its own reads the system's roots")
     func systemRoots() {
         var connection = TestFixtures.makeConnection(type: .redis)

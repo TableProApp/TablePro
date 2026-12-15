@@ -481,7 +481,7 @@ struct TerminalCLILauncherTests {
         #expect(directError is Opened)
     }
 
-    @Test("A relay its tunnel manager no longer lists opens no client: it died while the connect still ran")
+    @Test("A relay its tunnel manager no longer lists opens no client, before the Keychain or once it is read")
     func unlistedRelayIsNotConnected() async {
         for listed in [nil, 61_001] {
             let calls = Calls()
@@ -491,9 +491,23 @@ struct TerminalCLILauncherTests {
                 Issue.record("expected not connected for \(String(describing: listed)), got \(String(describing: error))")
                 continue
             }
-            #expect(calls.log.last == "relay")
-            #expect(calls.request == nil)
+            #expect(calls.log == ["route", "relay"])
         }
+
+        let late = Calls()
+        var lost = dependencies(late)
+        lost.listedRelayPort = { _ in
+            late.log.append("relay")
+            return late.log.contains("secret") ? nil : 61_000
+        }
+        let error = await launch(lost, tunnelled(.postgresql))
+        guard case .notConnected = error as? TerminalLaunchFailure else {
+            Issue.record("expected not connected once the relay went, got \(String(describing: error))")
+            return
+        }
+        #expect(late.log.last == "relay")
+        #expect(!late.log.contains("open"))
+
         let direct = Calls()
         _ = await launch(dependencies(direct, listed: nil), session(.postgresql))
         #expect(!direct.log.contains("relay"))
@@ -507,7 +521,9 @@ struct TerminalCLILauncherTests {
         var dependencies = dependencies(calls)
         dependencies.listedRelayPort = { _ in
             calls.log.append("relay")
-            calls.level = .readOnly
+            if calls.log.contains("secret") {
+                calls.level = .readOnly
+            }
             return 61_000
         }
         let error = await launch(dependencies, tunnelled(.postgresql))
