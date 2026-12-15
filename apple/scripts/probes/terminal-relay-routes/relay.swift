@@ -102,8 +102,19 @@ Thread.detachNewThread {
             close(server)
             continue
         }
-        Thread.detachNewThread { pump(from: client, to: server) }
-        Thread.detachNewThread { pump(from: server, to: client) }
+        // Both sockets close once both directions end, so a long run of clients keeps no descriptor.
+        let pumps = DispatchGroup()
+        for (source, sink) in [(client, server), (server, client)] {
+            pumps.enter()
+            Thread.detachNewThread {
+                pump(from: source, to: sink)
+                pumps.leave()
+            }
+        }
+        pumps.notify(queue: .global()) {
+            close(client)
+            close(server)
+        }
     }
 }
 

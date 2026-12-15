@@ -125,7 +125,7 @@ fn refusal_text(refusal: &CliRefusal, client: &str) -> String {
             &[("mode", &mode_name(*mode))],
         ),
         CliRefusal::ServerNameUnsupported { .. } => crate::i18n::gettext_f(
-            "{client} cannot check a server name other than the host it connects to.",
+            "{client} cannot check the server name this connection's TLS settings ask for.",
             &[("client", client)],
         ),
         CliRefusal::HostListUnsupported { .. } => crate::i18n::gettext_f(
