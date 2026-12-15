@@ -1,3 +1,4 @@
+use crate::admin::ActivityDialect;
 use crate::column::{ColumnInfo, ColumnType, SqlExpression};
 use crate::ddl::DdlDialect;
 use crate::dump::DumpDialect;
@@ -100,6 +101,12 @@ pub trait SqlDialect: Send + Sync + std::fmt::Debug {
     /// How the engine writes a SQL dump and runs one back, or `None`
     /// where the app has no dump for it.
     fn dump(&self) -> Option<&dyn DumpDialect> {
+        None
+    }
+
+    /// How the engine lists its sessions and ends one, or `None` where it
+    /// keeps no list the app shows.
+    fn activity(&self) -> Option<&dyn ActivityDialect> {
         None
     }
 
