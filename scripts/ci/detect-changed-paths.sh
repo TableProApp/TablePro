@@ -3,8 +3,8 @@ set -euo pipefail
 
 # Prints "true" when a suite has to run for the changes from <base> to <head>, "false" when it can skip.
 # Usage: detect-changed-paths.sh [--base <sha>] [--head <rev>] <suite>
-# Suites: macos, plugins, ios, oracle, hana, release, shipped, swiftlint, linux, linux-docs, linux-deps, packages, core,
-# windows.
+# Suites: macos, plugins, ios, oracle, hana, release, shipped, swiftlint, linux, linux-docs, linux-deps, packages,
+# zig-packages, core, windows.
 # No suite reads apple/CHANGELOG.md or apple/changelog.d/, so a release PR runs Lint only and its tag takes
 # the tests of an earlier commit on the line (apple/scripts/release/version.py, untested_errors).
 
@@ -148,6 +148,16 @@ case "$SUITE" in
             'scripts/ci/detect-changed-paths\.sh$' '\.github/workflows/(ci|linux-packages)\.yml$'
             '\.github/actions/linux-package-disk/' 'core/crates/ghostty-vt-sys/ghostty-vt\.lock$')
         SKIP="linux/.*\\.md\$|$FUZZ" ;;
+    zig-packages)
+        # The zig0.17 packages and what decides whether and how the .deb and .rpm build the terminal: the packaging
+        # folders whole, the app's features and the Meson option, and the manifests and build inputs of the terminal's
+        # crates. Anything else, such as their sources, the workspace's manifest and Cargo.lock, waits for Sunday's
+        # nightly.
+        PATTERNS=('linux/build-aux/(zig|packaging|debian|rpm)/' '\.github/actions/linux-package-disk/'
+            'linux/crates/app/(meson\.build|Cargo\.toml)$' 'linux/meson\.options$' 'core/crates/terminal/Cargo\.toml$'
+            'core/crates/ghostty-vt-sys/(Cargo\.toml|ghostty-vt\.lock|build\.rs)$'
+            'scripts/ci/detect-changed-paths\.sh$' '\.github/workflows/(ci|linux-zig-packages|linux-packages)\.yml$')
+        SKIP='linux/.*\.md$' ;;
     core)
         # core.yml: the core on Windows and macOS, and its Swift bindings, which take the deployment target from
         # apple/project.yml. A change to linux/ alone runs none of it.
@@ -169,7 +179,7 @@ case "$SUITE" in
             '\.github/actions/setup-ghostty-vt/' 'scripts/ghostty-vt/(fetch\.(sh|ps1)|build-prefix\.sh)$')
         SKIP='(windows|core)/.*\.md$' ;;
     *)
-        echo "detect-changed-paths.sh: expected macos, plugins, ios, oracle, hana, release, shipped, swiftlint, linux, linux-docs, linux-deps, packages, core or windows, got '$SUITE'" >&2
+        echo "detect-changed-paths.sh: expected macos, plugins, ios, oracle, hana, release, shipped, swiftlint, linux, linux-docs, linux-deps, packages, zig-packages, core or windows, got '$SUITE'" >&2
         exit 2 ;;
 esac
 

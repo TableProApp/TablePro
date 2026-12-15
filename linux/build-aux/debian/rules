@@ -13,6 +13,19 @@ export PATH := /usr/lib/rust-1.97/bin:$(PATH)
 # component tarball, which dpkg-source unpacks into vendor/.
 export CARGO_NET_OFFLINE = true
 
+# The terminal links libghostty-vt, which builds only with Zig 0.17: the
+# pkg.tablepro.terminal profile takes it from the zig0.17 helper package and
+# libghostty-vt's tarballs from vendor/ghostty-vt (core ADR 0132, Linux ADR
+# 0056). Launchpad sets no profile, so the PPA leaves the terminal out until
+# it carries zig0.17.
+ifneq (,$(filter pkg.tablepro.terminal,$(DEB_BUILD_PROFILES)))
+terminal := true
+export ZIG := /usr/bin/zig0.17
+export GHOSTTY_VT_SOURCES := $(CURDIR)/vendor/ghostty-vt
+else
+terminal := false
+endif
+
 # Cargo starts one rustc or DuckDB g++ per CPU unless told otherwise, and
 # the largest optimized crates and DuckDB translation units take up to 3 GB
 # each, so the jobs follow the memory as well as DEB_BUILD_OPTIONS: one per
@@ -72,7 +85,7 @@ override_dh_clean:
 override_dh_auto_configure:
 	mkdir -p .cargo
 	cp vendor/cargo-config.toml .cargo/config.toml
-	dh_auto_configure -- -Dprofile=default -Dkerberos=true -Dterminal=false -Dposthog_key=$(shell cat vendor/posthog-key 2>/dev/null)
+	dh_auto_configure -- -Dprofile=default -Dkerberos=true -Dterminal=$(terminal) -Dposthog_key=$(shell cat vendor/posthog-key 2>/dev/null)
 
 # The gtk suite opens windows on a display and owns D-Bus names.
 override_dh_auto_test:

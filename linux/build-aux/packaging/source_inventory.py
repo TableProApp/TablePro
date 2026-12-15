@@ -136,13 +136,11 @@ def load_source(path):
     return crates, data.get("files", [])
 
 
-def load_bundles(root):
+def read_bundles(root, workspace):
     bundles = {}
     for manifest_path in sorted(Path(root).glob("*/manifest.json")):
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        # A workspace crate's bundle builds from a tarball the package's sources do not hold, so only the notice the
-        # app shows names it: ghostty-vt-sys, which the deb and rpm do not build yet (core ADR 0132).
-        if manifest.get("workspace"):
+        if bool(manifest.get("workspace")) != workspace:
             continue
         components = []
         for component in manifest["components"]:
@@ -151,6 +149,26 @@ def load_bundles(root):
             components.append(component)
         bundles[(manifest["crate"], manifest["version"])] = {**manifest, "components": components}
     return bundles
+
+
+def load_bundles(root):
+    return read_bundles(root, workspace=False)
+
+
+# A workspace crate is TablePro's own and has no vendor/ directory of its own: its bundle names the tarballs it builds
+# from, which make-sources.sh puts in the vendor tarball. ghostty-vt-sys's are libghostty-vt's (core ADR 0132).
+def load_workspace_bundles(root):
+    return read_bundles(root, workspace=True)
+
+
+def bundle_unit(files, bundle):
+    described = [component for component in bundle["components"] if "text" in component]
+    return {
+        "files": [files],
+        "expression": " AND ".join(f"({component['license']})" for component in described),
+        "texts": [component["text"] for component in described],
+        "copyright": [holder for component in described for holder in component.get("copyright", [])],
+    }
 
 
 def check_described(described, locked, what):
@@ -222,15 +240,7 @@ def nested_units(package, files, entry, bundle):
         unread += unread_members(directory, files, paragraph["files"], paragraph.get("texts", []))
     if bundle and "files" in bundle:
         unread += unread_members(directory, files, [bundle["files"]], [])
-        described = [component for component in bundle["components"] if "text" in component]
-        units.append(
-            {
-                "files": [f"{prefix}/{bundle['files']}"],
-                "expression": " AND ".join(f"({component['license']})" for component in described),
-                "texts": [component["text"] for component in described],
-                "copyright": [holder for component in described for holder in component.get("copyright", [])],
-            }
-        )
+        units.append(bundle_unit(f"{prefix}/{bundle['files']}", bundle))
         claimed.append(bundle["files"])
     for pattern in claimed:
         if not matching(files, pattern):
@@ -271,7 +281,8 @@ def dist_units(entries, source_root):
 
 # The units in the order DEP-5 needs, where the last paragraph matching a
 # file wins: the dist tarball's own exceptions, one per vendored crate, then
-# the code inside crates that the crate's own paragraph does not cover.
+# the code inside crates that the crate's own paragraph does not cover, and
+# the tarballs workspace crates build from.
 def inventory(metadata, clarified, fetched, source_path, bundled_root, source_root):
     packages = sorted(
         (package for package in metadata["packages"] if package.get("source")),
@@ -296,4 +307,5 @@ def inventory(metadata, clarified, fetched, source_path, bundled_root, source_ro
             "these license files and archives inside vendored crates mark code that build-aux/about/source.json "
             f"does not describe; read where each comes from and describe it there: {', '.join(unclaimed)}"
         )
+    nested += [bundle_unit(bundle["files"], bundle) for _, bundle in sorted(load_workspace_bundles(bundled_root).items())]
     return dist_units(dist_entries, source_root), crates, nested
