@@ -581,7 +581,8 @@ public sealed partial class DataGridView : UserControl, IGridWindow
         // Not through Sort, which says the order out loud on every read.
         _sort = sort;
         RebindHeaders();
-        if (kind == SelectionKind.Rows)
+        // Everything, kept as such, would take in the rows that are new beside the one named.
+        if (kind == SelectionKind.Rows || (kind == SelectionKind.All && row is not null))
         {
             _selection.SelectRows(anchorRow, extend: false, anchorColumn);
             _selection.SelectRows(focusRow, extend: true, focusColumn);

@@ -54,6 +54,8 @@ public sealed partial class ProcessesTabView : UserControl, ITabContent, IProces
             PickRow();
         };
         QueryText.GotFocus += (_, _) => _target = TargetPart.Query;
+        NoticeBar.Closed += OnBarClosed;
+        FailureBar.Closed += OnBarClosed;
         DisplaySettings.Follow(ProcessesGrid);
         AddIntervals();
         Loaded += OnShown;
@@ -140,16 +142,17 @@ public sealed partial class ProcessesTabView : UserControl, ITabContent, IProces
 
     void IProcessesTabView.ShowReading()
     {
-        HideNotice();
         StatusText.Text = Strings.Get("ProcessesStatusReading");
         LoadingRing.IsActive = !_loaded;
     }
 
     void IProcessesTabView.ShowList(bool automatic)
     {
-        if (!automatic || _readFailed)
+        _readFailed = false;
+        Hide(FailureBar);
+        if (!automatic)
         {
-            HideNotice();
+            Hide(NoticeBar);
         }
 
         _loaded = true;
@@ -169,9 +172,9 @@ public sealed partial class ProcessesTabView : UserControl, ITabContent, IProces
         LoadingRing.IsActive = false;
         var message = Strings.Error(failure);
         // On the timer the same failure stays up as it is, or a screen reader would say it every few seconds.
-        if (!automatic || !_readFailed || !string.Equals(NoticeBar.Message, message, StringComparison.Ordinal))
+        if (!automatic || !_readFailed || !string.Equals(FailureBar.Message, message, StringComparison.Ordinal))
         {
-            ShowNotice(InfoBarSeverity.Error, Strings.Get("ProcessesReadFailed"), message);
+            Show(FailureBar, InfoBarSeverity.Error, Strings.Get("ProcessesReadFailed"), message);
             _readFailed = true;
         }
 
@@ -224,28 +227,37 @@ public sealed partial class ProcessesTabView : UserControl, ITabContent, IProces
         switch (outcome)
         {
             case ProcessOutcome.Done:
-                ShowNotice(
+                Show(
+                    NoticeBar,
                     InfoBarSeverity.Success,
                     Strings.Format(terminates ? "ProcessesTerminateDone" : "ProcessesCancelDone", process.Id),
                     string.Empty);
                 break;
             case ProcessOutcome.Changed:
-                ShowNotice(
+                Show(
+                    NoticeBar,
                     InfoBarSeverity.Warning,
                     failed,
                     Strings.Get(terminates ? "ProcessesTerminateChanged" : "ProcessesCancelChanged"));
                 break;
             case ProcessOutcome.Failed { Error: var error }:
-                ShowNotice(InfoBarSeverity.Error, failed, Strings.Error(error));
+                Show(NoticeBar, InfoBarSeverity.Error, failed, Strings.Error(error));
                 break;
             case ProcessOutcome.Unknown { Error: var error }:
-                ShowNotice(
+                Show(
+                    NoticeBar,
                     InfoBarSeverity.Warning,
                     Strings.Format("ProcessesUnknown", process.Id),
                     Strings.Sentences(Strings.Error(error), Strings.Get("ProcessesUnknownMessage")));
                 break;
         }
     }
+
+    void IProcessesTabView.ShowEnding(ServerProcessInfo process) => Show(
+        NoticeBar,
+        InfoBarSeverity.Informational,
+        Strings.Format("ProcessesEnding", process.Id),
+        Strings.Get("ProcessesEndingMessage"));
 
     private static TextBlock Line(string text) => new() { Text = text, TextWrapping = TextWrapping.Wrap };
 
@@ -354,27 +366,26 @@ public sealed partial class ProcessesTabView : UserControl, ITabContent, IProces
     // A minimized window asks the server nothing.
     private Task TickAsync() => XamlRoot is { IsHostVisible: true } ? _model.TickAsync() : Task.CompletedTask;
 
-    private void ShowNotice(InfoBarSeverity severity, string title, string message)
+    private static void Show(InfoBar bar, InfoBarSeverity severity, string title, string message)
     {
-        // Closed first, so a second notice in a row is announced as well.
-        HideNotice();
-        NoticeBar.Severity = severity;
-        NoticeBar.Title = title;
-        NoticeBar.Message = message;
-        NoticeBar.Visibility = Visibility.Visible;
-        NoticeBar.IsOpen = true;
+        // Closed first, so a second message in a row is announced as well.
+        Hide(bar);
+        bar.Severity = severity;
+        bar.Title = title;
+        bar.Message = message;
+        bar.Visibility = Visibility.Visible;
+        bar.IsOpen = true;
     }
 
     // A closed InfoBar keeps its margin, so it is collapsed as well.
-    private void HideNotice()
+    private static void Hide(InfoBar bar)
     {
-        _readFailed = false;
-        NoticeBar.IsOpen = false;
-        NoticeBar.Visibility = Visibility.Collapsed;
+        bar.IsOpen = false;
+        bar.Visibility = Visibility.Collapsed;
     }
 
-    private void OnNoticeClosed(InfoBar sender, InfoBarClosedEventArgs args) =>
-        NoticeBar.Visibility = NoticeBar.IsOpen ? Visibility.Visible : Visibility.Collapsed;
+    private static void OnBarClosed(InfoBar sender, InfoBarClosedEventArgs args) =>
+        sender.Visibility = sender.IsOpen ? Visibility.Visible : Visibility.Collapsed;
 
     private void OnGridContextRequested(UIElement sender, ContextRequestedEventArgs args)
     {

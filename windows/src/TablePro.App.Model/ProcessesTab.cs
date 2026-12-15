@@ -8,10 +8,10 @@ public interface IProcessesTabView
     // Not called for a read on the timer, which shows nothing until it lands.
     void ShowReading();
 
-    // Rows, Columns and Selected changed. Automatic leaves a message about an action in place.
+    // Rows, Columns and Selected changed. Automatic leaves what was said about an action in place.
     void ShowList(bool automatic);
 
-    // The rows shown stay.
+    // The rows shown stay, and so does what was said about an action.
     void ShowFailure(CoreError failure, bool automatic);
 
     void ShowStopped();
@@ -24,6 +24,9 @@ public interface IProcessesTabView
         CancellationToken cancellationToken);
 
     void ShowOutcome(ProcessAction action, ServerProcessInfo process, ProcessOutcome outcome);
+
+    // The server took the order to end the session, and no list without it has come back yet.
+    void ShowEnding(ServerProcessInfo process);
 }
 
 public interface IProcessPlan : IDisposable
@@ -265,8 +268,9 @@ public sealed class ProcessesTab : IWorkspaceTab
                 _view.ShowFailure(exception.Error, automatic);
             }
         }
-        catch (OperationCanceledException) when (!_work.IsClosed && stop.IsCancellationRequested)
+        catch (OperationCanceledException) when (!_work.IsClosed)
         {
+            // Stop, or another login that cancelled this very read on the server.
             _view.ShowStopped();
         }
         finally
@@ -307,6 +311,12 @@ public sealed class ProcessesTab : IWorkspaceTab
                 return;
             }
 
+            if (action == ProcessAction.Terminate && outcome is ProcessOutcome.Done)
+            {
+                await ShowEndAsync(process, stop.Token).ConfigureAwait(true);
+                return;
+            }
+
             _view.ShowOutcome(action, process, outcome);
             if (outcome is not ProcessOutcome.Failed)
             {
@@ -320,7 +330,7 @@ public sealed class ProcessesTab : IWorkspaceTab
                 _view.ShowFailure(exception.Error, automatic: true);
             }
         }
-        catch (OperationCanceledException) when (!_work.IsClosed && stop.IsCancellationRequested)
+        catch (OperationCanceledException) when (!_work.IsClosed)
         {
             _view.ShowStopped();
         }
@@ -357,8 +367,29 @@ public sealed class ProcessesTab : IWorkspaceTab
         }
     }
 
-    // A read already under way began before the action, so its list says nothing about it.
-    private async Task ReadAfterAsync(ProcessAction action, ServerProcessInfo process, CancellationToken cancellationToken)
+    // Said to be over only once a list comes back without it: a long transaction takes time to roll back.
+    private async Task ShowEndAsync(ServerProcessInfo process, CancellationToken cancellationToken)
+    {
+        var ended = false;
+        try
+        {
+            ended = await ReadAfterAsync(ProcessAction.Terminate, process, cancellationToken).ConfigureAwait(true);
+        }
+        finally
+        {
+            if (!_work.IsClosed && ended)
+            {
+                _view.ShowOutcome(ProcessAction.Terminate, process, new ProcessOutcome.Done());
+            }
+            else if (!_work.IsClosed)
+            {
+                _view.ShowEnding(process);
+            }
+        }
+    }
+
+    // Whether the last list is without the session; a read already under way began before the action and cannot say.
+    private async Task<bool> ReadAfterAsync(ProcessAction action, ServerProcessInfo process, CancellationToken cancellationToken)
     {
         while (_reading is { } earlier)
         {
@@ -372,9 +403,10 @@ public sealed class ProcessesTab : IWorkspaceTab
         for (var read = 1; ; read++)
         {
             Take(await _server.ListAsync(cancellationToken).ConfigureAwait(true), automatic: true);
-            if (action != ProcessAction.Terminate || read == EndingReads || IndexOf(Rows, process) < 0)
+            var gone = IndexOf(Rows, process) < 0;
+            if (action != ProcessAction.Terminate || read == EndingReads || gone)
             {
-                return;
+                return gone;
             }
 
             await Task.Delay(_endingPause, cancellationToken).ConfigureAwait(true);

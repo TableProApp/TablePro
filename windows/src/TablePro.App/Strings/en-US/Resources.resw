@@ -5046,6 +5046,13 @@ New fingerprint: {2}</value>
     <value>Terminated session {0}</value>
     <comment>{0} is the session's ID.</comment>
   </data>
+  <data name="ProcessesEnding" xml:space="preserve">
+    <value>The server is ending session {0}</value>
+    <comment>{0} is the session's ID.</comment>
+  </data>
+  <data name="ProcessesEndingMessage" xml:space="preserve">
+    <value>It leaves the list once its open transaction is rolled back.</value>
+  </data>
   <data name="ProcessesCancelFailed" xml:space="preserve">
     <value>Could not cancel the query of session {0}</value>
     <comment>{0} is the session's ID.</comment>

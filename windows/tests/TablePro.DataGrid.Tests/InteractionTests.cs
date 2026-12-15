@@ -195,6 +195,11 @@ public sealed class InteractionTests
         grid.SelectCell(3_999, 2, extend: true);
         grid.ReplaceData(new SyntheticData(3_999, 12), row: null);
         Assert.Equal(new CellRange(3_998, 1, 3_998, 2), grid.SelectionRange);
+
+        grid.ReplaceData(new SyntheticData(1, 12), row: 0);
+        Assert.True(grid.HandleKey(VirtualKey.A, control: true, shift: false));
+        grid.ReplaceData(new SyntheticData(2, 12), row: 0);
+        Assert.Equal(new CellRange(0, 0, 0, 11), grid.SelectionRange);
     });
 
     [Fact]

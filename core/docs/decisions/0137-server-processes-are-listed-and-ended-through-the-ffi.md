@@ -30,14 +30,14 @@ A plan runs once, on an editor session of its own in autocommit, because `KILL` 
 
 ## Rationale
 
-- Comparing identity on the connection that acts leaves a gap of one round trip. `KILL` takes no condition, so MySQL and SQL Server allow nothing smaller, and PostgreSQL goes the same way to keep one path and a statement a person can read.
+- Comparing identity on the connection that acts leaves a gap of a few round trips, milliseconds where the question before it can stay open for minutes. `KILL` takes no condition, so MySQL and SQL Server allow nothing smaller, and PostgreSQL goes the same way to keep one path and a statement a person can read.
 - A `false` reply counted as done would tell an administrator a session ended that the server never found.
 - Reading the list through the pool and acting through an editor session matches what each needs: the read is frequent and may be cancelled, the action must not share a transaction.
 
 ## Consequences
 
 - A PostgreSQL role with `pg_signal_backend` but not `pg_read_all_stats` sees other roles' sessions and cannot act on them here.
-- A read that crosses a second's edge can date a MySQL statement one second off. The cancel then answers `Changed`, and the next list is right.
+- A read that crosses a second's edge can date a MySQL statement one second off. The cancel then answers `Changed`, and the next list is right. Two runs of one text on one session that begin within the same second read as one.
 - An engine with no `ActivityDialect`, such as SQLite, answers `admin.unsupported`.
 - SQL Server offers Terminate alone: it has no statement that cancels another session's request.
 - Query text stops at 2,000 characters, cut by the server.

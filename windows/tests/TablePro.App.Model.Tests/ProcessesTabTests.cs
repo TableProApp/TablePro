@@ -135,14 +135,14 @@ public sealed class ProcessesTabTests
         await _tab.ActAsync(ProcessAction.Terminate, _tab.Selected!);
 
         Assert.Equal<string>(
-            ["ask Terminate 7 END 7", "outcome Terminate 7 Done", "list 30 7 8", "list 30 8"],
+            ["ask Terminate 7 END 7", "list 30 7 8", "list 30 8", "outcome Terminate 7 Done"],
             _view.Shown.Skip(2));
         Assert.True(Assert.Single(_server.Plans).Confirmed);
         Assert.Null(_tab.Selected);
     }
 
     [Fact]
-    public async Task ASessionSlowToEndIsNotReadForever()
+    public async Task ASessionSlowToEndIsNotSaidToBeOverNorReadForever()
     {
         await _tab.LoadAsync();
         _tab.Select(1);
@@ -150,6 +150,8 @@ public sealed class ProcessesTabTests
         await _tab.ActAsync(ProcessAction.Terminate, _tab.Selected!);
 
         Assert.Equal(5, _server.Reads);
+        Assert.Equal("ending 7", _view.Shown[^1]);
+        Assert.DoesNotContain("outcome Terminate 7 Done", _view.Shown);
         Assert.False(_tab.IsRunning);
     }
 
@@ -208,6 +210,47 @@ public sealed class ProcessesTabTests
 
         Assert.Equal(2, _server.Reads);
         Assert.Equal<string>(["list 30 7 8"], _view.Shown.Skip(2));
+    }
+
+    [Fact]
+    public async Task AnEndNoListConfirmsIsNotSaidToBeOver()
+    {
+        await _tab.LoadAsync();
+        _tab.Select(1);
+        _server.ReadFailure = Error("driver.connection_lost", "gone");
+
+        await _tab.ActAsync(ProcessAction.Terminate, _tab.Selected!);
+
+        Assert.Equal<string>(["ending 7", "failed driver.connection_lost automatic"], _view.Shown.Skip(3));
+    }
+
+    // Another login can cancel the read on the server, and the exception then comes with no token of this tab's fired.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AReadTheServerCancelledStopsAndThrowsNothing(bool automatic)
+    {
+        await _tab.LoadAsync();
+        _server.CancelsReads = true;
+
+        await (automatic ? _tab.TickAsync() : _tab.LoadAsync());
+
+        Assert.Equal("stopped", _view.Shown[^1]);
+        Assert.Equal(3, _tab.Rows.Count);
+        Assert.False(_tab.IsRunning);
+    }
+
+    [Fact]
+    public async Task AnActionTheServerCancelledBeforeItWasSentThrowsNothing()
+    {
+        await _tab.LoadAsync();
+        _tab.Select(1);
+        _server.CancelsRuns = true;
+
+        await _tab.ActAsync(ProcessAction.Cancel, _tab.Selected!);
+
+        Assert.Equal("stopped", _view.Shown[^1]);
+        Assert.True(_tab.CanAct(ProcessAction.Cancel));
     }
 
     // The window writes its session to disk on StateChanged.
@@ -328,6 +371,10 @@ public sealed class ProcessesTabTests
 
         public CoreError? ReadFailure { get; set; }
 
+        public bool CancelsReads { get; set; }
+
+        public bool CancelsRuns { get; set; }
+
         public CoreError? Refusal { get; set; }
 
         public SaveGate Gate { get; set; } = SaveGate.Confirm;
@@ -344,6 +391,11 @@ public sealed class ProcessesTabTests
             if (Reading is { } reading)
             {
                 await reading.PassAsync(cancellationToken);
+            }
+
+            if (CancelsReads)
+            {
+                throw new OperationCanceledException();
             }
 
             if (ReadFailure is { } failure)
@@ -393,6 +445,11 @@ public sealed class ProcessesTabTests
         {
             Runs++;
             Confirmed = confirmed;
+            if (server.CancelsRuns)
+            {
+                throw new OperationCanceledException();
+            }
+
             return server.Refusal is { } refusal
                 ? Task.FromException<ProcessOutcome>(new TableProException(refusal))
                 : Task.FromResult(server.Outcome);
@@ -438,5 +495,7 @@ public sealed class ProcessesTabTests
 
         public void ShowOutcome(ProcessAction action, ServerProcessInfo process, ProcessOutcome outcome) =>
             Shown.Add($"outcome {action} {process.Id} {outcome.GetType().Name}");
+
+        public void ShowEnding(ServerProcessInfo process) => Shown.Add($"ending {process.Id}");
     }
 }
