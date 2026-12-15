@@ -61,17 +61,21 @@ fn a_detached_queue_wakes_no_one() {
 }
 
 #[test]
-fn only_the_newest_clipboard_write_waits_in_the_queue() {
+fn only_the_newest_clipboard_write_for_each_target_waits_in_the_queue() {
     let (events, _) = counted();
-    let write = |text: &str| SessionEvent::ClipboardWrite {
+    let write = |text: &str, primary: bool| SessionEvent::ClipboardWrite {
         text: text.into(),
-        primary: false,
+        primary,
     };
 
-    events.push([write("first"), SessionEvent::Bell]);
-    events.push([write("second")]);
+    events.push([write("first", false), SessionEvent::Bell]);
+    events.push([write("second", false), write("second", true)]);
+    events.push([write("third", true)]);
 
-    assert_eq!(events.drain(), [SessionEvent::Bell, write("second")]);
-    events.push([write("third")]);
-    assert_eq!(events.drain(), [write("third")]);
+    assert_eq!(
+        events.drain(),
+        [SessionEvent::Bell, write("second", false), write("third", true)]
+    );
+    events.push([write("fourth", false)]);
+    assert_eq!(events.drain(), [write("fourth", false)]);
 }

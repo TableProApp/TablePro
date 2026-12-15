@@ -62,6 +62,32 @@ fn a_windows_file_url_puts_the_drive_first() {
     assert_eq!(on_mini("file:///Users/tp"), None);
 }
 
+#[cfg(windows)]
+#[test]
+fn a_share_is_refused_before_anything_asks_its_server() {
+    assert_eq!(on_mini("file:////server/share"), None);
+    assert_eq!(on_mini("file:///%5C%5Cserver%5Cshare"), None);
+    assert_eq!(on_mini("file:////?/UNC/server/share"), None);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_folder_this_account_may_not_enter_is_refused() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let folder = tempfile::tempdir().expect("a temporary folder");
+    let closed = folder.path().join("closed");
+    std::fs::create_dir(&closed).expect("a folder");
+    let url = file_url(&closed);
+    assert_eq!(local_directory(&url), Some(closed.clone()));
+
+    std::fs::set_permissions(&closed, PermissionsExt::from_mode(0o600)).expect("no search permission");
+    // Root enters any folder, as a container's test run does.
+    if !rustix::process::geteuid().is_root() {
+        assert_eq!(local_directory(&url), None);
+    }
+}
+
 #[test]
 fn only_a_folder_that_exists_is_handed_back() {
     let folder = tempfile::tempdir().expect("a temporary folder");

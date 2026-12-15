@@ -156,6 +156,9 @@ final class TerminalTabSession {
     func reportFocus(_ focused: Bool) {
         hasKeyboardFocus = focused
         _ = core.focus(gained: focused)
+        if focused {
+            notifier.withdraw(tabId: tabId)
+        }
     }
 
     func close() {
@@ -214,8 +217,10 @@ final class TerminalTabSession {
     }
 
     // Where a new shell opened from this tab starts: nil unless the program reported a folder on this Mac that exists.
-    var startingDirectoryForNewTab: String? {
-        core.localWorkingDirectory()
+    // Off the main actor, since the folder may be on a network volume that stopped answering.
+    func startingDirectoryForNewTab() async -> String? {
+        let core = core
+        return await Task.detached { core.localWorkingDirectory() }.value
     }
 
     // The shell marks its prompts (OSC 133) and its primary screen shows.

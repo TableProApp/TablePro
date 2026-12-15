@@ -294,7 +294,7 @@ struct TerminalSessionsTests {
         #expect(!session.relayed)
     }
 
-    @Test("A program's notification reaches the notifier with the tab's title")
+    @Test("A program's notification carries the tab's title, and leaves Notification Center once the tab has the keyboard")
     func notificationCarriesTheTabTitle() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("tp-notify-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -322,6 +322,11 @@ struct TerminalSessionsTests {
         try await waitUntil { !presenter.posted.isEmpty }
         #expect(presenter.posted.first?.content.title == session.title)
         #expect(presenter.posted.first?.content.body == "done")
+
+        session.reportFocus(false)
+        #expect(presenter.removedIdentifiers.isEmpty)
+        session.reportFocus(true)
+        #expect(presenter.removedIdentifiers == [TerminalNotifier.identifier(for: session.tabId)])
     }
 }
 
@@ -342,10 +347,11 @@ extension GlobalStateSuites {
             let (core, wake) = try await TerminalSessionsTests.openClient(in: folder)
             let session = TerminalTabSession(tabId: UUID(), kind: .shell, core: core, wake: wake)
             defer { session.end() }
-            #expect(session.startingDirectoryForNewTab == nil)
+            #expect(await session.startingDirectoryForNewTab() == nil)
 
             printEscaped("\\033]52;c;bm8=\\007\\033]7;file://localhost\(folder.path)\\007", to: core)
-            try await waitUntil { session.startingDirectoryForNewTab == folder.path }
+            try await waitUntil { core.workingDirectory().hasSuffix(folder.path) }
+            #expect(await session.startingDirectoryForNewTab() == folder.path)
             #expect(clipboard.writes.isEmpty)
 
             session.reportFocus(true)

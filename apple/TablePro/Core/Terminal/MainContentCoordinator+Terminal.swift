@@ -50,11 +50,12 @@ extension MainContentCoordinator {
     func openTerminalShell() {
         guard isTerminalAvailable else { return }
         // Opened from a terminal tab, the new shell starts where that one's program last reported it was.
-        let directory = selectedTerminalSession?.startingDirectoryForNewTab
+        let source = selectedTerminalSession
         let (size, appearance) = terminalLaunchGeometry()
         guard let ticket = TerminalSessions.shared.beginLaunch(owner: instanceId) else { return }
         Task { [weak self] in
             defer { TerminalSessions.shared.finishLaunch(ticket) }
+            let directory = await source?.startingDirectoryForNewTab()
             guard self?.acceptsTerminalLaunch(ticket) == true else { return }
             do {
                 let (core, wake) = try await TerminalLaunch.openShell(

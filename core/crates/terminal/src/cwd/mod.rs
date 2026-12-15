@@ -5,7 +5,8 @@ use std::path::PathBuf;
 // a program on another machine could have sent it, and it is refused (core ADR 0137).
 pub fn local_directory(uri: &str) -> Option<PathBuf> {
     let path = local_path(uri, host_name().as_deref())?;
-    path.is_dir().then_some(path)
+    // A trailing dot needs permission to enter the folder, which a shell starting there needs too.
+    path.join(".").is_dir().then_some(path)
 }
 
 pub(crate) fn local_path(uri: &str, this_host: Option<&str>) -> Option<PathBuf> {
@@ -72,16 +73,15 @@ fn to_path(bytes: Vec<u8>) -> Option<PathBuf> {
     Some(PathBuf::from(std::ffi::OsString::from_vec(bytes)))
 }
 
-// A Windows file URL writes the drive after the host's slash: file:///C:/Users.
+// A Windows file URL writes the drive after the host's slash: file:///C:/Users. Without one the path could name a
+// share, and the check that the folder exists would sign in to another machine.
 #[cfg(not(unix))]
 fn to_path(bytes: Vec<u8>) -> Option<PathBuf> {
     let text = String::from_utf8(bytes).ok()?;
-    let drive = text.as_bytes();
-    let path = match (drive.first(), drive.get(1), drive.get(2)) {
-        (Some(&b'/'), Some(letter), Some(&b':')) if letter.is_ascii_alphabetic() => &text[1..],
-        _ => text.as_str(),
-    };
-    Some(PathBuf::from(path))
+    match text.as_bytes() {
+        [b'/', letter, b':', ..] if letter.is_ascii_alphabetic() => Some(PathBuf::from(&text[1..])),
+        _ => None,
+    }
 }
 
 #[cfg(unix)]

@@ -67,6 +67,50 @@ fn a_clear_a_read_and_text_that_is_not_utf8_change_nothing() {
     assert_eq!(terminal.take_effects(), []);
 }
 
+// An OSC 5522 write of one text/plain representation, its MIME type and data in base64.
+fn osc_5522_write(data: &str) -> Vec<u8> {
+    format!(
+        "\x1b]5522;type=write\x1b\\\x1b]5522;type=wdata:mime=dGV4dC9wbGFpbg==;{data}\x1b\\\x1b]5522;type=wdata\x1b\\"
+    )
+    .into_bytes()
+}
+
+fn replied(effects: &[Effect], status: &str) -> bool {
+    effects.iter().any(|effect| {
+        matches!(effect, Effect::WritePty(bytes) if String::from_utf8_lossy(bytes).contains(&format!("status={status}")))
+    })
+}
+
+#[test]
+fn an_osc_5522_write_is_held_to_the_same_rules_and_told_the_result() {
+    let mut terminal = terminal(20, 5);
+
+    terminal.write(&osc_5522_write("aGk="));
+    let refused = terminal.take_effects();
+    assert!(!refused.contains(&clipboard("hi", false)));
+    assert!(replied(&refused, "EPERM"), "{refused:?}");
+
+    terminal.set_focused(true);
+    terminal.write(&osc_5522_write("aGk="));
+    let accepted = terminal.take_effects();
+    assert!(accepted.contains(&clipboard("hi", false)), "{accepted:?}");
+    assert!(replied(&accepted, "DONE"), "{accepted:?}");
+
+    terminal.write(&osc_5522_write(""));
+    let empty = terminal.take_effects();
+    assert!(!empty.contains(&clipboard("", false)), "{empty:?}");
+}
+
+#[test]
+fn an_osc_5522_read_gets_no_data() {
+    let mut terminal = focused(20, 5);
+
+    terminal.write(b"\x1b]5522;type=read;dGV4dC9wbGFpbg==\x1b\\");
+
+    let effects = terminal.take_effects();
+    assert!(!replied(&effects, "DATA") && !replied(&effects, "OK"), "{effects:?}");
+}
+
 #[test]
 fn a_write_past_the_limit_is_refused_whole() {
     let mut terminal = focused(20, 5);
@@ -200,6 +244,18 @@ fn a_two_line_prompt_and_wrapped_input_are_passed_over() {
 
     assert!(terminal.select_last_output().expect("select"));
     assert_eq!(terminal.selection_text().as_deref(), Some("out"));
+}
+
+#[test]
+fn a_full_reset_forgets_the_prompts() {
+    let mut terminal = terminal(20, 6);
+
+    terminal.write(&[FIRST, PROMPT].concat());
+    terminal.write(b"\x1bc");
+    assert!(!terminal.has_prompt_marks());
+
+    terminal.write(PROMPT);
+    assert!(terminal.has_prompt_marks());
 }
 
 #[test]

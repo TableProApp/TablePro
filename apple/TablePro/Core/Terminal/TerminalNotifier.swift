@@ -115,6 +115,10 @@ final class TerminalNotifier {
         do {
             try await presenter.post(request)
             delivered.insert(request.identifier)
+            // The tab closed or the module went off while the system took it.
+            if !registered || placement(tabId) == nil {
+                withdraw(tabId: tabId)
+            }
         } catch {
             Self.logger.error("Could not post the terminal notification: \(error.publicLogShape, privacy: .public)")
         }

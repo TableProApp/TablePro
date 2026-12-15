@@ -16,19 +16,19 @@ A test against the pinned 1.1.0 measured what the library gives:
 
 ## Decision
 
-- **Prompt marks.** The semantic-prompt callback records that the shell marked a prompt. `Session::has_prompt_marks` is that, while the primary screen shows. `ScrollTarget::Prompt` jumps as before. `Session::select_last_output` walks up from the cursor's row past the prompt it sits at and selects the output of the command above, or the running command's output so far; false with no marks, on the alternate screen, or when that command printed nothing.
+- **Prompt marks.** The semantic-prompt callback records that the shell marked a prompt, until a full reset drops the marks. `Session::has_prompt_marks` is that, while the primary screen shows. `ScrollTarget::Prompt` jumps as before. `Session::select_last_output` walks up from the cursor's row past the prompt it sits at and selects the output of the command above, or the running command's output so far; false with no marks, on the alternate screen, or when that command printed nothing.
 - **Clipboard writes, gated in the core.**
-  - The write callback accepts a write only when all hold: the view showing the terminal has the keyboard (`Session::focus` records it under the terminal lock), the request carries `text/plain` text that is UTF-8, and the text is at most `CLIPBOARD_LIMIT`, the 4 MiB paste limit. A clear request and anything else is denied, and nothing reaches the app.
+  - The write callback accepts a write only when all hold: the view showing the terminal has the keyboard (`Session::focus` records it under the terminal lock), the request carries `text/plain` text that is UTF-8 and not empty, and the text is at most `CLIPBOARD_LIMIT`, the 4 MiB paste limit. A clear request and anything else is denied, and nothing reaches the app.
   - `CLIPBOARD_WRITE_MAX_BYTES` is set to the same limit, so an OSC 5522 transaction buffers no more.
-  - An accepted write is `SessionEvent::ClipboardWrite { text, primary }`, `primary` for the primary or selection target. The queue keeps only the newest.
+  - An accepted write is `SessionEvent::ClipboardWrite { text, primary }`, `primary` for the primary or selection target. The queue keeps only the newest for each target, since a program that writes both must not lose the one the app uses.
 - **No clipboard read.** The read callback stays unset in the core, so no program reads the clipboard, by OSC 52, OSC 5522 or any other form, and no app API offers it.
 - **Notifications.** OSC 9 and OSC 777 become `SessionEvent::Notification { title, body }` with control characters removed; one with neither is dropped. A terminal passes at most `NOTIFICATION_BURST` (3) in any `NOTIFICATION_WINDOW` (10 s) and drops the rest.
-- **Working directory.** `cwd::local_directory(uri)` names a folder only from a `file` URL whose host is empty, `localhost` or this machine's name (a dotted name matches a short one by its first label), percent-decoded, absolute and naming a folder that exists now. A bare path is refused. `Session::local_working_directory` reads it from the terminal's last report.
+- **Working directory.** `cwd::local_directory(uri)` names a folder only from a `file` URL whose host is empty, `localhost` or this machine's name (a dotted name matches a short one by its first label), percent-decoded, absolute and naming a folder that exists now and that this account may enter. A bare path is refused. On Windows the path must start with a drive, so a URL cannot name a share and make the check itself sign in to another machine. `Session::local_working_directory` reads it from the terminal's last report.
 - **Through the FFI.** `TerminalEvent::ClipboardWrite` and `TerminalEvent::Notification`, and `TerminalSession.has_prompt_marks`, `select_last_output` and `local_working_directory`. The off build answers them `terminal.unavailable` as every other call.
 - **Each app decides what the platform does.**
   - A clipboard write goes to the system clipboard as plain text, with nothing in the app's own history or on screen. macOS and Windows drop `primary`; Linux maps it to the primary selection.
   - A notification shows only while the tab's window is not key, headed by the tab's title, and opening it brings the tab forward. The first one asks for permission the platform's way.
-  - A new shell opened from a terminal tab starts in `local_working_directory`, else the home folder.
+  - A new shell opened from a terminal tab starts in `local_working_directory`, else the home folder. The call touches the file system, so an app makes it off its UI thread.
   - The macOS view adopts it here; the Linux and Windows views ignore the new events until they adopt it.
 
 ## Rationale
@@ -41,6 +41,7 @@ A test against the pinned 1.1.0 measured what the library gives:
 ## Consequences
 
 - Shell integration works with a shell or prompt that sends OSC 133 and OSC 7: fish 4, or zsh and bash with an integration script or a prompt framework that sends them. The apps inject no script.
-- Focus reaches the core on the view's own calls, so a write the program sent just before focus left is taken if the terminal parsed it first: a window of milliseconds, kept as is.
+- Focus reaches the core on the view's own calls, so a write the program sent just before focus left is taken if the terminal parsed it first: a window of milliseconds, kept as is. The same holds for a folder removed between the check and the launch.
+- The reply to an OSC 5522 write says the core took it. An app that drops `primary`, or that lost the focus before it read the event, does not take the reply back.
 - A notification past the budget is lost, not delayed.
 - Prompt jumps use the library's rule: the jump lands the prompt above the viewport's top row at the top, so prompts already on screen are passed over.

@@ -285,7 +285,11 @@ unsafe extern "C" fn on_render_hold(_raw: GhosttyTerminal, userdata: *mut c_void
 }
 
 unsafe extern "C" fn on_reset(_raw: GhosttyTerminal, userdata: *mut c_void) {
-    with_shared(userdata, |shared| shared.effects.push(Effect::Reset));
+    with_shared(userdata, |shared| {
+        // A full reset drops the screen and the scrollback, and every prompt mark with them.
+        shared.prompts = false;
+        shared.effects.push(Effect::Reset);
+    });
 }
 
 // Everything a program can choose is checked here, while the write is still open, so a refused one reaches no app.
@@ -301,7 +305,7 @@ fn accept_clipboard_write(shared: &Shared, write: &GhosttyClipboardWrite) -> Opt
             .is_some_and(|head| head.eq_ignore_ascii_case(b"text/plain"));
         plain.then(|| borrowed(&content.data))
     })?;
-    if text.len() > CLIPBOARD_LIMIT {
+    if text.is_empty() || text.len() > CLIPBOARD_LIMIT {
         return None;
     }
     let text = std::str::from_utf8(text).ok()?.to_owned();

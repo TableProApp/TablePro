@@ -87,6 +87,21 @@ struct TerminalNotifierTests {
         #expect(presenter.posted.isEmpty)
     }
 
+    @Test("A tab closed, or a module turned off, while the system takes a notification leaves none behind")
+    func goneDuringThePostLeavesNothing() async {
+        let window = Window()
+        let closing = notifier(window: window)
+        presenter.onPost = { window.hasTab = false }
+        await closing.notify(tabId: tab, tabTitle: "zsh", title: "", body: "done")?.value
+        #expect(presenter.removedIdentifiers == [TerminalNotifier.identifier(for: tab)])
+
+        let tearing = notifier(window: Window())
+        presenter.onPost = { tearing.tearDown() }
+        let other = UUID()
+        await tearing.notify(tabId: other, tabTitle: "zsh", title: "", body: "done")?.value
+        #expect(presenter.removedIdentifiers.last == TerminalNotifier.identifier(for: other))
+    }
+
     @Test("Opening a notification brings its tab forward, and a closed tab withdraws its notification")
     func openAndWithdraw() async throws {
         let window = Window()

@@ -222,7 +222,7 @@ pub enum TerminalEvent {
     },
     Bell,
     // OSC 52 or OSC 1337 Copy, accepted while the view had focus (core ADR 0137). `primary` names the primary or
-    // selection target rather than the clipboard. Only the newest waits in the queue.
+    // selection target rather than the clipboard. Only the newest for each target waits in the queue.
     ClipboardWrite {
         text: String,
         primary: bool,
