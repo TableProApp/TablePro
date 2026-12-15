@@ -13,6 +13,36 @@ enum NavigateMenuBuilder {
         String(localized: "menu.navigate", defaultValue: "Navigate", comment: "The Navigate menu in the menu bar")
     }
 
+    // Jump to Previous and Next Prompt end the menu, and exist only while the Terminal module is on.
+    static func applyModules(_ modules: Set<AppModule>, keyboard: KeyboardSettings, to menu: NSMenu) {
+        let terminal: [(ShortcutAction, Selector)] = [
+            (.previousTerminalPrompt, #selector(MainSplitViewController.jumpToPreviousTerminalPrompt(_:))),
+            (.nextTerminalPrompt, #selector(MainSplitViewController.jumpToNextTerminalPrompt(_:))),
+        ]
+        let identifiers = Set(terminal.map { MenuItemFactory.identifier(for: $0.0) })
+        let existing = menu.items.filter { $0.identifier.map(identifiers.contains) == true }
+        switch (modules.contains(.terminal), existing.isEmpty) {
+        case (true, true):
+            menu.addItem(terminalSeparator())
+            for (command, action) in terminal {
+                menu.addItem(MenuItemFactory.item(command, action: action, keyboard: keyboard))
+            }
+        case (false, false):
+            existing.forEach(menu.removeItem)
+            menu.items.filter { $0.identifier == terminalSeparatorIdentifier }.forEach(menu.removeItem)
+        default:
+            return
+        }
+    }
+
+    private static let terminalSeparatorIdentifier = NSUserInterfaceItemIdentifier("menu.navigate.terminalSeparator")
+
+    private static func terminalSeparator() -> NSMenuItem {
+        let separator = NSMenuItem.separator()
+        separator.identifier = terminalSeparatorIdentifier
+        return separator
+    }
+
     static func build(keyboard: KeyboardSettings) -> NSMenuItem {
         let history: [NSMenuItem] = [
             MenuItemFactory.item(

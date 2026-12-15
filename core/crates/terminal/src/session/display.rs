@@ -1,3 +1,4 @@
+use std::path::PathBuf;
 use std::sync::PoisonError;
 
 use super::{Session, SessionError, SessionEvent, TermSize};
@@ -74,6 +75,23 @@ impl Session {
 
     pub fn working_directory(&self) -> String {
         self.inner().screen().terminal.working_directory()
+    }
+
+    // Where a new shell opened from this one may start: see `cwd::local_directory`. The folder is checked outside the
+    // terminal lock.
+    pub fn local_working_directory(&self) -> Option<PathBuf> {
+        let uri = self.working_directory();
+        crate::cwd::local_directory(&uri)
+    }
+
+    pub fn has_prompt_marks(&self) -> bool {
+        self.inner().screen().terminal.has_prompt_marks()
+    }
+
+    pub fn select_last_output(&self) -> Result<bool, SessionError> {
+        Ok(self
+            .inner()
+            .locked(true, |screen| screen.terminal.select_last_output())?)
     }
 
     pub fn select(&self, start: CellPoint, end: CellPoint, rectangle: bool) -> Result<(), SessionError> {

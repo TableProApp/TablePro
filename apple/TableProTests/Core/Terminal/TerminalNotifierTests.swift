@@ -1,0 +1,105 @@
+import Foundation
+@testable import TablePro
+import Testing
+import UserNotifications
+
+@MainActor
+struct TerminalNotifierTests {
+    private let presenter = RecordingNotificationPresenter()
+    private let tab = UUID()
+
+    private final class Window {
+        var isKey = false
+        var hasTab = true
+        var broughtForward = 0
+    }
+
+    private func notifier(window: Window, enabled: Bool = true) -> TerminalNotifier {
+        TerminalNotifier(
+            presenter: presenter,
+            authorization: NotificationAuthorization(presenter: presenter),
+            categories: NotificationCategoryRegistry(presenter: presenter),
+            router: NotificationRouter(),
+            settings: { NotificationSettings(isEnabled: enabled) },
+            placement: { _ in
+                guard window.hasTab else { return nil }
+                return TerminalNotifier.Placement(windowIsKey: window.isKey) { window.broughtForward += 1 }
+            }
+        )
+    }
+
+    @Test("Nothing posts while the tab's window is key, and the first notification after asks for permission once")
+    func postsOnlyWhileTheWindowIsNotKey() async {
+        presenter.status = .notDetermined
+        let window = Window()
+        window.isKey = true
+        let notifier = notifier(window: window)
+
+        #expect(notifier.notify(tabId: tab, tabTitle: "zsh", title: "", body: "done") == nil)
+        #expect(presenter.permissionRequests == 0)
+        #expect(!notifier.isRegistered)
+
+        window.isKey = false
+        await notifier.notify(tabId: tab, tabTitle: "zsh", title: "", body: "done")?.value
+        await notifier.notify(tabId: tab, tabTitle: "zsh", title: "", body: "again")?.value
+
+        #expect(presenter.permissionRequests == 1)
+        #expect(presenter.posted.map(\.content.body) == ["done", "again"])
+    }
+
+    @Test("The tab's title heads it, the program's title is its subtitle, and a tab keeps one in Notification Center")
+    func contentAndIdentifier() async throws {
+        let notifier = notifier(window: Window())
+
+        await notifier.notify(tabId: tab, tabTitle: "zsh", title: "Tests", body: "all passed")?.value
+        await notifier.notify(tabId: tab, tabTitle: "zsh", title: "Only a title", body: "")?.value
+
+        let first = try #require(presenter.posted.first)
+        #expect(first.content.title == "zsh")
+        #expect(first.content.subtitle == "Tests")
+        #expect(first.content.body == "all passed")
+        #expect(first.content.categoryIdentifier == TerminalNotifier.categoryId)
+        let second = try #require(presenter.posted.last)
+        #expect(second.content.subtitle.isEmpty)
+        #expect(second.content.body == "Only a title")
+        #expect(Set(presenter.posted.map(\.identifier)) == [TerminalNotifier.identifier(for: tab)])
+    }
+
+    @Test("Notifications turned off in Settings, or a tab no window holds, post nothing")
+    func offOrGonePostsNothing() async {
+        let window = Window()
+        #expect(notifier(window: window, enabled: false).notify(tabId: tab, tabTitle: "zsh", title: "", body: "x") == nil)
+        window.hasTab = false
+        #expect(notifier(window: window).notify(tabId: tab, tabTitle: "zsh", title: "", body: "x") == nil)
+        #expect(presenter.posted.isEmpty)
+    }
+
+    @Test("A window that became key while the permission prompt was up posts nothing")
+    func keyDuringThePromptPostsNothing() async {
+        presenter.status = .notDetermined
+        let window = Window()
+        let notifier = notifier(window: window)
+        presenter.onPermissionRequest = { window.isKey = true }
+
+        await notifier.notify(tabId: tab, tabTitle: "zsh", title: "", body: "done")?.value
+
+        #expect(presenter.permissionRequests == 1)
+        #expect(presenter.posted.isEmpty)
+    }
+
+    @Test("Opening a notification brings its tab forward, and a closed tab withdraws its notification")
+    func openAndWithdraw() async throws {
+        let window = Window()
+        let notifier = notifier(window: window)
+        await notifier.notify(tabId: tab, tabTitle: "zsh", title: "", body: "done")?.value
+        let posted = try #require(presenter.posted.first)
+
+        notifier.open(posted.content.userInfo)
+        #expect(window.broughtForward == 1)
+
+        await notifier.notify(tabId: tab, tabTitle: "zsh", title: "", body: "again")?.value
+        notifier.withdraw(tabId: tab)
+        notifier.withdraw(tabId: tab)
+        #expect(presenter.removedIdentifiers == [TerminalNotifier.identifier(for: tab)])
+    }
+}

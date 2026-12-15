@@ -677,6 +677,20 @@ enum CommandRegistry {
                 action, String(localized: "Clear to Start"), .editor,
                 key: .character("k", command: true, option: true), module: .terminal
             )
+        // The shell marks its prompts (OSC 133). Command-Up and Shift-Command-Up move and select in every text view, and
+        // a menu item takes its key even while disabled, so the jumps add Option.
+        case .selectTerminalCommandOutput:
+            Command(action, String(localized: "Select Last Command Output"), .editor, module: .terminal)
+        case .previousTerminalPrompt:
+            Command(
+                action, String(localized: "Jump to Previous Prompt"), .navigation,
+                key: .special(.upArrow, command: true, shift: true, option: true), module: .terminal
+            )
+        case .nextTerminalPrompt:
+            Command(
+                action, String(localized: "Jump to Next Prompt"), .navigation,
+                key: .special(.downArrow, command: true, shift: true, option: true), module: .terminal
+            )
         }
     }
 

@@ -7,6 +7,7 @@ mod key_code;
 mod keys;
 mod mouse;
 mod paste;
+mod prompts;
 mod search;
 mod selection;
 
@@ -46,7 +47,7 @@ use ghostty_vt_sys::{
 
 pub use clear::Clear;
 pub use color::{Rgb, Theme};
-pub use effects::Effect;
+pub use effects::{CLIPBOARD_LIMIT, Effect, NOTIFICATION_BURST, NOTIFICATION_WINDOW};
 pub use error::{Failure, PasteRefusal, VtError};
 pub(crate) use frame::HOLD_LIMIT;
 pub use frame::{Cursor, CursorStyle, Frame, FrameCell, FrameRow, RenderView, Underline};

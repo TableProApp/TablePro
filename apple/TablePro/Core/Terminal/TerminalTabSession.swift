@@ -92,7 +92,8 @@ final class TerminalTabSession {
     private(set) var state: State = .running
     // The OSC title, or the client's name until the program sets one.
     private(set) var title: String
-    private(set) var workingDirectory: String?
+    // The tab's view has the keyboard in the key window, as it last said. A program's clipboard write needs it.
+    private(set) var hasKeyboardFocus = false
     // Moves when a Reopen replaces the program, so a view opens a reader on the new one.
     private(set) var revision = 0
     // Set when the connection, or the relay the client dials, closed under the client.
@@ -104,6 +105,7 @@ final class TerminalTabSession {
 
     private var wake: TerminalWake
     private var trustAnchors: SystemTrustAnchorFile?
+    private let notifier: TerminalNotifier
 
     init(
         tabId: UUID,
@@ -111,7 +113,8 @@ final class TerminalTabSession {
         core: TerminalSession,
         wake: TerminalWake,
         trustAnchors: SystemTrustAnchorFile? = nil,
-        relayed: Bool = false
+        relayed: Bool = false,
+        notifier: TerminalNotifier = .shared
     ) {
         self.tabId = tabId
         self.kind = kind
@@ -119,6 +122,7 @@ final class TerminalTabSession {
         self.wake = wake
         self.trustAnchors = trustAnchors
         self.relayed = relayed
+        self.notifier = notifier
         title = kind.client?.name ?? String(localized: "Terminal")
         attach()
     }
@@ -142,7 +146,16 @@ final class TerminalTabSession {
         onTitleChange?(title)
         revision &+= 1
         attach()
+        // The view kept the keyboard through the Reopen, so the new program hears it has focus.
+        if hasKeyboardFocus {
+            _ = core.focus(gained: true)
+        }
         observer?.terminalSessionDidChangeState(self)
+    }
+
+    func reportFocus(_ focused: Bool) {
+        hasKeyboardFocus = focused
+        _ = core.focus(gained: focused)
     }
 
     func close() {
@@ -164,36 +177,60 @@ final class TerminalTabSession {
         observer = nil
         core.close()
         releaseTrustAnchors()
+        notifier.withdraw(tabId: tabId)
     }
 
     func drain() {
         for event in core.drainEvents() {
-            switch event {
-            case .redraw:
-                observer?.terminalSessionNeedsRedraw(self)
-            case .titleChanged(let title):
-                let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
-                self.title = trimmed.isEmpty ? (kind.client?.name ?? String(localized: "Terminal")) : trimmed
-                onTitleChange?(self.title)
-            case .workingDirectory(let uri):
-                workingDirectory = Self.path(fromWorkingDirectory: uri)
-            case .bell:
-                observer?.terminalSessionDidRing(self)
-            case .exited(let code, let signal):
-                state = .exited(code: code, signal: signal)
-                releaseTrustAnchors()
-                observer?.terminalSessionNeedsRedraw(self)
-                observer?.terminalSessionDidChangeState(self)
-            }
+            handle(event)
         }
     }
 
-    // OSC 7 sends a file URL, OSC 9 and OSC 1337 a bare path.
-    nonisolated static func path(fromWorkingDirectory uri: String) -> String? {
-        if let url = URL(string: uri), url.isFileURL {
-            return url.path
+    func handle(_ event: TerminalEvent) {
+        switch event {
+        case .redraw:
+            observer?.terminalSessionNeedsRedraw(self)
+        case .titleChanged(let title):
+            let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+            self.title = trimmed.isEmpty ? (kind.client?.name ?? String(localized: "Terminal")) : trimmed
+            onTitleChange?(self.title)
+        case .workingDirectory:
+            // Read when a new tab opens from this one, through the core's check that the folder is on this Mac.
+            break
+        case .bell:
+            observer?.terminalSessionDidRing(self)
+        case .clipboardWrite(let text, let primary):
+            // macOS has no primary selection. The core took the write with the focus; the tab may have lost it since.
+            guard !primary, hasKeyboardFocus else { return }
+            ClipboardService.shared.writeText(text)
+        case .notification(let title, let body):
+            notifier.notify(tabId: tabId, tabTitle: self.title, title: title, body: body)
+        case .exited(let code, let signal):
+            state = .exited(code: code, signal: signal)
+            releaseTrustAnchors()
+            observer?.terminalSessionNeedsRedraw(self)
+            observer?.terminalSessionDidChangeState(self)
         }
-        return uri.hasPrefix("/") ? uri : nil
+    }
+
+    // Where a new shell opened from this tab starts: nil unless the program reported a folder on this Mac that exists.
+    var startingDirectoryForNewTab: String? {
+        core.localWorkingDirectory()
+    }
+
+    // The shell marks its prompts (OSC 133) and its primary screen shows.
+    var hasPromptMarks: Bool {
+        core.hasPromptMarks()
+    }
+
+    func jumpToPrompt(by count: Int32) {
+        guard hasPromptMarks else { return }
+        try? core.scroll(target: .prompt(count: count))
+    }
+
+    func selectLastCommandOutput() {
+        guard hasPromptMarks else { return }
+        _ = try? core.selectLastOutput()
     }
 
     private func attach() {

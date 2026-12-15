@@ -3,6 +3,7 @@ mod effects;
 mod frame;
 mod input;
 mod select;
+mod shell;
 mod text;
 
 use super::*;

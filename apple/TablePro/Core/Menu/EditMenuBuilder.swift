@@ -13,20 +13,25 @@ enum EditMenuBuilder {
         String(localized: "menu.edit", defaultValue: "Edit", comment: "The Edit menu in the menu bar")
     }
 
-    // Clear to Start follows Clear Selection, and exists only while the Terminal module is on.
+    // Clear to Start and Select Last Command Output follow Clear Selection, and exist only while the Terminal module
+    // is on.
     static func applyModules(_ modules: Set<AppModule>, keyboard: KeyboardSettings, to menu: NSMenu) {
-        let existing = menu.items.first { $0.identifier == MenuItemFactory.identifier(for: .clearTerminal) }
-        switch (modules.contains(.terminal), existing) {
-        case (true, nil):
+        let terminal: [(ShortcutAction, Selector)] = [
+            (.clearTerminal, #selector(MainSplitViewController.clearTerminal(_:))),
+            (.selectTerminalCommandOutput, #selector(MainSplitViewController.selectTerminalCommandOutput(_:))),
+        ]
+        let identifiers = Set(terminal.map { MenuItemFactory.identifier(for: $0.0) })
+        let existing = menu.items.filter { $0.identifier.map(identifiers.contains) == true }
+        switch (modules.contains(.terminal), existing.isEmpty) {
+        case (true, true):
             let anchor = menu.items.firstIndex { $0.identifier == MenuItemFactory.identifier(for: .clearSelection) }
-            let item = MenuItemFactory.item(
-                .clearTerminal,
-                action: #selector(MainSplitViewController.clearTerminal(_:)),
-                keyboard: keyboard
-            )
-            menu.insertItem(item, at: anchor.map { $0 + 1 } ?? menu.items.count)
-        case (false, let item?):
-            menu.removeItem(item)
+            var index = anchor.map { $0 + 1 } ?? menu.items.count
+            for (command, action) in terminal {
+                menu.insertItem(MenuItemFactory.item(command, action: action, keyboard: keyboard), at: index)
+                index += 1
+            }
+        case (false, false):
+            existing.forEach(menu.removeItem)
         default:
             return
         }

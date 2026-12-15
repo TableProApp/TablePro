@@ -137524,6 +137524,12 @@
         }
       }
     },
+    "Jump to Next Prompt" : {
+
+    },
+    "Jump to Previous Prompt" : {
+
+    },
     "Kafka authentication failed: %@" : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -223307,6 +223313,9 @@
           }
         }
       }
+    },
+    "Select Last Command Output" : {
+
     },
     "Select Last Tab" : {
       "localizations" : {

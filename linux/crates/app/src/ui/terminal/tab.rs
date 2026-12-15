@@ -622,7 +622,11 @@ impl TerminalTab {
                     handler(self, *code, *signal);
                 }
             }
-            SessionEvent::Redraw | SessionEvent::WorkingDirectory { .. } => {}
+            // The Linux view adopts clipboard writes and notifications in its own change (core ADR 0137).
+            SessionEvent::Redraw
+            | SessionEvent::WorkingDirectory { .. }
+            | SessionEvent::ClipboardWrite { .. }
+            | SessionEvent::Notification { .. } => {}
         }
     }
 

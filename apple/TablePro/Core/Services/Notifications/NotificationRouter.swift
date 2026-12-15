@@ -31,6 +31,14 @@ internal final class NotificationRouter {
         handlers[categoryId] = handler
     }
 
+    internal func unregister(forCategory categoryId: String) {
+        handlers.removeValue(forKey: categoryId)
+    }
+
+    internal func hasHandler(forCategory categoryId: String) -> Bool {
+        handlers[categoryId] != nil
+    }
+
     internal func presentationOptions(for notification: UNNotification) -> UNNotificationPresentationOptions {
         guard let handler = handler(for: notification.request) else { return [] }
         return handler.presentationOptions(for: notification)

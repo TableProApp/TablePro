@@ -787,6 +787,14 @@ impl Live {
         self.session.select_all().map_err(session_error)
     }
 
+    pub(crate) fn select_last_output(&self) -> Result<bool, CoreError> {
+        self.session.select_last_output().map_err(session_error)
+    }
+
+    pub(crate) fn has_prompt_marks(&self) -> bool {
+        self.session.has_prompt_marks()
+    }
+
     pub(crate) fn clear_selection(&self) {
         self.session.clear_selection();
     }
@@ -848,6 +856,11 @@ impl Live {
 
     pub(crate) fn working_directory(&self) -> String {
         self.session.working_directory()
+    }
+
+    pub(crate) fn local_working_directory(&self) -> Option<String> {
+        let folder = self.session.local_working_directory()?;
+        folder.to_str().map(str::to_owned)
     }
 
     pub(crate) fn pid(&self) -> u32 {
@@ -1163,6 +1176,8 @@ impl From<SessionEvent> for TerminalEvent {
             SessionEvent::TitleChanged { title } => Self::TitleChanged { title },
             SessionEvent::WorkingDirectory { uri } => Self::WorkingDirectory { uri },
             SessionEvent::Bell => Self::Bell,
+            SessionEvent::ClipboardWrite { text, primary } => Self::ClipboardWrite { text, primary },
+            SessionEvent::Notification { title, body } => Self::Notification { title, body },
             SessionEvent::Exited { code, signal } => Self::Exited {
                 exit_code: code,
                 exit_signal: signal,

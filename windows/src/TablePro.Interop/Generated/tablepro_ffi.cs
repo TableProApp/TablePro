@@ -2504,6 +2504,12 @@ static class _UniFFILib {
     
     
     
+    
+    
+    
+    
+    
+    
 
     static _UniFFILib() {
         _UniFFILib.uniffiCheckContractApiVersion();
@@ -8950,6 +8956,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     sbyte uniffi_tablepro_ffi_fn_method_terminalsession_has_prompt_marks(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      sbyte uniffi_tablepro_ffi_fn_method_terminalsession_has_selection(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
     );
 
@@ -8973,6 +8990,17 @@ static class _UniFFILib {
     public static extern
 #endif
      sbyte uniffi_tablepro_ffi_fn_method_terminalsession_key(ulong @ptr,RustBuffer @event,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_method_terminalsession_local_working_directory(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
     );
 
     #if NET8_0_OR_GREATER
@@ -9105,6 +9133,17 @@ static class _UniFFILib {
     public static extern
 #endif
      sbyte uniffi_tablepro_ffi_fn_method_terminalsession_select_all(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     sbyte uniffi_tablepro_ffi_fn_method_terminalsession_select_last_output(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
     );
 
     #if NET8_0_OR_GREATER
@@ -17057,6 +17096,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ushort uniffi_tablepro_ffi_checksum_method_terminalsession_has_prompt_marks(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ushort uniffi_tablepro_ffi_checksum_method_terminalsession_has_selection(
     );
 
@@ -17080,6 +17130,17 @@ static class _UniFFILib {
     public static extern
 #endif
      ushort uniffi_tablepro_ffi_checksum_method_terminalsession_key(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_terminalsession_local_working_directory(
     );
 
     #if NET8_0_OR_GREATER
@@ -17212,6 +17273,17 @@ static class _UniFFILib {
     public static extern
 #endif
      ushort uniffi_tablepro_ffi_checksum_method_terminalsession_select_all(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_terminalsession_select_last_output(
     );
 
     #if NET8_0_OR_GREATER
@@ -21296,6 +21368,12 @@ static class _UniFFILib {
             }
         }
         {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_terminalsession_has_prompt_marks();
+            if (checksum != 3880) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_terminalsession_has_prompt_marks` checksum `3880`, library returned `{checksum}`");
+            }
+        }
+        {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_terminalsession_has_selection();
             if (checksum != 494) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_terminalsession_has_selection` checksum `494`, library returned `{checksum}`");
@@ -21311,6 +21389,12 @@ static class _UniFFILib {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_terminalsession_key();
             if (checksum != 34332) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_terminalsession_key` checksum `34332`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_terminalsession_local_working_directory();
+            if (checksum != 64754) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_terminalsession_local_working_directory` checksum `64754`, library returned `{checksum}`");
             }
         }
         {
@@ -21383,6 +21467,12 @@ static class _UniFFILib {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_terminalsession_select_all();
             if (checksum != 3540) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_terminalsession_select_all` checksum `3540`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_terminalsession_select_last_output();
+            if (checksum != 9938) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_terminalsession_select_last_output` checksum `9938`, library returned `{checksum}`");
             }
         }
         {
@@ -36131,9 +36221,11 @@ internal interface ITerminalSession {
     /// <exception cref="CoreException"></exception>
     bool ExtendSelection(TerminalCellPoint @to, bool @rectangle);
     bool Focus(bool @gained);
+    bool HasPromptMarks();
     bool HasSelection();
     bool IsClosed();
     bool Key(TerminalKeyEvent @event);
+    string? LocalWorkingDirectory();
     bool Mouse(TerminalMouseEvent @event, TerminalSurface @surface);
     bool MouseTracking();
     ulong OpenView();
@@ -36153,6 +36245,8 @@ internal interface ITerminalSession {
     void Select(TerminalCellPoint @start, TerminalCellPoint @end, bool @rectangle);
     /// <exception cref="CoreException"></exception>
     bool SelectAll();
+    /// <exception cref="CoreException"></exception>
+    bool SelectLastOutput();
     /// <exception cref="CoreException"></exception>
     bool SelectLine(TerminalCellPoint @at);
     /// <exception cref="CoreException"></exception>
@@ -36335,6 +36429,14 @@ internal class TerminalSession : ITerminalSession, IDisposable {
     }
     
     
+    public bool HasPromptMarks() {
+        return CallWithPointer(thisPtr => FfiConverterBoolean.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_terminalsession_has_prompt_marks(thisPtr,  ref _status)
+)));
+    }
+    
+    
     public bool HasSelection() {
         return CallWithPointer(thisPtr => FfiConverterBoolean.INSTANCE.Lift(
     _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
@@ -36355,6 +36457,14 @@ internal class TerminalSession : ITerminalSession, IDisposable {
         return CallWithPointer(thisPtr => FfiConverterBoolean.INSTANCE.Lift(
     _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
     _UniFFILib.uniffi_tablepro_ffi_fn_method_terminalsession_key(thisPtr, FfiConverterTypeTerminalKeyEvent.INSTANCE.Lower(@event), ref _status)
+)));
+    }
+    
+    
+    public string? LocalWorkingDirectory() {
+        return CallWithPointer(thisPtr => FfiConverterOptionalString.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_terminalsession_local_working_directory(thisPtr,  ref _status)
 )));
     }
     
@@ -36475,6 +36585,15 @@ internal class TerminalSession : ITerminalSession, IDisposable {
         return CallWithPointer(thisPtr => FfiConverterBoolean.INSTANCE.Lift(
     _UniffiHelpers.RustCallWithError(FfiConverterTypeCoreError.INSTANCE, (ref UniffiRustCallStatus _status) =>
     _UniFFILib.uniffi_tablepro_ffi_fn_method_terminalsession_select_all(thisPtr,  ref _status)
+)));
+    }
+    
+    
+    /// <exception cref="CoreException"></exception>
+    public bool SelectLastOutput() {
+        return CallWithPointer(thisPtr => FfiConverterBoolean.INSTANCE.Lift(
+    _UniffiHelpers.RustCallWithError(FfiConverterTypeCoreError.INSTANCE, (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_terminalsession_select_last_output(thisPtr,  ref _status)
 )));
     }
     
@@ -63357,6 +63476,16 @@ internal record TerminalEvent {
     public record Bell: TerminalEvent {}
     
     
+    public record ClipboardWrite (
+        string Text,
+        bool Primary
+    ) : TerminalEvent {}
+    
+    public record Notification (
+        string Title,
+        string Body
+    ) : TerminalEvent {}
+    
     public record Exited (
         int? ExitCode,
         int? ExitSignal
@@ -63387,6 +63516,16 @@ class FfiConverterTypeTerminalEvent : FfiConverterRustBuffer<TerminalEvent>{
                 return new TerminalEvent.Bell(
                 );
             case 5:
+                return new TerminalEvent.ClipboardWrite(
+                    FfiConverterString.INSTANCE.Read(stream),
+                    FfiConverterBoolean.INSTANCE.Read(stream)
+                );
+            case 6:
+                return new TerminalEvent.Notification(
+                    FfiConverterString.INSTANCE.Read(stream),
+                    FfiConverterString.INSTANCE.Read(stream)
+                );
+            case 7:
                 return new TerminalEvent.Exited(
                     FfiConverterOptionalInt32.INSTANCE.Read(stream),
                     FfiConverterOptionalInt32.INSTANCE.Read(stream)
@@ -63408,6 +63547,14 @@ class FfiConverterTypeTerminalEvent : FfiConverterRustBuffer<TerminalEvent>{
                     + FfiConverterString.INSTANCE.AllocationSize(variant_value.Uri);
             case TerminalEvent.Bell variant_value:
                 return 4;
+            case TerminalEvent.ClipboardWrite variant_value:
+                return 4
+                    + FfiConverterString.INSTANCE.AllocationSize(variant_value.Text)
+                    + FfiConverterBoolean.INSTANCE.AllocationSize(variant_value.Primary);
+            case TerminalEvent.Notification variant_value:
+                return 4
+                    + FfiConverterString.INSTANCE.AllocationSize(variant_value.Title)
+                    + FfiConverterString.INSTANCE.AllocationSize(variant_value.Body);
             case TerminalEvent.Exited variant_value:
                 return 4
                     + FfiConverterOptionalInt32.INSTANCE.AllocationSize(variant_value.ExitCode)
@@ -63433,8 +63580,18 @@ class FfiConverterTypeTerminalEvent : FfiConverterRustBuffer<TerminalEvent>{
             case TerminalEvent.Bell variant_value:
                 stream.WriteInt(4);
                 break;
-            case TerminalEvent.Exited variant_value:
+            case TerminalEvent.ClipboardWrite variant_value:
                 stream.WriteInt(5);
+                FfiConverterString.INSTANCE.Write(variant_value.Text, stream);
+                FfiConverterBoolean.INSTANCE.Write(variant_value.Primary, stream);
+                break;
+            case TerminalEvent.Notification variant_value:
+                stream.WriteInt(6);
+                FfiConverterString.INSTANCE.Write(variant_value.Title, stream);
+                FfiConverterString.INSTANCE.Write(variant_value.Body, stream);
+                break;
+            case TerminalEvent.Exited variant_value:
+                stream.WriteInt(7);
                 FfiConverterOptionalInt32.INSTANCE.Write(variant_value.ExitCode, stream);
                 FfiConverterOptionalInt32.INSTANCE.Write(variant_value.ExitSignal, stream);
                 break;

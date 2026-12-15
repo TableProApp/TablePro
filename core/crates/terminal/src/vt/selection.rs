@@ -90,7 +90,7 @@ impl Terminal {
         self.set_option(GHOSTTY_TERMINAL_OPT_SELECTION, std::ptr::from_ref(selection).cast())
     }
 
-    fn install_derived(
+    pub(super) fn install_derived(
         &mut self,
         call: &'static str,
         result: GhosttyResult,
@@ -115,7 +115,7 @@ impl Terminal {
         }
     }
 
-    fn screen_ref(&self, at: GhosttyPointCoordinate) -> Option<GhosttyGridRef> {
+    pub(super) fn screen_ref(&self, at: GhosttyPointCoordinate) -> Option<GhosttyGridRef> {
         let point = GhosttyPoint {
             tag: GHOSTTY_POINT_TAG_SCREEN,
             value: GhosttyPointValue { coordinate: at },
@@ -126,7 +126,7 @@ impl Terminal {
         (result == GHOSTTY_SUCCESS).then_some(grid_ref)
     }
 
-    fn active_screen(&self) -> GhosttyTerminalScreen {
+    pub(super) fn active_screen(&self) -> GhosttyTerminalScreen {
         // SAFETY: ACTIVE_SCREEN writes a GhosttyTerminalScreen.
         unsafe { self.get_or::<GhosttyTerminalScreen>(GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN, 0) }
     }

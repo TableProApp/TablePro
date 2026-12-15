@@ -104,6 +104,67 @@ fn title_bell_and_working_directory_become_events_with_exited_last() {
 }
 
 #[test]
+fn a_clipboard_write_reaches_the_owner_only_while_the_view_has_focus() {
+    let script = r"printf '\033]52;c;bm8=\007tp-unfocused'; read x; printf '\033]52;c;eWVz\007\033]9;done\007'";
+    let mut probe = Probe::start(sh(script));
+    assert!(probe.shows("tp-unfocused"), "{}", probe.screen());
+
+    probe.session.focus(true);
+    assert!(probe.session.key(&enter()));
+    assert_eq!(probe.exited(), exited(Some(0), None));
+
+    let told: Vec<SessionEvent> = probe
+        .events
+        .iter()
+        .filter(|event| {
+            matches!(
+                event,
+                SessionEvent::ClipboardWrite { .. } | SessionEvent::Notification { .. }
+            )
+        })
+        .cloned()
+        .collect();
+    assert_eq!(
+        told,
+        [
+            SessionEvent::ClipboardWrite {
+                text: "yes".into(),
+                primary: false
+            },
+            SessionEvent::Notification {
+                title: String::new(),
+                body: "done".into()
+            },
+        ]
+    );
+}
+
+#[test]
+fn a_shell_s_reported_folder_on_this_machine_is_where_a_new_tab_starts() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().canonicalize().unwrap();
+    let script = format!(
+        r"printf '\033]7;file://localhost%s\033\\' '{}'; read x; printf '\033]7;file://elsewhere.invalid/tmp\007'; read x",
+        path.display()
+    );
+    let mut probe = Probe::start(sh(&script));
+
+    let reported = SessionEvent::WorkingDirectory {
+        uri: format!("file://localhost{}", path.display()),
+    };
+    assert!(probe.receives(&reported));
+    assert_eq!(probe.session.local_working_directory(), Some(path));
+
+    assert!(probe.session.key(&enter()));
+    let elsewhere = SessionEvent::WorkingDirectory {
+        uri: "file://elsewhere.invalid/tmp".into(),
+    };
+    assert!(probe.receives(&elsewhere));
+    assert_eq!(probe.session.local_working_directory(), None);
+    probe.session.close();
+}
+
+#[test]
 fn a_device_attributes_query_is_answered_through_the_writer() {
     let script = "stty -icanon -echo min 0 time 50; printf '\\033[c'; \
                   reply=$(dd bs=1 count=9 2>/dev/null | tr '\\033' E); printf 'reply:%s:end\\n' \"$reply\"";

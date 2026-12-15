@@ -2,7 +2,7 @@ import AppKit
 import TableProFFI
 
 // The Edit menu and the context menu: Copy, Paste, Select All, Clear to Start and Find reach the terminal as they reach
-// any text view.
+// any text view, and the prompt commands reach it while the shell marks its prompts.
 extension TerminalSurfaceView: NSMenuItemValidation {
     @objc func copy(_ sender: Any?) {
         guard let text = session.core.selectionText(), !text.isEmpty else { return }
@@ -61,6 +61,22 @@ extension TerminalSurfaceView: NSMenuItemValidation {
         onFind?()
     }
 
+    @objc func selectTerminalCommandOutput(_ sender: Any?) {
+        session.selectLastCommandOutput()
+        selectionChangePending = true
+        requestFrame()
+    }
+
+    @objc func jumpToPreviousTerminalPrompt(_ sender: Any?) {
+        session.jumpToPrompt(by: -1)
+        requestFrame()
+    }
+
+    @objc func jumpToNextTerminalPrompt(_ sender: Any?) {
+        session.jumpToPrompt(by: 1)
+        requestFrame()
+    }
+
     @objc func openTerminalLink(_ sender: NSMenuItem) {
         guard let uri = sender.representedObject as? String else { return }
         TerminalLinks.open(uri)
@@ -80,6 +96,10 @@ extension TerminalSurfaceView: NSMenuItemValidation {
             return session.isRunning && NSPasteboard.general.string(forType: .string) != nil
         case #selector(clearTerminal(_:)):
             return !isAlternateScreen
+        case #selector(selectTerminalCommandOutput(_:)),
+             #selector(jumpToPreviousTerminalPrompt(_:)),
+             #selector(jumpToNextTerminalPrompt(_:)):
+            return session.hasPromptMarks
         case #selector(openTerminalLink(_:)):
             return (item.representedObject as? String).flatMap(TerminalLinks.openableURL) != nil
         default:
@@ -100,11 +120,16 @@ extension TerminalSurfaceView: NSMenuItemValidation {
             menu.addItem(copyLink)
             menu.addItem(.separator())
         }
-        for (title, action) in [
+        var items = [
             (String(localized: "Copy"), #selector(copy(_:))),
             (String(localized: "Paste"), #selector(paste(_:))),
             (String(localized: "Select All"), #selector(selectAll(_:))),
-        ] {
+        ]
+        // Hidden rather than dimmed without prompt marks, as a context menu leaves out what cannot apply.
+        if session.hasPromptMarks {
+            items.append((ShortcutAction.selectTerminalCommandOutput.command.title, #selector(selectTerminalCommandOutput(_:))))
+        }
+        for (title, action) in items {
             let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
             item.target = self
             menu.addItem(item)

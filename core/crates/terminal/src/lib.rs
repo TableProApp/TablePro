@@ -2,6 +2,7 @@
 pub mod a11y;
 pub mod cli;
 pub mod credentials;
+pub mod cwd;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 pub mod session;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
@@ -15,6 +16,7 @@ pub use cli::{
     classify_flavour, cli_gate, cli_route, detect_flavour, plan_cli, prepare, target_from_request,
 };
 pub use credentials::{CredentialError, CredentialRoot, SessionDir, sweep_stale};
+pub use cwd::local_directory;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 pub use session::{
     LaunchGuard, LaunchRefused, Notify, PASTE_LIMIT, Session, SessionCommand, SessionConfig, SessionError,

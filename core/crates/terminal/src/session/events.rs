@@ -11,6 +11,10 @@ pub enum SessionEvent {
     // The raw OSC 7 URI, or the bare path OSC 9 and OSC 1337 send; the app decodes it.
     WorkingDirectory { uri: String },
     Bell,
+    // A clipboard write the terminal accepted (core ADR 0137). Only the newest waits in the queue.
+    ClipboardWrite { text: String, primary: bool },
+    // OSC 9 or OSC 777, within the terminal's rate limit. `title` is empty when the program sent none.
+    Notification { title: String, body: String },
     // Always the last event, and sent once.
     Exited { code: Option<i32>, signal: Option<i32> },
 }
@@ -63,6 +67,11 @@ impl Events {
                     continue;
                 }
                 queue.redraw_queued = true;
+            }
+            if matches!(event, SessionEvent::ClipboardWrite { .. }) {
+                queue
+                    .events
+                    .retain(|queued| !matches!(queued, SessionEvent::ClipboardWrite { .. }));
             }
             queue.events.push(event);
             queued = true;

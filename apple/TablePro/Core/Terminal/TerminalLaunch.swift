@@ -41,14 +41,16 @@ enum TerminalLaunch {
         )
     }
 
+    // `directory` nil starts in the home folder.
     static func openShell(
         size: TerminalSize,
         appearance: NSAppearance,
+        directory: String? = nil,
         cancel: CancelToken? = nil
     ) async throws -> (TerminalSession, TerminalWake) {
         let wake = TerminalWake()
         let session = try await openTerminal(
-            request: request(.loginShell, size: size, appearance: appearance),
+            request: request(.loginShell, size: size, appearance: appearance, cwd: directory),
             listener: wake,
             cancel: cancel
         )

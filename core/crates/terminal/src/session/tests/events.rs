@@ -59,3 +59,19 @@ fn a_detached_queue_wakes_no_one() {
     assert_eq!(wakes.load(Ordering::SeqCst), 0);
     assert_eq!(events.drain(), [SessionEvent::Bell]);
 }
+
+#[test]
+fn only_the_newest_clipboard_write_waits_in_the_queue() {
+    let (events, _) = counted();
+    let write = |text: &str| SessionEvent::ClipboardWrite {
+        text: text.into(),
+        primary: false,
+    };
+
+    events.push([write("first"), SessionEvent::Bell]);
+    events.push([write("second")]);
+
+    assert_eq!(events.drain(), [SessionEvent::Bell, write("second")]);
+    events.push([write("third")]);
+    assert_eq!(events.drain(), [write("third")]);
+}

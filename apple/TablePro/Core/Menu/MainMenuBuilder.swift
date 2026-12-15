@@ -38,10 +38,14 @@ enum MainMenuBuilder {
         if let menu = edit.submenu {
             EditMenuBuilder.applyModules(modules, keyboard: keyboard, to: menu)
         }
+        let navigate = NavigateMenuBuilder.build(keyboard: keyboard)
+        if let menu = navigate.submenu {
+            NavigateMenuBuilder.applyModules(modules, keyboard: keyboard, to: menu)
+        }
         bar.addItem(file)
         bar.addItem(edit)
         bar.addItem(ViewMenuBuilder.build(keyboard: keyboard))
-        bar.addItem(NavigateMenuBuilder.build(keyboard: keyboard))
+        bar.addItem(navigate)
         bar.addItem(QueryMenuBuilder.build(keyboard: keyboard))
         bar.addItem(DataMenuBuilder.build(keyboard: keyboard))
         bar.addItem(DatabaseMenuBuilder.build(keyboard: keyboard, modules: modules))
@@ -83,6 +87,9 @@ enum MainMenuBuilder {
         }
         if let edit = bar.items.first(where: { $0.submenu?.title == EditMenuBuilder.title })?.submenu {
             EditMenuBuilder.applyModules(modules, keyboard: keyboard, to: edit)
+        }
+        if let navigate = bar.items.first(where: { $0.submenu?.title == NavigateMenuBuilder.title })?.submenu {
+            NavigateMenuBuilder.applyModules(modules, keyboard: keyboard, to: navigate)
         }
         let existing = bar.items.first { $0.identifier == DebugMenuBuilder.identifier }
         switch (modules.contains(.routineDebugger), existing) {

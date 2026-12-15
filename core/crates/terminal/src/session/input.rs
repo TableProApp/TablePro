@@ -38,9 +38,10 @@ impl Session {
         if self.is_closed() {
             return false;
         }
-        let bytes = self
-            .inner()
-            .locked(false, |screen| screen.terminal.encode_focus(gained));
+        let bytes = self.inner().locked(false, |screen| {
+            screen.terminal.set_focused(gained);
+            screen.terminal.encode_focus(gained)
+        });
         self.inner().send(bytes)
     }
 
