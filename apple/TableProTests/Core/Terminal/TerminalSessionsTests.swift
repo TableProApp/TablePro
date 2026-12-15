@@ -294,6 +294,18 @@ struct TerminalSessionsTests {
         #expect(!session.relayed)
     }
 
+    @Test("A folder check that does not answer leaves the new shell at home")
+    func unansweredFolderCheckGivesUp() async {
+        let release = DispatchSemaphore(value: 0)
+        defer { release.signal() }
+        let folder = await TerminalTabSession.answered(within: .milliseconds(20)) {
+            release.wait()
+            return "/Volumes/gone"
+        }
+        #expect(folder == nil)
+        #expect(await TerminalTabSession.answered { "/tmp" } == "/tmp")
+    }
+
     @Test("Events that arrived during the launch drain once the owner has registered the session, not while it is made")
     func firstDrainWaitsForTheOwner() async throws {
         final class Drains { var count = 0 }

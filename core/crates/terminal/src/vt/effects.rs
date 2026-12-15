@@ -6,10 +6,10 @@ use std::time::{Duration, Instant};
 
 use ghostty_vt_sys::{
     GHOSTTY_CLIPBOARD_LOCATION_STANDARD, GHOSTTY_CLIPBOARD_WRITE_RESULT_DENIED, GHOSTTY_CLIPBOARD_WRITE_RESULT_SUCCESS,
-    GHOSTTY_COLOR_SCHEME_DARK, GHOSTTY_COLOR_SCHEME_LIGHT, GHOSTTY_SEMANTIC_PROMPT_OUTPUT_START,
-    GHOSTTY_SEMANTIC_PROMPT_PROMPT_START, GHOSTTY_SUCCESS, GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN,
-    GHOSTTY_TERMINAL_DATA_PWD, GHOSTTY_TERMINAL_DATA_TITLE, GHOSTTY_TERMINAL_OPT_BELL,
-    GHOSTTY_TERMINAL_OPT_CLIPBOARD_WRITE, GHOSTTY_TERMINAL_OPT_CLIPBOARD_WRITE_MAX_BYTES,
+    GHOSTTY_CLIPBOARD_WRITE_RESULT_UNSUPPORTED, GHOSTTY_COLOR_SCHEME_DARK, GHOSTTY_COLOR_SCHEME_LIGHT,
+    GHOSTTY_SEMANTIC_PROMPT_OUTPUT_START, GHOSTTY_SEMANTIC_PROMPT_PROMPT_START, GHOSTTY_SUCCESS,
+    GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN, GHOSTTY_TERMINAL_DATA_PWD, GHOSTTY_TERMINAL_DATA_TITLE,
+    GHOSTTY_TERMINAL_OPT_BELL, GHOSTTY_TERMINAL_OPT_CLIPBOARD_WRITE, GHOSTTY_TERMINAL_OPT_CLIPBOARD_WRITE_MAX_BYTES,
     GHOSTTY_TERMINAL_OPT_COLOR_SCHEME, GHOSTTY_TERMINAL_OPT_DESKTOP_NOTIFICATION, GHOSTTY_TERMINAL_OPT_PWD_CHANGED,
     GHOSTTY_TERMINAL_OPT_RENDER_HOLD, GHOSTTY_TERMINAL_OPT_RESET, GHOSTTY_TERMINAL_OPT_SEMANTIC_PROMPT,
     GHOSTTY_TERMINAL_OPT_SIZE, GHOSTTY_TERMINAL_OPT_TITLE_CHANGED, GHOSTTY_TERMINAL_OPT_USERDATA,
@@ -68,6 +68,26 @@ pub enum Effect {
     Notification { title: String, body: String },
 }
 
+// The clipboards the app puts a program's writes on. None until it says, so a program hears that a write is unsupported,
+// not done, from an app that would drop it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ClipboardTargets {
+    #[default]
+    None,
+    Standard,
+    StandardAndPrimary,
+}
+
+impl ClipboardTargets {
+    fn takes(self, primary: bool) -> bool {
+        match self {
+            Self::None => false,
+            Self::Standard => !primary,
+            Self::StandardAndPrimary => true,
+        }
+    }
+}
+
 // What OSC 133 has marked on the primary screen since the last full reset.
 #[derive(Debug, Clone, Copy, Default)]
 pub(super) struct ShellMarks {
@@ -83,6 +103,7 @@ pub(super) struct Shared {
     pub(super) held_since: Option<Instant>,
     // The view showing this terminal has the keyboard, as the owner last said; a clipboard write needs it.
     pub(super) focused: bool,
+    pub(super) clipboard: ClipboardTargets,
     pub(super) marks: ShellMarks,
     pub(super) notifications: NotificationBudget,
 }
@@ -100,6 +121,7 @@ impl Shared {
             dark: None,
             held_since: None,
             focused: false,
+            clipboard: ClipboardTargets::None,
             marks: ShellMarks::default(),
             notifications: NotificationBudget::default(),
         }
@@ -340,7 +362,12 @@ unsafe extern "C" fn on_clipboard_write(
     let write = unsafe { &*write };
     let mut result: GhosttyClipboardWriteResult = GHOSTTY_CLIPBOARD_WRITE_RESULT_DENIED;
     with_shared(userdata, |shared| {
-        if let Some(effect) = accept_clipboard_write(shared, write) {
+        if !shared
+            .clipboard
+            .takes(write.location != GHOSTTY_CLIPBOARD_LOCATION_STANDARD)
+        {
+            result = GHOSTTY_CLIPBOARD_WRITE_RESULT_UNSUPPORTED;
+        } else if let Some(effect) = accept_clipboard_write(shared, write) {
             shared.effects.push(effect);
             result = GHOSTTY_CLIPBOARD_WRITE_RESULT_SUCCESS;
         }

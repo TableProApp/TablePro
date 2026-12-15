@@ -447,6 +447,12 @@ impl TerminalSession {
         self.live.focus(gained)
     }
 
+    // Call once when the app puts ClipboardWrite on the system clipboard, `primary` too when it has a primary selection.
+    // Until then a program's write is refused as unsupported and raises no event.
+    pub fn accept_clipboard_writes(&self, primary: bool) {
+        self.live.accept_clipboard_writes(primary);
+    }
+
     // `allow_unsafe` is the user's yes to terminal.paste_unsafe. terminal.paste_too_large and terminal.input_full
     // carry their limit.
     pub fn paste(&self, text: String, allow_unsafe: bool) -> Result<(), CoreError> {

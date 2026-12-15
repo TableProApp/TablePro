@@ -13,10 +13,10 @@ use tablepro_session::runtime::Tasks;
 use tablepro_session::{ConnectRequest, RequestTarget, Session as DbSession};
 use tablepro_terminal::{
     CellPoint, CliClient, CliEngine, CliField, CliFlavour, CliGate, CliOpen, CliPrepareError, CliRefusal, CliRoute,
-    CliSource, CliTarget, CliTls, CredentialError, CredentialRoot, Frame, Key, KeyAction, KeyEvent, KeyOptions,
-    LaunchRefused, Mods, MouseAction, MouseButton, MouseEvent, OptionAsAlt, Rgb, ScrollTarget, SearchDirection,
-    SearchMatch, SearchState, Session, SessionCommand, SessionConfig, SessionDir, SessionError, SessionEvent,
-    SessionView, SurfaceSize, TermSize, TextModel, TextRange, TextUnit, Theme, Win32Key, check_cli,
+    CliSource, CliTarget, CliTls, ClipboardTargets, CredentialError, CredentialRoot, Frame, Key, KeyAction, KeyEvent,
+    KeyOptions, LaunchRefused, Mods, MouseAction, MouseButton, MouseEvent, OptionAsAlt, Rgb, ScrollTarget,
+    SearchDirection, SearchMatch, SearchState, Session, SessionCommand, SessionConfig, SessionDir, SessionError,
+    SessionEvent, SessionView, SurfaceSize, TermSize, TextModel, TextRange, TextUnit, Theme, Win32Key, check_cli,
     cli_gate as gate_of, cli_route as route_of, detect_flavour, prepare, sweep_stale, target_from_request,
 };
 use tokio_util::sync::CancellationToken;
@@ -721,6 +721,13 @@ impl Live {
 
     pub(crate) fn focus(&self, gained: bool) -> bool {
         self.session.focus(gained)
+    }
+
+    pub(crate) fn accept_clipboard_writes(&self, primary: bool) {
+        self.session.accept_clipboard_writes(match primary {
+            true => ClipboardTargets::StandardAndPrimary,
+            false => ClipboardTargets::Standard,
+        });
     }
 
     pub(crate) fn paste(&self, text: &str, allow_unsafe: bool) -> Result<(), CoreError> {

@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import os
+import TableProCoreTypes
 import TableProFFI
 import TableProTLSClientIdentity
 
@@ -206,7 +207,7 @@ final class TerminalTabSession {
         case .bell:
             observer?.terminalSessionDidRing(self)
         case .clipboardWrite(let text, let primary):
-            // macOS has no primary selection. The core took the write with the focus; the tab may have lost it since.
+            // The core took the write with the focus; the tab may have lost it since.
             guard !primary, hasKeyboardFocus else { return }
             ClipboardService.shared.writeText(text)
         case .notification(let title, let body):
@@ -220,10 +221,18 @@ final class TerminalTabSession {
     }
 
     // Where a new shell opened from this tab starts: nil unless the program reported a folder on this Mac that exists.
-    // Off the main actor, since the folder may be on a network volume that stopped answering.
     func startingDirectoryForNewTab() async -> String? {
         let core = core
-        return await Task.detached { core.localWorkingDirectory() }.value
+        return await Self.answered { core.localWorkingDirectory() }
+    }
+
+    // A folder on a network volume that stopped answering holds its check for minutes, so the shell starts at home
+    // rather than wait.
+    nonisolated static func answered(
+        within limit: DispatchTimeInterval = .seconds(1), by lookup: @escaping @Sendable () -> String?
+    ) async -> String? {
+        let answer = try? await runCancellableBlocking(on: .global(qos: .userInitiated), deadline: limit, work: lookup)
+        return answer ?? nil
     }
 
     // The shell marks its prompts (OSC 133) and its primary screen shows. An ended program's screen is replaced by the
@@ -243,6 +252,8 @@ final class TerminalTabSession {
     }
 
     private func attach() {
+        // macOS has no primary selection.
+        core.acceptClipboardWrites(primary: false)
         wake.attach { [weak self] in
             self?.drain()
         }

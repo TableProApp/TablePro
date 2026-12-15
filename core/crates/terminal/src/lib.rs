@@ -26,8 +26,8 @@ pub use session::{
 pub use tablepro_process::pty::PtyExit;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 pub use vt::{
-    CellPoint, Clear, Cursor, CursorStyle, Effect, Frame, FrameCell, FrameRow, Key, KeyAction, KeyEvent, KeyOptions,
-    Mode, Mods, MouseAction, MouseButton, MouseEvent, OptionAsAlt, PasteRefusal, RenderView, Rgb, ScrollTarget,
-    Scrollbar, SearchDirection, SearchMatch, SearchState, SurfaceSize, Terminal, TextRange, Theme, Underline, VtError,
-    Win32Key,
+    CellPoint, Clear, ClipboardTargets, Cursor, CursorStyle, Effect, Frame, FrameCell, FrameRow, Key, KeyAction,
+    KeyEvent, KeyOptions, Mode, Mods, MouseAction, MouseButton, MouseEvent, OptionAsAlt, PasteRefusal, RenderView, Rgb,
+    ScrollTarget, Scrollbar, SearchDirection, SearchMatch, SearchState, SurfaceSize, Terminal, TextRange, Theme,
+    Underline, VtError, Win32Key,
 };

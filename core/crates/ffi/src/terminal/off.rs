@@ -90,6 +90,10 @@ impl Live {
         match *self {}
     }
 
+    pub(crate) fn accept_clipboard_writes(&self, _primary: bool) {
+        match *self {}
+    }
+
     pub(crate) fn paste(&self, _text: &str, _allow_unsafe: bool) -> Result<(), CoreError> {
         match *self {}
     }

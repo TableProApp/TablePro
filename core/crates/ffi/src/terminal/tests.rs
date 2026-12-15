@@ -841,6 +841,7 @@ async fn shell_integration_reaches_the_app_as_events_a_selection_and_a_folder() 
     assert_eq!(session.selection_text().as_deref(), Some("tp-out"));
     assert_eq!(session.local_working_directory(), path.to_str().map(str::to_owned));
 
+    session.accept_clipboard_writes(false);
     session.focus(true);
     assert!(session.key(enter()));
     let (events, _) = until_exit(&session, &wakes);

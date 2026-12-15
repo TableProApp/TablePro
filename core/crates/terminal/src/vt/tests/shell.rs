@@ -3,8 +3,14 @@ use std::time::{Duration, Instant};
 use super::*;
 use crate::vt::effects::NotificationBudget;
 
-fn focused(cols: u16, rows: u16) -> Terminal {
+fn unfocused(cols: u16, rows: u16) -> Terminal {
     let mut terminal = terminal(cols, rows);
+    terminal.set_clipboard_targets(ClipboardTargets::StandardAndPrimary);
+    terminal
+}
+
+fn focused(cols: u16, rows: u16) -> Terminal {
+    let mut terminal = unfocused(cols, rows);
     terminal.set_focused(true);
     terminal
 }
@@ -25,7 +31,7 @@ fn notification(title: &str, body: &str) -> Effect {
 
 #[test]
 fn a_clipboard_write_needs_the_keyboard_focus() {
-    let mut terminal = terminal(20, 5);
+    let mut terminal = unfocused(20, 5);
 
     terminal.write(b"\x1b]52;c;aGk=\x07");
     assert_eq!(terminal.take_effects(), []);
@@ -86,7 +92,7 @@ fn replied(effects: &[Effect], status: &str) -> bool {
 
 #[test]
 fn an_osc_5522_write_is_held_to_the_same_rules_and_told_the_result() {
-    let mut terminal = terminal(20, 5);
+    let mut terminal = unfocused(20, 5);
 
     terminal.write(&osc_5522_write(&[(PLAIN, "aGk=")]));
     let refused = terminal.take_effects();
@@ -102,6 +108,22 @@ fn an_osc_5522_write_is_held_to_the_same_rules_and_told_the_result() {
     terminal.write(&osc_5522_write(&[(PLAIN, "")]));
     let empty = terminal.take_effects();
     assert!(!empty.contains(&clipboard("", false)), "{empty:?}");
+}
+
+#[test]
+fn a_write_to_a_clipboard_the_app_does_not_fill_is_unsupported() {
+    let mut terminal = terminal(20, 5);
+    terminal.set_focused(true);
+
+    terminal.write(b"\x1b]52;c;aGk=\x07");
+    terminal.write(&osc_5522_write(&[(PLAIN, "aGk=")]));
+    let dropped = terminal.take_effects();
+    assert!(!dropped.contains(&clipboard("hi", false)), "{dropped:?}");
+    assert!(replied(&dropped, "ENOSYS"), "{dropped:?}");
+
+    terminal.set_clipboard_targets(ClipboardTargets::Standard);
+    terminal.write(b"\x1b]52;p;bm8=\x07\x1b]52;c;aGk=\x07");
+    assert_eq!(terminal.take_effects(), [clipboard("hi", false)]);
 }
 
 #[test]

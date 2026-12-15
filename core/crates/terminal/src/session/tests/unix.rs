@@ -8,7 +8,7 @@ use crate::cli::{
     CliEngine, CliEnvValue, CliEnvVar, CliOpen, CliPlan, CliRoute, CliTarget, CliTls, CredentialFile, prepare,
 };
 use crate::credentials::CredentialRoot;
-use crate::vt::{Key, KeyEvent, TextRange};
+use crate::vt::{ClipboardTargets, Key, KeyEvent, TextRange};
 
 const KILL: i32 = 9;
 
@@ -107,6 +107,7 @@ fn title_bell_and_working_directory_become_events_with_exited_last() {
 fn a_clipboard_write_reaches_the_owner_only_while_the_view_has_focus() {
     let script = r"printf '\033]52;c;bm8=\007tp-unfocused'; read x; printf '\033]52;c;eWVz\007\033]9;done\007'";
     let mut probe = Probe::start(sh(script));
+    probe.session.accept_clipboard_writes(ClipboardTargets::Standard);
     assert!(probe.shows("tp-unfocused"), "{}", probe.screen());
 
     probe.session.focus(true);

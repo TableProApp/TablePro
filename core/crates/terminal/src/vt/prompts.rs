@@ -7,6 +7,7 @@ use ghostty_vt_sys::{
 };
 
 use super::Terminal;
+use super::effects::ClipboardTargets;
 use super::error::VtError;
 use super::selection::EMPTY_SELECTION;
 
@@ -14,6 +15,10 @@ impl Terminal {
     // What the view hears with its keyboard focus; a clipboard write is refused without it (core ADR 0137).
     pub fn set_focused(&mut self, focused: bool) {
         self.shared().focused = focused;
+    }
+
+    pub fn set_clipboard_targets(&mut self, targets: ClipboardTargets) {
+        self.shared().clipboard = targets;
     }
 
     // The shell marks its prompts (OSC 133) and the primary screen shows, so a jump or a select has something to use.

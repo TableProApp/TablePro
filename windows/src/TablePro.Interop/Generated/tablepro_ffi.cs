@@ -2522,6 +2522,8 @@ static class _UniFFILib {
     
     
     
+    
+    
 
     static _UniFFILib() {
         _UniFFILib.uniffiCheckContractApiVersion();
@@ -8936,6 +8938,17 @@ static class _UniFFILib {
     public static extern
 #endif
      void uniffi_tablepro_ffi_fn_free_terminalsession(ulong @handle,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     void uniffi_tablepro_ffi_fn_method_terminalsession_accept_clipboard_writes(ulong @ptr,sbyte @primary,ref UniffiRustCallStatus _uniffi_out_err
     );
 
     #if NET8_0_OR_GREATER
@@ -17141,6 +17154,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ushort uniffi_tablepro_ffi_checksum_method_terminalsession_accept_clipboard_writes(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ushort uniffi_tablepro_ffi_checksum_method_terminalsession_begin_selection(
     );
 
@@ -21485,6 +21509,12 @@ static class _UniFFILib {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_tablefolderstore_unfile();
             if (checksum != 42640) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_tablefolderstore_unfile` checksum `42640`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_terminalsession_accept_clipboard_writes();
+            if (checksum != 24706) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_terminalsession_accept_clipboard_writes` checksum `24706`, library returned `{checksum}`");
             }
         }
         {
@@ -36575,6 +36605,7 @@ class FfiConverterTypeTablePageRead: FfiConverter<TablePageRead, ulong> {
 
 
 internal interface ITerminalSession {
+    void AcceptClipboardWrites(bool @primary);
     /// <exception cref="CoreException"></exception>
     void BeginSelection(TerminalCellPoint @at);
     void Clear();
@@ -36714,6 +36745,15 @@ internal class TerminalSession : ITerminalSession, IDisposable {
         }
     }
 
+    
+    public void AcceptClipboardWrites(bool @primary) {
+        CallWithPointer(thisPtr =>
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_terminalsession_accept_clipboard_writes(thisPtr, FfiConverterBoolean.INSTANCE.Lower(@primary), ref _status)
+));
+    }
+    
+    
     
     /// <exception cref="CoreException"></exception>
     public void BeginSelection(TerminalCellPoint @at) {

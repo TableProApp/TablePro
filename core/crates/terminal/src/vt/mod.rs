@@ -48,7 +48,7 @@ use ghostty_vt_sys::{
 pub use clear::Clear;
 pub use color::{Rgb, Theme};
 use effects::ShellMarks;
-pub use effects::{CLIPBOARD_LIMIT, Effect, NOTIFICATION_BURST, NOTIFICATION_WINDOW};
+pub use effects::{CLIPBOARD_LIMIT, ClipboardTargets, Effect, NOTIFICATION_BURST, NOTIFICATION_WINDOW};
 pub use error::{Failure, PasteRefusal, VtError};
 pub(crate) use frame::HOLD_LIMIT;
 pub use frame::{Cursor, CursorStyle, Frame, FrameCell, FrameRow, RenderView, Underline};
