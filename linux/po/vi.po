@@ -3847,6 +3847,11 @@ msgctxt "database option"
 msgid "collection"
 msgstr "collection"
 
+#: crates/app/src/ui/error_text/ddl.rs
+#, rust-format
+msgid "An expression of index {index} can't be used. {reason}"
+msgstr "Không dùng được một biểu thức của chỉ mục {index}. {reason}"
+
 #: crates/app/src/ui/error_text/driver.rs crates/app/src/ui/error_text/tls.rs
 msgid "The secure connection failed."
 msgstr "Kết nối bảo mật thất bại."
@@ -5524,6 +5529,10 @@ msgstr ""
 #: crates/app/src/ui/workspace/database_transfer.rs
 msgid "This database cannot be exported as a SQL file."
 msgstr "Không thể xuất cơ sở dữ liệu này thành tệp SQL."
+
+#: crates/app/src/ui/error_text/unsupported.rs
+msgid "There is no query plan for this statement on this connection."
+msgstr "Kết nối này không có kế hoạch truy vấn cho câu lệnh này."
 
 #: crates/app/src/ui/export/dialog.rs
 #, rust-format
@@ -11019,6 +11028,11 @@ msgstr "_Cơ sở dữ liệu mới…"
 msgid "New _Keyspace…"
 msgstr "_Keyspace mới…"
 
+#: crates/app/src/ui/workspace/sidebar/tree_menu.rs
+#, rust-format
+msgid "Open _in {client}"
+msgstr "Mở t_rong {client}"
+
 #: crates/app/src/ui/workspace/sidebar/tree_row.rs
 msgid "Disconnect"
 msgstr "Ngắt kết nối"
@@ -12321,6 +12335,26 @@ msgstr ""
 "tại eu.i.posthog.com, kèm một mã cài đặt ngẫu nhiên, hoặc mã tài khoản cùng "
 "phiên bản TablePro và hệ thống, loại bộ xử lý và ngôn ngữ khi đã đăng nhập. "
 "Không bao giờ gửi tên máy chủ, mật khẩu, truy vấn hay dòng dữ liệu."
+
+#: data/app.tablepro.TablePro.metainfo.xml.in.in
+msgid "The first release of TablePro for Linux."
+msgstr "Bản phát hành đầu tiên của TablePro cho Linux."
+
+#: data/app.tablepro.TablePro.metainfo.xml.in.in
+msgid "Connects to PostgreSQL, MySQL, MariaDB, SQL Server, ClickHouse, Cassandra, ScyllaDB, SQLite, DuckDB, Redis and MongoDB"
+msgstr "Kết nối tới PostgreSQL, MySQL, MariaDB, SQL Server, ClickHouse, Cassandra, ScyllaDB, SQLite, DuckDB, Redis và MongoDB"
+
+#: data/app.tablepro.TablePro.metainfo.xml.in.in
+msgid "Terminal tabs in the Flatpak: your shell, or a connection's command-line client"
+msgstr "Tab terminal trong bản Flatpak: shell của bạn, hoặc client dòng lệnh của một kết nối"
+
+#: data/app.tablepro.TablePro.metainfo.xml.in.in
+msgid "Projects keep each product's connections, saved queries and history apart"
+msgstr "Dự án tách riêng kết nối, truy vấn đã lưu và lịch sử của từng sản phẩm"
+
+#: data/app.tablepro.TablePro.metainfo.xml.in.in
+msgid "Sign in to your organization's own TablePro server"
+msgstr "Đăng nhập vào máy chủ TablePro riêng của tổ chức bạn"
 
 #: data/app.tablepro.TablePro.metainfo.xml.in.in
 msgid "The fifth beta of TablePro for Linux."
@@ -14153,9 +14187,6 @@ msgstr "Chưa liệt kê hết các khóa. Hãy tìm kiếm để thu hẹp danh
 #~ msgid "No Matching Tables"
 #~ msgstr "Không có bảng nào khớp"
 
-#~ msgid "The first release of TablePro for Linux."
-#~ msgstr "Bản phát hành đầu tiên của TablePro cho Linux."
-
 #~ msgid "Edit a Cell or Toggle a Check Box"
 #~ msgstr "Sửa ô hoặc bật/tắt ô đánh dấu"
 
@@ -14907,6 +14938,10 @@ msgstr "Không tìm thấy login shell cho tài khoản của bạn."
 msgid "The program did not start ({code})."
 msgstr "Chương trình không khởi động ({code})."
 
+#: crates/app/src/ui/workspace/terminal.rs
+msgid "The connection went offline or closed, or its Safe Mode level changed, before the client started."
+msgstr "Kết nối đã ngoại tuyến hoặc đã đóng, hoặc mức Safe Mode đã đổi, trước khi client khởi động."
+
 #: data/resources/ui/preferences-general-page.ui
 msgid "Terminal Tabs"
 msgstr "Tab Terminal"
@@ -14935,6 +14970,14 @@ msgstr "Một tab có thể chạy shell của bạn, hoặc mở một kết n�
 msgid "{count} match"
 msgid_plural "{count} matches"
 msgstr[0] "{count} kết quả"
+
+#: crates/app/src/ui/terminal/tab.rs
+msgid "_Open Link"
+msgstr "_Mở liên kết"
+
+#: crates/app/src/ui/terminal/tab.rs
+msgid "Copy Lin_k"
+msgstr "Sao chép liên _kết"
 
 #: crates/app/src/services/terminal/launch.rs
 msgid "A file the connection uses is inside the sandbox, where {client} on your computer cannot open it. Keep it in your home folder or on a mounted drive."
