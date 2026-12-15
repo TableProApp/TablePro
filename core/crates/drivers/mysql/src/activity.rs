@@ -15,12 +15,13 @@ const NO_SUCH_QUERY: u16 = 1957;
 
 impl ActivityDialect for MySqlDialect {
     // A login without PROCESS reads its own account's sessions alone. The ids start over with the server, and every
-    // client on its own socket has the host `localhost`, so a session's key ends with the server's name and the second
-    // it started: one statement reads both clocks, so each read gives the same second. A replication thread has no host,
-    // so it has no key and takes no action. MariaDB numbers every statement. MySQL says only for how many whole seconds
-    // one has run, so its key is the second it began: a read that crosses a second's edge can date it a second off, and
-    // a cancel then answers that the session changed. A thread with no statement, as the event scheduler's, has no key
-    // and so nothing to cancel.
+    // client on its own socket has the host `localhost`, so a session's key ends with the server's name, its port and
+    // the second it started: one statement reads both clocks, so each read gives the same second. A replication thread
+    // has no host, so it has no key and takes no action. The host is asked by its length, since MariaDB's Oracle mode
+    // joins past a NULL and can read '' as one. MariaDB numbers every statement. MySQL says only for how many whole
+    // seconds one has run, so its key is the second it began: a read that crosses a second's edge can date it a second
+    // off, and a cancel then answers that the session changed. A thread with no statement, as the event scheduler's,
+    // has no key and so nothing to cancel.
     fn processes_sql(&self) -> String {
         let statement_key = match self.flavour() {
             MySqlFlavour::MariaDb => "QUERY_ID",
@@ -33,8 +34,8 @@ impl ActivityDialect for MySqlDialect {
         };
         format!(
             "SELECT ID AS process_id, \
-             CONCAT(NULLIF(HOST, ''), ' ', @@hostname, ' ', UNIX_TIMESTAMP() - \
-             (SELECT VARIABLE_VALUE FROM {status} WHERE VARIABLE_NAME = 'Uptime')) AS session_key, \
+             IF(LENGTH(HOST) > 0, CONCAT(HOST, ' ', @@hostname, ':', @@port, ' ', UNIX_TIMESTAMP() - \
+             (SELECT VARIABLE_VALUE FROM {status} WHERE VARIABLE_NAME = 'Uptime')), NULL) AS session_key, \
              IF(INFO IS NULL, NULL, CAST({statement_key} AS CHAR)) AS statement_key, \
              USER AS user_name, DB AS database_name, HOST AS client, \
              COMMAND AS command, STATE AS state, TIME AS seconds, LEFT(INFO, {QUERY_TEXT_LIMIT}) AS query_text \

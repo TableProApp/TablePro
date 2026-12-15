@@ -205,6 +205,13 @@ async fn a_replication_thread_takes_no_action() {
         for sql in replicate {
             run_ok(&*admin, sql).await;
         }
+        if flavour == MysqlFlavour::Mariadb {
+            run_ok(&*admin, "SET GLOBAL sql_mode = 'ORACLE,EMPTY_STRING_IS_NULL'").await;
+        }
+        let connection = connect_root(&fixture).await;
+        let own = session(&*connection).await;
+        let own = listed_until(&dialect, &*connection, id_of(&*own).await, |_| true).await;
+        assert!(own.takes(ProcessAction::Terminate), "{flavour:?}: {own:?}");
 
         for attempt in 0.. {
             let seen = listed(&dialect, &*connection).await;
