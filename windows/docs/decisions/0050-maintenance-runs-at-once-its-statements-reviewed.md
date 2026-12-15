@@ -9,7 +9,7 @@ The engines offer maintenance operations on what they already hold: VACUUM, ANAL
 
 ## Decision
 
-A table's context menu carries a Maintenance submenu with one item per operation the engine offers on that kind of object. Each item opens a dialog in the shape the catalog dialogs use: the operation's options, the statements planned again as they change, and a Run button the Safe Mode gate enables. The plan's gate is the question: at every level but Read-only the dialog's Run click is the confirmation, and where Safe Mode refuses, the dialog refuses before the server sees anything. The run goes out under the window's export bar, with the same progress and Stop, and the dialog shows what the server answered: MySQL's `Msg_text` and SQLite's integrity check rows, a value of `ok` left out.
+A table's context menu carries a Maintenance submenu with one item per operation the engine offers on that kind of object. Each item opens a dialog in the shape the catalog dialogs use: the operation's options, the statements planned again as they change, and a Run button the Safe Mode gate enables. The plan's gate is the question: at every level but Read-only the dialog's Run click is the confirmation, and where Safe Mode refuses, the dialog refuses before the server sees anything. The run goes out under the window's export bar, with the same progress and Stop, and the dialog shows what the server answered: MySQL's `Msg_text` and SQLite's integrity check rows, a value of `ok` left out, and PostgreSQL's notices. A note the core marks a warning or a problem titles the dialog The server reported problems, never Maintenance completed.
 
 ## Rationale
 
@@ -18,5 +18,5 @@ A table's context menu carries a Maintenance submenu with one item per operation
 
 ## Consequences
 
-- A database-scope operation, such as SQLite's whole-file VACUUM and integrity check, is offered from any row and names no object in its statements.
+- A database-scope operation, such as SQLite's whole-file VACUUM and integrity check, is offered from any row and names no object in its statements. It keeps the row's schema, which on SQLite names the attached file the row lives in.
 - An operation the engine has no statement form for is not offered: the planner refuses, and a dialog's Run stays disabled.

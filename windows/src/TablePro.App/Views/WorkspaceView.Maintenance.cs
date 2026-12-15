@@ -71,12 +71,10 @@ public sealed partial class WorkspaceView
             return;
         }
 
+        // A whole-database run keeps the row's schema: on SQLite it names the attached file the row lives in.
         var wholeDatabase = info.Scope == MaintenanceScope.Database;
-        var subject = wholeDatabase ? CurrentDatabase ?? session.Database ?? entry.Name : entry.Name;
-        var target = new MaintenanceTargetArg(
-            CurrentDatabase,
-            wholeDatabase ? null : entry.Schema,
-            wholeDatabase ? null : entry.Name);
+        var subject = wholeDatabase ? entry.Schema ?? CurrentDatabase ?? session.Database ?? entry.Name : entry.Name;
+        var target = new MaintenanceTargetArg(CurrentDatabase, entry.Schema, wholeDatabase ? null : entry.Name);
         using var plan = await MaintenanceDialogs.AskAsync(this, session, subject, info.Operation, info, target)
             .ConfigureAwait(true);
         if (plan is null || !Holds(session))

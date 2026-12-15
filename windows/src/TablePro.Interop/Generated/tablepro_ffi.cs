@@ -43383,6 +43383,39 @@ class FfiConverterTypeLocatedTool: FfiConverterRustBuffer<LocatedTool> {
 
 
 /// <summary>
+/// One thing the server answered beyond a clean run.
+/// </summary>
+internal record MaintenanceNote (
+    MaintenanceNoteLevel Level, 
+    string Text
+) {
+}
+
+class FfiConverterTypeMaintenanceNote: FfiConverterRustBuffer<MaintenanceNote> {
+    public static FfiConverterTypeMaintenanceNote INSTANCE = new FfiConverterTypeMaintenanceNote();
+
+    public override MaintenanceNote Read(BigEndianStream stream) {
+        return new MaintenanceNote(
+            Level: FfiConverterTypeMaintenanceNoteLevel.INSTANCE.Read(stream),
+            Text: FfiConverterString.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(MaintenanceNote value) {
+        return 0
+            + FfiConverterTypeMaintenanceNoteLevel.INSTANCE.AllocationSize(value.Level)
+            + FfiConverterString.INSTANCE.AllocationSize(value.Text);
+    }
+
+    public override void Write(MaintenanceNote value, BigEndianStream stream) {
+            FfiConverterTypeMaintenanceNoteLevel.INSTANCE.Write(value.Level, stream);
+            FfiConverterString.INSTANCE.Write(value.Text, stream);
+    }
+}
+
+
+
+/// <summary>
 /// What the engine offers for one operation. `applies_to` names the
 /// object kinds the operation acts on, as the catalog names them.
 /// </summary>
@@ -56696,6 +56729,50 @@ class FfiConverterTypeLockCauseTag: FfiConverterRustBuffer<LockCauseTag> {
 
 
 /// <summary>
+/// How much a note says about the run. MySQL reports a failed REPAIR or
+/// a corrupt table as rows, and PostgreSQL a skipped VACUUM as a
+/// WARNING, both under a success, so the level is what tells them apart.
+/// </summary>
+internal enum MaintenanceNoteLevel: int {
+    Info,
+    Warning,
+    Problem
+}
+
+class FfiConverterTypeMaintenanceNoteLevel: FfiConverterRustBuffer<MaintenanceNoteLevel> {
+    public static FfiConverterTypeMaintenanceNoteLevel INSTANCE = new FfiConverterTypeMaintenanceNoteLevel();
+
+    public override MaintenanceNoteLevel Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1: return MaintenanceNoteLevel.Info;
+            case 2: return MaintenanceNoteLevel.Warning;
+            case 3: return MaintenanceNoteLevel.Problem;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeMaintenanceNoteLevel.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(MaintenanceNoteLevel value) {
+        return 4;
+    }
+
+    public override void Write(MaintenanceNoteLevel value, BigEndianStream stream) {
+        switch (value) {
+            case MaintenanceNoteLevel.Info: stream.WriteInt(1); break;
+            case MaintenanceNoteLevel.Warning: stream.WriteInt(2); break;
+            case MaintenanceNoteLevel.Problem: stream.WriteInt(3); break;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeMaintenanceNoteLevel.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+
+
+/// <summary>
 /// The operation a maintenance run names, as the app words it.
 /// </summary>
 internal enum MaintenanceOperationTag: int {
@@ -56759,7 +56836,7 @@ class FfiConverterTypeMaintenanceOperationTag: FfiConverterRustBuffer<Maintenanc
 internal record MaintenanceOutcome {
     
     public record Done (
-        string[] Notes
+        MaintenanceNote[] Notes
     ) : MaintenanceOutcome {}
     
     public record Failed (
@@ -56782,7 +56859,7 @@ class FfiConverterTypeMaintenanceOutcome : FfiConverterRustBuffer<MaintenanceOut
         switch (value) {
             case 1:
                 return new MaintenanceOutcome.Done(
-                    FfiConverterSequenceString.INSTANCE.Read(stream)
+                    FfiConverterSequenceTypeMaintenanceNote.INSTANCE.Read(stream)
                 );
             case 2:
                 return new MaintenanceOutcome.Failed(
@@ -56801,7 +56878,7 @@ class FfiConverterTypeMaintenanceOutcome : FfiConverterRustBuffer<MaintenanceOut
         switch (value) {
             case MaintenanceOutcome.Done variant_value:
                 return 4
-                    + FfiConverterSequenceString.INSTANCE.AllocationSize(variant_value.Notes);
+                    + FfiConverterSequenceTypeMaintenanceNote.INSTANCE.AllocationSize(variant_value.Notes);
             case MaintenanceOutcome.Failed variant_value:
                 return 4
                     + FfiConverterTypeBoxedErrorInfo.INSTANCE.AllocationSize(variant_value.Error);
@@ -56817,7 +56894,7 @@ class FfiConverterTypeMaintenanceOutcome : FfiConverterRustBuffer<MaintenanceOut
         switch (value) {
             case MaintenanceOutcome.Done variant_value:
                 stream.WriteInt(1);
-                FfiConverterSequenceString.INSTANCE.Write(variant_value.Notes, stream);
+                FfiConverterSequenceTypeMaintenanceNote.INSTANCE.Write(variant_value.Notes, stream);
                 break;
             case MaintenanceOutcome.Failed variant_value:
                 stream.WriteInt(2);
@@ -75236,6 +75313,52 @@ class FfiConverterSequenceTypeLocatedTool: FfiConverterRustBuffer<LocatedTool[]>
 
         stream.WriteInt(value.Length);
         var writerFn = FfiConverterTypeLocatedTool.INSTANCE.Write;
+        value.ForEach(item => writerFn(item, stream));
+    }
+}
+
+
+
+
+class FfiConverterSequenceTypeMaintenanceNote: FfiConverterRustBuffer<MaintenanceNote[]> {
+    public static FfiConverterSequenceTypeMaintenanceNote INSTANCE = new FfiConverterSequenceTypeMaintenanceNote();
+
+    public override MaintenanceNote[]  Read(BigEndianStream stream) {
+        var length = stream.ReadInt();
+        if (length == 0) {
+            return [];
+        }
+
+        var result = new MaintenanceNote[length];
+        var readFn = FfiConverterTypeMaintenanceNote.INSTANCE.Read;
+        for (int i = 0; i < length; i++) {
+            result[i] = readFn(stream);
+        }
+        return result;
+    }
+
+    public override int AllocationSize(MaintenanceNote[]  value) {
+        var sizeForLength = 4;
+
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            return sizeForLength;
+        }
+
+        var allocationSizeFn = FfiConverterTypeMaintenanceNote.INSTANCE.AllocationSize;
+        var sizeForItems = value.Sum(item => allocationSizeFn(item));
+        return sizeForLength + sizeForItems;
+    }
+
+    public override void Write(MaintenanceNote[] value, BigEndianStream stream) {
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            stream.WriteInt(0);
+            return;
+        }
+
+        stream.WriteInt(value.Length);
+        var writerFn = FfiConverterTypeMaintenanceNote.INSTANCE.Write;
         value.ForEach(item => writerFn(item, stream));
     }
 }

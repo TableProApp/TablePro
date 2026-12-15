@@ -4868,6 +4868,17 @@ New fingerprint: {2}</value>
   <data name="MaintenanceDone" xml:space="preserve">
     <value>Maintenance completed</value>
   </data>
+  <data name="MaintenanceProblems" xml:space="preserve">
+    <value>The server reported problems</value>
+  </data>
+  <data name="MaintenanceNoteProblem" xml:space="preserve">
+    <value>Error: {0}</value>
+    <comment>{0} is what the server answered.</comment>
+  </data>
+  <data name="MaintenanceNoteWarning" xml:space="preserve">
+    <value>Warning: {0}</value>
+    <comment>{0} is what the server answered.</comment>
+  </data>
   <data name="MaintenanceFailed" xml:space="preserve">
     <value>Couldn't run maintenance</value>
   </data>

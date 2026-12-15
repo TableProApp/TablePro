@@ -27,7 +27,9 @@ pub enum MaintenanceScope {
     /// Names one object, or runs for the whole database when the target
     /// names none.
     ObjectOrDatabase,
-    /// Never names an object; a name the caller passes is dropped.
+    /// Never names an object, whose name the caller passes is dropped.
+    /// A schema still picks which attached database it acts on, where
+    /// the engine attaches several, as SQLite does.
     Database,
 }
 

@@ -111,11 +111,28 @@ pub struct MaintenanceTargetArg {
     pub table: Option<String>,
 }
 
+/// How much a note says about the run. MySQL reports a failed REPAIR or
+/// a corrupt table as rows, and PostgreSQL a skipped VACUUM as a
+/// WARNING, both under a success, so the level is what tells them apart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum MaintenanceNoteLevel {
+    Info,
+    Warning,
+    Problem,
+}
+
+/// One thing the server answered beyond a clean run.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct MaintenanceNote {
+    pub level: MaintenanceNoteLevel,
+    pub text: String,
+}
+
 /// What a run did. `Unknown` says the run may have landed in part: a
 /// statement that never answered leaves the server's state unproven.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum MaintenanceOutcome {
-    Done { notes: Vec<String> },
+    Done { notes: Vec<MaintenanceNote> },
     Failed { error: BoxedErrorInfo },
     Unknown { error: BoxedErrorInfo },
 }
@@ -329,7 +346,7 @@ async fn run_statements(
     editor: &dyn EditorSession,
     statements: &[String],
     cancel: &CancellationToken,
-    notes: &mut Vec<String>,
+    notes: &mut Vec<MaintenanceNote>,
 ) -> Result<Option<MaintenanceOutcome>, CoreError> {
     for statement in statements {
         let collected = Arc::new(std::sync::Mutex::new(Vec::new()));
@@ -378,21 +395,63 @@ async fn run_statements(
 /// The result columns whose rows are the note a dialog shows: what
 /// MySQL's CHECK TABLE answers under, and what SQLite's integrity
 /// pragma writes. A clean check answers `ok`, which is no news.
-const NOTE_COLUMNS: [&str; 3] = ["msg_text", "integrity_check", "quick_check"];
+const NOTE_COLUMN: &str = "msg_text";
+const INTEGRITY_COLUMNS: [&str; 2] = ["integrity_check", "quick_check"];
+/// MySQL's word for each row: `error`, `warning`, `note`, `info` or `status`.
+const MYSQL_LEVEL_COLUMN: &str = "msg_type";
 
-/// Keeps the note values a run's result sets carry, shared with the
-/// caller, since the run owns the sink.
+/// Where a result set's notes and their levels sit.
+#[derive(Default)]
+struct NoteColumns {
+    text: Option<usize>,
+    level: Option<usize>,
+    // Every row SQLite's integrity pragma writes but `ok` is damage it found.
+    integrity: bool,
+}
+
+/// Keeps the notes a run's result sets and server notices carry, shared
+/// with the caller, since the run owns the sink.
 struct Notes {
-    columns: Vec<usize>,
-    notes: Arc<std::sync::Mutex<Vec<String>>>,
+    columns: NoteColumns,
+    notes: Arc<std::sync::Mutex<Vec<MaintenanceNote>>>,
 }
 
 impl Notes {
-    fn new(notes: Arc<std::sync::Mutex<Vec<String>>>) -> Self {
+    fn new(notes: Arc<std::sync::Mutex<Vec<MaintenanceNote>>>) -> Self {
         Self {
-            columns: Vec::new(),
+            columns: NoteColumns::default(),
             notes,
         }
+    }
+
+    fn push(&self, level: MaintenanceNoteLevel, text: String) {
+        if let Ok(mut seen) = self.notes.lock() {
+            seen.push(MaintenanceNote { level, text });
+        }
+    }
+}
+
+fn text_of(value: Value) -> Option<String> {
+    match value {
+        Value::Text(text) => Some(text),
+        Value::Bytes(bytes) => String::from_utf8(bytes).ok(),
+        _ => None,
+    }
+}
+
+fn mysql_level(msg_type: Option<&str>) -> MaintenanceNoteLevel {
+    match msg_type {
+        Some(word) if word.eq_ignore_ascii_case("error") => MaintenanceNoteLevel::Problem,
+        Some(word) if word.eq_ignore_ascii_case("warning") => MaintenanceNoteLevel::Warning,
+        _ => MaintenanceNoteLevel::Info,
+    }
+}
+
+fn notice_level(severity: &str) -> MaintenanceNoteLevel {
+    match severity.to_ascii_uppercase().as_str() {
+        "WARNING" => MaintenanceNoteLevel::Warning,
+        "ERROR" | "FATAL" | "PANIC" => MaintenanceNoteLevel::Problem,
+        _ => MaintenanceNoteLevel::Info,
     }
 }
 
@@ -401,33 +460,154 @@ impl ResultSink for Notes {
     async fn accept(&mut self, event: ResultEvent) -> SinkFlow {
         match event {
             ResultEvent::ResultSetStarted { columns } => {
-                self.columns = columns
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, column)| NOTE_COLUMNS.iter().any(|named| column.name.eq_ignore_ascii_case(named)))
-                    .map(|(index, _)| index)
-                    .collect();
+                let find = |named: &str| {
+                    columns
+                        .iter()
+                        .position(|column| column.name.eq_ignore_ascii_case(named))
+                };
+                let integrity = INTEGRITY_COLUMNS.iter().find_map(|named| find(named));
+                self.columns = NoteColumns {
+                    text: find(NOTE_COLUMN).or(integrity),
+                    level: find(MYSQL_LEVEL_COLUMN),
+                    integrity: integrity.is_some(),
+                };
             }
             ResultEvent::Rows(batch) => {
+                let Some(column) = self.columns.text else {
+                    return SinkFlow::Continue;
+                };
                 for row in 0..batch.len() {
-                    for &column in &self.columns {
-                        let text = match batch.value(row, column) {
-                            Value::Text(text) => Some(text),
-                            Value::Bytes(bytes) => String::from_utf8(bytes).ok(),
-                            _ => None,
-                        };
-                        if let Some(text) = text
-                            && !text.is_empty()
-                            && !text.eq_ignore_ascii_case("ok")
-                            && let Ok(mut seen) = self.notes.lock()
-                        {
-                            seen.push(text);
-                        }
+                    let Some(text) = text_of(batch.value(row, column)) else {
+                        continue;
+                    };
+                    if text.is_empty() || text.eq_ignore_ascii_case("ok") {
+                        continue;
                     }
+                    let level = match (self.columns.integrity, self.columns.level) {
+                        (true, _) => MaintenanceNoteLevel::Problem,
+                        (false, Some(level)) => mysql_level(text_of(batch.value(row, level)).as_deref()),
+                        (false, None) => MaintenanceNoteLevel::Info,
+                    };
+                    self.push(level, text);
                 }
+            }
+            // PostgreSQL's VACUUM, ANALYZE and REINDEX say what they skipped, and what VERBOSE asked for, this way.
+            ResultEvent::Notice(notice) if !notice.message.is_empty() => {
+                self.push(notice_level(&notice.severity), notice.message);
             }
             _ => {}
         }
         SinkFlow::Continue
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use tablepro_core::column::{ColumnType, ResultColumn};
+    use tablepro_core::{ResultBatch, ServerNotice};
+
+    use super::*;
+
+    fn text(value: &str) -> Value {
+        Value::Text(value.to_owned())
+    }
+
+    async fn notes_of(events: Vec<ResultEvent>) -> Vec<MaintenanceNote> {
+        let collected = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let mut sink = Notes::new(collected.clone());
+        for event in events {
+            sink.accept(event).await;
+        }
+        collected.lock().map(|seen| seen.clone()).unwrap()
+    }
+
+    fn started(names: &[&str]) -> ResultEvent {
+        ResultEvent::ResultSetStarted {
+            columns: names
+                .iter()
+                .map(|name| ResultColumn::new(*name, ColumnType::untyped_text("text")))
+                .collect(),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_failed_mysql_repair_reads_as_a_problem() {
+        let notes = notes_of(vec![
+            started(&["Table", "Op", "Msg_type", "Msg_text"]),
+            ResultEvent::Rows(ResultBatch::from_rows(vec![
+                vec![text("shop.orders"), text("repair"), text("error"), text("Corrupt")],
+                vec![
+                    text("shop.orders"),
+                    text("repair"),
+                    text("status"),
+                    text("Operation failed"),
+                ],
+            ])),
+        ])
+        .await;
+
+        assert_eq!(
+            notes,
+            [
+                MaintenanceNote {
+                    level: MaintenanceNoteLevel::Problem,
+                    text: "Corrupt".to_owned()
+                },
+                MaintenanceNote {
+                    level: MaintenanceNoteLevel::Info,
+                    text: "Operation failed".to_owned()
+                },
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_clean_check_is_no_news_and_sqlite_damage_is_a_problem() {
+        let clean = notes_of(vec![
+            started(&["Table", "Op", "Msg_type", "Msg_text"]),
+            ResultEvent::Rows(ResultBatch::from_rows(vec![vec![
+                text("shop.orders"),
+                text("check"),
+                text("status"),
+                text("OK"),
+            ]])),
+        ])
+        .await;
+        let damaged = notes_of(vec![
+            started(&["integrity_check"]),
+            ResultEvent::Rows(ResultBatch::from_rows(vec![vec![text("row 3 missing from index i")]])),
+        ])
+        .await;
+
+        assert!(clean.is_empty(), "{clean:?}");
+        assert_eq!(damaged[0].level, MaintenanceNoteLevel::Problem);
+    }
+
+    #[tokio::test]
+    async fn a_skipped_vacuum_reads_as_a_warning() {
+        let notes = notes_of(vec![ResultEvent::Notice(ServerNotice {
+            severity: "WARNING".to_owned(),
+            message: "permission denied to vacuum \"orders\", skipping it".to_owned(),
+            code: None,
+        })])
+        .await;
+
+        assert_eq!(notes[0].level, MaintenanceNoteLevel::Warning);
+    }
+
+    #[test]
+    fn a_mysql_error_row_is_a_problem_and_a_status_row_is_info() {
+        assert_eq!(mysql_level(Some("Error")), MaintenanceNoteLevel::Problem);
+        assert_eq!(mysql_level(Some("warning")), MaintenanceNoteLevel::Warning);
+        assert_eq!(mysql_level(Some("status")), MaintenanceNoteLevel::Info);
+        assert_eq!(mysql_level(Some("note")), MaintenanceNoteLevel::Info);
+        assert_eq!(mysql_level(None), MaintenanceNoteLevel::Info);
+    }
+
+    #[test]
+    fn a_postgres_warning_is_a_warning_and_info_is_info() {
+        assert_eq!(notice_level("WARNING"), MaintenanceNoteLevel::Warning);
+        assert_eq!(notice_level("INFO"), MaintenanceNoteLevel::Info);
+        assert_eq!(notice_level("NOTICE"), MaintenanceNoteLevel::Info);
     }
 }

@@ -148,6 +148,10 @@ pub fn build_error_text(error: &BuildDdlError) -> String {
             "The changes were edited or the connection changed during the review, so nothing was saved. Save again to review them.",
         ),
         BuildDdlError::InvalidOption { option, value } => invalid_option_text(*option, value),
+        BuildDdlError::InvalidMaintenanceOption { key, value, .. } => crate::i18n::gettext_f(
+            "This operation takes no {key} of “{value}”.",
+            &[("key", key), ("value", value)],
+        ),
     }
 }
 

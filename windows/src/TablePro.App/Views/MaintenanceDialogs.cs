@@ -145,27 +145,35 @@ internal static class MaintenanceDialogs
     }
 
     // What the server answered beyond a clean check, shown once the window is free, as a dump's warnings are.
-    public static async Task ShowNotesAsync(FrameworkElement owner, IReadOnlyList<string> notes)
+    public static async Task ShowNotesAsync(FrameworkElement owner, IReadOnlyList<MaintenanceNote> notes)
     {
         ArgumentNullException.ThrowIfNull(owner);
         ArgumentNullException.ThrowIfNull(notes);
         var text = new TextBlock
         {
             FontFamily = new FontFamily(MonoFont),
-            Text = string.Join(Environment.NewLine, notes),
+            Text = string.Join(Environment.NewLine, notes.Select(NoteLine)),
             TextWrapping = TextWrapping.Wrap,
             IsTextSelectionEnabled = true,
         };
+        var problems = notes.Any(note => note.Level != MaintenanceNoteLevel.Info);
         var dialog = new ContentDialog
         {
             RequestedTheme = owner.ActualTheme,
-            Title = Strings.Get("MaintenanceDone"),
+            Title = Strings.Get(problems ? "MaintenanceProblems" : "MaintenanceDone"),
             Content = new ScrollViewer { Content = Named(text, "MaintenanceNotes"), MaxHeight = 480 },
             CloseButtonText = Strings.Get("Close"),
             DefaultButton = ContentDialogButton.Close,
         };
         await WindowDialogs.ShowWhenFreeAsync(dialog, owner).ConfigureAwait(true);
     }
+
+    private static string NoteLine(MaintenanceNote note) => note.Level switch
+    {
+        MaintenanceNoteLevel.Problem => Strings.Format("MaintenanceNoteProblem", note.Text),
+        MaintenanceNoteLevel.Warning => Strings.Format("MaintenanceNoteWarning", note.Text),
+        _ => note.Text,
+    };
 
     // A refused statement or one that never answered, worded as a failed change is.
     public static async Task ShowOutcomeAsync(FrameworkElement owner, string title, MaintenanceOutcome outcome)

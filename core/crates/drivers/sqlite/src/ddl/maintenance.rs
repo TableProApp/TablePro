@@ -10,6 +10,7 @@ use tablepro_core::ddl::{
     MaintenanceTarget, checked_options, target_table,
 };
 use tablepro_core::dialect::SqlDialect;
+use tablepro_core::meta::TableRef;
 
 use crate::catalog::MAIN_SCHEMA;
 use crate::dialect::SqliteDialect;
@@ -56,7 +57,11 @@ pub(crate) fn plan(
         .find(|offered| offered.operation == operation)
         .ok_or(BuildDdlError::Unsupported(operation))?;
     checked_options(operation, &info, options)?;
-    let table = target_table(target);
+    // A bare name is read as a collation or a schema before a table, so a table in the opened file is spelled `main`.
+    let table = target_table(target).map(|table| match table.schema {
+        Some(_) => table,
+        None => TableRef::new(Some(MAIN_SCHEMA.to_owned()), table.name),
+    });
     // A schema the file does not carry names an attached database; the
     // opened file itself is `main`, which VACUUM spells bare.
     let attached = match target.schema.as_deref() {
@@ -97,7 +102,6 @@ pub(crate) fn plan(
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashMap;
 
     use tablepro_core::WriteKind;
     use tablepro_core::ddl::{MaintenanceOptions, MaintenanceTarget, plan_maintenance};
@@ -172,7 +176,7 @@ mod tests {
         );
         assert_eq!(
             sql(&d, DdlOperation::Analyze, &MaintenanceOptions::new(), &table(None)),
-            ["ANALYZE \"orders\""]
+            ["ANALYZE \"main\".\"orders\""]
         );
         let whole = MaintenanceTarget::default();
         assert_eq!(
@@ -195,7 +199,7 @@ mod tests {
         );
         assert_eq!(
             sql(&d, DdlOperation::Reindex, &MaintenanceOptions::new(), &table(None)),
-            ["REINDEX \"orders\""]
+            ["REINDEX \"main\".\"orders\""]
         );
         let whole = MaintenanceTarget::default();
         assert_eq!(
@@ -211,6 +215,43 @@ mod tests {
             plan_maintenance(&d, DdlOperation::Reindex, &MaintenanceOptions::new(), &schema),
             Err(BuildDdlError::Unsupported(DdlOperation::Reindex))
         ));
+    }
+
+    #[test]
+    fn a_table_named_like_a_collation_or_a_schema_is_spelled_in_main() {
+        let d = dialect();
+        let nocase = MaintenanceTarget {
+            database: None,
+            schema: None,
+            table: Some("nocase".to_owned()),
+        };
+        assert_eq!(
+            sql(&d, DdlOperation::Reindex, &MaintenanceOptions::new(), &nocase),
+            ["REINDEX \"main\".\"nocase\""]
+        );
+        let temp = MaintenanceTarget {
+            database: None,
+            schema: None,
+            table: Some("temp".to_owned()),
+        };
+        assert_eq!(
+            sql(&d, DdlOperation::Analyze, &MaintenanceOptions::new(), &temp),
+            ["ANALYZE \"main\".\"temp\""]
+        );
+    }
+
+    #[test]
+    fn vacuum_names_the_attached_file_a_row_lives_in() {
+        let d = dialect();
+        assert_eq!(
+            sql(
+                &d,
+                DdlOperation::Vacuum,
+                &MaintenanceOptions::new(),
+                &table(Some("auth"))
+            ),
+            ["VACUUM \"auth\""]
+        );
     }
 
     #[test]

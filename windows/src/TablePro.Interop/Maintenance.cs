@@ -37,13 +37,23 @@ public sealed record MaintenanceOpInfo(
 // schema where the engine has a form for one.
 public sealed record MaintenanceTargetArg(string? Database, string? Schema, string? Table);
 
+// MySQL reports a failed repair as rows and PostgreSQL a skipped vacuum as a warning, both under a success.
+public enum MaintenanceNoteLevel
+{
+    Info,
+    Warning,
+    Problem,
+}
+
+public sealed record MaintenanceNote(MaintenanceNoteLevel Level, string Text);
+
 public abstract record MaintenanceOutcome
 {
     private MaintenanceOutcome()
     {
     }
 
-    public sealed record Done(IReadOnlyList<string> Notes) : MaintenanceOutcome;
+    public sealed record Done(IReadOnlyList<MaintenanceNote> Notes) : MaintenanceOutcome;
 
     // Nothing ran to the end; the server refused a statement.
     public sealed record Failed(CoreError Error) : MaintenanceOutcome;
@@ -77,7 +87,7 @@ public sealed class MaintenancePlan : IDisposable
             .ConfigureAwait(false);
         return outcome switch
         {
-            Native.MaintenanceOutcome.Done done => new MaintenanceOutcome.Done(done.Notes),
+            Native.MaintenanceOutcome.Done done => new MaintenanceOutcome.Done([.. done.Notes.Select(Note)]),
             Native.MaintenanceOutcome.Failed failed => new MaintenanceOutcome.Failed(Mapping.Error(failed.Error)),
             Native.MaintenanceOutcome.Unknown unknown => new MaintenanceOutcome.Unknown(Mapping.Error(unknown.Error)),
             _ => throw new InvalidOperationException("The core reported a maintenance outcome this build does not know."),
@@ -85,6 +95,15 @@ public sealed class MaintenancePlan : IDisposable
     }
 
     public void Dispose() => _plan.Dispose();
+
+    private static MaintenanceNote Note(Native.MaintenanceNote note) => new(
+        note.Level switch
+        {
+            Native.MaintenanceNoteLevel.Warning => MaintenanceNoteLevel.Warning,
+            Native.MaintenanceNoteLevel.Problem => MaintenanceNoteLevel.Problem,
+            _ => MaintenanceNoteLevel.Info,
+        },
+        note.Text);
 }
 
 public sealed partial class DatabaseSession

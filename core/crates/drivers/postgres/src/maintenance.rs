@@ -20,6 +20,8 @@ use crate::dialect::PgDialect;
 const RELEASE_9_5: u32 = 9_05_00;
 /// The release that made `REINDEX DATABASE CONCURRENTLY` legal, named.
 const RELEASE_12: u32 = 12_00_00;
+// Before 14, REINDEX on a partitioned table warns, skips it and answers success.
+const RELEASE_14: u32 = 14_00_00;
 /// The release that made the database name optional there.
 const RELEASE_16: u32 = 16_00_00;
 
@@ -35,6 +37,8 @@ const ANALYZE_KINDS: &[MaintenanceKind] = &[
     MaintenanceKind::MaterializedView,
     MaintenanceKind::ForeignTable,
 ];
+
+const REINDEX_KINDS_BEFORE_14: &[MaintenanceKind] = &[MaintenanceKind::Table, MaintenanceKind::MaterializedView];
 
 /// CLUSTER parses on a partitioned table but can never succeed there:
 /// `ALTER TABLE` refuses to mark a partitioned table's index clustered.
@@ -54,6 +58,10 @@ pub(crate) fn operations(version: u32) -> Vec<MaintenanceInfo> {
     let reindex_options = match version >= RELEASE_9_5 {
         true => vec![toggle_option("verbose")],
         false => Vec::new(),
+    };
+    let reindex_kinds = match version >= RELEASE_14 {
+        true => TABLE_LIKE,
+        false => REINDEX_KINDS_BEFORE_14,
     };
     vec![
         MaintenanceInfo {
@@ -75,7 +83,7 @@ pub(crate) fn operations(version: u32) -> Vec<MaintenanceInfo> {
         MaintenanceInfo {
             operation: DdlOperation::Reindex,
             scope: MaintenanceScope::ObjectOrDatabase,
-            applies_to: TABLE_LIKE,
+            applies_to: reindex_kinds,
             options: reindex_options,
         },
         MaintenanceInfo {
@@ -204,7 +212,6 @@ fn cluster(
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashMap;
 
     use tablepro_core::ddl::{MaintenanceOptions, MaintenanceTarget, plan_maintenance};
     use tablepro_core::{ServerInfo, WriteKind};
@@ -359,6 +366,20 @@ mod tests {
             sql(&d, DdlOperation::Reindex, &MaintenanceOptions::new(), &table()),
             ["REINDEX TABLE \"public\".\"orders\""]
         );
+    }
+
+    #[test]
+    fn reindex_is_offered_on_a_partitioned_table_from_14() {
+        let reindex_kinds = |version| {
+            operations(version)
+                .into_iter()
+                .find(|info| info.operation == DdlOperation::Reindex)
+                .expect("REINDEX is offered")
+                .applies_to
+        };
+        assert!(!reindex_kinds(13_00_00).contains(&MaintenanceKind::PartitionedTable));
+        assert!(reindex_kinds(13_00_00).contains(&MaintenanceKind::Table));
+        assert!(reindex_kinds(14_00_00).contains(&MaintenanceKind::PartitionedTable));
     }
 
     #[test]

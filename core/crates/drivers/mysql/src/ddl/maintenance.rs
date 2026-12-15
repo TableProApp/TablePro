@@ -92,10 +92,8 @@ pub(crate) fn plan(
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashMap;
 
     use tablepro_core::ddl::{MaintenanceOptions, MaintenanceTarget, plan_maintenance};
-    use tablepro_core::dialect::SqlDialect as _;
     use tablepro_core::{ServerInfo, WriteKind};
 
     use crate::dialect::MySqlDialect;

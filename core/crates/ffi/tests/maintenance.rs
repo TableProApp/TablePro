@@ -104,10 +104,7 @@ fn operation_of(
     offered: &[tablepro_ffi::MaintenanceOpInfo],
     wanted: MaintenanceOperationTag,
 ) -> &tablepro_ffi::MaintenanceOpInfo {
-    offered
-        .iter()
-        .find(|info| info.operation == wanted)
-        .unwrap_or_else(|| panic!("{wanted:?} is not offered"))
+    offered.iter().find(|info| info.operation == wanted).unwrap()
 }
 
 #[tokio::test]
@@ -157,7 +154,7 @@ async fn the_statements_shown_are_what_runs() {
     let reindex = session
         .plan_maintenance(MaintenanceOperationTag::Reindex, no_options(), target(Some("items")))
         .unwrap();
-    assert_eq!(reindex.statements(), vec!["REINDEX \"items\"".to_owned()]);
+    assert_eq!(reindex.statements(), vec!["REINDEX \"main\".\"items\"".to_owned()]);
 
     let check = session
         .plan_maintenance(MaintenanceOperationTag::IntegrityCheck, no_options(), target(None))
