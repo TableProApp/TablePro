@@ -12,8 +12,8 @@ const ANSWER_LIMIT: Duration = Duration::from_secs(300);
 // is the one oo7 puts on every Secret Service call.
 const READ_LIMIT: Duration = Duration::from_secs(30);
 
-// ashpd's own secret::retrieve reads the socket without checking the Response, so a refused request
-// leaves it waiting on a socket GNOME Keyring never closes.
+// ashpd's own secret::retrieve checks the Response since 0.14.3, but it waits on the backend and reads the
+// socket with no limit, on a blocking thread a timeout cannot stop, into a buffer it frees without zeroing.
 pub(super) async fn retrieve_secret() -> Result<oo7::Secret, ashpd::Error> {
     let (reader, writer) = UnixStream::pair()?;
     let answer = tokio::time::timeout(ANSWER_LIMIT, async {

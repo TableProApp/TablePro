@@ -173,3 +173,283 @@ fn an_empty_needle_clears_the_search() {
     assert_eq!(terminal.search_state().total, 0);
     assert_eq!(terminal.search_step(SearchDirection::Newer).expect("step"), None);
 }
+
+fn numbered(terminal: &mut Terminal, lines: std::ops::Range<u32>) {
+    for line in lines {
+        terminal.write(format!("\r\nline{line:02}").as_bytes());
+    }
+}
+
+#[test]
+fn a_drag_keeps_its_first_cell_on_its_content_while_the_viewport_scrolls() {
+    let mut terminal = terminal(10, 3);
+    terminal.write(b"line00");
+    numbered(&mut terminal, 1..10);
+    assert_eq!(viewport_lines(&mut terminal), ["line07", "line08", "line09"]);
+
+    terminal.begin_selection(CellPoint { x: 3, y: 1 }).expect("begin");
+    terminal.scroll_viewport(ScrollTarget::Delta(-4)).expect("scroll");
+    assert_eq!(viewport_lines(&mut terminal), ["line03", "line04", "line05"]);
+    assert!(
+        terminal
+            .extend_selection(CellPoint { x: 4, y: 0 }, false)
+            .expect("extend")
+    );
+
+    assert_eq!(
+        terminal.selection_text().as_deref(),
+        Some("03\nline04\nline05\nline06\nline07\nline")
+    );
+}
+
+#[test]
+fn a_drag_keeps_its_first_cell_while_output_scrolls_the_screen() {
+    let mut terminal = terminal(10, 3);
+    terminal.write(b"line00");
+    numbered(&mut terminal, 1..3);
+
+    terminal.begin_selection(CellPoint { x: 0, y: 0 }).expect("begin");
+    numbered(&mut terminal, 3..5);
+    assert_eq!(viewport_lines(&mut terminal), ["line02", "line03", "line04"]);
+    assert!(
+        terminal
+            .extend_selection(CellPoint { x: 5, y: 0 }, false)
+            .expect("extend")
+    );
+
+    assert_eq!(terminal.selection_text().as_deref(), Some("line00\nline01\nline02"));
+}
+
+#[test]
+fn an_extend_with_no_drag_selects_nothing_and_an_ended_drag_keeps_its_selection() {
+    let mut terminal = terminal(10, 3);
+    terminal.write(b"one\r\ntwo");
+
+    assert!(
+        !terminal
+            .extend_selection(CellPoint { x: 2, y: 1 }, false)
+            .expect("extend")
+    );
+    assert!(!terminal.has_selection());
+
+    terminal.begin_selection(CellPoint { x: 0, y: 0 }).expect("begin");
+    assert!(
+        terminal
+            .extend_selection(CellPoint { x: 2, y: 1 }, false)
+            .expect("extend")
+    );
+    terminal.end_selection();
+    assert_eq!(terminal.selection_text().as_deref(), Some("one\ntwo"));
+    assert!(
+        !terminal
+            .extend_selection(CellPoint { x: 0, y: 1 }, false)
+            .expect("extend")
+    );
+    assert_eq!(terminal.selection_text().as_deref(), Some("one\ntwo"));
+}
+
+#[test]
+fn a_new_drag_clears_the_selection_and_another_select_ends_the_drag() {
+    let mut terminal = terminal(20, 3);
+    terminal.write(b"hello world");
+    assert!(terminal.select_all().expect("all"));
+
+    terminal.begin_selection(CellPoint { x: 0, y: 0 }).expect("begin");
+    assert!(!terminal.has_selection());
+
+    assert!(terminal.select_word(CellPoint { x: 7, y: 0 }).expect("word"));
+    assert!(
+        !terminal
+            .extend_selection(CellPoint { x: 2, y: 0 }, false)
+            .expect("extend")
+    );
+    assert_eq!(terminal.selection_text().as_deref(), Some("world"));
+}
+
+#[test]
+fn a_drag_begun_on_the_primary_screen_ends_when_a_program_takes_the_alternate_one() {
+    let mut terminal = terminal(10, 3);
+    terminal.write(b"one\r\ntwo");
+    terminal.begin_selection(CellPoint { x: 0, y: 0 }).expect("begin");
+    assert!(
+        terminal
+            .extend_selection(CellPoint { x: 1, y: 1 }, false)
+            .expect("extend")
+    );
+
+    terminal.write(b"\x1b[?1049hfull");
+
+    assert!(
+        !terminal
+            .extend_selection(CellPoint { x: 2, y: 0 }, false)
+            .expect("extend")
+    );
+    assert!(!terminal.has_selection());
+    assert!(
+        !terminal
+            .extend_selection(CellPoint { x: 2, y: 0 }, false)
+            .expect("extend")
+    );
+}
+
+#[test]
+fn a_drag_whose_first_cell_left_the_scrollback_ends() {
+    let mut terminal = Terminal::new(10, 3, 0).expect("terminal");
+    terminal.write(b"line00");
+    terminal.begin_selection(CellPoint { x: 0, y: 0 }).expect("begin");
+
+    numbered(&mut terminal, 1..5000);
+
+    assert!(
+        !terminal
+            .extend_selection(CellPoint { x: 0, y: 2 }, false)
+            .expect("extend")
+    );
+    assert!(!terminal.has_selection());
+}
+
+#[test]
+fn a_drag_cannot_begin_off_the_screen() {
+    let mut terminal = terminal(10, 3);
+
+    let error = terminal
+        .begin_selection(CellPoint { x: 0, y: 9 })
+        .expect_err("off screen");
+
+    assert_eq!(error.code(), "terminal.invalid_point");
+}
+
+#[test]
+fn ending_a_drag_whose_first_cell_was_trimmed_since_the_last_extend_clears_the_selection() {
+    let mut terminal = Terminal::new(10, 3, 0).expect("terminal");
+    terminal.write(b"original");
+    terminal.begin_selection(CellPoint { x: 0, y: 0 }).expect("begin");
+    assert!(
+        terminal
+            .extend_selection(CellPoint { x: 7, y: 0 }, false)
+            .expect("extend")
+    );
+
+    numbered(&mut terminal, 1..5000);
+
+    assert!(!terminal.end_selection());
+    assert!(!terminal.has_selection());
+    assert!(terminal.end_selection(), "no drag under way leaves the selection alone");
+}
+
+#[test]
+fn a_drag_begun_on_the_primary_screen_keeps_its_content_through_a_round_trip_to_the_alternate_one() {
+    let mut terminal = terminal(10, 3);
+    terminal.write(b"one\r\ntwo");
+    terminal.begin_selection(CellPoint { x: 0, y: 0 }).expect("begin");
+
+    terminal.write(b"\x1b[?1049hfull\x1b[?1049l");
+
+    assert!(
+        terminal
+            .extend_selection(CellPoint { x: 2, y: 1 }, false)
+            .expect("extend")
+    );
+    assert!(terminal.end_selection());
+    assert_eq!(terminal.selection_text().as_deref(), Some("one\ntwo"));
+}
+
+// A program clears the alternate screen each time it enters, so a drag there starts at the cell it began on.
+#[test]
+fn a_drag_on_the_alternate_screen_starts_at_its_viewport_cell() {
+    let mut terminal = terminal(10, 3);
+    terminal.write(b"\x1b[?1049hfirst");
+    terminal.begin_selection(CellPoint { x: 0, y: 0 }).expect("begin");
+
+    terminal.write(b"\x1b[?1049l\x1b[?1049h\x1b[Hagain");
+
+    assert!(
+        terminal
+            .extend_selection(CellPoint { x: 4, y: 0 }, false)
+            .expect("extend")
+    );
+    assert_eq!(terminal.selection_text().as_deref(), Some("again"));
+    terminal.write(b"\x1b[?1049l");
+    assert!(
+        !terminal
+            .extend_selection(CellPoint { x: 4, y: 0 }, false)
+            .expect("extend")
+    );
+}
+
+// A resize restarts the search's read of the scrollback, so the count is either right or says more is to come.
+#[test]
+fn a_search_restarted_by_a_resize_says_it_is_pending_until_the_count_is_back() {
+    let mut terminal = terminal(80, 4);
+    terminal.write(b"the needle");
+    numbered(&mut terminal, 0..8500);
+    assert_eq!(terminal.search("needle").expect("search").total, 1);
+    assert!(!terminal.search_pending());
+
+    terminal.resize(79, 4, 10, 20).expect("resize");
+    let mut state = terminal.search_state();
+    assert!(
+        state.total == 1 || terminal.search_pending(),
+        "{state:?} with nothing pending"
+    );
+    for _ in 0..1000 {
+        if !terminal.search_pending() {
+            break;
+        }
+        state = terminal.search_state();
+    }
+
+    assert!(!terminal.search_pending());
+    assert_eq!(state.total, 1);
+}
+
+// libghostty resolves a viewport row below the grid while the viewport is scrolled into history.
+#[test]
+fn a_drag_and_a_selection_refuse_a_point_below_the_scrolled_viewport() {
+    let mut terminal = terminal(10, 3);
+    terminal.write(b"line00");
+    numbered(&mut terminal, 1..10);
+    terminal.scroll_viewport(ScrollTarget::Delta(-4)).expect("scroll");
+
+    let below = CellPoint { x: 0, y: 3 };
+    assert_eq!(
+        terminal.begin_selection(below).expect_err("below").code(),
+        "terminal.invalid_point"
+    );
+    let inside = CellPoint { x: 0, y: 0 };
+    assert_eq!(
+        terminal.select(inside, below, false).expect_err("below").code(),
+        "terminal.invalid_point"
+    );
+    terminal.begin_selection(inside).expect("begin");
+    assert_eq!(
+        terminal.extend_selection(below, false).expect_err("below").code(),
+        "terminal.invalid_point"
+    );
+}
+
+// A step after a resize restarts the search too, and the state reads the library's own status, not a cached one.
+#[test]
+fn a_step_after_a_resize_leaves_the_search_pending_until_it_catches_up() {
+    let mut terminal = terminal(80, 4);
+    terminal.write(b"the needle");
+    numbered(&mut terminal, 0..8500);
+    assert_eq!(terminal.search("needle").expect("search").total, 1);
+
+    terminal.resize(79, 4, 10, 20).expect("resize");
+    terminal.search_step(SearchDirection::Older).expect("step");
+    let mut state = terminal.search_snapshot();
+    assert!(
+        state.total == 1 || terminal.search_pending(),
+        "{state:?} with nothing pending"
+    );
+    for _ in 0..1000 {
+        if !terminal.search_pending() {
+            break;
+        }
+        state = terminal.search_state();
+    }
+
+    assert!(!terminal.search_pending());
+    assert_eq!(state.total, 1);
+}

@@ -23,7 +23,11 @@ pub(crate) enum Live {}
 
 pub(crate) enum TermView {}
 
-pub(crate) async fn open(_request: TerminalRequest, _listener: Box<dyn TerminalListener>) -> Result<Live, CoreError> {
+pub(crate) async fn open(
+    _request: TerminalRequest,
+    _listener: Box<dyn TerminalListener>,
+    _abandoned: CancellationToken,
+) -> Result<Live, CoreError> {
     Err(unavailable())
 }
 
@@ -119,6 +123,18 @@ impl Live {
         match *self {}
     }
 
+    pub(crate) fn begin_selection(&self, _at: TerminalCellPoint) -> Result<(), CoreError> {
+        match *self {}
+    }
+
+    pub(crate) fn extend_selection(&self, _to: TerminalCellPoint, _rectangle: bool) -> Result<bool, CoreError> {
+        match *self {}
+    }
+
+    pub(crate) fn end_selection(&self) -> bool {
+        match *self {}
+    }
+
     pub(crate) fn select_word(&self, _at: TerminalCellPoint) -> Result<bool, CoreError> {
         match *self {}
     }
@@ -144,6 +160,10 @@ impl Live {
     }
 
     pub(crate) async fn search(&self, _needle: String) -> Result<TerminalSearchState, CoreError> {
+        match *self {}
+    }
+
+    pub(crate) fn search_state(&self) -> TerminalSearchState {
         match *self {}
     }
 
@@ -284,11 +304,11 @@ mod tests {
         };
 
         assert_eq!(
-            code(open_terminal(sample_request(TerminalCommand::LoginShell), Box::new(Silent)).await),
+            code(open_terminal(sample_request(TerminalCommand::LoginShell), Box::new(Silent), None).await),
             "terminal.unavailable"
         );
         assert_eq!(
-            code(open_terminal(sample_request(cli), Box::new(Silent)).await),
+            code(open_terminal(sample_request(cli), Box::new(Silent), None).await),
             "terminal.unavailable"
         );
         assert_eq!(code(terminal_cli_gate(SafeModeTag::Silent)), "terminal.unavailable");

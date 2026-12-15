@@ -2,11 +2,12 @@ use std::ptr::{null, null_mut};
 
 use ghostty_vt_sys::{
     GHOSTTY_NO_VALUE, GHOSTTY_OUT_OF_SPACE, GHOSTTY_POINT_TAG_VIEWPORT, GHOSTTY_SEARCH_DATA_SELECTED_INDEX,
-    GHOSTTY_SEARCH_DATA_SELECTED_MATCH, GHOSTTY_SEARCH_DATA_TOTAL_MATCHES, GHOSTTY_SEARCH_DATA_VIEWPORT_MATCHES,
-    GHOSTTY_SEARCH_OPT_NEEDLE, GHOSTTY_SEARCH_STATUS_RUNNING, GHOSTTY_SUCCESS, GhosttyGridRef, GhosttyPointCoordinate,
-    GhosttySearchData, GhosttySearchStatus, GhosttySelection, GhosttySelectionBuffer, GhosttyString,
-    ghostty_search_feed, ghostty_search_get, ghostty_search_new, ghostty_search_run, ghostty_search_select_next,
-    ghostty_search_select_prev, ghostty_search_set, ghostty_search_tick, ghostty_terminal_point_from_grid_ref,
+    GHOSTTY_SEARCH_DATA_SELECTED_MATCH, GHOSTTY_SEARCH_DATA_STATUS, GHOSTTY_SEARCH_DATA_TOTAL_MATCHES,
+    GHOSTTY_SEARCH_DATA_VIEWPORT_MATCHES, GHOSTTY_SEARCH_OPT_NEEDLE, GHOSTTY_SEARCH_STATUS_COMPLETE,
+    GHOSTTY_SEARCH_STATUS_RUNNING, GHOSTTY_SUCCESS, GhosttyGridRef, GhosttyPointCoordinate, GhosttySearchData,
+    GhosttySearchStatus, GhosttySelection, GhosttySelectionBuffer, GhosttyString, ghostty_search_feed,
+    ghostty_search_get, ghostty_search_new, ghostty_search_run, ghostty_search_select_next, ghostty_search_select_prev,
+    ghostty_search_set, ghostty_search_tick, ghostty_terminal_point_from_grid_ref,
 };
 
 use super::error::{check, check_create};
@@ -77,6 +78,19 @@ impl Terminal {
     pub fn search_state(&mut self) -> SearchState {
         self.feed_search();
         self.search_counts()
+    }
+
+    // The counts as of the last feed, a frame fetch's included, with no feed of its own.
+    pub fn search_snapshot(&self) -> SearchState {
+        self.search_counts()
+    }
+
+    // True while the last feed left part of the scrollback unread, as after a resize, which restarts the search: the
+    // count can still grow with no new output, so the caller feeds again.
+    pub fn search_pending(&self) -> bool {
+        // SAFETY: STATUS writes a GhosttySearchStatus.
+        let status = unsafe { self.search_value(GHOSTTY_SEARCH_DATA_STATUS, GHOSTTY_SEARCH_STATUS_COMPLETE) };
+        status.is_some_and(|status| status != GHOSTTY_SEARCH_STATUS_COMPLETE)
     }
 
     pub fn search_step(&mut self, direction: SearchDirection) -> Result<Option<SearchMatch>, VtError> {

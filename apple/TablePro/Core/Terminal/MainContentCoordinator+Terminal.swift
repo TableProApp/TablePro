@@ -15,16 +15,32 @@ extension MainContentCoordinator {
     }
 
     // The client the menu offers, read with no I/O so a validation can ask: the first one whose plan takes the
-    // connection's target, as the core's own offer filters them. Nil when none does or none exists.
-    func terminalClientOffer() -> TerminalCLIRegistry.Client? {
+    // connection's target, as the core's own offer filters them. Nil when none does or none exists. `database` is the
+    // one the client opens, the window's own when nil.
+    func terminalClientOffer(database: String? = nil) -> TerminalCLIRegistry.Client? {
         guard isTerminalAvailable,
               let session = services.databaseManager.session(for: connectionId), session.reportedStatus.isConnected,
               let entry = TerminalCLIRegistry.entry(for: session.connection, serverVersion: session.driver?.serverVersion)
         else { return nil }
-        let target = TerminalCLIRegistry.target(for: session, engine: entry.engine, database: newTabDatabaseName)
+        let target = TerminalCLIRegistry.target(for: session, engine: entry.engine, database: database ?? newTabDatabaseName)
         return entry.clients.first { client in
             (try? terminalCliCheck(target: target, flavour: client.flavour)) != nil
         }
+    }
+
+    func terminalDatabase(forContainer container: String) -> String {
+        Self.terminalDatabase(container: container, target: tabManager.containerTarget, browsing: browseDatabaseName)
+    }
+
+    // The database a rail entry names: its container on an engine that switches databases. A schema or the single
+    // unnamed container names none, so the client opens on the database the connection browses.
+    nonisolated static func terminalDatabase(
+        container: String,
+        target: ContainerSwitchTarget?,
+        browsing: String
+    ) -> String {
+        guard target == .database, !container.isEmpty else { return browsing }
+        return container
     }
 
     func canOpenTerminalClient() -> Bool {
@@ -39,9 +55,11 @@ extension MainContentCoordinator {
             defer { TerminalSessions.shared.finishLaunch(ticket) }
             guard self?.acceptsTerminalLaunch(ticket) == true else { return }
             do {
-                let (core, wake) = try await TerminalLaunch.openShell(size: size, appearance: appearance)
+                let (core, wake) = try await TerminalLaunch.openShell(
+                    size: size, appearance: appearance, cancel: TerminalSessions.shared.cancelToken(for: ticket)
+                )
                 guard let self, self.acceptsTerminalLaunch(ticket) else {
-                    core.close()
+                    TerminalSessions.shared.discard(core)
                     return
                 }
                 self.addTerminalTab(TerminalTabSession(tabId: UUID(), kind: .shell, core: core, wake: wake))
@@ -52,16 +70,21 @@ extension MainContentCoordinator {
         }
     }
 
-    func openTerminalClient() {
+    // `database` is the one the client opens, the window's own when nil.
+    func openTerminalClient(database requested: String? = nil) {
         guard isTerminalAvailable, let session = services.databaseManager.session(for: connectionId) else { return }
+        let database = requested ?? newTabDatabaseName
         guard session.reportedStatus.isConnected else {
-            presentTerminalFailure(.notConnected, client: terminalClientOffer())
+            presentTerminalFailure(.notConnected, client: terminalClientOffer(database: database), retry: { [weak self] in
+                self?.openTerminalClient(database: requested)
+            })
             return
         }
-        let offered = terminalClientOffer()
-        let database = newTabDatabaseName
+        let offered = terminalClientOffer(database: database)
         guard let ticket = TerminalSessions.shared.beginLaunch(owner: instanceId, connectionId: connectionId) else { return }
-        launchTerminalClient(session: session, ticket: ticket, client: offered, database: database) { [weak self] launch in
+        launchTerminalClient(session: session, ticket: ticket, client: offered, database: database, retry: { [weak self] in
+            self?.openTerminalClient(database: requested)
+        }) { [weak self] launch in
             guard let self else { return false }
             self.addTerminalTab(TerminalTabSession(
                 tabId: UUID(),
@@ -92,9 +115,11 @@ extension MainContentCoordinator {
                 defer { TerminalSessions.shared.finishLaunch(ticket) }
                 guard self?.acceptsTerminalLaunch(ticket) == true, stillEnded() else { return }
                 do {
-                    let (core, wake) = try await TerminalLaunch.openShell(size: size, appearance: appearance)
+                    let (core, wake) = try await TerminalLaunch.openShell(
+                        size: size, appearance: appearance, cancel: TerminalSessions.shared.cancelToken(for: ticket)
+                    )
                     guard self?.acceptsTerminalLaunch(ticket) == true, stillEnded() else {
-                        core.close()
+                        TerminalSessions.shared.discard(core)
                         return
                     }
                     tabSession.replace(core: core, wake: wake, trustAnchors: nil)
@@ -150,10 +175,10 @@ extension MainContentCoordinator {
             do {
                 let launch = try await launcher.launch(
                     session: session, size: size, appearance: appearance, only: only, database: database,
-                    stillWanted: stillWanted
+                    cancelToken: { TerminalSessions.shared.cancelToken(for: ticket) }, stillWanted: stillWanted
                 )
                 guard stillWanted(), accept(launch) else {
-                    launch.session.close()
+                    TerminalSessions.shared.discard(launch.session)
                     launch.trustAnchors?.remove()
                     return
                 }

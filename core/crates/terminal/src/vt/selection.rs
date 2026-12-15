@@ -5,16 +5,19 @@ use std::ptr::{null, null_mut};
 use ghostty_vt_sys::{
     GHOSTTY_FORMATTER_EXTRAS_DEFAULT, GHOSTTY_FORMATTER_FORMAT_PLAIN, GHOSTTY_FORMATTER_OPT_EMIT,
     GHOSTTY_FORMATTER_OPT_EXTRAS, GHOSTTY_FORMATTER_OPT_SELECTION, GHOSTTY_FORMATTER_OPT_TRIM,
-    GHOSTTY_FORMATTER_OPT_UNWRAP, GHOSTTY_NO_VALUE, GHOSTTY_POINT_TAG_VIEWPORT, GHOSTTY_SUCCESS,
-    GHOSTTY_TERMINAL_DATA_SELECTION, GHOSTTY_TERMINAL_OPT_SELECTION, GhosttyFormatterExtras, GhosttyFormatterFormat,
+    GHOSTTY_FORMATTER_OPT_UNWRAP, GHOSTTY_INVALID_VALUE, GHOSTTY_NO_VALUE, GHOSTTY_POINT_TAG_SCREEN,
+    GHOSTTY_POINT_TAG_VIEWPORT, GHOSTTY_SUCCESS, GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN, GHOSTTY_TERMINAL_DATA_SELECTION,
+    GHOSTTY_TERMINAL_OPT_SELECTION, GHOSTTY_TERMINAL_SCREEN_ALTERNATE, GhosttyFormatterExtras, GhosttyFormatterFormat,
     GhosttyFormatterOption, GhosttyGridRef, GhosttyPoint, GhosttyPointCoordinate, GhosttyPointValue, GhosttyResult,
-    GhosttySelection, GhosttyTerminalSelectLineOptions, GhosttyTerminalSelectWordOptions, GhosttyWriter,
-    ghostty_formatter_format, ghostty_formatter_set, ghostty_terminal_get, ghostty_terminal_grid_ref,
-    ghostty_terminal_select_all, ghostty_terminal_select_line, ghostty_terminal_select_word, sized_init,
+    GhosttySelection, GhosttyTerminalScreen, GhosttyTerminalSelectLineOptions, GhosttyTerminalSelectWordOptions,
+    GhosttyTrackedGridRef, GhosttyWriter, ghostty_formatter_format, ghostty_formatter_set, ghostty_terminal_get,
+    ghostty_terminal_grid_ref, ghostty_terminal_grid_ref_track, ghostty_terminal_select_all,
+    ghostty_terminal_select_line, ghostty_terminal_select_word, ghostty_tracked_grid_ref_free,
+    ghostty_tracked_grid_ref_point, sized_init,
 };
 
 use super::Terminal;
-use super::error::{VtError, check};
+use super::error::{VtError, check, check_create};
 
 // A cell in viewport coordinates: column x, row y from the top of what is on screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -33,6 +36,25 @@ pub enum TextRange {
     Selection,
 }
 
+// A drag's first cell, on the screen that was active when the drag began. On the primary screen libghostty-vt moves
+// it with its content as the viewport scrolls, output scrolls the screen and the scrollback is trimmed. The alternate
+// screen has no scrollback and a program clears it each time it enters, so there the first cell is the viewport's.
+pub(super) struct DragStart {
+    cell: Option<GhosttyTrackedGridRef>,
+    viewport: CellPoint,
+    screen: GhosttyTerminalScreen,
+}
+
+impl Drop for DragStart {
+    fn drop(&mut self) {
+        if let Some(cell) = self.cell {
+            // SAFETY: the ref came from ghostty_terminal_grid_ref_track and is freed once; the library allows a free
+            // after its terminal is gone.
+            unsafe { ghostty_tracked_grid_ref_free(cell) }
+        }
+    }
+}
+
 pub(super) const EMPTY_REF: GhosttyGridRef = GhosttyGridRef {
     node: null_mut(),
     x: 0,
@@ -45,16 +67,19 @@ pub(super) const EMPTY_SELECTION: GhosttySelection = GhosttySelection {
 };
 
 impl Terminal {
+    // A viewport point past the grid would resolve to a row below the viewport while it is scrolled into history.
+    fn check_visible(&self, at: CellPoint) -> Result<(), VtError> {
+        let (cols, rows) = self.size();
+        match at.x < cols && at.y < u32::from(rows) {
+            true => Ok(()),
+            false => Err(VtError::InvalidPoint { x: at.x, y: at.y }),
+        }
+    }
+
     pub(super) fn grid_ref(&self, at: CellPoint) -> Result<GhosttyGridRef, VtError> {
-        let point = GhosttyPoint {
-            tag: GHOSTTY_POINT_TAG_VIEWPORT,
-            value: GhosttyPointValue {
-                coordinate: GhosttyPointCoordinate { x: at.x, y: at.y },
-            },
-        };
         let mut grid_ref = EMPTY_REF;
         // SAFETY: the terminal is live and the out pointer is valid; the ref is used before any mutating call.
-        let result = unsafe { ghostty_terminal_grid_ref(self.raw, point, &mut grid_ref) };
+        let result = unsafe { ghostty_terminal_grid_ref(self.raw, Self::grid_point(at), &mut grid_ref) };
         match result {
             GHOSTTY_SUCCESS => Ok(grid_ref),
             _ => Err(VtError::InvalidPoint { x: at.x, y: at.y }),
@@ -81,7 +106,115 @@ impl Terminal {
         }
     }
 
+    fn grid_point(at: CellPoint) -> GhosttyPoint {
+        GhosttyPoint {
+            tag: GHOSTTY_POINT_TAG_VIEWPORT,
+            value: GhosttyPointValue {
+                coordinate: GhosttyPointCoordinate { x: at.x, y: at.y },
+            },
+        }
+    }
+
+    fn screen_ref(&self, at: GhosttyPointCoordinate) -> Option<GhosttyGridRef> {
+        let point = GhosttyPoint {
+            tag: GHOSTTY_POINT_TAG_SCREEN,
+            value: GhosttyPointValue { coordinate: at },
+        };
+        let mut grid_ref = EMPTY_REF;
+        // SAFETY: the terminal is live and the out pointer is valid; the ref is used before any mutating call.
+        let result = unsafe { ghostty_terminal_grid_ref(self.raw, point, &mut grid_ref) };
+        (result == GHOSTTY_SUCCESS).then_some(grid_ref)
+    }
+
+    fn active_screen(&self) -> GhosttyTerminalScreen {
+        // SAFETY: ACTIVE_SCREEN writes a GhosttyTerminalScreen.
+        unsafe { self.get_or::<GhosttyTerminalScreen>(GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN, 0) }
+    }
+
+    // A drag starts on a cell: the selection goes, and later extends run from that cell wherever its content moves.
+    pub fn begin_selection(&mut self, at: CellPoint) -> Result<(), VtError> {
+        self.drag = None;
+        self.check_visible(at)?;
+        let screen = self.active_screen();
+        let cell = match screen {
+            GHOSTTY_TERMINAL_SCREEN_ALTERNATE => {
+                self.grid_ref(at)?;
+                None
+            }
+            _ => {
+                let mut cell: GhosttyTrackedGridRef = null_mut();
+                // SAFETY: the terminal is live and the out pointer is valid; DragStart frees what this creates.
+                match unsafe { ghostty_terminal_grid_ref_track(self.raw, Self::grid_point(at), &mut cell) } {
+                    GHOSTTY_INVALID_VALUE => return Err(VtError::InvalidPoint { x: at.x, y: at.y }),
+                    result => check_create("tracked grid ref", result)?,
+                }
+                Some(cell)
+            }
+        };
+        let start = DragStart {
+            cell,
+            viewport: at,
+            screen,
+        };
+        self.unselect();
+        self.drag = Some(start);
+        Ok(())
+    }
+
+    // The drag's first cell as a ref, or None once nothing names it: it left the scrollback, or the screen it began on
+    // is not the one shown.
+    fn drag_start(&self, drag: &DragStart) -> Option<GhosttyGridRef> {
+        if drag.screen != self.active_screen() {
+            return None;
+        }
+        let Some(cell) = drag.cell else {
+            return self.grid_ref(drag.viewport).ok();
+        };
+        let mut first = GhosttyPointCoordinate { x: 0, y: 0 };
+        // SAFETY: the tracked ref is live and the out pointer is valid. A screen point counts from the top of the
+        // scrollback, so one above or below the viewport still names a cell.
+        let result = unsafe { ghostty_tracked_grid_ref_point(cell, GHOSTTY_POINT_TAG_SCREEN, &mut first) };
+        (result == GHOSTTY_SUCCESS).then(|| self.screen_ref(first)).flatten()
+    }
+
+    // Selects from the drag's first cell to a viewport cell. False with no drag under way; a first cell nothing names
+    // any more ends the drag and clears the selection.
+    pub fn extend_selection(&mut self, to: CellPoint, rectangle: bool) -> Result<bool, VtError> {
+        let Some(drag) = &self.drag else {
+            return Ok(false);
+        };
+        let Some(start) = self.drag_start(drag) else {
+            self.drag = None;
+            self.unselect();
+            return Ok(false);
+        };
+        self.check_visible(to)?;
+        let selection = GhosttySelection {
+            start,
+            end: self.grid_ref(to)?,
+            rectangle,
+        };
+        self.install(&selection)?;
+        Ok(true)
+    }
+
+    // The selection stays as the drag left it, unless its first cell has gone since the last extend: output can trim
+    // it while the pointer rests, and the selection would then run from other text. False when that cleared it.
+    pub fn end_selection(&mut self) -> bool {
+        let Some(drag) = self.drag.take() else {
+            return true;
+        };
+        if self.drag_start(&drag).is_some() {
+            return true;
+        }
+        self.unselect();
+        false
+    }
+
     pub fn select(&mut self, start: CellPoint, end: CellPoint, rectangle: bool) -> Result<(), VtError> {
+        self.drag = None;
+        self.check_visible(start)?;
+        self.check_visible(end)?;
         let selection = GhosttySelection {
             start: self.grid_ref(start)?,
             end: self.grid_ref(end)?,
@@ -91,6 +224,7 @@ impl Terminal {
     }
 
     pub fn select_word(&mut self, at: CellPoint) -> Result<bool, VtError> {
+        self.drag = None;
         let mut options: GhosttyTerminalSelectWordOptions = sized_init();
         options.ref_ = self.grid_ref(at)?;
         let mut selection = EMPTY_SELECTION;
@@ -100,6 +234,7 @@ impl Terminal {
     }
 
     pub fn select_line(&mut self, at: CellPoint) -> Result<bool, VtError> {
+        self.drag = None;
         let mut options: GhosttyTerminalSelectLineOptions = sized_init();
         options.ref_ = self.grid_ref(at)?;
         let mut selection = EMPTY_SELECTION;
@@ -109,6 +244,7 @@ impl Terminal {
     }
 
     pub fn select_all(&mut self) -> Result<bool, VtError> {
+        self.drag = None;
         let mut selection = EMPTY_SELECTION;
         // SAFETY: the terminal is live and the out pointer is valid.
         let result = unsafe { ghostty_terminal_select_all(self.raw, &mut selection) };
@@ -116,6 +252,11 @@ impl Terminal {
     }
 
     pub fn clear_selection(&mut self) {
+        self.drag = None;
+        self.unselect();
+    }
+
+    fn unselect(&mut self) {
         if let Err(error) = self.set_option(GHOSTTY_TERMINAL_OPT_SELECTION, null()) {
             tracing::warn!(code = error.code(), "clearing the selection failed");
         }

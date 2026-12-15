@@ -91,7 +91,7 @@ impl DatabaseSession {
 // The token goes off the moment this future drops, as when the app drops the call. A guard inside the task on_runtime
 // spawns would go only once the runtime came to drop it, which a busy runtime can leave until the launch passed its
 // check.
-async fn until_dropped<T, F, Fut>(tasks: &Tasks, cancel: CancellationToken, work: F) -> Result<T, CoreError>
+pub(super) async fn until_dropped<T, F, Fut>(tasks: &Tasks, cancel: CancellationToken, work: F) -> Result<T, CoreError>
 where
     T: Send + 'static,
     F: FnOnce(CancellationToken) -> Fut,

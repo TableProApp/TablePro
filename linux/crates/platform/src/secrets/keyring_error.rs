@@ -12,10 +12,9 @@ pub(super) enum Stage {
 }
 
 pub(super) fn map_error(error: oo7::Error, stage: Stage) -> SecretError {
-    match error {
+    match &error {
         oo7::Error::DBus(oo7::dbus::Error::Dismissed) => SecretError::UnlockDismissed,
         oo7::Error::DBus(oo7::dbus::Error::Service(oo7::dbus::ServiceError::IsLocked(_))) => SecretError::Locked,
-        oo7::Error::File(oo7::file::Error::Locked) => SecretError::Locked,
         // OpenSession's failure, such as no service owning the name on the
         // bus, comes back wrapped as a service error.
         oo7::Error::DBus(
@@ -25,19 +24,23 @@ pub(super) fn map_error(error: oo7::Error, stage: Stage) -> SecretError {
         ) if stage == Stage::Open => SecretError::ServiceUnavailable {
             detail: error.to_string(),
         },
-        // The portal's backend shows the unlock prompt inside the request. Its Response carries no reason,
-        // and GNOME Keyring answers 2 both for a dismissed prompt and for a missing login keyring.
-        oo7::Error::File(oo7::file::Error::Portal(oo7::ashpd::Error::Response(response))) => match response {
-            ResponseError::Cancelled => SecretError::UnlockDismissed,
-            ResponseError::Other => SecretError::Locked,
-        },
-        // Inside a sandbox the store asks the Secret portal first, so a
-        // missing portal surfaces here rather than as a D-Bus failure.
-        oo7::Error::File(error @ oo7::file::Error::Portal(_)) => SecretError::PortalUnavailable {
-            detail: error.to_string(),
+        oo7::Error::File(file) => match file.as_ref() {
+            oo7::file::Error::Locked => SecretError::Locked,
+            // GNOME Keyring answers 2 both for a dismissed prompt and for a missing login keyring.
+            oo7::file::Error::Portal(oo7::ashpd::Error::Response(response)) => match response {
+                ResponseError::Cancelled => SecretError::UnlockDismissed,
+                ResponseError::Other => SecretError::Locked,
+            },
+            oo7::file::Error::Portal(_) => SecretError::PortalUnavailable {
+                detail: file.to_string(),
+            },
+            _ => SecretError::Backend {
+                service_message: None,
+                detail: error.to_string(),
+            },
         },
         other => SecretError::Backend {
-            service_message: service_message(&other),
+            service_message: service_message(other),
             detail: other.to_string(),
         },
     }
@@ -185,8 +188,6 @@ mod tests {
         assert!(matches!(mapped, SecretError::PortalUnavailable { .. }), "{mapped:?}");
     }
 
-    // oo7 0.6 returns this from Keyring::new in a sandbox with no Secret portal, before any Secret Service
-    // fallback, so it is what the store sees there (docs/storage.md, Passwords in the keyring).
     #[test]
     fn a_missing_secret_portal_is_portal_unavailable() {
         let portal = oo7::zbus::names::OwnedInterfaceName::try_from("org.freedesktop.portal.Secret")

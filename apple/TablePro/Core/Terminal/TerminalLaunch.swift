@@ -41,9 +41,17 @@ enum TerminalLaunch {
         )
     }
 
-    static func openShell(size: TerminalSize, appearance: NSAppearance) async throws -> (TerminalSession, TerminalWake) {
+    static func openShell(
+        size: TerminalSize,
+        appearance: NSAppearance,
+        cancel: CancelToken? = nil
+    ) async throws -> (TerminalSession, TerminalWake) {
         let wake = TerminalWake()
-        let session = try await openTerminal(request: request(.loginShell, size: size, appearance: appearance), listener: wake)
+        let session = try await openTerminal(
+            request: request(.loginShell, size: size, appearance: appearance),
+            listener: wake,
+            cancel: cancel
+        )
         return (session, wake)
     }
 }

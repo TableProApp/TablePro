@@ -9,14 +9,7 @@ Unreleased changes are files in `changelog.d/`.
 
 <!-- towncrier release notes start -->
 
-## [0.91.0](https://github.com/TableProApp/TablePro/releases/tag/v0.91.0) - 2026-12-14
-
-The toolbar is centred with Run and Stop, the tab bar sits under it, and menus regroup into new Navigate and Data menus.
-The query editor's bar and the toolbar's Actions menu are gone; their commands are in the toolbar and the menu bar.
-The sidebar has Tables and Views, Queries, History and Search navigators, switched with Control-Command-1 to 4.
-Filter, add and save rows without SQL, with a bar that lists unsaved edits until you click Save.
-New Connection and the connection editor open as sheets, and Safe Mode is Off, Ask First, Ask with Touch ID or Password, or Read-Only.
-Settings has 11 panes with search, and each Assistant conversation keeps its own level.
+## [0.91.1](https://github.com/TableProApp/TablePro/releases/tag/v0.91.1) - 2026-12-15
 
 ### Added
 
@@ -44,6 +37,7 @@ Settings has 11 panes with search, and each Assistant conversation keeps its own
 - Team Library connections bring their kubectl or AWS SSM tunnel command, and each change waits for your approval. ([#4945](https://github.com/TableProApp/TablePro/pull/4945))
 - Pick an AWS SSM tunnel's target by EC2 tag, so a bastion that gets replaced keeps working. ([#4945](https://github.com/TableProApp/TablePro/pull/4945))
 - Database > Edit Connection… opens the current connection's settings from its window. ([#4946](https://github.com/TableProApp/TablePro/pull/4946))
+- Without a license, the Welcome window shows Support TablePro and the toolbar a heart that opens it. ([#5025](https://github.com/TableProApp/TablePro/pull/5025))
 
 ### Changed
 
@@ -114,7 +108,7 @@ Settings has 11 panes with search, and each Assistant conversation keeps its own
 - With no connections saved, the welcome window's list offers New Connection…, Open Sample Database and Import buttons. ([#4941](https://github.com/TableProApp/TablePro/pull/4941))
 - The setup guide offers the sample database first and counts only the steps on the path you pick. ([#4941](https://github.com/TableProApp/TablePro/pull/4941))
 - New Connection lists the databases that need no install first, and describes PostgreSQL and SQLite in plain words. ([#4941](https://github.com/TableProApp/TablePro/pull/4941))
-- Help > Support TablePro is Buy a License… until you have a license, and a new sample connection is Music Store (Sample). ([#4941](https://github.com/TableProApp/TablePro/pull/4941))
+- A new sample connection is Music Store (Sample). ([#4941](https://github.com/TableProApp/TablePro/pull/4941))
 - A new query tab's empty results say a table opens from the sidebar without writing a query. ([#4942](https://github.com/TableProApp/TablePro/pull/4942))
 - Tips show the first time the action they explain happens, not after several repeats. ([#4942](https://github.com/TableProApp/TablePro/pull/4942))
 - New Tab and Add Row are in the toolbar by default; Add Row shows on table tabs that take new rows. ([#4942](https://github.com/TableProApp/TablePro/pull/4942))
@@ -129,6 +123,7 @@ Settings has 11 panes with search, and each Assistant conversation keeps its own
 - CSV import and export options use plain words, and line breaks are named by the system that uses them. ([#4946](https://github.com/TableProApp/TablePro/pull/4946))
 - The filter, highlight rule and Join Builder operator menus show each operator's SQL under its name. ([#4947](https://github.com/TableProApp/TablePro/pull/4947))
 - Editor tabs sit in a gray track, so the selected tab stands out in light mode. ([#4948](https://github.com/TableProApp/TablePro/pull/4948))
+- Support TablePro moved from the Help menu to the TablePro menu, under one name for everyone. ([#5025](https://github.com/TableProApp/TablePro/pull/5025))
 
 ### Removed
 
