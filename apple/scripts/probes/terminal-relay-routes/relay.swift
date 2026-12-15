@@ -64,15 +64,18 @@ func peerPid(_ descriptor: Int32) -> String {
     return String(pid)
 }
 
+// A peer that closes while the other still sends would raise SIGPIPE, which ends the whole relay.
+signal(SIGPIPE, SIG_IGN)
+
 func pump(from source: Int32, to sink: Int32) {
     var buffer = [UInt8](repeating: 0, count: 16_384)
-    while true {
+    copying: while true {
         let count = read(source, &buffer, buffer.count)
         if count <= 0 { break }
         var sent = 0
         while sent < count {
             let wrote = buffer[sent..<count].withUnsafeBytes { write(sink, $0.baseAddress, count - sent) }
-            if wrote <= 0 { break }
+            if wrote <= 0 { break copying }
             sent += wrote
         }
     }

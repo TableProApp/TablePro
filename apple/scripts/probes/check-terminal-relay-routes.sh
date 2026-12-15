@@ -255,9 +255,12 @@ out="$(limit "${maria[@]}" "${relayed[@]}" --skip-ssl < /dev/null 2>&1)"
 [ "$out" = 1 ] && pass "MariaDB's client with --skip-ssl connects through the relay" \
     || miss "MariaDB's client without TLS through the relay" "$out"
 
-out="$(limit "${maria[@]}" "${relayed[@]}" "${verify[@]}" < /dev/null 2>&1)"
-[ "$out" = 1 ] && pass "MariaDB's client through the relay with no CA forgives an untrusted chain: Required holds" \
-    || miss "MariaDB's client through the relay with no CA" "$out"
+# Required holds only if the session is encrypted, so this case reads its cipher, not a row a plain session returns too.
+cipher=("$MARIADB_BIN/mariadb" --defaults-file="$WORK/my.cnf" --user=tp -BNe "show status like 'Ssl_cipher'")
+out="$(limit "${cipher[@]}" "${relayed[@]}" "${verify[@]}" < /dev/null 2>&1)"
+[[ "$out" == Ssl_cipher$'\t'?* ]] \
+    && pass "MariaDB's client through the relay with no CA forgives an untrusted chain and encrypts: Required holds" \
+    || miss "MariaDB's client through the relay with no CA should connect over TLS" "$out"
 
 out="$(limit "${maria[@]}" "${relayed[@]}" "${verify[@]}" --ssl-ca=ca.pem < /dev/null 2>&1)"
 [ "$out" = 1 ] && pass "MariaDB's client dialling 127.0.0.1 takes db.relay.test's certificate: no name check" \

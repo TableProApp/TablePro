@@ -26,7 +26,7 @@ The driver keeps the server's name for TLS through that port (`DriverConnectionC
 ## Decision
 
 - **A target names the relay beside the server.** `CliTarget.relay_port` is the relay's port on 127.0.0.1. `host` and `port` stay the server's: TLS and a client's password lookup use them, and the client dials the relay.
-- **The route needs a relay.** `cli_route(route, relayed)` accepts Direct only without a relay, SSH, SOCKS, Cloud SQL, Cloudflare and a tunnel command only with one, and a remote file never. `cli::prepare` passes whether the target has a relay, and refuses a SQLite target with one, since sqlite3 opens a path on this machine. A target from a core session's request has none, so `open_cli_terminal` still refuses an SSH route.
+- **The route needs a relay.** `cli_route(route, relayed)` accepts Direct only without a relay, SSH, SOCKS, Cloud SQL, Cloudflare and a tunnel command only with one, and a remote file never. `cli::prepare` passes whether the target has a relay. `check_cli`, and so every plan, refuses a SQLite target with a relay as a remote file, since sqlite3 opens a path on this machine. A target from a core session's request has none, so `open_cli_terminal` still refuses an SSH route.
 - **Each client keeps what the driver checks, or is refused.**
   - psql gets `--host=<name>`, `PGHOSTADDR=127.0.0.1` and `--port=<relay>` in every TLS mode, with its password line under `<name>:<relay>`, as the driver's connection string names them. Verify Full checks the server's name.
   - psql gets `PGGSSENCMODE=disable` in Verify CA and Verify Full, direct or relayed. libpq takes GSS encryption over TLS whatever `sslmode` says, which would check no certificate; the driver turns it off too. GSS sign-in inside TLS still works.
