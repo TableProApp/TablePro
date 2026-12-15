@@ -19,6 +19,7 @@ mod driver;
 mod dump;
 mod editor;
 mod errors;
+mod maintenance;
 mod metadata;
 mod pg_call;
 mod physical;

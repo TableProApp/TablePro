@@ -625,6 +625,9 @@ internal static partial class Mapping
         _ => Interop.ObjectKind.Other,
     };
 
+    // The kinds a maintenance operation acts on, as the object tree names them.
+    public static ObjectKind Kind(Native.ObjectKindTag kind) => ObjectKind(kind);
+
     public static Native.CellEdit Edit(CellEdit edit) => edit switch
     {
         CellEdit.Text text => new Native.CellEdit.Text(text.Value),

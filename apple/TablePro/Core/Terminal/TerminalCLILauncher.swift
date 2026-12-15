@@ -95,14 +95,16 @@ struct TerminalCLILauncher {
     ) async throws -> Launch {
         guard session.reportedStatus.isConnected else { throw TerminalLaunchFailure.notConnected }
         let saved = session.connection
-        guard let entry = TerminalCLIRegistry.entry(for: saved, serverVersion: session.driver?.serverVersion) else {
+        guard let entry = TerminalCLIRegistry.entry(for: session) else {
             throw TerminalLaunchFailure.unsupported
         }
         var target = TerminalCLIRegistry.target(for: session, engine: entry.engine, database: shown)
         let route = TerminalCLIRegistry.route(for: saved.enabledTunnelKinds)
         let relayed = target.relayPort != nil
         try refusing { try dependencies.checkRoute(route, relayed) }
-        guard TerminalCLIRegistry.relayHolds(target.relayPort, in: session) else {
+        guard TerminalCLIRegistry.relayHolds(target.relayPort, in: session),
+              await relayListed(target.relayPort, for: saved)
+        else {
             throw TerminalLaunchFailure.notConnected
         }
 
@@ -147,10 +149,7 @@ struct TerminalCLILauncher {
         guard stillWanted() else { throw TerminalLaunchFailure.cancelled }
         let anchors = Self.needsSystemRoots(target, environment: environment) ? try await dependencies.trustAnchors() : nil
         do {
-            // A relay that died while the connect still ran leaves the session live, since no recovery starts then.
-            if let relayPort = target.relayPort, await dependencies.listedRelayPort(saved) != Int(relayPort) {
-                throw TerminalLaunchFailure.notConnected
-            }
+            guard await relayListed(target.relayPort, for: saved) else { throw TerminalLaunchFailure.notConnected }
             guard stillWanted() else { throw TerminalLaunchFailure.cancelled }
             // A level changed while the Keychain or the tunnel answered decides again, so a switch to Read-Only stops
             // the client.
@@ -190,6 +189,13 @@ struct TerminalCLILauncher {
             anchors?.remove()
             throw error
         }
+    }
+
+    // A relay that died while the connect still ran leaves the session live, since no recovery starts then; only its
+    // tunnel manager stops listing it.
+    private func relayListed(_ port: UInt16?, for connection: DatabaseConnection) async -> Bool {
+        guard let port else { return true }
+        return await dependencies.listedRelayPort(connection) == Int(port)
     }
 
     // The open's own token went because the approved level changed, so the launch decides again and opens anew.
@@ -420,7 +426,7 @@ extension TerminalLaunchFailure {
         case "cli.server_name_unsupported":
             return ErrorPresentation(
                 title: title,
-                message: String(localized: "Verify Identity checks the server's name, and this client checks only the address it dials, which here is a local one."),
+                message: String(localized: "Verify Identity checks the server's name, and this client cannot check it when it dials a local address or socket, as it does here."),
                 recoverySuggestion: String(localized: "Change the connection's TLS mode, or connect in the query editor."),
                 details: details,
                 actions: [.editConnection]

@@ -63,13 +63,17 @@ enum TerminalCLIRegistry {
     }
 
     // Only a login each client makes from the user and password the app holds gets one: Redis Sentinel and Cluster
-    // route through hosts the client cannot follow from one endpoint, a MongoDB mechanism other than SCRAM and a SQL
-    // Server login other than SQL authentication sign in another way, and a host list the client cannot read names
-    // servers it would not reach.
+    // route through hosts the client cannot follow from one endpoint, psql's plan carries no GSS setting and a verifying
+    // TLS mode turns GSS encryption off (core ADR 0136), a MongoDB mechanism other than SCRAM and a SQL Server login
+    // other than SQL authentication sign in another way, and a host list the client cannot read names servers it would
+    // not reach.
     static func entry(for connection: DatabaseConnection, serverVersion: String?) -> Entry? {
         let fields = connection.additionalFields
         switch connection.type {
         case .redis where RedisConnectionMode.resolve(additionalFields: fields) != .standalone:
+            return nil
+        case .postgresql where KerberosAuthFields.isSelected(in: fields)
+            && fields[KerberosAuthFields.gssEncryptionFieldId] == "require":
             return nil
         case .mongodb:
             let mechanism = mongoAuthMechanism(fields).uppercased()
@@ -85,6 +89,11 @@ enum TerminalCLIRegistry {
             break
         }
         return entry(for: connection.type, serverVersion: serverVersion)
+    }
+
+    // The fields the connect resolved, since a saved one may hold an environment reference.
+    static func entry(for session: ConnectionSession) -> Entry? {
+        entry(for: session.effectiveConnection ?? session.connection, serverVersion: session.driver?.serverVersion)
     }
 
     static func client(named name: String) -> Client? {

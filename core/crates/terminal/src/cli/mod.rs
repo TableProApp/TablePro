@@ -379,9 +379,20 @@ pub fn cli_route(route: CliRoute, relayed: bool) -> Result<(), CliRefusal> {
     }
 }
 
+// sqlite3 opens a path on this machine, so a SQLite database behind a relay is a remote file to it.
+pub(super) fn file_through_relay(target: &CliTarget) -> Result<(), CliRefusal> {
+    match (target.engine, target.relay_port) {
+        (CliEngine::Sqlite, Some(_)) => Err(CliRefusal::RouteUnsupported {
+            route: CliRoute::RemoteFile,
+        }),
+        _ => Ok(()),
+    }
+}
+
 // What plan_cli refuses from the target alone, before a secret, a tool or a file: an offer lists only a client this
 // accepts, and plan_cli runs it first. It never touches the file system, since the offer runs on the app's UI thread.
 pub fn check_cli(target: &CliTarget, flavour: CliFlavour) -> Result<(), CliRefusal> {
+    file_through_relay(target)?;
     let tls = &target.tls;
     // The Redis driver trims the name before it logs in, and so does the plan, so only what is left must be one line.
     let user = match target.engine {

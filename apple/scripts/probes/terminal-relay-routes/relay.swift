@@ -64,15 +64,18 @@ func peerPid(_ descriptor: Int32) -> String {
     return String(pid)
 }
 
+// A peer that closes while the other still sends would raise SIGPIPE, which ends the whole relay.
+signal(SIGPIPE, SIG_IGN)
+
 func pump(from source: Int32, to sink: Int32) {
     var buffer = [UInt8](repeating: 0, count: 16_384)
-    while true {
+    copying: while true {
         let count = read(source, &buffer, buffer.count)
         if count <= 0 { break }
         var sent = 0
         while sent < count {
             let wrote = buffer[sent..<count].withUnsafeBytes { write(sink, $0.baseAddress, count - sent) }
-            if wrote <= 0 { break }
+            if wrote <= 0 { break copying }
             sent += wrote
         }
     }
@@ -102,8 +105,19 @@ Thread.detachNewThread {
             close(server)
             continue
         }
-        Thread.detachNewThread { pump(from: client, to: server) }
-        Thread.detachNewThread { pump(from: server, to: client) }
+        // Both sockets close once both directions end, so a long run of clients keeps no descriptor.
+        let pumps = DispatchGroup()
+        for (source, sink) in [(client, server), (server, client)] {
+            pumps.enter()
+            Thread.detachNewThread {
+                pump(from: source, to: sink)
+                pumps.leave()
+            }
+        }
+        pumps.notify(queue: .global()) {
+            close(client)
+            close(server)
+        }
     }
 }
 
