@@ -19,6 +19,9 @@ public enum TabKind
 
     // A shell or a connection's own client, which ends with the app and is never written or reopened.
     Terminal,
+
+    // The server's sessions, never written to the session file.
+    Processes,
 }
 
 public sealed record SessionTab

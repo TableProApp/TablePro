@@ -1,4 +1,4 @@
-# 0137: A terminal takes prompt marks, clipboard writes and notifications, and never reads the clipboard
+# 0139: A terminal takes prompt marks, clipboard writes and notifications, and never reads the clipboard
 
 - **Status**: Accepted; amends 0132
 - **Date**: 2026-12-15

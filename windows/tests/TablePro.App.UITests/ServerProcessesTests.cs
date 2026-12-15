@@ -1,0 +1,81 @@
+using System.Globalization;
+using FlaUI.Core.AutomationElements;
+using FlaUI.Core.Tools;
+using FlaUI.Core.WindowsAPI;
+using TablePro.Testing;
+
+namespace TablePro.App.UITests;
+
+// Database > Server processes: the list, the question Terminate asks and a statement cancelled from it.
+public sealed partial class ShellTests
+{
+    [Theory]
+    [MemberData(nameof(Themes))]
+    public void ARunningStatementIsListedAndCancelledFromTheServerProcessesTab(string theme)
+    {
+        Assert.SkipUnless(SshTestEnvironment.Available, "Requires the Windows PostgreSQL fixture.");
+        using var app = AppSession.Launch(theme);
+        app.Click(app.Find("NewConnectionCard"), () => app.HasWindow("New connection"));
+        var form = app.WaitForWindow("New connection");
+        app.Click(app.Find("Engine_postgres", form), () => app.TryFind("HostBox", form) is not null, form);
+        app.Find("NameBox", form).AsTextBox().Text = "PostgreSQL processes";
+        app.Find("HostBox", form).AsTextBox().Text = "127.0.0.1";
+        app.Find("PortBox", form).AsTextBox().Text = SshTestEnvironment.DatabasePort.ToString(CultureInfo.InvariantCulture);
+        app.Find("UserBox", form).AsTextBox().Text = "tablepro_ssh";
+        app.Find("DatabaseBox", form).AsTextBox().Text = "tablepro_ssh";
+        app.Find("PasswordInput", form).Patterns.Value.Pattern.SetValue(SshTestEnvironment.DatabasePassword);
+        app.Find("ConnectButton", form).AsButton().Invoke();
+        app.WaitForClose("New connection");
+        app.FindByName("ssh_proof", app.Find("ObjectTree"));
+
+        // A SELECT runs through a cursor, so the server would list its FETCH.
+        app.TypeInto("Query 1", "DO $$ BEGIN PERFORM pg_sleep(120); END $$");
+        app.Chord(() => app.Find("StopButton").IsEnabled, VirtualKeyShort.CONTROL, VirtualKeyShort.ENTER);
+
+        app.Click(app.Find("DatabaseMenu"), () => app.TryFindMenuItem("Server processes") is not null);
+        app.Click(app.FindMenuItem("Server processes"), () => app.TryFind("ProcessesGrid") is not null);
+        var grid = app.Find("ProcessesGrid");
+        Assert.False(app.Find("ProcessesTerminateButton").IsEnabled);
+        var row = -1;
+        Assert.True(Retry.WhileFalse(
+            () => (row = RowHolding(grid, "pg_sleep(120)")) >= 0, AppSession.Wait, throwOnTimeout: false).Success);
+        app.Click(
+            grid.Patterns.Grid.Pattern.GetItem(row, 0),
+            () => app.TryFind("ProcessesCancelButton") is { IsEnabled: true });
+        Assert.Contains("pg_sleep(120)", app.Find("ProcessesQueryText").AsTextBox().Text, StringComparison.Ordinal);
+        app.Screenshot("390-server-processes");
+
+        app.Find("ProcessesTerminateButton").AsButton().Invoke();
+        Assert.Contains(
+            "pg_terminate_backend",
+            AppSession.WaitForText(app.Find("ProcessesQuestionStatement"), text => text.Length > 0),
+            StringComparison.Ordinal);
+        app.Screenshot("391-terminate-session-question");
+        app.CloseDialog();
+        Assert.True(Retry.WhileTrue(
+            () => app.TryFind("ProcessesQuestionStatement") is not null, AppSession.Wait, throwOnTimeout: false).Success);
+
+        app.Find("ProcessesCancelButton").AsButton().Invoke();
+        app.FindByNamePrefix("Cancelled the query of session", app.Find("ProcessesNotice"));
+        Assert.True(Retry.WhileFalse(
+            () => app.TryFind("ProcessesCancelButton") is { IsEnabled: false }, AppSession.Wait, throwOnTimeout: false).Success);
+        app.Screenshot("392-query-cancelled");
+    }
+
+    private static int RowHolding(AutomationElement grid, string text)
+    {
+        var cells = grid.Patterns.Grid.Pattern;
+        for (var row = 0; row < cells.RowCount.Value; row++)
+        {
+            for (var column = 0; column < cells.ColumnCount.Value; column++)
+            {
+                if (AppSession.Cell(grid, row, column).Contains(text, StringComparison.Ordinal))
+                {
+                    return row;
+                }
+            }
+        }
+
+        return -1;
+    }
+}

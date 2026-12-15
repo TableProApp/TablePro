@@ -225731,6 +225731,9 @@
         }
       }
     },
+    "Session %@ had already ended, so there was nothing to stop." : {
+
+    },
     "Session Context" : {
       "localizations" : {
         "fr" : {

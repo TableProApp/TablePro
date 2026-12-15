@@ -24,7 +24,7 @@ use ghostty_vt_sys::{
 
 use super::error::{VtError, check};
 
-// The most text one clipboard write may carry, the size of the largest paste (core ADR 0137).
+// The most text one clipboard write may carry, the size of the largest paste (core ADR 0139).
 pub const CLIPBOARD_LIMIT: usize = crate::session::PASTE_LIMIT;
 // A program raises at most NOTIFICATION_BURST notifications in any NOTIFICATION_WINDOW; the rest are dropped.
 pub const NOTIFICATION_BURST: usize = 3;
@@ -145,7 +145,7 @@ macro_rules! callback {
 }
 
 // Clipboard reads stay unset, so the library ignores OSC 52 queries and refuses OSC 5522 reads: no program reads the
-// clipboard (core ADR 0137).
+// clipboard (core ADR 0139).
 pub(super) fn register(raw: GhosttyTerminal, shared: *mut Shared) -> Result<(), VtError> {
     let options = [
         (GHOSTTY_TERMINAL_OPT_USERDATA, shared.cast_const().cast::<c_void>()),

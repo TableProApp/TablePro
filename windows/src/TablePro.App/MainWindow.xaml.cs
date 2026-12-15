@@ -2274,7 +2274,7 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         MenuRunStatement.IsEnabled = tab is QueryTabView { IsRunning: false };
         MenuFormatQuery.IsEnabled = tab?.Editor is { CanFormat: true };
         MenuStop.IsEnabled = tab is QueryTabView { IsRunning: true } or TableTabView { IsRunning: true }
-            or KeyTabView { IsRunning: true };
+            or KeyTabView { IsRunning: true } or ProcessesTabView { IsRunning: true };
         var editor = tab?.Editor is not null;
         MenuSwitchDatabase.IsEnabled = workspace?.CanSwitchDatabase ?? false;
         MenuNewDatabase.IsEnabled = workspace?.CanCreateDatabase ?? false;
@@ -2282,6 +2282,7 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         MenuNewTable.IsEnabled = workspace?.CanCreateTable ?? false;
         MenuExportDatabase.IsEnabled = workspace?.CanExportDatabase ?? false;
         MenuImportSqlFile.IsEnabled = workspace?.CanImportSqlFile ?? false;
+        MenuProcesses.IsEnabled = workspace?.CanShowProcesses ?? false;
         foreach (var item in new[] { MenuCut, MenuFind, MenuReplace })
         {
             item.IsEnabled = editor;
@@ -2708,6 +2709,8 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
             await workspace.ImportSqlFileAsync().ConfigureAwait(true);
         }
     }
+
+    private void OnProcesses(object sender, RoutedEventArgs e) => Workspace?.OpenProcesses();
 
     // The command itself, not its key: under a preset the key may run something else (docs/decisions/0025).
     private void RunEditorCommand(EditorCommand command)

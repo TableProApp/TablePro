@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 // The folder a new shell may start in, from what a program reported as its working directory: an OSC 7 file URL whose
 // host is this machine, naming a folder that exists now. A bare path (OSC 9;9, OSC 1337 CurrentDir) names no host, so
-// a program on another machine could have sent it, and it is refused (core ADR 0137).
+// a program on another machine could have sent it, and it is refused (core ADR 0139).
 pub fn local_directory(uri: &str) -> Option<PathBuf> {
     let path = local_path(uri, host_name().as_deref())?;
     // A trailing dot needs permission to enter the folder, which a shell starting there needs too.

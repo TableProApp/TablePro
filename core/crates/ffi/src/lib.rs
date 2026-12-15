@@ -48,6 +48,7 @@ mod maintenance;
 mod masking;
 mod mcp;
 mod plan;
+mod processes;
 #[cfg(any(windows, test))]
 mod profile_secrets;
 mod prompter;
@@ -207,6 +208,10 @@ pub use masking::{
 };
 pub use mcp::{
     McpAppHost, McpListener, McpService, McpStatusTag, McpWriteRequest, SeenClientInfo, mcp_address, mcp_default_port,
+};
+pub use processes::{
+    ProcessActionPlan, ProcessActionTag, ProcessActivityTag, ProcessColumnTag, ProcessOutcome, ServerProcessInfo,
+    ServerProcessList,
 };
 pub use prompter::{HostPrompter, PromptAnswer, PromptFieldInfo, PromptPurposeTag, PromptReasonTag, PromptRequest};
 pub use references::{FollowedReference, ReferenceRefusal, RowReferenceChoice, RowReferences, TableKeys};

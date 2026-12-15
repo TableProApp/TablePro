@@ -4,7 +4,7 @@ import os
 import UserNotifications
 
 // A program's OSC 9 or OSC 777 notification, shown by the system only while its tab's window is not key. The core
-// rate-limits what a program sends (core ADR 0137); one notification per tab stays in Notification Center, the newest.
+// rate-limits what a program sends (core ADR 0139); one notification per tab stays in Notification Center, the newest.
 @MainActor
 final class TerminalNotifier {
     static let shared = TerminalNotifier()

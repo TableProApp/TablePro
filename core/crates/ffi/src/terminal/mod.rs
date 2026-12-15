@@ -221,7 +221,7 @@ pub enum TerminalEvent {
         uri: String,
     },
     Bell,
-    // OSC 52 or OSC 1337 Copy, accepted while the view had focus (core ADR 0137). `primary` names the primary or
+    // OSC 52 or OSC 1337 Copy, accepted while the view had focus (core ADR 0139). `primary` names the primary or
     // selection target rather than the clipboard. Only the newest for each target waits in the queue.
     ClipboardWrite {
         text: String,
@@ -576,7 +576,7 @@ impl TerminalSession {
     }
 
     // The folder a new shell opened from this one may start in: an OSC 7 file URL on this machine naming a folder
-    // that exists now (core ADR 0137). None otherwise, and for a path that is not UTF-8.
+    // that exists now (core ADR 0139). None otherwise, and for a path that is not UTF-8.
     pub fn local_working_directory(&self) -> Option<String> {
         self.live.local_working_directory()
     }

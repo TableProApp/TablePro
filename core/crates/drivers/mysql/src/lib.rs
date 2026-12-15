@@ -6,6 +6,7 @@
 //! an SSH forward is the Unix socket OpenSSH listens on. A route only
 //! `Transport::open` reaches is dialled through a relay of the driver's.
 
+mod activity;
 mod cancel;
 mod capabilities;
 mod catalog;

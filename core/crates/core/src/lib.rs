@@ -1,3 +1,4 @@
+pub mod admin;
 mod ai_policy;
 mod ai_provider;
 pub mod app_link;

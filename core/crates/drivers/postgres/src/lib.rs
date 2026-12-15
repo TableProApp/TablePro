@@ -6,6 +6,7 @@
 //! setting is ever sent, so nothing leaks to other clients of a
 //! transaction pooler.
 
+mod activity;
 mod cancel;
 mod capabilities;
 mod catalog;

@@ -12,7 +12,7 @@ use super::error::VtError;
 use super::selection::EMPTY_SELECTION;
 
 impl Terminal {
-    // What the view hears with its keyboard focus; a clipboard write is refused without it (core ADR 0137).
+    // What the view hears with its keyboard focus; a clipboard write is refused without it (core ADR 0139).
     pub fn set_focused(&mut self, focused: bool) {
         self.shared().focused = focused;
     }

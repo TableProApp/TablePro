@@ -266,6 +266,12 @@ struct PostgreSQLDashboardProvider: ServerDashboardQueryProvider {
         return "SELECT pg_catalog.pg_cancel_backend(\(pid))"
     }
 
+    // Both functions answer a session that has ended with false and a warning, not an error. Redshift answers 0.
+    func reachedSession(_ reply: QueryResult) -> Bool {
+        let answer = reply.rows.first.map { value($0, at: 0) }
+        return !["f", "false", "0"].contains(answer)
+    }
+
     func acceptsProcessId(_ processId: String) -> Bool {
         Int(processId) != nil
     }
