@@ -2,34 +2,21 @@ namespace TablePro.Interop.Tests;
 
 public sealed class ProcessTests
 {
-    [Fact]
-    public async Task AnEngineWithNoProcessListOffersNoAction()
-    {
-        await using var database = await SqliteDatabase.CreateAsync();
-
-        Assert.Empty(database.Session.ServerProcessActions());
-    }
+    private static readonly ServerProcessInfo Listed = new(
+        1, "key", "app", null, null, null, null, null, 0, "SELECT 1", ProcessActivity.Running, [ProcessAction.Terminate]);
 
     [Fact]
-    public async Task AnEngineWithNoProcessListRefusesTheRead()
+    public async Task AnEngineWithNoSessionListOffersNoActionAndRefusesEveryCall()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var database = await SqliteDatabase.CreateAsync();
 
-        var error = await Assert.ThrowsAsync<TableProException>(
+        Assert.Empty(database.Session.ServerProcessActions());
+        var read = await Assert.ThrowsAsync<TableProException>(
             () => database.Session.ServerProcessesAsync(cancellationToken));
+        var plan = Assert.Throws<TableProException>(
+            () => database.Session.PlanProcessAction(ProcessAction.Terminate, Listed));
 
-        Assert.Equal("admin.unsupported", error.Code);
-    }
-
-    [Fact]
-    public async Task AnActionIsRefusedBeforeItIsPlanned()
-    {
-        await using var database = await SqliteDatabase.CreateAsync();
-
-        var error = Assert.Throws<TableProException>(
-            () => database.Session.PlanProcessAction(ProcessAction.Terminate, 1));
-
-        Assert.Equal("admin.unsupported", error.Code);
+        Assert.Equal(("admin.unsupported", "admin.unsupported"), (read.Code, plan.Code));
     }
 }

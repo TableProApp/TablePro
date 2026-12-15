@@ -1,17 +1,23 @@
-//! The server's own sessions through the FFI: the list is one read on an
-//! editor session of its own, and an action on one session is planned
-//! against Safe Mode and run the way one maintenance statement is, so a
-//! `KILL` never lands inside a transaction.
+//! The server's own sessions through the FFI: the list is a pooled read, and an action on one is planned from the row
+//! the app shows, then run on an editor session of its own, since a `KILL` cannot run inside a transaction.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use async_trait::async_trait;
-use tablepro_core::admin::{ProcessAction, ProcessColumns, ProcessError, ServerProcess, process_at};
+use tablepro_core::admin::{
+    ActivityDialect, ProcessAction, ProcessActivity, ProcessColumn, ProcessList, ProcessUnsupported, ServerProcess,
+};
 use tablepro_core::sql_syntax::StatementAccess;
-use tablepro_core::{ResultEvent, ResultSink, RowLimit, RunEnd, RunOptions, SafeModeLevel, SinkFlow, UserSql};
-use tablepro_session::Session;
+use tablepro_core::statement::StatementBuilder;
+use tablepro_core::{
+    EditorSession, QueryResult, QueryResultSink, ResultEvent, ResultSink, RowLimit, RunEnd, RunOptions, SinkFlow,
+    UserSql,
+};
 use tablepro_session::runtime::Tasks;
+use tablepro_session::{DefaultDeadlines, OperationKind, Session};
+use tokio::sync::Mutex;
+use tokio_util::sync::CancellationToken;
 
 use crate::cancel_token::{CancelToken, token};
 use crate::catalog_change::catalog_gate;
@@ -20,51 +26,87 @@ use crate::row_edits::SaveGate;
 use crate::runtime::on_runtime;
 use crate::session::{DatabaseSession, editor_in};
 
-/// One session the server holds, as the app lists it.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
-pub struct ServerProcessInfo {
-    pub id: i64,
-    pub user: Option<String>,
-    pub database: Option<String>,
-    pub client: Option<String>,
-    pub state: Option<String>,
-    pub command: Option<String>,
-    pub seconds: Option<i64>,
-    pub query: Option<String>,
+/// What a list says about a session, for the app to head its columns with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum ProcessColumnTag {
+    Id,
+    User,
+    Database,
+    Client,
+    Application,
+    Command,
+    State,
+    Seconds,
+    Query,
 }
 
-impl From<ServerProcess> for ServerProcessInfo {
-    fn from(process: ServerProcess) -> Self {
-        Self {
-            id: process.id,
-            user: process.user,
-            database: process.database,
-            client: process.client,
-            state: process.state,
-            command: process.command,
-            seconds: process.seconds,
-            query: process.query,
+impl From<ProcessColumn> for ProcessColumnTag {
+    fn from(column: ProcessColumn) -> Self {
+        match column {
+            ProcessColumn::Id => Self::Id,
+            ProcessColumn::User => Self::User,
+            ProcessColumn::Database => Self::Database,
+            ProcessColumn::Client => Self::Client,
+            ProcessColumn::Application => Self::Application,
+            ProcessColumn::Command => Self::Command,
+            ProcessColumn::State => Self::State,
+            ProcessColumn::Seconds => Self::Seconds,
+            ProcessColumn::Query => Self::Query,
         }
     }
 }
 
-/// What an action does to a session: cancelling stops its statement and
-/// leaves it open, terminating ends the session itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum ProcessActivityTag {
+    Running,
+    Waiting,
+    Idle,
+    IdleInTransaction,
+    Other,
+}
+
+impl From<ProcessActivity> for ProcessActivityTag {
+    fn from(activity: ProcessActivity) -> Self {
+        match activity {
+            ProcessActivity::Running => Self::Running,
+            ProcessActivity::Waiting => Self::Waiting,
+            ProcessActivity::Idle => Self::Idle,
+            ProcessActivity::IdleInTransaction => Self::IdleInTransaction,
+            ProcessActivity::Other => Self::Other,
+        }
+    }
+}
+
+impl From<ProcessActivityTag> for ProcessActivity {
+    fn from(activity: ProcessActivityTag) -> Self {
+        match activity {
+            ProcessActivityTag::Running => Self::Running,
+            ProcessActivityTag::Waiting => Self::Waiting,
+            ProcessActivityTag::Idle => Self::Idle,
+            ProcessActivityTag::IdleInTransaction => Self::IdleInTransaction,
+            ProcessActivityTag::Other => Self::Other,
+        }
+    }
+}
+
+/// Cancelling stops the statement and leaves the session open; terminating ends the session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum ProcessActionTag {
     Cancel,
     Terminate,
 }
 
-impl ProcessActionTag {
-    fn action(self) -> ProcessAction {
-        match self {
-            Self::Cancel => ProcessAction::Cancel,
-            Self::Terminate => ProcessAction::Terminate,
+impl From<ProcessActionTag> for ProcessAction {
+    fn from(action: ProcessActionTag) -> Self {
+        match action {
+            ProcessActionTag::Cancel => Self::Cancel,
+            ProcessActionTag::Terminate => Self::Terminate,
         }
     }
+}
 
-    fn of(action: ProcessAction) -> Self {
+impl From<ProcessAction> for ProcessActionTag {
+    fn from(action: ProcessAction) -> Self {
         match action {
             ProcessAction::Cancel => Self::Cancel,
             ProcessAction::Terminate => Self::Terminate,
@@ -72,11 +114,78 @@ impl ProcessActionTag {
     }
 }
 
-/// What an action did. `Unknown` says the statement never answered, so
-/// whether the session is still there is the server's to say.
+/// One session, as the app lists it and hands it back to plan an action on it. `session_key` is never shown: it tells
+/// the session from a later one under the same id.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ServerProcessInfo {
+    pub id: i64,
+    pub session_key: Option<String>,
+    pub user: Option<String>,
+    pub database: Option<String>,
+    pub client: Option<String>,
+    pub application: Option<String>,
+    pub command: Option<String>,
+    pub state: Option<String>,
+    pub seconds: Option<i64>,
+    pub query: Option<String>,
+    pub activity: ProcessActivityTag,
+    pub actions: Vec<ProcessActionTag>,
+}
+
+impl ServerProcessInfo {
+    fn of(process: ServerProcess, offered: &[ProcessAction]) -> Self {
+        Self {
+            actions: offered
+                .iter()
+                .filter(|action| process.takes(**action))
+                .map(|action| (*action).into())
+                .collect(),
+            id: process.id,
+            session_key: process.session_key,
+            user: process.user,
+            database: process.database,
+            client: process.client,
+            application: process.application,
+            command: process.command,
+            state: process.state,
+            seconds: process.seconds,
+            query: process.query,
+            activity: process.activity.into(),
+        }
+    }
+}
+
+impl From<ServerProcessInfo> for ServerProcess {
+    fn from(info: ServerProcessInfo) -> Self {
+        Self {
+            id: info.id,
+            session_key: info.session_key,
+            user: info.user,
+            database: info.database,
+            client: info.client,
+            application: info.application,
+            command: info.command,
+            state: info.state,
+            seconds: info.seconds,
+            query: info.query,
+            activity: info.activity.into(),
+        }
+    }
+}
+
+/// `columns` holds what the engine keeps, in the order to show it.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ServerProcessList {
+    pub columns: Vec<ProcessColumnTag>,
+    pub processes: Vec<ServerProcessInfo>,
+}
+
+/// `Changed` says the session ended or moved to another statement since it was listed, so the action did nothing.
+/// `Unknown` says the statement never answered, and only a new list tells what became of the session.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum ProcessOutcome {
     Done,
+    Changed,
     Failed { error: BoxedErrorInfo },
     Unknown { error: BoxedErrorInfo },
 }
@@ -89,14 +198,8 @@ fn no_activity() -> CoreError {
     CoreError::failed("admin.unsupported", "this engine has no process list")
 }
 
-fn unreadable_list() -> CoreError {
-    CoreError::failed("admin.unreadable", "the process list carried no session id")
-}
-
-fn action_error(error: ProcessError) -> CoreError {
-    match error {
-        ProcessError::Unsupported(_) => CoreError::failed("admin.unsupported", error.to_string()),
-    }
+fn unsupported(error: ProcessUnsupported) -> CoreError {
+    CoreError::failed("admin.unsupported", error.to_string())
 }
 
 fn safe_mode_changed() -> CoreError {
@@ -106,137 +209,115 @@ fn safe_mode_changed() -> CoreError {
     )
 }
 
+fn timed_out() -> CoreError {
+    CoreError::failed("driver.timeout", "the statement ran past its deadline")
+}
+
+fn listed(activity: &dyn ActivityDialect, result: &QueryResult) -> Result<ProcessList, CoreError> {
+    ProcessList::read(activity, result)
+        .ok_or_else(|| CoreError::failed("admin.unreadable", "the process list carried no session id"))
+}
+
+// Ending a session cannot be taken back and drops its open transaction, so it asks even where Safe Mode is silent.
+fn gate_of(session: &Session, action: ProcessAction) -> SaveGate {
+    match catalog_gate(session.safe_mode(), StatementAccess::Write, session.read_only()) {
+        SaveGate::Run if action == ProcessAction::Terminate => SaveGate::Confirm,
+        gate => gate,
+    }
+}
+
 #[uniffi::export]
 impl DatabaseSession {
-    // The actions this engine takes on a session, empty where it keeps no
-    // list the app shows, so a dialog offers no button rather than one
-    // the server refuses.
+    // Empty where the engine keeps no list the app shows.
     pub fn server_process_actions(&self) -> Vec<ProcessActionTag> {
-        let Some(dialect) = self.session().current_dialect() else {
-            return Vec::new();
-        };
-        let Some(activity) = dialect.activity() else {
-            return Vec::new();
-        };
-        activity
-            .process_actions()
-            .iter()
-            .map(|action| ProcessActionTag::of(*action))
-            .collect()
+        self.session()
+            .current_dialect()
+            .and_then(|dialect| {
+                let offered = dialect.activity()?.process_actions();
+                Some(offered.iter().map(|action| (*action).into()).collect())
+            })
+            .unwrap_or_default()
     }
 
-    // The server's sessions, newest state change first, as the engine
-    // orders them. Read on an editor session of its own so a workspace
-    // transaction never sees the statement.
-    pub async fn server_processes(
-        &self,
-        cancel: Option<Arc<CancelToken>>,
-    ) -> Result<Vec<ServerProcessInfo>, CoreError> {
+    // The longest in its state first. A login the server lets see less gets fewer sessions, or ones with no details.
+    pub async fn server_processes(&self, cancel: Option<Arc<CancelToken>>) -> Result<ServerProcessList, CoreError> {
         let session = self.session().clone();
-        let tasks = self.tasks().clone();
         let cancel = token(cancel);
-        on_runtime(&tasks, async move {
+        on_runtime(self.tasks(), async move {
             let dialect = session.current_dialect().ok_or_else(no_connection)?;
             let activity = dialect.activity().ok_or_else(no_activity)?;
-            let statement = activity.processes_sql().ok_or_else(no_activity)?;
-            let editor = editor_in(&session, None, &cancel).await?;
-            let collected = Arc::new(std::sync::Mutex::new(Processes::default()));
-            let sink = Read::new(collected.clone());
-            let ran = editor
-                .run(
-                    UserSql::new(statement),
-                    RunOptions::new(cancel.child_token()).with_row_limit(RowLimit::LARGEST),
-                    Box::new(sink),
-                )
-                .await;
-            editor.close().await;
-            let summary = ran.map_err(CoreError::from)?;
-            match summary.end {
-                RunEnd::Completed => {}
-                RunEnd::Failed(error) => return Err(CoreError::from(error)),
-                RunEnd::Cancelled => return Err(CoreError::Cancelled),
-                RunEnd::TimedOut { .. } => {
-                    return Err(CoreError::failed(
-                        "driver.timeout",
-                        "the statement ran past its deadline",
-                    ));
-                }
-            }
-            let seen = collected
-                .lock()
-                .map_err(|_| CoreError::failed("admin.unreadable", "the process list was lost"))?
-                .clone();
-            if !seen.started || seen.columns.is_none() {
-                return Err(unreadable_list());
-            }
-            Ok(seen.rows.into_iter().map(ServerProcessInfo::from).collect())
+            let mut builder = StatementBuilder::new();
+            builder.push_sql(&activity.processes_sql());
+            let statement = builder.finish();
+            let result = session
+                .run_cancellable(OperationKind::Metadata, &cancel, |lease, options| {
+                    let statement = statement.clone();
+                    async move { Ok(lease.query_bound(&statement, RowLimit::LARGEST, options).await?) }
+                })
+                .await?;
+            let list = listed(activity, &result)?;
+            let offered = activity.process_actions();
+            Ok(ServerProcessList {
+                columns: list.columns.into_iter().map(Into::into).collect(),
+                processes: list
+                    .processes
+                    .into_iter()
+                    .map(|process| ServerProcessInfo::of(process, offered))
+                    .collect(),
+            })
         })
         .await
     }
 
-    // The statement one action runs, at the session's Safe Mode level now.
-    // An action the engine does not take is refused here, before the app
-    // shows a button for it.
-    pub fn plan_process_action(&self, action: ProcessActionTag, id: i64) -> Result<Arc<ProcessActionPlan>, CoreError> {
+    // The statement `action` runs on `process`, which is a row of the list as the app shows it.
+    pub fn plan_process_action(
+        &self,
+        action: ProcessActionTag,
+        process: ServerProcessInfo,
+    ) -> Result<Arc<ProcessActionPlan>, CoreError> {
         let session = self.session().clone();
         let dialect = session.current_dialect().ok_or_else(no_connection)?;
         let activity = dialect.activity().ok_or_else(no_activity)?;
-        let action = action.action();
-        // The list is the capability: an action it does not offer is refused
-        // even where a dialect could spell a statement for it.
-        if !activity.process_actions().contains(&action) {
-            return Err(action_error(ProcessError::Unsupported(action)));
-        }
-        let statement = activity.process_statement(action, id).map_err(action_error)?;
-        let level = session.safe_mode();
+        let action = action.into();
+        let process: ServerProcess = process.into();
+        let statement = activity.process_action_sql(action, process.id).map_err(unsupported)?;
+        let gate = gate_of(&session, action);
         Ok(Arc::new(ProcessActionPlan {
             session,
             tasks: self.tasks().clone(),
             action,
-            id,
+            process,
             statement,
-            level,
+            gate,
             started: AtomicBool::new(false),
         }))
     }
 }
 
-/// One planned action on one session, which runs only the statement it
-/// was planned with.
 #[derive(uniffi::Object)]
 pub struct ProcessActionPlan {
     session: Arc<Session>,
     tasks: Tasks,
     action: ProcessAction,
-    id: i64,
+    process: ServerProcess,
     statement: String,
-    level: SafeModeLevel,
+    gate: SaveGate,
     started: AtomicBool,
 }
 
 #[uniffi::export]
 impl ProcessActionPlan {
-    pub fn action(&self) -> ProcessActionTag {
-        ProcessActionTag::of(self.action)
-    }
-
-    pub fn id(&self) -> i64 {
-        self.id
-    }
-
     pub fn statement(&self) -> String {
         self.statement.clone()
     }
 
-    // An action asks at every level but Read-only, which refuses; Safe
-    // Mode's silent level runs without a question, as an editor run does.
     pub fn gate(&self) -> SaveGate {
-        catalog_gate(self.level, StatementAccess::Write, self.session.read_only())
+        self.gate
     }
 
+    // `confirmed` says the user answered the question the gate asks. An error says the statement was not sent.
     pub async fn run(&self, confirmed: bool, cancel: Option<Arc<CancelToken>>) -> Result<ProcessOutcome, CoreError> {
-        let planned_gate = self.gate();
-        match planned_gate {
+        match self.gate {
             SaveGate::Refuse => {
                 return Err(CoreError::failed(
                     "edit.read_only_connection",
@@ -246,125 +327,124 @@ impl ProcessActionPlan {
             SaveGate::Confirm if !confirmed => {
                 return Err(CoreError::failed(
                     "admin.not_confirmed",
-                    "Safe Mode asks before this action and it was not answered",
+                    "this action asks first and it was not answered",
                 ));
             }
             _ => {}
         }
-        if catalog_gate(
-            self.session.safe_mode(),
-            StatementAccess::Write,
-            self.session.read_only(),
-        ) != planned_gate
-        {
+        if gate_of(&self.session, self.action) != self.gate {
             return Err(safe_mode_changed());
         }
         if self.started.swap(true, Ordering::AcqRel) {
             return Err(CoreError::failed("admin.already_run", "this action already ran"));
         }
-        let session = self.session.clone();
-        let cancel = token(cancel);
-        let (action, id, statement) = (self.action, self.id, self.statement.clone());
+        let step = ActionStep {
+            session: self.session.clone(),
+            action: self.action,
+            process: self.process.clone(),
+            statement: self.statement.clone(),
+            gate: self.gate,
+            cancel: token(cancel),
+        };
         on_runtime(&self.tasks, async move {
-            // A connection replaced since the plan can run another
-            // statement than the one the user was shown.
-            let dialect = session.current_dialect().ok_or_else(no_connection)?;
-            let activity = dialect.activity().ok_or_else(no_activity)?;
-            let replanned = activity.process_statement(action, id).map_err(action_error)?;
-            if replanned != statement {
-                return Err(CoreError::failed(
-                    "admin.not_as_planned",
-                    "the connection would run another statement than the one planned",
-                ));
-            }
-            let editor = editor_in(&session, None, &cancel).await?;
-            if catalog_gate(session.safe_mode(), StatementAccess::Write, session.read_only()) != planned_gate {
-                editor.close().await;
-                return Err(safe_mode_changed());
-            }
-            let ran = editor
-                .run(
-                    UserSql::new(statement),
-                    RunOptions::new(cancel.child_token()).with_row_limit(RowLimit::LARGEST),
-                    Box::new(Discard),
-                )
-                .await;
+            let editor = editor_in(&step.session, None, &step.cancel).await?;
+            let outcome = step.run_on(&*editor).await;
             editor.close().await;
-            match ran {
-                Ok(summary) => match summary.end {
-                    RunEnd::Completed => Ok(ProcessOutcome::Done),
-                    RunEnd::Failed(error) => Ok(ProcessOutcome::Failed {
-                        error: CoreError::from(error).into_info(),
-                    }),
-                    RunEnd::Cancelled => Ok(ProcessOutcome::Unknown {
-                        error: CoreError::Cancelled.into_info(),
-                    }),
-                    RunEnd::TimedOut { .. } => Ok(ProcessOutcome::Unknown {
-                        error: CoreError::failed("driver.timeout", "the statement ran past its deadline").into_info(),
-                    }),
-                },
-                Err(error) => Ok(ProcessOutcome::Unknown {
-                    error: CoreError::from(error).into_info(),
-                }),
-            }
+            outcome
         })
         .await
     }
 }
 
-/// The rows a process list answered, shared with the caller since the run
-/// owns the sink.
-#[derive(Default, Clone)]
-struct Processes {
-    started: bool,
-    columns: Option<ProcessColumns>,
-    rows: Vec<ServerProcess>,
+struct ActionStep {
+    session: Arc<Session>,
+    action: ProcessAction,
+    process: ServerProcess,
+    statement: String,
+    gate: SaveGate,
+    cancel: CancellationToken,
 }
 
-struct Read {
-    seen: Arc<std::sync::Mutex<Processes>>,
-}
-
-impl Read {
-    fn new(seen: Arc<std::sync::Mutex<Processes>>) -> Self {
-        Self { seen }
-    }
-}
-
-#[async_trait]
-impl ResultSink for Read {
-    async fn accept(&mut self, event: ResultEvent) -> SinkFlow {
-        let Ok(mut seen) = self.seen.lock() else {
-            return SinkFlow::ConsumerGone;
-        };
-        match event {
-            ResultEvent::ResultSetStarted { columns } => {
-                seen.started = true;
-                seen.columns = ProcessColumns::of(&columns);
-            }
-            ResultEvent::Rows(batch) => {
-                let Some(columns) = seen.columns.clone() else {
-                    return SinkFlow::Continue;
-                };
-                for row in 0..batch.len() {
-                    if let Some(process) = process_at(&batch, row, &columns) {
-                        seen.rows.push(process);
-                    }
-                }
-            }
-            _ => {}
+impl ActionStep {
+    async fn run_on(&self, editor: &dyn EditorSession) -> Result<ProcessOutcome, CoreError> {
+        // A connection replaced since the plan can word the action another way than the user was shown.
+        let dialect = self.session.current_dialect().ok_or_else(no_connection)?;
+        let activity = dialect.activity().ok_or_else(no_activity)?;
+        let replanned = activity
+            .process_action_sql(self.action, self.process.id)
+            .map_err(unsupported)?;
+        if replanned != self.statement {
+            return Err(CoreError::failed(
+                "admin.not_as_planned",
+                "the connection would run another statement than the one planned",
+            ));
         }
-        SinkFlow::Continue
+        // The question can stay open for minutes, and a server hands a freed id to its next session.
+        let (ran, result) = answer(editor, activity.processes_sql(), &self.cancel).await;
+        match ran? {
+            RunEnd::Completed => {}
+            RunEnd::Failed(error) => return Err(error.into()),
+            RunEnd::Cancelled => return Err(CoreError::Cancelled),
+            RunEnd::TimedOut { .. } => return Err(timed_out()),
+        }
+        let now = listed(activity, &result)?.processes;
+        if !now.iter().any(|process| process.is_still(&self.process, self.action)) {
+            return Ok(ProcessOutcome::Changed);
+        }
+        if gate_of(&self.session, self.action) != self.gate {
+            return Err(safe_mode_changed());
+        }
+        if self.cancel.is_cancelled() {
+            return Err(CoreError::Cancelled);
+        }
+        let (ran, result) = answer(editor, self.statement.clone(), &self.cancel).await;
+        Ok(match ran {
+            Ok(RunEnd::Completed) if activity.process_action_reached(result.cell(0, 0)) => ProcessOutcome::Done,
+            Ok(RunEnd::Completed) => ProcessOutcome::Changed,
+            Ok(RunEnd::Failed(error)) => ProcessOutcome::Failed {
+                error: CoreError::from(error).into_info(),
+            },
+            Ok(RunEnd::Cancelled) => ProcessOutcome::Unknown {
+                error: CoreError::Cancelled.into_info(),
+            },
+            Ok(RunEnd::TimedOut { .. }) => ProcessOutcome::Unknown {
+                error: timed_out().into_info(),
+            },
+            Err(error) => ProcessOutcome::Unknown {
+                error: error.into_info(),
+            },
+        })
     }
 }
 
-/// An action answers with its success alone; a refusal comes back as the
-/// run's end, not as rows.
-struct Discard;
+async fn answer(
+    editor: &dyn EditorSession,
+    statement: String,
+    cancel: &CancellationToken,
+) -> (Result<RunEnd, CoreError>, QueryResult) {
+    let sink = SharedSink::default();
+    let options = RunOptions::new(cancel.child_token())
+        .with_row_limit(RowLimit::LARGEST)
+        .with_deadline(Some(DefaultDeadlines::METADATA));
+    let ran = editor
+        .run(UserSql::new(statement), options, Box::new(sink.clone()))
+        .await;
+    let result = std::mem::take(&mut *sink.0.lock().await).into_result();
+    (ran.map(|summary| summary.end).map_err(CoreError::from), result)
+}
+
+/// The run owns its sink, so the rows it took are read through a second handle.
+#[derive(Clone, Default)]
+struct SharedSink(Arc<Mutex<QueryResultSink>>);
 
 #[async_trait]
-impl ResultSink for Discard {
-    async fn accept(&mut self, _event: ResultEvent) -> SinkFlow {
-        SinkFlow::Continue
+impl ResultSink for SharedSink {
+    async fn accept(&mut self, event: ResultEvent) -> SinkFlow {
+        self.0.lock().await.accept(event).await
     }
 }
+
+#[cfg(test)]
+#[cfg(feature = "engines")]
+#[path = "processes_tests.rs"]
+mod tests;

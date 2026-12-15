@@ -1,49 +1,71 @@
-//! SQL Server's sessions: `sys.dm_exec_sessions` with the request it runs
-//! for the list, and `KILL` for the one action it has. T-SQL has no
-//! per-session cancel, so the list offers terminate alone.
+//! SQL Server's sessions, from `sys.dm_exec_sessions` with each one's running request and its connection.
 
-use tablepro_core::admin::{ActivityDialect, ProcessAction, ProcessError};
+use tablepro_core::admin::{ActivityDialect, ProcessAction, ProcessActivity, ProcessUnsupported, QUERY_TEXT_LIMIT};
 
 use crate::dialect::MssqlDialect;
 
+/// What the list calls a session whose transaction stays open with no request, which the server calls `sleeping`.
+const SLEEPING_IN_TRANSACTION: &str = "sleeping in transaction";
+
 impl ActivityDialect for MssqlDialect {
-    fn processes_sql(&self) -> Option<String> {
-        // A session with no request has no start time and no text, so both
-        // read as absent rather than as a zero the list would show as age.
-        // `is_user_process` keeps the engine's own sessions out.
-        Some(
-            "SELECT s.session_id AS process_id, s.login_name AS user_name, DB_NAME(s.database_id) AS database_name, \
-             s.host_name AS client, s.status AS state, ISNULL(r.command, s.status) AS command, \
-             CASE WHEN r.start_time IS NULL THEN NULL ELSE DATEDIFF(SECOND, r.start_time, GETDATE()) END AS seconds, \
-             LEFT(t.text, 2000) AS query_text \
+    // The server gives a session id to the next login as soon as it is free, so the connection's own id tells two apart.
+    // A session can run several requests at once, and the longest one stands for it. `since` never goes before the
+    // login: an unused session's last request is dated 1900, whose seconds overflow DATEDIFF and fail the whole read.
+    fn processes_sql(&self) -> String {
+        format!(
+            "SELECT s.session_id AS process_id, \
+             COALESCE(CONVERT(nvarchar(36), c.connection_id), CONVERT(nvarchar(30), s.login_time, 126)) AS session_key, \
+             s.login_name AS user_name, DB_NAME(s.database_id) AS database_name, s.host_name AS client, \
+             s.program_name AS application, r.command AS command, \
+             CASE WHEN r.status IS NOT NULL THEN r.status \
+             WHEN s.status = 'sleeping' AND s.open_transaction_count > 0 THEN '{SLEEPING_IN_TRANSACTION}' \
+             ELSE s.status END AS state, \
+             DATEDIFF(SECOND, a.since, GETDATE()) AS seconds, \
+             CASE WHEN r.sql_handle IS NULL THEN LEFT(t.text, {QUERY_TEXT_LIMIT}) \
+             ELSE LEFT(SUBSTRING(t.text, r.statement_start_offset / 2 + 1, \
+             CASE WHEN r.statement_end_offset > r.statement_start_offset \
+             THEN (r.statement_end_offset - r.statement_start_offset) / 2 + 1 \
+             ELSE {QUERY_TEXT_LIMIT} END), {QUERY_TEXT_LIMIT}) END AS query_text \
              FROM sys.dm_exec_sessions AS s \
-             LEFT JOIN sys.dm_exec_requests AS r ON r.session_id = s.session_id \
-             OUTER APPLY sys.dm_exec_sql_text(r.sql_handle) AS t \
+             OUTER APPLY (SELECT TOP (1) q.command, q.status, q.start_time, q.sql_handle, q.statement_start_offset, \
+             q.statement_end_offset FROM sys.dm_exec_requests AS q WHERE q.session_id = s.session_id \
+             ORDER BY q.start_time) AS r \
+             OUTER APPLY (SELECT TOP (1) p.connection_id, p.most_recent_sql_handle \
+             FROM sys.dm_exec_connections AS p WHERE p.session_id = s.session_id AND p.parent_connection_id IS NULL) AS c \
+             OUTER APPLY sys.dm_exec_sql_text(COALESCE(r.sql_handle, c.most_recent_sql_handle)) AS t \
+             CROSS APPLY (SELECT CASE WHEN r.start_time >= s.login_time THEN r.start_time \
+             WHEN s.last_request_end_time >= s.login_time THEN s.last_request_end_time \
+             ELSE s.login_time END AS since) AS a \
              WHERE s.is_user_process = 1 AND s.session_id <> @@SPID \
-             ORDER BY r.start_time DESC"
-                .to_owned(),
+             ORDER BY a.since, s.session_id"
         )
     }
 
+    // T-SQL ends a session and nothing smaller: only the client that sent a request can cancel it.
     fn process_actions(&self) -> &'static [ProcessAction] {
         &[ProcessAction::Terminate]
     }
 
-    fn process_statement(&self, action: ProcessAction, id: i64) -> Result<String, ProcessError> {
+    fn process_action_sql(&self, action: ProcessAction, id: i64) -> Result<String, ProcessUnsupported> {
         match action {
+            ProcessAction::Cancel => Err(ProcessUnsupported(action)),
             ProcessAction::Terminate => Ok(format!("KILL {id}")),
-            ProcessAction::Cancel => Err(ProcessError::Unsupported(action)),
+        }
+    }
+
+    fn process_activity(&self, state: Option<&str>, _command: Option<&str>) -> ProcessActivity {
+        match state.map(str::to_ascii_lowercase).as_deref() {
+            Some("running" | "runnable" | "rollback") => ProcessActivity::Running,
+            Some("suspended") => ProcessActivity::Waiting,
+            Some("sleeping" | "dormant") => ProcessActivity::Idle,
+            Some(SLEEPING_IN_TRANSACTION) => ProcessActivity::IdleInTransaction,
+            _ => ProcessActivity::Other,
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use tablepro_core::admin::{
-        PROCESS_CLIENT, PROCESS_COMMAND, PROCESS_DATABASE, PROCESS_ID, PROCESS_QUERY, PROCESS_SECONDS, PROCESS_STATE,
-        PROCESS_USER,
-    };
-
     use super::*;
 
     fn dialect() -> MssqlDialect {
@@ -51,42 +73,27 @@ mod tests {
     }
 
     #[test]
-    fn the_list_aliases_every_column_the_reader_names() {
-        let sql = dialect().processes_sql().expect("a list");
-        for named in [
-            PROCESS_ID,
-            PROCESS_USER,
-            PROCESS_DATABASE,
-            PROCESS_CLIENT,
-            PROCESS_STATE,
-            PROCESS_COMMAND,
-            PROCESS_SECONDS,
-            PROCESS_QUERY,
-        ] {
-            assert!(sql.contains(&format!("AS {named}")), "{named} in {sql}");
-        }
-    }
-
-    #[test]
-    fn the_list_leaves_out_the_reading_session_and_the_engine_s_own() {
-        let sql = dialect().processes_sql().expect("a list");
-        assert!(sql.contains("session_id <> @@SPID"), "{sql}");
-        assert!(sql.contains("is_user_process = 1"), "{sql}");
-    }
-
-    #[test]
-    fn terminate_ends_the_session_and_cancel_is_refused() {
+    fn a_session_is_ended_and_never_cancelled() {
         let dialect = dialect();
+
         assert_eq!(dialect.process_actions(), &[ProcessAction::Terminate]);
         assert_eq!(
-            dialect
-                .process_statement(ProcessAction::Terminate, 55)
-                .expect("a statement"),
-            "KILL 55"
+            dialect.process_action_sql(ProcessAction::Terminate, 55).as_deref(),
+            Ok("KILL 55")
         );
         assert_eq!(
-            dialect.process_statement(ProcessAction::Cancel, 55),
-            Err(ProcessError::Unsupported(ProcessAction::Cancel))
+            dialect.process_action_sql(ProcessAction::Cancel, 55),
+            Err(ProcessUnsupported(ProcessAction::Cancel))
         );
+    }
+
+    #[test]
+    fn a_sleeping_session_with_an_open_transaction_is_not_merely_idle() {
+        let activity = |state| dialect().process_activity(Some(state), None);
+
+        assert_eq!(activity("running"), ProcessActivity::Running);
+        assert_eq!(activity("suspended"), ProcessActivity::Waiting);
+        assert_eq!(activity("sleeping"), ProcessActivity::Idle);
+        assert_eq!(activity(SLEEPING_IN_TRANSACTION), ProcessActivity::IdleInTransaction);
     }
 }

@@ -25,4 +25,34 @@ public sealed class PostgresTests : SqlEngineTests
 
     protected override string PeopleTableSql(string table) =>
         $"CREATE TABLE {table} (id integer PRIMARY KEY, name varchar(100) NOT NULL, note text)";
+
+    [Fact]
+    public async Task ASessionIsListedAndEndedAndAnsweredChangedTheSecondTime()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var (session, _) = await StartAsync(cancellationToken);
+        var (_, victim) = await StartAsync(cancellationToken);
+        var sql = $"DO $$ BEGIN PERFORM pg_sleep(60); /* {Unique} */ END $$";
+        using var run = victim.Run(sql, cancellationToken: cancellationToken);
+
+        ServerProcessInfo? listed = null;
+        while (listed is null)
+        {
+            await Task.Delay(50, cancellationToken);
+            var list = await session.ServerProcessesAsync(cancellationToken);
+            listed = list.Processes.SingleOrDefault(process => process.Query == sql);
+        }
+
+        Assert.Equal(ProcessActivity.Running, listed.Activity);
+        Assert.Equal([ProcessAction.Cancel, ProcessAction.Terminate], listed.Actions);
+        using (var plan = session.PlanProcessAction(ProcessAction.Terminate, listed))
+        {
+            Assert.Equal(SaveGate.Confirm, plan.Gate);
+            Assert.IsType<ProcessOutcome.Done>(await plan.RunAsync(confirmed: true, cancellationToken));
+        }
+
+        Assert.IsNotType<QueryOutcome.Completed>(await run.Completion);
+        using var again = session.PlanProcessAction(ProcessAction.Terminate, listed);
+        Assert.IsType<ProcessOutcome.Changed>(await again.RunAsync(confirmed: true, cancellationToken));
+    }
 }

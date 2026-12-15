@@ -171,6 +171,32 @@ public sealed class InteractionTests
         WrapChecks.AssertPlaced(grid, "scrolled up");
     });
 
+    // A list read again on a timer: the host says where the selected row went, and nothing else moves.
+    [Fact]
+    public Task DataReadAgainKeepsTheViewTheSortAndTheColumnAndFollowsTheRow() => WinUiHost.RunAsync(async () =>
+    {
+        var grid = await WinUiHost.ShowAsync(new SyntheticData(5_000, 12));
+        grid.SelectCell(510, 4, extend: false);
+        await GridChecks.JumpAsync(grid, 0, 500 * grid.RowHeight);
+        grid.Sort = new GridSort(2, SortDirection.Descending);
+        var top = grid.VisibleArea().Top;
+
+        grid.ReplaceData(new SyntheticData(4_000, 12), row: 505);
+        grid.UpdateLayout();
+        await WinUiHost.NextFrameAsync();
+
+        Assert.Equal((505, 4), (grid.FocusedRow, grid.FocusedColumn));
+        Assert.Equal(new CellRange(505, 4, 505, 4), grid.SelectionRange);
+        Assert.Equal(top, grid.VisibleArea().Top, 1.5);
+        Assert.Equal(new GridSort(2, SortDirection.Descending), grid.Sort);
+        Assert.Equal(4_000, grid.RowCount);
+
+        grid.SelectCell(3_998, 1, extend: false);
+        grid.SelectCell(3_999, 2, extend: true);
+        grid.ReplaceData(new SyntheticData(3_999, 12), row: null);
+        Assert.Equal(new CellRange(3_998, 1, 3_998, 2), grid.SelectionRange);
+    });
+
     [Fact]
     public Task ShiftExtendsTheSelectionAndControlASelectsEverything() => WinUiHost.RunAsync(async () =>
     {

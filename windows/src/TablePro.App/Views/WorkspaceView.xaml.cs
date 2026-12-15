@@ -716,6 +716,9 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
             case { Kind: TabKind.NewTable }:
                 AddNewTable(tab.Schema, index);
                 break;
+            case { Kind: TabKind.Processes }:
+                AddProcesses(index);
+                break;
             case { Kind: TabKind.Terminal }:
                 // A terminal's program ended with the tab, so a reconnect does not start another.
                 break;

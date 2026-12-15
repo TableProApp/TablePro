@@ -1,0 +1,195 @@
+//! The server's sessions, listed and acted on against a real server.
+
+use std::time::Duration;
+
+use secrecy::SecretString;
+use tablepro_core::admin::{ActivityDialect, ProcessAction, ProcessActivity, ProcessList, ServerProcess};
+use tablepro_core::{Connection, Credentials, EditorSession, QueryResult, RunEnd, TlsConfig, WorkspaceSettings};
+use tablepro_driver_postgres::PgDialect;
+use tablepro_test_fixtures::PostgresFixture;
+use tablepro_test_support::conformance::test_liveness;
+
+use crate::support::{
+    CALL, Events, connect, connect_with, direct, options_over, run, run_ok, session, setup, start, statement, text,
+    within,
+};
+
+fn dialect(connection: &dyn Connection) -> PgDialect {
+    PgDialect::new(connection.server_info())
+}
+
+fn read(dialect: &PgDialect, result: &QueryResult) -> Vec<ServerProcess> {
+    ProcessList::read(dialect, result).expect("a list with ids").processes
+}
+
+async fn listed(connection: &dyn Connection) -> Vec<ServerProcess> {
+    let dialect = dialect(connection);
+    let result = connection
+        .query_bound(
+            &statement(&dialect.processes_sql()),
+            tablepro_core::RowLimit::EDITOR_DEFAULT,
+            within(CALL),
+        )
+        .await
+        .expect("the process list");
+    read(&dialect, &result)
+}
+
+async fn listed_until(connection: &dyn Connection, id: i64, seen: impl Fn(&ServerProcess) -> bool) -> ServerProcess {
+    let shown = async {
+        loop {
+            if let Some(process) = listed(connection)
+                .await
+                .into_iter()
+                .find(|process| process.id == id && seen(process))
+            {
+                return process;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(10), shown)
+        .await
+        .expect("the session as expected")
+}
+
+fn result_of(events: &Events) -> QueryResult {
+    let columns = events
+        .all()
+        .into_iter()
+        .find_map(|event| match event {
+            tablepro_core::ResultEvent::ResultSetStarted { columns } => Some(columns),
+            _ => None,
+        })
+        .expect("a result set");
+    QueryResult::new(columns, events.rows())
+}
+
+async fn id_of(session: &dyn EditorSession) -> i64 {
+    let answer = run_ok(session, "SELECT pg_backend_pid()").await.rows();
+    text(&answer[0][0]).parse().expect("a process id")
+}
+
+async fn act(admin: &dyn EditorSession, dialect: &PgDialect, action: ProcessAction, id: i64) -> bool {
+    let sql = dialect.process_action_sql(action, id).expect("a statement");
+    let answer = run_ok(admin, &sql).await.rows();
+    dialect.process_action_reached(answer.first().and_then(|row| row.first()))
+}
+
+#[tokio::test]
+#[ignore = "requires docker"]
+async fn a_statement_is_cancelled_and_its_session_stays() {
+    // A SELECT runs through a cursor here, so the server would show its FETCH.
+    const SLEEP: &str = "DO $$ BEGIN PERFORM pg_sleep(60); END $$";
+    let fixture = start().await;
+    let connection = connect(&fixture, false).await;
+    let dialect = dialect(&*connection);
+    let (worker, admin) = (session(&*connection).await, session(&*connection).await);
+    let id = id_of(&*worker).await;
+
+    let cancelling = async {
+        let process = listed_until(&*connection, id, |process| process.activity == ProcessActivity::Running).await;
+        assert_eq!(process.query.as_deref(), Some(SLEEP));
+        assert!(process.takes(ProcessAction::Cancel));
+        let again = read(&dialect, &result_of(&run_ok(&*admin, &dialect.processes_sql()).await));
+        assert!(
+            again.iter().any(|now| now.is_still(&process, ProcessAction::Cancel)),
+            "the editor read the pool's session as another one: {again:?}"
+        );
+        assert!(act(&*admin, &dialect, ProcessAction::Cancel, id).await);
+    };
+    let ((summary, _), ()) = tokio::join!(run(&*worker, SLEEP), cancelling);
+
+    assert!(matches!(summary.end, RunEnd::Failed(_)), "{:?}", summary.end);
+    assert_eq!(id_of(&*worker).await, id);
+}
+
+#[tokio::test]
+#[ignore = "requires docker"]
+async fn a_session_left_in_a_transaction_is_ended() {
+    let fixture = start().await;
+    let connection = connect(&fixture, false).await;
+    let dialect = dialect(&*connection);
+    let (worker, admin) = (session(&*connection).await, session(&*connection).await);
+    let id = id_of(&*worker).await;
+    run_ok(&*worker, "BEGIN").await;
+
+    let process = listed_until(&*connection, id, |process| {
+        process.activity == ProcessActivity::IdleInTransaction
+    })
+    .await;
+
+    assert!(!process.takes(ProcessAction::Cancel));
+    assert!(act(&*admin, &dialect, ProcessAction::Terminate, id).await);
+    for _ in 0..200 {
+        if !listed(&*connection).await.iter().any(|process| process.id == id) {
+            assert!(
+                !act(&*admin, &dialect, ProcessAction::Terminate, id).await,
+                "a session already gone was reached"
+            );
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("the session outlived its end");
+}
+
+async fn connect_as(fixture: &PostgresFixture, name: &str, secret: &str) -> std::sync::Arc<dyn Connection> {
+    let liveness = test_liveness();
+    connect_with(options_over(
+        direct(fixture.host(), fixture.port(), &liveness),
+        Credentials::Password {
+            username: name.to_owned(),
+            password: SecretString::from(secret.to_owned()),
+        },
+        fixture.database(),
+        TlsConfig::disabled(),
+        WorkspaceSettings::workspace(false),
+        liveness,
+    ))
+    .await
+}
+
+#[tokio::test]
+#[ignore = "requires docker"]
+async fn a_login_without_the_privilege_still_sees_who_is_connected() {
+    let fixture = start().await;
+    let connection = connect(&fixture, false).await;
+    setup(&*connection, &["CREATE ROLE watcher LOGIN PASSWORD 'watcher'"]).await;
+    let worker = session(&*connection).await;
+    let id = id_of(&*worker).await;
+
+    let watcher = connect_as(&fixture, "watcher", "watcher").await;
+    let seen = listed_until(&*watcher, id, |_| true).await;
+
+    assert!(seen.user.is_some() && seen.database.is_some(), "{seen:?}");
+    assert_eq!(seen.state, None);
+    assert_eq!(seen.activity, ProcessActivity::Other);
+    let shown = listed(&*watcher).await;
+    assert!(
+        shown.iter().all(|process| process.user.is_some()),
+        "the server's own background processes are listed: {shown:?}"
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires docker"]
+async fn a_schema_ahead_of_the_catalog_changes_nothing() {
+    let fixture = start().await;
+    let connection = connect(&fixture, false).await;
+    let dialect = dialect(&*connection);
+    let admin = session(&*connection).await;
+    run_ok(
+        &*admin,
+        "CREATE SCHEMA shadow; \
+         CREATE VIEW shadow.pg_stat_activity AS SELECT 1 AS pid; \
+         CREATE FUNCTION shadow.pg_backend_pid() RETURNS int LANGUAGE sql AS 'SELECT 0'; \
+         SET search_path = shadow, pg_catalog",
+    )
+    .await;
+
+    let seen = read(&dialect, &result_of(&run_ok(&*admin, &dialect.processes_sql()).await));
+
+    assert!(!seen.is_empty());
+    assert!(seen.iter().all(|process| process.id > 1), "{seen:?}");
+}

@@ -1,115 +1,110 @@
-//! PostgreSQL's sessions: `pg_stat_activity` for the list, and
-//! `pg_cancel_backend` and `pg_terminate_backend` for the two actions.
+//! PostgreSQL's sessions, from `pg_stat_activity`.
 
-use tablepro_core::admin::{ActivityDialect, ProcessAction, ProcessError};
+use tablepro_core::Value;
+use tablepro_core::admin::{ActivityDialect, ProcessAction, ProcessActivity, ProcessUnsupported, QUERY_TEXT_LIMIT};
 
 use crate::dialect::PgDialect;
 
-/// `backend_type` arrived in 10. Before it every activity row was a client
-/// session, so the column is named only where the server has it.
-const RELEASE_10: u32 = 100_000;
-
 impl ActivityDialect for PgDialect {
-    fn processes_sql(&self) -> Option<String> {
-        let client = match self.server_version_num() >= RELEASE_10 {
-            true => " AND backend_type = 'client backend'",
-            false => "",
-        };
-        // A background worker holds no database and no query, so the
-        // database filter names the sessions a person can act on. The age
-        // is the time in the current state, which is what a lock wait
-        // shows, rather than the time since the query started.
-        Some(format!(
-            "SELECT pid AS process_id, usename AS user_name, datname AS database_name, \
-             client_addr::text AS client, state AS state, NULL::text AS command, \
-             EXTRACT(EPOCH FROM (now() - COALESCE(state_change, query_start)))::bigint AS seconds, \
-             left(query, 2000) AS query_text \
-             FROM pg_stat_activity \
-             WHERE pid <> pg_backend_pid() AND datname IS NOT NULL{client} \
-             ORDER BY seconds DESC NULLS LAST"
-        ))
+    // Every name is qualified, since the connection's search_path can put a schema before pg_catalog. A login without
+    // pg_read_all_stats reads another account's row with all but its ids and names null, backend_type included, so that
+    // row is kept as a session whose details the server hides.
+    fn processes_sql(&self) -> String {
+        format!(
+            "SELECT pid AS process_id, \
+             pg_catalog.concat_ws(' ', (EXTRACT(EPOCH FROM backend_start) OPERATOR(pg_catalog.*) 1000000)::pg_catalog.int8, \
+             usename) AS session_key, \
+             usename::pg_catalog.text AS user_name, \
+             datname::pg_catalog.text AS database_name, \
+             pg_catalog.host(client_addr) AS client, \
+             application_name AS application, \
+             state AS state, \
+             EXTRACT(EPOCH FROM (pg_catalog.clock_timestamp() OPERATOR(pg_catalog.-) \
+             COALESCE(state_change, backend_start)))::pg_catalog.int8 AS seconds, \
+             pg_catalog.\"left\"(query, {QUERY_TEXT_LIMIT}) AS query_text \
+             FROM pg_catalog.pg_stat_activity \
+             WHERE pid OPERATOR(pg_catalog.<>) pg_catalog.pg_backend_pid() \
+             AND (backend_type OPERATOR(pg_catalog.=) 'client backend' \
+             OR (backend_type IS NULL AND usename IS NOT NULL)) \
+             ORDER BY COALESCE(state_change, backend_start) NULLS LAST, pid"
+        )
     }
 
     fn process_actions(&self) -> &'static [ProcessAction] {
         &[ProcessAction::Cancel, ProcessAction::Terminate]
     }
 
-    fn process_statement(&self, action: ProcessAction, id: i64) -> Result<String, ProcessError> {
+    fn process_action_sql(&self, action: ProcessAction, id: i64) -> Result<String, ProcessUnsupported> {
         let function = match action {
             ProcessAction::Cancel => "pg_cancel_backend",
             ProcessAction::Terminate => "pg_terminate_backend",
         };
-        Ok(format!("SELECT {function}({id})"))
+        Ok(format!("SELECT pg_catalog.{function}({id})"))
+    }
+
+    fn process_activity(&self, state: Option<&str>, _command: Option<&str>) -> ProcessActivity {
+        match state {
+            Some("active" | "fastpath function call") => ProcessActivity::Running,
+            Some("idle") => ProcessActivity::Idle,
+            Some("idle in transaction" | "idle in transaction (aborted)") => ProcessActivity::IdleInTransaction,
+            _ => ProcessActivity::Other,
+        }
+    }
+
+    // A pid with no backend is a WARNING and a false answer, never an error.
+    fn process_action_reached(&self, reply: Option<&Value>) -> bool {
+        match reply {
+            Some(Value::Bool(reached)) => *reached,
+            Some(Value::Text(text)) => text == "t",
+            _ => false,
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use tablepro_core::ServerInfo;
-    use tablepro_core::admin::{
-        PROCESS_CLIENT, PROCESS_COMMAND, PROCESS_DATABASE, PROCESS_ID, PROCESS_QUERY, PROCESS_SECONDS, PROCESS_STATE,
-        PROCESS_USER,
-    };
 
     use super::*;
 
-    fn dialect(major: u32, minor: u32) -> PgDialect {
-        PgDialect::new(&ServerInfo::new(
-            "PostgreSQL",
-            &format!("{major}.{minor}"),
-            major,
-            minor,
-            0,
-        ))
+    fn dialect() -> PgDialect {
+        PgDialect::new(&ServerInfo::new("PostgreSQL", "16.2", 16, 2, 0))
     }
 
     #[test]
-    fn the_list_aliases_every_column_the_reader_names() {
-        let sql = dialect(16, 2).processes_sql().expect("a list");
-        for named in [
-            PROCESS_ID,
-            PROCESS_USER,
-            PROCESS_DATABASE,
-            PROCESS_CLIENT,
-            PROCESS_STATE,
-            PROCESS_COMMAND,
-            PROCESS_SECONDS,
-            PROCESS_QUERY,
-        ] {
-            assert!(sql.contains(&format!("AS {named}")), "{named} in {sql}");
-        }
-    }
+    fn an_action_calls_the_engine_s_own_function() {
+        let sql = |action| dialect().process_action_sql(action, 42).expect("a statement");
 
-    #[test]
-    fn a_server_before_10_is_read_without_backend_type() {
-        assert!(!dialect(9, 6).processes_sql().expect("a list").contains("backend_type"));
-        assert!(dialect(10, 0).processes_sql().expect("a list").contains("backend_type"));
-    }
-
-    #[test]
-    fn the_list_leaves_out_the_reading_session() {
-        let sql = dialect(16, 2).processes_sql().expect("a list");
-        assert!(sql.contains("pid <> pg_backend_pid()"), "{sql}");
-    }
-
-    #[test]
-    fn cancel_and_terminate_call_the_engine_functions() {
-        let dialect = dialect(16, 2);
+        assert_eq!(sql(ProcessAction::Cancel), "SELECT pg_catalog.pg_cancel_backend(42)");
         assert_eq!(
-            dialect.process_actions(),
-            &[ProcessAction::Cancel, ProcessAction::Terminate]
+            sql(ProcessAction::Terminate),
+            "SELECT pg_catalog.pg_terminate_backend(42)"
         );
+    }
+
+    fn reached(reply: Option<&Value>) -> bool {
+        dialect().process_action_reached(reply)
+    }
+
+    #[test]
+    fn a_false_answer_reached_no_session() {
+        assert!(reached(Some(&Value::Text("t".to_owned()))));
+        assert!(reached(Some(&Value::Bool(true))));
+        assert!(!reached(Some(&Value::Text("f".to_owned()))));
+        assert!(!reached(Some(&Value::Bool(false))));
+        assert!(!reached(None));
+    }
+
+    #[test]
+    fn a_state_the_server_hides_is_not_idle() {
+        let activity = |state| dialect().process_activity(state, None);
+
+        assert_eq!(activity(Some("active")), ProcessActivity::Running);
+        assert_eq!(activity(Some("idle")), ProcessActivity::Idle);
         assert_eq!(
-            dialect
-                .process_statement(ProcessAction::Cancel, 42)
-                .expect("a statement"),
-            "SELECT pg_cancel_backend(42)"
+            activity(Some("idle in transaction (aborted)")),
+            ProcessActivity::IdleInTransaction
         );
-        assert_eq!(
-            dialect
-                .process_statement(ProcessAction::Terminate, 42)
-                .expect("a statement"),
-            "SELECT pg_terminate_backend(42)"
-        );
+        assert_eq!(activity(None), ProcessActivity::Other);
     }
 }

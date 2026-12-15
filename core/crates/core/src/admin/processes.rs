@@ -1,193 +1,243 @@
-//! One server session as the app lists it, and the two things the app may
-//! ask the server to do to one.
-
 use std::fmt;
 
-use crate::ResultBatch;
 use crate::column::ResultColumn;
+use crate::query_result::QueryResult;
 use crate::value::Value;
 
-/// The column names an engine's process list aliases, so one reader maps
-/// every engine's rows.
-pub const PROCESS_ID: &str = "process_id";
-pub const PROCESS_USER: &str = "user_name";
-pub const PROCESS_DATABASE: &str = "database_name";
-pub const PROCESS_CLIENT: &str = "client";
-pub const PROCESS_STATE: &str = "state";
-pub const PROCESS_COMMAND: &str = "command";
-pub const PROCESS_SECONDS: &str = "seconds";
-pub const PROCESS_QUERY: &str = "query_text";
-
-/// The longest query text one row carries. A session can hold a generated
-/// statement far larger than any list shows, and the whole of it would
-/// travel through the FFI on every refresh.
+/// The characters of a session's statement a list carries: an app reads the list again and again, and one generated
+/// statement can be megabytes.
 pub const QUERY_TEXT_LIMIT: usize = 2000;
 
-/// A session the server holds. Only the id is guaranteed: a server that
-/// hides another account's session hides most of the rest of its row.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ServerProcess {
-    /// The engine's own handle: PostgreSQL's pid, MySQL's connection id,
-    /// SQL Server's session id.
-    pub id: i64,
-    pub user: Option<String>,
-    pub database: Option<String>,
-    /// Where the client connected from, as the engine words it.
-    pub client: Option<String>,
-    /// What the session is doing now, as the engine names its states.
-    pub state: Option<String>,
-    /// The engine's own word for the running request: MySQL's `Query` and
-    /// `Sleep`, SQL Server's `SELECT` and `BACKUP`.
-    pub command: Option<String>,
-    /// How long the session has held its state, where the engine reports it.
-    pub seconds: Option<i64>,
-    /// The statement it runs or last ran, empty where the server hides it.
-    pub query: Option<String>,
+const SESSION_KEY: &str = "session_key";
+
+/// What a list says about a session, under the name its statement gives the column. A statement leaves out what its
+/// engine does not keep, and an app shows no column for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProcessColumn {
+    Id,
+    User,
+    Database,
+    Client,
+    Application,
+    Command,
+    State,
+    Seconds,
+    Query,
 }
 
-/// What the app may ask the server to do to a session. Cancelling stops
-/// the running statement and leaves the session open; terminating ends
-/// the session itself.
+impl ProcessColumn {
+    pub const ALL: [Self; 9] = [
+        Self::Id,
+        Self::User,
+        Self::Database,
+        Self::Client,
+        Self::Application,
+        Self::Command,
+        Self::State,
+        Self::Seconds,
+        Self::Query,
+    ];
+
+    pub fn alias(self) -> &'static str {
+        match self {
+            Self::Id => "process_id",
+            Self::User => "user_name",
+            Self::Database => "database_name",
+            Self::Client => "client",
+            Self::Application => "application",
+            Self::Command => "command",
+            Self::State => "state",
+            Self::Seconds => "seconds",
+            Self::Query => "query_text",
+        }
+    }
+}
+
+/// What a session is doing, read from the engine's own words for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProcessActivity {
+    Running,
+    /// A statement held up by a lock or another resource.
+    Waiting,
+    Idle,
+    /// No statement runs, and the transaction left open still holds its locks.
+    IdleInTransaction,
+    /// The engine's word is for something else, or the server hides it from this login.
+    Other,
+}
+
+/// One session the server holds. Only the id is certain: a server hides most of another account's session from a login
+/// without the privilege to read it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ServerProcess {
+    pub id: i64,
+    /// What tells this session from a later one the server gives the same id.
+    pub session_key: Option<String>,
+    pub user: Option<String>,
+    pub database: Option<String>,
+    pub client: Option<String>,
+    pub application: Option<String>,
+    pub command: Option<String>,
+    pub state: Option<String>,
+    /// How long the session has been in the state it is in.
+    pub seconds: Option<i64>,
+    /// The statement it runs, or ran last where the engine keeps it.
+    pub query: Option<String>,
+    pub activity: ProcessActivity,
+}
+
+impl ServerProcess {
+    /// Cancelling a session that runs nothing does nothing, or stops the statement it starts next.
+    pub fn takes(&self, action: ProcessAction) -> bool {
+        match action {
+            ProcessAction::Cancel => !matches!(
+                self.activity,
+                ProcessActivity::Idle | ProcessActivity::IdleInTransaction
+            ),
+            ProcessAction::Terminate => true,
+        }
+    }
+
+    /// Whether `action`, chosen on `listed`, still acts on what the person saw: the same session, and for a cancel the
+    /// same statement.
+    pub fn is_still(&self, listed: &Self, action: ProcessAction) -> bool {
+        let same_session = self.id == listed.id && self.session_key == listed.session_key;
+        match action {
+            ProcessAction::Cancel => same_session && self.takes(action) && self.query == listed.query,
+            ProcessAction::Terminate => same_session,
+        }
+    }
+}
+
+/// Cancelling stops the statement and leaves the session open; terminating ends the session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProcessAction {
     Cancel,
     Terminate,
 }
 
-impl ProcessAction {
-    pub fn word(self) -> &'static str {
-        match self {
-            Self::Cancel => "cancel",
-            Self::Terminate => "terminate",
-        }
-    }
-}
-
-/// Why an engine has no statement for an action. A process id is a number
-/// the server's own list returned, so no row can spell anything else.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ProcessError {
-    Unsupported(ProcessAction),
-}
+pub struct ProcessUnsupported(pub ProcessAction);
 
-impl fmt::Display for ProcessError {
+impl fmt::Display for ProcessUnsupported {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Unsupported(action) => write!(formatter, "the engine cannot {} a session", action.word()),
-        }
-    }
-}
-
-impl std::error::Error for ProcessError {}
-
-/// How one engine lists its sessions and ends one. Reached through
-/// `SqlDialect::activity`, which is `None` for an engine whose sessions
-/// the app does not show.
-///
-/// The statement aliases the columns named above, and every column but
-/// `process_id` may be missing: a server that hides another account's
-/// session answers nulls, which read as absent values.
-pub trait ActivityDialect: Send + Sync + std::fmt::Debug {
-    /// The statement that lists the server's sessions. `None` where this
-    /// connection may not read a list at all.
-    fn processes_sql(&self) -> Option<String>;
-
-    /// The actions this engine takes, in the order the app offers them.
-    fn process_actions(&self) -> &'static [ProcessAction] {
-        &[]
-    }
-
-    /// The statement that runs one action on one session id.
-    fn process_statement(&self, action: ProcessAction, _id: i64) -> Result<String, ProcessError> {
-        Err(ProcessError::Unsupported(action))
-    }
-}
-
-/// Where each column of a process list sits in one result set.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ProcessColumns {
-    id: usize,
-    user: Option<usize>,
-    database: Option<usize>,
-    client: Option<usize>,
-    state: Option<usize>,
-    command: Option<usize>,
-    seconds: Option<usize>,
-    query: Option<usize>,
-}
-
-impl ProcessColumns {
-    /// The positions of the columns a result set started with, `None`
-    /// where it carries no process id, since such a row names no session
-    /// the app could end.
-    pub fn of(columns: &[ResultColumn]) -> Option<Self> {
-        let find = |named: &str| {
-            columns
-                .iter()
-                .position(|column| column.name.eq_ignore_ascii_case(named))
-        };
-        Some(Self {
-            id: find(PROCESS_ID)?,
-            user: find(PROCESS_USER),
-            database: find(PROCESS_DATABASE),
-            client: find(PROCESS_CLIENT),
-            state: find(PROCESS_STATE),
-            command: find(PROCESS_COMMAND),
-            seconds: find(PROCESS_SECONDS),
-            query: find(PROCESS_QUERY),
+        formatter.write_str(match self.0 {
+            ProcessAction::Cancel => "the engine cannot cancel a session's statement",
+            ProcessAction::Terminate => "the engine cannot end a session",
         })
     }
 }
 
-/// One row of a process list, `None` where the row carries no id or none
-/// that reads as one.
-pub fn process_at(batch: &ResultBatch, row: usize, columns: &ProcessColumns) -> Option<ServerProcess> {
-    let id = integer_of(&batch.value(row, columns.id))?;
+impl std::error::Error for ProcessUnsupported {}
+
+/// How one engine lists its sessions and ends one, reached through `SqlDialect::activity`.
+pub trait ActivityDialect: Send + Sync + fmt::Debug {
+    /// One read that names its columns by `ProcessColumn::alias`, with `session_key` beside them, the longest in its
+    /// state first and the reading session left out.
+    fn processes_sql(&self) -> String;
+
+    /// In the order an app offers them.
+    fn process_actions(&self) -> &'static [ProcessAction];
+
+    fn process_action_sql(&self, action: ProcessAction, id: i64) -> Result<String, ProcessUnsupported>;
+
+    fn process_activity(&self, state: Option<&str>, command: Option<&str>) -> ProcessActivity;
+
+    /// Whether an action that ran reached its session. `reply` is the first value its statement answered with, for an
+    /// engine that says there what another says with an error.
+    fn process_action_reached(&self, _reply: Option<&Value>) -> bool {
+        true
+    }
+}
+
+/// A server's sessions as one read found them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProcessList {
+    /// The columns the engine keeps, in the order an app shows them.
+    pub columns: Vec<ProcessColumn>,
+    pub processes: Vec<ServerProcess>,
+}
+
+impl ProcessList {
+    /// `None` where the result has no id column, so no row names a session.
+    pub fn read(dialect: &dyn ActivityDialect, result: &QueryResult) -> Option<Self> {
+        let places = Places::of(&result.columns)?;
+        Some(Self {
+            columns: ProcessColumn::ALL
+                .into_iter()
+                .filter(|column| places.of_column(*column).is_some())
+                .collect(),
+            processes: result
+                .rows
+                .iter()
+                .filter_map(|row| process_at(dialect, &places, row))
+                .collect(),
+        })
+    }
+}
+
+struct Places {
+    id: usize,
+    session_key: Option<usize>,
+    columns: [Option<usize>; ProcessColumn::ALL.len()],
+}
+
+impl Places {
+    fn of(columns: &[ResultColumn]) -> Option<Self> {
+        let find = |alias: &str| {
+            columns
+                .iter()
+                .position(|column| column.name.eq_ignore_ascii_case(alias))
+        };
+        Some(Self {
+            id: find(ProcessColumn::Id.alias())?,
+            session_key: find(SESSION_KEY),
+            columns: ProcessColumn::ALL.map(|column| find(column.alias())),
+        })
+    }
+
+    fn of_column(&self, column: ProcessColumn) -> Option<usize> {
+        self.columns[column as usize]
+    }
+}
+
+fn process_at(dialect: &dyn ActivityDialect, places: &Places, row: &[Value]) -> Option<ServerProcess> {
+    let text = |place: Option<usize>| place.and_then(|place| text_of(row.get(place)?));
+    let column = |column| text(places.of_column(column));
+    let state = column(ProcessColumn::State);
+    let command = column(ProcessColumn::Command);
     Some(ServerProcess {
-        id,
-        user: optional_text(&batch, row, columns.user),
-        database: optional_text(&batch, row, columns.database),
-        client: optional_text(&batch, row, columns.client),
-        state: optional_text(&batch, row, columns.state),
-        command: optional_text(&batch, row, columns.command),
-        seconds: columns.seconds.and_then(|at| integer_of(&batch.value(row, at))),
-        query: optional_text(&batch, row, columns.query).map(|text| truncate(text, QUERY_TEXT_LIMIT)),
+        id: integer_of(row.get(places.id)?)?,
+        session_key: text(places.session_key),
+        user: column(ProcessColumn::User),
+        database: column(ProcessColumn::Database),
+        client: column(ProcessColumn::Client),
+        application: column(ProcessColumn::Application),
+        activity: dialect.process_activity(state.as_deref(), command.as_deref()),
+        command,
+        state,
+        seconds: places
+            .of_column(ProcessColumn::Seconds)
+            .and_then(|place| integer_of(row.get(place)?)),
+        query: column(ProcessColumn::Query),
     })
 }
 
-fn optional_text(batch: &ResultBatch, row: usize, column: Option<usize>) -> Option<String> {
-    column
-        .map(|at| batch.value(row, at))
-        .and_then(|value| text_of(&value))
-        .filter(|text| !text.is_empty())
-}
-
-fn truncate(mut text: String, limit: usize) -> String {
-    if text.len() <= limit {
-        return text;
-    }
-    let mut end = limit;
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    text.truncate(end);
-    text
-}
-
 fn text_of(value: &Value) -> Option<String> {
-    match value {
-        Value::Text(text) => Some(text.clone()),
-        Value::Bytes(bytes) => String::from_utf8(bytes.clone()).ok(),
-        _ => None,
-    }
+    let text = match value {
+        Value::Text(text) => text.clone(),
+        Value::Bytes(bytes) => String::from_utf8_lossy(bytes).into_owned(),
+        _ => return None,
+    };
+    let trimmed = text.trim();
+    (!trimmed.is_empty()).then(|| trimmed.to_owned())
 }
 
 fn integer_of(value: &Value) -> Option<i64> {
     match value {
-        Value::Int32(int) => Some(i64::from(*int)),
-        Value::Int(int) => Some(*int),
-        Value::UInt(int) => i64::try_from(*int).ok(),
-        Value::WideInt(wide) => wide.to_i128().and_then(|wide| i64::try_from(wide).ok()),
+        Value::Int32(integer) => Some(i64::from(*integer)),
+        Value::Int(integer) => Some(*integer),
+        Value::UInt(integer) => i64::try_from(*integer).ok(),
         Value::Text(text) => text.trim().parse().ok(),
         _ => None,
     }
@@ -199,124 +249,167 @@ mod tests {
 
     use super::*;
 
+    #[derive(Debug)]
+    struct Plain;
+
+    impl ActivityDialect for Plain {
+        fn processes_sql(&self) -> String {
+            "LIST".to_owned()
+        }
+
+        fn process_actions(&self) -> &'static [ProcessAction] {
+            &[ProcessAction::Terminate]
+        }
+
+        fn process_action_sql(&self, action: ProcessAction, id: i64) -> Result<String, ProcessUnsupported> {
+            match action {
+                ProcessAction::Cancel => Err(ProcessUnsupported(action)),
+                ProcessAction::Terminate => Ok(format!("END {id}")),
+            }
+        }
+
+        fn process_activity(&self, state: Option<&str>, _command: Option<&str>) -> ProcessActivity {
+            match state {
+                Some("active") => ProcessActivity::Running,
+                Some("idle") => ProcessActivity::Idle,
+                _ => ProcessActivity::Other,
+            }
+        }
+    }
+
     fn text(value: &str) -> Value {
         Value::Text(value.to_owned())
     }
 
-    fn columns(names: &[&str]) -> Vec<ResultColumn> {
-        names
+    fn result(names: &[&str], rows: Vec<Vec<Value>>) -> QueryResult {
+        let columns: Vec<ResultColumn> = names
             .iter()
             .map(|name| ResultColumn::new(*name, ColumnType::untyped_text("text")))
-            .collect()
+            .collect();
+        QueryResult::new(columns, rows)
     }
 
-    fn row(values: Vec<Value>) -> ResultBatch {
-        ResultBatch::from_rows(vec![values])
-    }
-
-    const ALL: [&str; 8] = [
-        PROCESS_ID,
-        PROCESS_USER,
-        PROCESS_DATABASE,
-        PROCESS_CLIENT,
-        PROCESS_STATE,
-        PROCESS_COMMAND,
-        PROCESS_SECONDS,
-        PROCESS_QUERY,
-    ];
-
-    #[test]
-    fn a_row_maps_by_the_names_the_statement_aliases() {
-        let columns = ProcessColumns::of(&columns(&ALL)).expect("every column");
-        let batch = row(vec![
-            Value::Int(42),
-            text("app"),
-            text("shop"),
-            text("10.0.0.7"),
-            text("active"),
-            text("SELECT"),
-            Value::Int(3),
-            text("SELECT * FROM orders"),
-        ]);
-
-        assert_eq!(
-            process_at(&batch, 0, &columns),
-            Some(ServerProcess {
-                id: 42,
-                user: Some("app".to_owned()),
-                database: Some("shop".to_owned()),
-                client: Some("10.0.0.7".to_owned()),
-                state: Some("active".to_owned()),
-                command: Some("SELECT".to_owned()),
-                seconds: Some(3),
-                query: Some("SELECT * FROM orders".to_owned()),
-            })
-        );
-    }
-
-    #[test]
-    fn a_missing_optional_column_reads_as_absent() {
-        let columns = ProcessColumns::of(&columns(&[PROCESS_ID, PROCESS_QUERY])).expect("id and query");
-        let batch = row(vec![Value::UInt(7), Value::Null]);
-
-        assert_eq!(
-            process_at(&batch, 0, &columns),
-            Some(ServerProcess {
-                id: 7,
-                user: None,
-                database: None,
-                client: None,
-                state: None,
-                command: None,
-                seconds: None,
-                query: None,
-            })
-        );
-    }
-
-    #[test]
-    fn a_list_without_a_process_id_reads_no_rows() {
-        assert_eq!(ProcessColumns::of(&columns(&[PROCESS_QUERY])), None);
-    }
-
-    #[test]
-    fn a_row_without_a_readable_id_is_skipped() {
-        let columns = ProcessColumns::of(&columns(&[PROCESS_ID])).expect("id");
-        let batch = row(vec![Value::Null]);
-
-        assert_eq!(process_at(&batch, 0, &columns), None);
-    }
-
-    #[test]
-    fn an_empty_optional_value_reads_as_absent() {
-        let columns = ProcessColumns::of(&columns(&[PROCESS_ID, PROCESS_STATE])).expect("id and state");
-        let batch = row(vec![Value::Int(1), text("")]);
-
-        assert_eq!(process_at(&batch, 0, &columns).expect("a process").state, None);
-    }
-
-    #[test]
-    fn a_long_query_is_cut_at_a_character_boundary() {
-        let long = "é".repeat(QUERY_TEXT_LIMIT);
-        assert_eq!(truncate(long, 5), "éé");
-    }
-
-    #[derive(Debug)]
-    struct Quiet;
-
-    impl ActivityDialect for Quiet {
-        fn processes_sql(&self) -> Option<String> {
-            None
+    fn session(activity: ProcessActivity, key: &str, query: &str) -> ServerProcess {
+        ServerProcess {
+            id: 42,
+            session_key: Some(key.to_owned()),
+            user: None,
+            database: None,
+            client: None,
+            application: None,
+            command: None,
+            state: None,
+            seconds: None,
+            query: Some(query.to_owned()),
+            activity,
         }
     }
 
     #[test]
-    fn an_engine_with_no_action_refuses_every_one() {
-        let quiet = Quiet;
-        assert_eq!(
-            quiet.process_statement(ProcessAction::Terminate, 1),
-            Err(ProcessError::Unsupported(ProcessAction::Terminate))
+    fn a_row_is_read_by_the_names_the_statement_gives() {
+        let read = result(
+            &[
+                "PROCESS_ID",
+                "session_key",
+                "user_name",
+                "state",
+                "seconds",
+                "query_text",
+            ],
+            vec![vec![
+                Value::UInt(42),
+                text("2026-12-15 app"),
+                text("app"),
+                text("active"),
+                Value::Int(3),
+                text("SELECT 1"),
+            ]],
         );
-        assert!(quiet.process_actions().is_empty());
+
+        let list = ProcessList::read(&Plain, &read).expect("a list");
+
+        assert_eq!(
+            list.columns,
+            [
+                ProcessColumn::Id,
+                ProcessColumn::User,
+                ProcessColumn::State,
+                ProcessColumn::Seconds,
+                ProcessColumn::Query
+            ]
+        );
+        assert_eq!(
+            list.processes,
+            [ServerProcess {
+                user: Some("app".to_owned()),
+                state: Some("active".to_owned()),
+                seconds: Some(3),
+                ..session(ProcessActivity::Running, "2026-12-15 app", "SELECT 1")
+            }]
+        );
+    }
+
+    #[test]
+    fn what_the_server_hides_or_leaves_empty_reads_as_absent() {
+        let read = result(
+            &["process_id", "user_name", "state", "seconds"],
+            vec![
+                vec![Value::Int(7), text("  "), Value::Null, Value::Null],
+                vec![Value::Null, text("app"), text("idle"), Value::Int(1)],
+            ],
+        );
+
+        let list = ProcessList::read(&Plain, &read).expect("a list");
+
+        assert_eq!(list.processes.len(), 1, "a row with no id names no session");
+        assert_eq!(list.processes[0].user, None);
+        assert_eq!(list.processes[0].seconds, None);
+        assert_eq!(list.processes[0].activity, ProcessActivity::Other);
+    }
+
+    #[test]
+    fn a_result_with_no_id_is_no_list() {
+        assert_eq!(ProcessList::read(&Plain, &result(&["query_text"], vec![])), None);
+    }
+
+    #[test]
+    fn every_column_keeps_its_place_in_the_list() {
+        for (place, column) in ProcessColumn::ALL.into_iter().enumerate() {
+            assert_eq!(column as usize, place, "{column:?}");
+        }
+    }
+
+    #[test]
+    fn a_session_running_nothing_takes_no_cancel() {
+        let takes = |activity| session(activity, "a", "q").takes(ProcessAction::Cancel);
+
+        assert!(takes(ProcessActivity::Running));
+        assert!(takes(ProcessActivity::Waiting));
+        assert!(takes(ProcessActivity::Other), "a hidden state may be a running one");
+        assert!(!takes(ProcessActivity::Idle));
+        assert!(!takes(ProcessActivity::IdleInTransaction));
+        assert!(session(ProcessActivity::Idle, "a", "q").takes(ProcessAction::Terminate));
+    }
+
+    #[test]
+    fn a_reused_id_is_another_session() {
+        let listed = session(ProcessActivity::Running, "first", "SELECT 1");
+        let later = session(ProcessActivity::Running, "second", "SELECT 1");
+
+        assert!(!later.is_still(&listed, ProcessAction::Terminate));
+        assert!(!later.is_still(&listed, ProcessAction::Cancel));
+        assert!(listed.is_still(&listed, ProcessAction::Cancel));
+    }
+
+    #[test]
+    fn a_cancel_is_for_the_statement_listed_and_a_terminate_for_the_session() {
+        let listed = session(ProcessActivity::Running, "first", "SELECT 1");
+        let moved_on = session(ProcessActivity::Running, "first", "SELECT 2");
+        let finished = session(ProcessActivity::Idle, "first", "SELECT 1");
+
+        for now in [moved_on, finished] {
+            assert!(!now.is_still(&listed, ProcessAction::Cancel), "{now:?}");
+            assert!(now.is_still(&listed, ProcessAction::Terminate), "{now:?}");
+        }
     }
 }
