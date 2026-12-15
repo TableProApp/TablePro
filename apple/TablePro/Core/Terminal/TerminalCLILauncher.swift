@@ -450,7 +450,9 @@ extension TerminalLaunchFailure {
         case "cli.no_native_port":
             return ErrorPresentation(
                 title: title,
-                message: String(localized: "The client speaks ClickHouse's native protocol, whose port TablePro knows only for a direct connection on HTTP port 8123, 8443 or 443."),
+                message: String(
+                    localized: "The client speaks ClickHouse's native protocol, whose port TablePro knows only for a direct connection on HTTP port 8123, 8443 or 443."
+                ),
                 details: details
             )
         case "cli.client_identity_unsupported":
