@@ -54,11 +54,12 @@ enum TerminalCLIRegistry {
         if connection.type == .redis, RedisConnectionMode.resolve(additionalFields: fields) != .standalone {
             return nil
         }
-        if connection.type == .postgresql, KerberosAuthFields.isSelected(in: fields),
+        let found = entry(for: connection.type, serverVersion: serverVersion)
+        if found?.engine == .postgres, KerberosAuthFields.isSelected(in: fields),
            fields[KerberosAuthFields.gssEncryptionFieldId] == "require" {
             return nil
         }
-        return entry(for: connection.type, serverVersion: serverVersion)
+        return found
     }
 
     // The fields the connect resolved, since a saved one may hold an environment reference.
