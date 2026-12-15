@@ -4,7 +4,7 @@ Native Linux database client, the Linux sibling of the macOS TablePro app. It bu
 
 ## Status
 
-The public beta is available as [0.1.0-beta.3](https://github.com/TableProApp/TablePro/releases/tag/linux-v0.1.0-beta.3). It connects to 11 engines: PostgreSQL, MySQL, MariaDB, SQL Server, ClickHouse, Cassandra, ScyllaDB, SQLite, DuckDB, Redis and MongoDB. [Supported servers](#supported-servers) lists the tested versions and limits. A window holds several connection sessions side by side in one tab view. Follow the [install guide](https://docs.tablepro.app/linux/install) for the beta PPA, COPR and Flatpak channels. [docs/features.md](docs/features.md) lists what is built, the repository's [ROADMAP.md](../ROADMAP.md) what is not, and [docs/releasing.md](docs/releasing.md#release-criteria) the release criteria.
+The first release is [0.1.0](https://github.com/TableProApp/TablePro/releases/tag/linux-v0.1.0). It connects to 11 engines: PostgreSQL, MySQL, MariaDB, SQL Server, ClickHouse, Cassandra, ScyllaDB, SQLite, DuckDB, Redis and MongoDB. [Supported servers](#supported-servers) lists the tested versions and limits. A window holds several connection sessions side by side in one tab view. Follow the [install guide](https://docs.tablepro.app/linux/install) for the PPA, COPR and Flatpak repositories. [docs/features.md](docs/features.md) lists what is built, the repository's [ROADMAP.md](../ROADMAP.md) what is not, and [docs/releasing.md](docs/releasing.md#release-criteria) the release criteria.
 
 ## Supported servers
 
@@ -37,7 +37,7 @@ The [Linux connection guide, Limits](https://docs.tablepro.app/linux/connect#lim
 
 ## Install
 
-TablePro runs on amd64 and arm64. A release such as 0.1.0 goes to the stable repositories and a beta such as 0.1.0-beta.1 to the beta ones, and both go to [GitHub Releases](https://github.com/TableProApp/TablePro/releases), a beta as a pre-release. Until 0.1.0 is out, only betas have packages.
+TablePro runs on amd64 and arm64. A release such as 0.1.0 goes to the stable repositories and a beta such as 0.1.0-beta.1 to the beta ones, and both go to [GitHub Releases](https://github.com/TableProApp/TablePro/releases), a beta as a pre-release.
 
 The .deb and .rpm need the GNOME 50 libraries of Ubuntu 26.04 and Fedora 44 ([ADR 0015](docs/decisions/0015-gnome-50-platform-floor.md)). Ubuntu 22.04 and 24.04, Debian, Linux Mint, Pop!_OS and other distributions use the [Flatpak repository](#flatpak-repository).
 
@@ -82,7 +82,7 @@ sudo dnf copr enable @tablepro/tablepro-beta
 sudo dnf install tablepro
 ```
 
-Before 0.1.0, add the beta repository alone, then the stable one once 0.1.0 is out; without it the last beta stays installed until the next one. To stop testing, `sudo add-apt-repository --remove ppa:tablepro/tablepro-beta` or `sudo dnf copr disable @tablepro/tablepro-beta`. The installed beta stays until the stable repository has a newer version.
+With the beta repository alone, the last beta stays installed until the next one: add the stable repository too. To stop testing, `sudo add-apt-repository --remove ppa:tablepro/tablepro-beta` or `sudo dnf copr disable @tablepro/tablepro-beta`. The installed beta stays until the stable repository has a newer version.
 
 The Flatpak beta is the branch `beta` of a second repository, and installs beside the release, as Flathub's beta does. The two branches share one set of settings and connections, and Flatpak never moves from one to the other by version: you choose which one the app's name starts.
 
