@@ -27,6 +27,7 @@ public sealed class PostgresTests : SqlEngineTests
         $"CREATE TABLE {table} (id integer PRIMARY KEY, name varchar(100) NOT NULL, note text)";
 
     [Fact]
+[Fact]
     public async Task ASessionIsListedAndEndedAndAnsweredChangedTheSecondTime()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
@@ -55,5 +56,13 @@ public sealed class PostgresTests : SqlEngineTests
         Assert.IsNotType<QueryOutcome.Completed>(await run.Completion);
         using var again = session.PlanProcessAction(ProcessAction.Terminate, listed);
         Assert.IsType<ProcessOutcome.Changed>(await again.RunAsync(confirmed: true, cancellationToken));
+    }
+
+    [Fact]
+    public async Task ServerVariablesAndStatusAreReadable()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var session = await OpenServerAsync(cancellationToken);
+        await AssertServerSettingsAsync(session, cancellationToken);
     }
 }

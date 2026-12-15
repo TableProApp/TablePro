@@ -26,4 +26,12 @@ public sealed class MySqlTests : SqlEngineTests
 
     protected override string PeopleTableSql(string table) =>
         $"CREATE TABLE {table} (id integer PRIMARY KEY, name varchar(100) NOT NULL, note text)";
+
+    [Fact]
+    public async Task ServerVariablesAndStatusAreReadable()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var session = await OpenServerAsync(cancellationToken);
+        await AssertServerSettingsAsync(session, cancellationToken);
+    }
 }

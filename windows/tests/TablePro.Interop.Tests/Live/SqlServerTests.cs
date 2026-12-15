@@ -92,6 +92,14 @@ public sealed class SqlServerTests : SqlEngineTests
     protected override string PeopleTableSql(string table) =>
         $"CREATE TABLE {table} (id int PRIMARY KEY, name nvarchar(100) NOT NULL, note nvarchar(max))";
 
+    [Fact]
+    public async Task ServerVariablesAndStatusAreReadable()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var session = await OpenServerAsync(cancellationToken);
+        await AssertServerSettingsAsync(session, cancellationToken);
+    }
+
     // core/crates/drivers/mssql/tests/windows/sql-server.ps1 gives the server a self-signed certificate for localhost.
     private static SavedConnection Connection(LiveServer server) => new(
         null,

@@ -62,6 +62,7 @@ mod safe_mode_gate;
 mod saved_queries;
 mod saved_query_database;
 mod script;
+mod server_settings;
 mod session;
 mod sql_import;
 mod statement_at;
@@ -234,6 +235,7 @@ pub use script::{
     BatchErrorPolicyTag, OpenConstructTag, PlannedScriptBatch, ScriptBatch, ScriptEntryInfo, ScriptPlanInfo, ScriptRun,
     ScriptRunEvent, ScriptRunSummary, ScriptWarning, VerdictTag,
 };
+pub use server_settings::{ServerSettingInfo, ServerSettingsSupport};
 pub use session::{
     ColumnSort, DatabaseLayoutTag, DatabaseSession, FailureCauseTag, PageResume, RowEstimate, ServerIdentity,
     ServerKind, SessionHealthTag, TableInfoRecord, TablePageRead,

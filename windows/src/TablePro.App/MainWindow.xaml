@@ -177,7 +177,10 @@
                 <MenuFlyoutItem x:Uid="MenuImportSqlFile" x:Name="MenuImportSqlFile" AutomationProperties.AutomationId="MenuImportSqlFile" Click="OnImportSqlFile" IsEnabled="False">
                     <MenuFlyoutItem.Icon><SymbolIcon Symbol="Import" /></MenuFlyoutItem.Icon>
                 </MenuFlyoutItem>
-                <MenuFlyoutItem x:Uid="MenuProcesses" x:Name="MenuProcesses" AutomationProperties.AutomationId="MenuProcesses" Click="OnProcesses" IsEnabled="False">
+<MenuFlyoutItem x:Uid="MenuProcesses" x:Name="MenuProcesses" AutomationProperties.AutomationId="MenuProcesses" Click="OnProcesses" IsEnabled="False">
+                    <MenuFlyoutItem.Icon><SymbolIcon Symbol="List" /></MenuFlyoutItem.Icon>
+                </MenuFlyoutItem>
+                <MenuFlyoutItem x:Uid="MenuServerSettings" x:Name="MenuServerSettings" AutomationProperties.AutomationId="MenuServerSettings" Click="OnServerSettings" IsEnabled="False">
                     <MenuFlyoutItem.Icon><SymbolIcon Symbol="List" /></MenuFlyoutItem.Icon>
                 </MenuFlyoutItem>
                 <!-- Its text names the connection's client, set in code. -->

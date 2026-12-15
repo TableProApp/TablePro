@@ -11595,4 +11595,56 @@ New fingerprint: {2}</value>
   <data name="TerminalClientOr" xml:space="preserve">
     <value>{0} or {1}</value>
   </data>
+  <data name="MenuServerSettings.Text" xml:space="preserve">
+    <value>Server variables and status...</value>
+  </data>
+  <data name="ServerSettingsTitle" xml:space="preserve">
+    <value>Server variables and status</value>
+  </data>
+  <data name="ServerSettingsVariables" xml:space="preserve">
+    <value>Variables</value>
+  </data>
+  <data name="ServerSettingsStatus" xml:space="preserve">
+    <value>Status</value>
+  </data>
+  <data name="ServerSettingsFilter" xml:space="preserve">
+    <value>Filter settings</value>
+  </data>
+  <data name="ServerSettingsRefresh" xml:space="preserve">
+    <value>Refresh</value>
+  </data>
+  <data name="ServerSettingsLoading" xml:space="preserve">
+    <value>Reading server settings...</value>
+  </data>
+  <data name="ServerSettingsColumnName" xml:space="preserve">
+    <value>Name</value>
+  </data>
+  <data name="ServerSettingsColumnValue" xml:space="preserve">
+    <value>Value</value>
+  </data>
+  <data name="ServerSettingsColumnCategory" xml:space="preserve">
+    <value>Category</value>
+  </data>
+  <data name="ServerSettingsColumnDescription" xml:space="preserve">
+    <value>Description</value>
+  </data>
+  <data name="ServerSettingsValueWithUnit" xml:space="preserve">
+    <value>{0} {1}</value>
+    <comment>{0} is the setting's value, {1} its unit.</comment>
+  </data>
+  <data name="ServerSettingsNoVariables" xml:space="preserve">
+    <value>No server variables</value>
+  </data>
+  <data name="ServerSettingsNoStatus" xml:space="preserve">
+    <value>No server status counters</value>
+  </data>
+  <data name="ServerSettingsNoMatches" xml:space="preserve">
+    <value>No settings match the filter</value>
+  </data>
+  <data name="Error_settings_unsupported" xml:space="preserve">
+    <value>This engine can't show server variables or status.</value>
+  </data>
+  <data name="Error_settings_unreadable" xml:space="preserve">
+    <value>The server's settings couldn't be read.</value>
+  </data>
 </root>

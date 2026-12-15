@@ -5,6 +5,7 @@ use crate::dump::DumpDialect;
 use crate::edit::CellExpression;
 use crate::filter::{Combinator, FilterOp, operators_for};
 use crate::meta::{EngineRowId, EngineRowIdPart, TableRef};
+use crate::server_settings::ServerSettingsDialect;
 use crate::sql_syntax::{ExpressionSyntaxError, HistoryRecording, SqlGrammar, TypeSyntaxError};
 use crate::value::Value;
 
@@ -95,6 +96,12 @@ pub trait SqlDialect: Send + Sync + std::fmt::Debug {
     /// The engine's structure-change spelling, or `None` where the app
     /// does not edit this engine's structure.
     fn ddl(&self) -> Option<&dyn DdlDialect> {
+        None
+    }
+
+    /// How the engine lists its server variables and status counters, or
+    /// `None` where the app shows neither.
+    fn settings(&self) -> Option<&dyn ServerSettingsDialect> {
         None
     }
 

@@ -346,9 +346,9 @@ The Windows box assumes its Phase 2 base. Linux-only items have no Windows box.
   - [ ] Linux
   - [x] Windows
 - **S-30** Server variables and status · STD · macOS: partly
-  - [ ] core
+  - [x] core
   - [ ] Linux
-  - [ ] Windows
+  - [x] Windows
 - **S-31** Maintenance: VACUUM, ANALYZE, REINDEX, OPTIMIZE, CHECK, REPAIR, SQLite integrity check · STD · macOS: yes
   - [ ] core
   - [ ] Linux
