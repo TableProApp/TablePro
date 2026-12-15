@@ -230,6 +230,18 @@ struct TerminalCLIRegistryTests {
         #expect(TerminalCLIRegistry.entry(for: connection, serverVersion: nil) == nil)
     }
 
+    @Test("A Kerberos sign-in that requires GSS encryption gets no client, since psql's plan cannot keep that")
+    func kerberosRequiringGSSEncryption() {
+        var connection = TestFixtures.makeConnection(type: .postgresql)
+        connection.additionalFields["awsAuth"] = KerberosAuthFields.method
+        for mode in KerberosAuthFields.gssEncryptionModes {
+            connection.additionalFields[KerberosAuthFields.gssEncryptionFieldId] = mode
+            #expect((TerminalCLIRegistry.entry(for: connection, serverVersion: nil) == nil) == (mode == "require"), "\(mode)")
+        }
+        connection.additionalFields["awsAuth"] = nil
+        #expect(TerminalCLIRegistry.entry(for: connection, serverVersion: nil) != nil)
+    }
+
     @Test("A verifying mode with no CA file of its own reads the system's roots")
     func systemRoots() {
         var connection = TestFixtures.makeConnection(type: .redis)

@@ -37,6 +37,7 @@ The driver keeps the server's name for TLS through that port (`DriverConnectionC
 - **On macOS.**
   - The registry reads the relay from the session's effective connection: the port the driver dialled, and `preTunnelHost` and `preTunnelPort` for the server. A saved row never names a relay, since `buildEffectiveConnection` clears both fields.
   - A remote SQLite session maps to the remote file route.
+  - A PostgreSQL connection with Kerberos sign-in and GSS Encryption at Required gets no client. The target carries no GSS setting, and psql's plan turns GSS encryption off in a verifying mode.
   - A relayed launch needs a live session with no redial under way, on the port it began with, or it fails as not connected: a redial rebuilds the relay on another port.
   - Before the core opens a relayed client, the tunnel's manager must still list that port. A relay that dies while the connect still runs starts no recovery, so the session alone does not show it.
   - No launch opens while a disconnect of its connection runs, which ends the clients before it closes the tunnel.
