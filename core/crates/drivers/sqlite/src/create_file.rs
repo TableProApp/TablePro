@@ -49,10 +49,41 @@ pub(crate) fn replace(path: &Path) -> Result<(), DriverError> {
     }
     if let Err(error) = std::fs::rename(&temporary, path) {
         let _ = std::fs::remove_file(&temporary);
-        return Err(file_error(error.kind(), path));
+        return Err(rename_error(&error, path));
     }
     remove_sidecars(path)?;
     sync_folder(parent, path)
+}
+
+// Windows refuses a rename onto a file any process has open, where Unix renames over it.
+#[cfg(windows)]
+fn rename_error(error: &std::io::Error, path: &Path) -> DriverError {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    const ERROR_ACCESS_DENIED: i32 = 5;
+    const ERROR_SHARING_VIOLATION: i32 = 32;
+
+    if path.is_dir() {
+        return DriverError::NotADatabase {
+            path: path.to_path_buf(),
+        };
+    }
+    // Both codes also mean a refused permission or a scanner on the new file, so only a refused exclusive open is a holder.
+    if matches!(
+        error.raw_os_error(),
+        Some(ERROR_ACCESS_DENIED | ERROR_SHARING_VIOLATION)
+    ) {
+        let exclusive = OpenOptions::new().read(true).share_mode(0).open(path);
+        if exclusive.is_err_and(|refused| refused.raw_os_error() == Some(ERROR_SHARING_VIOLATION)) {
+            return DriverError::Busy(BusyReason::FileLocked);
+        }
+    }
+    file_error(error.kind(), path)
+}
+
+#[cfg(not(windows))]
+fn rename_error(error: &std::io::Error, path: &Path) -> DriverError {
+    file_error(error.kind(), path)
 }
 
 fn target(path: &Path) -> Result<(&Path, &OsStr), DriverError> {
@@ -212,6 +243,53 @@ mod tests {
             assert_eq!(metadata.permissions().mode() & 0o777, 0o600);
         }
         assert_eq!(names_in(directory.path()), [std::ffi::OsString::from("data.sqlite3")]);
+    }
+
+    #[test]
+    fn a_directory_at_the_path_is_no_database() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("data.sqlite3");
+        std::fs::create_dir(&path).unwrap();
+
+        assert_eq!(replace(&path), Err(DriverError::NotADatabase { path: path.clone() }));
+        assert_eq!(names_in(directory.path()), [std::ffi::OsString::from("data.sqlite3")]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_file_another_handle_holds_is_busy_and_kept() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        const FILE_SHARE_READ_WRITE: u32 = 0x1 | 0x2;
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("data.sqlite3");
+        std::fs::write(&path, b"old contents").unwrap();
+        // SQLite's own share mode: reads and writes, never a delete or a rename.
+        let held = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .share_mode(FILE_SHARE_READ_WRITE)
+            .open(&path)
+            .unwrap();
+
+        assert_eq!(replace(&path), Err(DriverError::Busy(BusyReason::FileLocked)));
+
+        drop(held);
+        assert_eq!(std::fs::read(&path).unwrap(), b"old contents");
+        assert_eq!(names_in(directory.path()), [std::ffi::OsString::from("data.sqlite3")]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_read_only_file_is_access_denied_not_busy() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("data.sqlite3");
+        std::fs::write(&path, b"old contents").unwrap();
+        let mut permissions = std::fs::metadata(&path).unwrap().permissions();
+        permissions.set_readonly(true);
+        std::fs::set_permissions(&path, permissions).unwrap();
+
+        assert_eq!(replace(&path), Err(DriverError::FileAccessDenied { path }));
     }
 
     #[test]

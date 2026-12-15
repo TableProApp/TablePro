@@ -100,6 +100,9 @@ jobs:
         run: |
           cargo check --locked --target "$TARGET" -p tablepro-ffi ${FFI_NO_DEFAULT_FEATURES:+--no-default-features} \
             --features tablepro-ffi/terminal
+      # Creating and replacing a file differ per platform: Windows refuses a rename onto a file another handle holds.
+      - name: SQLite file opens
+        run: cargo test --locked --target "$TARGET" -p tablepro-driver-sqlite --lib --test integration
       # The SQL Server driver's own: integrated login differs on every platform.
       - name: Core unit tests
         run: cargo test --locked --target "$TARGET" --features "$FEATURES" -p tablepro-core -p tablepro-driver-mssql --lib
