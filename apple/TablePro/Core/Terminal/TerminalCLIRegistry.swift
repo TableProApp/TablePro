@@ -46,13 +46,24 @@ enum TerminalCLIRegistry {
         }
     }
 
-    // Sentinel and Cluster route through hosts the client cannot follow from one endpoint, so they get no client.
+    // Sentinel and Cluster route through hosts the client cannot follow from one endpoint, so they get no client. Nor does
+    // a Kerberos sign-in that requires GSS encryption: psql's plan carries no GSS setting, and in a verifying TLS mode
+    // turns GSS encryption off (core ADR 0136).
     static func entry(for connection: DatabaseConnection, serverVersion: String?) -> Entry? {
-        if connection.type == .redis,
-           RedisConnectionMode.resolve(additionalFields: connection.additionalFields) != .standalone {
+        let fields = connection.additionalFields
+        if connection.type == .redis, RedisConnectionMode.resolve(additionalFields: fields) != .standalone {
+            return nil
+        }
+        if connection.type == .postgresql, KerberosAuthFields.isSelected(in: fields),
+           fields[KerberosAuthFields.gssEncryptionFieldId] == "require" {
             return nil
         }
         return entry(for: connection.type, serverVersion: serverVersion)
+    }
+
+    // The fields the connect resolved, since a saved one may hold an environment reference.
+    static func entry(for session: ConnectionSession) -> Entry? {
+        entry(for: session.effectiveConnection ?? session.connection, serverVersion: session.driver?.serverVersion)
     }
 
     static func client(named name: String) -> Client? {

@@ -14895,8 +14895,8 @@ msgid "TLS mode {mode} checks the server's certificate, and no trusted certifica
 msgstr "Chế độ TLS {mode} kiểm tra chứng chỉ của máy chủ, nhưng không tìm thấy chứng chỉ tin cậy nào để kiểm tra."
 
 #: crates/app/src/services/terminal/launch.rs
-msgid "{client} cannot check a server name other than the host it connects to."
-msgstr "{client} không kiểm tra được tên máy chủ khác với host mà nó kết nối tới."
+msgid "{client} cannot check the server name this connection's TLS settings ask for."
+msgstr "{client} không kiểm tra được tên máy chủ mà cài đặt TLS của kết nối này yêu cầu."
 
 #: crates/app/src/services/terminal/launch.rs
 msgid "{client} would read the comma in the host as a list of hosts."

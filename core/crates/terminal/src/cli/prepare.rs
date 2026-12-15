@@ -7,7 +7,10 @@ use tablepro_process::{Program, ProgramError};
 use thiserror::Error;
 
 use super::probe::detect_flavour;
-use super::{CliEngine, CliFlavour, CliPlan, CliRefusal, CliRoute, CliTarget, CliTls, CliTool, cli_route, plan_cli};
+use super::{
+    CliEngine, CliFlavour, CliPlan, CliRefusal, CliRoute, CliTarget, CliTls, CliTool, cli_route, file_through_relay,
+    plan_cli,
+};
 use crate::credentials::{CredentialError, CredentialRoot, SessionDir};
 
 impl CliEngine {
@@ -162,6 +165,7 @@ impl CliPrepareError {
 // Runs the client's `--version` for a MySQL-family engine, so call it off the UI thread.
 pub fn prepare(open: &CliOpen<'_>) -> Result<CliLaunch, CliPrepareError> {
     cli_route(open.route, open.target.relay_port.is_some())?;
+    file_through_relay(open.target)?;
     let program = Program::absolute(open.tool)?;
     let flavour = match open.target.engine {
         CliEngine::MySql | CliEngine::MariaDb => detect_flavour(&program),
