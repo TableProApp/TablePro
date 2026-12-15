@@ -63980,6 +63980,7 @@ internal enum TerminalCliFlavour: int {
     MySql,
     MariaDb,
     GoSqlcmd,
+    OdbcSqlcmd,
     Unidentified
 }
 
@@ -63992,7 +63993,8 @@ class FfiConverterTypeTerminalCliFlavour: FfiConverterRustBuffer<TerminalCliFlav
             case 1: return TerminalCliFlavour.MySql;
             case 2: return TerminalCliFlavour.MariaDb;
             case 3: return TerminalCliFlavour.GoSqlcmd;
-            case 4: return TerminalCliFlavour.Unidentified;
+            case 4: return TerminalCliFlavour.OdbcSqlcmd;
+            case 5: return TerminalCliFlavour.Unidentified;
             default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeTerminalCliFlavour.Read()", value));
         }
     }
@@ -64006,7 +64008,8 @@ class FfiConverterTypeTerminalCliFlavour: FfiConverterRustBuffer<TerminalCliFlav
             case TerminalCliFlavour.MySql: stream.WriteInt(1); break;
             case TerminalCliFlavour.MariaDb: stream.WriteInt(2); break;
             case TerminalCliFlavour.GoSqlcmd: stream.WriteInt(3); break;
-            case TerminalCliFlavour.Unidentified: stream.WriteInt(4); break;
+            case TerminalCliFlavour.OdbcSqlcmd: stream.WriteInt(4); break;
+            case TerminalCliFlavour.Unidentified: stream.WriteInt(5); break;
             default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeTerminalCliFlavour.Write()", value));
         }
     }
