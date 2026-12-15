@@ -226,6 +226,7 @@ fn mongosh_takes_the_options_that_pick_its_servers_and_what_it_reads_and_writes(
         mongo_option("readPreferenceTags", "dc:ny,rack:1"),
         mongo_option("w", " majority "),
         mongo_option("journal", ""),
+        mongo_option("authMechanism", "SCRAM-SHA-256"),
         mongo_option("socketCheckIntervalMS", "5000"),
         mongo_option("tlsInsecure", "true"),
         mongo_option("authSource", "other"),
@@ -236,7 +237,7 @@ fn mongosh_takes_the_options_that_pick_its_servers_and_what_it_reads_and_writes(
     assert!(
         script.contains(
             "/sales?directConnection=true&readPreference=secondaryPreferred&readPreferenceTags=dc%3Any%2Crack%3A1&\
-             w=majority&authSource=sales&tls=false\""
+             w=majority&authMechanism=SCRAM-SHA-256&authSource=sales&tls=false\""
         ),
         "{script}"
     );
@@ -484,6 +485,46 @@ fn clickhouse_client_takes_the_certificate_and_key_over_tls() {
     );
 }
 
+// The macOS driver sends the password beside the certificate, the core's logs in with the certificate alone.
+#[test]
+fn clickhouse_client_sends_no_password_where_the_certificate_is_the_login() {
+    let mut identified = clickhouse(TlsMode::Require);
+    identified.tls.client_cert = Some(absolute("client.pem"));
+    identified.tls.client_key = Some(absolute("client.key"));
+    let config = |target: &CliTarget| {
+        file_text(
+            &plan_with(target, Some(PASSWORD), CliFlavour::Unidentified, None),
+            "clickhouse-client.xml",
+        )
+    };
+
+    assert!(config(&identified).contains("<password>"));
+    identified.tls.certificate_login = true;
+    assert!(!config(&identified).contains("password"));
+
+    let endpoint = NetworkEndpoint::new("db.example.com", 8443).unwrap();
+    let login = password("app");
+    let mut tls = TlsConfig::disabled();
+    tls.mode = TlsMode::Require;
+    tls.client_identity = Some(tablepro_core::ClientIdentity {
+        certificate: absolute("client.pem"),
+        key: absolute("client.key"),
+    });
+    let options = NetworkOptions::default();
+    for (driver, by_certificate) in [("clickhouse", true), ("mongodb", false), ("postgres", false)] {
+        let source = CliSource::Network {
+            endpoint: &endpoint,
+            ssh_tunnel: false,
+            credentials: &login,
+            database: None,
+            tls: &tls,
+            options: &options,
+        };
+        let (mapped, _) = target_from_request(driver, source).unwrap();
+        assert_eq!(mapped.tls.certificate_login, by_certificate, "{driver}");
+    }
+}
+
 #[test]
 fn clickhouse_client_needs_a_native_port_it_knows_and_no_relay() {
     let mut other = clickhouse(TlsMode::Disable);
@@ -645,6 +686,23 @@ fn only_the_sqlcmd_that_checks_exactly_one_name_takes_another() {
     let unchecked = relayed(CliEngine::SqlServer, TlsMode::Require);
     assert_eq!(check_cli(&unchecked, CliFlavour::Unidentified), Ok(()));
     assert!(!args(&plan_with(&unchecked, None, CliFlavour::Unidentified, None)).contains(&"-F".to_owned()));
+}
+
+#[test]
+fn sqlcmd_checks_against_the_connection_s_ca_file_only_on_linux() {
+    let mut own_roots = sqlserver(TlsMode::VerifyFull);
+    own_roots.tls.ca_file = Some(absolute("ca.pem"));
+    let expected = match cfg!(target_os = "linux") {
+        true => Ok(()),
+        false => Err(CliRefusal::CaFileUnsupported {
+            client: CliClient::Sqlcmd,
+        }),
+    };
+
+    assert_eq!(check_cli(&own_roots, CliFlavour::GoSqlcmd), expected);
+    assert_eq!(check_cli(&own_roots, CliFlavour::OdbcSqlcmd), expected);
+    own_roots.tls.mode = TlsMode::Require;
+    assert_eq!(check_cli(&own_roots, CliFlavour::GoSqlcmd), Ok(()));
 }
 
 #[test]
@@ -847,6 +905,15 @@ fn a_sqlcmd_is_the_go_or_the_odbc_one_only_when_its_version_says_so() {
     assert_eq!(classify_flavour("sqlcmd", Some(go)), CliFlavour::GoSqlcmd);
     assert_eq!(classify_flavour("SQLCMD", Some(go)), CliFlavour::GoSqlcmd);
     assert_eq!(classify_flavour("sqlcmd", None), CliFlavour::Unidentified);
+    for (version, flavour) in [
+        ("1.9.0", CliFlavour::GoSqlcmd),
+        ("2.0.0-beta1", CliFlavour::GoSqlcmd),
+        ("1.8.2", CliFlavour::Unidentified),
+        ("next", CliFlavour::Unidentified),
+    ] {
+        let printed = format!("Version: v{version}\n");
+        assert_eq!(classify_flavour("sqlcmd", Some(&printed)), flavour, "{version}");
+    }
     let odbc = |version: &str| format!("Microsoft (R) SQL Server Command Line Tool\n{version}\nCopyright (C) 2017\n");
     for (version, flavour) in [
         ("Version 18.7.0001.1 Linux", CliFlavour::OdbcSqlcmd),

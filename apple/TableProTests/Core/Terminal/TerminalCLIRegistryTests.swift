@@ -310,6 +310,8 @@ struct TerminalCLIRegistryTests {
     @Test("A MongoDB target carries the read preference, the write concern and the options typed with its URI")
     func mongoOptions() {
         var connection = TestFixtures.makeConnection(database: "shop", type: .mongodb)
+        connection.username = "app"
+        connection.additionalFields["mongoAuthMechanism"] = "SCRAM-SHA-256"
         connection.additionalFields["mongoReadPreference"] = "secondary"
         connection.additionalFields["mongoWriteConcern"] = "majority"
         connection.additionalFields["mongoReplicaSet"] = "rs0"
@@ -320,6 +322,7 @@ struct TerminalCLIRegistryTests {
         let target = TerminalCLIRegistry.target(for: session(connection), engine: .mongoDb)
 
         #expect(target.mongo?.options == [
+            TerminalCliMongoOption(name: "authMechanism", value: "SCRAM-SHA-256"),
             TerminalCliMongoOption(name: "readPreference", value: "secondary"),
             TerminalCliMongoOption(name: "w", value: "majority"),
             TerminalCliMongoOption(name: "directConnection", value: "true"),
@@ -381,6 +384,13 @@ struct TerminalCLIRegistryTests {
         connection.sslConfig = SSLConfiguration(mode: .verifyCa)
         let chainOnly = TerminalCLIRegistry.target(for: session(connection), engine: .sqlServer)
         #expect((try? terminalCliCheck(target: chainOnly, flavour: .goSqlcmd)) == nil)
+
+        connection.sslConfig = SSLConfiguration(mode: .verifyIdentity)
+        let systemRoots = TerminalCLIRegistry.target(for: session(connection), engine: .sqlServer)
+        #expect(throws: Never.self) { try terminalCliCheck(target: systemRoots, flavour: .goSqlcmd) }
+        connection.sslConfig = SSLConfiguration(mode: .verifyIdentity, caCertificatePath: "/tmp/ca.pem")
+        let ownRoots = TerminalCLIRegistry.target(for: session(connection), engine: .sqlServer)
+        #expect((try? terminalCliCheck(target: ownRoots, flavour: .goSqlcmd)) == nil)
     }
 
     @Test("An Oracle target names the SID or service the driver dials, the role and the network encryption")

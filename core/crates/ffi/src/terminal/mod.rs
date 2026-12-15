@@ -228,7 +228,7 @@ pub enum TerminalCliGate {
 pub enum TerminalCliFlavour {
     MySql,
     MariaDb,
-    // The sqlcmd built on Go.
+    // The sqlcmd built on Go from version 1.9 on.
     GoSqlcmd,
     // The ODBC sqlcmd from version 18 on.
     OdbcSqlcmd,
@@ -261,7 +261,7 @@ pub enum TerminalCliClient {
     Mongosh,
     ClickHouseClient,
     Sqlcmd,
-    // An ODBC sqlcmd before 18, or one that named no version.
+    // An ODBC sqlcmd before 18, a Go one before 1.9, or one that named no version.
     SqlcmdUnidentified,
     Sqlplus,
 }

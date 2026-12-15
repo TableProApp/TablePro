@@ -1072,6 +1072,7 @@ fn refusal(refusal: &CliRefusal) -> CoreError {
         CliRefusal::ServerNameUnsupported { client }
         | CliRefusal::HostListUnsupported { client }
         | CliRefusal::ClientIdentityUnsupported { client }
+        | CliRefusal::CaFileUnsupported { client }
         | CliRefusal::HostsNotRelayed { client } => {
             detail.client = Some((*client).into());
         }
@@ -1351,8 +1352,9 @@ impl From<TerminalCliTls> for CliTls {
             client_cert: given_path(tls.client_cert),
             client_key: given_path(tls.client_key),
             server_name: tls.server_name.filter(|name| !name.is_empty()),
-            // The macOS app's sessions are its own, and its target has no field for it.
+            // The macOS app's sessions are its own, and its target has no field for either.
             channel_binding: false,
+            certificate_login: false,
         }
     }
 }

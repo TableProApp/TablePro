@@ -56,8 +56,8 @@ pub(super) fn plan(inputs: &Inputs<'_>) -> Result<CliPlan, CliRefusal> {
         // With none it asks, as the server's login wants one.
         None => env_remove.push("SQLCMDPASSWORD"),
     }
-    // Read by the ODBC one, and by the Go one on Linux; elsewhere the Go one asks the system's store, which trusts
-    // less when the connection names a CA file of its own, never more.
+    // Read by the ODBC one, and by the Go one on Linux; elsewhere the Go one asks the system's store, which these roots
+    // are a copy of.
     if let Some(roots) = inputs.trust_roots()? {
         env.push(plain("SSL_CERT_FILE", roots.as_os_str()));
     }
@@ -79,6 +79,11 @@ pub(super) fn check(target: &CliTarget, flavour: CliFlavour) -> Result<(), CliRe
     }
     if checks_name(tls.mode) && other_name(target) && flavour != CliFlavour::GoSqlcmd {
         return Err(CliRefusal::ServerNameUnsupported { client });
+    }
+    // The Go one checks against a CA file only on Linux, and on Windows neither build does, so either would accept a
+    // server the connection's own file does not vouch for.
+    if tls.mode.verifies_certificate() && tls.ca_file.is_some() && !cfg!(target_os = "linux") {
+        return Err(CliRefusal::CaFileUnsupported { client });
     }
     // `-S tcp:host,port` ends the host at its first comma.
     if target.host.contains(',') {

@@ -14911,6 +14911,10 @@ msgid "{client} cannot send the connection's client certificate."
 msgstr "{client} không gửi được chứng chỉ client của kết nối."
 
 #: crates/app/src/services/terminal/launch.rs
+msgid "{client} checks certificates against the system's trusted roots and cannot use the connection's CA file."
+msgstr "{client} kiểm tra chứng chỉ theo các gốc tin cậy của hệ thống và không dùng được tệp CA của kết nối."
+
+#: crates/app/src/services/terminal/launch.rs
 msgid "{client} reaches one server through the tunnel, and the connection names several hosts or a DNS seed list."
 msgstr "{client} chỉ đến được một máy chủ qua tunnel, trong khi kết nối nêu nhiều host hoặc một DNS seed list."
 

@@ -77,7 +77,7 @@ public enum TerminalClientName
     ClickHouseClient,
     Sqlcmd,
 
-    // An ODBC sqlcmd before 18, or one that named no version.
+    // An ODBC sqlcmd before 18, a Go one before 1.9, or one that named no version.
     SqlcmdUnidentified,
     Sqlplus,
 }

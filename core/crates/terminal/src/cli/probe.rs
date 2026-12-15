@@ -12,6 +12,7 @@ const VERSION_TIMEOUT: Duration = Duration::from_secs(3);
 const OUTPUT_CAP: u64 = 64 * 1024;
 const POLL: Duration = Duration::from_millis(20);
 const ODBC_WITH_STRICT: u32 = 18;
+const GO_WITH_SERVER_NAME: (u32, u32) = (1, 9);
 
 // The binary's name says nothing: Homebrew's mariadb formula installs MariaDB's client as `mysql`. The family's token in
 // its version text comes from the build, so it survives a rename.
@@ -54,25 +55,29 @@ pub fn classify_flavour(name: &str, version_output: Option<&str>) -> CliFlavour 
 }
 
 // The Go build prints `Version: v1.11.0`, the ODBC one `Version 18.7.0001.1 Linux`. Before 18 the ODBC one took no letter
-// after `-N` and ignores one, so `-Ns` asks it for ordinary TLS (sqlcmd 17.12).
+// after `-N` and ignores one, so `-Ns` asks it for ordinary TLS (sqlcmd 17.12). Before 1.9 the Go one read `-F` as the
+// layout of its results.
 fn sqlcmd_flavour(output: &str) -> CliFlavour {
     let versions = output
         .lines()
         .filter_map(|line| line.trim_start().strip_prefix("Version"));
     for version in versions {
-        if version.trim_start().starts_with(": v") {
-            return CliFlavour::GoSqlcmd;
+        if let Some(go) = version.strip_prefix(": v") {
+            return match major_and_minor(go) {
+                Some(number) if number >= GO_WITH_SERVER_NAME => CliFlavour::GoSqlcmd,
+                _ => CliFlavour::Unidentified,
+            };
         }
-        let major = version
-            .trim_start()
-            .split('.')
-            .next()
-            .and_then(|major| major.parse::<u32>().ok());
-        if major.is_some_and(|major| major >= ODBC_WITH_STRICT) {
+        if major_and_minor(version.trim_start()).is_some_and(|(major, _)| major >= ODBC_WITH_STRICT) {
             return CliFlavour::OdbcSqlcmd;
         }
     }
     CliFlavour::Unidentified
+}
+
+fn major_and_minor(version: &str) -> Option<(u32, u32)> {
+    let mut numbers = version.split('.').map(|number| number.trim().parse::<u32>().ok());
+    Some((numbers.next()??, numbers.next()??))
 }
 
 fn version_output(program: &Program, argument: &str, timeout: Duration) -> Option<String> {

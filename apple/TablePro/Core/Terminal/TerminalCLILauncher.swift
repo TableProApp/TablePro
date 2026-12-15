@@ -459,6 +459,12 @@ extension TerminalLaunchFailure {
                 message: String(localized: "The client cannot send this connection's client certificate."),
                 details: details
             )
+        case "cli.ca_file_unsupported":
+            return ErrorPresentation(
+                title: title,
+                message: String(localized: "The client checks certificates against the system's trusted roots and cannot use this connection's CA file."),
+                details: details
+            )
         case "cli.hosts_not_relayed":
             return ErrorPresentation(
                 title: title,

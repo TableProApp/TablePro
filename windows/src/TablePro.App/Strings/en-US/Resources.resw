@@ -11352,6 +11352,9 @@ New fingerprint: {2}</value>
   <data name="Error_cli_client_identity_unsupported" xml:space="preserve">
     <value>The client cannot send the connection's client certificate.</value>
   </data>
+  <data name="Error_cli_ca_file_unsupported" xml:space="preserve">
+    <value>The client checks certificates against the system's trusted roots and cannot use the connection's CA file.</value>
+  </data>
   <data name="Error_cli_hosts_not_relayed" xml:space="preserve">
     <value>The client reaches one server through the tunnel, and the connection names several hosts or a DNS seed list.</value>
   </data>

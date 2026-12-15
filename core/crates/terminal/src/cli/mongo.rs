@@ -20,9 +20,9 @@ const CLIENT: CliClient = CliClient::Mongosh;
 const DIRECT: &str = "directConnection";
 const LOAD_BALANCED: &str = "loadBalanced";
 
-// The options of a connection that pick its servers or say what a read or write means, spelled as mongosh's driver
+// The options of a connection that pick its servers, its login or what a read or write means, spelled as mongosh's driver
 // does. It refuses a name it does not know, so any other, which only tunes the app's own driver, is left out.
-const CARRIED: [&str; 14] = [
+const CARRIED: [&str; 15] = [
     DIRECT,
     LOAD_BALANCED,
     "srvMaxHosts",
@@ -37,6 +37,7 @@ const CARRIED: [&str; 14] = [
     "retryReads",
     "retryWrites",
     "localThresholdMS",
+    "authMechanism",
 ];
 
 // As tablepro-net's PEM files.

@@ -87,7 +87,10 @@ fn verification(mode: TlsMode) -> Result<Option<&'static str>, CliRefusal> {
 }
 
 fn config(inputs: &Inputs<'_>) -> Result<Zeroizing<Vec<u8>>, CliRefusal> {
-    let secret = inputs.secret.unwrap_or_default();
+    let secret = inputs
+        .secret
+        .filter(|_| !inputs.target.tls.certificate_login)
+        .unwrap_or_default();
     let room = 1024 + 6 * secret.len();
     let mut text = Zeroizing::new(String::with_capacity(room));
     text.push_str("<config>\n");

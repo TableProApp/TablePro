@@ -122,6 +122,8 @@ pub struct CliTls {
     pub server_name: Option<String>,
     // Refuse a login the server does not bind to the TLS session, as the connection's driver does.
     pub channel_binding: bool,
+    // The client certificate is the login, so the server is sent no password, as the core's ClickHouse driver sends none.
+    pub certificate_login: bool,
 }
 
 impl CliTarget {
@@ -156,6 +158,7 @@ impl CliTls {
             client_key: None,
             server_name: None,
             channel_binding: false,
+            certificate_login: false,
         }
     }
 }
@@ -172,6 +175,7 @@ impl From<&TlsConfig> for CliTls {
             client_key: config.client_identity.as_ref().map(|identity| identity.key.clone()),
             server_name: config.server_name.clone(),
             channel_binding: false,
+            certificate_login: false,
         }
     }
 }
@@ -183,7 +187,7 @@ impl From<&TlsConfig> for CliTls {
 pub enum CliFlavour {
     MySql,
     MariaDb,
-    // The sqlcmd built on Go, which checks exactly the name -F gives.
+    // The sqlcmd built on Go from version 1.9 on, the first that checks exactly the name -F gives.
     GoSqlcmd,
     // The ODBC sqlcmd from version 18 on, the first with strict TLS.
     OdbcSqlcmd,
@@ -271,7 +275,7 @@ pub enum CliClient {
     Mongosh,
     ClickHouseClient,
     Sqlcmd,
-    // An ODBC sqlcmd before 18, or one that named no version.
+    // An ODBC sqlcmd before 18, a Go one before 1.9, or one that named no version.
     SqlcmdUnidentified,
     Sqlplus,
 }
@@ -336,6 +340,9 @@ pub enum CliRefusal {
     #[error("{client:?} cannot present a client certificate")]
     ClientIdentityUnsupported { client: CliClient },
 
+    #[error("{client:?} checks certificates against the system's store, not the connection's CA file")]
+    CaFileUnsupported { client: CliClient },
+
     #[error("{client:?} reaches one server through a relay, and the connection names several")]
     HostsNotRelayed { client: CliClient },
 }
@@ -354,6 +361,7 @@ impl CliRefusal {
             Self::HostListUnsupported { .. } => "cli.host_list_unsupported",
             Self::NoNativePort { .. } => "cli.no_native_port",
             Self::ClientIdentityUnsupported { .. } => "cli.client_identity_unsupported",
+            Self::CaFileUnsupported { .. } => "cli.ca_file_unsupported",
             Self::HostsNotRelayed { .. } => "cli.hosts_not_relayed",
         }
     }

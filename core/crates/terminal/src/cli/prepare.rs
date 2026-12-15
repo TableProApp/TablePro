@@ -92,6 +92,7 @@ pub fn target_from_request(driver_id: &str, source: CliSource<'_>) -> Option<(Cl
             };
             let tls = CliTls {
                 channel_binding: options.channel_binding,
+                certificate_login: engine == CliEngine::ClickHouse && tls.client_identity.is_some(),
                 ..CliTls::from(tls)
             };
             let mongo = match engine {

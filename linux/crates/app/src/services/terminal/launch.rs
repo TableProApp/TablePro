@@ -141,6 +141,10 @@ fn refusal_text(refusal: &CliRefusal, client: &str) -> String {
             "{client} cannot send the connection's client certificate.",
             &[("client", client)],
         ),
+        CliRefusal::CaFileUnsupported { .. } => crate::i18n::gettext_f(
+            "{client} checks certificates against the system's trusted roots and cannot use the connection's CA file.",
+            &[("client", client)],
+        ),
         CliRefusal::HostsNotRelayed { .. } => crate::i18n::gettext_f(
             "{client} reaches one server through the tunnel, and the connection names several hosts or a DNS seed \
              list.",
@@ -534,6 +538,7 @@ mod tests {
                 "sqlcmd",
                 "client certificate",
             ),
+            (CliRefusal::CaFileUnsupported { client }, "sqlcmd", "CA file"),
             (CliRefusal::HostsNotRelayed { client }, "mongosh", "DNS seed list"),
             (
                 CliRefusal::MissingFile {

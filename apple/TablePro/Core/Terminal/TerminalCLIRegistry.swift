@@ -321,8 +321,11 @@ extension TerminalCLIRegistry {
     // The connection's own fields first, then what was typed or pasted with its URI, as the driver orders them; the
     // core keeps the ones mongosh has a use for.
     private static func mongoOptions(_ connection: DatabaseConnection, tls mode: TlsModeTag) -> [TerminalCliMongoOption] {
-        let chosen = [("readPreference", connection.mongoReadPreference), ("w", connection.mongoWriteConcern)]
-            .compactMap { name, value in value.map { (key: name, value: $0) } }
+        let chosen = [
+            ("authMechanism", connection.username.isEmpty ? nil : connection.mongoAuthMechanism),
+            ("readPreference", connection.mongoReadPreference),
+            ("w", connection.mongoWriteConcern),
+        ].compactMap { name, value in value.map { (key: name, value: $0) } }
         let typed = MongoTypedParameters.sent(
             by: connection,
             besides: chosen.map(\.key),

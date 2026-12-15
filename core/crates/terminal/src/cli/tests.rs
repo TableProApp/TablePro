@@ -1119,6 +1119,7 @@ fn a_saved_tls_config_maps_onto_the_clients_settings() {
             client_key: Some(absolute("client.key")),
             server_name: Some("db.internal".into()),
             channel_binding: false,
+            certificate_login: false,
         }
     );
 }
@@ -1535,6 +1536,7 @@ fn a_direct_request_gives_its_host_port_user_database_and_tls() {
                     client_key: Some(absolute("client.key")),
                     server_name: Some("db.internal".into()),
                     channel_binding: false,
+                    certificate_login: false,
                 },
                 redis_database: None,
                 relay_port: None,
