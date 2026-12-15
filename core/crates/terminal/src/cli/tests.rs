@@ -1340,6 +1340,17 @@ fn prepare_opens_a_tunnelled_route_only_through_a_relay() {
             route: CliRoute::RemoteFile
         }))
     );
+
+    let database = folder.path().join("local.sqlite");
+    std::fs::write(&database, b"").unwrap();
+    let mut file = relayed(CliEngine::Sqlite, TlsMode::Disable);
+    file.database = database.display().to_string();
+    assert_eq!(
+        prepare(&opening(&file, CliRoute::SshTunnel, &tool, &root)).err(),
+        Some(CliPrepareError::Refused(CliRefusal::RouteUnsupported {
+            route: CliRoute::SshTunnel
+        }))
+    );
 }
 
 fn opening<'a>(target: &'a CliTarget, route: CliRoute, tool: &'a Path, root: &'a Path) -> CliOpen<'a> {
