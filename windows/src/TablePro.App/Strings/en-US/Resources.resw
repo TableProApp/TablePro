@@ -4906,6 +4906,87 @@ New fingerprint: {2}</value>
   <data name="MaintenanceCheckMode" xml:space="preserve">
     <value>Check mode</value>
   </data>
+  <data name="ProcessTitle" xml:space="preserve">
+    <value>Server processes</value>
+  </data>
+  <data name="ProcessCount_one" xml:space="preserve">
+    <value>{0:N0} session</value>
+    <comment>{0} is the number of sessions the list holds.</comment>
+  </data>
+  <data name="ProcessCount_other" xml:space="preserve">
+    <value>{0:N0} sessions</value>
+    <comment>{0} is the number of sessions the list holds.</comment>
+  </data>
+  <data name="ProcessLoading" xml:space="preserve">
+    <value>Loading sessions...</value>
+  </data>
+  <data name="ProcessRefresh" xml:space="preserve">
+    <value>Refresh</value>
+  </data>
+  <data name="ProcessEmpty" xml:space="preserve">
+    <value>No active sessions</value>
+  </data>
+  <data name="ProcessColumnId" xml:space="preserve">
+    <value>ID</value>
+  </data>
+  <data name="ProcessColumnUser" xml:space="preserve">
+    <value>User</value>
+  </data>
+  <data name="ProcessColumnDatabase" xml:space="preserve">
+    <value>Database</value>
+  </data>
+  <data name="ProcessColumnState" xml:space="preserve">
+    <value>State</value>
+  </data>
+  <data name="ProcessColumnDuration" xml:space="preserve">
+    <value>Duration</value>
+  </data>
+  <data name="ProcessColumnQuery" xml:space="preserve">
+    <value>Query</value>
+  </data>
+  <data name="ProcessSeconds" xml:space="preserve">
+    <value>{0:N0} s</value>
+    <comment>{0} is the number of seconds the session has held its state.</comment>
+  </data>
+  <data name="ProcessActionLabel" xml:space="preserve">
+    <value>Action</value>
+  </data>
+  <data name="ProcessCancel" xml:space="preserve">
+    <value>Cancel query</value>
+  </data>
+  <data name="ProcessTerminate" xml:space="preserve">
+    <value>Terminate session</value>
+  </data>
+  <data name="ProcessHint" xml:space="preserve">
+    <value>Select a session to see the statement its action runs.</value>
+  </data>
+  <data name="ProcessReadOnly" xml:space="preserve">
+    <value>This connection is read only right now, so it can't run this.</value>
+  </data>
+  <data name="ProcessRun" xml:space="preserve">
+    <value>Run</value>
+  </data>
+  <data name="ProcessSession" xml:space="preserve">
+    <value>Session {0}</value>
+    <comment>{0} is the session's ID.</comment>
+  </data>
+  <data name="ProcessRunningCancel" xml:space="preserve">
+    <value>Cancelling query for session {0}</value>
+    <comment>{0} is the session's ID.</comment>
+  </data>
+  <data name="ProcessRunningTerminate" xml:space="preserve">
+    <value>Ending session {0}</value>
+    <comment>{0} is the session's ID.</comment>
+  </data>
+  <data name="ProcessStopped" xml:space="preserve">
+    <value>The action was stopped</value>
+  </data>
+  <data name="ProcessFailed" xml:space="preserve">
+    <value>Couldn't run the action</value>
+  </data>
+  <data name="ProcessUnknown" xml:space="preserve">
+    <value>The server never answered. Check the list again to see whether it ran.</value>
+  </data>
   <data name="DropViewTitle" xml:space="preserve">
     <value>Drop view '{0}'</value>
   </data>
@@ -5210,6 +5291,24 @@ New fingerprint: {2}</value>
     <value>The connection would run other statements than the ones shown. Try again.</value>
   </data>
   <data name="Error_catalog_safe_mode_changed" xml:space="preserve">
+    <value>The connection's Safe Mode changed. Try again to see what it asks.</value>
+  </data>
+  <data name="Error_admin_unsupported" xml:space="preserve">
+    <value>This database engine can't do that.</value>
+  </data>
+  <data name="Error_admin_unreadable" xml:space="preserve">
+    <value>The server's process list couldn't be read.</value>
+  </data>
+  <data name="Error_admin_not_confirmed" xml:space="preserve">
+    <value>Safe Mode asks before this action. Try again to answer it.</value>
+  </data>
+  <data name="Error_admin_already_run" xml:space="preserve">
+    <value>This action already ran.</value>
+  </data>
+  <data name="Error_admin_not_as_planned" xml:space="preserve">
+    <value>The connection would run another statement than the one shown. Try again.</value>
+  </data>
+  <data name="Error_admin_safe_mode_changed" xml:space="preserve">
     <value>The connection's Safe Mode changed. Try again to see what it asks.</value>
   </data>
   <data name="ExportRunningRows_one" xml:space="preserve">
@@ -10643,6 +10742,9 @@ New fingerprint: {2}</value>
   </data>
   <data name="MenuImportSqlFile.Text" xml:space="preserve">
     <value>Import SQL file...</value>
+  </data>
+  <data name="MenuProcesses.Text" xml:space="preserve">
+    <value>Server processes...</value>
   </data>
   <data name="ObjectMenuExportDatabase" xml:space="preserve">
     <value>Export database...</value>

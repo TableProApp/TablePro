@@ -2282,6 +2282,7 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         MenuNewTable.IsEnabled = workspace?.CanCreateTable ?? false;
         MenuExportDatabase.IsEnabled = workspace?.CanExportDatabase ?? false;
         MenuImportSqlFile.IsEnabled = workspace?.CanImportSqlFile ?? false;
+        MenuProcesses.IsEnabled = workspace?.CanShowProcesses ?? false;
         foreach (var item in new[] { MenuCut, MenuFind, MenuReplace })
         {
             item.IsEnabled = editor;
@@ -2706,6 +2707,14 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         if (Workspace is { } workspace)
         {
             await workspace.ImportSqlFileAsync().ConfigureAwait(true);
+        }
+    }
+
+    private async void OnProcesses(object sender, RoutedEventArgs e)
+    {
+        if (Workspace is { } workspace)
+        {
+            await workspace.ShowProcessesAsync().ConfigureAwait(true);
         }
     }
 
