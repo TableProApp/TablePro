@@ -553,6 +553,8 @@ fn a_prepared_client_runs_and_its_credential_folder_goes_at_exit() {
         tls: CliTls::disabled(),
         redis_database: None,
         relay_port: None,
+        mongo: Default::default(),
+        oracle: Default::default(),
     };
     let launch = prepare(&CliOpen {
         target: &target,
@@ -594,6 +596,8 @@ fn redis_cli(root: &std::path::Path, secret: Option<&str>, env_remove: &[&str]) 
         tls: CliTls::disabled(),
         redis_database: None,
         relay_port: None,
+        mongo: Default::default(),
+        oracle: Default::default(),
     };
     let launch = prepare(&CliOpen {
         target: &target,

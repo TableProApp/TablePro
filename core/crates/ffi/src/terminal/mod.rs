@@ -119,6 +119,11 @@ pub enum TerminalCliEngine {
     MariaDb,
     Sqlite,
     Redis,
+    MongoDb,
+    ClickHouse,
+    SqlServer,
+    // No core driver serves Oracle, so only an app with its own builds this target.
+    Oracle,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -135,6 +140,60 @@ pub struct TerminalCliTarget {
     // server.
     #[uniffi(default = None)]
     pub relay_port: Option<u16>,
+    #[uniffi(default = None)]
+    pub mongo: Option<TerminalCliMongo>,
+    #[uniffi(default = None)]
+    pub oracle: Option<TerminalCliOracle>,
+}
+
+// What a MongoDB connection names beyond its host. A blank name counts as none.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct TerminalCliMongo {
+    pub auth_database: Option<String>,
+    // The host names a DNS seed list, which the client resolves to the servers.
+    pub seed_list: bool,
+    pub replica_set: Option<String>,
+    // Members after the host, each a seed the client finds the set from.
+    pub more_hosts: Vec<TerminalCliHost>,
+    // URI options the connection adds, such as readPreference. The plan leaves out any mongosh has no use for.
+    #[uniffi(default = [])]
+    pub options: Vec<TerminalCliMongoOption>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct TerminalCliMongoOption {
+    pub name: String,
+    pub value: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct TerminalCliHost {
+    pub host: String,
+    pub port: u16,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct TerminalCliOracle {
+    // The database names a SID, not a service.
+    pub sid: bool,
+    pub role: TerminalCliOracleRole,
+    pub encryption: TerminalCliOracleEncryption,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum TerminalCliOracleRole {
+    Normal,
+    SysDba,
+    SysOper,
+}
+
+// Oracle's native network encryption and checksum level, as SQLNET.ENCRYPTION_CLIENT spells it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum TerminalCliOracleEncryption {
+    Rejected,
+    Accepted,
+    Requested,
+    Required,
 }
 
 // An empty path counts as none.
@@ -169,6 +228,10 @@ pub enum TerminalCliGate {
 pub enum TerminalCliFlavour {
     MySql,
     MariaDb,
+    // The sqlcmd built on Go from version 1.9 on.
+    GoSqlcmd,
+    // The ODBC sqlcmd from version 18 on.
+    OdbcSqlcmd,
     Unidentified,
 }
 
@@ -195,6 +258,12 @@ pub enum TerminalCliClient {
     MySqlUnidentified,
     RedisCli,
     Sqlite3,
+    Mongosh,
+    ClickHouseClient,
+    Sqlcmd,
+    // An ODBC sqlcmd before 18, a Go one before 1.9, or one that named no version.
+    SqlcmdUnidentified,
+    Sqlplus,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, uniffi::Record)]
@@ -390,7 +459,7 @@ pub fn terminal_cli_check(target: TerminalCliTarget, flavour: TerminalCliFlavour
     engine::cli_check(target, flavour)
 }
 
-// Runs the tool's `--version`, up to 3 s.
+// Asks the tool its version, up to 3 s.
 #[uniffi::export]
 pub async fn terminal_cli_flavour(tool_path: String) -> Result<TerminalCliFlavour, CoreError> {
     engine::cli_flavour(tool_path).await

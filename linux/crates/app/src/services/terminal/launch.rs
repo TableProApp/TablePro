@@ -11,7 +11,7 @@ use tablepro_session::{ConnectRequest, RequestTarget, Session};
 use tablepro_terminal::{
     CliEngine, CliGate, CliLaunch, CliOpen, CliPrepareError, CliRefusal, CliRoute, CliTarget, CredentialError,
     CredentialRoot, LaunchRefused, SessionCommand, SessionConfig, SessionDir, SessionError, TermSize, check_cli,
-    cli_route, plan_cli, prepare,
+    cli_route, plan_cli, prepare, refused_by_every_client, same_client,
 };
 
 use super::flatpak_tool::{self, ToolLookup};
@@ -132,11 +132,33 @@ fn refusal_text(refusal: &CliRefusal, client: &str) -> String {
             "{client} would read the comma in the host as a list of hosts.",
             &[("client", client)],
         ),
+        CliRefusal::NoNativePort { .. } => crate::i18n::gettext_f(
+            "{client} uses ClickHouse's native protocol, whose port TablePro knows only for a direct connection on \
+             HTTP port 8123, 8443 or 443.",
+            &[("client", client)],
+        ),
+        CliRefusal::ClientIdentityUnsupported { .. } => crate::i18n::gettext_f(
+            "{client} cannot send the connection's client certificate.",
+            &[("client", client)],
+        ),
+        CliRefusal::CaFileUnsupported { .. } => crate::i18n::gettext_f(
+            "{client} checks certificates against the system's trusted roots and cannot use the connection's CA file.",
+            &[("client", client)],
+        ),
+        CliRefusal::HostsNotRelayed { .. } => crate::i18n::gettext_f(
+            "{client} reaches one server through the tunnel, and the connection names several hosts or a DNS seed \
+             list.",
+            &[("client", client)],
+        ),
         CliRefusal::RouteUnsupported { route } => route_text(*route),
-        CliRefusal::MissingFile { path } => crate::i18n::gettext_f(
+        // Only sqlite3's plan names the database as a file; another client's is a certificate or key.
+        CliRefusal::MissingFile { path } if client == "sqlite3" => crate::i18n::gettext_f(
             "The database file {path} is missing.",
             &[("path", &path.display().to_string())],
         ),
+        CliRefusal::MissingFile { path } => {
+            crate::i18n::gettext_f("The file {path} is missing.", &[("path", &path.display().to_string())])
+        }
         CliRefusal::ControlCharacter { .. } | CliRefusal::MissingField { .. } | CliRefusal::NotAbsolute { .. } => {
             crate::i18n::gettext_f(
                 "{client} cannot take the connection's settings as they are.",
@@ -193,16 +215,20 @@ pub(crate) fn precheck(session: &Session, client: Option<&str>) -> Result<Preche
     target.engine = engine;
     let (offered, family) = client_names(&target);
     let names = match client {
-        None if offered.is_empty() => return Err(first_refusal(&target, engine)),
+        None if offered.is_empty() => return Err(first_refusal(&target)),
         None => offered,
-        Some(name) => match offered.iter().find(|offered| **offered == name) {
-            Some(found) => vec![*found],
-            None => {
+        Some(name) => {
+            let named: Vec<_> = offered
+                .into_iter()
+                .filter(|offered| same_client(offered, name))
+                .collect();
+            if named.is_empty() {
                 return Err(check_cli(&target, flavour_of(name))
                     .err()
                     .map_or(OpenRefusal::NoClient, OpenRefusal::Check));
             }
-        },
+            named
+        }
     };
     Ok(Prechecked {
         engine,
@@ -214,17 +240,8 @@ pub(crate) fn precheck(session: &Session, client: Option<&str>) -> Result<Preche
     })
 }
 
-fn first_refusal(target: &CliTarget, engine: CliEngine) -> OpenRefusal {
-    let name = match engine {
-        CliEngine::Postgres => "psql",
-        CliEngine::MySql => "mysql",
-        CliEngine::MariaDb => "mariadb",
-        CliEngine::Sqlite => "sqlite3",
-        CliEngine::Redis => "redis-cli",
-    };
-    check_cli(target, flavour_of(name))
-        .err()
-        .map_or(OpenRefusal::NoClient, OpenRefusal::Check)
+fn first_refusal(target: &CliTarget) -> OpenRefusal {
+    refused_by_every_client(target).map_or(OpenRefusal::NoClient, OpenRefusal::Check)
 }
 
 pub(crate) fn shell_config() -> SessionConfig {
@@ -492,6 +509,8 @@ mod tests {
             },
             redis_database: None,
             relay_port: None,
+            mongo: Default::default(),
+            oracle: Default::default(),
         }
     }
 
@@ -507,6 +526,43 @@ mod tests {
         assert_eq!(title, "Cannot Open redis-cli");
         assert!(text.contains("Verify full"), "{text}");
         assert_eq!(refusal.code(), "cli.tls_mode_unsupported");
+    }
+
+    #[test]
+    fn the_new_clients_refusals_name_the_client_and_a_missing_file_says_what_it_is() {
+        let client = tablepro_terminal::CliClient::Sqlcmd;
+        for (refusal, client_name, words) in [
+            (
+                CliRefusal::NoNativePort { port: 9123 },
+                "clickhouse-client",
+                "8123, 8443 or 443",
+            ),
+            (
+                CliRefusal::ClientIdentityUnsupported { client },
+                "sqlcmd",
+                "client certificate",
+            ),
+            (CliRefusal::CaFileUnsupported { client }, "sqlcmd", "CA file"),
+            (CliRefusal::HostsNotRelayed { client }, "mongosh", "DNS seed list"),
+            (
+                CliRefusal::MissingFile {
+                    path: PathBuf::from("/srv/shop.db"),
+                },
+                "sqlite3",
+                "database file /srv/shop.db",
+            ),
+            (
+                CliRefusal::MissingFile {
+                    path: PathBuf::from("/home/me/client.key"),
+                },
+                "mongosh",
+                "The file /home/me/client.key",
+            ),
+        ] {
+            let (title, text) = OpenRefusal::Check(refusal).wording(client_name);
+            assert_eq!(title, format!("Cannot Open {client_name}"));
+            assert!(text.contains(words), "{text}");
+        }
     }
 
     #[test]
@@ -607,6 +663,17 @@ mod tests {
             matches!(refused, Some(OpenRefusal::Check(CliRefusal::TlsModeUnsupported { .. }))),
             "{refused:?}"
         );
+    }
+
+    #[test]
+    fn an_open_that_names_clickhouse_client_finds_the_single_clickhouse_binary_too() {
+        let request =
+            tablepro_session::fakes::FakeConnector::network_request("ch.example.com", 8123).expect("a request");
+        let (fake, _runtime) = session("clickhouse", Some(request), tablepro_core::SafeModeLevel::Silent);
+
+        let checked = precheck(&fake.session, Some("clickhouse-client")).expect("an offer");
+
+        assert_eq!(checked.names, ["clickhouse-client", "clickhouse"]);
     }
 
     #[test]

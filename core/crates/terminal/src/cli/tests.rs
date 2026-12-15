@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 
-use tablepro_core::{ClientIdentity, Credentials, FileEndpoint, NetworkEndpoint};
+use tablepro_core::{ClientIdentity, Credentials, FileEndpoint, NetworkEndpoint, NetworkOptions};
 use tablepro_process::ProgramError;
 
 use crate::credentials::CredentialError;
@@ -10,34 +10,38 @@ use super::mysql::option_file;
 use super::postgres::pgpass_lines;
 use super::*;
 
-const PASSWORD: &str = "s3cr:et\\pw";
+pub(super) const PASSWORD: &str = "s3cr:et\\pw";
 
-fn program() -> Program {
+pub(super) fn program() -> Program {
     Program::absolute(std::env::current_exe().unwrap()).unwrap()
 }
 
-fn tool(flavour: CliFlavour) -> CliTool {
+pub(super) fn tool(flavour: CliFlavour) -> CliTool {
     CliTool {
         program: program(),
         flavour,
     }
 }
 
-fn session_dir() -> PathBuf {
+pub(super) fn session_dir() -> PathBuf {
     std::env::temp_dir().join("tablepro-cli-session")
 }
 
-fn absolute(name: &str) -> PathBuf {
+pub(super) fn absolute(name: &str) -> PathBuf {
     std::env::temp_dir().join(name)
 }
 
-fn target(engine: CliEngine, mode: TlsMode) -> CliTarget {
+pub(super) fn target(engine: CliEngine, mode: TlsMode) -> CliTarget {
     CliTarget {
         engine,
         host: "db.example.com".into(),
         port: match engine {
             CliEngine::Postgres => 5432,
             CliEngine::Redis => 6379,
+            CliEngine::MongoDb => 27017,
+            CliEngine::ClickHouse => 8443,
+            CliEngine::SqlServer => 1433,
+            CliEngine::Oracle => 1521,
             _ => 3306,
         },
         database: "sales".into(),
@@ -48,22 +52,29 @@ fn target(engine: CliEngine, mode: TlsMode) -> CliTarget {
         },
         redis_database: None,
         relay_port: None,
+        mongo: CliMongo::default(),
+        oracle: CliOracle::default(),
     }
 }
 
-fn plan_with(target: &CliTarget, secret: Option<&str>, flavour: CliFlavour, roots: Option<&Path>) -> CliPlan {
+pub(super) fn plan_with(
+    target: &CliTarget,
+    secret: Option<&str>,
+    flavour: CliFlavour,
+    roots: Option<&Path>,
+) -> CliPlan {
     plan_cli(target, secret, &tool(flavour), roots, &session_dir()).unwrap()
 }
 
-fn refusal(target: &CliTarget, flavour: CliFlavour, roots: Option<&Path>) -> CliRefusal {
+pub(super) fn refusal(target: &CliTarget, flavour: CliFlavour, roots: Option<&Path>) -> CliRefusal {
     plan_cli(target, Some(PASSWORD), &tool(flavour), roots, &session_dir()).unwrap_err()
 }
 
-fn args(plan: &CliPlan) -> Vec<String> {
+pub(super) fn args(plan: &CliPlan) -> Vec<String> {
     plan.args.iter().map(|arg| arg.to_string_lossy().into_owned()).collect()
 }
 
-fn env(plan: &CliPlan, name: &str) -> Option<String> {
+pub(super) fn env(plan: &CliPlan, name: &str) -> Option<String> {
     plan.env
         .iter()
         .find(|variable| variable.name == name)
@@ -77,7 +88,7 @@ fn flag(name: &str, path: &Path) -> String {
     format!("{name}{}", path.display())
 }
 
-fn file_text(plan: &CliPlan, name: &str) -> String {
+pub(super) fn file_text(plan: &CliPlan, name: &str) -> String {
     let file = plan.files.iter().find(|file| file.name == name).unwrap();
     String::from_utf8(file.contents.to_vec()).unwrap()
 }
@@ -1108,6 +1119,7 @@ fn a_saved_tls_config_maps_onto_the_clients_settings() {
             client_key: Some(absolute("client.key")),
             server_name: Some("db.internal".into()),
             channel_binding: false,
+            certificate_login: false,
         }
     );
 }
@@ -1143,7 +1155,7 @@ fn a_mysql_socket_is_named_as_the_socket_and_never_dialled() {
     }
 }
 
-fn relayed(engine: CliEngine, mode: TlsMode) -> CliTarget {
+pub(super) fn relayed(engine: CliEngine, mode: TlsMode) -> CliTarget {
     CliTarget {
         relay_port: Some(61_000),
         ..target(engine, mode)
@@ -1460,14 +1472,14 @@ fn prepare_refuses_a_route_tool_root_or_target_it_cannot_start_and_leaves_no_fol
     assert_eq!(std::fs::read_dir(&root).unwrap().count(), 0);
 }
 
-fn password(username: &str) -> Credentials {
+pub(super) fn password(username: &str) -> Credentials {
     Credentials::Password {
         username: username.into(),
         password: "unused".into(),
     }
 }
 
-fn network<'a>(
+pub(super) fn network<'a>(
     endpoint: &'a NetworkEndpoint,
     credentials: &'a Credentials,
     database: Option<&'a str>,
@@ -1479,9 +1491,17 @@ fn network<'a>(
         credentials,
         database,
         tls,
-        channel_binding: false,
+        options: &NO_OPTIONS,
     }
 }
+
+pub(super) static NO_OPTIONS: NetworkOptions = NetworkOptions {
+    dns_seed_list: false,
+    auth_database: None,
+    replica_set: None,
+    more_hosts: Vec::new(),
+    channel_binding: false,
+};
 
 #[test]
 fn a_direct_request_gives_its_host_port_user_database_and_tls() {
@@ -1516,9 +1536,12 @@ fn a_direct_request_gives_its_host_port_user_database_and_tls() {
                     client_key: Some(absolute("client.key")),
                     server_name: Some("db.internal".into()),
                     channel_binding: false,
+                    certificate_login: false,
                 },
                 redis_database: None,
                 relay_port: None,
+                mongo: CliMongo::default(),
+                oracle: CliOracle::default(),
             },
             CliRoute::Direct
         ))
@@ -1632,6 +1655,8 @@ fn a_sqlite_request_opens_its_file_on_a_direct_route() {
                 tls: CliTls::disabled(),
                 redis_database: None,
                 relay_port: None,
+                mongo: CliMongo::default(),
+                oracle: CliOracle::default(),
             },
             CliRoute::Direct
         ))
@@ -1649,7 +1674,7 @@ fn a_request_through_an_ssh_tunnel_maps_to_a_route_the_client_cannot_take() {
         credentials: &login,
         database: Some("shop"),
         tls: &tls,
-        channel_binding: false,
+        options: &NO_OPTIONS,
     };
 
     let (target, route) = target_from_request("mysql", tunnelled).unwrap();
@@ -1749,7 +1774,10 @@ fn a_request_that_requires_channel_binding_carries_it_to_psql() {
         credentials: &login,
         database: Some("sales"),
         tls: &tls,
-        channel_binding: true,
+        options: &NetworkOptions {
+            channel_binding: true,
+            ..NetworkOptions::default()
+        },
     };
 
     let (bound, _) = target_from_request("postgres", binding).unwrap();
@@ -1767,13 +1795,13 @@ fn a_request_that_requires_channel_binding_carries_it_to_psql() {
 
 #[test]
 fn an_engine_without_a_client_or_a_request_of_the_wrong_kind_maps_to_none() {
-    let endpoint = NetworkEndpoint::new("db.example.com", 27017).unwrap();
+    let endpoint = NetworkEndpoint::new("db.example.com", 9042).unwrap();
     let login = password("app");
     let tls = TlsConfig::disabled();
     let file = FileEndpoint::open_existing(absolute("tp.duckdb")).unwrap();
 
     assert_eq!(
-        target_from_request("mongodb", network(&endpoint, &login, None, &tls)),
+        target_from_request("cassandra", network(&endpoint, &login, None, &tls)),
         None
     );
     assert_eq!(target_from_request("duckdb", CliSource::File(&file)), None);
@@ -1789,6 +1817,10 @@ fn an_engine_without_a_client_or_a_request_of_the_wrong_kind_maps_to_none() {
             CliEngine::from_driver_id("mariadb"),
             CliEngine::from_driver_id("sqlite"),
             CliEngine::from_driver_id("redis"),
+            CliEngine::from_driver_id("mongodb"),
+            CliEngine::from_driver_id("clickhouse"),
+            CliEngine::from_driver_id("mssql"),
+            CliEngine::from_driver_id("oracle"),
         ],
         [
             Some(CliEngine::Postgres),
@@ -1796,6 +1828,10 @@ fn an_engine_without_a_client_or_a_request_of_the_wrong_kind_maps_to_none() {
             Some(CliEngine::MariaDb),
             Some(CliEngine::Sqlite),
             Some(CliEngine::Redis),
+            Some(CliEngine::MongoDb),
+            Some(CliEngine::ClickHouse),
+            Some(CliEngine::SqlServer),
+            None,
         ]
     );
 }

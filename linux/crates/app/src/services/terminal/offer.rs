@@ -2,7 +2,8 @@ use tablepro_core::SafeModeLevel;
 use tablepro_process::ToolFamily;
 use tablepro_session::{ConnectRequest, RequestTarget, Session};
 use tablepro_terminal::{
-    CliEngine, CliFlavour, CliGate, CliRoute, CliSource, CliTarget, check_cli, cli_gate, target_from_request,
+    CliEngine, CliFlavour, CliGate, CliRoute, CliSource, CliTarget, cli_gate, flavour_named, offered_clients,
+    target_from_request,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -62,33 +63,11 @@ pub(crate) fn client_engine(driver_id: &str, server_product: Option<String>) -> 
 
 // Only a client whose plan takes the session's target: a refusing one listed at all could be found first.
 pub(crate) fn client_names(target: &CliTarget) -> (Vec<&'static str>, ToolFamily) {
-    let (clients, family): (&[(&'static str, CliFlavour)], _) = match target.engine {
-        CliEngine::Postgres => (&[("psql", CliFlavour::Unidentified)], ToolFamily::Postgres),
-        CliEngine::MySql => (
-            &[("mysql", CliFlavour::MySql), ("mariadb", CliFlavour::MariaDb)],
-            ToolFamily::MySql,
-        ),
-        CliEngine::MariaDb => (
-            &[("mariadb", CliFlavour::MariaDb), ("mysql", CliFlavour::MySql)],
-            ToolFamily::MySql,
-        ),
-        CliEngine::Sqlite => (&[("sqlite3", CliFlavour::Unidentified)], ToolFamily::Sqlite),
-        CliEngine::Redis => (&[("redis-cli", CliFlavour::Unidentified)], ToolFamily::Other),
-    };
-    let names = clients
-        .iter()
-        .filter(|(_, flavour)| check_cli(target, *flavour).is_ok())
-        .map(|(name, _)| *name)
-        .collect();
-    (names, family)
+    (offered_clients(target), target.engine.tool_family())
 }
 
 pub(crate) fn flavour_of(name: &str) -> CliFlavour {
-    match name {
-        "mysql" => CliFlavour::MySql,
-        "mariadb" => CliFlavour::MariaDb,
-        _ => CliFlavour::Unidentified,
-    }
+    flavour_named(name)
 }
 
 pub(crate) fn session_route(ssh: bool) -> CliRoute {
@@ -113,7 +92,7 @@ pub(crate) fn client_target(request: &ConnectRequest) -> Option<(CliTarget, CliR
             credentials,
             database: database.as_deref(),
             tls,
-            channel_binding: options.channel_binding,
+            options,
         },
         RequestTarget::File(file) => CliSource::File(file),
     };
@@ -140,6 +119,8 @@ mod tests {
             },
             redis_database: None,
             relay_port: None,
+            mongo: Default::default(),
+            oracle: Default::default(),
         }
     }
 
@@ -151,7 +132,8 @@ mod tests {
         );
         assert_eq!(client_engine("mysql", Some("MySQL".to_owned())), Some(CliEngine::MySql));
         assert_eq!(client_engine("mysql", None), Some(CliEngine::MySql));
-        assert_eq!(client_engine("mongodb", None), None);
+        assert_eq!(client_engine("mongodb", None), Some(CliEngine::MongoDb));
+        assert_eq!(client_engine("cassandra", None), None);
 
         let (names, family) = client_names(&target(CliEngine::MariaDb, TlsMode::Disable));
 
@@ -169,6 +151,28 @@ mod tests {
     }
 
     #[test]
+    fn mongodb_clickhouse_and_sql_server_list_their_own_clients() {
+        let on_port = |engine: CliEngine, port: u16| CliTarget {
+            port,
+            ..target(engine, TlsMode::Disable)
+        };
+
+        assert_eq!(
+            client_names(&on_port(CliEngine::MongoDb, 27017)),
+            (vec!["mongosh"], ToolFamily::Mongo)
+        );
+        assert_eq!(
+            client_names(&on_port(CliEngine::ClickHouse, 8123)),
+            (vec!["clickhouse-client", "clickhouse"], ToolFamily::Other)
+        );
+        assert!(client_names(&on_port(CliEngine::ClickHouse, 18123)).0.is_empty());
+        assert_eq!(
+            client_names(&on_port(CliEngine::SqlServer, 1433)),
+            (vec!["sqlcmd"], ToolFamily::Other)
+        );
+    }
+
+    #[test]
     fn an_ssh_tunnel_is_its_own_route() {
         assert_eq!(session_route(true), CliRoute::SshTunnel);
         assert_eq!(session_route(false), CliRoute::Direct);
@@ -179,5 +183,6 @@ mod tests {
         assert_eq!(flavour_of("mysql"), CliFlavour::MySql);
         assert_eq!(flavour_of("mariadb"), CliFlavour::MariaDb);
         assert_eq!(flavour_of("psql"), CliFlavour::Unidentified);
+        assert_eq!(flavour_of("sqlcmd"), CliFlavour::GoSqlcmd);
     }
 }

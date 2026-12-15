@@ -2,14 +2,14 @@ use std::fmt;
 use std::path::Path;
 
 use tablepro_core::keyspace::database_number;
-use tablepro_core::{Credentials, FileEndpoint, NetworkEndpoint, TlsConfig};
+use tablepro_core::{Credentials, FileEndpoint, NetworkEndpoint, NetworkOptions, TlsConfig};
 use tablepro_process::{Program, ProgramError};
 use thiserror::Error;
 
 use super::probe::detect_flavour;
 use super::{
-    CliEngine, CliFlavour, CliPlan, CliRefusal, CliRoute, CliTarget, CliTls, CliTool, cli_route, file_through_relay,
-    plan_cli,
+    CliEngine, CliFlavour, CliHost, CliMongo, CliOracle, CliPlan, CliRefusal, CliRoute, CliTarget, CliTls, CliTool,
+    cli_route, file_through_relay, plan_cli,
 };
 use crate::credentials::{CredentialError, CredentialRoot, SessionDir};
 
@@ -22,6 +22,9 @@ impl CliEngine {
             "mariadb" => Self::MariaDb,
             "sqlite" => Self::Sqlite,
             "redis" => Self::Redis,
+            "mongodb" => Self::MongoDb,
+            "clickhouse" => Self::ClickHouse,
+            "mssql" => Self::SqlServer,
             _ => return None,
         })
     }
@@ -36,7 +39,7 @@ pub enum CliSource<'a> {
         credentials: &'a Credentials,
         database: Option<&'a str>,
         tls: &'a TlsConfig,
-        channel_binding: bool,
+        options: &'a NetworkOptions,
     },
     File(&'a FileEndpoint),
 }
@@ -58,6 +61,8 @@ pub fn target_from_request(driver_id: &str, source: CliSource<'_>) -> Option<(Cl
                 tls: CliTls::disabled(),
                 redis_database: None,
                 relay_port: None,
+                mongo: CliMongo::default(),
+                oracle: CliOracle::default(),
             };
             Some((target, CliRoute::Direct))
         }
@@ -70,7 +75,7 @@ pub fn target_from_request(driver_id: &str, source: CliSource<'_>) -> Option<(Cl
                 credentials,
                 database,
                 tls,
-                channel_binding,
+                options,
             },
         ) => {
             let user = match credentials {
@@ -86,8 +91,13 @@ pub fn target_from_request(driver_id: &str, source: CliSource<'_>) -> Option<(Cl
                 _ => (database.unwrap_or_default().to_owned(), None),
             };
             let tls = CliTls {
-                channel_binding,
+                channel_binding: options.channel_binding,
+                certificate_login: engine == CliEngine::ClickHouse && tls.client_identity.is_some(),
                 ..CliTls::from(tls)
+            };
+            let mongo = match engine {
+                CliEngine::MongoDb => mongo_options(options)?,
+                _ => CliMongo::default(),
             };
             let target = CliTarget {
                 engine,
@@ -98,6 +108,8 @@ pub fn target_from_request(driver_id: &str, source: CliSource<'_>) -> Option<(Cl
                 tls,
                 redis_database,
                 relay_port: None,
+                mongo,
+                oracle: CliOracle::default(),
             };
             let route = match ssh_tunnel {
                 true => CliRoute::SshTunnel,
@@ -106,6 +118,29 @@ pub fn target_from_request(driver_id: &str, source: CliSource<'_>) -> Option<(Cl
             Some((target, route))
         }
     }
+}
+
+// MongoDB's default port, which a member written without one takes, as the driver reads it.
+const MONGO_DEFAULT_PORT: u16 = 27017;
+
+// A member the driver would refuse must not leave the client the others alone.
+fn mongo_options(options: &NetworkOptions) -> Option<CliMongo> {
+    let more_hosts = options
+        .more_hosts(MONGO_DEFAULT_PORT)
+        .ok()?
+        .into_iter()
+        .map(|endpoint| CliHost {
+            host: endpoint.host().to_owned(),
+            port: endpoint.port(),
+        })
+        .collect();
+    Some(CliMongo {
+        auth_database: options.auth_database().map(str::to_owned),
+        seed_list: options.dns_seed_list,
+        replica_set: options.replica_set().map(str::to_owned),
+        more_hosts,
+        options: Vec::new(),
+    })
 }
 
 // `tool` is the client's absolute path.
@@ -162,14 +197,14 @@ impl CliPrepareError {
     }
 }
 
-// Runs the client's `--version` for a MySQL-family engine, so call it off the UI thread.
+// Runs the client's `--version` for an engine whose clients share a name, so call it off the UI thread.
 pub fn prepare(open: &CliOpen<'_>) -> Result<CliLaunch, CliPrepareError> {
     cli_route(open.route, open.target.relay_port.is_some())?;
     file_through_relay(open.target)?;
     let program = Program::absolute(open.tool)?;
-    let flavour = match open.target.engine {
-        CliEngine::MySql | CliEngine::MariaDb => detect_flavour(&program),
-        CliEngine::Postgres | CliEngine::Sqlite | CliEngine::Redis => CliFlavour::Unidentified,
+    let flavour = match open.target.engine.probes_version() {
+        true => detect_flavour(&program),
+        false => CliFlavour::Unidentified,
     };
     let credentials = CredentialRoot::acquire(open.credential_root)?.session_dir()?;
     let plan = plan_cli(

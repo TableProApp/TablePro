@@ -195,6 +195,20 @@ fn text(path: &Path) -> String {
     path.to_string_lossy().into_owned()
 }
 
+impl From<ToolFamily> for ToolFamilyKind {
+    fn from(family: ToolFamily) -> Self {
+        match family {
+            ToolFamily::Postgres => Self::Postgres,
+            ToolFamily::MySql => Self::MySql,
+            ToolFamily::Sqlite => Self::Sqlite,
+            ToolFamily::Mongo => Self::Mongo,
+            ToolFamily::Node => Self::Node,
+            ToolFamily::Dotnet => Self::Dotnet,
+            ToolFamily::Other => Self::Other,
+        }
+    }
+}
+
 impl From<ToolFamilyKind> for ToolFamily {
     fn from(kind: ToolFamilyKind) -> Self {
         match kind {
