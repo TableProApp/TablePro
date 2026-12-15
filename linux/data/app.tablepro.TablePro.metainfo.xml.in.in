@@ -105,6 +105,18 @@
     <binary>tablepro</binary>
   </provides>
   <releases>
+    <release version="0.1.0" date="2026-12-15">
+      <url type="details">https://github.com/TableProApp/TablePro/releases/tag/linux-v0.1.0</url>
+      <description>
+        <p>The first release of TablePro for Linux.</p>
+        <ul>
+          <li>Connects to PostgreSQL, MySQL, MariaDB, SQL Server, ClickHouse, Cassandra, ScyllaDB, SQLite, DuckDB, Redis and MongoDB</li>
+          <li>Terminal tabs in the Flatpak: your shell, or a connection's command-line client</li>
+          <li>Projects keep each product's connections, saved queries and history apart</li>
+          <li>Sign in to your organization's own TablePro server</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.1.0~beta.5" type="development" date="2026-11-18">
       <url type="details">https://github.com/TableProApp/TablePro/releases/tag/linux-v0.1.0-beta.5</url>
       <description>
