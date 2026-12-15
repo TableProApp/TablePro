@@ -93,12 +93,13 @@ enum TerminalCLIRegistry {
         }
     }
 
-    // The route the app dials the connection through. Only a direct one reaches the same server from the client.
+    // The route the app dials the connection through. A tunnel or proxy reaches the server through the relay the app
+    // holds on 127.0.0.1; a remote file and a remote SQLite session speak only the app's own transport.
     static func route(for kinds: [ConnectionTunnelKind]) -> TerminalCliRoute {
         guard let kind = kinds.first else { return .direct }
         switch kind {
-        case .ssh, .remoteDatabaseSession: return .sshTunnel
-        case .remoteFile: return .remoteFile
+        case .ssh: return .sshTunnel
+        case .remoteFile, .remoteDatabaseSession: return .remoteFile
         case .cloudflare: return .cloudflare
         case .cloudSQLProxy: return .cloudSql
         case .socksProxy: return .socks
@@ -116,8 +117,20 @@ enum TerminalCLIRegistry {
         }
     }
 
-    // The endpoint, transport and database the session reached: a local socket before the TCP host, the TLS the driver
-    // negotiates, and the database or Redis index the window shows.
+    // Only a tunnel this connect opened names the server behind it; buildEffectiveConnection clears a saved field.
+    static func relayPort(of session: ConnectionSession) -> UInt16? {
+        guard let connection = session.effectiveConnection, connection.preTunnelPort != nil else { return nil }
+        return UInt16(exactly: connection.port)
+    }
+
+    // A redial rebuilds the relay on another port, so the old one names no server the app holds.
+    static func relayHolds(_ port: UInt16?, in session: ConnectionSession) -> Bool {
+        guard let port else { return true }
+        return session.recovery == nil && session.liveness == .live && relayPort(of: session) == port
+    }
+
+    // The endpoint, transport and database the session reached: the server behind a tunnel's relay, else a local socket
+    // before the TCP host; the TLS the driver negotiates, and the database or Redis index the window shows.
     @MainActor
     static func target(
         for session: ConnectionSession,
@@ -135,7 +148,12 @@ enum TerminalCLIRegistry {
         )
         var host = connection.host
         var port = connection.port
-        if let socket = connection.localSocketEndpoint {
+        let relayPort = relayPort(of: session)
+        if relayPort != nil, let serverPort = connection.preTunnelPort {
+            // The client dials the relay and checks the name the driver checks through it (DriverConnectionConfig).
+            host = connection.tunneledServerName ?? connection.host
+            port = serverPort
+        } else if let socket = connection.localSocketEndpoint {
             host = socket.path
             port = socket.port
         }
@@ -162,7 +180,8 @@ enum TerminalCLIRegistry {
             database: database,
             user: ConnectionCredentialResolver.resolveUsername(for: connection),
             tls: tls,
-            redisDatabase: engine == .redis ? UInt32(exactly: redisIndex) : nil
+            redisDatabase: engine == .redis ? UInt32(exactly: redisIndex) : nil,
+            relayPort: relayPort
         )
     }
 }

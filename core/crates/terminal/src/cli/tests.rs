@@ -47,6 +47,7 @@ fn target(engine: CliEngine, mode: TlsMode) -> CliTarget {
             ..CliTls::disabled()
         },
         redis_database: None,
+        relay_port: None,
     }
 }
 
@@ -998,17 +999,31 @@ fn safe_mode_runs_confirms_or_refuses_the_client_as_one_write() {
 }
 
 #[test]
-fn only_a_direct_route_reaches_the_server_the_client_dials() {
-    assert_eq!(cli_route(CliRoute::Direct), Ok(()));
+fn a_tunnel_or_proxy_reaches_the_server_only_through_the_apps_relay_and_a_remote_file_never() {
+    assert_eq!(cli_route(CliRoute::Direct, false), Ok(()));
+    assert_eq!(
+        cli_route(CliRoute::Direct, true),
+        Err(CliRefusal::RouteUnsupported {
+            route: CliRoute::Direct
+        })
+    );
     for route in [
         CliRoute::SshTunnel,
         CliRoute::Socks,
         CliRoute::CloudSql,
         CliRoute::Cloudflare,
         CliRoute::TunnelCommand,
-        CliRoute::RemoteFile,
     ] {
-        assert_eq!(cli_route(route), Err(CliRefusal::RouteUnsupported { route }));
+        assert_eq!(cli_route(route, true), Ok(()), "{route:?}");
+        assert_eq!(cli_route(route, false), Err(CliRefusal::RouteUnsupported { route }));
+    }
+    for relayed in [false, true] {
+        assert_eq!(
+            cli_route(CliRoute::RemoteFile, relayed),
+            Err(CliRefusal::RouteUnsupported {
+                route: CliRoute::RemoteFile
+            })
+        );
     }
 }
 
@@ -1126,6 +1141,205 @@ fn a_mysql_socket_is_named_as_the_socket_and_never_dialled() {
             "{flavour:?}"
         );
     }
+}
+
+fn relayed(engine: CliEngine, mode: TlsMode) -> CliTarget {
+    CliTarget {
+        relay_port: Some(61_000),
+        ..target(engine, mode)
+    }
+}
+
+#[test]
+fn psql_through_a_relay_dials_it_and_keeps_the_servers_name_for_tls_and_its_password_line() {
+    let roots = absolute("roots.pem");
+    for mode in [TlsMode::Disable, TlsMode::Require, TlsMode::VerifyFull] {
+        let plan = plan_with(
+            &relayed(CliEngine::Postgres, mode),
+            Some("pw"),
+            CliFlavour::Unidentified,
+            Some(&roots),
+        );
+
+        assert_eq!(args(&plan)[..2], ["--host=db.example.com", "--port=61000"], "{mode:?}");
+        assert_eq!(env(&plan, "PGHOSTADDR").as_deref(), Some("127.0.0.1"), "{mode:?}");
+        assert!(!plan.env_remove.contains(&"PGHOSTADDR"));
+        assert_eq!(
+            file_text(&plan, "pgpass"),
+            "db.example.com:61000:*:app:pw\n",
+            "{mode:?}"
+        );
+    }
+
+    let mut named = relayed(CliEngine::Postgres, TlsMode::VerifyFull);
+    named.tls.server_name = Some("db.internal".into());
+    let plan = plan_with(&named, None, CliFlavour::Unidentified, Some(&roots));
+    assert_eq!(args(&plan)[0], "--host=db.internal");
+
+    let mut local = relayed(CliEngine::Postgres, TlsMode::VerifyFull);
+    local.host = "localhost".into();
+    let plan = plan_with(&local, None, CliFlavour::Unidentified, Some(&roots));
+    assert_eq!(args(&plan)[0], "--host=localhost");
+    assert_eq!(env(&plan, "PGHOSTADDR").as_deref(), Some("127.0.0.1"));
+}
+
+#[test]
+fn psql_in_a_verifying_mode_never_takes_gss_encryption_in_place_of_the_certificate_check() {
+    let roots = absolute("roots.pem");
+    for (mode, gss) in [
+        (TlsMode::Disable, None),
+        (TlsMode::Prefer, None),
+        (TlsMode::Require, None),
+        (TlsMode::VerifyCa, Some("disable")),
+        (TlsMode::VerifyFull, Some("disable")),
+    ] {
+        for connection in [target(CliEngine::Postgres, mode), relayed(CliEngine::Postgres, mode)] {
+            let plan = plan_with(&connection, None, CliFlavour::Unidentified, Some(&roots));
+
+            assert_eq!(env(&plan, "PGGSSENCMODE").as_deref(), gss, "{mode:?}");
+            assert_eq!(plan.env_remove.contains(&"PGGSSENCMODE"), gss.is_none(), "{mode:?}");
+        }
+    }
+}
+
+#[test]
+fn a_mysql_family_client_through_a_relay_keeps_only_the_modes_that_check_no_name() {
+    let roots = absolute("roots.pem");
+    let planned = |flavour: CliFlavour, mode: TlsMode| {
+        plan_cli(
+            &relayed(CliEngine::MySql, mode),
+            None,
+            &tool(flavour),
+            Some(&roots),
+            &session_dir(),
+        )
+        .map(|plan| args(&plan))
+    };
+    for (flavour, mode) in [
+        (CliFlavour::MySql, TlsMode::Disable),
+        (CliFlavour::MySql, TlsMode::Prefer),
+        (CliFlavour::MySql, TlsMode::Require),
+        (CliFlavour::MySql, TlsMode::VerifyCa),
+        (CliFlavour::MariaDb, TlsMode::Disable),
+        (CliFlavour::MariaDb, TlsMode::Require),
+        (CliFlavour::MariaDb, TlsMode::VerifyCa),
+        (CliFlavour::Unidentified, TlsMode::Prefer),
+    ] {
+        let args = planned(flavour, mode).unwrap();
+        assert_eq!(
+            args[1..4],
+            ["--protocol=TCP", "--host=127.0.0.1", "--port=61000"],
+            "{flavour:?} {mode:?}"
+        );
+    }
+    for (flavour, client) in [
+        (CliFlavour::MySql, CliClient::MySql),
+        (CliFlavour::MariaDb, CliClient::MariaDb),
+    ] {
+        assert_eq!(
+            planned(flavour, TlsMode::VerifyFull),
+            Err(CliRefusal::ServerNameUnsupported { client }),
+            "{flavour:?}"
+        );
+    }
+    assert_eq!(
+        planned(CliFlavour::Unidentified, TlsMode::VerifyFull),
+        Err(CliRefusal::TlsModeUnsupported {
+            client: CliClient::MySqlUnidentified,
+            mode: TlsMode::VerifyFull
+        })
+    );
+
+    let mut loopback = relayed(CliEngine::MySql, TlsMode::VerifyFull);
+    loopback.host = "127.0.0.1".into();
+    assert_eq!(check_cli(&loopback, CliFlavour::MySql), Ok(()));
+    assert_eq!(
+        check_cli(&loopback, CliFlavour::MariaDb),
+        Err(CliRefusal::ServerNameUnsupported {
+            client: CliClient::MariaDb
+        })
+    );
+}
+
+#[test]
+fn mariadbs_client_loses_verify_full_wherever_it_checks_no_name() {
+    let refused = Err(CliRefusal::ServerNameUnsupported {
+        client: CliClient::MariaDb,
+    });
+    for host in ["127.0.0.1", "::1", "127.0.0.2", "/run/mysqld/mysqld.sock"] {
+        let mut connection = target(CliEngine::MariaDb, TlsMode::VerifyFull);
+        connection.host = host.into();
+
+        assert_eq!(check_cli(&connection, CliFlavour::MariaDb), refused, "{host}");
+        assert_eq!(check_cli(&connection, CliFlavour::MySql), Ok(()), "{host}");
+        connection.tls.mode = TlsMode::VerifyCa;
+        assert_eq!(check_cli(&connection, CliFlavour::MariaDb), Ok(()), "{host}");
+    }
+    let mut socket = target(CliEngine::MariaDb, TlsMode::VerifyFull);
+    socket.host = "/run/mysqld/mysqld.sock".into();
+    socket.tls.server_name = Some("localhost".into());
+    assert_eq!(check_cli(&socket, CliFlavour::MariaDb), refused);
+    assert_eq!(check_cli(&socket, CliFlavour::MySql), Ok(()));
+
+    for host in ["localhost", "db.example.com", "10.0.0.5"] {
+        let mut connection = target(CliEngine::MariaDb, TlsMode::VerifyFull);
+        connection.host = host.into();
+        assert_eq!(check_cli(&connection, CliFlavour::MariaDb), Ok(()), "{host}");
+    }
+}
+
+#[test]
+fn redis_cli_through_a_relay_dials_it_and_sends_the_servers_name() {
+    let roots = absolute("roots.pem");
+    let plan = plan_with(
+        &relayed(CliEngine::Redis, TlsMode::VerifyCa),
+        None,
+        CliFlavour::Unidentified,
+        Some(&roots),
+    );
+    let dialled = args(&plan);
+    assert_eq!(dialled[..4], ["-h", "127.0.0.1", "-p", "61000"]);
+    assert_eq!(dialled[dialled.len() - 2..], ["--sni", "db.example.com"]);
+
+    let mut address = relayed(CliEngine::Redis, TlsMode::Require);
+    address.host = "10.0.0.5".into();
+    let plan = plan_with(&address, None, CliFlavour::Unidentified, None);
+    assert!(!args(&plan).contains(&"--sni".to_owned()));
+
+    assert_eq!(
+        check_cli(
+            &relayed(CliEngine::Redis, TlsMode::VerifyFull),
+            CliFlavour::Unidentified
+        ),
+        Err(CliRefusal::TlsModeUnsupported {
+            client: CliClient::RedisCli,
+            mode: TlsMode::VerifyFull
+        })
+    );
+}
+
+#[test]
+fn prepare_opens_a_tunnelled_route_only_through_a_relay() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path().join("credentials");
+    let tool = std::env::current_exe().unwrap();
+    let through = relayed(CliEngine::Postgres, TlsMode::Require);
+    let direct = target(CliEngine::Postgres, TlsMode::Require);
+
+    let launch = prepare(&opening(&through, CliRoute::SshTunnel, &tool, &root)).unwrap();
+    assert_eq!(env(&launch.plan, "PGHOSTADDR").as_deref(), Some("127.0.0.1"));
+    assert_eq!(
+        prepare(&opening(&direct, CliRoute::Cloudflare, &tool, &root)).err(),
+        Some(CliPrepareError::Refused(CliRefusal::RouteUnsupported {
+            route: CliRoute::Cloudflare
+        }))
+    );
+    assert_eq!(
+        prepare(&opening(&through, CliRoute::RemoteFile, &tool, &root)).err(),
+        Some(CliPrepareError::Refused(CliRefusal::RouteUnsupported {
+            route: CliRoute::RemoteFile
+        }))
+    );
 }
 
 fn opening<'a>(target: &'a CliTarget, route: CliRoute, tool: &'a Path, root: &'a Path) -> CliOpen<'a> {
@@ -1281,6 +1495,7 @@ fn a_direct_request_gives_its_host_port_user_database_and_tls() {
                     channel_binding: false,
                 },
                 redis_database: None,
+                relay_port: None,
             },
             CliRoute::Direct
         ))
@@ -1393,6 +1608,7 @@ fn a_sqlite_request_opens_its_file_on_a_direct_route() {
                 user: String::new(),
                 tls: CliTls::disabled(),
                 redis_database: None,
+                relay_port: None,
             },
             CliRoute::Direct
         ))
@@ -1416,7 +1632,8 @@ fn a_request_through_an_ssh_tunnel_maps_to_a_route_the_client_cannot_take() {
     let (target, route) = target_from_request("mysql", tunnelled).unwrap();
 
     assert_eq!((target.host.as_str(), route), ("10.0.0.5", CliRoute::SshTunnel));
-    assert_eq!(cli_route(route), Err(CliRefusal::RouteUnsupported { route }));
+    assert_eq!(target.relay_port, None);
+    assert_eq!(cli_route(route, false), Err(CliRefusal::RouteUnsupported { route }));
 }
 
 #[test]

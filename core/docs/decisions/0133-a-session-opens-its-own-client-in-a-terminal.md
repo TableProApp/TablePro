@@ -1,6 +1,6 @@
 # 0133: A session opens its own client in a terminal
 
-- **Status**: Accepted; amends 0131 and 0132
+- **Status**: Accepted; amends 0131 and 0132; the routes a client takes, and MariaDB's Verify Full on a local dial, amended by 0136
 - **Date**: 2026-12-14
 
 ## Context

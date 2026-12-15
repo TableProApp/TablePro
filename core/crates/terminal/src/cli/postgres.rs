@@ -2,7 +2,8 @@ use tablepro_core::TlsMode;
 use zeroize::Zeroizing;
 
 use super::{
-    CliClient, CliField, CliPlan, CliRefusal, CliTarget, CredentialFile, Inputs, is_ip_address, joined, plain,
+    CliClient, CliField, CliPlan, CliRefusal, CliTarget, CredentialFile, Inputs, RELAY_ADDRESS, is_ip_address, joined,
+    plain,
 };
 
 pub(super) const PGPASS: &str = "pgpass";
@@ -28,8 +29,9 @@ pub(super) fn plan(inputs: &Inputs<'_>) -> Result<CliPlan, CliRefusal> {
     let ssl_mode = ssl_mode(target.tls.mode)?;
     let roots = inputs.trust_roots()?;
     let (host, host_address) = host_and_address(target)?;
+    let (_, port) = target.dialled();
 
-    let mut args = vec![joined("--host=", host), joined("--port=", target.port.to_string())];
+    let mut args = vec![joined("--host=", host), joined("--port=", port.to_string())];
     if !target.user.is_empty() {
         args.push(joined("--username=", &target.user));
     }
@@ -38,6 +40,11 @@ pub(super) fn plan(inputs: &Inputs<'_>) -> Result<CliPlan, CliRefusal> {
     }
 
     let mut env = vec![plain("PGSSLMODE", ssl_mode)];
+    // libpq takes GSS encryption over TLS whatever sslmode says, which would leave the certificate unchecked; the driver
+    // turns it off for every sign-in but Kerberos.
+    if matches!(target.tls.mode, TlsMode::VerifyCa | TlsMode::VerifyFull) {
+        env.push(plain("PGGSSENCMODE", "disable"));
+    }
     if let Some(roots) = roots {
         env.push(plain("PGSSLROOTCERT", roots));
     }
@@ -76,7 +83,7 @@ pub(super) fn plan(inputs: &Inputs<'_>) -> Result<CliPlan, CliRefusal> {
     env.push(plain("PGPASSFILE", inputs.credential_path(PGPASS)));
     let mut files = Vec::new();
     if let Some(secret) = inputs.secret {
-        let mut lines = pgpass_lines(&pgpass_hosts(host), target.port, &target.user, secret)?;
+        let mut lines = pgpass_lines(&pgpass_hosts(host), port, &target.user, secret)?;
         files.push(CredentialFile {
             name: PGPASS,
             contents: Zeroizing::new(std::mem::take(&mut *lines).into_bytes()),
@@ -106,6 +113,11 @@ pub(super) fn check(target: &CliTarget) -> Result<(), CliRefusal> {
 
 // libpq checks the certificate against `host` and dials `hostaddr`, which must be an address, never a name.
 fn host_and_address(target: &CliTarget) -> Result<(&str, Option<&str>), CliRefusal> {
+    // Through a relay libpq also sends SNI, names the GSS service and finds its password line by host, as the driver
+    // does through the same relay.
+    if target.relay_port.is_some() {
+        return Ok((target.checked_name(), Some(RELAY_ADDRESS)));
+    }
     match target.server_name_override() {
         None => Ok((target.host.as_str(), None)),
         Some(name) if is_ip_address(&target.host) => Ok((name, Some(target.host.as_str()))),

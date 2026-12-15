@@ -80,6 +80,12 @@ final class TerminalTabSession {
         case exited(code: Int32?, signal: Int32?)
     }
 
+    // Why the app ended a client the user did not close.
+    enum EndCause: Equatable {
+        case disconnect
+        case relayClosed
+    }
+
     let tabId: UUID
     let kind: Kind
     private(set) var core: TerminalSession
@@ -89,20 +95,30 @@ final class TerminalTabSession {
     private(set) var workingDirectory: String?
     // Moves when a Reopen replaces the program, so a view opens a reader on the new one.
     private(set) var revision = 0
-    // Set when the connection closed under the client.
-    private(set) var endedByDisconnect = false
+    // Set when the connection, or the relay the client dials, closed under the client.
+    private(set) var endCause: EndCause?
+    // The client dials the relay the app holds for its connection's tunnel or proxy.
+    private(set) var relayed: Bool
     weak var observer: TerminalTabSessionObserver?
     var onTitleChange: ((String) -> Void)?
 
     private var wake: TerminalWake
     private var trustAnchors: SystemTrustAnchorFile?
 
-    init(tabId: UUID, kind: Kind, core: TerminalSession, wake: TerminalWake, trustAnchors: SystemTrustAnchorFile? = nil) {
+    init(
+        tabId: UUID,
+        kind: Kind,
+        core: TerminalSession,
+        wake: TerminalWake,
+        trustAnchors: SystemTrustAnchorFile? = nil,
+        relayed: Bool = false
+    ) {
         self.tabId = tabId
         self.kind = kind
         self.core = core
         self.wake = wake
         self.trustAnchors = trustAnchors
+        self.relayed = relayed
         title = kind.client?.name ?? String(localized: "Terminal")
         attach()
     }
@@ -112,15 +128,16 @@ final class TerminalTabSession {
     }
 
     // A Reopen: the old program is gone, so its view's reader goes with it.
-    func replace(core: TerminalSession, wake: TerminalWake, trustAnchors: SystemTrustAnchorFile?) {
+    func replace(core: TerminalSession, wake: TerminalWake, trustAnchors: SystemTrustAnchorFile?, relayed: Bool = false) {
         self.wake.detach()
         self.core.close()
         releaseTrustAnchors()
         self.core = core
         self.wake = wake
         self.trustAnchors = trustAnchors
+        self.relayed = relayed
         state = .running
-        endedByDisconnect = false
+        endCause = nil
         title = kind.client?.name ?? String(localized: "Terminal")
         onTitleChange?(title)
         revision &+= 1
@@ -132,10 +149,11 @@ final class TerminalTabSession {
         core.close()
     }
 
-    // The connection closed: the client loses its server, so it ends with it.
-    func endForDisconnect() {
+    // The connection or its relay closed: the client loses its server, so it ends with it, before a reconnect of its
+    // own could dial a port the relay no longer holds.
+    func end(because cause: EndCause) {
         guard isRunning else { return }
-        endedByDisconnect = true
+        endCause = cause
         core.close()
     }
 

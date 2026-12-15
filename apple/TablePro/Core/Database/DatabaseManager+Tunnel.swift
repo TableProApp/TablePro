@@ -93,6 +93,19 @@ extension DatabaseManager {
         }
     }
 
+    // Each manager lists a tunnel only while it runs, so a dead relay has no port here.
+    func listedRelayPort(for connection: DatabaseConnection) async -> Int? {
+        let id = connection.id
+        switch connection.activeTunnelKind {
+        case .ssh: return await SSHTunnelManager.shared.getLocalPort(connectionId: id)
+        case .socksProxy: return await SOCKSProxyManager.shared.getLocalPort(connectionId: id)
+        case .cloudSQLProxy: return await CloudSQLProxyManager.shared.getLocalPort(connectionId: id)
+        case .cloudflare: return await CloudflareTunnelManager.shared.getLocalPort(connectionId: id)
+        case .tunnelCommand: return await TunnelCommandManager.shared.getLocalPort(connectionId: id)
+        case .remoteFile, .remoteDatabaseSession, .none: return nil
+        }
+    }
+
     // The driver only sees a silent local socket, so its error never names the cause. Read before teardown.
     func attributedTunnelFailure(for connection: DatabaseConnection) async -> (any Error)? {
         if let manager = activeTunnelManager(for: connection) as? SSHTunnelManager {
@@ -119,6 +132,7 @@ extension DatabaseManager {
         guard let manager = activeTunnelManager(for: connection) else { return }
         let connectionId = connection.id
         let connectionName = connection.name
+        TerminalSessions.shared.endRelayed(connectionId: connectionId)
         Task {
             do {
                 try await manager.closeTunnel(connectionId: connectionId)
@@ -135,6 +149,7 @@ extension DatabaseManager {
 
     // The driver and the session stay; the session's reconnect loop redials through a rebuilt tunnel.
     func recoverDeadTunnel(connectionId: UUID, kind: String, disconnectedMessage: String) {
+        TerminalSessions.shared.endRelayed(connectionId: connectionId)
         guard let session = activeSessions[connectionId] else { return }
         Self.logger.warning("\(kind, privacy: .public) tunnel died for connection: \(session.connection.name)")
         beginRecovery(for: connectionId, cause: .transportClosed(disconnectedMessage))

@@ -4,7 +4,7 @@ import TableProFFI
 
 // Every terminal tab's program, by the tab that shows it. Closing the tab ends it; the module going off or the app
 // quitting ends them all. A client also ends with its connection, so the registry follows connection status only while
-// a client runs or opens.
+// a client runs or opens, and one that dials a tunnel's relay ends when DatabaseManager closes or rebuilds that relay.
 @MainActor
 final class TerminalSessions {
     static let shared = TerminalSessions()
@@ -140,7 +140,17 @@ final class TerminalSessions {
     func end(connectionId: UUID) {
         withdraw { $0.connectionId == connectionId }
         for session in sessions(forConnection: connectionId) {
-            session.endForDisconnect()
+            session.end(because: .disconnect)
+        }
+    }
+
+    // Before the connection's tunnel or proxy closes or is rebuilt on another port. A client that kept running would
+    // redial the old port, which any program on this Mac may hold next. Every launch on the connection goes too: one
+    // still opening read the old port.
+    func endRelayed(connectionId: UUID) {
+        withdraw { $0.connectionId == connectionId }
+        for session in sessions(forConnection: connectionId) where session.relayed {
+            session.end(because: .relayClosed)
         }
     }
 

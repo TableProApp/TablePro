@@ -38,7 +38,7 @@ struct TerminalCLIRegistryTests {
         #expect(TerminalCLIRegistry.exitedTitle(for: nil) == String(localized: "Shell Exited"))
     }
 
-    @Test("Only a direct route reaches the same server, and each tunnel maps to the core's route")
+    @Test("Each tunnel maps to the core's route, and a remote SQLite session to a remote file no client reaches")
     func routes() {
         #expect(TerminalCLIRegistry.route(for: []) == .direct)
         #expect(TerminalCLIRegistry.route(for: [.ssh]) == .sshTunnel)
@@ -47,6 +47,101 @@ struct TerminalCLIRegistryTests {
         #expect(TerminalCLIRegistry.route(for: [.cloudflare]) == .cloudflare)
         #expect(TerminalCLIRegistry.route(for: [.tunnelCommand]) == .tunnelCommand)
         #expect(TerminalCLIRegistry.route(for: [.remoteFile]) == .remoteFile)
+        #expect(TerminalCLIRegistry.route(for: [.remoteDatabaseSession]) == .remoteFile)
+    }
+
+    @Test("Through a tunnel the client dials its relay and keeps the server's name and port, as the driver does")
+    func relayedTarget() {
+        var connection = TestFixtures.makeConnection(database: "shop", type: .postgresql)
+        connection.host = "db.internal"
+        connection.port = 6432
+        connection.sslConfig = SSLConfiguration(mode: .verifyIdentity)
+        var tunnelled = session(connection)
+        tunnelled.effectiveConnection = DatabaseManager.shared.tunneledConnection(from: connection, localPort: 61_000)
+
+        let target = TerminalCLIRegistry.target(for: tunnelled, engine: .postgres)
+
+        #expect(target.host == "db.internal")
+        #expect(target.port == 6432)
+        #expect(target.relayPort == 61_000)
+        #expect(target.tls.mode == .verifyFull)
+        #expect(throws: Never.self) { try terminalCliCheck(target: target, flavour: .unidentified) }
+
+        var unnamed = connection
+        unnamed.host = ""
+        tunnelled.effectiveConnection = DatabaseManager.shared.tunneledConnection(from: unnamed, localPort: 61_000)
+        #expect(TerminalCLIRegistry.target(for: tunnelled, engine: .postgres).host == "127.0.0.1")
+    }
+
+    @Test("A saved field naming a tunnel's server makes no relay: only the connect's own tunnel does")
+    func savedRelayFieldsAreIgnored() {
+        var connection = TestFixtures.makeConnection(database: "shop", type: .postgresql)
+        connection.host = "127.0.0.1"
+        connection.additionalFields[DatabaseConnection.preTunnelHostKey] = "db.internal"
+        connection.additionalFields[DatabaseConnection.preTunnelPortKey] = "5432"
+
+        let target = TerminalCLIRegistry.target(for: session(connection), engine: .postgres)
+
+        #expect(target.relayPort == nil)
+        #expect(target.host == "127.0.0.1")
+    }
+
+    @Test("A launch's relay holds while the session is live on the same port, and a direct launch has none to lose")
+    func relayHolds() {
+        let connection = TestFixtures.makeConnection(database: "shop", type: .postgresql)
+        var tunnelled = session(connection)
+        tunnelled.effectiveConnection = DatabaseManager.shared.tunneledConnection(from: connection, localPort: 61_000)
+        #expect(TerminalCLIRegistry.relayPort(of: tunnelled) == 61_000)
+        #expect(TerminalCLIRegistry.relayHolds(61_000, in: tunnelled))
+
+        var rebuilt = tunnelled
+        rebuilt.effectiveConnection = DatabaseManager.shared.tunneledConnection(from: connection, localPort: 61_001)
+        var recovering = tunnelled
+        recovering.recovery = ConnectionRecoveryProgress(attempt: 1, cause: "SSH tunnel disconnected.")
+        var unsure = tunnelled
+        unsure.liveness = .recovering
+        var gone = tunnelled
+        gone.effectiveConnection = nil
+        for moved in [rebuilt, recovering, unsure, gone] {
+            #expect(!TerminalCLIRegistry.relayHolds(61_000, in: moved))
+        }
+        #expect(TerminalCLIRegistry.relayHolds(nil, in: unsure))
+        #expect(TerminalCLIRegistry.relayPort(of: session(connection)) == nil)
+    }
+
+    @Test("A launch is admitted on the driver and relay it began on, and never while a disconnect tears them down")
+    func launchAdmission() {
+        let manager = DatabaseManager()
+        let connection = TestFixtures.makeConnection(database: "shop", type: .postgresql)
+        var tunnelled = session(connection)
+        tunnelled.effectiveConnection = DatabaseManager.shared.tunneledConnection(from: connection, localPort: 61_000)
+        manager.injectSession(tunnelled, for: connection.id)
+        defer { manager.removeSession(for: connection.id) }
+        let generation = tunnelled.driverGeneration
+
+        #expect(manager.admitsTerminalLaunch(connectionId: connection.id, generation: generation, relayPort: 61_000))
+        #expect(!manager.admitsTerminalLaunch(connectionId: connection.id, generation: UUID(), relayPort: 61_000))
+        #expect(!manager.admitsTerminalLaunch(connectionId: connection.id, generation: generation, relayPort: 61_001))
+        #expect(!manager.admitsTerminalLaunch(connectionId: UUID(), generation: generation, relayPort: nil))
+
+        manager.disconnectsInFlight.insert(connection.id)
+        #expect(!manager.admitsTerminalLaunch(connectionId: connection.id, generation: generation, relayPort: 61_000))
+        #expect(!manager.admitsTerminalLaunch(connectionId: connection.id, generation: generation, relayPort: nil))
+    }
+
+    @Test("A relayed MySQL-family client keeps Verify CA and loses Verify Identity, which checks a name it cannot")
+    func relayedMySQLModes() {
+        var connection = TestFixtures.makeConnection(database: "shop", type: .mysql)
+        connection.host = "db.internal"
+        var tunnelled = session(connection)
+        for (mode, allowed) in [(SSLMode.verifyCa, true), (.verifyIdentity, false)] {
+            connection.sslConfig = SSLConfiguration(mode: mode, caCertificatePath: "/tmp/ca.pem")
+            tunnelled.effectiveConnection = DatabaseManager.shared.tunneledConnection(from: connection, localPort: 61_000)
+            let target = TerminalCLIRegistry.target(for: tunnelled, engine: .mySql)
+            for flavour in [TerminalCliFlavour.mySql, .mariaDb] {
+                #expect(((try? terminalCliCheck(target: target, flavour: flavour)) != nil) == allowed, "\(mode) \(flavour)")
+            }
+        }
     }
 
     private func session(_ connection: DatabaseConnection, browsing database: String? = nil) -> ConnectionSession {

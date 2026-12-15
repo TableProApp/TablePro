@@ -7,12 +7,8 @@ use super::{CliClient, CliEnvValue, CliEnvVar, CliPlan, CliRefusal, CliTarget, I
 
 pub(super) fn plan(inputs: &Inputs<'_>) -> Result<CliPlan, CliRefusal> {
     let target = inputs.target;
-    let mut args: Vec<OsString> = vec![
-        "-h".into(),
-        target.host.as_str().into(),
-        "-p".into(),
-        target.port.to_string().into(),
-    ];
+    let (host, port) = target.dialled();
+    let mut args: Vec<OsString> = vec!["-h".into(), host.into(), "-p".into(), port.to_string().into()];
     // The driver trims the name before it decides whether one is named, whichever way the target came.
     let user = target.user.trim();
     if !user.is_empty() {
@@ -93,13 +89,10 @@ fn tls_args(inputs: &Inputs<'_>) -> Result<Vec<OsString>, CliRefusal> {
         args.push("--key".into());
         args.push(key.into());
     }
-    // A proxy in front of several servers picks one by the name, which released redis-cli sends only when told.
-    let host = &inputs.target.host;
-    let name = inputs
-        .target
-        .server_name_override()
-        .or((!is_ip_address(host)).then_some(host.as_str()));
-    if let Some(name) = name {
+    // A proxy in front of several servers picks one by the name, which released redis-cli sends only when told, and
+    // which through a relay is the server's, not the address it dials. A name is never an address.
+    let name = inputs.target.checked_name();
+    if !is_ip_address(name) {
         args.push("--sni".into());
         args.push(name.into());
     }
