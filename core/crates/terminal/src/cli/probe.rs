@@ -11,25 +11,36 @@ use super::CliFlavour;
 const VERSION_TIMEOUT: Duration = Duration::from_secs(3);
 const OUTPUT_CAP: u64 = 64 * 1024;
 const POLL: Duration = Duration::from_millis(20);
+const ODBC_WITH_STRICT: u32 = 18;
 
 // The binary's name says nothing: Homebrew's mariadb formula installs MariaDB's client as `mysql`. The family's token in
-// `--version` comes from the build, so it survives a rename.
+// its version text comes from the build, so it survives a rename.
 pub fn detect_flavour(program: &Program) -> CliFlavour {
     let name = program.path().file_stem().and_then(OsStr::to_str).unwrap_or_default();
-    classify_flavour(name, version_output(program, VERSION_TIMEOUT).as_deref())
+    classify_flavour(
+        name,
+        version_output(program, version_argument(name), VERSION_TIMEOUT).as_deref(),
+    )
+}
+
+// The argument that prints a client's version and exits 0. The ODBC sqlcmd refuses `--version`, and both builds name
+// their version in `-?`.
+pub fn version_argument(name: &str) -> &'static str {
+    match is_sqlcmd(name) {
+        true => "-?",
+        false => "--version",
+    }
+}
+
+fn is_sqlcmd(name: &str) -> bool {
+    name.eq_ignore_ascii_case("sqlcmd")
 }
 
 // MariaDB prints `mariadb from 12.3.3-MariaDB, client 15.2 for ...`, MySQL `mysql  Ver 8.4.11 for macos26.6 on arm64`.
-// The sqlcmd built on Go prints `Version: v1.11.0`; the ODBC one refuses `--version` and exits 1.
 pub fn classify_flavour(name: &str, version_output: Option<&str>) -> CliFlavour {
     let output = version_output.map(str::trim).filter(|output| !output.is_empty());
-    if name.eq_ignore_ascii_case("sqlcmd") {
-        return match output {
-            Some(output) if output.lines().any(|line| line.trim_start().starts_with("Version: v")) => {
-                CliFlavour::GoSqlcmd
-            }
-            _ => CliFlavour::Unidentified,
-        };
+    if is_sqlcmd(name) {
+        return output.map_or(CliFlavour::Unidentified, sqlcmd_flavour);
     }
     match output {
         Some(output) if output.to_ascii_lowercase().contains("mariadb") => CliFlavour::MariaDb,
@@ -42,16 +53,38 @@ pub fn classify_flavour(name: &str, version_output: Option<&str>) -> CliFlavour 
     }
 }
 
-fn version_output(program: &Program, timeout: Duration) -> Option<String> {
+// The Go build prints `Version: v1.11.0`, the ODBC one `Version 18.7.0001.1 Linux`. Before 18 the ODBC one took no letter
+// after `-N` and ignores one, so `-Ns` asks it for ordinary TLS (sqlcmd 17.12).
+fn sqlcmd_flavour(output: &str) -> CliFlavour {
+    let versions = output
+        .lines()
+        .filter_map(|line| line.trim_start().strip_prefix("Version"));
+    for version in versions {
+        if version.trim_start().starts_with(": v") {
+            return CliFlavour::GoSqlcmd;
+        }
+        let major = version
+            .trim_start()
+            .split('.')
+            .next()
+            .and_then(|major| major.parse::<u32>().ok());
+        if major.is_some_and(|major| major >= ODBC_WITH_STRICT) {
+            return CliFlavour::OdbcSqlcmd;
+        }
+    }
+    CliFlavour::Unidentified
+}
+
+fn version_output(program: &Program, argument: &str, timeout: Duration) -> Option<String> {
     let spawned = tablepro_process::command(program, Inherit::Minimal(&[]))
-        .arg("--version")
+        .arg(argument)
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn();
     let mut child = match spawned {
         Ok(child) => child,
         Err(error) => {
-            tracing::debug!(%error, program = %program.path().display(), "could not run --version");
+            tracing::debug!(%error, program = %program.path().display(), "could not ask the client its version");
             return None;
         }
     };
@@ -69,13 +102,13 @@ fn version_output(program: &Program, timeout: Duration) -> Option<String> {
             Ok(Some(status)) => break status,
             Ok(None) if Instant::now() < deadline => std::thread::sleep(POLL),
             Ok(None) => {
-                tracing::debug!(program = %program.path().display(), "--version did not answer in time");
+                tracing::debug!(program = %program.path().display(), "the client did not name its version in time");
                 let _ = child.kill();
                 let _ = child.wait();
                 return None;
             }
             Err(error) => {
-                tracing::debug!(%error, program = %program.path().display(), "could not wait for --version");
+                tracing::debug!(%error, program = %program.path().display(), "could not wait for the client's version");
                 return None;
             }
         }
@@ -159,12 +192,24 @@ mod unix_tests {
     }
 
     #[test]
+    fn sqlcmd_is_asked_the_way_both_builds_answer() {
+        let dir = tempfile::tempdir().unwrap();
+        let program = script(
+            dir.path(),
+            "sqlcmd",
+            "[ \"$1\" = '-?' ] || exit 1; echo 'Microsoft (R) SQL Server Command Line Tool'; echo 'Version 18.7.0001.1 Linux'",
+        );
+
+        assert_eq!(detect_flavour(&program), CliFlavour::OdbcSqlcmd);
+    }
+
+    #[test]
     fn a_probe_that_does_not_answer_is_stopped_at_the_deadline() {
         let dir = tempfile::tempdir().unwrap();
         let program = script(dir.path(), "mysql", "exec sleep 30");
         let started = Instant::now();
 
-        assert_eq!(version_output(&program, Duration::from_millis(200)), None);
+        assert_eq!(version_output(&program, "--version", Duration::from_millis(200)), None);
         assert!(started.elapsed() < Duration::from_secs(5));
     }
 }

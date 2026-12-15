@@ -135,7 +135,7 @@ struct TerminalCLILauncher {
         let client = TerminalCLIRegistry.client(named: (path as NSString).lastPathComponent) ?? candidates[0]
         if entry.family == .mySQL || entry.engine == .sqlServer {
             // A `mysql` that is MariaDB's client, or the other way round, or a `sqlcmd` on ODBC rather than Go, is
-            // checked as what its --version says.
+            // checked as what it prints for its version.
             let detected = await dependencies.detectFlavour(path)
             guard stillWanted() else { throw TerminalLaunchFailure.cancelled }
             if detected != client.flavour {

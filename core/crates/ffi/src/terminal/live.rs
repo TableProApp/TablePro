@@ -1425,6 +1425,7 @@ impl From<TerminalCliFlavour> for CliFlavour {
             TerminalCliFlavour::MySql => Self::MySql,
             TerminalCliFlavour::MariaDb => Self::MariaDb,
             TerminalCliFlavour::GoSqlcmd => Self::GoSqlcmd,
+            TerminalCliFlavour::OdbcSqlcmd => Self::OdbcSqlcmd,
             TerminalCliFlavour::Unidentified => Self::Unidentified,
         }
     }
@@ -1436,6 +1437,7 @@ impl From<CliFlavour> for TerminalCliFlavour {
             CliFlavour::MySql => Self::MySql,
             CliFlavour::MariaDb => Self::MariaDb,
             CliFlavour::GoSqlcmd => Self::GoSqlcmd,
+            CliFlavour::OdbcSqlcmd => Self::OdbcSqlcmd,
             CliFlavour::Unidentified => Self::Unidentified,
         }
     }

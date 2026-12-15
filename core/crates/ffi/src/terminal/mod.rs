@@ -219,8 +219,10 @@ pub enum TerminalCliGate {
 pub enum TerminalCliFlavour {
     MySql,
     MariaDb,
-    // The sqlcmd whose `--version` prints its own version.
+    // The sqlcmd built on Go.
     GoSqlcmd,
+    // The ODBC sqlcmd from version 18 on.
+    OdbcSqlcmd,
     Unidentified,
 }
 
@@ -250,7 +252,7 @@ pub enum TerminalCliClient {
     Mongosh,
     ClickHouseClient,
     Sqlcmd,
-    // A sqlcmd whose `--version` did not name its own version.
+    // An ODBC sqlcmd before 18, or one that named no version.
     SqlcmdUnidentified,
     Sqlplus,
 }
@@ -448,7 +450,7 @@ pub fn terminal_cli_check(target: TerminalCliTarget, flavour: TerminalCliFlavour
     engine::cli_check(target, flavour)
 }
 
-// Runs the tool's `--version`, up to 3 s.
+// Asks the tool its version, up to 3 s.
 #[uniffi::export]
 pub async fn terminal_cli_flavour(tool_path: String) -> Result<TerminalCliFlavour, CoreError> {
     engine::cli_flavour(tool_path).await

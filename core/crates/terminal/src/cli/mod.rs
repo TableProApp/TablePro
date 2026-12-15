@@ -26,7 +26,7 @@ mod sqlserver;
 
 pub use clients::{flavour_named, offered_clients, refused_by_every_client};
 pub use prepare::{CliLaunch, CliOpen, CliPrepareError, CliSource, prepare, target_from_request};
-pub use probe::{classify_flavour, detect_flavour};
+pub use probe::{classify_flavour, detect_flavour, version_argument};
 
 // Where the app's own relays listen on this machine.
 const RELAY_ADDRESS: &str = "127.0.0.1";
@@ -169,13 +169,16 @@ impl From<&TlsConfig> for CliTls {
 }
 
 // MySQL's and MariaDB's clients take different TLS options and either can sit at `mysql`. Two sqlcmd builds check
-// another server name differently and both sit at `sqlcmd`. Every other engine has one client.
+// another server name differently, and one took strict TLS only from its version 18, and all sit at `sqlcmd`. Every
+// other engine has one client.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum CliFlavour {
     MySql,
     MariaDb,
-    // The sqlcmd whose `--version` prints its own version, which checks exactly the name -F gives.
+    // The sqlcmd built on Go, which checks exactly the name -F gives.
     GoSqlcmd,
+    // The ODBC sqlcmd from version 18 on, the first with strict TLS.
+    OdbcSqlcmd,
     Unidentified,
 }
 
@@ -260,7 +263,7 @@ pub enum CliClient {
     Mongosh,
     ClickHouseClient,
     Sqlcmd,
-    // A sqlcmd whose `--version` did not name its own version.
+    // An ODBC sqlcmd before 18, or one that named no version.
     SqlcmdUnidentified,
     Sqlplus,
 }

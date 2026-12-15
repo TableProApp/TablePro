@@ -13,7 +13,7 @@ pub use cli::{
     CliClient, CliEngine, CliEnvValue, CliEnvVar, CliField, CliFlavour, CliGate, CliHost, CliLaunch, CliMongo, CliOpen,
     CliOracle, CliOracleEncryption, CliOracleRole, CliPlan, CliPrepareError, CliRefusal, CliRoute, CliSource,
     CliTarget, CliTls, CliTool, CredentialFile, check_cli, classify_flavour, cli_gate, cli_route, detect_flavour,
-    flavour_named, offered_clients, plan_cli, prepare, refused_by_every_client, target_from_request,
+    flavour_named, offered_clients, plan_cli, prepare, refused_by_every_client, target_from_request, version_argument,
 };
 pub use credentials::{CredentialError, CredentialRoot, SessionDir, sweep_stale};
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]

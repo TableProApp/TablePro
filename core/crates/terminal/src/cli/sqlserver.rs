@@ -1,4 +1,4 @@
-// Measured with sqlcmd 1.11 built on Go and the ODBC sqlcmd 18.7. Both read SQLCMDPASSWORD, and the ODBC one
+// Measured with sqlcmd 1.11 built on Go and the ODBC sqlcmd 17.12 and 18.7. All read SQLCMDPASSWORD, and the ODBC one
 // OSQLPASSWORD too. The Go one sends the password of the current context in ~/.sqlcmd/sqlconfig in place of
 // SQLCMDPASSWORD, to whichever server it dials, so the plan points its home at a folder with no such file. `-F` names
 // exactly the certificate's name to the Go one; the ODBC one takes the host it dials as well.
@@ -99,21 +99,22 @@ fn other_name(target: &CliTarget) -> bool {
 
 fn client(flavour: CliFlavour) -> CliClient {
     match flavour {
-        CliFlavour::GoSqlcmd => CliClient::Sqlcmd,
-        CliFlavour::MySql | CliFlavour::MariaDb | CliFlavour::Unidentified => CliClient::SqlcmdUnidentified,
+        CliFlavour::GoSqlcmd | CliFlavour::OdbcSqlcmd => CliClient::Sqlcmd,
+        _ => CliClient::SqlcmdUnidentified,
     }
 }
 
 // Disable encrypts the login where the server can, without a check, and the rest only where the server insists, as the
 // macOS app's FreeTDS does; never less than the core's driver, which encrypts nothing. Without `-C` both builds check
-// the certificate for the login, which a mode that checks nothing would then fail on.
+// the certificate for the login, which a mode that checks nothing would then fail on. The ODBC one before 18 reads `-No`
+// and `-Nm` as `-N`, which encrypts everything, and `-Ns` too, which would weaken Strict to ordinary TLS.
 fn mode_flags(mode: TlsMode, flavour: CliFlavour) -> Result<Vec<OsString>, CliRefusal> {
     match mode {
         TlsMode::Disable => Ok(vec!["-No".into(), "-C".into()]),
         TlsMode::Require => Ok(vec!["-Nm".into(), "-C".into()]),
         TlsMode::VerifyFull => Ok(vec!["-Nm".into()]),
-        TlsMode::Strict => Ok(vec!["-Ns".into()]),
-        TlsMode::Prefer | TlsMode::VerifyCa => Err(CliRefusal::TlsModeUnsupported {
+        TlsMode::Strict if client(flavour) == CliClient::Sqlcmd => Ok(vec!["-Ns".into()]),
+        TlsMode::Prefer | TlsMode::VerifyCa | TlsMode::Strict => Err(CliRefusal::TlsModeUnsupported {
             client: client(flavour),
             mode,
         }),

@@ -475,13 +475,24 @@ fn sqlcmd_keeps_each_tls_mode_it_has_and_refuses_the_rest() {
         (TlsMode::VerifyFull, &["-Nm"][..]),
         (TlsMode::Strict, &["-Ns"][..]),
     ] {
-        for flavour in [CliFlavour::GoSqlcmd, CliFlavour::Unidentified] {
+        let takes = [CliFlavour::GoSqlcmd, CliFlavour::OdbcSqlcmd, CliFlavour::Unidentified];
+        for flavour in takes.into_iter().filter(|flavour| {
+            // A build that may ignore the letter after -N would turn Strict into ordinary TLS.
+            mode != TlsMode::Strict || *flavour != CliFlavour::Unidentified
+        }) {
             let plan = plan_with(&sqlserver(mode), None, flavour, Some(&roots));
             assert_eq!(args(&plan)[6..], *flags, "{mode:?} {flavour:?}");
             let expected = mode.verifies_certificate().then(|| roots.display().to_string());
             assert_eq!(env(&plan, "SSL_CERT_FILE"), expected, "{mode:?}");
         }
     }
+    assert_eq!(
+        check_cli(&sqlserver(TlsMode::Strict), CliFlavour::Unidentified),
+        Err(CliRefusal::TlsModeUnsupported {
+            client: CliClient::SqlcmdUnidentified,
+            mode: TlsMode::Strict
+        })
+    );
     for mode in [TlsMode::Prefer, TlsMode::VerifyCa] {
         assert_eq!(
             check_cli(&sqlserver(mode), CliFlavour::GoSqlcmd),
@@ -498,9 +509,7 @@ fn only_the_sqlcmd_that_checks_exactly_one_name_takes_another() {
     let roots = absolute("roots.pem");
     let named = with_tls(CliEngine::SqlServer, TlsMode::VerifyFull, Some("sql.internal"));
     let tunnelled = relayed(CliEngine::SqlServer, TlsMode::Strict);
-    let refused = Err(CliRefusal::ServerNameUnsupported {
-        client: CliClient::SqlcmdUnidentified,
-    });
+    let refused = |client| Err(CliRefusal::ServerNameUnsupported { client });
 
     let go_named = plan_with(&named, None, CliFlavour::GoSqlcmd, Some(&roots));
     let go_tunnelled = plan_with(&tunnelled, None, CliFlavour::GoSqlcmd, Some(&roots));
@@ -508,8 +517,13 @@ fn only_the_sqlcmd_that_checks_exactly_one_name_takes_another() {
     assert_eq!(args(&go_named)[6..], ["-Nm", "-F", "sql.internal"]);
     assert_eq!(args(&go_tunnelled)[1], "tcp:127.0.0.1,61000");
     assert_eq!(args(&go_tunnelled)[6..], ["-Ns", "-F", "db.example.com"]);
-    assert_eq!(check_cli(&named, CliFlavour::Unidentified), refused);
-    assert_eq!(check_cli(&tunnelled, CliFlavour::Unidentified), refused);
+    let older = CliClient::SqlcmdUnidentified;
+    assert_eq!(check_cli(&named, CliFlavour::Unidentified), refused(older));
+    assert_eq!(check_cli(&named, CliFlavour::OdbcSqlcmd), refused(CliClient::Sqlcmd));
+    assert_eq!(
+        check_cli(&tunnelled, CliFlavour::OdbcSqlcmd),
+        refused(CliClient::Sqlcmd)
+    );
     let unchecked = relayed(CliEngine::SqlServer, TlsMode::Require);
     assert_eq!(check_cli(&unchecked, CliFlavour::Unidentified), Ok(()));
     assert!(!args(&plan_with(&unchecked, None, CliFlavour::Unidentified, None)).contains(&"-F".to_owned()));
@@ -709,19 +723,24 @@ fn sqlplus_refuses_a_name_or_password_its_connect_line_cannot_hold() {
 }
 
 #[test]
-fn a_sqlcmd_is_the_go_one_only_when_its_version_says_so() {
+fn a_sqlcmd_is_the_go_or_the_odbc_one_only_when_its_version_says_so() {
     let go = "sqlcmd: Install/Create/Query SQL Server, Azure SQL, and Tools\n\nVersion: v1.11.0\n";
 
     assert_eq!(classify_flavour("sqlcmd", Some(go)), CliFlavour::GoSqlcmd);
     assert_eq!(classify_flavour("SQLCMD", Some(go)), CliFlavour::GoSqlcmd);
     assert_eq!(classify_flavour("sqlcmd", None), CliFlavour::Unidentified);
-    assert_eq!(
-        classify_flavour(
-            "sqlcmd",
-            Some("Microsoft (R) SQL Server Command Line Tool\nVersion 18.7.0001.1 Linux")
-        ),
-        CliFlavour::Unidentified
-    );
+    let odbc = |version: &str| format!("Microsoft (R) SQL Server Command Line Tool\n{version}\nCopyright (C) 2017\n");
+    for (version, flavour) in [
+        ("Version 18.7.0001.1 Linux", CliFlavour::OdbcSqlcmd),
+        ("Version 21.0.1 NT", CliFlavour::OdbcSqlcmd),
+        ("Version 17.12.0001.1 Linux", CliFlavour::Unidentified),
+        ("Version 15.0.2000.5 NT", CliFlavour::Unidentified),
+        ("Version next", CliFlavour::Unidentified),
+    ] {
+        assert_eq!(classify_flavour("sqlcmd", Some(&odbc(version))), flavour, "{version}");
+    }
+    assert_eq!(version_argument("SQLCMD"), "-?");
+    assert_eq!(version_argument("mysql"), "--version");
     assert_eq!(classify_flavour("mysql", Some(go)), CliFlavour::MySql);
 }
 

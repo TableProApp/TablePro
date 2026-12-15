@@ -152,10 +152,9 @@ fn refusal_text(refusal: &CliRefusal, client: &str) -> String {
             "The database file {path} is missing.",
             &[("path", &path.display().to_string())],
         ),
-        CliRefusal::MissingFile { path } => crate::i18n::gettext_f(
-            "The file {path} is missing.",
-            &[("path", &path.display().to_string())],
-        ),
+        CliRefusal::MissingFile { path } => {
+            crate::i18n::gettext_f("The file {path} is missing.", &[("path", &path.display().to_string())])
+        }
         CliRefusal::ControlCharacter { .. } | CliRefusal::MissingField { .. } | CliRefusal::NotAbsolute { .. } => {
             crate::i18n::gettext_f(
                 "{client} cannot take the connection's settings as they are.",
@@ -525,7 +524,11 @@ mod tests {
     fn the_new_clients_refusals_name_the_client_and_a_missing_file_says_what_it_is() {
         let client = tablepro_terminal::CliClient::Sqlcmd;
         for (refusal, client_name, words) in [
-            (CliRefusal::NoNativePort { port: 9123 }, "clickhouse-client", "8123, 8443 or 443"),
+            (
+                CliRefusal::NoNativePort { port: 9123 },
+                "clickhouse-client",
+                "8123, 8443 or 443",
+            ),
             (
                 CliRefusal::ClientIdentityUnsupported { client },
                 "sqlcmd",

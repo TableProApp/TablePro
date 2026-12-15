@@ -77,7 +77,7 @@ public enum TerminalClientName
     ClickHouseClient,
     Sqlcmd,
 
-    // A sqlcmd whose --version did not name its own version.
+    // An ODBC sqlcmd before 18, or one that named no version.
     SqlcmdUnidentified,
     Sqlplus,
 }
