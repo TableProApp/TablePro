@@ -320,8 +320,9 @@ public sealed class ProcessesTab : IWorkspaceTab
                 return;
             }
 
-            _ending = action == ProcessAction.Terminate && outcome is ProcessOutcome.Done ? process : null;
-            if (_ending is null)
+            _ending = null;
+            var ending = action == ProcessAction.Terminate && outcome is ProcessOutcome.Done ? process : null;
+            if (ending is null)
             {
                 _view.ShowOutcome(action, process, outcome);
             }
@@ -332,7 +333,7 @@ public sealed class ProcessesTab : IWorkspaceTab
 
             if (outcome is not ProcessOutcome.Failed)
             {
-                await ReadAfterAsync(stop.Token).ConfigureAwait(true);
+                await ReadAfterAsync(ending, stop.Token).ConfigureAwait(true);
             }
         }
         catch (TableProException exception)
@@ -380,7 +381,7 @@ public sealed class ProcessesTab : IWorkspaceTab
     }
 
     // A read already under way began before the action, so its list says nothing about it.
-    private async Task ReadAfterAsync(CancellationToken cancellationToken)
+    private async Task ReadAfterAsync(ServerProcessInfo? ending, CancellationToken cancellationToken)
     {
         while (_reading is { } earlier)
         {
@@ -391,6 +392,7 @@ public sealed class ProcessesTab : IWorkspaceTab
             }
         }
 
+        _ending = ending;
         Take(await _server.ListAsync(cancellationToken).ConfigureAwait(true), automatic: true);
         for (var read = 1; read < EndingReads && _ending is not null; read++)
         {

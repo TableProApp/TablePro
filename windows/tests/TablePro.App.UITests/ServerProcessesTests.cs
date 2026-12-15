@@ -28,8 +28,16 @@ public sealed partial class ShellTests
         app.WaitForClose("New connection");
         app.FindByName("ssh_proof", app.Find("ObjectTree"));
 
+        // A second session, so the list is not empty once the first is ended.
+        app.TypeInto("Query 1", "SELECT 1");
+        app.Chord(() => app.TryFind("ResultsGrid") is not null, VirtualKeyShort.CONTROL, VirtualKeyShort.ENTER);
+        app.Chord(
+            () => app.Find("Tabs").FindFirstDescendant(condition => condition.ByName("Query 2")) is not null,
+            VirtualKeyShort.CONTROL,
+            VirtualKeyShort.KEY_T);
+
         // A SELECT runs through a cursor, so the server would list its FETCH.
-        app.TypeInto("Query 1", "DO $$ BEGIN PERFORM pg_sleep(120); END $$");
+        app.TypeInto("Query 2", "DO $$ BEGIN PERFORM pg_sleep(120); END $$");
         app.Chord(() => app.Find("StopButton").IsEnabled, VirtualKeyShort.CONTROL, VirtualKeyShort.ENTER);
 
         app.Click(app.Find("DatabaseMenu"), () => app.TryFindMenuItem("Server processes") is not null);
@@ -58,7 +66,10 @@ public sealed partial class ShellTests
         app.Find("ProcessesCancelButton").AsButton().Invoke();
         app.FindByNamePrefix("Cancelled the query of session", app.Find("ProcessesNotice"));
         Assert.True(Retry.WhileFalse(
-            () => app.TryFind("ProcessesCancelButton") is { IsEnabled: false }, AppSession.Wait, throwOnTimeout: false).Success);
+            () => app.TryFind("ProcessesCancelButton") is { IsEnabled: false }
+                && app.TryFind("ProcessesTerminateButton") is { IsEnabled: true },
+            AppSession.Wait,
+            throwOnTimeout: false).Success);
         app.Screenshot("392-query-cancelled");
 
         app.Find("ProcessesTerminateButton").AsButton().Invoke();

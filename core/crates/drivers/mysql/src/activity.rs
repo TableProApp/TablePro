@@ -14,18 +14,29 @@ use crate::flavour::MySqlFlavour;
 const NO_SUCH_QUERY: u16 = 1957;
 
 impl ActivityDialect for MySqlDialect {
-    // A login without PROCESS reads its own account's sessions alone. HOST carries the client's port, which tells a
-    // session from one that took its id after a restart. MariaDB numbers every statement. MySQL says only for how many
-    // whole seconds one has run, so its key is the second it began: a read that crosses a second's edge can date it a
-    // second off, and a cancel then answers that the session changed. A thread with no statement, as the event
-    // scheduler's, has no key and so nothing to cancel.
+    // A login without PROCESS reads its own account's sessions alone. The ids start over with the server, and every
+    // client on its own socket has the host `localhost`, so a session's key ends with the server's name and the second
+    // it started: one statement reads both clocks, so each read gives the same second. A replication thread has no host,
+    // so it has no key and takes no action. MariaDB numbers every statement. MySQL says only for how many whole seconds
+    // one has run, so its key is the second it began: a read that crosses a second's edge can date it a second off, and
+    // a cancel then answers that the session changed. A thread with no statement, as the event scheduler's, has no key
+    // and so nothing to cancel.
     fn processes_sql(&self) -> String {
         let statement_key = match self.flavour() {
             MySqlFlavour::MariaDb => "QUERY_ID",
             MySqlFlavour::MySql => "UNIX_TIMESTAMP() - TIME",
         };
+        let status = if self.mysql_at_least((5, 7, 6)) {
+            "performance_schema.global_status"
+        } else {
+            "information_schema.GLOBAL_STATUS"
+        };
         format!(
-            "SELECT ID AS process_id, HOST AS session_key, IF(INFO IS NULL, NULL, CAST({statement_key} AS CHAR)) AS statement_key, USER AS user_name, DB AS database_name, HOST AS client, \
+            "SELECT ID AS process_id, \
+             CONCAT(NULLIF(HOST, ''), ' ', @@hostname, ' ', UNIX_TIMESTAMP() - \
+             (SELECT VARIABLE_VALUE FROM {status} WHERE VARIABLE_NAME = 'Uptime')) AS session_key, \
+             IF(INFO IS NULL, NULL, CAST({statement_key} AS CHAR)) AS statement_key, \
+             USER AS user_name, DB AS database_name, HOST AS client, \
              COMMAND AS command, STATE AS state, TIME AS seconds, LEFT(INFO, {QUERY_TEXT_LIMIT}) AS query_text \
              FROM information_schema.PROCESSLIST \
              WHERE ID <> CONNECTION_ID() \
@@ -88,6 +99,18 @@ mod tests {
         dialect_of(flavour)
             .process_action_sql(action, &process)
             .expect("a statement")
+    }
+
+    #[test]
+    fn the_uptime_is_read_where_the_release_keeps_it() {
+        let sql = |flavour, (major, minor, patch)| {
+            MySqlDialect::new(flavour, &ServerInfo::new("", "", major, minor, patch)).processes_sql()
+        };
+        for version in [(5, 7, 6), (8, 4, 0)] {
+            assert!(sql(MySqlFlavour::MySql, version).contains("performance_schema.global_status"));
+        }
+        assert!(sql(MySqlFlavour::MySql, (5, 6, 51)).contains("information_schema.GLOBAL_STATUS"));
+        assert!(sql(MySqlFlavour::MariaDb, (11, 4, 0)).contains("information_schema.GLOBAL_STATUS"));
     }
 
     #[test]
