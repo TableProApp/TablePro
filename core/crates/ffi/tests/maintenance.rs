@@ -12,8 +12,7 @@ use secrecy::SecretString;
 use tablepro_ffi::{
     Core, DatabaseSession, FileOpenRequest, HostConfig, HostSecretError, HostSecrets, MaintenanceOperationTag,
     MaintenanceOutcome, MaintenancePlan, MaintenanceScopeTag, MaintenanceTargetArg, ObjectKindTag, ProfileKindTag,
-    RunListener, RunOutcome, RunSettings, SafeModeTag, SaveGate, SecretDeletionTag, SecretItemTag, SecretKindTag,
-    TableProException,
+    RunListener, RunOutcome, RunSettings, SaveGate, SecretDeletionTag, SecretItemTag, SecretKindTag,
 };
 
 struct NoSecrets;
@@ -101,28 +100,42 @@ fn no_options() -> HashMap<String, String> {
     HashMap::new()
 }
 
+fn operation_of(
+    offered: &[tablepro_ffi::MaintenanceOpInfo],
+    wanted: MaintenanceOperationTag,
+) -> &tablepro_ffi::MaintenanceOpInfo {
+    offered
+        .iter()
+        .find(|info| info.operation == wanted)
+        .unwrap_or_else(|| panic!("{wanted:?} is not offered"))
+}
+
 #[tokio::test]
 async fn maintenance_lists_what_the_engine_offers() {
     let dir = tempfile::tempdir().unwrap();
     let (_core, session) = open(dir.path(), "app.sqlite", false).await;
     let offered = session.maintenance_operations();
-    let operation = |offered: &[tablepro_ffi::MaintenanceOpInfo], wanted: MaintenanceOperationTag| {
-        offered
-            .iter()
-            .find(|info| info.operation == wanted)
-            .unwrap_or_else(|| panic!("{wanted:?} is not offered"))
-    };
     assert_eq!(offered.len(), 4, "{offered:?}");
-    assert_eq!(operation(&offered, MaintenanceOperationTag::Vacuum).scope, MaintenanceScopeTag::Database);
-    assert!(operation(&offered, MaintenanceOperationTag::Vacuum).applies_to.is_empty());
     assert_eq!(
-        operation(&offered, MaintenanceOperationTag::IntegrityCheck).scope,
+        operation_of(&offered, MaintenanceOperationTag::Vacuum).scope,
         MaintenanceScopeTag::Database
     );
-    let analyze = operation(&offered, MaintenanceOperationTag::Analyze);
+    assert!(
+        operation_of(&offered, MaintenanceOperationTag::Vacuum)
+            .applies_to
+            .is_empty()
+    );
+    assert_eq!(
+        operation_of(&offered, MaintenanceOperationTag::IntegrityCheck).scope,
+        MaintenanceScopeTag::Database
+    );
+    let analyze = operation_of(&offered, MaintenanceOperationTag::Analyze);
     assert_eq!(analyze.scope, MaintenanceScopeTag::ObjectOrDatabase);
     assert_eq!(analyze.applies_to, vec![ObjectKindTag::Table]);
-    assert_eq!(operation(&offered, MaintenanceOperationTag::Reindex).applies_to, vec![ObjectKindTag::Table]);
+    assert_eq!(
+        operation_of(&offered, MaintenanceOperationTag::Reindex).applies_to,
+        vec![ObjectKindTag::Table]
+    );
 }
 
 #[tokio::test]
@@ -137,20 +150,17 @@ async fn the_statements_shown_are_what_runs() {
 
     let vacuum = session
         .plan_maintenance(MaintenanceOperationTag::Vacuum, no_options(), target(None))
-        .await
         .unwrap();
     assert_eq!(vacuum.statements(), vec!["VACUUM".to_owned()]);
     assert_eq!(vacuum.gate(), SaveGate::Run);
 
     let reindex = session
         .plan_maintenance(MaintenanceOperationTag::Reindex, no_options(), target(Some("items")))
-        .await
         .unwrap();
     assert_eq!(reindex.statements(), vec!["REINDEX \"items\"".to_owned()]);
 
     let check = session
         .plan_maintenance(MaintenanceOperationTag::IntegrityCheck, no_options(), target(None))
-        .await
         .unwrap();
     assert_eq!(check.statements(), vec!["PRAGMA integrity_check".to_owned()]);
 }
@@ -167,7 +177,6 @@ async fn a_vacuum_runs_and_reports_what_a_clean_check_answers_as_no_news() {
 
     let vacuum = session
         .plan_maintenance(MaintenanceOperationTag::Vacuum, no_options(), target(None))
-        .await
         .unwrap();
     assert!(matches!(
         vacuum.run(true, None).await.unwrap(),
@@ -177,7 +186,6 @@ async fn a_vacuum_runs_and_reports_what_a_clean_check_answers_as_no_news() {
     // The integrity check answers one row of `ok`, which is not news.
     let check = session
         .plan_maintenance(MaintenanceOperationTag::IntegrityCheck, no_options(), target(None))
-        .await
         .unwrap();
     assert!(matches!(
         check.run(true, None).await.unwrap(),
@@ -186,7 +194,13 @@ async fn a_vacuum_runs_and_reports_what_a_clean_check_answers_as_no_news() {
 
     // The rows survived the vacuum.
     let editor = session.open_editor(None, None).await.unwrap();
-    let ran = editor.run("SELECT count(*) FROM items".to_owned(), RunSettings::default(), Box::new(Quiet));
+    let ran = editor.run(
+        "SELECT count(*) FROM items".to_owned(),
+        RunSettings::default(),
+        Box::new(Quiet),
+    );
+    let outcome = ran.outcome().await.unwrap();
+    assert!(matches!(outcome, RunOutcome::Completed { .. }), "{outcome:?}");
     let set = ran.result_set(0).unwrap();
     assert_eq!(set.cell_text(0, 0).unwrap().as_deref(), Some("2"));
     editor.close().await.unwrap();
@@ -198,7 +212,6 @@ async fn a_vacuum_runs_only_once() {
     let (_core, session) = open(dir.path(), "app.sqlite", false).await;
     let vacuum = session
         .plan_maintenance(MaintenanceOperationTag::Vacuum, no_options(), target(None))
-        .await
         .unwrap();
     vacuum.run(true, None).await.unwrap();
     let again = vacuum.run(true, None).await;
@@ -220,7 +233,6 @@ async fn a_file_opened_read_only_refuses_the_run() {
     let session = core.open_file(request, None).await.unwrap();
     let vacuum = session
         .plan_maintenance(MaintenanceOperationTag::Vacuum, no_options(), target(None))
-        .await
         .unwrap();
     assert_eq!(vacuum.gate(), SaveGate::Refuse);
     let error = vacuum.run(true, None).await.unwrap_err();
@@ -233,11 +245,9 @@ async fn an_option_the_operation_does_not_take_is_refused_before_anything_is_sho
     let (_core, session) = open(dir.path(), "app.sqlite", false).await;
     let mut options = no_options();
     options.insert("mode".to_owned(), "QUICK".to_owned());
-    let error = session
-        .plan_maintenance(MaintenanceOperationTag::Vacuum, options, target(None))
-        .await
-        .unwrap_err();
-    assert!(matches!(&error, TableProException { .. }), "{error:?}");
+    let Err(error) = session.plan_maintenance(MaintenanceOperationTag::Vacuum, options, target(None)) else {
+        panic!("the vacuum planned with an option it does not take")
+    };
     assert_eq!(error.code(), "catalog.invalid_option", "{error:?}");
 }
 
@@ -245,10 +255,10 @@ async fn an_option_the_operation_does_not_take_is_refused_before_anything_is_sho
 async fn an_operation_the_engine_does_not_offer_is_refused() {
     let dir = tempfile::tempdir().unwrap();
     let (_core, session) = open(dir.path(), "app.sqlite", false).await;
-    let error = session
-        .plan_maintenance(MaintenanceOperationTag::Optimize, no_options(), target(Some("items")))
-        .await
-        .unwrap_err();
+    let Err(error) = session.plan_maintenance(MaintenanceOperationTag::Optimize, no_options(), target(Some("items")))
+    else {
+        panic!("optimize planned where the engine offers none")
+    };
     assert_eq!(error.code(), "catalog.unsupported", "{error:?}");
 }
 

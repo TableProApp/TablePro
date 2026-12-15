@@ -5,8 +5,8 @@ use tablepro_core::ddl::{
     ColumnCapabilities, ColumnCompression, ColumnDefinition, ColumnStorage, DatabaseDraft, DatabaseFields,
     DatabaseNoun, DdlCapabilities, DdlDialect, DdlOperation, DdlPlan, DraftColumn, DropDatabaseOptions,
     GeneratedStorage, IdentityStyle, MaintenanceInfo, MaintenanceOptions, MaintenanceTarget, NameLimit, Permission,
-    RefusalReason, ResolvedType, TableChanges, TableDefinition, TableDraft, catalog_name, check_database_draft,
-    named, refuse_drop_options,
+    RefusalReason, ResolvedType, TableChanges, TableDefinition, TableDraft, catalog_name, check_database_draft, named,
+    refuse_drop_options,
 };
 use tablepro_core::dialect::SqlDialect;
 use tablepro_core::meta::TableRef;

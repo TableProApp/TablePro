@@ -139,26 +139,31 @@ mod tests {
     #[test]
     fn every_statement_names_one_qualified_table() {
         let d = dialect(MySqlFlavour::MySql);
-        assert_eq!(sql(&d, DdlOperation::Optimize, &MaintenanceOptions::new(), &table()), [
-            "OPTIMIZE TABLE `shop`.`orders`"
-        ]);
-        assert_eq!(sql(&d, DdlOperation::Analyze, &MaintenanceOptions::new(), &table()), [
-            "ANALYZE TABLE `shop`.`orders`"
-        ]);
-        assert_eq!(sql(&d, DdlOperation::Repair, &MaintenanceOptions::new(), &table()), [
-            "REPAIR TABLE `shop`.`orders`"
-        ]);
+        assert_eq!(
+            sql(&d, DdlOperation::Optimize, &MaintenanceOptions::new(), &table()),
+            ["OPTIMIZE TABLE `shop`.`orders`"]
+        );
+        assert_eq!(
+            sql(&d, DdlOperation::Analyze, &MaintenanceOptions::new(), &table()),
+            ["ANALYZE TABLE `shop`.`orders`"]
+        );
+        assert_eq!(
+            sql(&d, DdlOperation::Repair, &MaintenanceOptions::new(), &table()),
+            ["REPAIR TABLE `shop`.`orders`"]
+        );
     }
 
     #[test]
     fn check_takes_the_mode_the_options_name() {
         let d = dialect(MySqlFlavour::MySql);
-        assert_eq!(sql(&d, DdlOperation::Check, &MaintenanceOptions::new(), &table()), [
-            "CHECK TABLE `shop`.`orders` MEDIUM"
-        ]);
-        assert_eq!(sql(&d, DdlOperation::Check, &options(&[("mode", "QUICK")]), &table()), [
-            "CHECK TABLE `shop`.`orders` QUICK"
-        ]);
+        assert_eq!(
+            sql(&d, DdlOperation::Check, &MaintenanceOptions::new(), &table()),
+            ["CHECK TABLE `shop`.`orders` MEDIUM"]
+        );
+        assert_eq!(
+            sql(&d, DdlOperation::Check, &options(&[("mode", "QUICK")]), &table()),
+            ["CHECK TABLE `shop`.`orders` QUICK"]
+        );
     }
 
     #[test]
@@ -173,9 +178,10 @@ mod tests {
     #[test]
     fn maria_takes_the_same_statements() {
         let d = dialect(MySqlFlavour::MariaDb);
-        assert_eq!(sql(&d, DdlOperation::Optimize, &MaintenanceOptions::new(), &table()), [
-            "OPTIMIZE TABLE `shop`.`orders`"
-        ]);
+        assert_eq!(
+            sql(&d, DdlOperation::Optimize, &MaintenanceOptions::new(), &table()),
+            ["OPTIMIZE TABLE `shop`.`orders`"]
+        );
     }
 
     #[test]
@@ -202,9 +208,8 @@ mod tests {
     #[test]
     fn the_plan_is_ordinary_schema_sql() {
         let d = dialect(MySqlFlavour::MySql);
-        let plan =
-            plan_maintenance(&d, DdlOperation::Optimize, &MaintenanceOptions::new(), &table())
-                .expect("the operation plans");
+        let plan = plan_maintenance(&d, DdlOperation::Optimize, &MaintenanceOptions::new(), &table())
+            .expect("the operation plans");
         assert_eq!(plan.kind, WriteKind::SchemaChanges);
     }
 }

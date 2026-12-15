@@ -73,12 +73,10 @@ public sealed partial class WorkspaceView
 
         var wholeDatabase = info.Scope == MaintenanceScope.Database;
         var subject = wholeDatabase ? CurrentDatabase ?? session.Database ?? entry.Name : entry.Name;
-        var target = new MaintenanceTargetArg
-        {
-            Database = CurrentDatabase,
-            Schema = wholeDatabase ? null : entry.Schema,
-            Table = wholeDatabase ? null : entry.Name,
-        };
+        var target = new MaintenanceTargetArg(
+            CurrentDatabase,
+            wholeDatabase ? null : entry.Schema,
+            wholeDatabase ? null : entry.Name);
         using var plan = await MaintenanceDialogs.AskAsync(this, session, subject, info.Operation, info, target)
             .ConfigureAwait(true);
         if (plan is null || !Holds(session))

@@ -60,7 +60,11 @@ pub(crate) fn operations(version: u32) -> Vec<MaintenanceInfo> {
             operation: DdlOperation::Vacuum,
             scope: MaintenanceScope::ObjectOrDatabase,
             applies_to: TABLE_LIKE,
-            options: vec![toggle_option("full"), toggle_option("analyze"), toggle_option("verbose")],
+            options: vec![
+                toggle_option("full"),
+                toggle_option("analyze"),
+                toggle_option("verbose"),
+            ],
         },
         MaintenanceInfo {
             operation: DdlOperation::Analyze,
@@ -142,11 +146,7 @@ fn vacuum(
     })
 }
 
-fn analyze(
-    dialect: &PgDialect,
-    target: &MaintenanceTarget,
-    table: Option<&TableRef>,
-) -> Result<String, BuildDdlError> {
+fn analyze(dialect: &PgDialect, target: &MaintenanceTarget, table: Option<&TableRef>) -> Result<String, BuildDdlError> {
     let spelled = spelled_object(dialect, target, table, DdlOperation::Analyze)?;
     Ok(format!("ANALYZE{spelled}"))
 }
@@ -175,11 +175,11 @@ fn reindex(
     match version {
         _ if version >= RELEASE_16 => Ok("REINDEX DATABASE CONCURRENTLY".to_owned()),
         _ => {
-            let database = target.database.as_deref().ok_or(BuildDdlError::Unsupported(
-                DdlOperation::Reindex,
-            ))?;
-            let name = dialect
-                .quote_identifier(catalog_name(CatalogOption::Name, database)?);
+            let database = target
+                .database
+                .as_deref()
+                .ok_or(BuildDdlError::Unsupported(DdlOperation::Reindex))?;
+            let name = dialect.quote_identifier(catalog_name(CatalogOption::Name, database)?);
             let concurrently = match version >= RELEASE_12 {
                 true => " CONCURRENTLY",
                 false => "",
@@ -206,9 +206,7 @@ fn cluster(
 mod tests {
     use std::collections::HashMap;
 
-    use tablepro_core::ddl::{
-        MaintenanceOptions, MaintenanceTarget, plan_maintenance,
-    };
+    use tablepro_core::ddl::{MaintenanceOptions, MaintenanceTarget, plan_maintenance};
     use tablepro_core::{ServerInfo, WriteKind};
 
     use crate::dialect::PgDialect;
@@ -278,7 +276,10 @@ mod tests {
             schema: None,
             table: None,
         };
-        assert_eq!(sql(&d, DdlOperation::Vacuum, &MaintenanceOptions::new(), &whole), ["VACUUM"]);
+        assert_eq!(
+            sql(&d, DdlOperation::Vacuum, &MaintenanceOptions::new(), &whole),
+            ["VACUUM"]
+        );
     }
 
     #[test]
@@ -303,7 +304,10 @@ mod tests {
             ["ANALYZE \"public\".\"orders\""]
         );
         let whole = MaintenanceTarget::default();
-        assert_eq!(sql(&d, DdlOperation::Analyze, &MaintenanceOptions::new(), &whole), ["ANALYZE"]);
+        assert_eq!(
+            sql(&d, DdlOperation::Analyze, &MaintenanceOptions::new(), &whole),
+            ["ANALYZE"]
+        );
     }
 
     #[test]
@@ -328,14 +332,20 @@ mod tests {
         };
         let empty = MaintenanceOptions::new();
         let sixteen = dialect("16.2", 16, 2, 0);
-        assert_eq!(sql(&sixteen, DdlOperation::Reindex, &empty, &whole), ["REINDEX DATABASE CONCURRENTLY"]);
+        assert_eq!(
+            sql(&sixteen, DdlOperation::Reindex, &empty, &whole),
+            ["REINDEX DATABASE CONCURRENTLY"]
+        );
         let twelve = dialect("12.9", 12, 0, 9);
         assert_eq!(
             sql(&twelve, DdlOperation::Reindex, &empty, &whole),
             ["REINDEX DATABASE CONCURRENTLY \"app\""]
         );
         let eleven = dialect("11.22", 11, 0, 22);
-        assert_eq!(sql(&eleven, DdlOperation::Reindex, &empty, &whole), ["REINDEX DATABASE \"app\""]);
+        assert_eq!(
+            sql(&eleven, DdlOperation::Reindex, &empty, &whole),
+            ["REINDEX DATABASE \"app\""]
+        );
     }
 
     #[test]
@@ -354,9 +364,10 @@ mod tests {
     #[test]
     fn cluster_names_one_table_and_nothing_else() {
         let d = dialect("18.0", 18, 0, 0);
-        assert_eq!(sql(&d, DdlOperation::Cluster, &MaintenanceOptions::new(), &table()), [
-            "CLUSTER \"public\".\"orders\""
-        ]);
+        assert_eq!(
+            sql(&d, DdlOperation::Cluster, &MaintenanceOptions::new(), &table()),
+            ["CLUSTER \"public\".\"orders\""]
+        );
         let whole = MaintenanceTarget::default();
         assert!(matches!(
             plan_maintenance(&d, DdlOperation::Cluster, &MaintenanceOptions::new(), &whole),

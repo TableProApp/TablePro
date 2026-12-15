@@ -99,8 +99,8 @@ pub(crate) fn plan(
 mod tests {
     use std::collections::HashMap;
 
-    use tablepro_core::ddl::{MaintenanceOptions, MaintenanceTarget, plan_maintenance};
     use tablepro_core::WriteKind;
+    use tablepro_core::ddl::{MaintenanceOptions, MaintenanceTarget, plan_maintenance};
 
     use crate::catalog::SqliteVersion;
     use crate::dialect::SqliteDialect;
@@ -143,38 +143,65 @@ mod tests {
     #[test]
     fn vacuum_never_names_an_object() {
         let d = dialect();
-        assert_eq!(sql(&d, DdlOperation::Vacuum, &MaintenanceOptions::new(), &table(None)), ["VACUUM"]);
-        assert_eq!(sql(&d, DdlOperation::Vacuum, &MaintenanceOptions::new(), &table(Some("main"))), [
-            "VACUUM"
-        ]);
+        assert_eq!(
+            sql(&d, DdlOperation::Vacuum, &MaintenanceOptions::new(), &table(None)),
+            ["VACUUM"]
+        );
+        assert_eq!(
+            sql(
+                &d,
+                DdlOperation::Vacuum,
+                &MaintenanceOptions::new(),
+                &table(Some("main"))
+            ),
+            ["VACUUM"]
+        );
     }
 
     #[test]
     fn analyze_names_the_table_and_the_whole_file() {
         let d = dialect();
         assert_eq!(
-            sql(&d, DdlOperation::Analyze, &MaintenanceOptions::new(), &table(Some("main"))),
+            sql(
+                &d,
+                DdlOperation::Analyze,
+                &MaintenanceOptions::new(),
+                &table(Some("main"))
+            ),
             ["ANALYZE \"main\".\"orders\""]
         );
-        assert_eq!(sql(&d, DdlOperation::Analyze, &MaintenanceOptions::new(), &table(None)), [
-            "ANALYZE \"orders\""
-        ]);
+        assert_eq!(
+            sql(&d, DdlOperation::Analyze, &MaintenanceOptions::new(), &table(None)),
+            ["ANALYZE \"orders\""]
+        );
         let whole = MaintenanceTarget::default();
-        assert_eq!(sql(&d, DdlOperation::Analyze, &MaintenanceOptions::new(), &whole), ["ANALYZE"]);
+        assert_eq!(
+            sql(&d, DdlOperation::Analyze, &MaintenanceOptions::new(), &whole),
+            ["ANALYZE"]
+        );
     }
 
     #[test]
     fn reindex_on_a_schema_alone_is_refused() {
         let d = dialect();
         assert_eq!(
-            sql(&d, DdlOperation::Reindex, &MaintenanceOptions::new(), &table(Some("main"))),
+            sql(
+                &d,
+                DdlOperation::Reindex,
+                &MaintenanceOptions::new(),
+                &table(Some("main"))
+            ),
             ["REINDEX \"main\".\"orders\""]
         );
-        assert_eq!(sql(&d, DdlOperation::Reindex, &MaintenanceOptions::new(), &table(None)), [
-            "REINDEX \"orders\""
-        ]);
+        assert_eq!(
+            sql(&d, DdlOperation::Reindex, &MaintenanceOptions::new(), &table(None)),
+            ["REINDEX \"orders\""]
+        );
         let whole = MaintenanceTarget::default();
-        assert_eq!(sql(&d, DdlOperation::Reindex, &MaintenanceOptions::new(), &whole), ["REINDEX"]);
+        assert_eq!(
+            sql(&d, DdlOperation::Reindex, &MaintenanceOptions::new(), &whole),
+            ["REINDEX"]
+        );
         let schema = MaintenanceTarget {
             database: None,
             schema: Some("auth".to_owned()),
@@ -190,17 +217,19 @@ mod tests {
     fn the_integrity_check_names_the_attached_file_it_checks() {
         let d = dialect();
         let whole = MaintenanceTarget::default();
-        assert_eq!(sql(&d, DdlOperation::IntegrityCheck, &MaintenanceOptions::new(), &whole), [
-            "PRAGMA integrity_check"
-        ]);
+        assert_eq!(
+            sql(&d, DdlOperation::IntegrityCheck, &MaintenanceOptions::new(), &whole),
+            ["PRAGMA integrity_check"]
+        );
         let attached = MaintenanceTarget {
             database: None,
             schema: Some("auth".to_owned()),
             table: None,
         };
-        assert_eq!(sql(&d, DdlOperation::IntegrityCheck, &MaintenanceOptions::new(), &attached), [
-            "PRAGMA \"auth\".integrity_check"
-        ]);
+        assert_eq!(
+            sql(&d, DdlOperation::IntegrityCheck, &MaintenanceOptions::new(), &attached),
+            ["PRAGMA \"auth\".integrity_check"]
+        );
     }
 
     #[test]

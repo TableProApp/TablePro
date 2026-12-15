@@ -17,8 +17,8 @@ use tablepro_core::ddl::ddl_sql::{column_list, default_sql, index_keys_sql, pare
 use tablepro_core::ddl::{
     BuildDdlError, CatalogCapabilities, ColumnCapabilities, ColumnDefinition, DdlCapabilities, DdlDialect,
     DdlOperation, DdlPlan, DdlPrecondition, DraftColumn, DropTableOptions, GeneratedStorage, MaintenanceInfo,
-    MaintenanceOptions, MaintenanceTarget, Permission, RefusalReason, SchemaObjectKind, TableChanges,
-    TableDefinition, TableDraft, TruncateTableOptions, refuse_options,
+    MaintenanceOptions, MaintenanceTarget, Permission, RefusalReason, SchemaObjectKind, TableChanges, TableDefinition,
+    TableDraft, TruncateTableOptions, refuse_options,
 };
 use tablepro_core::dialect::SqlDialect;
 use tablepro_core::meta::{IndexInfo, TableRef};

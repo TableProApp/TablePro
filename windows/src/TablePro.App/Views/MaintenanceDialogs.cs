@@ -38,7 +38,17 @@ internal static class MaintenanceDialogs
                     box.Items.Add(choice);
                 }
 
-                box.SelectedIndex = Math.Max(0, option.Choices.IndexOf(option.Default));
+                var chosen = 0;
+                for (var index = 0; index < option.Choices.Count; index++)
+                {
+                    if (option.Choices[index] == option.Default)
+                    {
+                        chosen = index;
+                        break;
+                    }
+                }
+
+                box.SelectedIndex = chosen;
                 AutomationProperties.SetAutomationId(box, "MaintenanceCheckMode");
                 content.Children.Add(box);
                 readers[option.Key] = () => box.SelectedItem as string ?? option.Default;

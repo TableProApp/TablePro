@@ -15,14 +15,14 @@ use tablepro_core::ddl::{
     self as core_ddl, BuildDdlError, DdlOperation, MaintenanceInfo, MaintenanceKind, MaintenanceOptions,
     MaintenanceScope, MaintenanceTarget,
 };
-use tablepro_core::dialect::SqlDialect;
-use tablepro_core::result_event::{ResultEvent, RunEnd};
-use tablepro_core::result_sink::{ResultSink, SinkFlow};
 use tablepro_core::sql_syntax::StatementAccess;
 use tablepro_core::value::Value;
-use tablepro_core::{EditorSession, RowLimit, RunOptions, SafeModeLevel, UserSql};
-use tablepro_session::runtime::Tasks;
+use tablepro_core::{
+    EditorSession, ResultEvent, ResultSink, RowLimit, RunEnd, RunOptions, SafeModeLevel, SinkFlow, UserSql,
+};
 use tablepro_session::Session;
+use tablepro_session::runtime::Tasks;
+use tokio_util::sync::CancellationToken;
 
 use crate::cancel_token::{CancelToken, token};
 use crate::catalog::ObjectKindTag;
@@ -123,7 +123,9 @@ pub enum MaintenanceOutcome {
 fn build_error(error: BuildDdlError) -> CoreError {
     let code = match &error {
         BuildDdlError::Unsupported(_) => "catalog.unsupported",
-        BuildDdlError::InvalidMaintenanceOption { .. } | BuildDdlError::InvalidOption { .. } => "catalog.invalid_option",
+        BuildDdlError::InvalidMaintenanceOption { .. } | BuildDdlError::InvalidOption { .. } => {
+            "catalog.invalid_option"
+        }
         _ => "catalog.refused",
     };
     CoreError::failed(code, error.to_string())
@@ -142,21 +144,25 @@ fn info_record(info: MaintenanceInfo) -> Option<MaintenanceOpInfo> {
             MaintenanceScope::ObjectOrDatabase => MaintenanceScopeTag::ObjectOrDatabase,
             MaintenanceScope::Database => MaintenanceScopeTag::Database,
         },
-        applies_to: info.applies_to.iter().map(|kind| match kind {
-            MaintenanceKind::Table => ObjectKindTag::Table,
-            MaintenanceKind::PartitionedTable => ObjectKindTag::PartitionedTable,
-            MaintenanceKind::MaterializedView => ObjectKindTag::MaterializedView,
-            MaintenanceKind::ForeignTable => ObjectKindTag::ForeignTable,
-            MaintenanceKind::View => ObjectKindTag::View,
-        }).collect(),
+        applies_to: info
+            .applies_to
+            .iter()
+            .map(|kind| match kind {
+                MaintenanceKind::Table => ObjectKindTag::Table,
+                MaintenanceKind::PartitionedTable => ObjectKindTag::PartitionedTable,
+                MaintenanceKind::MaterializedView => ObjectKindTag::MaterializedView,
+                MaintenanceKind::ForeignTable => ObjectKindTag::ForeignTable,
+                MaintenanceKind::View => ObjectKindTag::View,
+            })
+            .collect(),
         options: info
             .options
             .into_iter()
             .map(|option| MaintenanceOptionInfo {
                 key: option.key.to_owned(),
-                choices: option
-                    .choices
-                    .map(|choices| choices.iter().map(|choice| (*choice).to_owned()).collect()),
+                choices: option.choices.map_or_else(Vec::new, |choices| {
+                    choices.iter().map(|choice| (*choice).to_owned()).collect()
+                }),
                 default: option.default.to_owned(),
             })
             .collect(),
@@ -179,11 +185,13 @@ impl DatabaseSession {
     // What this engine offers, empty where it offers nothing, so a menu
     // has nothing to show rather than an error to word.
     pub fn maintenance_operations(&self) -> Vec<MaintenanceOpInfo> {
-        self.session()
-            .current_dialect()
-            .and_then(|dialect| dialect.ddl())
-            .map(|ddl| info_records(ddl.maintenance_operations()))
-            .unwrap_or_default()
+        let Some(dialect) = self.session().current_dialect() else {
+            return Vec::new();
+        };
+        let Some(ddl) = dialect.ddl() else {
+            return Vec::new();
+        };
+        info_records(ddl.maintenance_operations())
     }
 
     // The statements the operation runs, at the session's Safe Mode level now. An option the operation does not take,
@@ -213,7 +221,7 @@ impl DatabaseSession {
             operation: core_operation,
             options,
             target: core_target,
-            statements: plan.sql().map(str::to_owned).collect(),
+            statements: plan.sql().into_iter().map(str::to_owned).collect(),
             level,
             started: AtomicBool::new(false),
         }))
@@ -269,8 +277,11 @@ impl MaintenancePlan {
             }
             _ => {}
         }
-        if catalog_gate(self.session.safe_mode(), StatementAccess::Write, self.session.read_only())
-            != planned_gate
+        if catalog_gate(
+            self.session.safe_mode(),
+            StatementAccess::Write,
+            self.session.read_only(),
+        ) != planned_gate
         {
             return Err(safe_mode_changed());
         }
@@ -288,7 +299,7 @@ impl MaintenancePlan {
                 .ddl()
                 .ok_or_else(|| CoreError::failed("catalog.unsupported", "this engine offers no maintenance"))?;
             let replanned = core_ddl::plan_maintenance(ddl, operation, &options, &target).map_err(build_error)?;
-            if replanned.sql().map(str::to_owned).collect::<Vec<_>>() != statements {
+            if replanned.sql().into_iter().map(str::to_owned).collect::<Vec<_>>() != statements {
                 return Err(CoreError::failed(
                     "catalog.not_as_planned",
                     "the connection would run other statements than the ones planned",
@@ -317,7 +328,7 @@ impl MaintenancePlan {
 async fn run_statements(
     editor: &dyn EditorSession,
     statements: &[String],
-    cancel: &Arc<CancelToken>,
+    cancel: &CancellationToken,
     notes: &mut Vec<String>,
 ) -> Result<Option<MaintenanceOutcome>, CoreError> {
     for statement in statements {

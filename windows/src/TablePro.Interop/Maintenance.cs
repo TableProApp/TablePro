@@ -15,10 +15,10 @@ public enum MaintenanceOperation
     IntegrityCheck,
 }
 
-// Where an operation can act: an object, either, or a whole database alone.
+// Where an operation can act: a single object, either, or a whole database alone.
 public enum MaintenanceScope
 {
-    Object,
+    ObjectOnly,
     ObjectOrDatabase,
     Database,
 }
@@ -152,7 +152,7 @@ public sealed partial class DatabaseSession
 
     private static MaintenanceScope Scope(Native.MaintenanceScopeTag scope) => scope switch
     {
-        Native.MaintenanceScopeTag.Object => MaintenanceScope.Object,
+        Native.MaintenanceScopeTag.Object => MaintenanceScope.ObjectOnly,
         Native.MaintenanceScopeTag.ObjectOrDatabase => MaintenanceScope.ObjectOrDatabase,
         _ => MaintenanceScope.Database,
     };
