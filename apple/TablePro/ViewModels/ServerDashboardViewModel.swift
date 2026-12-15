@@ -361,19 +361,26 @@ final class ServerDashboardViewModel: ObservableObject {
     // and not stop it promptly; it takes a connection of its own then. An idle session runs it at once and needs
     // no new connection, which also matters at a reached connection limit, where Terminate is how a slot is
     // freed. A server scope or an embedded engine has only the session connection.
-    private func runSessionAction(_ sql: String) async throws {
+    private func runSessionAction(_ sql: String) async throws -> QueryResult {
         let manager = services.databaseManager
         if let scope = manager.browseScope(for: connectionId), manager.metadataRoute(for: scope).isPooled,
            !sessionIsIdle(manager) {
             let dedicated = try await openDedicatedDriver(scope)
             defer { dedicated.disconnect() }
-            _ = try await dedicated.execute(query: sql)
-            return
+            return try await dedicated.execute(query: sql)
         }
         guard let driver = manager.driver(for: connectionId) else {
             throw DatabaseError.connectionFailed(String(localized: "No active connection"))
         }
-        _ = try await driver.execute(query: sql)
+        return try await driver.execute(query: sql)
+    }
+
+    private func reportSessionGone(_ processId: String) {
+        Self.logger.notice("Session \(processId) had ended before the action reached it")
+        actionError = String(
+            format: String(localized: "Session %@ had already ended, so there was nothing to stop."),
+            processId
+        )
     }
 
     // No turn held and no query in flight, so a statement submitted now reaches the connection before any the UI
@@ -404,11 +411,14 @@ final class ServerDashboardViewModel: ObservableObject {
         pendingKillSession = nil
         showKillConfirmation = false
 
-        guard let sql = provider?.killSessionSQL(processId: processId) else { return }
+        guard let provider, let sql = provider.killSessionSQL(processId: processId) else { return }
 
         do {
-            try await runSessionAction(sql)
-            Self.logger.info("Killed session \(processId)")
+            if provider.reachedSession(try await runSessionAction(sql)) {
+                Self.logger.info("Killed session \(processId)")
+            } else {
+                reportSessionGone(processId)
+            }
             await requestRefresh(forcingTiles: false)
         } catch {
             Self.logger.error("Failed to kill session \(processId): \(error.localizedDescription)")
@@ -439,11 +449,14 @@ final class ServerDashboardViewModel: ObservableObject {
         pendingCancelSession = nil
         showCancelConfirmation = false
 
-        guard let sql = provider?.cancelQuerySQL(processId: processId) else { return }
+        guard let provider, let sql = provider.cancelQuerySQL(processId: processId) else { return }
 
         do {
-            try await runSessionAction(sql)
-            Self.logger.info("Cancelled query for process \(processId)")
+            if provider.reachedSession(try await runSessionAction(sql)) {
+                Self.logger.info("Cancelled query for process \(processId)")
+            } else {
+                reportSessionGone(processId)
+            }
             await requestRefresh(forcingTiles: false)
         } catch {
             Self.logger.error("Failed to cancel query for process \(processId): \(error.localizedDescription)")

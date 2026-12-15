@@ -70,6 +70,13 @@ enum PostgreSQLActivityCatalog: Equatable, Sendable {
         "\(column) OPERATOR(pg_catalog.=) ANY (ARRAY[\(literalList(values))]::pg_catalog.text[])"
     }
 
+    // A role without pg_read_all_stats reads another role's session with a null backend_type. The server's own
+    // processes have no usename and a physical replica no datname, so a session with both is still a client's.
+    private static let isClientBackend = """
+        (backend_type OPERATOR(pg_catalog.=) 'client backend' \
+        OR (backend_type IS NULL AND usename IS NOT NULL AND datname IS NOT NULL))
+        """
+
     private static let duration =
         "EXTRACT(EPOCH FROM (pg_catalog.now() OPERATOR(pg_catalog.-) query_start))::pg_catalog.int4 AS duration_secs"
 
@@ -82,7 +89,7 @@ enum PostgreSQLActivityCatalog: Equatable, Sendable {
                        pg_catalog.left(query, 1000) AS query
                 FROM pg_catalog.pg_stat_activity
                 WHERE pid OPERATOR(pg_catalog.<>) pg_catalog.pg_backend_pid()
-                  AND backend_type OPERATOR(pg_catalog.=) 'client backend'
+                  AND \(Self.isClientBackend)
                 ORDER BY query_start NULLS LAST
                 """
         case .withoutBackendType:
@@ -151,7 +158,7 @@ enum PostgreSQLActivityCatalog: Equatable, Sendable {
                        pg_catalog.left(query, 1000) AS query,
                        \(flags)
                 FROM pg_catalog.pg_stat_activity
-                WHERE backend_type OPERATOR(pg_catalog.=) 'client backend' OR state OPERATOR(pg_catalog.=) 'active'
+                WHERE \(Self.isClientBackend) OR state OPERATOR(pg_catalog.=) 'active'
                 ORDER BY query_start NULLS LAST
                 """
         case .withoutBackendType:
@@ -183,7 +190,7 @@ enum PostgreSQLActivityCatalog: Equatable, Sendable {
     private var clientFlag: String {
         switch self {
         case .current:
-            return "CASE WHEN backend_type OPERATOR(pg_catalog.=) 'client backend' THEN 1 ELSE 0 END"
+            return "CASE WHEN \(Self.isClientBackend) THEN 1 ELSE 0 END"
         case .withoutBackendType, .procpid:
             return "1"
         }
@@ -202,7 +209,7 @@ enum PostgreSQLActivityCatalog: Equatable, Sendable {
         switch self {
         case .current:
             return "SELECT pg_catalog.count(*) FROM pg_catalog.pg_stat_activity "
-                + "WHERE backend_type OPERATOR(pg_catalog.=) 'client backend'"
+                + "WHERE \(Self.isClientBackend)"
         case .withoutBackendType, .procpid:
             return "SELECT pg_catalog.count(*) FROM pg_catalog.pg_stat_activity"
         }
