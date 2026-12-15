@@ -161,6 +161,31 @@ async fn a_statement_is_cancelled_then_its_idle_session_ended() {
 
 #[tokio::test]
 #[ignore = "requires docker"]
+async fn a_thread_with_no_statement_takes_no_cancel() {
+    for flavour in FLAVOURS {
+        let fixture = start(flavour).await;
+        let connection = connect_root(&fixture).await;
+        let dialect = dialect(flavour, &*connection);
+        let admin = session(&*connection).await;
+        run_ok(&*admin, "SET GLOBAL event_scheduler = ON").await;
+
+        for attempt in 0.. {
+            let seen = listed(&dialect, &*connection).await;
+            if let Some(scheduler) = seen
+                .iter()
+                .find(|process| process.user.as_deref() == Some("event_scheduler"))
+            {
+                assert!(!scheduler.takes(ProcessAction::Cancel), "{flavour:?}: {scheduler:?}");
+                break;
+            }
+            assert!(attempt < 200, "{flavour:?}: no event scheduler in {seen:?}");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires docker"]
 async fn an_account_without_the_privilege_reads_its_own_sessions() {
     for flavour in FLAVOURS {
         let fixture = start(flavour).await;

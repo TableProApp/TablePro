@@ -148,7 +148,7 @@ public sealed class ProcessesTabTests
         await _tab.ActAsync(ProcessAction.Terminate, _tab.Selected!);
 
         Assert.Equal<string>(
-            ["ask Terminate 7 END 7", "list 30 7 8", "list 30 8", "outcome Terminate 7 Done"],
+            ["ask Terminate 7 END 7", "ending 7", "list 30 7 8", "list 30 8", "outcome Terminate 7 Done"],
             _view.Shown.Skip(2));
         Assert.True(Assert.Single(_server.Plans).Confirmed);
         Assert.Null(_tab.Selected);
@@ -163,9 +163,15 @@ public sealed class ProcessesTabTests
         await _tab.ActAsync(ProcessAction.Terminate, _tab.Selected!);
 
         Assert.Equal(5, _server.Reads);
-        Assert.Equal("ending 7", _view.Shown[^1]);
+        Assert.Contains("ending 7", _view.Shown);
         Assert.DoesNotContain("outcome Terminate 7 Done", _view.Shown);
         Assert.False(_tab.IsRunning);
+
+        _server.Lists.Enqueue([Backup, Idle]);
+        await _tab.TickAsync();
+        Assert.Equal("outcome Terminate 7 Done", _view.Shown[^1]);
+        await _tab.TickAsync();
+        Assert.Single(_view.Shown, "outcome Terminate 7 Done");
     }
 
     [Fact]
@@ -358,6 +364,7 @@ public sealed class ProcessesTabTests
         ProcessActivity activity = ProcessActivity.Running) =>
         new(
             id,
+            0,
             key,
             "statement of " + key,
             user,

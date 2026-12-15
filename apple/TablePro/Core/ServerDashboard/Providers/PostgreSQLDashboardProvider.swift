@@ -28,6 +28,7 @@ struct PostgreSQLDashboardProvider: ServerDashboardQueryProvider {
         return result.rows.map { row in
             let pid = value(row, at: col["pid"])
             let secs = Int(value(row, at: col["duration_secs"])) ?? 0
+            let isHidden = value(row, at: col["is_hidden"]) == "1"
             return DashboardSession(
                 id: pid,
                 user: value(row, at: col["usename"]),
@@ -36,6 +37,8 @@ struct PostgreSQLDashboardProvider: ServerDashboardQueryProvider {
                 durationSeconds: secs,
                 duration: formatDuration(seconds: secs),
                 query: value(row, at: col["query"]),
+                canKill: !isHidden,
+                canCancel: !isHidden,
                 activity: Self.activity(ofState: value(row, at: col["state"]))
             )
         }
@@ -326,6 +329,8 @@ struct PostgreSQLActivity {
                     durationSeconds: seconds,
                     duration: duration,
                     query: text(row, "query"),
+                    canKill: !flag(row, "is_hidden"),
+                    canCancel: !flag(row, "is_hidden"),
                     activity: PostgreSQLDashboardProvider.activity(ofState: text(row, "state"))
                 ))
             }

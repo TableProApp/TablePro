@@ -71,7 +71,7 @@ public readonly record struct ProcessOrder(ProcessColumn Column, bool Ascending)
 // The server's sessions, read again on a timer, with the action on the one picked (docs/decisions/0051).
 public sealed class ProcessesTab : IWorkspaceTab
 {
-    // A server ends a session a moment after it answers, so the list is read a few times until it is gone.
+    // A server ends a session a moment after it answers, so the list is read a few times until it is gone, then on the timer.
     private const int EndingReads = 4;
 
     private readonly ITabSession _session;
@@ -83,6 +83,7 @@ public sealed class ProcessesTab : IWorkspaceTab
     private CancellationTokenSource? _stop;
     private Task<bool>? _reading;
     private bool _acting;
+    private ServerProcessInfo? _ending;
     private Task? _closing;
 
     public ProcessesTab(
@@ -296,6 +297,13 @@ public sealed class ProcessesTab : IWorkspaceTab
         var row = Selected is { } selected ? IndexOf(Rows, selected) : -1;
         Selected = row < 0 ? null : Rows[row];
         _view.ShowList(automatic);
+        // Said to be over only once a list comes back without it: a long transaction takes time to roll back.
+        if (_ending is { } ending && IndexOf(Rows, ending) < 0)
+        {
+            _ending = null;
+            _view.ShowOutcome(ProcessAction.Terminate, ending, new ProcessOutcome.Done());
+        }
+
         CommandsChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -312,16 +320,19 @@ public sealed class ProcessesTab : IWorkspaceTab
                 return;
             }
 
-            if (action == ProcessAction.Terminate && outcome is ProcessOutcome.Done)
+            _ending = action == ProcessAction.Terminate && outcome is ProcessOutcome.Done ? process : null;
+            if (_ending is null)
             {
-                await ShowEndAsync(process, stop.Token).ConfigureAwait(true);
-                return;
+                _view.ShowOutcome(action, process, outcome);
+            }
+            else
+            {
+                _view.ShowEnding(process);
             }
 
-            _view.ShowOutcome(action, process, outcome);
             if (outcome is not ProcessOutcome.Failed)
             {
-                await ReadAfterAsync(action, process, stop.Token).ConfigureAwait(true);
+                await ReadAfterAsync(stop.Token).ConfigureAwait(true);
             }
         }
         catch (TableProException exception)
@@ -368,29 +379,8 @@ public sealed class ProcessesTab : IWorkspaceTab
         }
     }
 
-    // Said to be over only once a list comes back without it: a long transaction takes time to roll back.
-    private async Task ShowEndAsync(ServerProcessInfo process, CancellationToken cancellationToken)
-    {
-        var ended = false;
-        try
-        {
-            ended = await ReadAfterAsync(ProcessAction.Terminate, process, cancellationToken).ConfigureAwait(true);
-        }
-        finally
-        {
-            if (!_work.IsClosed && ended)
-            {
-                _view.ShowOutcome(ProcessAction.Terminate, process, new ProcessOutcome.Done());
-            }
-            else if (!_work.IsClosed)
-            {
-                _view.ShowEnding(process);
-            }
-        }
-    }
-
-    // Whether the last list is without the session; a read already under way began before the action and cannot say.
-    private async Task<bool> ReadAfterAsync(ProcessAction action, ServerProcessInfo process, CancellationToken cancellationToken)
+    // A read already under way began before the action, so its list says nothing about it.
+    private async Task ReadAfterAsync(CancellationToken cancellationToken)
     {
         while (_reading is { } earlier)
         {
@@ -401,16 +391,11 @@ public sealed class ProcessesTab : IWorkspaceTab
             }
         }
 
-        for (var read = 1; ; read++)
+        Take(await _server.ListAsync(cancellationToken).ConfigureAwait(true), automatic: true);
+        for (var read = 1; read < EndingReads && _ending is not null; read++)
         {
-            Take(await _server.ListAsync(cancellationToken).ConfigureAwait(true), automatic: true);
-            var gone = IndexOf(Rows, process) < 0;
-            if (action != ProcessAction.Terminate || read == EndingReads || gone)
-            {
-                return gone;
-            }
-
             await Task.Delay(_endingPause, cancellationToken).ConfigureAwait(true);
+            Take(await _server.ListAsync(cancellationToken).ConfigureAwait(true), automatic: true);
         }
     }
 

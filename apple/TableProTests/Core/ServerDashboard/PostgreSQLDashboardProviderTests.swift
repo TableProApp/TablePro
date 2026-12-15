@@ -253,6 +253,24 @@ struct PostgreSQLDashboardProviderTests {
         #expect(session.query == "SELECT pg_sleep(12)")
     }
 
+    @Test("A session whose backend type the server hides is listed and takes no action", arguments: ["0", "1"])
+    func hiddenSessionTakesNoAction(hidden: String) async throws {
+        let provider = PostgreSQLDashboardProvider(activityCatalog: .current)
+        let listed = result(
+            columns: ["pid", "usename", "datname", "state", "duration_secs", "query", "is_client", "is_hidden"],
+            rows: [["101", "app", "app", nil, nil, "<insufficient privilege>", "1", hidden]]
+        )
+        let single = try #require(try await provider.fetchSessions { _ in listed }.first)
+        let combined = try #require(PostgreSQLActivity(listed).sessions.first)
+        for session in [single, combined] {
+            #expect(provider.canKill(session) == (hidden == "0"))
+            #expect(provider.canCancel(session) == (hidden == "0"))
+        }
+        for query in [PostgreSQLActivityCatalog.current.sessionsQuery, PostgreSQLActivityCatalog.current.activityQuery] {
+            #expect(query.contains("CASE WHEN backend_type IS NULL THEN 1 ELSE 0 END AS is_hidden"))
+        }
+    }
+
     // MARK: - Snapshot
 
     private static let activityColumns = [
