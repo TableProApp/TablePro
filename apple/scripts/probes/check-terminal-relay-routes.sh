@@ -10,7 +10,7 @@
 # - the relay accepts a client it started itself and one it did not, and a TCP socket names no peer process;
 # - psql with host=db.relay.test and hostaddr=127.0.0.1 verifies the name and finds its pgpass line by that name and
 #   the relay's port; with host=127.0.0.1 it refuses the certificate;
-# - redis-cli with --tls and --sni checks the chain only, so it connects through the relay;
+# - redis-cli with --tls and --sni connects through the relay and checks the chain only, under any SNI name;
 # - MariaDB's client with --ssl-verify-server-cert dialling 127.0.0.1, ::1 or a socket checks the chain and skips the
 #   name, and with no CA forgives an untrusted chain there: it keeps Required and Verify CA and loses Verify Identity.
 #   Dialling `localhost` over TCP it checks the name.
@@ -210,8 +210,19 @@ for _ in $(seq 30); do
     [ "$out" = PONG ] && break
     sleep 0.2
 done
-[ "$out" = PONG ] && pass "redis-cli --tls --sni db.relay.test through the relay checks the chain only" \
+[ "$out" = PONG ] && pass "redis-cli --tls --sni db.relay.test connects through the relay" \
     || miss "redis-cli through the relay" "$out"
+
+redis_cli=("$REDIS_BIN/redis-cli" --tls -h 127.0.0.1 -p "$REDIS_RELAY")
+out="$(limit "${redis_cli[@]}" --cacert ca.pem --sni other.relay.test PING < /dev/null 2>&1)"
+[ "$out" = PONG ] && pass "redis-cli takes db.relay.test's certificate under --sni other.relay.test: no name check" \
+    || miss "redis-cli with another SNI name" "$out"
+
+out="$(limit "${redis_cli[@]}" --cacert other.pem --sni db.relay.test PING < /dev/null 2>&1)"
+status=$?
+[ "$status" -ne 0 ] && [[ "$out" == *"certificate verify failed"* ]] \
+    && pass "redis-cli still checks the chain: $(printf '%s' "$out" | head -1)" \
+    || miss "redis-cli should refuse a chain from another CA" "exit $status: $out"
 
 # MariaDB
 MARIADB_PORT="$(free_port)"

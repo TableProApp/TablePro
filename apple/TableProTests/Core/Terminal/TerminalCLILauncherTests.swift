@@ -500,6 +500,26 @@ struct TerminalCLILauncherTests {
         #expect(direct.log.last == "open")
     }
 
+    @Test("Safe Mode turned stricter while the tunnel manager answers decides again, and its refusal stops the client")
+    func safeModeChangedDuringRelayLookup() async {
+        let calls = Calls()
+        calls.decisions = [nil, .denied(reason: "Read-Only", cause: .readOnly)]
+        var dependencies = dependencies(calls)
+        dependencies.listedRelayPort = { _ in
+            calls.log.append("relay")
+            calls.level = .readOnly
+            return 61_000
+        }
+        let error = await launch(dependencies, tunnelled(.postgresql))
+
+        guard case .denied(_, readOnly: true) = error as? TerminalLaunchFailure else {
+            Issue.record("expected a Read-Only refusal, got \(String(describing: error))")
+            return
+        }
+        #expect(calls.log.filter { $0 == "authorize" }.count == 2)
+        #expect(!calls.log.contains("open"))
+    }
+
     @Test("A relayed MySQL client in Verify Identity is refused, naming the name check, before the Keychain")
     func relayedVerifyIdentityIsRefused() async {
         let calls = Calls()

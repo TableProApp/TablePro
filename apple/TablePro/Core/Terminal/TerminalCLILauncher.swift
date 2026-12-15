@@ -146,8 +146,13 @@ struct TerminalCLILauncher {
         guard stillWanted() else { throw TerminalLaunchFailure.cancelled }
         let anchors = Self.needsSystemRoots(target, environment: environment) ? try await dependencies.trustAnchors() : nil
         do {
+            // A relay that died while the connect still ran leaves the session live, since no recovery starts then.
+            if let relayPort = target.relayPort, await dependencies.listedRelayPort(saved) != Int(relayPort) {
+                throw TerminalLaunchFailure.notConnected
+            }
             guard stillWanted() else { throw TerminalLaunchFailure.cancelled }
-            // A level changed while the Keychain answered decides again, so a switch to Read-Only stops the client.
+            // A level changed while the Keychain or the tunnel answered decides again, so a switch to Read-Only stops
+            // the client.
             approvedLevel = try await reconfirm(approvedLevel, client: client, on: saved, stillWanted: stillWanted)
             let root = try dependencies.credentialRoot()
             let command = TerminalCommand.cli(
@@ -158,10 +163,6 @@ struct TerminalCLILauncher {
                 rootsFile: anchors?.url.path,
                 credentialRoot: root.path
             )
-            // A relay that died while the connect still ran leaves the session live, since no recovery starts then.
-            if let relayPort = target.relayPort, await dependencies.listedRelayPort(saved) != Int(relayPort) {
-                throw TerminalLaunchFailure.notConnected
-            }
             let request = TerminalLaunch.request(command, size: size, appearance: appearance)
             var opened: (session: TerminalSession, wake: TerminalWake)?
             while opened == nil {

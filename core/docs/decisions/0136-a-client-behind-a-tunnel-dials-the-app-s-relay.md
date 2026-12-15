@@ -19,7 +19,7 @@ The driver keeps the server's name for TLS through that port (`DriverConnectionC
 
 - The relay takes its own child and any other local client alike.
 - psql with `host=<name> hostaddr=127.0.0.1` passes `verify-full` and finds its password line by `<name>:<relay port>`.
-- redis-cli with `--sni <name>` passes through the relay.
+- redis-cli with `--sni <name>` passes through the relay. It checks the chain under any SNI name, and refuses a chain from another CA.
 - MariaDB's client 13.0.2 with `--ssl-verify-server-cert` dialling 127.0.0.1, ::1 or a socket checks the chain only, never the name. It checks the name dialling `localhost` over TCP.
 - `getsockopt(LOCAL_PEERPID)` on an accepted TCP socket fails with ENOPROTOOPT.
 
@@ -60,6 +60,7 @@ The driver keeps the server's name for TLS through that port (`DriverConnectionC
 ## Consequences
 
 - While a tunnelled connection is open, any local account's process can reach the server through its 127.0.0.1 port and must still log in. A server that admits the relay's far end with no login, such as Redis with no password or a pg_hba `trust` line for the bastion, is open to them, as it is today for the driver. A terminal adds no listener and no time to the relay's life.
+- A planned close or rebuild hangs its relayed clients up before the tunnel goes, and does not wait for them to exit. psql, mysql, mariadb and redis-cli end on the hangup. A client that ignores it is killed after the terminal's grace, and could redial the old port until then. That window is part of the contract.
 - A relay that dies leaves a window, a few milliseconds on the main actor, between its port closing and its clients ending. A client that sends a command then gets a refused connection, or redials a port another program bound in that window. That window is the contract; closing it would need the relay to outlive its tunnel.
 - A relay that closes while the core opens a client cancels that open's token, which the core checks right before the spawn, as 0133 has it. One that closes after that check leaves the started client one dial to the old port before the app closes it. That window is part of the same contract.
 - A database switch that reconnects a tunnelled session ends its relayed clients.
