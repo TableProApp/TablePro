@@ -137,6 +137,7 @@ internal static partial class Mapping
         })
     {
         Family = offer.Family,
+        Relayed = offer.Relayed,
     };
 
     public static TerminalFailure TerminalFailure(Native.TerminalFailureInfo info) => new(

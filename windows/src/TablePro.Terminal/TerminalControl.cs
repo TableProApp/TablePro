@@ -209,6 +209,7 @@ public sealed partial class TerminalControl : UserControl, IDisposable
     // The view goes with the session; the control shows nothing until the next Attach.
     public void DetachSession()
     {
+        EndSelectionDrag();
         _pressed.Clear();
         _waiting = null;
         _lastText = string.Empty;
@@ -495,6 +496,7 @@ public sealed partial class TerminalControl : UserControl, IDisposable
         }
 
         _loaded = false;
+        EndSelectionDrag();
         Unhook();
         _device?.Detach();
     }
