@@ -271,6 +271,76 @@ struct TerminalSessionsTests {
         #expect(elsewhere.endCause == .disconnect)
     }
 
+    @Test("A database that is down or a relay that closes leaves an SSH shell alone; a disconnect ends it as lost")
+    func sshShellOutlivesItsDatabase() async throws {
+        let events = AppEvents()
+        let registry = TerminalSessions(events: events)
+        defer { registry.endAll() }
+        let connection = UUID()
+        let channel = FakeSSHShellChannel()
+        let core = try await channel.opened()
+        let session = TerminalTabSession(
+            tabId: UUID(), kind: .sshShell(connectionId: connection, server: "deploy@bastion"), core: core, wake: TerminalWake()
+        )
+        registry.register(session)
+        #expect(session.title == "deploy@bastion")
+        session.handle(.titleChanged(title: " Terminal "))
+        #expect(session.title == "deploy@bastion: Terminal")
+        session.handle(.titleChanged(title: ""))
+        #expect(session.title == "deploy@bastion")
+        let opening = registry.beginLaunch(connectionId: connection, isSSHShell: true)
+        let client = registry.beginLaunch(connectionId: connection)
+
+        registry.endRelayed(connectionId: connection)
+        events.connectionStatusChanged.send(ConnectionStatusChange(connectionId: connection, status: .error("down")))
+        let later = registry.beginLaunch(connectionId: connection)
+        events.connectionStatusChanged.send(ConnectionStatusChange(connectionId: connection, status: .error("down")))
+        try await waitUntil { later.map(registry.isLaunchCurrent) == false }
+        #expect(client.map(registry.isLaunchCurrent) == false)
+        #expect(opening.map(registry.isLaunchCurrent) == true)
+        #expect(session.endCause == nil)
+        #expect(!channel.isClosed)
+
+        events.connectionStatusChanged.send(ConnectionStatusChange(connectionId: connection, status: .disconnected))
+        try await waitUntil { session.endCause == .disconnect }
+        #expect(session.exitedTitle == String(localized: "Connection Lost"))
+        #expect(opening.map(registry.isLaunchCurrent) == false)
+        #expect(channel.isClosed)
+    }
+
+    @Test("An SSH shell whose session was lost says so, one that exited does not, and a Reopen can name another server")
+    func sshShellNamesHowItEnded() async throws {
+        let channel = FakeSSHShellChannel()
+        let core = try await channel.opened()
+        var lost = false
+        let session = TerminalTabSession(
+            tabId: UUID(),
+            kind: .sshShell(connectionId: UUID(), server: "deploy@bastion"),
+            core: core,
+            wake: TerminalWake(),
+            connectionLost: { lost }
+        )
+        defer { session.end() }
+        session.handle(.exited(exitCode: 1, exitSignal: nil))
+        #expect(session.endCause == nil)
+        #expect(session.exitedTitle == String(localized: "Shell Exited"))
+
+        lost = true
+        session.handle(.exited(exitCode: nil, exitSignal: nil))
+        #expect(session.endCause == .sshConnectionLost)
+        #expect(session.exitedTitle == String(localized: "Connection Lost"))
+
+        let next = FakeSSHShellChannel()
+        session.replace(
+            core: try await next.opened(),
+            wake: TerminalWake(),
+            trustAnchors: nil,
+            kind: .sshShell(connectionId: UUID(), server: "deploy@other")
+        )
+        #expect(session.title == "deploy@other")
+        #expect(session.endCause == nil)
+    }
+
     @Test("A Reopen clears why the last program ended and takes the new one's relay")
     func reopenResetsTheEnd() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("tp-reopen-\(UUID().uuidString)")

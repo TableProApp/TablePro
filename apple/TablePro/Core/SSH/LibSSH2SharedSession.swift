@@ -18,27 +18,29 @@ internal final class LibSSH2SharedSession: SSHSharedTransport, @unchecked Sendab
     let dialedRoute: DialedSSHRoute
     let timeoutEndpoint: ConnectionTimeoutEndpoint
 
-    private static let logger = Logger(subsystem: "com.TablePro", category: "LibSSH2SharedSession")
+    static let logger = Logger(subsystem: "com.TablePro", category: "LibSSH2SharedSession")
 
-    private let session: OpaquePointer
-    private let socketFD: Int32
+    let session: OpaquePointer
+    let socketFD: Int32
     private let jumpChain: [LibSSH2TunnelFactory.AuthenticatedChain.HopInfo]
-    private let label: String
+    let label: String
     private let aliveLatch = TeardownLatch()
 
     // Every libssh2 call on the session, and the relays of its channels.
-    private let pump: SSHSessionPump
+    let pump: SSHSessionPump
 
     // Every channel from the start of its open until it is freed or given up, so teardown frees the session only
     // once nothing can touch it. A channel is admitted under the same lock that closes admission, so none starts
     // after teardown began waiting.
-    private let channels = DispatchGroup()
+    let channels = DispatchGroup()
     private let state = OSAllocatedUnfairLock(initialState: State())
 
     private struct State {
         var admitting = true
         var deathHandlers: [UUID: @Sendable () -> Void] = [:]
         var keepAliveTask: Task<Void, Never>?
+        var shells = 0
+        var closesAfterShells = false
     }
 
     // libssh2 keeps one channel open's state per session (session->open_state): a call made while another open
@@ -46,6 +48,10 @@ internal final class LibSSH2SharedSession: SSHSharedTransport, @unchecked Sendab
     // caller gave up on is settled before the next starts (`settleAbandonedOpen`).
     private let openTurn = DispatchSemaphore(value: 1)
     private static let openTurnWaitMs = 100
+
+    // A request that waits for a reply fails when the reply it reads is another channel's (packet.c,
+    // ssh2_packet_requirev), so one waits at a time.
+    let replyTurn = DispatchSemaphore(value: 1)
 
     private static let relayBufferSize = 32_768
 
@@ -119,6 +125,22 @@ internal final class LibSSH2SharedSession: SSHSharedTransport, @unchecked Sendab
         deadline: ConnectionDeadline,
         isActive: @escaping () -> Bool
     ) -> ChannelOpenOutcome {
+        let turn = SSHSendTurn(pump: pump)
+        let opener = LibSSH2ForwardChannelOpener(
+            session: session,
+            destination: destination,
+            originPort: originPort,
+            pump: pump,
+            turn: turn
+        )
+        return openChannel(with: PendingAwareOpener(base: opener, turn: turn), deadline: deadline, isActive: isActive)
+    }
+
+    func openChannel(
+        with opener: PendingAwareOpener,
+        deadline: ConnectionDeadline,
+        isActive: @escaping () -> Bool
+    ) -> ChannelOpenOutcome {
         guard admitChannel() else { return .cancelled }
         while openTurn.wait(timeout: .now() + .milliseconds(Self.openTurnWaitMs)) == .timedOut {
             guard isRunning, !deadline.isExpired, isActive() else {
@@ -127,13 +149,6 @@ internal final class LibSSH2SharedSession: SSHSharedTransport, @unchecked Sendab
             }
         }
 
-        let opener = PendingAwareOpener(base: LibSSH2ForwardChannelOpener(
-            session: session,
-            destination: destination,
-            originPort: originPort,
-            pump: pump,
-            turn: SSHSendTurn(pump: pump)
-        ))
         let outcome = runOpen(opener, deadline: deadline, isActive: { !deadline.isExpired && isActive() })
 
         if case .opened = outcome {
@@ -271,19 +286,41 @@ internal final class LibSSH2SharedSession: SSHSharedTransport, @unchecked Sendab
     }
 
     // libssh2 reports a dead transport as a socket error; a server's refusal of one channel is CHANNEL_FAILURE.
-    private static func isTransportFailure(_ code: Int32) -> Bool {
+    static func isTransportFailure(_ code: Int32) -> Bool {
         code == LIBSSH2_ERROR_SOCKET_SEND || code == LIBSSH2_ERROR_SOCKET_RECV || code == LIBSSH2_ERROR_SOCKET_DISCONNECT
     }
 
     // MARK: - Lifecycle
 
-    // The last holder let go.
+    // The last tunnel let go. A shell opened on the session keeps it until the shell ends, since a reconnect replaces
+    // the tunnel and not the shell (core ADR 0144). The registry no longer lists it, so nothing else opens on it.
     func close() {
-        guard aliveLatch.claim() else { return }
+        let waits = state.withLock { state -> Bool in
+            state.closesAfterShells = true
+            return state.shells > 0
+        }
+        guard !waits, aliveLatch.claim() else { return }
         performTeardown(notifying: false)
     }
 
-    private func markDead() {
+    func admitShell() -> Bool {
+        state.withLock { state -> Bool in
+            guard state.admitting, !state.closesAfterShells else { return false }
+            state.shells += 1
+            return true
+        }
+    }
+
+    func releaseShell() {
+        let closes = state.withLock { state -> Bool in
+            state.shells -= 1
+            return state.shells == 0 && state.closesAfterShells
+        }
+        guard closes, aliveLatch.claim() else { return }
+        performTeardown(notifying: false)
+    }
+
+    func markDead() {
         guard aliveLatch.claim() else { return }
         performTeardown(notifying: true)
     }
@@ -376,12 +413,14 @@ internal final class LibSSH2SharedSession: SSHSharedTransport, @unchecked Sendab
 
 // Knows whether libssh2 still holds this open as the session's pending one: true once an attempt would block,
 // false again once one opened or failed. Touched by one thread at a time, the one driving the open.
-private final class PendingAwareOpener: SSHForwardChannelOpening, @unchecked Sendable {
-    private let base: LibSSH2ForwardChannelOpener
+final class PendingAwareOpener: SSHForwardChannelOpening, @unchecked Sendable {
+    private let base: any SSHForwardChannelOpening
+    private let turn: SSHSendTurn
     private(set) var isPending = false
 
-    init(base: LibSSH2ForwardChannelOpener) {
+    init(base: any SSHForwardChannelOpening, turn: SSHSendTurn) {
         self.base = base
+        self.turn = turn
     }
 
     func attemptOpen() -> SSHForwardChannelAttempt {
@@ -395,6 +434,6 @@ private final class PendingAwareOpener: SSHForwardChannelOpening, @unchecked Sen
     }
 
     func finish() {
-        base.turn.end()
+        turn.end()
     }
 }

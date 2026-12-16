@@ -10,6 +10,11 @@ extension MainSplitViewController {
         coordinator.openTerminalClient()
     }
 
+    @objc func openSSHShell(_ sender: Any?) {
+        guard let coordinator = terminalCoordinator, coordinator.sshShellServer != nil else { return }
+        coordinator.openSSHShell()
+    }
+
     // The terminal surface answers this itself while it has focus; this reaches the selected terminal tab otherwise.
     @objc func clearTerminal(_ sender: Any?) {
         terminalCoordinator?.clearSelectedTerminal()
@@ -37,6 +42,8 @@ extension MainSplitViewController {
             let offer = terminalCoordinator?.terminalClientOffer()
             item.title = TerminalCLIRegistry.openTitle(for: offer)
             return offer != nil
+        case #selector(openSSHShell(_:)):
+            return terminalCoordinator?.sshShellServer != nil
         case #selector(clearTerminal(_:)):
             return terminalCoordinator?.selectedTerminalSession?.isRunning == true
         case #selector(selectTerminalCommandOutput(_:)),
@@ -61,6 +68,16 @@ extension MainSplitViewController {
         let database = coordinator.terminalDatabase(forContainer: workspace.container)
         guard coordinator.terminalClientOffer(database: database) != nil else { return }
         coordinator.openTerminalClient(database: database)
+    }
+
+    func offersSSHShell(forHosted workspace: WorkspaceID) -> Bool {
+        hostedTerminalCoordinator(for: workspace.connectionId)?.sshShellServer != nil
+    }
+
+    func openSSHShell(forHosted workspace: WorkspaceID) {
+        guard let coordinator = hostedTerminalCoordinator(for: workspace.connectionId), coordinator.sshShellServer != nil
+        else { return }
+        coordinator.openSSHShell()
     }
 
     private func hostedTerminalCoordinator(for connectionId: UUID) -> MainContentCoordinator? {

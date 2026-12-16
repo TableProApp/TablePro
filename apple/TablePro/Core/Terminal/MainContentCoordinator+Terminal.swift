@@ -28,6 +28,12 @@ extension MainContentCoordinator {
         }
     }
 
+    // user@host of the server the connection's SSH tunnel ends at, read with no I/O. The database need not answer.
+    var sshShellServer: String? {
+        guard isTerminalAvailable, services.databaseManager.session(for: connectionId) != nil else { return nil }
+        return SSHTunnelManager.shellDestination(connectionId: connectionId)
+    }
+
     func terminalDatabase(forContainer container: String) -> String {
         Self.terminalDatabase(container: container, target: tabManager.containerTarget, browsing: browseDatabaseName)
     }
@@ -104,6 +110,25 @@ extension MainContentCoordinator {
         }
     }
 
+    func openSSHShell() {
+        guard isTerminalAvailable,
+              let ticket = TerminalSessions.shared.beginLaunch(owner: instanceId, connectionId: connectionId, isSSHShell: true)
+        else { return }
+        launchSSHShell(ticket: ticket, retry: { [weak self] in
+            self?.openSSHShell()
+        }) { [weak self] launch in
+            guard let self else { return false }
+            self.addTerminalTab(TerminalTabSession(
+                tabId: UUID(),
+                kind: .sshShell(connectionId: self.connectionId, server: launch.server),
+                core: launch.session,
+                wake: launch.wake,
+                connectionLost: launch.connectionLost
+            ))
+            return true
+        }
+    }
+
     // The same program again in the same tab, its checks and Safe Mode included.
     // Only from an ended program, and only the revision it ended at: a result for a tab reopened since is closed.
     func reopenTerminal(tabId: UUID) {
@@ -157,6 +182,55 @@ extension MainContentCoordinator {
                     relayed: launch.relayed
                 )
                 return true
+            }
+        case .sshShell:
+            guard let ticket = TerminalSessions.shared.beginLaunch(
+                owner: instanceId, connectionId: connectionId, tabId: tabId, isSSHShell: true
+            ) else { return }
+            let connectionId = connectionId
+            launchSSHShell(ticket: ticket, retry: { [weak self] in
+                self?.reopenTerminal(tabId: tabId)
+            }) { launch in
+                guard stillEnded() else { return false }
+                tabSession.replace(
+                    core: launch.session,
+                    wake: launch.wake,
+                    trustAnchors: nil,
+                    kind: .sshShell(connectionId: connectionId, server: launch.server),
+                    connectionLost: launch.connectionLost
+                )
+                return true
+            }
+        }
+    }
+
+    // Wanted while the module is on, the ticket stands and the connection is not closing, whatever its database does.
+    private func launchSSHShell(
+        ticket: UUID,
+        retry: @escaping @MainActor () -> Void,
+        accept: @escaping @MainActor (TerminalSSHShellLauncher.Launch) -> Bool
+    ) {
+        let (size, appearance) = terminalLaunchGeometry()
+        let launcher = TerminalSSHShellLauncher(dependencies: .live(gate: executionGate))
+        let connection = services.databaseManager.session(for: connectionId)?.connection ?? connection
+        let stillWanted: @MainActor () -> Bool = { [weak self] in
+            guard let self, self.acceptsTerminalLaunch(ticket) else { return false }
+            return self.services.databaseManager.admitsSSHShell(connectionId: connection.id)
+        }
+        Task { [weak self] in
+            defer { TerminalSessions.shared.finishLaunch(ticket) }
+            do {
+                let launch = try await launcher.launch(
+                    connection: connection, size: size, appearance: appearance,
+                    cancelToken: { TerminalSessions.shared.cancelToken(for: ticket) }, stillWanted: stillWanted
+                )
+                guard stillWanted(), accept(launch) else {
+                    TerminalSessions.shared.discard(launch.session)
+                    return
+                }
+            } catch {
+                guard self?.acceptsTerminalLaunch(ticket) == true else { return }
+                self?.presentTerminalFailure(TerminalSSHShellLauncher.failure(error), client: nil, retry: retry)
             }
         }
     }
@@ -270,5 +344,11 @@ extension DatabaseManager {
         guard !disconnectsInFlight.contains(connectionId), let current = session(for: connectionId) else { return false }
         return current.driverGeneration == generation && current.reportedStatus.isConnected
             && TerminalCLIRegistry.relayHolds(relayPort, in: current)
+    }
+
+    // A disconnect ends the connection's shells before it closes the tunnel, so one admitted while it runs would outlive
+    // them.
+    func admitsSSHShell(connectionId: UUID) -> Bool {
+        !disconnectsInFlight.contains(connectionId) && session(for: connectionId) != nil
     }
 }

@@ -15,6 +15,7 @@ enum TerminalLaunchFailure: Error {
     case denied(reason: String, readOnly: Bool)
     case cancelled
     case failed(String)
+    case sshShell(TerminalSSHShellFailure)
 }
 
 // Opens a connection's own client in a terminal, each check before the next costs more and every check before the
@@ -256,35 +257,17 @@ struct TerminalCLILauncher {
         on connection: DatabaseConnection,
         stillWanted: @MainActor () -> Bool
     ) async throws -> SafeModeLevel {
-        var level = approved
-        while dependencies.safeModeLevel(connection.id) != level {
-            guard stillWanted() else { throw TerminalLaunchFailure.cancelled }
-            level = try await authorize(client, on: connection)
-            guard stillWanted() else { throw TerminalLaunchFailure.cancelled }
-        }
-        return level
+        try await gate.reconfirm(
+            approved, TerminalCLIRegistry.openTitle(for: client), on: connection, stillWanted: stillWanted
+        )
     }
 
-    // The level the gate decided at, read before it asks, as the gate reads it.
     private func authorize(_ client: TerminalCLIRegistry.Client, on connection: DatabaseConnection) async throws -> SafeModeLevel {
-        let level = dependencies.safeModeLevel(connection.id)
-        let decision = await dependencies.authorize(OperationRequest(
-            connectionId: connection.id,
-            databaseType: connection.type,
-            sql: nil,
-            kind: .writeQuery,
-            caller: .userInterface,
-            capabilities: .interactiveUser,
-            operationDescription: TerminalCLIRegistry.openTitle(for: client)
-        ))
-        switch decision {
-        case .authorized:
-            return level
-        case .denied(_, .cancelledByUser):
-            throw TerminalLaunchFailure.cancelled
-        case .denied(let reason, let cause):
-            throw TerminalLaunchFailure.denied(reason: reason, readOnly: cause == .readOnly)
-        }
+        try await gate.authorize(TerminalCLIRegistry.openTitle(for: client), on: connection)
+    }
+
+    private var gate: TerminalSafeModeGate {
+        TerminalSafeModeGate(decide: dependencies.authorize, level: dependencies.safeModeLevel)
     }
 
     // A verifying mode with no CA file of its own checks the server against the system's roots, written as PEM. psql
@@ -376,9 +359,10 @@ struct TerminalCLILauncher {
 extension TerminalLaunchFailure {
     // Nil for a cancel, which shows nothing.
     func presentation(for client: TerminalCLIRegistry.Client?) -> ErrorPresentation? {
+        if case .sshShell(let error) = self { return Self.presentation(ofShell: error) }
         let title = client.map(TerminalCLIRegistry.failureTitle(for:)) ?? String(localized: "Couldn't Open the Terminal")
         switch self {
-        case .cancelled:
+        case .cancelled, .sshShell:
             return nil
         case .unsupported:
             return ErrorPresentation(

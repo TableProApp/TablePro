@@ -115,7 +115,7 @@ final class TerminalTabController: NSViewController, TerminalTabSessionObserver 
         try? session.core.scroll(target: .bottom)
         surface.render()
         let pane = NSHostingView(rootView: StatePane(.empty(PaneState.Empty(
-            title: TerminalCLIRegistry.exitedTitle(for: session.kind.client),
+            title: session.exitedTitle,
             message: exitMessage(code: code, signal: signal),
             systemImage: "terminal",
             primary: PaneAction(String(localized: "Reopen"), identifier: "terminal.reopen") { [weak self] in
@@ -143,6 +143,8 @@ final class TerminalTabController: NSViewController, TerminalTabSessionObserver 
             lines.append(String(localized: "The connection closed."))
         } else if session.endCause == .relayClosed {
             lines.append(String(localized: "The connection's tunnel or proxy closed."))
+        } else if session.endCause == .sshConnectionLost {
+            lines.append(String(localized: "The connection to the SSH server closed."))
         } else if let signal {
             lines.append(String(format: String(localized: "Ended by signal %lld."), Int64(signal)))
         } else if let code {

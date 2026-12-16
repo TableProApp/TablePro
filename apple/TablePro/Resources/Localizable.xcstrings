@@ -78935,6 +78935,9 @@
         }
       }
     },
+    "Couldn't Open the SSH Shell" : {
+
+    },
     "Couldn't Open the Table" : {
       "localizations" : {
         "fr" : {
@@ -178875,6 +178878,9 @@
         }
       }
     },
+    "Open SSH Shell" : {
+
+    },
     "Open Structure" : {
       "localizations" : {
         "fr" : {
@@ -215774,6 +215780,9 @@
       }
     },
     "Safe Mode is set to Read-Only for this connection, and a client can write anything." : {
+
+    },
+    "Safe Mode is set to Read-Only for this connection, and a shell on its SSH server can change data." : {
 
     },
     "Safe Mode is set to Read-Only for this connection, and it has a transaction open. Roll it back, then try again." : {
@@ -259362,6 +259371,9 @@
         }
       }
     },
+    "The connection to the SSH server closed." : {
+
+    },
     "The connection was closed and reconnecting was cancelled." : {
       "localizations" : {
         "fr" : {
@@ -259555,6 +259567,9 @@
           }
         }
       }
+    },
+    "The connection's SSH tunnel is not open. The shell runs over it." : {
+
     },
     "The connection's tunnel is closed." : {
 
@@ -269091,6 +269106,9 @@
         }
       }
     },
+    "The SSH connection closed before the shell opened." : {
+
+    },
     "The SSH host %@ contains characters TablePro does not allow in a host name." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -269271,6 +269289,9 @@
         }
       }
     },
+    "The SSH server did not answer in time." : {
+
+    },
     "The SSH server did not open a forwarding channel to %@ within %d seconds. Check for a firewall between the SSH server and that address." : {
       "localizations" : {
         "en" : {
@@ -269316,6 +269337,12 @@
           }
         }
       }
+    },
+    "The SSH server does not give this account a terminal." : {
+
+    },
+    "The SSH server does not let this account open a shell." : {
+
     },
     "The SSH server does not offer that authentication method." : {
       "localizations" : {
@@ -271961,6 +271988,9 @@
       }
     },
     "The wait/io/table/sql/handler instrument is disabled, so the server records no index reads." : {
+
+    },
+    "The window has no room for a terminal." : {
 
     },
     "The Words Didn't Match" : {

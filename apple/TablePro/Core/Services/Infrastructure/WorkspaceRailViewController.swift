@@ -773,12 +773,24 @@ internal final class WorkspaceRailViewController: NSViewController {
         )
     }
 
+    internal static func sshShellTool(for workspace: WorkspaceID) -> WorkspaceRailServerTool {
+        WorkspaceRailServerTool(
+            title: TerminalSSHShellLauncher.title,
+            command: #selector(MainSplitViewController.openSSHShell(_:)),
+            railAction: #selector(openWorkspaceSSHShell(_:)),
+            workspace: workspace
+        )
+    }
+
     private static func serverTools(for workspace: WorkspaceID) -> [WorkspaceRailServerTool] {
         let host = WindowManager.shared.window(for: workspace.connectionId)?.contentViewController as? MainSplitViewController
         guard let host, let context = host.menuValidationContext(forHosted: workspace.connectionId) else { return [] }
         var tools = serverTools(offeredWith: context)
         if let terminal = terminalTool(offering: host.terminalClientOffer(forHosted: workspace), for: workspace) {
             tools.append(terminal)
+        }
+        if host.offersSSHShell(forHosted: workspace) {
+            tools.append(sshShellTool(for: workspace))
         }
         return tools
     }
@@ -790,6 +802,13 @@ internal final class WorkspaceRailViewController: NSViewController {
         guard let workspace = sender.representedObject as? WorkspaceID, let shown = show(workspace) else { return }
         applySelection()
         shown.host.openTerminalClient(forHosted: workspace)
+    }
+
+    @objc
+    private func openWorkspaceSSHShell(_ sender: NSMenuItem) {
+        guard let workspace = sender.representedObject as? WorkspaceID, let shown = show(workspace) else { return }
+        applySelection()
+        shown.host.openSSHShell(forHosted: workspace)
     }
 
     @objc
