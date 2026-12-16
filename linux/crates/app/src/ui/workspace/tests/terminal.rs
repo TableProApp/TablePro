@@ -104,7 +104,11 @@ fn a_shell_opened_from_a_terminal_starts_in_its_folder() {
 }
 
 fn started_in(tab: &TerminalTab) -> PathBuf {
-    let pid = tab.view().session().and_then(|session| session.pid()).expect("a program of this machine");
+    let pid = tab
+        .view()
+        .session()
+        .and_then(|session| session.pid())
+        .expect("a program of this machine");
     std::fs::read_link(format!("/proc/{pid}/cwd")).expect("the shell's folder")
 }
 
@@ -133,7 +137,10 @@ fn an_ssh_shell_s_message_names_its_server_and_its_folder_is_not_taken_for_one_h
 
     if let Some(second) = front_terminal(&test) {
         assert_ne!(second, first);
-        assert_eq!(started_in(&second), glib::home_dir().canonicalize().expect("the home folder"));
+        assert_eq!(
+            started_in(&second),
+            glib::home_dir().canonicalize().expect("the home folder")
+        );
     }
 }
 
