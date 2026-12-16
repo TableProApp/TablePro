@@ -13,6 +13,7 @@ mod render;
 use std::rc::Rc;
 
 use gtk4 as gtk;
+use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
 use gtk4::{glib, pango};
 use tablepro_terminal::{Notify, Session, SessionError, SessionEvent, TermSize, Theme};
@@ -24,6 +25,8 @@ pub(crate) enum AppKey {
     PastePrimary,
     Find,
     SelectAll,
+    PreviousPrompt,
+    NextPrompt,
 }
 
 glib::wrapper! {
@@ -86,6 +89,27 @@ impl TerminalView {
     #[cfg(test)]
     pub(crate) fn link_at(&self, x: f64, y: f64) -> Option<String> {
         self.imp().link_at(x, y)
+    }
+
+    // The keyboard, in the window in front. A start that ends late can focus the view of a window behind another, and
+    // the view's focus controller then reports the focus all the same.
+    pub(crate) fn has_keyboard(&self) -> bool {
+        #[cfg(test)]
+        if let Some(active) = self.imp().window_active_for_test.get() {
+            return active && self.imp().focused.get();
+        }
+        self.has_focus()
+    }
+
+    // Count the window as active or not, whatever the display says.
+    #[cfg(test)]
+    pub(crate) fn set_window_active_for_test(&self, active: bool) {
+        self.imp().window_active_for_test.set(Some(active));
+    }
+
+    #[cfg(test)]
+    pub(crate) fn jumps_for_test(&self, keyval: gtk::gdk::Key, state: gtk::gdk::ModifierType) -> bool {
+        input::prompt_key(self, keyval, state).is_some()
     }
 
     pub(crate) fn copy_selection(&self) -> bool {

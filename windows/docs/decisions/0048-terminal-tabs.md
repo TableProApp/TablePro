@@ -1,6 +1,6 @@
 # 0048: Terminal tabs
 
-- **Status**: Accepted
+- **Status**: Accepted; clipboard writes, notifications, the prompt keys and menu items and a new shell's folder added by 0053
 - **Date**: 2026-12-14
 
 ## Context

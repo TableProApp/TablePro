@@ -15,6 +15,9 @@ internal interface IWorkspaceHost
 
     bool CanMoveTabs { get; }
 
+    // The window the user works in now.
+    bool IsInFront { get; }
+
     WindowId TearOutWindow(OpenConnection connection);
 
     void TearOut(TabViewItem tab, WindowId window);

@@ -1,3 +1,4 @@
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -5,7 +6,7 @@ use gtk4::glib;
 use libadwaita as adw;
 use libadwaita::prelude::*;
 use tablepro_session::health::SessionHealth;
-use tablepro_terminal::{CliGate, SessionError};
+use tablepro_terminal::{CliGate, Session, SessionError};
 use uuid::Uuid;
 
 use super::tab_spec::{TabSpec, TerminalOpen};
@@ -14,7 +15,8 @@ use crate::runtime::DeliverInput;
 use crate::services::terminal::{
     OpenRefusal, Prechecked, PreparedClient, credential_root, precheck, prepare_client, shell_config,
 };
-use crate::ui::terminal::{TerminalState, TerminalTab};
+use crate::ui::terminal::{TerminalState, TerminalTab, folder_of};
+use crate::workspace::TerminalNotice;
 
 const CANCEL: &str = "cancel";
 const OPEN: &str = "open";
@@ -32,10 +34,17 @@ pub(crate) enum TerminalInput {
         client: &'static str,
         prepared: Result<Box<PreparedClient>, OpenRefusal>,
     },
+    // The folder a new shell starts in, none for home.
+    Folder {
+        tab: Uuid,
+        launch: u64,
+        folder: Option<PathBuf>,
+    },
     Title {
         tab: Uuid,
         title: String,
     },
+    Notification(TerminalNotice),
     Bell {
         tab: Uuid,
     },
@@ -83,6 +92,15 @@ impl WorkspaceModel {
                     slot.page.set_needs_attention(true);
                 }
             }
+            TerminalInput::Folder { tab, launch, folder } => {
+                if self
+                    .terminal_slot(tab)
+                    .is_some_and(|slot| slot.tab.finish_preparing(launch))
+                {
+                    self.launch_shell(tab, folder);
+                }
+            }
+            TerminalInput::Notification(notice) => self.report_terminal_notice(notice),
             TerminalInput::Reopen { tab } => self.reopen_terminal(tab),
             TerminalInput::Disabled => self.close_terminals(),
         }
@@ -106,8 +124,9 @@ impl WorkspaceModel {
         }
         match open {
             TerminalOpen::Shell => {
+                let from = self.front_terminal();
                 if let Some(id) = self.new_terminal_tab(TerminalOpen::Shell) {
-                    self.start_shell(id);
+                    self.start_shell(id, from);
                 }
             }
             TerminalOpen::Client { name } => self.open_client(name.as_deref(), None),
@@ -125,7 +144,36 @@ impl WorkspaceModel {
         Some(id)
     }
 
-    fn start_shell(&self, id: Uuid) {
+    fn front_terminal(&self) -> Option<Session> {
+        let page = self.tab_view.selected_page()?;
+        self.terminal_slot(self.index.id_of(&page)?)?.tab.view().session()
+    }
+
+    // A shell opened from a terminal starts in its folder, once the folder is known to be there; any other, and a
+    // Reopen, starts at home.
+    fn start_shell(&self, id: Uuid, from: Option<Session>) {
+        let Some(slot) = self.terminal_slot(id) else {
+            return;
+        };
+        let Some(from) = from else {
+            self.launch_shell(id, None);
+            return;
+        };
+        let Some(launch) = slot.tab.begin_preparing() else {
+            return;
+        };
+        let input = self.input.clone();
+        glib::spawn_future_local(async move {
+            let folder = folder_of(from).await;
+            input.deliver(WorkspaceInput::Terminal(TerminalInput::Folder {
+                tab: id,
+                launch,
+                folder,
+            }));
+        });
+    }
+
+    fn launch_shell(&self, id: Uuid, folder: Option<PathBuf>) {
         let Some(slot) = self.terminal_slot(id) else {
             return;
         };
@@ -138,6 +186,7 @@ impl WorkspaceModel {
         }
         // The host's shell can take a moment to find; a tab closed meanwhile starts none.
         let mut config = shell_config();
+        config.cwd = folder;
         let closed = Arc::clone(&slot.closed);
         config.guard_launch(move || match closed.load(Ordering::Acquire) {
             true => Err(tablepro_terminal::LaunchRefused),
@@ -169,7 +218,7 @@ impl WorkspaceModel {
             return;
         }
         match slot.open {
-            TerminalOpen::Shell => self.start_shell(id),
+            TerminalOpen::Shell => self.start_shell(id, None),
             TerminalOpen::Client { name } => self.open_client(name.as_deref(), Some(id)),
         }
     }
@@ -323,6 +372,16 @@ impl WorkspaceModel {
         for tab in clients.into_iter().filter(TerminalTab::is_running) {
             tab.end_session();
             tab.show_state(TerminalState::ConnectionLost);
+        }
+    }
+
+    // A tab closed since has nothing left to show or bring forward, so the window is not told.
+    fn report_terminal_notice(&self, notice: TerminalNotice) {
+        if self.terminal_slot(notice.tab).is_none() {
+            return;
+        }
+        if let Some(workspace) = self.this.upgrade() {
+            workspace.emit_by_name::<()>("terminal-notice", &[&glib::BoxedAnyObject::new(notice)]);
         }
     }
 

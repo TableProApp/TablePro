@@ -1422,6 +1422,10 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
         {
             definition.OpenInEditorRequested += OnOpenInEditor;
         }
+        else if (item.Content is TerminalTabView terminal)
+        {
+            terminal.NotificationSent += OnTerminalNotification;
+        }
 
         ShowHeader(item);
         if (index is { } at && at >= 0 && at <= Tabs.TabItems.Count)
@@ -1509,6 +1513,10 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
         else if (item.Content is DefinitionTabView definition)
         {
             definition.OpenInEditorRequested -= OnOpenInEditor;
+        }
+        else if (item.Content is TerminalTabView terminal)
+        {
+            terminal.NotificationSent -= OnTerminalNotification;
         }
 
         var leaving = closed ? null : item.Content as QueryTabView;

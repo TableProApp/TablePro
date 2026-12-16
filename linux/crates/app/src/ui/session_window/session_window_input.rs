@@ -163,6 +163,9 @@ pub(crate) enum SessionWindowInput {
     SavesInFlightChanged,
     /// A run, save or export ended in one of the workspace's tabs.
     WorkCompleted(CompletedWork),
+    // A program in a terminal tab asked for a notification.
+    #[cfg(feature = "terminal")]
+    TerminalNotice(crate::workspace::TerminalNotice),
     /// The tab in front, the open tabs or the window's focus changed.
     TabsChanged,
     /// A notification about the tab was clicked.

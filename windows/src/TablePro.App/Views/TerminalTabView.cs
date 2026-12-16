@@ -17,6 +17,8 @@ namespace TablePro.App.Views;
 // goes offline or fails.
 internal sealed partial class TerminalTabView : UserControl, ITabContent, IDisposable
 {
+    internal const string NoticeGroup = "terminal";
+
     private const int ScrollbackLines = 10_000;
 
     private readonly TerminalControl _terminal = new();
@@ -27,6 +29,7 @@ internal sealed partial class TerminalTabView : UserControl, ITabContent, IDispo
     private readonly SessionShare<DatabaseSession>? _share;
     private readonly string _client;
     private readonly bool _isClient;
+    private readonly Task<string?> _folder;
     private ClientLaunch? _launch;
     private TerminalSession? _session;
     private CancellationTokenSource? _opening;
@@ -36,8 +39,14 @@ internal sealed partial class TerminalTabView : UserControl, ITabContent, IDispo
     private bool _started;
 
     // A shell; or, with a share, the session's own client as the launch found it, and the connection's health now.
-    public TerminalTabView(SessionShare<DatabaseSession>? share, ClientLaunch? launch, SessionHealth? health = null)
+    // The folder is where a shell first starts, null for home, where a Reopen starts too.
+    public TerminalTabView(
+        SessionShare<DatabaseSession>? share,
+        ClientLaunch? launch,
+        SessionHealth? health = null,
+        Task<string?>? folder = null)
     {
+        _folder = folder ?? Task.FromResult<string?>(null);
         _share = share?.Hold();
         _launch = launch;
         _client = launch?.Client ?? string.Empty;
@@ -69,6 +78,7 @@ internal sealed partial class TerminalTabView : UserControl, ITabContent, IDispo
 
         DisplaySettings.Follow(_terminal);
         _terminal.EventReceived += OnTerminalEvent;
+        _terminal.KeyboardTaken += (_, _) => WithdrawNotice();
         _terminal.FindRequested += (_, _) => _find.Open();
         _terminal.LinkOpened += async (_, uri) => await Launcher.LaunchUriAsync(uri);
         _terminal.ConfirmUnsafePaste = ConfirmPasteAsync;
@@ -77,6 +87,12 @@ internal sealed partial class TerminalTabView : UserControl, ITabContent, IDispo
     }
 
     public event EventHandler? StateChanged;
+
+    // A program asked to notify; the workspace that holds the tab knows its window.
+    public event EventHandler<TerminalEvent.Notification>? NotificationSent;
+
+    // The same for every one, so a newer message replaces the tab's last.
+    internal string NoticeKey { get; } = Guid.NewGuid().ToString("N");
 
     public string Title => _programTitle.Length > 0 ? _programTitle : _client.Length > 0 ? _client : Strings.Get("TerminalTitle");
 
@@ -165,6 +181,29 @@ internal sealed partial class TerminalTabView : UserControl, ITabContent, IDispo
 
     public void ClearScreen() => _terminal.ClearScreen();
 
+    // Where the program says it is, once the folder is known to be on this PC; null for home.
+    public Task<string?> FolderAsync()
+    {
+        if (_session is not { } session)
+        {
+            return Task.FromResult<string?>(null);
+        }
+
+        return TerminalFolder.WithinAsync(
+            () =>
+            {
+                try
+                {
+                    return session.LocalWorkingDirectory();
+                }
+                catch (ObjectDisposedException)
+                {
+                    return null;
+                }
+            },
+            TerminalFolder.Wait);
+    }
+
     public SessionTab Snapshot() => new() { Kind = TabKind.Terminal, Title = Title, KeepsRunning = !IsClient };
 
     public SessionTab WithPendingWork(SessionTab snapshot) => snapshot;
@@ -195,6 +234,7 @@ internal sealed partial class TerminalTabView : UserControl, ITabContent, IDispo
         }
 
         _closed = true;
+        WithdrawNotice();
         _watching.Cancel();
         _watching.Dispose();
         _opening?.Cancel();
@@ -294,6 +334,7 @@ internal sealed partial class TerminalTabView : UserControl, ITabContent, IDispo
             }
 
             _life.Reopening();
+            WithdrawNotice();
             ShowState();
             var focused = OwnsFocus();
             _terminal.DetachSession();
@@ -302,8 +343,15 @@ internal sealed partial class TerminalTabView : UserControl, ITabContent, IDispo
             _find.Reset();
             _programTitle = string.Empty;
             StateChanged?.Invoke(this, EventArgs.Empty);
+            var folder = reopen ? null : await _folder.ConfigureAwait(true);
+            if (_closed || !ReferenceEquals(_opening, opening))
+            {
+                return;
+            }
+
             var options = new TerminalOptions(_terminal.CurrentSize(), _terminal.CurrentTheme())
             {
+                WorkingDirectory = folder,
                 ScrollbackLines = ScrollbackLines,
                 AppVersion = AppStorage.Version,
             };
@@ -391,6 +439,9 @@ internal sealed partial class TerminalTabView : UserControl, ITabContent, IDispo
                 _programTitle = changed.Title.Trim();
                 StateChanged?.Invoke(this, EventArgs.Empty);
                 break;
+            case TerminalEvent.Notification notice:
+                NotificationSent?.Invoke(this, notice);
+                break;
             case TerminalEvent.Exited exited:
                 _life.Exited(exited.Code);
                 ShowState();
@@ -399,6 +450,8 @@ internal sealed partial class TerminalTabView : UserControl, ITabContent, IDispo
                 break;
         }
     }
+
+    private void WithdrawNotice() => _ = FinishNotifications.WithdrawAsync(NoticeKey, NoticeGroup);
 
     // The pane over the last screen says how the program ended and offers Reopen.
     private void ShowState()

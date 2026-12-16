@@ -82,12 +82,15 @@ type TabAction = fn(&TerminalTab);
 type SearchJob = Box<dyn FnOnce() + Send>;
 type ExitHandler = Rc<dyn Fn(&TerminalTab, Option<i32>, Option<i32>)>;
 type PlainHandler = Rc<dyn Fn(&TerminalTab)>;
+// The message's own title, empty for OSC 9, and its text.
+type NotificationHandler = Rc<dyn Fn(&TerminalTab, &str, &str)>;
 
 #[derive(Default)]
 struct Handlers {
     title: Vec<TitleHandler>,
     exited: Vec<ExitHandler>,
     bell: Vec<PlainHandler>,
+    notification: Vec<NotificationHandler>,
     reopen: Vec<PlainHandler>,
 }
 
@@ -351,7 +354,7 @@ impl TerminalTab {
 
     fn install_actions(&self) {
         let group = gio::SimpleActionGroup::new();
-        let entries: [(&str, TabAction); 7] = [
+        let entries: [(&str, TabAction); 10] = [
             ("copy", |tab| {
                 tab.imp().view.copy_selection();
             }),
@@ -376,6 +379,9 @@ impl TerminalTab {
                     tab.imp().view.clipboard().set_text(link);
                 }
             }),
+            ("select-output", |tab| tab.select_last_output()),
+            ("previous-prompt", |tab| tab.jump_to_prompt(-1)),
+            ("next-prompt", |tab| tab.jump_to_prompt(1)),
         ];
         for (name, run) in entries {
             let action = gio::SimpleAction::new(name, None);
@@ -391,8 +397,9 @@ impl TerminalTab {
         let _ = self.imp().actions.set(group);
     }
 
-    // With a link under the point, its items lead, as a browser's link menu does.
-    fn menu_model(link: bool) -> gio::Menu {
+    // With a link under the point, its items lead, as a browser's link menu does. The prompts' items show only while the
+    // shell marks its prompts.
+    fn menu_model(link: bool, prompts: bool) -> gio::Menu {
         let menu = gio::Menu::new();
         if link {
             let links = gio::Menu::new();
@@ -405,6 +412,22 @@ impl TerminalTab {
         edit.append(Some(&crate::i18n::gettext("_Paste")), Some("terminal.paste"));
         edit.append(Some(&crate::i18n::gettext("Select _All")), Some("terminal.select-all"));
         menu.append_section(None, &edit);
+        if prompts {
+            let commands = gio::Menu::new();
+            commands.append(
+                Some(&crate::i18n::gettext("Select Last Command Outp_ut")),
+                Some("terminal.select-output"),
+            );
+            commands.append_item(&crate::application::menu_item(
+                &crate::i18n::gettext("Jump to Pre_vious Prompt"),
+                "terminal.previous-prompt",
+            ));
+            commands.append_item(&crate::application::menu_item(
+                &crate::i18n::gettext("Jump to _Next Prompt"),
+                "terminal.next-prompt",
+            ));
+            menu.append_section(None, &commands);
+        }
         let screen = gio::Menu::new();
         screen.append(Some(&crate::i18n::gettext("C_lear")), Some("terminal.clear"));
         screen.append(Some(&crate::i18n::gettext("_Find…")), Some("terminal.find"));
@@ -433,7 +456,8 @@ impl TerminalTab {
         self.set_action_enabled("clear", running);
         self.set_action_enabled("open-link", link.as_deref().is_some_and(crate::ui::web_link::openable));
         self.set_action_enabled("copy-link", link.is_some());
-        let model = Self::menu_model(link.is_some());
+        let prompts = session.as_ref().is_some_and(Session::has_prompt_marks);
+        let model = Self::menu_model(link.is_some(), prompts);
         imp.link.replace(link);
         let menu = imp.menu.get_or_init(|| {
             let menu = crate::ui::context_menu::context_menu(None::<&gio::MenuModel>);
@@ -457,6 +481,8 @@ impl TerminalTab {
             AppKey::PastePrimary => self.paste(Source::Primary),
             AppKey::Find => self.open_find(),
             AppKey::SelectAll => self.select_all(),
+            AppKey::PreviousPrompt => self.jump_to_prompt(-1),
+            AppKey::NextPrompt => self.jump_to_prompt(1),
         }
     }
 
@@ -627,11 +653,15 @@ impl TerminalTab {
                     handler(self, *code, *signal);
                 }
             }
-            // The Linux view adopts clipboard writes and notifications in its own change (core ADR 0139).
-            SessionEvent::Redraw
-            | SessionEvent::WorkingDirectory { .. }
-            | SessionEvent::ClipboardWrite { .. }
-            | SessionEvent::Notification { .. } => {}
+            SessionEvent::ClipboardWrite { text, primary } => self.take_clipboard_write(text, *primary),
+            SessionEvent::Notification { title, body } => {
+                let handlers: Vec<_> = self.imp().handlers.borrow().notification.clone();
+                for handler in handlers {
+                    handler(self, title, body);
+                }
+            }
+            // A new shell opened from this tab reads the folder then, through the core's check of it.
+            SessionEvent::Redraw | SessionEvent::WorkingDirectory { .. } => {}
         }
     }
 
@@ -780,11 +810,24 @@ impl TerminalTab {
         let description = glib::markup_escape_text(&description);
         imp.status
             .set_description((!description.is_empty()).then_some(description.as_str()));
+        // Before Reopen hides: a hidden button keeps the keyboard, and the stack hands it back to the one that last had
+        // it on the page.
+        let root = self.root();
+        let ours = root
+            .as_ref()
+            .and_then(RootExt::focus)
+            .is_some_and(|focus| focus.is_ancestor(self));
+        if ours && let Some(root) = &root {
+            root.set_focus(None::<&gtk::Widget>);
+        }
         if let Some(reopen) = imp.status.child() {
             reopen.set_visible(state != TerminalState::NoHostAccess);
         }
         imp.banner.set_revealed(false);
         imp.stack.set_visible_child_name(STATE_PAGE);
+        if ours {
+            imp.status.child_focus(gtk::DirectionType::TabForward);
+        }
     }
 
     pub(crate) fn connect_title_changed(&self, handler: impl Fn(&Self, &str) + 'static) {
@@ -798,6 +841,10 @@ impl TerminalTab {
 
     pub(crate) fn connect_bell(&self, handler: impl Fn(&Self) + 'static) {
         self.imp().handlers.borrow_mut().bell.push(Rc::new(handler));
+    }
+
+    pub(crate) fn connect_notification(&self, handler: impl Fn(&Self, &str, &str) + 'static) {
+        self.imp().handlers.borrow_mut().notification.push(Rc::new(handler));
     }
 
     pub(crate) fn connect_reopen(&self, handler: impl Fn(&Self) + 'static) {
@@ -928,6 +975,13 @@ impl TerminalTab {
             }
         }
         items
+    }
+
+    #[cfg(test)]
+    pub(crate) fn activate_for_test(&self, name: &str) {
+        if let Some(group) = self.imp().actions.get() {
+            group.activate_action(name, None);
+        }
     }
 
     #[cfg(test)]

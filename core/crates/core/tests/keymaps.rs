@@ -290,6 +290,15 @@ fn every_action_name_round_trips() {
         assert_eq!(KeymapAction::from_name(action.as_str()), Some(action));
     }
     assert_eq!(KeymapAction::from_name("toggleComment"), None);
+    // The macOS app's raw values, which a preset row reads there with no table between.
+    assert_eq!(
+        KeymapAction::from_name("previousTerminalPrompt"),
+        Some(KeymapAction::PreviousTerminalPrompt)
+    );
+    assert_eq!(
+        KeymapAction::from_name("nextTerminalPrompt"),
+        Some(KeymapAction::NextTerminalPrompt)
+    );
 }
 
 #[test]

@@ -12,9 +12,9 @@ use tablepro_terminal::{SessionCommand, SessionConfig, SessionError, TermSize};
 use super::{TerminalState, TerminalTab, TerminalTabInit};
 use crate::test_support::{MemorySettings, OwnedWindow, wait_until};
 
-const WAIT: Duration = Duration::from_secs(20);
+pub(super) const WAIT: Duration = Duration::from_secs(20);
 
-fn sh(script: &str) -> SessionConfig {
+pub(crate) fn sh(script: &str) -> SessionConfig {
     let program = Program::absolute("/bin/sh").expect("/bin/sh");
     let command = SessionCommand::Program {
         program,
@@ -32,13 +32,13 @@ fn sh(script: &str) -> SessionConfig {
     )
 }
 
-struct Shown {
-    tab: TerminalTab,
+pub(super) struct Shown {
+    pub(super) tab: TerminalTab,
     _window: OwnedWindow<adw::ApplicationWindow>,
     _settings: MemorySettings,
 }
 
-fn shown() -> Shown {
+pub(super) fn shown() -> Shown {
     crate::register_test_resources();
     let settings = MemorySettings::new();
     let tab = TerminalTab::new(TerminalTabInit {
@@ -52,7 +52,7 @@ fn shown() -> Shown {
     }
 }
 
-fn started(tab: &TerminalTab, config: SessionConfig) {
+pub(crate) fn started(tab: &TerminalTab, config: SessionConfig) {
     let result: Rc<RefCell<Option<Result<(), SessionError>>>> = Rc::default();
     let slot = Rc::clone(&result);
     tab.start(config, None, move |started| {
@@ -62,7 +62,7 @@ fn started(tab: &TerminalTab, config: SessionConfig) {
     assert_eq!(result.take(), Some(Ok(())));
 }
 
-fn screen_text(tab: &TerminalTab) -> String {
+pub(crate) fn screen_text(tab: &TerminalTab) -> String {
     let view = tab.view();
     view.refresh_now();
     view.accessible_text()

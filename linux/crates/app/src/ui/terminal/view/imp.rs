@@ -8,8 +8,8 @@ use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
 use gtk4::{gdk, glib, graphene, gsk, pango};
 use tablepro_terminal::{
-    CellPoint, Frame, FrameCell, KeyAction, MouseAction, MouseButton, MouseEvent, Notify, ScrollTarget, Scrollbar,
-    Session, SessionEvent, SessionView, SurfaceSize, TermSize, TextModel, Theme,
+    CellPoint, ClipboardTargets, Frame, FrameCell, KeyAction, MouseAction, MouseButton, MouseEvent, Notify,
+    ScrollTarget, Scrollbar, Session, SessionEvent, SessionView, SurfaceSize, TermSize, TextModel, Theme,
 };
 
 use super::a11y::A11yState;
@@ -111,6 +111,10 @@ pub struct TerminalView {
     pub(super) preedit: RefCell<Option<Preedit>>,
     pub(super) right: Cell<RightSide>,
     pub(super) focused: Cell<bool>,
+    #[cfg(test)]
+    pub(super) window_active_for_test: Cell<Option<bool>>,
+    // The key whose press jumped to a prompt, whose release the program must not see.
+    pub(super) jumped: Cell<Option<u32>>,
     // A selection drag under way, which a single press begins in the core.
     pub(super) drag: Cell<Option<SelectionDrag>>,
     pub(super) autoscroll: RefCell<Option<glib::SourceId>>,
@@ -160,6 +164,9 @@ impl Default for TerminalView {
             preedit: RefCell::default(),
             right: Cell::default(),
             focused: Cell::default(),
+            #[cfg(test)]
+            window_active_for_test: Cell::default(),
+            jumped: Cell::default(),
             drag: Cell::default(),
             autoscroll: RefCell::default(),
             held: Cell::default(),
@@ -424,6 +431,11 @@ impl TerminalView {
         let source = session.open_view()?;
         if let Err(error) = session.set_theme(&self.theme.get()) {
             tracing::debug!(code = error.code(), "the terminal kept its colors");
+        }
+        session.accept_clipboard_writes(ClipboardTargets::StandardAndPrimary);
+        // The view can have had the keyboard since before this session, as through a Reopen.
+        if self.focused.get() {
+            session.focus(true);
         }
         self.session.replace(Some(session));
         self.source.replace(Some(source));
