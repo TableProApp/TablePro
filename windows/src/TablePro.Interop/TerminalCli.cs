@@ -97,6 +97,9 @@ public sealed record TerminalClientOffer(
     public bool RunsFiles { get; init; }
 
     internal Native.ToolFamilyKind Family { get; init; }
+
+    // The client dials a relay the core holds for it in place of the route, so the route opens it (core ADR 0143).
+    public bool Relayed { get; init; }
 }
 
 // SQL the client runs from a file in its credential folder, then exits (core ADR 0145). Database is the tab's own, null

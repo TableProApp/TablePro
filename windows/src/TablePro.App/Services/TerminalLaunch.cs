@@ -53,9 +53,10 @@ internal static class TerminalLaunch
             return null;
         }
 
-        if (offer.Route != TerminalRoute.Direct)
+        // A route the core holds no relay for here; an SSH tunnel's client dials one of its own (core ADR 0143).
+        if (offer.Route != TerminalRoute.Direct && !offer.Relayed)
         {
-            await ShowRefusalAsync(owner, name, RouteText(offer.Route)).ConfigureAwait(true);
+            await ShowRefusalAsync(owner, name, Strings.Get("TerminalRouteRelay")).ConfigureAwait(true);
             return null;
         }
 
@@ -130,10 +131,6 @@ internal static class TerminalLaunch
             ? Strings.Sentences(text, Strings.Format("TerminalTlsMode", Strings.Get("TlsMode_" + mode)))
             : text;
     }
-
-    private static string RouteText(TerminalRoute route) => route == TerminalRoute.SshTunnel
-        ? Strings.Get("TerminalRouteSshTunnel")
-        : Strings.Get("TerminalRouteRelay");
 
     private static async Task<bool> ConfirmAsync(FrameworkElement owner, string client, bool runsFile)
     {

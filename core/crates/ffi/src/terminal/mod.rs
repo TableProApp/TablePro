@@ -6,6 +6,8 @@ mod client;
 mod live;
 #[cfg(not(all(feature = "terminal", any(target_os = "macos", target_os = "linux", windows))))]
 mod off;
+#[cfg(all(feature = "terminal", any(target_os = "macos", target_os = "linux", windows)))]
+mod relay;
 // Two attributes, since clippy lets a test unwrap only under a bare cfg(test).
 #[cfg(test)]
 #[cfg(all(feature = "terminal", any(target_os = "macos", target_os = "linux")))]

@@ -138,6 +138,7 @@ internal static partial class Mapping
     {
         RunsFiles = offer.RunsFiles,
         Family = offer.Family,
+        Relayed = offer.Relayed,
     };
 
     // No schema: a Windows tab picks a database alone.

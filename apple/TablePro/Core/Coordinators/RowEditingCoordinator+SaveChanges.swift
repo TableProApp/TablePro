@@ -422,27 +422,13 @@ extension RowEditingCoordinator {
         )
         guard let savedTabIndex = reloadIndex else { return }
 
+        let savedTabId = parent.tabManager.tabs[savedTabIndex].id
         // A retired total lets the reload's count replace a count the save made stale.
-        let effect = savedRowsCountEffect(onTabAt: savedTabIndex, truncatedTables: truncatedTables)
-        parent.tabManager.mutate(at: savedTabIndex) { tab in
-            switch effect {
-            case .estimate: tab.pagination.keepTotalAsEstimate()
-            case .retire: tab.pagination.retireDerivedRowCount()
-            }
-        }
-        parent.reloadActiveResult(onTab: parent.tabManager.tabs[savedTabIndex].id)
-    }
-
-    private func savedRowsCountEffect(onTabAt index: Int, truncatedTables: Set<DatabaseTreeTableRef>) -> SavedRowsCountEffect {
-        let tab = parent.tabManager.tabs[index]
-        return SavedRowsCountEffect.effect(
-            on: SavedRowsCountEffect.Tab(
-                narrowsRows: tab.filterState.narrowsRows(browseSearchIsSupported: parent.filterCoordinator.usesBrowseSearch),
-                showsTruncatedTable: self.tab(at: index, shows: truncatedTables),
-                totalRowCount: tab.pagination.totalRowCount
-            ),
-            threshold: AppSettingsManager.shared.dataGrid.countRowsIfEstimateLessThan
+        parent.paginationCoordinator.carryRowCount(
+            intoReloadOf: savedTabId,
+            tableWasTruncated: tab(at: savedTabIndex, shows: truncatedTables)
         )
+        parent.reloadActiveResult(onTab: savedTabId)
     }
 
     // The saving tab reloads itself and is left out.

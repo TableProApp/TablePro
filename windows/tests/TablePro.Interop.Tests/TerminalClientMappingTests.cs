@@ -25,11 +25,29 @@ public sealed class TerminalClientMappingTests
                 ["client"],
                 Native.ToolFamilyKind.Other,
                 Native.TerminalCliRoute.Direct,
-                new Native.TerminalCliGate.Run(),
-                false));
+                Gate: new Native.TerminalCliGate.Run(),
+                RunsFiles: false,
+                Relayed: false));
 
             Assert.Equal(expected, offer.Engine);
         }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnSshTunnelsOfferSaysWhetherTheCoreRelaysItsClient(bool relayed)
+    {
+        var offer = Mapping.TerminalOffer(new Native.TerminalCliOffer(
+            Native.TerminalCliEngine.Postgres,
+            ["psql"],
+            Native.ToolFamilyKind.Postgres,
+            Native.TerminalCliRoute.SshTunnel,
+            Gate: new Native.TerminalCliGate.Run(),
+            RunsFiles: true,
+            Relayed: relayed));
+
+        Assert.Equal((TerminalRoute.SshTunnel, relayed), (offer.Route, offer.Relayed));
     }
 
     [Theory]
@@ -42,8 +60,9 @@ public sealed class TerminalClientMappingTests
             ["sqlite3"],
             Native.ToolFamilyKind.Sqlite,
             Native.TerminalCliRoute.Direct,
-            new Native.TerminalCliGate.Run(),
-            runsFiles));
+            Gate: new Native.TerminalCliGate.Run(),
+            RunsFiles: runsFiles,
+            Relayed: false));
 
         Assert.Equal(runsFiles, offer.RunsFiles);
     }
