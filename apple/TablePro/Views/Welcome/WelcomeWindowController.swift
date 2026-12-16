@@ -9,7 +9,8 @@ import TableProConnectionLibrary
 @MainActor
 internal final class WelcomeWindowController: NSWindowController, NSWindowDelegate {
     internal static let contentSize = NSSize(width: 900, height: 600)
-    internal static let minimumContentSize = NSSize(width: 760, height: 460)
+    // Under half of a 1440 pt screen, so it takes a tile, and as wide as the widest sheet Welcome shows (640).
+    internal static let minimumContentSize = NSSize(width: 640, height: 400)
 
     internal static var frameAutosaveName: NSWindow.FrameAutosaveName? {
         SplitViewAutosaveName.current(WindowIdentifier.welcome)
@@ -56,7 +57,7 @@ internal final class WelcomeWindowController: NSWindowController, NSWindowDelega
         window.tabbingMode = .disallowed
         // Window > Welcome to TablePro names it, so the window list does not list it twice.
         window.isExcludedFromWindowsMenu = true
-        window.collectionBehavior.insert([.fullScreenNone, .fullScreenDisallowsTiling])
+        window.collectionBehavior.insert(.fullScreenPrimary)
         return window
     }
 
