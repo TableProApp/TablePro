@@ -24,6 +24,8 @@ internal static partial class Mapping
         Native.TerminalEvent.TitleChanged title => new TerminalEvent.TitleChanged(title.Title),
         Native.TerminalEvent.WorkingDirectory folder => new TerminalEvent.WorkingDirectoryChanged(folder.Uri),
         Native.TerminalEvent.Bell => new TerminalEvent.Bell(),
+        Native.TerminalEvent.ClipboardWrite write => new TerminalEvent.ClipboardWrite(write.Text, write.Primary),
+        Native.TerminalEvent.Notification notice => new TerminalEvent.Notification(notice.Title, notice.Body),
         Native.TerminalEvent.Exited exited => new TerminalEvent.Exited(exited.ExitCode, exited.ExitSignal),
         _ => new TerminalEvent.Redraw(),
     };

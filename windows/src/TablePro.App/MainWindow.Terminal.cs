@@ -13,6 +13,8 @@ public sealed partial class MainWindow
 {
     private readonly Dictionary<MenuBarItem, string> _suspendedAccessKeys = [];
 
+    bool IWorkspaceHost.IsInFront => FinishNotifications.IsInFront(AppWindow.Id);
+
     private void ShowTerminalCommands(WorkspaceView? workspace)
     {
         var enabled = _workbench.Settings.TerminalEnabled;

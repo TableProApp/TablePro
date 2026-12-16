@@ -129,6 +129,20 @@ fn app_key(keyval: gdk::Key, state: gdk::ModifierType) -> Option<AppKey> {
     None
 }
 
+// The jumps stay the program's own keys until the shell marks its prompts.
+pub(super) fn prompt_key(view: &TerminalView, keyval: gdk::Key, state: gdk::ModifierType) -> Option<AppKey> {
+    let key = [
+        ("terminal.previous-prompt", AppKey::PreviousPrompt),
+        ("terminal.next-prompt", AppKey::NextPrompt),
+    ]
+    .into_iter()
+    .find_map(|(action, key)| crate::application::component_matches(action, keyval, state).then_some(key))?;
+    view.imp()
+        .session()
+        .is_some_and(|session| session.has_prompt_marks())
+        .then_some(key)
+}
+
 fn opens_menu(keyval: gdk::Key, state: gdk::ModifierType) -> bool {
     let held = state & SHORTCUT_MODS;
     keyval == gdk::Key::Menu || (held == gdk::ModifierType::SHIFT_MASK && keyval == gdk::Key::F10)
@@ -150,6 +164,12 @@ fn pressed(
         imp.emit_app_key(app);
         return glib::Propagation::Stop;
     }
+    if let Some(jump) = prompt_key(view, keyval, state) {
+        imp.jumped.borrow_mut().insert(keycode);
+        imp.emit_app_key(jump);
+        return glib::Propagation::Stop;
+    }
+    imp.jumped.borrow_mut().remove(&keycode);
     if opens_menu(keyval, state) {
         let (x, y) = menu_point(view);
         imp.emit_menu(x, y, cursor_link(view));
@@ -178,6 +198,9 @@ fn released(
     let mut right = imp.right.get();
     right.note(key, false);
     imp.right.set(right);
+    if imp.jumped.borrow_mut().remove(&keycode) {
+        return;
+    }
     if app_key(keyval, state).is_some() || opens_menu(keyval, state) {
         return;
     }

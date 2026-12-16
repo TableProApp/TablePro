@@ -366,6 +366,12 @@ public sealed partial class TerminalControl
             HostStrings.Get("TerminalKeyPaste");
         Add("TerminalMenuSelectAll", "TerminalSelectAll", SelectAll).KeyboardAcceleratorTextOverride =
             HostStrings.Get("TerminalKeySelectAll");
+        menu.Items.Add(new MenuFlyoutSeparator { Tag = "TerminalPromptSeparator" });
+        Add("TerminalMenuSelectOutput", "TerminalSelectOutput", SelectLastOutput);
+        Add("TerminalMenuPreviousPrompt", "TerminalPreviousPrompt", () => JumpToPrompt(-1)).KeyboardAcceleratorTextOverride =
+            HostStrings.Get("TerminalKeyPreviousPrompt");
+        Add("TerminalMenuNextPrompt", "TerminalNextPrompt", () => JumpToPrompt(1)).KeyboardAcceleratorTextOverride =
+            HostStrings.Get("TerminalKeyNextPrompt");
         menu.Items.Add(new MenuFlyoutSeparator());
         Add("TerminalMenuFind", "TerminalFind", () => FindRequested?.Invoke(this, EventArgs.Empty)).KeyboardAcceleratorTextOverride =
             HostStrings.Get("TerminalKeyFind");
@@ -381,6 +387,7 @@ public sealed partial class TerminalControl
         }
 
         var link = _menuLink is not null;
+        var prompts = HasPromptMarks;
         foreach (var item in menu.Items)
         {
             switch (item.Tag as string)
@@ -391,6 +398,12 @@ public sealed partial class TerminalControl
                 case "TerminalCopyLink":
                 case "TerminalLinkSeparator":
                     item.Visibility = link ? Visibility.Visible : Visibility.Collapsed;
+                    break;
+                case "TerminalPromptSeparator":
+                case "TerminalSelectOutput":
+                case "TerminalPreviousPrompt":
+                case "TerminalNextPrompt":
+                    item.Visibility = prompts ? Visibility.Visible : Visibility.Collapsed;
                     break;
                 case "TerminalCopy":
                     ((MenuFlyoutItem)item).IsEnabled = HasSelection;

@@ -40,7 +40,9 @@ impl KeymapAction {
             | Self::CommitTransaction
             | Self::DiscardChanges
             | Self::ShowSettings
-            | Self::NewTerminalTab => CommandContext::Global,
+            | Self::NewTerminalTab
+            | Self::PreviousTerminalPrompt
+            | Self::NextTerminalPrompt => CommandContext::Global,
         }
     }
 }
