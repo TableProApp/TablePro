@@ -14,8 +14,6 @@ use super::*;
 use crate::a11y::visible_text;
 
 const WAIT: Duration = Duration::from_secs(10);
-// Well under the 2 s a closed program gets to end, and long enough for a loaded machine to run this thread again.
-const AT_ONCE: Duration = Duration::from_secs(1);
 const SIZE: TermSize = TermSize {
     cols: 80,
     rows: 24,
@@ -125,6 +123,16 @@ impl Probe {
         assert_eq!(self.wakes(), wakes);
         assert_eq!(self.exits(), 1, "{:?}", self.events);
     }
+}
+
+// A loaded machine can stall this thread during one close; a close that waits for its program is slow every time.
+fn closes_at_once(open: impl Fn() -> Session, close: impl Fn(Session)) -> bool {
+    (0..5).any(|_| {
+        let session = open();
+        let started = Instant::now();
+        close(session);
+        started.elapsed() < Duration::from_millis(50)
+    })
 }
 
 fn noop() -> Notify {
