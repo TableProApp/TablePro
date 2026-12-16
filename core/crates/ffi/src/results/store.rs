@@ -1,8 +1,8 @@
 use std::fs::File;
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Condvar, Mutex, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use memmap2::Mmap;
 use tablepro_core::column::ResultColumn;
@@ -25,6 +25,15 @@ pub(crate) struct ResultStore {
     // Reads mark themselves before they wait for the state lock, so a spill in progress can stop instead of making
     // the read wait for the file. The mark is held until the lock is acquired; an active reader needs no mark.
     read_waiters: AtomicUsize,
+    // What the off-screen budget asks, written beside the state under its write lock, so a budget pass over every
+    // result never waits for a spill and never stops one. The bytes are kept once the set is finished.
+    finished: AtomicBool,
+    spilled: AtomicBool,
+    finished_bytes: AtomicU64,
+    // Set while the rows are read back from the spill file. The budget's reads wait for that, as its bytes are known
+    // only once the chunks exist. They wait on this flag and not the state lock, so they never wait for a spill.
+    reading_back: Mutex<bool>,
+    read_back_done: Condvar,
 }
 
 #[derive(Debug)]
@@ -65,7 +74,7 @@ impl Drop for ReadWaiter<'_> {
 }
 
 // A spill file that is not a finished `Spilled` yet, so an error, an abort or an unsupported value leaves nothing
-// behind. The writer drops before this guard, which Windows needs before it removes the file.
+// behind. Every handle on the file is closed before this guard runs, which Windows needs before it removes the file.
 #[derive(Debug)]
 struct PartialSpill {
     path: PathBuf,
@@ -143,7 +152,36 @@ impl ResultStore {
                 spilled: None,
             }),
             read_waiters: AtomicUsize::new(0),
+            finished: AtomicBool::new(false),
+            spilled: AtomicBool::new(false),
+            finished_bytes: AtomicU64::new(0),
+            reading_back: Mutex::new(false),
+            read_back_done: Condvar::new(),
         }
+    }
+
+    fn set_reading_back(&self, reading: bool) {
+        *self.reading_back.lock().unwrap_or_else(PoisonError::into_inner) = reading;
+        if !reading {
+            self.read_back_done.notify_all();
+        }
+    }
+
+    fn wait_for_read_back(&self) {
+        let mut reading = self.reading_back.lock().unwrap_or_else(PoisonError::into_inner);
+        while *reading {
+            reading = self
+                .read_back_done
+                .wait(reading)
+                .unwrap_or_else(PoisonError::into_inner);
+        }
+    }
+
+    // Called with the write lock held after the set finishes, spills or reads its rows back in.
+    fn publish(&self, state: &StoreState) {
+        self.finished_bytes.store(state.held_bytes(), Ordering::Release);
+        self.spilled.store(state.spilled.is_some(), Ordering::Release);
+        self.finished.store(state.finished, Ordering::Release);
     }
 
     pub(super) fn read(&self) -> RwLockReadGuard<'_, StoreState> {
@@ -175,9 +213,14 @@ impl ResultStore {
 
     fn unspill(&self) {
         let mut state = self.write();
+        self.read_back(&mut state);
+    }
+
+    fn read_back(&self, state: &mut StoreState) {
         let Some(spilled) = state.spilled.take() else {
             return;
         };
+        self.set_reading_back(true);
         let width = state.columns.len();
         let columns = state.columns.clone();
         let batches = spill::read_batches(&spilled.map, width).unwrap_or_default();
@@ -193,11 +236,14 @@ impl ResultStore {
             start += rows;
         }
         state.chunks = chunks;
+        self.publish(state);
+        self.set_reading_back(false);
         // `spilled` drops here: the file is unmapped and removed.
     }
 
     pub(crate) fn is_spilled(&self) -> bool {
-        self.read().spilled.is_some()
+        self.wait_for_read_back();
+        self.spilled.load(Ordering::Acquire)
     }
 
     // Writes the held chunks to a file in `dir`, maps it read-only and frees the heap buffers, so an off-screen result's
@@ -219,44 +265,75 @@ impl ResultStore {
         if abort() {
             return Ok(false);
         }
-        let width = state.columns.len();
         std::fs::create_dir_all(dir)?;
         let path = dir.join(format!("tablepro-result-{}.spill", uuid::Uuid::new_v4()));
         let mut partial = PartialSpill::new(path.clone());
-        let mut writer = io::BufWriter::new(File::create(&path)?);
-        spill::write_header(&mut writer, width as u32, state.rows)?;
+        let map = match Self::write_spill(&state, &path, &mut abort) {
+            Ok(Some(map)) => map,
+            outcome => {
+                // The waiting read takes the lock before the partial file is removed.
+                drop(state);
+                drop(partial);
+                return outcome.map(|_| false);
+            }
+        };
+        state.chunks = Vec::new();
+        state.spilled = Some(Spilled { map, path });
+        self.publish(&state);
+        partial.keep();
+        Ok(true)
+    }
+
+    // Writes the set to `path` and maps it, or stops once `abort` says a read waits. `None` when it stopped or met a
+    // value no typed lane keeps. Every handle on the file is closed on return, so the caller can remove it.
+    fn write_spill(state: &StoreState, path: &Path, abort: &mut impl FnMut() -> bool) -> io::Result<Option<Mmap>> {
+        let mut writer = io::BufWriter::new(File::create(path)?);
+        let written = Self::write_rows(&mut writer, state, abort);
+        if !matches!(written, Ok(true)) {
+            // The buffered bytes go with the writer instead of into a file that is about to be removed.
+            drop(writer.into_parts());
+            return written.map(|_| None);
+        }
+        let file = match writer.into_inner() {
+            Ok(file) => file,
+            Err(error) => {
+                let (error, writer) = error.into_parts();
+                drop(writer.into_parts());
+                return Err(error);
+            }
+        };
+        if abort() {
+            return Ok(None);
+        }
+        file.sync_all()?;
+        drop(file);
+        if abort() {
+            return Ok(None);
+        }
+        // Reopened read-only, since a read-only map needs a readable descriptor.
+        let file = File::open(path)?;
+        // Safety: the file is fully written and is removed only once this map is dropped.
+        let map = unsafe { Mmap::map(&file)? };
+        // A read that came while the file was mapped would otherwise read every row back from it.
+        if abort() {
+            return Ok(None);
+        }
+        Ok(Some(map))
+    }
+
+    // False once `abort` says a read waits, or at a value no typed lane keeps.
+    fn write_rows(writer: &mut impl Write, state: &StoreState, abort: &mut impl FnMut() -> bool) -> io::Result<bool> {
+        let width = state.columns.len();
+        spill::write_header(writer, width as u32, state.rows)?;
         for chunk in &state.chunks {
             for row in 0..chunk.len() {
                 for column in 0..width {
-                    if abort() {
-                        return Ok(false);
-                    }
-                    if !spill::write_cell(&mut writer, chunk.batch.cell(row, column))? {
+                    if abort() || !spill::write_cell(writer, chunk.batch.cell(row, column))? {
                         return Ok(false);
                     }
                 }
             }
         }
-        let written = match writer.into_inner() {
-            Ok(written) => written,
-            // The flush failed, so the writer still holds the file; into_error drops it before the guard runs.
-            Err(error) => return Err(io::Error::other(error.into_error())),
-        };
-        written.sync_all()?;
-        if abort() {
-            return Ok(false);
-        }
-        drop(written);
-        // Reopened read-only, since a read-only map needs a readable descriptor.
-        let file = File::open(&path)?;
-        // Safety: the file is fully written and is removed only once this map is dropped.
-        let map = unsafe { Mmap::map(&file)? };
-        if abort() {
-            return Ok(false);
-        }
-        state.chunks = Vec::new();
-        state.spilled = Some(Spilled { map, path });
-        partial.keep();
         Ok(true)
     }
 
@@ -269,7 +346,8 @@ impl ResultStore {
     }
 
     pub(crate) fn is_finished(&self) -> bool {
-        self.read().finished
+        self.wait_for_read_back();
+        self.finished.load(Ordering::Acquire)
     }
 
     // A set whose column count changes after its first row keeps the columns it had.
@@ -340,15 +418,11 @@ impl ResultStore {
     // What the chunks keep, as the byte limit charges it. Zero while spilled: the rows are clean, file-backed pages, so
     // the off-screen budget stops counting a set once it has spilled.
     pub(crate) fn held_bytes(&self) -> u64 {
-        let state = self.read();
-        if state.spilled.is_some() {
-            return 0;
+        if self.is_finished() {
+            return self.finished_bytes.load(Ordering::Acquire);
         }
-        state
-            .chunks
-            .iter()
-            .map(|chunk| chunk.batch.bytes())
-            .fold(0, u64::saturating_add)
+        // A set still filling never spills, so this lock waits only for an append.
+        self.state.read().unwrap_or_else(PoisonError::into_inner).held_bytes()
     }
 
     #[cfg(test)]
@@ -362,6 +436,7 @@ impl ResultStore {
         state.total = total_rows;
         state.cut = truncation != Truncation::Complete;
         state.shrink_last();
+        self.publish(&state);
     }
 
     // A script run's set ended; `cut` says rows it held were dropped, by the driver or the run's budget.
@@ -371,6 +446,7 @@ impl ResultStore {
         state.total = total_rows;
         state.cut = cut;
         state.shrink_last();
+        self.publish(&state);
     }
 
     // The run ended, as a cancel or an error ends it, before the set said it was finished: rows may follow.
@@ -381,6 +457,7 @@ impl ResultStore {
             state.cut = true;
         }
         state.shrink_last();
+        self.publish(&state);
     }
 
     pub(crate) fn extent(&self) -> ResultExtent {
@@ -501,6 +578,16 @@ impl StoreState {
     }
 
     // A set the last chunk holds would otherwise keep the slack its lanes grew by; one a sort holds keeps it.
+    fn held_bytes(&self) -> u64 {
+        if self.spilled.is_some() {
+            return 0;
+        }
+        self.chunks
+            .iter()
+            .map(|chunk| chunk.batch.bytes())
+            .fold(0, u64::saturating_add)
+    }
+
     fn shrink_last(&mut self) {
         if let Some(last) = self.chunks.last_mut().and_then(Arc::get_mut) {
             last.batch.shrink_to_fit();
@@ -922,6 +1009,88 @@ mod tests {
             0,
             "the mark clears once the read has the lock"
         );
+    }
+
+    #[test]
+    fn budget_reads_neither_wait_for_a_spill_nor_stop_it() {
+        let store = Arc::new(store(2));
+        store.append(batch(0..10));
+        store.finish();
+        let bytes = store.held_bytes();
+        let held = store.write();
+        let (sent, received) = std::sync::mpsc::channel();
+        let reader = {
+            let store = Arc::clone(&store);
+            std::thread::spawn(move || {
+                let _ = sent.send((store.is_finished(), store.is_spilled(), store.held_bytes()));
+            })
+        };
+
+        let read = received.recv_timeout(std::time::Duration::from_secs(10));
+        drop(held);
+        reader.join().unwrap();
+
+        assert_eq!(
+            read,
+            Ok((true, false, bytes)),
+            "the budget's reads return while a spill holds the lock"
+        );
+        assert_eq!(
+            store.read_waiters.load(Ordering::Acquire),
+            0,
+            "they mark no waiting read"
+        );
+    }
+
+    #[test]
+    fn budget_reads_wait_for_a_read_back_and_count_the_rebuilt_rows() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Arc::new(store(2));
+        store.append(batch(0..100));
+        store.finish();
+        assert!(store.spill(dir.path()).unwrap());
+        let mut held = store.write();
+        store.set_reading_back(true);
+        let (sent, received) = std::sync::mpsc::channel();
+        let reader = {
+            let store = Arc::clone(&store);
+            std::thread::spawn(move || {
+                let _ = sent.send((store.is_spilled(), store.held_bytes()));
+            })
+        };
+
+        let early = received.recv_timeout(std::time::Duration::from_millis(100));
+        store.read_back(&mut held);
+        let rebuilt = held.held_bytes();
+        drop(held);
+        let read = received.recv_timeout(std::time::Duration::from_secs(10));
+        reader.join().unwrap();
+
+        assert!(early.is_err(), "the budget waits while the rows are read back");
+        assert_eq!(
+            read,
+            Ok((false, rebuilt)),
+            "and then counts the chunks the read back built"
+        );
+        assert_eq!(store.read_waiters.load(Ordering::Acquire), 0);
+    }
+
+    #[test]
+    fn held_bytes_follow_a_spill_and_the_read_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store(2);
+        store.append(batch(0..100));
+        assert!(store.held_bytes() > 0, "a set still filling is summed");
+        store.finish();
+        let resident = store.held_bytes();
+
+        assert!(store.spill(dir.path()).unwrap());
+        assert!(store.is_spilled());
+        assert_eq!(store.held_bytes(), 0);
+
+        assert_eq!(store.full_text(99, 1), Some(Some("row 99".to_owned())));
+        assert!(!store.is_spilled());
+        assert_eq!(store.held_bytes(), resident);
     }
 
     #[test]
