@@ -117,6 +117,8 @@ mod imp {
         pub(super) running: Cell<bool>,
         pub(super) starting: Cell<bool>,
         pub(super) preparing: Cell<bool>,
+        // What had the keyboard when the open began, for the start that follows.
+        pub(super) prepared_from: RefCell<Option<glib::WeakRef<gtk::Widget>>>,
         pub(super) lost: Cell<bool>,
         pub(super) launch: Cell<u64>,
         pub(super) shut: Cell<bool>,
@@ -683,10 +685,7 @@ impl TerminalTab {
         imp.lost.set(false);
         imp.relay.take();
         imp.banner.set_revealed(false);
-        let focused = self
-            .root()
-            .and_then(|root| root.focus())
-            .map(|widget| widget.downgrade());
+        let focused = imp.prepared_from.take().unwrap_or_else(|| self.focus_now());
         // A new program has none of the last one's matches; whatever was asked of the old session is stale.
         imp.search_generation.fetch_add(1, Ordering::AcqRel);
         imp.search_bar.set_search_mode(false);
@@ -757,7 +756,7 @@ impl TerminalTab {
                     {
                         tab.hold_relay(relay);
                     }
-                    if tab.focus_is_ours(focused.and_then(|widget| widget.upgrade()).as_ref()) {
+                    if tab.focus_is_ours(focused.upgrade().as_ref()) {
                         imp.view.grab_focus();
                     }
                     done(Ok(()));
@@ -879,6 +878,12 @@ impl TerminalTab {
         }
     }
 
+    fn focus_now(&self) -> glib::WeakRef<gtk::Widget> {
+        self.root()
+            .and_then(|root| root.focus())
+            .map_or_else(glib::WeakRef::new, |widget| widget.downgrade())
+    }
+
     // A start that finishes late takes the keyboard only from where it was when the start began, or from this tab
     // while it is in front, and never from a field the user went on typing in, Find in Terminal included.
     fn focus_is_ours(&self, focused: Option<&gtk::Widget>) -> bool {
@@ -911,6 +916,7 @@ impl TerminalTab {
             return None;
         }
         imp.preparing.set(true);
+        imp.prepared_from.replace(Some(self.focus_now()));
         imp.launch.set(imp.launch.get() + 1);
         Some(imp.launch.get())
     }

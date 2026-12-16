@@ -1,5 +1,5 @@
 use std::cell::{Cell, OnceCell, RefCell};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -113,8 +113,8 @@ pub struct TerminalView {
     pub(super) focused: Cell<bool>,
     #[cfg(test)]
     pub(super) window_active_for_test: Cell<Option<bool>>,
-    // The key whose press jumped to a prompt, whose release the program must not see.
-    pub(super) jumped: Cell<Option<u32>>,
+    // The held keys whose press jumped to a prompt, whose release the program must not see.
+    pub(super) jumped: RefCell<BTreeSet<u32>>,
     // A selection drag under way, which a single press begins in the core.
     pub(super) drag: Cell<Option<SelectionDrag>>,
     pub(super) autoscroll: RefCell<Option<glib::SourceId>>,
@@ -166,7 +166,7 @@ impl Default for TerminalView {
             focused: Cell::default(),
             #[cfg(test)]
             window_active_for_test: Cell::default(),
-            jumped: Cell::default(),
+            jumped: RefCell::default(),
             drag: Cell::default(),
             autoscroll: RefCell::default(),
             held: Cell::default(),
