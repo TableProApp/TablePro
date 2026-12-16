@@ -139,7 +139,7 @@ impl BoundRelay {
 }
 
 // Waits a moment, then tells whether the client's processes are all gone: on Windows each one its job holds, since one
-// the client started can outlive it. A count the job cannot give ends what is left of it, a moment before the port goes.
+// the client started can outlive it. A job that gives no count is ended, and keeps the port until one says it is empty.
 fn gone(program: &SessionProgram) -> bool {
     if program.control().wait_exit(EXIT_WAIT).is_none() {
         return false;
@@ -155,6 +155,7 @@ fn gone(program: &SessionProgram) -> bool {
             tracing::warn!(%error, "no process count from a relayed client's job, so what is left of it ends");
             program.close();
             std::thread::sleep(EXIT_WAIT);
+            return false;
         }
     }
     true
