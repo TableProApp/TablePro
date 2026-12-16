@@ -68,7 +68,23 @@ public sealed partial class WorkspaceView
     {
         if (CanOpenTerminal)
         {
-            AddTerminal(new TerminalTabView(null, null));
+            // A shell opened from a terminal starts in its folder, read while the tab opens.
+            AddTerminal(new TerminalTabView(null, null, folder: (ActiveTab as TerminalTabView)?.FolderAsync()));
+        }
+    }
+
+    // Only while this workspace's window is not the one in front, which shows what its programs do (core ADR 0139).
+    private void OnTerminalNotification(object? sender, TerminalEvent.Notification notice)
+    {
+        if (sender is TerminalTabView terminal && _workbench.Settings.NotifyLongWork && Host is { IsInFront: false })
+        {
+            FinishNotifications.Post(
+                terminal,
+                terminal.NoticeKey,
+                TerminalTabView.NoticeGroup,
+                TerminalNotice.Heading(terminal.Title),
+                null,
+                TerminalNotice.Lines(notice.Title, notice.Body));
         }
     }
 

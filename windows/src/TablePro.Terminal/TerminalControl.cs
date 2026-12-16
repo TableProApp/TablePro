@@ -82,7 +82,8 @@ public sealed partial class TerminalControl : UserControl, IDisposable
         HookPointer();
     }
 
-    // Title, working directory, bell and exit, in order, on the UI thread; Redraw stays the control's own.
+    // Title, working directory, bell, notification and exit, in order, on the UI thread; Redraw and a clipboard write stay
+    // the control's own.
     public event EventHandler<TerminalEvent>? EventReceived;
 
     // Ctrl+Shift+F or the context menu's Find; the host shows its find bar.
@@ -199,6 +200,7 @@ public sealed partial class TerminalControl : UserControl, IDisposable
         _view = session.OpenView();
         Resize();
         TrySetTheme();
+        session.AcceptClipboardWrites(primary: false);
         _reportedFocus = false;
         ReportFocus();
 
@@ -344,6 +346,10 @@ public sealed partial class TerminalControl : UserControl, IDisposable
             if (terminalEvent is TerminalEvent.Redraw)
             {
                 Invalidate();
+            }
+            else if (terminalEvent is TerminalEvent.ClipboardWrite { Primary: false } write)
+            {
+                TakeClipboardWrite(write.Text);
             }
             else
             {
@@ -714,11 +720,15 @@ public sealed partial class TerminalControl : UserControl, IDisposable
     // A program that asked for focus reports hears of each change of the two together, once.
     private void ReportFocus()
     {
-        var focused = _focused && _windowActive;
+        var focused = HasKeyboard;
         if (focused != _reportedFocus && _session is { } session)
         {
             _reportedFocus = focused;
             session.SendFocus(focused);
+            if (focused)
+            {
+                KeyboardTaken?.Invoke(this, EventArgs.Empty);
+            }
         }
     }
 

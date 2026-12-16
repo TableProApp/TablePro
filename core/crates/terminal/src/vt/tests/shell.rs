@@ -172,6 +172,16 @@ fn a_write_past_the_limit_is_refused_whole() {
 }
 
 #[test]
+fn a_write_with_a_nul_is_refused() {
+    let mut terminal = focused(20, 5);
+
+    // "a", NUL, "b".
+    terminal.write(b"\x1b]52;c;YQBi\x07");
+
+    assert_eq!(terminal.take_effects(), []);
+}
+
+#[test]
 fn osc_9_and_osc_777_raise_a_notification() {
     let mut terminal = terminal(20, 5);
 

@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use uuid::Uuid;
 
-use super::notification_request::notification_request;
+use super::notification_request::{NotificationRequest, notification_request};
 use super::notification_sink::NotificationSink;
 use crate::workspace::CompletedWork;
 
@@ -42,6 +42,20 @@ impl WorkNotifier {
         let Some(request) = notification_request(self.window_id, work, tab_label, connection_name) else {
             return;
         };
+        self.send(request);
+    }
+
+    // One per tab as well: the newest message replaces the tab's last one.
+    #[cfg(feature = "terminal")]
+    pub(crate) fn terminal_notice(&self, notice: &crate::workspace::TerminalNotice, tab_label: &str) {
+        self.send(super::notification_request::terminal_request(
+            self.window_id,
+            notice,
+            tab_label,
+        ));
+    }
+
+    fn send(&self, request: NotificationRequest) {
         self.sink.send(&request);
         self.sent.borrow_mut().insert(request.tab, request.id);
     }
@@ -90,7 +104,6 @@ impl std::fmt::Debug for WorkNotifier {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::ui::session_window::notification_request::NotificationRequest;
     use crate::workspace::{WorkKind, WorkOutcome};
 
     #[derive(Debug, Clone, PartialEq, Eq)]

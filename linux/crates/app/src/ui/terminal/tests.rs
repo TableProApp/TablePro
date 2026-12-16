@@ -6,6 +6,7 @@ use std::time::Duration;
 use gtk4 as gtk;
 use gtk4::prelude::*;
 use libadwaita as adw;
+use libadwaita::prelude::AdwApplicationWindowExt;
 use tablepro_process::Program;
 use tablepro_session::fakes::FakeConnector;
 use tablepro_session::{ClientRelay, RelayPeer, RequestTarget};
@@ -17,9 +18,9 @@ use super::{TerminalState, TerminalTab, TerminalTabInit};
 use crate::runtime::AppRuntime;
 use crate::test_support::{FakeSession, MemorySettings, OwnedWindow, test_runtime, wait_until};
 
-const WAIT: Duration = Duration::from_secs(20);
+pub(super) const WAIT: Duration = Duration::from_secs(20);
 
-fn sh(script: &str) -> SessionConfig {
+pub(crate) fn sh(script: &str) -> SessionConfig {
     let program = Program::absolute("/bin/sh").expect("/bin/sh");
     let command = SessionCommand::Program {
         program,
@@ -37,13 +38,13 @@ fn sh(script: &str) -> SessionConfig {
     )
 }
 
-struct Shown {
-    tab: TerminalTab,
+pub(super) struct Shown {
+    pub(super) tab: TerminalTab,
     _window: OwnedWindow<adw::ApplicationWindow>,
     _settings: MemorySettings,
 }
 
-fn shown() -> Shown {
+pub(super) fn shown() -> Shown {
     shown_tab(false)
 }
 
@@ -62,7 +63,7 @@ fn shown_tab(runs_file: bool) -> Shown {
     }
 }
 
-fn started(tab: &TerminalTab, config: SessionConfig) {
+pub(crate) fn started(tab: &TerminalTab, config: SessionConfig) {
     started_with(tab, config, None);
 }
 
@@ -76,7 +77,7 @@ fn started_with(tab: &TerminalTab, config: SessionConfig, relay: Option<ClientRe
     assert_eq!(result.take(), Some(Ok(())));
 }
 
-fn screen_text(tab: &TerminalTab) -> String {
+pub(crate) fn screen_text(tab: &TerminalTab) -> String {
     let view = tab.view();
     view.refresh_now();
     view.accessible_text()
@@ -196,6 +197,34 @@ fn a_page_in_place_of_the_terminal_keeps_the_keyboard_in_the_tab() {
         assert!(focus.is_ancestor(&shown.tab), "{focus:?} is outside the tab");
         assert_eq!(focus.is::<gtk::Button>(), on_reopen, "{focus:?}");
     }
+}
+
+// A button outside the tab, pressed while a client's plan or a new shell's folder was read.
+#[gtk4::test]
+fn a_start_leaves_the_keyboard_where_it_went_while_the_open_was_prepared() {
+    let shown = shown();
+    let view = shown.tab.view();
+    let window = shown
+        .tab
+        .root()
+        .and_downcast::<adw::ApplicationWindow>()
+        .expect("the window");
+    window.set_content(gtk::Widget::NONE);
+    let beside = gtk::Button::with_label("Beside");
+    let columns = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    columns.append(&beside);
+    columns.append(&shown.tab);
+    window.set_content(Some(&columns));
+    wait_until(WAIT, || view.is_mapped()).expect("the terminal on screen");
+    view.grab_focus();
+    let launch = shown.tab.begin_preparing().expect("the open");
+
+    beside.grab_focus();
+    assert!(shown.tab.finish_preparing(launch));
+    started(&shown.tab, sh("sleep 30"));
+
+    assert_eq!(RootExt::focus(&window), Some(beside.upcast::<gtk::Widget>()));
+    shown.tab.shutdown();
 }
 
 #[gtk4::test]

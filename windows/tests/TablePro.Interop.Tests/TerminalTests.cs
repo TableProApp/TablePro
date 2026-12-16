@@ -146,6 +146,73 @@ public sealed class TerminalTests : IDisposable
             $"{searched.Total} then {probe.Session.SearchState().Total}");
     }
 
+    [Fact]
+    public async Task AProgramsCopyArrivesOnlyWhileTheTerminalHasTheFocusAndTheAppTakesIt()
+    {
+        using var probe = await TerminalProbe.OpenShellAsync();
+        // "tp-copied" in base64; the notification after it says the copy was read.
+        var script = Script("copy.txt", $"{Osc("52;c;dHAtY29waWVk")}{Osc("9;tp-read")}");
+        IReadOnlyList<TerminalEvent.ClipboardWrite> Copies() => [.. probe.Events.OfType<TerminalEvent.ClipboardWrite>()];
+        Task<bool> Read(int times) => probe.ShowsAsync(
+            _ => probe.Events.OfType<TerminalEvent.Notification>().Count() == times, TimeSpan.FromSeconds(60));
+
+        probe.Session.SendFocus(true);
+        probe.Type(script);
+        Assert.True(await Read(1), probe.Screen());
+        Assert.Empty(Copies());
+
+        probe.Session.AcceptClipboardWrites(primary: false);
+        probe.Session.SendFocus(false);
+        probe.Type(script);
+        Assert.True(await Read(2), probe.Screen());
+        Assert.Empty(Copies());
+
+        probe.Session.SendFocus(true);
+        probe.Type(script);
+        Assert.True(await Read(3), probe.Screen());
+        Assert.Equal(new TerminalEvent.ClipboardWrite("tp-copied", Primary: false), Assert.Single(Copies()));
+        Assert.Equal(new TerminalEvent.Notification(string.Empty, "tp-read"), probe.Events.OfType<TerminalEvent.Notification>().Last());
+    }
+
+    [Fact]
+    public async Task AMarkedPromptIsJumpedToAndItsOutputSelected()
+    {
+        using var probe = await TerminalProbe.OpenShellAsync();
+        probe.Type("echo tp-ready\r");
+        Assert.True(await probe.ShowsLineAsync("tp-ready"), probe.Screen());
+        Assert.SkipWhen(probe.Session.HasPromptMarks, "The account's own shell marks its prompts.");
+        Assert.False(probe.Session.SelectLastOutput());
+
+        probe.Type(Script(
+            "marks.txt",
+            $"{Osc("133;A")}> {Osc("133;B")}run\r\n{Osc("133;C")}tp-out\r\n{Osc("133;D")}{Osc("133;A")}tp-marked\r\n"));
+        Assert.True(await probe.ShowsLineAsync("tp-marked"), probe.Screen());
+
+        Assert.True(probe.Session.HasPromptMarks);
+        Assert.True(probe.Session.SelectLastOutput());
+        Assert.Equal("tp-out", probe.Session.SelectionText()?.Trim());
+
+        probe.Type(PrintLines(40));
+        Assert.True(await probe.ShowsLineAsync("tp-line-40"), probe.Screen());
+        probe.Session.Scroll(new TerminalScroll.Prompt(-1));
+        Assert.True(await probe.ShowsAsync(text => TerminalProbe.Lines(text)[0] == "tp-marked"), probe.Screen());
+    }
+
+    [Fact]
+    public async Task AReportedFolderIsNamedOnlyOnceItExistsHere()
+    {
+        using var probe = await TerminalProbe.OpenShellAsync();
+        Assert.Null(probe.Session.LocalWorkingDirectory());
+
+        probe.Type(Script("here.txt", $"{Osc($"7;{new Uri(_directory)}")}tp-moved\r\n"));
+        Assert.True(await probe.ShowsLineAsync("tp-moved"), probe.Screen());
+        Assert.Equal(Path.GetFullPath(_directory), Path.GetFullPath(probe.Session.LocalWorkingDirectory() ?? string.Empty), ignoreCase: true);
+
+        probe.Type(Script("gone.txt", $"{Osc($"7;{new Uri(Path.Combine(_directory, "gone"))}")}tp-gone\r\n"));
+        Assert.True(await probe.ShowsLineAsync("tp-gone"), probe.Screen());
+        Assert.Null(probe.Session.LocalWorkingDirectory());
+    }
+
     // The drag's first cell stays on its content while the view scrolls, as an autoscroll past the top does.
     [Fact]
     public async Task ADragKeepsItsStartThroughAScroll()
@@ -289,6 +356,17 @@ public sealed class TerminalTests : IDisposable
         {
             Directory.Delete(root, recursive: true);
         }
+    }
+
+    private static string Osc(string body) => $"\u001b]{body}\u0007";
+
+    // Printed from a file, so the shell's echo of the command holds none of the sequences, and written as it is, since
+    // PowerShell breaks a line it prints at the window's width, sequences counted.
+    private string Script(string name, string text)
+    {
+        var path = Path.Combine(_directory, name);
+        File.WriteAllText(path, text);
+        return OperatingSystem.IsWindows() ? $"[Console]::Write([IO.File]::ReadAllText('{path}'))\r" : $"cat '{path}'\r";
     }
 
     private static (int, int) Columns(TerminalProbe probe) =>

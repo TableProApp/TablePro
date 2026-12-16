@@ -420,6 +420,16 @@ impl TabFactory {
         let input = parts.input.clone();
         tab.connect_bell(move |_| input.deliver(WorkspaceInput::Terminal(TerminalInput::Bell { tab: id })));
         let input = parts.input.clone();
+        tab.connect_notification(move |_, title, body| {
+            input.deliver(WorkspaceInput::Terminal(TerminalInput::Notification(
+                crate::workspace::TerminalNotice {
+                    tab: id,
+                    title: title.to_owned(),
+                    body: body.to_owned(),
+                },
+            )));
+        });
+        let input = parts.input.clone();
         tab.connect_reopen(move |_| input.deliver(WorkspaceInput::Terminal(TerminalInput::Reopen { tab: id })));
         Some(WorkspaceTab::Terminal(super::TerminalTabSlot {
             page,

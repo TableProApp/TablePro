@@ -19,6 +19,10 @@ public enum KeyRoute
     ScrollLineDown,
     ScrollTop,
     ScrollBottom,
+
+    // The app's only while the shell marks its prompts.
+    PreviousPrompt,
+    NextPrompt,
 }
 
 // The app keeps only keys a terminal program has no use for, so Ctrl+C, Ctrl+W, Ctrl+T, F5, F10 and Alt+letter reach
@@ -32,7 +36,9 @@ public static class AppKeys
     private const ushort PageDown = 0x22;
     private const ushort End = 0x23;
     private const ushort Home = 0x24;
+    private const ushort Left = 0x25;
     private const ushort Up = 0x26;
+    private const ushort Right = 0x27;
     private const ushort Down = 0x28;
     private const ushort Insert = 0x2D;
     private const ushort KeyA = 0x41;
@@ -102,6 +108,8 @@ public static class AppKeys
                 KeyF => KeyRoute.Find,
                 Up => KeyRoute.ScrollLineUp,
                 Down => KeyRoute.ScrollLineDown,
+                Left => KeyRoute.PreviousPrompt,
+                Right => KeyRoute.NextPrompt,
                 _ => KeyRoute.App,
             };
         }

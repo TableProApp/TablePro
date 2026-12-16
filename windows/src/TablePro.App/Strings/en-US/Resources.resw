@@ -11430,6 +11430,15 @@ New fingerprint: {2}</value>
   <data name="TerminalMenuSelectAll" xml:space="preserve">
     <value>Select all</value>
   </data>
+  <data name="TerminalMenuSelectOutput" xml:space="preserve">
+    <value>Select last command output</value>
+  </data>
+  <data name="TerminalMenuPreviousPrompt" xml:space="preserve">
+    <value>Jump to previous prompt</value>
+  </data>
+  <data name="TerminalMenuNextPrompt" xml:space="preserve">
+    <value>Jump to next prompt</value>
+  </data>
   <data name="TerminalMenuFind" xml:space="preserve">
     <value>Find</value>
   </data>
@@ -11453,6 +11462,12 @@ New fingerprint: {2}</value>
   </data>
   <data name="TerminalKeyFind" xml:space="preserve">
     <value>Ctrl+Shift+F</value>
+  </data>
+  <data name="TerminalKeyPreviousPrompt" xml:space="preserve">
+    <value>Ctrl+Shift+Left</value>
+  </data>
+  <data name="TerminalKeyNextPrompt" xml:space="preserve">
+    <value>Ctrl+Shift+Right</value>
   </data>
   <data name="Error_terminal_unavailable" xml:space="preserve">
     <value>This build of TablePro has no terminal.</value>

@@ -47,6 +47,13 @@ public abstract record TerminalEvent
 
     public sealed record Bell : TerminalEvent;
 
+    // A program's copy, decoded and within the paste limit, sent only while the terminal has the focus and the app takes
+    // writes (AcceptClipboardWrites). No program reads the clipboard.
+    public sealed record ClipboardWrite(string Text, bool Primary) : TerminalEvent;
+
+    // OSC 9 has no title. The core passes at most 3 in 10 seconds.
+    public sealed record Notification(string Title, string Body) : TerminalEvent;
+
     public sealed record Exited(int? Code, int? Signal) : TerminalEvent;
 }
 
@@ -173,6 +180,9 @@ public sealed class TerminalSession : IDisposable
 
     public string WorkingDirectory => _disposed ? string.Empty : _session.WorkingDirectory();
 
+    // The shell marks its prompts and the primary screen shows.
+    public bool HasPromptMarks => !_disposed && _session.HasPromptMarks();
+
     // 0 for a shell on an SSH server.
     public int ProcessId => _disposed ? 0 : checked((int)_session.Pid());
 
@@ -292,6 +302,23 @@ public sealed class TerminalSession : IDisposable
         !_disposed && CoreCall.Run(() => _session.SelectLine(Mapping.TerminalPoint(at)));
 
     public bool SelectAll() => !_disposed && CoreCall.Run(_session.SelectAll);
+
+    // The output of the command above the cursor's prompt. False with no marks or no output.
+    public bool SelectLastOutput() => !_disposed && CoreCall.Run(_session.SelectLastOutput);
+
+    // Until this is called a program is told its copy was refused; primary also takes what Linux calls the primary
+    // selection, which Windows has not.
+    public void AcceptClipboardWrites(bool primary)
+    {
+        if (!_disposed)
+        {
+            _session.AcceptClipboardWrites(primary);
+        }
+    }
+
+    // The folder the program last reported, null unless it is on this PC and exists. Reads the disk, and a network drive
+    // that stopped answering holds it, so it is never called on a UI thread.
+    public string? LocalWorkingDirectory() => _disposed ? null : _session.LocalWorkingDirectory();
 
     public void ClearSelection()
     {

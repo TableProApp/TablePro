@@ -412,6 +412,8 @@ pub(crate) fn linux_actions(action: KeymapAction) -> &'static [&'static str] {
         KeymapAction::CommitTransaction => &["editor.commit"],
         KeymapAction::ShowSettings => &["app.preferences"],
         KeymapAction::NewTerminalTab => &["win.new-terminal"],
+        KeymapAction::PreviousTerminalPrompt => &["terminal.previous-prompt"],
+        KeymapAction::NextTerminalPrompt => &["terminal.next-prompt"],
     }
 }
 
@@ -620,6 +622,8 @@ pub(crate) fn fill_shortcuts_dialog(builder: &gtk::Builder, terminal_on: bool) {
 fn terminal_listing(action: &str) -> Option<String> {
     match action {
         "win.new-terminal" => Some(gettext("New Terminal Tab")),
+        "terminal.previous-prompt" => Some(gettext("Jump to Previous Prompt")),
+        "terminal.next-prompt" => Some(gettext("Jump to Next Prompt")),
         _ => None,
     }
 }
