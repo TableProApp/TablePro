@@ -288,8 +288,10 @@ fn sqlcmd_gets_the_file_as_marked_utf16() {
     let file = plan.files.iter().find(|file| file.name == SQL_FILE).unwrap();
     assert_eq!(file.contents[..4], [0xFF, 0xFE, b's', 0]);
     let units: Vec<u16> = file.contents[2..]
-        .chunks_exact(2)
-        .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|pair| u16::from_le_bytes(*pair))
         .collect();
     assert_eq!(String::from_utf16(&units).unwrap(), SQL);
 }

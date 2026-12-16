@@ -42,6 +42,7 @@ Measured on 2026-12-16 with psql 14 and 17, mysql 8.4 and 9.7, mariadb 11.4, sql
 
 - The file runs on a connection of the client's own: the app's temporary tables, settings and open transaction are not there.
 - What follows an error is the client's rule, and so is the exit code. psql exits 0 after a failed statement, so the tab never calls a clean exit a success.
+- A transaction the file leaves open ends as the client ends it: SQL*Plus commits on `EXIT`, and the server rolls back the others'.
 - `:name`, `&name` and `$(name)` go as typed, and mean what the client makes of them.
 - The statements are in no query history, since the app never sees them run.
 - `\i`, `.read` and `source` inside the file resolve from the client's working folder, not from where the query was saved.
