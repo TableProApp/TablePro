@@ -298,7 +298,8 @@ pub(crate) async fn open_cli(
     target.engine = engine;
     let relay = match (relaying.relays(route), &request.target) {
         (true, RequestTarget::Network { endpoint, .. }) => {
-            let relay = relay::BoundRelay::bind(endpoint.clone(), relaying).map_err(|error| relay_failed(&error))?;
+            let relay = relay::BoundRelay::bind(endpoint.clone(), request.connect_timeout, relaying)
+                .map_err(|error| relay_failed(&error))?;
             target.relay_port = Some(relay.port());
             Some(relay)
         }

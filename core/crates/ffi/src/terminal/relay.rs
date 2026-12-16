@@ -55,15 +55,22 @@ fn in_job(_program: &SessionProgram, _peer: SocketAddr, _local: SocketAddr) -> i
 pub(super) struct BoundRelay {
     relay: ClientRelay,
     server: NetworkEndpoint,
+    liveness: LivenessPolicy,
     relaying: Relaying,
 }
 
 impl BoundRelay {
-    // Inside a runtime, which the listener registers with.
-    pub(super) fn bind(server: NetworkEndpoint, relaying: Relaying) -> io::Result<Self> {
+    // Inside a runtime, which the listener registers with. `connect_timeout` is the connection's saved one, which
+    // bounds each forward as it bounds the session's own connect.
+    pub(super) fn bind(
+        server: NetworkEndpoint,
+        connect_timeout: Option<Duration>,
+        relaying: Relaying,
+    ) -> io::Result<Self> {
         Ok(Self {
             relay: ClientRelay::bind()?,
             server,
+            liveness: liveness(connect_timeout),
             relaying,
         })
     }
@@ -80,6 +87,7 @@ impl BoundRelay {
         let Self {
             relay,
             server,
+            liveness,
             relaying,
         } = self;
         let shutdown = session.shutdown_signal();
@@ -107,16 +115,19 @@ impl BoundRelay {
                 let server = server.clone();
                 let serving = relay.serve(
                     move |peer, local| admits(&admitted, peer, local),
-                    move || dial(tunnels.clone(), server.clone()),
+                    move || dial(tunnels.clone(), server.clone(), liveness),
                 );
+                // A replaced connection is seen before a connection waiting to be accepted, which then goes to the
+                // new serve.
                 tokio::select! {
-                    () = serving => {}
+                    biased;
                     _ = &mut exited => return,
                     () = shutdown.cancelled() => break,
                     changed = replaced.changed() => match changed {
                         Ok(()) => continue,
                         Err(_) => break,
                     },
+                    () = serving => {}
                 }
             }
             tracing::info!("the session behind a client's relay shut down, so the client ends");
@@ -151,14 +162,35 @@ fn gone(program: &SessionProgram) -> bool {
 
 // Through the tunnel the session holds now, so a client outlives a reconnect. While the session has none, the
 // connection closes, as one to a server that went away does.
-async fn dial(session: Weak<DbSession>, server: NetworkEndpoint) -> io::Result<Box<dyn TransportStream>> {
+async fn dial(
+    session: Weak<DbSession>,
+    server: NetworkEndpoint,
+    liveness: LivenessPolicy,
+) -> io::Result<Box<dyn TransportStream>> {
     let tunnel = session
         .upgrade()
         .and_then(|session| session.ssh_tunnel())
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotConnected, "the session holds no SSH tunnel"))?;
-    let forward = tunnel
-        .forward(server, LivenessPolicy::DESKTOP)
-        .await
-        .map_err(io::Error::other)?;
+    let forward = tunnel.forward(server, liveness).await.map_err(io::Error::other)?;
     forward.open().await.map_err(io::Error::other)
+}
+
+fn liveness(connect_timeout: Option<Duration>) -> LivenessPolicy {
+    match connect_timeout {
+        Some(budget) => LivenessPolicy::DESKTOP.within_connect_budget(budget),
+        None => LivenessPolicy::DESKTOP,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_saved_connect_timeout_bounds_each_forward_and_none_keeps_the_desktop_s() {
+        let budget = Duration::from_secs(45);
+
+        assert_eq!(liveness(Some(budget)).ssh_channel_open_timeout, budget);
+        assert_eq!(liveness(None), LivenessPolicy::DESKTOP);
+    }
 }

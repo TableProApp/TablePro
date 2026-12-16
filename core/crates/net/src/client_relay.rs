@@ -4,12 +4,16 @@ use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
 
+use socket2::{Domain, Protocol, Socket, Type};
 use tablepro_core::TransportStream;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::task::JoinSet;
 
 const ACCEPT_RETRY: Duration = Duration::from_millis(50);
+
+// As std's listeners have it.
+const BACKLOG: i32 = 128;
 
 // Owner checks under way at once. Any process on the machine can connect, so one past these closes unread, and a flood
 // of them takes no more of the blocking pool than this.
@@ -21,16 +25,27 @@ const ADMITTING: usize = 8;
 pub struct ClientRelay {
     listener: TcpListener,
     address: SocketAddr,
+    // The relay's own, so a serve that starts again shares the checks the one before it left running.
+    admitting: Arc<Semaphore>,
 }
 
 impl ClientRelay {
     // Inside a runtime, which the listener registers with.
     pub fn bind() -> io::Result<Self> {
-        let listener = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
-        listener.set_nonblocking(true)?;
-        let listener = TcpListener::from_std(listener)?;
+        let socket = Socket::new(Domain::IPV4, Type::STREAM, Some(Protocol::TCP))?;
+        // Windows lets a socket of the same account bind a port another holds when it asks to reuse it.
+        #[cfg(windows)]
+        exclusive(&socket)?;
+        socket.bind(&SocketAddr::from((Ipv4Addr::LOCALHOST, 0)).into())?;
+        socket.listen(BACKLOG)?;
+        socket.set_nonblocking(true)?;
+        let listener = TcpListener::from_std(socket.into())?;
         let address = listener.local_addr()?;
-        Ok(Self { listener, address })
+        Ok(Self {
+            listener,
+            address,
+            admitting: Arc::new(Semaphore::new(ADMITTING)),
+        })
     }
 
     pub fn port(&self) -> u16 {
@@ -47,7 +62,6 @@ impl ClientRelay {
         F: Future<Output = io::Result<Box<dyn TransportStream>>> + Send + 'static,
     {
         let mut relayed = JoinSet::new();
-        let admitting = Arc::new(Semaphore::new(ADMITTING));
         loop {
             while relayed.try_join_next().is_some() {}
             let (stream, peer) = match self.listener.accept().await {
@@ -58,7 +72,7 @@ impl ClientRelay {
                     continue;
                 }
             };
-            let Ok(permit) = Arc::clone(&admitting).try_acquire_owned() else {
+            let Ok(permit) = Arc::clone(&self.admitting).try_acquire_owned() else {
                 tracing::warn!(%peer, "refused a relay connection while {ADMITTING} others were being checked");
                 continue;
             };
@@ -68,6 +82,23 @@ impl ClientRelay {
 }
 
 // The permit goes with the check, which runs on even once the relay stops.
+#[cfg(windows)]
+fn exclusive(socket: &Socket) -> io::Result<()> {
+    use std::os::windows::io::AsRawSocket;
+
+    use windows_sys::Win32::Networking::WinSock::{SO_EXCLUSIVEADDRUSE, SOL_SOCKET, WSAGetLastError, setsockopt};
+
+    let on: i32 = 1;
+    let raw = usize::try_from(socket.as_raw_socket()).map_err(io::Error::other)?;
+    let length = i32::try_from(size_of::<i32>()).map_err(io::Error::other)?;
+    // SAFETY: the socket is open, and the value is a local of the length given.
+    if unsafe { setsockopt(raw, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, (&raw const on).cast(), length) } != 0 {
+        // SAFETY: reads this thread's last Winsock error, with no other effect.
+        return Err(io::Error::from_raw_os_error(unsafe { WSAGetLastError() }));
+    }
+    Ok(())
+}
+
 async fn relay<A, D, F>(
     mut stream: TcpStream,
     peer: SocketAddr,
@@ -246,6 +277,76 @@ mod tests {
         assert!(shut, "a connection past the bound waited for a check");
         assert_eq!(checks.load(Ordering::SeqCst), ADMITTING);
         assert_eq!(dials.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn a_serve_that_starts_again_shares_the_checks_the_one_before_left_running() {
+        let relay = ClientRelay::bind().unwrap();
+        let released = Arc::new((Mutex::new(false), Condvar::new()));
+        let checks = Arc::new(AtomicUsize::new(0));
+        let admits = {
+            let released = Arc::clone(&released);
+            let checks = Arc::clone(&checks);
+            move |_, _| {
+                checks.fetch_add(1, Ordering::SeqCst);
+                let (released, wake) = &*released;
+                drop(
+                    wake.wait_while(released.lock().unwrap(), |released| !*released)
+                        .unwrap(),
+                );
+                Ok(false)
+            }
+        };
+        let (dial, _servers, _) = piped();
+        let mut stalled = Vec::new();
+        {
+            let serving = relay.serve(admits.clone(), dial.clone());
+            tokio::pin!(serving);
+            for _ in 0..ADMITTING {
+                stalled.push(TcpStream::connect((Ipv4Addr::LOCALHOST, relay.port())).await.unwrap());
+            }
+            tokio::select! {
+                () = &mut serving => unreachable!("serve never returns"),
+                () = async {
+                    while checks.load(Ordering::SeqCst) < ADMITTING {
+                        tokio::time::sleep(Duration::from_millis(10)).await;
+                    }
+                } => {}
+            }
+        }
+
+        let serving = relay.serve(admits, dial);
+        tokio::pin!(serving);
+        let mut past = TcpStream::connect((Ipv4Addr::LOCALHOST, relay.port())).await.unwrap();
+        let shut = tokio::select! {
+            () = &mut serving => unreachable!("serve never returns"),
+            shut = closed(&mut past) => shut,
+        };
+        let (flag, wake) = &*released;
+        *flag.lock().unwrap() = true;
+        wake.notify_all();
+
+        assert!(shut, "a serve started again ran checks past the bound");
+        assert_eq!(checks.load(Ordering::SeqCst), ADMITTING);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn no_other_socket_can_bind_the_port_even_asking_to_reuse_it() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let _entered = runtime.enter();
+        let relay = ClientRelay::bind().unwrap();
+        let rival = Socket::new(Domain::IPV4, Type::STREAM, Some(Protocol::TCP)).unwrap();
+        rival.set_reuse_address(true).unwrap();
+
+        assert!(
+            rival
+                .bind(&SocketAddr::from((Ipv4Addr::LOCALHOST, relay.port())).into())
+                .is_err()
+        );
     }
 
     #[tokio::test]
