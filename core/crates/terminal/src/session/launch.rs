@@ -55,6 +55,8 @@ pub type LaunchGuard = Box<dyn FnOnce() -> Result<(), LaunchRefused> + Send>;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LaunchRefused;
 
+pub(super) type Held = Box<dyn Send>;
+
 pub struct SessionConfig {
     pub command: SessionCommand,
     pub size: TermSize,
@@ -67,7 +69,7 @@ pub struct SessionConfig {
     pub env: Vec<(OsString, OsString)>,
     pub env_remove: Vec<OsString>,
     pub app_version: String,
-    pub(super) held: Vec<SessionDir>,
+    pub(super) held: Vec<Held>,
     pub(super) guard: Option<LaunchGuard>,
 }
 
@@ -92,10 +94,10 @@ impl SessionConfig {
         self.guard = Some(Box::new(guard));
     }
 
-    // A folder the client reads beside its credentials, such as its copy of the trusted roots: removed with them when
-    // the program exits, not when the terminal closes.
-    pub fn hold_until_exit(&mut self, folder: SessionDir) {
-        self.held.push(folder);
+    // What the client uses only while it runs, such as its copy of the trusted roots or its relay: dropped with its
+    // credentials when the program exits, not when the terminal closes.
+    pub fn hold_until_exit(&mut self, held: impl Send + 'static) {
+        self.held.push(Box::new(held));
     }
 
     // The plan must come from `plan_cli` with `credentials.path()` as its folder, since its argv and environment

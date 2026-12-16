@@ -21,7 +21,7 @@ pub mod session;
 #[cfg(test)]
 mod test_support;
 
-pub use client_relay::{ClientRelay, ClientRelayError, RelayPeer};
+pub use client_relay::{ClientRelay, ClientRelayError, RelayHold, RelayPeer};
 pub use connect::{
     AttemptOutcome, ConnectAttempts, ConnectError, ConnectIntent, ConnectRequest, ConnectServices, ConnectSource,
     ConnectionMetadata, Connector, CredentialSource, DriverConnector, NoStoredCredentials, PendingSave, PendingSession,

@@ -115,6 +115,28 @@ impl TerminalView {
         self.imp().refresh();
     }
 
+    // A primary press and a drag from it, as the click and drag gestures deliver them.
+    #[cfg(test)]
+    pub(crate) fn press(&self, at: (f64, f64)) {
+        input::press(self, at);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn drag_by(&self, start: (f64, f64), offset: (f64, f64)) {
+        input::drag_moved(self, start, offset, false);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn autoscrolling(&self) -> bool {
+        self.imp().autoscroll.borrow().is_some()
+    }
+
+    // One tick of the timer that scrolls while a drag rests past an edge; false once it has nothing to scroll.
+    #[cfg(test)]
+    pub(crate) fn autoscroll_tick(&self) -> bool {
+        input::autoscroll_tick(self)
+    }
+
     // What a menu opened from the keyboard acts on.
     #[cfg(test)]
     pub(crate) fn link_at_cursor(&self) -> Option<String> {

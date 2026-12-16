@@ -8,8 +8,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::watch;
-use tokio_util::sync::CancellationToken;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
+use tokio_util::sync::{CancellationToken, DropGuard};
 
 use crate::health::LinkGeneration;
 use crate::link::ConnectionLink;
@@ -19,6 +19,10 @@ use crate::runtime::Tasks;
 const ADMIT_WAIT: Duration = Duration::from_secs(10);
 // Any local user can reset a queued connection or use up sockets for a moment.
 const ACCEPT_RETRY: Duration = Duration::from_millis(50);
+// Connections not yet checked, which any local user can open, and connections carried; one past either is closed at
+// once. A client opens a few.
+const PENDING_LIMIT: usize = 16;
+const CARRIED_LIMIT: usize = 32;
 
 // Who may dial the relay, besides being this user's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,46 +59,73 @@ impl ClientRelayError {
     }
 }
 
-// Dropping it closes the port and every connection it carries.
+// Dropping it ends what it carries and refuses what comes next. The port stays bound until the client's hold goes too,
+// so no other program can take it while the client could still dial it.
 #[derive(Debug)]
 pub struct ClientRelay {
     port: u16,
     admitted: watch::Sender<Option<u32>>,
-    stop: CancellationToken,
+    // Cancelled by the owner or the client's exit: nothing more is carried.
+    forward: CancellationToken,
     lost: CancellationToken,
+    reserved: Arc<Reservation>,
+}
+
+// The client's terminal keeps it until the client exits: then the relay carries nothing more, and the port goes once
+// the relay's owner let go too.
+#[derive(Debug)]
+pub struct RelayHold {
+    _forward: DropGuard,
+    _reserved: Arc<Reservation>,
+}
+
+#[derive(Debug)]
+struct Reservation {
+    release: CancellationToken,
+}
+
+impl Drop for Reservation {
+    fn drop(&mut self) {
+        self.release.cancel();
+    }
 }
 
 impl ClientRelay {
-    // Opens the port at once; the work runs on `tasks`, so any thread may call it.
+    // Listening once it returns; the work runs on `tasks`, so any thread may call it.
     pub(crate) fn start(
         link: Arc<ConnectionLink>,
         ended: CancellationToken,
         peer: RelayPeer,
         tasks: &Tasks,
     ) -> Result<Self, ClientRelayError> {
-        let bound = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        let _runtime = tasks.handle().enter();
+        let (local, listener) = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
             .and_then(|listener| listener.set_nonblocking(true).map(|()| listener))
+            .and_then(TcpListener::from_std)
             .and_then(|listener| Ok((listener.local_addr()?, listener)))
             .map_err(|error| ClientRelayError::Bind { kind: error.kind() })?;
-        let (local, listener) = bound;
         let (admitted, admission) = watch::channel(None);
-        let stop = CancellationToken::new();
+        let forward = CancellationToken::new();
         let lost = CancellationToken::new();
+        let release = CancellationToken::new();
         let relaying = Arc::new(Relaying {
             link,
             ended,
-            stop: stop.clone(),
+            forward: forward.clone(),
             admission,
             peer,
             local,
+            pending: Arc::new(Semaphore::new(PENDING_LIMIT)),
+            carried: Arc::new(Semaphore::new(CARRIED_LIMIT)),
             tasks: tasks.clone(),
         });
-        drop(tasks.spawn_task(serve(listener, relaying, lost.clone())));
+        drop(tasks.spawn_task(serve(listener, relaying, lost.clone(), release.clone())));
         Ok(Self {
             port: local.port(),
             admitted,
-            stop,
+            forward,
             lost,
+            reserved: Arc::new(Reservation { release }),
         })
     }
 
@@ -108,15 +139,22 @@ impl ClientRelay {
         self.admitted.send_replace(Some(pid));
     }
 
-    // True once the relay stopped on its own, when its session shut down or it could not listen; false once its owner
-    // dropped it.
+    // For what sees the client exit before the relay's owner does, such as its terminal.
+    pub fn client_hold(&self) -> RelayHold {
+        RelayHold {
+            _forward: self.forward.clone().drop_guard(),
+            _reserved: Arc::clone(&self.reserved),
+        }
+    }
+
+    // True once the session shut down while the relay carried; false once its owner or the client's exit stopped it.
     pub fn lost(&self) -> impl Future<Output = bool> + Send + 'static {
-        let (stop, lost) = (self.stop.clone(), self.lost.clone());
+        let (forward, lost) = (self.forward.clone(), self.lost.clone());
         async move {
             tokio::select! {
                 biased;
                 () = lost.cancelled() => true,
-                () = stop.cancelled() => false,
+                () = forward.cancelled() => false,
             }
         }
     }
@@ -124,7 +162,7 @@ impl ClientRelay {
 
 impl Drop for ClientRelay {
     fn drop(&mut self) {
-        self.stop.cancel();
+        self.forward.cancel();
     }
 }
 
@@ -132,64 +170,94 @@ struct Relaying {
     link: Arc<ConnectionLink>,
     // The session's shutdown.
     ended: CancellationToken,
-    stop: CancellationToken,
+    forward: CancellationToken,
     admission: watch::Receiver<Option<u32>>,
     peer: RelayPeer,
     local: SocketAddr,
+    pending: Arc<Semaphore>,
+    carried: Arc<Semaphore>,
     tasks: Tasks,
 }
 
-// Ends the relay as lost unless its owner stopped it, whatever ended the loop: the session, a listener the runtime
-// would not take, or the runtime itself going away.
+impl Relaying {
+    async fn stopped(&self) {
+        tokio::select! {
+            () = self.forward.cancelled() => {}
+            () = self.ended.cancelled() => {}
+        }
+    }
+}
+
+// A relay whose runtime went away while it carried is lost too.
 struct LostUnlessStopped {
-    stop: CancellationToken,
+    forward: CancellationToken,
     lost: CancellationToken,
 }
 
 impl Drop for LostUnlessStopped {
     fn drop(&mut self) {
-        if !self.stop.is_cancelled() {
+        if !self.forward.is_cancelled() {
             self.lost.cancel();
         }
     }
 }
 
-async fn serve(listener: std::net::TcpListener, relaying: Arc<Relaying>, lost: CancellationToken) {
+async fn serve(listener: TcpListener, relaying: Arc<Relaying>, lost: CancellationToken, release: CancellationToken) {
     let _lost = LostUnlessStopped {
-        stop: relaying.stop.clone(),
-        lost,
-    };
-    let listener = match TcpListener::from_std(listener) {
-        Ok(listener) => listener,
-        Err(error) => {
-            tracing::warn!(%error, "the client relay could not listen");
-            return;
-        }
+        forward: relaying.forward.clone(),
+        lost: lost.clone(),
     };
     loop {
         let accepted = tokio::select! {
             biased;
-            () = relaying.stop.cancelled() => return,
-            () = relaying.ended.cancelled() => return,
+            () = relaying.forward.cancelled() => break,
+            () = relaying.ended.cancelled() => {
+                lost.cancel();
+                break;
+            }
             accepted = listener.accept() => accepted,
         };
         match accepted {
-            Ok((stream, from)) => drop(relaying.tasks.spawn_task(carry(stream, from, Arc::clone(&relaying)))),
+            Ok((stream, from)) => match Arc::clone(&relaying.pending).try_acquire_owned() {
+                Ok(checking) => drop(
+                    relaying
+                        .tasks
+                        .spawn_task(carry(stream, from, checking, Arc::clone(&relaying))),
+                ),
+                Err(_) => tracing::debug!(%from, "refused a relay connection while too many wait for their check"),
+            },
             Err(error) => {
                 tracing::debug!(%error, "a relay connection was lost before it was accepted");
                 tokio::time::sleep(ACCEPT_RETRY).await;
             }
         }
     }
+    // Only holding the port now: what comes is closed at once.
+    loop {
+        tokio::select! {
+            biased;
+            () = release.cancelled() => return,
+            accepted = listener.accept() => {
+                if accepted.is_err() {
+                    tokio::time::sleep(ACCEPT_RETRY).await;
+                }
+            }
+        }
+    }
 }
 
-async fn carry(mut inbound: TcpStream, from: SocketAddr, relaying: Arc<Relaying>) {
+async fn carry(mut inbound: TcpStream, from: SocketAddr, checking: OwnedSemaphorePermit, relaying: Arc<Relaying>) {
     let Some(pid) = admitted(&relaying).await else {
         return;
     };
     if !admits(&relaying, from, pid).await {
         return;
     }
+    drop(checking);
+    let Ok(_carrying) = Arc::clone(&relaying.carried).try_acquire_owned() else {
+        tracing::debug!(%from, "refused a relay connection while it carries as many as it takes");
+        return;
+    };
     // Only the forward is kept: a lease would keep the whole replaced connection alive.
     let Some((generation, transport)) = relaying
         .link
@@ -201,8 +269,7 @@ async fn carry(mut inbound: TcpStream, from: SocketAddr, relaying: Arc<Relaying>
     let mut changes = relaying.link.subscribe();
     let opened = tokio::select! {
         biased;
-        () = relaying.stop.cancelled() => return,
-        () = relaying.ended.cancelled() => return,
+        () = relaying.stopped() => return,
         opened = transport.open() => opened,
     };
     let mut outbound = match opened {
@@ -215,8 +282,7 @@ async fn carry(mut inbound: TcpStream, from: SocketAddr, relaying: Arc<Relaying>
     let _ = inbound.set_nodelay(true);
     tokio::select! {
         biased;
-        () = relaying.stop.cancelled() => {}
-        () = relaying.ended.cancelled() => {}
+        () = relaying.stopped() => {}
         () = replaced(&mut changes, generation) => {}
         _ = tokio::io::copy_bidirectional(&mut inbound, &mut outbound) => {}
     }
@@ -232,19 +298,19 @@ async fn admitted(relaying: &Relaying) -> Option<u32> {
     let mut admission = relaying.admission.clone();
     let waited = tokio::select! {
         biased;
-        () = relaying.stop.cancelled() => return None,
+        () = relaying.stopped() => return None,
         waited = tokio::time::timeout(ADMIT_WAIT, admission.wait_for(Option::is_some)) => waited,
     };
     match waited {
         Ok(Ok(pid)) => *pid,
         Ok(Err(_)) | Err(_) => {
-            tracing::warn!("refused a relay connection that came before its client was known");
+            tracing::debug!("refused a relay connection that came before its client was known");
             None
         }
     }
 }
 
-// Reads /proc, so off the runtime's threads.
+// Reads /proc, so off the runtime's threads. A refusal logs at debug: any local user can open one after another.
 async fn admits(relaying: &Relaying, from: SocketAddr, pid: u32) -> bool {
     let (peer, local) = (relaying.peer, relaying.local);
     let checked = relaying
@@ -257,11 +323,11 @@ async fn admits(relaying: &Relaying, from: SocketAddr, pid: u32) -> bool {
     match checked {
         Ok(Ok(true)) => true,
         Ok(Ok(false)) => {
-            tracing::warn!(%from, "refused a relay connection another process opened");
+            tracing::debug!(%from, "refused a relay connection another process opened");
             false
         }
         Ok(Err(error)) => {
-            tracing::warn!(%from, %error, "refused a relay connection whose process is unknown");
+            tracing::debug!(%from, %error, "refused a relay connection whose process is unknown");
             false
         }
         Err(_) => false,

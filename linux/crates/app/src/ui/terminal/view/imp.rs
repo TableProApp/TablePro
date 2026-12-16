@@ -132,6 +132,8 @@ pub(super) struct SelectionDrag {
     pub x: f64,
     pub y: f64,
     pub rectangle: bool,
+    // Past the pixel a click can shake by, after which every move counts, back to the press point too.
+    pub moved: bool,
 }
 
 impl Default for TerminalView {

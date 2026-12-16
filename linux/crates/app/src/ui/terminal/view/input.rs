@@ -428,23 +428,12 @@ fn install_drag(view: &TerminalView) {
     drag.set_button(1);
     let weak = view.downgrade();
     drag.connect_drag_update(move |gesture, dx, dy| {
-        let Some(view) = weak.upgrade() else {
-            return;
-        };
-        let (Some(_), Some((x, y))) = (view.imp().drag.get(), gesture.start_point()) else {
-            return;
-        };
-        // A click that shook by less than a pixel selects nothing.
-        if dx.abs() < 1.0 && dy.abs() < 1.0 {
-            return;
+        if let Some(view) = weak.upgrade()
+            && let Some(start) = gesture.start_point()
+        {
+            let rectangle = gesture.current_event_state().contains(gdk::ModifierType::ALT_MASK);
+            drag_moved(&view, start, (dx, dy), rectangle);
         }
-        view.imp().drag.set(Some(SelectionDrag {
-            x: x + dx,
-            y: y + dy,
-            rectangle: gesture.current_event_state().contains(gdk::ModifierType::ALT_MASK),
-        }));
-        extend_drag(&view);
-        follow_drag_past_edges(&view);
     });
     let weak = view.downgrade();
     drag.connect_drag_end(move |_, _, _| {
@@ -462,6 +451,25 @@ fn install_drag(view: &TerminalView) {
         }
     });
     view.add_controller(drag);
+}
+
+pub(super) fn drag_moved(view: &TerminalView, start: (f64, f64), offset: (f64, f64), rectangle: bool) {
+    let imp = view.imp();
+    let Some(drag) = imp.drag.get() else {
+        return;
+    };
+    // A click that shook by less than a pixel selects nothing.
+    if !drag.moved && offset.0.abs() < 1.0 && offset.1.abs() < 1.0 {
+        return;
+    }
+    imp.drag.set(Some(SelectionDrag {
+        x: start.0 + offset.0,
+        y: start.1 + offset.1,
+        rectangle,
+        moved: true,
+    }));
+    extend_drag(view);
+    follow_drag_past_edges(view);
 }
 
 // From the drag's first cell, wherever scrolling or output took it, to the cell under the pointer, clamped to the grid.
@@ -553,8 +561,13 @@ fn follow_drag_past_edges(view: &TerminalView) {
     imp.autoscroll.replace(Some(source));
 }
 
+#[cfg(test)]
+pub(super) fn press(view: &TerminalView, at: (f64, f64)) {
+    select_by_clicks(view, 1, at.0, at.1, gdk::ModifierType::empty());
+}
+
 // The drag is checked before the scroll, so one a program's screen change ended moves no screen.
-fn autoscroll_tick(view: &TerminalView) -> bool {
+pub(super) fn autoscroll_tick(view: &TerminalView) -> bool {
     let rows = drag_autoscroll_rows(view);
     if rows == 0 || !view.is_mapped() {
         return false;
@@ -566,6 +579,8 @@ fn autoscroll_tick(view: &TerminalView) -> bool {
     if let Err(error) = session.scroll(ScrollTarget::Delta(rows)) {
         tracing::debug!(code = error.code(), "the terminal did not scroll");
     }
+    // The pointer's column maps to a logical one through the rows now under it, which the frame after the scroll has.
+    view.imp().refresh();
     extend_drag(view);
     view.imp().drag.get().is_some()
 }
@@ -650,6 +665,7 @@ fn select_by_clicks(view: &TerminalView, presses: i32, x: f64, y: f64, state: gd
                     x,
                     y,
                     rectangle: state.contains(gdk::ModifierType::ALT_MASK),
+                    moved: false,
                 })),
                 Err(error) => {
                     tracing::debug!(code = error.code(), "no selection began");

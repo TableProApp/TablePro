@@ -283,6 +283,43 @@ fn a_right_to_left_word_is_hit_where_it_is_drawn() {
 
 // Every GtkAccessibleText method as GTK calls it, through the interface's table, on a live terminal: the path a
 // screen reader's request takes past the AT-SPI bus, which CI's GTK test backend does not run (Linux ADR 0055).
+// The drag's first cell stays on its line while the view scrolls up under a pointer resting above the grid.
+#[gtk4::test]
+fn a_drag_above_the_grid_scrolls_into_the_scrollback_and_keeps_its_first_line() {
+    let shown = shown();
+    started(
+        &shown.tab,
+        sh("i=1; while [ $i -le 100 ]; do printf 'tp-line-%03d\\n' $i; i=$((i + 1)); done; sleep 30"),
+    );
+    wait_until(WAIT, || screen_text(&shown.tab).contains("tp-line-100")).expect("the output");
+    let top: u32 = screen_text(&shown.tab)
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("tp-line-")?.parse().ok())
+        .expect("a numbered line at the top");
+    let view = shown.tab.view();
+    let (x, y) = view.cell_center(0, 0);
+
+    view.press((x, y));
+    view.drag_by((x, y), (0.0, -200.0 - y));
+    assert!(view.autoscrolling());
+    assert!(view.autoscroll_tick());
+    assert!(view.autoscroll_tick());
+
+    let selected = view
+        .session()
+        .and_then(|session| session.selection_text())
+        .unwrap_or_default();
+    assert!(selected.contains(&format!("tp-line-{:03}", top - 2)), "{selected}");
+    assert!(selected.contains(&format!("tp-line-{:03}", top - 1)), "{selected}");
+    assert!(!selected.contains(&format!("tp-line-{:03}", top + 1)), "{selected}");
+    view.drag_by((x, y), (0.0, 0.0));
+    assert!(
+        !view.autoscrolling(),
+        "back at the press point the view stops scrolling"
+    );
+    shown.tab.shutdown();
+}
+
 #[gtk4::test]
 fn every_accessible_text_method_answers_through_gtk() {
     let shown = shown();

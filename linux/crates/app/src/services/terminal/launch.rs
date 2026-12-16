@@ -339,6 +339,11 @@ pub(crate) async fn prepare_client(
             || !passes(gate_of(guarded.safe_mode()), confirmed);
         if refused { Err(LaunchRefused) } else { Ok(()) }
     });
+    // The client's exit stops the relay at once, even while a job it left keeps the terminal open, and its port stays
+    // bound until then, whatever the tab does first.
+    if let Some(relay) = &relay {
+        config.hold_until_exit(relay.client_hold());
+    }
     Ok(PreparedClient { config, relay })
 }
 

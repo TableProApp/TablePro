@@ -60,13 +60,11 @@ async fn relay(peer: RelayPeer) -> (ClientRelay, Arc<ConnectionLink>, Cancellati
     (relay, link, ended)
 }
 
-#[cfg(target_os = "linux")]
 async fn dial(relay: &ClientRelay) -> TcpStream {
     TcpStream::connect((Ipv4Addr::LOCALHOST, relay.port())).await.unwrap()
 }
 
 // What the server says back; empty once the relay closed the connection instead.
-#[cfg(target_os = "linux")]
 async fn ask(stream: &mut TcpStream, message: &[u8]) -> Vec<u8> {
     let _ = stream.write_all(message).await;
     let mut buffer = [0_u8; 64];
@@ -179,12 +177,86 @@ async fn the_relay_is_lost_when_its_session_ends_and_not_when_its_owner_drops_it
 }
 
 #[tokio::test]
+async fn a_connection_past_those_waiting_for_their_check_is_closed_at_once() {
+    let (relay, _link, _ended) = relay(RelayPeer::Process).await;
+    let mut waiting = Vec::new();
+    for _ in 0..PENDING_LIMIT {
+        waiting.push(dial(&relay).await);
+    }
+
+    closes(&relay).await;
+    drop(waiting);
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_connection_past_those_it_carries_is_closed_at_once() {
+    let (relay, _link, _ended) = relay(RelayPeer::Process).await;
+    relay.admit(std::process::id());
+    let mut carried = Vec::new();
+    for _ in 0..CARRIED_LIMIT {
+        let mut client = dial(&relay).await;
+        assert_eq!(ask(&mut client, b"up").await, b"a:up");
+        carried.push(client);
+    }
+
+    let mut past = dial(&relay).await;
+
+    assert!(ask(&mut past, b"up").await.is_empty());
+    drop(carried);
+}
+
+// Closed at once rather than waiting the 10 s a connection gives its client.
+async fn closes(relay: &ClientRelay) {
+    let mut stream = dial(relay).await;
+    let mut buffer = [0_u8; 8];
+    let read = tokio::time::timeout(Duration::from_secs(2), stream.read(&mut buffer)).await;
+    assert!(matches!(read, Ok(Ok(0) | Err(_))), "{read:?}");
+}
+
+// The client could still dial while it ends, so another program must not get the port before it exited.
+#[tokio::test]
+async fn a_relay_its_session_ended_keeps_its_port_until_the_client_exits() {
+    let (relay, _link, ended) = relay(RelayPeer::Process).await;
+    let port = relay.port();
+    let hold = relay.client_hold();
+    let lost = relay.lost();
+
+    ended.cancel();
+    assert!(tokio::time::timeout(WAIT, lost).await.unwrap());
+    closes(&relay).await;
+    drop(relay);
+    assert!(TcpStream::connect((Ipv4Addr::LOCALHOST, port)).await.is_ok());
+
+    drop(hold);
+    refuses(port).await;
+}
+
+#[tokio::test]
+async fn the_clients_exit_stops_the_relay_as_its_owner_would() {
+    let (relay, _link, _ended) = relay(RelayPeer::Process).await;
+    let port = relay.port();
+    let lost = relay.lost();
+
+    drop(relay.client_hold());
+
+    assert!(!tokio::time::timeout(WAIT, lost).await.unwrap());
+    closes(&relay).await;
+    drop(relay);
+    refuses(port).await;
+}
+
+#[tokio::test]
 async fn a_dropped_relay_closes_its_port() {
     let (relay, _link, _ended) = relay(RelayPeer::Process).await;
     let port = relay.port();
 
     drop(relay);
 
+    refuses(port).await;
+}
+
+async fn refuses(port: u16) {
     let refused = async {
         while TcpStream::connect((Ipv4Addr::LOCALHOST, port)).await.is_ok() {
             tokio::time::sleep(Duration::from_millis(20)).await;
