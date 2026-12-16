@@ -14,7 +14,7 @@ mod view;
 #[cfg(test)]
 mod tests;
 
-use std::sync::{Arc, mpsc};
+use std::sync::{Arc, Mutex, mpsc};
 
 use tablepro_process::pty::{self, PtyChild, PtyExit};
 
@@ -74,10 +74,20 @@ impl Session {
         let mut terminal = Terminal::new(size.cols, size.rows, scrollback_lines)?;
         terminal.set_theme(&theme)?;
         terminal.resize(size.cols, size.rows, size.cell_width_px, size.cell_height_px)?;
-        let Launch { command, credentials } = launch::launch(command, cwd, env, env_remove, &app_version)?;
+        let Launch {
+            mut command,
+            credentials,
+        } = launch::launch(command, cwd, env, env_remove, &app_version)?;
         if let Some(guard) = guard {
             guard().map_err(|LaunchRefused| SessionError::LaunchRefused)?;
         }
+        let credentials: Vec<Held> = credentials
+            .into_iter()
+            .map(|dir| Box::new(dir) as Held)
+            .chain(held)
+            .collect();
+        let credentials = Arc::new(Mutex::new(credentials));
+        command.held = Some(Arc::clone(&credentials) as _);
         let PtyChild {
             reader,
             writer,
@@ -90,11 +100,7 @@ impl Session {
             Events::new(notify),
             input,
             control,
-            credentials
-                .into_iter()
-                .map(|dir| Box::new(dir) as Held)
-                .chain(held)
-                .collect(),
+            credentials,
         ));
         let closed = Arc::clone(&inner.closed);
         let queued = Arc::clone(&inner.queued);

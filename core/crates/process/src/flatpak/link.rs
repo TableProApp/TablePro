@@ -1,3 +1,4 @@
+use std::any::Any;
 use std::collections::HashMap;
 use std::os::fd::OwnedFd;
 use std::path::PathBuf;
@@ -28,6 +29,8 @@ pub(crate) struct Spawn {
     // Sent as handles, then closed here once the helper holds its own copies.
     pub(crate) fds: Vec<(u32, OwnedFd)>,
     pub(crate) env: Vec<(String, String)>,
+    // Dropped once the request is answered: for one given up on, after the program it still started was killed.
+    pub(crate) held: Option<Arc<dyn Any + Send + Sync>>,
     // The raw wait status, from HostCommandExited.
     pub(crate) exited: Exited,
 }
@@ -86,10 +89,14 @@ impl HostLink {
     }
 
     pub(crate) fn spawn(&self, spawn: Spawn) -> Result<u32, FlatpakError> {
+        self.spawn_within(spawn, ANSWER)
+    }
+
+    fn spawn_within(&self, spawn: Spawn, wait: Duration) -> Result<u32, FlatpakError> {
         let (reply, answer) = mpsc::channel();
         let abandoned = Arc::clone(&spawn.abandoned);
         self.requests.send(Request::Spawn(spawn, reply)).map_err(|_| gone())?;
-        match answer.recv_timeout(ANSWER) {
+        match answer.recv_timeout(wait) {
             Ok(answer) => answer,
             Err(_) => give_up(&abandoned, &answer),
         }
@@ -240,6 +247,7 @@ async fn start(
         argv,
         fds,
         env,
+        held: _held,
         exited,
     } = spawn;
     if *abandoned.lock().unwrap_or_else(PoisonError::into_inner) {
@@ -306,4 +314,39 @@ fn unavailable_name(name: &str) -> bool {
             | "org.freedesktop.DBus.Error.NameHasNoOwner"
             | "org.freedesktop.DBus.Error.AccessDenied"
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // The host can still start the program after the caller gave up, so what it dials stays until that is settled.
+    #[test]
+    fn a_launch_given_up_on_keeps_what_its_program_uses_until_the_request_is_settled() {
+        let (requests, mut received) = queue::unbounded_channel();
+        let link = HostLink { requests };
+        let held: Arc<dyn Any + Send + Sync> = Arc::new(7);
+        let used = Arc::downgrade(&held);
+
+        let given_up = link.spawn_within(
+            Spawn {
+                abandoned: Arc::default(),
+                cwd: PathBuf::from("/"),
+                argv: vec![PathBuf::from("/bin/true")],
+                fds: Vec::new(),
+                env: Vec::new(),
+                held: Some(held),
+                exited: Box::new(|_| {}),
+            },
+            Duration::from_millis(10),
+        );
+
+        assert!(given_up.is_err());
+        assert!(
+            used.upgrade().is_some(),
+            "gone while the host could still start the program"
+        );
+        drop(received.try_recv());
+        assert!(used.upgrade().is_none());
+    }
 }

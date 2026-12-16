@@ -7,10 +7,15 @@ use gtk4 as gtk;
 use gtk4::prelude::*;
 use libadwaita as adw;
 use tablepro_process::Program;
+use tablepro_session::fakes::FakeConnector;
+use tablepro_session::{ClientRelay, RelayPeer, RequestTarget};
+use tablepro_ssh::{SshAuth, SshConfig, SshDestination};
 use tablepro_terminal::{SessionCommand, SessionConfig, SessionError, TermSize};
+use tablepro_test_support::ConnectionScript;
 
 use super::{TerminalState, TerminalTab, TerminalTabInit};
-use crate::test_support::{MemorySettings, OwnedWindow, wait_until};
+use crate::runtime::AppRuntime;
+use crate::test_support::{FakeSession, MemorySettings, OwnedWindow, test_runtime, wait_until};
 
 const WAIT: Duration = Duration::from_secs(20);
 
@@ -53,9 +58,13 @@ fn shown() -> Shown {
 }
 
 fn started(tab: &TerminalTab, config: SessionConfig) {
+    started_with(tab, config, None);
+}
+
+fn started_with(tab: &TerminalTab, config: SessionConfig, relay: Option<ClientRelay>) {
     let result: Rc<RefCell<Option<Result<(), SessionError>>>> = Rc::default();
     let slot = Rc::clone(&result);
-    tab.start(config, None, move |started| {
+    tab.start(config, relay, move |started| {
         slot.replace(Some(started));
     });
     wait_until(WAIT, || result.borrow().is_some()).expect("the session to start");
@@ -103,6 +112,45 @@ fn an_exit_keeps_the_screen_and_offers_reopen() {
         "the last screen stays readable"
     );
     assert!(!shown.tab.is_running());
+}
+
+// A session through an SSH tunnel, and the relay a client of it would dial.
+fn tunnelled(runtime: &AppRuntime) -> (FakeSession, ClientRelay) {
+    let mut request = FakeConnector::network_request("db.internal", 5432).expect("a request");
+    if let RequestTarget::Network { ssh, .. } = &mut request.target {
+        *ssh = Some(SshConfig {
+            destination: SshDestination::new("bastion.example.com", None, None).expect("a host"),
+            jump_hosts: Vec::new(),
+            auth: SshAuth::Agent,
+        });
+    }
+    let fake = FakeSession::start_for(request, ConnectionScript::default(), [], runtime.tasks());
+    let relay = fake.session.open_client_relay(RelayPeer::Process).expect("a relay");
+    (fake, relay)
+}
+
+#[gtk4::test]
+fn a_client_whose_session_stopped_its_relay_ends_and_one_opened_again_runs() {
+    let shown = shown();
+    let runtime = test_runtime();
+    let (closing, lost) = tunnelled(&runtime);
+    let (_open, relay) = tunnelled(&runtime);
+    let exits = Rc::new(RefCell::new(0));
+    let counted = Rc::clone(&exits);
+    shown.tab.connect_exited(move |_, _, _| *counted.borrow_mut() += 1);
+    started_with(&shown.tab, sh("sleep 60"), Some(lost));
+
+    drop(closing.session.begin_shutdown());
+
+    wait_until(WAIT, || *exits.borrow() == 1).expect("the client to end");
+    assert_eq!(shown.tab.banner().as_deref(), Some("The connection was lost"));
+    assert!(!shown.tab.is_running());
+
+    started_with(&shown.tab, sh("echo tp-again; sleep 60"), Some(relay));
+    wait_until(WAIT, || screen_text(&shown.tab).contains("tp-again")).expect("the new client's screen");
+    assert!(shown.tab.is_running());
+    assert_eq!(shown.tab.banner(), None);
+    shown.tab.shutdown();
 }
 
 #[gtk4::test]
@@ -281,8 +329,6 @@ fn a_right_to_left_word_is_hit_where_it_is_drawn() {
     shown.tab.shutdown();
 }
 
-// Every GtkAccessibleText method as GTK calls it, through the interface's table, on a live terminal: the path a
-// screen reader's request takes past the AT-SPI bus, which CI's GTK test backend does not run (Linux ADR 0055).
 // The drag's first cell stays on its line while the view scrolls up under a pointer resting above the grid.
 #[gtk4::test]
 fn a_drag_above_the_grid_scrolls_into_the_scrollback_and_keeps_its_first_line() {
@@ -320,6 +366,8 @@ fn a_drag_above_the_grid_scrolls_into_the_scrollback_and_keeps_its_first_line() 
     shown.tab.shutdown();
 }
 
+// Every GtkAccessibleText method as GTK calls it, through the interface's table, on a live terminal: the path a
+// screen reader's request takes past the AT-SPI bus, which CI's GTK test backend does not run (Linux ADR 0055).
 #[gtk4::test]
 fn every_accessible_text_method_answers_through_gtk() {
     let shown = shown();
