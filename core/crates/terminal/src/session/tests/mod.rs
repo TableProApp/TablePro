@@ -14,6 +14,8 @@ use super::*;
 use crate::a11y::visible_text;
 
 const WAIT: Duration = Duration::from_secs(10);
+// Well under the 2 s a closed program gets to end, and long enough for a loaded machine to run this thread again.
+const AT_ONCE: Duration = Duration::from_secs(1);
 const SIZE: TermSize = TermSize {
     cols: 80,
     rows: 24,

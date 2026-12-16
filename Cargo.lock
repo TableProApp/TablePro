@@ -8446,6 +8446,7 @@ dependencies = [
  "rustix",
  "tablepro-core",
  "tablepro-process",
+ "tablepro-test-support",
  "tempfile",
  "thiserror 2.0.20",
  "tracing",
