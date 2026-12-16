@@ -2684,6 +2684,9 @@ New fingerprint: {2}</value>
   <data name="ExportFormat_Json" xml:space="preserve">
     <value>JSON</value>
   </data>
+  <data name="ExportFormat_JsonLines" xml:space="preserve">
+    <value>JSON Lines</value>
+  </data>
   <data name="ExportFormat_Excel" xml:space="preserve">
     <value>Excel</value>
   </data>
