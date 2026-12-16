@@ -85,6 +85,12 @@ pub fn target_from_request(driver_id: &str, source: CliSource<'_>) -> Option<(Cl
                 Credentials::Password { username, .. } => username.clone(),
                 Credentials::Integrated => String::new(),
             };
+            let named = database.filter(|name| !name.trim().is_empty());
+            // MongoDB's driver trims a name the connection gives and keeps one it picked as the server lists it.
+            let named = match engine {
+                CliEngine::MongoDb => named.map(str::trim),
+                _ => named,
+            };
             let (database, redis_database) = match engine {
                 // A number the driver refuses must not open database 0 in its place.
                 CliEngine::Redis => (
@@ -93,7 +99,6 @@ pub fn target_from_request(driver_id: &str, source: CliSource<'_>) -> Option<(Cl
                 ),
                 // MongoDB's driver opens a database of the login's when none is named, where mongosh would open test.
                 _ => {
-                    let named = database.filter(|name| !name.trim().is_empty());
                     let opened = named.or(default_database).or(database);
                     (opened.unwrap_or_default().to_owned(), None)
                 }
@@ -103,10 +108,15 @@ pub fn target_from_request(driver_id: &str, source: CliSource<'_>) -> Option<(Cl
                 certificate_login: engine == CliEngine::ClickHouse && tls.client_identity.is_some(),
                 ..CliTls::from(tls)
             };
-            let mongo = match engine {
+            let mut mongo = match engine {
                 CliEngine::MongoDb => mongo_options(options)?,
                 _ => CliMongo::default(),
             };
+            // The driver logged in with no database named, so in admin, and opened its default once in.
+            let defaulted = named.is_none() && default_database.is_some();
+            if engine == CliEngine::MongoDb && defaulted && !mongo.seed_list && mongo.auth_database.is_none() {
+                mongo.auth_database = Some("admin".to_owned());
+            }
             let target = CliTarget {
                 engine,
                 host: endpoint.host().to_owned(),

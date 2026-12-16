@@ -19,7 +19,12 @@ nonisolated final class MongoDBPluginDriver: PluginDatabaseDriver, @unchecked Se
     }
     private var scriptRuntime: MongoScriptRuntime?
     private let statementTickets = PluginStatementTickets()
-    private(set) var currentDb: String
+    private(set) var currentDb: String {
+        didSet { reportedDatabaseLock.withLock { reportedDatabase = currentDb } }
+    }
+    // The main thread reads it while a statement or a switch moves `currentDb`.
+    private let reportedDatabaseLock = NSLock()
+    private var reportedDatabase: String
     private let columnKindLock = NSLock()
     private let rawFilterNormalizer = MongoDBRawFilterNormalizer()
     private var columnKindsByCollection: [String: [String: BsonValueKind]] = [:]
@@ -58,6 +63,7 @@ nonisolated final class MongoDBPluginDriver: PluginDatabaseDriver, @unchecked Se
     init(config: DriverConnectionConfig) {
         self.config = config
         self.currentDb = config.database
+        self.reportedDatabase = config.database
         self.uuidRepresentation = MongoDBUuidRepresentation.resolve(
             config.additionalFields["mongoUuidRepresentation"]
         )
@@ -794,6 +800,12 @@ nonisolated final class MongoDBPluginDriver: PluginDatabaseDriver, @unchecked Se
     }
 
     // MARK: - Database Switching
+
+    // The one connect picked when the connection names none, so the app browses it and the terminal opens it.
+    var currentDatabase: String? {
+        let database = reportedDatabaseLock.withLock { reportedDatabase }
+        return database.isEmpty ? nil : database
+    }
 
     func switchDatabase(to database: String) async throws {
         // Every scoped execution re-pins the driver to its tab's database, so this is called with

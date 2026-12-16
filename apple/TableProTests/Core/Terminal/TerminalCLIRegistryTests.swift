@@ -351,6 +351,16 @@ struct TerminalCLIRegistryTests {
         #expect(verifying.tls.clientCert == "/old/client.pem")
     }
 
+    @Test("An unnamed MongoDB connection opens the database its driver picked, logging in at admin as the driver did")
+    func mongoPickedDatabase() {
+        let connection = TestFixtures.makeConnection(database: "", type: .mongodb)
+
+        let target = TerminalCLIRegistry.target(for: session(connection, browsing: "sales"), engine: .mongoDb)
+
+        #expect(target.database == "sales")
+        #expect(target.mongo?.authDatabase == "admin")
+    }
+
     private func refusalCode(_ target: TerminalCliTarget) -> String? {
         do {
             try terminalCliCheck(target: target, flavour: .unidentified)

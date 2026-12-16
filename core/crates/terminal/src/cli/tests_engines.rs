@@ -288,21 +288,50 @@ fn mongosh_refuses_a_host_the_uri_would_read_as_syntax() {
     );
     let mut broken = target(CliEngine::MongoDb, TlsMode::Disable);
     broken.host = "db\nx".into();
-    assert_eq!(
-        check_cli(&broken, CliFlavour::Unidentified),
-        Err(CliRefusal::ControlCharacter { field: CliField::Host })
-    );
+    let mut broken_member = target(CliEngine::MongoDb, TlsMode::Disable);
+    broken_member.mongo.more_hosts = vec![CliHost {
+        host: "db\nx".into(),
+        port: 27018,
+    }];
+    for broken in [broken, broken_member] {
+        assert_eq!(
+            check_cli(&broken, CliFlavour::Unidentified),
+            Err(CliRefusal::ControlCharacter { field: CliField::Host })
+        );
+    }
 }
 
 #[test]
-fn mongosh_opens_the_database_by_the_name_the_driver_trims_it_to() {
-    let mut padded = target(CliEngine::MongoDb, TlsMode::Disable);
-    padded.database = " sales ".into();
+fn mongosh_opens_a_named_database_trimmed_and_a_picked_one_as_the_server_lists_it() {
+    let endpoint = NetworkEndpoint::new("db.example.com", 27017).unwrap();
+    let login = password("app");
+    let tls = TlsConfig::disabled();
+    let mapped = |driver: &str, database: Option<&str>, opened: Option<&str>| {
+        let source = CliSource::Network {
+            endpoint: &endpoint,
+            ssh_tunnel: false,
+            credentials: &login,
+            database,
+            default_database: opened,
+            tls: &tls,
+            options: &super::tests::NO_OPTIONS,
+        };
+        target_from_request(driver, source).unwrap().0
+    };
 
-    assert_eq!(
-        mongo_script(&padded, None, None),
-        "db = connect(\"mongodb://db.example.com:27017/sales?directConnection=true&authSource=sales&tls=false\", \
-         \"app\", passwordPrompt());\n"
+    let named = mapped("mongodb", Some(" sales "), Some("other"));
+    let picked = mapped("mongodb", None, Some("sales\u{a0}"));
+
+    assert_eq!(named.database, "sales");
+    assert_eq!(mapped("postgres", Some(" sales "), None).database, " sales ");
+    assert_eq!(picked.database, "sales\u{a0}");
+    assert!(
+        mongo_script(&named, None, None)
+            .contains("mongodb://db.example.com:27017/sales?directConnection=true&authSource=sales&")
+    );
+    assert!(
+        mongo_script(&picked, None, None)
+            .contains("mongodb://db.example.com:27017/sales%C2%A0?directConnection=true&authSource=admin&")
     );
 }
 
@@ -1139,9 +1168,47 @@ fn a_request_naming_no_database_opens_the_one_the_session_s_connection_opened() 
     };
     let (opened, _) = target_from_request("mongodb", unnamed).unwrap();
     let script = mongo_script(&opened, None, None);
+    // The driver logged in with no database named, so in admin.
     assert!(
-        script.contains("mongodb://db.example.com:27017/sales?directConnection=true&authSource=sales&"),
+        script.contains("mongodb://db.example.com:27017/sales?directConnection=true&authSource=admin&"),
         "{script}"
+    );
+    let explicit = NetworkOptions {
+        auth_database: Some("users".into()),
+        ..NetworkOptions::default()
+    };
+    let seed_list = NetworkOptions {
+        dns_seed_list: true,
+        ..NetworkOptions::default()
+    };
+    let auth = |database: Option<&str>, options: &NetworkOptions| {
+        let source = CliSource::Network {
+            endpoint: &endpoint,
+            ssh_tunnel: false,
+            credentials: &login,
+            database,
+            default_database: Some("sales"),
+            tls: &tls,
+            options,
+        };
+        target_from_request("mongodb", source).unwrap().0.mongo.auth_database
+    };
+    assert_eq!(auth(None, &NetworkOptions::default()).as_deref(), Some("admin"));
+    assert_eq!(auth(Some("shop"), &NetworkOptions::default()), None);
+    assert_eq!(auth(None, &explicit).as_deref(), Some("users"));
+    assert_eq!(auth(None, &seed_list), None);
+    let postgres = CliSource::Network {
+        endpoint: &endpoint,
+        ssh_tunnel: false,
+        credentials: &login,
+        database: None,
+        default_database: Some("sales"),
+        tls: &tls,
+        options: &super::tests::NO_OPTIONS,
+    };
+    assert_eq!(
+        target_from_request("postgres", postgres).unwrap().0.mongo.auth_database,
+        None
     );
 }
 
