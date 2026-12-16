@@ -92,6 +92,30 @@ public sealed class SqlServerTests : SqlEngineTests
     protected override string PeopleTableSql(string table) =>
         $"CREATE TABLE {table} (id int PRIMARY KEY, name nvarchar(100) NOT NULL, note nvarchar(max))";
 
+    [Fact]
+    public async Task ServerVariablesAndStatusAreReadable()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var session = await OpenServerAsync(cancellationToken);
+        await AssertServerSettingsAsync(session, cancellationToken);
+    }
+
+    // A counter named per second holds a count since the server started, and a ratio is read over its base counter.
+    [Fact]
+    public async Task ACounterReadsAsATotalOrAPercentageByItsType()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var session = await OpenServerAsync(cancellationToken);
+
+        var status = await session.ServerStatusAsync(cancellationToken);
+
+        Assert.Contains(status, setting => setting.Name.EndsWith("Batch Requests/sec", StringComparison.Ordinal)
+            && setting.Measure == ServerSettingMeasure.Total);
+        Assert.Contains(status, setting => setting.Name.EndsWith("Buffer cache hit ratio", StringComparison.Ordinal)
+            && setting.Unit == "%" && setting.Measure == ServerSettingMeasure.Value);
+        Assert.Contains(status, setting => setting.Description is ServerSettingText.App { Key: "mssql.cpu_count" });
+    }
+
     // core/crates/drivers/mssql/tests/windows/sql-server.ps1 gives the server a self-signed certificate for localhost.
     private static SavedConnection Connection(LiveServer server) => new(
         null,

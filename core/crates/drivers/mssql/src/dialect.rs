@@ -11,6 +11,7 @@ use tablepro_core::dialect::{
 use tablepro_core::dump::DumpDialect;
 use tablepro_core::edit::{CellExpression, MomentKind};
 use tablepro_core::meta::{EngineRowId, EngineRowIdPart};
+use tablepro_core::server_settings::ServerSettingsDialect;
 use tablepro_core::sql_syntax::{
     ExpressionSyntaxError, HistoryRecording, MAX_EXPRESSION_LEN, MAX_TYPE_LEN, SqlGrammar, TypeSyntaxError,
     parse_expression, parse_type,
@@ -264,6 +265,10 @@ impl SqlDialect for MssqlDialect {
     }
 
     fn activity(&self) -> Option<&dyn ActivityDialect> {
+        Some(self)
+    }
+
+    fn settings(&self) -> Option<&dyn ServerSettingsDialect> {
         Some(self)
     }
 
