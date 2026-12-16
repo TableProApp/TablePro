@@ -58,7 +58,11 @@ pub(super) fn open(
     command.env = environment(env, &env_remove, &app_version, |name| std::env::var_os(name));
     command.env_remove = env_remove;
     ask(guard)?;
-    let credentials = credentials.map(|dir| Box::new(dir) as Held).into_iter().chain(held).collect();
+    let credentials = credentials
+        .map(|dir| Box::new(dir) as Held)
+        .into_iter()
+        .chain(held)
+        .collect();
     let credentials = Arc::new(Mutex::new(credentials));
     command.held = Some(Arc::clone(&credentials) as _);
     let child = pty::spawn(command, size.pty()).map_err(SessionError::SpawnFailed)?;

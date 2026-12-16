@@ -564,6 +564,8 @@ impl SessionWindow {
             SessionWindowInput::CloseRequested(reason) => self.on_close_requested(reason),
             SessionWindowInput::DirtyChanged | SessionWindowInput::SavesInFlightChanged => self.refresh_dirty(),
             SessionWindowInput::WorkCompleted(work) => self.on_work_completed(work),
+            #[cfg(feature = "terminal")]
+            SessionWindowInput::TerminalNotice(notice) => self.on_terminal_notice(&notice),
             SessionWindowInput::TabsChanged => self.on_tabs_changed(),
             SessionWindowInput::FocusTab(tab) => self.on_focus_tab(tab),
             SessionWindowInput::Command(command) => match *command {

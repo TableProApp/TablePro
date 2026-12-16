@@ -122,6 +122,10 @@ impl ObjectImpl for Workspace {
                     .param_types([glib::BoxedAnyObject::static_type()])
                     .build(),
                 Signal::builder("tabs-changed").build(),
+                #[cfg(feature = "terminal")]
+                Signal::builder("terminal-notice")
+                    .param_types([glib::BoxedAnyObject::static_type()])
+                    .build(),
             ]
         })
     }

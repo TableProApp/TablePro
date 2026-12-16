@@ -13,6 +13,8 @@ public sealed class AppKeysTests
     private const ushort F5 = 0x74;
     private const ushort F10 = 0x79;
     private const ushort PageUp = 0x21;
+    private const ushort Left = 0x25;
+    private const ushort Right = 0x27;
     private const ushort Insert = 0x2D;
     private const ushort Digit3 = 0x33;
     private const ushort Oem3 = 0xC0;
@@ -59,6 +61,17 @@ public sealed class AppKeysTests
     {
         Assert.Equal(KeyRoute.App, AppKeys.Route(Oem3, AppKeys.BackquoteScanCode, KeyModifiers.LeftControl, false));
         Assert.Equal(KeyRoute.App, AppKeys.Route(0xDE, AppKeys.BackquoteScanCode, KeyModifiers.RightControl, false));
+    }
+
+    [Fact]
+    public void CtrlShiftAndTheArrowsWalkThePrompts()
+    {
+        const KeyModifiers held = KeyModifiers.LeftControl | KeyModifiers.LeftShift;
+        Assert.Equal(KeyRoute.PreviousPrompt, AppKeys.Route(Left, 0x4B, held, false));
+        Assert.Equal(KeyRoute.NextPrompt, AppKeys.Route(Right, 0x4D, held, false));
+        Assert.Equal(KeyRoute.Program, AppKeys.Route(Left, 0x4B, KeyModifiers.LeftControl, false));
+        Assert.Equal(KeyRoute.Program, AppKeys.Route(Right, 0x4D, KeyModifiers.LeftShift, false));
+        Assert.Equal(KeyRoute.Program, AppKeys.Route(Left, 0x4B, held | KeyModifiers.LeftAlt, false));
     }
 
     [Fact]

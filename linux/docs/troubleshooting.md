@@ -93,6 +93,7 @@ The terminal runs its shell and clients on the host through the Flatpak session 
 
 - `tty` prints `not a tty`, and a startup file that runs `export GPG_TTY=$(tty)` breaks curses pinentry. Use the GTK pinentry, or set `GPG_TTY` only where `tty` succeeds.
 - The tab never names the program running in front.
+- A new shell opened from a terminal starts at home when the folder there is one the sandbox cannot see, such as `/etc` or `/opt`.
 - A background job that leaves its process group and ignores SIGHUP keeps running after its tab closes.
 - A terminal tab that says **No Access to the Host** was opened in an installation without the talk-name. Grant it with `flatpak override --user --talk-name=org.freedesktop.Flatpak app.tablepro.TablePro` and start TablePro again.
 

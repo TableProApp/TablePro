@@ -3,6 +3,8 @@
 #[cfg(feature = "terminal")]
 mod paste;
 #[cfg(feature = "terminal")]
+mod shell;
+#[cfg(feature = "terminal")]
 mod tab;
 #[cfg(feature = "terminal")]
 mod theme;
@@ -15,8 +17,10 @@ mod off;
 #[cfg(not(feature = "terminal"))]
 pub(crate) use off::TerminalTab;
 #[cfg(feature = "terminal")]
+pub(crate) use shell::folder_of;
+#[cfg(feature = "terminal")]
 pub(crate) use tab::{TerminalState, TerminalTab, TerminalTabInit};
 
 #[cfg(test)]
 #[cfg(feature = "terminal")]
-mod tests;
+pub(crate) mod tests;
