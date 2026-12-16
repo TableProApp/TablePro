@@ -1,3 +1,5 @@
+mod ssh_shell;
+
 use std::ffi::OsString;
 use std::mem::offset_of;
 use std::net::SocketAddr;

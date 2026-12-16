@@ -5,6 +5,7 @@ public enum ExportFormat
 {
     Csv,
     Json,
+    JsonLines,
     Excel,
     Markdown,
     Html,

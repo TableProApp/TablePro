@@ -196,6 +196,7 @@ fn start(command: PtyCommand, pts: Pts) -> io::Result<Child> {
         inherit,
         env,
         env_remove,
+        held: _,
     } = command;
     let mut std_command = launch::command(&program, inherit);
     std_command.args(args).envs(env);

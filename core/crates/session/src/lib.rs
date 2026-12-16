@@ -18,6 +18,7 @@ pub mod operation;
 pub mod registry;
 pub mod runtime;
 pub mod session;
+mod ssh_shell;
 #[cfg(test)]
 mod test_support;
 
@@ -32,3 +33,4 @@ pub use link::{CloseReport, ConnectionLease, EstablishedConnection};
 pub use operation::{DeadlinePolicy, DefaultDeadlines, OperationError, OperationKind, OperationRunner};
 pub use registry::{ClaimError, RegistryEvent, SessionClaim, SessionKey, SessionRegistry};
 pub use session::{ObjectListSnapshot, SchemaCatalog, Session, SessionDeps, close_editor_sessions};
+pub use ssh_shell::{SessionShellError, SshShell, SshShellEnd, SshShellHold};

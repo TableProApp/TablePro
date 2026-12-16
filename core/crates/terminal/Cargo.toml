@@ -23,6 +23,7 @@ ghostty-vt-sys = { path = "../ghostty-vt-sys" }
 windows-sys.workspace = true
 
 [dev-dependencies]
+tablepro-test-support.workspace = true
 tempfile.workspace = true
 
 [lints]

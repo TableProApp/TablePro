@@ -10,7 +10,7 @@ use super::{
     TerminalCellPoint, TerminalCliEngine, TerminalCliFlavour, TerminalCliGate, TerminalCliOffer, TerminalCliOpen,
     TerminalCliRoute, TerminalCliTarget, TerminalEvent, TerminalKeyEvent, TerminalListener, TerminalMouseEvent,
     TerminalOptionAsAlt, TerminalRequest, TerminalScroll, TerminalSearchMatch, TerminalSearchState, TerminalSize,
-    TerminalSurface, TerminalTextRange, TerminalTheme,
+    TerminalSshShellOffer, TerminalSshShellOpen, TerminalSurface, TerminalTextRange, TerminalTheme,
 };
 use crate::error::CoreError;
 use crate::library::SafeModeTag;
@@ -71,6 +71,19 @@ pub(crate) async fn open_cli(
     _abandoned: CancellationToken,
     _env: fn(&str) -> Option<OsString>,
     _relaying: Relaying,
+) -> Result<Live, CoreError> {
+    Err(unavailable())
+}
+
+pub(crate) fn ssh_shell_offer(_session: &Session) -> Result<Option<TerminalSshShellOffer>, CoreError> {
+    Err(unavailable())
+}
+
+pub(crate) async fn open_ssh_shell(
+    _session: Arc<Session>,
+    _open: TerminalSshShellOpen,
+    _listener: Box<dyn TerminalListener>,
+    _abandoned: CancellationToken,
 ) -> Result<Live, CoreError> {
     Err(unavailable())
 }
@@ -221,6 +234,10 @@ impl Live {
         match *self {}
     }
 
+    pub(crate) async fn connection_lost(&self) -> bool {
+        match *self {}
+    }
+
     pub(crate) fn close(&self) {
         match *self {}
     }
@@ -365,7 +382,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_database_session_s_client_answers_that_the_terminal_is_unavailable() {
+    async fn a_database_session_s_client_and_its_ssh_shell_answer_that_the_terminal_is_unavailable() {
         let (session, tasks) = crate::test_session::started(tablepro_test_support::ConnectionScript::default());
         let session = crate::session::DatabaseSession::new(session, tasks);
 
@@ -374,6 +391,16 @@ mod tests {
             code(
                 session
                     .open_cli_terminal(sample_open("/usr/bin/psql", "/tmp", true), Box::new(Silent), None)
+                    .await
+            ),
+            "terminal.unavailable"
+        );
+
+        assert_eq!(code(session.terminal_ssh_shell()), "terminal.unavailable");
+        assert_eq!(
+            code(
+                session
+                    .open_ssh_shell_terminal(sample_ssh_shell(true), Box::new(Silent), None)
                     .await
             ),
             "terminal.unavailable"

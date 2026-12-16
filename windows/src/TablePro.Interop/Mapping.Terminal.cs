@@ -129,12 +129,7 @@ internal static partial class Mapping
             Native.TerminalCliRoute.RemoteFile => TerminalRoute.RemoteFile,
             _ => TerminalRoute.Direct,
         },
-        offer.Gate switch
-        {
-            Native.TerminalCliGate.Confirm confirm => new TerminalClientGate.Confirm(confirm.AsksForProof),
-            Native.TerminalCliGate.Refuse => TerminalClientGate.Refuse.Instance,
-            _ => TerminalClientGate.Run.Instance,
-        })
+        TerminalGate(offer.Gate))
     {
         RunsFiles = offer.RunsFiles,
         Family = offer.Family,
@@ -144,6 +139,13 @@ internal static partial class Mapping
     // No schema: a Windows tab picks a database alone.
     public static Native.TerminalCliScript? TerminalScript(TerminalScript? script) =>
         script is null ? null : new Native.TerminalCliScript(script.Sql, script.Database, null);
+
+    public static TerminalClientGate TerminalGate(Native.TerminalCliGate gate) => gate switch
+    {
+        Native.TerminalCliGate.Confirm confirm => new TerminalClientGate.Confirm(confirm.AsksForProof),
+        Native.TerminalCliGate.Refuse => TerminalClientGate.Refuse.Instance,
+        _ => TerminalClientGate.Run.Instance,
+    };
 
     public static TerminalFailure TerminalFailure(Native.TerminalFailureInfo info) => new(
         info.Field switch

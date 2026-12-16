@@ -2,6 +2,7 @@
 // `command` (core ADR 0131). Unix builds it on pty-process from `command`; Windows has its own ConPTY spawn, since
 // std cannot start a child on a pseudo console.
 
+use std::any::Any;
 use std::ffi::OsString;
 use std::fmt;
 use std::io;
@@ -9,9 +10,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use thiserror::Error;
-
 use crate::launch::{Inherit, Program, ProgramError};
+pub use crate::pty_device::{PtyChannel, PtyDevice, PtyError, PtyExit, PtySize};
 
 #[cfg(unix)]
 mod unix;
@@ -25,14 +25,6 @@ use windows as platform;
 // How long a closed shell gets to end on its own before its group or job is killed.
 pub(crate) const CLOSE_GRACE: Duration = Duration::from_secs(2);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct PtySize {
-    pub cols: u16,
-    pub rows: u16,
-    pub pixel_width: u16,
-    pub pixel_height: u16,
-}
-
 #[derive(Clone)]
 pub struct PtyCommand {
     pub program: Program,
@@ -44,6 +36,9 @@ pub struct PtyCommand {
     // Applied after the policy and PATH, then `env_remove`.
     pub env: Vec<(OsString, OsString)>,
     pub env_remove: Vec<OsString>,
+    // What the program uses, such as the port it dials. A launch given up on while the host could still start it keeps
+    // this until that program exited or was never started.
+    pub held: Option<Arc<dyn Any + Send + Sync>>,
 }
 
 impl PtyCommand {
@@ -56,6 +51,7 @@ impl PtyCommand {
             inherit: Inherit::All,
             env: Vec::new(),
             env_remove: Vec::new(),
+            held: None,
         }
     }
 }
@@ -72,59 +68,12 @@ impl fmt::Debug for PtyCommand {
             .field("inherit", &self.inherit)
             .field("env", &self.env.iter().map(|(name, _)| name).collect::<Vec<_>>())
             .field("env_remove", &self.env_remove)
+            .field("held", &self.held.is_some())
             .finish()
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct PtyExit {
-    pub code: Option<i32>,
-    pub signal: Option<i32>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Error)]
-pub enum PtyError {
-    #[error("no pseudo-terminal could be opened: {io_kind}")]
-    Open {
-        io_kind: io::ErrorKind,
-        os_code: Option<i32>,
-    },
-
-    #[error("{} could not start on the pseudo-terminal: {io_kind}", .program.display())]
-    Spawn {
-        program: PathBuf,
-        io_kind: io::ErrorKind,
-        os_code: Option<i32>,
-    },
-
-    #[error("the pseudo-terminal could not be resized: {io_kind}")]
-    Resize {
-        io_kind: io::ErrorKind,
-        os_code: Option<i32>,
-    },
-
-    #[error("the pseudo-terminal's pipe, thread or job could not be made: {io_kind}")]
-    Io {
-        io_kind: io::ErrorKind,
-        os_code: Option<i32>,
-    },
-
-    // A Flatpak without the org.freedesktop.Flatpak talk-name, or a host with no session helper.
-    #[error("the sandbox may not start programs on the host")]
-    HostUnavailable,
-}
-
 impl PtyError {
-    pub fn code(&self) -> &'static str {
-        match self {
-            Self::Open { .. } => "pty.open_failed",
-            Self::Spawn { .. } => "pty.spawn_failed",
-            Self::Resize { .. } => "pty.resize_failed",
-            Self::Io { .. } => "pty.io_failed",
-            Self::HostUnavailable => "pty.host_unavailable",
-        }
-    }
-
     pub(crate) fn open(error: &io::Error) -> Self {
         Self::Open {
             io_kind: error.kind(),
@@ -232,6 +181,39 @@ impl PtyControl {
 
     pub fn wait_exit(&self, timeout: Duration) -> Option<PtyExit> {
         self.0.wait_exit(timeout)
+    }
+}
+
+impl PtyDevice for PtyControl {
+    fn resize(&self, size: PtySize) -> Result<(), PtyError> {
+        self.0.resize(size)
+    }
+
+    fn clear(&self) -> bool {
+        self.0.clear()
+    }
+
+    fn close(&self) {
+        self.0.close();
+    }
+
+    fn exit(&self) -> Option<PtyExit> {
+        self.0.exit()
+    }
+
+    fn wait_exit(&self, timeout: Duration) -> Option<PtyExit> {
+        self.0.wait_exit(timeout)
+    }
+}
+
+// A program of this machine that stands for a shell on another, such as ssh.
+impl From<PtyChild> for PtyChannel {
+    fn from(child: PtyChild) -> Self {
+        Self {
+            reader: Box::new(child.reader),
+            writer: Box::new(child.writer),
+            device: child.control,
+        }
     }
 }
 

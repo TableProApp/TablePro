@@ -3,7 +3,8 @@ use std::sync::Arc;
 use futures::future::BoxFuture;
 use tablepro_core::credentials::CredentialInteraction;
 use tablepro_core::{LivenessPolicy, NetworkEndpoint, Transport, TransportError};
-use tablepro_ssh::{InProcessSession, InProcessSsh, SshConfig};
+use tablepro_process::{PtyChannel, PtySize};
+use tablepro_ssh::{InProcessSession, InProcessSsh, ShellPermit, SshConfig, SshShellError};
 use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
 
 use super::{SshTunnel, SshTunnels};
@@ -33,6 +34,15 @@ impl SshTunnel for InProcessSession {
         liveness: LivenessPolicy,
     ) -> BoxFuture<'static, Result<Arc<dyn Transport>, TransportError>> {
         Box::pin(async move { InProcessSession::forward(&self, target, &liveness).await })
+    }
+
+    fn open_shell(
+        self: Arc<Self>,
+        size: PtySize,
+        liveness: LivenessPolicy,
+        permit: ShellPermit,
+    ) -> BoxFuture<'static, Result<PtyChannel, SshShellError>> {
+        Box::pin(async move { InProcessSession::open_shell(&self, size, &liveness, permit).await })
     }
 
     fn closed(&self) -> WaitForCancellationFutureOwned {

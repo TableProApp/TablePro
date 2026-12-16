@@ -39,6 +39,8 @@ mod tab_title;
 mod table_naming;
 #[cfg(feature = "terminal")]
 mod terminal;
+#[cfg(feature = "terminal")]
+mod terminal_ssh;
 #[cfg(test)]
 pub(crate) mod tests;
 mod transaction_banner;
@@ -407,6 +409,8 @@ pub struct TerminalTabSlot {
     pub tab: crate::ui::terminal::TerminalTab,
     pub open: tab_spec::TerminalOpen,
     pub title: String,
+    // user@host of an SSH shell, which the tab names whatever the server sets as its title.
+    pub server: Option<String>,
     // Read by the launch guard on the session's thread, so a client never starts in a tab that closed.
     pub closed: Arc<std::sync::atomic::AtomicBool>,
 }
@@ -505,6 +509,7 @@ impl WorkspaceTab {
             WorkspaceTab::Terminal(slot) => TabIdentity::Terminal {
                 title: slot.title.clone(),
                 open: slot.open.clone(),
+                server: slot.server.clone(),
             },
         }
     }

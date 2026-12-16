@@ -73,6 +73,43 @@ public sealed class SshConnectionTests : IDisposable
         Assert.NotNull(await probe.ExitAsync());
     }
 
+    // The shell runs on the SSH session the tunnel logged in, so the one host key question is the connection's own; its
+    // exit leaves the connection, and the connection's close ends it (core ADR 0144).
+    [Fact]
+    public async Task AShellOpensOnTheTunnelsServerAndEndsWithTheConnection()
+    {
+        Assert.SkipUnless(SshTestEnvironment.Available, "Requires the Windows SSH and PostgreSQL fixture.");
+        var cancel = TestContext.Current.CancellationToken;
+        var saved = await _core.Library.SaveAsync(Connection(SshAuthMethod.Password), Secrets());
+        var session = await _core.ConnectAsync(saved.Id!.Value, prompter: new TrustHost(), cancellationToken: cancel);
+        var offer = session.TerminalSshShell;
+        Assert.NotNull(offer);
+        Assert.Contains(SshTestEnvironment.SshUser, offer.Destination, StringComparison.Ordinal);
+        Assert.IsType<TerminalClientGate.Run>(offer.Gate);
+
+        using (var probe = await TerminalProbe.OpenAsync(wake =>
+                   session.OpenSshShellAsync(TerminalProbe.Options(), confirmed: false, wake, cancel)))
+        {
+            probe.Type("whoami\r");
+            Assert.True(
+                await probe.ShowsAsync(text => TerminalProbe.Lines(text).Any(line =>
+                    line.TrimEnd().EndsWith("\\" + SshTestEnvironment.SshUser, StringComparison.OrdinalIgnoreCase))),
+                probe.Screen());
+            Assert.Equal(0, probe.Session.ProcessId);
+            probe.Type("exit\r");
+            Assert.NotNull(await probe.ExitAsync());
+            Assert.False(await probe.Session.ConnectionLostAsync());
+        }
+
+        var objects = await session.GetObjectsAsync(ObjectScope.DefaultSchema, cancel);
+        Assert.Contains(objects, item => item.Name == "ssh_proof");
+        using var left = await TerminalProbe.OpenAsync(wake =>
+            session.OpenSshShellAsync(TerminalProbe.Options(), confirmed: false, wake, cancel));
+        await session.DisposeAsync();
+        Assert.NotNull(await left.ExitAsync());
+        Assert.True(await left.Session.ConnectionLostAsync());
+    }
+
     // Read once the prompt follows the line, since a frame can show a line whose digits are still coming.
     private static int? RelayPort(string screen)
     {

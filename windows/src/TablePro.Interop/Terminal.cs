@@ -173,6 +173,7 @@ public sealed class TerminalSession : IDisposable
 
     public string WorkingDirectory => _disposed ? string.Empty : _session.WorkingDirectory();
 
+    // 0 for a shell on an SSH server.
     public int ProcessId => _disposed ? 0 : checked((int)_session.Pid());
 
     // The account's shell, as a login shell where the platform has one. A wake can come before this returns, so the
@@ -346,6 +347,11 @@ public sealed class TerminalSession : IDisposable
             _session.Clear();
         }
     }
+
+    // Waits until an SSH shell ended, then tells whether its connection took it; the answer can come a moment after
+    // Exited. False at once for any other program.
+    public Task<bool> ConnectionLostAsync() =>
+        _disposed ? Task.FromResult(false) : CoreCall.RunAsync(_session.ConnectionLost);
 
     // Input stops, the program gets a hangup and, after a grace, a kill; Exited still arrives.
     public void Close()

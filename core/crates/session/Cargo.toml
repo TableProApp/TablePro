@@ -15,6 +15,7 @@ in-process-ssh = ["tablepro-ssh/in-process"]
 [dependencies]
 tablepro-core.workspace = true
 tablepro-net.workspace = true
+tablepro-process.workspace = true
 tablepro-ssh.workspace = true
 tablepro-storage.workspace = true
 tablepro-test-support = { workspace = true, optional = true }

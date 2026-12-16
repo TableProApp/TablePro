@@ -66,6 +66,7 @@ pub(crate) fn start(command: PtyCommand, slave: &impl AsFd, wake: Wake) -> Resul
             argv: argv(&command),
             fds,
             env: environment(&command),
+            held: command.held.clone(),
             exited: Box::new(move |status| reported.exited(status)),
         })
         .map_err(|error| match error {

@@ -9,6 +9,7 @@ use tablepro_terminal::{CliGate, CliScript, SessionError};
 use uuid::Uuid;
 
 use super::tab_spec::{TabSpec, TerminalOpen};
+use super::terminal_ssh::SshShellInput;
 use super::workspace_tabs::whole_text;
 use super::{WorkspaceInput, WorkspaceModel, WorkspaceTab};
 use crate::runtime::DeliverInput;
@@ -17,8 +18,8 @@ use crate::services::terminal::{
 };
 use crate::ui::terminal::{TerminalState, TerminalTab};
 
-const CANCEL: &str = "cancel";
-const OPEN: &str = "open";
+pub(super) const CANCEL: &str = "cancel";
+pub(super) const OPEN: &str = "open";
 
 type Script = Option<Arc<CliScript>>;
 
@@ -37,6 +38,7 @@ pub(crate) enum TerminalInput {
         client: &'static str,
         prepared: Result<Box<PreparedClient>, OpenRefusal>,
     },
+    SshShell(SshShellInput),
     Title {
         tab: Uuid,
         title: String,
@@ -51,11 +53,11 @@ pub(crate) enum TerminalInput {
     Disabled,
 }
 
-struct Slot {
-    tab: TerminalTab,
+pub(super) struct Slot {
+    pub(super) tab: TerminalTab,
     page: adw::TabPage,
     open: TerminalOpen,
-    closed: Arc<AtomicBool>,
+    pub(super) closed: Arc<AtomicBool>,
 }
 
 impl WorkspaceModel {
@@ -76,6 +78,7 @@ impl WorkspaceModel {
                 client,
                 prepared,
             } => self.on_prepared(tab, launch, client, prepared),
+            TerminalInput::SshShell(input) => self.on_ssh_shell_input(input),
             TerminalInput::Title { tab, title } => {
                 if let Some(WorkspaceTab::Terminal(slot)) = self.workspace_tabs.borrow_mut().get_mut(&tab) {
                     slot.title = title;
@@ -94,7 +97,7 @@ impl WorkspaceModel {
         }
     }
 
-    fn terminal_slot(&self, id: Uuid) -> Option<Slot> {
+    pub(super) fn terminal_slot(&self, id: Uuid) -> Option<Slot> {
         match self.workspace_tabs.borrow().get(&id)? {
             WorkspaceTab::Terminal(slot) => Some(Slot {
                 tab: slot.tab.clone(),
@@ -117,6 +120,7 @@ impl WorkspaceModel {
                 }
             }
             TerminalOpen::Client { name, script } => self.open_client(name.as_deref(), script, None),
+            TerminalOpen::SshShell => self.open_ssh_shell(None),
         }
     }
 
@@ -148,7 +152,7 @@ impl WorkspaceModel {
 
     // AdwTabView moves the focus to the page it selects only from the page that held it, so the terminal takes it
     // here, from the sidebar's search too; a start that ends late then leaves it where the user put it since.
-    fn new_terminal_tab(&mut self, open: TerminalOpen) -> Option<Uuid> {
+    pub(super) fn new_terminal_tab(&mut self, open: TerminalOpen) -> Option<Uuid> {
         let page = self.open_tab(TabSpec::Terminal { open })?;
         let id = self.index.id_of(&page)?;
         if let Some(slot) = self.terminal_slot(id) {
@@ -192,6 +196,14 @@ impl WorkspaceModel {
         self.retitle_tab(id);
     }
 
+    pub(super) fn name_ssh_terminal(&self, id: Uuid, server: String) {
+        if let Some(WorkspaceTab::Terminal(slot)) = self.workspace_tabs.borrow_mut().get_mut(&id) {
+            slot.title.clear();
+            slot.server = Some(server);
+        }
+        self.retitle_tab(id);
+    }
+
     // A Reopen pressed again while the last one prepares or starts does nothing.
     fn reopen_terminal(&mut self, id: Uuid) {
         let Some(slot) = self.terminal_slot(id) else {
@@ -203,6 +215,7 @@ impl WorkspaceModel {
         match slot.open {
             TerminalOpen::Shell => self.start_shell(id),
             TerminalOpen::Client { name, script } => self.open_client(name.as_deref(), script, Some(id)),
+            TerminalOpen::SshShell => self.open_ssh_shell(Some(id)),
         }
     }
 
@@ -337,7 +350,8 @@ impl WorkspaceModel {
     }
 
     // Offline or failed, the server is out of reach: a client tab ends and says so. A reconnect in progress leaves
-    // it: a direct client holds a connection of its own, and one through the tunnel dials its relay again.
+    // it: a direct client holds a connection of its own, and one through the tunnel dials its relay again. An SSH
+    // shell ends with its SSH session alone, since it may be there to bring the database back.
     pub(super) fn terminals_follow_health(&self, health: &SessionHealth) {
         if !matches!(health, SessionHealth::Offline | SessionHealth::Failed { .. }) {
             return;
@@ -409,7 +423,7 @@ fn confirm_dialog(client: &str, connection: &str, runs_file: bool) -> adw::Alert
     dialog
 }
 
-fn failed_state(error: &SessionError, client: Option<&str>) -> TerminalState {
+pub(super) fn failed_state(error: &SessionError, client: Option<&str>) -> TerminalState {
     if matches!(error.cause_code(), Some("pty.host_unavailable")) {
         return TerminalState::NoHostAccess;
     }
