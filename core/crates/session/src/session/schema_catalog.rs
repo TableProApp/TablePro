@@ -442,6 +442,7 @@ mod tests {
         let link = Arc::new(ConnectionLink::new(EstablishedConnection {
             connection: connection.clone(),
             ssh_session: None,
+            ssh_transport: None,
         }));
         let (health, health_receiver) = watch::channel(SessionHealth::Online);
         let session = CancellationToken::new();

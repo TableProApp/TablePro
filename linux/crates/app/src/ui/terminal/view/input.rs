@@ -1,12 +1,14 @@
+use std::time::Duration;
+
 use gtk4 as gtk;
 use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
 use gtk4::{gdk, glib};
-use tablepro_terminal::{Key, KeyAction, KeyEvent, Mods, MouseAction, MouseButton, TextRange};
+use tablepro_terminal::{Key, KeyAction, KeyEvent, Mods, MouseAction, MouseButton, ScrollTarget, TextRange};
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
-use super::imp::Preedit;
+use super::imp::{PADDING, Preedit, SelectionDrag};
 use super::keys::{self, RightSide};
 use super::{AppKey, TerminalView};
 
@@ -392,7 +394,7 @@ fn install_click(view: &TerminalView) {
             return;
         }
         match number {
-            1 => select_by_clicks(&view, presses, x, y),
+            1 => select_by_clicks(&view, presses, x, y, state),
             2 => view.imp().emit_app_key(AppKey::PastePrimary),
             3 => {
                 gesture.set_state(gtk::EventSequenceState::Claimed);
@@ -420,51 +422,158 @@ fn install_click(view: &TerminalView) {
     view.add_controller(click);
 }
 
+// The single press began the drag in the core; this follows the pointer, past the grid's edges too.
 fn install_drag(view: &TerminalView) {
     let drag = gtk::GestureDrag::new();
     drag.set_button(1);
-    let weak = view.downgrade();
-    drag.connect_drag_begin(move |gesture, x, y| {
-        let Some(view) = weak.upgrade() else {
-            return;
-        };
-        let state = gesture.current_event_state();
-        let on_link = opens_link(&view, gesture.current_button(), state, x, y).is_some();
-        let anchor = (!on_link && !program_takes_mouse(&view, state)).then(|| view.imp().cell_at(x, y));
-        view.imp().anchor.set(anchor);
-    });
     let weak = view.downgrade();
     drag.connect_drag_update(move |gesture, dx, dy| {
         let Some(view) = weak.upgrade() else {
             return;
         };
-        let Some(anchor) = view.imp().anchor.get() else {
+        let (Some(_), Some((x, y))) = (view.imp().drag.get(), gesture.start_point()) else {
             return;
         };
-        let Some((x, y)) = gesture.start_point() else {
-            return;
-        };
+        // A click that shook by less than a pixel selects nothing.
         if dx.abs() < 1.0 && dy.abs() < 1.0 {
             return;
         }
-        let rectangle = gesture.current_event_state().contains(gdk::ModifierType::ALT_MASK);
-        let end = view.imp().cell_at(x + dx, y + dy);
-        if let Some(session) = view.imp().session()
-            && let Err(error) = session.select(anchor, end, rectangle)
-        {
-            tracing::debug!(code = error.code(), "the selection did not move");
-        }
-        view.imp().schedule_refresh();
+        view.imp().drag.set(Some(SelectionDrag {
+            x: x + dx,
+            y: y + dy,
+            rectangle: gesture.current_event_state().contains(gdk::ModifierType::ALT_MASK),
+        }));
+        extend_drag(&view);
+        follow_drag_past_edges(&view);
     });
     let weak = view.downgrade();
     drag.connect_drag_end(move |_, _, _| {
         if let Some(view) = weak.upgrade()
-            && view.imp().anchor.take().is_some()
+            && end_drag(&view)
         {
             share_selection(&view);
         }
     });
+    // A press another gesture claimed, as a menu's, sends no end.
+    let weak = view.downgrade();
+    drag.connect_cancel(move |_, _| {
+        if let Some(view) = weak.upgrade() {
+            end_drag(&view);
+        }
+    });
     view.add_controller(drag);
+}
+
+// From the drag's first cell, wherever scrolling or output took it, to the cell under the pointer, clamped to the grid.
+fn extend_drag(view: &TerminalView) {
+    let imp = view.imp();
+    let (Some(drag), Some(session)) = (imp.drag.get(), imp.session()) else {
+        return;
+    };
+    match session.extend_selection(imp.cell_at(drag.x, drag.y), drag.rectangle) {
+        // The core cleared the selection: its first cell left the scrollback, or the program changed screens.
+        Ok(false) => {
+            end_drag(view);
+        }
+        Ok(true) => {}
+        Err(error) => tracing::debug!(code = error.code(), "the selection did not move"),
+    }
+    imp.schedule_refresh();
+}
+
+// True when a drag was under way. The selection stays as the drag left it, unless output trimmed its first cell since
+// the pointer last moved.
+fn end_drag(view: &TerminalView) -> bool {
+    let imp = view.imp();
+    stop_drag_autoscroll(view);
+    if imp.drag.take().is_none() {
+        return false;
+    }
+    if let Some(session) = imp.session()
+        && !session.end_selection()
+    {
+        imp.schedule_refresh();
+    }
+    true
+}
+
+const AUTOSCROLL_INTERVAL: Duration = Duration::from_millis(50);
+const AUTOSCROLL_MAX_ROWS: i32 = 8;
+
+// How far a drag past the grid's top or bottom scrolls each tick, in a view whose y grows downward: a row at the edge,
+// more the further out, up to a cap. Negative scrolls up into the scrollback.
+pub(super) fn autoscroll_rows(pointer_y: f64, top: f64, bottom: f64, cell_height: f64) -> i32 {
+    if cell_height <= 0.0 {
+        return 0;
+    }
+    let step = |overflow: f64| AUTOSCROLL_MAX_ROWS.min((overflow / cell_height) as i32 + 1);
+    if pointer_y < top {
+        return -step(top - pointer_y);
+    }
+    if pointer_y > bottom {
+        return step(pointer_y - bottom);
+    }
+    0
+}
+
+fn drag_autoscroll_rows(view: &TerminalView) -> i32 {
+    let imp = view.imp();
+    let Some(drag) = imp.drag.get() else {
+        return 0;
+    };
+    let height = imp.metrics.get().height;
+    let rows = f64::from(imp.grid.get().1);
+    autoscroll_rows(drag.y, PADDING, PADDING + rows * height, height)
+}
+
+// GTK scrolls nothing for a drag, so a timer scrolls the core while the pointer stays past an edge, moved or not.
+fn follow_drag_past_edges(view: &TerminalView) {
+    let imp = view.imp();
+    if drag_autoscroll_rows(view) == 0 {
+        stop_drag_autoscroll(view);
+        return;
+    }
+    if imp.autoscroll.borrow().is_some() {
+        return;
+    }
+    let weak = view.downgrade();
+    let source = glib::timeout_add_local(AUTOSCROLL_INTERVAL, move || {
+        let Some(view) = weak.upgrade() else {
+            return glib::ControlFlow::Break;
+        };
+        match autoscroll_tick(&view) {
+            true => glib::ControlFlow::Continue,
+            false => {
+                // Breaking removes the source, so its id goes without a remove.
+                view.imp().autoscroll.take();
+                glib::ControlFlow::Break
+            }
+        }
+    });
+    imp.autoscroll.replace(Some(source));
+}
+
+// The drag is checked before the scroll, so one a program's screen change ended moves no screen.
+fn autoscroll_tick(view: &TerminalView) -> bool {
+    let rows = drag_autoscroll_rows(view);
+    if rows == 0 || !view.is_mapped() {
+        return false;
+    }
+    extend_drag(view);
+    let Some(session) = view.imp().session().filter(|_| view.imp().drag.get().is_some()) else {
+        return false;
+    };
+    if let Err(error) = session.scroll(ScrollTarget::Delta(rows)) {
+        tracing::debug!(code = error.code(), "the terminal did not scroll");
+    }
+    extend_drag(view);
+    view.imp().drag.get().is_some()
+}
+
+fn stop_drag_autoscroll(view: &TerminalView) {
+    if let Some(source) = view.imp().autoscroll.take() {
+        source.remove();
+    }
 }
 
 fn install_motion(view: &TerminalView) {
@@ -526,7 +635,9 @@ fn install_scroll(view: &TerminalView) {
     view.add_controller(scroll);
 }
 
-fn select_by_clicks(view: &TerminalView, presses: i32, x: f64, y: f64) {
+// A single press begins a drag on its cell, which the core keeps on that content while the view scrolls.
+fn select_by_clicks(view: &TerminalView, presses: i32, x: f64, y: f64, state: gdk::ModifierType) {
+    end_drag(view);
     let imp = view.imp();
     let Some(session) = imp.session() else {
         return;
@@ -534,7 +645,17 @@ fn select_by_clicks(view: &TerminalView, presses: i32, x: f64, y: f64) {
     let at = imp.cell_at(x, y);
     let selected = match presses {
         1 => {
-            session.clear_selection();
+            match session.begin_selection(at) {
+                Ok(()) => imp.drag.set(Some(SelectionDrag {
+                    x,
+                    y,
+                    rectangle: state.contains(gdk::ModifierType::ALT_MASK),
+                })),
+                Err(error) => {
+                    tracing::debug!(code = error.code(), "no selection began");
+                    session.clear_selection();
+                }
+            }
             imp.schedule_refresh();
             return;
         }
@@ -586,6 +707,21 @@ mod tests {
     use tablepro_terminal::{KeyOptions, Terminal};
 
     use super::*;
+
+    #[test]
+    fn a_drag_past_an_edge_scrolls_more_the_further_out_up_to_a_cap() {
+        let (top, bottom, cell) = (6.0, 486.0, 20.0);
+
+        assert_eq!(autoscroll_rows(200.0, top, bottom, cell), 0);
+        assert_eq!(autoscroll_rows(top, top, bottom, cell), 0);
+        assert_eq!(autoscroll_rows(5.0, top, bottom, cell), -1);
+        assert_eq!(autoscroll_rows(-30.0, top, bottom, cell), -2);
+        assert_eq!(autoscroll_rows(487.0, top, bottom, cell), 1);
+        assert_eq!(autoscroll_rows(527.0, top, bottom, cell), 3);
+        assert_eq!(autoscroll_rows(5_000.0, top, bottom, cell), AUTOSCROLL_MAX_ROWS);
+        assert_eq!(autoscroll_rows(-5_000.0, top, bottom, cell), -AUTOSCROLL_MAX_ROWS);
+        assert_eq!(autoscroll_rows(-5.0, top, bottom, 0.0), 0);
+    }
 
     fn encoded(event: &KeyEvent) -> Vec<u8> {
         let mut terminal = Terminal::new(80, 24, 0).expect("a terminal");

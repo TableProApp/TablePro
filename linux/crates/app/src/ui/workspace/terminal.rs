@@ -5,13 +5,15 @@ use gtk4::glib;
 use libadwaita as adw;
 use libadwaita::prelude::*;
 use tablepro_session::health::SessionHealth;
-use tablepro_terminal::{CliGate, SessionConfig, SessionError};
+use tablepro_terminal::{CliGate, SessionError};
 use uuid::Uuid;
 
 use super::tab_spec::{TabSpec, TerminalOpen};
 use super::{WorkspaceInput, WorkspaceModel, WorkspaceTab};
 use crate::runtime::DeliverInput;
-use crate::services::terminal::{OpenRefusal, Prechecked, credential_root, precheck, prepare_client, shell_config};
+use crate::services::terminal::{
+    OpenRefusal, Prechecked, PreparedClient, credential_root, precheck, prepare_client, shell_config,
+};
 use crate::ui::terminal::{TerminalState, TerminalTab};
 
 const CANCEL: &str = "cancel";
@@ -28,7 +30,7 @@ pub(crate) enum TerminalInput {
         tab: Uuid,
         launch: u64,
         client: &'static str,
-        prepared: Result<Box<SessionConfig>, OpenRefusal>,
+        prepared: Result<Box<PreparedClient>, OpenRefusal>,
     },
     Title {
         tab: Uuid,
@@ -143,7 +145,7 @@ impl WorkspaceModel {
         });
         self.name_terminal(id, String::new());
         let shown = slot.tab.clone();
-        slot.tab.start(config, move |started| {
+        slot.tab.start(config, None, move |started| {
             if let Err(error) = started {
                 shown.show_state(failed_state(&error, None));
             }
@@ -253,7 +255,7 @@ impl WorkspaceModel {
         id: Uuid,
         launch: u64,
         client: &'static str,
-        prepared: Result<Box<SessionConfig>, OpenRefusal>,
+        prepared: Result<Box<PreparedClient>, OpenRefusal>,
     ) {
         let Some(slot) = self.terminal_slot(id) else {
             return;
@@ -261,8 +263,8 @@ impl WorkspaceModel {
         if !slot.tab.finish_preparing(launch) {
             return;
         }
-        let config = match prepared {
-            Ok(config) => config,
+        let PreparedClient { config, relay } = match prepared {
+            Ok(prepared) => *prepared,
             Err(refusal) => {
                 tracing::info!(code = refusal.code(), "the client did not open");
                 let (title, description) = refusal.wording(client);
@@ -286,7 +288,7 @@ impl WorkspaceModel {
         self.name_terminal(id, name);
         let shown = slot.tab.clone();
         let session = self.context.active.get();
-        slot.tab.start(*config, move |started| {
+        slot.tab.start(config, relay, move |started| {
             if let Err(error) = started {
                 shown.show_state(failed_state(&error, Some(client)));
                 return;
@@ -302,7 +304,7 @@ impl WorkspaceModel {
     }
 
     // Offline or failed, the server is out of reach: a client tab ends and says so. A reconnect in progress leaves
-    // it, since the client holds a connection of its own.
+    // it: a direct client holds a connection of its own, and one through the tunnel dials its relay again.
     pub(super) fn terminals_follow_health(&self, health: &SessionHealth) {
         if !matches!(health, SessionHealth::Offline | SessionHealth::Failed { .. }) {
             return;

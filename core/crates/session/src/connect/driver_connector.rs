@@ -116,8 +116,8 @@ async fn open(
     interaction: CredentialInteraction,
     cancel: CancellationToken,
 ) -> Result<EstablishedConnection, ConnectError> {
-    let (target, ssh_session) = match &request.target {
-        RequestTarget::File(endpoint) => (ConnectTarget::File(endpoint.clone()), None),
+    let (target, ssh_session, ssh_transport) = match &request.target {
+        RequestTarget::File(endpoint) => (ConnectTarget::File(endpoint.clone()), None, None),
         RequestTarget::Network {
             endpoint,
             ssh,
@@ -145,6 +145,7 @@ async fn open(
                 }
                 None => (direct_transport(request, endpoint, liveness)?, None),
             };
+            let ssh_transport = ssh_session.as_ref().map(|_| transport.clone());
             let target = NetworkTarget {
                 transport,
                 credentials: credentials.clone(),
@@ -152,7 +153,7 @@ async fn open(
                 tls: tls.clone(),
                 options: options.clone(),
             };
-            (ConnectTarget::Network(target), ssh_session)
+            (ConnectTarget::Network(target), ssh_session, ssh_transport)
         }
     };
     if cancel.is_cancelled() {
@@ -173,6 +174,7 @@ async fn open(
     let established = EstablishedConnection {
         connection,
         ssh_session,
+        ssh_transport,
     };
     if cancel.is_cancelled() {
         close(&established, liveness.close_timeout).await;

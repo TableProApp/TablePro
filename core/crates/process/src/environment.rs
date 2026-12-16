@@ -344,6 +344,26 @@ pub(crate) fn grants_host_access(info: &str) -> bool {
     false
 }
 
+// Only a sandbox that shares the network is in the host's network namespace, where a host process reaches its
+// 127.0.0.1; one with its own namespace has a loopback of its own.
+#[cfg(any(target_os = "linux", test))]
+pub(crate) fn shares_network(info: &str) -> bool {
+    let mut in_context = false;
+    for line in info.lines().map(str::trim) {
+        if let Some(section) = line.strip_prefix('[').and_then(|rest| rest.strip_suffix(']')) {
+            in_context = section == "Context";
+            continue;
+        }
+        if in_context
+            && let Some((key, value)) = line.split_once('=')
+            && key.trim() == "shared"
+        {
+            return value.split(';').any(|item| item.trim() == "network");
+        }
+    }
+    false
+}
+
 #[cfg(all(unix, not(target_os = "ios")))]
 mod probe {
     use std::ffi::{CStr, OsStr, OsString};
@@ -1345,5 +1365,18 @@ mod tests {
         assert!(!grants_host_access(elsewhere));
         assert!(!grants_host_access(other_name));
         assert!(!grants_host_access(""));
+    }
+
+    // As flatpak 1.16 writes it for `--share=network --share=ipc`, and for `--unshare=network`.
+    #[test]
+    fn only_a_context_that_shares_the_network_shares_it() {
+        let shared = "[Application]\nname=app.tablepro.TablePro\n\n[Context]\nshared=network;ipc;\nsockets=wayland;\n";
+        let unshared = "[Context]\nshared=ipc;\n";
+        let elsewhere = "[Application]\nshared=network;\n[Context]\nsockets=wayland;\n";
+
+        assert!(shares_network(shared));
+        assert!(!shares_network(unshared));
+        assert!(!shares_network(elsewhere));
+        assert!(!shares_network(""));
     }
 }

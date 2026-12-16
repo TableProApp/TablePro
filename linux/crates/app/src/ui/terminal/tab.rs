@@ -11,6 +11,7 @@ use gtk4::{gio, glib};
 use libadwaita as adw;
 use tablepro_linux_platform::AppSettings;
 use tablepro_linux_platform::settings::keys;
+use tablepro_session::ClientRelay;
 use tablepro_terminal::{SearchDirection, SearchState, Session, SessionConfig, SessionError, SessionEvent};
 
 use super::paste::{self, Source};
@@ -116,6 +117,9 @@ mod imp {
         pub(super) lost: Cell<bool>,
         pub(super) launch: Cell<u64>,
         pub(super) shut: Cell<bool>,
+        // The port a client through an SSH tunnel dials, held while the client runs (core ADR 0140).
+        pub(super) relay: RefCell<Option<ClientRelay>>,
+        pub(super) relay_serial: Cell<u64>,
         pub(super) search_generation: Arc<AtomicU64>,
         pub(super) search_queue: RefCell<Option<std::sync::mpsc::Sender<SearchJob>>>,
     }
@@ -606,6 +610,7 @@ impl TerminalTab {
             }
             SessionEvent::Exited { code, signal } => {
                 self.imp().running.set(false);
+                self.imp().relay.take();
                 // The program is gone; closing reaps it and ends the session's threads, and the screen stays.
                 if let Some(session) = self.imp().view.session() {
                     session.close();
@@ -631,8 +636,14 @@ impl TerminalTab {
     }
 
     // Sets the size, colors and keys from the view; Session::spawn can wait on the host, so it runs off the GTK
-    // thread. A tab shut while it starts lets the new session go at once.
-    pub(crate) fn start(&self, mut config: SessionConfig, done: impl FnOnce(Result<(), SessionError>) + 'static) {
+    // thread. A tab shut while it starts lets the new session go at once. A relay admits the program as soon as it
+    // started and stays with the tab while it runs.
+    pub(crate) fn start(
+        &self,
+        mut config: SessionConfig,
+        relay: Option<ClientRelay>,
+        done: impl FnOnce(Result<(), SessionError>) + 'static,
+    ) {
         let imp = self.imp();
         if imp.shut.get() || imp.starting.get() {
             done(Err(SessionError::Closed));
@@ -640,6 +651,7 @@ impl TerminalTab {
         }
         imp.starting.set(true);
         imp.lost.set(false);
+        imp.relay.take();
         imp.banner.set_revealed(false);
         let focused = self
             .root()
@@ -665,7 +677,11 @@ impl TerminalTab {
         let spawned = std::thread::Builder::new()
             .name("tablepro-term-spawn".to_owned())
             .spawn(move || {
-                let _ = sender.send(Session::spawn(config, notify));
+                let spawned = Session::spawn(config, notify);
+                if let (Ok(session), Some(relay)) = (&spawned, &relay) {
+                    relay.admit(session.pid());
+                }
+                let _ = sender.send((spawned, relay));
             });
         if let Err(error) = spawned {
             imp.starting.set(false);
@@ -677,7 +693,7 @@ impl TerminalTab {
         }
         let tab = self.downgrade();
         glib::spawn_future_local(async move {
-            let spawned = receiver.await.unwrap_or(Err(SessionError::Closed));
+            let (spawned, relay) = receiver.await.unwrap_or((Err(SessionError::Closed), None));
             let Some(tab) = tab.upgrade() else {
                 if let Ok(session) = spawned {
                     session.close();
@@ -704,6 +720,11 @@ impl TerminalTab {
             imp.running.set(true);
             match imp.view.attach(session.clone()) {
                 Ok(()) => {
+                    if let Some(relay) = relay
+                        && imp.running.get()
+                    {
+                        tab.hold_relay(relay);
+                    }
                     if tab.focus_is_ours(focused.and_then(|widget| widget.upgrade()).as_ref()) {
                         imp.view.grab_focus();
                     }
@@ -716,6 +737,31 @@ impl TerminalTab {
                     done(Err(error));
                 }
             }
+        });
+    }
+
+    // A relay the app stopped, as when the connection's session shut down, ends its client: the client cannot reach the
+    // server any more, and the tab offers Reopen. One the tab let go stops without a word.
+    fn hold_relay(&self, relay: ClientRelay) {
+        let imp = self.imp();
+        let serial = imp.relay_serial.get() + 1;
+        imp.relay_serial.set(serial);
+        let lost = relay.lost();
+        imp.relay.replace(Some(relay));
+        let tab = self.downgrade();
+        glib::spawn_future_local(async move {
+            if !lost.await {
+                return;
+            }
+            let Some(tab) = tab.upgrade() else {
+                return;
+            };
+            if tab.imp().relay_serial.get() != serial || !tab.is_running() {
+                return;
+            }
+            tracing::info!("the client's relay stopped, so the client ends");
+            tab.end_session();
+            tab.show_state(TerminalState::ConnectionLost);
         });
     }
 
@@ -811,11 +857,11 @@ impl TerminalTab {
         true
     }
 
-    // Closes the program and lets the session go off the GTK thread; the screen stays.
     // Ends the program; the session stays, so its last screen still scrolls, selects, copies and finds.
     pub(crate) fn end_session(&self) {
         let imp = self.imp();
         imp.running.set(false);
+        imp.relay.take();
         if let Some(session) = imp.view.session() {
             session.close();
         }
@@ -826,6 +872,7 @@ impl TerminalTab {
         imp.shut.set(true);
         imp.search_queue.take();
         imp.running.set(false);
+        imp.relay.take();
         if let Some(session) = imp.view.detach() {
             session.close();
             view::drop_off_thread(session);

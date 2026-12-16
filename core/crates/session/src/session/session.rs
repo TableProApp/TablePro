@@ -19,6 +19,7 @@ use uuid::Uuid;
 
 use super::byte_limited_editor::ByteLimitedEditor;
 use super::{ObjectListSnapshot, SchemaCatalog, SessionDeps};
+use crate::client_relay::{ClientRelay, ClientRelayError, RelayPeer};
 use crate::connect::{ConnectError, ConnectRequest, ConnectionMetadata, PendingSession, RequestTarget};
 use crate::health::{
     LatestRequest, LinkGeneration, MonitorContext, MonitorMailbox, MonitorSignal, ReachabilityTarget, ReconnectPlan,
@@ -490,6 +491,22 @@ impl Session {
 
     pub fn is_shut_down(&self) -> bool {
         self.link.is_taken()
+    }
+
+    // A port on 127.0.0.1 for one client in a terminal, carried through the SSH tunnel the session's connection has
+    // at each connection the client opens (core ADR 0140).
+    pub fn open_client_relay(&self, peer: RelayPeer) -> Result<ClientRelay, ClientRelayError> {
+        if self.is_shut_down() {
+            return Err(ClientRelayError::Closed);
+        }
+        // Read-Only gives a client no path to the server, and a session never leaves it in place.
+        if self.read_only() || self.safe_mode().blocks_writes() {
+            return Err(ClientRelayError::ReadOnly);
+        }
+        if self.ssh.is_none() {
+            return Err(ClientRelayError::NoTunnel);
+        }
+        ClientRelay::start(self.link.clone(), self.cancel.child_token(), peer, &self.tasks)
     }
 
     /// Fires once the session begins to shut down, for work outside its

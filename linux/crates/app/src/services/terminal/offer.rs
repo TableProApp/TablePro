@@ -25,8 +25,10 @@ pub(crate) fn offer(session: &Session) -> Option<ClientOffer> {
         &session.metadata().driver_id,
         session.server_info().map(|info| info.product),
     )?;
+    let route = session_route(session.ssh_config().is_some());
     let (mut target, _) = client_target(&session.current_request())?;
     target.engine = engine;
+    mark_relayed(&mut target, route);
     let (clients, family) = client_names(&target);
     if clients.is_empty() {
         return None;
@@ -35,16 +37,35 @@ pub(crate) fn offer(session: &Session) -> Option<ClientOffer> {
         engine,
         clients,
         family,
-        route: session_route(session.ssh_config().is_some()),
+        route,
         gate: gate_of(session.safe_mode()),
     })
 }
 
-// The client an Open in item names: none where Safe Mode refuses one or the route is not direct.
+// The client an Open in item names: none where Safe Mode refuses one or the client could not reach the tunnel.
 pub(crate) fn openable_client(session: &Session) -> Option<&'static str> {
     offer(session)
-        .filter(|offer| offer.gate != CliGate::Refuse && offer.route == CliRoute::Direct)
+        .filter(|offer| offer.gate != CliGate::Refuse && relay_reachable(offer.route))
         .and_then(|offer| offer.clients.first().copied())
+}
+
+// Through an SSH tunnel a client dials a relay of its own on 127.0.0.1 (core ADR 0140).
+pub(crate) fn relayed(route: CliRoute) -> bool {
+    route != CliRoute::Direct
+}
+
+// A Flatpak's client runs on the host, which reaches the sandbox's 127.0.0.1 only when the sandbox shares the network.
+pub(crate) fn relay_reachable(route: CliRoute) -> bool {
+    !relayed(route) || tablepro_process::flatpak::shares_network()
+}
+
+// The checks read only whether a relay is there; its port exists once an open starts one.
+const RELAY_NOT_OPEN: u16 = 0;
+
+pub(crate) fn mark_relayed(target: &mut CliTarget, route: CliRoute) {
+    if relayed(route) {
+        target.relay_port = Some(RELAY_NOT_OPEN);
+    }
 }
 
 pub(crate) fn gate_of(level: SafeModeLevel) -> CliGate {
@@ -176,6 +197,26 @@ mod tests {
     fn an_ssh_tunnel_is_its_own_route() {
         assert_eq!(session_route(true), CliRoute::SshTunnel);
         assert_eq!(session_route(false), CliRoute::Direct);
+    }
+
+    // Through a relay MySQL's client cannot check the server's name (core ADR 0136), so Verify Full offers none.
+    #[test]
+    fn a_tunnelled_target_is_checked_as_relayed() {
+        let mut direct = target(CliEngine::MySql, TlsMode::VerifyFull);
+        direct.port = 3306;
+        let mut tunnelled = direct.clone();
+
+        mark_relayed(&mut tunnelled, CliRoute::SshTunnel);
+        let mut untouched = direct.clone();
+        mark_relayed(&mut untouched, CliRoute::Direct);
+
+        assert!(tunnelled.relay_port.is_some());
+        assert_eq!(untouched.relay_port, None);
+        assert_eq!(client_names(&direct).0, ["mysql", "mariadb"]);
+        assert!(client_names(&tunnelled).0.is_empty());
+        assert!(relayed(CliRoute::SshTunnel));
+        assert!(!relayed(CliRoute::Direct));
+        assert!(relay_reachable(CliRoute::Direct));
     }
 
     #[test]

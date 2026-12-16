@@ -55,7 +55,7 @@ fn shown() -> Shown {
 fn started(tab: &TerminalTab, config: SessionConfig) {
     let result: Rc<RefCell<Option<Result<(), SessionError>>>> = Rc::default();
     let slot = Rc::clone(&result);
-    tab.start(config, move |started| {
+    tab.start(config, None, move |started| {
         slot.replace(Some(started));
     });
     wait_until(WAIT, || result.borrow().is_some()).expect("the session to start");
@@ -174,7 +174,7 @@ fn a_shut_tab_refuses_to_start() {
     let result = Rc::new(RefCell::new(None));
     let slot = Rc::clone(&result);
 
-    shown.tab.start(sh("true"), move |started| {
+    shown.tab.start(sh("true"), None, move |started| {
         slot.replace(Some(started));
     });
 
