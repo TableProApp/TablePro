@@ -30,22 +30,22 @@ extension MainContentCoordinator {
         guard let tabId = tabManager.selectedTab?.id, canRunFileInClient() else { return }
         flushEditorText(forTab: tabId)
         guard let tab = tabManager.selectedTab, tab.id == tabId, tab.hasQueryText,
-              let session = services.databaseManager.session(for: connectionId),
-              let entry = TerminalCLIRegistry.entry(for: session)
+              let session = services.databaseManager.session(for: connectionId)
         else { return }
+        let type = (session.effectiveConnection ?? session.connection).type
         let scope = scope(for: tab)
         openTerminalClient(
             database: scope?.database.nilIfEmpty,
-            script: TerminalCLIRegistry.script(tab.content.query, engine: entry.engine, schema: scope?.schema)
+            script: TerminalCLIRegistry.script(tab.content.query, for: type, schema: scope?.schema)
         )
     }
 }
 
 extension TerminalCLIRegistry {
     // The target names the database; PostgreSQL's and Oracle's clients also move to the tab's schema.
-    static func script(_ sql: String, engine: TerminalCliEngine, schema: String?) -> TerminalCliScript {
+    static func script(_ sql: String, for type: DatabaseType, schema: String?) -> TerminalCliScript {
         TerminalCliScript(
-            sql: engine == .oracle ? SQLScriptText(databaseType: .oracle).clientFile(sql) : sql,
+            sql: SQLScriptText(databaseType: type).clientFile(sql),
             database: nil,
             schema: schema?.nilIfEmpty
         )

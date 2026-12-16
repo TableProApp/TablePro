@@ -64,10 +64,10 @@ struct TerminalCLIRegistryTests {
     @Test("A file goes to the client as typed with the tab's schema, and Oracle's last statement gets its ending")
     func scripts() {
         let typed = "SELECT ';' -- ;"
-        let postgres = TerminalCLIRegistry.script(typed, engine: .postgres, schema: "sales")
+        let postgres = TerminalCLIRegistry.script(typed, for: .postgresql, schema: "sales")
         #expect(postgres == TerminalCliScript(sql: typed, database: nil, schema: "sales"))
-        #expect(TerminalCLIRegistry.script(typed, engine: .mySql, schema: "").schema == nil)
-        #expect(TerminalCLIRegistry.script("SELECT 1 FROM dual", engine: .oracle, schema: "HR").sql == "SELECT 1 FROM dual\n;\n")
+        #expect(TerminalCLIRegistry.script(typed, for: .mysql, schema: "").schema == nil)
+        #expect(TerminalCLIRegistry.script("SELECT 1 FROM dual", for: .oracle, schema: "HR").sql == "SELECT 1 FROM dual\n;\n")
     }
 
     @Test("Each tunnel maps to the core's route, and a remote SQLite session to a remote file no client reaches")
