@@ -161,6 +161,33 @@ async fn csv_and_json_of_a_result_set_hold_exactly_its_rows() {
 }
 
 #[tokio::test]
+async fn json_lines_of_a_result_set_holds_one_object_per_line() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_core, session) = fixture(dir.path()).await;
+    let set = run(&session, "SELECT id, name, score, note FROM people ORDER BY id")
+        .await
+        .unwrap();
+    let path = dir.path().join("people.jsonl");
+
+    let rows = session
+        .export_rows(set, 4, ExportFormatTag::JsonLines, None, spelled(&path), None, None)
+        .await
+        .unwrap();
+
+    assert_eq!(rows, 2);
+    assert_eq!(
+        text(&path),
+        concat!(
+            r#"{"id":1,"name":"Ada","score":1.5,"note":null}"#,
+            "\n",
+            r#"{"id":2,"name":"Grace, \"Amazing\"","score":2.25,"note":"line one\nline two"}"#,
+            "\n"
+        )
+    );
+    assert_eq!(named(dir.path(), "people."), ["people.jsonl"]);
+}
+
+#[tokio::test]
 async fn an_excel_export_is_a_workbook() {
     let dir = tempfile::tempdir().unwrap();
     let (_core, session) = fixture(dir.path()).await;

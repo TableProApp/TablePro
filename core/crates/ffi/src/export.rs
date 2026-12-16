@@ -10,8 +10,8 @@ use tablepro_core::column::{ColumnKind, ColumnType, ResultColumn};
 use tablepro_core::dialect::SqlDialect;
 use tablepro_core::edit::parse_filter_text;
 use tablepro_core::export::{
-    CsvEncoder, CsvOptions, EncodeError, HtmlEncoder, JsonArrayEncoder, MarkdownEncoder, RenderError, RowEncoder,
-    SqlInsertEncoder, XLSX_MAX_DATA_ROWS, XlsxSheetWriter, XmlEncoder,
+    CsvEncoder, CsvOptions, EncodeError, HtmlEncoder, JsonArrayEncoder, JsonLinesEncoder, MarkdownEncoder, RenderError,
+    RowEncoder, SqlInsertEncoder, XLSX_MAX_DATA_ROWS, XlsxSheetWriter, XmlEncoder,
 };
 use tablepro_core::filter::FilterSet;
 use tablepro_core::meta::{RowIdentity, TableRef};
@@ -62,6 +62,7 @@ impl ExportProgress {
 pub enum ExportFormatTag {
     Csv,
     Json,
+    JsonLines,
     Excel,
     Markdown,
     Html,
@@ -293,6 +294,7 @@ impl Recipe {
         let encoder: Box<dyn RowEncoder> = match self.format {
             ExportFormatTag::Csv => Box::new(CsvEncoder::new(columns, CsvOptions::default())),
             ExportFormatTag::Json => Box::new(JsonArrayEncoder::new(columns)),
+            ExportFormatTag::JsonLines => Box::new(JsonLinesEncoder::new(columns)),
             ExportFormatTag::Markdown => Box::new(MarkdownEncoder::new(columns)),
             ExportFormatTag::Html => Box::new(HtmlEncoder::new(columns, self.title.clone())),
             ExportFormatTag::Xml => Box::new(XmlEncoder::new(columns)),
