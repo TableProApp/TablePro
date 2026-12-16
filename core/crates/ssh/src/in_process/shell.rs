@@ -294,18 +294,15 @@ async fn read(output: &mut Output, unread: mpsc::Sender<Bytes>, early: Vec<Bytes
             return false;
         }
     }
-    let mut unread = Some(unread);
+    // The output ends with the channel, not at the server's EOF: the terminal gives a program whose output ended only a
+    // moment to exit before closing it, and the shell may still take input and report its exit.
     while let Some(message) = output.wait().await {
         match message {
             ChannelMsg::Data { data } | ChannelMsg::ExtendedData { data, .. } => {
-                if let Some(unread) = &unread
-                    && unread.send(data).await.is_err()
-                {
+                if unread.send(data).await.is_err() {
                     return false;
                 }
             }
-            // The reader ends here, while the exit status may still come.
-            ChannelMsg::Eof => unread = None,
             ChannelMsg::ExitStatus { exit_status } => ending.status(PtyExit {
                 code: Some(exit_status.cast_signed()),
                 signal: None,

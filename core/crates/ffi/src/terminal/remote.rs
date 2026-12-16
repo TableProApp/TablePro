@@ -3,7 +3,7 @@ use std::sync::Arc;
 use tablepro_core::{DriverError, SafeModeLevel};
 use tablepro_session::{Session as DbSession, SessionShellError, SshShell};
 use tablepro_ssh::SshShellError;
-use tablepro_terminal::{SessionCommand, TermSize, cli_gate};
+use tablepro_terminal::{SessionCommand, SessionError, TermSize, VtError, cli_gate};
 use tokio_util::sync::CancellationToken;
 
 use super::live::{self, Live, Setup};
@@ -33,6 +33,15 @@ pub(crate) async fn open_ssh_shell(
         option_as_alt,
         confirmed,
     } = open;
+    // The server starts the login shell, its startup files included, once asked, so a size the terminal refuses never
+    // gets that far.
+    let TermSize { cols, rows, .. } = TermSize::from(size);
+    if cols == 0 || rows == 0 {
+        return Err(live::session_error(SessionError::from(VtError::InvalidSize {
+            cols,
+            rows,
+        })));
+    }
     may_open(&session, &abandoned, confirmed)?;
     let tasks = crate::runtime::tasks()?;
     let mut config = live::shell_config(Setup {

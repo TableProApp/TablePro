@@ -157,14 +157,12 @@ async fn keep(
     ending: watch::Sender<End>,
 ) {
     let mut closed = std::pin::pin!(tunnel.closed());
+    let by_itself = || device.upgrade().and_then(|device| device.exit()).is_some_and(reported);
     let lost = tokio::select! {
         biased;
-        () = shutdown.cancelled() => true,
-        () = finished.cancelled() => match device.upgrade().and_then(|device| device.exit()) {
-            Some(exit) if reported(exit) => false,
-            _ => tokio::time::timeout(LOSS_WAIT, &mut closed).await.is_ok(),
-        },
-        () = &mut closed => true,
+        () = shutdown.cancelled() => !by_itself(),
+        () = finished.cancelled() => !by_itself() && tokio::time::timeout(LOSS_WAIT, &mut closed).await.is_ok(),
+        () = &mut closed => !by_itself(),
     };
     if lost && let Some(device) = device.upgrade() {
         tracing::info!("the SSH session behind a shell ended, so the shell does");

@@ -175,6 +175,18 @@ async fn safe_mode_the_tunnel_and_the_session_decide_before_any_shell_starts() {
     assert_eq!(refused(&direct, None).await, "ssh_shell.no_tunnel");
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_size_the_terminal_refuses_starts_no_shell_on_the_server() {
+    let (session, tunnel) = online();
+    let mut open = sample_ssh_shell(false);
+    open.size.rows = 0;
+
+    let refused = session.open_ssh_shell_terminal(open, listener().0, None).await;
+
+    assert_eq!(refused.expect_err("a refusal").code(), "terminal.invalid_size");
+    assert!(tunnel.shells().is_empty());
+}
+
 // The level and the call are asked again right before the shell starts.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_change_while_the_server_answers_stops_the_shell_and_says_why() {

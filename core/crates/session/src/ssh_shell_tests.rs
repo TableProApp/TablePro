@@ -163,6 +163,32 @@ async fn a_reported_exit_stands_even_when_the_ssh_session_ends_right_after() {
     }
 }
 
+// The terminal lets the shell go a moment after it exited, and the session may end in that moment.
+#[tokio::test(start_paused = true)]
+async fn a_reported_exit_stands_when_the_session_ends_before_the_terminal_lets_the_shell_go() {
+    let (session, tunnel) = tunnelled();
+    let shell = opened(&session).await;
+    tunnel.shells()[0].1.end(Some(0), None);
+    tunnel.close();
+    assert!(
+        !shell.end.clone().lost().await,
+        "a closed tunnel hid the shell's own exit"
+    );
+
+    let (session, tunnel) = tunnelled();
+    let shell = opened(&session).await;
+    tunnel.shells()[0].1.end(Some(0), None);
+    session.begin_shutdown().await.unwrap();
+    assert!(!shell.end.clone().lost().await, "a disconnect hid the shell's own exit");
+    drop(shell.hold);
+
+    let (session, tunnel) = tunnelled();
+    let shell = opened(&session).await;
+    tunnel.shells()[0].1.end(Some(255), None);
+    tunnel.close();
+    assert!(shell.end.clone().lost().await, "ssh's 255 hid the lost session");
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_shell_that_exits_by_itself_is_not_lost_and_lets_the_tunnel_go() {
     let (session, tunnel) = tunnelled();
