@@ -1490,6 +1490,7 @@ pub(super) fn network<'a>(
         ssh_tunnel: false,
         credentials,
         database,
+        default_database: None,
         tls,
         options: &NO_OPTIONS,
     }
@@ -1673,6 +1674,7 @@ fn a_request_through_an_ssh_tunnel_maps_to_a_route_the_client_cannot_take() {
         ssh_tunnel: true,
         credentials: &login,
         database: Some("shop"),
+        default_database: None,
         tls: &tls,
         options: &NO_OPTIONS,
     };
@@ -1773,6 +1775,7 @@ fn a_request_that_requires_channel_binding_carries_it_to_psql() {
         ssh_tunnel: false,
         credentials: &login,
         database: Some("sales"),
+        default_database: None,
         tls: &tls,
         options: &NetworkOptions {
             channel_binding: true,

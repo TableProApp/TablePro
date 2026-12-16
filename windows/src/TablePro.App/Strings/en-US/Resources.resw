@@ -11550,6 +11550,9 @@ New fingerprint: {2}</value>
   <data name="Error_cli_hosts_not_relayed" xml:space="preserve">
     <value>The client reaches one server through the tunnel, and the connection names several hosts or a DNS seed list.</value>
   </data>
+  <data name="Error_cli_host_unsupported" xml:space="preserve">
+    <value>The client cannot take the connection's host as it is written.</value>
+  </data>
   <data name="Error_cli_missing_file" xml:space="preserve">
     <value>A file the connection uses is missing.</value>
   </data>

@@ -111,7 +111,13 @@ fn is_true(value: &str) -> bool {
 fn database_after_login(target: &CliTarget) -> Option<&str> {
     let mongo = &target.mongo;
     let unnamed = mongo.seed_list && nonblank(mongo.auth_database.as_deref()).is_none();
-    nonblank(Some(&target.database)).filter(|_| unnamed && !target.user.trim().is_empty())
+    opened_database(target).filter(|_| unnamed && !target.user.trim().is_empty())
+}
+
+// The name as the target gives it: the core trims one the connection names, as the driver does, and keeps one the
+// driver picked as the server lists it. A name of spaces alone reads as none.
+fn opened_database(target: &CliTarget) -> Option<&str> {
+    Some(target.database.as_str()).filter(|name| !name.trim().is_empty())
 }
 
 fn replica_set(target: &CliTarget) -> Option<&str> {
@@ -133,8 +139,12 @@ fn tls_options(mode: TlsMode) -> Result<&'static [(&'static str, &'static str)],
     }
 }
 
-// A host goes into the URI as it is, so one with a character the URI reads as syntax is refused.
+// A host goes into the URI as it is, so one with a character the URI reads as syntax is refused: a port, a list or
+// brackets the app did not read apart, as the macOS driver reads them, would name another server.
 fn host(name: &str) -> Result<String, CliRefusal> {
+    if name.chars().any(char::is_control) {
+        return Err(CliRefusal::ControlCharacter { field: CliField::Host });
+    }
     if let Ok(address) = name.parse::<Ipv6Addr>() {
         return Ok(format!("[{address}]"));
     }
@@ -144,7 +154,7 @@ fn host(name: &str) -> Result<String, CliRefusal> {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_'));
     match plain {
         true => Ok(name.to_owned()),
-        false => Err(CliRefusal::ControlCharacter { field: CliField::Host }),
+        false => Err(CliRefusal::HostUnsupported { client: CLIENT }),
     }
 }
 
@@ -208,9 +218,9 @@ fn uri(inputs: &Inputs<'_>, identity: Option<&str>) -> Result<String, CliRefusal
     if let Some(path) = identity {
         options.push(("tlsCertificateKeyFile", path.to_owned()));
     }
-    let path = database
+    let path = opened_database(target)
         .filter(|_| database_after_login(target).is_none())
-        .map(|_| percent_encoded(&target.database))
+        .map(percent_encoded)
         .unwrap_or_default();
     let mut uri = format!("{scheme}://{}/{path}", hosts.join(","));
     for (index, (name, value)) in options.iter().enumerate() {

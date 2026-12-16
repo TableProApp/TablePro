@@ -234,6 +234,10 @@ impl Connection for MongoConnection {
         self.settings.read_only
     }
 
+    fn default_database(&self) -> Option<&str> {
+        Some(&self.database)
+    }
+
     fn link_state(&self) -> LinkState {
         self.link.state()
     }

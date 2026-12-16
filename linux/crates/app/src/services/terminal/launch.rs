@@ -159,12 +159,13 @@ fn refusal_text(refusal: &CliRefusal, client: &str) -> String {
         CliRefusal::MissingFile { path } => {
             crate::i18n::gettext_f("The file {path} is missing.", &[("path", &path.display().to_string())])
         }
-        CliRefusal::ControlCharacter { .. } | CliRefusal::MissingField { .. } | CliRefusal::NotAbsolute { .. } => {
-            crate::i18n::gettext_f(
-                "{client} cannot take the connection's settings as they are.",
-                &[("client", client)],
-            )
-        }
+        CliRefusal::ControlCharacter { .. }
+        | CliRefusal::MissingField { .. }
+        | CliRefusal::NotAbsolute { .. }
+        | CliRefusal::HostUnsupported { .. } => crate::i18n::gettext_f(
+            "{client} cannot take the connection's settings as they are.",
+            &[("client", client)],
+        ),
     }
 }
 
@@ -211,7 +212,7 @@ pub(crate) fn precheck(session: &Session, client: Option<&str>) -> Result<Preche
     .ok_or(OpenRefusal::NoClient)?;
     let route = session_route(session.ssh_config().is_some());
     cli_route(route, false).map_err(|_| OpenRefusal::Route(route))?;
-    let (mut target, _) = client_target(&session.current_request()).ok_or(OpenRefusal::NoClient)?;
+    let (mut target, _) = client_target(session, &session.current_request()).ok_or(OpenRefusal::NoClient)?;
     target.engine = engine;
     let (offered, family) = client_names(&target);
     let names = match client {
@@ -280,7 +281,7 @@ pub(crate) async fn prepare_client(
     if session.is_shut_down() || tab_closed.load(Ordering::Acquire) {
         return Err(OpenRefusal::Closed);
     }
-    let (mut target, route) = client_target(&request).ok_or(OpenRefusal::NoClient)?;
+    let (mut target, route) = client_target(&session, &request).ok_or(OpenRefusal::NoClient)?;
     target.engine = checked.engine;
     let secret = request_secret(&request);
     drop(request);
