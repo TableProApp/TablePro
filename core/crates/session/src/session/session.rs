@@ -230,6 +230,14 @@ impl Session {
         self.link.lease().map(|lease| lease.server_info().clone())
     }
 
+    // The database the current connection opened where its driver picked one the request left out, which a reconnect
+    // may pick again. None once the session shut down.
+    pub fn default_database(&self) -> Option<String> {
+        self.link
+            .lease()
+            .and_then(|lease| lease.default_database().map(str::to_owned))
+    }
+
     // Also while the link is down, since an editor tab's own connection can still be up and run what it is sent.
     pub fn grammar(&self) -> SqlGrammar {
         self.current_dialect().map_or(self.grammar, |dialect| dialect.grammar())
@@ -1020,6 +1028,41 @@ mod tests {
         let after = session.server_info().unwrap();
         assert_eq!(after.release, "2.0");
         assert_eq!(after.report(), Some("2.0 (build 7)"));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_default_database_is_the_current_connection_s_until_shutdown() {
+        let mut first = ConnectionScript {
+            default_database: Some("sales".to_owned()),
+            ..ConnectionScript::default()
+        };
+        first.probe.always(FakeReply::ok(()));
+        let mut picked_again = ConnectionScript {
+            default_database: Some("audit".to_owned()),
+            ..ConnectionScript::default()
+        };
+        picked_again.probe.always(FakeReply::ok(()));
+        let connector = FakeConnector::new([FakeEstablish::Connect(picked_again)]);
+        let (pending, _) = FakeConnector::pending_session(FakeConnector::request().unwrap(), first);
+        let session = Session::start(
+            pending,
+            SessionDeps {
+                connector: Arc::new(connector),
+                ..deps(Arc::new(FakeCredentialSource::new()))
+            },
+        );
+        assert_eq!(session.default_database().as_deref(), Some("sales"));
+
+        session.signal(MonitorSignal::ConnectionLost {
+            generation: LinkGeneration::FIRST,
+        });
+        tokio::time::sleep(Duration::from_secs(1)).await;
+
+        assert_eq!(session.default_database().as_deref(), Some("audit"));
+        session.begin_shutdown().await.unwrap();
+        assert_eq!(session.default_database(), None);
+        let (plain, _) = start(ConnectionScript::default());
+        assert_eq!(plain.default_database(), None);
     }
 
     #[tokio::test(start_paused = true)]

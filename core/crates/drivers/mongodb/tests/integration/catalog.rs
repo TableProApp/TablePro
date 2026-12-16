@@ -11,9 +11,40 @@ use tablepro_core::ddl::{
 };
 use tablepro_core::filter::FilterSet;
 use tablepro_core::meta::{ObjectScope, PagePosition, SchemaInfo, TableInfo, TableRef};
-use tablepro_core::{ColumnInfo, Connection, RunEnd, Value};
+use tablepro_core::{ColumnInfo, ConnectTarget, Connection, DatabaseDriver, RunEnd, Value, WorkspaceSettings};
+use tablepro_driver_mongodb::MongoDriver;
+use tokio_util::sync::CancellationToken;
 
-use crate::support::{CALL, DATABASE, connect, editor, rows, run, start, unique, within};
+use crate::support::{CALL, DATABASE, connect, editor, fixture_options, rows, run, start, unique, within};
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn a_connection_reports_the_database_it_named_trimmed_or_picked() {
+    let fixture = start().await;
+    let named = connect(&fixture).await;
+    let session = editor(named.as_ref()).await;
+    let (filled, _) = run(
+        session.as_ref(),
+        &format!("db.getCollection('{}').insertOne({{a: 1}})", unique("opened")),
+    )
+    .await;
+    assert_eq!(filled.end, RunEnd::Completed);
+    let open = |database: Option<&str>| {
+        let mut options = fixture_options(&fixture, WorkspaceSettings::workspace(false));
+        if let ConnectTarget::Network(target) = &mut options.target {
+            target.database = database.map(str::to_owned);
+        }
+        MongoDriver.connect(options, CancellationToken::new())
+    };
+
+    let padded = open(Some(" tablepro ")).await.expect("a connection");
+    let unnamed = open(None).await.expect("a connection");
+
+    assert_eq!(named.default_database(), Some(DATABASE));
+    assert_eq!(padded.default_database(), Some(DATABASE));
+    let picked = unnamed.default_database().expect("the database it picked");
+    assert!(!["admin", "local", "config"].contains(&picked), "{picked}");
+}
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires docker"]
