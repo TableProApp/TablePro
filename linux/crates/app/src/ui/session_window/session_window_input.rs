@@ -130,6 +130,8 @@ pub(crate) enum SessionWindowInput {
     OpenCli(SessionKey),
     // The connection tree's row: that session's client, by the name the item showed.
     OpenCliIn(SessionKey, String),
+    // The editor menu's Run File in Client, for the query tab in front of the session under the key.
+    RunFile(SessionKey),
     // The terminal module turned on or off in Preferences.
     TerminalEnabled(bool),
     /// Another session came to the front of the shell.

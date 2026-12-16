@@ -2241,7 +2241,7 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         var tab = workspace?.ActiveTab;
         var front = Rail.Content is WorkspaceView ? _front : null;
         MenuNewQueryTab.IsEnabled = workspace is not null;
-        ShowTerminalCommands(workspace);
+        ShowTerminalCommands(workspace, tab);
         MenuCloseTab.IsEnabled = tab is not null;
         MenuReopenTab.IsEnabled = workspace?.CanReopenTab ?? false;
         MenuMoveTab.IsEnabled = workspace?.CanMoveActiveTab ?? false;
@@ -2348,6 +2348,14 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         if (Workspace is { } workspace)
         {
             await workspace.OpenClientTerminalAsync().ConfigureAwait(true);
+        }
+    }
+
+    private async void OnRunFile(object sender, RoutedEventArgs e)
+    {
+        if (Workspace is { } workspace)
+        {
+            await workspace.RunFileAsync().ConfigureAwait(true);
         }
     }
 

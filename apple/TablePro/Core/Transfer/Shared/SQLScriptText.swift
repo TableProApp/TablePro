@@ -132,6 +132,21 @@ nonisolated struct SQLScriptText {
         return statements.map(terminated).joined(separator: "\n")
     }
 
+    // `text` as the user wrote it, for this engine's client to read from a file. SQL*Plus runs no statement the file
+    // leaves open, so the last one gets the ending it lacks: a `/` line after a unit, a `;` after any other. An `END` with
+    // no unit before it closes a block that follows a client command, which the split read as part of the command.
+    func clientFile(_ text: String) -> String {
+        guard endsUnitsWithSlashLines else { return text }
+        let segments = SQLStatementScanner.locatedStatements(in: text, grammar: Self.oracleGrammar)
+        guard let last = segments.lastIndex(where: \.hasContent) else { return text }
+        guard !segments[(last + 1)...].contains(where: { StatementBlank.trimming($0.sql) == "/" }) else { return text }
+        let statement = StatementBlank.trimming(segments[last].sql)
+        if runsAsPLSQLUnit(statement) || leadingKeyword(of: statement) == "END" {
+            return "\(text)\n/\n"
+        }
+        return statement.hasSuffix(";") ? text : "\(text)\n;\n"
+    }
+
     // MARK: - Terminators
 
     private var tracksGrammar: Bool {

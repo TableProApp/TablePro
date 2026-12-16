@@ -13,7 +13,7 @@ public sealed partial class MainWindow
 {
     private readonly Dictionary<MenuBarItem, string> _suspendedAccessKeys = [];
 
-    private void ShowTerminalCommands(WorkspaceView? workspace)
+    private void ShowTerminalCommands(WorkspaceView? workspace, ITabContent? tab)
     {
         var enabled = _workbench.Settings.TerminalEnabled;
         MenuNewTerminalTab.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
@@ -27,6 +27,14 @@ public sealed partial class MainWindow
             MenuOpenClient.Text = workspace?.TerminalClientDatabase is { Length: > 0 } database
                 ? Strings.Format("MenuOpenClientIn", TerminalLaunch.ClientName(offer), database)
                 : Strings.Format("MenuOpenClient", TerminalLaunch.ClientName(offer));
+        }
+
+        // redis-cli runs no file, so the item goes with it.
+        MenuRunFile.Visibility = offer is { RunsFiles: true } ? Visibility.Visible : Visibility.Collapsed;
+        MenuRunFile.IsEnabled = tab is QueryTabView;
+        if (offer is { RunsFiles: true })
+        {
+            MenuRunFile.Text = Strings.Format("MenuRunFile", TerminalLaunch.ClientName(offer));
         }
     }
 

@@ -5,10 +5,11 @@ use gtk4::glib;
 use libadwaita as adw;
 use libadwaita::prelude::*;
 use tablepro_session::health::SessionHealth;
-use tablepro_terminal::{CliGate, SessionError};
+use tablepro_terminal::{CliGate, CliScript, SessionError};
 use uuid::Uuid;
 
 use super::tab_spec::{TabSpec, TerminalOpen};
+use super::workspace_tabs::whole_text;
 use super::{WorkspaceInput, WorkspaceModel, WorkspaceTab};
 use crate::runtime::DeliverInput;
 use crate::services::terminal::{
@@ -19,9 +20,13 @@ use crate::ui::terminal::{TerminalState, TerminalTab};
 const CANCEL: &str = "cancel";
 const OPEN: &str = "open";
 
+type Script = Option<Arc<CliScript>>;
+
 #[derive(Debug)]
 pub(crate) enum TerminalInput {
     Open(TerminalOpen),
+    // The query tab in front, through the connection's own client.
+    RunFile,
     Confirmed {
         checked: Prechecked,
         into: Option<Uuid>,
@@ -57,6 +62,7 @@ impl WorkspaceModel {
     pub(super) fn on_terminal_input(&mut self, input: TerminalInput) {
         match input {
             TerminalInput::Open(open) => self.open_terminal(open),
+            TerminalInput::RunFile => self.run_file(),
             // The module may have turned off while the question was open.
             TerminalInput::Confirmed { mut checked, into } => {
                 if self.settings.terminal_enabled() {
@@ -110,8 +116,34 @@ impl WorkspaceModel {
                     self.start_shell(id);
                 }
             }
-            TerminalOpen::Client { name } => self.open_client(name.as_deref(), None),
+            TerminalOpen::Client { name, script } => self.open_client(name.as_deref(), script, None),
         }
+    }
+
+    // The whole script, never the selection, in the database its tab works on.
+    fn run_file(&mut self) {
+        let editor = self
+            .selected_workspace_tab_id()
+            .and_then(|id| match self.workspace_tabs.borrow().get(&id) {
+                Some(WorkspaceTab::Editor(slot)) => Some(slot.editor.clone()),
+                _ => None,
+            });
+        let Some(editor) = editor else {
+            return;
+        };
+        let sql = whole_text(&editor.buffer());
+        if sql.trim().is_empty() {
+            self.show_toast(&crate::i18n::gettext("There is nothing to run."));
+            return;
+        }
+        self.open_terminal(TerminalOpen::Client {
+            name: None,
+            script: Some(Arc::new(CliScript {
+                sql,
+                database: editor.tab_database(),
+                schema: None,
+            })),
+        });
     }
 
     // AdwTabView moves the focus to the page it selects only from the page that held it, so the terminal takes it
@@ -170,16 +202,16 @@ impl WorkspaceModel {
         }
         match slot.open {
             TerminalOpen::Shell => self.start_shell(id),
-            TerminalOpen::Client { name } => self.open_client(name.as_deref(), Some(id)),
+            TerminalOpen::Client { name, script } => self.open_client(name.as_deref(), script, Some(id)),
         }
     }
 
     // Safe Mode, the route and the target first, so a refusal reads no secret; a Confirm level asks once.
-    fn open_client(&mut self, name: Option<&str>, into: Option<Uuid>) {
+    fn open_client(&mut self, name: Option<&str>, script: Script, into: Option<Uuid>) {
         let Some(session) = self.context.active.get() else {
             return;
         };
-        let checked = match precheck(&session, name) {
+        let checked = match precheck(&session, name).and_then(|checked| checked.running(script)) {
             Ok(checked) => checked,
             Err(refusal) => {
                 let client = name.map_or_else(|| crate::i18n::gettext("the Client"), str::to_owned);
@@ -201,7 +233,7 @@ impl WorkspaceModel {
         let Some(parent) = self.dialog_parent() else {
             return;
         };
-        let dialog = confirm_dialog(&checked.candidates(), &self.label.name());
+        let dialog = confirm_dialog(&checked.candidates(), &self.label.name(), checked.script.is_some());
         let input = self.input.clone();
         glib::spawn_future_local(async move {
             if crate::workspace::respond(&dialog, &parent).await == OPEN {
@@ -219,6 +251,7 @@ impl WorkspaceModel {
             Some(id) => id,
             None => match self.new_terminal_tab(TerminalOpen::Client {
                 name: checked.requested.clone(),
+                script: checked.script.clone(),
             }) {
                 Some(id) => id,
                 None => return,
@@ -345,18 +378,31 @@ impl WorkspaceModel {
     }
 }
 
-fn confirm_dialog(client: &str, connection: &str) -> adw::AlertDialog {
-    let dialog = adw::AlertDialog::new(
-        Some(&crate::i18n::gettext_f("Open {client}?", &[("client", client)])),
-        Some(&crate::i18n::gettext_f(
-            "Safe Mode asks before changes to {connection}, and {client} can run any statement.",
-            &[("connection", connection), ("client", client)],
-        )),
-    );
+fn confirm_dialog(client: &str, connection: &str, runs_file: bool) -> adw::AlertDialog {
+    let (heading, body, open) = match runs_file {
+        true => (
+            crate::i18n::gettext_f("Run File in {client}?", &[("client", client)]),
+            crate::i18n::gettext_f(
+                "Safe Mode asks before changes to {connection}, and {client} runs the whole file without asking about \
+                 each statement.",
+                &[("connection", connection), ("client", client)],
+            ),
+            crate::i18n::gettext("_Run"),
+        ),
+        false => (
+            crate::i18n::gettext_f("Open {client}?", &[("client", client)]),
+            crate::i18n::gettext_f(
+                "Safe Mode asks before changes to {connection}, and {client} can run any statement.",
+                &[("connection", connection), ("client", client)],
+            ),
+            crate::i18n::gettext("_Open"),
+        ),
+    };
+    let dialog = adw::AlertDialog::new(Some(&heading), Some(&body));
     dialog.set_heading_use_markup(false);
     dialog.set_body_use_markup(false);
     dialog.add_response(CANCEL, &crate::i18n::gettext("_Cancel"));
-    dialog.add_response(OPEN, &crate::i18n::gettext("_Open"));
+    dialog.add_response(OPEN, &open);
     dialog.set_response_appearance(OPEN, adw::ResponseAppearance::Suggested);
     dialog.set_default_response(Some(CANCEL));
     dialog.set_close_response(CANCEL);
@@ -401,11 +447,21 @@ mod tests {
 
     #[gtk4::test]
     fn the_safe_mode_question_names_the_client_and_asks_once() {
-        let dialog = confirm_dialog("psql", "prod");
+        let dialog = confirm_dialog("psql", "prod", false);
 
         assert_eq!(dialog.heading().as_deref(), Some("Open psql?"));
         assert!(dialog.body().contains("prod"));
         assert_eq!(dialog.close_response(), CANCEL);
+        assert_eq!(dialog.default_response().as_deref(), Some(CANCEL));
+    }
+
+    #[gtk4::test]
+    fn the_safe_mode_question_for_a_file_says_its_statements_are_not_asked_about() {
+        let dialog = confirm_dialog("psql", "prod", true);
+
+        assert_eq!(dialog.heading().as_deref(), Some("Run File in psql?"));
+        assert!(dialog.body().contains("without asking about each statement"));
+        assert_eq!(dialog.response_label(OPEN), "_Run");
         assert_eq!(dialog.default_response().as_deref(), Some(CANCEL));
     }
 }

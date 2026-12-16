@@ -355,4 +355,32 @@ struct SQLScriptTextTests {
         #expect(Self.postgres.leadingKeyword(of: "  \n\t") == nil)
         #expect(Self.sqlServer.leadingKeyword(of: "-- nothing\n/* at all */") == nil)
     }
+
+    // MARK: - A file for the client
+
+    @Test("SQL*Plus gets the ending the last statement lacks, and a text already ended stays as typed", arguments: [
+        ("SELECT 1 FROM dual", "\n;\n"),
+        ("SELECT 1 FROM dual -- note", "\n;\n"),
+        ("SELECT 1 FROM dual;", ""),
+        ("SELECT 1 FROM dual;\n-- note", ""),
+        ("SELECT 1 FROM dual\n/\n", ""),
+        ("BEGIN\n  NULL;\nEND;", "\n/\n"),
+        ("BEGIN\n  NULL;\nEND;\n/", ""),
+        ("SELECT 1 FROM dual;\nBEGIN\n  NULL;\nEND;\n", "\n/\n"),
+        ("SET SERVEROUTPUT ON\nBEGIN\n  NULL;\nEND;", "\n/\n"),
+        (procedure, "\n/\n"),
+        (callTrigger, "\n/\n"),
+        ("-- note", ""),
+        ("", ""),
+    ])
+    func oracleFileEnds(text: String, ending: String) {
+        #expect(Self.oracle.clientFile(text) == text + ending)
+    }
+
+    @Test("Every other client's file is the text as typed")
+    func otherFilesStayAsTyped() {
+        for script in [Self.mysql, Self.postgres, Self.sqlite, Self.sqlServer] {
+            #expect(script.clientFile("SELECT 1") == "SELECT 1")
+        }
+    }
 }

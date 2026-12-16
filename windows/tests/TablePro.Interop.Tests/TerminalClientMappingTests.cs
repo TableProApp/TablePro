@@ -25,10 +25,39 @@ public sealed class TerminalClientMappingTests
                 ["client"],
                 Native.ToolFamilyKind.Other,
                 Native.TerminalCliRoute.Direct,
-                new Native.TerminalCliGate.Run()));
+                new Native.TerminalCliGate.Run(),
+                false));
 
             Assert.Equal(expected, offer.Engine);
         }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnOfferKeepsWhetherItsClientRunsFiles(bool runsFiles)
+    {
+        var offer = Mapping.TerminalOffer(new Native.TerminalCliOffer(
+            Native.TerminalCliEngine.Sqlite,
+            ["sqlite3"],
+            Native.ToolFamilyKind.Sqlite,
+            Native.TerminalCliRoute.Direct,
+            new Native.TerminalCliGate.Run(),
+            runsFiles));
+
+        Assert.Equal(runsFiles, offer.RunsFiles);
+    }
+
+    [Fact]
+    public void AScriptReachesTheCoreWithItsTabsDatabase()
+    {
+        var script = Mapping.TerminalScript(new TerminalScript("SELECT 1", "shop"));
+
+        Assert.NotNull(script);
+        Assert.Equal("SELECT 1", script.Sql);
+        Assert.Equal("shop", script.Database);
+        Assert.Null(script.Schema);
+        Assert.Null(Mapping.TerminalScript(null));
     }
 
     [Fact]

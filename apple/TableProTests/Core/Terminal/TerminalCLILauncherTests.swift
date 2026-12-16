@@ -21,6 +21,7 @@ struct TerminalCLILauncherTests {
         var decisions: [OperationDecision?] = []
         var environment: [String: String] = [:]
         var request: TerminalRequest?
+        var asked: OperationRequest?
         var relayed: Bool?
         var cancel: CancelToken?
         var wanted = true
@@ -76,6 +77,7 @@ struct TerminalCLILauncherTests {
             checkTarget: { calls.log.append("check"); try terminalCliCheck(target: $0, flavour: $1) },
             authorize: { request in
                 calls.log.append("authorize")
+                calls.asked = request
                 if !calls.decisions.isEmpty, let next = calls.decisions.removeFirst() {
                     return next
                 }
@@ -109,6 +111,7 @@ struct TerminalCLILauncherTests {
         _ dependencies: TerminalCLILauncher.Dependencies,
         _ session: ConnectionSession,
         only: TerminalCLIRegistry.Client? = nil,
+        script: TerminalCliScript? = nil,
         cancel: CancelToken? = nil,
         stillWanted: @escaping @MainActor () -> Bool = { true }
     ) async -> Error? {
@@ -118,6 +121,7 @@ struct TerminalCLILauncherTests {
                 size: TerminalLaunch.size(fitting: nil, scale: 2),
                 appearance: NSApp.effectiveAppearance,
                 only: only,
+                script: script,
                 cancelToken: { cancel ?? CancelToken() },
                 stillWanted: stillWanted
             )
@@ -125,6 +129,65 @@ struct TerminalCLILauncherTests {
         } catch {
             return error
         }
+    }
+
+    private static let script = TerminalCliScript(sql: "DELETE FROM orders;", database: nil, schema: "sales")
+
+    @Test("A file reaches the core's command and never the arguments, and Safe Mode is asked about the file")
+    func fileReachesTheCore() async {
+        let calls = Calls()
+        let error = await launch(dependencies(calls), session(.postgresql), script: Self.script)
+
+        #expect(error is Opened)
+        guard case .cli(_, _, _, _, _, _, let script) = calls.request?.command else {
+            Issue.record("expected a client, got \(String(describing: calls.request))")
+            return
+        }
+        #expect(script == Self.script)
+        #expect(calls.log == ["route", "check", "locate", "authorize", "secret", "root", "open"])
+        #expect(calls.asked?.kind == .writeQuery)
+        #expect(calls.asked?.operationDescription == String(localized: "Run File in psql"))
+        #expect(calls.asked?.note == TerminalCLILauncher.runFileNote(for: TerminalCLIRegistry.psql))
+    }
+
+    @Test("A client opened at its prompt runs no file and asks no file question")
+    func promptHasNoFile() async {
+        let calls = Calls()
+        _ = await launch(dependencies(calls), session(.postgresql))
+
+        guard case .cli(_, _, _, _, _, _, let script) = calls.request?.command else {
+            Issue.record("expected a client, got \(String(describing: calls.request))")
+            return
+        }
+        #expect(script == nil)
+        #expect(calls.asked?.operationDescription == String(localized: "Open in psql"))
+        #expect(calls.asked?.note == nil)
+    }
+
+    @Test("Redis runs no file, so one is refused before anything is looked for")
+    func redisRunsNoFile() async {
+        let calls = Calls()
+        let error = await launch(dependencies(calls), session(.redis), script: Self.script)
+
+        guard case .unsupported = error as? TerminalLaunchFailure else {
+            Issue.record("expected unsupported, got \(String(describing: error))")
+            return
+        }
+        #expect(calls.log.isEmpty)
+    }
+
+    @Test("Read-Only refuses a file before the Keychain")
+    func readOnlyRefusesAFile() async {
+        let calls = Calls()
+        let deny = OperationDecision.denied(reason: "read-only", cause: .readOnly)
+        let error = await launch(dependencies(calls, decision: deny), session(.postgresql), script: Self.script)
+
+        guard case .denied(_, let readOnly) = error as? TerminalLaunchFailure else {
+            Issue.record("expected a denial, got \(String(describing: error))")
+            return
+        }
+        #expect(readOnly)
+        #expect(!calls.log.contains("secret"))
     }
 
     @Test("A tunnel with no relay in the session is refused before the Keychain is read", arguments: [

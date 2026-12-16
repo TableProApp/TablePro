@@ -42,6 +42,32 @@ struct TerminalCLIRegistryTests {
         #expect(TerminalCLIRegistry.openTitle(for: TerminalCLIRegistry.sqlplus) == String(localized: "Open in sqlplus"))
         #expect(TerminalCLIRegistry.openTitle(for: nil) == String(localized: "Open in Command-Line Client"))
         #expect(TerminalCLIRegistry.exitedTitle(for: nil) == String(localized: "Shell Exited"))
+        #expect(TerminalCLIRegistry.runFileTitle(for: TerminalCLIRegistry.psql) == String(localized: "Run File in psql"))
+        #expect(TerminalCLIRegistry.runFileTitle(for: nil) == String(localized: "Run File in Command-Line Client"))
+    }
+
+    @Test("Every engine with a client runs a file but Redis, and each of those clients has its own Run File title")
+    func fileEngines() throws {
+        let types: [DatabaseType] = [.postgresql, .mysql, .mariadb, .sqlite, .redis, .mongodb, .clickhouse, .mssql, .oracle]
+        var titles: Set<String> = []
+        for type in types {
+            let entry = try #require(TerminalCLIRegistry.entry(for: type, serverVersion: nil))
+            #expect(TerminalCLIRegistry.runsFiles(entry.engine) == (type != .redis), "\(type.rawValue)")
+            if type != .redis {
+                titles.formUnion(entry.clients.map { TerminalCLIRegistry.runFileTitle(for: $0) })
+            }
+        }
+        #expect(titles.count == 9)
+        #expect(!titles.contains(TerminalCLIRegistry.runFileTitle(for: nil)))
+    }
+
+    @Test("A file goes to the client as typed with the tab's schema, and Oracle's last statement gets its ending")
+    func scripts() {
+        let typed = "SELECT ';' -- ;"
+        let postgres = TerminalCLIRegistry.script(typed, engine: .postgres, schema: "sales")
+        #expect(postgres == TerminalCliScript(sql: typed, database: nil, schema: "sales"))
+        #expect(TerminalCLIRegistry.script(typed, engine: .mySql, schema: "").schema == nil)
+        #expect(TerminalCLIRegistry.script("SELECT 1 FROM dual", engine: .oracle, schema: "HR").sql == "SELECT 1 FROM dual\n;\n")
     }
 
     @Test("Each tunnel maps to the core's route, and a remote SQLite session to a remote file no client reaches")

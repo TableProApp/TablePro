@@ -23,6 +23,8 @@ const STATE_PAGE: &str = "state";
 
 pub(crate) struct TerminalTabInit {
     pub settings: Rc<AppSettings>,
+    // A Reopen runs the file again, so the banner's button says that.
+    pub runs_file: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -181,6 +183,11 @@ impl TerminalTab {
         let tab: Self = glib::Object::new();
         tab.imp().settings.replace(Rc::downgrade(&init.settings));
         tab.follow_appearance(&init.settings);
+        if init.runs_file {
+            tab.imp()
+                .banner
+                .set_button_label(Some(&crate::i18n::gettext("_Run Again")));
+        }
         tab
     }
 
@@ -887,6 +894,11 @@ impl TerminalTab {
     pub(crate) fn banner(&self) -> Option<String> {
         let banner = &self.imp().banner;
         banner.is_revealed().then(|| banner.title().to_string())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn banner_button(&self) -> Option<String> {
+        self.imp().banner.button_label().map(|label| label.to_string())
     }
 
     #[cfg(test)]

@@ -90,12 +90,15 @@ struct TerminalCLILauncher {
         appearance: NSAppearance,
         only reopened: TerminalCLIRegistry.Client? = nil,
         database shown: String? = nil,
+        script: TerminalCliScript? = nil,
         cancelToken: @MainActor () -> CancelToken? = { CancelToken() },
         stillWanted: @escaping @MainActor () -> Bool = { true }
     ) async throws -> Launch {
         guard session.reportedStatus.isConnected else { throw TerminalLaunchFailure.notConnected }
         let saved = session.connection
-        guard let entry = TerminalCLIRegistry.entry(for: session) else {
+        guard let entry = TerminalCLIRegistry.entry(for: session),
+              script == nil || TerminalCLIRegistry.runsFiles(entry.engine)
+        else {
             throw TerminalLaunchFailure.unsupported
         }
         var target = TerminalCLIRegistry.target(for: session, engine: entry.engine, database: shown)
@@ -143,7 +146,8 @@ struct TerminalCLILauncher {
             }
         }
 
-        var approvedLevel = try await authorize(client, on: saved)
+        let runsFile = script != nil
+        var approvedLevel = try await authorize(client, runsFile: runsFile, on: saved)
         guard stillWanted() else { throw TerminalLaunchFailure.cancelled }
         let secret = await dependencies.readSecret(session)
         guard stillWanted() else { throw TerminalLaunchFailure.cancelled }
@@ -153,7 +157,9 @@ struct TerminalCLILauncher {
             guard stillWanted() else { throw TerminalLaunchFailure.cancelled }
             // A level changed while the Keychain or the tunnel answered decides again, so a switch to Read-Only stops
             // the client.
-            approvedLevel = try await reconfirm(approvedLevel, client: client, on: saved, stillWanted: stillWanted)
+            approvedLevel = try await reconfirm(
+                approvedLevel, client: client, runsFile: runsFile, on: saved, stillWanted: stillWanted
+            )
             let root = try dependencies.credentialRoot()
             let command = TerminalCommand.cli(
                 target: target,
@@ -161,7 +167,8 @@ struct TerminalCLILauncher {
                 secret: secret,
                 toolPath: path,
                 rootsFile: anchors?.url.path,
-                credentialRoot: root.path
+                credentialRoot: root.path,
+                script: script
             )
             let request = TerminalLaunch.request(command, size: size, appearance: appearance)
             var opened: (session: TerminalSession, wake: TerminalWake)?
@@ -172,14 +179,18 @@ struct TerminalCLILauncher {
                 do {
                     opened = try await open(request, approvedLevel: approvedLevel, on: saved, attempt: attempt, stillWanted: stillWanted)
                 } catch OpenInterruption.safeModeChanged {
-                    approvedLevel = try await reconfirm(approvedLevel, client: client, on: saved, stillWanted: stillWanted)
+                    approvedLevel = try await reconfirm(
+                        approvedLevel, client: client, runsFile: runsFile, on: saved, stillWanted: stillWanted
+                    )
                 }
             }
             guard let opened else { throw TerminalLaunchFailure.cancelled }
             // A change in the moment between the core's last check and its return closes the client it started.
             do {
                 guard stillWanted() else { throw TerminalLaunchFailure.cancelled }
-                _ = try await reconfirm(approvedLevel, client: client, on: saved, stillWanted: stillWanted)
+                _ = try await reconfirm(
+                    approvedLevel, client: client, runsFile: runsFile, on: saved, stillWanted: stillWanted
+                )
             } catch {
                 dependencies.discard(opened.session)
                 throw error
@@ -253,20 +264,25 @@ struct TerminalCLILauncher {
     private func reconfirm(
         _ approved: SafeModeLevel,
         client: TerminalCLIRegistry.Client,
+        runsFile: Bool,
         on connection: DatabaseConnection,
         stillWanted: @MainActor () -> Bool
     ) async throws -> SafeModeLevel {
         var level = approved
         while dependencies.safeModeLevel(connection.id) != level {
             guard stillWanted() else { throw TerminalLaunchFailure.cancelled }
-            level = try await authorize(client, on: connection)
+            level = try await authorize(client, runsFile: runsFile, on: connection)
             guard stillWanted() else { throw TerminalLaunchFailure.cancelled }
         }
         return level
     }
 
     // The level the gate decided at, read before it asks, as the gate reads it.
-    private func authorize(_ client: TerminalCLIRegistry.Client, on connection: DatabaseConnection) async throws -> SafeModeLevel {
+    private func authorize(
+        _ client: TerminalCLIRegistry.Client,
+        runsFile: Bool,
+        on connection: DatabaseConnection
+    ) async throws -> SafeModeLevel {
         let level = dependencies.safeModeLevel(connection.id)
         let decision = await dependencies.authorize(OperationRequest(
             connectionId: connection.id,
@@ -275,7 +291,10 @@ struct TerminalCLILauncher {
             kind: .writeQuery,
             caller: .userInterface,
             capabilities: .interactiveUser,
-            operationDescription: TerminalCLIRegistry.openTitle(for: client)
+            operationDescription: runsFile
+                ? TerminalCLIRegistry.runFileTitle(for: client)
+                : TerminalCLIRegistry.openTitle(for: client),
+            note: runsFile ? Self.runFileNote(for: client) : nil
         ))
         switch decision {
         case .authorized:
@@ -285,6 +304,13 @@ struct TerminalCLILauncher {
         case .denied(let reason, let cause):
             throw TerminalLaunchFailure.denied(reason: reason, readOnly: cause == .readOnly)
         }
+    }
+
+    static func runFileNote(for client: TerminalCLIRegistry.Client) -> String {
+        String(
+            format: String(localized: "%@ runs the whole file, without Safe Mode asking about each statement."),
+            client.name
+        )
     }
 
     // A verifying mode with no CA file of its own checks the server against the system's roots, written as PEM. psql

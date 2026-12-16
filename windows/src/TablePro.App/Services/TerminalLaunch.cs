@@ -4,9 +4,9 @@ using TablePro.Interop;
 
 namespace TablePro.App.Services;
 
-// What a client tab opens with once each check before the keyring passed: the tool found, and the user's yes where
-// Safe Mode asks.
-internal sealed record ClientLaunch(TerminalClientOffer Offer, string ToolPath, string Client, bool Confirmed);
+// What a client tab opens with once each check before the keyring passed: the tool found, the user's yes where Safe Mode
+// asks, and the file it runs in place of its prompt.
+internal sealed record ClientLaunch(TerminalClientOffer Offer, string ToolPath, string Client, bool Confirmed, TerminalScript? Script);
 
 // The checks before a client opens, cheapest first and each before the keyring (core ADR 0133): the offer, Safe Mode's
 // refusal, the route, the tool on this PC and the user's yes. A refusal is said in a dialog that names the client.
@@ -34,9 +34,13 @@ internal static class TerminalLaunch
     }
 
     // Null when it should not open: refused, not found, or the user said no; each said in a dialog over owner.
-    public static async Task<ClientLaunch?> PrepareAsync(DatabaseSession session, FrameworkElement owner, string? only = null)
+    public static async Task<ClientLaunch?> PrepareAsync(
+        DatabaseSession session,
+        FrameworkElement owner,
+        string? only = null,
+        TerminalScript? script = null)
     {
-        if (session.TerminalClient is not { } offer)
+        if (session.TerminalClient is not { } offer || (script is not null && !offer.RunsFiles))
         {
             await ShowRefusalAsync(owner, string.Empty, Strings.Get("TerminalNoClient")).ConfigureAwait(true);
             return null;
@@ -69,7 +73,7 @@ internal static class TerminalLaunch
         var confirmed = false;
         if (offer.Gate is TerminalClientGate.Confirm)
         {
-            if (!await ConfirmAsync(owner, found.Name).ConfigureAwait(true))
+            if (!await ConfirmAsync(owner, found.Name, script is not null).ConfigureAwait(true))
             {
                 return null;
             }
@@ -77,7 +81,7 @@ internal static class TerminalLaunch
             confirmed = true;
         }
 
-        return new ClientLaunch(offer, found.Path, found.Name, confirmed);
+        return new ClientLaunch(offer, found.Path, found.Name, confirmed, script);
     }
 
     // The folder for the clients' login files, swept once of what a stopped app left. The core makes it, with a DACL
@@ -131,15 +135,16 @@ internal static class TerminalLaunch
         ? Strings.Get("TerminalRouteSshTunnel")
         : Strings.Get("TerminalRouteRelay");
 
-    private static async Task<bool> ConfirmAsync(FrameworkElement owner, string client)
+    private static async Task<bool> ConfirmAsync(FrameworkElement owner, string client, bool runsFile)
     {
+        var message = runsFile ? "TerminalRunFileMessage" : "TerminalConfirmMessage";
         var dialog = new ContentDialog
         {
             XamlRoot = owner.XamlRoot,
             RequestedTheme = owner.ActualTheme,
-            Title = Strings.Format("TerminalConfirmTitle", client),
-            Content = new TextBlock { Text = Strings.Format("TerminalConfirmMessage", client), TextWrapping = TextWrapping.Wrap },
-            PrimaryButtonText = Strings.Format("TerminalConfirmButton", client),
+            Title = Strings.Format(runsFile ? "TerminalRunFileTitle" : "TerminalConfirmTitle", client),
+            Content = new TextBlock { Text = Strings.Format(message, client), TextWrapping = TextWrapping.Wrap },
+            PrimaryButtonText = runsFile ? Strings.Get("TerminalRunFileButton") : Strings.Format("TerminalConfirmButton", client),
             CloseButtonText = Strings.Get("Cancel"),
             DefaultButton = ContentDialogButton.Close,
         };

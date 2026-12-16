@@ -8,8 +8,8 @@ use thiserror::Error;
 
 use super::probe::detect_flavour;
 use super::{
-    CliEngine, CliFlavour, CliHost, CliMongo, CliOracle, CliPlan, CliRefusal, CliRoute, CliTarget, CliTls, CliTool,
-    cli_route, file_through_relay, plan_cli,
+    CliEngine, CliFlavour, CliHost, CliMongo, CliOracle, CliPlan, CliRefusal, CliRoute, CliScript, CliTarget, CliTls,
+    CliTool, cli_route, file_through_relay, plan_cli, plan_cli_script,
 };
 use crate::credentials::{CredentialError, CredentialRoot, SessionDir};
 
@@ -217,6 +217,15 @@ impl CliPrepareError {
 
 // Runs the client's `--version` for an engine whose clients share a name, so call it off the UI thread.
 pub fn prepare(open: &CliOpen<'_>) -> Result<CliLaunch, CliPrepareError> {
+    prepare_with(open, None)
+}
+
+// The client runs the script from the launch's folder, then exits.
+pub fn prepare_script(open: &CliOpen<'_>, script: &CliScript) -> Result<CliLaunch, CliPrepareError> {
+    prepare_with(open, Some(script))
+}
+
+fn prepare_with(open: &CliOpen<'_>, script: Option<&CliScript>) -> Result<CliLaunch, CliPrepareError> {
     cli_route(open.route, open.target.relay_port.is_some())?;
     file_through_relay(open.target)?;
     let program = Program::absolute(open.tool)?;
@@ -225,12 +234,11 @@ pub fn prepare(open: &CliOpen<'_>) -> Result<CliLaunch, CliPrepareError> {
         false => CliFlavour::Unidentified,
     };
     let credentials = CredentialRoot::acquire(open.credential_root)?.session_dir()?;
-    let plan = plan_cli(
-        open.target,
-        open.secret,
-        &CliTool { program, flavour },
-        open.roots_file,
-        credentials.path(),
-    )?;
+    let tool = CliTool { program, flavour };
+    let folder = credentials.path();
+    let plan = match script {
+        Some(script) => plan_cli_script(open.target, open.secret, &tool, open.roots_file, folder, script),
+        None => plan_cli(open.target, open.secret, &tool, open.roots_file, folder),
+    }?;
     Ok(CliLaunch { plan, credentials })
 }

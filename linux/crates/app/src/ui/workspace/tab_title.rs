@@ -143,7 +143,7 @@ fn name_place(title: TabTitle, place: &str) -> TabTitle {
 // A program's own title wins; until it sets one, the tab says what it runs.
 fn terminal_title(title: &str, open: &super::tab_spec::TerminalOpen) -> TabTitle {
     let fallback = match open {
-        super::tab_spec::TerminalOpen::Client { name: Some(name) } => name.clone(),
+        super::tab_spec::TerminalOpen::Client { name: Some(name), .. } => name.clone(),
         _ => crate::i18n::gettext("Terminal"),
     };
     let title = title.trim();

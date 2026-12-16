@@ -93,8 +93,15 @@ public sealed record TerminalClientOffer(
     TerminalRoute Route,
     TerminalClientGate Gate)
 {
+    // Whether the client takes a TerminalScript.
+    public bool RunsFiles { get; init; }
+
     internal Native.ToolFamilyKind Family { get; init; }
 }
+
+// SQL the client runs from a file in its credential folder, then exits (core ADR 0145). Database is the tab's own, null
+// for the connection's.
+public sealed record TerminalScript(string Sql, string? Database);
 
 // The client's path, or the folders searched when none was found.
 public abstract record TerminalToolLookup
@@ -110,7 +117,11 @@ public abstract record TerminalToolLookup
 
 // ToolPath is the absolute path TerminalClients.LocateAsync found. CredentialRoot is an absolute folder only this
 // account can open, which holds one folder per running client. Confirmed is the user's yes to a Confirm gate.
-public sealed record TerminalClientOpen(TerminalOptions Options, string ToolPath, string CredentialRoot, bool Confirmed);
+public sealed record TerminalClientOpen(TerminalOptions Options, string ToolPath, string CredentialRoot, bool Confirmed)
+{
+    // Null opens the client's prompt.
+    public TerminalScript? Script { get; init; }
+}
 
 public static class TerminalClients
 {
@@ -167,7 +178,8 @@ public sealed partial class DatabaseSession
             options.AppVersion,
             open.ToolPath,
             open.CredentialRoot,
-            open.Confirmed);
+            open.Confirmed,
+            Mapping.TerminalScript(open.Script));
         var listener = TerminalSession.Listener(eventsPending);
         var session = await CoreCall.RunAsync(
                 token => _session.OpenCliTerminal(request, listener, token),

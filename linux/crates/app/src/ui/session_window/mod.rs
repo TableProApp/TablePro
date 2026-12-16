@@ -548,6 +548,7 @@ impl SessionWindow {
             SessionWindowInput::NewTerminal(key) => self.open_terminal(&key, None),
             SessionWindowInput::OpenCli(key) => self.open_terminal(&key, Some(None)),
             SessionWindowInput::OpenCliIn(key, client) => self.open_terminal(&key, Some(Some(client))),
+            SessionWindowInput::RunFile(key) => self.run_file(&key),
             SessionWindowInput::TerminalEnabled(on) => self.on_terminal_enabled(on),
             SessionWindowInput::FrontChanged => self.sync_actions(),
             SessionWindowInput::ReturnTab(page) => {
@@ -952,7 +953,7 @@ impl SessionWindow {
     fn open_terminal(&self, key: &SessionKey, client: Option<Option<String>>) {
         use crate::ui::workspace::{TerminalInput, TerminalOpen};
         let open = match client {
-            Some(name) => TerminalOpen::Client { name },
+            Some(name) => TerminalOpen::Client { name, script: None },
             None => TerminalOpen::Shell,
         };
         self.deliver_to(key, WorkspaceInput::Terminal(TerminalInput::Open(open)));
@@ -960,6 +961,17 @@ impl SessionWindow {
 
     #[cfg(not(feature = "terminal"))]
     fn open_terminal(&self, _key: &SessionKey, _client: Option<Option<String>>) {}
+
+    #[cfg(feature = "terminal")]
+    fn run_file(&self, key: &SessionKey) {
+        self.deliver_to(
+            key,
+            WorkspaceInput::Terminal(crate::ui::workspace::TerminalInput::RunFile),
+        );
+    }
+
+    #[cfg(not(feature = "terminal"))]
+    fn run_file(&self, _key: &SessionKey) {}
 
     fn deliver_to(&self, key: &SessionKey, message: WorkspaceInput) {
         if let Some(input) = self.session_workspace(key).and_then(|workspace| workspace.sender()) {

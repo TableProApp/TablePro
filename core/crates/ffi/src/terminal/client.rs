@@ -2,6 +2,7 @@
 // secret, so no secret crosses the FFI.
 
 use std::ffi::OsString;
+use std::fmt;
 use std::sync::Arc;
 
 use tablepro_session::runtime::Tasks;
@@ -26,6 +27,28 @@ pub struct TerminalCliOffer {
     pub route: TerminalCliRoute,
     // At the session's Safe Mode level now.
     pub gate: TerminalCliGate,
+    // Whether the client takes a script to run as a file.
+    pub runs_files: bool,
+}
+
+// SQL the client runs from a file in its credential folder, then exits (core ADR 0145).
+#[derive(Clone, PartialEq, Eq, uniffi::Record)]
+pub struct TerminalCliScript {
+    pub sql: String,
+    // The tab's own database and schema; None is the connection's.
+    pub database: Option<String>,
+    pub schema: Option<String>,
+}
+
+impl fmt::Debug for TerminalCliScript {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("TerminalCliScript")
+            .field("bytes", &self.sql.len())
+            .field("database", &self.database)
+            .field("schema", &self.schema)
+            .finish()
+    }
 }
 
 #[derive(Debug, uniffi::Record)]
@@ -45,6 +68,8 @@ pub struct TerminalCliOpen {
     pub credential_root: String,
     // The user's yes to the offer's Confirm gate.
     pub confirmed: bool,
+    // None opens the client's prompt.
+    pub script: Option<TerminalCliScript>,
 }
 
 #[uniffi::export]

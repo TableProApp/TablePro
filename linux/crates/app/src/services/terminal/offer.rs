@@ -42,11 +42,19 @@ pub(crate) fn offer(session: &Session) -> Option<ClientOffer> {
     })
 }
 
-// The client an Open in item names: none where Safe Mode refuses one or the client could not reach the tunnel.
+// None where Safe Mode refuses a client or it could not reach the tunnel.
+fn openable(session: &Session) -> Option<ClientOffer> {
+    offer(session).filter(|offer| offer.gate != CliGate::Refuse && relay_reachable(offer.route))
+}
+
+// The client an Open in item names.
 pub(crate) fn openable_client(session: &Session) -> Option<&'static str> {
-    offer(session)
-        .filter(|offer| offer.gate != CliGate::Refuse && relay_reachable(offer.route))
-        .and_then(|offer| offer.clients.first().copied())
+    openable(session).and_then(|offer| offer.clients.first().copied())
+}
+
+// Whether the session's client runs a file, which redis-cli does not.
+pub(crate) fn runs_files(session: &Session) -> bool {
+    openable(session).is_some_and(|offer| offer.engine.runs_files())
 }
 
 // Through an SSH tunnel a client dials a relay of its own on 127.0.0.1 (core ADR 0142).
