@@ -135,7 +135,10 @@ pub use error::{
     BoxedErrorInfo, CertificateFileInfo, CoreError, ErrorCategoryTag, ErrorInfo, FileIoErrorTag, HostKeyFailure,
     RecoveryTag, ServerMessage, TlsFailureTag,
 };
-pub use export::{ExportFormatTag, ExportProgress};
+pub use export::{
+    CsvExportDecimal, CsvExportDelimiter, CsvExportLineBreak, CsvExportOptions, CsvExportQuote, ExportFormatTag,
+    ExportProgress,
+};
 pub use favourites::{DatabaseEnvironmentTag, FavouriteDatabaseInfo, FavouriteStore, FavouriteTableInfo};
 pub use filter::{
     CombinatorTag, FilterChoices, FilterColumn, FilterOpTag, FilterRuleArg, FilterValueArg, TableFilterArg,

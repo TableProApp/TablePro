@@ -243,6 +243,41 @@ public sealed class StoreTests : IDisposable
     }
 
     [Fact]
+    public void CsvExportOptionsStartAsTheCoresDefaultsAndComeBackAsSaved()
+    {
+        var path = File("settings.json");
+        var store = new SettingsStore(path);
+        var fresh = new AppSettings();
+        var saved = new AppSettings
+        {
+            CsvNullToEmpty = false,
+            CsvLineBreakToSpace = true,
+            CsvHeaderRow = false,
+            CsvSanitizeFormulas = true,
+            CsvDelimiter = CsvExportDelimiter.Pipe,
+            CsvQuote = CsvExportQuote.Always,
+            CsvLineBreak = CsvExportLineBreak.CrLf,
+            CsvDecimal = CsvExportDecimal.Comma,
+        };
+
+        store.Save(saved);
+        var loaded = store.Load();
+        var json = System.IO.File.ReadAllText(path);
+        var unknown = new AppSettings
+        {
+            CsvDelimiter = (CsvExportDelimiter)9,
+            CsvQuote = (CsvExportQuote)9,
+            CsvLineBreak = (CsvExportLineBreak)9,
+            CsvDecimal = (CsvExportDecimal)9,
+        }.Normalized();
+
+        Assert.Equal(CsvExportOptions.Default, fresh.CsvExport());
+        Assert.Equal(saved.CsvExport(), loaded.CsvExport());
+        Assert.Contains("\"csvDelimiter\": \"Pipe\"", json, StringComparison.Ordinal);
+        Assert.Equal(CsvExportOptions.Default, unknown.CsvExport());
+    }
+
+    [Fact]
     public void ATabsWrapChoiceComesBackAndASessionWrittenBeforeItHasNone()
     {
         var path = File("session.json");

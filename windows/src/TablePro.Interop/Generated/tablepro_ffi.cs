@@ -7054,7 +7054,7 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
-     ulong uniffi_tablepro_ffi_fn_method_databasesession_export_rows(ulong @ptr,ulong @rows,uint @visibleColumns,RustBuffer @format,RustBuffer @table,RustBuffer @path,RustBuffer @progress,RustBuffer @cancel
+     ulong uniffi_tablepro_ffi_fn_method_databasesession_export_rows(ulong @ptr,ulong @rows,uint @visibleColumns,RustBuffer @format,RustBuffer @csv,RustBuffer @table,RustBuffer @path,RustBuffer @progress,RustBuffer @cancel
     );
 
     #if NET8_0_OR_GREATER
@@ -7065,7 +7065,7 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
-     ulong uniffi_tablepro_ffi_fn_method_databasesession_export_table(ulong @ptr,RustBuffer @table,RustBuffer @sort,RustBuffer @filter,RustBuffer @format,RustBuffer @path,RustBuffer @progress,RustBuffer @cancel
+     ulong uniffi_tablepro_ffi_fn_method_databasesession_export_table(ulong @ptr,RustBuffer @table,RustBuffer @sort,RustBuffer @filter,RustBuffer @format,RustBuffer @csv,RustBuffer @path,RustBuffer @progress,RustBuffer @cancel
     );
 
     #if NET8_0_OR_GREATER
@@ -20811,14 +20811,14 @@ static class _UniFFILib {
         }
         {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_databasesession_export_rows();
-            if (checksum != 60707) {
-                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_databasesession_export_rows` checksum `60707`, library returned `{checksum}`");
+            if (checksum != 26296) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_databasesession_export_rows` checksum `26296`, library returned `{checksum}`");
             }
         }
         {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_databasesession_export_table();
-            if (checksum != 3042) {
-                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_databasesession_export_table` checksum `3042`, library returned `{checksum}`");
+            if (checksum != 1316) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_databasesession_export_table` checksum `1316`, library returned `{checksum}`");
             }
         }
         {
@@ -26688,9 +26688,9 @@ internal interface IDatabaseSession {
     /// <exception cref="CoreException"></exception>
     Task<DumpReportRecord> DumpDatabase(DumpScopeArg @scope, bool @data, string @path, bool @gzip, DumpProgress? @progress, CancelToken? @cancel);
     /// <exception cref="CoreException"></exception>
-    Task<ulong> ExportRows(ResultSet @rows, uint @visibleColumns, ExportFormatTag @format, TableName? @table, string @path, ExportProgress? @progress, CancelToken? @cancel);
+    Task<ulong> ExportRows(ResultSet @rows, uint @visibleColumns, ExportFormatTag @format, CsvExportOptions? @csv, TableName? @table, string @path, ExportProgress? @progress, CancelToken? @cancel);
     /// <exception cref="CoreException"></exception>
-    Task<ulong> ExportTable(TableName @table, ColumnSort? @sort, TableFilterArg? @filter, ExportFormatTag @format, string @path, ExportProgress? @progress, CancelToken? @cancel);
+    Task<ulong> ExportTable(TableName @table, ColumnSort? @sort, TableFilterArg? @filter, ExportFormatTag @format, CsvExportOptions? @csv, string @path, ExportProgress? @progress, CancelToken? @cancel);
     /// <exception cref="CoreException"></exception>
     Task<CsvImport> OpenCsvImport(TableName @table, CancelToken? @cancel);
     MaintenanceOpInfo[] MaintenanceOperations();
@@ -27018,11 +27018,11 @@ internal class DatabaseSession : IDatabaseSession, IDisposable {
     }
     
     /// <exception cref="CoreException"></exception>
-    public async Task<ulong> ExportRows(ResultSet @rows, uint @visibleColumns, ExportFormatTag @format, TableName? @table, string @path, ExportProgress? @progress, CancelToken? @cancel) {
+    public async Task<ulong> ExportRows(ResultSet @rows, uint @visibleColumns, ExportFormatTag @format, CsvExportOptions? @csv, TableName? @table, string @path, ExportProgress? @progress, CancelToken? @cancel) {
     return await _UniFFIAsync.UniffiRustCallAsync(
         // Get rust future
         CallWithPointer(thisPtr => {
-            return _UniFFILib.uniffi_tablepro_ffi_fn_method_databasesession_export_rows(thisPtr, FfiConverterTypeResultSet.INSTANCE.Lower(@rows), FfiConverterUInt32.INSTANCE.Lower(@visibleColumns), FfiConverterTypeExportFormatTag.INSTANCE.Lower(@format), FfiConverterOptionalTypeTableName.INSTANCE.Lower(@table), FfiConverterString.INSTANCE.Lower(@path), FfiConverterOptionalTypeExportProgress.INSTANCE.Lower(@progress), FfiConverterOptionalTypeCancelToken.INSTANCE.Lower(@cancel));
+            return _UniFFILib.uniffi_tablepro_ffi_fn_method_databasesession_export_rows(thisPtr, FfiConverterTypeResultSet.INSTANCE.Lower(@rows), FfiConverterUInt32.INSTANCE.Lower(@visibleColumns), FfiConverterTypeExportFormatTag.INSTANCE.Lower(@format), FfiConverterOptionalTypeCsvExportOptions.INSTANCE.Lower(@csv), FfiConverterOptionalTypeTableName.INSTANCE.Lower(@table), FfiConverterString.INSTANCE.Lower(@path), FfiConverterOptionalTypeExportProgress.INSTANCE.Lower(@progress), FfiConverterOptionalTypeCancelToken.INSTANCE.Lower(@cancel));
         }),
         // Poll
         (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_u64(future, continuation, data),
@@ -27040,11 +27040,11 @@ internal class DatabaseSession : IDatabaseSession, IDisposable {
     }
     
     /// <exception cref="CoreException"></exception>
-    public async Task<ulong> ExportTable(TableName @table, ColumnSort? @sort, TableFilterArg? @filter, ExportFormatTag @format, string @path, ExportProgress? @progress, CancelToken? @cancel) {
+    public async Task<ulong> ExportTable(TableName @table, ColumnSort? @sort, TableFilterArg? @filter, ExportFormatTag @format, CsvExportOptions? @csv, string @path, ExportProgress? @progress, CancelToken? @cancel) {
     return await _UniFFIAsync.UniffiRustCallAsync(
         // Get rust future
         CallWithPointer(thisPtr => {
-            return _UniFFILib.uniffi_tablepro_ffi_fn_method_databasesession_export_table(thisPtr, FfiConverterTypeTableName.INSTANCE.Lower(@table), FfiConverterOptionalTypeColumnSort.INSTANCE.Lower(@sort), FfiConverterOptionalTypeTableFilterArg.INSTANCE.Lower(@filter), FfiConverterTypeExportFormatTag.INSTANCE.Lower(@format), FfiConverterString.INSTANCE.Lower(@path), FfiConverterOptionalTypeExportProgress.INSTANCE.Lower(@progress), FfiConverterOptionalTypeCancelToken.INSTANCE.Lower(@cancel));
+            return _UniFFILib.uniffi_tablepro_ffi_fn_method_databasesession_export_table(thisPtr, FfiConverterTypeTableName.INSTANCE.Lower(@table), FfiConverterOptionalTypeColumnSort.INSTANCE.Lower(@sort), FfiConverterOptionalTypeTableFilterArg.INSTANCE.Lower(@filter), FfiConverterTypeExportFormatTag.INSTANCE.Lower(@format), FfiConverterOptionalTypeCsvExportOptions.INSTANCE.Lower(@csv), FfiConverterString.INSTANCE.Lower(@path), FfiConverterOptionalTypeExportProgress.INSTANCE.Lower(@progress), FfiConverterOptionalTypeCancelToken.INSTANCE.Lower(@cancel));
         }),
         // Poll
         (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_u64(future, continuation, data),
@@ -39767,6 +39767,60 @@ class FfiConverterTypeCredentialToRotateInfo: FfiConverterRustBuffer<CredentialT
             FfiConverterOptionalString.INSTANCE.Write(value.ConnectionName, stream);
             FfiConverterOptionalString.INSTANCE.Write(value.ConnectionDriver, stream);
             FfiConverterString.INSTANCE.Write(value.Field, stream);
+    }
+}
+
+
+
+internal record CsvExportOptions (
+    bool NullToEmpty, 
+    bool LineBreakToSpace, 
+    bool HeaderRow, 
+    bool SanitizeFormulas, 
+    CsvExportDelimiter Delimiter, 
+    CsvExportQuote Quote, 
+    CsvExportLineBreak LineBreak, 
+    CsvExportDecimal Decimal
+) {
+}
+
+class FfiConverterTypeCsvExportOptions: FfiConverterRustBuffer<CsvExportOptions> {
+    public static FfiConverterTypeCsvExportOptions INSTANCE = new FfiConverterTypeCsvExportOptions();
+
+    public override CsvExportOptions Read(BigEndianStream stream) {
+        return new CsvExportOptions(
+            NullToEmpty: FfiConverterBoolean.INSTANCE.Read(stream),
+            LineBreakToSpace: FfiConverterBoolean.INSTANCE.Read(stream),
+            HeaderRow: FfiConverterBoolean.INSTANCE.Read(stream),
+            SanitizeFormulas: FfiConverterBoolean.INSTANCE.Read(stream),
+            Delimiter: FfiConverterTypeCsvExportDelimiter.INSTANCE.Read(stream),
+            Quote: FfiConverterTypeCsvExportQuote.INSTANCE.Read(stream),
+            LineBreak: FfiConverterTypeCsvExportLineBreak.INSTANCE.Read(stream),
+            Decimal: FfiConverterTypeCsvExportDecimal.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(CsvExportOptions value) {
+        return 0
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.NullToEmpty)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.LineBreakToSpace)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.HeaderRow)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.SanitizeFormulas)
+            + FfiConverterTypeCsvExportDelimiter.INSTANCE.AllocationSize(value.Delimiter)
+            + FfiConverterTypeCsvExportQuote.INSTANCE.AllocationSize(value.Quote)
+            + FfiConverterTypeCsvExportLineBreak.INSTANCE.AllocationSize(value.LineBreak)
+            + FfiConverterTypeCsvExportDecimal.INSTANCE.AllocationSize(value.Decimal);
+    }
+
+    public override void Write(CsvExportOptions value, BigEndianStream stream) {
+            FfiConverterBoolean.INSTANCE.Write(value.NullToEmpty, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.LineBreakToSpace, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.HeaderRow, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.SanitizeFormulas, stream);
+            FfiConverterTypeCsvExportDelimiter.INSTANCE.Write(value.Delimiter, stream);
+            FfiConverterTypeCsvExportQuote.INSTANCE.Write(value.Quote, stream);
+            FfiConverterTypeCsvExportLineBreak.INSTANCE.Write(value.LineBreak, stream);
+            FfiConverterTypeCsvExportDecimal.INSTANCE.Write(value.Decimal, stream);
     }
 }
 
@@ -53752,6 +53806,162 @@ class FfiConverterTypeCsvDelimiterTag: FfiConverterRustBuffer<CsvDelimiterTag> {
             case CsvDelimiterTag.Tab: stream.WriteInt(3); break;
             case CsvDelimiterTag.Pipe: stream.WriteInt(4); break;
             default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeCsvDelimiterTag.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+
+
+internal enum CsvExportDecimal: int {
+    Period,
+    Comma
+}
+
+class FfiConverterTypeCsvExportDecimal: FfiConverterRustBuffer<CsvExportDecimal> {
+    public static FfiConverterTypeCsvExportDecimal INSTANCE = new FfiConverterTypeCsvExportDecimal();
+
+    public override CsvExportDecimal Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1: return CsvExportDecimal.Period;
+            case 2: return CsvExportDecimal.Comma;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeCsvExportDecimal.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(CsvExportDecimal value) {
+        return 4;
+    }
+
+    public override void Write(CsvExportDecimal value, BigEndianStream stream) {
+        switch (value) {
+            case CsvExportDecimal.Period: stream.WriteInt(1); break;
+            case CsvExportDecimal.Comma: stream.WriteInt(2); break;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeCsvExportDecimal.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+
+
+internal enum CsvExportDelimiter: int {
+    Comma,
+    Semicolon,
+    Tab,
+    Pipe
+}
+
+class FfiConverterTypeCsvExportDelimiter: FfiConverterRustBuffer<CsvExportDelimiter> {
+    public static FfiConverterTypeCsvExportDelimiter INSTANCE = new FfiConverterTypeCsvExportDelimiter();
+
+    public override CsvExportDelimiter Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1: return CsvExportDelimiter.Comma;
+            case 2: return CsvExportDelimiter.Semicolon;
+            case 3: return CsvExportDelimiter.Tab;
+            case 4: return CsvExportDelimiter.Pipe;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeCsvExportDelimiter.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(CsvExportDelimiter value) {
+        return 4;
+    }
+
+    public override void Write(CsvExportDelimiter value, BigEndianStream stream) {
+        switch (value) {
+            case CsvExportDelimiter.Comma: stream.WriteInt(1); break;
+            case CsvExportDelimiter.Semicolon: stream.WriteInt(2); break;
+            case CsvExportDelimiter.Tab: stream.WriteInt(3); break;
+            case CsvExportDelimiter.Pipe: stream.WriteInt(4); break;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeCsvExportDelimiter.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+
+
+internal enum CsvExportLineBreak: int {
+    Lf,
+    CrLf,
+    Cr
+}
+
+class FfiConverterTypeCsvExportLineBreak: FfiConverterRustBuffer<CsvExportLineBreak> {
+    public static FfiConverterTypeCsvExportLineBreak INSTANCE = new FfiConverterTypeCsvExportLineBreak();
+
+    public override CsvExportLineBreak Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1: return CsvExportLineBreak.Lf;
+            case 2: return CsvExportLineBreak.CrLf;
+            case 3: return CsvExportLineBreak.Cr;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeCsvExportLineBreak.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(CsvExportLineBreak value) {
+        return 4;
+    }
+
+    public override void Write(CsvExportLineBreak value, BigEndianStream stream) {
+        switch (value) {
+            case CsvExportLineBreak.Lf: stream.WriteInt(1); break;
+            case CsvExportLineBreak.CrLf: stream.WriteInt(2); break;
+            case CsvExportLineBreak.Cr: stream.WriteInt(3); break;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeCsvExportLineBreak.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+
+
+internal enum CsvExportQuote: int {
+    Always,
+    IfNeeded,
+    Never
+}
+
+class FfiConverterTypeCsvExportQuote: FfiConverterRustBuffer<CsvExportQuote> {
+    public static FfiConverterTypeCsvExportQuote INSTANCE = new FfiConverterTypeCsvExportQuote();
+
+    public override CsvExportQuote Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1: return CsvExportQuote.Always;
+            case 2: return CsvExportQuote.IfNeeded;
+            case 3: return CsvExportQuote.Never;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeCsvExportQuote.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(CsvExportQuote value) {
+        return 4;
+    }
+
+    public override void Write(CsvExportQuote value, BigEndianStream stream) {
+        switch (value) {
+            case CsvExportQuote.Always: stream.WriteInt(1); break;
+            case CsvExportQuote.IfNeeded: stream.WriteInt(2); break;
+            case CsvExportQuote.Never: stream.WriteInt(3); break;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeCsvExportQuote.Write()", value));
         }
     }
 }
@@ -70579,6 +70789,37 @@ class FfiConverterOptionalTypeConnectionRecord: FfiConverterRustBuffer<Connectio
         } else {
             stream.WriteByte(1);
             FfiConverterTypeConnectionRecord.INSTANCE.Write((ConnectionRecord)value, stream);
+        }
+    }
+}
+
+
+
+
+class FfiConverterOptionalTypeCsvExportOptions: FfiConverterRustBuffer<CsvExportOptions?> {
+    public static FfiConverterOptionalTypeCsvExportOptions INSTANCE = new FfiConverterOptionalTypeCsvExportOptions();
+
+    public override CsvExportOptions? Read(BigEndianStream stream) {
+        if (stream.ReadByte() == 0) {
+            return null;
+        }
+        return FfiConverterTypeCsvExportOptions.INSTANCE.Read(stream);
+    }
+
+    public override int AllocationSize(CsvExportOptions? value) {
+        if (value == null) {
+            return 1;
+        } else {
+            return 1 + FfiConverterTypeCsvExportOptions.INSTANCE.AllocationSize((CsvExportOptions)value);
+        }
+    }
+
+    public override void Write(CsvExportOptions? value, BigEndianStream stream) {
+        if (value == null) {
+            stream.WriteByte(0);
+        } else {
+            stream.WriteByte(1);
+            FfiConverterTypeCsvExportOptions.INSTANCE.Write((CsvExportOptions)value, stream);
         }
     }
 }

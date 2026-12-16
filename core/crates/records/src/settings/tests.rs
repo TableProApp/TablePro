@@ -61,6 +61,7 @@ fn the_windows_registry_names_each_category_it_syncs_and_keeps_device_settings_o
         "editor",
         "dataGrid",
         "history",
+        "export",
         "notifications",
         "keyboard",
         "ai",
@@ -90,6 +91,7 @@ fn the_windows_registry_names_each_category_it_syncs_and_keeps_device_settings_o
         "licenseAskAnswer",
         "setupGuideSeen",
         "sync",
+        "csvSanitizeFormulas",
     ] {
         assert!(!options.contains(&device_only), "{device_only}");
         assert!(!registry.names(device_only), "{device_only}");

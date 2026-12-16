@@ -10,8 +10,9 @@ use tablepro_core::column::{ColumnKind, ColumnType, ResultColumn};
 use tablepro_core::dialect::SqlDialect;
 use tablepro_core::edit::parse_filter_text;
 use tablepro_core::export::{
-    CsvEncoder, CsvOptions, EncodeError, HtmlEncoder, JsonArrayEncoder, JsonLinesEncoder, MarkdownEncoder, RenderError,
-    RowEncoder, SqlInsertEncoder, XLSX_MAX_DATA_ROWS, XlsxSheetWriter, XmlEncoder,
+    CsvDecimal, CsvDelimiter, CsvEncoder, CsvLineBreak, CsvOptions, CsvQuote, EncodeError, HtmlEncoder,
+    JsonArrayEncoder, JsonLinesEncoder, MarkdownEncoder, RenderError, RowEncoder, SqlInsertEncoder, XLSX_MAX_DATA_ROWS,
+    XlsxSheetWriter, XmlEncoder,
 };
 use tablepro_core::filter::FilterSet;
 use tablepro_core::meta::{RowIdentity, TableRef};
@@ -70,19 +71,131 @@ pub enum ExportFormatTag {
     SqlInsert,
 }
 
+// Named apart from the import's `CsvDelimiterTag`, since UniFFI puts every type in one namespace.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum CsvExportDelimiter {
+    Comma,
+    Semicolon,
+    Tab,
+    Pipe,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum CsvExportQuote {
+    Always,
+    IfNeeded,
+    Never,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum CsvExportLineBreak {
+    Lf,
+    CrLf,
+    Cr,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum CsvExportDecimal {
+    Period,
+    Comma,
+}
+
+// A CSV file's options as the user chose them; no options means the core's defaults.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct CsvExportOptions {
+    pub null_to_empty: bool,
+    pub line_break_to_space: bool,
+    pub header_row: bool,
+    pub sanitize_formulas: bool,
+    pub delimiter: CsvExportDelimiter,
+    pub quote: CsvExportQuote,
+    pub line_break: CsvExportLineBreak,
+    pub decimal: CsvExportDecimal,
+}
+
+impl Default for CsvExportOptions {
+    fn default() -> Self {
+        CsvOptions::default().into()
+    }
+}
+
+impl From<CsvExportOptions> for CsvOptions {
+    fn from(options: CsvExportOptions) -> Self {
+        Self {
+            null_to_empty: options.null_to_empty,
+            line_break_to_space: options.line_break_to_space,
+            header_row: options.header_row,
+            sanitize_formulas: options.sanitize_formulas,
+            delimiter: match options.delimiter {
+                CsvExportDelimiter::Comma => CsvDelimiter::Comma,
+                CsvExportDelimiter::Semicolon => CsvDelimiter::Semicolon,
+                CsvExportDelimiter::Tab => CsvDelimiter::Tab,
+                CsvExportDelimiter::Pipe => CsvDelimiter::Pipe,
+            },
+            quote: match options.quote {
+                CsvExportQuote::Always => CsvQuote::Always,
+                CsvExportQuote::IfNeeded => CsvQuote::IfNeeded,
+                CsvExportQuote::Never => CsvQuote::Never,
+            },
+            line_break: match options.line_break {
+                CsvExportLineBreak::Lf => CsvLineBreak::Lf,
+                CsvExportLineBreak::CrLf => CsvLineBreak::CrLf,
+                CsvExportLineBreak::Cr => CsvLineBreak::Cr,
+            },
+            decimal: match options.decimal {
+                CsvExportDecimal::Period => CsvDecimal::Period,
+                CsvExportDecimal::Comma => CsvDecimal::Comma,
+            },
+        }
+    }
+}
+
+impl From<CsvOptions> for CsvExportOptions {
+    fn from(options: CsvOptions) -> Self {
+        Self {
+            null_to_empty: options.null_to_empty,
+            line_break_to_space: options.line_break_to_space,
+            header_row: options.header_row,
+            sanitize_formulas: options.sanitize_formulas,
+            delimiter: match options.delimiter {
+                CsvDelimiter::Comma => CsvExportDelimiter::Comma,
+                CsvDelimiter::Semicolon => CsvExportDelimiter::Semicolon,
+                CsvDelimiter::Tab => CsvExportDelimiter::Tab,
+                CsvDelimiter::Pipe => CsvExportDelimiter::Pipe,
+            },
+            quote: match options.quote {
+                CsvQuote::Always => CsvExportQuote::Always,
+                CsvQuote::IfNeeded => CsvExportQuote::IfNeeded,
+                CsvQuote::Never => CsvExportQuote::Never,
+            },
+            line_break: match options.line_break {
+                CsvLineBreak::Lf => CsvExportLineBreak::Lf,
+                CsvLineBreak::CrLf => CsvExportLineBreak::CrLf,
+                CsvLineBreak::Cr => CsvExportLineBreak::Cr,
+            },
+            decimal: match options.decimal {
+                CsvDecimal::Period => CsvExportDecimal::Period,
+                CsvDecimal::Comma => CsvExportDecimal::Comma,
+            },
+        }
+    }
+}
+
 #[uniffi::export]
 impl DatabaseSession {
     // Only the first `visible_columns` columns, since a table page carries row addresses after them. SQL INSERT with no
-    // table writes into `query_results`, as the macOS app names a query result's table.
+    // table writes into `query_results`, as the macOS app names a query result's table. `csv` is read for CSV and
+    // ignored for every other format.
     #[expect(
         clippy::too_many_arguments,
-        reason = "the rows, their format, table and file, and the app's progress and cancel, as the app passes them"
+        reason = "the rows, their format and options, table and file, and the app's progress and cancel"
     )]
     pub async fn export_rows(
         &self,
         rows: Arc<ResultSet>,
         visible_columns: u32,
         format: ExportFormatTag,
+        csv: Option<CsvExportOptions>,
         table: Option<TableName>,
         path: String,
         progress: Option<Arc<ExportProgress>>,
@@ -129,6 +242,7 @@ impl DatabaseSession {
             }
             let recipe = Recipe {
                 format,
+                csv: csv.map(CsvOptions::from).unwrap_or_default(),
                 title: title(table.as_ref(), &target),
                 insert,
                 progress,
@@ -152,7 +266,7 @@ impl DatabaseSession {
     // Every row the filter selects, in the sort's order, streamed to the file on a connection of the read's own.
     #[expect(
         clippy::too_many_arguments,
-        reason = "the table's sort and filter, the format and file, and the app's progress and cancel"
+        reason = "the table's sort and filter, the format and options and file, and the app's progress and cancel"
     )]
     pub async fn export_table(
         &self,
@@ -160,6 +274,7 @@ impl DatabaseSession {
         sort: Option<ColumnSort>,
         filter: Option<TableFilterArg>,
         format: ExportFormatTag,
+        csv: Option<CsvExportOptions>,
         path: String,
         progress: Option<Arc<ExportProgress>>,
         cancel: Option<Arc<CancelToken>>,
@@ -185,6 +300,7 @@ impl DatabaseSession {
                 .await?;
             let recipe = Recipe {
                 format,
+                csv: csv.map(CsvOptions::from).unwrap_or_default(),
                 title: title(Some(&table), &target),
                 insert: (format == ExportFormatTag::SqlInsert).then(|| InsertTarget::of(&table, &columns)),
                 progress,
@@ -250,6 +366,7 @@ const RESULT_TABLE: &str = "query_results";
 #[derive(Clone)]
 struct Recipe {
     format: ExportFormatTag,
+    csv: CsvOptions,
     title: String,
     insert: Option<InsertTarget>,
     progress: Option<Arc<ExportProgress>>,
@@ -292,7 +409,7 @@ impl Recipe {
     // The columns are the ones the read announced, which are the ones its rows carry.
     fn writer(&self, columns: Arc<[ResultColumn]>, dialect: Option<Arc<dyn SqlDialect>>) -> Result<Writer, CoreError> {
         let encoder: Box<dyn RowEncoder> = match self.format {
-            ExportFormatTag::Csv => Box::new(CsvEncoder::new(columns, CsvOptions::default())),
+            ExportFormatTag::Csv => Box::new(CsvEncoder::new(columns, self.csv.clone())),
             ExportFormatTag::Json => Box::new(JsonArrayEncoder::new(columns)),
             ExportFormatTag::JsonLines => Box::new(JsonLinesEncoder::new(columns)),
             ExportFormatTag::Markdown => Box::new(MarkdownEncoder::new(columns)),
@@ -803,6 +920,23 @@ mod tests {
 
     use super::*;
     use crate::results::ResultStore;
+
+    #[test]
+    fn csv_export_options_round_trip_every_field_and_take_the_cores_defaults() {
+        assert_eq!(CsvOptions::from(CsvExportOptions::default()), CsvOptions::default());
+        let options = CsvOptions {
+            null_to_empty: false,
+            line_break_to_space: true,
+            header_row: false,
+            sanitize_formulas: true,
+            delimiter: CsvDelimiter::Pipe,
+            quote: CsvQuote::Never,
+            line_break: CsvLineBreak::Cr,
+            decimal: CsvDecimal::Comma,
+        };
+
+        assert_eq!(CsvOptions::from(CsvExportOptions::from(options.clone())), options);
+    }
 
     fn array_of(name: &str, element: ColumnKind) -> ResultColumn {
         ResultColumn::new(

@@ -10,7 +10,9 @@ public static class SettingsCatalog
     public const string Kind = "windows_settings";
 
     public static IReadOnlyList<string> Categories { get; } =
-        ["general", "appearance", "editor", "dataGrid", "history", "notifications", "keyboard", "ai"];
+    [
+        "general", "appearance", "editor", "dataGrid", "history", "export", "notifications", "keyboard", "ai",
+    ];
 
     private static readonly AppSettings Defaults = new();
 
@@ -47,6 +49,14 @@ public static class SettingsCatalog
             "history" => Options(
                 ("historyRetentionDays", settings.HistoryRetentionDays),
                 ("historyMaxEntries", settings.HistoryMaxEntries)),
+            "export" => Options(
+                ("csvDelimiter", settings.CsvDelimiter.ToString()),
+                ("csvQuote", settings.CsvQuote.ToString()),
+                ("csvLineBreak", settings.CsvLineBreak.ToString()),
+                ("csvDecimal", settings.CsvDecimal.ToString()),
+                ("csvNullToEmpty", settings.CsvNullToEmpty),
+                ("csvLineBreakToSpace", settings.CsvLineBreakToSpace),
+                ("csvHeaderRow", settings.CsvHeaderRow)),
             "notifications" => Options(
                 ("notifyLongWork", settings.NotifyLongWork),
                 ("notifyAfterSeconds", settings.NotifyAfterSeconds)),
@@ -112,6 +122,17 @@ public static class SettingsCatalog
                 HistoryRetentionDays =
                     read.Int("historyRetentionDays", now.HistoryRetentionDays, fresh.HistoryRetentionDays),
                 HistoryMaxEntries = read.Int("historyMaxEntries", now.HistoryMaxEntries, fresh.HistoryMaxEntries),
+            },
+            "export" => now with
+            {
+                CsvDelimiter = read.Choice("csvDelimiter", now.CsvDelimiter, fresh.CsvDelimiter),
+                CsvQuote = read.Choice("csvQuote", now.CsvQuote, fresh.CsvQuote),
+                CsvLineBreak = read.Choice("csvLineBreak", now.CsvLineBreak, fresh.CsvLineBreak),
+                CsvDecimal = read.Choice("csvDecimal", now.CsvDecimal, fresh.CsvDecimal),
+                CsvNullToEmpty = read.Bool("csvNullToEmpty", now.CsvNullToEmpty, fresh.CsvNullToEmpty),
+                CsvLineBreakToSpace =
+                    read.Bool("csvLineBreakToSpace", now.CsvLineBreakToSpace, fresh.CsvLineBreakToSpace),
+                CsvHeaderRow = read.Bool("csvHeaderRow", now.CsvHeaderRow, fresh.CsvHeaderRow),
             },
             "notifications" => now with
             {
