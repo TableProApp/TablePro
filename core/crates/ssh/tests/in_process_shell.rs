@@ -43,10 +43,13 @@ enum Refuses {
     Silently,
 }
 
+// The terminal type, columns, rows, pixel width and height, and modes a pty-req asked for.
+type PtyRequest = (String, [u32; 4], Vec<(Pty, u32)>);
+
 #[derive(Default)]
 struct Seen {
     refuses: Refuses,
-    terminals: Mutex<Vec<(String, [u32; 4], Vec<(Pty, u32)>)>>,
+    terminals: Mutex<Vec<PtyRequest>>,
     shells: AtomicUsize,
     closed: AtomicUsize,
 }

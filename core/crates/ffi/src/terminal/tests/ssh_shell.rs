@@ -69,7 +69,7 @@ async fn a_shell_on_the_ssh_host_is_drawn_typed_into_and_resized_as_any_terminal
     assert_eq!((size.cols, size.rows), (80, 24));
     shell.print("tp-prompt$ ");
     until_shown(&terminal, &wakes, "tp-prompt$").await;
-    assert!(terminal.write_text("uptime\r"));
+    assert!(terminal.write_text("uptime\r".to_owned()));
     assert_eq!(shell.typed(WAIT).unwrap(), b"uptime\r");
     terminal
         .resize(TerminalSize {
@@ -93,7 +93,7 @@ async fn a_shell_that_exits_is_told_from_one_its_connection_took() {
     tunnel.shells()[0].1.end(Some(3), None);
     let (events, _) = until_exit(&exited, &wakes);
     assert!(
-        matches!(events.last(), Some(TerminalEvent::Exited { code: Some(3), .. })),
+        matches!(events.last(), Some(TerminalEvent::Exited { exit_code: Some(3), .. })),
         "{events:?}"
     );
     assert!(!exited.connection_lost().await);

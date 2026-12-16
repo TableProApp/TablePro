@@ -322,16 +322,16 @@ async fn forward_reaches_sshd_and_socket_is_0600() {
     session.shutdown(Duration::from_secs(5)).await;
 }
 
-fn read_until(reader: &mut dyn Read, wanted: &str) -> String {
+fn read_until(reader: &mut dyn Read, wanted: &str) -> std::io::Result<String> {
     let mut seen = Vec::new();
     let mut chunk = [0; 4096];
     while !String::from_utf8_lossy(&seen).contains(wanted) {
-        match reader.read(&mut chunk).unwrap() {
+        match reader.read(&mut chunk)? {
             0 => break,
             read => seen.extend_from_slice(&chunk[..read]),
         }
     }
-    String::from_utf8_lossy(&seen).into_owned()
+    Ok(String::from_utf8_lossy(&seen).into_owned())
 }
 
 const SHELL_SIZE: PtySize = PtySize {
@@ -356,7 +356,7 @@ async fn a_shell_opens_on_the_master_s_login_follows_the_size_and_passes_its_exi
     } = session.open_shell(SHELL_SIZE, Box::new(|| true)).await.unwrap();
     let device = tokio::task::spawn_blocking(move || {
         writer.write_all(b"echo size $(stty size) $TERM\n").unwrap();
-        let first = read_until(&mut *reader, "size 30 100 xterm-256color\r\n");
+        let first = read_until(&mut *reader, "size 30 100 xterm-256color\r\n").unwrap();
         assert!(first.contains("size 30 100 xterm-256color"), "{first:?}");
         device
             .resize(PtySize {
@@ -369,7 +369,7 @@ async fn a_shell_opens_on_the_master_s_login_follows_the_size_and_passes_its_exi
         writer
             .write_all(b"until [ \"$(stty size)\" = '43 132' ]; do sleep 0.1; done; echo re''sized; exit 7\n")
             .unwrap();
-        let second = read_until(&mut *reader, "resized");
+        let second = read_until(&mut *reader, "resized").unwrap();
         assert!(second.contains("resized"), "{second:?}");
         let exit = device.wait_exit(Duration::from_secs(10)).expect("the shell's exit");
         assert_eq!((exit.code, exit.signal), (Some(7), None));
