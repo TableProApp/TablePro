@@ -303,6 +303,8 @@ extension QueryExecutionCoordinator {
         // A pre-change count can land late with the old total; a kept total over the auto-count threshold stops this read's count.
         let answeredRowsChange = parent.tabSessionRegistry.recordRead(read, for: existingTabId)
 
+        let browseSearchIsSupported = parent.filterCoordinator.usesBrowseSearch
+        let countThreshold = parent.paginationCoordinator.automaticCountThreshold
         parent.tabManager.mutate(at: idx) { tab in
             tab.schemaVersion += 1
             tab.execution.executionTime = executionTime
@@ -316,6 +318,12 @@ extension QueryExecutionCoordinator {
             if answeredRowsChange {
                 tab.pagination.retireDerivedRowCount()
             }
+            // On every landed page, not in the count: a tick never counts, and an engine counted only on request or a settled scope skips.
+            tab.reconcileRowTotal(
+                withPageOf: newTableRows.count,
+                browseSearchIsSupported: browseSearchIsSupported,
+                countThreshold: countThreshold
+            )
             if hasSchema {
                 tab.metadataVersion += 1
             }
@@ -672,7 +680,7 @@ extension QueryExecutionCoordinator {
     }
 
     // Checks content identity, not the execution claim: the claim settles before phase 2 dispatches, so the count never landed.
-    // `readsEstimate` is set where a definition read ran beside the rows, the one place the estimate was read before.
+    // `readsEstimate` is set where a definition read ran beside the rows; a reload that kept its estimate asks through the tab.
     func resolveRowCount(
         tableName: String,
         tabId: UUID,
@@ -684,8 +692,13 @@ extension QueryExecutionCoordinator {
         let countsAutomatically = PluginManager.shared.countsRowsAutomatically(for: connectionType)
         let contentEpoch = parent.tabExecution.contentEpoch(for: tabId)
         let token = UUID()
+        let pagination = parent.tabManager.tabs.first { $0.id == tabId }?.pagination
+        let needsFreshEstimate = pagination?.needsFreshEstimate == true
+        let landed = parent.tabSessionRegistry.tableRows(for: tabId)
+        let rowsReached = pagination?.rowsReached(byPageOf: landed.rows.count - landed.overlay.insertedCount) ?? 0
+        let countThreshold = parent.paginationCoordinator.automaticCountThreshold
         // An engine whose plan reads the estimate itself would read it twice.
-        let readsEstimateFirst = readsEstimate && !(isNonSQL && countsAutomatically)
+        let readsEstimateFirst = (readsEstimate || needsFreshEstimate) && !(isNonSQL && countsAutomatically)
 
         parent.tabManager.mutate(tabId: tabId) { $0.pagination.isCountPending = true }
 
@@ -699,7 +712,9 @@ extension QueryExecutionCoordinator {
                     try await driver.fetchApproximateRowCount(table: tableName, schema: scope.schema)
                 }
                 await MainActor.run {
-                    self.applyRowEstimate(estimate, tabId: tabId, contentEpoch: contentEpoch)
+                    self.applyRowEstimate(
+                        estimate, rowsReached: rowsReached, countThreshold: countThreshold, tabId: tabId, contentEpoch: contentEpoch
+                    )
                 }
             }
 
@@ -785,7 +800,11 @@ extension QueryExecutionCoordinator {
                     }
                     guard isCurrent, let outcome else { return }
                     if let applied = outcome.appliedTotal {
-                        tab.pagination.applyDerivedRowCount(applied.total, isApproximate: applied.isApproximate)
+                        if applied.isApproximate, let estimate = applied.total {
+                            tab.pagination.applyRowEstimate(estimate, rowsReached: rowsReached, countThreshold: nil)
+                        } else {
+                            tab.pagination.applyDerivedRowCount(applied.total, isApproximate: applied.isApproximate)
+                        }
                     }
                     // The total on screen belongs to other filters, and this count could not replace it.
                     if outcome == .failed, tab.pagination.hasExactRowCount {
@@ -809,12 +828,14 @@ extension QueryExecutionCoordinator {
         return parent.scope(for: tab)
     }
 
-    private func applyRowEstimate(_ estimate: Int?, tabId: UUID, contentEpoch: Int) {
-        guard let estimate, estimate > 0, parent.tabExecution.isSameContent(contentEpoch, for: tabId) else { return }
+    private func applyRowEstimate(_ estimate: Int?, rowsReached: Int, countThreshold: Int?, tabId: UUID, contentEpoch: Int) {
+        guard parent.tabExecution.isSameContent(contentEpoch, for: tabId) else { return }
         let usesBrowseSearch = parent.filterCoordinator.usesBrowseSearch
         parent.tabManager.mutate(tabId: tabId) { tab in
-            guard !tab.filterState.narrowsRows(browseSearchIsSupported: usesBrowseSearch) else { return }
-            tab.pagination.applyDerivedRowCount(estimate, isApproximate: true)
+            // Asked once per reload: a read with no answer keeps the estimate on screen rather than asking on every page.
+            tab.pagination.needsFreshEstimate = false
+            guard let estimate, estimate > 0, !tab.filterState.narrowsRows(browseSearchIsSupported: usesBrowseSearch) else { return }
+            tab.pagination.applyRowEstimate(estimate, rowsReached: rowsReached, countThreshold: countThreshold)
         }
     }
 

@@ -4,6 +4,7 @@
 
 import Combine
 import Foundation
+import TableProPluginKit
 import TableProTestSupport
 import Testing
 
@@ -147,69 +148,6 @@ struct MainContentCoordinatorRefreshTests {
 
         #expect(tabManager.tabs[idx].content.query != "SELECT outdated FROM users")
         #expect(tabManager.tabs[idx].content.query.contains("users"))
-    }
-
-    @Test(
-        "Refresh keeps a large row total as an estimate",
-        .appSettings { $0.dataGrid.countRowsIfEstimateLessThan = 100_000 }
-    )
-    func refreshKeepsLargeRowCount() {
-        let (coordinator, tabManager) = makeCoordinator()
-        let tabId = addTableTab(to: tabManager)
-        guard let idx = tabManager.tabs.firstIndex(where: { $0.id == tabId }) else {
-            Issue.record("expected tab to exist")
-            return
-        }
-        tabManager.tabs[idx].pagination.totalRowCount = 5_000_000
-        tabManager.tabs[idx].pagination.isApproximateRowCount = true
-
-        coordinator.handleRefresh(hasPendingTableOps: false, onDiscard: {})
-        defer { coordinator.cancelAllQueryTasks() }
-
-        #expect(tabManager.tabs[idx].pagination.totalRowCount == 5_000_000)
-        #expect(tabManager.tabs[idx].pagination.isApproximateRowCount)
-    }
-
-    @Test(
-        "Refresh keeps a large exact total as an estimate",
-        .appSettings { $0.dataGrid.countRowsIfEstimateLessThan = 100_000 }
-    )
-    func refreshKeepsLargeExactRowCount() {
-        let (coordinator, tabManager) = makeCoordinator()
-        let tabId = addTableTab(to: tabManager)
-        guard let idx = tabManager.tabs.firstIndex(where: { $0.id == tabId }) else {
-            Issue.record("expected tab to exist")
-            return
-        }
-        tabManager.tabs[idx].pagination.totalRowCount = 5_000_000
-        tabManager.tabs[idx].pagination.isApproximateRowCount = false
-
-        coordinator.handleRefresh(hasPendingTableOps: false, onDiscard: {})
-        defer { coordinator.cancelAllQueryTasks() }
-
-        #expect(tabManager.tabs[idx].pagination.totalRowCount == 5_000_000)
-        #expect(tabManager.tabs[idx].pagination.isApproximateRowCount)
-    }
-
-    @Test(
-        "Refresh retires a small row total so the count reads again",
-        .appSettings { $0.dataGrid.countRowsIfEstimateLessThan = 100_000 }
-    )
-    func refreshRetiresSmallRowCount() {
-        let (coordinator, tabManager) = makeCoordinator()
-        let tabId = addTableTab(to: tabManager)
-        guard let idx = tabManager.tabs.firstIndex(where: { $0.id == tabId }) else {
-            Issue.record("expected tab to exist")
-            return
-        }
-        tabManager.tabs[idx].pagination.totalRowCount = 900
-        tabManager.tabs[idx].pagination.isApproximateRowCount = true
-
-        coordinator.handleRefresh(hasPendingTableOps: false, onDiscard: {})
-        defer { coordinator.cancelAllQueryTasks() }
-
-        #expect(tabManager.tabs[idx].pagination.totalRowCount == nil)
-        #expect(tabManager.tabs[idx].pagination.isApproximateRowCount == false)
     }
 
     @Test("Refresh on a query tab does not execute or cancel anything")
@@ -619,6 +557,305 @@ struct MainContentCoordinatorRefreshTests {
         coordinator.handleRefresh(hasPendingTableOps: false, onDiscard: {})
 
         #expect(reloads == 1)
+    }
+}
+
+extension GlobalStateSuites {
+    @Suite(.appSettings { $0.dataGrid.countRowsIfEstimateLessThan = 100_000 })
+    @MainActor
+    struct RefreshRowTotalTests {
+        private let fixtures = CoordinatorFixtures()
+
+        private func tableTab(in fixture: CoordinatorFixture, total: Int?, isApproximate: Bool, pageSize: Int = 1_000) -> UUID {
+            var tab = QueryTab(title: "users", query: "SELECT * FROM users", tabType: .table, tableName: "users")
+            tab.tableContext.isEditable = true
+            tab.pagination.pageSize = pageSize
+            tab.pagination.totalRowCount = total
+            tab.pagination.isApproximateRowCount = isApproximate
+            // Every count that leaves an exact total settles the scope it answered.
+            if total != nil, !isApproximate {
+                tab.pagination.settledRowCountScope = tab.rowCountScope(table: "users")
+            }
+            return fixture.addTab(tab).id
+        }
+
+        private func pagination(of tabId: UUID, in fixture: CoordinatorFixture) -> PaginationState? {
+            fixture.tabManager.tabs.first { $0.id == tabId }?.pagination
+        }
+
+        private func refresh(_ fixture: CoordinatorFixture) {
+            fixture.coordinator.handleRefresh(hasPendingTableOps: false, onDiscard: {})
+            fixture.coordinator.cancelAllQueryTasks()
+        }
+
+        @Test("Refresh keeps a large row total as an estimate")
+        func refreshKeepsLargeRowCount() {
+            let fixture = fixtures.make()
+            let tabId = tableTab(in: fixture, total: 5_000_000, isApproximate: true)
+
+            refresh(fixture)
+
+            #expect(pagination(of: tabId, in: fixture)?.totalRowCount == 5_000_000)
+            #expect(pagination(of: tabId, in: fixture)?.isApproximateRowCount == true)
+        }
+
+        @Test("Refresh keeps a large exact total as an estimate")
+        func refreshKeepsLargeExactRowCount() {
+            let fixture = fixtures.make()
+            let tabId = tableTab(in: fixture, total: 5_000_000, isApproximate: false)
+
+            refresh(fixture)
+
+            #expect(pagination(of: tabId, in: fixture)?.totalRowCount == 5_000_000)
+            #expect(pagination(of: tabId, in: fixture)?.isApproximateRowCount == true)
+        }
+
+        @Test("Refresh retires a small row total so the count reads again")
+        func refreshRetiresSmallRowCount() {
+            let fixture = fixtures.make()
+            let tabId = tableTab(in: fixture, total: 900, isApproximate: true)
+
+            refresh(fixture)
+
+            #expect(pagination(of: tabId, in: fixture)?.totalRowCount == nil)
+            #expect(pagination(of: tabId, in: fixture)?.isApproximateRowCount == false)
+        }
+
+        // A filter commit keeps the filtered total on screen until the unfiltered count lands.
+        @Test("Refresh retires a large total counted under filters the tab no longer applies")
+        func refreshRetiresTotalOfClearedFilters() throws {
+            let fixture = fixtures.make()
+            let tabId = tableTab(in: fixture, total: 500_000, isApproximate: false)
+            let idx = try #require(fixture.tabManager.tabs.firstIndex { $0.id == tabId })
+            var filtered = fixture.tabManager.tabs[idx]
+            filtered.filterState.filters = [TestFixtures.makeTableFilter()]
+            filtered.filterState.applied = .checkedRows(of: filtered.filterState.filters, logicMode: .and)
+            fixture.tabManager.tabs[idx].pagination.settledRowCountScope = filtered.rowCountScope(table: "users")
+
+            refresh(fixture)
+
+            #expect(pagination(of: tabId, in: fixture)?.totalRowCount == nil)
+            #expect(pagination(of: tabId, in: fixture)?.isApproximateRowCount == false)
+        }
+
+        // DuckDB counts and estimates on its session driver, so the mock answers both.
+        private func countingFixture(answering count: Int, on type: DatabaseType = .duckdb) -> (CoordinatorFixture, MockDatabaseDriver) {
+            let driver = MockDatabaseDriver()
+            driver.executeResultToReturn = QueryResult(
+                columns: ["count"], columnTypes: [.integer(rawType: "BIGINT")], rows: [[.text(String(count))]],
+                rowsAffected: 0, executionTime: 0, error: nil
+            )
+            let connection = TestFixtures.makeConnection(database: "db", type: type)
+            return (fixtures.make(connection: connection, driver: driver), driver)
+        }
+
+        private func applyPage(of rowCount: Int, onTab tabId: UUID, in fixture: CoordinatorFixture) {
+            fixture.coordinator.applyPhase1Result(
+                tabId: tabId,
+                columns: ["id"],
+                columnTypes: [.integer(rawType: "INT")],
+                rows: (0..<rowCount).map { [.text(String($0))] },
+                executionTime: 0,
+                rowsAffected: 0,
+                statusMessage: nil,
+                tableName: "users",
+                isEditable: true,
+                metadata: nil,
+                hasSchema: false,
+                read: TableFreshness.Read(startedAt: .now, includesDefinition: false),
+                sql: "SELECT * FROM users",
+                connection: fixture.connection
+            )
+        }
+
+        // The page lands, then phase 2 counts as it does once the table's metadata is cached.
+        private func landPage(of rowCount: Int, onTab tabId: UUID, in fixture: CoordinatorFixture) async {
+            applyPage(of: rowCount, onTab: tabId, in: fixture)
+            fixture.coordinator.launchPhase2Count(tableName: "users", tabId: tabId, connectionType: fixture.connection.type)
+            await fixture.coordinator.rowCountTasks[tabId]?.task.value
+        }
+
+        private func sentNoCount(_ driver: MockDatabaseDriver) -> Bool {
+            !driver.executedQueries.contains { $0.localizedCaseInsensitiveContains("COUNT(") }
+        }
+
+        // Another client deleted most of a five-million-row table; the estimate is what the refresh kept.
+        @Test("A refresh replaces a kept estimate with the database's fresh one, and counts once it is under the threshold")
+        func refreshReadsAFreshEstimate() async throws {
+            let (fixture, driver) = countingFixture(answering: 12)
+            driver.approximateRowCountToReturn = 12
+            let tabId = tableTab(in: fixture, total: 5_000_000, isApproximate: true)
+
+            refresh(fixture)
+            applyPage(of: 12, onTab: tabId, in: fixture)
+            #expect(pagination(of: tabId, in: fixture)?.totalRowCount == 5_000_000)
+            #expect(pagination(of: tabId, in: fixture)?.isApproximateRowCount == true)
+
+            fixture.coordinator.launchPhase2Count(tableName: "users", tabId: tabId, connectionType: .duckdb)
+            await fixture.coordinator.rowCountTasks[tabId]?.task.value
+
+            let after = try #require(pagination(of: tabId, in: fixture))
+            #expect(after.totalRowCount == 12)
+            #expect(after.isApproximateRowCount == false)
+            #expect(driver.fetchApproximateRowCountCallCount == 1)
+        }
+
+        @Test("A refresh whose estimate read gives no answer keeps the kept estimate, sends no count and does not ask again")
+        func unansweredEstimateKeepsTheOldOne() async throws {
+            let (fixture, driver) = countingFixture(answering: 12)
+            driver.approximateRowCountToReturn = nil
+            let tabId = tableTab(in: fixture, total: 5_000_000, isApproximate: true)
+
+            refresh(fixture)
+            await landPage(of: 12, onTab: tabId, in: fixture)
+            await landPage(of: 12, onTab: tabId, in: fixture)
+
+            let after = try #require(pagination(of: tabId, in: fixture))
+            #expect(after.totalRowCount == 5_000_000)
+            #expect(after.isApproximateRowCount == true)
+            #expect(driver.fetchApproximateRowCountCallCount == 1)
+            #expect(sentNoCount(driver))
+        }
+
+        @Test("A page landing without a reload plans from the estimate on screen, reading nothing")
+        func pageWithoutReloadKeepsTheEstimate() async {
+            let (fixture, driver) = countingFixture(answering: 12)
+            driver.approximateRowCountToReturn = 12
+            let tabId = tableTab(in: fixture, total: 5_000_000, isApproximate: true, pageSize: 100)
+
+            await landPage(of: 100, onTab: tabId, in: fixture)
+
+            #expect(pagination(of: tabId, in: fixture)?.totalRowCount == 5_000_000)
+            #expect(pagination(of: tabId, in: fixture)?.isApproximateRowCount == true)
+            #expect(driver.fetchApproximateRowCountCallCount == 0)
+            #expect(driver.executedQueries.isEmpty)
+        }
+
+        // A filter commit only resets the page, so the whole table's estimate is still there when the filtered page lands.
+        @Test("A filter on a large table sends no count and reads no estimate")
+        func filterOnLargeTableSendsNoCount() async {
+            let (fixture, driver) = countingFixture(answering: 12)
+            let tabId = tableTab(in: fixture, total: 5_000_000, isApproximate: true, pageSize: 100)
+            fixture.tabManager.mutate(tabId: tabId) { tab in
+                tab.filterState.filters = [TestFixtures.makeTableFilter()]
+                tab.filterState.applied = .checkedRows(of: tab.filterState.filters, logicMode: .and)
+            }
+
+            await landPage(of: 12, onTab: tabId, in: fixture)
+
+            #expect(pagination(of: tabId, in: fixture)?.totalRowCount == nil)
+            #expect(driver.fetchApproximateRowCountCallCount == 0)
+            #expect(sentNoCount(driver))
+        }
+
+        @Test(
+            "A refresh whose fresh estimate is at or past the threshold keeps it, even under a larger page",
+            .appSettings { $0.dataGrid.countRowsIfEstimateLessThan = 1_000 }
+        )
+        func pageLargerThanThresholdKeepsTheTotal() async throws {
+            let (fixture, driver) = countingFixture(answering: 1_001)
+            driver.approximateRowCountToReturn = 2_000
+            let tabId = tableTab(in: fixture, total: 2_000, isApproximate: false, pageSize: 5_000)
+
+            refresh(fixture)
+            await landPage(of: 2_000, onTab: tabId, in: fixture)
+
+            let after = try #require(pagination(of: tabId, in: fixture))
+            #expect(after.totalRowCount == 2_000)
+            #expect(after.isApproximateRowCount == true)
+            #expect(sentNoCount(driver))
+        }
+
+        @Test("A fresh estimate under the rows the page holds is no answer, so the kept one stays and no count is sent")
+        func staleEstimateUnderThePageSendsNoCount() async throws {
+            let (fixture, driver) = countingFixture(answering: 5_000_000)
+            driver.approximateRowCountToReturn = 900
+            let tabId = tableTab(in: fixture, total: 5_000_000, isApproximate: false, pageSize: 1_000)
+
+            refresh(fixture)
+            await landPage(of: 1_000, onTab: tabId, in: fixture)
+
+            let after = try #require(pagination(of: tabId, in: fixture))
+            #expect(after.totalRowCount == 5_000_000)
+            #expect(after.isApproximateRowCount == true)
+            #expect(sentNoCount(driver))
+        }
+
+        @Test(
+            "A page past a large exact total stays as the rows it proves, whatever smaller estimate the engine reports",
+            arguments: [DatabaseType.duckdb, .mongodb]
+        )
+        func passedLargeTotalOutlastsAStaleEstimate(type: DatabaseType) async throws {
+            let (fixture, driver) = countingFixture(answering: 100_020, on: type)
+            driver.approximateRowCountToReturn = 900
+            let tabId = tableTab(in: fixture, total: 100_000, isApproximate: false, pageSize: 100)
+            fixture.tabManager.mutate(tabId: tabId) { $0.pagination.currentOffset = 100_000 }
+
+            await landPage(of: 20, onTab: tabId, in: fixture)
+
+            let after = try #require(pagination(of: tabId, in: fixture))
+            #expect(after.totalRowCount == 100_020)
+            #expect(after.isApproximateRowCount == true)
+            #expect(sentNoCount(driver))
+        }
+
+        @Test(
+            "A page past an underestimate stands in for it on an engine no count follows the estimate on",
+            arguments: [DatabaseType.mongodb, .dynamodb]
+        )
+        func pagePastAnUnderestimateKeepsATotal(type: DatabaseType) async throws {
+            let (fixture, driver) = countingFixture(answering: 0, on: type)
+            driver.approximateRowCountToReturn = 9_000
+            let tabId = tableTab(in: fixture, total: nil, isApproximate: false)
+            fixture.tabManager.mutate(tabId: tabId) { $0.pagination.currentOffset = 9_000 }
+
+            applyPage(of: 1_000, onTab: tabId, in: fixture)
+            fixture.coordinator.queryExecutionCoordinator.resolveRowCount(
+                tableName: "users", tabId: tabId, connectionType: type, readsEstimate: true
+            )
+            await fixture.coordinator.rowCountTasks[tabId]?.task.value
+
+            let after = try #require(pagination(of: tabId, in: fixture))
+            #expect(after.totalRowCount == 10_000)
+            #expect(after.isApproximateRowCount == true)
+        }
+
+        // DynamoDB counts only on request, so no count replaces the filtered total the clear leaves on screen.
+        @Test("Clearing a filter retires the filtered total once the unfiltered page lands, on an engine counted only on request")
+        func clearedFilterRetiresItsTotal() async throws {
+            let connection = TestFixtures.makeConnection(database: "db", type: .dynamodb)
+            let fixture = fixtures.make(connection: connection, driver: MockDatabaseDriver())
+            let tabId = tableTab(in: fixture, total: nil, isApproximate: false, pageSize: 100)
+            fixture.tabManager.mutate(tabId: tabId) { tab in
+                tab.filterState.filters = [TestFixtures.makeTableFilter()]
+                tab.filterState.applied = .checkedRows(of: tab.filterState.filters, logicMode: .and)
+                tab.pagination.totalRowCount = 12
+                tab.pagination.settledRowCountScope = tab.rowCountScope(table: "users")
+            }
+
+            fixture.coordinator.filterCoordinator.clearFilters()
+            fixture.coordinator.cancelAllQueryTasks()
+            #expect(pagination(of: tabId, in: fixture)?.totalRowCount == 12)
+            await landPage(of: 100, onTab: tabId, in: fixture)
+
+            let after = try #require(pagination(of: tabId, in: fixture))
+            #expect(after.totalRowCount == nil)
+            #expect(after.canGoToNextPage(loadedRowCount: 100))
+        }
+
+        // Another client added rows; a sort reads the same filters, so only the page shows the total is out of date.
+        @Test("A page holding more rows than the exact total retires it, and the count reads again")
+        func pagePastTheTotalRetiresIt() async throws {
+            let (fixture, driver) = countingFixture(answering: 112)
+            let tabId = tableTab(in: fixture, total: 12, isApproximate: false, pageSize: 100)
+
+            await landPage(of: 100, onTab: tabId, in: fixture)
+
+            let after = try #require(pagination(of: tabId, in: fixture))
+            #expect(after.totalRowCount == 112)
+            #expect(after.isApproximateRowCount == false)
+            #expect(!sentNoCount(driver))
+        }
     }
 }
 

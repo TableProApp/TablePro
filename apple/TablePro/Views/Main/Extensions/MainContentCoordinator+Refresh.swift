@@ -108,8 +108,9 @@ extension MainContentCoordinator {
         guard tabManager.tabs.contains(where: { $0.id == tabId }) else { return }
         stopExecution(for: tabId)
         if keepingRowCount {
-            keepRowCountForRefresh(tabId)
+            paginationCoordinator.carryRowCount(intoReloadOf: tabId)
         } else {
+            // A reload retires the earlier exact count, else the automatic count refuses to re-derive rather than downgrade it to an estimate.
             tabManager.mutate(tabId: tabId) { $0.pagination.retireDerivedRowCount() }
         }
         filterCoordinator.rebuildTableQuery(forTab: tabId, builtOn: schema)
@@ -118,30 +119,6 @@ extension MainContentCoordinator {
         // The next tick counts from this load settling, not from the last one.
         if tabManager.selectedTabId == tabId {
             restartAutoRefresh()
-        }
-    }
-
-    private func keepRowCountForRefresh(_ tabId: UUID) {
-        guard let tab = tabManager.tabs.first(where: { $0.id == tabId }) else { return }
-        let threshold = AppSettingsManager.shared.dataGrid.countRowsIfEstimateLessThan
-        let effect = SavedRowsCountEffect.effect(
-            on: SavedRowsCountEffect.Tab(
-                narrowsRows: tab.filterState.narrowsRows(
-                    browseSearchIsSupported: filterCoordinator.usesBrowseSearch
-                ),
-                showsTruncatedTable: false,
-                totalRowCount: tab.pagination.totalRowCount
-            ),
-            threshold: threshold
-        )
-        // A large total stays as an estimate: a capped recount would clear it instead of updating it.
-        tabManager.mutate(tabId: tabId) { tab in
-            switch effect {
-            case .estimate:
-                tab.pagination.keepTotalAsEstimate()
-            case .retire:
-                tab.pagination.retireDerivedRowCount()
-            }
         }
     }
 }
