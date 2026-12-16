@@ -2,9 +2,9 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use russh::Preferred;
-use russh::client::{Config, Handle};
+use russh::client::{Config, Handle, Msg};
 use russh::keys::ssh_key::Algorithm;
+use russh::{Channel, Preferred};
 use secrecy::SecretString;
 use tablepro_core::credentials::CredentialInteraction;
 use tablepro_core::{
@@ -24,7 +24,7 @@ use super::handler::{HopHandler, HostKeyCheck, SessionEnd};
 use super::known_hosts::KnownTypes;
 use super::prompts::Prompts;
 use super::services::InProcessSsh;
-use crate::{SshAuth, SshConfig, SshDestination};
+use crate::{SshAuth, SshConfig, SshDestination, SshShellError};
 
 const SSH_PORT: u16 = 22;
 
@@ -242,6 +242,17 @@ impl ChannelOpener {
                 detail: error.to_string(),
             }
             .into()),
+        }
+    }
+
+    pub async fn open_session(&self) -> Result<Channel<Msg>, SshShellError> {
+        match self.destination.channel_open_session().await {
+            Ok(channel) => Ok(channel),
+            Err(_) if self.end.closed().is_cancelled() => Err(self.ended().into()),
+            Err(error) => {
+                tracing::info!(%error, "the SSH server opened no channel for a shell");
+                Err(SshShellError::ShellRefused)
+            }
         }
     }
 }

@@ -4,7 +4,7 @@ using TablePro.Interop;
 namespace TablePro.Terminal;
 
 // What a shell or a program tells the app through its escape sequences: its prompts and the text it copies (core ADR
-// 0139, docs/decisions/0053-terminal-shell-integration.md).
+// 0139, docs/decisions/0055-terminal-shell-integration.md).
 public sealed partial class TerminalControl
 {
     // The terminal took the keyboard, its window in front; what asked for the user's attention has it.

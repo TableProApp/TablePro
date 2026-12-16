@@ -51,13 +51,14 @@ fn typed_text_reaches_the_shell_with_the_terminal_variables() {
 
 #[test]
 fn close_returns_at_once_and_exited_follows() {
+    assert!(closes_at_once(
+        || Probe::start(cmd(&[])).session,
+        |session| session.close()
+    ));
     let mut probe = Probe::start(cmd(&[]));
 
-    let started = Instant::now();
     probe.session.close();
-    let returned = started.elapsed();
 
-    assert!(returned < Duration::from_millis(50), "{returned:?}");
     assert!(!probe.session.write_text("late\r"));
     assert!(matches!(probe.exited(), Some(SessionEvent::Exited { .. })));
 }

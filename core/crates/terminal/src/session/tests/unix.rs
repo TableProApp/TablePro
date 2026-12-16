@@ -187,16 +187,26 @@ fn the_exit_code_and_the_killing_signal_arrive_once_and_last() {
 }
 
 #[test]
-fn close_returns_at_once_and_exited_follows_even_when_the_hangup_is_ignored() {
+fn a_close_and_the_last_drop_return_at_once_even_when_the_hangup_is_ignored() {
+    let open = || {
+        let mut probe = Probe::start(sh("trap '' HUP; echo tp-ready; while :; do sleep 1; done"));
+        assert!(probe.shows("tp-ready"), "{}", probe.screen());
+        probe.session
+    };
+
+    assert!(closes_at_once(open, |session| session.close()));
+    assert!(closes_at_once(open, drop));
+}
+
+#[test]
+fn exited_follows_a_close_even_when_the_hangup_is_ignored() {
     let mut probe = Probe::start(sh("trap '' HUP; echo tp-ready; while :; do sleep 1; done"));
     assert!(probe.shows("tp-ready"), "{}", probe.screen());
 
     let started = Instant::now();
     probe.session.close();
     probe.session.close();
-    let returned = started.elapsed();
 
-    assert!(returned < Duration::from_millis(50), "{returned:?}");
     assert!(probe.session.is_closed());
     assert!(!probe.session.write_text("late"));
     assert!(!probe.session.key(&enter()));
@@ -214,16 +224,14 @@ fn close_returns_at_once_and_exited_follows_even_when_the_hangup_is_ignored() {
 #[test]
 fn dropping_the_last_handle_closes_the_session() {
     let probe = Probe::start(sh("echo tp-up; while :; do sleep 1; done"));
-    let pid = probe.session.pid();
+    let pid = probe.session.pid().unwrap();
     let view = probe.view;
     let clone = probe.session.clone();
 
     drop(probe.session);
     assert!(!clone.is_closed());
-    let started = Instant::now();
     drop(clone);
 
-    assert!(started.elapsed() < Duration::from_millis(50));
     let deadline = Instant::now() + WAIT;
     let pid = rustix::process::Pid::from_raw(i32::try_from(pid).unwrap()).unwrap();
     while rustix::process::test_kill_process(pid).is_ok() && Instant::now() < deadline {
@@ -231,6 +239,30 @@ fn dropping_the_last_handle_closes_the_session() {
     }
     assert!(rustix::process::test_kill_process(pid).is_err());
     drop(view);
+}
+
+// A relay holds the program, never the session: the session still closes with its last handle, and the program's close
+// is the session's own.
+#[test]
+fn the_program_closes_its_session_and_keeps_none_open() {
+    let mut probe = Probe::start(sh("echo tp-up; while :; do sleep 1; done"));
+    assert!(probe.shows("tp-up"), "{}", probe.screen());
+    let program = probe.session.program().unwrap();
+
+    program.close();
+
+    assert!(probe.session.is_closed());
+    assert!(probe.exited().is_some());
+    assert!(program.control().exit().is_some());
+
+    let kept = Probe::start(sh("echo tp-up; while :; do sleep 1; done"));
+    let program = kept.session.program().unwrap();
+    drop(kept);
+    assert!(
+        program.control().wait_exit(WAIT).is_some(),
+        "a program outlived its dropped session"
+    );
+    program.close();
 }
 
 #[test]
@@ -584,11 +616,12 @@ fn a_clear_empties_the_scrollback_keeps_the_prompt_row_and_sends_the_program_not
 #[test]
 fn a_clear_asked_inside_a_sequence_runs_once_the_sequence_ends() {
     let mut probe = Probe::start(sh(
-        "echo tp-old; printf 'tp-ready\\033['; sleep 1; printf '31mtp-red\\n'; read line",
+        "stty -echo; echo tp-old; printf 'tp-ready\\033['; read go; printf '31mtp-red\\n'; read line",
     ));
     assert!(probe.shows("tp-ready"), "{}", probe.screen());
 
     probe.session.clear();
+    assert!(probe.session.key(&enter()));
 
     assert!(probe.shows("tp-red"), "{}", probe.screen());
     assert_eq!(probe.screen(), "tp-readytp-red");
@@ -596,10 +629,11 @@ fn a_clear_asked_inside_a_sequence_runs_once_the_sequence_ends() {
 
 #[test]
 fn a_clear_waiting_on_a_sequence_the_program_never_ends_runs_when_its_output_ends() {
-    let mut probe = Probe::start(sh("echo tp-old; printf 'tp-last\\033['; sleep 1"));
+    let mut probe = Probe::start(sh("stty -echo; echo tp-old; printf 'tp-last\\033['; read go"));
     assert!(probe.shows("tp-last"), "{}", probe.screen());
 
     probe.session.clear();
+    assert!(probe.session.key(&enter()));
 
     assert_eq!(probe.exited(), exited(Some(0), None));
     assert_eq!(probe.screen(), "tp-last");
@@ -666,15 +700,13 @@ fn a_prepared_client_runs_and_its_credential_folder_goes_at_exit() {
 // A stand-in redis-cli that shows whether REDISCLI_AUTH reached it, and as what: the real one sends AUTH only when the
 // variable is set.
 fn redis_cli(root: &std::path::Path, secret: Option<&str>, env_remove: &[&str]) -> SessionConfig {
-    use std::os::unix::fs::PermissionsExt;
-
     let tool = root.join("redis-cli");
-    std::fs::write(
+    tablepro_test_support::write_executable(
         &tool,
-        "#!/bin/sh\nprintf 'tp-auth[%s]\\n' \"${REDISCLI_AUTH-unset}\"\nsleep 0.2\n",
+        b"#!/bin/sh\nprintf 'tp-auth[%s]\\n' \"${REDISCLI_AUTH-unset}\"\nsleep 0.2\n",
+        0o755,
     )
     .unwrap();
-    std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
     let target = CliTarget {
         engine: CliEngine::Redis,
         host: "127.0.0.1".into(),

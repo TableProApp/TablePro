@@ -1,5 +1,6 @@
 mod clear;
 mod events;
+mod remote;
 #[cfg(unix)]
 mod unix;
 #[cfg(windows)]
@@ -123,6 +124,16 @@ impl Probe {
         assert_eq!(self.wakes(), wakes);
         assert_eq!(self.exits(), 1, "{:?}", self.events);
     }
+}
+
+// A loaded machine can stall this thread during one close; a close that waits for its program is slow every time.
+fn closes_at_once(open: impl Fn() -> Session, close: impl Fn(Session)) -> bool {
+    (0..5).any(|_| {
+        let session = open();
+        let started = Instant::now();
+        close(session);
+        started.elapsed() < Duration::from_millis(50)
+    })
 }
 
 fn noop() -> Notify {

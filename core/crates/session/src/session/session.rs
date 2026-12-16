@@ -392,10 +392,12 @@ impl Session {
         }
     }
 
-    async fn refresh_for_client(&self, request: ConnectRequest) -> Result<ConnectRequest, ConnectError> {
-        if matches!(request.target, RequestTarget::File(_)) {
-            return Ok(request);
-        }
+    async fn refresh_for_client(&self, mut request: ConnectRequest) -> Result<ConnectRequest, ConnectError> {
+        // The client goes through the tunnel that is up, so nothing reads the secrets that opened it.
+        let tunnel = match &mut request.target {
+            RequestTarget::File(_) => return Ok(request),
+            RequestTarget::Network { ssh, .. } => ssh.take(),
+        };
         let refreshed = self
             .origin
             .deps
@@ -406,12 +408,16 @@ impl Session {
                 CredentialDemand::default(),
             )
             .await;
-        match refreshed {
-            Ok(refreshed) => Ok(refreshed.request),
+        let mut request = match refreshed {
+            Ok(refreshed) => refreshed.request,
             // The secret in use, if any: with none the session logged in without one, and so does its client.
-            Err(ConnectError::Keyring(KeyringError::SecretNotStored { .. })) => Ok(request),
-            Err(error) => Err(error),
+            Err(ConnectError::Keyring(KeyringError::SecretNotStored { .. })) => request,
+            Err(error) => return Err(error),
+        };
+        if let RequestTarget::Network { ssh, .. } = &mut request.target {
+            *ssh = tunnel;
         }
+        Ok(request)
     }
 
     // The TLS the connection asked for; None for a file.
@@ -425,6 +431,21 @@ impl Session {
     /// The SSH tunnel the connection was made through, if any.
     pub fn ssh_config(&self) -> Option<&tablepro_ssh::SshConfig> {
         self.ssh.as_ref()
+    }
+
+    // The SSH session the current connection runs through, for a client the app relays to the server (core ADR 0143).
+    // None when direct, while the session is not online, and once it shut down: a reconnect can start while the old
+    // SSH session still opens channels, and what opened one then would end with the replacement.
+    pub fn ssh_tunnel(&self) -> Option<Arc<dyn crate::connect::SshTunnel>> {
+        if !self.health.borrow().is_online() {
+            return None;
+        }
+        self.link.lease().and_then(|lease| lease.ssh_tunnel())
+    }
+
+    // As ssh_tunnel, but also while the database is away: a shell ends with its SSH session, not with the connection.
+    pub(crate) fn shell_tunnel(&self) -> Option<Arc<dyn crate::connect::SshTunnel>> {
+        self.link.lease().and_then(|lease| lease.ssh_tunnel())
     }
 
     pub fn runner(&self) -> &OperationRunner {
@@ -591,6 +612,55 @@ mod tests {
         assert_eq!(after, Err(OperationError::Closed));
         assert!(session.current_dialect().is_none());
         assert!(session.server_info().is_none());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_tunnel_of_the_current_connection_is_handed_out_until_shutdown() {
+        let tunnel = crate::fakes::FakeTunnel::to(tablepro_core::NetworkEndpoint::new("127.0.0.1", 9).unwrap());
+        let (pending, _) = FakeConnector::pending_session_through(
+            FakeConnector::request().unwrap(),
+            ConnectionScript::default(),
+            Some(tunnel.clone()),
+        );
+        let tunnelled = Session::start(pending, deps(Arc::new(FakeCredentialSource::new())));
+        let (direct, _) = start(ConnectionScript::default());
+
+        let handed = tunnelled.ssh_tunnel().map(|handed| Arc::as_ptr(&handed).cast::<()>());
+
+        assert_eq!(handed, Some(Arc::as_ptr(&tunnel).cast::<()>()));
+        assert!(direct.ssh_tunnel().is_none());
+        tunnelled.begin_shutdown().await.unwrap();
+        assert!(tunnelled.ssh_tunnel().is_none());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_reconnect_hands_out_no_tunnel_while_the_old_one_still_opens_channels() {
+        let tunnel = crate::fakes::FakeTunnel::to(tablepro_core::NetworkEndpoint::new("127.0.0.1", 9).unwrap());
+        let (pending, _) = FakeConnector::pending_session_through(
+            FakeConnector::request().unwrap(),
+            ConnectionScript::default(),
+            Some(tunnel.clone()),
+        );
+        let session = Session::start(
+            pending,
+            SessionDeps {
+                connector: Arc::new(FakeConnector::new([]).always(FakeEstablish::UntilCancelled)),
+                ..deps(Arc::new(FakeCredentialSource::new()))
+            },
+        );
+        let mut health = session.health();
+
+        session.signal(MonitorSignal::RetryNow);
+        health
+            .wait_for(|health| matches!(health, SessionHealth::Reconnecting { .. }))
+            .await
+            .unwrap();
+
+        assert!(
+            session.ssh_tunnel().is_none(),
+            "a reconnect handed out the old SSH session"
+        );
+        assert_eq!(tunnel.forwards(), 0);
     }
 
     #[tokio::test(start_paused = true)]
@@ -804,6 +874,50 @@ mod tests {
         assert!(
             prompter.requests().is_empty(),
             "the client's request asked for a secret"
+        );
+    }
+
+    // Its client goes through the tunnel that is up, so a keyring that lost the SSH secret costs it nothing.
+    #[tokio::test(start_paused = true)]
+    async fn the_client_request_reads_no_ssh_secret_and_keeps_the_tunnel() {
+        let mut request = with_password(
+            &FakeConnector::network_request("db.example", 5432).unwrap(),
+            "at-connect",
+        );
+        if let RequestTarget::Network { ssh, .. } = &mut request.target {
+            *ssh = Some(tablepro_ssh::SshConfig {
+                destination: tablepro_ssh::SshDestination::new("bastion.example.com", None, None).unwrap(),
+                jump_hosts: Vec::new(),
+                auth: tablepro_ssh::SshAuth::Password {
+                    password: SecretString::from("ssh"),
+                },
+            });
+        }
+        let id = request.metadata.id;
+        let vault = Arc::new(FakeSecretVault::new());
+        vault
+            .store(id, SecretKind::DatabasePassword, &SecretString::from("stored"), "label")
+            .await
+            .unwrap();
+        let credentials = KeyringCredentials::for_saved(vault.clone(), &saved_for(&request));
+        let (pending, _) = FakeConnector::pending_session(request, ConnectionScript::default());
+        let session = Session::start(
+            pending,
+            SessionDeps {
+                credentials: Arc::new(credentials),
+                ..deps(Arc::new(FakeCredentialSource::new()))
+            },
+        );
+
+        let request = session.client_request().await.expect("the client's request");
+
+        assert_eq!(password(&request), "stored");
+        assert!(matches!(&request.target, RequestTarget::Network { ssh: Some(_), .. }));
+        assert!(
+            !vault
+                .calls()
+                .contains(&tablepro_test_support::Call::Load(id, SecretKind::SshPassword)),
+            "the client's request read the SSH password"
         );
     }
 

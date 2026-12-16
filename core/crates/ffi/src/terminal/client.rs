@@ -26,6 +26,10 @@ pub struct TerminalCliOffer {
     pub route: TerminalCliRoute,
     // At the session's Safe Mode level now.
     pub gate: TerminalCliGate,
+    // The client dials a relay of the app's own in place of the route (core ADR 0143), so the route opens it. Last, as
+    // a field with a default comes last in the C# record.
+    #[uniffi(default = false)]
+    pub relayed: bool,
 }
 
 #[derive(Debug, uniffi::Record)]
@@ -52,7 +56,7 @@ impl DatabaseSession {
     // None when the engine has no client the terminal opens, or the plan of each of its clients refuses the session's
     // target, such as its TLS mode or a server name it cannot send. Reads no secret.
     pub fn terminal_client(&self) -> Result<Option<TerminalCliOffer>, CoreError> {
-        engine::cli_offer(self.session())
+        engine::cli_offer(self.session(), engine::RELAYING)
     }
 
     // Refused at Read-Only, and at Confirm unless `confirmed`. The client gets the secret the keyring holds for the
@@ -65,23 +69,25 @@ impl DatabaseSession {
         listener: Box<dyn TerminalListener>,
         cancel: Option<Arc<CancelToken>>,
     ) -> Result<Arc<TerminalSession>, CoreError> {
-        self.open_cli_with(open, listener, cancel, engine::process_env).await
+        self.open_cli_with(open, listener, cancel, engine::process_env, engine::RELAYING)
+            .await
     }
 }
 
 impl DatabaseSession {
     // `env` gives SSL_CERT_FILE and SSL_CERT_DIR, which decide whether the client's roots can stand for the store; a
-    // test passes one that leaves the machine's own out.
+    // test passes one that leaves the machine's own out, and a relaying of its own.
     pub(crate) async fn open_cli_with(
         &self,
         open: TerminalCliOpen,
         listener: Box<dyn TerminalListener>,
         cancel: Option<Arc<CancelToken>>,
         env: fn(&str) -> Option<OsString>,
+        relaying: engine::Relaying,
     ) -> Result<Arc<TerminalSession>, CoreError> {
         let session = self.session().clone();
         until_dropped(self.tasks(), token(cancel), move |abandoned| async move {
-            let live = engine::open_cli(session, open, listener, abandoned, env).await?;
+            let live = engine::open_cli(session, open, listener, abandoned, env, relaying).await?;
             Ok(Arc::new(TerminalSession { live }))
         })
         .await

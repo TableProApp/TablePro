@@ -20,6 +20,15 @@ public sealed class TerminalNoticeTests
         Assert.True(written.Sum(line => line.Length * 6) < 4_000);
     }
 
+    // A server sets its shell's title, however long, and never takes its own name off the message.
+    [Fact]
+    public void AMessageFromAnSshShellIsHeadedByItsServer()
+    {
+        var title = TerminalTitles.Of(new string('x', 500), "deploy@db.example.com", "deploy@db.example.com", "Terminal", "{0}: {1}");
+
+        Assert.StartsWith("deploy@db.example.com: x", TerminalNotice.Heading(title), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void ACutKeepsWholeCharacters()
     {

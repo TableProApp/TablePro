@@ -2684,6 +2684,9 @@ New fingerprint: {2}</value>
   <data name="ExportFormat_Json" xml:space="preserve">
     <value>JSON</value>
   </data>
+  <data name="ExportFormat_JsonLines" xml:space="preserve">
+    <value>JSON Lines</value>
+  </data>
   <data name="ExportFormat_Excel" xml:space="preserve">
     <value>Excel</value>
   </data>
@@ -11391,9 +11394,6 @@ New fingerprint: {2}</value>
   <data name="TerminalTlsMode" xml:space="preserve">
     <value>The connection's TLS mode is {0}.</value>
   </data>
-  <data name="TerminalRouteSshTunnel" xml:space="preserve">
-    <value>The connection goes through an SSH tunnel, which the client cannot reach the server through.</value>
-  </data>
   <data name="TerminalRouteRelay" xml:space="preserve">
     <value>The connection goes through a relay, which the client cannot reach the server through.</value>
   </data>
@@ -11535,6 +11535,9 @@ New fingerprint: {2}</value>
   <data name="Error_terminal_trust_store_overridden" xml:space="preserve">
     <value>SSL_CERT_FILE or SSL_CERT_DIR is set, so the client would not check the server against the certificates Windows trusts.</value>
   </data>
+  <data name="Error_relay_bind_failed" xml:space="preserve">
+    <value>The client's way through the SSH tunnel could not be opened.</value>
+  </data>
   <data name="Error_ffi_session_closed" xml:space="preserve">
     <value>The connection was closed.</value>
   </data>
@@ -11612,6 +11615,46 @@ New fingerprint: {2}</value>
   </data>
   <data name="TerminalClientOr" xml:space="preserve">
     <value>{0} or {1}</value>
+  </data>
+  <data name="MenuOpenSshShell" xml:space="preserve">
+    <value>Open shell on {0}</value>
+  </data>
+  <data name="TerminalSshShellCannotOpen" xml:space="preserve">
+    <value>Cannot open a shell on {0}</value>
+  </data>
+  <data name="TerminalSshShellCannotOpenAny" xml:space="preserve">
+    <value>Cannot open an SSH shell</value>
+  </data>
+  <data name="TerminalSshShellReadOnly" xml:space="preserve">
+    <value>The connection is read-only, and a shell on its SSH server can change data.</value>
+  </data>
+  <data name="TerminalSshShellTitle" xml:space="preserve">
+    <value>{0}: {1}</value>
+    <comment>An SSH shell's tab: the server it runs on, then the title the shell set.</comment>
+  </data>
+  <data name="TerminalSshShellConfirmTitle" xml:space="preserve">
+    <value>Open a shell on {0}?</value>
+  </data>
+  <data name="TerminalSshShellConfirmMessage" xml:space="preserve">
+    <value>Safe Mode asks before this connection writes. A shell on its SSH server can change any data there, and Safe Mode does not see what it runs.</value>
+  </data>
+  <data name="TerminalSshShellConfirmButton" xml:space="preserve">
+    <value>Open shell</value>
+  </data>
+  <data name="Error_ssh_shell_no_tunnel" xml:space="preserve">
+    <value>This connection does not go through an SSH tunnel.</value>
+  </data>
+  <data name="Error_ssh_shell_terminal_refused" xml:space="preserve">
+    <value>The SSH server does not give this account a terminal.</value>
+  </data>
+  <data name="Error_ssh_shell_refused" xml:space="preserve">
+    <value>The SSH server does not let this account open a shell.</value>
+  </data>
+  <data name="Error_ssh_shell_not_permitted" xml:space="preserve">
+    <value>The connection closed, or its Safe Mode level changed, before the shell opened.</value>
+  </data>
+  <data name="Error_ssh_shell_unsupported" xml:space="preserve">
+    <value>This connection cannot open a shell on its SSH server.</value>
   </data>
   <data name="MenuServerSettings.Text" xml:space="preserve">
     <value>Server variables and status...</value>

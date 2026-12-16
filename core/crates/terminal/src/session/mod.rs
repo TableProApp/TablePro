@@ -8,15 +8,16 @@ mod hold;
 mod inner;
 mod input;
 mod launch;
+mod source;
 mod threads;
 mod view;
 
 #[cfg(test)]
 mod tests;
 
-use std::sync::{Arc, mpsc};
+use std::sync::{Arc, Weak, mpsc};
 
-use tablepro_process::pty::{self, PtyChild, PtyExit};
+use tablepro_process::pty::{PtyChannel, PtyControl, PtyExit};
 
 pub use error::SessionError;
 pub use events::{Notify, SessionEvent};
@@ -26,7 +27,7 @@ pub use view::SessionView;
 
 use events::Events;
 use inner::{Inner, Screen};
-use launch::{Held, Launch};
+use source::{Source, Surroundings};
 
 use crate::vt::{Terminal, VtError};
 
@@ -38,6 +39,8 @@ pub struct Session {
 
 struct Handle {
     inner: Arc<Inner>,
+    // None for a shell on another machine.
+    program: Option<Arc<PtyControl>>,
 }
 
 impl Drop for Handle {
@@ -74,27 +77,30 @@ impl Session {
         let mut terminal = Terminal::new(size.cols, size.rows, scrollback_lines)?;
         terminal.set_theme(&theme)?;
         terminal.resize(size.cols, size.rows, size.cell_width_px, size.cell_height_px)?;
-        let Launch { command, credentials } = launch::launch(command, cwd, env, env_remove, &app_version)?;
-        if let Some(guard) = guard {
-            guard().map_err(|LaunchRefused| SessionError::LaunchRefused)?;
-        }
-        let PtyChild {
-            reader,
-            writer,
-            control,
-        } = pty::spawn(command, size.pty()).map_err(SessionError::SpawnFailed)?;
+        let Source {
+            channel: PtyChannel { reader, writer, device },
+            program,
+            credentials,
+        } = source::open(
+            command,
+            size,
+            Surroundings {
+                cwd,
+                env,
+                env_remove,
+                app_version,
+            },
+            held,
+            guard,
+        )?;
         let (input, queue) = mpsc::channel();
         let inner = Arc::new(Inner::new(
             Screen::new(terminal, key_options),
             size,
             Events::new(notify),
             input,
-            control,
-            credentials
-                .into_iter()
-                .map(|dir| Box::new(dir) as Held)
-                .chain(held)
-                .collect(),
+            device,
+            credentials,
         ));
         let closed = Arc::clone(&inner.closed);
         let queued = Arc::clone(&inner.queued);
@@ -124,7 +130,7 @@ impl Session {
             }
         }
         Ok(Self {
-            handle: Arc::new(Handle { inner }),
+            handle: Arc::new(Handle { inner, program }),
         })
     }
 
@@ -150,13 +156,52 @@ impl Session {
         self.inner().is_closed()
     }
 
-    pub fn pid(&self) -> u32 {
-        self.inner().control.pid()
+    // None for a shell on another machine.
+    pub fn pid(&self) -> Option<u32> {
+        self.handle.program.as_ref().map(|program| program.pid())
     }
 
     // Known as soon as the program ends, which can be before Exited, since Exited also waits for the output's end.
     pub fn exit_status(&self) -> Option<PtyExit> {
-        self.inner().control.exit()
+        self.inner().device.exit()
+    }
+
+    // For what serves the program alone, such as a relay to its server (core ADR 0143): it keeps the session no more
+    // open than its owner does. None for a shell on another machine.
+    pub fn program(&self) -> Option<SessionProgram> {
+        Some(SessionProgram {
+            inner: Arc::downgrade(&self.handle.inner),
+            control: Arc::clone(self.handle.program.as_ref()?),
+        })
+    }
+}
+
+// The session's program: its process, and a close that reaches the session only while it is open.
+#[derive(Clone)]
+pub struct SessionProgram {
+    inner: Weak<Inner>,
+    control: Arc<PtyControl>,
+}
+
+impl SessionProgram {
+    // As Session::close. A session already dropped was closed with it.
+    pub fn close(&self) {
+        if let Some(inner) = self.inner.upgrade() {
+            inner.close();
+        }
+    }
+
+    pub fn control(&self) -> &PtyControl {
+        &self.control
+    }
+}
+
+impl std::fmt::Debug for SessionProgram {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("SessionProgram")
+            .field("pid", &self.control.pid())
+            .finish_non_exhaustive()
     }
 }
 

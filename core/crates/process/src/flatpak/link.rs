@@ -1,3 +1,4 @@
+use std::any::Any;
 use std::collections::HashMap;
 use std::os::fd::OwnedFd;
 use std::path::PathBuf;
@@ -28,6 +29,8 @@ pub(crate) struct Spawn {
     // Sent as handles, then closed here once the helper holds its own copies.
     pub(crate) fds: Vec<(u32, OwnedFd)>,
     pub(crate) env: Vec<(String, String)>,
+    // For a launch given up on: kept until the program the host still started has exited.
+    pub(crate) held: Option<Arc<dyn Any + Send + Sync>>,
     // The raw wait status, from HostCommandExited.
     pub(crate) exited: Exited,
 }
@@ -86,10 +89,14 @@ impl HostLink {
     }
 
     pub(crate) fn spawn(&self, spawn: Spawn) -> Result<u32, FlatpakError> {
+        self.spawn_within(spawn, ANSWER)
+    }
+
+    fn spawn_within(&self, spawn: Spawn, wait: Duration) -> Result<u32, FlatpakError> {
         let (reply, answer) = mpsc::channel();
         let abandoned = Arc::clone(&spawn.abandoned);
         self.requests.send(Request::Spawn(spawn, reply)).map_err(|_| gone())?;
-        match answer.recv_timeout(ANSWER) {
+        match answer.recv_timeout(wait) {
             Ok(answer) => answer,
             Err(_) => give_up(&abandoned, &answer),
         }
@@ -168,6 +175,14 @@ impl Book {
     }
 }
 
+// A kill that failed leaves the program running, so only its exit lets go of what it uses.
+fn hold_until_exit(ledger: &Mutex<Book>, pid: u32, held: Option<Arc<dyn Any + Send + Sync>>) {
+    let ended = book(ledger).started(pid, Box::new(move |_| drop(held)));
+    if let Some((exited, status)) = ended {
+        exited(status);
+    }
+}
+
 fn book(book: &Mutex<Book>) -> MutexGuard<'_, Book> {
     book.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -240,6 +255,7 @@ async fn start(
         argv,
         fds,
         env,
+        held,
         exited,
     } = spawn;
     if *abandoned.lock().unwrap_or_else(PoisonError::into_inner) {
@@ -256,8 +272,8 @@ async fn start(
     match started {
         // A caller that gave up holds no handle to close it with, so nothing may outlive that.
         Ok(pid) if !hand_over(&abandoned, &reply, pid) => {
+            hold_until_exit(&ledger, pid, held);
             let _ = development.host_command_signal(pid, KILL, true).await;
-            book(&ledger).early.remove(&pid);
         }
         Ok(pid) => {
             let ready = book(&ledger).started(pid, exited);
@@ -306,4 +322,65 @@ fn unavailable_name(name: &str) -> bool {
             | "org.freedesktop.DBus.Error.NameHasNoOwner"
             | "org.freedesktop.DBus.Error.AccessDenied"
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // The host can still start the program after the caller gave up, so what it dials stays until that is settled.
+    #[test]
+    fn a_launch_given_up_on_keeps_what_its_program_uses_until_the_request_is_settled() {
+        let (requests, mut received) = queue::unbounded_channel();
+        let link = HostLink { requests };
+        let held: Arc<dyn Any + Send + Sync> = Arc::new(7);
+        let used = Arc::downgrade(&held);
+
+        let given_up = link.spawn_within(
+            Spawn {
+                abandoned: Arc::default(),
+                cwd: PathBuf::from("/"),
+                argv: vec![PathBuf::from("/bin/true")],
+                fds: Vec::new(),
+                env: Vec::new(),
+                held: Some(held),
+                exited: Box::new(|_| {}),
+            },
+            Duration::from_millis(10),
+        );
+
+        assert!(given_up.is_err());
+        assert!(
+            used.upgrade().is_some(),
+            "gone while the host could still start the program"
+        );
+        drop(received.try_recv());
+        assert!(used.upgrade().is_none());
+    }
+
+    #[test]
+    fn a_program_started_after_its_caller_gave_up_keeps_what_it_uses_until_it_exits() {
+        let ledger = Mutex::new(Book::default());
+        let held: Arc<dyn Any + Send + Sync> = Arc::new(7);
+        let used = Arc::downgrade(&held);
+
+        hold_until_exit(&ledger, 7, Some(held));
+
+        assert!(used.upgrade().is_some(), "gone while the program still ran");
+        let exited = book(&ledger).exit(7, 9).expect("the program's waiter");
+        exited(9);
+        assert!(used.upgrade().is_none());
+    }
+
+    #[test]
+    fn a_program_that_exited_before_its_start_was_answered_lets_go_at_once() {
+        let ledger = Mutex::new(Book::default());
+        assert!(book(&ledger).exit(7, 9).is_none());
+        let held: Arc<dyn Any + Send + Sync> = Arc::new(7);
+        let used = Arc::downgrade(&held);
+
+        hold_until_exit(&ledger, 7, Some(held));
+
+        assert!(used.upgrade().is_none());
+    }
 }

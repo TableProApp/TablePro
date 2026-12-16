@@ -94,6 +94,9 @@ public sealed record TerminalClientOffer(
     TerminalClientGate Gate)
 {
     internal Native.ToolFamilyKind Family { get; init; }
+
+    // The client dials a relay the core holds for it in place of the route, so the route opens it (core ADR 0143).
+    public bool Relayed { get; init; }
 }
 
 // The client's path, or the folders searched when none was found.

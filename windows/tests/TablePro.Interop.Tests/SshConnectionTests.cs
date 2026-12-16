@@ -1,3 +1,4 @@
+using System.Globalization;
 using TablePro.Testing;
 
 namespace TablePro.Interop.Tests;
@@ -35,6 +36,116 @@ public sealed class SshConnectionTests : IDisposable
         using var result = run.GetResultSet(0);
         Assert.NotNull(result);
         Assert.Equal("42", result.GetCellText(0, 0));
+    }
+
+    // The client dials a relay of its own, which the core holds through the session's tunnel and which closes a
+    // connection from any process outside the client's job; the session's close ends the client (core ADR 0143).
+    [Fact]
+    public async Task PsqlReachesTheDatabaseThroughTheTunnelAndItsRelayServesNoOtherProcess()
+    {
+        Assert.SkipUnless(SshTestEnvironment.Available, "Requires the Windows SSH and PostgreSQL fixture.");
+        var cancel = TestContext.Current.CancellationToken;
+        var prompts = new TrustHost();
+        var saved = await _core.Library.SaveAsync(Connection(SshAuthMethod.Password), Secrets());
+        var session = await _core.ConnectAsync(saved.Id!.Value, prompter: prompts, cancellationToken: cancel);
+        var offer = session.TerminalClient;
+        Assert.NotNull(offer);
+        Assert.Equal((TerminalRoute.SshTunnel, true), (offer.Route, offer.Relayed));
+        var found = Assert.IsType<TerminalToolLookup.Found>(await TerminalClients.LocateAsync(offer));
+        // The core makes the root with a DACL for this account alone, so it is named, not made, here.
+        var root = Path.Combine(_directory, "credentials");
+
+        using var probe = await TerminalProbe.OpenAsync(wake => session.OpenClientTerminalAsync(
+            new TerminalClientOpen(TerminalProbe.Options(), found.Path, root, Confirmed: false), wake, cancel));
+        probe.Type("SELECT answer FROM ssh_proof;\r");
+        Assert.True(
+            await probe.ShowsAsync(text => TerminalProbe.Lines(text).Any(line => line.Trim() == "42")),
+            probe.Screen());
+        probe.Type("\\echo tp-port :PORT\r");
+        Assert.True(await probe.ShowsAsync(text => RelayPort(text) is not null), probe.Screen());
+        var port = RelayPort(probe.Screen())!.Value;
+
+        Assert.NotEqual(SshTestEnvironment.DatabasePort, port);
+        Assert.True(
+            await RelayClosesAsync(port, cancel),
+            $"the relay on {port} served a process outside the client's job: {probe.Screen()}");
+        await session.DisposeAsync();
+        Assert.NotNull(await probe.ExitAsync());
+    }
+
+    // The shell runs on the SSH session the tunnel logged in, so the one host key question is the connection's own; its
+    // exit leaves the connection, and the connection's close ends it (core ADR 0144).
+    [Fact]
+    public async Task AShellOpensOnTheTunnelsServerAndEndsWithTheConnection()
+    {
+        Assert.SkipUnless(SshTestEnvironment.Available, "Requires the Windows SSH and PostgreSQL fixture.");
+        var cancel = TestContext.Current.CancellationToken;
+        var saved = await _core.Library.SaveAsync(Connection(SshAuthMethod.Password), Secrets());
+        var session = await _core.ConnectAsync(saved.Id!.Value, prompter: new TrustHost(), cancellationToken: cancel);
+        var offer = session.TerminalSshShell;
+        Assert.NotNull(offer);
+        Assert.Contains(SshTestEnvironment.SshUser, offer.Destination, StringComparison.Ordinal);
+        Assert.IsType<TerminalClientGate.Run>(offer.Gate);
+
+        using (var probe = await TerminalProbe.OpenAsync(wake =>
+                   session.OpenSshShellAsync(TerminalProbe.Options(), confirmed: false, wake, cancel)))
+        {
+            probe.Type("whoami\r");
+            Assert.True(
+                await probe.ShowsAsync(text => TerminalProbe.Lines(text).Any(line =>
+                    line.TrimEnd().EndsWith("\\" + SshTestEnvironment.SshUser, StringComparison.OrdinalIgnoreCase))),
+                probe.Screen());
+            Assert.Equal(0, probe.Session.ProcessId);
+            probe.Type("exit\r");
+            Assert.NotNull(await probe.ExitAsync());
+            Assert.False(await probe.Session.ConnectionLostAsync());
+        }
+
+        var objects = await session.GetObjectsAsync(ObjectScope.DefaultSchema, cancel);
+        Assert.Contains(objects, item => item.Name == "ssh_proof");
+        using var left = await TerminalProbe.OpenAsync(wake =>
+            session.OpenSshShellAsync(TerminalProbe.Options(), confirmed: false, wake, cancel));
+        await session.DisposeAsync();
+        Assert.NotNull(await left.ExitAsync());
+        Assert.True(await left.Session.ConnectionLostAsync());
+    }
+
+    // Read once the prompt follows the line, since a frame can show a line whose digits are still coming.
+    private static int? RelayPort(string screen)
+    {
+        var lines = TerminalProbe.Lines(screen);
+        var at = lines.ToList().FindIndex(line => line.StartsWith("tp-port ", StringComparison.Ordinal));
+        return at >= 0 && lines.Skip(at + 1).Any(line => line.Length > 0)
+            && int.TryParse(lines[at]["tp-port ".Length..], CultureInfo.InvariantCulture, out var port)
+            ? port
+            : null;
+    }
+
+    // PostgreSQL answers an SSLRequest with one byte, so a close with none is the relay's refusal.
+    private static async Task<bool> RelayClosesAsync(int port, CancellationToken cancel)
+    {
+        using var client = new System.Net.Sockets.TcpClient();
+        try
+        {
+            await client.ConnectAsync(System.Net.IPAddress.Loopback, port, cancel);
+        }
+        catch (System.Net.Sockets.SocketException refused)
+        {
+            throw new InvalidOperationException($"nothing listens on the relay's port {port}", refused);
+        }
+
+        var stream = client.GetStream();
+        using var wait = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+        wait.CancelAfter(TimeSpan.FromSeconds(10));
+        try
+        {
+            await stream.WriteAsync(new byte[] { 0, 0, 0, 8, 0x04, 0xD2, 0x16, 0x2F }, wait.Token);
+            return await stream.ReadAsync(new byte[1], wait.Token) == 0;
+        }
+        catch (IOException)
+        {
+            return true;
+        }
     }
 
     [Fact]

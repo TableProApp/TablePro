@@ -10,7 +10,7 @@ use tablepro_core::{Credentials, SafeModeLevel, TlsConfig};
 use tablepro_net::tls::ca_bundle_pem;
 use tablepro_process::{Program, ProgramError};
 use tablepro_session::runtime::Tasks;
-use tablepro_session::{ConnectRequest, RequestTarget, Session as DbSession};
+use tablepro_session::{ConnectRequest, RequestTarget, Session as DbSession, SshShellEnd};
 use tablepro_terminal::{
     CellPoint, CliClient, CliEngine, CliField, CliFlavour, CliGate, CliHost, CliMongo, CliMongoOption, CliOpen,
     CliOracle, CliOracleEncryption, CliOracleRole, CliPrepareError, CliRefusal, CliRoute, CliSource, CliTarget, CliTls,
@@ -23,6 +23,9 @@ use tablepro_terminal::{
 };
 use tokio_util::sync::CancellationToken;
 
+use super::relay;
+pub(crate) use super::relay::{RELAYING, Relaying};
+pub(crate) use super::remote::{open_ssh_shell, ssh_shell_offer};
 use super::{
     TerminalCellPoint, TerminalCliClient, TerminalCliEngine, TerminalCliField, TerminalCliFlavour, TerminalCliGate,
     TerminalCliMongo, TerminalCliOffer, TerminalCliOpen, TerminalCliOracle, TerminalCliOracleEncryption,
@@ -46,6 +49,8 @@ const ROOTS_FILE: &str = "roots.pem";
 pub(crate) struct Live {
     session: Session,
     wake: Arc<Wake>,
+    // An SSH shell's, which ends with its SSH session (remote.rs).
+    pub(super) end: Option<SshShellEnd>,
 }
 
 impl Drop for Live {
@@ -84,7 +89,7 @@ pub(crate) async fn open(
 
 // The guard runs right before the spawn, with the terminal built; its refusal starts nothing and is what the call
 // returns.
-fn guarded_start(
+pub(super) fn guarded_start(
     mut config: SessionConfig,
     listener: Box<dyn TerminalListener>,
     tasks: Tasks,
@@ -118,7 +123,11 @@ pub(super) fn start(
     });
     let notified = Arc::clone(&wake);
     let session = Session::spawn(config, Arc::new(move || notified.schedule())).map_err(session_error)?;
-    Ok(Live { session, wake })
+    Ok(Live {
+        session,
+        wake,
+        end: None,
+    })
 }
 
 pub(crate) fn cli_gate(level: SafeModeTag) -> Result<TerminalCliGate, CoreError> {
@@ -154,15 +163,15 @@ pub(crate) async fn sweep_credentials(root: String, min_age_ms: u64) -> Result<u
 }
 
 // Where a terminal opens, the same for a shell and a client.
-struct Setup {
-    size: TerminalSize,
-    scrollback_lines: u32,
-    theme: TerminalTheme,
-    option_as_alt: TerminalOptionAsAlt,
-    cwd: Option<String>,
-    env: Vec<TerminalEnvVar>,
-    env_remove: Vec<String>,
-    app_version: String,
+pub(super) struct Setup {
+    pub(super) size: TerminalSize,
+    pub(super) scrollback_lines: u32,
+    pub(super) theme: TerminalTheme,
+    pub(super) option_as_alt: TerminalOptionAsAlt,
+    pub(super) cwd: Option<String>,
+    pub(super) env: Vec<TerminalEnvVar>,
+    pub(super) env_remove: Vec<String>,
+    pub(super) app_version: String,
 }
 
 fn config(request: TerminalRequest) -> Result<SessionConfig, CoreError> {
@@ -213,7 +222,7 @@ fn config(request: TerminalRequest) -> Result<SessionConfig, CoreError> {
     Ok(config)
 }
 
-fn shell_config(setup: Setup) -> Result<SessionConfig, CoreError> {
+pub(super) fn shell_config(setup: Setup) -> Result<SessionConfig, CoreError> {
     let mut config = SessionConfig::new(SessionCommand::LoginShell, setup.size.into());
     config.scrollback_lines = usize::try_from(setup.scrollback_lines).unwrap_or(usize::MAX);
     config.theme = theme(&setup.theme)?;
@@ -232,7 +241,7 @@ fn shell_config(setup: Setup) -> Result<SessionConfig, CoreError> {
     Ok(config)
 }
 
-pub(crate) fn cli_offer(session: &DbSession) -> Result<Option<TerminalCliOffer>, CoreError> {
+pub(crate) fn cli_offer(session: &DbSession, relaying: Relaying) -> Result<Option<TerminalCliOffer>, CoreError> {
     if session.shutdown_signal().is_cancelled() {
         return Ok(None);
     }
@@ -242,7 +251,10 @@ pub(crate) fn cli_offer(session: &DbSession) -> Result<Option<TerminalCliOffer>,
     let Some((mut target, _)) = client_target(session, &session.current_request()) else {
         return Ok(None);
     };
+    let route = session_route(session);
+    let relayed = relaying.relays(route);
     target.engine = engine;
+    target.relay_port = relayed.then_some(relay::UNBOUND_PORT);
     let (names, family) = client_names(&target);
     if names.is_empty() {
         return Ok(None);
@@ -251,8 +263,9 @@ pub(crate) fn cli_offer(session: &DbSession) -> Result<Option<TerminalCliOffer>,
         engine: engine.into(),
         names: names.into_iter().map(str::to_owned).collect(),
         family,
-        route: session_route(session).into(),
+        route: route.into(),
         gate: gate_of(session.safe_mode()).into(),
+        relayed,
     }))
 }
 
@@ -264,6 +277,7 @@ pub(crate) async fn open_cli(
     listener: Box<dyn TerminalListener>,
     abandoned: CancellationToken,
     env: fn(&str) -> Option<OsString>,
+    relaying: Relaying,
 ) -> Result<Live, CoreError> {
     if abandoned.is_cancelled() {
         return Err(CoreError::Cancelled);
@@ -273,11 +287,13 @@ pub(crate) async fn open_cli(
     }
     pass_gate(session.safe_mode(), open.confirmed)?;
     let engine = client_engine(&session).ok_or_else(no_client)?;
-    route_of(session_route(&session), false).map_err(|refused| refusal(&refused))?;
+    let relayed = relaying.relays(session_route(&session));
+    route_of(session_route(&session), relayed).map_err(|refused| refusal(&refused))?;
     // The target as the offer reads it: one no client takes is refused before the keyring and the roots, and the plan
     // still checks the one the refresh gives.
     let (mut offered, _) = client_target(&session, &session.current_request()).ok_or_else(no_client)?;
     offered.engine = engine;
+    offered.relay_port = relayed.then_some(relay::UNBOUND_PORT);
     if let Some(refused) = refused_by_every_client(&offered) {
         return Err(refusal(&refused));
     }
@@ -287,6 +303,16 @@ pub(crate) async fn open_cli(
     .await?;
     let (mut target, route) = client_target(&session, &request).ok_or_else(no_client)?;
     target.engine = engine;
+    let relay = match (relaying.relays(route), &request.target) {
+        (true, RequestTarget::Network { endpoint, .. }) => {
+            let relay = relay::BoundRelay::bind(endpoint.clone(), request.connect_timeout, relaying)
+                .map_err(|error| relay_failed(&error))?;
+            target.relay_port = Some(relay.port());
+            Some(relay)
+        }
+        // The plan refuses the route, since it has no relay.
+        _ => None,
+    };
     let secret = request_secret(&request);
     drop(request);
     let tasks = crate::runtime::tasks()?;
@@ -296,6 +322,7 @@ pub(crate) async fn open_cli(
         target,
         route,
         secret,
+        relay,
         abandoned,
     };
     off_the_caller(move || {
@@ -332,7 +359,7 @@ pub(crate) fn process_env(name: &str) -> Option<OsString> {
     std::env::var_os(name)
 }
 
-fn pass_gate(level: SafeModeLevel, confirmed: bool) -> Result<(), CoreError> {
+pub(super) fn pass_gate(level: SafeModeLevel, confirmed: bool) -> Result<(), CoreError> {
     match gate_of(level) {
         CliGate::Refuse => Err(CoreError::failed(
             "terminal.read_only_connection",
@@ -352,14 +379,16 @@ struct CliJob {
     target: CliTarget,
     route: CliRoute,
     secret: Option<SecretString>,
+    relay: Option<relay::BoundRelay>,
     abandoned: CancellationToken,
 }
 
 // Reads the roots and runs the client's --version, so it runs off the caller. A cancel before or during either wins
 // over its outcome. The session asks right before it spawns the client, with the terminal ready, so a dropped call, a
-// closed session or a Safe Mode level saved meanwhile refuses it, as an import is checked before it writes. A close after that leaves the client running on its own
-// connection, as one the user started by hand. A client that started after its call was dropped goes with its Live, the
-// only handle on its session, which closes the program when dropped.
+// closed session or a Safe Mode level saved meanwhile refuses it, as an import is checked before it writes. A close
+// after that leaves a direct client running on its own connection, as one the user started by hand, and ends a relayed
+// one (relay.rs). A client that started after its call was dropped goes with its Live, the only handle on its session,
+// which closes the program when dropped.
 fn launch_cli(
     job: CliJob,
     listener: Box<dyn TerminalListener>,
@@ -372,6 +401,7 @@ fn launch_cli(
         mut target,
         route,
         secret,
+        relay,
         abandoned,
     } = job;
     let TerminalCliOpen {
@@ -433,20 +463,34 @@ fn launch_cli(
     if let Some(roots) = roots {
         config.hold_until_exit(roots.dir);
     }
+    let guarded = Arc::clone(&session);
+    let relay_tasks = tasks.clone();
     // The guard's own error, with the codes these checks gave before the session asked them.
-    guarded_start(config, listener, tasks, move || {
+    let live = guarded_start(config, listener, tasks, move || {
         if abandoned.is_cancelled() {
             Err(CoreError::Cancelled)
-        } else if session.shutdown_signal().is_cancelled() {
+        } else if guarded.shutdown_signal().is_cancelled() {
             Err(session_closed())
         } else {
-            pass_gate(session.safe_mode(), confirmed)
+            pass_gate(guarded.safe_mode(), confirmed)
         }
-    })
+    })?;
+    // Before the Live goes back, so the relay outlives a call dropped meanwhile until the client it then closes is gone.
+    if let (Some(relay), Some(program)) = (relay, live.session.program()) {
+        relay.serve(program, &session, &relay_tasks);
+    }
+    Ok(live)
 }
 
-fn session_closed() -> CoreError {
+pub(super) fn session_closed() -> CoreError {
     CoreError::failed("ffi.session_closed", "the session was closed")
+}
+
+fn relay_failed(error: &std::io::Error) -> CoreError {
+    CoreError::failed(
+        "relay.bind_failed",
+        format!("the client's relay to the server could not listen: {error}"),
+    )
 }
 
 // MySQL's driver serves MariaDB too, and only the server's own name tells them apart.
@@ -845,7 +889,7 @@ impl Live {
     }
 
     pub(crate) fn pid(&self) -> u32 {
-        self.session.pid()
+        self.session.pid().unwrap_or_default()
     }
 
     pub(crate) fn close(&self) {
@@ -1062,7 +1106,7 @@ fn failure(codes: &[&str], message: String, path: Option<&Path>, detail: Termina
     CoreError::Failed { info: Box::new(info) }
 }
 
-fn session_error(error: SessionError) -> CoreError {
+pub(super) fn session_error(error: SessionError) -> CoreError {
     let mut codes = vec![error.code()];
     codes.extend(error.cause_code());
     let limit_bytes = match &error {
@@ -1590,6 +1634,7 @@ mod tests {
             },
             route: CliRoute::Direct,
             secret: None,
+            relay: None,
             abandoned,
         };
         launch_cli(
@@ -1778,6 +1823,7 @@ mod tests {
                 },
                 route: CliRoute::Direct,
                 secret: None,
+                relay: None,
                 abandoned: abandoned.clone(),
             };
             let listener = Box::new(Calls(Box::new(|| {})));
@@ -1836,6 +1882,7 @@ mod tests {
                 },
                 route: CliRoute::Direct,
                 secret: None,
+                relay: None,
                 abandoned: CancellationToken::new(),
             };
             let listener = Box::new(Calls(Box::new(|| {})));

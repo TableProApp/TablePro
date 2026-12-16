@@ -1,5 +1,8 @@
+mod ssh_shell;
+
 use std::ffi::OsString;
 use std::mem::offset_of;
+use std::net::SocketAddr;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::ptr::with_exposed_provenance_mut;
@@ -10,22 +13,25 @@ use std::time::{Duration, Instant};
 
 use futures::future::BoxFuture;
 use tablepro_core::credentials::CredentialInteraction;
-use tablepro_core::{FileEndpoint, SafeModeLevel, ServerInfo, TlsConfig, TlsMode};
+use tablepro_core::{FileEndpoint, NetworkEndpoint, SafeModeLevel, ServerInfo, TlsConfig, TlsMode};
 use tablepro_process::Program;
-use tablepro_session::fakes::{FakeConnector, FakeCredentialSource};
+use tablepro_session::fakes::{FakeConnector, FakeCredentialSource, FakeEstablish, FakeTunnel};
 use tablepro_session::{ConnectError, ConnectRequest, CredentialSource, RefreshedRequest, RequestTarget};
 use tablepro_ssh::{SshAuth, SshConfig, SshDestination};
 use tablepro_storage::CredentialDemand;
-use tablepro_terminal::{CliTarget, FrameCell, FrameRow, Key, SessionCommand, SessionConfig, TermSize};
+use tablepro_terminal::{
+    CliRoute, CliTarget, FrameCell, FrameRow, Key, SessionCommand, SessionConfig, SessionProgram, TermSize,
+};
 use tablepro_test_support::ConnectionScript;
 
 use super::live;
+use super::relay::{RELAYING, Relaying};
 use super::*;
 use crate::cancel_token::CancelToken;
 use crate::host_env::ToolFamilyKind;
 use crate::session::DatabaseSession;
 use crate::terminal_abi::*;
-use crate::test_session::started_with;
+use crate::test_session::{started_through, started_with};
 
 const WAIT: Duration = Duration::from_secs(10);
 
@@ -948,6 +954,7 @@ async fn a_session_offers_its_engine_s_client_with_its_route_and_its_gate() {
             family: ToolFamilyKind::Postgres,
             route: TerminalCliRoute::Direct,
             gate: TerminalCliGate::Run,
+            relayed: false,
         }
     );
     assert_eq!(
@@ -1214,6 +1221,236 @@ async fn a_tunnelled_session_s_client_is_refused_before_the_keyring_is_read() {
     assert_eq!(failure_of(refused).0, "cli.route_unsupported");
     assert!(credentials.refreshes().is_empty());
     assert!(!root.exists());
+}
+
+// Every SSH route relayed, as on Windows, with the relay's process check answering as `admits` says.
+fn relaying(admits: fn(&SessionProgram, SocketAddr, SocketAddr) -> std::io::Result<bool>) -> Relaying {
+    Relaying {
+        relays: |route| matches!(route, CliRoute::SshTunnel),
+        admits,
+    }
+}
+
+fn admitted(_: &SessionProgram, _: SocketAddr, _: SocketAddr) -> std::io::Result<bool> {
+    Ok(true)
+}
+
+fn refused(_: &SessionProgram, _: SocketAddr, _: SocketAddr) -> std::io::Result<bool> {
+    Ok(false)
+}
+
+// The server behind a tunnel: each connection gets `banner` on a line, then stays open until the client goes.
+fn banner_server(banner: &'static str) -> NetworkEndpoint {
+    let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { return };
+            std::thread::spawn(move || {
+                use std::io::{Read, Write};
+                let _ = stream.write_all(format!("{banner}\n").as_bytes());
+                let _ = stream.read(&mut [0_u8; 1]);
+            });
+        }
+    });
+    NetworkEndpoint::new("127.0.0.1", port).unwrap()
+}
+
+// A stand-in psql that dials the port it was given and shows the line it reads, then runs `then`.
+fn relayed_psql(folder: &Path, then: &str) -> std::path::PathBuf {
+    let tool = folder.join("psql");
+    std::fs::write(
+        &tool,
+        format!(
+            "#!/bin/bash\nfor argument in \"$@\"; do case $argument in --port=*) port=${{argument#--port=}};; esac; done\n\
+             printf 'tp-port %s tp-hostaddr %s\\n' \"$port\" \"$PGHOSTADDR\"\n\
+             if exec 3<>\"/dev/tcp/127.0.0.1/$port\" && IFS= read -r -t 5 line <&3 && [ -n \"$line\" ]; then\n\
+             printf 'tp-got %s\\n' \"$line\"\nelse\nprintf 'tp-refused\\n'\nfi\n{then}\n"
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+    tool
+}
+
+// The relay and the session run on the test's runtime, which needs workers of its own while the test blocks on the
+// screen.
+fn tunnelled_database(tunnel: Arc<FakeTunnel>, reconnects: FakeConnector) -> DatabaseSession {
+    let (session, tasks) = started_through(
+        tunnelled("postgres"),
+        ConnectionScript::default(),
+        Arc::new(FakeCredentialSource::new()),
+        Some(tunnel),
+        reconnects,
+    );
+    DatabaseSession::new(session, tasks)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_relayed_client_reaches_the_server_through_the_session_s_tunnel() {
+    let folder = tempfile::tempdir().unwrap();
+    let tool = relayed_psql(folder.path(), "");
+    let root = folder.path().join("credentials");
+    let tunnel = FakeTunnel::to(banner_server("tp-through-the-tunnel"));
+    let session = tunnelled_database(tunnel.clone(), FakeConnector::new([]));
+    let (wake, wakes) = listener();
+
+    let opened = session
+        .open_cli_with(
+            sample_open(tool.to_str().unwrap(), root.to_str().unwrap(), false),
+            wake,
+            None,
+            no_cert_env,
+            relaying(admitted),
+        )
+        .await
+        .unwrap();
+    until_exit(&opened, &wakes);
+    let shown = opened.text(TerminalTextRange::Viewport).await.unwrap();
+
+    assert!(shown.contains("tp-got tp-through-the-tunnel"), "{shown:?}");
+    assert!(shown.contains("tp-hostaddr 127.0.0.1"), "{shown:?}");
+    assert_eq!(tunnel.targets(), [NetworkEndpoint::new("db.example", 5432).unwrap()]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_relay_closes_a_connection_from_a_process_it_does_not_serve_before_any_tunnel() {
+    let folder = tempfile::tempdir().unwrap();
+    let tool = relayed_psql(folder.path(), "");
+    let root = folder.path().join("credentials");
+    let tunnel = FakeTunnel::to(banner_server("tp-through-the-tunnel"));
+    let session = tunnelled_database(tunnel.clone(), FakeConnector::new([]));
+    let (wake, wakes) = listener();
+
+    let opened = session
+        .open_cli_with(
+            sample_open(tool.to_str().unwrap(), root.to_str().unwrap(), false),
+            wake,
+            None,
+            no_cert_env,
+            relaying(refused),
+        )
+        .await
+        .unwrap();
+    until_exit(&opened, &wakes);
+    let shown = opened.text(TerminalTextRange::Viewport).await.unwrap();
+
+    assert!(shown.contains("tp-refused"), "{shown:?}");
+    assert_eq!(tunnel.forwards(), 0);
+}
+
+// The relay keeps its port until the client is gone, then lets it go.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_session_s_shutdown_ends_a_relayed_client_and_frees_its_port() {
+    let folder = tempfile::tempdir().unwrap();
+    let tool = relayed_psql(folder.path(), "sleep 30");
+    let root = folder.path().join("credentials");
+    let session = tunnelled_database(
+        FakeTunnel::to(banner_server("tp-through-the-tunnel")),
+        FakeConnector::new([]),
+    );
+    let (wake, wakes) = listener();
+    let opened = session
+        .open_cli_with(
+            sample_open(tool.to_str().unwrap(), root.to_str().unwrap(), false),
+            wake,
+            None,
+            no_cert_env,
+            relaying(admitted),
+        )
+        .await
+        .unwrap();
+    shown(&opened, &wakes, "tp-got tp-through-the-tunnel").await;
+    let viewport = opened.text(TerminalTextRange::Viewport).await.unwrap();
+    let port: u16 = viewport
+        .split_whitespace()
+        .skip_while(|word| *word != "tp-port")
+        .nth(1)
+        .and_then(|port| port.parse().ok())
+        .unwrap_or_else(|| panic!("a port in {viewport:?}"));
+
+    let started = Instant::now();
+    session.close().await.unwrap();
+    until_exit(&opened, &wakes);
+
+    assert!(started.elapsed() < WAIT, "{:?}", started.elapsed());
+    let deadline = Instant::now() + WAIT;
+    while std::net::TcpListener::bind(("127.0.0.1", port)).is_err() {
+        assert!(
+            Instant::now() < deadline,
+            "the relay kept its port after the client exited"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_reconnect_drops_what_the_relay_carried_and_the_next_dial_reaches_the_new_tunnel() {
+    let folder = tempfile::tempdir().unwrap();
+    let tool = relayed_psql(
+        folder.path(),
+        // A dial before the session is online again closes, so the client tries again as psql does on its next query.
+        "if IFS= read -r -t 30 more <&3; then printf 'tp-kept\\n'; else printf 'tp-dropped\\n'; fi\n\
+         for attempt in $(seq 50); do\n\
+         if exec 4<>\"/dev/tcp/127.0.0.1/$port\" && IFS= read -r -t 5 again <&4 && [ -n \"$again\" ]; then\n\
+         printf 'tp-again %s\\n' \"$again\"; break\nfi\nexec 4<&-\nsleep 0.1\ndone\nsleep 0.2",
+    );
+    let root = folder.path().join("credentials");
+    let reconnected = FakeTunnel::to(banner_server("tp-new-tunnel"));
+    let session = tunnelled_database(
+        FakeTunnel::to(banner_server("tp-old-tunnel")),
+        FakeConnector::new([]).always(FakeEstablish::ConnectThrough {
+            script: ConnectionScript::default(),
+            tunnel: reconnected.clone(),
+        }),
+    );
+    let (wake, wakes) = listener();
+    let opened = session
+        .open_cli_with(
+            sample_open(tool.to_str().unwrap(), root.to_str().unwrap(), false),
+            wake,
+            None,
+            no_cert_env,
+            relaying(admitted),
+        )
+        .await
+        .unwrap();
+    shown(&opened, &wakes, "tp-got tp-old-tunnel").await;
+
+    let started = Instant::now();
+    session.reconnect();
+    until_exit(&opened, &wakes);
+    let shown = opened.text(TerminalTextRange::Viewport).await.unwrap();
+
+    assert!(shown.contains("tp-dropped"), "{shown:?}");
+    assert!(shown.contains("tp-again tp-new-tunnel"), "{shown:?}");
+    assert!(started.elapsed() < WAIT, "{:?}", started.elapsed());
+    assert_eq!(reconnected.forwards(), 1);
+}
+
+#[tokio::test]
+async fn a_tunnelled_session_offers_a_relayed_client_where_the_platform_relays_one() {
+    let relayed = |request: ConnectRequest| {
+        let (session, _) = database(request, SafeModeLevel::Silent);
+        live::cli_offer(session.session(), relaying(admitted)).unwrap()
+    };
+    let mut clickhouse = tunnelled("clickhouse");
+    let RequestTarget::Network { endpoint, .. } = &mut clickhouse.target else {
+        panic!("a network request")
+    };
+    *endpoint = NetworkEndpoint::new("db.example", 8123).unwrap();
+
+    let postgres = relayed(tunnelled("postgres")).unwrap();
+    let direct = relayed(network("postgres")).unwrap();
+
+    assert_eq!((postgres.route, postgres.relayed), (TerminalCliRoute::SshTunnel, true));
+    assert_eq!((direct.route, direct.relayed), (TerminalCliRoute::Direct, false));
+    // A relay forwards ClickHouse's HTTP port, never the native one its client speaks.
+    assert_eq!(relayed(clickhouse.clone()), None);
+    assert_eq!(
+        offer(clickhouse, SafeModeLevel::Silent).map(|offer| (offer.route, offer.relayed)),
+        Some((TerminalCliRoute::SshTunnel, false))
+    );
 }
 
 #[tokio::test]
@@ -1807,6 +2044,7 @@ async fn a_client_trusts_what_the_core_trusts_the_platform_s_store_and_the_ca_fi
             wake,
             None,
             no_cert_env,
+            RELAYING,
         )
         .await
         .unwrap();
@@ -1855,6 +2093,7 @@ async fn a_client_s_copy_of_the_roots_goes_when_the_client_exits() {
             wake,
             None,
             no_cert_env,
+            RELAYING,
         )
         .await
         .unwrap();

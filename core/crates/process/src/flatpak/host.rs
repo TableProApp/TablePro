@@ -64,6 +64,7 @@ pub(super) fn run(
         argv,
         fds: vec![(0, null(false)?), (1, OwnedFd::from(writer)), (2, null(true)?)],
         env,
+        held: None,
         exited: Box::new(move |status| {
             let _ = exit.send(status);
         }),

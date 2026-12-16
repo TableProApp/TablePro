@@ -160,6 +160,7 @@ crates/app/src/services/terminal/flatpak_tool.rs
 crates/app/src/services/terminal/launch.rs
 crates/app/src/services/terminal/mod.rs
 crates/app/src/services/terminal/offer.rs
+crates/app/src/services/terminal/ssh_shell.rs
 crates/app/src/services/tracker_delta.rs
 crates/app/src/services/tracker_edit.rs
 crates/app/src/storage.rs
@@ -750,6 +751,7 @@ crates/app/src/ui/workspace/tab_spec.rs
 crates/app/src/ui/workspace/tab_title.rs
 crates/app/src/ui/workspace/table_naming.rs
 crates/app/src/ui/workspace/terminal.rs
+crates/app/src/ui/workspace/terminal_ssh.rs
 crates/app/src/ui/workspace/tests/assistant.rs
 crates/app/src/ui/workspace/tests/catalog_ops.rs
 crates/app/src/ui/workspace/tests/close_tab.rs

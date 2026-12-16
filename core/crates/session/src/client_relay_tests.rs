@@ -177,6 +177,28 @@ async fn the_relay_is_lost_when_its_session_ends_and_not_when_its_owner_drops_it
     assert!(!tokio::time::timeout(WAIT, lost).await.unwrap());
 }
 
+// The runtime goes before the relay's task ever ran on it.
+#[test]
+fn a_relay_whose_runtime_shut_down_before_it_ran_is_lost() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let endpoint = NetworkEndpoint::new("127.0.0.1", 5432).unwrap();
+    let link = Arc::new(ConnectionLink::new(through(endpoint)));
+    let tasks = Tasks::new(runtime.handle().clone());
+    let relay = ClientRelay::start(link, CancellationToken::new(), RelayPeer::Process, &tasks).unwrap();
+
+    drop(runtime);
+
+    let after = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let lost = after.block_on(async { tokio::time::timeout(WAIT, relay.lost()).await });
+    assert_eq!(lost, Ok(true));
+}
+
 #[tokio::test]
 async fn a_connection_past_those_waiting_for_their_check_is_closed_at_once() {
     let (relay, _link, _ended) = relay(RelayPeer::Process).await;

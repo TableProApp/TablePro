@@ -6,6 +6,11 @@ mod client;
 mod live;
 #[cfg(not(all(feature = "terminal", any(target_os = "macos", target_os = "linux", windows))))]
 mod off;
+#[cfg(all(feature = "terminal", any(target_os = "macos", target_os = "linux", windows)))]
+mod relay;
+#[cfg(all(feature = "terminal", any(target_os = "macos", target_os = "linux", windows)))]
+mod remote;
+mod ssh_shell;
 // Two attributes, since clippy lets a test unwrap only under a bare cfg(test).
 #[cfg(test)]
 #[cfg(all(feature = "terminal", any(target_os = "macos", target_os = "linux")))]
@@ -23,6 +28,7 @@ use secrecy::SecretString;
 
 pub use client::{TerminalCliOffer, TerminalCliOpen};
 pub(crate) use engine::TermView;
+pub use ssh_shell::{TerminalSshShellOffer, TerminalSshShellOpen};
 
 use crate::cancel_token::{CancelToken, token};
 use crate::error::CoreError;
@@ -650,8 +656,15 @@ impl TerminalSession {
         self.live.local_working_directory()
     }
 
+    // 0 for a shell on another machine.
     pub fn pid(&self) -> u32 {
         self.live.pid()
+    }
+
+    // Waits until an SSH shell ended, and tells whether its connection took it: the session was closed, or its SSH
+    // session ended. False when the shell exited by itself, and at once for any other program.
+    pub async fn connection_lost(&self) -> bool {
+        self.live.connection_lost().await
     }
 
     // Input stops, the program gets a hangup and, after a grace, a kill; Exited still arrives.
@@ -738,6 +751,22 @@ fn sample_open(tool_path: &str, credential_root: &str, confirmed: bool) -> Termi
         app_version: request.app_version,
         tool_path: tool_path.into(),
         credential_root: credential_root.into(),
+        confirmed,
+    }
+}
+
+#[cfg(test)]
+#[cfg_attr(
+    all(windows, feature = "terminal"),
+    expect(dead_code, reason = "the tests that use it with the terminal run on Unix")
+)]
+fn sample_ssh_shell(confirmed: bool) -> TerminalSshShellOpen {
+    let request = sample_request(TerminalCommand::LoginShell);
+    TerminalSshShellOpen {
+        size: request.size,
+        scrollback_lines: request.scrollback_lines,
+        theme: request.theme,
+        option_as_alt: request.option_as_alt,
         confirmed,
     }
 }
