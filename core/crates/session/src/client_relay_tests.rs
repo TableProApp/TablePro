@@ -65,6 +65,7 @@ async fn dial(relay: &ClientRelay) -> TcpStream {
 }
 
 // What the server says back; empty once the relay closed the connection instead.
+#[cfg(target_os = "linux")]
 async fn ask(stream: &mut TcpStream, message: &[u8]) -> Vec<u8> {
     let _ = stream.write_all(message).await;
     let mut buffer = [0_u8; 64];

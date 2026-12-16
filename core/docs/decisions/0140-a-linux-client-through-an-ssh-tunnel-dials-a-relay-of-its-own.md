@@ -37,6 +37,9 @@
 
 - A relayed client's connections drop on a reconnect. psql resets on its next command and reaches the new tunnel through the same port.
 - Between a relay's stop and its client's hangup, a few milliseconds on the GTK thread, a dial from the client is accepted and closed. That window is the contract.
+- The port's reservation lives in the relay's task. When the app quits, or the terminal fails to start its threads after the spawn, the port goes before the client has exited; the client gets the hangup in the same moment. That window is the contract.
+- A client that exits before the tab learns its relay was lost shows that it exited, not that the connection was lost.
+- A double or triple click selects a word or a line and a drag after it extends nothing, as on macOS; a single press begins the drag.
 - A connection the client opens before its pid is admitted waits, up to 10 s. A spawn slower than that loses the connection, and the client reports it.
 - In the Flatpak any process of this user on the host, another sandboxed app that shares the network included, can dial the relay while the client runs, and must still log in to the server. A server that admits the bastion with no login is open to them while the client runs. This is narrower than 0136's relays on macOS, which any local account can dial, and it is the contract until the sandbox can tell the client's host process apart.
 - The checks read `/proc`, so they run off the runtime's workers, once per connection.
