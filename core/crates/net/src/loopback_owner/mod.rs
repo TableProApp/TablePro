@@ -7,6 +7,8 @@ use std::os::windows::io::BorrowedHandle;
 mod job;
 #[cfg(any(target_os = "linux", test))]
 mod proc_net_tcp;
+#[cfg(target_os = "linux")]
+mod process_tree;
 #[cfg(any(windows, test))]
 mod tcp_table;
 #[cfg(windows)]
@@ -26,6 +28,32 @@ pub fn loopback_peer_is_this_user(peer: SocketAddr, local: SocketAddr) -> io::Re
         return Ok(false);
     };
     this_users(peer, local)
+}
+
+// This user's, and held by `pid` or a process it started: one program's own connection. Only Linux names the
+// process that holds a loopback socket and the processes it started. Blocks.
+pub fn loopback_peer_is_process(peer: SocketAddr, local: SocketAddr, pid: u32) -> io::Result<bool> {
+    let (SocketAddr::V4(peer), SocketAddr::V4(local)) = (peer, local) else {
+        return Ok(false);
+    };
+    held_by(peer, local, pid)
+}
+
+#[cfg(target_os = "linux")]
+fn held_by(peer: SocketAddrV4, local: SocketAddrV4, pid: u32) -> io::Result<bool> {
+    let table = std::fs::read_to_string("/proc/net/tcp")?;
+    match proc_net_tcp::socket(&table, peer, local) {
+        Some((uid, inode)) if uid == rustix::process::getuid().as_raw() => process_tree::holds_socket(pid, inode),
+        _ => Ok(false),
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn held_by(_peer: SocketAddrV4, _local: SocketAddrV4, _pid: u32) -> io::Result<bool> {
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "only Linux names the processes that hold a loopback connection",
+    ))
 }
 
 // A process this user may not open, as another user's, is not this user's. Blocks.
@@ -191,6 +219,48 @@ mod tests {
         assert!(!loopback_peer_in_job(peer, local, job().as_handle()).unwrap());
     }
 
+    #[cfg(target_os = "linux")]
+    #[expect(clippy::disallowed_methods, reason = "a test child that runs nothing of the user's")]
+    fn sleeper() -> std::process::Child {
+        std::process::Command::new("sleep")
+            .arg("30")
+            .stdin(std::process::Stdio::null())
+            .spawn()
+            .unwrap()
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_connection_is_its_holders_and_no_other_processs() {
+        let listener = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let client = std::net::TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (_server, peer) = listener.accept().unwrap();
+        let local = listener.local_addr().unwrap();
+        let mut other = sleeper();
+
+        let ours = loopback_peer_is_process(peer, local, std::process::id()).unwrap();
+        let others = loopback_peer_is_process(peer, local, other.id()).unwrap();
+        let unknown = loopback_peer_is_process(SocketAddr::from((Ipv4Addr::LOCALHOST, 9)), local, std::process::id());
+
+        let _ = other.kill();
+        let _ = other.wait();
+        drop(client);
+        assert!(ours);
+        assert!(!others);
+        assert!(!unknown.unwrap());
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    #[test]
+    fn only_linux_names_a_connections_process() {
+        let peer = SocketAddr::from((Ipv4Addr::LOCALHOST, 50_000));
+        let local = SocketAddr::from((Ipv4Addr::LOCALHOST, 8080));
+
+        let error = loopback_peer_is_process(peer, local, std::process::id()).unwrap_err();
+
+        assert_eq!(error.kind(), io::ErrorKind::Unsupported);
+    }
+
     #[cfg(any(target_os = "linux", windows))]
     #[test]
     fn a_peer_no_table_lists_is_not_this_users() {
@@ -220,5 +290,6 @@ mod tests {
 
         assert!(!loopback_peer_is_ours(peer, local).unwrap());
         assert!(!loopback_peer_is_this_user(peer, local).unwrap());
+        assert!(!loopback_peer_is_process(peer, local, std::process::id()).unwrap());
     }
 }

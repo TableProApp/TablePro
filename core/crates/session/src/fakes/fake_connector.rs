@@ -174,6 +174,7 @@ impl FakeConnector {
             EstablishedConnection {
                 connection: connection.clone(),
                 ssh_session: tunnel,
+                ssh_transport: None,
             },
             Vec::new(),
             Vec::new(),

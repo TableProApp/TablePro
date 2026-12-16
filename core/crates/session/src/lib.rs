@@ -6,6 +6,7 @@
 //! adopts these on the GTK thread; nothing here needs an entered
 //! runtime to be created.
 
+mod client_relay;
 pub mod completion;
 pub mod connect;
 pub mod diagram;
@@ -20,6 +21,7 @@ pub mod session;
 #[cfg(test)]
 mod test_support;
 
+pub use client_relay::{ClientRelay, ClientRelayError, RelayHold, RelayPeer};
 pub use connect::{
     AttemptOutcome, ConnectAttempts, ConnectError, ConnectIntent, ConnectRequest, ConnectServices, ConnectSource,
     ConnectionMetadata, Connector, CredentialSource, DriverConnector, NoStoredCredentials, PendingSave, PendingSession,

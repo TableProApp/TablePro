@@ -41,6 +41,7 @@
 
 ## Alternatives considered
 
+- **The session crate's relay of [0142](0142-a-linux-client-through-an-ssh-tunnel-dials-a-relay-of-its-own.md).** Written beside this one for Linux: it admits a pid and the processes `/proc` shows it started, which Windows has no table for, and its peer takes no job. A job peer of its own would let both apps share one relay; until then the core keeps two.
 - **Admit `LoopbackListener`'s owner, this process.** The client is another process, so it would never get through.
 - **Admit the client's pid alone.** A client that runs its connection in a child, or a wrapper script, would be refused, and a pid can be reused after an exit.
 - **Admit any process of this user.** Any program of the account could use the tunnel, which 0009's listeners refuse on purpose.

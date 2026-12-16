@@ -31,6 +31,16 @@ pub(super) fn owner(table: &str, peer: SocketAddrV4, local: SocketAddrV4) -> Opt
         .map(|listener| listener.uid)
 }
 
+// The peer's own socket while a process holds it: its owner's uid and its inode.
+pub(super) fn socket(table: &str, peer: SocketAddrV4, local: SocketAddrV4) -> Option<(u32, u64)> {
+    table
+        .lines()
+        .skip(1)
+        .filter_map(Row::parse)
+        .find(|row| row.from == peer && row.to == local && row.inode != 0)
+        .map(|row| (row.uid, row.inode))
+}
+
 impl<'a> Row<'a> {
     // `sl local_address rem_address st tx_queue:rx_queue tr:tm->when retrnsmt uid timeout inode ...`
     fn parse(line: &'a str) -> Option<Self> {
@@ -79,6 +89,20 @@ mod tests {
 
         assert_eq!(owner(&table, loopback(50_000), loopback(8080)), Some(1234));
         assert_eq!(owner(&table, loopback(50_001), loopback(8080)), None);
+    }
+
+    #[test]
+    fn the_peers_socket_is_the_row_a_process_holds() {
+        let local_hex = format!("{:08X}", u32::from_ne_bytes(Ipv4Addr::LOCALHOST.octets()));
+        let table = format!(
+            "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n\
+             \x20  0: {local_hex}:C350 {local_hex}:1F90 06 00000000:00000000 00:00000000 00000000     0        0 0\n\
+             \x20  1: {local_hex}:C350 {local_hex}:1F90 01 00000000:00000000 00:00000000 00000000  1234        0 12\n\
+             \x20  2: {local_hex}:1F90 {local_hex}:C350 01 00000000:00000000 00:00000000 00000000  1000        0 13\n"
+        );
+
+        assert_eq!(socket(&table, loopback(50_000), loopback(8080)), Some((1234, 12)));
+        assert_eq!(socket(&table, loopback(50_001), loopback(8080)), None);
     }
 
     // As kernel 6.8 lists them for uid 2001 before the server accepts: the server's end is root's, with no inode.

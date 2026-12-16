@@ -26,7 +26,7 @@ pub use view::SessionView;
 
 use events::Events;
 use inner::{Inner, Screen};
-use launch::Launch;
+use launch::{Held, Launch};
 
 use crate::vt::{Terminal, VtError};
 
@@ -90,7 +90,11 @@ impl Session {
             Events::new(notify),
             input,
             control,
-            credentials.into_iter().chain(held).collect(),
+            credentials
+                .into_iter()
+                .map(|dir| Box::new(dir) as Held)
+                .chain(held)
+                .collect(),
         ));
         let closed = Arc::clone(&inner.closed);
         let queued = Arc::clone(&inner.queued);
