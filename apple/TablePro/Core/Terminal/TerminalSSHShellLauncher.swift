@@ -77,6 +77,7 @@ struct TerminalSSHShellLauncher {
             }
             defer { watch.cancel() }
             do {
+                guard stillWanted() else { throw TerminalLaunchFailure.cancelled }
                 let timeout = connection.connectTimeoutSeconds
                 try await channel.openTerminal(
                     size: Self.shellSize(size), deadline: ConnectionDeadline(configuredSeconds: timeout)

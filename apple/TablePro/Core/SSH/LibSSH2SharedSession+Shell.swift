@@ -62,11 +62,12 @@ extension LibSSH2SharedSession {
     }
 
     // sshd answers a close only once the shell's process has ended, and a program that ignores the hangup can take
-    // hours. Such a channel goes with the session's own free, and the tunnels on the session keep running.
+    // hours. Such a channel goes with the session's own free, and the tunnels on the session keep running. A close that
+    // could not leave by the limit ends the session, or the shell would run on with no tab.
     func freeShellChannel(_ channel: OpaquePointer, limitSeconds: TimeInterval) {
         defer { channels.leave() }
         guard isRunning else { return }
-        var isHalfSent = false
+        var isUnsent = false
         let outcome = LibSSH2ChannelFree.run(
             channel: channel,
             session: session,
@@ -74,10 +75,10 @@ extension LibSSH2SharedSession {
             transportFD: socketFD,
             deadline: Date().addingTimeInterval(limitSeconds),
             isActive: { [weak self] in self?.isRunning ?? false },
-            onWait: { isHalfSent = $0 }
+            onWait: { isUnsent = $0 }
         )
         guard outcome == .timedOut else { return }
-        if isHalfSent {
+        if isUnsent {
             markDead()
         } else {
             Self.logger.info("A shell's program outlived its channel (\(self.label, privacy: .public))")

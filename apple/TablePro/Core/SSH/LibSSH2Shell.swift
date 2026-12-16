@@ -52,6 +52,7 @@ final class LibSSH2Shell: SSHShellChannel, @unchecked Sendable {
         guard size.cols > 0, size.rows > 0 else { throw SSHShellError.emptySize }
         state.withLock { $0.size = size }
         try await waiting(until: deadline) { [self] in
+            guard !isClosed else { throw CancellationError() }
             let opened = try openChannel(deadline: deadline)
             channel = opened
             // A server gives a terminal one stream; a forced command's errors can still come on the other.
@@ -179,6 +180,8 @@ final class LibSSH2Shell: SSHShellChannel, @unchecked Sendable {
 
     // On `work`, as is the turn's return. `release` gives back one that a caller who stopped waiting left held.
     private func takeReplyTurn(until deadline: ConnectionDeadline) throws {
+        // Past a close `release` may have run already, so nothing would give the turn back.
+        guard !isClosed else { throw CancellationError() }
         while session.replyTurn.wait(timeout: .now() + .milliseconds(100)) == .timedOut {
             guard session.isRunning else { throw SSHShellError.connectionLost }
             guard !isClosed else { throw CancellationError() }

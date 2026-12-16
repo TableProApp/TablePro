@@ -29,12 +29,14 @@ struct TerminalSSHShellLauncherTests {
         _ safe: Safe,
         _ channel: FakeSSHShellChannel,
         size: TerminalSize = TerminalSize(cols: 80, rows: 24, cellWidthPx: 16, cellHeightPx: 32),
+        onChannel: @escaping @MainActor () -> Void = {},
         onOpen: @escaping @MainActor () -> Void = {},
         stillWanted: @escaping @MainActor () -> Bool = { true }
     ) async -> Result<TerminalSSHShellLauncher.Launch, TerminalLaunchFailure> {
         let dependencies = TerminalSSHShellLauncher.Dependencies(
             channel: { _ in
                 safe.channels += 1
+                onChannel()
                 return channel
             },
             authorize: { request in
@@ -166,6 +168,12 @@ struct TerminalSSHShellLauncherTests {
         #expect(isCancelled(await launch(safe, channel, stillWanted: { wanted.value })))
         #expect(channel.calls == ["terminal 80x24"])
         #expect(channel.isClosed)
+
+        let unasked = FakeSSHShellChannel()
+        wanted.value = true
+        #expect(isCancelled(await launch(safe, unasked, onChannel: { wanted.value = false }, stillWanted: { wanted.value })))
+        #expect(unasked.calls.isEmpty)
+        #expect(unasked.isClosed)
     }
 
     @MainActor

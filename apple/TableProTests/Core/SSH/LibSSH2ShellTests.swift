@@ -146,6 +146,29 @@ struct LibSSH2ShellTests {
         #expect(try await held.ended().code == 4)
     }
 
+    @Test("A shell closed before it was asked to start or to open leaves nothing held on the session", .timeLimit(.minutes(1)))
+    func askedAfterItsClose() async throws {
+        let server = try SSHDFixture()
+        defer { server.stop() }
+        let unstarted = try #require(LibSSH2Shell(session: server.session, destination: "tp@sshd"))
+        try await unstarted.openTerminal(size: Self.size, deadline: Self.deadline())
+        unstarted.close()
+        await #expect(throws: CancellationError.self) {
+            try await unstarted.start(deadline: Self.deadline(), isApproved: { true })
+        }
+        let unopened = try #require(LibSSH2Shell(session: server.session, destination: "tp@sshd"))
+        unopened.close()
+        await #expect(throws: CancellationError.self) {
+            try await unopened.openTerminal(size: Self.size, deadline: Self.deadline())
+        }
+
+        let next = try await OpenShell(on: server.session)
+        next.type("exit 5\r")
+        #expect(try await next.ended().code == 5)
+        server.session.close()
+        try await waitUntil { !server.session.isRunning }
+    }
+
     private final class OpenShell: Sendable {
         let channel: LibSSH2Shell
         private let near: Int32
