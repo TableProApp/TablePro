@@ -9,9 +9,15 @@ import SwiftUI
 @MainActor
 internal final class WelcomeSplitViewController: NSSplitViewController {
     internal static let sidebarWidth: CGFloat = 300
+    // The list's narrowest width beside the sidebar. A narrower window hides the sidebar and gives the list all of it.
     internal static let listMinimumWidth: CGFloat = 460
 
     private let viewModel: WelcomeViewModel
+    private var sidebarItem: NSSplitViewItem?
+
+    internal var sidebarRevealWidth: CGFloat {
+        Self.sidebarWidth + splitView.dividerThickness + Self.listMinimumWidth
+    }
 
     internal init(viewModel: WelcomeViewModel) {
         self.viewModel = viewModel
@@ -28,11 +34,16 @@ internal final class WelcomeSplitViewController: NSSplitViewController {
 
         let sidebar = NSHostingController(rootView: WelcomeSidebarPane(viewModel: viewModel))
         sidebar.sizingOptions = []
-        let sidebarItem = NSSplitViewItem.navigationSidebar(sidebar)
+        // Not `navigationSidebar`: this one hides in a narrow window. With `canCollapse` off, no drag or Show Sidebar
+        // hides it in a wide one, and its commands stay in the File and Help menus while it is hidden.
+        let sidebarItem = NSSplitViewItem(sidebarWithViewController: sidebar)
+        sidebarItem.canCollapse = false
+        sidebarItem.collapseBehavior = .preferResizingSiblingsWithFixedSplitView
         sidebarItem.minimumThickness = Self.sidebarWidth
         sidebarItem.maximumThickness = Self.sidebarWidth
         sidebarItem.holdingPriority = .splitPaneHolding
         addSplitViewItem(sidebarItem)
+        self.sidebarItem = sidebarItem
 
         let list = NSHostingController(
             rootView: WelcomeLibraryPane(viewModel: viewModel)
@@ -40,8 +51,22 @@ internal final class WelcomeSplitViewController: NSSplitViewController {
         )
         list.sizingOptions = []
         let listItem = NSSplitViewItem(viewController: list)
-        listItem.minimumThickness = Self.listMinimumWidth
+        // Only so the split never holds the window above its minimum while the sidebar is still showing.
+        listItem.minimumThickness = WelcomeWindowController.minimumContentSize.width - Self.sidebarWidth
+            - splitView.dividerThickness
         addSplitViewItem(listItem)
+    }
+
+    // Tiling and full-screen Split View size the window through accessibility, where `canCollapseFromWindowResize`
+    // never collapses a sidebar (measured), so the width decides here, as `CollapsingSplitViewController` does.
+    override internal func viewDidLayout() {
+        super.viewDidLayout()
+        guard let sidebarItem else { return }
+        let available = view.bounds.width
+        guard available > 0 else { return }
+        let hidesSidebar = available < sidebarRevealWidth
+        guard sidebarItem.isCollapsed != hidesSidebar else { return }
+        sidebarItem.isCollapsed = hidesSidebar
     }
 }
 
