@@ -30,12 +30,12 @@ Measured on 2026-12-16 with psql 14 and 17, mysql 8.4 and 9.7, mariadb 11.4, sql
   | mongosh | `run.js` after `connect.js`, and no `--shell` |
   | clickhouse-client, clickhouse | `--format=PrettyCompact --queries-file` |
   | sqlcmd | `-I -i <path>`, the file in UTF-16 with its mark |
-  | sqlplus | in `connect.sql`: `WHENEVER SQLERROR EXIT` around the login alone, `SET SQLBLANKLINES ON`, the schema, `@"<path>"`, then `.` and `EXIT` |
+  | sqlplus | in `connect.sql`: `WHENEVER SQLERROR EXIT` around the login and the schema alone, `SET SQLBLANKLINES ON`, `@"<path>"`, then `.` and `EXIT` |
 
 - **A path the client would split is refused** with `cli.control_character` naming the credential folder: `;` and, off Windows, `\` for mysql, `,` and `"` for sqlcmd, `"` and `&` for sqlplus.
 - **The tab's database moves the target.** A MongoDB login with no auth database of its own stays checked where the connection checks it.
 - **SQL*Plus's last statement.** The macOS app, the only one with Oracle, gives it the `;` or `/` it lacks. One still open is ended unrun by the `.`, so the client always exits.
-- **The same gate, asked about the file.** Read-Only refuses. A level that confirms asks once, before the keyring, and the question says the client runs the whole file without Safe Mode asking about each statement. The FFI checks the gate again as it opens.
+- **The same gate, asked about the file.** Read-Only refuses. A level that confirms asks once, before the keyring, and the question says the client runs the whole file without Safe Mode asking about each statement. The FFI checks the gate again as it opens. The macOS app, which opens a prompt again when the level changes under its start, stops a file that had started and says so: run again, it could write twice.
 - **The app's menu.** The item stands with each editor's run commands, names the client where the platform's Open in does, and exists only while the terminal module is on and the client takes a file. It runs the whole text, never the selection. The tab keeps the output on screen once the client exits, and Run Again runs the same text again through every check.
 
 ## Consequences

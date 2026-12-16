@@ -588,6 +588,11 @@ mod accessible_text {
 
 #[gtk4::test]
 fn a_tab_that_ran_a_file_offers_to_run_it_again() {
-    assert_eq!(shown().tab.banner_button().as_deref(), Some("_Reopen"));
-    assert_eq!(shown_tab(true).tab.banner_button().as_deref(), Some("_Run Again"));
+    let prompt = shown().tab;
+    assert_eq!(prompt.banner_button().as_deref(), Some("_Reopen"));
+    assert_eq!(prompt.status_button().as_deref(), Some("_Reopen"));
+
+    let file = shown_tab(true).tab;
+    assert_eq!(file.banner_button().as_deref(), Some("_Run Again"));
+    assert_eq!(file.status_button().as_deref(), Some("_Run File"));
 }

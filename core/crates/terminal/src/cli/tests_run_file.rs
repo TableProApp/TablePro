@@ -297,7 +297,7 @@ fn sqlcmd_gets_the_file_as_marked_utf16() {
 }
 
 #[test]
-fn sqlplus_ends_on_a_failed_login_and_after_the_file() {
+fn sqlplus_ends_on_a_failed_login_or_schema_and_after_the_file() {
     let target = target(CliEngine::Oracle, TlsMode::Disable);
     let moved = CliScript {
         schema: Some("HR".into()),
@@ -314,8 +314,8 @@ fn sqlplus_ends_on_a_failed_login_and_after_the_file() {
     );
     assert!(
         login.ends_with(&format!(
-            "\nSET DEFINE ON\nWHENEVER SQLERROR CONTINUE\nSET SQLBLANKLINES ON\nALTER SESSION SET CURRENT_SCHEMA = \
-             \"HR\";\n@\"{}\"\nSET TERMOUT OFF\n.\nEXIT\n",
+            "\nSET DEFINE ON\nSET DEFINE OFF\nALTER SESSION SET CURRENT_SCHEMA = \"HR\";\nSET DEFINE ON\nWHENEVER \
+             SQLERROR CONTINUE\nSET SQLBLANKLINES ON\n@\"{}\"\nSET TERMOUT OFF\n.\nEXIT\n",
             in_folder(SQL_FILE)
         )),
         "{login}"

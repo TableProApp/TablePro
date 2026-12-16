@@ -210,7 +210,7 @@ impl Run<'_> {
         Ok(())
     }
 
-    // A failed login ends it rather than run the file with no connection. A blank line inside a statement stays part
+    // A failed login or schema ends it rather than run the file with no connection or in another schema. A blank line inside a statement stays part
     // of it, as in the editor. SQL*Plus runs no statement left open, so the app ends the last one.
     fn sqlplus(&self, plan: &mut CliPlan) -> Result<(), CliRefusal> {
         // The `@` line reads `&` as a variable.
@@ -218,7 +218,7 @@ impl Run<'_> {
         let Some(login) = plan.files.iter_mut().find(|file| file.name == oracle::SCRIPT) else {
             return Ok(());
         };
-        let mut after = String::from("WHENEVER SQLERROR CONTINUE\nSET SQLBLANKLINES ON\n");
+        let mut after = String::new();
         if let Some(schema) = self.schema {
             // Oracle allows no quote in a name.
             if schema.contains(['"', '\r', '\n', '\0']) {
@@ -226,8 +226,12 @@ impl Run<'_> {
                     field: CliField::Database,
                 });
             }
-            let _ = writeln!(after, "ALTER SESSION SET CURRENT_SCHEMA = \"{schema}\";");
+            let _ = writeln!(
+                after,
+                "SET DEFINE OFF\nALTER SESSION SET CURRENT_SCHEMA = \"{schema}\";\nSET DEFINE ON"
+            );
         }
+        after.push_str("WHENEVER SQLERROR CONTINUE\nSET SQLBLANKLINES ON\n");
         // A last statement left open takes the next line, and the `.` ends it unrun. With none open both do nothing.
         let _ = writeln!(after, "@\"{path}\"\nSET TERMOUT OFF\n.\nEXIT");
         login.contents = together(&[b"WHENEVER SQLERROR EXIT FAILURE\n", &login.contents, after.as_bytes()]);

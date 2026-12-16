@@ -1,5 +1,6 @@
 import Foundation
 import TableProFFI
+import TableProPluginKit
 
 extension MainContentCoordinator {
     // The client that runs the selected query tab's text as a file, read with no I/O as the menu's own offer is. It opens
@@ -10,6 +11,14 @@ extension MainContentCoordinator {
               let entry = TerminalCLIRegistry.entry(for: session), TerminalCLIRegistry.runsFiles(entry.engine)
         else { return nil }
         return terminalClientOffer(database: scope(for: tab)?.database.nilIfEmpty)
+    }
+
+    // Redis's client runs no file, so its menu has no item for one.
+    var clientTakesNoFile: Bool {
+        guard let session = services.databaseManager.session(for: connectionId),
+              let entry = TerminalCLIRegistry.entry(for: session)
+        else { return false }
+        return !TerminalCLIRegistry.runsFiles(entry.engine)
     }
 
     func canRunFileInClient() -> Bool {

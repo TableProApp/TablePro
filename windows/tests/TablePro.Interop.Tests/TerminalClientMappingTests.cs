@@ -80,6 +80,18 @@ public sealed class TerminalClientMappingTests
     }
 
     [Fact]
+    public void AScriptPrintsItsSizeAndNeverItsSql()
+    {
+        var open = new TerminalClientOpen(TerminalProbe.Options(), "/usr/bin/psql", "/tmp", Confirmed: true)
+        {
+            Script = new TerminalScript("SELECT 'secret'", "shop"),
+        };
+
+        Assert.DoesNotContain("secret", open.ToString(), StringComparison.Ordinal);
+        Assert.Equal("TerminalScript { Length = 15, Database = shop }", open.Script.ToString());
+    }
+
+    [Fact]
     public void ARefusalNamesTheClientTheCoreNamed()
     {
         (Native.TerminalCliClient Native, TerminalClientName App)[] clients =

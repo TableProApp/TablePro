@@ -358,7 +358,7 @@ struct TerminalCLILauncherTests {
         calls.environment = ["HOME": home.path]
         _ = await launch(dependencies(calls), session(.postgresql, mode: .verifyIdentity))
 
-        guard case .cli(let target, _, _, _, let rootsFile, _)? = calls.request?.command else {
+        guard case .cli(let target, _, _, _, let rootsFile, _, _)? = calls.request?.command else {
             Issue.record("expected a client request, got \(String(describing: calls.request))")
             return
         }
@@ -438,7 +438,7 @@ struct TerminalCLILauncherTests {
         let tls = TerminalCliTls(mode: .disable, caFile: nil, clientCert: nil, clientKey: nil, serverName: nil)
         let target = TerminalCliTarget(engine: .sqlite, host: "", port: 0, database: database.path, user: "", tls: tls, redisDatabase: nil)
         let request = TerminalLaunch.request(
-            .cli(target: target, route: .direct, secret: nil, toolPath: "/usr/bin/sqlite3", rootsFile: nil, credentialRoot: root.path),
+            .cli(target: target, route: .direct, secret: nil, toolPath: "/usr/bin/sqlite3", rootsFile: nil, credentialRoot: root.path, script: nil),
             size: TerminalSize(cols: 80, rows: 24, cellWidthPx: 16, cellHeightPx: 32),
             appearance: NSApp.effectiveAppearance
         )
@@ -468,6 +468,31 @@ struct TerminalCLILauncherTests {
         #expect(error as? Opened == .reached)
         #expect(calls.opens == 2)
         #expect(calls.log.filter { $0 == "discard" }.count == 1)
+        #expect(late.isClosed())
+    }
+
+    @Test("A file started across a level change is stopped, told of and never run again by itself")
+    func fileStartedAcrossALevelChangeIsNotRunAgain() async throws {
+        let calls = Calls()
+        calls.level = .alert
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("tp-late-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let late = try await startedClient(in: folder)
+        var dependencies = dependencies(calls)
+        dependencies.open = { _, _, _ in
+            calls.opens += 1
+            calls.level = .silent
+            return late
+        }
+        dependencies.discard = { $0.close() }
+        let error = await launch(dependencies, session(.postgresql), script: Self.script)
+
+        guard case .failed(let message) = error as? TerminalLaunchFailure else {
+            Issue.record("expected a failure, got \(String(describing: error))")
+            return
+        }
+        #expect(message == TerminalCLILauncher.stoppedFileMessage(for: TerminalCLIRegistry.psql))
+        #expect(calls.opens == 1)
         #expect(late.isClosed())
     }
 
@@ -532,7 +557,7 @@ struct TerminalCLILauncherTests {
 
         #expect(error is Opened)
         #expect(calls.relayed == true)
-        guard case .cli(let target, let route, _, _, _, _)? = calls.request?.command else {
+        guard case .cli(let target, let route, _, _, _, _, _)? = calls.request?.command else {
             Issue.record("expected a client request, got \(String(describing: calls.request))")
             return
         }

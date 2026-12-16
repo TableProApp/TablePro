@@ -43,6 +43,7 @@ extension MainSplitViewController {
             return offer != nil
         case #selector(runFileInTerminalClient(_:)):
             item.title = TerminalCLIRegistry.runFileTitle(for: terminalCoordinator?.runFileOffer())
+            item.isHidden = terminalCoordinator?.clientTakesNoFile == true
             return terminalCoordinator?.canRunFileInClient() == true
         case #selector(clearTerminal(_:)):
             return terminalCoordinator?.selectedTerminalSession?.isRunning == true

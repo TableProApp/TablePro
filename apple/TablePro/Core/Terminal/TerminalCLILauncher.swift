@@ -178,7 +178,9 @@ struct TerminalCLILauncher {
                 }
                 do {
                     opened = try await open(request, approvedLevel: approvedLevel, on: saved, attempt: attempt, stillWanted: stillWanted)
-                } catch OpenInterruption.safeModeChanged {
+                } catch OpenInterruption.startedAcrossAChange where runsFile {
+                    throw TerminalLaunchFailure.failed(Self.stoppedFileMessage(for: client))
+                } catch is OpenInterruption {
                     approvedLevel = try await reconfirm(
                         approvedLevel, client: client, runsFile: runsFile, on: saved, stillWanted: stillWanted
                     )
@@ -210,8 +212,10 @@ struct TerminalCLILauncher {
     }
 
     // The open's own token went because the approved level changed, so the launch decides again and opens anew.
+    // A file that had started is never run again by itself: it may have written before it was stopped.
     private enum OpenInterruption: Error {
         case safeModeChanged
+        case startedAcrossAChange
     }
 
     @MainActor
@@ -256,7 +260,7 @@ struct TerminalCLILauncher {
         // the launch asks again.
         if seen.levelChanged || dependencies.safeModeLevel(connection.id) != approvedLevel {
             dependencies.discard(session)
-            throw OpenInterruption.safeModeChanged
+            throw OpenInterruption.startedAcrossAChange
         }
         return (session, wake)
     }
@@ -304,6 +308,13 @@ struct TerminalCLILauncher {
         case .denied(let reason, let cause):
             throw TerminalLaunchFailure.denied(reason: reason, readOnly: cause == .readOnly)
         }
+    }
+
+    static func stoppedFileMessage(for client: TerminalCLIRegistry.Client) -> String {
+        String(
+            format: String(localized: "Safe Mode changed as the file started, so %@ was stopped. What it had already run stays."),
+            client.name
+        )
     }
 
     static func runFileNote(for client: TerminalCLIRegistry.Client) -> String {

@@ -23,7 +23,7 @@ const STATE_PAGE: &str = "state";
 
 pub(crate) struct TerminalTabInit {
     pub settings: Rc<AppSettings>,
-    // A Reopen runs the file again, so the banner's button says that.
+    // A Reopen runs the file, so the buttons say that.
     pub runs_file: bool,
 }
 
@@ -184,9 +184,12 @@ impl TerminalTab {
         tab.imp().settings.replace(Rc::downgrade(&init.settings));
         tab.follow_appearance(&init.settings);
         if init.runs_file {
-            tab.imp()
-                .banner
-                .set_button_label(Some(&crate::i18n::gettext("_Run Again")));
+            let imp = tab.imp();
+            imp.banner.set_button_label(Some(&crate::i18n::gettext("_Run Again")));
+            // The page shows when the client never started.
+            if let Some(reopen) = imp.status.child().and_downcast::<gtk::Button>() {
+                reopen.set_label(&crate::i18n::gettext("_Run File"));
+            }
         }
         tab
     }
@@ -920,6 +923,12 @@ impl TerminalTab {
     #[cfg(test)]
     pub(crate) fn banner_button(&self) -> Option<String> {
         self.imp().banner.button_label().map(|label| label.to_string())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn status_button(&self) -> Option<String> {
+        let button = self.imp().status.child().and_downcast::<gtk::Button>()?;
+        button.label().map(|label| label.to_string())
     }
 
     #[cfg(test)]

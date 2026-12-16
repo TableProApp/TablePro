@@ -1,3 +1,4 @@
+using System.Globalization;
 using Native = TablePro.Interop.Native;
 
 namespace TablePro.Interop;
@@ -104,7 +105,13 @@ public sealed record TerminalClientOffer(
 
 // SQL the client runs from a file in its credential folder, then exits (core ADR 0145). Database is the tab's own, null
 // for the connection's.
-public sealed record TerminalScript(string Sql, string? Database);
+public sealed record TerminalScript(string Sql, string? Database)
+{
+    // A log that prints the record, or one that holds it, keeps the SQL out.
+    public override string ToString() => string.Create(
+        CultureInfo.InvariantCulture,
+        $"{nameof(TerminalScript)} {{ Length = {Sql.Length}, Database = {Database} }}");
+}
 
 // The client's path, or the folders searched when none was found.
 public abstract record TerminalToolLookup
