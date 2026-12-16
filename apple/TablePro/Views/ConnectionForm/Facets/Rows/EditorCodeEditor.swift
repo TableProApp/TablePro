@@ -21,6 +21,7 @@ struct EditorCodeEditor: View {
     private let language: EditorCodeLanguage
     private let row: EditorRow
     @ObservedObject private var store: ConnectionEditorStore
+    @ObservedObject private var themeEngine = ThemeEngine.shared
     private let minHeight: CGFloat
     private let titleOverride: String?
 
@@ -84,7 +85,7 @@ struct EditorCodeEditor: View {
         let size = NSFont.systemFontSize
         return language == .plain
             ? .systemFont(ofSize: size)
-            : .monospacedSystemFont(ofSize: size, weight: .regular)
+            : themeEngine.editorFonts.font(ofSize: size)
     }
 
     // Hard line breaks only: a wrapped long line scrolls inside the editor rather than growing it.

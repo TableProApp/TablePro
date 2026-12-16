@@ -29,6 +29,7 @@ internal struct FavoriteEditDialog: View {
     @State private var isSaving = false
     @State private var loadedFolders: [SQLFavoriteFolder]?
     @State private var originalFolder: SQLFavoriteFolder?
+    @ObservedObject private var themeEngine = ThemeEngine.shared
 
     enum FocusField { case name, keyword }
     @FocusState private var focusedField: FocusField?
@@ -205,7 +206,7 @@ internal struct FavoriteEditDialog: View {
             if !showsStatementReadOnly {
                 TextValueEditor(
                     text: $query,
-                    font: .monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular),
+                    font: themeEngine.editorFonts.font(ofSize: NSFont.systemFontSize),
                     textContainerInset: .zero,
                     style: .code
                 )

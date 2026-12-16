@@ -13,21 +13,28 @@ import Testing
 struct AIChatCodeThemeTests {
     private static let json = "{\n  \"database\" : \"app\",\n  \"query\" : \"select * from users\"\n}"
 
-    @Test("The tool-use input and tool-result wells keep the font they drew before", arguments: [ColorScheme.light, .dark])
+    // The wells take the editor font's family, so under the default System Mono they draw what they drew before.
+    @Test("The tool wells draw their former font under System Mono", arguments: [ColorScheme.light, .dark])
     func toolWellFontsMatchTheirFormerText(colorScheme: ColorScheme) throws {
         let former = try ThemeTestFixture.bitmap(
             of: Text(Self.json).font(.caption).fontDesign(.monospaced),
             colorScheme: colorScheme
         )
-        let input = try ThemeTestFixture.bitmap(
+        let summary = try ThemeTestFixture.bitmap(
             of: Text(Self.json).font(AIChatToolUseBlockView.inputFont),
             colorScheme: colorScheme
         )
+        let systemMono = EditorFontCache(from: .default)
+        let input = try ThemeTestFixture.bitmap(
+            of: Text(Self.json).font(CodeWell.font(AIChatToolUseBlockView.inputTextStyle, in: systemMono)),
+            colorScheme: colorScheme
+        )
         let result = try ThemeTestFixture.bitmap(
-            of: Text(Self.json).font(AIChatToolResultBlockView.contentFont),
+            of: Text(Self.json).font(CodeWell.font(AIChatToolResultBlockView.contentTextStyle, in: systemMono)),
             colorScheme: colorScheme
         )
 
+        #expect(ThemeTestFixture.sameBytes(former, summary))
         #expect(ThemeTestFixture.sameBytes(former, input))
         #expect(ThemeTestFixture.sameBytes(former, result))
     }

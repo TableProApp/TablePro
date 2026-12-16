@@ -10,14 +10,25 @@ internal struct EditorFontCache: Equatable {
     internal let font: NSFont
     internal let lineNumberFont: NSFont
     internal let scaleFactor: CGFloat
+    private let familyId: String
 
     internal init(from typography: TypographySettings) {
         let scale = Self.accessibilityScale()
         scaleFactor = scale
+        familyId = typography.editorFontFamily
 
         let size = round(CGFloat(typography.clampedEditorFontSize) * scale)
         font = EditorFontResolver.resolve(familyId: typography.editorFontFamily, size: size)
         lineNumberFont = NSFont.monospacedSystemFont(ofSize: max(round(size - 2), 9), weight: .regular)
+    }
+
+    // Code that keeps a size of its own (a zoomed viewer, a form field) still draws the editor's family.
+    internal func font(ofSize size: CGFloat) -> NSFont {
+        EditorFontResolver.resolve(familyId: familyId, size: size)
+    }
+
+    internal func font(for style: NSFont.TextStyle) -> NSFont {
+        EditorFontResolver.resolve(familyId: familyId, size: NSFont.preferredFont(forTextStyle: style).pointSize)
     }
 
     internal static func accessibilityScale() -> CGFloat {
