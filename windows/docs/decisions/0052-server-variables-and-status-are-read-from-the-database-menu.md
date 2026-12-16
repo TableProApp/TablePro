@@ -5,7 +5,7 @@
 
 ## Context
 
-PostgreSQL, MySQL and MariaDB, and SQL Server each expose server variables and status counters. Windows needs one place to read them without leaving the workspace. The core owns the statements and the row mapping ([core 0140](../../../core/docs/decisions/0140-server-variables-and-status-are-read-through-the-ffi.md)), and the app words, filters and lays them out.
+PostgreSQL, MySQL and MariaDB, and SQL Server each expose server variables and status counters. Windows needs one place to read them without leaving the workspace. The core owns the statements and the row mapping ([core 0141](../../../core/docs/decisions/0141-server-variables-and-status-are-read-through-the-ffi.md)), and the app words, filters and lays them out.
 
 ## Decision
 

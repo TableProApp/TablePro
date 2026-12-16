@@ -192,7 +192,7 @@ internal struct LinkedFolderCommitSheet: View {
                     beforeLabel: String(localized: "Last Commit"),
                     afterLabel: String(localized: "Working Copy"),
                     layout: .unified,
-                    textFont: .system(.body, design: .monospaced)
+                    textStyle: .body
                 )
                 .padding(12)
             }

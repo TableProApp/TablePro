@@ -9,6 +9,7 @@ import SwiftUI
 /// A read-only text view that holds thousands of lines of server output without laying them out as SwiftUI text.
 struct ServerOutputTextView: NSViewRepresentable {
     let text: String
+    @ObservedObject private var themeEngine = ThemeEngine.shared
 
     func makeNSView(context: Context) -> NSScrollView {
         let scrollView = NSTextView.scrollableTextView()
@@ -16,7 +17,7 @@ struct ServerOutputTextView: NSViewRepresentable {
         textView.isEditable = false
         textView.isSelectable = true
         textView.isRichText = false
-        textView.font = NSFont.monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
+        textView.font = font
         textView.textColor = .labelColor
         textView.backgroundColor = .textBackgroundColor
         textView.textContainerInset = NSSize(width: 8, height: 8)
@@ -31,8 +32,18 @@ struct ServerOutputTextView: NSViewRepresentable {
     }
 
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
-        guard let textView = scrollView.documentView as? NSTextView, textView.string != text else { return }
-        textView.string = text
+        guard let textView = scrollView.documentView as? NSTextView else { return }
+        let font = font
+        if textView.font != font {
+            textView.font = font
+        }
+        if textView.string != text {
+            textView.string = text
+        }
+    }
+
+    private var font: NSFont {
+        themeEngine.editorFonts.font(ofSize: NSFont.systemFontSize)
     }
 
     func makeCoordinator() -> Coordinator {

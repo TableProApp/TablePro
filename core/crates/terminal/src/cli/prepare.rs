@@ -38,6 +38,8 @@ pub enum CliSource<'a> {
         ssh_tunnel: bool,
         credentials: &'a Credentials,
         database: Option<&'a str>,
+        // The session's `default_database`: what its driver opened when `database` names none.
+        default_database: Option<&'a str>,
         tls: &'a TlsConfig,
         options: &'a NetworkOptions,
     },
@@ -74,6 +76,7 @@ pub fn target_from_request(driver_id: &str, source: CliSource<'_>) -> Option<(Cl
                 ssh_tunnel,
                 credentials,
                 database,
+                default_database,
                 tls,
                 options,
             },
@@ -82,23 +85,38 @@ pub fn target_from_request(driver_id: &str, source: CliSource<'_>) -> Option<(Cl
                 Credentials::Password { username, .. } => username.clone(),
                 Credentials::Integrated => String::new(),
             };
+            let named = database.filter(|name| !name.trim().is_empty());
             let (database, redis_database) = match engine {
                 // A number the driver refuses must not open database 0 in its place.
                 CliEngine::Redis => (
                     String::new(),
                     Some(database_number(database).ok()?).filter(|number| *number != 0),
                 ),
-                _ => (database.unwrap_or_default().to_owned(), None),
+                // MongoDB's driver opens a database of the login's when none is named, where mongosh would open test. It
+                // trims a name the connection gives, reads a blank one as none, and keeps one it picked as listed.
+                CliEngine::MongoDb => {
+                    let opened = named.map(str::trim).or(default_database);
+                    (opened.unwrap_or_default().to_owned(), None)
+                }
+                _ => {
+                    let opened = named.or(default_database).or(database);
+                    (opened.unwrap_or_default().to_owned(), None)
+                }
             };
             let tls = CliTls {
                 channel_binding: options.channel_binding,
                 certificate_login: engine == CliEngine::ClickHouse && tls.client_identity.is_some(),
                 ..CliTls::from(tls)
             };
-            let mongo = match engine {
+            let mut mongo = match engine {
                 CliEngine::MongoDb => mongo_options(options)?,
                 _ => CliMongo::default(),
             };
+            // The driver logged in with no database named, so in admin, and opened its default once in.
+            let defaulted = named.is_none() && default_database.is_some();
+            if engine == CliEngine::MongoDb && defaulted && !mongo.seed_list && mongo.auth_database.is_none() {
+                mongo.auth_database = Some("admin".to_owned());
+            }
             let target = CliTarget {
                 engine,
                 host: endpoint.host().to_owned(),

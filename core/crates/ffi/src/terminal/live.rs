@@ -239,7 +239,7 @@ pub(crate) fn cli_offer(session: &DbSession) -> Result<Option<TerminalCliOffer>,
     let Some(engine) = client_engine(session) else {
         return Ok(None);
     };
-    let Some((mut target, _)) = client_target(&session.current_request()) else {
+    let Some((mut target, _)) = client_target(session, &session.current_request()) else {
         return Ok(None);
     };
     target.engine = engine;
@@ -276,7 +276,7 @@ pub(crate) async fn open_cli(
     route_of(session_route(&session), false).map_err(|refused| refusal(&refused))?;
     // The target as the offer reads it: one no client takes is refused before the keyring and the roots, and the plan
     // still checks the one the refresh gives.
-    let (mut offered, _) = client_target(&session.current_request()).ok_or_else(no_client)?;
+    let (mut offered, _) = client_target(&session, &session.current_request()).ok_or_else(no_client)?;
     offered.engine = engine;
     if let Some(refused) = refused_by_every_client(&offered) {
         return Err(refusal(&refused));
@@ -285,7 +285,7 @@ pub(crate) async fn open_cli(
         session.client_request().await.map_err(CoreError::from)
     })
     .await?;
-    let (mut target, route) = client_target(&request).ok_or_else(no_client)?;
+    let (mut target, route) = client_target(&session, &request).ok_or_else(no_client)?;
     target.engine = engine;
     let secret = request_secret(&request);
     drop(request);
@@ -475,7 +475,9 @@ fn session_route(session: &DbSession) -> CliRoute {
     }
 }
 
-fn client_target(request: &ConnectRequest) -> Option<(CliTarget, CliRoute)> {
+// The database the session's connection opened stands in for one the request leaves out.
+fn client_target(session: &DbSession, request: &ConnectRequest) -> Option<(CliTarget, CliRoute)> {
+    let default_database = session.default_database();
     let source = match &request.target {
         RequestTarget::Network {
             endpoint,
@@ -489,6 +491,7 @@ fn client_target(request: &ConnectRequest) -> Option<(CliTarget, CliRoute)> {
             ssh_tunnel: ssh.is_some(),
             credentials,
             database: database.as_deref(),
+            default_database: default_database.as_deref(),
             tls,
             options,
         },
@@ -1098,7 +1101,8 @@ fn refusal(refusal: &CliRefusal) -> CoreError {
         | CliRefusal::HostListUnsupported { client }
         | CliRefusal::ClientIdentityUnsupported { client }
         | CliRefusal::CaFileUnsupported { client }
-        | CliRefusal::HostsNotRelayed { client } => {
+        | CliRefusal::HostsNotRelayed { client }
+        | CliRefusal::HostUnsupported { client } => {
             detail.client = Some((*client).into());
         }
         CliRefusal::TrustRootsMissing { mode } => detail.tls_mode = Some(TlsModeTag::from(*mode)),
@@ -1681,6 +1685,32 @@ mod tests {
             closed.err().map(|error| error.code().to_owned()).as_deref(),
             Some("ffi.session_closed")
         );
+    }
+
+    #[tokio::test]
+    async fn a_session_naming_no_database_targets_the_one_its_connection_opened() {
+        let mut request = tablepro_session::fakes::FakeConnector::network_request("db.example", 27017).unwrap();
+        request.metadata.driver_id = "mongodb".into();
+        let script = tablepro_test_support::ConnectionScript {
+            default_database: Some("sales".into()),
+            ..tablepro_test_support::ConnectionScript::default()
+        };
+        let credentials = Arc::new(tablepro_session::fakes::FakeCredentialSource::new());
+        let session = crate::test_session::started_with(request, script, credentials).0;
+        let mut named = session.current_request();
+        let RequestTarget::Network { database, .. } = &mut named.target else {
+            panic!("a network request");
+        };
+        *database = Some("shop".into());
+
+        let (unnamed, _) = client_target(&session, &session.current_request()).unwrap();
+        let (named, _) = client_target(&session, &named).unwrap();
+
+        assert_eq!(unnamed.database, "sales");
+        assert_eq!(named.database, "shop");
+        session.begin_shutdown().await.unwrap();
+        let (closed, _) = client_target(&session, &session.current_request()).unwrap();
+        assert_eq!(closed.database, "");
     }
 
     #[cfg(unix)]

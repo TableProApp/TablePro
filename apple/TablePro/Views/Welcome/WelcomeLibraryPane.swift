@@ -40,15 +40,17 @@ internal struct WelcomeLibraryPane: View {
             )))
         case .firstRun:
             VStack(spacing: 0) {
-                StatePane(.empty(PaneState.Empty(
-                    title: String(localized: "Connect to a Database"),
-                    message: String(localized: "Add a server or open a database file. You can also try the sample database."),
-                    systemImage: "cylinder.split.1x2",
-                    primary: firstRunAction(WelcomeFirstRunAction.primary),
-                    secondary: WelcomeFirstRunAction.secondary(hasImportableApp: viewModel.hasImportableApp).map(firstRunAction)
-                )))
-                WelcomeGetStarted(access: AccountServices.shared.access) { viewModel.openSampleDatabase() }
-                    .padding([.horizontal, .bottom], 24)
+                firstRunState
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxHeight: .infinity)
+                // A short window drops Get Started, whose shortcuts each have a home in the menus or Settings. The
+                // state's own actions stay the same views, so keyboard focus survives the resize.
+                ViewThatFits(in: .vertical) {
+                    WelcomeGetStarted(access: AccountServices.shared.access) { viewModel.openSampleDatabase() }
+                        .padding([.horizontal, .bottom], 24)
+                    Color.clear.frame(width: 0, height: 0)
+                }
+                .layoutPriority(1)
             }
         case .emptyProject(let project):
             StatePane(.empty(PaneState.Empty(
@@ -74,6 +76,16 @@ internal struct WelcomeLibraryPane: View {
                 primary: PaneAction(String(localized: "Clear Filters")) { viewModel.clearTagFilters() }
             )))
         }
+    }
+
+    private var firstRunState: some View {
+        StatePane(.empty(PaneState.Empty(
+            title: String(localized: "Connect to a Database"),
+            message: String(localized: "Add a server or open a database file. You can also try the sample database."),
+            systemImage: "cylinder.split.1x2",
+            primary: firstRunAction(WelcomeFirstRunAction.primary),
+            secondary: WelcomeFirstRunAction.secondary(hasImportableApp: viewModel.hasImportableApp).map(firstRunAction)
+        )))
     }
 
     private func firstRunAction(_ action: WelcomeFirstRunAction) -> PaneAction {

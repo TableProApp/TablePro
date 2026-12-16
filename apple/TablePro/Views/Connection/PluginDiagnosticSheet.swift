@@ -50,7 +50,7 @@ struct PluginDiagnosticSheet: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(String(localized: "Diagnostic Info"))
                         .font(.headline)
-                    CodeWell(diagnosticText, font: .system(.callout, design: .monospaced))
+                    CodeWell(diagnosticText, textStyle: .callout)
                         .accessibilityIdentifier("plugin-diagnostic-info")
                 }
             }

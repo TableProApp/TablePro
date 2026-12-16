@@ -1,8 +1,8 @@
 # Features
 
-What the Linux app does, checked against main `8758a2b56` on 2026-11-14. [0.1.0-beta.3](https://github.com/TableProApp/TablePro/releases/tag/linux-v0.1.0-beta.3) is published on GitHub Releases, the beta PPA, the beta COPR project and the beta Flatpak repository ([README](../README.md#betas)). beta.2 was tagged but never published: [release run 42382067978](https://github.com/TableProApp/TablePro/actions/runs/42382067978) failed before publishing, and [#4093](https://github.com/TableProApp/TablePro/pull/4093) fixed the failure for beta.3.
+What the Linux app does, checked against main `8758a2b56` on 2026-11-14. [0.1.0](https://github.com/TableProApp/TablePro/releases/tag/linux-v0.1.0) is published on GitHub Releases, the PPA, the COPR project and the Flatpak repository ([README](../README.md#install)).
 
-The work left and its order are in the repository's [ROADMAP.md](../../ROADMAP.md), and what 0.1.0 needs in the [release criteria](releasing.md#release-criteria).
+The work left and its order are in the repository's [ROADMAP.md](../../ROADMAP.md).
 
 The app runs on GNOME 50 ([ADR 0015](decisions/0015-gnome-50-platform-floor.md)) and connects to nine engines, each a crate linked in at compile time ([ADR 0001](decisions/0001-no-plugin-system.md)): [PostgreSQL](drivers/postgresql.md), [MySQL and MariaDB](drivers/mysql.md), [SQL Server](drivers/sql-server.md), [ClickHouse](drivers/clickhouse.md), [Cassandra and ScyllaDB](drivers/cassandra.md), [SQLite](drivers/sqlite.md), [DuckDB](drivers/duckdb.md), [Redis](drivers/redis.md) and [MongoDB](drivers/mongodb.md).
 

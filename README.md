@@ -65,10 +65,10 @@ TablePro is the missing fourth: native on every platform, multi-database, and op
 |---|---|---|
 | macOS 13+ | Stable | `brew install --cask tablepro` or [GitHub Releases](https://github.com/TableProApp/TablePro/releases) |
 | iPhone / iPad, iOS / iPadOS 18+ | Stable | [iPhone and iPad guide](https://docs.tablepro.app/ios) |
-| Linux, amd64 / arm64 | Public beta | [Ubuntu beta PPA, Fedora beta COPR or beta Flatpak repository](https://docs.tablepro.app/linux/install) |
+| Linux, amd64 / arm64 | Stable | [Ubuntu PPA, Fedora COPR or Flatpak repository](https://docs.tablepro.app/linux/install) |
 | Windows | In development | [Source and build guide](windows/AGENTS.md#commands) |
 
-Linux native packages need GNOME 50 libraries: Ubuntu 26.04 / 26.10 uses `ppa:tablepro/tablepro-beta`, and Fedora 44 / 45 uses `@tablepro/tablepro-beta`. Other distributions use the beta Flatpak repository. Follow the [Linux install guide](https://docs.tablepro.app/linux/install) for setup and updates. Packages are also on [GitHub Releases](https://github.com/TableProApp/TablePro/releases).
+Linux native packages need GNOME 50 libraries: Ubuntu 26.04 / 26.10 uses `ppa:tablepro/tablepro`, and Fedora 44 / 45 uses `@tablepro/tablepro`. Other distributions use the Flatpak repository. Follow the [Linux install guide](https://docs.tablepro.app/linux/install) for setup and updates. Packages are also on [GitHub Releases](https://github.com/TableProApp/TablePro/releases).
 
 ## Supported databases
 
