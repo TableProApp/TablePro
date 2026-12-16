@@ -11613,6 +11613,10 @@ New fingerprint: {2}</value>
   <data name="TerminalSshShellReadOnly" xml:space="preserve">
     <value>The connection is read-only, and a shell on its SSH server can change data.</value>
   </data>
+  <data name="TerminalSshShellTitle" xml:space="preserve">
+    <value>{0}: {1}</value>
+    <comment>An SSH shell's tab: the server it runs on, then the title the shell set.</comment>
+  </data>
   <data name="TerminalSshShellConfirmTitle" xml:space="preserve">
     <value>Open a shell on {0}?</value>
   </data>

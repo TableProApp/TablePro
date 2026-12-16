@@ -41,7 +41,9 @@ pub(crate) use connection_groups::{
 };
 pub(crate) use fake_clocks::FakeClocks;
 pub(crate) use fake_reachability::{Attached, FakeProbe, attach_remote};
-pub(crate) use fake_session::{FakeSession, session_through};
+pub(crate) use fake_session::FakeSession;
+#[cfg(feature = "terminal")]
+pub(crate) use fake_session::session_through;
 pub(crate) use focus_thief::FocusThief;
 pub(crate) use icon_buttons::{
     ButtonFace, button_face, has_accessible_label, tooltips_with_keys, unlabelled_icon_buttons,

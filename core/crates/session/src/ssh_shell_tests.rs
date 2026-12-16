@@ -142,6 +142,27 @@ async fn a_lost_ssh_session_ends_the_shell_even_when_the_shell_exits_first() {
     assert!(lost.await, "ssh's exit hid the lost session");
 }
 
+// Only ssh's own 255, or no status at all, waits to see whether the session went with it.
+#[tokio::test(start_paused = true)]
+async fn a_reported_exit_stands_even_when_the_ssh_session_ends_right_after() {
+    for (code, signal, lost) in [
+        (Some(0), None, false),
+        (Some(7), None, false),
+        (None, Some(15), false),
+        (Some(255), None, true),
+    ] {
+        let (session, tunnel) = tunnelled();
+        let shell = opened(&session).await;
+        let ended = shell.end.clone().lost();
+        tunnel.shells()[0].1.end(code, signal);
+
+        drop(shell.hold);
+        tunnel.close();
+
+        assert_eq!(ended.await, lost, "{code:?} {signal:?}");
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_shell_that_exits_by_itself_is_not_lost_and_lets_the_tunnel_go() {
     let (session, tunnel) = tunnelled();

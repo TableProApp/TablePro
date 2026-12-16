@@ -157,9 +157,17 @@ impl WorkspaceModel {
     }
 
     // A new program starts with no title of its own, whatever the last one in the tab set.
-    pub(super) fn name_terminal(&self, id: Uuid, name: String) {
+    fn name_terminal(&self, id: Uuid, name: String) {
         if let Some(WorkspaceTab::Terminal(slot)) = self.workspace_tabs.borrow_mut().get_mut(&id) {
             slot.title = name;
+        }
+        self.retitle_tab(id);
+    }
+
+    pub(super) fn name_ssh_terminal(&self, id: Uuid, server: String) {
+        if let Some(WorkspaceTab::Terminal(slot)) = self.workspace_tabs.borrow_mut().get_mut(&id) {
+            slot.title.clear();
+            slot.server = Some(server);
         }
         self.retitle_tab(id);
     }

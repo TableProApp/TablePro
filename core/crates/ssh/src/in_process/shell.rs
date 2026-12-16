@@ -22,7 +22,10 @@ use crate::shell::{ShellPermit, SshShellError, TERM};
 const OUTPUT_QUEUE: usize = 64;
 // The terminal keeps its own queue of input and cuts a paste into chunks, so one here is enough to hand over.
 const INPUT_QUEUE: usize = 1;
-const CLOSE_GRACE: Duration = Duration::from_secs(2);
+// What the shell may print before the server answers a request: far more than a banner, far less than a flood, which
+// russh would take in whole while the server withholds its answer.
+const EARLY_BYTES: usize = 256 * 1024;
+const EARLY_PACKETS: usize = 1024;
 
 // What a terminal of this machine has and a server's pseudo-terminal may not: erasing a whole UTF-8 character, and the
 // byte the terminal's Backspace sends. The server's defaults stand for the rest.
@@ -81,12 +84,27 @@ async fn run(opening: Opening) {
         mut opened,
     } = opening;
     let ended = opener.closed().clone();
-    // russh keeps a channel confirmed after its opener stopped waiting, so this one is seen through even when the call
-    // is gone, and closed below.
+    let open = opener.open_session();
+    tokio::pin!(open);
     let channel = tokio::select! {
         biased;
         () = ended.cancelled() => return,
-        channel = opener.open_session() => channel,
+        channel = &mut open => channel,
+        // The permit, and whatever it holds, goes with the call. russh still hands over a channel the server confirms
+        // late, so that one is seen through and closed.
+        () = opened.closed() => {
+            drop(permit);
+            let late = tokio::select! {
+                biased;
+                () = ended.cancelled() => return,
+                late = open => late,
+            };
+            if let Ok(channel) = late {
+                let (output, input) = channel.split();
+                close(output, &input, &ended).await;
+            }
+            return;
+        }
     };
     let (mut output, input) = match channel {
         Ok(channel) => channel.split(),
@@ -107,20 +125,36 @@ async fn run(opening: Opening) {
     let early = match started {
         Some(Ok(early)) => early,
         refused => {
-            close(&input).await;
             if let Some(Err(error)) = refused {
                 let _ = opened.send(Err(error));
             }
+            drop(session);
+            close(output, &input, &ended).await;
             return;
         }
     };
     let (shell, bridge) = bridge(size, early);
     if opened.send(Ok(shell)).is_err() {
-        close(&input).await;
+        drop(session);
+        close(output, &input, &ended).await;
         return;
     }
-    bridge.run(output, input).await;
-    drop(session);
+    bridge.run(output, input, session, &ended).await;
+}
+
+#[derive(Default)]
+struct Early {
+    chunks: Vec<Bytes>,
+    bytes: usize,
+}
+
+impl Early {
+    // False once the shell printed more than a server's answer can be waited for with.
+    fn keep(&mut self, data: Bytes) -> bool {
+        self.bytes = self.bytes.saturating_add(data.len());
+        self.chunks.push(data);
+        self.bytes <= EARLY_BYTES && self.chunks.len() <= EARLY_PACKETS
+    }
 }
 
 // The terminal, then the caller's permit, then the shell. Returns what the shell wrote before the server's yes.
@@ -130,7 +164,7 @@ async fn start(
     size: PtySize,
     permit: ShellPermit,
 ) -> Result<Vec<Bytes>, SshShellError> {
-    let mut early = Vec::new();
+    let mut early = Early::default();
     let sent = input
         .request_pty(
             true,
@@ -151,25 +185,40 @@ async fn start(
     if input.request_shell(true).await.is_err() || !accepted(output, &mut early).await {
         return Err(SshShellError::ShellRefused);
     }
-    Ok(early)
+    Ok(early.chunks)
 }
 
-// The server answers requests in order, and one that closes the channel instead has refused it.
-async fn accepted(output: &mut Output, early: &mut Vec<Bytes>) -> bool {
+// The server answers requests in order, and one that closes the channel instead has refused it, as has one that floods
+// the channel instead of answering.
+async fn accepted(output: &mut Output, early: &mut Early) -> bool {
     while let Some(message) = output.wait().await {
         match message {
             ChannelMsg::Success => return true,
             ChannelMsg::Failure | ChannelMsg::Close => return false,
-            ChannelMsg::Data { data } | ChannelMsg::ExtendedData { data, .. } => early.push(data),
+            ChannelMsg::Data { data } | ChannelMsg::ExtendedData { data, .. } => {
+                if !early.keep(data) {
+                    tracing::info!("an SSH server printed too much before it answered a shell's request");
+                    return false;
+                }
+            }
             _ => {}
         }
     }
     false
 }
 
-async fn close(input: &Input) {
-    if tokio::time::timeout(CLOSE_GRACE, input.close()).await.is_err() {
-        tracing::debug!("the SSH session did not take a shell's close in time");
+// The read half goes first: one nobody drains holds up russh's session loop, and the close with it. Waited for until
+// the session itself ends, since a close given up on leaves the shell running on the server.
+async fn close(output: Output, input: &Input, ended: &CancellationToken) {
+    drop(output);
+    tokio::select! {
+        biased;
+        () = ended.cancelled() => {}
+        closed = input.close() => {
+            if let Err(error) = closed {
+                tracing::debug!(%error, "the SSH session took no close for a shell");
+            }
+        }
     }
 }
 
@@ -213,8 +262,9 @@ struct Bridge {
 
 impl Bridge {
     // Until the server closes the channel, the SSH session ends or the device closes. Reading, writing and resizing run
-    // side by side: a shell that does not read its input must still be read and resized.
-    async fn run(self, mut output: Output, input: Input) {
+    // side by side: a shell that does not read its input must still be read and resized. The shell holds `session` up
+    // while it runs, and has ended for the terminal only once its channel is closed.
+    async fn run(self, mut output: Output, input: Input, session: Arc<InProcessSession>, ended: &CancellationToken) {
         let Self {
             early,
             output: unread,
@@ -230,8 +280,9 @@ impl Bridge {
             () = write(&input, &mut typed) => false,
             () = resize(&input, &mut sizes) => false,
         };
+        drop(session);
         if !closed_by_server {
-            close(&input).await;
+            close(output, &input, ended).await;
         }
     }
 }
@@ -255,11 +306,11 @@ async fn read(output: &mut Output, unread: mpsc::Sender<Bytes>, early: Vec<Bytes
             }
             // The reader ends here, while the exit status may still come.
             ChannelMsg::Eof => unread = None,
-            ChannelMsg::ExitStatus { exit_status } => ending.end(PtyExit {
+            ChannelMsg::ExitStatus { exit_status } => ending.status(PtyExit {
                 code: Some(exit_status.cast_signed()),
                 signal: None,
             }),
-            ChannelMsg::ExitSignal { signal_name, .. } => ending.end(PtyExit {
+            ChannelMsg::ExitSignal { signal_name, .. } => ending.status(PtyExit {
                 code: None,
                 signal: signal_number(&signal_name),
             }),
@@ -317,30 +368,52 @@ fn signal_number(signal: &Sig) -> Option<i32> {
     }
 }
 
+// The server can report an exit and keep the channel, and its output, open: the shell has ended for the terminal only
+// once the channel is gone, with the status the server reported first, if any.
 #[derive(Default)]
 struct Ending {
-    exit: Mutex<Option<PtyExit>>,
+    state: Mutex<EndState>,
     changed: Condvar,
 }
 
+#[derive(Default)]
+struct EndState {
+    status: Option<PtyExit>,
+    over: bool,
+}
+
+impl EndState {
+    fn exit(&self) -> Option<PtyExit> {
+        self.over.then(|| {
+            self.status.unwrap_or(PtyExit {
+                code: None,
+                signal: None,
+            })
+        })
+    }
+}
+
 impl Ending {
-    // The first one stands.
-    fn end(&self, exit: PtyExit) {
-        lock(&self.exit).get_or_insert(exit);
+    fn status(&self, exit: PtyExit) {
+        lock(&self.state).status.get_or_insert(exit);
+    }
+
+    fn finish(&self) {
+        lock(&self.state).over = true;
         self.changed.notify_all();
     }
 
     fn get(&self) -> Option<PtyExit> {
-        *lock(&self.exit)
+        lock(&self.state).exit()
     }
 
     fn wait(&self, timeout: Duration) -> Option<PtyExit> {
-        let exit = lock(&self.exit);
-        *self
-            .changed
-            .wait_timeout_while(exit, timeout, |exit| exit.is_none())
+        let state = lock(&self.state);
+        self.changed
+            .wait_timeout_while(state, timeout, |state| !state.over)
             .unwrap_or_else(PoisonError::into_inner)
             .0
+            .exit()
     }
 }
 
@@ -349,10 +422,7 @@ struct EndOnDrop(Arc<Ending>);
 
 impl Drop for EndOnDrop {
     fn drop(&mut self) {
-        self.0.end(PtyExit {
-            code: None,
-            signal: None,
-        });
+        self.0.finish();
     }
 }
 

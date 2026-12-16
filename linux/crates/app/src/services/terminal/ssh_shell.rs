@@ -44,11 +44,12 @@ pub(crate) async fn open_ssh_shell(
     tab_closed: Arc<AtomicBool>,
 ) -> Result<OpenedShell, SessionShellError> {
     let allowed = {
-        let session = Arc::clone(&session);
+        let session = Arc::downgrade(&session);
         move || {
             !tab_closed.load(Ordering::Acquire)
-                && !session.is_shut_down()
-                && passes(gate_of(session.safe_mode()), confirmed)
+                && session
+                    .upgrade()
+                    .is_some_and(|session| !session.is_shut_down() && passes(gate_of(session.safe_mode()), confirmed))
         }
     };
     let SshShell { channel, hold, end } = session.open_ssh_shell(size.pty(), allowed.clone()).await?;

@@ -41,6 +41,10 @@ enum Refuses {
     Shell,
     // The shell request gets no answer at all.
     Silently,
+    // The channel open gets no answer until the test gives it.
+    Unanswered,
+    // The pty-req gets output, and no answer.
+    Chattily,
 }
 
 // The terminal type, columns, rows, pixel width and height, and modes a pty-req asked for.
@@ -49,12 +53,14 @@ type PtyRequest = (String, [u32; 4], Vec<(Pty, u32)>);
 #[derive(Default)]
 struct Seen {
     refuses: Refuses,
+    unanswered: Mutex<Vec<ChannelOpenHandle>>,
     terminals: Mutex<Vec<PtyRequest>>,
     shells: AtomicUsize,
     closed: AtomicUsize,
 }
 
-// Answers a line at a time: `exit N`, `kill`, `flood`, `drop` and `half` do what they say, anything else comes back.
+// Answers a line at a time: `exit N`, `kill`, `flood`, `drop` and `half` do what they say, `linger N` reports exit N and
+// keeps the channel open, anything else comes back.
 #[derive(Clone)]
 struct Server {
     seen: Arc<Seen>,
@@ -79,6 +85,12 @@ impl Handler for Server {
     ) -> Result<(), Self::Error> {
         match self.seen.refuses {
             Refuses::Session => reply.reject(ChannelOpenFailure::AdministrativelyProhibited).await,
+            Refuses::Unanswered => self
+                .seen
+                .unanswered
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push(reply),
             _ => reply.accept().await,
         }
         Ok(())
@@ -110,8 +122,21 @@ impl Handler for Server {
         modes: &[(Pty, u32)],
         session: &mut Session,
     ) -> Result<(), Self::Error> {
-        if self.seen.refuses == Refuses::Terminal {
-            return session.channel_failure(channel);
+        match self.seen.refuses {
+            Refuses::Terminal => return session.channel_failure(channel),
+            Refuses::Chattily => {
+                let handle = session.handle();
+                tokio::spawn(async move {
+                    let chunk = vec![b'x'; 32 * 1024];
+                    for _ in 0..FLOOD / chunk.len() {
+                        if handle.data(channel, chunk.clone()).await.is_err() {
+                            return;
+                        }
+                    }
+                });
+                return Ok(());
+            }
+            _ => {}
         }
         self.seen
             .terminals
@@ -185,14 +210,19 @@ impl Handler for Server {
                 });
                 Ok(())
             }
-            text => match text.strip_prefix("exit ").and_then(|status| status.parse().ok()) {
-                Some(status) => {
-                    session.exit_status_request(channel, status)?;
-                    session.eof(channel)?;
-                    session.close(channel)
+            text => {
+                if let Some(status) = text.strip_prefix("linger ").and_then(|status| status.parse().ok()) {
+                    return session.exit_status_request(channel, status);
                 }
-                None => session.data(channel, format!("got {text}\r\n")),
-            },
+                match text.strip_prefix("exit ").and_then(|status| status.parse().ok()) {
+                    Some(status) => {
+                        session.exit_status_request(channel, status)?;
+                        session.eof(channel)?;
+                        session.close(channel)
+                    }
+                    None => session.data(channel, format!("got {text}\r\n")),
+                }
+            }
         }
     }
 }
@@ -264,6 +294,19 @@ impl Host {
         self.session
             .open_shell(SIZE, &LivenessPolicy::DESKTOP, Box::new(|| true))
             .await
+    }
+
+    async fn answer_late(&self) {
+        let unanswered: Vec<_> = self
+            .seen
+            .unanswered
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .drain(..)
+            .collect();
+        for reply in unanswered {
+            reply.accept().await;
+        }
     }
 
     async fn closes(&self, channels: usize) -> bool {
@@ -377,6 +420,111 @@ async fn each_refusal_names_what_was_refused_and_leaves_no_channel_open() -> Tes
             assert!(host.closes(1).await, "{refuses:?} left its channel open");
         }
     }
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_that_prints_instead_of_answering_is_refused_before_memory_runs_out() -> TestResult {
+    let host = Host::start(Refuses::Chattily).await?;
+
+    let refused = host.shell().await;
+
+    assert_eq!(
+        refused.err().map(|error| error.code()),
+        Some("ssh_shell.terminal_refused")
+    );
+    assert!(host.closes(1).await, "a flooded channel stayed open");
+    assert!(!host.session.is_closed());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_given_up_before_the_channel_opens_lets_its_permit_go_and_closes_the_late_channel() -> TestResult {
+    let host = Host::start(Refuses::Unanswered).await?;
+    let hurried = LivenessPolicy {
+        ssh_channel_open_timeout: Duration::from_millis(300),
+        ..LivenessPolicy::DESKTOP
+    };
+    let held = Arc::new(());
+    let permit = {
+        let held = Arc::clone(&held);
+        move || Arc::strong_count(&held) > 0
+    };
+
+    let late = host.session.open_shell(SIZE, &hurried, Box::new(permit)).await;
+
+    assert!(
+        matches!(&late, Err(SshShellError::Transport(TransportError::Timeout { .. }))),
+        "{late:?}"
+    );
+    let deadline = Instant::now() + WAIT;
+    while Arc::strong_count(&held) > 1 && Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(Arc::strong_count(&held), 1, "an unanswered open kept the permit");
+    host.answer_late().await;
+    assert!(host.closes(1).await, "a channel confirmed after the call stayed open");
+    assert_eq!(host.seen.shells.load(Ordering::SeqCst), 0);
+    Ok(())
+}
+
+// A server may report an exit and keep the channel: the shell has ended only once the channel is gone.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reported_exit_ends_the_shell_only_with_its_channel() -> TestResult {
+    let host = Host::start(Refuses::Nothing).await?;
+    let PtyChannel {
+        mut reader,
+        mut writer,
+        device,
+    } = host.shell().await?;
+    let waiting = Arc::clone(&device);
+
+    let (after, early, _reader, _writer) = on_thread(move || {
+        let _ = writer.write_all(b"linger 4\r");
+        let _ = writer.write_all(b"after\r");
+        let after = read_until(&mut reader, "got after");
+        (after, waiting.wait_exit(Duration::from_millis(200)), reader, writer)
+    })
+    .await?;
+
+    assert!(after.contains("got after"), "{after}");
+    assert_eq!(early, None, "a reported exit ended a shell whose channel is open");
+    assert_eq!(device.exit(), None);
+    device.close();
+    let waiting = Arc::clone(&device);
+    let exit = on_thread(move || waiting.wait_exit(WAIT)).await?;
+    assert_eq!(
+        exit,
+        Some(PtyExit {
+            code: Some(4),
+            signal: None
+        })
+    );
+    assert!(host.closes(1).await);
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn closing_a_shell_nobody_reads_still_closes_its_channel() -> TestResult {
+    let host = Host::start(Refuses::Nothing).await?;
+    let PtyChannel {
+        mut reader,
+        mut writer,
+        device,
+    } = host.shell().await?;
+    let _unread = on_thread(move || {
+        let _ = writer.write_all(b"flood\r");
+        read_until(&mut reader, "xxxx");
+        (reader, writer)
+    })
+    .await?;
+
+    device.close();
+
+    let waiting = Arc::clone(&device);
+    assert!(on_thread(move || waiting.wait_exit(WAIT)).await?.is_some());
+    assert!(host.closes(1).await, "a close behind unread output was lost");
+    assert!(!host.session.is_closed());
     Ok(())
 }
 

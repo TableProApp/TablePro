@@ -82,7 +82,7 @@ fn an_ssh_shell_opens_from_the_menu_and_ends_with_its_tunnel() {
 
     WidgetExt::activate_action(&test.window, "win.open-ssh-shell", None).expect("win.open-ssh-shell");
     wait_until(WAIT, || tunnel.shells().len() == 1).expect("a shell on the SSH server");
-    let tab = first_descendant_of_type::<TerminalTab>(test.window.upcast_ref()).expect("the shell's tab");
+    let tab = first_descendant_of_type::<TerminalTab>(&test.window).expect("the shell's tab");
     wait_until(WAIT, || tab.is_running()).expect("the shell in its tab");
     let shell = Arc::clone(&tunnel.shells()[0].1);
     assert!(

@@ -85,7 +85,12 @@ internal sealed partial class TerminalTabView : UserControl, ITabContent, IDispo
 
     public event EventHandler? StateChanged;
 
-    public string Title => _programTitle.Length > 0 ? _programTitle : _client.Length > 0 ? _client : Strings.Get("TerminalTitle");
+    public string Title => TerminalTitles.Of(
+        _programTitle,
+        _client,
+        _sshShell?.Host,
+        Strings.Get("TerminalTitle"),
+        Strings.Get("TerminalSshShellTitle"));
 
     public TabKind Kind => TabKind.Terminal;
 

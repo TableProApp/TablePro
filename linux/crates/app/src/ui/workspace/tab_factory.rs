@@ -425,6 +425,7 @@ impl TabFactory {
             tab,
             open,
             title: String::new(),
+            server: None,
             closed: std::sync::Arc::default(),
         }))
     }

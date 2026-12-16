@@ -139,8 +139,7 @@ impl WorkspaceModel {
                 return;
             }
         };
-        // Until the shell sets a title, the tab names the server.
-        self.name_terminal(id, host);
+        self.name_ssh_terminal(id, host);
         let shown = slot.tab.clone();
         slot.tab.start(config, None, move |started| match started {
             Ok(()) => shown.end_with_ssh_session(launch, end),

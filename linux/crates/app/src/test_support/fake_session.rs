@@ -1,8 +1,11 @@
 use std::sync::Arc;
 
 use tablepro_core::LivenessPolicy;
+#[cfg(feature = "terminal")]
 use tablepro_session::connect::SshTunnel;
-use tablepro_session::fakes::{FakeConnector, FakeCredentialSource, FakeEstablish, FakeShellTunnel};
+#[cfg(feature = "terminal")]
+use tablepro_session::fakes::FakeShellTunnel;
+use tablepro_session::fakes::{FakeConnector, FakeCredentialSource, FakeEstablish};
 use tablepro_session::operation::DefaultDeadlines;
 use tablepro_session::runtime::Tasks;
 use tablepro_session::{ConnectRequest, Session, SessionDeps};
@@ -60,6 +63,7 @@ impl FakeSession {
 }
 
 // A session on the test's own runtime, through a tunnel whose SSH host opens shells, or direct.
+#[cfg(feature = "terminal")]
 pub(crate) fn session_through(tunnel: Option<Arc<FakeShellTunnel>>, read_only: bool) -> Arc<Session> {
     let script = ConnectionScript {
         read_only,

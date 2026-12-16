@@ -5,7 +5,7 @@ use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use tablepro_core::LivenessPolicy;
-use tablepro_process::{PtyChannel, PtyDevice, PtySize};
+use tablepro_process::{PtyChannel, PtyDevice, PtyExit, PtySize};
 use tablepro_ssh::SshShellError;
 use tokio::sync::watch;
 use tokio_util::sync::{CancellationToken, DropGuard};
@@ -13,8 +13,9 @@ use tokio_util::sync::{CancellationToken, DropGuard};
 use crate::connect::SshTunnel;
 use crate::session::Session;
 
-// ssh reports a lost session as an exit of its own a moment before the session says it closed.
+// ssh reports a lost session as its own exit, 255, a moment before the session says it closed; russh reports none.
 const LOSS_WAIT: Duration = Duration::from_secs(1);
+const SSH_LOST: i32 = 255;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum SessionShellError {
@@ -99,11 +100,11 @@ impl Session {
             Some(budget) => LivenessPolicy::DESKTOP.within_connect_budget(budget),
             None => LivenessPolicy::DESKTOP,
         };
-        let asked = Arc::clone(self);
+        let asked = Arc::downgrade(self);
         let opening = Arc::clone(&tunnel).open_shell(
             size,
             liveness,
-            Box::new(move || asked.may_open_shell().is_ok() && permit()),
+            Box::new(move || asked.upgrade().is_some_and(|session| session.may_open_shell().is_ok()) && permit()),
         );
         let shutdown = self.shutdown_signal();
         let opened = tokio::select! {
@@ -146,7 +147,8 @@ impl Session {
     }
 }
 
-// Holds the SSH session up for the shell, past a reconnect that replaced the connection, and ends the shell with it.
+// Holds the SSH session up for the shell, past a reconnect that replaced the connection, and ends the shell with it. A
+// shell that reported how it ended has ended by itself, whatever the session does next.
 async fn keep(
     tunnel: Arc<dyn SshTunnel>,
     device: Weak<dyn PtyDevice>,
@@ -158,8 +160,11 @@ async fn keep(
     let lost = tokio::select! {
         biased;
         () = shutdown.cancelled() => true,
+        () = finished.cancelled() => match device.upgrade().and_then(|device| device.exit()) {
+            Some(exit) if reported(exit) => false,
+            _ => tokio::time::timeout(LOSS_WAIT, &mut closed).await.is_ok(),
+        },
         () = &mut closed => true,
-        () = finished.cancelled() => tokio::time::timeout(LOSS_WAIT, &mut closed).await.is_ok(),
     };
     if lost && let Some(device) = device.upgrade() {
         tracing::info!("the SSH session behind a shell ended, so the shell does");
@@ -169,6 +174,10 @@ async fn keep(
         true => End::Lost,
         false => End::Finished,
     });
+}
+
+fn reported(exit: PtyExit) -> bool {
+    exit.signal.is_some() || exit.code.is_some_and(|code| code != SSH_LOST)
 }
 
 #[cfg(test)]

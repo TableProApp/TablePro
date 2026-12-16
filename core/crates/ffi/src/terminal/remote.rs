@@ -46,8 +46,12 @@ pub(crate) async fn open_ssh_shell(
         app_version: String::new(),
     })?;
     let permit = {
-        let (session, abandoned) = (Arc::clone(&session), abandoned.clone());
-        move || may_open(&session, &abandoned, confirmed).is_ok()
+        let (session, abandoned) = (Arc::downgrade(&session), abandoned.clone());
+        move || {
+            session
+                .upgrade()
+                .is_some_and(|session| may_open(&session, &abandoned, confirmed).is_ok())
+        }
     };
     let opened = tokio::select! {
         biased;
