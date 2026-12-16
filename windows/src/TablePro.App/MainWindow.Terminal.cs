@@ -28,6 +28,13 @@ public sealed partial class MainWindow
                 ? Strings.Format("MenuOpenClientIn", TerminalLaunch.ClientName(offer), database)
                 : Strings.Format("MenuOpenClient", TerminalLaunch.ClientName(offer));
         }
+
+        var sshShell = enabled ? workspace?.SshShellOffer : null;
+        MenuOpenSshShell.Visibility = sshShell is null ? Visibility.Collapsed : Visibility.Visible;
+        if (sshShell is not null)
+        {
+            MenuOpenSshShell.Text = Strings.Format("MenuOpenSshShell", sshShell.Destination);
+        }
     }
 
     // In a terminal Edit's items do what the terminal's own keys do, and say so.

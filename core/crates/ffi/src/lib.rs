@@ -276,8 +276,8 @@ pub use terminal::{
     TerminalCommand, TerminalEnvVar, TerminalEvent, TerminalFailureInfo, TerminalKeyAction, TerminalKeyEvent,
     TerminalListener, TerminalMouseAction, TerminalMouseButton, TerminalMouseEvent, TerminalOptionAsAlt,
     TerminalRequest, TerminalScroll, TerminalSearchMatch, TerminalSearchState, TerminalSession, TerminalSize,
-    TerminalSurface, TerminalTextRange, TerminalTheme, TerminalWin32Key, open_terminal, terminal_cli_flavour,
-    terminal_cli_gate, terminal_cli_route, terminal_sweep_credentials,
+    TerminalSshShellOffer, TerminalSshShellOpen, TerminalSurface, TerminalTextRange, TerminalTheme, TerminalWin32Key,
+    open_terminal, terminal_cli_flavour, terminal_cli_gate, terminal_cli_route, terminal_sweep_credentials,
 };
 pub use ui_model::{
     ChangeSummaryInfo, DurationDisplayInfo, PaneReadArg, PaneStateInfo, PaneUnavailableTag, RunEndTag,

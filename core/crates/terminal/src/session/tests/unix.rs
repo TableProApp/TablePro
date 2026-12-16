@@ -214,7 +214,7 @@ fn close_returns_at_once_and_exited_follows_even_when_the_hangup_is_ignored() {
 #[test]
 fn dropping_the_last_handle_closes_the_session() {
     let probe = Probe::start(sh("echo tp-up; while :; do sleep 1; done"));
-    let pid = probe.session.pid();
+    let pid = probe.session.pid().unwrap();
     let view = probe.view;
     let clone = probe.session.clone();
 
@@ -239,7 +239,7 @@ fn dropping_the_last_handle_closes_the_session() {
 fn the_program_closes_its_session_and_keeps_none_open() {
     let mut probe = Probe::start(sh("echo tp-up; while :; do sleep 1; done"));
     assert!(probe.shows("tp-up"), "{}", probe.screen());
-    let program = probe.session.program();
+    let program = probe.session.program().unwrap();
 
     program.close();
 
@@ -248,7 +248,7 @@ fn the_program_closes_its_session_and_keeps_none_open() {
     assert!(program.control().exit().is_some());
 
     let kept = Probe::start(sh("echo tp-up; while :; do sleep 1; done"));
-    let program = kept.session.program();
+    let program = kept.session.program().unwrap();
     drop(kept);
     assert!(
         program.control().wait_exit(WAIT).is_some(),

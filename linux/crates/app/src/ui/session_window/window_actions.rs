@@ -173,6 +173,7 @@ pub(super) const NEW_TERMINAL: &str = "new-terminal";
 pub(super) const OPEN_CLI: &str = "open-cli";
 // The connection tree's Open in item, for the session its row names.
 pub(super) const OPEN_CLI_IN: &str = "open-cli-in";
+pub(super) const OPEN_SSH_SHELL: &str = "open-ssh-shell";
 
 // The terminal's actions exist only while its module is on, so its menu items and Ctrl+` go with it.
 pub(super) fn show_terminal(window: &adw::ApplicationWindow, input: &InputSender<SessionWindowInput>, on: bool) {
@@ -180,15 +181,17 @@ pub(super) fn show_terminal(window: &adw::ApplicationWindow, input: &InputSender
         window.remove_action(NEW_TERMINAL);
         window.remove_action(OPEN_CLI);
         window.remove_action(OPEN_CLI_IN);
+        window.remove_action(OPEN_SSH_SHELL);
         return;
     }
     if window.lookup_action(NEW_TERMINAL).is_some() {
         return;
     }
     // The session in front when the key or menu item was used, not whichever is in front once the input is read.
-    let entries: [(&str, SessionInput); 2] = [
+    let entries: [(&str, SessionInput); 3] = [
         (NEW_TERMINAL, SessionWindowInput::NewTerminal),
         (OPEN_CLI, SessionWindowInput::OpenCli),
+        (OPEN_SSH_SHELL, SessionWindowInput::OpenSshShell),
     ];
     window.add_action_entries(entries.map(|(name, message)| {
         let input = input.clone();
@@ -215,13 +218,17 @@ pub(super) fn show_terminal(window: &adw::ApplicationWindow, input: &InputSender
 }
 
 // Open in Client is off where the session in front has no client to offer or Safe Mode refuses one, as Export
-// Database is where it has no dump.
+// Database is where it has no dump. Open SSH Shell is off the same way, and its menu item hides while it is: most
+// connections go through no tunnel.
 #[cfg(feature = "terminal")]
 pub(super) fn sync_terminal(window: &adw::ApplicationWindow, front: Option<&tablepro_session::Session>) {
-    let Some(action) = window.lookup_action(OPEN_CLI).and_downcast::<gio::SimpleAction>() else {
-        return;
-    };
-    action.set_enabled(front.and_then(crate::services::terminal::openable_client).is_some());
+    let client = front.and_then(crate::services::terminal::openable_client).is_some();
+    let ssh_shell = front.is_some_and(|session| crate::services::terminal::ssh_shell_offer(session).is_ok());
+    for (name, enabled) in [(OPEN_CLI, client), (OPEN_SSH_SHELL, ssh_shell)] {
+        if let Some(action) = window.lookup_action(name).and_downcast::<gio::SimpleAction>() {
+            action.set_enabled(enabled);
+        }
+    }
 }
 
 /// Stateful, so the main menu shows the levels as radio items with the
@@ -346,10 +353,12 @@ mod tests {
         show_terminal(&window, &input, false);
         assert!(window.lookup_action(NEW_TERMINAL).is_none());
         assert!(window.lookup_action(OPEN_CLI).is_none());
+        assert!(window.lookup_action(OPEN_SSH_SHELL).is_none());
 
         show_terminal(&window, &input, true);
         assert!(window.lookup_action(NEW_TERMINAL).is_some());
         assert!(window.lookup_action(OPEN_CLI).is_some());
+        assert!(window.lookup_action(OPEN_SSH_SHELL).is_some());
         // A plain window has no session in front, so neither names one to open in.
         WidgetExt::activate_action(&*window, "win.new-terminal", None).expect("win.new-terminal");
         assert!(receiver.try_recv().is_err());
@@ -370,6 +379,7 @@ mod tests {
         assert!(window.lookup_action(NEW_TERMINAL).is_none());
         assert!(window.lookup_action(OPEN_CLI).is_none());
         assert!(window.lookup_action(OPEN_CLI_IN).is_none());
+        assert!(window.lookup_action(OPEN_SSH_SHELL).is_none());
     }
 
     #[gtk4::test]

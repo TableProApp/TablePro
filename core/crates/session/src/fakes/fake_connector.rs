@@ -14,7 +14,7 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::FakeTunnel;
+use super::{FakeShellTunnel, FakeTunnel};
 use crate::connect::{
     ConnectError, ConnectRequest, ConnectionMetadata, Connector, PendingSession, RequestTarget, SshTunnel,
 };
@@ -28,6 +28,11 @@ pub enum FakeEstablish {
     ConnectThrough {
         script: ConnectionScript,
         tunnel: Arc<FakeTunnel>,
+    },
+    // As Connect, through a tunnel whose SSH host opens shells.
+    ConnectWithShells {
+        script: ConnectionScript,
+        tunnel: Arc<FakeShellTunnel>,
     },
     Fail(ConnectError),
     // Concurrent tests must finish their setup before a failure can change the visible state.
@@ -224,6 +229,9 @@ impl Connector for FakeConnector {
             match reply {
                 Some(FakeEstablish::Connect(script)) => Ok(connector.adopt(request, script)),
                 Some(FakeEstablish::ConnectThrough { script, tunnel }) => {
+                    Ok(connector.adopt_through(request, script, Some(tunnel)))
+                }
+                Some(FakeEstablish::ConnectWithShells { script, tunnel }) => {
                     Ok(connector.adopt_through(request, script, Some(tunnel)))
                 }
                 Some(FakeEstablish::Fail(error)) => Err(error),

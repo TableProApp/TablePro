@@ -2,7 +2,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use tablepro_process::pty::PtyControl;
+use tablepro_process::pty::PtyDevice;
 
 use super::SessionError;
 use super::events::{Events, SessionEvent};
@@ -82,7 +82,7 @@ pub(super) struct Inner {
     // Counts what the user sent, so the view can tell their typing from a program's output.
     pub(super) inputs: AtomicU64,
     pub(super) closed: Arc<AtomicBool>,
-    pub(super) control: Arc<PtyControl>,
+    pub(super) device: Arc<dyn PtyDevice>,
     // The client's credential folder and the folders held with it, removed when it exits.
     credentials: Mutex<Vec<Held>>,
 }
@@ -93,7 +93,7 @@ impl Inner {
         size: TermSize,
         events: Events,
         input: Sender<Vec<u8>>,
-        control: Arc<PtyControl>,
+        device: Arc<dyn PtyDevice>,
         credentials: Vec<Held>,
     ) -> Self {
         Self {
@@ -105,7 +105,7 @@ impl Inner {
             queued: Arc::new(AtomicUsize::new(0)),
             inputs: AtomicU64::new(0),
             closed: Arc::new(AtomicBool::new(false)),
-            control,
+            device,
             credentials: Mutex::new(credentials),
         }
     }
@@ -116,7 +116,7 @@ impl Inner {
     // sequence: windows of milliseconds, kept as core ADR 0133 says.
     pub(super) fn clear_host(&self) {
         if !self.closed.load(Ordering::Acquire) {
-            self.control.clear();
+            self.device.clear();
         }
     }
 
@@ -255,7 +255,7 @@ impl Inner {
             return;
         }
         self.stop_input();
-        self.control.close();
+        self.device.close();
     }
 
     pub(super) fn is_closed(&self) -> bool {

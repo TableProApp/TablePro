@@ -11,7 +11,7 @@ use gtk4::{gio, glib};
 use libadwaita as adw;
 use tablepro_linux_platform::AppSettings;
 use tablepro_linux_platform::settings::keys;
-use tablepro_session::ClientRelay;
+use tablepro_session::{ClientRelay, SshShellEnd};
 use tablepro_terminal::{SearchDirection, SearchState, Session, SessionConfig, SessionError, SessionEvent};
 
 use super::paste::{self, Source};
@@ -678,8 +678,10 @@ impl TerminalTab {
             .name("tablepro-term-spawn".to_owned())
             .spawn(move || {
                 let spawned = Session::spawn(config, notify);
-                if let (Ok(session), Some(relay)) = (&spawned, &relay) {
-                    relay.admit(session.pid());
+                if let (Ok(session), Some(relay)) = (&spawned, &relay)
+                    && let Some(pid) = session.pid()
+                {
+                    relay.admit(pid);
                 }
                 let _ = sender.send((spawned, relay));
             });
@@ -760,6 +762,25 @@ impl TerminalTab {
                 return;
             }
             tracing::info!("the client's relay stopped, so the client ends");
+            tab.end_session();
+            tab.show_state(TerminalState::ConnectionLost);
+        });
+    }
+
+    // The SSH session can be known as lost a moment after the shell's own exit, whose banner this then replaces.
+    // `launch` is the open's, so a tab reopened meanwhile keeps its new shell.
+    pub(crate) fn end_with_ssh_session(&self, launch: u64, end: SshShellEnd) {
+        let tab = self.downgrade();
+        glib::spawn_future_local(async move {
+            if !end.lost().await {
+                return;
+            }
+            let Some(tab) = tab.upgrade() else {
+                return;
+            };
+            if tab.imp().launch.get() != launch || tab.imp().shut.get() {
+                return;
+            }
             tab.end_session();
             tab.show_state(TerminalState::ConnectionLost);
         });

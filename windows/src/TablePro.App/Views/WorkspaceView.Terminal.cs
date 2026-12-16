@@ -43,6 +43,27 @@ public sealed partial class WorkspaceView
             ? _session?.Database
             : null;
 
+    // The SSH server a shell would open on, for the menu's name; null with the terminal off or no SSH tunnel.
+    internal TerminalSshShellOffer? SshShellOffer
+    {
+        get
+        {
+            if (!_workbench.Settings.TerminalEnabled || _session is not { } session)
+            {
+                return null;
+            }
+
+            try
+            {
+                return session.TerminalSshShell;
+            }
+            catch (TableProException)
+            {
+                return null;
+            }
+        }
+    }
+
     public void NewTerminalTab()
     {
         if (CanOpenTerminal)
@@ -67,11 +88,26 @@ public sealed partial class WorkspaceView
         }
     }
 
+    // As a client: every check runs before a tab opens, and the question takes time in which the connection can go.
+    public async Task OpenSshShellAsync()
+    {
+        if (!CanOpenTerminal || _share is not { } share)
+        {
+            return;
+        }
+
+        var launch = await TerminalLaunch.PrepareSshShellAsync(share.Session, this).ConfigureAwait(true);
+        if (launch is not null && CanOpenTerminal && ReferenceEquals(_share, share))
+        {
+            AddTerminal(new TerminalTabView(share, launch: null, sshShell: launch));
+        }
+    }
+
     // A reconnect keeps each shell running and puts its tab back once connected: a shell never used the connection
     // (docs/decisions/0048-terminal-tabs.md). The strip lets go of them first, so closing the rest leaves them alone.
     private void KeepShells()
     {
-        foreach (var item in Tabs.TabItems.OfType<TabViewItem>().Where(item => item.Content is TerminalTabView { IsClient: false }).ToList())
+        foreach (var item in Tabs.TabItems.OfType<TabViewItem>().Where(item => item.Content is TerminalTabView { HoldsConnection: false }).ToList())
         {
             Release(item);
             _keptShells.Add(item);

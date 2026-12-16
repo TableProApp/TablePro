@@ -129,15 +129,17 @@ internal static partial class Mapping
             Native.TerminalCliRoute.RemoteFile => TerminalRoute.RemoteFile,
             _ => TerminalRoute.Direct,
         },
-        offer.Gate switch
-        {
-            Native.TerminalCliGate.Confirm confirm => new TerminalClientGate.Confirm(confirm.AsksForProof),
-            Native.TerminalCliGate.Refuse => TerminalClientGate.Refuse.Instance,
-            _ => TerminalClientGate.Run.Instance,
-        })
+        TerminalGate(offer.Gate))
     {
         Family = offer.Family,
         Relayed = offer.Relayed,
+    };
+
+    public static TerminalClientGate TerminalGate(Native.TerminalCliGate gate) => gate switch
+    {
+        Native.TerminalCliGate.Confirm confirm => new TerminalClientGate.Confirm(confirm.AsksForProof),
+        Native.TerminalCliGate.Refuse => TerminalClientGate.Refuse.Instance,
+        _ => TerminalClientGate.Run.Instance,
     };
 
     public static TerminalFailure TerminalFailure(Native.TerminalFailureInfo info) => new(

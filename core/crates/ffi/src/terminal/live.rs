@@ -10,7 +10,7 @@ use tablepro_core::{Credentials, SafeModeLevel, TlsConfig};
 use tablepro_net::tls::ca_bundle_pem;
 use tablepro_process::{Program, ProgramError};
 use tablepro_session::runtime::Tasks;
-use tablepro_session::{ConnectRequest, RequestTarget, Session as DbSession};
+use tablepro_session::{ConnectRequest, RequestTarget, Session as DbSession, SshShellEnd};
 use tablepro_terminal::{
     CellPoint, CliClient, CliEngine, CliField, CliFlavour, CliGate, CliHost, CliMongo, CliMongoOption, CliOpen,
     CliOracle, CliOracleEncryption, CliOracleRole, CliPrepareError, CliRefusal, CliRoute, CliSource, CliTarget, CliTls,
@@ -25,6 +25,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::relay;
 pub(crate) use super::relay::{RELAYING, Relaying};
+pub(crate) use super::remote::{open_ssh_shell, ssh_shell_offer};
 use super::{
     TerminalCellPoint, TerminalCliClient, TerminalCliEngine, TerminalCliField, TerminalCliFlavour, TerminalCliGate,
     TerminalCliMongo, TerminalCliOffer, TerminalCliOpen, TerminalCliOracle, TerminalCliOracleEncryption,
@@ -48,6 +49,8 @@ const ROOTS_FILE: &str = "roots.pem";
 pub(crate) struct Live {
     session: Session,
     wake: Arc<Wake>,
+    // An SSH shell's, which ends with its SSH session (remote.rs).
+    pub(super) end: Option<SshShellEnd>,
 }
 
 impl Drop for Live {
@@ -86,7 +89,7 @@ pub(crate) async fn open(
 
 // The guard runs right before the spawn, with the terminal built; its refusal starts nothing and is what the call
 // returns.
-fn guarded_start(
+pub(super) fn guarded_start(
     mut config: SessionConfig,
     listener: Box<dyn TerminalListener>,
     tasks: Tasks,
@@ -120,7 +123,11 @@ pub(super) fn start(
     });
     let notified = Arc::clone(&wake);
     let session = Session::spawn(config, Arc::new(move || notified.schedule())).map_err(session_error)?;
-    Ok(Live { session, wake })
+    Ok(Live {
+        session,
+        wake,
+        end: None,
+    })
 }
 
 pub(crate) fn cli_gate(level: SafeModeTag) -> Result<TerminalCliGate, CoreError> {
@@ -156,15 +163,15 @@ pub(crate) async fn sweep_credentials(root: String, min_age_ms: u64) -> Result<u
 }
 
 // Where a terminal opens, the same for a shell and a client.
-struct Setup {
-    size: TerminalSize,
-    scrollback_lines: u32,
-    theme: TerminalTheme,
-    option_as_alt: TerminalOptionAsAlt,
-    cwd: Option<String>,
-    env: Vec<TerminalEnvVar>,
-    env_remove: Vec<String>,
-    app_version: String,
+pub(super) struct Setup {
+    pub(super) size: TerminalSize,
+    pub(super) scrollback_lines: u32,
+    pub(super) theme: TerminalTheme,
+    pub(super) option_as_alt: TerminalOptionAsAlt,
+    pub(super) cwd: Option<String>,
+    pub(super) env: Vec<TerminalEnvVar>,
+    pub(super) env_remove: Vec<String>,
+    pub(super) app_version: String,
 }
 
 fn config(request: TerminalRequest) -> Result<SessionConfig, CoreError> {
@@ -215,7 +222,7 @@ fn config(request: TerminalRequest) -> Result<SessionConfig, CoreError> {
     Ok(config)
 }
 
-fn shell_config(setup: Setup) -> Result<SessionConfig, CoreError> {
+pub(super) fn shell_config(setup: Setup) -> Result<SessionConfig, CoreError> {
     let mut config = SessionConfig::new(SessionCommand::LoginShell, setup.size.into());
     config.scrollback_lines = usize::try_from(setup.scrollback_lines).unwrap_or(usize::MAX);
     config.theme = theme(&setup.theme)?;
@@ -352,7 +359,7 @@ pub(crate) fn process_env(name: &str) -> Option<OsString> {
     std::env::var_os(name)
 }
 
-fn pass_gate(level: SafeModeLevel, confirmed: bool) -> Result<(), CoreError> {
+pub(super) fn pass_gate(level: SafeModeLevel, confirmed: bool) -> Result<(), CoreError> {
     match gate_of(level) {
         CliGate::Refuse => Err(CoreError::failed(
             "terminal.read_only_connection",
@@ -469,13 +476,13 @@ fn launch_cli(
         }
     })?;
     // Before the Live goes back, so the relay outlives a call dropped meanwhile until the client it then closes is gone.
-    if let Some(relay) = relay {
-        relay.serve(live.session.program(), &session, &relay_tasks);
+    if let (Some(relay), Some(program)) = (relay, live.session.program()) {
+        relay.serve(program, &session, &relay_tasks);
     }
     Ok(live)
 }
 
-fn session_closed() -> CoreError {
+pub(super) fn session_closed() -> CoreError {
     CoreError::failed("ffi.session_closed", "the session was closed")
 }
 
@@ -882,7 +889,7 @@ impl Live {
     }
 
     pub(crate) fn pid(&self) -> u32 {
-        self.session.pid()
+        self.session.pid().unwrap_or_default()
     }
 
     pub(crate) fn close(&self) {
@@ -1099,7 +1106,7 @@ fn failure(codes: &[&str], message: String, path: Option<&Path>, detail: Termina
     CoreError::Failed { info: Box::new(info) }
 }
 
-fn session_error(error: SessionError) -> CoreError {
+pub(super) fn session_error(error: SessionError) -> CoreError {
     let mut codes = vec![error.code()];
     codes.extend(error.cause_code());
     let limit_bytes = match &error {

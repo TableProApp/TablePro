@@ -39,6 +39,8 @@ mod tab_title;
 mod table_naming;
 #[cfg(feature = "terminal")]
 mod terminal;
+#[cfg(feature = "terminal")]
+mod terminal_ssh;
 #[cfg(test)]
 pub(crate) mod tests;
 mod transaction_banner;
