@@ -2,6 +2,7 @@
 // `command` (core ADR 0131). Unix builds it on pty-process from `command`; Windows has its own ConPTY spawn, since
 // std cannot start a child on a pseudo console.
 
+use std::any::Any;
 use std::ffi::OsString;
 use std::fmt;
 use std::io;
@@ -44,6 +45,9 @@ pub struct PtyCommand {
     // Applied after the policy and PATH, then `env_remove`.
     pub env: Vec<(OsString, OsString)>,
     pub env_remove: Vec<OsString>,
+    // What the program uses, such as the port it dials. A launch given up on while the host could still start it keeps
+    // this until that program exited or was never started.
+    pub held: Option<Arc<dyn Any + Send + Sync>>,
 }
 
 impl PtyCommand {
@@ -56,6 +60,7 @@ impl PtyCommand {
             inherit: Inherit::All,
             env: Vec::new(),
             env_remove: Vec::new(),
+            held: None,
         }
     }
 }
@@ -72,6 +77,7 @@ impl fmt::Debug for PtyCommand {
             .field("inherit", &self.inherit)
             .field("env", &self.env.iter().map(|(name, _)| name).collect::<Vec<_>>())
             .field("env_remove", &self.env_remove)
+            .field("held", &self.held.is_some())
             .finish()
     }
 }

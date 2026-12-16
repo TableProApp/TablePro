@@ -108,6 +108,11 @@ impl ClientRelay {
         let forward = CancellationToken::new();
         let lost = CancellationToken::new();
         let release = CancellationToken::new();
+        // Made here, so a runtime that shuts down before the task first runs reports the loss too.
+        let guard = LostUnlessStopped {
+            forward: forward.clone(),
+            lost: lost.clone(),
+        };
         let relaying = Arc::new(Relaying {
             link,
             ended,
@@ -119,7 +124,7 @@ impl ClientRelay {
             carried: Arc::new(Semaphore::new(CARRIED_LIMIT)),
             tasks: tasks.clone(),
         });
-        drop(tasks.spawn_task(serve(listener, relaying, lost.clone(), release.clone())));
+        drop(tasks.spawn_task(serve(listener, relaying, guard, release.clone())));
         Ok(Self {
             port: local.port(),
             admitted,
@@ -202,17 +207,13 @@ impl Drop for LostUnlessStopped {
     }
 }
 
-async fn serve(listener: TcpListener, relaying: Arc<Relaying>, lost: CancellationToken, release: CancellationToken) {
-    let _lost = LostUnlessStopped {
-        forward: relaying.forward.clone(),
-        lost: lost.clone(),
-    };
+async fn serve(listener: TcpListener, relaying: Arc<Relaying>, guard: LostUnlessStopped, release: CancellationToken) {
     loop {
         let accepted = tokio::select! {
             biased;
             () = relaying.forward.cancelled() => break,
             () = relaying.ended.cancelled() => {
-                lost.cancel();
+                guard.lost.cancel();
                 break;
             }
             accepted = listener.accept() => accepted,

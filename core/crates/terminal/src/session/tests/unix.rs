@@ -187,16 +187,26 @@ fn the_exit_code_and_the_killing_signal_arrive_once_and_last() {
 }
 
 #[test]
-fn close_returns_at_once_and_exited_follows_even_when_the_hangup_is_ignored() {
+fn a_close_and_the_last_drop_return_at_once_even_when_the_hangup_is_ignored() {
+    let open = || {
+        let mut probe = Probe::start(sh("trap '' HUP; echo tp-ready; while :; do sleep 1; done"));
+        assert!(probe.shows("tp-ready"), "{}", probe.screen());
+        probe.session
+    };
+
+    assert!(closes_at_once(open, |session| session.close()));
+    assert!(closes_at_once(open, drop));
+}
+
+#[test]
+fn exited_follows_a_close_even_when_the_hangup_is_ignored() {
     let mut probe = Probe::start(sh("trap '' HUP; echo tp-ready; while :; do sleep 1; done"));
     assert!(probe.shows("tp-ready"), "{}", probe.screen());
 
     let started = Instant::now();
     probe.session.close();
     probe.session.close();
-    let returned = started.elapsed();
 
-    assert!(returned < AT_ONCE, "{returned:?}");
     assert!(probe.session.is_closed());
     assert!(!probe.session.write_text("late"));
     assert!(!probe.session.key(&enter()));
@@ -220,10 +230,8 @@ fn dropping_the_last_handle_closes_the_session() {
 
     drop(probe.session);
     assert!(!clone.is_closed());
-    let started = Instant::now();
     drop(clone);
 
-    assert!(started.elapsed() < AT_ONCE);
     let deadline = Instant::now() + WAIT;
     let pid = rustix::process::Pid::from_raw(i32::try_from(pid).unwrap()).unwrap();
     while rustix::process::test_kill_process(pid).is_ok() && Instant::now() < deadline {

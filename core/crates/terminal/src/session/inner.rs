@@ -83,8 +83,8 @@ pub(super) struct Inner {
     pub(super) inputs: AtomicU64,
     pub(super) closed: Arc<AtomicBool>,
     pub(super) control: Arc<PtyControl>,
-    // The client's credential folder and the folders held with it, removed when it exits.
-    credentials: Mutex<Vec<Held>>,
+    // The client's credential folder and what is held with it, dropped when it exits.
+    credentials: Arc<Mutex<Vec<Held>>>,
 }
 
 impl Inner {
@@ -94,7 +94,7 @@ impl Inner {
         events: Events,
         input: Sender<Vec<u8>>,
         control: Arc<PtyControl>,
-        credentials: Vec<Held>,
+        credentials: Arc<Mutex<Vec<Held>>>,
     ) -> Self {
         Self {
             screen: Mutex::new(screen),
@@ -106,7 +106,7 @@ impl Inner {
             inputs: AtomicU64::new(0),
             closed: Arc::new(AtomicBool::new(false)),
             control,
-            credentials: Mutex::new(credentials),
+            credentials,
         }
     }
 
