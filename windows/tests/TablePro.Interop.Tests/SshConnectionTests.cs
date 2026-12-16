@@ -1,3 +1,4 @@
+using System.Globalization;
 using TablePro.Testing;
 
 namespace TablePro.Interop.Tests;
@@ -35,6 +36,64 @@ public sealed class SshConnectionTests : IDisposable
         using var result = run.GetResultSet(0);
         Assert.NotNull(result);
         Assert.Equal("42", result.GetCellText(0, 0));
+    }
+
+    // The client dials a relay of its own, which the core holds through the session's tunnel and which closes a
+    // connection from any process outside the client's job; the session's close ends the client (core ADR 0141).
+    [Fact]
+    public async Task PsqlReachesTheDatabaseThroughTheTunnelAndItsRelayServesNoOtherProcess()
+    {
+        Assert.SkipUnless(SshTestEnvironment.Available, "Requires the Windows SSH and PostgreSQL fixture.");
+        var cancel = TestContext.Current.CancellationToken;
+        var prompts = new TrustHost();
+        var saved = await _core.Library.SaveAsync(Connection(SshAuthMethod.Password), Secrets());
+        var session = await _core.ConnectAsync(saved.Id!.Value, prompter: prompts, cancellationToken: cancel);
+        var offer = session.TerminalClient;
+        Assert.NotNull(offer);
+        Assert.Equal((TerminalRoute.SshTunnel, true), (offer.Route, offer.Relayed));
+        var found = Assert.IsType<TerminalToolLookup.Found>(await TerminalClients.LocateAsync(offer));
+        // The core makes the root with a DACL for this account alone, so it is named, not made, here.
+        var root = Path.Combine(_directory, "credentials");
+
+        using var probe = await TerminalProbe.OpenAsync(wake => session.OpenClientTerminalAsync(
+            new TerminalClientOpen(TerminalProbe.Options(), found.Path, root, Confirmed: false), wake, cancel));
+        probe.Type("SELECT answer FROM ssh_proof;\r");
+        Assert.True(
+            await probe.ShowsAsync(text => TerminalProbe.Lines(text).Any(line => line.Trim() == "42")),
+            probe.Screen());
+        probe.Type("\\echo tp-port :PORT\r");
+        Assert.True(await probe.ShowsAsync(text => RelayPort(text) is not null), probe.Screen());
+        var port = RelayPort(probe.Screen())!.Value;
+
+        Assert.NotEqual(SshTestEnvironment.DatabasePort, port);
+        Assert.True(await RelayClosesAsync(port, cancel), "the relay served a process outside the client's job");
+        await session.DisposeAsync();
+        Assert.NotNull(await probe.ExitAsync());
+    }
+
+    private static int? RelayPort(string screen) =>
+        TerminalProbe.Lines(screen).FirstOrDefault(line => line.StartsWith("tp-port ", StringComparison.Ordinal)) is { } line
+            && int.TryParse(line["tp-port ".Length..], CultureInfo.InvariantCulture, out var port)
+            ? port
+            : null;
+
+    // PostgreSQL answers an SSLRequest with one byte, so a close with none is the relay's refusal.
+    private static async Task<bool> RelayClosesAsync(int port, CancellationToken cancel)
+    {
+        using var client = new System.Net.Sockets.TcpClient();
+        await client.ConnectAsync(System.Net.IPAddress.Loopback, port, cancel);
+        var stream = client.GetStream();
+        using var wait = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+        wait.CancelAfter(TimeSpan.FromSeconds(10));
+        try
+        {
+            await stream.WriteAsync(new byte[] { 0, 0, 0, 8, 0x04, 0xD2, 0x16, 0x2F }, wait.Token);
+            return await stream.ReadAsync(new byte[1], wait.Token) == 0;
+        }
+        catch (IOException)
+        {
+            return true;
+        }
     }
 
     [Fact]

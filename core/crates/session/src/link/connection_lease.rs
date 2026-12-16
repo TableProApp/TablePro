@@ -5,6 +5,7 @@ use tablepro_core::Connection;
 use tokio_util::sync::WaitForCancellationFutureOwned;
 
 use super::EstablishedConnection;
+use crate::connect::SshTunnel;
 use crate::health::LinkGeneration;
 
 /// The connection one operation runs on, and which generation it was.
@@ -38,6 +39,11 @@ impl ConnectionLease {
     /// `None` for a direct connection.
     pub fn ssh_closed(&self) -> Option<WaitForCancellationFutureOwned> {
         self.established.ssh_session.as_ref().map(|session| session.closed())
+    }
+
+    // The SSH session this connection runs through; None for a direct connection.
+    pub fn ssh_tunnel(&self) -> Option<Arc<dyn SshTunnel>> {
+        self.established.ssh_session.clone()
     }
 }
 

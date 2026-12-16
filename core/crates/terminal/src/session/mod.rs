@@ -14,9 +14,9 @@ mod view;
 #[cfg(test)]
 mod tests;
 
-use std::sync::{Arc, mpsc};
+use std::sync::{Arc, Weak, mpsc};
 
-use tablepro_process::pty::{self, PtyChild, PtyExit};
+use tablepro_process::pty::{self, PtyChild, PtyControl, PtyExit};
 
 pub use error::SessionError;
 pub use events::{Notify, SessionEvent};
@@ -153,6 +153,44 @@ impl Session {
     // Known as soon as the program ends, which can be before Exited, since Exited also waits for the output's end.
     pub fn exit_status(&self) -> Option<PtyExit> {
         self.inner().control.exit()
+    }
+
+    // For what serves the program alone, such as a relay to its server (core ADR 0141): it keeps the session no more
+    // open than its owner does.
+    pub fn program(&self) -> SessionProgram {
+        SessionProgram {
+            inner: Arc::downgrade(&self.handle.inner),
+            control: Arc::clone(&self.inner().control),
+        }
+    }
+}
+
+// The session's program: its process, and a close that reaches the session only while it is open.
+#[derive(Clone)]
+pub struct SessionProgram {
+    inner: Weak<Inner>,
+    control: Arc<PtyControl>,
+}
+
+impl SessionProgram {
+    // As Session::close. A session already dropped was closed with it.
+    pub fn close(&self) {
+        if let Some(inner) = self.inner.upgrade() {
+            inner.close();
+        }
+    }
+
+    pub fn control(&self) -> &PtyControl {
+        &self.control
+    }
+}
+
+impl std::fmt::Debug for SessionProgram {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("SessionProgram")
+            .field("pid", &self.control.pid())
+            .finish_non_exhaustive()
     }
 }
 

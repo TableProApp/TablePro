@@ -1,6 +1,10 @@
 use std::io;
 use std::net::{SocketAddr, SocketAddrV4};
+#[cfg(windows)]
+use std::os::windows::io::BorrowedHandle;
 
+#[cfg(windows)]
+mod job;
 #[cfg(any(target_os = "linux", test))]
 mod proc_net_tcp;
 #[cfg(any(windows, test))]
@@ -37,6 +41,16 @@ pub fn loopback_peer_process(peer: SocketAddr, local: SocketAddr) -> io::Result<
         return Ok(None);
     };
     Ok(tcp_table::owner(&tcp_table::connections()?, peer, local))
+}
+
+// The process at the other end of a loopback connection runs in `job`, such as the job a terminal starts its program
+// in, with everything that program starts. Blocks.
+#[cfg(windows)]
+pub fn loopback_peer_in_job(peer: SocketAddr, local: SocketAddr, job: BorrowedHandle<'_>) -> io::Result<bool> {
+    let (SocketAddr::V4(peer), SocketAddr::V4(local)) = (peer, local) else {
+        return Ok(false);
+    };
+    job::peer_in_job(peer, local, job)
 }
 
 #[cfg(target_os = "linux")]
@@ -128,6 +142,53 @@ mod tests {
 
         assert_eq!(owner, Some(std::process::id()));
         drop(client);
+    }
+
+    // A job of its own, so the test's process joins no job another test reads.
+    #[cfg(windows)]
+    fn job() -> std::os::windows::io::OwnedHandle {
+        use std::os::windows::io::FromRawHandle;
+
+        // SAFETY: no attributes and no name; a null result is checked before use.
+        let job =
+            unsafe { windows_sys::Win32::System::JobObjects::CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
+        assert!(!job.is_null(), "{}", io::Error::last_os_error());
+        // SAFETY: just created and owned by nothing else.
+        unsafe { std::os::windows::io::OwnedHandle::from_raw_handle(job) }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_connection_a_process_of_the_job_opened_is_in_the_job_and_no_other_one() {
+        use std::os::windows::io::{AsHandle, AsRawHandle};
+
+        use windows_sys::Win32::System::JobObjects::AssignProcessToJobObject;
+        use windows_sys::Win32::System::Threading::GetCurrentProcess;
+
+        let ours = job();
+        let other = job();
+        // SAFETY: the job handle is open, and the pseudo handle needs no close.
+        let assigned = unsafe { AssignProcessToJobObject(ours.as_raw_handle(), GetCurrentProcess()) };
+        assert_ne!(assigned, 0, "{}", io::Error::last_os_error());
+        let listener = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let client = std::net::TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (_server, peer) = listener.accept().unwrap();
+        let local = listener.local_addr().unwrap();
+
+        assert!(loopback_peer_in_job(peer, local, ours.as_handle()).unwrap());
+        assert!(!loopback_peer_in_job(peer, local, other.as_handle()).unwrap());
+        drop(client);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_peer_no_table_lists_is_in_no_job() {
+        use std::os::windows::io::AsHandle;
+
+        let peer = SocketAddr::from((Ipv4Addr::LOCALHOST, 9));
+        let local = SocketAddr::from((Ipv4Addr::LOCALHOST, 7));
+
+        assert!(!loopback_peer_in_job(peer, local, job().as_handle()).unwrap());
     }
 
     #[cfg(any(target_os = "linux", windows))]

@@ -5,7 +5,7 @@ use std::ffi::{CStr, OsStr, OsString, c_void};
 use std::fs::File;
 use std::io::{self, Read, Write};
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
-use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+use std::os::windows::io::{AsHandle, AsRawHandle, BorrowedHandle, FromRawHandle, OwnedHandle};
 use std::path::{Path, PathBuf};
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -643,6 +643,10 @@ impl Control {
         self.pid
     }
 
+    pub(super) fn job(&self) -> BorrowedHandle<'_> {
+        self.shared.job.as_handle()
+    }
+
     pub(super) fn close(&self) {
         self.shared.close();
     }
@@ -752,6 +756,59 @@ mod tests {
             "{} left in the job",
             active_processes(job)
         );
+        drop(writer);
+        let _ = drained.join();
+    }
+
+    fn in_job(process: HANDLE, job: BorrowedHandle<'_>) -> bool {
+        use windows_sys::Win32::System::JobObjects::IsProcessInJob;
+
+        let mut member = 0;
+        // SAFETY: both handles are open for the call, and `member` is a local it writes.
+        let asked = unsafe { IsProcessInJob(process, job.as_raw_handle(), &raw mut member) };
+        assert_ne!(asked, 0, "{}", io::Error::last_os_error());
+        member != 0
+    }
+
+    // A relay tells the program's processes from any other by this job (core ADR 0141).
+    #[test]
+    fn the_job_the_control_names_holds_the_program_and_not_this_process() {
+        use windows_sys::Win32::System::Threading::{
+            GetCurrentProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+        };
+
+        let comspec = std::env::var_os("ComSpec").unwrap_or_else(|| OsString::from(r"C:\Windows\System32\cmd.exe"));
+        let mut command = PtyCommand::new(Program::absolute(PathBuf::from(comspec)).expect("cmd.exe"));
+        command.args = ["/c", "ping", "-n", "30", "127.0.0.1"]
+            .iter()
+            .map(OsString::from)
+            .collect();
+        let size = PtySize {
+            cols: 80,
+            rows: 24,
+            pixel_width: 0,
+            pixel_height: 0,
+        };
+        let Ok(PtyChild {
+            mut reader,
+            writer,
+            control,
+        }) = spawn(command, size)
+        else {
+            panic!("cmd.exe did not start");
+        };
+        let drained = thread::spawn(move || io::copy(&mut reader, &mut io::sink()));
+        // SAFETY: no handle is inherited; a null result is checked before use.
+        let program = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, control.pid()) };
+        assert!(!program.is_null(), "{}", io::Error::last_os_error());
+        // SAFETY: just opened, and owned by nothing else.
+        let program = unsafe { OwnedHandle::from_raw_handle(program) };
+
+        // SAFETY: the pseudo handle needs no close.
+        let this = unsafe { GetCurrentProcess() };
+        assert!(in_job(program.as_raw_handle(), control.job()));
+        assert!(!in_job(this, control.job()));
+        control.close();
         drop(writer);
         let _ = drained.join();
     }

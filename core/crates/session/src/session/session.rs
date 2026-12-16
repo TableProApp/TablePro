@@ -418,6 +418,13 @@ impl Session {
         self.ssh.as_ref()
     }
 
+    // The SSH session the current connection runs through, for a client the app relays to the server (core ADR 0141).
+    // None when direct, and once the session shut down. While it reconnects, the lost connection's session, which
+    // opens no channel.
+    pub fn ssh_tunnel(&self) -> Option<Arc<dyn crate::connect::SshTunnel>> {
+        self.link.lease().and_then(|lease| lease.ssh_tunnel())
+    }
+
     pub fn runner(&self) -> &OperationRunner {
         &self.runner
     }
@@ -566,6 +573,25 @@ mod tests {
         assert_eq!(after, Err(OperationError::Closed));
         assert!(session.current_dialect().is_none());
         assert!(session.server_info().is_none());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_tunnel_of_the_current_connection_is_handed_out_until_shutdown() {
+        let tunnel = crate::fakes::FakeTunnel::to(tablepro_core::NetworkEndpoint::new("127.0.0.1", 9).unwrap());
+        let (pending, _) = FakeConnector::pending_session_through(
+            FakeConnector::request().unwrap(),
+            ConnectionScript::default(),
+            Some(tunnel.clone()),
+        );
+        let tunnelled = Session::start(pending, deps(Arc::new(FakeCredentialSource::new())));
+        let (direct, _) = start(ConnectionScript::default());
+
+        let handed = tunnelled.ssh_tunnel().map(|handed| Arc::as_ptr(&handed).cast::<()>());
+
+        assert_eq!(handed, Some(Arc::as_ptr(&tunnel).cast::<()>()));
+        assert!(direct.ssh_tunnel().is_none());
+        tunnelled.begin_shutdown().await.unwrap();
+        assert!(tunnelled.ssh_tunnel().is_none());
     }
 
     #[tokio::test(start_paused = true)]

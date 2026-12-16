@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use secrecy::{ExposeSecret, SecretString};
 use tablepro_core::{Credentials, SafeModeLevel, TlsConfig};
+use tablepro_net::ClientRelay;
 use tablepro_net::tls::ca_bundle_pem;
 use tablepro_process::{Program, ProgramError};
 use tablepro_session::runtime::Tasks;
@@ -23,6 +24,8 @@ use tablepro_terminal::{
 };
 use tokio_util::sync::CancellationToken;
 
+use super::relay;
+pub(crate) use super::relay::{RELAYING, Relaying};
 use super::{
     TerminalCellPoint, TerminalCliClient, TerminalCliEngine, TerminalCliField, TerminalCliFlavour, TerminalCliGate,
     TerminalCliMongo, TerminalCliOffer, TerminalCliOpen, TerminalCliOracle, TerminalCliOracleEncryption,
@@ -232,7 +235,7 @@ fn shell_config(setup: Setup) -> Result<SessionConfig, CoreError> {
     Ok(config)
 }
 
-pub(crate) fn cli_offer(session: &DbSession) -> Result<Option<TerminalCliOffer>, CoreError> {
+pub(crate) fn cli_offer(session: &DbSession, relaying: Relaying) -> Result<Option<TerminalCliOffer>, CoreError> {
     if session.shutdown_signal().is_cancelled() {
         return Ok(None);
     }
@@ -242,7 +245,10 @@ pub(crate) fn cli_offer(session: &DbSession) -> Result<Option<TerminalCliOffer>,
     let Some((mut target, _)) = client_target(&session.current_request()) else {
         return Ok(None);
     };
+    let route = session_route(session);
+    let relayed = relaying.relays(route);
     target.engine = engine;
+    target.relay_port = relayed.then_some(relay::UNBOUND_PORT);
     let (names, family) = client_names(&target);
     if names.is_empty() {
         return Ok(None);
@@ -251,7 +257,8 @@ pub(crate) fn cli_offer(session: &DbSession) -> Result<Option<TerminalCliOffer>,
         engine: engine.into(),
         names: names.into_iter().map(str::to_owned).collect(),
         family,
-        route: session_route(session).into(),
+        route: route.into(),
+        relayed,
         gate: gate_of(session.safe_mode()).into(),
     }))
 }
@@ -264,6 +271,7 @@ pub(crate) async fn open_cli(
     listener: Box<dyn TerminalListener>,
     abandoned: CancellationToken,
     env: fn(&str) -> Option<OsString>,
+    relaying: Relaying,
 ) -> Result<Live, CoreError> {
     if abandoned.is_cancelled() {
         return Err(CoreError::Cancelled);
@@ -273,11 +281,13 @@ pub(crate) async fn open_cli(
     }
     pass_gate(session.safe_mode(), open.confirmed)?;
     let engine = client_engine(&session).ok_or_else(no_client)?;
-    route_of(session_route(&session), false).map_err(|refused| refusal(&refused))?;
+    let relayed = relaying.relays(session_route(&session));
+    route_of(session_route(&session), relayed).map_err(|refused| refusal(&refused))?;
     // The target as the offer reads it: one no client takes is refused before the keyring and the roots, and the plan
     // still checks the one the refresh gives.
     let (mut offered, _) = client_target(&session.current_request()).ok_or_else(no_client)?;
     offered.engine = engine;
+    offered.relay_port = relayed.then_some(relay::UNBOUND_PORT);
     if let Some(refused) = refused_by_every_client(&offered) {
         return Err(refusal(&refused));
     }
@@ -287,23 +297,37 @@ pub(crate) async fn open_cli(
     .await?;
     let (mut target, route) = client_target(&request).ok_or_else(no_client)?;
     target.engine = engine;
+    let relay = match (relaying.relays(route), &request.target) {
+        (true, RequestTarget::Network { endpoint, .. }) => {
+            let relay = ClientRelay::bind().map_err(|error| relay_failed(&error))?;
+            target.relay_port = Some(relay.port());
+            Some((relay, endpoint.clone()))
+        }
+        // The plan refuses the route, since it has no relay.
+        _ => None,
+    };
     let secret = request_secret(&request);
     drop(request);
     let tasks = crate::runtime::tasks()?;
     let job = CliJob {
-        session,
+        session: Arc::clone(&session),
         open,
         target,
         route,
         secret,
         abandoned,
     };
-    off_the_caller(move || {
+    let relay_tasks = tasks.clone();
+    let live = off_the_caller(move || {
         launch_cli(job, listener, tasks, move |session| {
             core_roots(engine, session.tls_config(), env)
         })
     })
-    .await
+    .await?;
+    if let Some((relay, server)) = relay {
+        relay::serve(relay, live.session.program(), &session, server, relaying, &relay_tasks);
+    }
+    Ok(live)
 }
 
 // A keyring that never answers must not hold the call, and a cancel wins even over a refresh that is ready, or one that
@@ -357,9 +381,10 @@ struct CliJob {
 
 // Reads the roots and runs the client's --version, so it runs off the caller. A cancel before or during either wins
 // over its outcome. The session asks right before it spawns the client, with the terminal ready, so a dropped call, a
-// closed session or a Safe Mode level saved meanwhile refuses it, as an import is checked before it writes. A close after that leaves the client running on its own
-// connection, as one the user started by hand. A client that started after its call was dropped goes with its Live, the
-// only handle on its session, which closes the program when dropped.
+// closed session or a Safe Mode level saved meanwhile refuses it, as an import is checked before it writes. A close
+// after that leaves a direct client running on its own connection, as one the user started by hand, and ends a relayed
+// one (relay.rs). A client that started after its call was dropped goes with its Live, the only handle on its session,
+// which closes the program when dropped.
 fn launch_cli(
     job: CliJob,
     listener: Box<dyn TerminalListener>,
@@ -447,6 +472,13 @@ fn launch_cli(
 
 fn session_closed() -> CoreError {
     CoreError::failed("ffi.session_closed", "the session was closed")
+}
+
+fn relay_failed(error: &std::io::Error) -> CoreError {
+    CoreError::failed(
+        "relay.bind_failed",
+        format!("the client's relay to the server could not listen: {error}"),
+    )
 }
 
 // MySQL's driver serves MariaDB too, and only the server's own name tells them apart.

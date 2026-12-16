@@ -21,6 +21,11 @@ fn unavailable() -> CoreError {
 
 pub(crate) enum Live {}
 
+#[derive(Clone, Copy)]
+pub(crate) struct Relaying;
+
+pub(crate) const RELAYING: Relaying = Relaying;
+
 pub(crate) enum TermView {}
 
 pub(crate) async fn open(
@@ -51,7 +56,7 @@ pub(crate) async fn sweep_credentials(_root: String, _min_age_ms: u64) -> Result
     Err(unavailable())
 }
 
-pub(crate) fn cli_offer(_session: &Session) -> Result<Option<TerminalCliOffer>, CoreError> {
+pub(crate) fn cli_offer(_session: &Session, _relaying: Relaying) -> Result<Option<TerminalCliOffer>, CoreError> {
     Err(unavailable())
 }
 
@@ -61,6 +66,7 @@ pub(crate) async fn open_cli(
     _listener: Box<dyn TerminalListener>,
     _abandoned: CancellationToken,
     _env: fn(&str) -> Option<OsString>,
+    _relaying: Relaying,
 ) -> Result<Live, CoreError> {
     Err(unavailable())
 }
