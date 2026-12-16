@@ -14,6 +14,10 @@ struct LibSSH2ShellTests {
 
     private static func deadline() -> ConnectionDeadline { ConnectionDeadline(configuredSeconds: 20) }
 
+    private static func takeReplyTurn(of session: LibSSH2SharedSession) {
+        session.replyTurn.wait()
+    }
+
     @Test("A shell gets its terminal's size, what is typed and each resize, and ends with its own code", .timeLimit(.minutes(1)))
     func typesResizesAndExits() async throws {
         let server = try SSHDFixture()
@@ -89,14 +93,13 @@ struct LibSSH2ShellTests {
         let server = try SSHDFixture()
         defer { server.stop() }
         let shell = try await OpenShell(on: server.session, closeLimitSeconds: 1)
-        shell.type("trap '' HUP; echo deaf-$((5+5)); while :; do sleep 1; done\r")
+        shell.type("trap '' HUP; echo deaf-$((5+5)); for i in 1 2 3 4 5 6 7 8 9 10; do sleep 1; done; exit\r")
         try await shell.shows("deaf-10")
 
         shell.channel.close()
         _ = try await shell.ended()
-        // Admitted only once the first shell's free gave up, as its session would be gone had the free ended it.
+        try await waitUntil { server.session.openShells == 0 }
         let next = try await OpenShell(on: server.session)
-        try await Task.sleep(for: .seconds(2))
         next.type("echo next-$((6+6)); exit\r")
         try await next.shows("next-12")
         #expect(try await next.ended() == SSHShellEnd(code: 0, signal: nil, connectionLost: false))
@@ -119,19 +122,48 @@ struct LibSSH2ShellTests {
         #expect(server.session.isRunning)
     }
 
+    @Test("A shell closed while another waits for its reply is never started, and gives the turn back", .timeLimit(.minutes(1)))
+    func closedBeforeItsTurn() async throws {
+        let server = try SSHDFixture()
+        defer { server.stop() }
+        let shell = try #require(LibSSH2Shell(session: server.session, destination: "tp@sshd"))
+        try await shell.openTerminal(size: Self.size, deadline: Self.deadline())
+        Self.takeReplyTurn(of: server.session)
+        let starting = Task {
+            try await shell.start(deadline: Self.deadline(), isApproved: {
+                Issue.record("a closed shell was asked about")
+                return true
+            })
+        }
+        try await waitUntil { shell.isWaiting }
+        shell.close()
+        await #expect(throws: CancellationError.self) { try await starting.value }
+        server.session.replyTurn.signal()
+        try await waitUntil { server.session.openShells == 0 }
+
+        let held = try await OpenShell(on: server.session, approvals: [false, true])
+        held.type("exit 4\r")
+        #expect(try await held.ended().code == 4)
+    }
+
     private final class OpenShell: Sendable {
         let channel: LibSSH2Shell
         private let near: Int32
         private let seen = OSAllocatedUnfairLock(initialState: "")
         private let end = OSAllocatedUnfairLock<SSHShellEnd?>(initialState: nil)
 
-        init(on session: LibSSH2SharedSession, closeLimitSeconds: TimeInterval = 30) async throws {
+        init(
+            on session: LibSSH2SharedSession, closeLimitSeconds: TimeInterval = 30, approvals: [Bool] = [true]
+        ) async throws {
             var descriptors: [Int32] = [-1, -1]
             try #require(socketpair(AF_UNIX, SOCK_STREAM, 0, &descriptors) == 0)
             near = descriptors[0]
             channel = try #require(LibSSH2Shell(session: session, destination: "tp@sshd", closeLimitSeconds: closeLimitSeconds))
             try await channel.openTerminal(size: LibSSH2ShellTests.size, deadline: LibSSH2ShellTests.deadline())
-            try await channel.start(deadline: LibSSH2ShellTests.deadline())
+            for approval in approvals {
+                let started = try await channel.start(deadline: LibSSH2ShellTests.deadline(), isApproved: { approval })
+                #expect(started == approval)
+            }
             let end = end
             channel.relay(descriptor: descriptors[1]) { ended in end.withLock { $0 = ended } }
             let (near, seen) = (near, seen)

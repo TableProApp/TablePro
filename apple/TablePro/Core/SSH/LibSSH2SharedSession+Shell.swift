@@ -24,20 +24,14 @@ extension LibSSH2SharedSession {
         return openChannel(with: PendingAwareOpener(base: opener, turn: turn), deadline: deadline, isActive: isActive)
     }
 
-    func ask(on channel: OpaquePointer, _ attempt: () -> Int32) -> RequestOutcome {
-        while replyTurn.wait(timeout: .now() + .milliseconds(Int(Self.requestPollMs))) == .timedOut {
-            guard isRunning else { return .sessionEnded }
-        }
-        defer { replyTurn.signal() }
-        return request(on: channel, attempt)
-    }
-
     // Blocks until libssh2 is done with the request. It keeps the request's packet in the channel and lets nothing else
-    // send on the session until a packet it started is out, so a caller that stops waiting leaves this running.
+    // send on the session until a packet it started is out, so a caller that stops waiting leaves this running. A
+    // packet that cannot leave by the limit, the keep-alive's own, ends the session.
     func request(on channel: OpaquePointer, _ attempt: () -> Int32) -> RequestOutcome {
         let turn = SSHSendTurn(pump: pump)
         defer { turn.end() }
-        var limit = Date().addingTimeInterval(Self.replyLimitSeconds)
+        let sendLimit = Date().addingTimeInterval(Self.replyLimitSeconds)
+        var limit = sendLimit
         var sawClose = false
         while isRunning {
             let (code, directions, closed) = pump.perform { () -> (Int32, RelayDirections, Bool) in
@@ -57,6 +51,10 @@ extension LibSSH2SharedSession {
             }
             let sends = directions.contains(.outbound)
             turn.waitsToSend(sends)
+            if sends, Date() >= sendLimit {
+                markDead()
+                return .sessionEnded
+            }
             if !sends, Date() >= limit { return .refused }
             _ = pollReady(fd: socketFD, directions: directions, timeoutMs: Self.requestPollMs)
         }
@@ -68,19 +66,18 @@ extension LibSSH2SharedSession {
     func freeShellChannel(_ channel: OpaquePointer, limitSeconds: TimeInterval) {
         defer { channels.leave() }
         guard isRunning else { return }
+        var isHalfSent = false
         let outcome = LibSSH2ChannelFree.run(
             channel: channel,
             session: session,
             pump: pump,
             transportFD: socketFD,
             deadline: Date().addingTimeInterval(limitSeconds),
-            isActive: { [weak self] in self?.isRunning ?? false }
+            isActive: { [weak self] in self?.isRunning ?? false },
+            onWait: { isHalfSent = $0 }
         )
         guard outcome == .timedOut else { return }
-        let sends = pump.perform {
-            RelayDirections(libssh2BlockDirections: libssh2_session_block_directions(session)).contains(.outbound)
-        }
-        if sends {
+        if isHalfSent {
             markDead()
         } else {
             Self.logger.info("A shell's program outlived its channel (\(self.label, privacy: .public))")

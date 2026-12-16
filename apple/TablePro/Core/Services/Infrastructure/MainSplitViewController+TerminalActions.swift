@@ -70,14 +70,15 @@ extension MainSplitViewController {
         coordinator.openTerminalClient(database: database)
     }
 
+    // Only while the workspace shows its tabs, or the shell would open behind the pane that says it is unavailable.
     func offersSSHShell(forHosted workspace: WorkspaceID) -> Bool {
-        hostedTerminalCoordinator(for: workspace.connectionId)?.sshShellServer != nil
+        workspaces.workspace(for: workspace.connectionId)?.resolvedPane == .content
+            && hostedTerminalCoordinator(for: workspace.connectionId)?.sshShellServer != nil
     }
 
     func openSSHShell(forHosted workspace: WorkspaceID) {
-        guard let coordinator = hostedTerminalCoordinator(for: workspace.connectionId), coordinator.sshShellServer != nil
-        else { return }
-        coordinator.openSSHShell()
+        guard offersSSHShell(forHosted: workspace) else { return }
+        hostedTerminalCoordinator(for: workspace.connectionId)?.openSSHShell()
     }
 
     private func hostedTerminalCoordinator(for connectionId: UUID) -> MainContentCoordinator? {

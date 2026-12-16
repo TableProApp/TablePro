@@ -65,21 +65,36 @@ struct TerminalSSHShellLauncher {
             let channel = try await dependencies.channel(connection.id)
             let terminal: (session: TerminalSession, wake: TerminalWake)
             let end = ShellEndRecord()
+            // A withdrawn launch lets the server go at once, even while Safe Mode waits for an answer.
+            let watch = Task { @MainActor in
+                while !Task.isCancelled {
+                    guard stillWanted() else {
+                        channel.close()
+                        return
+                    }
+                    try? await Task.sleep(for: Self.watchInterval)
+                }
+            }
+            defer { watch.cancel() }
             do {
                 let timeout = connection.connectTimeoutSeconds
-                let shellSize = Self.shellSize(size)
-                try await whileWanted(stillWanted) {
-                    try await channel.openTerminal(size: shellSize, deadline: ConnectionDeadline(configuredSeconds: timeout))
+                try await channel.openTerminal(
+                    size: Self.shellSize(size), deadline: ConnectionDeadline(configuredSeconds: timeout)
+                )
+                let shell = try TerminalAppShell(device: ShellDevice(channel: channel))
+                let levelNow = dependencies.safeModeLevel
+                var started = false
+                while !started {
+                    level = try await gate.reconfirm(level, Self.title, on: connection, stillWanted: stillWanted)
+                    guard stillWanted() else { throw TerminalLaunchFailure.cancelled }
+                    let approved = level
+                    started = try await channel.start(deadline: ConnectionDeadline(configuredSeconds: timeout)) {
+                        stillWanted() && levelNow(connection.id) == approved
+                    }
                 }
-                level = try await gate.reconfirm(level, Self.title, on: connection, stillWanted: stillWanted)
-                guard stillWanted(), let token = cancelToken(), !token.isCancelled() else {
+                guard let token = cancelToken(), !token.isCancelled(), let descriptor = shell.takeDescriptor() else {
                     throw TerminalLaunchFailure.cancelled
                 }
-                let shell = try TerminalAppShell(device: ShellDevice(channel: channel))
-                try await whileWanted(stillWanted) {
-                    try await channel.start(deadline: ConnectionDeadline(configuredSeconds: timeout))
-                }
-                guard let descriptor = shell.takeDescriptor() else { throw TerminalLaunchFailure.cancelled }
                 channel.relay(descriptor: descriptor) { ended in
                     end.record(ended)
                     shell.exited(exitCode: ended.code, exitSignal: ended.signal)
@@ -107,25 +122,6 @@ struct TerminalSSHShellLauncher {
         } catch {
             throw Self.failure(error)
         }
-    }
-
-    // A withdrawn launch leaves the server's answer behind at once; the caller's close sees the channel off.
-    private func whileWanted(
-        _ stillWanted: @escaping @MainActor () -> Bool, _ body: @escaping @Sendable () async throws -> Void
-    ) async throws {
-        let asking = Task { try await body() }
-        let watch = Task { @MainActor in
-            while !Task.isCancelled {
-                guard stillWanted() else {
-                    asking.cancel()
-                    return
-                }
-                try? await Task.sleep(for: Self.watchInterval)
-            }
-        }
-        defer { watch.cancel() }
-        try await asking.value
-        guard stillWanted() else { throw TerminalLaunchFailure.cancelled }
     }
 
     static func shellSize(_ size: TerminalSize) -> SSHShellSize {

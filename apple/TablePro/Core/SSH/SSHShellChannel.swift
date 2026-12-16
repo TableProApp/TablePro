@@ -30,10 +30,12 @@ protocol SSHShellChannel: AnyObject, Sendable {
 
     // The channel and the server's terminal for it.
     func openTerminal(size: SSHShellSize, deadline: ConnectionDeadline) async throws
-    func start(deadline: ConnectionDeadline) async throws
+    // Asks `isApproved` once nothing is left to wait for but the server, and on a no starts nothing and returns false.
+    func start(deadline: ConnectionDeadline, isApproved: @escaping @MainActor @Sendable () -> Bool) async throws -> Bool
     // Takes ownership of `descriptor`. `onEnd` runs once, off the main thread.
     func relay(descriptor: Int32, onEnd: @escaping @Sendable (SSHShellEnd) -> Void)
     // The newest size wins. Returns at once, as `close` does.
     func resize(_ size: SSHShellSize)
+    // A wait above ends with a CancellationError.
     func close()
 }

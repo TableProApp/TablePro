@@ -1253,6 +1253,18 @@ struct ReadOnlyFunctionPolicyTests {
         #expect(ExecutionGateProvider.runsAtReadOnly(connection.id))
     }
 
+    @Test("An unsaved connection whose database stopped answering keeps its session's level")
+    func unreachableSessionKeepsItsLevel() {
+        let connection = DatabaseConnection(name: "Shop", database: "shop", type: .mysql, safeModeLevel: .readOnly)
+        defer { DatabaseManager.shared.removeSession(for: connection.id) }
+        var session = ConnectionSession(connection: connection)
+        for liveness in [ConnectionLiveness.recovering, .unreachable(nil)] {
+            session.liveness = liveness
+            DatabaseManager.shared.injectSession(session, for: connection.id)
+            #expect(ExecutionGateProvider.runsAtReadOnly(connection.id))
+        }
+    }
+
     // The read-only mode would end what a session holds, so the read runs outside it and its calls are checked.
     @Test(
         "A live MySQL driver with the mode is refused the call while its session holds a transaction or a lock",

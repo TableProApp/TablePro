@@ -19,9 +19,16 @@ final class FakeSSHShellChannel: SSHShellChannel {
     let destination = "deploy@bastion"
     // Runs as the server gives the terminal, before the launcher asks Safe Mode again.
     let onTerminal: @Sendable () async -> Void
+    // Runs while the shell waits its turn to start, before it asks whether it still may.
+    let onTurn: @Sendable () async -> Void
 
-    init(refusing refusal: SSHShellError? = nil, onTerminal: @escaping @Sendable () async -> Void = {}) {
+    init(
+        refusing refusal: SSHShellError? = nil,
+        onTerminal: @escaping @Sendable () async -> Void = {},
+        onTurn: @escaping @Sendable () async -> Void = {}
+    ) {
         self.onTerminal = onTerminal
+        self.onTurn = onTurn
         state.withLock { $0.refusal = refusal }
     }
 
@@ -33,12 +40,18 @@ final class FakeSSHShellChannel: SSHShellChannel {
         await onTerminal()
     }
 
-    func start(deadline: ConnectionDeadline) async throws {
+    func start(deadline: ConnectionDeadline, isApproved: @escaping @MainActor @Sendable () -> Bool) async throws -> Bool {
+        await onTurn()
+        guard await isApproved() else {
+            state.withLock { $0.calls.append("held") }
+            return false
+        }
         let refusal = state.withLock { state -> SSHShellError? in
             state.calls.append("start")
             return state.refusal
         }
         if let refusal { throw refusal }
+        return true
     }
 
     func relay(descriptor: Int32, onEnd: @escaping @Sendable (SSHShellEnd) -> Void) {

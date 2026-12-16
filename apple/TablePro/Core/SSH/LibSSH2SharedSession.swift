@@ -311,6 +311,10 @@ internal final class LibSSH2SharedSession: SSHSharedTransport, @unchecked Sendab
         }
     }
 
+    var openShells: Int {
+        state.withLock { $0.shells }
+    }
+
     func releaseShell() {
         let closes = state.withLock { state -> Bool in
             state.shells -= 1

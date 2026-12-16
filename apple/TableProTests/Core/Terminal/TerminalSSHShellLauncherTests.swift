@@ -17,6 +17,7 @@ struct TerminalSSHShellLauncherTests {
         var asked: [String?] = []
         // Answers in order; the gate allows once they run out.
         var decisions: [OperationDecision] = []
+        var onAsk: () async -> Void = {}
         var channels = 0
         var discarded = 0
     }
@@ -38,6 +39,7 @@ struct TerminalSSHShellLauncherTests {
             },
             authorize: { request in
                 safe.asked.append(request.operationDescription)
+                await safe.onAsk()
                 return safe.decisions.isEmpty ? await AlwaysAllowGate().authorize(request) : safe.decisions.removeFirst()
             },
             safeModeLevel: { _ in safe.level },
@@ -114,6 +116,33 @@ struct TerminalSSHShellLauncherTests {
         #expect(safe.asked.count == 2)
         #expect(channel.calls == ["terminal 80x24"])
         #expect(channel.isClosed)
+    }
+
+    @Test("A level changed while the shell waits its turn to start is asked before it starts")
+    func levelReadAgainAtItsTurn() async throws {
+        let safe = Safe()
+        let channel = FakeSSHShellChannel(onTurn: { await MainActor.run { safe.level = .alertFull } })
+        let launch = try await launch(safe, channel).get()
+        defer { launch.session.close() }
+        #expect(safe.asked.count == 2)
+        #expect(channel.calls == ["terminal 80x24", "held", "start", "relay"])
+    }
+
+    @Test("A launch withdrawn while Safe Mode asks about the started shell closes it before the answer")
+    func withdrawnWhileAsking() async {
+        let safe = Safe()
+        let wanted = Wanted()
+        let channel = FakeSSHShellChannel()
+        let result = await launch(safe, channel, onOpen: {
+            safe.level = .alertFull
+            safe.onAsk = {
+                wanted.value = false
+                try? await waitUntil { channel.isClosed }
+                #expect(channel.isClosed, "the shell must not wait for the answer")
+            }
+        }, stillWanted: { wanted.value })
+        #expect(isCancelled(result))
+        #expect(safe.discarded == 1)
     }
 
     @Test("A level changed once the shell started closes it before a tab shows it")

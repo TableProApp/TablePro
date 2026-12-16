@@ -292,17 +292,18 @@ struct TerminalSessionsTests {
         let client = registry.beginLaunch(connectionId: connection)
 
         registry.endRelayed(connectionId: connection)
-        events.connectionStatusChanged.send(ConnectionStatusChange(connectionId: connection, status: .error("down")))
-        let later = registry.beginLaunch(connectionId: connection)
-        events.connectionStatusChanged.send(ConnectionStatusChange(connectionId: connection, status: .error("down")))
-        try await waitUntil { later.map(registry.isLaunchCurrent) == false }
+        for status in [ConnectionStatus.error("down"), .disconnected] {
+            let later = registry.beginLaunch(connectionId: connection)
+            events.connectionStatusChanged.send(ConnectionStatusChange(connectionId: connection, status: status))
+            try await waitUntil { later.map(registry.isLaunchCurrent) == false }
+        }
         #expect(client.map(registry.isLaunchCurrent) == false)
         #expect(opening.map(registry.isLaunchCurrent) == true)
         #expect(session.endCause == nil)
         #expect(!channel.isClosed)
 
-        events.connectionStatusChanged.send(ConnectionStatusChange(connectionId: connection, status: .disconnected))
-        try await waitUntil { session.endCause == .disconnect }
+        registry.end(connectionId: connection)
+        #expect(session.endCause == .disconnect)
         #expect(session.exitedTitle == String(localized: "Connection Lost"))
         #expect(opening.map(registry.isLaunchCurrent) == false)
         #expect(channel.isClosed)

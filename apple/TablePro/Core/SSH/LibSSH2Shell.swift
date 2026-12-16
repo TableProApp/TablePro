@@ -23,6 +23,7 @@ final class LibSSH2Shell: SSHShellChannel, @unchecked Sendable {
     private let work = DispatchQueue(label: "com.TablePro.ssh.shell", qos: .userInitiated)
     private var channel: OpaquePointer?
     private var isReleased = false
+    private var holdsReplyTurn = false
 
     private let state = OSAllocatedUnfairLock(initialState: State())
 
@@ -33,6 +34,7 @@ final class LibSSH2Shell: SSHShellChannel, @unchecked Sendable {
         var relay: SSHSessionPump.RelayID?
         var size: SSHShellSize?
         var isResizing = false
+        var waiting: Task<Void, any Error>?
     }
 
     init?(
@@ -56,7 +58,8 @@ final class LibSSH2Shell: SSHShellChannel, @unchecked Sendable {
             session.pump.perform {
                 _ = libssh2_channel_handle_extended_data2(opened, LIBSSH2_CHANNEL_EXTENDED_DATA_MERGE)
             }
-            try ask(orThrow: .terminalRefused) { channel in
+            try takeReplyTurn(until: deadline)
+            try ask(orThrow: .terminalRefused, until: deadline) { channel in
                 Self.terminalModes.withUnsafeBufferPointer { modes in
                     libssh2_channel_request_pty_ex(
                         channel,
@@ -74,10 +77,16 @@ final class LibSSH2Shell: SSHShellChannel, @unchecked Sendable {
         }
     }
 
-    func start(deadline: ConnectionDeadline) async throws {
-        try await waiting(until: deadline) { [self] in
-            try ask(orThrow: .shellRefused) { libssh2_channel_process_startup($0, "shell", 5, nil, 0) }
+    func start(deadline: ConnectionDeadline, isApproved: @escaping @MainActor @Sendable () -> Bool) async throws -> Bool {
+        try await waiting(until: deadline) { [self] in try takeReplyTurn(until: deadline) }
+        guard await isApproved() else {
+            work.async { self.giveReplyTurnBack() }
+            return false
         }
+        try await waiting(until: deadline) { [self] in
+            try ask(orThrow: .shellRefused, until: deadline) { libssh2_channel_process_startup($0, "shell", 5, nil, 0) }
+        }
+        return true
     }
 
     func relay(descriptor: Int32, onEnd: @escaping @Sendable (SSHShellEnd) -> Void) {
@@ -130,28 +139,58 @@ final class LibSSH2Shell: SSHShellChannel, @unchecked Sendable {
     }
 
     func close() {
-        let (first, relay) = state.withLock { state -> (Bool, SSHSessionPump.RelayID?) in
-            guard !state.isClosed else { return (false, nil) }
+        let (first, relay, waiting) = state.withLock { state -> (Bool, SSHSessionPump.RelayID?, Task<Void, any Error>?) in
+            guard !state.isClosed else { return (false, nil, nil) }
             state.isClosed = true
-            return (true, state.relay)
+            return (true, state.relay, state.waiting)
         }
         guard first else { return }
+        waiting?.cancel()
         if let relay { session.pump.endRelay(relay) }
         work.async { self.release() }
+    }
+
+    var isWaiting: Bool {
+        state.withLock { $0.waiting != nil }
     }
 
     private var isClosed: Bool {
         state.withLock { $0.isClosed }
     }
 
-    // Past the deadline or a cancel the caller goes on while the request runs to its end on `work`.
+    // Past the deadline, a cancel or a close the caller goes on while a request already sent runs to its end on `work`.
     private func waiting(until deadline: ConnectionDeadline, _ body: @escaping @Sendable () throws -> Void) async throws {
-        try await runCancellableBlocking(
-            on: work,
-            deadline: .milliseconds(max(1, deadline.remainingMilliseconds)),
-            timeoutError: { SSHShellError.timedOut },
-            work: body
-        )
+        let wait = Task { [work] in
+            try await runCancellableBlocking(
+                on: work,
+                deadline: .milliseconds(max(1, deadline.remainingMilliseconds)),
+                timeoutError: { SSHShellError.timedOut },
+                work: body
+            )
+        }
+        let closed = state.withLock { state -> Bool in
+            state.waiting = wait
+            return state.isClosed
+        }
+        if closed { wait.cancel() }
+        defer { state.withLock { $0.waiting = nil } }
+        try await withTaskCancellationHandler { try await wait.value } onCancel: { wait.cancel() }
+    }
+
+    // On `work`, as is the turn's return. `release` gives back one that a caller who stopped waiting left held.
+    private func takeReplyTurn(until deadline: ConnectionDeadline) throws {
+        while session.replyTurn.wait(timeout: .now() + .milliseconds(100)) == .timedOut {
+            guard session.isRunning else { throw SSHShellError.connectionLost }
+            guard !isClosed else { throw CancellationError() }
+            guard !deadline.isExpired else { throw SSHShellError.timedOut }
+        }
+        holdsReplyTurn = true
+    }
+
+    private func giveReplyTurnBack() {
+        guard holdsReplyTurn else { return }
+        holdsReplyTurn = false
+        session.replyTurn.signal()
     }
 
     private func openChannel(deadline: ConnectionDeadline) throws -> OpaquePointer {
@@ -169,9 +208,14 @@ final class LibSSH2Shell: SSHShellChannel, @unchecked Sendable {
         }
     }
 
-    private func ask(orThrow refusal: SSHShellError, _ attempt: (OpaquePointer) -> Int32) throws {
+    // Holding the reply turn. Nothing is sent for a caller that closed the shell or stopped waiting before its turn came.
+    private func ask(
+        orThrow refusal: SSHShellError, until deadline: ConnectionDeadline, _ attempt: (OpaquePointer) -> Int32
+    ) throws {
+        defer { giveReplyTurnBack() }
         guard let channel, !isClosed else { throw CancellationError() }
-        switch session.ask(on: channel, { attempt(channel) }) {
+        guard !deadline.isExpired else { throw SSHShellError.timedOut }
+        switch session.request(on: channel, { attempt(channel) }) {
         case .granted: return
         case .refused: throw refusal
         case .sessionEnded: throw SSHShellError.connectionLost
@@ -253,6 +297,7 @@ final class LibSSH2Shell: SSHShellChannel, @unchecked Sendable {
     }
 
     private func release() {
+        giveReplyTurnBack()
         guard !isReleased, !state.withLock({ $0.isRelaying }) else { return }
         isReleased = true
         if let channel {

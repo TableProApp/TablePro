@@ -234,9 +234,8 @@ final class TerminalSessions {
 
     private func connectionStatusChanged(_ change: ConnectionStatusChange) {
         switch change.status {
-        case .disconnected:
-            end(connectionId: change.connectionId)
-        case .error:
+        // A cancelled redial reports .disconnected too, with the session still there. Its end calls `end(connectionId:)`.
+        case .disconnected, .error:
             endClients(connectionId: change.connectionId)
         case .connected, .connecting:
             return
