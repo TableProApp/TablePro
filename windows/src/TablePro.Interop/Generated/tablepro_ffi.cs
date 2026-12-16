@@ -50305,7 +50305,8 @@ internal record TerminalCliOffer (
     string[] Names, 
     ToolFamilyKind Family, 
     TerminalCliRoute Route, 
-    TerminalCliGate Gate
+    TerminalCliGate Gate, 
+    bool Relayed = false
 ) {
 }
 
@@ -50318,7 +50319,8 @@ class FfiConverterTypeTerminalCliOffer: FfiConverterRustBuffer<TerminalCliOffer>
             Names: FfiConverterSequenceString.INSTANCE.Read(stream),
             Family: FfiConverterTypeToolFamilyKind.INSTANCE.Read(stream),
             Route: FfiConverterTypeTerminalCliRoute.INSTANCE.Read(stream),
-            Gate: FfiConverterTypeTerminalCliGate.INSTANCE.Read(stream)
+            Gate: FfiConverterTypeTerminalCliGate.INSTANCE.Read(stream),
+            Relayed: FfiConverterBoolean.INSTANCE.Read(stream)
         );
     }
 
@@ -50328,7 +50330,8 @@ class FfiConverterTypeTerminalCliOffer: FfiConverterRustBuffer<TerminalCliOffer>
             + FfiConverterSequenceString.INSTANCE.AllocationSize(value.Names)
             + FfiConverterTypeToolFamilyKind.INSTANCE.AllocationSize(value.Family)
             + FfiConverterTypeTerminalCliRoute.INSTANCE.AllocationSize(value.Route)
-            + FfiConverterTypeTerminalCliGate.INSTANCE.AllocationSize(value.Gate);
+            + FfiConverterTypeTerminalCliGate.INSTANCE.AllocationSize(value.Gate)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.Relayed);
     }
 
     public override void Write(TerminalCliOffer value, BigEndianStream stream) {
@@ -50337,6 +50340,7 @@ class FfiConverterTypeTerminalCliOffer: FfiConverterRustBuffer<TerminalCliOffer>
             FfiConverterTypeToolFamilyKind.INSTANCE.Write(value.Family, stream);
             FfiConverterTypeTerminalCliRoute.INSTANCE.Write(value.Route, stream);
             FfiConverterTypeTerminalCliGate.INSTANCE.Write(value.Gate, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.Relayed, stream);
     }
 }
 

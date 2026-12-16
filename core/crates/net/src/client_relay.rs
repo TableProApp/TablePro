@@ -1,13 +1,19 @@
 use std::future::Future;
 use std::io;
 use std::net::{Ipv4Addr, SocketAddr};
+use std::sync::Arc;
 use std::time::Duration;
 
 use tablepro_core::TransportStream;
 use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::task::JoinSet;
 
 const ACCEPT_RETRY: Duration = Duration::from_millis(50);
+
+// Owner checks under way at once. Any process on the machine can connect, so one past these closes unread, and a flood
+// of them takes no more of the blocking pool than this.
+const ADMITTING: usize = 8;
 
 // A port on 127.0.0.1 for one program the app starts, such as a terminal's database client (core ADR 0141). A
 // connection whose process `admits` accepts is relayed to a stream `dial` opens; any other closes before a dial.
@@ -41,6 +47,7 @@ impl ClientRelay {
         F: Future<Output = io::Result<Box<dyn TransportStream>>> + Send + 'static,
     {
         let mut relayed = JoinSet::new();
+        let admitting = Arc::new(Semaphore::new(ADMITTING));
         loop {
             while relayed.try_join_next().is_some() {}
             let (stream, peer) = match self.listener.accept().await {
@@ -51,20 +58,34 @@ impl ClientRelay {
                     continue;
                 }
             };
-            relayed.spawn(relay(stream, peer, self.address, admits.clone(), dial.clone()));
+            let Ok(permit) = Arc::clone(&admitting).try_acquire_owned() else {
+                tracing::warn!(%peer, "refused a relay connection while {ADMITTING} others were being checked");
+                continue;
+            };
+            relayed.spawn(relay(stream, peer, self.address, permit, admits.clone(), dial.clone()));
         }
     }
 }
 
-async fn relay<A, D, F>(mut stream: TcpStream, peer: SocketAddr, local: SocketAddr, admits: A, dial: D)
-where
+// The permit goes with the check, which runs on even once the relay stops.
+async fn relay<A, D, F>(
+    mut stream: TcpStream,
+    peer: SocketAddr,
+    local: SocketAddr,
+    permit: OwnedSemaphorePermit,
+    admits: A,
+    dial: D,
+) where
     A: Fn(SocketAddr, SocketAddr) -> io::Result<bool> + Send + 'static,
     D: Fn() -> F,
     F: Future<Output = io::Result<Box<dyn TransportStream>>>,
 {
-    let admitted = tokio::task::spawn_blocking(move || admits(peer, local))
-        .await
-        .unwrap_or_else(|error| Err(io::Error::other(error)));
+    let admitted = tokio::task::spawn_blocking(move || {
+        let _checking = permit;
+        admits(peer, local)
+    })
+    .await
+    .unwrap_or_else(|error| Err(io::Error::other(error)));
     match admitted {
         Ok(true) => {}
         Ok(false) => {
@@ -92,8 +113,8 @@ where
 #[cfg(test)]
 mod tests {
     use std::pin::Pin;
-    use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Condvar, Mutex};
 
     use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
     use tokio::sync::mpsc;
@@ -177,6 +198,54 @@ mod tests {
             assert!(shut, "the relay kept a connection it refused");
             assert_eq!(dials.load(Ordering::SeqCst), 0);
         }
+    }
+
+    #[tokio::test]
+    async fn a_connection_past_the_checks_under_way_closes_unchecked() {
+        let relay = ClientRelay::bind().unwrap();
+        let (dial, _servers, dials) = piped();
+        let released = Arc::new((Mutex::new(false), Condvar::new()));
+        let checks = Arc::new(AtomicUsize::new(0));
+        let admits = {
+            let released = Arc::clone(&released);
+            let checks = Arc::clone(&checks);
+            move |_, _| {
+                checks.fetch_add(1, Ordering::SeqCst);
+                let (released, wake) = &*released;
+                drop(
+                    wake.wait_while(released.lock().unwrap(), |released| !*released)
+                        .unwrap(),
+                );
+                Ok(true)
+            }
+        };
+        let serving = relay.serve(admits, dial);
+        tokio::pin!(serving);
+        let mut stalled = Vec::new();
+        for _ in 0..ADMITTING {
+            stalled.push(TcpStream::connect((Ipv4Addr::LOCALHOST, relay.port())).await.unwrap());
+        }
+
+        let mut past = tokio::select! {
+            () = &mut serving => unreachable!("serve never returns"),
+            past = async {
+                while checks.load(Ordering::SeqCst) < ADMITTING {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+                TcpStream::connect((Ipv4Addr::LOCALHOST, relay.port())).await.unwrap()
+            } => past,
+        };
+        let shut = tokio::select! {
+            () = &mut serving => unreachable!("serve never returns"),
+            shut = closed(&mut past) => shut,
+        };
+        let (flag, wake) = &*released;
+        *flag.lock().unwrap() = true;
+        wake.notify_all();
+
+        assert!(shut, "a connection past the bound waited for a check");
+        assert_eq!(checks.load(Ordering::SeqCst), ADMITTING);
+        assert_eq!(dials.load(Ordering::SeqCst), 0);
     }
 
     #[tokio::test]

@@ -25,8 +25,8 @@ public sealed class TerminalClientMappingTests
                 ["client"],
                 Native.ToolFamilyKind.Other,
                 Native.TerminalCliRoute.Direct,
-                false,
-                new Native.TerminalCliGate.Run()));
+                Gate: new Native.TerminalCliGate.Run(),
+                Relayed: false));
 
             Assert.Equal(expected, offer.Engine);
         }
@@ -42,8 +42,8 @@ public sealed class TerminalClientMappingTests
             ["psql"],
             Native.ToolFamilyKind.Postgres,
             Native.TerminalCliRoute.SshTunnel,
-            relayed,
-            new Native.TerminalCliGate.Run()));
+            Gate: new Native.TerminalCliGate.Run(),
+            Relayed: relayed));
 
         Assert.Equal((TerminalRoute.SshTunnel, relayed), (offer.Route, offer.Relayed));
     }

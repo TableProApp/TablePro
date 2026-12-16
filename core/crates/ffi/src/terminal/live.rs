@@ -7,7 +7,6 @@ use std::time::Duration;
 
 use secrecy::{ExposeSecret, SecretString};
 use tablepro_core::{Credentials, SafeModeLevel, TlsConfig};
-use tablepro_net::ClientRelay;
 use tablepro_net::tls::ca_bundle_pem;
 use tablepro_process::{Program, ProgramError};
 use tablepro_session::runtime::Tasks;
@@ -258,8 +257,8 @@ pub(crate) fn cli_offer(session: &DbSession, relaying: Relaying) -> Result<Optio
         names: names.into_iter().map(str::to_owned).collect(),
         family,
         route: route.into(),
-        relayed,
         gate: gate_of(session.safe_mode()).into(),
+        relayed,
     }))
 }
 
@@ -299,9 +298,9 @@ pub(crate) async fn open_cli(
     target.engine = engine;
     let relay = match (relaying.relays(route), &request.target) {
         (true, RequestTarget::Network { endpoint, .. }) => {
-            let relay = ClientRelay::bind().map_err(|error| relay_failed(&error))?;
+            let relay = relay::BoundRelay::bind(endpoint.clone(), relaying).map_err(|error| relay_failed(&error))?;
             target.relay_port = Some(relay.port());
-            Some((relay, endpoint.clone()))
+            Some(relay)
         }
         // The plan refuses the route, since it has no relay.
         _ => None,
@@ -310,24 +309,20 @@ pub(crate) async fn open_cli(
     drop(request);
     let tasks = crate::runtime::tasks()?;
     let job = CliJob {
-        session: Arc::clone(&session),
+        session,
         open,
         target,
         route,
         secret,
+        relay,
         abandoned,
     };
-    let relay_tasks = tasks.clone();
-    let live = off_the_caller(move || {
+    off_the_caller(move || {
         launch_cli(job, listener, tasks, move |session| {
             core_roots(engine, session.tls_config(), env)
         })
     })
-    .await?;
-    if let Some((relay, server)) = relay {
-        relay::serve(relay, live.session.program(), &session, server, relaying, &relay_tasks);
-    }
-    Ok(live)
+    .await
 }
 
 // A keyring that never answers must not hold the call, and a cancel wins even over a refresh that is ready, or one that
@@ -376,6 +371,7 @@ struct CliJob {
     target: CliTarget,
     route: CliRoute,
     secret: Option<SecretString>,
+    relay: Option<relay::BoundRelay>,
     abandoned: CancellationToken,
 }
 
@@ -397,6 +393,7 @@ fn launch_cli(
         mut target,
         route,
         secret,
+        relay,
         abandoned,
     } = job;
     let TerminalCliOpen {
@@ -458,16 +455,23 @@ fn launch_cli(
     if let Some(roots) = roots {
         config.hold_until_exit(roots.dir);
     }
+    let guarded = Arc::clone(&session);
+    let relay_tasks = tasks.clone();
     // The guard's own error, with the codes these checks gave before the session asked them.
-    guarded_start(config, listener, tasks, move || {
+    let live = guarded_start(config, listener, tasks, move || {
         if abandoned.is_cancelled() {
             Err(CoreError::Cancelled)
-        } else if session.shutdown_signal().is_cancelled() {
+        } else if guarded.shutdown_signal().is_cancelled() {
             Err(session_closed())
         } else {
-            pass_gate(session.safe_mode(), confirmed)
+            pass_gate(guarded.safe_mode(), confirmed)
         }
-    })
+    })?;
+    // Before the Live goes back, so the relay outlives a call dropped meanwhile until the client it then closes is gone.
+    if let Some(relay) = relay {
+        relay.serve(live.session.program(), &session, &relay_tasks);
+    }
+    Ok(live)
 }
 
 fn session_closed() -> CoreError {
@@ -1618,6 +1622,7 @@ mod tests {
             },
             route: CliRoute::Direct,
             secret: None,
+            relay: None,
             abandoned,
         };
         launch_cli(
@@ -1780,6 +1785,7 @@ mod tests {
                 },
                 route: CliRoute::Direct,
                 secret: None,
+                relay: None,
                 abandoned: abandoned.clone(),
             };
             let listener = Box::new(Calls(Box::new(|| {})));
@@ -1838,6 +1844,7 @@ mod tests {
                 },
                 route: CliRoute::Direct,
                 secret: None,
+                relay: None,
                 abandoned: CancellationToken::new(),
             };
             let listener = Box::new(Calls(Box::new(|| {})));

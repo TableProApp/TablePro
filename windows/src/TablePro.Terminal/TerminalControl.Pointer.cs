@@ -1,4 +1,3 @@
-using Microsoft.UI.Dispatching;
 using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -22,7 +21,7 @@ public sealed partial class TerminalControl
 
     // Where the pointer of a selection drag under way is; the core holds the drag's first cell in its buffer.
     private Point? _dragPointer;
-    private DispatcherQueueTimer? _dragScroll;
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _dragScroll;
     private TerminalMouseButton? _held;
     private ulong _lastClickTime;
     private Point _lastClickPoint;
@@ -126,18 +125,24 @@ public sealed partial class TerminalControl
             return;
         }
 
-        if (_held is not null || (session.MouseTracking && (e.KeyModifiers & VirtualKeyModifiers.Shift) == 0))
+        var shift = (e.KeyModifiers & VirtualKeyModifiers.Shift) != 0;
+        switch (TerminalPointerMoves.Route(_dragPointer is not null, _held is not null, session.MouseTracking, shift))
         {
-            SendMouse(TerminalMouseAction.Motion, _held, point.Position, e.KeyModifiers);
-            return;
-        }
-
-        SetHoverLink(LinkIdAt(CellAt(point.Position)));
-        if (_dragPointer is not null && point.Properties.IsLeftButtonPressed)
-        {
-            _dragPointer = point.Position;
-            ExtendSelectionDrag();
-            FollowDragPastEdges();
+            case TerminalPointerMove.Drag when point.Properties.IsLeftButtonPressed:
+                _dragPointer = point.Position;
+                ExtendSelectionDrag();
+                FollowDragPastEdges();
+                break;
+            case TerminalPointerMove.Drag:
+                // The release went elsewhere.
+                EndSelectionDrag();
+                break;
+            case TerminalPointerMove.Program:
+                SendMouse(TerminalMouseAction.Motion, _held, point.Position, e.KeyModifiers);
+                break;
+            default:
+                SetHoverLink(LinkIdAt(CellAt(point.Position)));
+                break;
         }
     }
 

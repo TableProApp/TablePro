@@ -50,60 +50,103 @@ fn in_job(_program: &SessionProgram, _peer: SocketAddr, _local: SocketAddr) -> i
     Ok(false)
 }
 
-// Serves until the client's program exits, or the session shuts down. The relay the session's shutdown stops ends the
-// client, and keeps its port until the client is gone, so nothing else can take it while the client may still dial. A
-// reconnect that replaces the session's connection ends the connections the old one carried, so none keeps the old SSH
-// session up, and the client's next dial reaches the new one on the same port.
-pub(super) fn serve(
+// A relay bound for a client about to start, which the launch owns from then on, so a dropped open cannot free the
+// port the client was given.
+pub(super) struct BoundRelay {
     relay: ClientRelay,
-    program: SessionProgram,
-    session: &Arc<DbSession>,
     server: NetworkEndpoint,
     relaying: Relaying,
-    tasks: &Tasks,
-) {
-    let shutdown = session.shutdown_signal();
-    let mut replaced = session.link_changes();
-    let tunnels = Arc::downgrade(session);
-    let stop = CancellationToken::new();
-    let exited = {
-        let program = program.clone();
-        let stop = stop.clone();
-        tasks.spawn_blocking_task(move || {
-            while program.control().wait_exit(EXIT_WAIT).is_none() {
-                if stop.is_cancelled() {
-                    return;
+}
+
+impl BoundRelay {
+    // Inside a runtime, which the listener registers with.
+    pub(super) fn bind(server: NetworkEndpoint, relaying: Relaying) -> io::Result<Self> {
+        Ok(Self {
+            relay: ClientRelay::bind()?,
+            server,
+            relaying,
+        })
+    }
+
+    pub(super) fn port(&self) -> u16 {
+        self.relay.port()
+    }
+
+    // Serves until every process of the client is gone, or the session shuts down. The relay the session's shutdown
+    // stops ends the client, and keeps its port until the client is gone, so nothing else can take it while the client
+    // may still dial. A reconnect that replaces the session's connection ends the connections the old one carried, so
+    // none keeps the old SSH session up, and the client's next dial reaches the new one on the same port.
+    pub(super) fn serve(self, program: SessionProgram, session: &Arc<DbSession>, tasks: &Tasks) {
+        let Self {
+            relay,
+            server,
+            relaying,
+        } = self;
+        let shutdown = session.shutdown_signal();
+        let mut replaced = session.link_changes();
+        let tunnels = Arc::downgrade(session);
+        let stop = CancellationToken::new();
+        let exited = {
+            let program = program.clone();
+            let stop = stop.clone();
+            tasks.spawn_blocking_task(move || {
+                while !gone(&program) {
+                    if stop.is_cancelled() {
+                        return;
+                    }
+                }
+            })
+        };
+        let admits = relaying.admits;
+        let _detached = tasks.spawn_task(async move {
+            let _stop_waiting = stop.drop_guard();
+            let mut exited = exited;
+            loop {
+                let admitted = program.clone();
+                let tunnels = tunnels.clone();
+                let server = server.clone();
+                let serving = relay.serve(
+                    move |peer, local| admits(&admitted, peer, local),
+                    move || dial(tunnels.clone(), server.clone()),
+                );
+                tokio::select! {
+                    () = serving => {}
+                    _ = &mut exited => return,
+                    () = shutdown.cancelled() => break,
+                    changed = replaced.changed() => match changed {
+                        Ok(()) => continue,
+                        Err(_) => break,
+                    },
                 }
             }
-        })
-    };
-    let admits = relaying.admits;
-    let _detached = tasks.spawn_task(async move {
-        let _stop_waiting = stop.drop_guard();
-        let mut exited = exited;
-        loop {
-            let admitted = program.clone();
-            let tunnels = tunnels.clone();
-            let server = server.clone();
-            let serving = relay.serve(
-                move |peer, local| admits(&admitted, peer, local),
-                move || dial(tunnels.clone(), server.clone()),
-            );
-            tokio::select! {
-                () = serving => {}
-                _ = &mut exited => return,
-                () = shutdown.cancelled() => break,
-                changed = replaced.changed() => match changed {
-                    Ok(()) => continue,
-                    Err(_) => break,
-                },
-            }
+            tracing::info!("the session behind a client's relay shut down, so the client ends");
+            program.close();
+            let _ = exited.await;
+            drop(relay);
+        });
+    }
+}
+
+// Waits a moment, then tells whether the client's processes are all gone: on Windows each one its job holds, since one
+// the client started can outlive it. A count the job cannot give ends what is left of it, a moment before the port goes.
+fn gone(program: &SessionProgram) -> bool {
+    if program.control().wait_exit(EXIT_WAIT).is_none() {
+        return false;
+    }
+    #[cfg(windows)]
+    match program.control().job_processes() {
+        Ok(0) => {}
+        Ok(_) => {
+            std::thread::sleep(EXIT_WAIT);
+            return false;
         }
-        tracing::info!("the session behind a client's relay shut down, so the client ends");
-        program.close();
-        let _ = exited.await;
-        drop(relay);
-    });
+        Err(error) => {
+            tracing::warn!(%error, "no process count from a relayed client's job, so what is left of it ends");
+            program.close();
+            std::thread::sleep(EXIT_WAIT);
+        }
+    }
+    true
 }
 
 // Through the tunnel the session holds now, so a client outlives a reconnect. While the session has none, the

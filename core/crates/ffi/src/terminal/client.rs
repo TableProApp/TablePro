@@ -24,11 +24,12 @@ pub struct TerminalCliOffer {
     pub names: Vec<String>,
     pub family: ToolFamilyKind,
     pub route: TerminalCliRoute,
-    // The client dials a relay of the app's own in place of the route (core ADR 0141), so the route opens it.
-    #[uniffi(default = false)]
-    pub relayed: bool,
     // At the session's Safe Mode level now.
     pub gate: TerminalCliGate,
+    // The client dials a relay of the app's own in place of the route (core ADR 0141), so the route opens it. Last, as
+    // a field with a default comes last in the C# record.
+    #[uniffi(default = false)]
+    pub relayed: bool,
 }
 
 #[derive(Debug, uniffi::Record)]

@@ -23,7 +23,7 @@ use tablepro_terminal::{
 use tablepro_test_support::ConnectionScript;
 
 use super::live;
-use super::relay::Relaying;
+use super::relay::{RELAYING, Relaying};
 use super::*;
 use crate::cancel_token::CancelToken;
 use crate::host_env::ToolFamilyKind;
@@ -951,8 +951,8 @@ async fn a_session_offers_its_engine_s_client_with_its_route_and_its_gate() {
             names: vec!["psql".to_owned()],
             family: ToolFamilyKind::Postgres,
             route: TerminalCliRoute::Direct,
-            relayed: false,
             gate: TerminalCliGate::Run,
+            relayed: false,
         }
     );
     assert_eq!(
@@ -1271,6 +1271,8 @@ fn relayed_psql(folder: &Path, then: &str) -> std::path::PathBuf {
     tool
 }
 
+// The relay and the session run on the test's runtime, which needs workers of its own while the test blocks on the
+// screen.
 fn tunnelled_database(tunnel: Arc<FakeTunnel>, reconnects: FakeConnector) -> DatabaseSession {
     let (session, tasks) = started_through(
         tunnelled("postgres"),
@@ -1282,7 +1284,7 @@ fn tunnelled_database(tunnel: Arc<FakeTunnel>, reconnects: FakeConnector) -> Dat
     DatabaseSession::new(session, tasks)
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_relayed_client_reaches_the_server_through_the_session_s_tunnel() {
     let folder = tempfile::tempdir().unwrap();
     let tool = relayed_psql(folder.path(), "");
@@ -1309,7 +1311,7 @@ async fn a_relayed_client_reaches_the_server_through_the_session_s_tunnel() {
     assert_eq!(tunnel.targets(), [NetworkEndpoint::new("db.example", 5432).unwrap()]);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_relay_closes_a_connection_from_a_process_it_does_not_serve_before_any_tunnel() {
     let folder = tempfile::tempdir().unwrap();
     let tool = relayed_psql(folder.path(), "");
@@ -1336,7 +1338,7 @@ async fn a_relay_closes_a_connection_from_a_process_it_does_not_serve_before_any
 }
 
 // The relay keeps its port until the client is gone, then lets it go.
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_session_s_shutdown_ends_a_relayed_client_and_frees_its_port() {
     let folder = tempfile::tempdir().unwrap();
     let tool = relayed_psql(folder.path(), "sleep 30");
@@ -1380,15 +1382,16 @@ async fn the_session_s_shutdown_ends_a_relayed_client_and_frees_its_port() {
     }
 }
 
-// Workers of its own, since the session reconnects on the test's runtime while the test waits on the screen.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_reconnect_drops_what_the_relay_carried_and_the_next_dial_reaches_the_new_tunnel() {
     let folder = tempfile::tempdir().unwrap();
     let tool = relayed_psql(
         folder.path(),
+        // A dial before the session is online again closes, so the client tries again as psql does on its next query.
         "if IFS= read -r -t 30 more <&3; then printf 'tp-kept\\n'; else printf 'tp-dropped\\n'; fi\n\
+         for attempt in $(seq 50); do\n\
          if exec 4<>\"/dev/tcp/127.0.0.1/$port\" && IFS= read -r -t 5 again <&4 && [ -n \"$again\" ]; then\n\
-         printf 'tp-again %s\\n' \"$again\"\nelse\nprintf 'tp-again-refused\\n'\nfi\nsleep 0.2",
+         printf 'tp-again %s\\n' \"$again\"; break\nfi\nexec 4<&-\nsleep 0.1\ndone\nsleep 0.2",
     );
     let root = folder.path().join("credentials");
     let reconnected = FakeTunnel::to(banner_server("tp-new-tunnel"));
@@ -2039,6 +2042,7 @@ async fn a_client_trusts_what_the_core_trusts_the_platform_s_store_and_the_ca_fi
             wake,
             None,
             no_cert_env,
+            RELAYING,
         )
         .await
         .unwrap();
@@ -2087,6 +2091,7 @@ async fn a_client_s_copy_of_the_roots_goes_when_the_client_exits() {
             wake,
             None,
             no_cert_env,
+            RELAYING,
         )
         .await
         .unwrap();

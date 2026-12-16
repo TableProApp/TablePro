@@ -14,10 +14,10 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
+use super::FakeTunnel;
 use crate::connect::{
     ConnectError, ConnectRequest, ConnectionMetadata, Connector, PendingSession, RequestTarget, SshTunnel,
 };
-use super::FakeTunnel;
 use crate::link::EstablishedConnection;
 
 /// One scripted `establish` result.

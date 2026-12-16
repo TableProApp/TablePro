@@ -419,9 +419,12 @@ impl Session {
     }
 
     // The SSH session the current connection runs through, for a client the app relays to the server (core ADR 0141).
-    // None when direct, and once the session shut down. While it reconnects, the lost connection's session, which
-    // opens no channel.
+    // None when direct, while the session is not online, and once it shut down: a reconnect can start while the old
+    // SSH session still opens channels, and what opened one then would end with the replacement.
     pub fn ssh_tunnel(&self) -> Option<Arc<dyn crate::connect::SshTunnel>> {
+        if !self.health.borrow().is_online() {
+            return None;
+        }
         self.link.lease().and_then(|lease| lease.ssh_tunnel())
     }
 
@@ -592,6 +595,36 @@ mod tests {
         assert!(direct.ssh_tunnel().is_none());
         tunnelled.begin_shutdown().await.unwrap();
         assert!(tunnelled.ssh_tunnel().is_none());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_reconnect_hands_out_no_tunnel_while_the_old_one_still_opens_channels() {
+        let tunnel = crate::fakes::FakeTunnel::to(tablepro_core::NetworkEndpoint::new("127.0.0.1", 9).unwrap());
+        let (pending, _) = FakeConnector::pending_session_through(
+            FakeConnector::request().unwrap(),
+            ConnectionScript::default(),
+            Some(tunnel.clone()),
+        );
+        let session = Session::start(
+            pending,
+            SessionDeps {
+                connector: Arc::new(FakeConnector::new([]).always(FakeEstablish::UntilCancelled)),
+                ..deps(Arc::new(FakeCredentialSource::new()))
+            },
+        );
+        let mut health = session.health();
+
+        session.signal(MonitorSignal::RetryNow);
+        health
+            .wait_for(|health| matches!(health, SessionHealth::Reconnecting { .. }))
+            .await
+            .unwrap();
+
+        assert!(
+            session.ssh_tunnel().is_none(),
+            "a reconnect handed out the old SSH session"
+        );
+        assert_eq!(tunnel.forwards(), 0);
     }
 
     #[tokio::test(start_paused = true)]

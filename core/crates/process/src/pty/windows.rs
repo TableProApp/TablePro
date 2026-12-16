@@ -17,8 +17,8 @@ use windows_sys::Win32::Foundation::{HANDLE, HMODULE, S_OK, WAIT_OBJECT_0};
 use windows_sys::Win32::System::Console::{COORD, ClosePseudoConsole, CreatePseudoConsole, HPCON, ResizePseudoConsole};
 use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-    JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation, SetInformationJobObject,
-    TerminateJobObject,
+    JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectBasicAccountingInformation,
+    JobObjectExtendedLimitInformation, QueryInformationJobObject, SetInformationJobObject, TerminateJobObject,
 };
 use windows_sys::Win32::System::LibraryLoader::{
     GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, GetModuleFileNameW,
@@ -647,6 +647,25 @@ impl Control {
         self.shared.job.as_handle()
     }
 
+    pub(super) fn job_processes(&self) -> io::Result<u32> {
+        let mut accounting = JOBOBJECT_BASIC_ACCOUNTING_INFORMATION::default();
+        let length = u32::try_from(size_of::<JOBOBJECT_BASIC_ACCOUNTING_INFORMATION>()).map_err(io::Error::other)?;
+        // SAFETY: the job handle stays open for as long as `self` lives, and the pointer and length are the local's own.
+        let queried = unsafe {
+            QueryInformationJobObject(
+                self.shared.job.as_raw_handle(),
+                JobObjectBasicAccountingInformation,
+                (&raw mut accounting).cast::<c_void>(),
+                length,
+                null_mut(),
+            )
+        };
+        if queried == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(accounting.ActiveProcesses)
+    }
+
     pub(super) fn close(&self) {
         self.shared.close();
     }
@@ -681,12 +700,8 @@ pub(super) fn default_shell() -> Result<(Program, Option<OsString>), ProgramErro
 mod tests {
     use std::time::Instant;
 
-    use windows_sys::Win32::System::JobObjects::{
-        JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, JobObjectBasicAccountingInformation, QueryInformationJobObject,
-    };
-
     use super::*;
-    use crate::pty::{PtyChild, spawn};
+    use crate::pty::{PtyChild, PtyControl, spawn};
 
     const WAIT: Duration = Duration::from_secs(10);
 
@@ -694,26 +709,13 @@ mod tests {
         String::from_utf16_lossy(units)
     }
 
-    fn active_processes(job: &OwnedHandle) -> u32 {
-        let mut accounting = JOBOBJECT_BASIC_ACCOUNTING_INFORMATION::default();
-        let length = u32::try_from(size_of::<JOBOBJECT_BASIC_ACCOUNTING_INFORMATION>()).expect("a small struct");
-        // SAFETY: the job handle is open, and the pointer and length are the local's own.
-        let queried = unsafe {
-            QueryInformationJobObject(
-                job.as_raw_handle(),
-                JobObjectBasicAccountingInformation,
-                (&raw mut accounting).cast::<c_void>(),
-                length,
-                null_mut(),
-            )
-        };
-        assert_ne!(queried, 0, "{}", io::Error::last_os_error());
-        accounting.ActiveProcesses
+    fn active_processes(control: &PtyControl) -> u32 {
+        control.job_processes().expect("the job's process count")
     }
 
-    fn settles(job: &OwnedHandle, done: impl Fn(u32) -> bool) -> bool {
+    fn settles(control: &PtyControl, done: impl Fn(u32) -> bool) -> bool {
         let deadline = Instant::now() + WAIT;
-        while !done(active_processes(job)) {
+        while !done(active_processes(control)) {
             if Instant::now() >= deadline {
                 return false;
             }
@@ -745,16 +747,15 @@ mod tests {
             panic!("cmd.exe did not start");
         };
         let drained = thread::spawn(move || io::copy(&mut reader, &mut io::sink()));
-        let job = &control.0.shared.job;
         assert_eq!(control.wait_exit(WAIT).and_then(|exit| exit.code), Some(0));
-        assert!(active_processes(job) > 0, "ping outlives cmd.exe");
+        assert!(active_processes(&control) > 0, "ping outlives cmd.exe");
 
         control.close();
 
         assert!(
-            settles(job, |active| active == 0),
+            settles(&control, |active| active == 0),
             "{} left in the job",
-            active_processes(job)
+            active_processes(&control)
         );
         drop(writer);
         let _ = drained.join();

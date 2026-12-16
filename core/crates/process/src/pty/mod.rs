@@ -208,6 +208,12 @@ impl PtyControl {
         self.0.job()
     }
 
+    // The processes left in the job, which can outlive the program: one it started on a console of its own.
+    #[cfg(windows)]
+    pub fn job_processes(&self) -> io::Result<u32> {
+        self.0.job_processes()
+    }
+
     // Asks the pseudo-terminal to clear the copy of the screen it keeps, all but the cursor's row, which moves to the
     // top. Only the bundled ConPTY host keeps one; true when it took the request.
     pub fn clear(&self) -> bool {
