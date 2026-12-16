@@ -78,6 +78,17 @@ pub fn host_access() -> bool {
     false
 }
 
+// Whether a host process reaches the app's 127.0.0.1: always outside a Flatpak, and in one only while its sandbox shares
+// the network. An info file that cannot be read says no.
+pub fn shares_network() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        !is_flatpak() || std::fs::read_to_string(INFO).is_ok_and(|info| crate::environment::shares_network(&info))
+    }
+    #[cfg(not(target_os = "linux"))]
+    true
+}
+
 #[cfg(target_os = "linux")]
 pub fn host_environment() -> Arc<Snapshot> {
     host::environment()

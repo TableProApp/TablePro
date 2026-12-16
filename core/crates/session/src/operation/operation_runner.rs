@@ -187,6 +187,7 @@ mod tests {
         EstablishedConnection {
             connection: Arc::new(FakeConnection::new(script)),
             ssh_session: None,
+            ssh_transport: None,
         }
     }
 
