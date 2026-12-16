@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-15T20:11:37Z",
+  "generated": "2026-12-16T20:16:59Z",
   "providers": {
     "anthropic": {
       "default": "claude-opus-5-5",
@@ -1617,7 +1617,7 @@
       ]
     },
     "openai-codex": {
-      "client_version": "0.177.4",
+      "client_version": "0.178.0",
       "default": "gpt-6.2-sol",
       "models": [
         {
