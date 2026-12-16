@@ -99,7 +99,7 @@ struct TriggerEditorView: View {
         SourceEditorConfiguration(
             appearance: .init(
                 theme: ThemeEngine.shared.makeEditorTheme(),
-                font: NSFont.monospacedSystemFont(ofSize: CGFloat(fontSize), weight: .regular),
+                font: ThemeEngine.shared.editorFonts.font(ofSize: CGFloat(fontSize)),
                 wrapLines: false
             ),
             behavior: .init(isEditable: true),

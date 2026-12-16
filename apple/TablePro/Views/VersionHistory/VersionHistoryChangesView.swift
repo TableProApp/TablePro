@@ -13,7 +13,7 @@ internal struct VersionHistoryChangesView: View {
     let exportFileName: String
 
     @ObservedObject private var themeEngine = ThemeEngine.shared
-    @State private var highlighted: [String: AttributedString] = [:]
+    @State private var highlighted: Highlights?
 
     var body: some View {
         if let comparison = detail.comparison {
@@ -43,20 +43,24 @@ internal struct VersionHistoryChangesView: View {
                     )
                 }
             case .differs(let pairs):
+                let key = HighlightKey(pairs: pairs, revision: themeEngine.change.revision)
                 ScrollView {
                     TextDiffView(
                         pairs: pairs,
                         beforeLabel: VersionHistoryFormatting.shortLabel(for: comparison.older),
                         afterLabel: VersionHistoryFormatting.shortLabel(for: comparison.newer),
                         layout: layout,
-                        textFont: .system(.body, design: .monospaced),
-                        highlightedLines: highlighted
+                        textStyle: Self.textStyle,
+                        // Lines colored for another theme or font would mix families with the plain ones.
+                        highlightedLines: highlighted?.key == key ? highlighted?.lines ?? [:] : [:]
                     )
                     .padding(12)
                 }
                 .accessibilityIdentifier("version-history-diff")
-                .task(id: HighlightKey(pairs: pairs, revision: themeEngine.change.revision)) {
-                    highlighted = await Self.highlight(pairs, databaseType: databaseType)
+                .task(id: key) {
+                    let lines = await Self.highlight(pairs, databaseType: databaseType)
+                    guard !Task.isCancelled else { return }
+                    highlighted = Highlights(key: key, lines: lines)
                 }
             }
         } else {
@@ -68,16 +72,24 @@ internal struct VersionHistoryChangesView: View {
         }
     }
 
+    private static let textStyle: NSFont.TextStyle = .body
+
     private struct HighlightKey: Equatable {
         let pairs: [DiffPair]
         let revision: Int
+    }
+
+    private struct Highlights {
+        let key: HighlightKey
+        let lines: [String: AttributedString]
     }
 
     // Each distinct line once, in the editor's grammar and theme, as the editor would color it.
     private static func highlight(_ pairs: [DiffPair], databaseType: DatabaseType) async -> [String: AttributedString] {
         let language = PluginManager.shared.editorLanguage(for: databaseType).treeSitterLanguage
         let theme = ThemeEngine.shared.makeEditorTheme()
-        let font = NSFont.monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
+        // The diff's own font, or a bold keyword run draws in another family than the line around it.
+        let font = ThemeEngine.shared.editorFonts.font(for: textStyle)
         var lines = Set<String>()
         for pair in pairs {
             if let before = pair.before { lines.insert(before) }

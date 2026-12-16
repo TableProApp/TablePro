@@ -20,6 +20,7 @@ struct AIChatToolUseBlockView: View {
     @Environment(\.chatApprovalSessionId) private var sessionId
 
     internal static let inputFont = Font.system(.caption, design: .monospaced)
+    internal static let inputTextStyle: NSFont.TextStyle = .caption1
 
     init(block: ToolUseBlock, result: ToolResultBlock? = nil) {
         self.block = block
@@ -106,7 +107,7 @@ struct AIChatToolUseBlockView: View {
                     .accessibilityLabel(String(localized: "Proposed statement"))
                     .accessibilityValue(proposedStatement)
             } else if hasInput {
-                CodeWell(prettyInput, font: Self.inputFont)
+                CodeWell(prettyInput, textStyle: Self.inputTextStyle)
             }
 
             // Where the call runs and what else it asked for (row limit, timeout), kept after the answer for review.
