@@ -1,4 +1,4 @@
-// A port on 127.0.0.1 that one client in a terminal dials, carried through the session's SSH tunnel (core ADR 0140).
+// A port on 127.0.0.1 that one client in a terminal dials, carried through the session's SSH tunnel (core ADR 0142).
 // The core's forward is a Unix socket on Linux, where libpq ignores sslmode, so a client gets TCP of its own.
 
 use std::future::Future;

@@ -174,12 +174,13 @@ fn refusal_text(refusal: &CliRefusal, client: &str) -> String {
         CliRefusal::MissingFile { path } => {
             crate::i18n::gettext_f("The file {path} is missing.", &[("path", &path.display().to_string())])
         }
-        CliRefusal::ControlCharacter { .. } | CliRefusal::MissingField { .. } | CliRefusal::NotAbsolute { .. } => {
-            crate::i18n::gettext_f(
-                "{client} cannot take the connection's settings as they are.",
-                &[("client", client)],
-            )
-        }
+        CliRefusal::ControlCharacter { .. }
+        | CliRefusal::MissingField { .. }
+        | CliRefusal::NotAbsolute { .. }
+        | CliRefusal::HostUnsupported { .. } => crate::i18n::gettext_f(
+            "{client} cannot take the connection's settings as they are.",
+            &[("client", client)],
+        ),
     }
 }
 
@@ -229,7 +230,7 @@ pub(crate) fn precheck(session: &Session, client: Option<&str>) -> Result<Preche
         return Err(OpenRefusal::RelayUnreachable);
     }
     cli_route(route, relayed(route)).map_err(|_| OpenRefusal::Route(route))?;
-    let (mut target, _) = client_target(&session.current_request()).ok_or(OpenRefusal::NoClient)?;
+    let (mut target, _) = client_target(session, &session.current_request()).ok_or(OpenRefusal::NoClient)?;
     target.engine = engine;
     mark_relayed(&mut target, route);
     let (offered, family) = client_names(&target);
@@ -306,7 +307,7 @@ pub(crate) async fn prepare_client(
     if session.is_shut_down() || tab_closed.load(Ordering::Acquire) {
         return Err(OpenRefusal::Closed);
     }
-    let (mut target, route) = client_target(&request).ok_or(OpenRefusal::NoClient)?;
+    let (mut target, route) = client_target(&session, &request).ok_or(OpenRefusal::NoClient)?;
     target.engine = checked.engine;
     let secret = request_secret(&request);
     drop(request);
@@ -348,7 +349,7 @@ pub(crate) async fn prepare_client(
 }
 
 // In a Flatpak the client runs on the host, whose processes the sandbox's /proc does not list, so any process of this
-// user may dial its relay there (core ADR 0140).
+// user may dial its relay there (core ADR 0142).
 fn open_relay(session: &Session, route: CliRoute) -> Result<Option<ClientRelay>, OpenRefusal> {
     if !relayed(route) {
         return Ok(None);

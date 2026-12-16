@@ -24,9 +24,9 @@ pub(super) fn plan(inputs: &Inputs<'_>) -> Result<CliPlan, CliRefusal> {
     args.push(joined("--config-file=", inputs.credential_path(CONFIG)));
     args.push(joined("--host=", &target.host));
     args.push(joined("--port=", native_port(target)?.to_string()));
-    let user = target.user.trim();
-    if !user.is_empty() {
-        args.push(joined("--user=", user));
+    // As both drivers send it: a name with spaces around it is another account.
+    if !target.user.is_empty() {
+        args.push(joined("--user=", &target.user));
     }
     if !target.database.is_empty() {
         args.push(joined("--database=", &target.database));

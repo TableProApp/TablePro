@@ -117,7 +117,7 @@ mod imp {
         pub(super) lost: Cell<bool>,
         pub(super) launch: Cell<u64>,
         pub(super) shut: Cell<bool>,
-        // The port a client through an SSH tunnel dials, held while the client runs (core ADR 0140).
+        // The port a client through an SSH tunnel dials, held while the client runs (core ADR 0142).
         pub(super) relay: RefCell<Option<ClientRelay>>,
         pub(super) relay_serial: Cell<u64>,
         pub(super) search_generation: Arc<AtomicU64>,

@@ -64,9 +64,8 @@ enum TerminalCLIRegistry {
 
     // Only a login each client makes from the user and password the app holds gets one: Redis Sentinel and Cluster
     // route through hosts the client cannot follow from one endpoint, psql's plan carries no GSS setting and a verifying
-    // TLS mode turns GSS encryption off (core ADR 0136), a MongoDB mechanism other than SCRAM and a SQL Server login
-    // other than SQL authentication sign in another way, and a host list the client cannot read names servers it would
-    // not reach.
+    // TLS mode turns GSS encryption off (core ADR 0136), and a MongoDB mechanism other than SCRAM and a SQL Server login
+    // other than SQL authentication sign in another way. A MongoDB host the client cannot take is the core's to refuse.
     static func entry(for connection: DatabaseConnection, serverVersion: String?) -> Entry? {
         let fields = connection.additionalFields
         let found = entry(for: connection.type, serverVersion: serverVersion)
@@ -78,9 +77,6 @@ enum TerminalCLIRegistry {
             return nil
         case .mongoDb:
             guard connection.mongoAuthMechanism?.uppercased().hasPrefix("SCRAM-") ?? true else { return nil }
-            if let hosts = fields[mongoHostList]?.nilIfEmpty, mongoHosts(hosts, defaultPort: connection.port) == nil {
-                return nil
-            }
         case .sqlServer:
             guard (fields[sqlServerAuthMethod]?.nilIfEmpty ?? "sql") == "sql",
                   !connection.username.trimmingCharacters(in: .whitespaces).isEmpty
@@ -266,7 +262,8 @@ extension TerminalCLIRegistry {
         static let networkEncryption = "oracleNetworkEncryption"
     }
 
-    // Each `host[:port]` of the list, an IPv6 address in brackets; nil when one cannot be read.
+    // Each `host[:port]` of the list, an IPv6 address bare or in brackets, as the plugin's MongoDBHostList reads it; nil
+    // when one cannot be read.
     static func mongoHosts(_ raw: String, defaultPort: Int) -> [TerminalCliHost]? {
         let entries = raw.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         let hosts = entries.compactMap { mongoHost($0, defaultPort: defaultPort) }
@@ -275,39 +272,73 @@ extension TerminalCLIRegistry {
     }
 
     private static func mongoHost(_ entry: String, defaultPort: Int) -> TerminalCliHost? {
-        var name = Substring(entry)
-        var portText: Substring?
+        var port = defaultPort
+        let name: Substring
         if entry.hasPrefix("[") {
             guard let closing = entry.firstIndex(of: "]") else { return nil }
             name = entry[entry.index(after: entry.startIndex) ..< closing]
             let tail = entry[entry.index(after: closing)...]
             if !tail.isEmpty {
-                guard tail.hasPrefix(":") else { return nil }
-                portText = tail.dropFirst()
+                guard tail.hasPrefix(":"), let explicit = Int(tail.dropFirst()) else { return nil }
+                port = explicit
             }
-        } else if entry.filter({ $0 == ":" }).count == 1, let colon = entry.firstIndex(of: ":") {
-            name = entry[..<colon]
-            portText = entry[entry.index(after: colon)...]
+            guard isMongoAddress(name) else { return nil }
+        } else {
+            let parts = entry.split(separator: ":", omittingEmptySubsequences: false)
+            if parts.count > 2 {
+                guard isMongoAddress(Substring(entry)) else { return nil }
+                name = Substring(entry)
+            } else {
+                if parts.count == 2 {
+                    guard let explicit = Int(parts[1]) else { return nil }
+                    port = explicit
+                }
+                name = parts[0]
+            }
         }
-        let port = portText.map { Int($0) } ?? defaultPort
-        guard !name.isEmpty, let port, let wire = UInt16(exactly: port), wire > 0 else { return nil }
+        guard !name.isEmpty, let wire = UInt16(exactly: port), wire > 0 else { return nil }
         return TerminalCliHost(host: String(name), port: wire)
     }
 
-    // The driver's own rules: a DNS seed list for Atlas's hosts, TLS a seed list cannot go without, and an auth
-    // database the driver always names, so the client never reads one from the seed list's DNS record instead.
+    private static func isMongoAddress(_ text: Substring) -> Bool {
+        !text.isEmpty && text.unicodeScalars.allSatisfy { $0 == ":" || $0 == "." || $0.properties.isASCIIHexDigit }
+    }
+
+    // An SRV record gives the port, so the driver drops one typed after the name (MongoDBConnection.stripPort).
+    static func mongoSeedListHost(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespaces)
+        guard let colon = trimmed.lastIndex(of: ":") else { return trimmed }
+        let port = trimmed[trimmed.index(after: colon)...]
+        guard !port.isEmpty, port.allSatisfy(\.isNumber) else { return trimmed }
+        return String(trimmed[..<colon])
+    }
+
+    // The driver's own rules: the host list, else the host field, read as its MongoDBHostList reads them; a DNS seed
+    // list for Atlas's hosts, with the fresh TLS a seed list cannot go without; and an auth database the driver always
+    // names, so the client never reads one from the seed list's DNS record instead. Text the driver hands on unread goes
+    // to the core whole, which refuses a host mongosh cannot take.
     private static func applyMongo(_ connection: DatabaseConnection, relayed: Bool, to target: inout TerminalCliTarget) {
-        if connection.usesMongoSrv, target.tls.mode == .disable {
-            target.tls.mode = .require
-        }
+        let listed = connection.additionalFields[mongoHostList]?.nilIfEmpty
+        let typed = listed ?? connection.host
         var moreHosts: [TerminalCliHost] = []
-        if let raw = connection.additionalFields[mongoHostList]?.nilIfEmpty,
-           let hosts = mongoHosts(raw, defaultPort: connection.port) {
-            if !relayed, connection.localSocketEndpoint == nil, let first = hosts.first {
-                target.host = first.host
-                target.port = first.port
+        if connection.usesMongoSrv {
+            // The driver's SSLConfiguration(mode: .required) keeps none of the files a disabled mode left behind.
+            if target.tls.mode == .disable {
+                target.tls = TerminalCliTls(mode: .require, caFile: nil, clientCert: nil, clientKey: nil, serverName: nil)
             }
+            if !relayed {
+                target.host = mongoSeedListHost(typed)
+            }
+        } else if relayed || connection.localSocketEndpoint != nil {
+            if let listed, let hosts = mongoHosts(listed, defaultPort: connection.port) {
+                moreHosts = Array(hosts.dropFirst())
+            }
+        } else if let hosts = mongoHosts(typed, defaultPort: connection.port), let first = hosts.first {
+            target.host = first.host
+            target.port = first.port
             moreHosts = Array(hosts.dropFirst())
+        } else {
+            target.host = typed
         }
         target.mongo = TerminalCliMongo(
             authDatabase: MongoToolsConnectionString.authenticationDatabase(for: connection),

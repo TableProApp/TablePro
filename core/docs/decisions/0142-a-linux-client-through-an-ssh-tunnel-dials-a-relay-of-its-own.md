@@ -1,4 +1,4 @@
-# 0140: A Linux client through an SSH tunnel dials a relay of its own
+# 0142: A Linux client through an SSH tunnel dials a relay of its own
 
 - **Status**: Accepted; amends 0136
 - **Date**: 2026-12-16

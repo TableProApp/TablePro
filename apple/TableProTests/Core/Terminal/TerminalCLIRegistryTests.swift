@@ -270,7 +270,7 @@ struct TerminalCLIRegistryTests {
         #expect(target.redisDatabase == 3)
     }
 
-    @Test("MongoDB offers mongosh only for a SCRAM login and a host list it can read")
+    @Test("MongoDB offers mongosh only for a SCRAM login")
     func mongoLogins() {
         var connection = TestFixtures.makeConnection(type: .mongodb)
         #expect(TerminalCLIRegistry.entry(for: connection, serverVersion: nil) != nil)
@@ -280,9 +280,86 @@ struct TerminalCLIRegistryTests {
             connection.additionalFields["mongoAuthMechanism"] = mechanism
             #expect(TerminalCLIRegistry.entry(for: connection, serverVersion: nil) == nil, "\(mechanism)")
         }
-        connection.additionalFields["mongoAuthMechanism"] = nil
-        connection.additionalFields["mongoHosts"] = "db1:notaport,db2"
-        #expect(TerminalCLIRegistry.entry(for: connection, serverVersion: nil) == nil)
+    }
+
+    @Test("A MongoDB host the driver reads apart reaches mongosh as its servers, and one it cannot is refused by code")
+    func mongoHostField() throws {
+        var connection = TestFixtures.makeConnection(database: "shop", type: .mongodb)
+        connection.port = 27_017
+        connection.host = " db1.test:27018, db2.test:27019 "
+
+        var target = TerminalCLIRegistry.target(for: session(connection), engine: .mongoDb)
+
+        #expect(target.host == "db1.test")
+        #expect(target.port == 27_018)
+        #expect(target.mongo?.moreHosts == [TerminalCliHost(host: "db2.test", port: 27_019)])
+        #expect(throws: Never.self) { try terminalCliCheck(target: target, flavour: .unidentified) }
+
+        connection.host = "[::1]:27018"
+        target = TerminalCLIRegistry.target(for: session(connection), engine: .mongoDb)
+        #expect(target.host == "::1")
+        #expect(target.port == 27_018)
+        #expect(target.mongo?.moreHosts == [])
+        #expect(throws: Never.self) { try terminalCliCheck(target: target, flavour: .unidentified) }
+
+        connection.host = "fe80::1"
+        target = TerminalCLIRegistry.target(for: session(connection), engine: .mongoDb)
+        #expect(target.host == "fe80::1")
+        #expect(target.port == 27_017)
+
+        connection.host = "db.test"
+        connection.additionalFields["mongoHosts"] = "db1.test:27018"
+        target = TerminalCLIRegistry.target(for: session(connection), engine: .mongoDb)
+        #expect(target.host == "db1.test")
+        #expect(target.port == 27_018)
+
+        for unread in ["db1:notaport,db2", "[db-x]:27018", "db:0"] {
+            connection.additionalFields["mongoHosts"] = unread
+            #expect(TerminalCLIRegistry.entry(for: connection, serverVersion: nil) != nil, "\(unread)")
+            target = TerminalCLIRegistry.target(for: session(connection), engine: .mongoDb)
+            #expect(target.host == unread)
+            #expect(refusalCode(target) == "cli.host_unsupported", "\(unread)")
+        }
+    }
+
+    @Test("A seed list's host drops the port its SRV record gives, and TLS it forces on keeps no file of the disabled mode")
+    func mongoSeedListHostAndTLS() {
+        var connection = TestFixtures.makeConnection(database: "shop", type: .mongodb)
+        connection.host = "cluster0.example.net:27017"
+        connection.mongoUseSrv = true
+        connection.sslConfig = SSLConfiguration(
+            mode: .disabled,
+            caCertificatePath: "/old/ca.pem",
+            clientCertificatePath: "/old/client.pem",
+            clientKeyPath: "/old/client.key"
+        )
+
+        let target = TerminalCLIRegistry.target(for: session(connection), engine: .mongoDb)
+
+        #expect(target.host == "cluster0.example.net")
+        #expect(target.mongo?.seedList == true)
+        #expect(target.tls.mode == .require)
+        #expect(target.tls.caFile == nil)
+        #expect(target.tls.clientCert == nil)
+        #expect(target.tls.clientKey == nil)
+        #expect(throws: Never.self) { try terminalCliCheck(target: target, flavour: .unidentified) }
+
+        connection.sslConfig.mode = .verifyCa
+        let verifying = TerminalCLIRegistry.target(for: session(connection), engine: .mongoDb)
+        #expect(verifying.tls.mode == .verifyCa)
+        #expect(verifying.tls.caFile == "/old/ca.pem")
+        #expect(verifying.tls.clientCert == "/old/client.pem")
+    }
+
+    private func refusalCode(_ target: TerminalCliTarget) -> String? {
+        do {
+            try terminalCliCheck(target: target, flavour: .unidentified)
+            return nil
+        } catch CoreError.Failed(let info) {
+            return info.code
+        } catch {
+            return "\(error)"
+        }
     }
 
     @Test("A MongoDB target carries the host list, the replica set and the auth database the driver names")

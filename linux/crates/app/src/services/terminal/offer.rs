@@ -26,7 +26,7 @@ pub(crate) fn offer(session: &Session) -> Option<ClientOffer> {
         session.server_info().map(|info| info.product),
     )?;
     let route = session_route(session.ssh_config().is_some());
-    let (mut target, _) = client_target(&session.current_request())?;
+    let (mut target, _) = client_target(session, &session.current_request())?;
     target.engine = engine;
     mark_relayed(&mut target, route);
     let (clients, family) = client_names(&target);
@@ -49,7 +49,7 @@ pub(crate) fn openable_client(session: &Session) -> Option<&'static str> {
         .and_then(|offer| offer.clients.first().copied())
 }
 
-// Through an SSH tunnel a client dials a relay of its own on 127.0.0.1 (core ADR 0140).
+// Through an SSH tunnel a client dials a relay of its own on 127.0.0.1 (core ADR 0142).
 pub(crate) fn relayed(route: CliRoute) -> bool {
     route != CliRoute::Direct
 }
@@ -98,7 +98,9 @@ pub(crate) fn session_route(ssh: bool) -> CliRoute {
     }
 }
 
-pub(crate) fn client_target(request: &ConnectRequest) -> Option<(CliTarget, CliRoute)> {
+// The database the session's connection opened stands in for one the request leaves out.
+pub(crate) fn client_target(session: &Session, request: &ConnectRequest) -> Option<(CliTarget, CliRoute)> {
+    let default_database = session.default_database();
     let source = match &request.target {
         RequestTarget::Network {
             endpoint,
@@ -112,6 +114,7 @@ pub(crate) fn client_target(request: &ConnectRequest) -> Option<(CliTarget, CliR
             ssh_tunnel: ssh.is_some(),
             credentials,
             database: database.as_deref(),
+            default_database: default_database.as_deref(),
             tls,
             options,
         },
@@ -123,7 +126,9 @@ pub(crate) fn client_target(request: &ConnectRequest) -> Option<(CliTarget, CliR
 #[cfg(test)]
 mod tests {
     use tablepro_core::TlsMode;
+    use tablepro_session::fakes::FakeConnector;
     use tablepro_terminal::CliTls;
+    use tablepro_test_support::ConnectionScript;
 
     use super::*;
 
@@ -191,6 +196,29 @@ mod tests {
             client_names(&on_port(CliEngine::SqlServer, 1433)),
             (vec!["sqlcmd"], ToolFamily::Other)
         );
+    }
+
+    #[test]
+    fn a_session_that_names_no_database_opens_the_one_its_connection_opened() {
+        let runtime = crate::test_support::test_runtime();
+        let mut request = FakeConnector::network_request("db.example.com", 27017).expect("a request");
+        request.metadata.driver_id = "mongodb".to_owned();
+        let script = ConnectionScript {
+            default_database: Some("sales".to_owned()),
+            ..ConnectionScript::default()
+        };
+        let fake = crate::test_support::FakeSession::start_for(request.clone(), script, [], runtime.tasks());
+
+        let (unnamed, _) = client_target(&fake.session, &request).expect("a target");
+        let RequestTarget::Network { database, .. } = &mut request.target else {
+            panic!("a network request");
+        };
+        *database = Some("shop".to_owned());
+        let (named, _) = client_target(&fake.session, &request).expect("a target");
+
+        assert_eq!(unnamed.database, "sales");
+        assert_eq!(named.database, "shop");
+        runtime.shutdown();
     }
 
     #[test]
