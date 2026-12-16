@@ -22,7 +22,7 @@ async-trait.workspace = true
 futures.workspace = true
 secrecy.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["rt"] }
+tokio = { workspace = true, features = ["io-util", "net", "rt"] }
 tokio-util.workspace = true
 tracing.workspace = true
 uuid.workspace = true

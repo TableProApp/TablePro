@@ -1,7 +1,7 @@
 use std::fmt;
 use std::sync::Arc;
 
-use tablepro_core::Connection;
+use tablepro_core::{Connection, Transport};
 
 use crate::connect::SshTunnel;
 
@@ -13,6 +13,8 @@ use crate::connect::SshTunnel;
 pub struct EstablishedConnection {
     pub connection: Arc<dyn Connection>,
     pub ssh_session: Option<Arc<dyn SshTunnel>>,
+    // The forward the driver dialled through the SSH session, on which a client's relay opens its own streams.
+    pub ssh_transport: Option<Arc<dyn Transport>>,
 }
 
 impl fmt::Debug for EstablishedConnection {

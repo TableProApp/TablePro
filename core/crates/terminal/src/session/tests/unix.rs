@@ -1,4 +1,5 @@
 use std::ffi::OsString;
+use std::sync::atomic::AtomicBool;
 
 use tablepro_process::Program;
 use zeroize::Zeroizing;
@@ -246,6 +247,31 @@ fn the_credential_folder_goes_when_the_program_exits() {
     assert!(probe.shows("tp-present"), "{}", probe.screen());
     assert_eq!(probe.exited(), exited(Some(0), None));
     assert!(!folder.exists());
+}
+
+struct DropFlag(Arc<AtomicBool>);
+
+impl Drop for DropFlag {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+}
+
+// A job the program left, which ignores the hangup, keeps the terminal open for 5 s after the program exits.
+#[test]
+fn what_a_program_holds_goes_when_it_exits_while_a_job_keeps_the_terminal_open() {
+    let dropped = Arc::new(AtomicBool::new(false));
+    let mut config = sh("(trap '' HUP; exec sleep 5) & echo tp-left");
+    config.hold_until_exit(DropFlag(Arc::clone(&dropped)));
+    let mut probe = Probe::start(config);
+    let deadline = Instant::now() + Duration::from_secs(3);
+
+    while !dropped.load(Ordering::SeqCst) && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
+    assert!(dropped.load(Ordering::SeqCst), "{}", probe.screen());
+    assert!(probe.session.exit_status().is_some());
 }
 
 // The owner's last word comes after the terminal and the environment are ready: a refusal there starts nothing, and the

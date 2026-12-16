@@ -8,8 +8,7 @@ use super::SessionError;
 use super::events::{Events, SessionEvent};
 use super::hold::Holds;
 use super::input::PASTE_LIMIT;
-use super::launch::TermSize;
-use crate::credentials::SessionDir;
+use super::launch::{Held, TermSize};
 use crate::vt::{Clear, Effect, KeyOptions, Terminal};
 
 // Each queued write is at most this long, so a closed session drops the rest of a long paste between two of them.
@@ -85,7 +84,7 @@ pub(super) struct Inner {
     pub(super) closed: Arc<AtomicBool>,
     pub(super) control: Arc<PtyControl>,
     // The client's credential folder and the folders held with it, removed when it exits.
-    credentials: Mutex<Vec<SessionDir>>,
+    credentials: Mutex<Vec<Held>>,
 }
 
 impl Inner {
@@ -95,7 +94,7 @@ impl Inner {
         events: Events,
         input: Sender<Vec<u8>>,
         control: Arc<PtyControl>,
-        credentials: Vec<SessionDir>,
+        credentials: Vec<Held>,
     ) -> Self {
         Self {
             screen: Mutex::new(screen),

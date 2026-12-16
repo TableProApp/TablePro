@@ -7,7 +7,7 @@ use secrecy::{ExposeSecret, SecretString};
 use tablepro_core::{Credentials, TlsConfig, TlsMode};
 use tablepro_process::ToolFamily;
 use tablepro_session::health::SessionHealth;
-use tablepro_session::{ConnectRequest, RequestTarget, Session};
+use tablepro_session::{ClientRelay, ClientRelayError, ConnectRequest, RelayPeer, RequestTarget, Session};
 use tablepro_terminal::{
     CliEngine, CliGate, CliLaunch, CliOpen, CliPrepareError, CliRefusal, CliRoute, CliTarget, CredentialError,
     CredentialRoot, LaunchRefused, SessionCommand, SessionConfig, SessionDir, SessionError, TermSize, check_cli,
@@ -15,7 +15,10 @@ use tablepro_terminal::{
 };
 
 use super::flatpak_tool::{self, ToolLookup};
-use super::offer::{client_engine, client_names, client_target, flavour_of, gate_of, session_route};
+use super::offer::{
+    client_engine, client_names, client_target, flavour_of, gate_of, mark_relayed, relay_reachable, relayed,
+    session_route,
+};
 
 const ROOTS_FILE: &str = "roots.pem";
 
@@ -34,6 +37,8 @@ pub(crate) enum OpenRefusal {
     Credentials(CredentialError),
     Session(&'static str),
     SandboxedFile,
+    RelayUnreachable,
+    Relay(&'static str),
 }
 
 impl OpenRefusal {
@@ -50,6 +55,8 @@ impl OpenRefusal {
             Self::Prepare(error) => error.code(),
             Self::Credentials(error) => error.code(),
             Self::SandboxedFile => "terminal.sandboxed_file",
+            Self::RelayUnreachable => "terminal.relay_unreachable",
+            Self::Relay(code) => code,
         }
     }
 
@@ -87,6 +94,14 @@ impl OpenRefusal {
                  Keep it in your home folder or on a mounted drive.",
                 &[("client", client)],
             ),
+            Self::RelayUnreachable => crate::i18n::gettext_f(
+                "{client} runs on your computer, outside the sandbox, and this installation does not share the \
+                 network with it, so {client} cannot reach the connection's SSH tunnel.",
+                &[("client", client)],
+            ),
+            Self::Relay(_) => {
+                crate::i18n::gettext("The terminal could not open a port for the client to reach the SSH tunnel.")
+            }
         };
         (title, text)
     }
@@ -211,9 +226,13 @@ pub(crate) fn precheck(session: &Session, client: Option<&str>) -> Result<Preche
     )
     .ok_or(OpenRefusal::NoClient)?;
     let route = session_route(session.ssh_config().is_some());
-    cli_route(route, false).map_err(|_| OpenRefusal::Route(route))?;
+    if !relay_reachable(route) {
+        return Err(OpenRefusal::RelayUnreachable);
+    }
+    cli_route(route, relayed(route)).map_err(|_| OpenRefusal::Route(route))?;
     let (mut target, _) = client_target(session, &session.current_request()).ok_or(OpenRefusal::NoClient)?;
     target.engine = engine;
+    mark_relayed(&mut target, route);
     let (offered, family) = client_names(&target);
     let names = match client {
         None if offered.is_empty() => return Err(first_refusal(&target)),
@@ -259,15 +278,22 @@ pub(crate) fn shell_config() -> SessionConfig {
     config
 }
 
-// The stored secret, read unattended, then the tool, the roots and the plan off the GTK thread. The session asks
-// once more right before the spawn, so a tab closed meanwhile, a session gone offline or a level saved as
-// Read-Only starts nothing. A close after that leaves the client on its own connection (core ADR 0133).
+// What a client tab starts, and through an SSH tunnel the relay it dials, which the tab holds while it runs.
+#[derive(Debug)]
+pub(crate) struct PreparedClient {
+    pub config: SessionConfig,
+    pub relay: Option<ClientRelay>,
+}
+
+// The stored secret, read unattended, then the relay, the tool, the roots and the plan off the GTK thread. The session
+// asks once more right before the spawn, so a tab closed meanwhile, a session gone offline or a level saved as
+// Read-Only starts nothing. A close after that leaves a direct client on its own connection (core ADR 0133).
 pub(crate) async fn prepare_client(
     session: Arc<Session>,
     checked: Prechecked,
     tab_closed: Arc<AtomicBool>,
     root: PathBuf,
-) -> Result<SessionConfig, OpenRefusal> {
+) -> Result<PreparedClient, OpenRefusal> {
     // Only an answer counts: an open begun at Off that finds Confirm Writes at the spawn has none.
     let confirmed = checked.confirmed;
     // A Flatpak that may not reach the host cannot run the client, so it says that rather than read the keyring.
@@ -285,6 +311,8 @@ pub(crate) async fn prepare_client(
     target.engine = checked.engine;
     let secret = request_secret(&request);
     drop(request);
+    let relay = open_relay(&session, route)?;
+    target.relay_port = relay.as_ref().map(ClientRelay::port);
     let tls = session.tls_config().cloned().unwrap_or_else(TlsConfig::disabled);
     let blocking = Arc::clone(&session);
     let tasks = session.tasks().clone();
@@ -312,7 +340,33 @@ pub(crate) async fn prepare_client(
             || !passes(gate_of(guarded.safe_mode()), confirmed);
         if refused { Err(LaunchRefused) } else { Ok(()) }
     });
-    Ok(config)
+    // The client's exit stops the relay at once, even while a job it left keeps the terminal open, and its port stays
+    // bound until then, whatever the tab does first.
+    if let Some(relay) = &relay {
+        config.hold_until_exit(relay.client_hold());
+    }
+    Ok(PreparedClient { config, relay })
+}
+
+// In a Flatpak the client runs on the host, whose processes the sandbox's /proc does not list, so any process of this
+// user may dial its relay there (core ADR 0142).
+fn open_relay(session: &Session, route: CliRoute) -> Result<Option<ClientRelay>, OpenRefusal> {
+    if !relayed(route) {
+        return Ok(None);
+    }
+    if !relay_reachable(route) {
+        return Err(OpenRefusal::RelayUnreachable);
+    }
+    let peer = match tablepro_process::flatpak::is_flatpak() {
+        true => RelayPeer::User,
+        false => RelayPeer::Process,
+    };
+    match session.open_client_relay(peer) {
+        Ok(relay) => Ok(Some(relay)),
+        Err(ClientRelayError::Closed) => Err(OpenRefusal::Closed),
+        Err(ClientRelayError::ReadOnly) => Err(OpenRefusal::ReadOnly),
+        Err(error) => Err(OpenRefusal::Relay(error.code())),
+    }
 }
 
 // A level saved while the open waited counts too: Read-Only refuses, and a Confirm nobody answered refuses.
@@ -382,7 +436,7 @@ fn plan(inputs: PlanInputs<'_>) -> Result<SessionConfig, OpenRefusal> {
         })
         .map_err(OpenRefusal::Prepare)?,
         ToolLookup::Host(tool) => {
-            cli_route(route, false).map_err(|_| OpenRefusal::Route(route))?;
+            cli_route(route, target.relay_port.is_some()).map_err(|_| OpenRefusal::Route(route))?;
             if target.engine == CliEngine::Sqlite {
                 target.database = host_text(&target.database, true)?;
             }
@@ -564,6 +618,64 @@ mod tests {
             assert_eq!(title, format!("Cannot Open {client_name}"));
             assert!(text.contains(words), "{text}");
         }
+    }
+
+    fn tunnelled(port: u16) -> tablepro_session::ConnectRequest {
+        let mut request =
+            tablepro_session::fakes::FakeConnector::network_request("db.internal", port).expect("a request");
+        if let tablepro_session::RequestTarget::Network { ssh, .. } = &mut request.target {
+            *ssh = Some(tablepro_ssh::SshConfig {
+                destination: tablepro_ssh::SshDestination::new("bastion.example.com", None, None).expect("a host"),
+                jump_hosts: Vec::new(),
+                auth: tablepro_ssh::SshAuth::Agent,
+            });
+        }
+        request
+    }
+
+    #[test]
+    fn an_ssh_session_offers_its_client_through_a_relay_of_its_own() {
+        let (fake, _runtime) = session("postgres", Some(tunnelled(5432)), tablepro_core::SafeModeLevel::Silent);
+
+        let checked = precheck(&fake.session, None).expect("an offer");
+        let relay = open_relay(&fake.session, CliRoute::SshTunnel).expect("a relay");
+        let direct = open_relay(&fake.session, CliRoute::Direct).expect("no relay");
+
+        assert_eq!(checked.names, ["psql"]);
+        assert!(relay.is_some_and(|relay| relay.port() != 0));
+        assert!(direct.is_none());
+    }
+
+    // Through a relay MySQL's client checks 127.0.0.1, not the server's name (core ADR 0136).
+    #[test]
+    fn a_tunnelled_mysql_session_at_verify_full_offers_no_client() {
+        let mut request = tunnelled(3306);
+        if let tablepro_session::RequestTarget::Network { tls, .. } = &mut request.target {
+            tls.mode = TlsMode::VerifyFull;
+        }
+        let (fake, _runtime) = session("mysql", Some(request), tablepro_core::SafeModeLevel::Silent);
+
+        let refused = precheck(&fake.session, None).err();
+
+        assert!(
+            matches!(
+                refused,
+                Some(OpenRefusal::Check(CliRefusal::ServerNameUnsupported { .. }))
+            ),
+            "{refused:?}"
+        );
+    }
+
+    #[test]
+    fn a_relay_the_host_cannot_reach_says_why() {
+        let refusal = OpenRefusal::RelayUnreachable;
+
+        let (title, text) = refusal.wording("psql");
+
+        assert_eq!(title, "Cannot Open psql");
+        assert!(text.contains("sandbox"), "{text}");
+        assert_eq!(refusal.code(), "terminal.relay_unreachable");
+        assert_eq!(OpenRefusal::Relay("relay.bind_failed").code(), "relay.bind_failed");
     }
 
     #[test]

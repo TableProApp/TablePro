@@ -111,7 +111,9 @@ pub struct TerminalView {
     pub(super) preedit: RefCell<Option<Preedit>>,
     pub(super) right: Cell<RightSide>,
     pub(super) focused: Cell<bool>,
-    pub(super) anchor: Cell<Option<CellPoint>>,
+    // A selection drag under way, which a single press begins in the core.
+    pub(super) drag: Cell<Option<SelectionDrag>>,
+    pub(super) autoscroll: RefCell<Option<glib::SourceId>>,
     pub(super) held: Cell<Option<MouseButton>>,
     pub(super) pointer: Cell<Option<(f64, f64)>>,
     pub(super) control: Cell<bool>,
@@ -122,6 +124,16 @@ pub struct TerminalView {
     scrollbar: Cell<Scrollbar>,
     adjustment_handler: RefCell<Option<(gtk::Adjustment, glib::SignalHandlerId)>>,
     surface_handler: RefCell<Option<(gdk::Surface, glib::SignalHandlerId)>>,
+}
+
+// Where the pointer is during a selection drag, kept for the ticks that scroll while it rests past an edge.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct SelectionDrag {
+    pub x: f64,
+    pub y: f64,
+    pub rectangle: bool,
+    // Past the pixel a click can shake by, after which every move counts, back to the press point too.
+    pub moved: bool,
 }
 
 impl Default for TerminalView {
@@ -148,7 +160,8 @@ impl Default for TerminalView {
             preedit: RefCell::default(),
             right: Cell::default(),
             focused: Cell::default(),
-            anchor: Cell::default(),
+            drag: Cell::default(),
+            autoscroll: RefCell::default(),
             held: Cell::default(),
             pointer: Cell::default(),
             control: Cell::default(),
