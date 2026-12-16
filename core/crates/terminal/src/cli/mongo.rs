@@ -115,7 +115,7 @@ fn database_after_login(target: &CliTarget) -> Option<&str> {
 }
 
 // The name as the target gives it: the core trims one the connection names, as the driver does, and keeps one the
-// driver picked as the server lists it.
+// driver picked as the server lists it. A name of spaces alone reads as none.
 fn opened_database(target: &CliTarget) -> Option<&str> {
     Some(target.database.as_str()).filter(|name| !name.trim().is_empty())
 }

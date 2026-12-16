@@ -1152,6 +1152,7 @@ fn a_request_naming_no_database_opens_the_one_the_session_s_connection_opened() 
         Some(("shop".into(), None))
     );
     assert_eq!(mapped("mongodb", None, None), Some((String::new(), None)));
+    assert_eq!(mapped("mongodb", Some("  "), None), Some((String::new(), None)));
     assert_eq!(mapped("postgres", Some("  "), None), Some(("  ".into(), None)));
     assert_eq!(
         mapped("redis", Some("3"), Some("sales")),

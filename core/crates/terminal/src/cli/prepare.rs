@@ -86,18 +86,18 @@ pub fn target_from_request(driver_id: &str, source: CliSource<'_>) -> Option<(Cl
                 Credentials::Integrated => String::new(),
             };
             let named = database.filter(|name| !name.trim().is_empty());
-            // MongoDB's driver trims a name the connection gives and keeps one it picked as the server lists it.
-            let named = match engine {
-                CliEngine::MongoDb => named.map(str::trim),
-                _ => named,
-            };
             let (database, redis_database) = match engine {
                 // A number the driver refuses must not open database 0 in its place.
                 CliEngine::Redis => (
                     String::new(),
                     Some(database_number(database).ok()?).filter(|number| *number != 0),
                 ),
-                // MongoDB's driver opens a database of the login's when none is named, where mongosh would open test.
+                // MongoDB's driver opens a database of the login's when none is named, where mongosh would open test. It
+                // trims a name the connection gives, reads a blank one as none, and keeps one it picked as listed.
+                CliEngine::MongoDb => {
+                    let opened = named.map(str::trim).or(default_database);
+                    (opened.unwrap_or_default().to_owned(), None)
+                }
                 _ => {
                     let opened = named.or(default_database).or(database);
                     (opened.unwrap_or_default().to_owned(), None)

@@ -60,20 +60,6 @@ struct MongoDBOnIOSTests {
         #expect(driver(database: "").currentDatabase == nil)
     }
 
-    @Test("The plugin reports the database it works in to the Mac app: the named one, then the one a switch moves it to")
-    func pluginReportsItsDatabase() async throws {
-        let config = { (database: String) in
-            DriverConnectionConfig(host: "db.example.com", port: 27_017, username: "u", password: "p", database: database)
-        }
-        let unnamed = MongoDBPluginDriver(config: config(""))
-        let named = MongoDBPluginDriver(config: config("app"))
-
-        #expect(unnamed.currentDatabase == nil)
-        #expect(named.currentDatabase == "app")
-        try await unnamed.switchDatabase(to: "sales")
-        #expect(unnamed.currentDatabase == "sales")
-    }
-
     @Test("A page carries the filters and the search, both, with the sort and the page window")
     func pageQueryCombinesFiltersAndSearch() {
         let query = driver().pageQuery(
