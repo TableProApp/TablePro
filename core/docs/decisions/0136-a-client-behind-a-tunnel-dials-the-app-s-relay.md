@@ -1,6 +1,6 @@
 # 0136: A client behind a tunnel or proxy dials the app's relay
 
-- **Status**: Accepted; amends 0133; what a relay refuses the clients of 0138 is there; the Linux relay and its peer check amended by 0142
+- **Status**: Accepted; amends 0133; what a relay refuses the clients of 0138 is there; the Linux relay and its peer check amended by 0142; the Windows FFI's relay added by [0143](0143-a-windows-client-through-an-ssh-tunnel-dials-a-relay-of-its-own.md)
 - **Date**: 2026-12-15
 
 ## Context

@@ -11391,9 +11391,6 @@ New fingerprint: {2}</value>
   <data name="TerminalTlsMode" xml:space="preserve">
     <value>The connection's TLS mode is {0}.</value>
   </data>
-  <data name="TerminalRouteSshTunnel" xml:space="preserve">
-    <value>The connection goes through an SSH tunnel, which the client cannot reach the server through.</value>
-  </data>
   <data name="TerminalRouteRelay" xml:space="preserve">
     <value>The connection goes through a relay, which the client cannot reach the server through.</value>
   </data>
@@ -11519,6 +11516,9 @@ New fingerprint: {2}</value>
   </data>
   <data name="Error_terminal_trust_store_overridden" xml:space="preserve">
     <value>SSL_CERT_FILE or SSL_CERT_DIR is set, so the client would not check the server against the certificates Windows trusts.</value>
+  </data>
+  <data name="Error_relay_bind_failed" xml:space="preserve">
+    <value>The client's way through the SSH tunnel could not be opened.</value>
   </data>
   <data name="Error_ffi_session_closed" xml:space="preserve">
     <value>The connection was closed.</value>

@@ -25,10 +25,27 @@ public sealed class TerminalClientMappingTests
                 ["client"],
                 Native.ToolFamilyKind.Other,
                 Native.TerminalCliRoute.Direct,
-                new Native.TerminalCliGate.Run()));
+                Gate: new Native.TerminalCliGate.Run(),
+                Relayed: false));
 
             Assert.Equal(expected, offer.Engine);
         }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnSshTunnelsOfferSaysWhetherTheCoreRelaysItsClient(bool relayed)
+    {
+        var offer = Mapping.TerminalOffer(new Native.TerminalCliOffer(
+            Native.TerminalCliEngine.Postgres,
+            ["psql"],
+            Native.ToolFamilyKind.Postgres,
+            Native.TerminalCliRoute.SshTunnel,
+            Gate: new Native.TerminalCliGate.Run(),
+            Relayed: relayed));
+
+        Assert.Equal((TerminalRoute.SshTunnel, relayed), (offer.Route, offer.Relayed));
     }
 
     [Fact]

@@ -17,8 +17,11 @@ namespace TablePro.Terminal;
 public sealed partial class TerminalControl
 {
     private const int WheelNotch = 120;
+    private const int VkMenu = 0x12;
 
-    private TerminalCell? _anchor;
+    // Where the pointer of a selection drag under way is; the core holds the drag's first cell in its buffer.
+    private Point? _dragPointer;
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _dragScroll;
     private TerminalMouseButton? _held;
     private ulong _lastClickTime;
     private Point _lastClickPoint;
@@ -82,27 +85,31 @@ public sealed partial class TerminalControl
         CountClick(point.Timestamp, point.Position);
         CapturePointer(e.Pointer);
         e.Handled = true;
+        EndSelectionDrag();
         try
         {
             switch (_clickCount)
             {
                 case 2:
-                    _anchor = null;
                     session.SelectWord(cell);
                     break;
                 case 3:
-                    _anchor = null;
                     session.SelectLine(cell);
                     break;
                 default:
-                    session.ClearSelection();
-                    _anchor = cell;
+                    session.BeginSelection(cell);
+                    _dragPointer = point.Position;
                     break;
             }
         }
         catch (TableProException)
         {
-            // A point the screen no longer has, after a resize the frame did not show yet.
+            // A point the screen no longer has, after a resize the frame did not show yet: a drag that cannot start
+            // leaves no selection from before it.
+            if (_clickCount is not (2 or 3))
+            {
+                session.ClearSelection();
+            }
         }
 
         Invalidate();
@@ -118,26 +125,24 @@ public sealed partial class TerminalControl
             return;
         }
 
-        if (_held is not null || (session.MouseTracking && (e.KeyModifiers & VirtualKeyModifiers.Shift) == 0))
+        var shift = (e.KeyModifiers & VirtualKeyModifiers.Shift) != 0;
+        switch (TerminalPointerMoves.Route(_dragPointer is not null, _held is not null, session.MouseTracking, shift))
         {
-            SendMouse(TerminalMouseAction.Motion, _held, point.Position, e.KeyModifiers);
-            return;
-        }
-
-        var cell = CellAt(point.Position);
-        SetHoverLink(LinkIdAt(cell));
-        if (_anchor is { } anchor && point.Properties.IsLeftButtonPressed)
-        {
-            try
-            {
-                session.Select(anchor, cell, rectangle: (e.KeyModifiers & VirtualKeyModifiers.Menu) != 0);
-            }
-            catch (TableProException)
-            {
-                // As on a press, a point past a resize the frame did not show yet.
-            }
-
-            Invalidate();
+            case TerminalPointerMove.Drag when point.Properties.IsLeftButtonPressed:
+                _dragPointer = point.Position;
+                ExtendSelectionDrag();
+                FollowDragPastEdges();
+                break;
+            case TerminalPointerMove.Drag:
+                // The release went elsewhere.
+                EndSelectionDrag();
+                break;
+            case TerminalPointerMove.Program:
+                SendMouse(TerminalMouseAction.Motion, _held, point.Position, e.KeyModifiers);
+                break;
+            default:
+                SetHoverLink(LinkIdAt(CellAt(point.Position)));
+                break;
         }
     }
 
@@ -150,7 +155,7 @@ public sealed partial class TerminalControl
             SendMouse(TerminalMouseAction.Release, button, point.Position, e.KeyModifiers);
         }
 
-        _anchor = null;
+        EndSelectionDrag();
         ReleasePointerCapture(e.Pointer);
     }
 
@@ -204,13 +209,107 @@ public sealed partial class TerminalControl
         else if (WheelLines() is var lines and > 0)
         {
             Scroll(new TerminalScroll.Delta(-notches * lines));
+            ExtendSelectionDrag();
+        }
+    }
+
+    // From the drag's first cell, wherever the scroll took it, to the cell under the pointer, held to the grid.
+    private void ExtendSelectionDrag()
+    {
+        if (_dragPointer is not { } pointer || _session is not { } session)
+        {
+            return;
+        }
+
+        try
+        {
+            if (!session.ExtendSelection(CellAt(pointer), rectangle: (GetKeyState(VkMenu) & 0x8000) != 0))
+            {
+                // The core cleared the selection: its first cell left the scrollback, or the program changed screens.
+                EndSelectionDrag();
+            }
+        }
+        catch (TableProException)
+        {
+            // A cell a resize took before the frame showed it; the drag goes on from the next move.
+        }
+
+        Invalidate();
+    }
+
+    private int DragAutoscrollRows => _dragPointer is { } pointer && _renderer is { } renderer && Rows > 0
+        ? TerminalDragAutoscroll.Rows(
+            pointer.Y * renderer.Scale, renderer.Grid.Top(0), renderer.Grid.Top(Rows), renderer.Grid.CellHeight)
+        : 0;
+
+    // A timer scrolls the history while the pointer stays past an edge, moved or not.
+    private void FollowDragPastEdges()
+    {
+        if (DragAutoscrollRows == 0)
+        {
+            StopDragAutoscroll();
+            return;
+        }
+
+        if (_dragScroll is not null)
+        {
+            return;
+        }
+
+        _dragScroll = _dispatcher.CreateTimer();
+        _dragScroll.Interval = TerminalDragAutoscroll.Interval;
+        _dragScroll.IsRepeating = true;
+        _dragScroll.Tick += (_, _) => AutoscrollTick();
+        _dragScroll.Start();
+    }
+
+    // The drag is checked before the scroll, so one a program's screen change ended moves no screen. Output can still
+    // change screens between the two calls, a window of a moment that is kept.
+    private void AutoscrollTick()
+    {
+        var rows = DragAutoscrollRows;
+        if (rows == 0 || _session is null)
+        {
+            StopDragAutoscroll();
+            return;
+        }
+
+        ExtendSelectionDrag();
+        if (_dragPointer is null)
+        {
+            return;
+        }
+
+        Scroll(new TerminalScroll.Delta(rows));
+        ExtendSelectionDrag();
+    }
+
+    private void StopDragAutoscroll()
+    {
+        _dragScroll?.Stop();
+        _dragScroll = null;
+    }
+
+    // The selection stays as the drag left it, unless output trimmed its first cell since the pointer last moved.
+    private void EndSelectionDrag()
+    {
+        StopDragAutoscroll();
+        if (_dragPointer is null)
+        {
+            return;
+        }
+
+        _dragPointer = null;
+        if (_session is { } session && !session.EndSelection())
+        {
+            Invalidate();
         }
     }
 
     // A button the program heard pressed is released for it, so it never waits for one the window took away.
     private void LoseCapture()
     {
-        _anchor = null;
+        EndSelectionDrag();
         if (_held is { } button)
         {
             _held = null;
@@ -400,7 +499,7 @@ public sealed partial class TerminalControl
     // From the frame just fetched, with no redraw of its own: the frame being drawn shows it.
     private void HoverAtPointer()
     {
-        var link = _pointerInside && _held is null && _anchor is null ? LinkIdAt(CellAt(_lastPointer)) : 0;
+        var link = _pointerInside && _held is null && _dragPointer is null ? LinkIdAt(CellAt(_lastPointer)) : 0;
         if (link != _hoverLink || link != 0)
         {
             ShowHover(link);

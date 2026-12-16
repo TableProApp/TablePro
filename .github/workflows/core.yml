@@ -119,7 +119,7 @@ jobs:
           cargo test --locked --target "$TARGET" -p tablepro-driver-mysql -p tablepro-driver-mongodb \
             -p tablepro-driver-cassandra --lib
           # The rest of net's tests read how Linux handles a full listen backlog.
-          cargo test --locked --target "$TARGET" -p tablepro-net --lib -- loopback private_
+          cargo test --locked --target "$TARGET" -p tablepro-net --lib -- loopback private_ client_relay
           cargo test --locked --target "$TARGET" --features tablepro-ssh/in-process -p tablepro-ssh --lib in_process
       # The sign-in's loopback listener and the token's file on each platform.
       - name: Account unit tests

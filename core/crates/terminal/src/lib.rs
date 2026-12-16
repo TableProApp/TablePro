@@ -22,7 +22,7 @@ pub use cwd::local_directory;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 pub use session::{
     LaunchGuard, LaunchRefused, Notify, PASTE_LIMIT, Session, SessionCommand, SessionConfig, SessionError,
-    SessionEvent, SessionView, TermSize,
+    SessionEvent, SessionProgram, SessionView, TermSize,
 };
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 pub use tablepro_process::pty::PtyExit;

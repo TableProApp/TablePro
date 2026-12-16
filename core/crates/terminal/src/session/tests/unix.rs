@@ -233,6 +233,30 @@ fn dropping_the_last_handle_closes_the_session() {
     drop(view);
 }
 
+// A relay holds the program, never the session: the session still closes with its last handle, and the program's close
+// is the session's own.
+#[test]
+fn the_program_closes_its_session_and_keeps_none_open() {
+    let mut probe = Probe::start(sh("echo tp-up; while :; do sleep 1; done"));
+    assert!(probe.shows("tp-up"), "{}", probe.screen());
+    let program = probe.session.program();
+
+    program.close();
+
+    assert!(probe.session.is_closed());
+    assert!(probe.exited().is_some());
+    assert!(program.control().exit().is_some());
+
+    let kept = Probe::start(sh("echo tp-up; while :; do sleep 1; done"));
+    let program = kept.session.program();
+    drop(kept);
+    assert!(
+        program.control().wait_exit(WAIT).is_some(),
+        "a program outlived its dropped session"
+    );
+    program.close();
+}
+
 #[test]
 fn the_credential_folder_goes_when_the_program_exits() {
     let temp = tempfile::tempdir().unwrap();
