@@ -150,15 +150,13 @@ mod tests {
 #[cfg(test)]
 #[cfg(unix)]
 mod unix_tests {
-    use std::os::unix::fs::PermissionsExt;
     use std::path::Path;
 
     use super::*;
 
     fn script(dir: &Path, name: &str, body: &str) -> Program {
         let path = dir.join(name);
-        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        tablepro_test_support::write_executable(&path, format!("#!/bin/sh\n{body}\n").as_bytes(), 0o755).unwrap();
         Program::absolute(path).unwrap()
     }
 

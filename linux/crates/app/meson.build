@@ -128,6 +128,10 @@ if dbus_run_session.found()
   test_program = dbus_run_session
   test_args = ['--', cargo.full_path()] + test_args
 endif
+# meson shows a failed test's last 100 lines, its stdout and then its stderr. cargo names each test binary on stderr,
+# and those names alone pushed the failed test's own name and message out.
+test_args = ['-c', 'exec "$@" 2>&1', 'cargo-test', test_program.full_path()] + test_args
+test_program = find_program('sh')
 
 # The app's tests need a display, the GTK test accessibility backend and a
 # bus; the core's run the same under them. cargo test runs the app's

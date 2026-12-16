@@ -57,7 +57,7 @@ fn close_returns_at_once_and_exited_follows() {
     probe.session.close();
     let returned = started.elapsed();
 
-    assert!(returned < Duration::from_millis(50), "{returned:?}");
+    assert!(returned < AT_ONCE, "{returned:?}");
     assert!(!probe.session.write_text("late\r"));
     assert!(matches!(probe.exited(), Some(SessionEvent::Exited { .. })));
 }
