@@ -98,7 +98,7 @@ impl ClientRelay {
         peer: RelayPeer,
         tasks: &Tasks,
     ) -> Result<Self, ClientRelayError> {
-        let _runtime = tasks.handle().enter();
+        let _runtime = tasks.enter();
         let (local, listener) = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
             .and_then(|listener| listener.set_nonblocking(true).map(|()| listener))
             .and_then(TcpListener::from_std)
