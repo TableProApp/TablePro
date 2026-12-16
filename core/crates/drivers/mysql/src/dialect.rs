@@ -236,7 +236,7 @@ impl SqlDialect for MySqlDialect {
         Some(self)
     }
 
-fn activity(&self) -> Option<&dyn ActivityDialect> {
+    fn activity(&self) -> Option<&dyn ActivityDialect> {
         Some(self)
     }
 

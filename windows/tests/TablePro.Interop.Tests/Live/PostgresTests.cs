@@ -64,4 +64,20 @@ public sealed class PostgresTests : SqlEngineTests
         var session = await OpenServerAsync(cancellationToken);
         await AssertServerSettingsAsync(session, cancellationToken);
     }
+
+    // pg_settings words its own descriptions; the statistics views describe nothing, so the app words each counter.
+    [Fact]
+    public async Task TheStatisticsCountersComeAsKeysTheAppWords()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var session = await OpenServerAsync(cancellationToken);
+
+        var variables = await session.ServerVariablesAsync(cancellationToken);
+        var status = await session.ServerStatusAsync(cancellationToken);
+
+        Assert.Contains(variables, setting => setting.Description is ServerSettingText.Server);
+        Assert.All(status, setting => Assert.IsType<ServerSettingText.App>(setting.Category));
+        Assert.Contains(
+            status, setting => setting.Description is ServerSettingText.App { Key: "postgres.xact_commit" });
+    }
 }

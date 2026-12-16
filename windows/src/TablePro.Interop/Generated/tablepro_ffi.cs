@@ -47461,15 +47461,13 @@ class FfiConverterTypeServerProcessList: FfiConverterRustBuffer<ServerProcessLis
 
 
 
-/// <summary>
-/// One server variable or status counter, as the app lists it.
-/// </summary>
 internal record ServerSettingInfo (
     string Name, 
     string? Value, 
-    string? Category, 
-    string? Description, 
-    string? Unit
+    string? Unit, 
+    ServerSettingText? Category, 
+    ServerSettingText? Description, 
+    ServerSettingMeasureTag Measure
 ) {
 }
 
@@ -47480,9 +47478,10 @@ class FfiConverterTypeServerSettingInfo: FfiConverterRustBuffer<ServerSettingInf
         return new ServerSettingInfo(
             Name: FfiConverterString.INSTANCE.Read(stream),
             Value: FfiConverterOptionalString.INSTANCE.Read(stream),
-            Category: FfiConverterOptionalString.INSTANCE.Read(stream),
-            Description: FfiConverterOptionalString.INSTANCE.Read(stream),
-            Unit: FfiConverterOptionalString.INSTANCE.Read(stream)
+            Unit: FfiConverterOptionalString.INSTANCE.Read(stream),
+            Category: FfiConverterOptionalTypeServerSettingText.INSTANCE.Read(stream),
+            Description: FfiConverterOptionalTypeServerSettingText.INSTANCE.Read(stream),
+            Measure: FfiConverterTypeServerSettingMeasureTag.INSTANCE.Read(stream)
         );
     }
 
@@ -47490,25 +47489,26 @@ class FfiConverterTypeServerSettingInfo: FfiConverterRustBuffer<ServerSettingInf
         return 0
             + FfiConverterString.INSTANCE.AllocationSize(value.Name)
             + FfiConverterOptionalString.INSTANCE.AllocationSize(value.Value)
-            + FfiConverterOptionalString.INSTANCE.AllocationSize(value.Category)
-            + FfiConverterOptionalString.INSTANCE.AllocationSize(value.Description)
-            + FfiConverterOptionalString.INSTANCE.AllocationSize(value.Unit);
+            + FfiConverterOptionalString.INSTANCE.AllocationSize(value.Unit)
+            + FfiConverterOptionalTypeServerSettingText.INSTANCE.AllocationSize(value.Category)
+            + FfiConverterOptionalTypeServerSettingText.INSTANCE.AllocationSize(value.Description)
+            + FfiConverterTypeServerSettingMeasureTag.INSTANCE.AllocationSize(value.Measure);
     }
 
     public override void Write(ServerSettingInfo value, BigEndianStream stream) {
             FfiConverterString.INSTANCE.Write(value.Name, stream);
             FfiConverterOptionalString.INSTANCE.Write(value.Value, stream);
-            FfiConverterOptionalString.INSTANCE.Write(value.Category, stream);
-            FfiConverterOptionalString.INSTANCE.Write(value.Description, stream);
             FfiConverterOptionalString.INSTANCE.Write(value.Unit, stream);
+            FfiConverterOptionalTypeServerSettingText.INSTANCE.Write(value.Category, stream);
+            FfiConverterOptionalTypeServerSettingText.INSTANCE.Write(value.Description, stream);
+            FfiConverterTypeServerSettingMeasureTag.INSTANCE.Write(value.Measure, stream);
     }
 }
 
 
 
 /// <summary>
-/// Which lists this engine can read. The menu opens only where one is
-/// true, so an engine with neither offers no dialog.
+/// The lists this engine can read, so the app offers no empty one.
 /// </summary>
 internal record ServerSettingsSupport (
     bool Variables, 
@@ -62761,6 +62761,117 @@ class FfiConverterTypeServerNameOverrideTag: FfiConverterRustBuffer<ServerNameOv
 
 
 
+/// <summary>
+/// `Total` is a count the server has added to since it started, which a counter named per second can hold in place of
+/// its rate.
+/// </summary>
+internal enum ServerSettingMeasureTag: int {
+    Value,
+    Total
+}
+
+class FfiConverterTypeServerSettingMeasureTag: FfiConverterRustBuffer<ServerSettingMeasureTag> {
+    public static FfiConverterTypeServerSettingMeasureTag INSTANCE = new FfiConverterTypeServerSettingMeasureTag();
+
+    public override ServerSettingMeasureTag Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1: return ServerSettingMeasureTag.Value;
+            case 2: return ServerSettingMeasureTag.Total;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeServerSettingMeasureTag.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(ServerSettingMeasureTag value) {
+        return 4;
+    }
+
+    public override void Write(ServerSettingMeasureTag value, BigEndianStream stream) {
+        switch (value) {
+            case ServerSettingMeasureTag.Value: stream.WriteInt(1); break;
+            case ServerSettingMeasureTag.Total: stream.WriteInt(2); break;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeServerSettingMeasureTag.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+
+
+/// <summary>
+/// `App` is a key for words the core would otherwise write in English, which the app words from its own strings.
+/// </summary>
+internal record ServerSettingText {
+    
+    public record Server (
+        string Text
+    ) : ServerSettingText {}
+    
+    public record App (
+        string Key
+    ) : ServerSettingText {}
+    
+
+    
+}
+
+class FfiConverterTypeServerSettingText : FfiConverterRustBuffer<ServerSettingText>{
+    public static FfiConverterRustBuffer<ServerSettingText> INSTANCE = new FfiConverterTypeServerSettingText();
+
+    public override ServerSettingText Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1:
+                return new ServerSettingText.Server(
+                    FfiConverterString.INSTANCE.Read(stream)
+                );
+            case 2:
+                return new ServerSettingText.App(
+                    FfiConverterString.INSTANCE.Read(stream)
+                );
+            default:
+                throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeServerSettingText.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(ServerSettingText value) {
+        switch (value) {
+            case ServerSettingText.Server variant_value:
+                return 4
+                    + FfiConverterString.INSTANCE.AllocationSize(variant_value.Text);
+            case ServerSettingText.App variant_value:
+                return 4
+                    + FfiConverterString.INSTANCE.AllocationSize(variant_value.Key);
+            default:
+                throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeServerSettingText.AllocationSize()", value));
+        }
+    }
+
+    public override void Write(ServerSettingText value, BigEndianStream stream) {
+        switch (value) {
+            case ServerSettingText.Server variant_value:
+                stream.WriteInt(1);
+                FfiConverterString.INSTANCE.Write(variant_value.Text, stream);
+                break;
+            case ServerSettingText.App variant_value:
+                stream.WriteInt(2);
+                FfiConverterString.INSTANCE.Write(variant_value.Key, stream);
+                break;
+            default:
+                throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeServerSettingText.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+
+
 internal enum SessionEndTag: int {
     User,
     Mismatch,
@@ -72445,6 +72556,37 @@ class FfiConverterOptionalTypeSecretKindTag: FfiConverterRustBuffer<SecretKindTa
         } else {
             stream.WriteByte(1);
             FfiConverterTypeSecretKindTag.INSTANCE.Write((SecretKindTag)value, stream);
+        }
+    }
+}
+
+
+
+
+class FfiConverterOptionalTypeServerSettingText: FfiConverterRustBuffer<ServerSettingText?> {
+    public static FfiConverterOptionalTypeServerSettingText INSTANCE = new FfiConverterOptionalTypeServerSettingText();
+
+    public override ServerSettingText? Read(BigEndianStream stream) {
+        if (stream.ReadByte() == 0) {
+            return null;
+        }
+        return FfiConverterTypeServerSettingText.INSTANCE.Read(stream);
+    }
+
+    public override int AllocationSize(ServerSettingText? value) {
+        if (value == null) {
+            return 1;
+        } else {
+            return 1 + FfiConverterTypeServerSettingText.INSTANCE.AllocationSize((ServerSettingText)value);
+        }
+    }
+
+    public override void Write(ServerSettingText? value, BigEndianStream stream) {
+        if (value == null) {
+            stream.WriteByte(0);
+        } else {
+            stream.WriteByte(1);
+            FfiConverterTypeServerSettingText.INSTANCE.Write((ServerSettingText)value, stream);
         }
     }
 }

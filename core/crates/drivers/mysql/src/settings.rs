@@ -2,8 +2,7 @@ use tablepro_core::server_settings::{ServerSettingNames, ServerSettingsDialect};
 
 use crate::dialect::MySqlDialect;
 
-/// SHOW takes no column aliases, so both servers' statements answer with
-/// the columns they already name.
+// SHOW takes no column aliases, and the tables that could alias them name a status counter in capitals on MariaDB.
 impl ServerSettingsDialect for MySqlDialect {
     fn variables_sql(&self) -> Option<String> {
         Some("SHOW GLOBAL VARIABLES".to_owned())
@@ -34,11 +33,7 @@ mod tests {
     }
 
     fn assert_native_names(names: ServerSettingNames) {
-        assert_eq!(names.name, "Variable_name");
-        assert_eq!(names.value, Some("Value"));
-        assert_eq!(names.category, None);
-        assert_eq!(names.description, None);
-        assert_eq!(names.unit, None);
+        assert_eq!(names, ServerSettingNames::native("Variable_name", "Value"));
     }
 
     #[test]

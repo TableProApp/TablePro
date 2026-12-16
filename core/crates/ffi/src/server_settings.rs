@@ -1,29 +1,62 @@
-//! The server's variables and status counters through the FFI: one read
-//! per list on an editor session of its own, so a workspace transaction
-//! never sees the statement and the app reads the same rows every engine
-//! spells its own way.
+//! The server's variables and status counters through the FFI. Each list is read on an editor session of its own, which
+//! sends MySQL's `SHOW` as typed: the pool prepares every statement, and which `SHOW` a server prepares depends on its
+//! release.
 
 use std::sync::Arc;
 
-use async_trait::async_trait;
-use tablepro_core::server_settings::{ServerSetting, ServerSettingColumns, ServerSettingNames, setting_at};
-use tablepro_core::{ResultEvent, ResultSink, RowLimit, RunEnd, RunOptions, SinkFlow, UserSql};
+use tablepro_core::RunEnd;
+use tablepro_core::server_settings::{ServerSetting, SettingMeasure, SettingText, read_settings};
 use tablepro_session::Session;
 use tablepro_session::runtime::Tasks;
+use tokio_util::sync::CancellationToken;
 
 use crate::cancel_token::{CancelToken, token};
+use crate::editor_read::{answer, timed_out};
 use crate::error::CoreError;
 use crate::runtime::on_runtime;
 use crate::session::{DatabaseSession, editor_in};
 
-/// One server variable or status counter, as the app lists it.
+/// `App` is a key for words the core would otherwise write in English, which the app words from its own strings.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum ServerSettingText {
+    Server { text: String },
+    App { key: String },
+}
+
+impl From<SettingText> for ServerSettingText {
+    fn from(text: SettingText) -> Self {
+        match text {
+            SettingText::Server(text) => Self::Server { text },
+            SettingText::App(key) => Self::App { key },
+        }
+    }
+}
+
+/// `Total` is a count the server has added to since it started, which a counter named per second can hold in place of
+/// its rate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum ServerSettingMeasureTag {
+    Value,
+    Total,
+}
+
+impl From<SettingMeasure> for ServerSettingMeasureTag {
+    fn from(measure: SettingMeasure) -> Self {
+        match measure {
+            SettingMeasure::Value => Self::Value,
+            SettingMeasure::Total => Self::Total,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct ServerSettingInfo {
     pub name: String,
     pub value: Option<String>,
-    pub category: Option<String>,
-    pub description: Option<String>,
     pub unit: Option<String>,
+    pub category: Option<ServerSettingText>,
+    pub description: Option<ServerSettingText>,
+    pub measure: ServerSettingMeasureTag,
 }
 
 impl From<ServerSetting> for ServerSettingInfo {
@@ -31,15 +64,15 @@ impl From<ServerSetting> for ServerSettingInfo {
         Self {
             name: setting.name,
             value: setting.value,
-            category: setting.category,
-            description: setting.description,
             unit: setting.unit,
+            category: setting.category.map(Into::into),
+            description: setting.description.map(Into::into),
+            measure: setting.measure.into(),
         }
     }
 }
 
-/// Which lists this engine can read. The menu opens only where one is
-/// true, so an engine with neither offers no dialog.
+/// The lists this engine can read, so the app offers no empty one.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, uniffi::Record)]
 pub struct ServerSettingsSupport {
     pub variables: bool,
@@ -70,7 +103,6 @@ fn unreadable() -> CoreError {
 
 #[uniffi::export]
 impl DatabaseSession {
-    // The lists this engine can read, so a dialog offers no empty tab.
     pub fn server_settings_support(&self) -> ServerSettingsSupport {
         let Some(dialect) = self.session().current_dialect() else {
             return ServerSettingsSupport::default();
@@ -84,7 +116,6 @@ impl DatabaseSession {
         }
     }
 
-    // The server's variables, read on an editor session of its own.
     pub async fn server_variables(
         &self,
         cancel: Option<Arc<CancelToken>>,
@@ -98,7 +129,6 @@ impl DatabaseSession {
         .await
     }
 
-    // The server's status counters, read on an editor session of its own.
     pub async fn server_status(&self, cancel: Option<Arc<CancelToken>>) -> Result<Vec<ServerSettingInfo>, CoreError> {
         read(
             self.session().clone(),
@@ -114,98 +144,32 @@ async fn read(
     session: Arc<Session>,
     tasks: Tasks,
     kind: SettingsKind,
-    cancel: tokio_util::sync::CancellationToken,
+    cancel: CancellationToken,
 ) -> Result<Vec<ServerSettingInfo>, CoreError> {
     on_runtime(&tasks, async move {
         let dialect = session.current_dialect().ok_or_else(no_connection)?;
         let settings = dialect.settings().ok_or_else(|| unsupported(kind))?;
-        let statement = match kind {
-            SettingsKind::Variables => settings.variables_sql(),
-            SettingsKind::Status => settings.status_sql(),
-        }
-        .ok_or_else(|| unsupported(kind))?;
-        let names = match kind {
-            SettingsKind::Variables => settings.variables_names(),
-            SettingsKind::Status => settings.status_names(),
+        let (statement, names) = match kind {
+            SettingsKind::Variables => (settings.variables_sql(), settings.variables_names()),
+            SettingsKind::Status => (settings.status_sql(), settings.status_names()),
         };
+        let statement = statement.ok_or_else(|| unsupported(kind))?;
         let editor = editor_in(&session, None, &cancel).await?;
-        let collected = Arc::new(std::sync::Mutex::new(Settings::default()));
-        let sink = Read::new(collected.clone(), names);
-        let ran = editor
-            .run(
-                UserSql::new(statement),
-                RunOptions::new(cancel.child_token()).with_row_limit(RowLimit::LARGEST),
-                Box::new(sink),
-            )
-            .await;
+        let (ran, result) = answer(&*editor, statement, &cancel).await;
         editor.close().await;
-        let summary = ran.map_err(CoreError::from)?;
-        match summary.end {
+        match ran? {
             RunEnd::Completed => {}
-            RunEnd::Failed(error) => return Err(CoreError::from(error)),
+            RunEnd::Failed(error) => return Err(error.into()),
             RunEnd::Cancelled => return Err(CoreError::Cancelled),
-            RunEnd::TimedOut { .. } => {
-                return Err(CoreError::failed(
-                    "driver.timeout",
-                    "the statement ran past its deadline",
-                ));
-            }
+            RunEnd::TimedOut { .. } => return Err(timed_out()),
         }
-        let seen = collected
-            .lock()
-            .map_err(|_| CoreError::failed("settings.unreadable", "the settings read was lost"))?
-            .clone();
-        if !seen.started || seen.columns.is_none() {
-            return Err(unreadable());
-        }
-        Ok(seen.rows.into_iter().map(ServerSettingInfo::from).collect())
+        let read = read_settings(&result, &names).ok_or_else(unreadable)?;
+        Ok(read.into_iter().map(ServerSettingInfo::from).collect())
     })
     .await
 }
 
-/// The rows one settings read answered, shared with the caller since the
-/// run owns the sink.
-#[derive(Default, Clone)]
-struct Settings {
-    started: bool,
-    columns: Option<ServerSettingColumns>,
-    rows: Vec<ServerSetting>,
-}
-
-struct Read {
-    seen: Arc<std::sync::Mutex<Settings>>,
-    names: ServerSettingNames,
-}
-
-impl Read {
-    fn new(seen: Arc<std::sync::Mutex<Settings>>, names: ServerSettingNames) -> Self {
-        Self { seen, names }
-    }
-}
-
-#[async_trait]
-impl ResultSink for Read {
-    async fn accept(&mut self, event: ResultEvent) -> SinkFlow {
-        let Ok(mut seen) = self.seen.lock() else {
-            return SinkFlow::ConsumerGone;
-        };
-        match event {
-            ResultEvent::ResultSetStarted { columns } => {
-                seen.started = true;
-                seen.columns = ServerSettingColumns::named(&columns, &self.names);
-            }
-            ResultEvent::Rows(batch) => {
-                let Some(columns) = seen.columns.clone() else {
-                    return SinkFlow::Continue;
-                };
-                for row in 0..batch.len() {
-                    if let Some(setting) = setting_at(&batch, row, &columns) {
-                        seen.rows.push(setting);
-                    }
-                }
-            }
-            _ => {}
-        }
-        SinkFlow::Continue
-    }
-}
+#[cfg(test)]
+#[cfg(feature = "engines")]
+#[path = "server_settings_tests.rs"]
+mod tests;

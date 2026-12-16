@@ -4,23 +4,19 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use async_trait::async_trait;
 use tablepro_core::admin::{
     ActivityDialect, ProcessAction, ProcessActivity, ProcessColumn, ProcessList, ProcessUnsupported, ServerProcess,
 };
 use tablepro_core::sql_syntax::StatementAccess;
 use tablepro_core::statement::StatementBuilder;
-use tablepro_core::{
-    EditorSession, QueryResult, QueryResultSink, ResultEvent, ResultSink, RowLimit, RunEnd, RunOptions, SinkFlow,
-    UserSql,
-};
+use tablepro_core::{EditorSession, QueryResult, RowLimit, RunEnd};
 use tablepro_session::runtime::Tasks;
-use tablepro_session::{DefaultDeadlines, OperationKind, Session};
-use tokio::sync::Mutex;
+use tablepro_session::{OperationKind, Session};
 use tokio_util::sync::CancellationToken;
 
 use crate::cancel_token::{CancelToken, token};
 use crate::catalog_change::catalog_gate;
+use crate::editor_read::{answer, timed_out};
 use crate::error::{BoxedErrorInfo, CoreError};
 use crate::row_edits::SaveGate;
 use crate::runtime::on_runtime;
@@ -215,10 +211,6 @@ fn safe_mode_changed() -> CoreError {
         "admin.safe_mode_changed",
         "the connection's Safe Mode changed after the action was planned",
     )
-}
-
-fn timed_out() -> CoreError {
-    CoreError::failed("driver.timeout", "the statement ran past its deadline")
 }
 
 fn listed(activity: &dyn ActivityDialect, result: &QueryResult) -> Result<ProcessList, CoreError> {
@@ -423,33 +415,6 @@ impl ActionStep {
                 error: error.into_info(),
             },
         })
-    }
-}
-
-async fn answer(
-    editor: &dyn EditorSession,
-    statement: String,
-    cancel: &CancellationToken,
-) -> (Result<RunEnd, CoreError>, QueryResult) {
-    let sink = SharedSink::default();
-    let options = RunOptions::new(cancel.child_token())
-        .with_row_limit(RowLimit::LARGEST)
-        .with_deadline(Some(DefaultDeadlines::METADATA));
-    let ran = editor
-        .run(UserSql::new(statement), options, Box::new(sink.clone()))
-        .await;
-    let result = std::mem::take(&mut *sink.0.lock().await).into_result();
-    (ran.map(|summary| summary.end).map_err(CoreError::from), result)
-}
-
-/// The run owns its sink, so the rows it took are read through a second handle.
-#[derive(Clone, Default)]
-struct SharedSink(Arc<Mutex<QueryResultSink>>);
-
-#[async_trait]
-impl ResultSink for SharedSink {
-    async fn accept(&mut self, event: ResultEvent) -> SinkFlow {
-        self.0.lock().await.accept(event).await
     }
 }
 

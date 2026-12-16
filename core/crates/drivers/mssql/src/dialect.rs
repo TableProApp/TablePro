@@ -264,7 +264,7 @@ impl SqlDialect for MssqlDialect {
         Some(self)
     }
 
-fn activity(&self) -> Option<&dyn ActivityDialect> {
+    fn activity(&self) -> Option<&dyn ActivityDialect> {
         Some(self)
     }
 

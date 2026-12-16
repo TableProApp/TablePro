@@ -2,27 +2,40 @@ use tablepro_core::server_settings::ServerSettingsDialect;
 
 use crate::dialect::MssqlDialect;
 
+// sys.configurations describes each option; whether it is advanced is a flag the app words.
 const VARIABLES_SQL: &str = "\
 SELECT name AS setting_name,
        CONVERT(nvarchar(4000), value_in_use) AS setting_value,
-       CASE WHEN is_advanced = 1 THEN N'Advanced' ELSE N'General' END AS setting_category,
-       COALESCE(description, N'') AS setting_description,
-       N'' AS setting_unit
+       CASE WHEN is_advanced = 1 THEN N'mssql.advanced' ELSE N'mssql.general' END AS setting_category_key,
+       description AS setting_description
 FROM sys.configurations
 ORDER BY name";
 
+// A counter is read by its type (sys.dm_os_performance_counters): 65792 is the value now; 272696320 and 272696576,
+// named per second, hold a count since the server started, whose rate takes two readings; 537003264 is a ratio over
+// its base counter, type 1073939712 under the same object and instance, as Performance Monitor shows it.
+// sys.dm_os_sys_info names its columns and describes none, so each of its rows carries keys the app words.
 const STATUS_SQL: &str = "\
 SELECT RTRIM(c.object_name) + N'.' + RTRIM(c.counter_name)
        + CASE WHEN NULLIF(RTRIM(c.instance_name), N'') IS NULL THEN N''
               ELSE N' [' + RTRIM(c.instance_name) + N']' END AS setting_name,
-       CONVERT(nvarchar(64), c.cntr_value) AS setting_value,
+       CASE WHEN c.cntr_type = 537003264
+            THEN CONVERT(nvarchar(64), CONVERT(decimal(18, 2), 100.0 * c.cntr_value / NULLIF(b.cntr_value, 0)))
+            ELSE CONVERT(nvarchar(64), c.cntr_value) END AS setting_value,
+       CASE WHEN c.cntr_type = 537003264 THEN N'%' END AS setting_unit,
        RTRIM(c.object_name) AS setting_category,
-       RTRIM(c.counter_name)
-       + CASE WHEN NULLIF(RTRIM(c.instance_name), N'') IS NULL THEN N''
-              ELSE N' [' + RTRIM(c.instance_name) + N']' END AS setting_description,
-       N'' AS setting_unit
+       CONVERT(nvarchar(64), NULL) AS setting_category_key,
+       CONVERT(nvarchar(64), NULL) AS setting_description_key,
+       CASE WHEN c.cntr_type IN (272696320, 272696576) THEN N'total' END AS setting_measure
 FROM sys.dm_os_performance_counters AS c
-WHERE RTRIM(c.counter_name) IN (
+LEFT JOIN sys.dm_os_performance_counters AS b
+    ON c.cntr_type = 537003264
+   AND b.cntr_type = 1073939712
+   AND b.object_name = c.object_name
+   AND b.instance_name = c.instance_name
+   AND UPPER(RTRIM(b.counter_name)) = UPPER(RTRIM(c.counter_name)) + N' BASE'
+WHERE c.cntr_type IN (65792, 272696320, 272696576, 537003264)
+  AND RTRIM(c.counter_name) IN (
     N'Batch Requests/sec', N'SQL Compilations/sec', N'SQL Re-Compilations/sec',
     N'User Connections', N'Processes blocked', N'Buffer cache hit ratio',
     N'Page life expectancy', N'Lazy writes/sec', N'Checkpoint pages/sec',
@@ -30,32 +43,21 @@ WHERE RTRIM(c.counter_name) IN (
     N'Number of Deadlocks/sec', N'Target Server Memory (KB)', N'Total Server Memory (KB)'
 )
 UNION ALL
-SELECT v.setting_name,
-       v.setting_value,
-       v.setting_category,
-       v.setting_description,
-       v.setting_unit
+SELECT v.name, v.value, v.unit, CONVERT(nvarchar(128), NULL), v.category_key, N'mssql.' + v.name,
+       CONVERT(nvarchar(8), NULL)
 FROM sys.dm_os_sys_info
 CROSS APPLY (VALUES
-    (N'cpu_count', CONVERT(nvarchar(64), cpu_count), N'CPU',
-     N'Logical CPUs available to the server.', N''),
-    (N'physical_memory_kb', CONVERT(nvarchar(64), physical_memory_kb), N'Memory',
-     N'Physical memory available to the server.', N'KB'),
-    (N'virtual_memory_kb', CONVERT(nvarchar(64), virtual_memory_kb), N'Memory',
-     N'Virtual address space available to the server.', N'KB'),
-    (N'committed_kb', CONVERT(nvarchar(64), committed_kb), N'Memory',
-     N'Memory currently committed by the server.', N'KB'),
-    (N'committed_target_kb', CONVERT(nvarchar(64), committed_target_kb), N'Memory',
-     N'Memory the server aims to commit.', N'KB'),
-    (N'max_workers_count', CONVERT(nvarchar(64), max_workers_count), N'Workers',
-     N'Maximum number of worker threads.', N''),
-    (N'scheduler_count', CONVERT(nvarchar(64), scheduler_count), N'Workers',
-     N'Schedulers visible to the server.', N''),
-    (N'sqlserver_start_time', CONVERT(nvarchar(64), sqlserver_start_time, 126), N'Server',
-     N'When the SQL Server instance started.', N''),
-    (N'uptime_seconds', CONVERT(nvarchar(64), DATEDIFF(SECOND, sqlserver_start_time, GETDATE())), N'Server',
-     N'Seconds since the SQL Server instance started.', N's')
-) AS v(setting_name, setting_value, setting_category, setting_description, setting_unit)
+    (N'cpu_count', CONVERT(nvarchar(64), cpu_count), N'', N'mssql.cpu'),
+    (N'physical_memory_kb', CONVERT(nvarchar(64), physical_memory_kb), N'KB', N'mssql.memory'),
+    (N'virtual_memory_kb', CONVERT(nvarchar(64), virtual_memory_kb), N'KB', N'mssql.memory'),
+    (N'committed_kb', CONVERT(nvarchar(64), committed_kb), N'KB', N'mssql.memory'),
+    (N'committed_target_kb', CONVERT(nvarchar(64), committed_target_kb), N'KB', N'mssql.memory'),
+    (N'max_workers_count', CONVERT(nvarchar(64), max_workers_count), N'', N'mssql.workers'),
+    (N'scheduler_count', CONVERT(nvarchar(64), scheduler_count), N'', N'mssql.workers'),
+    (N'sqlserver_start_time', CONVERT(nvarchar(64), sqlserver_start_time, 126), N'', N'mssql.server'),
+    (N'uptime_seconds', CONVERT(nvarchar(64), DATEDIFF(SECOND, sqlserver_start_time, GETDATE())), N's',
+     N'mssql.server')
+) AS v(name, value, unit, category_key)
 ORDER BY setting_name";
 
 impl ServerSettingsDialect for MssqlDialect {
@@ -74,14 +76,6 @@ mod tests {
 
     use super::*;
 
-    const ALIASES: [&str; 5] = [
-        "setting_name",
-        "setting_value",
-        "setting_category",
-        "setting_description",
-        "setting_unit",
-    ];
-
     fn dialect() -> MssqlDialect {
         MssqlDialect::new(16)
     }
@@ -92,20 +86,6 @@ mod tests {
 
         assert!(dialect.variables_sql().is_some());
         assert!(dialect.status_sql().is_some());
-    }
-
-    #[test]
-    fn every_statement_aliases_the_setting_columns() {
-        let dialect = dialect();
-
-        for sql in [
-            dialect.variables_sql().expect("variables"),
-            dialect.status_sql().expect("status"),
-        ] {
-            for alias in ALIASES {
-                assert!(sql.contains(alias), "missing {alias} in {sql}");
-            }
-        }
     }
 
     #[test]
@@ -125,12 +105,42 @@ mod tests {
     }
 
     #[test]
-    fn status_reads_performance_counters_and_system_info() {
+    fn the_variables_word_their_kind_by_key() {
+        let sql = dialect().variables_sql().expect("variables");
+
+        assert!(sql.contains("N'mssql.advanced' ELSE N'mssql.general' END AS setting_category_key"));
+        assert!(sql.contains("description AS setting_description"));
+    }
+
+    #[test]
+    fn a_counter_named_per_second_reads_as_a_total() {
         let sql = dialect().status_sql().expect("status");
 
-        assert!(sql.contains("sys.dm_os_performance_counters"));
+        assert!(sql.contains("CASE WHEN c.cntr_type IN (272696320, 272696576) THEN N'total' END AS setting_measure"));
+    }
+
+    #[test]
+    fn a_ratio_reads_over_its_base_as_a_percentage() {
+        let sql = dialect().status_sql().expect("status");
+
+        assert!(sql.contains("100.0 * c.cntr_value / NULLIF(b.cntr_value, 0)"));
+        assert!(sql.contains("b.cntr_type = 1073939712"));
+        assert!(sql.contains("THEN N'%' END AS setting_unit"));
+    }
+
+    #[test]
+    fn a_counter_that_takes_two_readings_of_its_base_is_left_out() {
+        let sql = dialect().status_sql().expect("status");
+
+        assert!(sql.contains("WHERE c.cntr_type IN (65792, 272696320, 272696576, 537003264)"));
+    }
+
+    #[test]
+    fn the_system_rows_word_nothing_themselves() {
+        let sql = dialect().status_sql().expect("status");
+
         assert!(sql.contains("sys.dm_os_sys_info"));
-        assert!(sql.contains("CONVERT(nvarchar(64), c.cntr_value) AS setting_value"));
+        assert!(sql.contains("N'mssql.' + v.name"));
         assert!(sql.contains("CONVERT(nvarchar(64), sqlserver_start_time, 126)"));
         assert!(sql.contains("DATEDIFF(SECOND, sqlserver_start_time, GETDATE())"));
     }

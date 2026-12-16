@@ -8,14 +8,22 @@ using TablePro.Interop;
 
 namespace TablePro.App.Views;
 
-// Each list reads on an editor session of its own; a failed refresh keeps the rows it already showed.
+// Each list reads and refreshes on its own, and a failed read is said in that list's section, over the rows it kept.
 internal static class ServerSettingsDialogs
 {
-    private const double DialogWidth = 960;
-    private const double ListHeight = 320;
-    private const double NameWidth = 220;
-    private const double ValueWidth = 260;
-    private const double CategoryWidth = 170;
+    private const double MaxContentWidth = 960;
+    private const double MinContentWidth = 480;
+    private const double MaxListHeight = 320;
+    private const double MinListHeight = 120;
+
+    // The dialog's padding and border on both sides, and a gutter to the window's edge.
+    private const double FrameWidth = 2 * (24 + 1 + 24);
+
+    // The title, the section bar, a section's filter row, header and notice, and the button row, with their padding.
+    private const double FrameHeight = 360;
+
+    // The columns' shares of a row, as they stand at the widest dialog.
+    private static readonly double[] ColumnShares = [22, 26, 17, 26];
 
     public static async Task ShowAsync(
         FrameworkElement owner,
@@ -39,10 +47,11 @@ internal static class ServerSettingsDialogs
     private static Grid Columns()
     {
         var grid = new Grid { ColumnSpacing = 8 };
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(NameWidth) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(ValueWidth) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(CategoryWidth) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        foreach (var share in ColumnShares)
+        {
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(share, GridUnitType.Star) });
+        }
+
         return grid;
     }
 
@@ -80,27 +89,35 @@ internal static class ServerSettingsDialogs
         return block;
     }
 
-    // One row's wording and filter text; the value carries its unit as the dialog shows it.
-    private sealed record SettingRow(
-        string Name,
-        string? Value,
-        string? Category,
-        string? Description,
-        string? Unit)
+    // Text the core writes comes as a key, worded here as an error code is.
+    private static string? Words(ServerSettingText? text, string prefix) => text switch
     {
-        public string ValueText
-        {
-            get
-            {
-                if (string.IsNullOrEmpty(Unit))
-                {
-                    return Value ?? string.Empty;
-                }
+        ServerSettingText.Server server => server.Text,
+        ServerSettingText.App app => Strings.Get(prefix + app.Key.Replace('.', '_')),
+        _ => null,
+    };
 
-                return string.IsNullOrEmpty(Value)
-                    ? Unit
-                    : Strings.Format("ServerSettingsValueWithUnit", Value, Unit);
+    // One row's wording and filter text; the value carries its unit, and a running total says it is one.
+    private sealed record SettingRow(string Name, string ValueText, string? Category, string? Description)
+    {
+        public static SettingRow Of(ServerSettingInfo setting)
+        {
+            var value = setting.Value ?? string.Empty;
+            if (value.Length > 0 && !string.IsNullOrEmpty(setting.Unit))
+            {
+                value = Strings.Format("ServerSettingsValueWithUnit", value, setting.Unit);
             }
+
+            if (value.Length > 0 && setting.Measure == ServerSettingMeasure.Total)
+            {
+                value = Strings.Format("ServerSettingsValueTotal", value);
+            }
+
+            return new SettingRow(
+                setting.Name,
+                value,
+                Words(setting.Category, "ServerSettingCategory_"),
+                Words(setting.Description, "ServerSettingDescription_"));
         }
 
         public string AccessibleName
@@ -132,17 +149,30 @@ internal static class ServerSettingsDialogs
     {
         private readonly DatabaseSession _session;
         private readonly bool _variables;
+        private readonly CancellationToken _lifetime;
         private readonly ListView _list;
         private readonly TextBlock _empty;
+        private readonly Grid _area;
         private readonly Button _refresh;
+        private readonly InfoBar _failure;
+        private readonly ProgressRing _busy = new()
+        {
+            Width = 20,
+            Height = 20,
+            IsActive = false,
+            Visibility = Visibility.Collapsed,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+
         private IReadOnlyList<SettingRow> _rows = [];
         private string _filter = string.Empty;
-        private bool _loaded;
+        private DateTime? _readAt;
 
-        public SettingList(DatabaseSession session, bool variables)
+        public SettingList(DatabaseSession session, bool variables, CancellationToken lifetime)
         {
             _session = session;
             _variables = variables;
+            _lifetime = lifetime;
             _list = new ListView
             {
                 SelectionMode = ListViewSelectionMode.None,
@@ -156,8 +186,7 @@ internal static class ServerSettingsDialogs
             itemStyle.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(12, 6, 12, 6)));
             _list.ItemContainerStyle = itemStyle;
             _list.ContainerContentChanging += OnContainerContentChanging;
-            AutomationProperties.SetAutomationId(
-                _list, variables ? "ServerSettingsVariablesList" : "ServerSettingsStatusList");
+            AutomationProperties.SetAutomationId(_list, AutomationId("List"));
             AutomationProperties.SetName(
                 _list, Strings.Get(variables ? "ServerSettingsVariables" : "ServerSettingsStatus"));
 
@@ -171,22 +200,19 @@ internal static class ServerSettingsDialogs
                 Foreground = SecondaryBrush,
                 Visibility = Visibility.Collapsed,
             };
-            AutomationProperties.SetAutomationId(
-                _empty, variables ? "ServerSettingsVariablesEmpty" : "ServerSettingsStatusEmpty");
+            AutomationProperties.SetAutomationId(_empty, AutomationId("Empty"));
             AutomationProperties.SetLiveSetting(_empty, AutomationLiveSetting.Polite);
 
-            var area = new Grid { Height = ListHeight };
-            area.Children.Add(_list);
-            area.Children.Add(_empty);
+            _area = new Grid { Height = MaxListHeight };
+            _area.Children.Add(_list);
+            _area.Children.Add(_empty);
 
             var filter = new TextBox
             {
                 PlaceholderText = Strings.Get("ServerSettingsFilter"),
-                MinWidth = 260,
                 IsSpellCheckEnabled = false,
             };
-            AutomationProperties.SetAutomationId(
-                filter, variables ? "ServerSettingsVariablesFilter" : "ServerSettingsStatusFilter");
+            AutomationProperties.SetAutomationId(filter, AutomationId("Filter"));
             AutomationProperties.SetName(filter, Strings.Get("ServerSettingsFilter"));
             filter.TextChanged += (_, _) =>
             {
@@ -194,28 +220,43 @@ internal static class ServerSettingsDialogs
                 Show();
             };
             _refresh = new Button { Content = Strings.Get("ServerSettingsRefresh") };
-            AutomationProperties.SetAutomationId(
-                _refresh, variables ? "ServerSettingsVariablesRefresh" : "ServerSettingsStatusRefresh");
+            AutomationProperties.SetAutomationId(_refresh, AutomationId("Refresh"));
             _refresh.Click += (_, _) => RefreshRequested?.Invoke(this, EventArgs.Empty);
+
+            AutomationProperties.SetAutomationId(_busy, AutomationId("Progress"));
+            AutomationProperties.SetName(_busy, Strings.Get("ServerSettingsLoading"));
+
+            _failure = new InfoBar
+            {
+                Title = Strings.Get(variables ? "ServerSettingsVariablesFailed" : "ServerSettingsStatusFailed"),
+                IsClosable = false,
+                IsOpen = false,
+                Severity = InfoBarSeverity.Error,
+            };
+            AutomationProperties.SetAutomationId(_failure, AutomationId("Error"));
 
             var top = new Grid { ColumnSpacing = 8 };
             top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             top.Children.Add(filter);
-            Grid.SetColumn(_refresh, 1);
+            Grid.SetColumn(_busy, 1);
+            top.Children.Add(_busy);
+            Grid.SetColumn(_refresh, 2);
             top.Children.Add(_refresh);
 
             Section = new StackPanel { Spacing = 4 };
             Section.Children.Add(top);
+            Section.Children.Add(_failure);
             Section.Children.Add(Header());
-            Section.Children.Add(area);
+            Section.Children.Add(_area);
         }
 
         public event EventHandler? RefreshRequested;
 
         public StackPanel Section { get; }
 
-        public void SetBusy(bool busy) => _refresh.IsEnabled = !busy;
+        public void FitList(double height) => _area.Height = height;
 
         public void Clear()
         {
@@ -223,28 +264,48 @@ internal static class ServerSettingsDialogs
             _rows = [];
         }
 
-        // Null on success; a failed read leaves the rows already shown and says why.
-        public async Task<string?> LoadAsync(CancellationToken cancellationToken)
+        // A failed read keeps the rows already shown and says, over them, when they were read.
+        public async Task LoadAsync()
         {
+            SetBusy(true);
             try
             {
                 IReadOnlyList<ServerSettingInfo> settings = _variables
-                    ? await _session.ServerVariablesAsync(cancellationToken).ConfigureAwait(true)
-                    : await _session.ServerStatusAsync(cancellationToken).ConfigureAwait(true);
-                _rows = [.. settings.Select(setting => new SettingRow(
-                    setting.Name,
-                    setting.Value,
-                    setting.Category,
-                    setting.Description,
-                    setting.Unit))];
-                _loaded = true;
+                    ? await _session.ServerVariablesAsync(_lifetime).ConfigureAwait(true)
+                    : await _session.ServerStatusAsync(_lifetime).ConfigureAwait(true);
+                _rows = [.. settings.Select(SettingRow.Of)];
+                _readAt = DateTime.Now;
+                _failure.IsOpen = false;
                 Show();
-                return null;
             }
             catch (TableProException exception)
             {
-                return Strings.Error(exception.Error);
+                ShowFailure(Strings.Error(exception.Error));
             }
+            finally
+            {
+                SetBusy(false);
+            }
+        }
+
+        private string AutomationId(string part) =>
+            (_variables ? "ServerSettingsVariables" : "ServerSettingsStatus") + part;
+
+        private void SetBusy(bool busy)
+        {
+            _refresh.IsEnabled = !busy;
+            _busy.IsActive = busy;
+            _busy.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private void ShowFailure(string error)
+        {
+            _failure.Message = _readAt is { } readAt
+                ? Strings.Sentences(error, Strings.Format("ServerSettingsStale", readAt))
+                : error;
+            // Narrator reads an InfoBar when it opens, not when its text changes.
+            _failure.IsOpen = false;
+            _failure.IsOpen = true;
         }
 
         private void Show()
@@ -254,9 +315,8 @@ internal static class ServerSettingsDialogs
                 : [.. _rows.Where(row => row.Matches(_filter))];
             _list.ItemsSource = shown;
 
-            var empty = !_loaded ? null
-                : _rows.Count == 0 ? Strings.Get(
-                    _variables ? "ServerSettingsNoVariables" : "ServerSettingsNoStatus")
+            var empty = _readAt is null ? null
+                : _rows.Count == 0 ? Strings.Get(_variables ? "ServerSettingsNoVariables" : "ServerSettingsNoStatus")
                 : shown.Count == 0 ? Strings.Get("ServerSettingsNoMatches")
                 : null;
             _empty.Text = empty ?? string.Empty;
@@ -278,28 +338,14 @@ internal static class ServerSettingsDialogs
             }
 
             var grid = Columns();
-            var name = PutText(grid, 0, row.Name);
-            var value = PutText(grid, 1, row.ValueText);
-            var category = PutText(grid, 2, row.Category ?? string.Empty);
-            var description = PutText(grid, 3, row.Description ?? string.Empty);
-            if (!string.IsNullOrEmpty(row.Name))
+            string?[] cells = [row.Name, row.ValueText, row.Category, row.Description];
+            for (var column = 0; column < cells.Length; column++)
             {
-                ToolTipService.SetToolTip(name, row.Name);
-            }
-
-            if (!string.IsNullOrEmpty(row.ValueText))
-            {
-                ToolTipService.SetToolTip(value, row.ValueText);
-            }
-
-            if (!string.IsNullOrEmpty(row.Category))
-            {
-                ToolTipService.SetToolTip(category, row.Category);
-            }
-
-            if (!string.IsNullOrEmpty(row.Description))
-            {
-                ToolTipService.SetToolTip(description, row.Description);
+                var block = PutText(grid, column, cells[column] ?? string.Empty);
+                if (!string.IsNullOrEmpty(cells[column]))
+                {
+                    ToolTipService.SetToolTip(block, cells[column]);
+                }
             }
 
             args.ItemContainer.Content = grid;
@@ -317,24 +363,8 @@ internal static class ServerSettingsDialogs
         private readonly SelectorBarItem _statusItem;
         private readonly SettingList? _variables;
         private readonly SettingList? _status;
-        private readonly InfoBar _notice = new()
-        {
-            IsClosable = false,
-            IsOpen = false,
-            Severity = InfoBarSeverity.Error,
-        };
-
-        private readonly ProgressRing _busy = new()
-        {
-            Width = 20,
-            Height = 20,
-            IsActive = false,
-            Visibility = Visibility.Collapsed,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-
+        private readonly StackPanel _content;
         private readonly ContentDialog _dialog;
-        private int _generation;
         private readonly bool _switching;
         private bool _closed;
 
@@ -344,8 +374,8 @@ internal static class ServerSettingsDialogs
             ServerSettingsSupportInfo support)
         {
             _owner = owner;
-            _variables = support.Variables ? new SettingList(session, variables: true) : null;
-            _status = support.Status ? new SettingList(session, variables: false) : null;
+            _variables = support.Variables ? new SettingList(session, variables: true, _lifetime.Token) : null;
+            _status = support.Status ? new SettingList(session, variables: false, _lifetime.Token) : null;
 
             _variablesItem = new SelectorBarItem
             {
@@ -365,52 +395,27 @@ internal static class ServerSettingsDialogs
             AutomationProperties.SetName(_sections, Strings.Get("ServerSettingsTitle"));
             _sections.SelectionChanged += OnSectionChanged;
 
-            if (_variables is not null)
-            {
-                _variables.RefreshRequested += async (_, _) => await LoadAsync().ConfigureAwait(true);
-            }
-
-            if (_status is not null)
-            {
-                _status.RefreshRequested += async (_, _) => await LoadAsync().ConfigureAwait(true);
-            }
-
-            AutomationProperties.SetAutomationId(_busy, "ServerSettingsProgress");
-            AutomationProperties.SetName(_busy, Strings.Get("ServerSettingsLoading"));
-            AutomationProperties.SetAutomationId(_notice, "ServerSettingsError");
-
-            var top = new Grid { ColumnSpacing = 8 };
-            top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            top.Children.Add(_sections);
-            Grid.SetColumn(_busy, 1);
-            top.Children.Add(_busy);
-
             var host = new Grid();
-            if (_variables is not null)
+            foreach (var list in Lists)
             {
-                host.Children.Add(_variables.Section);
+                host.Children.Add(list.Section);
+                list.RefreshRequested += async (_, _) => await LoadAsync(list).ConfigureAwait(true);
             }
 
-            if (_status is not null)
-            {
-                host.Children.Add(_status.Section);
-            }
-
-            var content = new StackPanel { Spacing = 12, Width = DialogWidth };
-            content.Children.Add(top);
-            content.Children.Add(_notice);
-            content.Children.Add(host);
+            _content = new StackPanel { Spacing = 12 };
+            _content.Children.Add(_sections);
+            _content.Children.Add(host);
 
             _dialog = new ContentDialog
             {
                 RequestedTheme = owner.ActualTheme,
                 Title = Strings.Get("ServerSettingsTitle"),
-                Content = content,
+                Content = _content,
                 CloseButtonText = Strings.Get("Close"),
                 DefaultButton = ContentDialogButton.Close,
             };
-            _dialog.Resources["ContentDialogMaxWidth"] = DialogWidth + 48;
+            // ContentDialog caps its width at 548 by default; Fit keeps the content inside the window.
+            _dialog.Resources["ContentDialogMaxWidth"] = MaxContentWidth + FrameWidth;
             AutomationProperties.SetAutomationId(_dialog, "ServerSettingsDialog");
 
             // The bar's own first selection comes back through the handler while the dialog is still being built.
@@ -420,59 +425,48 @@ internal static class ServerSettingsDialogs
             ShowSection(_sections.SelectedItem);
         }
 
+        private IEnumerable<SettingList> Lists => new[] { _variables, _status }.OfType<SettingList>();
+
         public async Task ShowAsync()
         {
+            var root = _owner.XamlRoot;
+            Fit(root);
+            root.Changed += OnRootChanged;
             try
             {
                 var showing = WindowDialogs.ShowAsync(_dialog, _owner);
-                _ = LoadAsync();
+                foreach (var list in Lists)
+                {
+                    _ = LoadAsync(list);
+                }
+
                 await showing.ConfigureAwait(true);
             }
             finally
             {
+                root.Changed -= OnRootChanged;
                 _closed = true;
                 _lifetime.Cancel();
-                _variables?.Clear();
-                _status?.Clear();
+                foreach (var list in Lists)
+                {
+                    list.Clear();
+                }
+
                 Dispose();
             }
         }
 
         public void Dispose() => _lifetime.Dispose();
 
-        private async Task LoadAsync()
+        private async Task LoadAsync(SettingList list)
         {
-            var generation = ++_generation;
-            SetBusy(true);
-            _notice.IsOpen = false;
             try
             {
-                List<Task<string?>> loads = [];
-                if (_variables is not null)
-                {
-                    loads.Add(_variables.LoadAsync(_lifetime.Token));
-                }
-
-                if (_status is not null)
-                {
-                    loads.Add(_status.LoadAsync(_lifetime.Token));
-                }
-
-                var errors = await Task.WhenAll(loads).ConfigureAwait(true);
-                if (_closed || generation != _generation)
-                {
-                    return;
-                }
-
-                var message = Strings.Sentences([.. errors.OfType<string>().Distinct()]);
-                if (message.Length > 0)
-                {
-                    ShowNotice(message);
-                }
+                await list.LoadAsync().ConfigureAwait(true);
             }
             catch (OperationCanceledException)
             {
-                // The dialog closed while the lists were still on their way.
+                // The dialog closed while the list was still on its way.
             }
             catch (ObjectDisposedException)
             {
@@ -481,29 +475,19 @@ internal static class ServerSettingsDialogs
                     _dialog.Hide();
                 }
             }
-            finally
+        }
+
+        private void OnRootChanged(XamlRoot sender, XamlRootChangedEventArgs args) => Fit(sender);
+
+        // The template turns off the dialog's horizontal scrolling, so the content takes the window's width.
+        private void Fit(XamlRoot root)
+        {
+            _content.Width = Math.Clamp(root.Size.Width - FrameWidth, MinContentWidth, MaxContentWidth);
+            var listHeight = Math.Clamp(root.Size.Height - FrameHeight, MinListHeight, MaxListHeight);
+            foreach (var list in Lists)
             {
-                if (!_closed && generation == _generation)
-                {
-                    SetBusy(false);
-                }
+                list.FitList(listHeight);
             }
-        }
-
-        private void SetBusy(bool busy)
-        {
-            _busy.IsActive = busy;
-            _busy.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
-            _variables?.SetBusy(busy);
-            _status?.SetBusy(busy);
-        }
-
-        private void ShowNotice(string message)
-        {
-            _notice.Message = message;
-            // Narrator reads an InfoBar when it opens, not when its text changes.
-            _notice.IsOpen = false;
-            _notice.IsOpen = true;
         }
 
         private void OnSectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)

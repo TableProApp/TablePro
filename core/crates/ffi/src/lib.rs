@@ -23,6 +23,7 @@ mod diagram;
 mod drivers;
 mod dump;
 mod editor;
+mod editor_read;
 mod error;
 mod export;
 mod favourites;
@@ -235,7 +236,7 @@ pub use script::{
     BatchErrorPolicyTag, OpenConstructTag, PlannedScriptBatch, ScriptBatch, ScriptEntryInfo, ScriptPlanInfo, ScriptRun,
     ScriptRunEvent, ScriptRunSummary, ScriptWarning, VerdictTag,
 };
-pub use server_settings::{ServerSettingInfo, ServerSettingsSupport};
+pub use server_settings::{ServerSettingInfo, ServerSettingMeasureTag, ServerSettingText, ServerSettingsSupport};
 pub use session::{
     ColumnSort, DatabaseLayoutTag, DatabaseSession, FailureCauseTag, PageResume, RowEstimate, ServerIdentity,
     ServerKind, SessionHealthTag, TableInfoRecord, TablePageRead,

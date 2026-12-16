@@ -2,101 +2,82 @@ use tablepro_core::server_settings::ServerSettingsDialect;
 
 use crate::dialect::PgDialect;
 
+// pg_settings words its categories and descriptions in the server's own language.
 const VARIABLES_SQL: &str = "\
 SELECT name AS setting_name,
        setting AS setting_value,
-       COALESCE(category,'') AS setting_category,
-       COALESCE(short_desc,'') AS setting_description,
-       COALESCE(unit,'') AS setting_unit
+       unit AS setting_unit,
+       category AS setting_category,
+       short_desc AS setting_description
 FROM pg_catalog.pg_settings
 ORDER BY category, name";
 
+// The statistics views describe nothing, so each counter's description is a key named after it.
 const DATABASE_STATUS_SQL: &str = "\
 SELECT d.datname || '.' || v.name AS setting_name,
-       v.value::text AS setting_value,
-       'Database' AS setting_category,
-       v.description AS setting_description,
-       v.unit AS setting_unit
+       v.value AS setting_value,
+       v.unit AS setting_unit,
+       'postgres.database' AS setting_category_key,
+       'postgres.' || v.name AS setting_description_key
 FROM pg_catalog.pg_stat_database AS d
 CROSS JOIN LATERAL (VALUES
-    ('numbackends', d.numbackends::text, 'Backends currently connected to this database', ''),
-    ('xact_commit', d.xact_commit::text, 'Transactions committed in this database', ''),
-    ('xact_rollback', d.xact_rollback::text, 'Transactions rolled back in this database', ''),
-    ('blks_read', d.blks_read::text, 'Disk blocks read in this database', ''),
-    ('blks_hit', d.blks_hit::text, 'Disk blocks found in the buffer cache', ''),
-    ('tup_returned', d.tup_returned::text, 'Live rows fetched by sequential scans and index entries returned', ''),
-    ('tup_fetched', d.tup_fetched::text, 'Live rows fetched by index scans', ''),
-    ('temp_files', d.temp_files::text, 'Temporary files created by queries in this database', ''),
-    ('temp_bytes', d.temp_bytes::text, 'Data written to temporary files by queries', 'bytes'),
-    ('deadlocks', d.deadlocks::text, 'Deadlocks detected in this database', ''),
-    ('blk_read_time', d.blk_read_time::text, 'Time spent reading data file blocks', 'ms'),
-    ('blk_write_time', d.blk_write_time::text, 'Time spent writing data file blocks', 'ms')
-) AS v(name,value,description,unit)
+    ('numbackends', d.numbackends::text, ''),
+    ('xact_commit', d.xact_commit::text, ''),
+    ('xact_rollback', d.xact_rollback::text, ''),
+    ('blks_read', d.blks_read::text, ''),
+    ('blks_hit', d.blks_hit::text, ''),
+    ('tup_returned', d.tup_returned::text, ''),
+    ('tup_fetched', d.tup_fetched::text, ''),
+    ('temp_files', d.temp_files::text, ''),
+    ('temp_bytes', d.temp_bytes::text, 'B'),
+    ('deadlocks', d.deadlocks::text, ''),
+    ('blk_read_time', d.blk_read_time::text, 'ms'),
+    ('blk_write_time', d.blk_write_time::text, 'ms')
+) AS v(name, value, unit)
 WHERE d.datname = pg_catalog.current_database()";
 
 const BGWRITER_STATUS_SQL: &str = "\
 UNION ALL
-SELECT v.name AS setting_name,
-       v.value::text AS setting_value,
-       'Background writer' AS setting_category,
-       v.description AS setting_description,
-       v.unit AS setting_unit
+SELECT v.name, v.value, v.unit, 'postgres.background_writer', 'postgres.' || v.name
 FROM pg_catalog.pg_stat_bgwriter AS b
 CROSS JOIN LATERAL (VALUES
-    ('checkpoints_timed', b.checkpoints_timed::text, 'Scheduled checkpoints performed', ''),
-    ('checkpoints_req', b.checkpoints_req::text, 'Requested checkpoints performed', ''),
-    ('checkpoint_write_time', b.checkpoint_write_time::text, 'Time spent writing checkpoint files', 'ms'),
-    ('checkpoint_sync_time', b.checkpoint_sync_time::text, 'Time spent synchronizing checkpoint files', 'ms'),
-    ('buffers_checkpoint', b.buffers_checkpoint::text, 'Buffers written during checkpoints', ''),
-    ('buffers_clean', b.buffers_clean::text, 'Buffers written by the background writer', ''),
-    ('maxwritten_clean', b.maxwritten_clean::text, 'Cleaning scans stopped after writing too many buffers', ''),
-    ('buffers_backend', b.buffers_backend::text, 'Buffers written directly by a backend', ''),
-    ('buffers_backend_fsync', b.buffers_backend_fsync::text, 'Times a backend executed its own fsync', ''),
-    ('buffers_alloc', b.buffers_alloc::text, 'Buffers allocated', '')
-) AS v(name,value,description,unit)";
+    ('checkpoints_timed', b.checkpoints_timed::text, ''),
+    ('checkpoints_req', b.checkpoints_req::text, ''),
+    ('checkpoint_write_time', b.checkpoint_write_time::text, 'ms'),
+    ('checkpoint_sync_time', b.checkpoint_sync_time::text, 'ms'),
+    ('buffers_checkpoint', b.buffers_checkpoint::text, ''),
+    ('buffers_clean', b.buffers_clean::text, ''),
+    ('maxwritten_clean', b.maxwritten_clean::text, ''),
+    ('buffers_backend', b.buffers_backend::text, ''),
+    ('buffers_backend_fsync', b.buffers_backend_fsync::text, ''),
+    ('buffers_alloc', b.buffers_alloc::text, '')
+) AS v(name, value, unit)";
 
 const BGWRITER_STATUS_17_SQL: &str = "\
 UNION ALL
-SELECT v.name AS setting_name,
-       v.value::text AS setting_value,
-       'Background writer' AS setting_category,
-       v.description AS setting_description,
-       v.unit AS setting_unit
+SELECT v.name, v.value, v.unit, 'postgres.background_writer', 'postgres.' || v.name
 FROM pg_catalog.pg_stat_bgwriter AS b
 CROSS JOIN LATERAL (VALUES
-    ('buffers_clean', b.buffers_clean::text, 'Buffers written by the background writer', ''),
-    ('maxwritten_clean', b.maxwritten_clean::text, 'Cleaning scans stopped after writing too many buffers', ''),
-    ('buffers_alloc', b.buffers_alloc::text, 'Buffers allocated', '')
-) AS v(name,value,description,unit)";
+    ('buffers_clean', b.buffers_clean::text, ''),
+    ('maxwritten_clean', b.maxwritten_clean::text, ''),
+    ('buffers_alloc', b.buffers_alloc::text, '')
+) AS v(name, value, unit)";
 
+// The counters keep the names they had in pg_stat_bgwriter, so a list reads the same across 17.
 const CHECKPOINTER_STATUS_SQL: &str = "\
 UNION ALL
-SELECT v.name AS setting_name,
-       v.value::text AS setting_value,
-       'Checkpointer' AS setting_category,
-       v.description AS setting_description,
-       v.unit AS setting_unit
-FROM (
-    SELECT num_timed AS checkpoints_timed,
-           num_requested AS checkpoints_req,
-           write_time AS checkpoint_write_time,
-           sync_time AS checkpoint_sync_time,
-           buffers_written AS buffers_checkpoint,
-           restartpoints_timed,
-           restartpoints_req,
-           restartpoints_done
-    FROM pg_catalog.pg_stat_checkpointer
-) AS c
+SELECT v.name, v.value, v.unit, 'postgres.checkpointer', 'postgres.' || v.name
+FROM pg_catalog.pg_stat_checkpointer AS c
 CROSS JOIN LATERAL (VALUES
-    ('checkpoints_timed', c.checkpoints_timed::text, 'Scheduled checkpoints performed', ''),
-    ('checkpoints_req', c.checkpoints_req::text, 'Requested checkpoints performed', ''),
-    ('checkpoint_write_time', c.checkpoint_write_time::text, 'Time spent writing checkpoint files', 'ms'),
-    ('checkpoint_sync_time', c.checkpoint_sync_time::text, 'Time spent synchronizing checkpoint files', 'ms'),
-    ('buffers_checkpoint', c.buffers_checkpoint::text, 'Buffers written during checkpoints', ''),
-    ('restartpoints_timed', c.restartpoints_timed::text, 'Scheduled restartpoints performed', ''),
-    ('restartpoints_req', c.restartpoints_req::text, 'Requested restartpoints performed', ''),
-    ('restartpoints_done', c.restartpoints_done::text, 'Restartpoints completed', '')
-) AS v(name,value,description,unit)";
+    ('checkpoints_timed', c.num_timed::text, ''),
+    ('checkpoints_req', c.num_requested::text, ''),
+    ('checkpoint_write_time', c.write_time::text, 'ms'),
+    ('checkpoint_sync_time', c.sync_time::text, 'ms'),
+    ('buffers_checkpoint', c.buffers_written::text, ''),
+    ('restartpoints_timed', c.restartpoints_timed::text, ''),
+    ('restartpoints_req', c.restartpoints_req::text, ''),
+    ('restartpoints_done', c.restartpoints_done::text, '')
+) AS v(name, value, unit)";
 
 impl ServerSettingsDialect for PgDialect {
     fn variables_sql(&self) -> Option<String> {
@@ -125,14 +106,6 @@ mod tests {
 
     use super::*;
 
-    const ALIASES: [&str; 5] = [
-        "setting_name",
-        "setting_value",
-        "setting_category",
-        "setting_description",
-        "setting_unit",
-    ];
-
     fn dialect(major: u32, minor: u32) -> PgDialect {
         PgDialect::new(&ServerInfo::new(
             "PostgreSQL",
@@ -152,15 +125,24 @@ mod tests {
     }
 
     #[test]
-    fn every_statement_aliases_the_setting_columns() {
+    fn the_variables_keep_the_server_s_own_words() {
+        let sql = dialect(16, 4).variables_sql().expect("variables");
+
+        assert!(sql.contains("category AS setting_category"));
+        assert!(sql.contains("short_desc AS setting_description"));
+        assert!(!sql.contains("setting_category_key"));
+    }
+
+    #[test]
+    fn the_status_words_nothing_itself() {
         for sql in [
-            dialect(16, 4).variables_sql().expect("variables"),
             dialect(16, 4).status_sql().expect("status"),
             dialect(17, 0).status_sql().expect("status"),
         ] {
-            for alias in ALIASES {
-                assert!(sql.contains(alias), "missing {alias} in {sql}");
-            }
+            assert!(sql.contains("setting_category_key"));
+            assert!(sql.contains("'postgres.' || v.name AS setting_description_key"));
+            assert!(!sql.contains("AS setting_category,"));
+            assert!(!sql.contains("AS setting_description,"));
         }
     }
 
@@ -177,7 +159,7 @@ mod tests {
         let sql = dialect(17, 0).status_sql().expect("status");
 
         assert!(sql.contains("pg_stat_checkpointer"));
-        assert!(sql.contains("num_timed AS checkpoints_timed"));
+        assert!(sql.contains("('checkpoints_timed', c.num_timed::text, '')"));
         assert!(!sql.contains("buffers_backend_fsync"));
     }
 }

@@ -189,7 +189,9 @@ pub use server_diagnostics::{ServerCode, ServerDiagnostics};
 pub use server_info::ServerInfo;
 pub use server_name_override::ServerNameOverride;
 pub use server_page::{ServerPage, ServerPageRequest};
-pub use server_settings::{ServerSetting, ServerSettingColumns, ServerSettingNames, ServerSettingsDialect, setting_at};
+pub use server_settings::{
+    ServerSetting, ServerSettingNames, ServerSettingsDialect, SettingMeasure, SettingText, read_settings,
+};
 pub use session_fate::SessionFate;
 pub use sink_bridge::bridged_sink;
 pub use ssh_algorithm_kind::SshAlgorithmKind;
