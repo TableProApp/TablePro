@@ -66,22 +66,37 @@ public sealed class SshConnectionTests : IDisposable
         var port = RelayPort(probe.Screen())!.Value;
 
         Assert.NotEqual(SshTestEnvironment.DatabasePort, port);
-        Assert.True(await RelayClosesAsync(port, cancel), "the relay served a process outside the client's job");
+        Assert.True(
+            await RelayClosesAsync(port, cancel),
+            $"the relay on {port} served a process outside the client's job: {probe.Screen()}");
         await session.DisposeAsync();
         Assert.NotNull(await probe.ExitAsync());
     }
 
-    private static int? RelayPort(string screen) =>
-        TerminalProbe.Lines(screen).FirstOrDefault(line => line.StartsWith("tp-port ", StringComparison.Ordinal)) is { } line
-            && int.TryParse(line["tp-port ".Length..], CultureInfo.InvariantCulture, out var port)
+    // Read once the prompt follows the line, since a frame can show a line whose digits are still coming.
+    private static int? RelayPort(string screen)
+    {
+        var lines = TerminalProbe.Lines(screen);
+        var at = lines.ToList().FindIndex(line => line.StartsWith("tp-port ", StringComparison.Ordinal));
+        return at >= 0 && lines.Skip(at + 1).Any(line => line.Length > 0)
+            && int.TryParse(lines[at]["tp-port ".Length..], CultureInfo.InvariantCulture, out var port)
             ? port
             : null;
+    }
 
     // PostgreSQL answers an SSLRequest with one byte, so a close with none is the relay's refusal.
     private static async Task<bool> RelayClosesAsync(int port, CancellationToken cancel)
     {
         using var client = new System.Net.Sockets.TcpClient();
-        await client.ConnectAsync(System.Net.IPAddress.Loopback, port, cancel);
+        try
+        {
+            await client.ConnectAsync(System.Net.IPAddress.Loopback, port, cancel);
+        }
+        catch (System.Net.Sockets.SocketException refused)
+        {
+            throw new InvalidOperationException($"nothing listens on the relay's port {port}", refused);
+        }
+
         var stream = client.GetStream();
         using var wait = CancellationTokenSource.CreateLinkedTokenSource(cancel);
         wait.CancelAfter(TimeSpan.FromSeconds(10));

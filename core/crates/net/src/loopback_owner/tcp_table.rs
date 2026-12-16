@@ -99,7 +99,9 @@ pub(super) fn owner_bound(table: &[u64], peer: SocketAddrV4, local: SocketAddrV4
     };
     bytes
         .get(MODULE_ROWS_AT..)?
-        .chunks_exact(MODULE_ROW_BYTES)
+        .as_chunks::<MODULE_ROW_BYTES>()
+        .0
+        .iter()
         .take(count)
         .find_map(|row| {
             let [from, from_port, to, to_port, pid] = [4, 8, 12, 16, 20].map(|at| word(row, at).unwrap_or_default());
