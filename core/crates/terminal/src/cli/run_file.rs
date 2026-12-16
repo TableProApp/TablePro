@@ -235,6 +235,8 @@ impl Run<'_> {
         // A last statement left open takes the next line, and the `.` ends it unrun. With none open both do nothing.
         let _ = writeln!(after, "@\"{path}\"\nSET TERMOUT OFF\n.\nEXIT");
         login.contents = together(&[b"WHENEVER SQLERROR EXIT FAILURE\n", &login.contents, after.as_bytes()]);
+        // Unset, it reads the file as ASCII and stores any other letter wrong.
+        plan.env.push(plain("NLS_LANG", ".AL32UTF8"));
         plan.files.push(self.file(SQL_FILE));
         Ok(())
     }

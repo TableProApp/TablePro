@@ -307,6 +307,7 @@ fn sqlplus_ends_on_a_failed_login_or_schema_and_after_the_file() {
     let plan = run(&target, Some("pw"), CliFlavour::Unidentified, &moved);
 
     assert_eq!(args(&plan), ["/nolog", &format!("@{}", in_folder("connect.sql"))]);
+    assert_eq!(env(&plan, "NLS_LANG").as_deref(), Some(".AL32UTF8"));
     let login = file_text(&plan, "connect.sql");
     assert!(
         login.starts_with("WHENEVER SQLERROR EXIT FAILURE\nSET ECHO OFF\nSET DEFINE OFF\nCONNECT app/\"pw\"@"),

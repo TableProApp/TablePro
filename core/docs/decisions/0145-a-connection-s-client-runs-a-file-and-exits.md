@@ -30,7 +30,7 @@ Measured on 2026-12-16 with psql 14 and 17, mysql 8.4 and 9.7, mariadb 11.4, sql
   | mongosh | `run.js` after `connect.js`, and no `--shell` |
   | clickhouse-client, clickhouse | `--format=PrettyCompact --queries-file` |
   | sqlcmd | `-I -i <path>`, the file in UTF-16 with its mark |
-  | sqlplus | in `connect.sql`: `WHENEVER SQLERROR EXIT` around the login and the schema alone, `SET SQLBLANKLINES ON`, `@"<path>"`, then `.` and `EXIT` |
+  | sqlplus | in `connect.sql`: `WHENEVER SQLERROR EXIT` around the login and the schema alone, `SET SQLBLANKLINES ON`, `@"<path>"`, then `.` and `EXIT`; `NLS_LANG=.AL32UTF8` |
 
 - **A path the client would split is refused** with `cli.control_character` naming the credential folder: `;` and, off Windows, `\` for mysql, `,` and `"` for sqlcmd, `"` and `&` for sqlplus.
 - **The tab's database moves the target.** A MongoDB login with no auth database of its own stays checked where the connection checks it.
