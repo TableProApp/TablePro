@@ -26,7 +26,7 @@ pub struct TerminalCliOffer {
     pub route: TerminalCliRoute,
     // At the session's Safe Mode level now.
     pub gate: TerminalCliGate,
-    // The client dials a relay of the app's own in place of the route (core ADR 0141), so the route opens it. Last, as
+    // The client dials a relay of the app's own in place of the route (core ADR 0143), so the route opens it. Last, as
     // a field with a default comes last in the C# record.
     #[uniffi(default = false)]
     pub relayed: bool,

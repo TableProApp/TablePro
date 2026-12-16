@@ -49,7 +49,7 @@ internal static class TerminalLaunch
             return null;
         }
 
-        // A route the core holds no relay for here; an SSH tunnel's client dials one of its own (core ADR 0141).
+        // A route the core holds no relay for here; an SSH tunnel's client dials one of its own (core ADR 0143).
         if (offer.Route != TerminalRoute.Direct && !offer.Relayed)
         {
             await ShowRefusalAsync(owner, name, Strings.Get("TerminalRouteRelay")).ConfigureAwait(true);

@@ -1,6 +1,6 @@
 use tablepro_core::column::{ColumnType, ResultColumn};
 use tablepro_core::dialect::SqlDialect;
-use tablepro_core::{DriverError, ResultBatch, ServerDiagnostics, ServerInfo, Value};
+use tablepro_core::{DriverError, ResultBatch, ResultEvent, ServerDiagnostics, ServerInfo, Value};
 use tablepro_driver_mssql::MssqlDialect;
 use tablepro_driver_postgres::PgDialect;
 use tablepro_test_support::{ConnectionScript, FakeEditorSession, FakeReply, FakeRun, Replies};

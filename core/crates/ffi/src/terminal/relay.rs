@@ -1,4 +1,4 @@
-// A client's own relay through its session's SSH tunnel (core ADR 0141).
+// A client's own relay through its session's SSH tunnel (core ADR 0143).
 
 use std::io;
 use std::net::SocketAddr;

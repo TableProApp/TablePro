@@ -25,6 +25,7 @@ mod metadata;
 mod pg_call;
 mod physical;
 mod pool;
+mod settings;
 mod standalone;
 mod stream_read;
 mod tls;

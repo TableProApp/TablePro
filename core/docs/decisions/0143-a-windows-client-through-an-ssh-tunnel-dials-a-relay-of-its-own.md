@@ -1,4 +1,4 @@
-# 0141: A Windows client through an SSH tunnel dials a relay of its own
+# 0143: A Windows client through an SSH tunnel dials a relay of its own
 
 - **Status**: Accepted; amends 0136
 - **Date**: 2026-12-16

@@ -159,7 +159,7 @@ impl Session {
         self.inner().control.exit()
     }
 
-    // For what serves the program alone, such as a relay to its server (core ADR 0141): it keeps the session no more
+    // For what serves the program alone, such as a relay to its server (core ADR 0143): it keeps the session no more
     // open than its owner does.
     pub fn program(&self) -> SessionProgram {
         SessionProgram {

@@ -11598,4 +11598,205 @@ New fingerprint: {2}</value>
   <data name="TerminalClientOr" xml:space="preserve">
     <value>{0} or {1}</value>
   </data>
+  <data name="MenuServerSettings.Text" xml:space="preserve">
+    <value>Server variables and status...</value>
+  </data>
+  <data name="ServerSettingsTitle" xml:space="preserve">
+    <value>Server variables and status</value>
+  </data>
+  <data name="ServerSettingsVariables" xml:space="preserve">
+    <value>Variables</value>
+  </data>
+  <data name="ServerSettingsStatus" xml:space="preserve">
+    <value>Status</value>
+  </data>
+  <data name="ServerSettingsFilter" xml:space="preserve">
+    <value>Filter settings</value>
+  </data>
+  <data name="ServerSettingsRefresh" xml:space="preserve">
+    <value>Refresh</value>
+  </data>
+  <data name="ServerSettingsLoading" xml:space="preserve">
+    <value>Reading server settings...</value>
+  </data>
+  <data name="ServerSettingsColumnName" xml:space="preserve">
+    <value>Name</value>
+  </data>
+  <data name="ServerSettingsColumnValue" xml:space="preserve">
+    <value>Value</value>
+  </data>
+  <data name="ServerSettingsColumnCategory" xml:space="preserve">
+    <value>Category</value>
+  </data>
+  <data name="ServerSettingsColumnDescription" xml:space="preserve">
+    <value>Description</value>
+  </data>
+  <data name="ServerSettingsValueWithUnit" xml:space="preserve">
+    <value>{0} {1}</value>
+    <comment>{0} is the setting's value, {1} its unit.</comment>
+  </data>
+  <data name="ServerSettingsNoVariables" xml:space="preserve">
+    <value>No server variables</value>
+  </data>
+  <data name="ServerSettingsNoStatus" xml:space="preserve">
+    <value>No server status counters</value>
+  </data>
+  <data name="ServerSettingsNoMatches" xml:space="preserve">
+    <value>No settings match the filter</value>
+  </data>
+  <data name="Error_settings_unsupported" xml:space="preserve">
+    <value>This engine can't show server variables or status.</value>
+  </data>
+  <data name="Error_settings_unreadable" xml:space="preserve">
+    <value>The server's settings couldn't be read.</value>
+  </data>
+  <data name="ServerSettingsVariablesFailed" xml:space="preserve">
+    <value>Couldn't read the server variables</value>
+  </data>
+  <data name="ServerSettingsStatusFailed" xml:space="preserve">
+    <value>Couldn't read the server status</value>
+  </data>
+  <data name="ServerSettingsStale" xml:space="preserve">
+    <value>The list shows what was read at {0:t}.</value>
+    <comment>{0} is the time of the last read that answered.</comment>
+  </data>
+  <data name="ServerSettingsValueTotal" xml:space="preserve">
+    <value>{0} total since start</value>
+    <comment>{0} is a count the server has kept since it started, with its unit. The counter's name can read as a rate per second.</comment>
+  </data>
+  <data name="ServerSettingCategory_postgres_database" xml:space="preserve">
+    <value>Database</value>
+    <comment>PostgreSQL statistics for the connected database.</comment>
+  </data>
+  <data name="ServerSettingCategory_postgres_background_writer" xml:space="preserve">
+    <value>Background writer</value>
+    <comment>PostgreSQL's background writer process.</comment>
+  </data>
+  <data name="ServerSettingCategory_postgres_checkpointer" xml:space="preserve">
+    <value>Checkpointer</value>
+    <comment>PostgreSQL's checkpointer process.</comment>
+  </data>
+  <data name="ServerSettingCategory_mssql_general" xml:space="preserve">
+    <value>General</value>
+    <comment>A SQL Server configuration option shown without advanced options.</comment>
+  </data>
+  <data name="ServerSettingCategory_mssql_advanced" xml:space="preserve">
+    <value>Advanced</value>
+    <comment>A SQL Server configuration option shown only with advanced options.</comment>
+  </data>
+  <data name="ServerSettingCategory_mssql_cpu" xml:space="preserve">
+    <value>CPU</value>
+  </data>
+  <data name="ServerSettingCategory_mssql_memory" xml:space="preserve">
+    <value>Memory</value>
+  </data>
+  <data name="ServerSettingCategory_mssql_workers" xml:space="preserve">
+    <value>Workers</value>
+    <comment>SQL Server worker threads and schedulers.</comment>
+  </data>
+  <data name="ServerSettingCategory_mssql_server" xml:space="preserve">
+    <value>Server</value>
+  </data>
+  <data name="ServerSettingDescription_postgres_numbackends" xml:space="preserve">
+    <value>Backends connected to this database now.</value>
+  </data>
+  <data name="ServerSettingDescription_postgres_xact_commit" xml:space="preserve">
+    <value>Transactions committed in this database.</value>
+  </data>
+  <data name="ServerSettingDescription_postgres_xact_rollback" xml:space="preserve">
+    <value>Transactions rolled back in this database.</value>
+  </data>
+  <data name="ServerSettingDescription_postgres_blks_read" xml:space="preserve">
+    <value>Disk blocks read in this database.</value>
+  </data>
+  <data name="ServerSettingDescription_postgres_blks_hit" xml:space="preserve">
+    <value>Disk blocks found in the buffer cache.</value>
+  </data>
+  <data name="ServerSettingDescription_postgres_tup_returned" xml:space="preserve">
+    <value>Live rows fetched by sequential scans and index entries returned.</value>
+  </data>
+  <data name="ServerSettingDescription_postgres_tup_fetched" xml:space="preserve">
+    <value>Live rows fetched by index scans.</value>
+  </data>
+  <data name="ServerSettingDescription_postgres_temp_files" xml:space="preserve">
+    <value>Temporary files created by queries in this database.</value>
+  </data>
+  <data name="ServerSettingDescription_postgres_temp_bytes" xml:space="preserve">
+    <value>Data written to temporary files by queries.</value>
+  </data>
+  <data name="ServerSettingDescription_postgres_deadlocks" xml:space="preserve">
+    <value>Deadlocks detected in this database.</value>
+  </data>
+  <data name="ServerSettingDescription_postgres_blk_read_time" xml:space="preserve">
+    <value>Time spent reading data file blocks.</value>
+  </data>
+  <data name="ServerSettingDescription_postgres_blk_write_time" xml:space="preserve">
+    <value>Time spent writing data file blocks.</value>
+  </data>
+  <data name="ServerSettingDescription_postgres_checkpoints_timed" xml:space="preserve">
+    <value>Scheduled checkpoints performed.</value>
+  </data>
+  <data name="ServerSettingDescription_postgres_checkpoints_req" xml:space="preserve">
+    <value>Requested checkpoints performed.</value>
+  </data>
+  <data name="ServerSettingDescription_postgres_checkpoint_write_time" xml:space="preserve">
+    <value>Time spent writing checkpoint files.</value>
+  </data>
+  <data name="ServerSettingDescription_postgres_checkpoint_sync_time" xml:space="preserve">
+    <value>Time spent synchronizing checkpoint files.</value>
+  </data>
+  <data name="ServerSettingDescription_postgres_buffers_checkpoint" xml:space="preserve">
+    <value>Buffers written during checkpoints.</value>
+  </data>
+  <data name="ServerSettingDescription_postgres_buffers_clean" xml:space="preserve">
+    <value>Buffers written by the background writer.</value>
+  </data>
+  <data name="ServerSettingDescription_postgres_maxwritten_clean" xml:space="preserve">
+    <value>Cleaning scans stopped after writing too many buffers.</value>
+  </data>
+  <data name="ServerSettingDescription_postgres_buffers_backend" xml:space="preserve">
+    <value>Buffers written directly by a backend.</value>
+  </data>
+  <data name="ServerSettingDescription_postgres_buffers_backend_fsync" xml:space="preserve">
+    <value>Times a backend ran its own fsync.</value>
+  </data>
+  <data name="ServerSettingDescription_postgres_buffers_alloc" xml:space="preserve">
+    <value>Buffers allocated.</value>
+  </data>
+  <data name="ServerSettingDescription_postgres_restartpoints_timed" xml:space="preserve">
+    <value>Scheduled restartpoints performed.</value>
+  </data>
+  <data name="ServerSettingDescription_postgres_restartpoints_req" xml:space="preserve">
+    <value>Requested restartpoints performed.</value>
+  </data>
+  <data name="ServerSettingDescription_postgres_restartpoints_done" xml:space="preserve">
+    <value>Restartpoints completed.</value>
+  </data>
+  <data name="ServerSettingDescription_mssql_cpu_count" xml:space="preserve">
+    <value>Logical CPUs the server can use.</value>
+  </data>
+  <data name="ServerSettingDescription_mssql_physical_memory_kb" xml:space="preserve">
+    <value>Physical memory on the computer.</value>
+  </data>
+  <data name="ServerSettingDescription_mssql_virtual_memory_kb" xml:space="preserve">
+    <value>Virtual address space the server process can use.</value>
+  </data>
+  <data name="ServerSettingDescription_mssql_committed_kb" xml:space="preserve">
+    <value>Memory the server has committed.</value>
+  </data>
+  <data name="ServerSettingDescription_mssql_committed_target_kb" xml:space="preserve">
+    <value>Memory the server aims to commit.</value>
+  </data>
+  <data name="ServerSettingDescription_mssql_max_workers_count" xml:space="preserve">
+    <value>Most worker threads the server can create.</value>
+  </data>
+  <data name="ServerSettingDescription_mssql_scheduler_count" xml:space="preserve">
+    <value>Schedulers the server uses.</value>
+  </data>
+  <data name="ServerSettingDescription_mssql_sqlserver_start_time" xml:space="preserve">
+    <value>When the SQL Server instance started.</value>
+  </data>
+  <data name="ServerSettingDescription_mssql_uptime_seconds" xml:space="preserve">
+    <value>Time since the SQL Server instance started.</value>
+  </data>
 </root>

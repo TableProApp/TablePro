@@ -2283,6 +2283,7 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         MenuExportDatabase.IsEnabled = workspace?.CanExportDatabase ?? false;
         MenuImportSqlFile.IsEnabled = workspace?.CanImportSqlFile ?? false;
         MenuProcesses.IsEnabled = workspace?.CanShowProcesses ?? false;
+        MenuServerSettings.IsEnabled = workspace?.CanShowServerSettings ?? false;
         foreach (var item in new[] { MenuCut, MenuFind, MenuReplace })
         {
             item.IsEnabled = editor;
@@ -2711,6 +2712,14 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
     }
 
     private void OnProcesses(object sender, RoutedEventArgs e) => Workspace?.OpenProcesses();
+
+    private async void OnServerSettings(object sender, RoutedEventArgs e)
+    {
+        if (Workspace is { } workspace)
+        {
+            await workspace.ShowServerSettingsAsync().ConfigureAwait(true);
+        }
+    }
 
     // The command itself, not its key: under a preset the key may run something else (docs/decisions/0025).
     private void RunEditorCommand(EditorCommand command)

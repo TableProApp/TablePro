@@ -1,4 +1,4 @@
-use tokio::runtime::Handle;
+use tokio::runtime::{EnterGuard, Handle};
 use tokio_util::task::AbortOnDropHandle;
 
 use super::TaskResult;
@@ -23,6 +23,11 @@ impl Tasks {
 
     pub fn handle(&self) -> &Handle {
         &self.handle
+    }
+
+    // For a Tokio type that must be built inside the runtime.
+    pub fn enter(&self) -> EnterGuard<'_> {
+        self.handle.enter()
     }
 
     /// Spawn async work. Dropping the result detaches the task.

@@ -39,7 +39,7 @@ public sealed class SshConnectionTests : IDisposable
     }
 
     // The client dials a relay of its own, which the core holds through the session's tunnel and which closes a
-    // connection from any process outside the client's job; the session's close ends the client (core ADR 0141).
+    // connection from any process outside the client's job; the session's close ends the client (core ADR 0143).
     [Fact]
     public async Task PsqlReachesTheDatabaseThroughTheTunnelAndItsRelayServesNoOtherProcess()
     {

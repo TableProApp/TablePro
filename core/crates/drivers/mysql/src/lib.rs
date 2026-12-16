@@ -33,6 +33,7 @@ mod relay;
 mod script_split;
 mod server_zone;
 mod session_statements;
+mod settings;
 mod standalone;
 mod stream_read;
 mod table_engine;

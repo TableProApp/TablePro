@@ -95,7 +95,7 @@ public sealed record TerminalClientOffer(
 {
     internal Native.ToolFamilyKind Family { get; init; }
 
-    // The client dials a relay the core holds for it in place of the route, so the route opens it (core ADR 0141).
+    // The client dials a relay the core holds for it in place of the route, so the route opens it (core ADR 0143).
     public bool Relayed { get; init; }
 }
 

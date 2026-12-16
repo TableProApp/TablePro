@@ -427,7 +427,7 @@ impl Session {
         self.ssh.as_ref()
     }
 
-    // The SSH session the current connection runs through, for a client the app relays to the server (core ADR 0141).
+    // The SSH session the current connection runs through, for a client the app relays to the server (core ADR 0143).
     // None when direct, while the session is not online, and once it shut down: a reconnect can start while the old
     // SSH session still opens channels, and what opened one then would end with the replacement.
     pub fn ssh_tunnel(&self) -> Option<Arc<dyn crate::connect::SshTunnel>> {

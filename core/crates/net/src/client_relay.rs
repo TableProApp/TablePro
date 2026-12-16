@@ -19,7 +19,7 @@ const BACKLOG: i32 = 128;
 // of them takes no more of the blocking pool than this.
 const ADMITTING: usize = 8;
 
-// A port on 127.0.0.1 for one program the app starts, such as a terminal's database client (core ADR 0141). A
+// A port on 127.0.0.1 for one program the app starts, such as a terminal's database client (core ADR 0143). A
 // connection whose process `admits` accepts is relayed to a stream `dial` opens; any other closes before a dial.
 #[derive(Debug)]
 pub struct ClientRelay {

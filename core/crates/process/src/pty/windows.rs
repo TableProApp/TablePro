@@ -771,7 +771,7 @@ mod tests {
         member != 0
     }
 
-    // A relay tells the program's processes from any other by this job (core ADR 0141).
+    // A relay tells the program's processes from any other by this job (core ADR 0143).
     #[test]
     fn the_job_the_control_names_holds_the_program_and_not_this_process() {
         use windows_sys::Win32::System::Threading::{
