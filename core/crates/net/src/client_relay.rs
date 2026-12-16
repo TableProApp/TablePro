@@ -81,7 +81,6 @@ impl ClientRelay {
     }
 }
 
-// The permit goes with the check, which runs on even once the relay stops.
 #[cfg(windows)]
 fn exclusive(socket: &Socket) -> io::Result<()> {
     use std::os::windows::io::AsRawSocket;
@@ -99,6 +98,7 @@ fn exclusive(socket: &Socket) -> io::Result<()> {
     Ok(())
 }
 
+// The permit goes with the check, which runs on even once the relay stops.
 async fn relay<A, D, F>(
     mut stream: TcpStream,
     peer: SocketAddr,
