@@ -2550,6 +2550,8 @@ static class _UniFFILib {
     
     
     
+    
+    
 
     static _UniFFILib() {
         _UniFFILib.uniffiCheckContractApiVersion();
@@ -10525,6 +10527,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     sbyte uniffi_tablepro_ffi_fn_func_terminal_cli_runs_files(RustBuffer @engine,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ulong uniffi_tablepro_ffi_fn_func_terminal_sweep_credentials(RustBuffer @root,ulong @minAgeMs
     );
 
@@ -11967,6 +11980,17 @@ static class _UniFFILib {
     public static extern
 #endif
      ushort uniffi_tablepro_ffi_checksum_func_terminal_cli_route(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_func_terminal_cli_runs_files(
     );
 
     #if NET8_0_OR_GREATER
@@ -18899,6 +18923,12 @@ static class _UniFFILib {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_terminal_cli_route();
             if (checksum != 51496) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_terminal_cli_route` checksum `51496`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_terminal_cli_runs_files();
+            if (checksum != 4398) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_terminal_cli_runs_files` checksum `4398`, library returned `{checksum}`");
             }
         }
         {
@@ -50680,6 +50710,7 @@ internal record TerminalCliOffer (
     ToolFamilyKind Family, 
     TerminalCliRoute Route, 
     TerminalCliGate Gate, 
+    bool RunsFiles, 
     bool Relayed = false
 ) {
 }
@@ -50694,6 +50725,7 @@ class FfiConverterTypeTerminalCliOffer: FfiConverterRustBuffer<TerminalCliOffer>
             Family: FfiConverterTypeToolFamilyKind.INSTANCE.Read(stream),
             Route: FfiConverterTypeTerminalCliRoute.INSTANCE.Read(stream),
             Gate: FfiConverterTypeTerminalCliGate.INSTANCE.Read(stream),
+            RunsFiles: FfiConverterBoolean.INSTANCE.Read(stream),
             Relayed: FfiConverterBoolean.INSTANCE.Read(stream)
         );
     }
@@ -50705,6 +50737,7 @@ class FfiConverterTypeTerminalCliOffer: FfiConverterRustBuffer<TerminalCliOffer>
             + FfiConverterTypeToolFamilyKind.INSTANCE.AllocationSize(value.Family)
             + FfiConverterTypeTerminalCliRoute.INSTANCE.AllocationSize(value.Route)
             + FfiConverterTypeTerminalCliGate.INSTANCE.AllocationSize(value.Gate)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.RunsFiles)
             + FfiConverterBoolean.INSTANCE.AllocationSize(value.Relayed);
     }
 
@@ -50714,6 +50747,7 @@ class FfiConverterTypeTerminalCliOffer: FfiConverterRustBuffer<TerminalCliOffer>
             FfiConverterTypeToolFamilyKind.INSTANCE.Write(value.Family, stream);
             FfiConverterTypeTerminalCliRoute.INSTANCE.Write(value.Route, stream);
             FfiConverterTypeTerminalCliGate.INSTANCE.Write(value.Gate, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.RunsFiles, stream);
             FfiConverterBoolean.INSTANCE.Write(value.Relayed, stream);
     }
 }
@@ -50731,7 +50765,8 @@ internal record TerminalCliOpen (
     string AppVersion, 
     string ToolPath, 
     string CredentialRoot, 
-    bool Confirmed
+    bool Confirmed, 
+    TerminalCliScript? Script
 ) {
 }
 
@@ -50750,7 +50785,8 @@ class FfiConverterTypeTerminalCliOpen: FfiConverterRustBuffer<TerminalCliOpen> {
             AppVersion: FfiConverterString.INSTANCE.Read(stream),
             ToolPath: FfiConverterString.INSTANCE.Read(stream),
             CredentialRoot: FfiConverterString.INSTANCE.Read(stream),
-            Confirmed: FfiConverterBoolean.INSTANCE.Read(stream)
+            Confirmed: FfiConverterBoolean.INSTANCE.Read(stream),
+            Script: FfiConverterOptionalTypeTerminalCliScript.INSTANCE.Read(stream)
         );
     }
 
@@ -50766,7 +50802,8 @@ class FfiConverterTypeTerminalCliOpen: FfiConverterRustBuffer<TerminalCliOpen> {
             + FfiConverterString.INSTANCE.AllocationSize(value.AppVersion)
             + FfiConverterString.INSTANCE.AllocationSize(value.ToolPath)
             + FfiConverterString.INSTANCE.AllocationSize(value.CredentialRoot)
-            + FfiConverterBoolean.INSTANCE.AllocationSize(value.Confirmed);
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.Confirmed)
+            + FfiConverterOptionalTypeTerminalCliScript.INSTANCE.AllocationSize(value.Script);
     }
 
     public override void Write(TerminalCliOpen value, BigEndianStream stream) {
@@ -50781,6 +50818,7 @@ class FfiConverterTypeTerminalCliOpen: FfiConverterRustBuffer<TerminalCliOpen> {
             FfiConverterString.INSTANCE.Write(value.ToolPath, stream);
             FfiConverterString.INSTANCE.Write(value.CredentialRoot, stream);
             FfiConverterBoolean.INSTANCE.Write(value.Confirmed, stream);
+            FfiConverterOptionalTypeTerminalCliScript.INSTANCE.Write(value.Script, stream);
     }
 }
 
@@ -50815,6 +50853,40 @@ class FfiConverterTypeTerminalCliOracle: FfiConverterRustBuffer<TerminalCliOracl
             FfiConverterBoolean.INSTANCE.Write(value.Sid, stream);
             FfiConverterTypeTerminalCliOracleRole.INSTANCE.Write(value.Role, stream);
             FfiConverterTypeTerminalCliOracleEncryption.INSTANCE.Write(value.Encryption, stream);
+    }
+}
+
+
+
+internal record TerminalCliScript (
+    string Sql, 
+    string? Database, 
+    string? Schema
+) {
+}
+
+class FfiConverterTypeTerminalCliScript: FfiConverterRustBuffer<TerminalCliScript> {
+    public static FfiConverterTypeTerminalCliScript INSTANCE = new FfiConverterTypeTerminalCliScript();
+
+    public override TerminalCliScript Read(BigEndianStream stream) {
+        return new TerminalCliScript(
+            Sql: FfiConverterString.INSTANCE.Read(stream),
+            Database: FfiConverterOptionalString.INSTANCE.Read(stream),
+            Schema: FfiConverterOptionalString.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(TerminalCliScript value) {
+        return 0
+            + FfiConverterString.INSTANCE.AllocationSize(value.Sql)
+            + FfiConverterOptionalString.INSTANCE.AllocationSize(value.Database)
+            + FfiConverterOptionalString.INSTANCE.AllocationSize(value.Schema);
+    }
+
+    public override void Write(TerminalCliScript value, BigEndianStream stream) {
+            FfiConverterString.INSTANCE.Write(value.Sql, stream);
+            FfiConverterOptionalString.INSTANCE.Write(value.Database, stream);
+            FfiConverterOptionalString.INSTANCE.Write(value.Schema, stream);
     }
 }
 
@@ -65763,7 +65835,8 @@ internal record TerminalCommand {
         SecretString? Secret,
         string ToolPath,
         string? RootsFile,
-        string CredentialRoot
+        string CredentialRoot,
+        TerminalCliScript? Script
     ) : TerminalCommand {}
     
 
@@ -65786,7 +65859,8 @@ class FfiConverterTypeTerminalCommand : FfiConverterRustBuffer<TerminalCommand>{
                     FfiConverterOptionalTypeSecretString.INSTANCE.Read(stream),
                     FfiConverterString.INSTANCE.Read(stream),
                     FfiConverterOptionalString.INSTANCE.Read(stream),
-                    FfiConverterString.INSTANCE.Read(stream)
+                    FfiConverterString.INSTANCE.Read(stream),
+                    FfiConverterOptionalTypeTerminalCliScript.INSTANCE.Read(stream)
                 );
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeTerminalCommand.Read()", value));
@@ -65804,7 +65878,8 @@ class FfiConverterTypeTerminalCommand : FfiConverterRustBuffer<TerminalCommand>{
                     + FfiConverterOptionalTypeSecretString.INSTANCE.AllocationSize(variant_value.Secret)
                     + FfiConverterString.INSTANCE.AllocationSize(variant_value.ToolPath)
                     + FfiConverterOptionalString.INSTANCE.AllocationSize(variant_value.RootsFile)
-                    + FfiConverterString.INSTANCE.AllocationSize(variant_value.CredentialRoot);
+                    + FfiConverterString.INSTANCE.AllocationSize(variant_value.CredentialRoot)
+                    + FfiConverterOptionalTypeTerminalCliScript.INSTANCE.AllocationSize(variant_value.Script);
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeTerminalCommand.AllocationSize()", value));
         }
@@ -65823,6 +65898,7 @@ class FfiConverterTypeTerminalCommand : FfiConverterRustBuffer<TerminalCommand>{
                 FfiConverterString.INSTANCE.Write(variant_value.ToolPath, stream);
                 FfiConverterOptionalString.INSTANCE.Write(variant_value.RootsFile, stream);
                 FfiConverterString.INSTANCE.Write(variant_value.CredentialRoot, stream);
+                FfiConverterOptionalTypeTerminalCliScript.INSTANCE.Write(variant_value.Script, stream);
                 break;
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeTerminalCommand.Write()", value));
@@ -71853,6 +71929,37 @@ class FfiConverterOptionalTypeTerminalCliOracle: FfiConverterRustBuffer<Terminal
         } else {
             stream.WriteByte(1);
             FfiConverterTypeTerminalCliOracle.INSTANCE.Write((TerminalCliOracle)value, stream);
+        }
+    }
+}
+
+
+
+
+class FfiConverterOptionalTypeTerminalCliScript: FfiConverterRustBuffer<TerminalCliScript?> {
+    public static FfiConverterOptionalTypeTerminalCliScript INSTANCE = new FfiConverterOptionalTypeTerminalCliScript();
+
+    public override TerminalCliScript? Read(BigEndianStream stream) {
+        if (stream.ReadByte() == 0) {
+            return null;
+        }
+        return FfiConverterTypeTerminalCliScript.INSTANCE.Read(stream);
+    }
+
+    public override int AllocationSize(TerminalCliScript? value) {
+        if (value == null) {
+            return 1;
+        } else {
+            return 1 + FfiConverterTypeTerminalCliScript.INSTANCE.AllocationSize((TerminalCliScript)value);
+        }
+    }
+
+    public override void Write(TerminalCliScript? value, BigEndianStream stream) {
+        if (value == null) {
+            stream.WriteByte(0);
+        } else {
+            stream.WriteByte(1);
+            FfiConverterTypeTerminalCliScript.INSTANCE.Write((TerminalCliScript)value, stream);
         }
     }
 }
@@ -83531,6 +83638,15 @@ internal static class CoreMethods {
     _UniffiHelpers.RustCallWithError(FfiConverterTypeCoreError.INSTANCE, (ref UniffiRustCallStatus _status) =>
     _UniFFILib.uniffi_tablepro_ffi_fn_func_terminal_cli_route(FfiConverterTypeTerminalCliRoute.INSTANCE.Lower(@route), FfiConverterBoolean.INSTANCE.Lower(@relayed), ref _status)
 );
+    }
+
+
+    /// <exception cref="CoreException"></exception>
+    public static bool TerminalCliRunsFiles(TerminalCliEngine @engine) {
+        return FfiConverterBoolean.INSTANCE.Lift(
+    _UniffiHelpers.RustCallWithError(FfiConverterTypeCoreError.INSTANCE, (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_func_terminal_cli_runs_files(FfiConverterTypeTerminalCliEngine.INSTANCE.Lower(@engine), ref _status)
+));
     }
 
 
