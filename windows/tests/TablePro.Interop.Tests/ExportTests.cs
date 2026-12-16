@@ -51,6 +51,28 @@ public sealed class ExportTests
     }
 
     [Fact]
+    public async Task JsonLinesOfAResultWritesOneObjectPerLine()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await SqliteDatabase.CreateAsync();
+        var path = Beside(database, "people.jsonl");
+        using var run = database.Editor.Run(
+            "SELECT id, name, note FROM people ORDER BY id", cancellationToken: cancellationToken);
+        Assert.IsType<QueryOutcome.Completed>(await run.Completion);
+        using var set = run.GetResultSet(0) ?? throw new InvalidOperationException("The read held no set.");
+
+        var rows = await database.Session.ExportRowsAsync(
+            set, 3, ExportFormat.JsonLines, null, path, cancellationToken: cancellationToken);
+
+        Assert.Equal(3, rows);
+        Assert.Equal(
+            "{\"id\":1,\"name\":\"Ada\",\"note\":null}\n"
+            + "{\"id\":2,\"name\":\"Grace\",\"note\":\"line one\\nline two\"}\n"
+            + "{\"id\":3,\"name\":\"Zoë 👋\",\"note\":\"中文\"}\n",
+            await File.ReadAllTextAsync(path, cancellationToken));
+    }
+
+    [Fact]
     public async Task SqlInsertOfAResultWritesIntoQueryResults()
     {
         var cancellationToken = TestContext.Current.CancellationToken;

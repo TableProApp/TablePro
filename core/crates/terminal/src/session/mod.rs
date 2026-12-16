@@ -90,6 +90,7 @@ impl Session {
                 env_remove,
                 app_version,
             },
+            held,
             guard,
         )?;
         let (input, queue) = mpsc::channel();
@@ -99,7 +100,7 @@ impl Session {
             Events::new(notify),
             input,
             device,
-            credentials.into_iter().chain(held).collect(),
+            credentials,
         ));
         let closed = Arc::clone(&inner.closed);
         let queued = Arc::clone(&inner.queued);

@@ -392,10 +392,12 @@ impl Session {
         }
     }
 
-    async fn refresh_for_client(&self, request: ConnectRequest) -> Result<ConnectRequest, ConnectError> {
-        if matches!(request.target, RequestTarget::File(_)) {
-            return Ok(request);
-        }
+    async fn refresh_for_client(&self, mut request: ConnectRequest) -> Result<ConnectRequest, ConnectError> {
+        // The client goes through the tunnel that is up, so nothing reads the secrets that opened it.
+        let tunnel = match &mut request.target {
+            RequestTarget::File(_) => return Ok(request),
+            RequestTarget::Network { ssh, .. } => ssh.take(),
+        };
         let refreshed = self
             .origin
             .deps
@@ -406,12 +408,16 @@ impl Session {
                 CredentialDemand::default(),
             )
             .await;
-        match refreshed {
-            Ok(refreshed) => Ok(refreshed.request),
+        let mut request = match refreshed {
+            Ok(refreshed) => refreshed.request,
             // The secret in use, if any: with none the session logged in without one, and so does its client.
-            Err(ConnectError::Keyring(KeyringError::SecretNotStored { .. })) => Ok(request),
-            Err(error) => Err(error),
+            Err(ConnectError::Keyring(KeyringError::SecretNotStored { .. })) => request,
+            Err(error) => return Err(error),
+        };
+        if let RequestTarget::Network { ssh, .. } = &mut request.target {
+            *ssh = tunnel;
         }
+        Ok(request)
     }
 
     // The TLS the connection asked for; None for a file.
@@ -868,6 +874,50 @@ mod tests {
         assert!(
             prompter.requests().is_empty(),
             "the client's request asked for a secret"
+        );
+    }
+
+    // Its client goes through the tunnel that is up, so a keyring that lost the SSH secret costs it nothing.
+    #[tokio::test(start_paused = true)]
+    async fn the_client_request_reads_no_ssh_secret_and_keeps_the_tunnel() {
+        let mut request = with_password(
+            &FakeConnector::network_request("db.example", 5432).unwrap(),
+            "at-connect",
+        );
+        if let RequestTarget::Network { ssh, .. } = &mut request.target {
+            *ssh = Some(tablepro_ssh::SshConfig {
+                destination: tablepro_ssh::SshDestination::new("bastion.example.com", None, None).unwrap(),
+                jump_hosts: Vec::new(),
+                auth: tablepro_ssh::SshAuth::Password {
+                    password: SecretString::from("ssh"),
+                },
+            });
+        }
+        let id = request.metadata.id;
+        let vault = Arc::new(FakeSecretVault::new());
+        vault
+            .store(id, SecretKind::DatabasePassword, &SecretString::from("stored"), "label")
+            .await
+            .unwrap();
+        let credentials = KeyringCredentials::for_saved(vault.clone(), &saved_for(&request));
+        let (pending, _) = FakeConnector::pending_session(request, ConnectionScript::default());
+        let session = Session::start(
+            pending,
+            SessionDeps {
+                credentials: Arc::new(credentials),
+                ..deps(Arc::new(FakeCredentialSource::new()))
+            },
+        );
+
+        let request = session.client_request().await.expect("the client's request");
+
+        assert_eq!(password(&request), "stored");
+        assert!(matches!(&request.target, RequestTarget::Network { ssh: Some(_), .. }));
+        assert!(
+            !vault
+                .calls()
+                .contains(&tablepro_test_support::Call::Load(id, SecretKind::SshPassword)),
+            "the client's request read the SSH password"
         );
     }
 

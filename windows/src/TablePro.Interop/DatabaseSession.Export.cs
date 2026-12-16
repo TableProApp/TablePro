@@ -101,6 +101,7 @@ public sealed partial class DatabaseSession
     {
         ExportFormat.Csv => Native.ExportFormatTag.Csv,
         ExportFormat.Json => Native.ExportFormatTag.Json,
+        ExportFormat.JsonLines => Native.ExportFormatTag.JsonLines,
         ExportFormat.Excel => Native.ExportFormatTag.Excel,
         ExportFormat.Markdown => Native.ExportFormatTag.Markdown,
         ExportFormat.Html => Native.ExportFormatTag.Html,

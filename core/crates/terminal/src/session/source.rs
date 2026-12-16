@@ -1,6 +1,6 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use tablepro_process::Inherit;
 use tablepro_process::pty::{self, PtyChannel, PtyCommand, PtyControl};
@@ -13,7 +13,8 @@ pub(super) struct Source {
     pub(super) channel: PtyChannel,
     // None for a shell on another machine.
     pub(super) program: Option<Arc<PtyControl>>,
-    pub(super) credentials: Option<Held>,
+    // Also handed to the program, so a launch given up on keeps it until that program has exited.
+    pub(super) credentials: Arc<Mutex<Vec<Held>>>,
 }
 
 pub(super) struct Surroundings {
@@ -28,6 +29,7 @@ pub(super) fn open(
     command: SessionCommand,
     size: TermSize,
     surroundings: Surroundings,
+    held: Vec<Held>,
     guard: Option<LaunchGuard>,
 ) -> Result<Source, SessionError> {
     let (program, args, arg0, credentials) = match command {
@@ -40,7 +42,7 @@ pub(super) fn open(
             args,
             credentials,
         } => (program, args, None, credentials),
-        SessionCommand::Remote(channel) => return remote(channel, size, guard),
+        SessionCommand::Remote(channel) => return remote(channel, size, held, guard),
     };
     let Surroundings {
         cwd,
@@ -56,23 +58,31 @@ pub(super) fn open(
     command.env = environment(env, &env_remove, &app_version, |name| std::env::var_os(name));
     command.env_remove = env_remove;
     ask(guard)?;
+    let credentials = credentials.map(|dir| Box::new(dir) as Held).into_iter().chain(held).collect();
+    let credentials = Arc::new(Mutex::new(credentials));
+    command.held = Some(Arc::clone(&credentials) as _);
     let child = pty::spawn(command, size.pty()).map_err(SessionError::SpawnFailed)?;
     let program = Arc::clone(&child.control);
     Ok(Source {
         channel: child.into(),
         program: Some(program),
-        credentials: credentials.map(|dir| Box::new(dir) as Held),
+        credentials,
     })
 }
 
 // It already runs, so a refusal ends it, and it takes the size the terminal has by now, not the one it was opened at.
-fn remote(channel: PtyChannel, size: TermSize, guard: Option<LaunchGuard>) -> Result<Source, SessionError> {
+fn remote(
+    channel: PtyChannel,
+    size: TermSize,
+    held: Vec<Held>,
+    guard: Option<LaunchGuard>,
+) -> Result<Source, SessionError> {
     ask(guard)?;
     channel.device.resize(size.pty()).map_err(SessionError::ResizeFailed)?;
     Ok(Source {
         channel,
         program: None,
-        credentials: None,
+        credentials: Arc::new(Mutex::new(held)),
     })
 }
 
