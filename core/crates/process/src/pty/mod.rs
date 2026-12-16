@@ -45,8 +45,8 @@ pub struct PtyCommand {
     // Applied after the policy and PATH, then `env_remove`.
     pub env: Vec<(OsString, OsString)>,
     pub env_remove: Vec<OsString>,
-    // What the program uses, kept past the spawn's return by a launch given up on while the host could still start it:
-    // it goes once that program is killed or was never started.
+    // What the program uses, such as the port it dials. A launch given up on while the host could still start it keeps
+    // this until that program exited or was never started.
     pub held: Option<Arc<dyn Any + Send + Sync>>,
 }
 
