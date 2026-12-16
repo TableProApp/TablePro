@@ -1,3 +1,4 @@
+mod app_shell;
 mod ssh_shell;
 
 use std::ffi::OsString;

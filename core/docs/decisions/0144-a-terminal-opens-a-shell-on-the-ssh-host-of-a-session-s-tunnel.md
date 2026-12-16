@@ -26,6 +26,8 @@ A connection through SSH already has a logged-in SSH session on its server. A us
 - **A size the terminal refuses** is refused before the channel opens, since the server runs the login shell's startup files as soon as it is asked.
 - **The server cannot name the tab.** A shell's tab shows `user@host` first, and a title the shell sets only after it, so a server cannot make its tab read as a terminal of this machine.
 - **Refusals.** `ssh_shell.no_tunnel`, `ssh_shell.terminal_refused`, `ssh_shell.refused` (a refused session channel included), `ssh_shell.not_permitted`, else the transport's own code.
+- **The macOS app's own channel.** Its tunnels are Swift's, on libssh2, so the app opens the channel and the core runs the terminal. `TerminalAppShell` makes a socket pair, gives the app one end (`take_descriptor`) for the channel's bytes and keeps the other as a `PtyChannel`; the app's `TerminalAppShellDevice` gets each resize and the close, and the app reports the end once with `exited`. The app keeps the rest of this record: one more channel on the session the tunnel signed in on, the last hop's for jump hosts, the same Safe Mode questions at the same points, and the same size check before the server is asked. It knows itself whether the SSH session was lost, so `connection_lost` is false for such a terminal.
+- **libssh2 is one thread's at a time.** Every call on the shell's channel goes through the tunnel's `SSHSessionPump`, which also copies its bytes, so a full terminal holds back its own channel and not the tunnel. Requests that wait for the server's answer go one after another, since libssh2 fails one that meets another channel's answer.
 - **iOS.** `PtyChannel` builds there, and an OpenSSH tunnel without a shell answers `ssh_shell.unsupported`.
 
 ## Rationale
@@ -40,7 +42,8 @@ A connection through SSH already has a logged-in SSH session on its server. A us
 - The system ssh says how it ended only by its exit code: 255 with its session closed within a second reads as a lost connection, any other 255 as the shell's own exit. A russh shell that reported no status is read the same way.
 - A server that allows one session per connection (`MaxSessions 1`) refuses the shell; on Linux the tab shows ssh's message and code 255.
 - A server whose account has a forced command or no shell shows what that server answers.
-- The macOS app holds its own SSH sessions and adopts this in its own change.
+- On macOS a shell keeps its SSH session up after the last tunnel lets it go, and that session opens no other shell.
+- libssh2 reports code 0 for a shell that sent no status. On macOS that counts as an exit only once the server closed the channel.
 
 ## Alternatives considered
 

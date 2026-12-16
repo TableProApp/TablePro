@@ -1,6 +1,7 @@
 // The terminal engine for an app (core ADR 0132): UniFFI carries control, terminal_abi.rs the frames. Every item is
 // exported on every target and with the `terminal` feature off, where each call answers terminal.unavailable.
 
+mod app_shell;
 mod client;
 #[cfg(all(feature = "terminal", any(target_os = "macos", target_os = "linux", windows)))]
 mod live;
@@ -26,6 +27,7 @@ use std::sync::Arc;
 
 use secrecy::SecretString;
 
+pub use app_shell::{TerminalAppShell, TerminalAppShellDevice, TerminalAppShellOpen};
 pub use client::{TerminalCliOffer, TerminalCliOpen};
 pub(crate) use engine::TermView;
 pub use ssh_shell::{TerminalSshShellOffer, TerminalSshShellOpen};
