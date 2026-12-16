@@ -345,6 +345,9 @@ pub enum CliRefusal {
 
     #[error("{client:?} reaches one server through a relay, and the connection names several")]
     HostsNotRelayed { client: CliClient },
+
+    #[error("{client:?} cannot take the host as the connection writes it")]
+    HostUnsupported { client: CliClient },
 }
 
 impl CliRefusal {
@@ -363,6 +366,7 @@ impl CliRefusal {
             Self::ClientIdentityUnsupported { .. } => "cli.client_identity_unsupported",
             Self::CaFileUnsupported { .. } => "cli.ca_file_unsupported",
             Self::HostsNotRelayed { .. } => "cli.hosts_not_relayed",
+            Self::HostUnsupported { .. } => "cli.host_unsupported",
         }
     }
 }

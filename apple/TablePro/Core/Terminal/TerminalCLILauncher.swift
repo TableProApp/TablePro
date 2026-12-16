@@ -473,7 +473,7 @@ extension TerminalLaunchFailure {
                 message: String(localized: "The client reaches one server through the tunnel, and this connection names several hosts or a DNS seed list."),
                 details: details
             )
-        case "cli.host_list_unsupported", "cli.control_character", "cli.missing_field",
+        case "cli.host_list_unsupported", "cli.host_unsupported", "cli.control_character", "cli.missing_field",
              "cli.not_absolute", "cli.missing_file":
             return ErrorPresentation(
                 title: title,

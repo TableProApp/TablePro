@@ -30,6 +30,7 @@ pub struct FakeConnection {
     server_info: ServerInfo,
     dialect: Arc<dyn SqlDialect>,
     read_only: bool,
+    default_database: Option<String>,
     close_behaviour: CloseBehaviour,
     close_started: AtomicBool,
     close_finished: AtomicBool,
@@ -55,6 +56,7 @@ impl FakeConnection {
             server_info: script.server_info.clone(),
             dialect: script.dialect.clone(),
             read_only: script.read_only,
+            default_database: script.default_database.clone(),
             close_behaviour: script.close,
             close_started: AtomicBool::new(false),
             close_finished: AtomicBool::new(false),
@@ -178,6 +180,10 @@ impl Connection for FakeConnection {
 
     fn read_only(&self) -> bool {
         self.read_only
+    }
+
+    fn default_database(&self) -> Option<&str> {
+        self.default_database.as_deref()
     }
 
     fn link_state(&self) -> LinkState {

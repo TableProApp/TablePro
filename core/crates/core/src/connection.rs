@@ -46,6 +46,12 @@ pub trait Connection: Send + Sync {
 
     fn read_only(&self) -> bool;
 
+    // The database the connection opened in where its driver picked one the request left out, which a client
+    // started for the session must open too. None where the server alone decides.
+    fn default_database(&self) -> Option<&str> {
+        None
+    }
+
     fn link_state(&self) -> LinkState;
 
     /// Resolves once the link is lost, for a monitor that waits on it

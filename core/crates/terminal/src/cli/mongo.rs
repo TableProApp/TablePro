@@ -133,7 +133,8 @@ fn tls_options(mode: TlsMode) -> Result<&'static [(&'static str, &'static str)],
     }
 }
 
-// A host goes into the URI as it is, so one with a character the URI reads as syntax is refused.
+// A host goes into the URI as it is, so one with a character the URI reads as syntax is refused: a port, a list or
+// brackets the app did not read apart, as the macOS driver reads them, would name another server.
 fn host(name: &str) -> Result<String, CliRefusal> {
     if let Ok(address) = name.parse::<Ipv6Addr>() {
         return Ok(format!("[{address}]"));
@@ -144,7 +145,7 @@ fn host(name: &str) -> Result<String, CliRefusal> {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_'));
     match plain {
         true => Ok(name.to_owned()),
-        false => Err(CliRefusal::ControlCharacter { field: CliField::Host }),
+        false => Err(CliRefusal::HostUnsupported { client: CLIENT }),
     }
 }
 
@@ -208,9 +209,10 @@ fn uri(inputs: &Inputs<'_>, identity: Option<&str>) -> Result<String, CliRefusal
     if let Some(path) = identity {
         options.push(("tlsCertificateKeyFile", path.to_owned()));
     }
+    // As the driver does, which trims the name it is given.
     let path = database
         .filter(|_| database_after_login(target).is_none())
-        .map(|_| percent_encoded(&target.database))
+        .map(percent_encoded)
         .unwrap_or_default();
     let mut uri = format!("{scheme}://{}/{path}", hosts.join(","));
     for (index, (name, value)) in options.iter().enumerate() {

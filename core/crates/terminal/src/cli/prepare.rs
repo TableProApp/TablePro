@@ -38,6 +38,8 @@ pub enum CliSource<'a> {
         ssh_tunnel: bool,
         credentials: &'a Credentials,
         database: Option<&'a str>,
+        // The session's `default_database`: what its driver opened when `database` names none.
+        default_database: Option<&'a str>,
         tls: &'a TlsConfig,
         options: &'a NetworkOptions,
     },
@@ -74,6 +76,7 @@ pub fn target_from_request(driver_id: &str, source: CliSource<'_>) -> Option<(Cl
                 ssh_tunnel,
                 credentials,
                 database,
+                default_database,
                 tls,
                 options,
             },
@@ -88,7 +91,12 @@ pub fn target_from_request(driver_id: &str, source: CliSource<'_>) -> Option<(Cl
                     String::new(),
                     Some(database_number(database).ok()?).filter(|number| *number != 0),
                 ),
-                _ => (database.unwrap_or_default().to_owned(), None),
+                // MongoDB's driver opens a database of the login's when none is named, where mongosh would open test.
+                _ => {
+                    let named = database.filter(|name| !name.trim().is_empty());
+                    let opened = named.or(default_database).or(database);
+                    (opened.unwrap_or_default().to_owned(), None)
+                }
             };
             let tls = CliTls {
                 channel_binding: options.channel_binding,
