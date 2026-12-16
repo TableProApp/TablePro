@@ -443,6 +443,11 @@ impl Session {
         self.link.lease().and_then(|lease| lease.ssh_tunnel())
     }
 
+    // As ssh_tunnel, but also while the database is away: a shell ends with its SSH session, not with the connection.
+    pub(crate) fn shell_tunnel(&self) -> Option<Arc<dyn crate::connect::SshTunnel>> {
+        self.link.lease().and_then(|lease| lease.ssh_tunnel())
+    }
+
     pub fn runner(&self) -> &OperationRunner {
         &self.runner
     }

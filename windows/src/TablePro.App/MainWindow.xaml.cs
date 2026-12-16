@@ -2351,6 +2351,14 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         }
     }
 
+    private async void OnOpenSshShell(object sender, RoutedEventArgs e)
+    {
+        if (Workspace is { } workspace)
+        {
+            await workspace.OpenSshShellAsync().ConfigureAwait(true);
+        }
+    }
+
     private void OnCommandPalette(object sender, RoutedEventArgs e) => ShowCommandPalette();
 
     // Open over this window's Root, toggling off when it is already up, as macOS does. Each window shows its own.

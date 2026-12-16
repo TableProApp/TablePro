@@ -38,7 +38,7 @@ impl Session {
         // A program that has ended has no terminal left to resize, while the view still shows its last screen.
         let result = match self.is_closed() || self.exit_status().is_some() {
             true => Ok(()),
-            false => inner.control.resize(size.pty()).map_err(SessionError::ResizeFailed),
+            false => inner.device.resize(size.pty()).map_err(SessionError::ResizeFailed),
         };
         drop(current);
         // After the size lock too: the wake can run the owner's code.
@@ -78,8 +78,9 @@ impl Session {
     }
 
     // Where a new shell opened from this one may start: see `cwd::local_directory`. The folder is checked outside the
-    // terminal lock.
+    // terminal lock. A shell on another machine names none here, not even when that machine shares this one's name.
     pub fn local_working_directory(&self) -> Option<PathBuf> {
+        self.handle.program.as_ref()?;
         let uri = self.working_directory();
         crate::cwd::local_directory(&uri)
     }

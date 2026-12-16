@@ -187,6 +187,10 @@
                 <MenuFlyoutItem x:Name="MenuOpenClient" AutomationProperties.AutomationId="MenuOpenClient" Click="OnOpenClient" Visibility="Collapsed">
                     <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE756;" /></MenuFlyoutItem.Icon>
                 </MenuFlyoutItem>
+                <!-- Its text names the SSH server, set in code. -->
+                <MenuFlyoutItem x:Name="MenuOpenSshShell" AutomationProperties.AutomationId="MenuOpenSshShell" Click="OnOpenSshShell" Visibility="Collapsed">
+                    <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE756;" /></MenuFlyoutItem.Icon>
+                </MenuFlyoutItem>
                 <MenuFlyoutSeparator />
                 <MenuFlyoutItem x:Uid="MenuReconnect" x:Name="MenuReconnect" Click="OnReconnect" IsEnabled="False" />
                 <MenuFlyoutItem x:Uid="MenuDisconnect" x:Name="MenuDisconnect" Click="OnDisconnect" IsEnabled="False" />

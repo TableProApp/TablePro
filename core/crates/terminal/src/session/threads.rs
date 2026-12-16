@@ -1,4 +1,4 @@
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::Receiver;
@@ -6,7 +6,7 @@ use std::sync::{Arc, Weak};
 use std::thread;
 use std::time::Duration;
 
-use tablepro_process::pty::{PtyExit, PtyReader, PtyWriter};
+use tablepro_process::pty::PtyExit;
 
 use super::SessionError;
 use super::events::SessionEvent;
@@ -35,9 +35,9 @@ pub(super) fn start(
         })
 }
 
-pub(super) fn read(inner: &Arc<Inner>, mut reader: PtyReader) {
+pub(super) fn read(inner: &Arc<Inner>, mut reader: Box<dyn Read + Send>) {
     // A panic here must still end the session with Exited, or the owner would wait for it forever.
-    let read = catch_unwind(AssertUnwindSafe(|| drain(inner, &mut reader)));
+    let read = catch_unwind(AssertUnwindSafe(|| drain(inner, &mut *reader)));
     if read.is_err() {
         tracing::error!("the terminal's reader panicked");
         inner.close();
@@ -46,7 +46,7 @@ pub(super) fn read(inner: &Arc<Inner>, mut reader: PtyReader) {
     finish(inner);
 }
 
-fn drain(inner: &Inner, reader: &mut PtyReader) {
+fn drain(inner: &Inner, reader: &mut dyn Read) {
     let mut buf = vec![0u8; READ_BUFFER];
     loop {
         match reader.read(&mut buf) {
@@ -67,10 +67,10 @@ fn drain(inner: &Inner, reader: &mut PtyReader) {
 }
 
 fn finish(inner: &Inner) {
-    let exit = inner.control.wait_exit(EXIT_WAIT).or_else(|| {
+    let exit = inner.device.wait_exit(EXIT_WAIT).or_else(|| {
         tracing::debug!("the terminal's output ended before its program; closing it");
         inner.close();
-        inner.control.wait_exit(CLOSE_WAIT)
+        inner.device.wait_exit(CLOSE_WAIT)
     });
     inner.drop_credentials();
     inner.stop_input();
@@ -103,7 +103,12 @@ pub(super) fn time_holds(inner: &Inner) {
     }
 }
 
-pub(super) fn write(mut writer: PtyWriter, queue: &Receiver<Vec<u8>>, closed: &AtomicBool, queued: &AtomicUsize) {
+pub(super) fn write(
+    mut writer: Box<dyn Write + Send>,
+    queue: &Receiver<Vec<u8>>,
+    closed: &AtomicBool,
+    queued: &AtomicUsize,
+) {
     while let Ok(chunk) = queue.recv() {
         if closed.load(Ordering::Acquire) {
             return;
@@ -123,7 +128,7 @@ pub(super) fn watch_credentials(inner: &Weak<Inner>) {
         if !inner.has_credentials() {
             return;
         }
-        if inner.control.wait_exit(CREDENTIAL_POLL).is_some() {
+        if inner.device.wait_exit(CREDENTIAL_POLL).is_some() {
             inner.drop_credentials();
             return;
         }
