@@ -78,6 +78,32 @@ The maintainer does these once, in this order: a tag runs the workflow file at t
 - A beta gets no `CHANGELOG.md` section: its notes are a towncrier draft of the fragments at the tag (`towncrier build --draft --dir windows --version X.Y.Z-beta.N`).
 - The GitHub release body the workflow writes is a fixed install line, not the changelog.
 
+## Microsoft Store
+
+The app also ships through the Microsoft Store. The Store re-signs the package, so no code-signing certificate is needed for this channel. [ADR 0005](docs/decisions/0005-distribution.md) has the rationale.
+
+### Setup
+
+1. **A Company account** on [Partner Center](https://partner.microsoft.com/dashboard). An Individual account cannot list an app that handles passwords (policy 10.8.3).
+2. **Reserve the app name** and note the product identity: Package/Identity/Name and Package/Identity/Publisher.
+3. **Repository variables**:
+   - `WINDOWS_STORE_NAME`: the Store's Package/Identity/Name, such as `TablePro.TablePro`.
+   - `WINDOWS_STORE_PUBLISHER`: the Store's Package/Identity/Publisher, a `CN=<GUID>` from Partner Center.
+
+### A Store release
+
+1. **Build the Store bundle.** The dispatch input `store=true` builds with the Store identity and skips signing, channel files, GitHub release and winget:
+
+   ```bash
+   gh workflow run release-windows.yml --ref main -f version=X.Y.Z -f store=true
+   ```
+
+2. **Download the bundle** from the workflow's `windows-bundle` artifact. The `.msixbundle` is what Partner Center accepts.
+3. **Upload to Partner Center**: Product release > Packages > upload the bundle.
+4. **Submit for certification.** Review takes about three business days.
+
+The first submission fills out Pricing, Properties, Age ratings and Store listings by hand. Later submissions update only the package.
+
 ## When a run fails
 
 - Nothing reaches users before the GitHub release job. Tags never move: a code fix lands on `main` and ships as the next number.

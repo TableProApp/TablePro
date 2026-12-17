@@ -6,6 +6,10 @@ name: Release Windows
 # as a pull request to microsoft/winget-pkgs. Run by dispatch, it builds, checks, installs, updates
 # and starts the packages as a tag does and publishes nothing. windows/RELEASING.md has the steps.
 #
+# With store=true, the dispatch builds with the Microsoft Store identity from WINDOWS_STORE_NAME and
+# WINDOWS_STORE_PUBLISHER: the bundle is an artifact to upload to Partner Center. The Store re-signs
+# the package, so signing vars are not checked and no GitHub release is published.
+#
 # Signing uses Azure Artifact Signing through OpenID Connect, in the windows-release environment.
 # It runs once these repository variables are set, and the packages stay unsigned without them:
 # WINDOWS_SIGNING_ENDPOINT: the signing account's regional endpoint, https://<region>.codesigning.azure.net/.
@@ -19,6 +23,10 @@ name: Release Windows
 # The windows-winget environment, deploying from windows-v* tags with a required reviewer, holds
 # WINGET_TOKEN: a classic token with the public_repo scope, from an account outside TableProApp whose
 # only use is its fork of winget-pkgs.
+#
+# A Store build needs two more repository variables:
+# WINDOWS_STORE_NAME: the Store's Package/Identity/Name, such as TablePro.TablePro.
+# WINDOWS_STORE_PUBLISHER: the Store's Package/Identity/Publisher, a CN=<GUID> from Partner Center.
 
 on:
   push:
@@ -31,6 +39,11 @@ on:
         type: string
       sign:
         description: Sign the bundle; the windows-release environment has to allow main
+        required: false
+        type: boolean
+        default: false
+      store:
+        description: Build for the Microsoft Store; the bundle is an artifact to upload to Partner Center
         required: false
         type: boolean
         default: false
@@ -57,6 +70,8 @@ jobs:
       channel: ${{ steps.check.outputs.channel }}
       appinstaller: ${{ steps.check.outputs.appinstaller }}
       sign: ${{ steps.check.outputs.sign }}
+      store: ${{ steps.check.outputs.store }}
+      identity-name: ${{ steps.check.outputs.identity-name }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -69,10 +84,13 @@ jobs:
           TAG: ${{ github.ref_name }}
           INPUT_VERSION: ${{ inputs.version }}
           INPUT_SIGN: ${{ inputs.sign }}
+          INPUT_STORE: ${{ inputs.store }}
           WINDOWS_SIGNING_ENDPOINT: ${{ vars.WINDOWS_SIGNING_ENDPOINT }}
           WINDOWS_SIGNING_ACCOUNT: ${{ vars.WINDOWS_SIGNING_ACCOUNT }}
           WINDOWS_SIGNING_PROFILE: ${{ vars.WINDOWS_SIGNING_PROFILE }}
           WINDOWS_PUBLISHER: ${{ vars.WINDOWS_PUBLISHER }}
+          WINDOWS_STORE_NAME: ${{ vars.WINDOWS_STORE_NAME }}
+          WINDOWS_STORE_PUBLISHER: ${{ vars.WINDOWS_STORE_PUBLISHER }}
         run: |
           if [ "$EVENT" = push ]; then
             version="${TAG#windows-v}"
@@ -91,18 +109,35 @@ jobs:
           echo "$found" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
-          missing=()
-          for name in WINDOWS_SIGNING_ENDPOINT WINDOWS_SIGNING_ACCOUNT WINDOWS_SIGNING_PROFILE WINDOWS_PUBLISHER; do
-            [ -n "${!name}" ] || missing+=("$name")
-          done
+          store=false
+          identity_name=TablePro
+          if [ "$EVENT" != push ] && [ "$INPUT_STORE" = true ]; then
+            store=true
+            if [ -z "$WINDOWS_STORE_NAME" ] || [ -z "$WINDOWS_STORE_PUBLISHER" ]; then
+              echo "::error::A Store build needs WINDOWS_STORE_NAME and WINDOWS_STORE_PUBLISHER (windows/RELEASING.md, Microsoft Store)"
+              exit 1
+            fi
+            identity_name="$WINDOWS_STORE_NAME"
+          fi
+          echo "store=$store" >> "$GITHUB_OUTPUT"
+          echo "identity-name=$identity_name" >> "$GITHUB_OUTPUT"
+
           sign=false
-          if [ ${#missing[@]} -eq 4 ]; then
-            echo "::notice::Signing is not set up, so the packages stay unsigned and nothing is published (windows/RELEASING.md, Setup)"
-          elif [ ${#missing[@]} -gt 0 ]; then
-            echo "::error::Signing is half set up: set ${missing[*]}"
-            exit 1
-          elif [ "$EVENT" = push ] || [ "$INPUT_SIGN" = true ]; then
-            sign=true
+          if [ "$store" = true ]; then
+            echo "::notice::Store build: the Store re-signs the package, so signing is skipped"
+          else
+            missing=()
+            for name in WINDOWS_SIGNING_ENDPOINT WINDOWS_SIGNING_ACCOUNT WINDOWS_SIGNING_PROFILE WINDOWS_PUBLISHER; do
+              [ -n "${!name}" ] || missing+=("$name")
+            done
+            if [ ${#missing[@]} -eq 4 ]; then
+              echo "::notice::Signing is not set up, so the packages stay unsigned and nothing is published (windows/RELEASING.md, Setup)"
+            elif [ ${#missing[@]} -gt 0 ]; then
+              echo "::error::Signing is half set up: set ${missing[*]}"
+              exit 1
+            elif [ "$EVENT" = push ] || [ "$INPUT_SIGN" = true ]; then
+              sign=true
+            fi
           fi
           echo "sign=$sign" >> "$GITHUB_OUTPUT"
 
@@ -154,11 +189,19 @@ jobs:
       - name: Set the package's version and publisher
         env:
           PUBLISHER: ${{ vars.WINDOWS_PUBLISHER }}
+          STORE: ${{ needs.version.outputs.store }}
+          STORE_NAME: ${{ vars.WINDOWS_STORE_NAME }}
+          STORE_PUBLISHER: ${{ vars.WINDOWS_STORE_PUBLISHER }}
         run: |
           $path = Resolve-Path windows/src/TablePro.App/Package.appxmanifest
           [xml]$manifest = Get-Content -Raw $path
           $manifest.Package.Identity.Version = $env:PACKAGE
-          if ($env:PUBLISHER) { $manifest.Package.Identity.Publisher = $env:PUBLISHER }
+          if ($env:STORE -eq 'true') {
+            $manifest.Package.Identity.Name = $env:STORE_NAME
+            $manifest.Package.Identity.Publisher = $env:STORE_PUBLISHER
+          } elseif ($env:PUBLISHER) {
+            $manifest.Package.Identity.Publisher = $env:PUBLISHER
+          }
           $manifest.Save($path)
       # No cache here, so build.rs builds libghostty-vt with Zig from the checked tarballs, about 3.5 minutes per
       # architecture (core ADR 0132).
@@ -361,10 +404,12 @@ jobs:
       - name: Install the bundle
         id: install
         shell: powershell
+        env:
+          IDENTITY_NAME: ${{ needs.version.outputs.identity-name }}
         run: |
           $build = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').CurrentBuild
           Add-AppxPackage -Path (Get-ChildItem release\*.msixbundle).FullName
-          $package = Get-AppxPackage -Name TablePro
+          $package = Get-AppxPackage -Name $env:IDENTITY_NAME
           "$($package.PackageFullName) on $((Get-CimInstance Win32_OperatingSystem).Caption), build $build"
           if ("$($package.Architecture)" -ne '${{ matrix.architecture }}') { throw "Installed $($package.Architecture)" }
           [IO.File]::AppendAllText($env:GITHUB_OUTPUT, "family=$($package.PackageFamilyName)`n")
@@ -396,7 +441,7 @@ jobs:
   winget:
     name: winget manifest
     needs: [version, bundle, install]
-    if: needs.version.outputs.channel == 'stable'
+    if: needs.version.outputs.channel == 'stable' && needs.version.outputs.store != 'true'
     runs-on: windows-2025
     timeout-minutes: 20
     env:
@@ -462,6 +507,7 @@ jobs:
   channels:
     name: Channel files
     needs: [version, bundle, install]
+    if: needs.version.outputs.store != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
