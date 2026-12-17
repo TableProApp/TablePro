@@ -10944,6 +10944,12 @@ New fingerprint: {2}</value>
   <data name="MenuProcesses.Text" xml:space="preserve">
     <value>Server processes</value>
   </data>
+  <data name="MenuERDiagram.Text" xml:space="preserve">
+    <value>ER diagram</value>
+  </data>
+  <data name="ObjectMenuERDiagram" xml:space="preserve">
+    <value>ER diagram</value>
+  </data>
   <data name="ObjectMenuExportDatabase" xml:space="preserve">
     <value>Export database...</value>
   </data>

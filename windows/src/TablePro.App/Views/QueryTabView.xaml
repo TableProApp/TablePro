@@ -4,7 +4,8 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:editor="using:TablePro.Editor"
-    xmlns:local="using:TablePro.App.Views">
+    xmlns:local="using:TablePro.App.Views"
+    xmlns:toolkit="using:CommunityToolkit.WinUI.Controls">
 
     <Grid>
         <!-- Vim's mode badge, colored by mode as the macOS editor bar colors it. -->
@@ -42,6 +43,7 @@
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" MinHeight="96" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" MinHeight="96" />
         </Grid.RowDefinitions>
@@ -157,6 +159,13 @@
             </InfoBar>
         </StackPanel>
 
-        <local:ResultsPane x:Name="Results" Grid.Row="3" />
+        <toolkit:GridSplitter
+            Grid.Row="3"
+            Height="8"
+            HorizontalAlignment="Stretch"
+            ResizeBehavior="BasedOnAlignment"
+            ResizeDirection="Rows" />
+
+        <local:ResultsPane x:Name="Results" Grid.Row="4" />
     </Grid>
 </UserControl>

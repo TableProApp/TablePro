@@ -777,6 +777,10 @@ public sealed partial class DataGridView : UserControl, IGridWindow
             FontWarmup.Start(s_device.DWrite, painter.FamilyName, BaseFontSize, PreferSoftwareRendering),
             painter.WarmAsync((float)(DefaultColumnWidth - (CellPainter.Padding * 2)), (float)_rowHeight));
         Brushes.Apply(painter.Colors);
+        foreach (var header in HeaderCells())
+        {
+            header.ApplyBrushes();
+        }
         return painter;
     }
 

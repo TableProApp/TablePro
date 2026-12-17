@@ -2283,6 +2283,7 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         MenuExportDatabase.IsEnabled = workspace?.CanExportDatabase ?? false;
         MenuImportSqlFile.IsEnabled = workspace?.CanImportSqlFile ?? false;
         MenuProcesses.IsEnabled = workspace?.CanShowProcesses ?? false;
+        MenuERDiagram.IsEnabled = workspace is not null;
         MenuServerSettings.IsEnabled = workspace?.CanShowServerSettings ?? false;
         foreach (var item in new[] { MenuCut, MenuFind, MenuReplace })
         {
@@ -2728,6 +2729,8 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
     }
 
     private void OnProcesses(object sender, RoutedEventArgs e) => Workspace?.OpenProcesses();
+
+    private void OnERDiagram(object sender, RoutedEventArgs e) => Workspace?.OpenDiagram(null);
 
     private async void OnServerSettings(object sender, RoutedEventArgs e)
     {

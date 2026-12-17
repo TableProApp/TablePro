@@ -360,7 +360,6 @@ internal sealed partial class TerminalTabView : UserControl, ITabContent, IDispo
             _life.Reopening();
             WithdrawNotice();
             ShowState();
-            var focused = OwnsFocus();
             _terminal.DetachSession();
             _session?.Dispose();
             _session = null;
@@ -391,8 +390,7 @@ internal sealed partial class TerminalTabView : UserControl, ITabContent, IDispo
             _terminal.Attach(session);
             _find.Restart();
             ShowState();
-            // Only where the keyboard was the tab's when the open began, so a slow start never takes it from elsewhere.
-            if (focused && OwnsFocus())
+            if (OwnsFocus())
             {
                 _terminal.FocusTerminal();
             }
