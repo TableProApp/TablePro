@@ -1,6 +1,6 @@
 # 0043: Settings sync by category
 
-- **Status**: Accepted; supersedes the settings part of [0029](0029-tablepro-sync.md), Switches; the approval of an AI provider and address superseded by core 0114
+- **Status**: Accepted; supersedes the settings part of [0029](0029-tablepro-sync.md), Switches; the approval of an AI provider and address superseded by core 0114; the settings categories amended by [0054](0054-export-results-offers-csv-options.md)
 - **Date**: 2026-11-29
 
 ## Context

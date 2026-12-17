@@ -157,6 +157,50 @@ public sealed record AppSettings
 
     public ScriptErrorPolicy ScriptErrorPolicy { get; set; }
 
+    // CSV export choices, as Linux keeps them in GSettings; the options only reach CSV files.
+    public bool CsvNullToEmpty { get; set; } = CsvExportOptions.Default.NullToEmpty;
+
+    public bool CsvLineBreakToSpace { get; set; } = CsvExportOptions.Default.LineBreakToSpace;
+
+    public bool CsvHeaderRow { get; set; } = CsvExportOptions.Default.HeaderRow;
+
+    // Kept on this PC only: a prefix an importer reads as part of the value (core ADR 0091).
+    public bool CsvSanitizeFormulas { get; set; } = CsvExportOptions.Default.SanitizeFormulas;
+
+    public CsvExportDelimiter CsvDelimiter { get; set; } = CsvExportOptions.Default.Delimiter;
+
+    public CsvExportQuote CsvQuote { get; set; } = CsvExportOptions.Default.Quote;
+
+    public CsvExportLineBreak CsvLineBreak { get; set; } = CsvExportOptions.Default.LineBreak;
+
+    public CsvExportDecimal CsvDecimal { get; set; } = CsvExportOptions.Default.DecimalSeparator;
+
+    public CsvExportOptions CsvExport() => new(
+        NullToEmpty: CsvNullToEmpty,
+        LineBreakToSpace: CsvLineBreakToSpace,
+        HeaderRow: CsvHeaderRow,
+        SanitizeFormulas: CsvSanitizeFormulas,
+        Delimiter: CsvDelimiter,
+        Quote: CsvQuote,
+        LineBreak: CsvLineBreak,
+        DecimalSeparator: CsvDecimal);
+
+    public AppSettings WithCsvExport(CsvExportOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        return this with
+        {
+            CsvNullToEmpty = options.NullToEmpty,
+            CsvLineBreakToSpace = options.LineBreakToSpace,
+            CsvHeaderRow = options.HeaderRow,
+            CsvSanitizeFormulas = options.SanitizeFormulas,
+            CsvDelimiter = options.Delimiter,
+            CsvQuote = options.Quote,
+            CsvLineBreak = options.LineBreak,
+            CsvDecimal = options.DecimalSeparator,
+        };
+    }
+
     // The policy Run All sends with a script the engine would run under engineDefault.
     public BatchErrorPolicy BatchErrorPolicyFor(BatchErrorPolicy engineDefault) => ScriptErrorPolicy switch
     {
@@ -271,6 +315,10 @@ public sealed record AppSettings
         CountRowsIfEstimateLessThan = Math.Max(0, CountRowsIfEstimateLessThan),
         ResultSetsKeptPerRun = Math.Max(0, ResultSetsKeptPerRun),
         ScriptErrorPolicy = Enum.IsDefined(ScriptErrorPolicy) ? ScriptErrorPolicy : ScriptErrorPolicy.EngineDefault,
+        CsvDelimiter = Enum.IsDefined(CsvDelimiter) ? CsvDelimiter : CsvExportOptions.Default.Delimiter,
+        CsvQuote = Enum.IsDefined(CsvQuote) ? CsvQuote : CsvExportOptions.Default.Quote,
+        CsvLineBreak = Enum.IsDefined(CsvLineBreak) ? CsvLineBreak : CsvExportOptions.Default.LineBreak,
+        CsvDecimal = Enum.IsDefined(CsvDecimal) ? CsvDecimal : CsvExportOptions.Default.DecimalSeparator,
         NotifyAfterSeconds = NotifyAfterChoices.Contains(NotifyAfterSeconds) ? NotifyAfterSeconds : DefaultNotifyAfterSeconds,
         AiProvider = AiProvider is { } provider && Enum.IsDefined(provider) ? provider : null,
         AnthropicModel = (AnthropicModel ?? string.Empty).Trim(),

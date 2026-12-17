@@ -67,6 +67,17 @@ const HISTORY: &[Field] = &[
     option("historyMaxEntries", INTEGER),
 ];
 
+// The CSV export options, except the formula prefix, which stays on the device since an importer reads it as the value.
+const EXPORT: &[Field] = &[
+    option("csvDelimiter", TEXT),
+    option("csvQuote", TEXT),
+    option("csvLineBreak", TEXT),
+    option("csvDecimal", TEXT),
+    option("csvNullToEmpty", BOOL),
+    option("csvLineBreakToSpace", BOOL),
+    option("csvHeaderRow", BOOL),
+];
+
 const NOTIFICATIONS: &[Field] = &[option("notifyLongWork", BOOL), option("notifyAfterSeconds", INTEGER)];
 
 // The preset and the customs laid over it, by command; a chord has to stay unique, so the category goes whole.
@@ -99,6 +110,7 @@ pub const CATEGORIES: &[Category] = &[
     named("editor", ByOption, EDITOR),
     named("dataGrid", ByOption, DATA_GRID),
     named("history", ByOption, HISTORY),
+    named("export", ByOption, EXPORT),
     named("notifications", ByOption, NOTIFICATIONS),
     named("keyboard", Whole, KEYBOARD),
     named("ai", ByOption, AI),

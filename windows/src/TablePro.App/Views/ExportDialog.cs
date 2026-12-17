@@ -8,14 +8,29 @@ using TablePro.Interop;
 
 namespace TablePro.App.Views;
 
-internal sealed record ExportRequest(ExportFormat Format, ExportScope Scope, string Path);
+internal sealed record ExportRequest(ExportFormat Format, ExportScope Scope, string Path, CsvExportOptions? Csv);
 
 // The format and the rows asked in a dialog, then the file in the system's save picker; the core writes it.
 internal static class ExportDialog
 {
+    private static readonly CsvExportDelimiter[] _delimiters =
+        [CsvExportDelimiter.Comma, CsvExportDelimiter.Semicolon, CsvExportDelimiter.Tab, CsvExportDelimiter.Pipe];
+
+    private static readonly CsvExportQuote[] _quotes =
+        [CsvExportQuote.Always, CsvExportQuote.IfNeeded, CsvExportQuote.Never];
+
+    private static readonly CsvExportLineBreak[] _lineBreaks =
+        [CsvExportLineBreak.Lf, CsvExportLineBreak.CrLf, CsvExportLineBreak.Cr];
+
+    private static readonly CsvExportDecimal[] _decimals =
+        [CsvExportDecimal.Period, CsvExportDecimal.Comma];
+
     // Null when either is cancelled, or another dialog holds the window.
-    public static async Task<ExportRequest?> AskAsync(FrameworkElement owner, ExportPlan plan)
+    public static async Task<ExportRequest?> AskAsync(FrameworkElement owner, Workbench workbench, ExportPlan plan)
     {
+        ArgumentNullException.ThrowIfNull(owner);
+        ArgumentNullException.ThrowIfNull(workbench);
+        ArgumentNullException.ThrowIfNull(plan);
         var formats = Choices("ExportFormatHeader", "ExportFormats", plan.Formats.Select(FormatName));
         var content = new StackPanel { Spacing = 16 };
         content.Children.Add(formats);
@@ -27,6 +42,14 @@ internal static class ExportDialog
             scopes = Choices("ExportScopeHeader", "ExportScopes", names);
             content.Children.Add(scopes);
         }
+
+        // The CSV options apply to CSV alone, and each change is kept so the next export starts as this one ended.
+        var csv = new CsvPanel(workbench);
+        content.Children.Add(csv.Panel);
+        void ShowCsv() =>
+            csv.Show(plan.Formats[Math.Max(0, formats.SelectedIndex)] == ExportFormat.Csv);
+        formats.SelectionChanged += (_, _) => ShowCsv();
+        ShowCsv();
 
         var dialog = new ContentDialog
         {
@@ -45,7 +68,9 @@ internal static class ExportDialog
         var format = plan.Formats[Math.Max(0, formats.SelectedIndex)];
         var scopeAt = scopes is null ? 0 : Math.Max(0, scopes.SelectedIndex);
         var path = await PickFileAsync(owner, plan.FileName, format).ConfigureAwait(true);
-        return path is null ? null : new ExportRequest(format, plan.Scopes[scopeAt], path);
+        return path is null
+            ? null
+            : new ExportRequest(format, plan.Scopes[scopeAt], path, format == ExportFormat.Csv ? csv.Read() : null);
     }
 
     public static string FormatName(ExportFormat format) => Strings.Get("ExportFormat_" + format);
@@ -80,5 +105,170 @@ internal static class ExportDialog
         picker.FileTypeChoices.Add(FormatName(format), [ExportPlan.Extension(format)]);
         var result = await picker.PickSaveFileAsync();
         return result?.Path;
+    }
+
+    // The CSV options as Linux offers them, saved in settings.json as each one changes.
+    private sealed class CsvPanel
+    {
+        private readonly Workbench _workbench;
+        private readonly ToggleSwitch _nullToEmpty;
+        private readonly ToggleSwitch _lineBreakToSpace;
+        private readonly ToggleSwitch _headerRow;
+        private readonly ToggleSwitch _sanitizeFormulas;
+        private readonly ComboBox _delimiter;
+        private readonly ComboBox _quote;
+        private readonly ComboBox _lineBreak;
+        private readonly ComboBox _decimal;
+        private bool _showing;
+
+        public CsvPanel(Workbench workbench)
+        {
+            _workbench = workbench;
+            var options = workbench.Settings.CsvExport();
+            _nullToEmpty = Switch("ExportCsvNullToEmpty", "ExportCsvNullToEmpty", options.NullToEmpty);
+            _lineBreakToSpace = Switch(
+                "ExportCsvLineBreakToSpace", "ExportCsvLineBreakToSpace", options.LineBreakToSpace);
+            _headerRow = Switch("ExportCsvHeaderRow", "ExportCsvHeaderRow", options.HeaderRow);
+            _sanitizeFormulas = Switch(
+                "ExportCsvSanitizeFormulas", "ExportCsvSanitizeFormulas", options.SanitizeFormulas);
+            _delimiter = Choice("ExportCsvDelimiter", "ExportCsvDelimiter", _delimiters, options.Delimiter);
+            _quote = Choice("ExportCsvQuote", "ExportCsvQuote", _quotes, options.Quote);
+            _lineBreak = Choice("ExportCsvLineBreak", "ExportCsvLineBreak", _lineBreaks, options.LineBreak);
+            _decimal = Choice("ExportCsvDecimal", "ExportCsvDecimal", _decimals, options.DecimalSeparator);
+            foreach (var toggle in new[] { _nullToEmpty, _lineBreakToSpace, _headerRow, _sanitizeFormulas })
+            {
+                toggle.Toggled += (_, _) => Persist();
+            }
+            foreach (var box in new[] { _delimiter, _quote, _lineBreak, _decimal })
+            {
+                box.SelectionChanged += (_, _) => Persist();
+            }
+
+            var description = Strings.Get("ExportCsvSanitizeFormulasDescription");
+            AutomationProperties.SetHelpText(_sanitizeFormulas, description);
+            var sanitize = new StackPanel { Spacing = 2 };
+            sanitize.Children.Add(_sanitizeFormulas);
+            sanitize.Children.Add(Named(
+                new TextBlock
+                {
+                    Text = description,
+                    Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
+                    TextWrapping = TextWrapping.Wrap,
+                },
+                "ExportCsvSanitizeFormulasDescription"));
+            var reset = Named(new Button { Content = Strings.Get("ExportCsvReset") }, "ExportCsvReset");
+            AutomationProperties.SetName(reset, Strings.Get("ExportCsvReset"));
+            reset.Click += (_, _) => Reset();
+
+            Panel = new StackPanel { Spacing = 12 };
+            Panel.Children.Add(Named(
+                new TextBlock
+                {
+                    Text = Strings.Get("ExportCsvHeader"),
+                    Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"],
+                },
+                "ExportCsvHeader"));
+            Panel.Children.Add(_nullToEmpty);
+            Panel.Children.Add(_lineBreakToSpace);
+            Panel.Children.Add(_headerRow);
+            Panel.Children.Add(sanitize);
+            Panel.Children.Add(_delimiter);
+            Panel.Children.Add(_quote);
+            Panel.Children.Add(_lineBreak);
+            Panel.Children.Add(_decimal);
+            Panel.Children.Add(reset);
+        }
+
+        public StackPanel Panel { get; }
+
+        public void Show(bool visible) =>
+            Panel.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+
+        public CsvExportOptions Read() => new(
+            NullToEmpty: _nullToEmpty.IsOn,
+            LineBreakToSpace: _lineBreakToSpace.IsOn,
+            HeaderRow: _headerRow.IsOn,
+            SanitizeFormulas: _sanitizeFormulas.IsOn,
+            Delimiter: Pick(_delimiters, _delimiter.SelectedIndex),
+            Quote: Pick(_quotes, _quote.SelectedIndex),
+            LineBreak: Pick(_lineBreaks, _lineBreak.SelectedIndex),
+            DecimalSeparator: Pick(_decimals, _decimal.SelectedIndex));
+
+        private void Persist()
+        {
+            if (_showing)
+            {
+                return;
+            }
+
+            var options = Read();
+            _workbench.UpdateSettings(settings => settings.WithCsvExport(options));
+        }
+
+        private void Reset()
+        {
+            var defaults = CsvExportOptions.Default;
+            _workbench.UpdateSettings(settings => settings.WithCsvExport(defaults));
+            ShowOptions(defaults);
+        }
+
+        private void ShowOptions(CsvExportOptions options)
+        {
+            _showing = true;
+            try
+            {
+                _nullToEmpty.IsOn = options.NullToEmpty;
+                _lineBreakToSpace.IsOn = options.LineBreakToSpace;
+                _headerRow.IsOn = options.HeaderRow;
+                _sanitizeFormulas.IsOn = options.SanitizeFormulas;
+                _delimiter.SelectedIndex = IndexOf(_delimiters, options.Delimiter);
+                _quote.SelectedIndex = IndexOf(_quotes, options.Quote);
+                _lineBreak.SelectedIndex = IndexOf(_lineBreaks, options.LineBreak);
+                _decimal.SelectedIndex = IndexOf(_decimals, options.DecimalSeparator);
+            }
+            finally
+            {
+                _showing = false;
+            }
+        }
+
+        private static ToggleSwitch Switch(string text, string automationId, bool isOn)
+        {
+            var header = Strings.Get(text);
+            var toggle = new ToggleSwitch { Header = header, IsOn = isOn };
+            Named(toggle, automationId, header);
+            return toggle;
+        }
+
+        private static ComboBox Choice<T>(string text, string automationId, T[] values, T selected)
+            where T : struct, Enum
+        {
+            var header = Strings.Get(text);
+            var box = new ComboBox { Header = header, MinWidth = 200 };
+            foreach (var value in values)
+            {
+                box.Items.Add(Strings.Get(text + value));
+            }
+
+            box.SelectedIndex = IndexOf(values, selected);
+            Named(box, automationId, header);
+            return box;
+        }
+    }
+
+    private static T Pick<T>(T[] values, int index) => values[Math.Clamp(index, 0, values.Length - 1)];
+
+    private static int IndexOf<T>(T[] values, T value) => Math.Max(0, Array.IndexOf(values, value));
+
+    private static T Named<T>(T element, string automationId, string? name = null)
+        where T : UIElement
+    {
+        AutomationProperties.SetAutomationId(element, automationId);
+        if (name is not null)
+        {
+            AutomationProperties.SetName(element, name);
+        }
+
+        return element;
     }
 }

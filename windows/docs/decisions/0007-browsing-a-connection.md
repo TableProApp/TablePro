@@ -1,6 +1,6 @@
 # 0007: Filtering, structure, definitions, export and query history
 
-- **Status**: Accepted; the Structure view amended by [0034](0034-table-designer.md), the export formats by [0053](0053-export-results-offers-json-lines.md)
+- **Status**: Accepted; the Structure view amended by [0034](0034-table-designer.md), the export formats by [0053](0053-export-results-offers-json-lines.md), CSV options by [0054](0054-export-results-offers-csv-options.md)
 - **Date**: 2026-11-12
 
 ## Context

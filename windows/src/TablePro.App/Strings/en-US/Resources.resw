@@ -2711,6 +2711,75 @@ New fingerprint: {2}</value>
   <data name="ExportScope_EntireTable" xml:space="preserve">
     <value>Entire table</value>
   </data>
+  <data name="ExportCsvHeader" xml:space="preserve">
+    <value>CSV Options</value>
+  </data>
+  <data name="ExportCsvNullToEmpty" xml:space="preserve">
+    <value>Convert NULL to Empty</value>
+  </data>
+  <data name="ExportCsvLineBreakToSpace" xml:space="preserve">
+    <value>Convert Line Breaks to Spaces</value>
+  </data>
+  <data name="ExportCsvHeaderRow" xml:space="preserve">
+    <value>Put Field Names in the First Row</value>
+  </data>
+  <data name="ExportCsvSanitizeFormulas" xml:space="preserve">
+    <value>Sanitize Formula-Like Values</value>
+  </data>
+  <data name="ExportCsvSanitizeFormulasDescription" xml:space="preserve">
+    <value>Prefix values starting with =, +, - or @ so spreadsheets do not run them</value>
+  </data>
+  <data name="ExportCsvDelimiter" xml:space="preserve">
+    <value>Delimiter</value>
+  </data>
+  <data name="ExportCsvDelimiterComma" xml:space="preserve">
+    <value>Comma (,)</value>
+  </data>
+  <data name="ExportCsvDelimiterSemicolon" xml:space="preserve">
+    <value>Semicolon (;)</value>
+  </data>
+  <data name="ExportCsvDelimiterTab" xml:space="preserve">
+    <value>Tab</value>
+  </data>
+  <data name="ExportCsvDelimiterPipe" xml:space="preserve">
+    <value>Pipe (|)</value>
+  </data>
+  <data name="ExportCsvQuote" xml:space="preserve">
+    <value>Quote</value>
+  </data>
+  <data name="ExportCsvQuoteAlways" xml:space="preserve">
+    <value>Always</value>
+  </data>
+  <data name="ExportCsvQuoteIfNeeded" xml:space="preserve">
+    <value>Quote if needed</value>
+  </data>
+  <data name="ExportCsvQuoteNever" xml:space="preserve">
+    <value>Never</value>
+  </data>
+  <data name="ExportCsvLineBreak" xml:space="preserve">
+    <value>Line break</value>
+  </data>
+  <data name="ExportCsvLineBreakLf" xml:space="preserve">
+    <value>LF (\n)</value>
+  </data>
+  <data name="ExportCsvLineBreakCrLf" xml:space="preserve">
+    <value>CRLF (\r\n)</value>
+  </data>
+  <data name="ExportCsvLineBreakCr" xml:space="preserve">
+    <value>CR (\r)</value>
+  </data>
+  <data name="ExportCsvDecimal" xml:space="preserve">
+    <value>Decimal separator</value>
+  </data>
+  <data name="ExportCsvDecimalPeriod" xml:space="preserve">
+    <value>Period (.)</value>
+  </data>
+  <data name="ExportCsvDecimalComma" xml:space="preserve">
+    <value>Comma (,)</value>
+  </data>
+  <data name="ExportCsvReset" xml:space="preserve">
+    <value>Reset to Defaults</value>
+  </data>
   <data name="ExportResultsName" xml:space="preserve">
     <value>Results</value>
   </data>

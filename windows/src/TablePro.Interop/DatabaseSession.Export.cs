@@ -13,6 +13,7 @@ public sealed partial class DatabaseSession
         ResultSet rows,
         int visibleColumns,
         ExportFormat format,
+        CsvExportOptions? csv,
         TableName? table,
         string path,
         IProgress<long>? progress = null,
@@ -31,6 +32,7 @@ public sealed partial class DatabaseSession
                         rows.Handle,
                         checked((uint)visibleColumns),
                         NativeFormat(format),
+                        NativeOptions(csv),
                         target,
                         path,
                         counter,
@@ -46,6 +48,7 @@ public sealed partial class DatabaseSession
         ColumnSort? sort,
         TableFilter? filter,
         ExportFormat format,
+        CsvExportOptions? csv,
         string path,
         IProgress<long>? progress = null,
         CancellationToken cancellationToken = default)
@@ -64,6 +67,7 @@ public sealed partial class DatabaseSession
                         nativeSort,
                         nativeFilter,
                         NativeFormat(format),
+                        NativeOptions(csv),
                         path,
                         counter,
                         token),
@@ -109,4 +113,36 @@ public sealed partial class DatabaseSession
         ExportFormat.SqlInsert => Native.ExportFormatTag.SqlInsert,
         _ => throw new ArgumentOutOfRangeException(nameof(format), format, "An export format the core does not know."),
     };
+
+    private static Native.CsvExportOptions? NativeOptions(CsvExportOptions? options) => options is null
+        ? null
+        : new(
+            options.NullToEmpty,
+            options.LineBreakToSpace,
+            options.HeaderRow,
+            options.SanitizeFormulas,
+            options.Delimiter switch
+            {
+                CsvExportDelimiter.Semicolon => Native.CsvExportDelimiter.Semicolon,
+                CsvExportDelimiter.Tab => Native.CsvExportDelimiter.Tab,
+                CsvExportDelimiter.Pipe => Native.CsvExportDelimiter.Pipe,
+                _ => Native.CsvExportDelimiter.Comma,
+            },
+            options.Quote switch
+            {
+                CsvExportQuote.Always => Native.CsvExportQuote.Always,
+                CsvExportQuote.Never => Native.CsvExportQuote.Never,
+                _ => Native.CsvExportQuote.IfNeeded,
+            },
+            options.LineBreak switch
+            {
+                CsvExportLineBreak.CrLf => Native.CsvExportLineBreak.CrLf,
+                CsvExportLineBreak.Cr => Native.CsvExportLineBreak.Cr,
+                _ => Native.CsvExportLineBreak.Lf,
+            },
+            options.DecimalSeparator switch
+            {
+                CsvExportDecimal.Comma => Native.CsvExportDecimal.Comma,
+                _ => Native.CsvExportDecimal.Period,
+            });
 }

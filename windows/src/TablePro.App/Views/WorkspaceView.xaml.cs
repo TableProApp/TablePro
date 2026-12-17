@@ -1024,7 +1024,7 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
 
         var table = (tab as TableTabView)?.Model.Table;
         var plan = ExportPlan.For(table, Strings.Get("ExportResultsName"));
-        if (await ExportDialog.AskAsync(this, plan).ConfigureAwait(true) is not { } request
+        if (await ExportDialog.AskAsync(this, _workbench, plan).ConfigureAwait(true) is not { } request
             || _exporting is not null
             || !ReferenceEquals(_share, share))
         {
@@ -1045,13 +1045,15 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
                 : null;
             total = whole.Model.Page.Total;
             export = share.Session.ExportTableAsync(
-                whole.Model.Table, sort, whole.Model.Filter, request.Format, request.Path, progress, exporting.Token);
+                whole.Model.Table, sort, whole.Model.Filter, request.Format, request.Csv, request.Path, progress,
+                exporting.Token);
         }
         else if (results.ShownSet is { } rows)
         {
             total = rows.RowCount;
             export = share.Session.ExportRowsAsync(
-                rows, results.Columns.Count, request.Format, table, request.Path, progress, exporting.Token);
+                rows, results.Columns.Count, request.Format, request.Csv, table, request.Path, progress,
+                exporting.Token);
         }
         else
         {

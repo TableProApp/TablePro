@@ -25,11 +25,12 @@ Options by `settings.json`'s camelCase names, in `settings/windows.rs`.
 | `editor` | ByOption | `wordWrap`, `highlightCurrentStatement`, `codeFolding`, `vimMode` |
 | `dataGrid` | ByOption | `nullDisplay`, `gridWrapText`, `gridRowHeight`, `gridDateFormat`, `gridAlternateRows`, `pageSize`, `rowLimit`, `countRowsIfEstimateLessThan`, `resultSetsKeptPerRun` |
 | `history` | ByOption | `historyRetentionDays`, `historyMaxEntries` |
+| `export` | ByOption | `csvDelimiter`, `csvQuote`, `csvLineBreak`, `csvDecimal`, `csvNullToEmpty`, `csvLineBreakToSpace`, `csvHeaderRow` |
 | `notifications` | ByOption | `notifyLongWork`, `notifyAfterSeconds` |
 | `keyboard` | Whole | `shortcutPreset`, `shortcutOverrides` (entries by command) |
 | `ai` | ByOption | `aiProvider` and `compatibleAddress` (Approval, Always); `anthropicModel`, `openAIModel`, `compatibleModel` |
 
-On the device: `theme`, `editorFontSize`, `editorFontFamily`, `gridFontFamily`, `gridFontSize`, `mcpServerEnabled`, `mcpServerPort`, `activeProjectId`, `updateChannel`, `lastLaunchedVersion`, `usageDays`, `lastUsageDay`, `licenseAskDay`, `licenseAskDays`, `usageDaysAtLastAsk`, `completedQueries`, `setupGuideSeen`, `sync`, `terminalEnabled`. A Windows test fails when an option of `settings.json` is in neither list.
+On the device: `theme`, `editorFontSize`, `editorFontFamily`, `gridFontFamily`, `gridFontSize`, `mcpServerEnabled`, `mcpServerPort`, `activeProjectId`, `updateChannel`, `lastLaunchedVersion`, `usageDays`, `lastUsageDay`, `licenseAskDay`, `licenseAskDays`, `usageDaysAtLastAsk`, `completedQueries`, `setupGuideSeen`, `sync`, `terminalEnabled`, `csvSanitizeFormulas`. A Windows test fails when an option of `settings.json` is in neither list.
 
 ### Linux (`linux_settings`)
 

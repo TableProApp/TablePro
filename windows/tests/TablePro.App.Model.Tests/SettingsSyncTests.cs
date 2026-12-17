@@ -47,7 +47,7 @@ public sealed class SettingsSyncTests : IDisposable
         "theme", "editorFontSize", "editorFontFamily", "gridFontFamily", "gridFontSize", "mcpServerEnabled",
         "mcpServerPort", "activeProjectId", "updateChannel", "lastLaunchedVersion", "usageDays", "lastUsageDay",
         "licenseAskDay", "licenseAskDays", "usageDaysAtLastAsk", "completedQueries", "setupGuideSeen", "sync",
-        "terminalEnabled",
+        "terminalEnabled", "csvSanitizeFormulas",
     ];
 
     [Fact]
@@ -288,6 +288,52 @@ public sealed class SettingsSyncTests : IDisposable
         Assert.Equal(
             ["dataGrid"],
             SettingsCatalog.Changed(new AppSettings(), new AppSettings { GridAlternateRows = false }));
+    }
+
+    // The CSV export options, as Linux keeps them in GSettings, except the formula prefix, which stays on this PC.
+    [Fact]
+    public async Task TheCsvExportOptionsSyncWithTheExportCategoryAndTheFormulaPrefixStaysHere()
+    {
+        _app.Settings = new AppSettings
+        {
+            CsvDelimiter = CsvExportDelimiter.Semicolon,
+            CsvQuote = CsvExportQuote.Never,
+            CsvLineBreak = CsvExportLineBreak.CrLf,
+            CsvDecimal = CsvExportDecimal.Comma,
+            CsvNullToEmpty = false,
+            CsvLineBreakToSpace = true,
+            CsvHeaderRow = false,
+            CsvSanitizeFormulas = true,
+        };
+        var host = Host();
+
+        var sent = Doc(await host.CategoriesAsync(), "export");
+        await host.ApplyAsync(
+            "export",
+            """{"csvDelimiter":"Pipe","csvQuote":"Always","csvLineBreak":"Cr","csvDecimal":"Period","csvNullToEmpty":true,"csvLineBreakToSpace":false,"csvHeaderRow":true}""");
+        var pulled = _app.Settings;
+        await host.ApplyAsync("export", """{"csvDelimiter":"Tab"}""");
+        var leftOut = _app.Settings;
+
+        Assert.Equal("Semicolon", (string?)sent["csvDelimiter"]);
+        Assert.Equal("Never", (string?)sent["csvQuote"]);
+        Assert.Equal("CrLf", (string?)sent["csvLineBreak"]);
+        Assert.Equal("Comma", (string?)sent["csvDecimal"]);
+        Assert.Equal(false, (bool?)sent["csvNullToEmpty"]);
+        Assert.Equal(true, (bool?)sent["csvLineBreakToSpace"]);
+        Assert.Equal(false, (bool?)sent["csvHeaderRow"]);
+        Assert.False(sent.ContainsKey("csvSanitizeFormulas"));
+        Assert.Equal(
+            (CsvExportDelimiter.Pipe, CsvExportQuote.Always, CsvExportLineBreak.Cr, CsvExportDecimal.Period),
+            (pulled.CsvDelimiter, pulled.CsvQuote, pulled.CsvLineBreak, pulled.CsvDecimal));
+        Assert.Equal((true, false, true), (pulled.CsvNullToEmpty, pulled.CsvLineBreakToSpace, pulled.CsvHeaderRow));
+        Assert.True(pulled.CsvSanitizeFormulas);
+        Assert.Equal(CsvExportDelimiter.Tab, leftOut.CsvDelimiter);
+        Assert.Equal(CsvExportQuote.IfNeeded, leftOut.CsvQuote);
+        Assert.Equal(
+            ["export"],
+            SettingsCatalog.Changed(new AppSettings(), new AppSettings { CsvDelimiter = CsvExportDelimiter.Tab }));
+        Assert.Empty(SettingsCatalog.Changed(new AppSettings(), new AppSettings { CsvSanitizeFormulas = true }));
     }
 
     [Fact]
