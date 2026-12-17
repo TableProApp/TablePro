@@ -2793,6 +2793,7 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
             }
         }
 
+        menu.Items.Add(ObjectMenuItem("ObjectMenuERDiagram", Symbol.PreviewLink, () => OpenDiagram(schema)));
         AddTransferItems(menu, schema, schemaRow: copyName);
         if (copyName)
         {
