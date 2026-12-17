@@ -374,12 +374,12 @@ public sealed partial class DiagramTabView
         _marked.Clear();
         if (previous is { } before)
         {
-            Style(before);
+            StyleCard(before);
         }
 
         if (index is { } now && _diagram is { } diagram)
         {
-            Style(now);
+            StyleCard(now);
             _layout?.Raise(now);
             Canvas.SetZIndex(_cards[now].View, ++_topLayer);
             foreach (var key in diagram.KeyRows(now))
@@ -398,7 +398,7 @@ public sealed partial class DiagramTabView
         StyleEdges(previous, index);
     }
 
-    private void Style(int index)
+    private void StyleCard(int index)
     {
         var card = _cards[index];
         var selected = _selected == index;
