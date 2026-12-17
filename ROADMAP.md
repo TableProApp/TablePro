@@ -32,17 +32,17 @@ Phase 7 runs now as its own lane, ahead of this order (D-06).
 
 | Section | Boxes | Done |
 |---|---|---|
-| Phase 0: Release blockers | 16 | 6 |
-| Phase 1: Core enablers | 23 | 12 |
-| Phase 2: Windows daily use | 62 | 57 |
-| Phase 3: Standard features both apps lack | 118 | 0 |
+| Phase 0: Release blockers | 16 | 9 |
+| Phase 1: Core enablers | 23 | 15 |
+| Phase 2: Windows daily use | 62 | 61 |
+| Phase 3: Standard features both apps lack | 118 | 4 |
 | Phase 4: Advanced tier | 57 | 0 |
 | Phase 5: Engines | 27 | 0 |
 | Phase 6: Quality bars | 8 | 0 |
 | Phase 7: Sync and teams | 30 | 2 |
 | Phase 8: Beyond the market | 40 | 0 |
 | Phase 9: Android app | 70 | 0 |
-| Total | 451 | 77 |
+| Total | 451 | 91 |
 
 ## Where each app stands
 
@@ -52,11 +52,11 @@ Phase 7 runs now as its own lane, ahead of this order (D-06).
 
 **Linux**, 0.1.0: 9 engines from the core. Covers most of the CORE tier: connections with SSH, TLS and sockets, filters, editing with undo, completion, formatter, snippets, Vim, history, saved queries, structure editing, ER diagram, 7 export formats, dump and SQL import, AI chat, MCP with 11 tools and client setup, a CLI, share links. Missing: all of admin and monitoring, query parameters, drawn plans, charts, schema compare, data transfer, backup through native tools, SOCKS, cloud IAM, users and roles, view and routine editing, the 10 paid features.
 
-**Windows**, unreleased: 9 engines through the FFI. Has the connection library (groups, tags, favourites), in-process SSH, TLS with remedies, paging, sort and filters, a row estimate before an optional count, table-row editing with SQL review, read-only structure and routine, trigger and sequence definitions, export to 7 formats with progress and Stop, CSV import, filters kept per table and by a cell, create and drop of databases and schemas, Truncate and Drop, query history with search and pins, saved queries in folders, value viewers, FK navigation, a production cue, database switchers, a Direct2D editor with highlighting, multiple cursors, find and replace and .sql files, run statement, selection or script with transactions, Redis key tabs, Cassandra paging, Safe Mode (3 levels), tab tear-out, session restore with pending edits, account sign-in, share links, and an MSIX build whose release dry run passes. Missing from the CORE tier: copy formats, completion, formatter, a script runner, SQL dump and import, the table designer, Truncate and Drop held until Save, undo of edits.
+**Windows**, unreleased: 10 engines through the FFI (SAP HANA added). Has the full CORE tier of Phase 2: the connection library (groups, tags, favourites, colours, projects, connect timeout, jump hosts), in-process SSH, TLS with remedies, paging, sort and filters, a row estimate before an optional count, table-row editing with undo and SQL review, the table designer, read-only structure and routine, trigger and sequence definitions, export to 8 formats (CSV with options, JSON, JSON Lines, XLSX, SQL INSERT, Markdown, HTML, XML) with progress and Stop, CSV import, SQL dump and SQL file import, filters kept per table and by a cell, create and drop of databases and schemas, Truncate and Drop held until Save, query history with search and pins, saved queries in folders with snippets, completion, formatter, a script runner with error policies, copy as CSV, TSV, JSON, Markdown, INSERT and IN clause, paste rows, find in grid and highlight rules, Open Quickly with past queries and commands, value viewers, FK navigation, a production cue, database switchers, a Direct2D editor with highlighting, multiple cursors, find and replace and .sql files, run statement, selection or script with transactions, Vim mode, code folding, ER diagrams with pan, zoom, drag and export, Redis key tabs, Cassandra paging, Safe Mode (3 levels), tab tear-out, session restore with pending edits, AI chat and agent mode with tool cards, MCP server with 11 tools, account sign-in with company servers, TablePro Sync with Team Library, managed policy with ADMX, share links, terminal tabs, server processes, server variables, maintenance operations, per-shortcut rebinding, a command palette, and an MSIX build whose release dry run passes. Missing from the STD tier: `tablepro://` links (partly done), localization beyond English.
 
 **Android**, unreleased: nothing built yet. It will be native Kotlin and Jetpack Compose on the shared Rust core through Kotlin FFI bindings, at the iPhone and iPad app's bar in a mobile shape ([Phase 9](#phase-9-android-app)), so it builds on the same FFI surface as Linux and Windows rather than the iOS app's Swift path.
 
-**Core**: the FFI exposes filters, table structure and object definitions, export, query history, the account and share links. `ddl` drafts and plans, `import`, `dump`, saved queries, `ai`, `mcp`, `cli` and `foreign-import` are core code the FFI does not expose yet. The formatter, completion scope, script runner, key-based change tracker, copy renderer, highlight rules, Open Quickly and ER layout sit in `linux/crates/app`, GTK-free. Phase 1 moves both down so Windows builds on the code Linux already runs.
+**Core**: the FFI exposes filters, table structure and object definitions, export (with CSV options), query history, saved queries with keywords and snippets, the account, share links, `ddl` drafts and plans, `import`, `dump`, `ai` with tool calling, `mcp`, `cli`, `foreign-import`, the formatter, completion, the script runner, the PK-keyed change tracker with undo, highlight rules, find in grid, Open Quickly, ER layout and the terminal engine. The copy renderer, display text and some export sinks still sit in `linux/crates/app`, GTK-free; Phase 1 moves them down.
 
 ## What the market expects
 
@@ -115,8 +115,8 @@ Each item ends in an FFI surface Windows needs. Linux paths are under `linux/cra
 - [ ] **C-11** Copy and display text into core: `ui/clipboard/copy_renderer.rs`, `services/grid/display_text.rs`, `date_display.rs`, `hex_dump.rs`, `ui/format/thousands.rs`
 - [x] **C-12** Grid helpers into core: highlight rules (`services/grid/highlight.rs` and `persistence/highlight_rules_store.rs`) and find in grid (`find_matches.rs`): #4984
 - [x] **C-13** Open Quickly matching and index into core: `ui/quick_open/{matching,search_index}.rs`: #4990
-- [ ] **C-14** ER diagram model, layout and scene into core: `ui/diagram/{layout,model,scene}.rs`; drawing and export stay per app
-- [ ] **C-15** Snippets in a neutral format: `builtin_snippets` is written in GtkSourceView syntax today; core keeps a neutral form and each app converts
+- [x] **C-14** ER diagram model, layout and scene into core: `ui/diagram/{layout,model,scene}.rs`; drawing and export stay per app: #4999
+- [x] **C-15** Snippets in a neutral format: `builtin_snippets` is written in GtkSourceView syntax today; core keeps a neutral form and each app converts: #5074
 - [x] **C-16** Foreign import through the FFI: a Windows `ForeignHost` and `ForeignAppDirs`, passwords into Credential Manager, DPAPI-held passwords read (core ADR 0008): #4320
 - [x] **C-17** AI through the FFI: providers, prompts, schema context, streamed replies: #4319
 - [x] **C-18** MCP server through the FFI, with a Windows host: #4326
@@ -180,7 +180,7 @@ The first public Windows release waits for every CORE item here and the Windows 
 - [x] **W-34** Open and save .sql files, drop a file on the editor, recent files · CORE: #4285
 - [x] **W-35** Query history with search, pins and retention · CORE · needs C-06: #4213, #4285, #4288
 - [x] **W-36** Saved queries in folders · CORE · needs C-06: #4288
-- [ ] **W-37** Snippets with tab stops · STD · needs C-15
+- [x] **W-37** Snippets with tab stops · STD · needs C-15: #5074
 - [x] **W-38** Run a whole script with an error policy, one entry per result · CORE · needs C-09: #4970
 - [x] **W-39** Word wrap, bracket matching, the current-statement band, Go to Error · STD: #4324
 - [x] **W-40** Vim mode · STD: #4338
@@ -190,7 +190,7 @@ The first public Windows release waits for every CORE item here and the Windows 
 
 - [x] **W-42** Structure view: columns, indexes, foreign keys, comments, the CREATE statement · CORE · needs C-05: #4213
 - [x] **W-43** Table designer: create and alter columns, indexes and foreign keys, with the SQL reviewed · CORE · needs C-05: #4969
-- [ ] **W-44** ER diagram · STD · needs C-14
+- [x] **W-44** ER diagram · STD · needs C-14: #5073
 
 ### Import and export
 
