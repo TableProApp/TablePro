@@ -11998,7 +11998,7 @@ New fingerprint: {2}</value>
   <data name="DiagramSurfaceNameSchema" xml:space="preserve">
     <value>ER diagram of {0}</value>
   </data>
-  <data name="DiagramCommands.AccessibleLabel" xml:space="preserve">
+  <data name="DiagramCommands.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Diagram</value>
   </data>
   <data name="DiagramZoomOutButton.Label" xml:space="preserve">
@@ -12037,7 +12037,7 @@ New fingerprint: {2}</value>
   <data name="DiagramOutdatedRefresh.Content" xml:space="preserve">
     <value>Refresh</value>
   </data>
-  <data name="DiagramReadingProgress.AccessibleLabel" xml:space="preserve">
+  <data name="DiagramReadingProgress.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Reading tables</value>
   </data>
   <data name="DiagramStopReadingButton.Content" xml:space="preserve">
