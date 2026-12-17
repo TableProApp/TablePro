@@ -90,7 +90,7 @@ public sealed class CompletionTests
         var cancellationToken = TestContext.Current.CancellationToken;
         using var core = TableProCore.Create(new HostConfiguration("test", directory), new MemorySecretStore());
         await using var session = await core.OpenFileAsync(
-            new FileOpenOptions(Path.Combine(directory, "app.sqlite"), Create: true));
+            new FileOpenOptions(Path.Combine(directory, "app.sqlite"), Create: true), cancellationToken);
         using var database = await core.OpenSavedQueryDatabaseAsync(cancellationToken);
         using var queries = database.OpenSavedQueries();
         const string Template = "SELECT COUNT(*) FROM ${1:people};";
