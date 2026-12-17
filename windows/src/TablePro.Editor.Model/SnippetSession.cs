@@ -41,7 +41,7 @@ public sealed class SnippetSession
 
     public IReadOnlyList<string> CurrentChoices => CurrentField?.Choices ?? [];
 
-    public IEnumerable<SnippetSpan> AllRanges => _fields.SelectMany(field => field.Ranges);
+    public IEnumerable<SnippetSpan> AllRanges => _fields.SelectMany(f => f.Ranges);
 
     private Field? CurrentField => !_currentIsGone && Current < _fields.Count ? _fields[Current] : null;
 
@@ -207,5 +207,5 @@ public sealed class SnippetSession
         Crossed,
     }
 
-    private sealed record Field(IReadOnlyList<SnippetSpan> Ranges, IReadOnlyList<string> Choices);
+    private sealed record Field(List<SnippetSpan> Ranges, IReadOnlyList<string> Choices);
 }
