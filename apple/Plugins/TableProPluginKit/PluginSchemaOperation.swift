@@ -9,11 +9,12 @@ public enum PluginSchemaOperation: Sendable {
     case addColumn(PluginColumnDefinition)
     case addIndex(PluginIndexDefinition)
     case renameCheckConstraint(from: String, to: String)
-    /// An index edited in place, which the app otherwise saves as a drop followed by an add.
+    // Without it the app saves an index edit as a drop followed by an add.
     case modifyIndex(old: PluginIndexDefinition, new: PluginIndexDefinition)
     case dropIndex(PluginIndexDefinition)
-    /// A column changed in place. For a document store, a rename carried out on every document
-    /// that holds the field.
+    // On a document store a rename runs on every document that holds the field.
     case modifyColumn(old: PluginColumnDefinition, new: PluginColumnDefinition)
     case dropColumn(PluginColumnDefinition)
+    // Any change of a table's column order, asked before the Structure tab offers the drag.
+    case reorderColumns
 }

@@ -496,3 +496,155 @@ struct ExportDataToolTypedCellTests {
         #expect(lines == "n,payload,active,code")
     }
 }
+
+@MainActor
+struct ExportDataToolDriverRowLimitTests {
+    private static let rownum: @Sendable (String, Int) -> String = { statement, limit in
+        "SELECT * FROM (\(statement)) WHERE ROWNUM <= \(limit)"
+    }
+
+    private static func install(_ driver: RowLimitSpellingDriver) -> DatabaseConnection {
+        let connection = TestFixtures.makeConnection(database: "XE", type: .oracle)
+        var session = ConnectionSession(
+            connection: connection,
+            driver: PluginDriverAdapter(connection: connection, pluginDriver: driver)
+        )
+        session.status = .connected
+        DatabaseManager.shared.injectSession(session, for: connection.id)
+        return connection
+    }
+
+    private static func export(
+        _ arguments: [String: JsonValue],
+        on connection: DatabaseConnection,
+        gate: RequestRecordingGate
+    ) async throws -> MCPToolCallResult {
+        var call = arguments
+        call["connection_id"] = .string(connection.id.uuidString)
+        call["format"] = .string("csv")
+        return try await ExportDataTool().perform(
+            arguments: .object(call),
+            context: MCPToolTestHarness.context(),
+            services: MCPToolTestHarness.services(
+                authPolicy: MCPToolTestHarness.authPolicy(executionGate: gate),
+                settings: MCPSettings(defaultRowLimit: 100, maxRowLimit: 1_000)
+            )
+        )
+    }
+
+    @Test("A table export approves and runs the row limit the driver spells, under the same row cap")
+    func driverSpellingIsApprovedAndRun() async throws {
+        let driver = RowLimitSpellingDriver(spelling: Self.rownum)
+        let connection = Self.install(driver)
+        defer { DatabaseManager.shared.removeSession(for: connection.id) }
+        let gate = RequestRecordingGate(allows: true)
+
+        let result = try await Self.export(
+            ["tables": .array([.string("SCOTT.EMP")]), "max_rows": .int(5)],
+            on: connection,
+            gate: gate
+        )
+
+        let windowed = "SELECT * FROM (SELECT * FROM \"SCOTT\".\"EMP\") WHERE ROWNUM <= 6"
+        let approved = await gate.requests.map { $0.sql }
+        #expect(
+            driver.windows
+                == [RowLimitSpellingDriver.Window(statement: "SELECT * FROM \"SCOTT\".\"EMP\"", columns: [], limit: 6, offset: 0)]
+        )
+        #expect(approved == [windowed])
+        #expect(driver.sent == [RowLimitSpellingDriver.Sent(query: windowed, rowCap: 6)])
+        #expect(result.structuredContent?["rows_exported"]?.intValue == 1)
+    }
+
+    @Test("A table export keeps the dialect's row limit when the driver spells none")
+    func driverWithoutSpellingKeepsTheDialectText() async throws {
+        let driver = RowLimitSpellingDriver(spelling: nil)
+        let connection = Self.install(driver)
+        defer { DatabaseManager.shared.removeSession(for: connection.id) }
+        let gate = RequestRecordingGate(allows: true)
+
+        _ = try await Self.export(
+            ["tables": .array([.string("SCOTT.EMP")]), "max_rows": .int(5)],
+            on: connection,
+            gate: gate
+        )
+
+        let dialectText = "SELECT * FROM \"SCOTT\".\"EMP\" FETCH FIRST 6 ROWS ONLY"
+        let approved = await gate.requests.map { $0.sql }
+        #expect(driver.windows.count == 1)
+        #expect(approved == [dialectText])
+        #expect(driver.sent == [RowLimitSpellingDriver.Sent(query: dialectText, rowCap: 6)])
+    }
+
+    @Test("An exported query runs as written and never asks the driver for a row limit")
+    func queryExportNeverAsksTheDriver() async throws {
+        let driver = RowLimitSpellingDriver(spelling: Self.rownum)
+        let connection = Self.install(driver)
+        defer { DatabaseManager.shared.removeSession(for: connection.id) }
+
+        _ = try await Self.export(
+            ["query": .string("SELECT ENAME FROM EMP")],
+            on: connection,
+            gate: RequestRecordingGate(allows: true)
+        )
+
+        #expect(driver.windows.isEmpty)
+        #expect(driver.sent.map { $0.query } == ["SELECT ENAME FROM EMP"])
+    }
+}
+
+private final class RowLimitSpellingDriver: PluginDriverStub, @unchecked Sendable {
+    struct Window: Equatable {
+        let statement: String
+        let columns: [String]
+        let limit: Int
+        let offset: Int
+    }
+
+    struct Sent: Equatable {
+        let query: String
+        let rowCap: Int?
+    }
+
+    var capabilities: PluginCapabilities { [.statementPolicy] }
+
+    private let spelling: (@Sendable (String, Int) -> String)?
+    private let lock = NSLock()
+    private var askedWindows: [Window] = []
+    private var received: [Sent] = []
+
+    init(spelling: (@Sendable (String, Int) -> String)?) {
+        self.spelling = spelling
+    }
+
+    var windows: [Window] {
+        lock.withLock { askedWindows }
+    }
+
+    var sent: [Sent] {
+        lock.withLock { received }
+    }
+
+    func windowedStatement(_ statement: String, columns: [String], limit: Int, offset: Int) -> String? {
+        lock.withLock {
+            askedWindows.append(Window(statement: statement, columns: columns, limit: limit, offset: offset))
+        }
+        return spelling?(statement, limit)
+    }
+
+    func executeUserQuery(
+        query: String,
+        rowCap: Int?,
+        parameters: [PluginCellValue]?,
+        context: PluginStatementContext
+    ) async throws -> PluginQueryResult {
+        lock.withLock { received.append(Sent(query: query, rowCap: rowCap)) }
+        return PluginQueryResult(
+            columns: ["EMPNO"],
+            columnTypeNames: ["NUMBER"],
+            rows: [[.text("7369")]],
+            rowsAffected: 0,
+            executionTime: 0
+        )
+    }
+}

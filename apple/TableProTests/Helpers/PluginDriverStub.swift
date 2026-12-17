@@ -1,10 +1,8 @@
 import Foundation
 import TableProPluginKit
 
-/// The members `PluginDatabaseDriver` has no default for. A double conforms and writes only the
-/// behavior its case needs. This is a protocol, not a base class: the conformance of a base class
-/// binds each requirement it leaves out to the PluginKit default, so a subclass's version of that
-/// requirement would never be called.
+// A protocol, not a base class: a base class binds each requirement it leaves out to the PluginKit default, so a
+// subclass's version of it would never be called.
 protocol PluginDriverStub: PluginDatabaseDriver {}
 
 extension PluginDriverStub {
@@ -26,5 +24,31 @@ extension PluginDriverStub {
 
     func fetchDatabaseMetadata(_ database: String) async throws -> PluginDatabaseMetadata {
         PluginDatabaseMetadata(name: database)
+    }
+}
+
+// Answers `windowedStatement` as a driver that knows its server's release does, spelled so a case reads back every
+// input. `windows: false` is a driver that leaves the window to the app.
+final class WindowingDriverStub: PluginDriverStub, @unchecked Sendable {
+    private let windows: Bool
+    private let injects: Bool
+
+    init(windows: Bool = true, injects: Bool = false) {
+        self.windows = windows
+        self.injects = injects
+    }
+
+    static func window(_ statement: String, columns: [String] = [], limit: Int, offset: Int = 0) -> String {
+        "WINDOW(\(statement)) COLUMNS(\(columns.joined(separator: ", "))) ROWS \(offset + 1)-\(offset + limit)"
+    }
+
+    func quoteIdentifier(_ name: String) -> String { "\"\(name)\"" }
+
+    func windowedStatement(_ statement: String, columns: [String], limit: Int, offset: Int) -> String? {
+        windows ? Self.window(statement, columns: columns, limit: limit, offset: offset) : nil
+    }
+
+    func injectRowLimit(_ sql: String, limit: Int) -> String? {
+        injects ? "\(sql) LIMIT \(limit)" : nil
     }
 }

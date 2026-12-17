@@ -1205,6 +1205,10 @@ final class PluginDriverAdapter: DatabaseDriver, SchemaSwitchable, DatabaseRepor
         pluginDriver.rowDeleteStatement(table: table, predicate: predicate)
     }
 
+    func windowedStatement(_ statement: String, columns: [String], limit: Int, offset: Int) -> String? {
+        pluginDriver.windowedStatement(statement, columns: columns, limit: limit, offset: offset)
+    }
+
     // MARK: - Identifier Quoting
 
     func quoteIdentifier(_ name: String) -> String {

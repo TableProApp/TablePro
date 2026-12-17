@@ -168,9 +168,9 @@ internal enum KeyOrderedQuery {
             from: source(table: table, schema: schema, driver: driver, databaseType: databaseType),
             where: conditions.isEmpty ? nil : conditions.joined(separator: " AND "),
             orderBy: orderBy(keyColumns, driver: driver),
-            /// One row past the limit, which the provider reads and never hands out: it is what
-            /// separates a table that ends exactly at the limit from one the limit cut short.
+            // One row past the limit tells a table that ends at the limit from one the limit cut short.
             limit: rowLimit.map { $0 + 1 },
+            driver: driver,
             dialect: dialect
         )
     }

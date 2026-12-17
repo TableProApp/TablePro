@@ -154,23 +154,25 @@ public struct ExportDataTool: MCPToolImplementation {
             try MCPExportDestination.resolveDownloadsURL(for: $0, format: format)
         }
 
-        let statements = try await Self.buildStatements(
+        let built = try await Self.buildStatements(
             query: query,
             tables: tables,
             sqlTable: sqlTable,
             maxRows: maxRows,
             meta: meta
         )
-
-        let classifications = try statements.map { statement in
-            try MCPStatementGate.classify(sql: statement.sql, meta: meta, allowsDestructive: false, context: context)
-        }
+        // Refused here, before the scope below connects.
+        _ = try Self.classify(built, meta: meta, context: context)
 
         let scope = try await MCPScopeArguments.resolveForStatements(
             arguments,
             connectionId: connectionId,
             services: services
         )
+        let statements = try await Self.boundByDriver(
+            built, maxRows: maxRows, scope: scope, meta: meta, services: services
+        )
+        let classifications = try Self.classify(statements, meta: meta, context: context)
 
         var exports: [JsonValue] = []
         var documents: [String] = []
@@ -316,10 +318,45 @@ public struct ExportDataTool: MCPToolImplementation {
         return (planned, consent)
     }
 
+    private static func classify(
+        _ statements: [ExportStatement],
+        meta: ToolConnectionMetadata,
+        context: MCPRequestContext
+    ) throws -> [QueryClassification] {
+        try statements.map { statement in
+            try MCPStatementGate.classify(sql: statement.sql, meta: meta, allowsDestructive: false, context: context)
+        }
+    }
+
+    // The row limit's spelling can depend on the server release, which only the connected driver knows.
+    private static func boundByDriver(
+        _ statements: [ExportStatement],
+        maxRows: Int,
+        scope: DatabaseScope,
+        meta: ToolConnectionMetadata,
+        services: MCPToolServices
+    ) async throws -> [ExportStatement] {
+        var bounded = statements
+        for index in bounded.indices {
+            guard let select = bounded[index].unlimitedSelect else { continue }
+            do {
+                if let windowed = try await services.connectionBridge.leadingRowsStatement(
+                    select, limit: maxRows + 1, scope: scope
+                ) {
+                    bounded[index].sql = windowed
+                }
+            } catch {
+                throw ToolQueryExecutor.translate(error, secrets: meta.redactionSecrets)
+            }
+        }
+        return bounded
+    }
+
     struct ExportStatement {
         let label: String
-        let sql: String
+        var sql: String
         var masking: ExternalRowMasking = .byOrigin
+        var unlimitedSelect: String?
     }
 
     static func buildStatements(
@@ -355,7 +392,8 @@ public struct ExportDataTool: MCPToolImplementation {
             return ExportStatement(
                 label: table,
                 sql: limitedSelect(from: quoted, limit: maxRows + 1, style: dialect.autoLimitStyle),
-                masking: .table(table)
+                masking: .table(table),
+                unlimitedSelect: "SELECT * FROM \(quoted)"
             )
         }
     }

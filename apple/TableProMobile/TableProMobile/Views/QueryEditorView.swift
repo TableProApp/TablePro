@@ -584,8 +584,11 @@ struct QueryEditorView: View {
     }
 
     private var insertSelectItems: some View {
-        ForEach(tables) { table in
-            if let template = QueryTemplate.selectAll(table: table.name, schema: activeSchema, type: databaseType) {
+        let oracleRelease = SQLBuilder.oracleRelease(of: session?.driver)
+        return ForEach(tables) { table in
+            if let template = QueryTemplate.selectAll(
+                table: table.name, schema: activeSchema, type: databaseType, oracleRelease: oracleRelease
+            ) {
                 Button(table.name) {
                     add(template)
                 }

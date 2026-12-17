@@ -2,6 +2,7 @@ import Foundation
 import TableProDatabase
 @testable import TableProMobile
 import TableProModels
+import TableProOracleCore
 import TableProPluginKit
 import Testing
 
@@ -64,6 +65,26 @@ struct MobileExportDataSourceTests {
             == "SELECT \"id\", \"name\" FROM \"public\".\"t\" WHERE id > 3 LIMIT 10 OFFSET 0")
         #expect(source.rowCountQuery(for: scoped) == nil)
         #expect(source.rowCountQuery(for: table("t")) == "SELECT COUNT(*) FROM \"public\".\"t\"")
+    }
+
+    // 11g has no row limiting clause, so the 12c form there fails the whole export with ORA-00933.
+    @Test("An Oracle row limit follows the release the export's driver reports")
+    func oracleRowLimitFollowsTheRelease() throws {
+        let driver = MockDatabaseDriver()
+        let source = MobileExportDataSource(
+            catalog: StubExportCatalog(databaseTypeId: "Oracle"), driver: driver, databaseType: .oracle, readOnly: false
+        )
+        let scoped = table("EMP", schema: "HR", scope: PluginExportRowScope(filter: "ID > 3", rowLimit: 10, columns: ["ID", "NAME"]))
+
+        driver.oracleServerRelease = OracleServerRelease(major: 23, update: 26)
+        #expect(try source.rowsQuery(for: scoped)
+            == "SELECT \"ID\", \"NAME\" FROM \"HR\".\"EMP\" WHERE ID > 3 FETCH FIRST 10 ROWS ONLY")
+
+        for release in [OracleServerRelease(major: 11, update: 2), nil] {
+            driver.oracleServerRelease = release
+            #expect(try source.rowsQuery(for: scoped)
+                == "SELECT * FROM (SELECT \"ID\", \"NAME\" FROM \"HR\".\"EMP\" WHERE ID > 3) WHERE ROWNUM <= 10")
+        }
     }
 
     @Test("The engine's own rows statement wins when the scope is the whole object")

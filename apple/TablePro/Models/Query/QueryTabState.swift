@@ -837,6 +837,7 @@ struct TabDisplayState: Equatable {
         result.tableRows.store?.markComplete()
         result.label = resultSets[index].label
         result.isPinned = resultSets[index].isPinned
+        result.writtenRerun = resultSets[index].writtenRerun ?? resultSets[index].rerun
         resultSets[index] = result
         activeResultSetId = result.id
         leaveOutputModeWithoutOutput()

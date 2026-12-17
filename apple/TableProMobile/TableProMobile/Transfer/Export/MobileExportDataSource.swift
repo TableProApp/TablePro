@@ -107,7 +107,9 @@ nonisolated final class MobileExportDataSource: PluginExportDataSource, @uncheck
             sql += " WHERE \(condition)"
         }
         if let limit = scope.rowLimit {
-            sql += " " + SQLBuilder.paginationClause(orderBy: "", limit: max(0, limit), offset: 0, for: databaseType)
+            sql = SQLBuilder.leadingRows(
+                sql, limit: max(0, limit), type: databaseType, oracleRelease: SQLBuilder.oracleRelease(of: driver)
+            )
         }
         return sql
     }

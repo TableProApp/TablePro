@@ -106,7 +106,8 @@ final class ExportDataSourceAdapter: PluginExportDataSource, @unchecked Sendable
         from source: String,
         where condition: String?,
         limit: Int?,
-        driver: any PluginDatabaseDriver
+        driver: any PluginDatabaseDriver,
+        windowedColumns: String? = nil
     ) -> String {
         SQLRowLimitClause.select(
             columns: columns,
@@ -114,7 +115,8 @@ final class ExportDataSourceAdapter: PluginExportDataSource, @unchecked Sendable
             where: condition,
             limit: Self.rowLimit(requested: limit, pagination: pagination),
             driver: driver,
-            databaseType: dbType
+            databaseType: dbType,
+            windowedColumns: windowedColumns
         )
     }
 
@@ -181,14 +183,19 @@ final class ExportDataSourceAdapter: PluginExportDataSource, @unchecked Sendable
             ? "*"
             : scope.columns.map { driver.quoteIdentifier($0) }.joined(separator: ", ")
         let conditions = [source?.condition, scope.sanitizedFilter.nilIfEmpty].compactMap { $0 }
+        let aliased = SQLRowLimitClause.distinctlyNamedList(scope.columns, quote: driver.quoteIdentifier)
         let query = leadingRowsQuery(
             columns: projection,
             from: source?.from ?? qualifiedTableRef(table: object.name, databaseName: object.databaseName),
-            where: conditions.count > 1 ? conditions.map { "(\($0))" }.joined(separator: " AND ") : conditions.first,
+            where: conditions.count > 1
+                ? conditions.map { "(\(SQLRowLimitClause.closedCondition($0)))" }.joined(separator: " AND ")
+                : conditions.first,
             limit: scope.rowLimit,
-            driver: pluginDriver
+            driver: pluginDriver,
+            windowedColumns: aliased
         )
-        return streamLeadingRows(query: query, table: object.name)
+        let rows = streamLeadingRows(query: query, table: object.name)
+        return aliased == nil ? rows : ExportHeaderNaming.naming(scope.columns, in: rows)
     }
 
     func fetchTableDDL(table: String, databaseName: String) async throws -> String {
@@ -576,5 +583,36 @@ final class ExportDataSourceAdapter: PluginExportDataSource, @unchecked Sendable
         mapped.exportDocuments = result.exportDocuments
         mapped.absentCells = result.absentCells
         return mapped
+    }
+}
+
+// A window that aliased a repeated column reads it under the alias, so the header names the columns as chosen.
+// One consumer reads an export stream, so one call at a time reaches the iterator.
+final class ExportHeaderNaming: @unchecked Sendable {
+    private var iterator: AsyncThrowingStream<PluginExportStreamElement, Error>.AsyncIterator
+    private let names: [String]
+
+    private init(_ upstream: AsyncThrowingStream<PluginExportStreamElement, Error>, names: [String]) {
+        self.iterator = upstream.makeAsyncIterator()
+        self.names = names
+    }
+
+    static func naming(
+        _ names: [String],
+        in upstream: AsyncThrowingStream<PluginExportStreamElement, Error>
+    ) -> AsyncThrowingStream<PluginExportStreamElement, Error> {
+        let naming = ExportHeaderNaming(upstream, names: names)
+        return AsyncThrowingStream(unfolding: { try await naming.next() })
+    }
+
+    private func next() async throws -> PluginExportStreamElement? {
+        guard let element = try await iterator.next() else { return nil }
+        guard case .header(let header) = element, header.columns.count == names.count else { return element }
+        var named = PluginStreamHeader(
+            columns: names, columnTypeNames: header.columnTypeNames, estimatedRowCount: header.estimatedRowCount
+        )
+        named.columnOrigins = header.columnOrigins
+        named.rowLimit = header.rowLimit
+        return .header(named)
     }
 }

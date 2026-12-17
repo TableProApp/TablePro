@@ -64,7 +64,8 @@ enum ForeignKeyRowFetcher {
                 quotedColumn: driver.quoteIdentifier(reference.referencedColumn),
                 escapedValue: driver.escapeStringLiteral(value),
                 stringLiteralPrefix: SQLStringLiteralPrefix.forDatabaseType(databaseType),
-                dialect: dialect
+                dialect: dialect,
+                driver: driver.plugin
             )
             return try await driver.execute(query: query)
         }

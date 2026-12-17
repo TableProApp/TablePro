@@ -46,6 +46,9 @@ final class ResultSet: ObservableObject, Identifiable {
     /// is and which a sort cannot edit safely. Nil for rows no parameterized statement stands behind.
     @Published var namedParameterStatement: NamedParameterStatement?
 
+    // The statement as it was run, kept through every re-read of this result.
+    var writtenRerun: ResultRerun?
+
     /// The table these rows came from, captured when the statement ran. Nil means the rows have no
     /// single writable table, which `ResultEditability` treats as a refusal rather than a licence
     /// to use whatever the tab is pointing at now.
