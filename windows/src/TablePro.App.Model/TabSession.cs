@@ -55,6 +55,12 @@ public interface ITabSession
     // Null when the object is gone or the engine cannot read its definition.
     Task<ObjectSource?> GetObjectDefinitionAsync(ObjectEntry entry, CancellationToken cancellationToken);
 
+    // The schema's tables and keys, the connection's default schema when null; the token stops the reads on the server.
+    Task<SchemaDiagram> ReadDiagramAsync(
+        string? schema,
+        IProgress<DiagramReadProgress>? progress,
+        CancellationToken cancellationToken);
+
     RunGate GateRun(string sql);
 
     // The batches Run All sends, each read by Safe Mode on its own; offsets count in sql.
@@ -294,6 +300,12 @@ public sealed class CoreTabSession : ITabSession
 
     public Task<ObjectSource?> GetObjectDefinitionAsync(ObjectEntry entry, CancellationToken cancellationToken) =>
         _share.Session.GetObjectDefinitionAsync(entry, cancellationToken);
+
+    public Task<SchemaDiagram> ReadDiagramAsync(
+        string? schema,
+        IProgress<DiagramReadProgress>? progress,
+        CancellationToken cancellationToken) =>
+        _share.Session.ReadDiagramAsync(schema, progress, cancellationToken);
 
     public RunGate GateRun(string sql) => _share.Session.GateRun(sql);
 

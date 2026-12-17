@@ -11980,4 +11980,136 @@ New fingerprint: {2}</value>
   <data name="ServerSettingDescription_mssql_uptime_seconds" xml:space="preserve">
     <value>Time since the SQL Server instance started.</value>
   </data>
+  <data name="DiagramTitle" xml:space="preserve">
+    <value>ER Diagram</value>
+  </data>
+  <data name="DiagramTitleSchema" xml:space="preserve">
+    <value>ER Diagram — {0}</value>
+  </data>
+  <data name="DiagramSurfaceName" xml:space="preserve">
+    <value>ER diagram</value>
+  </data>
+  <data name="DiagramSurfaceNameSchema" xml:space="preserve">
+    <value>ER diagram of {0}</value>
+  </data>
+  <data name="DiagramCommands.AccessibleLabel" xml:space="preserve">
+    <value>Diagram</value>
+  </data>
+  <data name="DiagramZoomOutButton.Label" xml:space="preserve">
+    <value>Zoom out</value>
+  </data>
+  <data name="DiagramZoomResetButton.Label" xml:space="preserve">
+    <value>Reset zoom</value>
+  </data>
+  <data name="DiagramZoomInButton.Label" xml:space="preserve">
+    <value>Zoom in</value>
+  </data>
+  <data name="DiagramZoomFitButton.Label" xml:space="preserve">
+    <value>Best fit</value>
+  </data>
+  <data name="DiagramRefreshButton.Label" xml:space="preserve">
+    <value>Refresh</value>
+  </data>
+  <data name="DiagramStopButton.Label" xml:space="preserve">
+    <value>Stop</value>
+  </data>
+  <data name="DiagramExportButton.Label" xml:space="preserve">
+    <value>Export</value>
+  </data>
+  <data name="DiagramExportPng.Text" xml:space="preserve">
+    <value>Export as PNG</value>
+  </data>
+  <data name="DiagramExportSvg.Text" xml:space="preserve">
+    <value>Export as SVG</value>
+  </data>
+  <data name="DiagramResetLayoutButton.Label" xml:space="preserve">
+    <value>Reset layout</value>
+  </data>
+  <data name="DiagramOutdatedBar.Title" xml:space="preserve">
+    <value>The schema changed since this diagram was read.</value>
+  </data>
+  <data name="DiagramOutdatedRefresh.Content" xml:space="preserve">
+    <value>Refresh</value>
+  </data>
+  <data name="DiagramReadingProgress.AccessibleLabel" xml:space="preserve">
+    <value>Reading tables</value>
+  </data>
+  <data name="DiagramStopReadingButton.Content" xml:space="preserve">
+    <value>Stop</value>
+  </data>
+  <data name="DiagramTryAgainButton.Content" xml:space="preserve">
+    <value>Try again</value>
+  </data>
+  <data name="DiagramReadingList" xml:space="preserve">
+    <value>Reading tables…</value>
+  </data>
+  <data name="DiagramReadingTables_one" xml:space="preserve">
+    <value>Reading {0:N0} of {1:N0} table…</value>
+  </data>
+  <data name="DiagramReadingTables_other" xml:space="preserve">
+    <value>Reading {0:N0} of {1:N0} tables…</value>
+  </data>
+  <data name="DiagramDrew_one" xml:space="preserve">
+    <value>Drew {0:N0} table.</value>
+  </data>
+  <data name="DiagramDrew_other" xml:space="preserve">
+    <value>Drew {0:N0} tables.</value>
+  </data>
+  <data name="DiagramEmptyTitle" xml:space="preserve">
+    <value>No tables</value>
+  </data>
+  <data name="DiagramEmptyText" xml:space="preserve">
+    <value>This schema has no tables with foreign keys to draw.</value>
+  </data>
+  <data name="DiagramStoppedTitle" xml:space="preserve">
+    <value>Stopped</value>
+  </data>
+  <data name="DiagramStoppedText" xml:space="preserve">
+    <value>The read was stopped before the diagram was ready.</value>
+  </data>
+  <data name="DiagramFailedTitle" xml:space="preserve">
+    <value>Could not read the diagram</value>
+  </data>
+  <data name="DiagramZoomPercent" xml:space="preserve">
+    <value>{0}%</value>
+  </data>
+  <data name="DiagramDescribeColumns_one" xml:space="preserve">
+    <value>{0:N0} column.</value>
+  </data>
+  <data name="DiagramDescribeColumns_other" xml:space="preserve">
+    <value>{0:N0} columns.</value>
+  </data>
+  <data name="DiagramDescribeReferences" xml:space="preserve">
+    <value>References {0}.</value>
+  </data>
+  <data name="DiagramDescribeReferencedBy" xml:space="preserve">
+    <value>Referenced by {0}.</value>
+  </data>
+  <data name="DiagramDescribeColumnList" xml:space="preserve">
+    <value>Columns: {0}.</value>
+  </data>
+  <data name="DiagramColumnSeparator" xml:space="preserve">
+    <value>; </value>
+  </data>
+  <data name="DiagramColumnPrimaryKey" xml:space="preserve">
+    <value>primary key</value>
+  </data>
+  <data name="DiagramColumnForeignKey" xml:space="preserve">
+    <value>foreign key</value>
+  </data>
+  <data name="DiagramColumnOptional" xml:space="preserve">
+    <value>optional</value>
+  </data>
+  <data name="DiagramMenuOpenTable" xml:space="preserve">
+    <value>Open table</value>
+  </data>
+  <data name="DiagramBadgePrimary" xml:space="preserve">
+    <value>PK</value>
+  </data>
+  <data name="DiagramBadgeForeign" xml:space="preserve">
+    <value>FK</value>
+  </data>
+  <data name="DiagramBadgePrimaryForeign" xml:space="preserve">
+    <value>PK FK</value>
+  </data>
 </root>
