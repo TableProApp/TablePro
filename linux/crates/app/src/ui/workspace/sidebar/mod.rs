@@ -35,7 +35,7 @@ use tablepro_session::runtime::{TaskFailure, Tasks};
 use tablepro_session::{ObjectListSnapshot, Session};
 
 pub(super) use catalog_watch::{catalog_watch, reconnect_watch, spawn_local};
-pub(crate) use connection_tree::{ConnectionTree, SessionRowState};
+pub(crate) use connection_tree::{ClientName, ConnectionTree, SessionRowState};
 pub(crate) use favorites_pane::{FavoriteAction, FavoritesPane};
 pub(crate) use key_listing::{KeySidebar, KeysListed};
 pub(super) use sidebar_affordances::SidebarAffordances;

@@ -104,6 +104,18 @@ struct OperationConfirmationPromptTests {
         }
     }
 
+    @Test("A note follows where the operation runs, and no note adds no line")
+    func noteFollowsTheConnection() {
+        func subtitle(note: String?) -> String {
+            OperationConfirmationPrompt.subtitle(of: OperationConfirmationRequest(
+                sql: nil, operationDescription: "Run File in psql", connectionId: UUID(), connectionName: "Production",
+                databaseType: .postgresql, caller: .userInterface, isDestructive: false, note: note
+            ))
+        }
+        #expect(subtitle(note: "psql runs the whole file.") == subtitle(note: nil) + "\npsql runs the whole file.")
+        #expect(!subtitle(note: nil).contains("\n"))
+    }
+
     // MARK: - Destructive
 
     @Test("Only a destructive operation carries the warning")

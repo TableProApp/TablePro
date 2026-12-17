@@ -31,8 +31,11 @@ internal struct GitClient: Sendable {
 
     let runner: GitProcessRunner
 
-    static func make(locator: GitExecutableLocator = .system) -> GitClient? {
-        locator.locate().map { GitClient(runner: GitProcessRunner(executableURL: $0)) }
+    static func make(
+        locator: GitExecutableLocator = .system,
+        tools: any ToolEnvironmentProviding = ShellEnvironmentService.shared
+    ) -> GitClient? {
+        locator.locate().map { GitClient(runner: GitProcessRunner(executableURL: $0, tools: tools)) }
     }
 
     func repositoryInfo(in directory: URL) async throws -> GitRepositoryInfo? {

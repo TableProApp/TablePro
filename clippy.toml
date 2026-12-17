@@ -20,4 +20,11 @@ disallowed-methods = [
     # is checked.
     { path = "mongodb::SessionCursor::deserialize_current", reason = "decodes a document of any depth; use nested_document::current_document" },
     { path = "mongodb::Cursor::deserialize_current", reason = "decodes a document of any depth; check it as nested_document::current_document does" },
+
+    # A bare name runs whatever an empty or relative PATH entry points at, so a child starts only from tablepro_process.
+    { path = "std::process::Command::new", reason = "use tablepro_process::command with a Program and an Inherit policy" },
+    { path = "tokio::process::Command::new", reason = "use tablepro_process::tokio_command with a Program and an Inherit policy" },
+    # Only pty-process's async feature has this one.
+    { path = "pty_process::Command::new", reason = "use tablepro_process::pty::spawn with a Program and an Inherit policy", allow-invalid = true },
+    { path = "pty_process::blocking::Command::new", reason = "use tablepro_process::pty::spawn with a Program and an Inherit policy" },
 ]

@@ -634,3 +634,125 @@ fn a_notification_reaches_the_desktop_and_a_click_brings_its_tab_forward() {
 
     wait_until(WAIT, || test.workspace().selected_tab() == Some(first)).expect("the click to bring the tab forward");
 }
+
+#[cfg(feature = "terminal")]
+mod terminal {
+    use super::*;
+    use crate::ui::terminal::TerminalTab;
+    use crate::ui::workspace::{TerminalInput, TerminalOpen};
+    use crate::workspace::TerminalNotice;
+
+    fn open_terminal(notified: &Notified) -> Uuid {
+        notified
+            .test
+            .services
+            .settings
+            .set_terminal_enabled(true)
+            .expect("the terminal on");
+        let workspace = notified.test.workspace();
+        let before = workspace.selected_tab();
+        deliver(notified, TerminalInput::Open(TerminalOpen::Shell));
+        let mut tab = None;
+        wait_until(WAIT, || {
+            tab = workspace.selected_tab().filter(|tab| Some(*tab) != before);
+            tab.is_some()
+        })
+        .expect("the terminal's tab");
+        end_shell(notified);
+        tab.expect("the terminal's tab")
+    }
+
+    // The account's own shell can set a title or send a message of its own.
+    fn end_shell(notified: &Notified) {
+        let terminal = notified
+            .test
+            .window
+            .shell()
+            .and_then(|shell| shell.tab_view().selected_page())
+            .and_then(|page| page.child().downcast::<TerminalTab>().ok())
+            .expect("the terminal in front");
+        wait_until(WAIT, || terminal.is_running() || terminal.status_title().is_some()).expect("the start to end");
+        terminal.shutdown();
+        drain_main_context();
+    }
+
+    fn deliver(notified: &Notified, input: TerminalInput) {
+        notified
+            .test
+            .workspace()
+            .sender()
+            .expect("the workspace's input")
+            .deliver(WorkspaceInput::Terminal(input));
+        drain_main_context();
+    }
+
+    fn say(notified: &Notified, tab: Uuid, title: &str, body: &str) {
+        deliver(
+            notified,
+            TerminalInput::Notification(TerminalNotice {
+                tab,
+                title: title.to_owned(),
+                body: body.to_owned(),
+            }),
+        );
+    }
+
+    #[gtk4::test]
+    fn a_program_s_message_shows_only_while_the_window_is_not_active() {
+        let notified = Notified::completing("NotifyTerminal");
+        let tab = open_terminal(&notified);
+        deliver(
+            &notified,
+            TerminalInput::Title {
+                tab,
+                title: "make".to_owned(),
+            },
+        );
+        // Another tab in front of the active window is still this window.
+        notified.open_editor_tab();
+        say(&notified, tab, "", "seen");
+        assert!(notified.sink.notices().is_empty(), "{:?}", notified.sink.notices());
+
+        notified.test.window.set_active_for_test(false);
+        say(&notified, tab, "", "first");
+        say(&notified, tab, "Build", "second");
+        notified.wait_for_sent(2);
+
+        let id = format!("terminal-{}-{tab}", notified.test.window.id());
+        let sent = notified.sink.sent();
+        assert_eq!(
+            sent.iter().map(|request| request.id.as_str()).collect::<Vec<_>>(),
+            [&id, &id],
+            "one per tab"
+        );
+        assert_eq!(
+            (sent[1].title.as_str(), sent[1].body.as_str()),
+            ("make", "Build\nsecond")
+        );
+
+        notified.test.window.send(SessionWindowInput::FocusTab(tab));
+        wait_until(WAIT, || notified.test.workspace().selected_tab() == Some(tab)).expect("the tab in front");
+        notified.test.window.set_active_for_test(true);
+        notified.test.window.notify("is-active");
+        wait_until(WAIT, || notified.sink.withdrawn() == [id.as_str()]).expect("the message to go");
+    }
+
+    #[gtk4::test]
+    fn a_message_goes_with_the_module() {
+        let notified = Notified::completing("NotifyTerminalOff");
+        let tab = open_terminal(&notified);
+        notified.test.window.set_active_for_test(false);
+        say(&notified, tab, "", "done");
+        notified.wait_for_sent(1);
+
+        notified
+            .test
+            .services
+            .settings
+            .set_terminal_enabled(false)
+            .expect("the terminal off");
+
+        let id = format!("terminal-{}-{tab}", notified.test.window.id());
+        wait_until(WAIT, || notified.sink.withdrawn() == [id.as_str()]).expect("the message to go");
+    }
+}

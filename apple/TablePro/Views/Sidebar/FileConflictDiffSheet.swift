@@ -97,7 +97,7 @@ private struct DiffColumnView: View {
                                 .frame(width: 32, alignment: .trailing)
 
                             Text(row.text ?? " ")
-                                .font(.body.monospaced())
+                                .font(Font(themeEngine.editorFonts.font(for: .body)))
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
                         .padding(.horizontal, 8)

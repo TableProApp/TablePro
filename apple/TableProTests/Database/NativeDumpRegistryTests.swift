@@ -48,7 +48,8 @@ struct NativeDumpRegistryTests {
         flavor: NativeDumpToolFlavor = .mysql,
         toolVersionText: String? = nil,
         serverVersion: String? = nil,
-        systemTrustAnchorsFile: URL? = nil
+        systemTrustAnchorsFile: URL? = nil,
+        toolEnvironment: ToolEnvironment = .fallback
     ) throws -> NativeDumpCommand {
         let tool = try #require(NativeDumpRegistry.descriptor(for: type)?.commandLineTool)
         let effective = overrideConnection ?? connection(type: type)
@@ -71,7 +72,8 @@ struct NativeDumpRegistryTests {
                 flavor: flavor,
                 versionText: toolVersionText
             ),
-            request: request
+            request: request,
+            toolEnvironment: toolEnvironment
         )
         if let folder = built.clientPluginFolder {
             try? FileManager.default.removeItem(at: folder.url)
@@ -102,14 +104,28 @@ struct NativeDumpRegistryTests {
         }
     }
 
-    @Test("PostgreSQL matches its tools to the server, Redshift and MySQL keep the plain lookup")
+    @Test("PostgreSQL and Redshift pick among their installed tools; MySQL takes its family lookup's first hit")
     func postgresToolsFollowTheServer() throws {
         let postgres = try #require(NativeDumpRegistry.descriptor(for: .postgresql)?.commandLineTool)
         let redshift = try #require(NativeDumpRegistry.descriptor(for: .redshift)?.commandLineTool)
         let mysql = try #require(NativeDumpRegistry.descriptor(for: .mysql)?.commandLineTool)
-        #expect(postgres.toolForServer != nil)
-        #expect(redshift.toolForServer == nil)
-        #expect(mysql.toolForServer == nil)
+        let mariadb = try #require(NativeDumpRegistry.descriptor(for: .mariadb)?.commandLineTool)
+        #expect(postgres.selectTool != nil)
+        #expect(redshift.selectTool != nil)
+        #expect(mysql.selectTool == nil)
+        #expect(postgres.toolFamily == .postgres)
+        #expect(redshift.toolFamily == .postgres)
+        #expect(mysql.toolFamily == .mySQL)
+        #expect(mariadb.toolFamily == .mySQL)
+    }
+
+    @Test("Each engine's tools are looked up with the install layouts of their family")
+    func toolFamilies() throws {
+        let expected: [(DatabaseType, ToolFamily)] = [(.mongodb, .mongo), (.sqlite, .sqlite), (.libsql, .sqlite), (.mssql, .dotnet)]
+        for (type, family) in expected {
+            let tool = try #require(NativeDumpRegistry.descriptor(for: type)?.commandLineTool)
+            #expect(tool.toolFamily == family, "\(type.rawValue)")
+        }
     }
 
     @Test("One selector covers both directions, so a restore is matched to the server too")
@@ -117,7 +133,7 @@ struct NativeDumpRegistryTests {
         let postgres = try #require(NativeDumpRegistry.descriptor(for: .postgresql)?.commandLineTool)
         #expect(postgres.binaries(for: .backup) == ["pg_dump"])
         #expect(postgres.binaries(for: .restore) == ["pg_restore"])
-        #expect(postgres.toolForServer != nil)
+        #expect(postgres.selectTool != nil)
     }
 
     @Test("Each engine offers its own archive extension")
@@ -474,6 +490,29 @@ struct NativeDumpRegistryTests {
         )
     }
 
+    @Test("Every tool gets the resolved PATH, and only sqlpackage gets the shell's DOTNET_ROOT")
+    func toolEnvironmentReachesTheTools() throws {
+        let resolved = ToolEnvironment(
+            path: "/Users/alice/.dotnet/tools:/opt/homebrew/bin:/usr/bin:/bin",
+            toolchain: ["DOTNET_ROOT": "/opt/homebrew/opt/dotnet/libexec"],
+            generation: 1,
+            isResolved: true
+        )
+        let sqlpackage = try command(
+            .mssql,
+            connection: connection(type: .mssql, port: 1_433),
+            toolEnvironment: resolved
+        )
+        #expect(sqlpackage.environment["PATH"] == resolved.path)
+        #expect(sqlpackage.environment["DOTNET_ROOT"] == "/opt/homebrew/opt/dotnet/libexec")
+
+        for type in [DatabaseType.postgresql, .mysql, .mongodb, .sqlite] {
+            let built = try command(type, toolEnvironment: resolved)
+            #expect(built.environment["PATH"] == resolved.path, "\(type.rawValue)")
+            #expect(built.environment["DOTNET_ROOT"] == nil, "\(type.rawValue)")
+        }
+    }
+
     @Test("A NUL in a SQL Server or PostgreSQL value is refused before anything runs")
     func nulInAConnectionValueIsRefused() {
         #expect(throws: NativeDumpError.nulInArgument) {
@@ -524,6 +563,29 @@ struct NativeDumpRegistryTests {
         let quoted = try command(.postgresql, kind: kind, database: "a'b\\c'\u{301}")
         let escaped = try #require(quoted.arguments.firstIndex(of: "-d").map { quoted.arguments[$0 + 1] })
         #expect(escaped == "dbname='a\\'b\\\\c\\'\u{301}'")
+    }
+
+    @Test("A PostgreSQL restore leaves out tablespaces, and publications and subscriptions unless pg_restore predates them", arguments: [
+        ("pg_restore (PostgreSQL) 18.6", true),
+        ("pg_restore (PostgreSQL) 10.23", true),
+        ("pg_restore (PostgreSQL) 9.6.24", false),
+        ("pg_restore wrapper", true),
+        (nil, true),
+    ] as [(String?, Bool)])
+    func postgresRestoreLeavesOutReplication(versionText: String?, leavesOut: Bool) throws {
+        let restore = try command(.postgresql, kind: .restore, toolVersionText: versionText)
+        let database = try #require(restore.arguments.firstIndex(of: "-d"))
+        let options = restore.arguments[..<database]
+        #expect(options.contains("--no-publications") == leavesOut)
+        #expect(options.contains("--no-subscriptions") == leavesOut)
+        #expect(options.contains("--no-owner"))
+        #expect(options.contains("--no-acl"))
+        #expect(options.contains("--no-tablespaces"))
+
+        let backup = try command(.postgresql, kind: .backup, toolVersionText: versionText)
+        #expect(!backup.arguments.contains("--no-publications"))
+        #expect(!backup.arguments.contains("--no-subscriptions"))
+        #expect(!backup.arguments.contains("--no-tablespaces"))
     }
 
     // `\!` and `system` in piped input run a shell command, with MYSQL_PWD in its environment.

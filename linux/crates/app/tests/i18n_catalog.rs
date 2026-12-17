@@ -1,3 +1,7 @@
+#![allow(
+    clippy::disallowed_methods,
+    reason = "a test reruns its own binary and checks the catalog with msgfmt"
+)]
 #![expect(
     clippy::print_stderr,
     reason = "a harness-free test binary reports its own failures on stderr"

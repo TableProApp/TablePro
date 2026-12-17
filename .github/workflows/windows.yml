@@ -65,6 +65,10 @@ jobs:
       # rust-cache restores DuckDB's unpacked sources as empty folders, which its build script cannot unpack over.
       - name: Drop the emptied DuckDB sources
         run: rm -rf "target/${{ matrix.target }}/duckdb-sources" target/duckdb-sources
+      # Before the interop build, whose core links the terminal (windows/docs/decisions/0048-terminal-tabs.md).
+      - uses: ./.github/actions/setup-ghostty-vt
+        with:
+          target: ${{ matrix.target }}
       # windows/global.json takes the newest 10.0 SDK.
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
@@ -131,6 +135,13 @@ jobs:
             echo "::error::the publish holds TablePro.dll: the app was not compiled ahead of time"
             exit 1
           fi
+          arch="$([ "${{ matrix.rid }}" = win-arm64 ] && echo arm64 || echo x64)"
+          for file in conpty.dll "$arch/OpenConsole.exe"; do
+            if [ ! -f "$RUNNER_TEMP/app/$file" ]; then
+              echo "::error::the publish lacks $file, the terminal's pseudo console host"
+              exit 1
+            fi
+          done
           while IFS= read -r -d '' asset; do
             relative="${asset#src/TablePro.App/}"
             if ! cmp -s "$asset" "$RUNNER_TEMP/app/$relative"; then
@@ -234,6 +245,9 @@ jobs:
       - name: Drop the emptied DuckDB sources
         shell: bash
         run: rm -rf target/x86_64-pc-windows-msvc/duckdb-sources target/duckdb-sources
+      - uses: ./.github/actions/setup-ghostty-vt
+        with:
+          target: x86_64-pc-windows-msvc
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: 10.0.x

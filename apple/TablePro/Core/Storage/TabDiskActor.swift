@@ -34,7 +34,10 @@ internal struct TabDiskState: Codable {
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        tabs = try container.decode([LossyTab].self, forKey: .tabs).compactMap(\.value)
+        // A transient tab is never written, so one on disk is a leftover of an older build and has nothing to restore.
+        tabs = try container.decode([LossyTab].self, forKey: .tabs)
+            .compactMap(\.value)
+            .filter { !$0.tabType.isTransient }
         selectedTabId = try container.decodeIfPresent(UUID.self, forKey: .selectedTabId)
         lastActiveDatabase = try container.decodeIfPresent(String.self, forKey: .lastActiveDatabase)
         lastActiveSchema = try container.decodeIfPresent(String.self, forKey: .lastActiveSchema)

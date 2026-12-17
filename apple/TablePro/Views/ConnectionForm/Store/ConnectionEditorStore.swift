@@ -50,6 +50,7 @@ final class ConnectionEditorStore: ObservableObject {
     let recentConnections: RecentConnectionsStore
     let listPreferences: ConnectionListPreferences
     let cloudSQLProxyDownload: CloudSQLProxyDownload
+    let tools: any ToolEnvironmentProviding
     let managedPolicy: any ManagedPolicyReading
     let scope: ConnectionScope
     let approvalStores: [ConnectionApprovalStore]
@@ -149,6 +150,7 @@ final class ConnectionEditorStore: ObservableObject {
         recentConnections: RecentConnectionsStore = .shared,
         listPreferences: ConnectionListPreferences = .shared,
         cloudSQLProxyDownload: CloudSQLProxyDownload = .shared,
+        tools: any ToolEnvironmentProviding = ShellEnvironmentService.shared,
         managedPolicy: any ManagedPolicyReading = ManagedPolicyReader.shared,
         approvalStores: [ConnectionApprovalStore] = ConnectionApprovalStore.all,
         scope: ConnectionScope = .shared,
@@ -160,6 +162,7 @@ final class ConnectionEditorStore: ObservableObject {
         self.recentConnections = recentConnections
         self.listPreferences = listPreferences
         self.cloudSQLProxyDownload = cloudSQLProxyDownload
+        self.tools = tools
         self.managedPolicy = managedPolicy
         self.approvalStores = approvalStores
 

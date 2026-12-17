@@ -8,6 +8,7 @@
 //! connection whose response may be half read is discarded rather than
 //! reused.
 
+mod activity;
 mod cancel;
 mod capabilities;
 mod catalog;
@@ -32,6 +33,7 @@ mod physical;
 mod probe;
 mod read_only_guard;
 mod result_origin;
+mod settings;
 mod showplan;
 mod standalone;
 mod stream_read;

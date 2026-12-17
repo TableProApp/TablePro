@@ -94,7 +94,7 @@ impl Writer {
             Tag::Strong => self.push_open("<b>".to_owned(), "</b>"),
             Tag::Strikethrough => self.push_open("<s>".to_owned(), "</s>"),
             Tag::Link { dest_url, .. } => {
-                let web = dest_url.starts_with("https://") || dest_url.starts_with("http://");
+                let web = crate::ui::web_link::openable(&dest_url);
                 if web {
                     self.push_open(format!("<a href=\"{}\">", glib::markup_escape_text(&dest_url)), "</a>");
                 }

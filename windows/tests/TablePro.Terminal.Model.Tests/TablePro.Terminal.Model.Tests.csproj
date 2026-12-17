@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <RootNamespace>TablePro.Terminal.Model.Tests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+    <!-- The core's key list, which GhosttyKey must match. -->
+    <AssemblyMetadata Include="Sources" Value="$(MSBuildThisFileDirectory)../../src" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/TablePro.Terminal.Model/TablePro.Terminal.Model.csproj" />
+  </ItemGroup>
+
+</Project>

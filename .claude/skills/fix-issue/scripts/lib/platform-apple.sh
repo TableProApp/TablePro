@@ -380,7 +380,7 @@ ensure_core() {
     slices="$(core_slices "$built")"
     if [ -d "$built" ]; then
         changed="$(cd "$REPO_ROOT" && find core Cargo.toml Cargo.lock rust-toolchain.toml apple/scripts/build-core.sh \
-            apple/scripts/lib/deployment-target.sh apple/scripts/lib/system-sqlite.sh \
+            apple/scripts/lib/deployment-target.sh apple/scripts/lib/system-sqlite.sh scripts/ghostty-vt \
             -type f ! -name '*.md' -newer "$built" -print -quit 2> /dev/null)"
         if [ -n "$changed" ]; then
             note "core: $changed changed after the last core build, so it is rebuilt first"

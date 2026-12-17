@@ -14,6 +14,7 @@ public sealed class ExportPlanTests
             [
                 ExportFormat.Csv,
                 ExportFormat.Json,
+                ExportFormat.JsonLines,
                 ExportFormat.Excel,
                 ExportFormat.Markdown,
                 ExportFormat.Html,
@@ -34,6 +35,7 @@ public sealed class ExportPlanTests
             [
                 ExportFormat.Csv,
                 ExportFormat.Json,
+                ExportFormat.JsonLines,
                 ExportFormat.Excel,
                 ExportFormat.Markdown,
                 ExportFormat.Html,
@@ -47,6 +49,7 @@ public sealed class ExportPlanTests
     [Theory]
     [InlineData(ExportFormat.Csv, ".csv")]
     [InlineData(ExportFormat.Json, ".json")]
+    [InlineData(ExportFormat.JsonLines, ".jsonl")]
     [InlineData(ExportFormat.Excel, ".xlsx")]
     [InlineData(ExportFormat.Markdown, ".md")]
     [InlineData(ExportFormat.Html, ".html")]

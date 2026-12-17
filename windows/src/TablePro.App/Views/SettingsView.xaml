@@ -191,6 +191,12 @@
                 <ComboBox x:Name="DarkSchemeBox" x:Uid="DarkSchemeBox" AutomationProperties.AutomationId="DarkSchemeBox" MinWidth="200" SelectionChanged="OnDarkSchemeChanged" />
             </toolkit:SettingsCard>
 
+            <TextBlock x:Uid="TerminalHeader" AutomationProperties.HeadingLevel="Level2" Style="{StaticResource SettingsSectionHeaderStyle}" />
+            <toolkit:SettingsCard x:Uid="TerminalCard" x:Name="TerminalCard" AutomationProperties.AutomationId="TerminalCard">
+                <toolkit:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE756;" /></toolkit:SettingsCard.HeaderIcon>
+                <ToggleSwitch x:Name="TerminalSwitch" x:Uid="TerminalSwitch" AutomationProperties.AutomationId="TerminalSwitch" Toggled="OnTerminalToggled" />
+            </toolkit:SettingsCard>
+
             <TextBlock x:Uid="GridHeader" AutomationProperties.HeadingLevel="Level2" Style="{StaticResource SettingsSectionHeaderStyle}" />
             <toolkit:SettingsCard x:Uid="GridFontCard" x:Name="GridFontCard">
                 <toolkit:SettingsCard.HeaderIcon><SymbolIcon Symbol="Font" /></toolkit:SettingsCard.HeaderIcon>

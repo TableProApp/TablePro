@@ -14,6 +14,7 @@ struct AIChatWalkthroughBlockView: View {
 
     @EnvironmentObject private var viewModel: AIChatViewModel
     @Environment(\.commandActions) private var actions
+    @ObservedObject private var themeEngine = ThemeEngine.shared
 
     @State private var expandedStepIDs: Set<UUID> = []
     @State private var presentation: SqlWalkthroughPresentation?
@@ -111,7 +112,7 @@ struct AIChatWalkthroughBlockView: View {
                 if let anchor = presentation.resolvedAnchor(step.anchor),
                    let snippet = presentation.anchoredSnippet(for: anchor) {
                     Text(snippet)
-                        .font(.system(.caption, design: .monospaced))
+                        .font(Font(themeEngine.editorFonts.font(for: .caption1)))
                         .themeForeground(.editorText, native: .primary)
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)

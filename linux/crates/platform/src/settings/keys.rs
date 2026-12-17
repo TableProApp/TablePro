@@ -35,6 +35,7 @@ pub const LICENSE_ASK_DAY: &str = "license-ask-day";
 pub const COMPLETED_QUERIES: &str = "completed-queries";
 pub const LICENSE_ASK_DAYS: &str = "license-ask-days";
 pub const LICENSE_ASK_USAGE_DAYS: &str = "license-ask-usage-days";
+pub const TERMINAL_ENABLED: &str = "terminal-enabled";
 pub const MCP_SERVER_ENABLED: &str = "mcp-server-enabled";
 pub const MCP_SERVER_PORT: &str = "mcp-server-port";
 pub const AI_PROVIDER: &str = "ai-provider";

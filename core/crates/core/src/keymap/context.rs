@@ -39,7 +39,10 @@ impl KeymapAction {
             | Self::ToggleHistory
             | Self::CommitTransaction
             | Self::DiscardChanges
-            | Self::ShowSettings => CommandContext::Global,
+            | Self::ShowSettings
+            | Self::NewTerminalTab
+            | Self::PreviousTerminalPrompt
+            | Self::NextTerminalPrompt => CommandContext::Global,
         }
     }
 }

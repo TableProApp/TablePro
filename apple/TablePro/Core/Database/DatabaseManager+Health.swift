@@ -747,6 +747,7 @@ extension DatabaseManager {
     // A superseded attempt leaves the slot alone: the tunnel under this connection's id is the newer attempt's.
     private func closeReconnectTunnels(for connection: DatabaseConnection, ownsAttempt: () -> Bool) async {
         guard ownsAttempt(), let tunnelManager = activeTunnelManager(for: connection) else { return }
+        TerminalSessions.shared.endRelayed(connectionId: connection.id)
         do {
             try await tunnelManager.closeTunnel(connectionId: connection.id)
         } catch {

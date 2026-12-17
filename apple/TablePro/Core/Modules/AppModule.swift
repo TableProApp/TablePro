@@ -4,12 +4,14 @@ enum AppModule: String, CaseIterable, Sendable {
     case routineDebugger
     case liveMessages
     case compareSync
+    case terminal
 
     var title: String {
         switch self {
         case .routineDebugger: String(localized: "Routine Debugger")
         case .liveMessages: String(localized: "Live Messages")
         case .compareSync: String(localized: "Compare & Sync")
+        case .terminal: String(localized: "Terminal")
         }
     }
 
@@ -18,6 +20,7 @@ enum AppModule: String, CaseIterable, Sendable {
         case .routineDebugger: String(localized: "Step through PL/pgSQL and PL/SQL routines with breakpoints.")
         case .liveMessages: String(localized: "Watch PostgreSQL notifications, Redis channels and Kafka topics as messages arrive.")
         case .compareSync: String(localized: "Compare structure or data between two connections and generate the sync script.")
+        case .terminal: String(localized: "Open a shell, or a connection in its own command-line client, in a tab.")
         }
     }
 
@@ -25,7 +28,7 @@ enum AppModule: String, CaseIterable, Sendable {
     var wasCore: Bool {
         switch self {
         case .compareSync: true
-        case .routineDebugger, .liveMessages: false
+        case .routineDebugger, .liveMessages, .terminal: false
         }
     }
 

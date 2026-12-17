@@ -8,6 +8,7 @@ publish.workspace = true
 [dependencies]
 tablepro-core.workspace = true
 tablepro-net.workspace = true
+tablepro-process.workspace = true
 async-trait.workspace = true
 secrecy.workspace = true
 serde.workspace = true

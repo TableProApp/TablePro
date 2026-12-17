@@ -3,12 +3,18 @@
 # with only the dependencies it declares, and checks that it starts, that
 # the files it installed validate, and that it reads each catalogue: those
 # the LINGUAS file of the package's source names, or without one, those the
-# package installed.
-# Usage: smoke-test.sh <tablepro .deb or .rpm> [<po/LINGUAS>]
+# package installed. With --terminal the package must have the terminal, and
+# without it, it must have none.
+# Usage: smoke-test.sh [--terminal] <tablepro .deb or .rpm> [<po/LINGUAS>]
 set -eu
 
+terminal=false
+if [ "${1:-}" = --terminal ]; then
+    terminal=true
+    shift
+fi
 if [ $# -lt 1 ] || [ $# -gt 2 ]; then
-    echo "usage: smoke-test.sh <package> [<po/LINGUAS>]" >&2
+    echo "usage: smoke-test.sh [--terminal] <package> [<po/LINGUAS>]" >&2
     exit 2
 fi
 package="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
@@ -65,6 +71,16 @@ case "$help" in
     ;;
 esac
 test -x /usr/libexec/tablepro-askpass
+# The terminal's paste warning, a string only a binary with the terminal holds.
+if LC_ALL=C grep -qF 'Paste Text That Runs Commands?' /usr/bin/tablepro; then
+    built=true
+else
+    built=false
+fi
+if [ "$built" != "$terminal" ]; then
+    echo "smoke-test.sh: the terminal is in the package: $built, expected: $terminal" >&2
+    exit 1
+fi
 # The command line's help and version, with no display.
 tablepro --help >/dev/null
 tablepro --version

@@ -17,7 +17,7 @@ This is the guide for work under `linux/`. The root `AGENTS.md` holds the rules 
 - `crates/app`: the binary, the GTK application, its windows and views. `crates/platform`: GSettings, the Secret Service through oo7 and GLib's XDG directories, which the core leaves to each platform.
 - The crates the app builds on are the shared core's, under `core/crates` at the top of the repository (`core/AGENTS.md`). The Cargo workspace is the top of the repository.
 - `data/`: desktop entry, D-Bus service, metainfo and screenshots, GSettings schema, man page, icons, GResource and license notices. `po/`: translations.
-- `build-aux/flatpak/`: the Flatpak manifest. `build-aux/debian/`, `build-aux/rpm/` and `build-aux/packaging/`: the .deb and .rpm and the scripts that build them. `build-aux/about/`: the license templates. `build-aux/tests/`: the packaging tests.
+- `build-aux/flatpak/`: the Flatpak manifest. `build-aux/debian/`, `build-aux/rpm/` and `build-aux/packaging/`: the .deb and .rpm and the scripts that build them. `build-aux/zig/`: the `zig0.17` package the .deb and .rpm build the terminal with. `build-aux/about/`: the license templates. `build-aux/tests/`: the packaging tests.
 - `ARCHITECTURE.md`, `CONTRIBUTING.md` and `docs/` (testing, storage, error handling, state management, adding a driver, decisions) are the reference. Read the one for the area you touch.
 
 ## Commands
@@ -52,4 +52,4 @@ From the repository root, through the verification wrapper, which keeps the full
 
 ## CI
 
-The Linux workflows are `.github/workflows/build-linux.yml`, `.github/workflows/linux-packages.yml` and `.github/workflows/release-linux.yml`; `ci.yml` and `nightly.yml` call the first two (`docs/testing.md`, CI). Each one's `on:`, job `if:` and steps are the record of what runs and when; read the workflow before changing it or reading a red check. Every action is pinned by commit SHA; a new one is too.
+The Linux workflows are `.github/workflows/build-linux.yml`, `.github/workflows/linux-packages.yml`, `.github/workflows/linux-zig-packages.yml` and `.github/workflows/release-linux.yml`; `ci.yml` calls the first three and `nightly.yml` the first two (`docs/testing.md`, CI). Each one's `on:`, job `if:` and steps are the record of what runs and when; read the workflow before changing it or reading a red check. Every action is pinned by commit SHA; a new one is too.

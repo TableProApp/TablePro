@@ -8,6 +8,7 @@ mod forget_error;
 #[cfg(feature = "in-process")]
 mod in_process;
 mod prompt;
+mod shell;
 
 #[cfg(unix)]
 mod argv;
@@ -23,6 +24,8 @@ mod host_key_checking;
 mod identity_pin;
 #[cfg(unix)]
 mod known_hosts;
+#[cfg(all(unix, not(target_os = "ios")))]
+mod mux_shell;
 #[cfg(unix)]
 mod password_owner;
 #[cfg(unix)]
@@ -48,6 +51,7 @@ pub use forget_error::ForgetHostKeyError;
 #[cfg(feature = "in-process")]
 pub use in_process::{InProcessForward, InProcessSession, InProcessSsh};
 pub use prompt::AskpassPrompt;
+pub use shell::{ShellPermit, SshShellError};
 
 #[cfg(unix)]
 pub use forward::SshForwardTransport;

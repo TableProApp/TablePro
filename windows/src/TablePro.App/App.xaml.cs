@@ -57,6 +57,8 @@ public partial class App : Application
         workbench.StartMcp(new McpBridge(DispatcherQueue.GetForCurrentThread(), () => _closed ? null : _window));
         // Off the first grid's path: the fallback fonts for non-Latin cells load in the background.
         DataGridView.WarmUpFonts();
+        // The login files of the clients a run that crashed left behind.
+        _ = TerminalLaunch.SweepAtLaunchAsync();
         if (LaunchRequest() is { IsEmpty: false } request)
         {
             _window.OpenActivation(request);

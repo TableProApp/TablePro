@@ -274,7 +274,7 @@ struct GitCommandHardeningTests {
         let plain = GitCommand.status(in: directory)
         #expect(plain.arguments.contains("--ignore-submodules=dirty"))
         #expect(!plain.processArguments.contains { $0.hasPrefix("--config-env") })
-        #expect(plain.environment(base: [:])[GitCommand.emptyValueVariable] == nil)
+        #expect(plain.environment(base: [:], toolEnvironment: nil)[GitCommand.emptyValueVariable] == nil)
 
         let command = GitCommand.status(in: directory, disablingFilters: ["a=b", ""])
         let overrides = command.processArguments.filter { $0.hasPrefix("--config-env") }
@@ -289,7 +289,7 @@ struct GitCommandHardeningTests {
         let lastOverride = try #require(command.processArguments.lastIndex { $0.hasPrefix("--config-env") })
         let subcommand = try #require(command.processArguments.firstIndex(of: "status"))
         #expect(subcommand > lastOverride)
-        #expect(command.environment(base: [GitCommand.emptyValueVariable: "x"])[GitCommand.emptyValueVariable] == "")
+        #expect(command.environment(base: [GitCommand.emptyValueVariable: "x"], toolEnvironment: nil)[GitCommand.emptyValueVariable] == "")
     }
 
     @Test("A read reaches no remote, and a write fetches what it needs as Terminal git does")
@@ -304,12 +304,12 @@ struct GitCommandHardeningTests {
             .changedPaths(from: "a", to: "b", in: directory),
         ]
         for command in reads {
-            let environment = command.environment(base: base)
+            let environment = command.environment(base: base, toolEnvironment: nil)
             #expect(environment["GIT_ALLOW_PROTOCOL"] == "")
             #expect(environment["GIT_NO_LAZY_FETCH"] == "1")
         }
         for command in [GitCommand.pull(in: directory), .push(in: directory), .commit(["a.sql"], message: "Fix", in: directory)] {
-            let environment = command.environment(base: ["PATH": "/usr/bin"])
+            let environment = command.environment(base: ["PATH": "/usr/bin"], toolEnvironment: nil)
             #expect(environment["GIT_ALLOW_PROTOCOL"] == nil)
             #expect(environment["GIT_NO_LAZY_FETCH"] == nil)
         }
@@ -345,15 +345,16 @@ struct GitCommandHardeningTests {
         ])
     }
 
-    @Test("A write command finds tools installed with Homebrew, and a read keeps the inherited PATH")
+    @Test("A write command runs its hooks on the login shell's PATH, and a read keeps the inherited PATH")
     func writeEnvironment() {
         let directory = URL(fileURLWithPath: "/tmp/repo")
         let base = ["PATH": "/usr/bin:/bin", "GIT_DIR": "/elsewhere/.git"]
-        let write = GitCommand.push(in: directory).environment(base: base)
-        #expect(write["PATH"]?.split(separator: ":").contains("/opt/homebrew/bin") == true)
+        let shell = ToolEnvironmentStub(path: "/opt/shell/bin:/usr/bin:/bin").toolEnvironment
+        let write = GitCommand.push(in: directory).environment(base: base, toolEnvironment: shell)
+        #expect(write["PATH"] == "/opt/shell/bin:/usr/bin:/bin")
         #expect(write["GIT_DIR"] == nil)
         #expect(write["GIT_TERMINAL_PROMPT"] == "0")
-        #expect(GitCommand.status(in: directory).environment(base: base)["PATH"] == "/usr/bin:/bin")
+        #expect(GitCommand.status(in: directory).environment(base: base, toolEnvironment: shell)["PATH"] == "/usr/bin:/bin")
     }
 
     @Test("A failed write reports what git printed on either stream")
@@ -391,7 +392,7 @@ struct GitCommandHardeningTests {
             "SSH_AUTH_SOCK": "/private/tmp/com.apple.launchd.x/Listeners",
         ]
         for command in [GitCommand.push(in: directory), .pull(in: directory), .commit(["a.sql"], message: "Fix", in: directory)] {
-            let environment = command.environment(base: base)
+            let environment = command.environment(base: base, toolEnvironment: nil)
             #expect(environment["GIT_DIR"] == nil)
             #expect(environment["GIT_WORK_TREE"] == nil)
             #expect(environment["GIT_CONFIG"] == nil)
@@ -436,7 +437,7 @@ struct GitCommandHardeningTests {
             .changedPaths(from: "a", to: "b", in: directory),
         ]
         for command in reads {
-            let environment = command.environment(base: parent)
+            let environment = command.environment(base: parent, toolEnvironment: nil)
             #expect(Set(environment.keys.filter { $0.hasPrefix("GIT_") }) == allowed)
             #expect(environment["XDG_CONFIG_HOME"] == nil)
             #expect(environment["SSH_AUTH_SOCK"] == nil)
@@ -446,8 +447,8 @@ struct GitCommandHardeningTests {
             #expect(environment["LANG"] == "en_US.UTF-8")
         }
 
-        let status = GitCommand.status(in: directory, disablingFilters: ["lfs"]).environment(base: parent)
-        let listing = GitCommand.configuration(in: directory).environment(base: parent)
+        let status = GitCommand.status(in: directory, disablingFilters: ["lfs"]).environment(base: parent, toolEnvironment: nil)
+        let listing = GitCommand.configuration(in: directory).environment(base: parent, toolEnvironment: nil)
         #expect(status[GitCommand.emptyValueVariable] == "")
         #expect(status.filter { $0.key != GitCommand.emptyValueVariable } == listing)
     }

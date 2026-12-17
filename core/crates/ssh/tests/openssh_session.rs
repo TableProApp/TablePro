@@ -1,5 +1,11 @@
+#![allow(
+    clippy::disallowed_methods,
+    reason = "a test drives the system OpenSSH tools against its fixtures"
+)]
+
 use std::collections::HashSet;
 use std::error::Error;
+use std::io::{Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -8,7 +14,10 @@ use std::time::Duration;
 use secrecy::SecretString;
 use tablepro_core::credentials::{CredentialInteraction, PromptPurpose, PromptReply};
 use tablepro_core::{LivenessPolicy, NetworkEndpoint, SshFailure, TransportError, TransportRoute};
-use tablepro_ssh::{SshAuth, SshConfig, SshDestination, SshRuntimeCell, SshServices, SshSession, forget_host_key};
+use tablepro_process::{PtyChannel, PtySize};
+use tablepro_ssh::{
+    SshAuth, SshConfig, SshDestination, SshRuntimeCell, SshServices, SshSession, SshShellError, forget_host_key,
+};
 use tablepro_test_fixtures::start_container;
 use tablepro_test_support::FakePrompter;
 use testcontainers::core::{IntoContainerPort, WaitFor};
@@ -311,6 +320,85 @@ async fn forward_reaches_sshd_and_socket_is_0600() {
     drop(stream);
     drop(transport);
     session.shutdown(Duration::from_secs(5)).await;
+}
+
+fn read_until(reader: &mut dyn Read, wanted: &str) -> std::io::Result<String> {
+    let mut seen = Vec::new();
+    let mut chunk = [0; 4096];
+    while !String::from_utf8_lossy(&seen).contains(wanted) {
+        match reader.read(&mut chunk)? {
+            0 => break,
+            read => seen.extend_from_slice(&chunk[..read]),
+        }
+    }
+    Ok(String::from_utf8_lossy(&seen).into_owned())
+}
+
+const SHELL_SIZE: PtySize = PtySize {
+    cols: 100,
+    rows: 30,
+    pixel_width: 800,
+    pixel_height: 480,
+};
+
+// The prompter has no answer left, so a shell that logged in again or checked a host key would fail.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires docker"]
+async fn a_shell_opens_on_the_master_s_login_follows_the_size_and_passes_its_exit_code() {
+    let fixture = start().await.unwrap();
+    let (session, prompter) = connect(&fixture, password_auth(), vec![accept()]).await;
+    let session = session.unwrap();
+
+    let PtyChannel {
+        mut reader,
+        mut writer,
+        device,
+    } = session.open_shell(SHELL_SIZE, Box::new(|| true)).await.unwrap();
+    let device = tokio::task::spawn_blocking(move || {
+        writer.write_all(b"echo size $(stty size) $TERM\n").unwrap();
+        let first = read_until(&mut *reader, "size 30 100 xterm-256color\r\n").unwrap();
+        assert!(first.contains("size 30 100 xterm-256color"), "{first:?}");
+        device
+            .resize(PtySize {
+                cols: 132,
+                rows: 43,
+                ..SHELL_SIZE
+            })
+            .unwrap();
+        // The window change and the command travel apart, so the shell is asked until it has the new size.
+        writer
+            .write_all(b"until [ \"$(stty size)\" = '43 132' ]; do sleep 0.1; done; echo re''sized; exit 7\n")
+            .unwrap();
+        let second = read_until(&mut *reader, "resized").unwrap();
+        assert!(second.contains("resized"), "{second:?}");
+        let exit = device.wait_exit(Duration::from_secs(10)).expect("the shell's exit");
+        assert_eq!((exit.code, exit.signal), (Some(7), None));
+        device
+    })
+    .await
+    .unwrap();
+
+    drop(device);
+    assert!(!session.is_closed(), "the shell's exit ended the tunnel's session");
+    assert_eq!(prompter.requests().len(), 1, "the shell asked again");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires docker"]
+async fn a_shell_ends_with_its_master_and_none_opens_after() {
+    let fixture = start().await.unwrap();
+    let (session, _) = connect(&fixture, password_auth(), vec![accept()]).await;
+    let session = session.unwrap();
+    let shell = session.open_shell(SHELL_SIZE, Box::new(|| true)).await.unwrap();
+
+    session.shutdown(Duration::from_secs(5)).await;
+
+    let exit = tokio::task::spawn_blocking(move || shell.device.wait_exit(Duration::from_secs(10)))
+        .await
+        .unwrap();
+    assert_eq!(exit.and_then(|exit| exit.code), Some(255));
+    let after = session.open_shell(SHELL_SIZE, Box::new(|| true)).await;
+    assert!(matches!(after, Err(SshShellError::Transport(_))), "{after:?}");
 }
 
 #[tokio::test]

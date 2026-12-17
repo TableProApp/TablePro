@@ -23,6 +23,7 @@ mod diagram;
 mod drivers;
 mod dump;
 mod editor;
+mod editor_read;
 mod error;
 mod export;
 mod favourites;
@@ -33,6 +34,7 @@ mod highlight;
 mod history;
 mod history_filter;
 mod host;
+mod host_env;
 mod host_key;
 mod host_result;
 mod host_stores;
@@ -43,9 +45,11 @@ mod library;
 mod library_contents;
 mod library_details;
 mod library_writes;
+mod maintenance;
 mod masking;
 mod mcp;
 mod plan;
+mod processes;
 #[cfg(any(windows, test))]
 mod profile_secrets;
 mod prompter;
@@ -59,6 +63,7 @@ mod safe_mode_gate;
 mod saved_queries;
 mod saved_query_database;
 mod script;
+mod server_settings;
 mod session;
 mod sql_import;
 mod statement_at;
@@ -66,6 +71,8 @@ mod structure;
 mod sync;
 mod syntax;
 mod table_folders;
+mod terminal;
+pub mod terminal_abi;
 #[cfg(test)]
 mod test_session;
 mod ui_model;
@@ -125,7 +132,8 @@ pub use dump::{
 };
 pub use editor::{QueryEditor, RunSettings};
 pub use error::{
-    BoxedErrorInfo, CoreError, ErrorCategoryTag, ErrorInfo, HostKeyFailure, RecoveryTag, ServerMessage, TlsFailureTag,
+    BoxedErrorInfo, CertificateFileInfo, CoreError, ErrorCategoryTag, ErrorInfo, FileIoErrorTag, HostKeyFailure,
+    RecoveryTag, ServerMessage, TlsFailureTag,
 };
 pub use export::{ExportFormatTag, ExportProgress};
 pub use favourites::{DatabaseEnvironmentTag, FavouriteDatabaseInfo, FavouriteStore, FavouriteTableInfo};
@@ -155,6 +163,10 @@ pub use history_filter::{
 pub use host::{
     HostConfig, HostSecretError, HostSecretStore, HostSecrets, ProfileKindTag, SecretDeletionTag, SecretItemTag,
     SecretKindTag,
+};
+pub use host_env::{
+    LocatedTool, ShellEnvironmentState, ToolEnvironmentInfo, ToolFamilyKind, ToolLookup, ToolSource, ToolchainVariable,
+    locate_tool, locate_tools, refresh_tool_environment, tool_environment,
 };
 pub use host_stores::{
     FavouriteDatabaseKey, FavouriteDatabaseRecord, FavouriteDigestsRecord, FavouriteRecordWrite,
@@ -188,12 +200,20 @@ pub use library_details::{
     connection_details_with_connect_timeout,
 };
 pub use library_writes::LibraryWriteReport;
+pub use maintenance::{
+    MaintenanceOpInfo, MaintenanceOperationTag, MaintenanceOptionInfo, MaintenanceOutcome, MaintenancePlan,
+    MaintenanceScopeTag, MaintenanceTargetArg,
+};
 pub use masking::{
     MaskReason, MaskStyleTag, MaskSuggestionInfo, PersonalDataHitInfo, SensitiveKindTag, ShareColumnChoice,
     ShareColumnMasking, ShareRefusal, ShareSummary,
 };
 pub use mcp::{
     McpAppHost, McpListener, McpService, McpStatusTag, McpWriteRequest, SeenClientInfo, mcp_address, mcp_default_port,
+};
+pub use processes::{
+    ProcessActionPlan, ProcessActionTag, ProcessActivityTag, ProcessColumnTag, ProcessOutcome, ServerProcessInfo,
+    ServerProcessList,
 };
 pub use prompter::{HostPrompter, PromptAnswer, PromptFieldInfo, PromptPurposeTag, PromptReasonTag, PromptRequest};
 pub use references::{FollowedReference, ReferenceRefusal, RowReferenceChoice, RowReferences, TableKeys};
@@ -216,6 +236,7 @@ pub use script::{
     BatchErrorPolicyTag, OpenConstructTag, PlannedScriptBatch, ScriptBatch, ScriptEntryInfo, ScriptPlanInfo, ScriptRun,
     ScriptRunEvent, ScriptRunSummary, ScriptWarning, VerdictTag,
 };
+pub use server_settings::{ServerSettingInfo, ServerSettingMeasureTag, ServerSettingText, ServerSettingsSupport};
 pub use session::{
     ColumnSort, DatabaseLayoutTag, DatabaseSession, FailureCauseTag, PageResume, RowEstimate, ServerIdentity,
     ServerKind, SessionHealthTag, TableInfoRecord, TablePageRead,
@@ -249,6 +270,16 @@ pub use sync::{
 };
 pub use syntax::SqlGrammarTag;
 pub use table_folders::{TableFolderItemRecord, TableFolderRecord, TableFolderStore, TableRefRecord};
+pub use terminal::{
+    TerminalAppShell, TerminalAppShellDevice, TerminalAppShellOpen, TerminalCellPoint, TerminalCliClient,
+    TerminalCliEngine, TerminalCliField, TerminalCliFlavour, TerminalCliGate, TerminalCliOffer, TerminalCliOpen,
+    TerminalCliRoute, TerminalCliTarget, TerminalCliTls, TerminalColor, TerminalCommand, TerminalEnvVar, TerminalEvent,
+    TerminalFailureInfo, TerminalKeyAction, TerminalKeyEvent, TerminalListener, TerminalMouseAction,
+    TerminalMouseButton, TerminalMouseEvent, TerminalOptionAsAlt, TerminalRequest, TerminalScroll, TerminalSearchMatch,
+    TerminalSearchState, TerminalSession, TerminalSize, TerminalSshShellOffer, TerminalSshShellOpen, TerminalSurface,
+    TerminalTextRange, TerminalTheme, TerminalWin32Key, open_terminal, terminal_cli_flavour, terminal_cli_gate,
+    terminal_cli_route, terminal_sweep_credentials,
+};
 pub use ui_model::{
     ChangeSummaryInfo, DurationDisplayInfo, PaneReadArg, PaneStateInfo, PaneUnavailableTag, RunEndTag,
     RunOutcomeSummaryInfo, SafeModeAxes, SafeModeTileTag, TransferItemStateArg, TransferOutcomeInfo,

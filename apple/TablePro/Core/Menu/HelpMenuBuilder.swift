@@ -40,19 +40,7 @@ enum HelpMenuBuilder {
             MenuItemFactory.item(
                 String(localized: "Report an Issue"),
                 action: #selector(AppDelegate.reportAnIssue(_:))
-            ),
-            // Validation retitles it for someone who has paid, whose window offers no license.
-            MenuItemFactory.item(
-                String(localized: "Buy a License…"),
-                action: #selector(AppDelegate.showSupport(_:))
             )
         ])
-    }
-
-    static func supportTitle(for audience: SupportAudience) -> String {
-        switch audience {
-        case .prospect: String(localized: "Buy a License…")
-        case .supporter: String(localized: "Support TablePro")
-        }
     }
 }

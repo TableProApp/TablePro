@@ -14,6 +14,13 @@ option(
 )
 
 option(
+  'terminal',
+  type: 'boolean',
+  value: true,
+  description: 'Build the terminal tab, which links libghostty-vt and needs Zig 0.17 (scripts/ghostty-vt/fetch.sh).',
+)
+
+option(
   'flatpak',
   type: 'boolean',
   value: false,

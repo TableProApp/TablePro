@@ -42,6 +42,7 @@ extension DatabaseManager {
         await ensureConnectedDedup.cancel(key: connectionId)
         if let session = activeSessions[connectionId], session.driver == nil {
             if let tunnelManager = activeTunnelManager(for: session.connection) {
+                TerminalSessions.shared.endRelayed(connectionId: connectionId)
                 do {
                     try await tunnelManager.closeTunnel(connectionId: connectionId)
                 } catch {

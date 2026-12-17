@@ -59,6 +59,9 @@ internal final class MainWindowToolbar: NSObject, NSToolbarDelegate {
 
     internal var debugItemsRecord = ToolbarDebugItemsRecord()
 
+    // Carried from the publisher, which fires before `FeatureAccess.state` holds the new value.
+    internal private(set) var showsSupportItem = FeatureAccess.shared.showsSupportPrompt
+
     // `NSMenu.delegate` is weak, so the toolbar keeps the delegates of the menus it builds.
     internal let safeModeMenuDelegate = SafeModeMenuDelegate()
     internal let importFormatMenuDelegate = ImportFormatMenuDelegate()
@@ -82,6 +85,16 @@ internal final class MainWindowToolbar: NSObject, NSToolbarDelegate {
         AppEvents.shared.keyboardSettingsChanged
             .receive(on: RunLoop.main)
             .sink { [weak self] in self?.refreshShortcutHints() }
+            .store(in: &cancellables)
+        FeatureAccess.shared.$state
+            .map(FeatureAccess.resolveShowsSupportPrompt(state:))
+            .removeDuplicates()
+            .dropFirst()
+            .sink { [weak self] shows in
+                guard let self else { return }
+                self.showsSupportItem = shows
+                self.apply(self.visibility)
+            }
             .store(in: &cancellables)
     }
 
@@ -289,7 +302,9 @@ internal final class MainWindowToolbar: NSObject, NSToolbarDelegate {
         self.visibility = visibility
         let hideable = ToolbarContextResolver.hideableItems(showsDebugItems: debugItemsEnabled())
         for item in managedToolbar.items where hideable.contains(item.itemIdentifier) {
-            item.isHidden = visibility.hides(item.itemIdentifier)
+            item.isHidden = item.itemIdentifier == Self.supportTablePro
+                ? !showsSupportItem
+                : visibility.hides(item.itemIdentifier)
         }
         revalidate()
     }
@@ -332,6 +347,7 @@ internal final class MainWindowToolbar: NSObject, NSToolbarDelegate {
     nonisolated static let restorePreviousValues = NSToolbarItem
         .Identifier("com.TablePro.toolbar.restorePreviousValues")
     nonisolated static let backForwardGroup = NSToolbarItem.Identifier("com.TablePro.toolbar.backForwardGroup")
+    nonisolated static let supportTablePro = NSToolbarItem.Identifier("com.TablePro.toolbar.supportTablePro")
     nonisolated static let navigateBack = NSToolbarItem.Identifier("com.TablePro.toolbar.navigateBack")
     nonisolated static let navigateForward = NSToolbarItem.Identifier("com.TablePro.toolbar.navigateForward")
     nonisolated static let debugContinue = NSToolbarItem.Identifier("com.TablePro.toolbar.debug.continue")
@@ -362,12 +378,20 @@ internal final class MainWindowToolbar: NSObject, NSToolbarDelegate {
             .flexibleSpace,
             activity,
             .flexibleSpace,
+        ]
+        // First of the trailing commands, in a glass circle of its own: the space keeps it out of New Tab's group.
+        // Shown only to someone who has not paid, through `isHidden`; older systems have no way to hide it from a
+        // supporter, so their prospects find it on the Welcome window and in the TablePro menu.
+        if #available(macOS 15.0, *) {
+            items.append(contentsOf: [supportTablePro, .space])
+        }
+        items.append(contentsOf: [
             // On screen at every tab count: the tab bar, and its +, shows only from the second tab.
             newTab,
             // On by default: filtering is how rows are narrowed, and the status bar no longer carries the toggle.
             filter,
             addRow,
-        ]
+        ])
         items.append(contentsOf: trailingCommandIdentifiers)
         if #available(macOS 14.0, *) {
             items.append(.inspectorTrackingSeparator)

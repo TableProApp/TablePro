@@ -9,6 +9,8 @@ mod references;
 mod sessions;
 mod shell;
 mod tab_title;
+#[cfg(feature = "terminal")]
+mod terminal;
 
 use gtk4::subclass::prelude::*;
 use libadwaita as adw;

@@ -98,8 +98,9 @@ jobs:
         # install, then the meson toolchain, the -dev packages the
         # workspace links, the runtime pieces the test suites need (xvfb,
         # dbus, gnome-keyring for the Secret Service step, openssh-client
-        # for the SSH transport, glycin-loaders for a value's picture),
-        # and xz for the source tarball.
+        # for the SSH transport, glycin-loaders for a value's picture,
+        # flatpak for the session helper the terminal's host spawn is
+        # tested against), and xz for the source tarball.
         run: |
           apt-get install -y --no-install-recommends \
             build-essential \
@@ -129,6 +130,7 @@ jobs:
             xvfb \
             xauth \
             dbus-daemon \
+            flatpak \
             xz-utils
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
@@ -146,6 +148,10 @@ jobs:
       # rust-cache restores DuckDB's unpacked sources as empty folders, which its build script cannot unpack over.
       - name: Drop the emptied DuckDB sources
         run: rm -rf _build/cargo-target/duckdb-sources
+      # The workspace's clippy runs build ghostty-vt-sys, and each links this one build of the library.
+      - uses: ./.github/actions/setup-ghostty-vt
+        with:
+          target: x86_64-unknown-linux-gnu
       - name: Generate the en_US.UTF-8 locale
         # glibc loads no catalogue under C or C.UTF-8, so the i18n
         # catalogue test needs a real locale on the machine.
@@ -279,6 +285,10 @@ jobs:
           apt-get install -y --no-install-recommends ca-certificates
           apt-get build-dep -y --no-install-recommends -P nocheck ./build-aux
           echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/setup-ghostty-vt
+        with:
+          target: x86_64-unknown-linux-gnu
+          cargo: cargo-${{ steps.toolchain.outputs.version }}
       - name: Check with and without default features
         env:
           RUST_VERSION: ${{ steps.toolchain.outputs.version }}
@@ -309,7 +319,7 @@ jobs:
             ca-certificates git curl build-essential pkgconf meson ninja-build gettext \
             desktop-file-utils appstream libglib2.0-bin libxml2-utils \
             libgtk-4-dev libadwaita-1-dev libgtksourceview-5-dev \
-            libsqlite3-dev libkrb5-dev liblcms2-dev libseccomp-dev clang libclang-dev
+            libsqlite3-dev libkrb5-dev liblcms2-dev libseccomp-dev clang libclang-dev xz-utils
           git config --global --add safe.directory "$GITHUB_WORKSPACE/source tree"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -318,6 +328,11 @@ jobs:
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: "1.98"
+      # build.rs builds libghostty-vt from the spaced checkout too, with the Zig fetch.sh unpacks there.
+      - name: Fetch the terminal's sources and Zig
+        run: |
+          cd "source tree"
+          scripts/ghostty-vt/fetch.sh > /dev/null
       - name: Build and install both executables and the completions
         run: |
           cd "source tree/linux"
@@ -780,6 +795,10 @@ jobs:
       # As in the fast job: the cache restores DuckDB's sources without files.
       - name: Drop the emptied DuckDB sources
         run: rm -rf ../target/duckdb-sources
+      # The app links libghostty-vt by default, through its terminal feature.
+      - uses: ./.github/actions/setup-ghostty-vt
+        with:
+          target: x86_64-unknown-linux-gnu
       - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
         with:
           tool: cargo-nextest@${{ env.CARGO_NEXTEST_VERSION }}

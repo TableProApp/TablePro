@@ -21,7 +21,7 @@ mod session_health;
 mod trusted_host_key;
 
 pub use failure_cause::FailureCause;
-pub(crate) use health_monitor::{MonitorContext, run_monitor};
+pub(crate) use health_monitor::{LatestRequest, MonitorContext, run_monitor};
 pub use health_policy::HealthPolicy;
 pub use link_generation::LinkGeneration;
 pub use monitor_action::MonitorAction;

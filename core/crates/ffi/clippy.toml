@@ -27,4 +27,11 @@ disallowed-methods = [
     { path = "tokio::task::spawn_blocking", reason = "use Tasks::spawn_blocking_task" },
     { path = "tokio::runtime::Handle::spawn", reason = "use Tasks::spawn_task" },
     { path = "tokio::runtime::Handle::spawn_blocking", reason = "use Tasks::spawn_blocking_task" },
+
+    # A bare name runs whatever an empty or relative PATH entry points at, so a child starts only from tablepro_process.
+    { path = "std::process::Command::new", reason = "use tablepro_process::command with a Program and an Inherit policy" },
+    { path = "tokio::process::Command::new", reason = "use tablepro_process::tokio_command with a Program and an Inherit policy" },
+    # Only pty-process's async feature has this one.
+    { path = "pty_process::Command::new", reason = "use tablepro_process::pty::spawn with a Program and an Inherit policy", allow-invalid = true },
+    { path = "pty_process::blocking::Command::new", reason = "use tablepro_process::pty::spawn with a Program and an Inherit policy" },
 ]

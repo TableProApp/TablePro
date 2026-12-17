@@ -21,6 +21,8 @@ protocol ServerDashboardQueryProvider {
     ) async -> DashboardSnapshot
     func killSessionSQL(processId: String) -> String?
     func cancelQuerySQL(processId: String) -> String?
+    /// Whether the server's answer to one of the two statements above says it found the session.
+    func reachedSession(_ reply: QueryResult) -> Bool
     func acceptsProcessId(_ processId: String) -> Bool
 }
 
@@ -68,6 +70,7 @@ extension ServerDashboardQueryProvider {
     func fetchSlowQueries(execute: (String) async throws -> QueryResult) async throws -> [DashboardSlowQuery] { [] }
     func killSessionSQL(processId: String) -> String? { nil }
     func cancelQuerySQL(processId: String) -> String? { nil }
+    func reachedSession(_ reply: QueryResult) -> Bool { true }
 
     func fetchSnapshot(
         plan: inout DashboardFetchPlan,

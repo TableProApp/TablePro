@@ -130,14 +130,19 @@ struct PostgreSQLDashboardProviderTests {
         #expect(!catalog.activeQueryCountQuery.contains("state ="))
     }
 
-    @Test("The current catalog filters client backends and active sessions")
+    // A role without pg_read_all_stats reads another role's session with a null backend_type and its usename.
+    @Test("The current catalog keeps client backends and the sessions whose details the server hides")
     func currentCatalogFilters() {
         let catalog = PostgreSQLActivityCatalog.current
+        let isClient = "(backend_type OPERATOR(pg_catalog.=) 'client backend' "
+            + "OR (backend_type IS NULL AND usename IS NOT NULL AND datname IS NOT NULL))"
         #expect(catalog.connectionCountQuery == """
             SELECT pg_catalog.count(*) FROM pg_catalog.pg_stat_activity \
-            WHERE backend_type OPERATOR(pg_catalog.=) 'client backend'
+            WHERE \(isClient)
             """)
-        #expect(catalog.sessionsQuery.contains("AND backend_type OPERATOR(pg_catalog.=) 'client backend'"))
+        #expect(catalog.sessionsQuery.contains("AND \(isClient)"))
+        #expect(catalog.activityQuery.contains("CASE WHEN \(isClient) THEN 1 ELSE 0 END AS is_client"))
+        #expect(catalog.activityQuery.contains("WHERE \(isClient) OR state OPERATOR(pg_catalog.=) 'active'"))
         #expect(catalog.slowQueriesQuery.contains("WHERE state OPERATOR(pg_catalog.=) 'active'"))
     }
 
@@ -169,6 +174,27 @@ struct PostgreSQLDashboardProviderTests {
             #expect(!sql.contains("SELECT count(") && !sql.contains("(now()"), "\(sql)")
         }
         #expect(provider.killSessionSQL(processId: "42") == "SELECT pg_catalog.pg_terminate_backend(42)")
+    }
+
+    @Test("A false answer means the session had ended, whichever way the server spells it")
+    func falseAnswerReachedNoSession() {
+        let provider = PostgreSQLDashboardProvider(activityCatalog: .current, metricSet: .full)
+        func reply(_ text: String) -> QueryResult {
+            QueryResult(
+                columns: ["pg_terminate_backend"],
+                columnTypes: [],
+                rows: [[.text(text)]],
+                rowsAffected: 0,
+                executionTime: 0,
+                error: nil
+            )
+        }
+        for answer in ["f", "false", "0"] {
+            #expect(!provider.reachedSession(reply(answer)), "\(answer)")
+        }
+        for answer in ["t", "true", "1"] {
+            #expect(provider.reachedSession(reply(answer)), "\(answer)")
+        }
     }
 
     @Test("CockroachDB is asked only for the metrics it has")
@@ -225,6 +251,24 @@ struct PostgreSQLDashboardProviderTests {
         #expect(session.state == "active")
         #expect(session.durationSeconds == 3)
         #expect(session.query == "SELECT pg_sleep(12)")
+    }
+
+    @Test("A session whose backend type the server hides is listed and takes no action", arguments: ["0", "1"])
+    func hiddenSessionTakesNoAction(hidden: String) async throws {
+        let provider = PostgreSQLDashboardProvider(activityCatalog: .current)
+        let listed = result(
+            columns: ["pid", "usename", "datname", "state", "duration_secs", "query", "is_client", "is_hidden"],
+            rows: [["101", "app", "app", nil, nil, "<insufficient privilege>", "1", hidden]]
+        )
+        let single = try #require(try await provider.fetchSessions { _ in listed }.first)
+        let combined = try #require(PostgreSQLActivity(listed).sessions.first)
+        for session in [single, combined] {
+            #expect(provider.canKill(session) == (hidden == "0"))
+            #expect(provider.canCancel(session) == (hidden == "0"))
+        }
+        for query in [PostgreSQLActivityCatalog.current.sessionsQuery, PostgreSQLActivityCatalog.current.activityQuery] {
+            #expect(query.contains("CASE WHEN backend_type IS NULL THEN 1 ELSE 0 END AS is_hidden"))
+        }
     }
 
     // MARK: - Snapshot

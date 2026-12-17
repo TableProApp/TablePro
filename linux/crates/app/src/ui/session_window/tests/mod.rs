@@ -11,6 +11,8 @@ use std::time::Duration;
 use gtk4::prelude::*;
 use libadwaita as adw;
 use secrecy::SecretString;
+use tablepro_account::AccountStatus;
+use tablepro_account::support::Referrer;
 use tablepro_core::credentials::{SecretError, SecretKind, SecretSave};
 use tablepro_core::{AuthMode, DriverError, DriverRegistry, FileEndpoint, LivenessPolicy, TlsConfig};
 use tablepro_session::fakes::{FakeConnector, FakeCredentialSource, FakeEstablish};
@@ -21,13 +23,17 @@ use tablepro_storage::{SavedConnection, StoragePaths};
 use tablepro_test_support::{
     Call, CallCounters, ConnectionScript, FakeConnection, FakeDriver, FakeReply, FakeSecretVault,
 };
+use tokio::sync::watch;
 
 use super::*;
 use crate::application::{AppServicesParts, TableProApplication};
 use crate::runtime::Delivery;
+use crate::services::account_service::{AccountHandle, AccountStart};
 use crate::services::session_context::CredentialSourceFactory;
 use crate::storage::AppStorage;
-use crate::test_support::{MemorySettings, assert_labelled, descendants, drain_main_context, wait_until};
+use crate::test_support::{
+    MemorySettings, assert_labelled, descendants, drain_main_context, licensed_sign_in, wait_until,
+};
 
 pub(crate) const WAIT: Duration = Duration::from_secs(10);
 
@@ -271,6 +277,25 @@ impl TestWindow {
         self.connector.connections().pop().expect("a connection")
     }
 
+    // An account the test drives in place of the started one, which has not restored yet.
+    pub(crate) fn drive_account(&self) -> DrivenAccount {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let (status, receiver) = watch::channel(AccountStatus::SignedOut);
+        let (restoring, restored) = watch::channel(false);
+        let account = crate::test_support::development_account(dir.path(), status.clone());
+        self.services.follow_test_account(AccountHandle {
+            status: receiver,
+            start: watch::channel(AccountStart::Ready(account)).1,
+            restored,
+            portal: String::new(),
+        });
+        DrivenAccount {
+            status,
+            restoring,
+            _dir: dir,
+        }
+    }
+
     /// Open an editor tab through its window action and run what it
     /// holds, which opens the tab's own editor session.
     pub(crate) fn run_in_new_editor_tab(&self) {
@@ -284,6 +309,12 @@ impl TestWindow {
         editor.run();
         wait_until(WAIT, || !editor.is_running()).expect("the run to end");
     }
+}
+
+pub(crate) struct DrivenAccount {
+    pub status: watch::Sender<AccountStatus>,
+    pub restoring: watch::Sender<bool>,
+    _dir: tempfile::TempDir,
 }
 
 fn init_gtk() {
@@ -470,6 +501,32 @@ fn a_connected_window_shows_the_workspace_and_claims_its_key() {
         test.window
             .lookup_action("disconnect")
             .is_some_and(|action| action.is_enabled())
+    );
+}
+
+#[gtk4::test]
+fn the_picker_asks_for_support_once_the_account_has_restored_and_until_the_person_pays() {
+    let test = TestWindow::picker("SupportLink");
+    let link = test.window.picker_page().expect("the picker page").support_link();
+    let account = test.drive_account();
+
+    // Before the restore, someone who paid reads as signed out.
+    account.status.send_replace(AccountStatus::SignedOut);
+    drain_main_context();
+    let before_restore = link.is_visible();
+    account.restoring.send_replace(true);
+    wait_until(WAIT, || link.is_visible()).expect("the link for someone who has not paid");
+    account.status.send_replace(licensed_sign_in());
+    wait_until(WAIT, || !link.is_visible()).expect("the link gone once they paid");
+    account.status.send_replace(AccountStatus::SignedOut);
+    wait_until(WAIT, || link.is_visible()).expect("the link back after a sign-out");
+
+    assert!(!before_restore, "the link showed before the account restored");
+    assert_eq!(link.label().as_deref(), Some("Support TablePro"));
+    assert_eq!(link.action_name().as_deref(), Some("app.support"));
+    assert_eq!(
+        link.action_target_value().and_then(|target| target.get::<String>()),
+        Some(Referrer::Welcome.code())
     );
 }
 

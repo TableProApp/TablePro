@@ -9,6 +9,8 @@
     <PackageVersion Include="CommunityToolkit.WinUI.Controls.SettingsControls" Version="8.2.251219" />
     <PackageVersion Include="CommunityToolkit.WinUI.Controls.Sizers" Version="8.2.251219" />
     <PackageVersion Include="FlaUI.UIA3" Version="5.0.0" />
+    <!-- conpty.dll and OpenConsole.exe, the pseudo console host the terminal ships with (docs/decisions/0048-terminal-tabs.md). -->
+    <PackageVersion Include="Microsoft.Windows.Console.ConPTY" Version="1.25.261109001" />
     <PackageVersion Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.2957" />
     <PackageVersion Include="Microsoft.Windows.SDK.BuildTools.MSIX" Version="1.7.251221100" />
     <!-- The test hosts only, which ship nothing; the app and its libraries take the WinUI component (docs/decisions/0005-distribution.md). -->

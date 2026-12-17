@@ -4,6 +4,7 @@
 //
 
 import Foundation
+import TableProTestSupport
 @testable import TablePro
 import Testing
 
@@ -174,11 +175,9 @@ struct ClaudeAgentCLITests {
     }
 
     @Test("Subscription auth is not silently overridden by an inherited API key")
-    func subscriptionAuthIsNotOverriddenByInheritedKey() {
-        let cli = ClaudeAgentCLI()
-        let environment = cli.environment(
-            additional: [:]
-        )
+    func subscriptionAuthIsNotOverriddenByInheritedKey() async {
+        let cli = ClaudeAgentCLI(tools: ToolEnvironmentStub(path: "/usr/bin:/bin"))
+        let environment = await cli.environment(for: URL(fileURLWithPath: "/usr/bin/claude"), additional: [:])
         #expect(environment["ANTHROPIC_API_KEY"] == nil)
         #expect(environment["ANTHROPIC_AUTH_TOKEN"] == nil)
     }
@@ -209,50 +208,106 @@ struct ClaudeAgentDisclosureTests {
     }
 
     @Test("The note about ignored API keys matches what the CLI environment does")
-    func ignoredAPIKeyNoteMatchesBehaviour() {
+    func ignoredAPIKeyNoteMatchesBehaviour() async {
         #expect(ClaudeAgentDisclosure.notes.contains { $0.id == "api-key-ignored" })
-        let environment = ClaudeAgentCLI().environment()
+        let cli = ClaudeAgentCLI(tools: ToolEnvironmentStub(path: "/usr/bin:/bin"))
+        let environment = await cli.environment(for: URL(fileURLWithPath: "/usr/bin/claude"))
         #expect(environment["ANTHROPIC_API_KEY"] == nil)
         #expect(environment["ANTHROPIC_AUTH_TOKEN"] == nil)
     }
 }
 
 struct AgentCLIDiscoveryTests {
-    @Test("The first executable candidate wins")
-    func firstExecutableCandidateWins() {
-        let discovery = AgentCLIDiscovery(
-            candidatePaths: ["/nope/claude", "/yes/claude", "/also/claude"],
-            isExecutable: { $0 == "/yes/claude" || $0 == "/also/claude" }
-        )
-        #expect(discovery.resolveExecutable(override: nil)?.path == "/yes/claude")
+    // The login shell's PATH has none of these folders: a Dock launch sees what launchd gives it.
+    private static let shellPath = "/usr/bin:/bin"
+
+    @Test("A node-installed CLI is found through the node family and brings its folder's node", arguments: [
+        ".volta/bin",
+        ".bun/bin",
+        ".nvm/versions/node/v20.11.1/bin",
+    ])
+    func findsNodeInstalledCLI(layout: String) async throws {
+        let folder = "/Users/tester/\(layout)"
+        let tools = ToolEnvironmentStub(path: Self.shellPath) { names, family, _ in
+            guard family == .node, names == ["claude"] else { return .notFound(searched: [Self.shellPath]) }
+            return .found(path: folder + "/claude", source: .fallback)
+        }
+        let discovery = AgentCLIDiscovery(toolNames: ["claude"], tools: tools)
+
+        let executable = try #require(await discovery.resolveExecutable(override: nil))
+        #expect(executable.path == folder + "/claude")
+
+        let environment = await discovery.makeEnvironment(for: executable, base: ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin"])
+        #expect(environment["PATH"] == folder + ":" + Self.shellPath)
     }
 
-    @Test("An override wins when executable and fails closed when not")
-    func overrideWinsWhenExecutable() {
-        let discovery = AgentCLIDiscovery(
-            candidatePaths: ["/yes/claude"],
-            isExecutable: { $0 == "/yes/claude" || $0 == "/custom/claude" }
-        )
-        #expect(discovery.resolveExecutable(override: "/custom/claude")?.path == "/custom/claude")
-        #expect(discovery.resolveExecutable(override: "/missing/claude") == nil)
+    @Test("A CLI outside node's folder also gets the folder the lookup found node in")
+    func cliOutsideNodeFolderGetsNode() async throws {
+        let cliFolder = "/Users/tester/.npm-global/bin"
+        let nodeFolder = "/Users/tester/.nvm/versions/node/v20.11.1/bin"
+        let tools = ToolEnvironmentStub(path: Self.shellPath) { names, _, _ in
+            switch names {
+            case ["claude"]: .found(path: cliFolder + "/claude", source: .fallback)
+            case ["node"]: .found(path: nodeFolder + "/node", source: .fallback)
+            default: .notFound(searched: [Self.shellPath])
+            }
+        }
+        let discovery = AgentCLIDiscovery(toolNames: ["claude"], tools: tools)
+        let executable = try #require(await discovery.resolveExecutable(override: nil))
+
+        let environment = await discovery.makeEnvironment(for: executable, base: [:])
+
+        #expect(environment["PATH"] == [cliFolder, nodeFolder, Self.shellPath].joined(separator: ":"))
     }
 
-    @Test("PATH composition puts preferred directories first and removes duplicates")
-    func pathCompositionDeduplicates() {
-        let path = AgentCLIDiscovery.composePath(
-            preferred: ["/opt/homebrew/bin", "/usr/bin"],
-            existing: "/usr/bin:/bin"
+    @Test("A CLI on the login shell's PATH keeps that PATH as it is")
+    func cliOnShellPathKeepsPath() async {
+        let environment = AgentCLIDiscovery.environment(
+            ToolEnvironmentStub(path: "/opt/homebrew/bin:/usr/bin").toolEnvironment,
+            for: URL(fileURLWithPath: "/opt/homebrew/bin/claude"),
+            base: ["PATH": "/usr/bin", "HOME": "/Users/tester"]
         )
-        #expect(path == "/opt/homebrew/bin:/usr/bin:/bin")
+        #expect(environment["PATH"] == "/opt/homebrew/bin:/usr/bin")
+        #expect(environment["HOME"] == "/Users/tester")
     }
 
-    @Test("Node version directories sort numerically, not lexically")
-    func nodeVersionsSortNumerically() {
-        let directories = AgentCLIDiscovery.nodeVersionManagerDirectories(
-            home: "/home",
-            contentsOfDirectory: { _ in ["v9.0.0", "v20.11.1", "v18.0.0"] }
-        )
-        #expect(directories == ["/home/.nvm/versions/node/v20.11.1/bin"])
+    @Test("An override is passed to the lookup, and one that is not executable fails closed")
+    func overrideFailsClosed() async {
+        let tools = ToolEnvironmentStub(path: Self.shellPath) { _, _, overridePath in
+            guard let overridePath else { return .found(path: "/usr/bin/claude", source: .shellPath) }
+            return overridePath == "/custom/claude"
+                ? .found(path: overridePath, source: .override)
+                : .overrideNotExecutable(path: overridePath)
+        }
+        let discovery = AgentCLIDiscovery(toolNames: ["claude"], tools: tools)
+        #expect(await discovery.resolveExecutable(override: "/custom/claude")?.path == "/custom/claude")
+        #expect(await discovery.resolveExecutable(override: "/missing/claude") == nil)
+        #expect(await discovery.resolveExecutable(override: "  ")?.path == "/usr/bin/claude")
+    }
+
+    @Test("A CLI the lookup does not find is not installed")
+    func missingCLIIsNotInstalled() async {
+        let cli = ClaudeAgentCLI(tools: ToolEnvironmentStub(path: "/nonexistent-\(UUID().uuidString)"))
+        #expect(await cli.isInstalled() == false)
+    }
+}
+
+struct ClaudeAgentServiceTests {
+    @Test("A status check waiting on the login shell leaves the main actor free")
+    func pendingLookupLeavesMainActorFree() async throws {
+        let tools = PendingToolEnvironment(path: "/nonexistent-\(UUID().uuidString)")
+        let service = await ClaudeAgentService(cli: ClaudeAgentCLI(tools: tools))
+        await service.refreshStatus()
+        await tools.gate.arrived(1)
+
+        let answered = await BoundedCall.result(within: .seconds(2)) { await MainActor.run { true } }
+        #expect(answered == true)
+        #expect(await service.state == .unknown)
+        #expect(await service.isRefreshing)
+
+        await tools.gate.open()
+        try await waitUntil { await service.state == .notInstalled }
+        #expect(await service.isRefreshing == false)
     }
 }
 

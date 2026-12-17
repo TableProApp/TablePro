@@ -35,6 +35,15 @@ public sealed class SessionTabsTests
     }
 
     [Fact]
+    public void AServerProcessesTabIsLeftOutOfTheFileAndComesBackWithAReconnect()
+    {
+        var processes = new SessionTab { Kind = TabKind.Processes, Title = "Server processes" };
+
+        Assert.Equal<SessionTab>([Query, Table], SessionTabs.Persisted([Query, processes, Table], 2).Tabs);
+        Assert.Equal<SessionTab>([Query, processes], SessionTabs.Reconnected([Query, processes], 1).Tabs);
+    }
+
+    [Fact]
     public void ASelectedDefinitionTabHandsTheSelectionToTheNearestKeptTabBeforeIt()
     {
         var (tabs, selected) = SessionTabs.Persisted([Query, Table, Definition, Definition], 3);

@@ -14,6 +14,27 @@ enum FileMenuBuilder {
     private static let projectDelegate = ProjectMenuDelegate()
     private static let teamPublishDelegate = TeamPublishMenuDelegate()
 
+    static let newTerminalTabIdentifier = NSUserInterfaceItemIdentifier("menu.file.newTerminalTab")
+
+    // New Terminal Tab sits under New Tab, and exists only while the Terminal module is on.
+    static func applyModules(_ modules: Set<AppModule>, keyboard: KeyboardSettings, to menu: NSMenu) {
+        let existing = menu.items.first { $0.identifier == MenuItemFactory.identifier(for: .newTerminalTab) }
+        switch (modules.contains(.terminal), existing) {
+        case (true, nil):
+            let anchor = menu.items.firstIndex { $0.identifier == MenuItemFactory.identifier(for: .newTab) }
+            let item = MenuItemFactory.item(
+                .newTerminalTab,
+                action: #selector(MainSplitViewController.newTerminalTab(_:)),
+                keyboard: keyboard
+            )
+            menu.insertItem(item, at: anchor.map { $0 + 1 } ?? 0)
+        case (false, let item?):
+            menu.removeItem(item)
+        default:
+            return
+        }
+    }
+
     static func build(keyboard: KeyboardSettings) -> NSMenuItem {
         let file = MenuItemFactory.menu(String(localized: "File"), items: [
             MenuItemFactory.item(.newConnection, action: #selector(AppDelegate.newConnection(_:)), keyboard: keyboard),

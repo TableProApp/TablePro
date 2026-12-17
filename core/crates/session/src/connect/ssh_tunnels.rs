@@ -4,7 +4,8 @@ use std::sync::Arc;
 use futures::future::BoxFuture;
 use tablepro_core::credentials::CredentialInteraction;
 use tablepro_core::{LivenessPolicy, NetworkEndpoint, Transport, TransportError};
-use tablepro_ssh::SshConfig;
+use tablepro_process::{PtyChannel, PtySize};
+use tablepro_ssh::{ShellPermit, SshConfig, SshShellError};
 use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
 
 /// How a connect reaches a server through SSH. The app passes in its
@@ -29,6 +30,17 @@ pub trait SshTunnel: Send + Sync {
         target: NetworkEndpoint,
         liveness: LivenessPolicy,
     ) -> BoxFuture<'static, Result<Arc<dyn Transport>, TransportError>>;
+
+    // A login shell on the destination, on a pseudo-terminal of the server's, with no login of its own (core ADR 0144).
+    // `permit` is asked right before it starts. The caller holds the session while the shell runs.
+    fn open_shell(
+        self: Arc<Self>,
+        _size: PtySize,
+        _liveness: LivenessPolicy,
+        _permit: ShellPermit,
+    ) -> BoxFuture<'static, Result<PtyChannel, SshShellError>> {
+        Box::pin(std::future::ready(Err(SshShellError::Unsupported)))
+    }
 
     /// Fires when the session ends.
     fn closed(&self) -> WaitForCancellationFutureOwned;

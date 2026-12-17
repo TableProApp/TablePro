@@ -4,11 +4,11 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use tablepro_core::NetworkEndpoint;
-use tokio::process::Command;
 
 use crate::SshDestination;
 use crate::host_key_checking::HostKeyChecking;
 use crate::known_hosts::known_hosts_lookup;
+use crate::services::command;
 
 /// `ssh -G` does no network I/O, but a `Match exec` line can run a
 /// command, so each lookup is still bounded.
@@ -112,7 +112,15 @@ pub(crate) async fn lookup(
     args.push("--".into());
     args.push(destination.host().into());
 
-    let run = Command::new(ssh_program)
+    // Outside the timeout: the first lookup of ssh can wait on the login shell longer than ssh -G may take.
+    let mut ssh = match command(ssh_program).await {
+        Ok(ssh) => ssh,
+        Err(error) => {
+            tracing::debug!(%error, "could not run ssh -G");
+            return None;
+        }
+    };
+    let run = ssh
         .args(&args)
         .stdin(Stdio::null())
         .stderr(Stdio::null())

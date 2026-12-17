@@ -338,4 +338,19 @@
       </object>
     </property>
   </template>
+  <!-- Not a header child, which would pack before the main menu and so to its right. -->
+  <object class="GtkButton" id="support_button">
+    <property name="visible">false</property>
+    <property name="icon-name">emote-love-symbolic</property>
+    <property name="tooltip-text" translatable="yes">Support TablePro</property>
+    <property name="action-name">app.support</property>
+    <!-- The code has shipped, and a referrer code never changes. -->
+    <property name="action-target">'app-sidebar'</property>
+    <accessibility>
+      <property name="label" translatable="yes">Support TablePro</property>
+    </accessibility>
+    <style>
+      <class name="tp-support-heart"/>
+    </style>
+  </object>
 </interface>

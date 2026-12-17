@@ -1,3 +1,5 @@
+#![allow(clippy::disallowed_methods, reason = "a test runs the askpass helper it built")]
+
 use std::io::{self, Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;

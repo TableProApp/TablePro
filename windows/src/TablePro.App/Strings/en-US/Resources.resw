@@ -1236,6 +1236,9 @@
   <data name="Error_driver_not_a_database" xml:space="preserve">
     <value>This file isn't a database TablePro can open.</value>
   </data>
+  <data name="Error_driver_busy" xml:space="preserve">
+    <value>The database is busy: another connection holds the file, or the server has no room for another connection.</value>
+  </data>
   <data name="Error_driver_database_not_found" xml:space="preserve">
     <value>This database doesn't exist on the server:</value>
   </data>
@@ -2681,6 +2684,9 @@ New fingerprint: {2}</value>
   <data name="ExportFormat_Json" xml:space="preserve">
     <value>JSON</value>
   </data>
+  <data name="ExportFormat_JsonLines" xml:space="preserve">
+    <value>JSON Lines</value>
+  </data>
   <data name="ExportFormat_Excel" xml:space="preserve">
     <value>Excel</value>
   </data>
@@ -3404,6 +3410,15 @@ New fingerprint: {2}</value>
   </data>
   <data name="SupportSponsor" xml:space="preserve">
     <value>Sponsor on GitHub</value>
+  </data>
+  <data name="SupportTableProLink.Content" xml:space="preserve">
+    <value>Support TablePro</value>
+  </data>
+  <data name="TitleBarSupportButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Support TablePro</value>
+  </data>
+  <data name="TitleBarSupportButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Support TablePro</value>
   </data>
   <data name="MenuShareResult.Text" xml:space="preserve">
     <value>Share result...</value>
@@ -4796,6 +4811,275 @@ New fingerprint: {2}</value>
   <data name="ObjectMenuCancelDrop" xml:space="preserve">
     <value>Cancel drop</value>
   </data>
+  <data name="ObjectMenuMaintenance" xml:space="preserve">
+    <value>Maintenance</value>
+  </data>
+  <data name="ObjectMenuMaintenanceVacuum" xml:space="preserve">
+    <value>Vacuum...</value>
+  </data>
+  <data name="ObjectMenuMaintenanceAnalyze" xml:space="preserve">
+    <value>Analyze...</value>
+  </data>
+  <data name="ObjectMenuMaintenanceReindex" xml:space="preserve">
+    <value>Rebuild indexes...</value>
+  </data>
+  <data name="ObjectMenuMaintenanceCluster" xml:space="preserve">
+    <value>Cluster...</value>
+  </data>
+  <data name="ObjectMenuMaintenanceOptimize" xml:space="preserve">
+    <value>Optimize...</value>
+  </data>
+  <data name="ObjectMenuMaintenanceCheck" xml:space="preserve">
+    <value>Check...</value>
+  </data>
+  <data name="ObjectMenuMaintenanceRepair" xml:space="preserve">
+    <value>Repair...</value>
+  </data>
+  <data name="ObjectMenuMaintenanceIntegrityCheck" xml:space="preserve">
+    <value>Integrity check...</value>
+  </data>
+  <data name="MaintenanceVacuumTitle" xml:space="preserve">
+    <value>Vacuum '{0}'</value>
+  </data>
+  <data name="MaintenanceAnalyzeTitle" xml:space="preserve">
+    <value>Analyze '{0}'</value>
+  </data>
+  <data name="MaintenanceReindexTitle" xml:space="preserve">
+    <value>Rebuild indexes on '{0}'</value>
+  </data>
+  <data name="MaintenanceClusterTitle" xml:space="preserve">
+    <value>Cluster '{0}'</value>
+  </data>
+  <data name="MaintenanceOptimizeTitle" xml:space="preserve">
+    <value>Optimize '{0}'</value>
+  </data>
+  <data name="MaintenanceCheckTitle" xml:space="preserve">
+    <value>Check '{0}'</value>
+  </data>
+  <data name="MaintenanceRepairTitle" xml:space="preserve">
+    <value>Repair '{0}'</value>
+  </data>
+  <data name="MaintenanceIntegrityCheckTitle" xml:space="preserve">
+    <value>Integrity check on '{0}'</value>
+  </data>
+  <data name="MaintenanceAction" xml:space="preserve">
+    <value>Run</value>
+  </data>
+  <data name="MaintenanceMessage" xml:space="preserve">
+    <value>The statements below run now, one at a time.</value>
+  </data>
+  <data name="MaintenanceRunning" xml:space="preserve">
+    <value>Running maintenance on '{0}'</value>
+  </data>
+  <data name="MaintenanceDone" xml:space="preserve">
+    <value>Maintenance completed</value>
+  </data>
+  <data name="MaintenanceProblems" xml:space="preserve">
+    <value>The server reported problems</value>
+  </data>
+  <data name="MaintenanceNoteProblem" xml:space="preserve">
+    <value>Error: {0}</value>
+    <comment>{0} is what the server answered.</comment>
+  </data>
+  <data name="MaintenanceNoteWarning" xml:space="preserve">
+    <value>Warning: {0}</value>
+    <comment>{0} is what the server answered.</comment>
+  </data>
+  <data name="MaintenanceFailed" xml:space="preserve">
+    <value>Couldn't run maintenance</value>
+  </data>
+  <data name="MaintenanceStopped" xml:space="preserve">
+    <value>Maintenance stopped</value>
+  </data>
+  <data name="MaintenanceUnknown" xml:space="preserve">
+    <value>It may have run in part; check the server's state before running it again.</value>
+  </data>
+  <data name="MaintenanceFull" xml:space="preserve">
+    <value>Full</value>
+  </data>
+  <data name="MaintenanceFullDetail" xml:space="preserve">
+    <value>Rewrites the whole object and blocks access while it runs</value>
+  </data>
+  <data name="MaintenanceToggleAnalyze" xml:space="preserve">
+    <value>Analyze</value>
+  </data>
+  <data name="MaintenanceToggleVerbose" xml:space="preserve">
+    <value>Verbose</value>
+  </data>
+  <data name="MaintenanceCheckMode" xml:space="preserve">
+    <value>Check mode</value>
+  </data>
+  <data name="ProcessesTitle" xml:space="preserve">
+    <value>Server processes</value>
+  </data>
+  <data name="ProcessesCommands.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Server process commands</value>
+  </data>
+  <data name="ProcessesCancelButton.Label" xml:space="preserve">
+    <value>Cancel query</value>
+  </data>
+  <data name="ProcessesCancelButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Stop the selected session's statement and leave the session open</value>
+  </data>
+  <data name="ProcessesTerminateButton.Label" xml:space="preserve">
+    <value>Terminate session</value>
+  </data>
+  <data name="ProcessesTerminateButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>End the selected session</value>
+  </data>
+  <data name="ProcessesRefreshButton.Label" xml:space="preserve">
+    <value>Refresh</value>
+  </data>
+  <data name="ProcessesRefreshButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Read the sessions again</value>
+  </data>
+  <data name="ProcessesIntervalButton.Label" xml:space="preserve">
+    <value>Auto refresh</value>
+  </data>
+  <data name="ProcessesIntervalButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>How often the sessions are read again while this tab shows</value>
+  </data>
+  <data name="ProcessesIntervalOff" xml:space="preserve">
+    <value>Off</value>
+  </data>
+  <data name="ProcessesInterval_one" xml:space="preserve">
+    <value>Every {0:N0} second</value>
+    <comment>{0} is the number of seconds between two reads.</comment>
+  </data>
+  <data name="ProcessesInterval_other" xml:space="preserve">
+    <value>Every {0:N0} seconds</value>
+    <comment>{0} is the number of seconds between two reads.</comment>
+  </data>
+  <data name="ProcessesGrid.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Sessions</value>
+  </data>
+  <data name="ProcessesLoadingRing.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Reading the sessions</value>
+  </data>
+  <data name="ProcessesQueryText.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>The selected session's statement</value>
+  </data>
+  <data name="ProcessesQueryText.PlaceholderText" xml:space="preserve">
+    <value>Select a session to see its statement</value>
+  </data>
+  <data name="ProcessesEmptyTitle.Text" xml:space="preserve">
+    <value>No other sessions</value>
+  </data>
+  <data name="ProcessesEmptyText.Text" xml:space="preserve">
+    <value>The server lists only the sessions this login is allowed to see.</value>
+  </data>
+  <data name="ProcessesStatusReading" xml:space="preserve">
+    <value>Reading the sessions...</value>
+  </data>
+  <data name="ProcessesStatusCount_one" xml:space="preserve">
+    <value>{0:N0} session</value>
+    <comment>{0} is the number of sessions listed.</comment>
+  </data>
+  <data name="ProcessesStatusCount_other" xml:space="preserve">
+    <value>{0:N0} sessions</value>
+    <comment>{0} is the number of sessions listed.</comment>
+  </data>
+  <data name="ProcessesStatusReadOnly" xml:space="preserve">
+    <value>This connection is read only, so it can't change them.</value>
+    <comment>Follows the number of sessions listed.</comment>
+  </data>
+  <data name="ProcessesStatusFailed" xml:space="preserve">
+    <value>Could not read the sessions</value>
+  </data>
+  <data name="ProcessesStatusStopped" xml:space="preserve">
+    <value>Stopped</value>
+  </data>
+  <data name="ProcessesReadFailed" xml:space="preserve">
+    <value>Could not read the sessions</value>
+  </data>
+  <data name="ProcessesColumnId" xml:space="preserve">
+    <value>ID</value>
+  </data>
+  <data name="ProcessesColumnUser" xml:space="preserve">
+    <value>User</value>
+  </data>
+  <data name="ProcessesColumnDatabase" xml:space="preserve">
+    <value>Database</value>
+  </data>
+  <data name="ProcessesColumnClient" xml:space="preserve">
+    <value>Client</value>
+  </data>
+  <data name="ProcessesColumnApplication" xml:space="preserve">
+    <value>Application</value>
+  </data>
+  <data name="ProcessesColumnCommand" xml:space="preserve">
+    <value>Command</value>
+  </data>
+  <data name="ProcessesColumnState" xml:space="preserve">
+    <value>State</value>
+  </data>
+  <data name="ProcessesColumnOpenTransactions" xml:space="preserve">
+    <value>Open transactions</value>
+  </data>
+  <data name="ProcessesColumnSeconds" xml:space="preserve">
+    <value>Duration</value>
+    <comment>How long the session has been in its state, as 1:02:03.</comment>
+  </data>
+  <data name="ProcessesColumnQuery" xml:space="preserve">
+    <value>Query</value>
+  </data>
+  <data name="ProcessesCancelAction" xml:space="preserve">
+    <value>Cancel query</value>
+  </data>
+  <data name="ProcessesTerminateAction" xml:space="preserve">
+    <value>Terminate session</value>
+  </data>
+  <data name="ProcessesCancelTitle" xml:space="preserve">
+    <value>Cancel the query of session {0}?</value>
+    <comment>{0} is the session's ID.</comment>
+  </data>
+  <data name="ProcessesCancelKeep" xml:space="preserve">
+    <value>Keep running</value>
+    <comment>Closes the question without cancelling the query.</comment>
+  </data>
+  <data name="ProcessesTerminateTitle" xml:space="preserve">
+    <value>Terminate session {0}?</value>
+    <comment>{0} is the session's ID.</comment>
+  </data>
+  <data name="ProcessesTerminateMessage" xml:space="preserve">
+    <value>Its connection closes and the server rolls back its open transaction.</value>
+  </data>
+  <data name="ProcessesCancelDone" xml:space="preserve">
+    <value>Cancelled the query of session {0}</value>
+    <comment>{0} is the session's ID.</comment>
+  </data>
+  <data name="ProcessesTerminateDone" xml:space="preserve">
+    <value>Terminated session {0}</value>
+    <comment>{0} is the session's ID.</comment>
+  </data>
+  <data name="ProcessesEnding" xml:space="preserve">
+    <value>The server is ending session {0}</value>
+    <comment>{0} is the session's ID.</comment>
+  </data>
+  <data name="ProcessesEndingMessage" xml:space="preserve">
+    <value>It leaves the list once its open transaction is rolled back.</value>
+  </data>
+  <data name="ProcessesCancelFailed" xml:space="preserve">
+    <value>Could not cancel the query of session {0}</value>
+    <comment>{0} is the session's ID.</comment>
+  </data>
+  <data name="ProcessesTerminateFailed" xml:space="preserve">
+    <value>Could not terminate session {0}</value>
+    <comment>{0} is the session's ID.</comment>
+  </data>
+  <data name="ProcessesCancelChanged" xml:space="preserve">
+    <value>It ended or moved on to another statement after it was listed.</value>
+  </data>
+  <data name="ProcessesTerminateChanged" xml:space="preserve">
+    <value>It ended after it was listed.</value>
+  </data>
+  <data name="ProcessesUnknown" xml:space="preserve">
+    <value>The server did not answer about session {0}</value>
+    <comment>{0} is the session's ID.</comment>
+  </data>
+  <data name="ProcessesUnknownMessage" xml:space="preserve">
+    <value>Refresh the list to see whether it ran.</value>
+  </data>
   <data name="DropViewTitle" xml:space="preserve">
     <value>Drop view '{0}'</value>
   </data>
@@ -5100,6 +5384,24 @@ New fingerprint: {2}</value>
     <value>The connection would run other statements than the ones shown. Try again.</value>
   </data>
   <data name="Error_catalog_safe_mode_changed" xml:space="preserve">
+    <value>The connection's Safe Mode changed. Try again to see what it asks.</value>
+  </data>
+  <data name="Error_admin_unsupported" xml:space="preserve">
+    <value>This database engine can't do that.</value>
+  </data>
+  <data name="Error_admin_unreadable" xml:space="preserve">
+    <value>The server's process list couldn't be read.</value>
+  </data>
+  <data name="Error_admin_not_confirmed" xml:space="preserve">
+    <value>This action asks first. Try again to answer it.</value>
+  </data>
+  <data name="Error_admin_already_run" xml:space="preserve">
+    <value>This action already ran.</value>
+  </data>
+  <data name="Error_admin_not_as_planned" xml:space="preserve">
+    <value>The connection would run another statement than the one shown. Try again.</value>
+  </data>
+  <data name="Error_admin_safe_mode_changed" xml:space="preserve">
     <value>The connection's Safe Mode changed. Try again to see what it asks.</value>
   </data>
   <data name="ExportRunningRows_one" xml:space="preserve">
@@ -10534,6 +10836,9 @@ New fingerprint: {2}</value>
   <data name="MenuImportSqlFile.Text" xml:space="preserve">
     <value>Import SQL file...</value>
   </data>
+  <data name="MenuProcesses.Text" xml:space="preserve">
+    <value>Server processes</value>
+  </data>
   <data name="ObjectMenuExportDatabase" xml:space="preserve">
     <value>Export database...</value>
   </data>
@@ -11031,5 +11336,543 @@ New fingerprint: {2}</value>
   </data>
   <data name="GridMenuHighlightRules" xml:space="preserve">
     <value>Highlight rules…</value>
+  </data>
+  <data name="MenuNewTerminalTab.Text" xml:space="preserve">
+    <value>New terminal tab</value>
+  </data>
+  <data name="MenuOpenClient" xml:space="preserve">
+    <value>Open in {0}</value>
+  </data>
+  <data name="TerminalHeader.Text" xml:space="preserve">
+    <value>Terminal</value>
+  </data>
+  <data name="TerminalCard.Header" xml:space="preserve">
+    <value>Terminal tabs</value>
+  </data>
+  <data name="TerminalCard.Description" xml:space="preserve">
+    <value>Open your shell, or a connection's own client such as psql, in a tab. Kept on this PC.</value>
+  </data>
+  <data name="TerminalSwitch.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Terminal tabs</value>
+  </data>
+  <data name="TerminalTitle" xml:space="preserve">
+    <value>Terminal</value>
+  </data>
+  <data name="TerminalAutomationName" xml:space="preserve">
+    <value>Terminal</value>
+  </data>
+  <data name="TerminalReopen" xml:space="preserve">
+    <value>Reopen</value>
+  </data>
+  <data name="TerminalExited" xml:space="preserve">
+    <value>{0} exited</value>
+  </data>
+  <data name="TerminalExitedWithCode" xml:space="preserve">
+    <value>{0} exited with code {1}</value>
+  </data>
+  <data name="TerminalConnectionLost" xml:space="preserve">
+    <value>{0} ended because the connection was lost</value>
+  </data>
+  <data name="TerminalReopenWhenOnline" xml:space="preserve">
+    <value>Reopen is available once the connection is back.</value>
+  </data>
+  <data name="TerminalCannotOpen" xml:space="preserve">
+    <value>Cannot open {0}</value>
+  </data>
+  <data name="TerminalCannotOpenAny" xml:space="preserve">
+    <value>Cannot open a client</value>
+  </data>
+  <data name="TerminalNoClient" xml:space="preserve">
+    <value>This connection has no command-line client the terminal opens.</value>
+  </data>
+  <data name="TerminalClientNotFound" xml:space="preserve">
+    <value>{0} was not found. Install it, or add the folder it is in to PATH.</value>
+  </data>
+  <data name="TerminalClientSearched" xml:space="preserve">
+    <value>Searched: {0}.</value>
+  </data>
+  <data name="TerminalTlsMode" xml:space="preserve">
+    <value>The connection's TLS mode is {0}.</value>
+  </data>
+  <data name="TerminalRouteRelay" xml:space="preserve">
+    <value>The connection goes through a relay, which the client cannot reach the server through.</value>
+  </data>
+  <data name="TerminalConfirmTitle" xml:space="preserve">
+    <value>Open {0}?</value>
+  </data>
+  <data name="TerminalConfirmMessage" xml:space="preserve">
+    <value>Safe Mode asks before this connection writes. {0} can change any data, and Safe Mode does not see what it runs.</value>
+  </data>
+  <data name="TerminalConfirmButton" xml:space="preserve">
+    <value>Open {0}</value>
+  </data>
+  <data name="TerminalPasteTitle" xml:space="preserve">
+    <value>Paste these lines?</value>
+  </data>
+  <data name="TerminalPasteMessage" xml:space="preserve">
+    <value>The text has a line break or a control sequence, so the program may run it as soon as it is pasted.</value>
+  </data>
+  <data name="TerminalPasteButton" xml:space="preserve">
+    <value>Paste</value>
+  </data>
+  <data name="TerminalFindOlder" xml:space="preserve">
+    <value>Older match (Enter)</value>
+  </data>
+  <data name="TerminalFindNewer" xml:space="preserve">
+    <value>Newer match (Shift+Enter)</value>
+  </data>
+  <data name="TerminalMenuCopy" xml:space="preserve">
+    <value>Copy</value>
+  </data>
+  <data name="TerminalMenuPaste" xml:space="preserve">
+    <value>Paste</value>
+  </data>
+  <data name="TerminalMenuSelectAll" xml:space="preserve">
+    <value>Select all</value>
+  </data>
+  <data name="TerminalMenuSelectOutput" xml:space="preserve">
+    <value>Select last command output</value>
+  </data>
+  <data name="TerminalMenuPreviousPrompt" xml:space="preserve">
+    <value>Jump to previous prompt</value>
+  </data>
+  <data name="TerminalMenuNextPrompt" xml:space="preserve">
+    <value>Jump to next prompt</value>
+  </data>
+  <data name="TerminalMenuFind" xml:space="preserve">
+    <value>Find</value>
+  </data>
+  <data name="TerminalMenuClear" xml:space="preserve">
+    <value>Clear</value>
+  </data>
+  <data name="TerminalMenuOpenLink" xml:space="preserve">
+    <value>Open link</value>
+  </data>
+  <data name="TerminalMenuCopyLink" xml:space="preserve">
+    <value>Copy link</value>
+  </data>
+  <data name="TerminalKeyCopy" xml:space="preserve">
+    <value>Ctrl+Shift+C</value>
+  </data>
+  <data name="TerminalKeyPaste" xml:space="preserve">
+    <value>Ctrl+V</value>
+  </data>
+  <data name="TerminalKeySelectAll" xml:space="preserve">
+    <value>Ctrl+Shift+A</value>
+  </data>
+  <data name="TerminalKeyFind" xml:space="preserve">
+    <value>Ctrl+Shift+F</value>
+  </data>
+  <data name="TerminalKeyPreviousPrompt" xml:space="preserve">
+    <value>Ctrl+Shift+Left</value>
+  </data>
+  <data name="TerminalKeyNextPrompt" xml:space="preserve">
+    <value>Ctrl+Shift+Right</value>
+  </data>
+  <data name="Error_terminal_unavailable" xml:space="preserve">
+    <value>This build of TablePro has no terminal.</value>
+  </data>
+  <data name="Error_terminal_closed" xml:space="preserve">
+    <value>The terminal has closed.</value>
+  </data>
+  <data name="Error_terminal_no_shell" xml:space="preserve">
+    <value>No shell was found to start.</value>
+  </data>
+  <data name="Error_terminal_no_client" xml:space="preserve">
+    <value>This connection has no command-line client the terminal opens.</value>
+  </data>
+  <data name="Error_terminal_spawn_failed" xml:space="preserve">
+    <value>The program could not be started.</value>
+  </data>
+  <data name="Error_terminal_create_failed" xml:space="preserve">
+    <value>The terminal could not be made.</value>
+  </data>
+  <data name="Error_terminal_thread_failed" xml:space="preserve">
+    <value>The terminal could not start.</value>
+  </data>
+  <data name="Error_terminal_call_failed" xml:space="preserve">
+    <value>The terminal could not do that.</value>
+  </data>
+  <data name="Error_terminal_resize_failed" xml:space="preserve">
+    <value>The terminal could not be resized.</value>
+  </data>
+  <data name="Error_terminal_invalid_size" xml:space="preserve">
+    <value>The terminal's size is not one it can take.</value>
+  </data>
+  <data name="Error_terminal_invalid_theme" xml:space="preserve">
+    <value>The terminal's colors are not ones it can take.</value>
+  </data>
+  <data name="Error_terminal_invalid_point" xml:space="preserve">
+    <value>That place is not on the terminal's screen.</value>
+  </data>
+  <data name="Error_terminal_view_in_use" xml:space="preserve">
+    <value>The terminal is already shown.</value>
+  </data>
+  <data name="Error_terminal_wrong_terminal" xml:space="preserve">
+    <value>That belongs to another terminal.</value>
+  </data>
+  <data name="Error_terminal_input_full" xml:space="preserve">
+    <value>The program is not reading its input, so nothing more can be sent.</value>
+  </data>
+  <data name="Error_terminal_paste_too_large" xml:space="preserve">
+    <value>The text is too long to paste into the terminal.</value>
+  </data>
+  <data name="Error_terminal_paste_unsafe" xml:space="preserve">
+    <value>The text could run commands as it is pasted.</value>
+  </data>
+  <data name="Error_terminal_read_only_connection" xml:space="preserve">
+    <value>The connection is read-only, and a command-line client can change data. Change its Safe Mode level to open one.</value>
+  </data>
+  <data name="Error_terminal_not_confirmed" xml:space="preserve">
+    <value>Safe Mode asks before the client opens, and it was not answered.</value>
+  </data>
+  <data name="Error_terminal_launch_refused" xml:space="preserve">
+    <value>The client was stopped before it started.</value>
+  </data>
+  <data name="Error_terminal_credentials_failed" xml:space="preserve">
+    <value>The client's login files could not be written.</value>
+  </data>
+  <data name="Error_terminal_trust_store_overridden" xml:space="preserve">
+    <value>SSL_CERT_FILE or SSL_CERT_DIR is set, so the client would not check the server against the certificates Windows trusts.</value>
+  </data>
+  <data name="Error_relay_bind_failed" xml:space="preserve">
+    <value>The client's way through the SSH tunnel could not be opened.</value>
+  </data>
+  <data name="Error_ffi_session_closed" xml:space="preserve">
+    <value>The connection was closed.</value>
+  </data>
+  <data name="Error_cli_route_unsupported" xml:space="preserve">
+    <value>The client cannot reach the server the way this connection does.</value>
+  </data>
+  <data name="Error_cli_tls_mode_unsupported" xml:space="preserve">
+    <value>The client cannot keep the connection's TLS mode.</value>
+  </data>
+  <data name="Error_cli_trust_roots_missing" xml:space="preserve">
+    <value>The connection checks the server's certificate, and no trusted certificates were found to check it with.</value>
+  </data>
+  <data name="Error_cli_server_name_unsupported" xml:space="preserve">
+    <value>The client cannot check the server name this connection's TLS settings ask for.</value>
+  </data>
+  <data name="Error_cli_host_list_unsupported" xml:space="preserve">
+    <value>The client would read the comma in the host as a list of hosts.</value>
+  </data>
+  <data name="Error_cli_no_native_port" xml:space="preserve">
+    <value>The client uses ClickHouse's native protocol, whose port TablePro knows only for a direct connection on HTTP port 8123, 8443 or 443.</value>
+  </data>
+  <data name="Error_cli_client_identity_unsupported" xml:space="preserve">
+    <value>The client cannot send the connection's client certificate.</value>
+  </data>
+  <data name="Error_cli_ca_file_unsupported" xml:space="preserve">
+    <value>The client checks certificates against the system's trusted roots and cannot use the connection's CA file.</value>
+  </data>
+  <data name="Error_cli_hosts_not_relayed" xml:space="preserve">
+    <value>The client reaches one server through the tunnel, and the connection names several hosts or a DNS seed list.</value>
+  </data>
+  <data name="Error_cli_host_unsupported" xml:space="preserve">
+    <value>The client cannot take the connection's host as it is written.</value>
+  </data>
+  <data name="Error_cli_missing_file" xml:space="preserve">
+    <value>A file the connection uses is missing.</value>
+  </data>
+  <data name="Error_cli_missing_field" xml:space="preserve">
+    <value>The client cannot take the connection's settings as they are.</value>
+  </data>
+  <data name="Error_cli_control_character" xml:space="preserve">
+    <value>The client cannot take the connection's settings as they are.</value>
+  </data>
+  <data name="Error_cli_not_absolute" xml:space="preserve">
+    <value>The client cannot take the connection's settings as they are.</value>
+  </data>
+  <data name="Error_pty_open_failed" xml:space="preserve">
+    <value>No pseudo console could be opened.</value>
+  </data>
+  <data name="Error_pty_spawn_failed" xml:space="preserve">
+    <value>The program could not be started.</value>
+  </data>
+  <data name="Error_pty_resize_failed" xml:space="preserve">
+    <value>The terminal could not be resized.</value>
+  </data>
+  <data name="Error_pty_io_failed" xml:space="preserve">
+    <value>The terminal's pipes could not be made.</value>
+  </data>
+  <data name="Error_pty_host_unavailable" xml:space="preserve">
+    <value>Programs outside the sandbox cannot be started.</value>
+  </data>
+  <data name="Error_tool_not_found" xml:space="preserve">
+    <value>The client was not found.</value>
+  </data>
+  <data name="Error_tool_override_not_executable" xml:space="preserve">
+    <value>The client's path is not a program that can run.</value>
+  </data>
+  <data name="TerminalPasteRefusedTitle" xml:space="preserve">
+    <value>Cannot paste</value>
+  </data>
+  <data name="TerminalKeyNew" xml:space="preserve">
+    <value>Ctrl+`</value>
+  </data>
+  <data name="MenuRunFile" xml:space="preserve">
+    <value>Run file in {0}</value>
+  </data>
+  <data name="TerminalRunAgain" xml:space="preserve">
+    <value>Run again</value>
+  </data>
+  <data name="TerminalRunFileTitle" xml:space="preserve">
+    <value>Run file in {0}?</value>
+  </data>
+  <data name="TerminalRunFileMessage" xml:space="preserve">
+    <value>Safe Mode asks before this connection writes. {0} runs the whole file without asking about each statement.</value>
+  </data>
+  <data name="TerminalRunFileButton" xml:space="preserve">
+    <value>Run file</value>
+  </data>
+  <data name="Error_cli_file_mode_unsupported" xml:space="preserve">
+    <value>The client cannot run a file.</value>
+  </data>
+  <data name="MenuOpenClientIn" xml:space="preserve">
+    <value>Open {1} in {0}</value>
+  </data>
+  <data name="TerminalClientOr" xml:space="preserve">
+    <value>{0} or {1}</value>
+  </data>
+  <data name="MenuOpenSshShell" xml:space="preserve">
+    <value>Open shell on {0}</value>
+  </data>
+  <data name="TerminalSshShellCannotOpen" xml:space="preserve">
+    <value>Cannot open a shell on {0}</value>
+  </data>
+  <data name="TerminalSshShellCannotOpenAny" xml:space="preserve">
+    <value>Cannot open an SSH shell</value>
+  </data>
+  <data name="TerminalSshShellReadOnly" xml:space="preserve">
+    <value>The connection is read-only, and a shell on its SSH server can change data.</value>
+  </data>
+  <data name="TerminalSshShellTitle" xml:space="preserve">
+    <value>{0}: {1}</value>
+    <comment>An SSH shell's tab: the server it runs on, then the title the shell set.</comment>
+  </data>
+  <data name="TerminalSshShellConfirmTitle" xml:space="preserve">
+    <value>Open a shell on {0}?</value>
+  </data>
+  <data name="TerminalSshShellConfirmMessage" xml:space="preserve">
+    <value>Safe Mode asks before this connection writes. A shell on its SSH server can change any data there, and Safe Mode does not see what it runs.</value>
+  </data>
+  <data name="TerminalSshShellConfirmButton" xml:space="preserve">
+    <value>Open shell</value>
+  </data>
+  <data name="Error_ssh_shell_no_tunnel" xml:space="preserve">
+    <value>This connection does not go through an SSH tunnel.</value>
+  </data>
+  <data name="Error_ssh_shell_terminal_refused" xml:space="preserve">
+    <value>The SSH server does not give this account a terminal.</value>
+  </data>
+  <data name="Error_ssh_shell_refused" xml:space="preserve">
+    <value>The SSH server does not let this account open a shell.</value>
+  </data>
+  <data name="Error_ssh_shell_not_permitted" xml:space="preserve">
+    <value>The connection closed, or its Safe Mode level changed, before the shell opened.</value>
+  </data>
+  <data name="Error_ssh_shell_unsupported" xml:space="preserve">
+    <value>This connection cannot open a shell on its SSH server.</value>
+  </data>
+  <data name="MenuServerSettings.Text" xml:space="preserve">
+    <value>Server variables and status...</value>
+  </data>
+  <data name="ServerSettingsTitle" xml:space="preserve">
+    <value>Server variables and status</value>
+  </data>
+  <data name="ServerSettingsVariables" xml:space="preserve">
+    <value>Variables</value>
+  </data>
+  <data name="ServerSettingsStatus" xml:space="preserve">
+    <value>Status</value>
+  </data>
+  <data name="ServerSettingsFilter" xml:space="preserve">
+    <value>Filter settings</value>
+  </data>
+  <data name="ServerSettingsRefresh" xml:space="preserve">
+    <value>Refresh</value>
+  </data>
+  <data name="ServerSettingsLoading" xml:space="preserve">
+    <value>Reading server settings...</value>
+  </data>
+  <data name="ServerSettingsColumnName" xml:space="preserve">
+    <value>Name</value>
+  </data>
+  <data name="ServerSettingsColumnValue" xml:space="preserve">
+    <value>Value</value>
+  </data>
+  <data name="ServerSettingsColumnCategory" xml:space="preserve">
+    <value>Category</value>
+  </data>
+  <data name="ServerSettingsColumnDescription" xml:space="preserve">
+    <value>Description</value>
+  </data>
+  <data name="ServerSettingsValueWithUnit" xml:space="preserve">
+    <value>{0} {1}</value>
+    <comment>{0} is the setting's value, {1} its unit.</comment>
+  </data>
+  <data name="ServerSettingsNoVariables" xml:space="preserve">
+    <value>No server variables</value>
+  </data>
+  <data name="ServerSettingsNoStatus" xml:space="preserve">
+    <value>No server status counters</value>
+  </data>
+  <data name="ServerSettingsNoMatches" xml:space="preserve">
+    <value>No settings match the filter</value>
+  </data>
+  <data name="Error_settings_unsupported" xml:space="preserve">
+    <value>This engine can't show server variables or status.</value>
+  </data>
+  <data name="Error_settings_unreadable" xml:space="preserve">
+    <value>The server's settings couldn't be read.</value>
+  </data>
+  <data name="ServerSettingsVariablesFailed" xml:space="preserve">
+    <value>Couldn't read the server variables</value>
+  </data>
+  <data name="ServerSettingsStatusFailed" xml:space="preserve">
+    <value>Couldn't read the server status</value>
+  </data>
+  <data name="ServerSettingsStale" xml:space="preserve">
+    <value>The list shows what was read at {0:t}.</value>
+    <comment>{0} is the time of the last read that answered.</comment>
+  </data>
+  <data name="ServerSettingsValueTotal" xml:space="preserve">
+    <value>{0} total since start</value>
+    <comment>{0} is a count the server has kept since it started, with its unit. The counter's name can read as a rate per second.</comment>
+  </data>
+  <data name="ServerSettingCategory_postgres_database" xml:space="preserve">
+    <value>Database</value>
+    <comment>PostgreSQL statistics for the connected database.</comment>
+  </data>
+  <data name="ServerSettingCategory_postgres_background_writer" xml:space="preserve">
+    <value>Background writer</value>
+    <comment>PostgreSQL's background writer process.</comment>
+  </data>
+  <data name="ServerSettingCategory_postgres_checkpointer" xml:space="preserve">
+    <value>Checkpointer</value>
+    <comment>PostgreSQL's checkpointer process.</comment>
+  </data>
+  <data name="ServerSettingCategory_mssql_general" xml:space="preserve">
+    <value>General</value>
+    <comment>A SQL Server configuration option shown without advanced options.</comment>
+  </data>
+  <data name="ServerSettingCategory_mssql_advanced" xml:space="preserve">
+    <value>Advanced</value>
+    <comment>A SQL Server configuration option shown only with advanced options.</comment>
+  </data>
+  <data name="ServerSettingCategory_mssql_cpu" xml:space="preserve">
+    <value>CPU</value>
+  </data>
+  <data name="ServerSettingCategory_mssql_memory" xml:space="preserve">
+    <value>Memory</value>
+  </data>
+  <data name="ServerSettingCategory_mssql_workers" xml:space="preserve">
+    <value>Workers</value>
+    <comment>SQL Server worker threads and schedulers.</comment>
+  </data>
+  <data name="ServerSettingCategory_mssql_server" xml:space="preserve">
+    <value>Server</value>
+  </data>
+  <data name="ServerSettingDescription_postgres_numbackends" xml:space="preserve">
+    <value>Backends connected to this database now.</value>
+  </data>
+  <data name="ServerSettingDescription_postgres_xact_commit" xml:space="preserve">
+    <value>Transactions committed in this database.</value>
+  </data>
+  <data name="ServerSettingDescription_postgres_xact_rollback" xml:space="preserve">
+    <value>Transactions rolled back in this database.</value>
+  </data>
+  <data name="ServerSettingDescription_postgres_blks_read" xml:space="preserve">
+    <value>Disk blocks read in this database.</value>
+  </data>
+  <data name="ServerSettingDescription_postgres_blks_hit" xml:space="preserve">
+    <value>Disk blocks found in the buffer cache.</value>
+  </data>
+  <data name="ServerSettingDescription_postgres_tup_returned" xml:space="preserve">
+    <value>Live rows fetched by sequential scans and index entries returned.</value>
+  </data>
+  <data name="ServerSettingDescription_postgres_tup_fetched" xml:space="preserve">
+    <value>Live rows fetched by index scans.</value>
+  </data>
+  <data name="ServerSettingDescription_postgres_temp_files" xml:space="preserve">
+    <value>Temporary files created by queries in this database.</value>
+  </data>
+  <data name="ServerSettingDescription_postgres_temp_bytes" xml:space="preserve">
+    <value>Data written to temporary files by queries.</value>
+  </data>
+  <data name="ServerSettingDescription_postgres_deadlocks" xml:space="preserve">
+    <value>Deadlocks detected in this database.</value>
+  </data>
+  <data name="ServerSettingDescription_postgres_blk_read_time" xml:space="preserve">
+    <value>Time spent reading data file blocks.</value>
+  </data>
+  <data name="ServerSettingDescription_postgres_blk_write_time" xml:space="preserve">
+    <value>Time spent writing data file blocks.</value>
+  </data>
+  <data name="ServerSettingDescription_postgres_checkpoints_timed" xml:space="preserve">
+    <value>Scheduled checkpoints performed.</value>
+  </data>
+  <data name="ServerSettingDescription_postgres_checkpoints_req" xml:space="preserve">
+    <value>Requested checkpoints performed.</value>
+  </data>
+  <data name="ServerSettingDescription_postgres_checkpoint_write_time" xml:space="preserve">
+    <value>Time spent writing checkpoint files.</value>
+  </data>
+  <data name="ServerSettingDescription_postgres_checkpoint_sync_time" xml:space="preserve">
+    <value>Time spent synchronizing checkpoint files.</value>
+  </data>
+  <data name="ServerSettingDescription_postgres_buffers_checkpoint" xml:space="preserve">
+    <value>Buffers written during checkpoints.</value>
+  </data>
+  <data name="ServerSettingDescription_postgres_buffers_clean" xml:space="preserve">
+    <value>Buffers written by the background writer.</value>
+  </data>
+  <data name="ServerSettingDescription_postgres_maxwritten_clean" xml:space="preserve">
+    <value>Cleaning scans stopped after writing too many buffers.</value>
+  </data>
+  <data name="ServerSettingDescription_postgres_buffers_backend" xml:space="preserve">
+    <value>Buffers written directly by a backend.</value>
+  </data>
+  <data name="ServerSettingDescription_postgres_buffers_backend_fsync" xml:space="preserve">
+    <value>Times a backend ran its own fsync.</value>
+  </data>
+  <data name="ServerSettingDescription_postgres_buffers_alloc" xml:space="preserve">
+    <value>Buffers allocated.</value>
+  </data>
+  <data name="ServerSettingDescription_postgres_restartpoints_timed" xml:space="preserve">
+    <value>Scheduled restartpoints performed.</value>
+  </data>
+  <data name="ServerSettingDescription_postgres_restartpoints_req" xml:space="preserve">
+    <value>Requested restartpoints performed.</value>
+  </data>
+  <data name="ServerSettingDescription_postgres_restartpoints_done" xml:space="preserve">
+    <value>Restartpoints completed.</value>
+  </data>
+  <data name="ServerSettingDescription_mssql_cpu_count" xml:space="preserve">
+    <value>Logical CPUs the server can use.</value>
+  </data>
+  <data name="ServerSettingDescription_mssql_physical_memory_kb" xml:space="preserve">
+    <value>Physical memory on the computer.</value>
+  </data>
+  <data name="ServerSettingDescription_mssql_virtual_memory_kb" xml:space="preserve">
+    <value>Virtual address space the server process can use.</value>
+  </data>
+  <data name="ServerSettingDescription_mssql_committed_kb" xml:space="preserve">
+    <value>Memory the server has committed.</value>
+  </data>
+  <data name="ServerSettingDescription_mssql_committed_target_kb" xml:space="preserve">
+    <value>Memory the server aims to commit.</value>
+  </data>
+  <data name="ServerSettingDescription_mssql_max_workers_count" xml:space="preserve">
+    <value>Most worker threads the server can create.</value>
+  </data>
+  <data name="ServerSettingDescription_mssql_scheduler_count" xml:space="preserve">
+    <value>Schedulers the server uses.</value>
+  </data>
+  <data name="ServerSettingDescription_mssql_sqlserver_start_time" xml:space="preserve">
+    <value>When the SQL Server instance started.</value>
+  </data>
+  <data name="ServerSettingDescription_mssql_uptime_seconds" xml:space="preserve">
+    <value>Time since the SQL Server instance started.</value>
   </data>
 </root>

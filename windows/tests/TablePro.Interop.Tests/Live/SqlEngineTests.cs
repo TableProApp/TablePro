@@ -215,6 +215,30 @@ public abstract class SqlEngineTests : IAsyncDisposable
         return (session, editor);
     }
 
+    protected async Task<DatabaseSession> OpenServerAsync(CancellationToken cancellationToken)
+    {
+        var session = await OpenAsync(Core, _directory, cancellationToken);
+        _open.Add(session);
+        return session;
+    }
+
+    protected static async Task AssertServerSettingsAsync(DatabaseSession session, CancellationToken cancellationToken)
+    {
+        var support = session.ServerSettingsSupport();
+        Assert.True(support.Variables);
+        Assert.True(support.Status);
+
+        var variables = await session.ServerVariablesAsync(cancellationToken);
+        var status = await session.ServerStatusAsync(cancellationToken);
+
+        Assert.NotEmpty(variables);
+        Assert.NotEmpty(status);
+        Assert.All(variables, setting => Assert.False(string.IsNullOrWhiteSpace(setting.Name)));
+        Assert.All(status, setting => Assert.False(string.IsNullOrWhiteSpace(setting.Name)));
+        Assert.Contains(variables, setting => setting.Value is not null);
+        Assert.Contains(status, setting => setting.Value is not null);
+    }
+
     protected async Task<TableName> PeopleAsync(DatabaseSession session, QueryEditor editor, CancellationToken cancellationToken)
     {
         var name = $"people_{Unique}";

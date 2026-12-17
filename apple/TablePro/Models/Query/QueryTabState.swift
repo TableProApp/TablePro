@@ -23,12 +23,14 @@ enum TabType: Equatable, Codable, Hashable {
     case tableListing
     case routineDebug
     case liveMessages
+    // A shell or a connection's own client; its program cannot outlive the app, so the tab is never saved.
+    case terminal
 }
 
 extension TabType {
     // A live session cannot be restored, and both tools are modules, so their tabs never reach disk or an outside client.
     var isTransient: Bool {
-        self == .routineDebug || self == .liveMessages
+        self == .routineDebug || self == .liveMessages || self == .terminal
     }
 
     // Read on every restore, since the saved title keeps the language it was created in.
@@ -40,7 +42,7 @@ extension TabType {
         case .tableHealth: String(localized: "Table Health")
         case .erDiagram: String(localized: "ER Diagram")
         case .createTable: String(localized: "Create Table")
-        case .query, .table, .objectSource, .versionHistory, .tableListing, .routineDebug, .liveMessages: nil
+        case .query, .table, .objectSource, .versionHistory, .tableListing, .routineDebug, .liveMessages, .terminal: nil
         }
     }
 }
@@ -280,6 +282,13 @@ extension QueryTab {
             browseSearch: filterState.browseSearch
         )
     }
+
+    // An exact total answers only the filters its count settled.
+    mutating func retireRowTotalOfOtherFilters() {
+        guard pagination.hasExactRowCount, let settled = pagination.settledRowCountScope,
+              settled != tableContext.tableName.map(rowCountScope(table:)) else { return }
+        pagination.retireDerivedRowCount()
+    }
 }
 
 struct PaginationState: Equatable {
@@ -300,6 +309,8 @@ struct PaginationState: Equatable {
     var isCountPending: Bool = false
     // The filters the last count answered for, with a total, past its cap or with an error: a page turn does not ask again.
     var settledRowCountScope: RowCountScope?
+    // A reload kept the total as an estimate: the next count reads the database's estimate before it plans from it.
+    var needsFreshEstimate = false
 
     // Result truncation state (query tabs)
     var hasMoreRows: Bool = false
@@ -429,6 +440,11 @@ struct PaginationState: Equatable {
         setPage(page)
     }
 
+    // The rows a page proves exist. An empty one proves none: its offset can lie past a shrunken table's end.
+    func rowsReached(byPageOf pageRows: Int) -> Int {
+        pageRows > 0 ? currentOffset + pageRows : 0
+    }
+
     // Never replaces an exact count: the auto count re-runs on every page turn and undid Count Exactly. Nil blanks it.
     mutating func applyDerivedRowCount(_ total: Int?, isApproximate: Bool) {
         guard !isApproximate || !hasExactRowCount else { return }
@@ -436,17 +452,33 @@ struct PaginationState: Equatable {
         isApproximateRowCount = isApproximate
     }
 
+    // An estimate under the rows a page read is stale. The kept one stands if it covers them, then the rows themselves
+    // once they pass the threshold of the count that follows; short of it nothing does, so that count is capped.
+    // A nil threshold means no count follows. The settled scope stays, or every page would count again.
+    mutating func applyRowEstimate(_ estimate: Int, rowsReached: Int, countThreshold: Int?) {
+        guard !hasExactRowCount else { return }
+        if let covering = [estimate, totalRowCount ?? 0].first(where: { $0 >= rowsReached }) {
+            applyDerivedRowCount(covering, isApproximate: true)
+        } else if rowsReached >= countThreshold ?? 0 {
+            applyDerivedRowCount(rowsReached, isApproximate: true)
+        } else {
+            applyDerivedRowCount(nil, isApproximate: false)
+        }
+    }
+
     // Cleared, not marked approximate: rowCountPlan skips counting a total above the threshold, so the ~ would stick.
     mutating func retireDerivedRowCount() {
         totalRowCount = nil
         isApproximateRowCount = false
         settledRowCountScope = nil
+        needsFreshEstimate = false
     }
 
-    // Marked approximate on purpose: a large table's count may have moved, and a capped recount would only blank it.
+    // Kept as an estimate the next count reads again: a large table's count may have moved, and a capped recount would only blank it.
     mutating func keepTotalAsEstimate() {
         isApproximateRowCount = totalRowCount != nil
         settledRowCountScope = nil
+        needsFreshEstimate = totalRowCount != nil
     }
 
     mutating func reset() {

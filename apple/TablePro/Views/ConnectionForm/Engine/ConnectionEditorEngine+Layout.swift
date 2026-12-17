@@ -417,8 +417,8 @@ extension ConnectionEditorEngine {
             id: "tunnelExecutable",
             title: nil,
             footer: String(localized: """
-                Leave blank to find it on your PATH. Apps launched from the Dock do not inherit \
-                your shell's PATH, so a tool installed somewhere unusual needs its full path here.
+                Leave blank to find it on your login shell's PATH. A tool outside that PATH needs its \
+                full path here.
                 """),
             rows: [.builtIn(.tunnelCommandExecutable)]
         )

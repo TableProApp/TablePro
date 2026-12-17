@@ -21,6 +21,7 @@ Build-Depends:
  meson (>= 1.7),
  pkgconf,
  rustc-1.97,
+ zig0.17 <pkg.tablepro.terminal>,
  adwaita-icon-theme <!nocheck>,
  appstream <!nocheck>,
  ca-certificates <!nocheck>,

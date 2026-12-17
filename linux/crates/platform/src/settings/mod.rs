@@ -391,6 +391,21 @@ impl AppSettings {
     }
 
     /// Whether the MCP server runs. Off until the user turns it on.
+    pub fn terminal_enabled(&self) -> bool {
+        self.settings.boolean(keys::TERMINAL_ENABLED)
+    }
+
+    pub fn set_terminal_enabled(&self, enabled: bool) -> Result<(), SettingsError> {
+        self.set_boolean(keys::TERMINAL_ENABLED, enabled)
+    }
+
+    pub fn connect_terminal_enabled_changed(&self, changed: impl Fn(bool) + 'static) -> glib::SignalHandlerId {
+        self.settings
+            .connect_changed(Some(keys::TERMINAL_ENABLED), move |settings, key| {
+                changed(settings.boolean(key));
+            })
+    }
+
     pub fn mcp_server_enabled(&self) -> bool {
         self.settings.boolean(keys::MCP_SERVER_ENABLED)
     }

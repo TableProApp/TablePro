@@ -3,10 +3,9 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::{Duration, SystemTime};
 
-use tokio::process::Command;
-
 use crate::SshServices;
 use crate::argv::{ControlOp, control_args};
+use crate::services::command;
 
 const MIN_STALE_AGE: Duration = Duration::from_secs(10);
 
@@ -33,13 +32,17 @@ pub async fn sweep_stale_masters(services: &SshServices) -> usize {
     let mut removed = 0;
     for instance in stale {
         for control in &instance.control_sockets {
-            let exited = Command::new(&services.ssh_program)
-                .args(control_args(control, ControlOp::Exit))
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status()
-                .await;
+            let exited = match command(&services.ssh_program).await {
+                Ok(mut ssh) => {
+                    ssh.args(control_args(control, ControlOp::Exit))
+                        .stdin(Stdio::null())
+                        .stdout(Stdio::null())
+                        .stderr(Stdio::null())
+                        .status()
+                        .await
+                }
+                Err(error) => Err(error),
+            };
             if let Err(error) = exited {
                 tracing::debug!(%error, control = %control.display(), "could not ask a stale ssh master to exit");
             }

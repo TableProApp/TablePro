@@ -6,6 +6,9 @@
 # rpmlint checks the spec and every package. COPR takes its sources from
 # the release (build-aux/rpm/copr-sources.sh). The container must be
 # privileged, since Mock mounts filesystems and unshares namespaces.
+# ZIG_PACKAGES names a folder of zig0.17 RPMs (linux/build-aux/zig): Mock
+# then takes the one for its release from it, and the build has the
+# terminal.
 # Usage: build-rpm.sh <tablepro-X.Y.Z.tar.xz> <tablepro-X.Y.Z-vendor.tar.xz> <output dir>
 set -eu
 
@@ -72,13 +75,26 @@ cp "$1" "$2" "$top/SOURCES/"
 
 # rpmlint reads the spec under en_US.UTF-8 and reports a missing locale as
 # an error.
-dnf install -y --setopt=install_weak_deps=False mock rpm-build rpmlint glibc-langpack-en tar xz iproute util-linux
+dnf install -y --setopt=install_weak_deps=False mock rpm-build rpmlint glibc-langpack-en tar xz iproute util-linux \
+    createrepo_c
+
+# The terminal's BuildRequires go into the source RPM's header, which Mock
+# installs from, so the source RPM is built with it too. Only this release's
+# zig0.17: Mock would take a later release's over it.
+terminal=""
+if [ -n "${ZIG_PACKAGES:-}" ]; then
+    terminal="$top/zig-repo"
+    mkdir "$terminal"
+    find "$ZIG_PACKAGES" -name "zig0.17-[0-9]*.fc$(rpm -E %fedora).*.rpm" ! -name '*.src.rpm' \
+        -exec cp {} "$terminal/" \;
+    createrepo_c "$terminal"
+fi
 
 # Outside SPECS, where rpmbuild --rebuild removes the spec it unpacks, so
 # rpmlint still has this one to read.
 spec="$top/tablepro.spec"
 tar -xOf "$1" "$name/linux/build-aux/rpm/tablepro.spec" > "$spec"
-rpmbuild --define "_topdir $top" -bs "$spec"
+rpmbuild --define "_topdir $top" ${terminal:+--with terminal} -bs "$spec"
 srpm="$(find "$top/SRPMS" -name '*.src.rpm')"
 
 # Unlike COPR, the build runs gcc and g++ through ccache. %check builds
@@ -96,6 +112,9 @@ EOF
 # A container runs neither systemd-nspawn nor the podman that would pull
 # Mock's bootstrap image, so Mock isolates with chroot alone.
 set -- -r "$config" --isolation=simple --no-bootstrap-image
+if [ -n "$terminal" ]; then
+    set -- "$@" --addrepo "file://$terminal" --with terminal
+fi
 
 # The BuildRequires come from Fedora's repositories first.
 mock "$@" --init

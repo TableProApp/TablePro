@@ -11,7 +11,7 @@ struct ToolbarContextResolverTests {
     // `TabType` is not `CaseIterable`; a new kind fails the exhaustive switches in the resolver first.
     private static let tabKinds: [TabType] = [
         .query, .table, .createTable, .erDiagram, .serverDashboard, .usersRoles, .insights, .tableHealth,
-        .objectSource, .versionHistory, .tableListing, .routineDebug, .liveMessages,
+        .objectSource, .versionHistory, .tableListing, .routineDebug, .liveMessages, .terminal,
     ]
 
     // The default items that take a click. Spaces and tracking separators are not counted.
@@ -19,6 +19,7 @@ struct ToolbarContextResolverTests {
         .toggleSidebar,
         MainWindowToolbar.backForwardGroup,
         MainWindowToolbar.activity,
+        MainWindowToolbar.supportTablePro,
         MainWindowToolbar.newTab,
         MainWindowToolbar.filter,
         MainWindowToolbar.addRow,
@@ -67,9 +68,10 @@ struct ToolbarContextResolverTests {
         return contexts
     }
 
+    // Support TablePro is left out: who has paid decides it, not the tab.
     private static func visibleCount(_ context: ToolbarContext) -> Int {
         let hiddenSet = hidden(context)
-        return defaultItems.filter { !hiddenSet.contains($0) }.count
+        return defaultItems.filter { $0 != MainWindowToolbar.supportTablePro && !hiddenSet.contains($0) }.count
     }
 
     private static func enabled(_ identifier: NSToolbarItem.Identifier, _ context: ToolbarContext) -> Bool {
@@ -78,8 +80,8 @@ struct ToolbarContextResolverTests {
 
     // MARK: - The item set
 
-    // Sidebar, Back and Forward, the activity area, New Tab, Filter, Add Row, the view switcher, Save, Stop, Run and the
-    // inspector.
+    // Sidebar, Back and Forward, the activity area, Support TablePro, New Tab, Filter, Add Row, the view switcher, Save,
+    // Stop, Run and the inspector.
     @Test("The default set is the IA's, in order, with no Actions pull-down")
     func defaultSetIsTheIAs() {
         var unclickable: Set<NSToolbarItem.Identifier> = [.flexibleSpace, .space, .sidebarTrackingSeparator]
@@ -88,6 +90,13 @@ struct ToolbarContextResolverTests {
         }
         let clickable = MainWindowToolbar.defaultItemIdentifiers.filter { !unclickable.contains($0) }
         #expect(clickable == Self.defaultItems)
+    }
+
+    @Test("No tab hides Support TablePro")
+    func supportItemIgnoresTheTab() {
+        for context in Self.everyContext {
+            #expect(!Self.hidden(context).contains(MainWindowToolbar.supportTablePro))
+        }
     }
 
     @Test("A query tab shows the whole set but Filter and Add Row, and Save only with something to save")

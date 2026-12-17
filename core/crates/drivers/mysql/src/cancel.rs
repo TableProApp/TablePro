@@ -12,7 +12,7 @@ use crate::physical::{MySqlPhysical, MysqlEndpoint, SessionKind, no_limits};
 
 /// ER_NO_SUCH_THREAD: the connection KILL QUERY named is already gone,
 /// so there is nothing left running to stop.
-const NO_SUCH_THREAD: u16 = 1094;
+pub(crate) const NO_SUCH_THREAD: u16 = 1094;
 
 /// The connection KILL QUERY goes out on, opened the first time a stop
 /// needs it and kept for the next.

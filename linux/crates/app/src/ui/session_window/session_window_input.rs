@@ -125,6 +125,16 @@ pub(crate) enum SessionWindowInput {
     NewQueryIn(SessionKey),
     /// Read the catalog of the session under the key again.
     RefreshIn(SessionKey),
+    // A terminal tab in the session in front: its shell, or its own client.
+    NewTerminal(SessionKey),
+    OpenCli(SessionKey),
+    // The connection tree's row: that session's client, by the name the item showed.
+    OpenCliIn(SessionKey, String),
+    // The editor menu's Run File in Client, for the query tab in front of the session under the key.
+    RunFile(SessionKey),
+    OpenSshShell(SessionKey),
+    // The terminal module turned on or off in Preferences.
+    TerminalEnabled(bool),
     /// Another session came to the front of the shell.
     FrontChanged,
     /// A tab landed in this window's view where it does not belong: on
@@ -156,6 +166,9 @@ pub(crate) enum SessionWindowInput {
     SavesInFlightChanged,
     /// A run, save or export ended in one of the workspace's tabs.
     WorkCompleted(CompletedWork),
+    // A program in a terminal tab asked for a notification.
+    #[cfg(feature = "terminal")]
+    TerminalNotice(crate::workspace::TerminalNotice),
     /// The tab in front, the open tabs or the window's focus changed.
     TabsChanged,
     /// A notification about the tab was clicked.

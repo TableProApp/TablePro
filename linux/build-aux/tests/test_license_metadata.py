@@ -502,6 +502,13 @@ checksum = "00"
         self.assertEqual(len(problems), 1)
         self.assertIn("serde-1.0.227", problems[0])
 
+    def test_a_paragraph_for_the_tarballs_of_a_workspace_crate_is_no_crate(self):
+        copyright_text = self.copyright(
+            "vendor/cc-1.4.6/*", "vendor/serde-1.0.228/*", "vendor/windows-sys-0.61.2/*", "vendor/ghostty-vt/*"
+        )
+
+        self.assertEqual(license_metadata.check_coverage(copyright_text, self.LOCK), [])
+
     def test_a_paragraph_for_code_inside_a_crate_does_not_count_as_the_crate(self):
         copyright_text = self.copyright("vendor/cc-1.4.6/third_party/*", "vendor/serde-1.0.228/*", "vendor/windows-sys-0.61.2/*")
 
@@ -547,6 +554,39 @@ class RpmProvidesTests(unittest.TestCase):
         for spec in ("License: MIT\nProvides: bundled(a)\n", f"{comment}\nURL: x\n{comment}\n"):
             with self.subTest(spec=spec), self.assertRaises(license_metadata.MetadataError):
                 license_metadata.apply_spec_provides(spec, ["bundled(a)"])
+
+
+TERMINAL_BLOCK = f"{license_metadata.TERMINAL_PROVIDES_COMMENT}\n%if %{{with terminal}}\n%endif\n"
+
+
+class RpmTerminalProvidesTests(unittest.TestCase):
+    SPEC = (
+        f"{license_metadata.PROVIDES_COMMENT}\nProvides:       bundled(duckdb)\n"
+        f"{license_metadata.TERMINAL_PROVIDES_COMMENT}\n%if %{{with terminal}}\nProvides:       bundled(old)\n%endif\n"
+        "\n%description\n"
+    )
+
+    # Only a build with the terminal links libghostty-vt, so only that build provides what it bundles.
+    def test_the_block_under_the_terminal_condition_is_replaced_in_place(self):
+        self.assertEqual(
+            license_metadata.apply_spec_terminal_provides(self.SPEC, ["bundled(libghostty-vt) = 1.1.0"]),
+            self.SPEC.replace("bundled(old)", "bundled(libghostty-vt) = 1.1.0"),
+        )
+        self.assertEqual(
+            license_metadata.apply_spec_terminal_provides(self.SPEC, []),
+            self.SPEC.replace("Provides:       bundled(old)\n", ""),
+        )
+
+    def test_the_other_block_leaves_the_terminal_block_alone(self):
+        self.assertEqual(
+            license_metadata.apply_spec_provides(self.SPEC, ["bundled(re2)"]),
+            self.SPEC.replace("bundled(duckdb)", "bundled(re2)"),
+        )
+
+    def test_a_spec_without_exactly_one_terminal_block_is_refused(self):
+        for spec in ("Name: tablepro\n", TERMINAL_BLOCK * 2, f"{license_metadata.TERMINAL_PROVIDES_COMMENT}\nURL: x\n"):
+            with self.subTest(spec=spec), self.assertRaises(license_metadata.MetadataError):
+                license_metadata.apply_spec_terminal_provides(spec, [])
 
 
 class RpmLicenseTests(unittest.TestCase):
@@ -648,7 +688,8 @@ version = "0.1.0"
         metainfo.parent.mkdir(parents=True)
         metainfo.write_text("<component><metadata_license>CC0-1.0</metadata_license></component>\n", encoding="utf-8")
         (self.linux / "tablepro.spec").write_text(
-            f"License: AGPL-3.0-or-later\n{license_metadata.PROVIDES_COMMENT}\nProvides:       bundled(old)\n",
+            f"License: AGPL-3.0-or-later\n{license_metadata.PROVIDES_COMMENT}\nProvides:       bundled(old)\n"
+            f"{TERMINAL_BLOCK}",
             encoding="utf-8",
         )
         (self.linux / "copyright").write_text("stale\n", encoding="utf-8")
@@ -703,7 +744,8 @@ version = "0.1.0"
         self.assertEqual(self.run_command("check"), 0, self.stderr.getvalue())
         self.assertEqual(
             (self.linux / "tablepro.spec").read_text(encoding="utf-8"),
-            f"License: %{{shrink:\n    AGPL-3.0-or-later AND\n    CC0-1.0 AND\n    MIT\n}}\n{license_metadata.PROVIDES_COMMENT}\n",
+            f"License: %{{shrink:\n    AGPL-3.0-or-later AND\n    CC0-1.0 AND\n    MIT\n}}\n{license_metadata.PROVIDES_COMMENT}\n"
+            f"{TERMINAL_BLOCK}",
         )
         copyright_text = (self.linux / "copyright").read_text(encoding="utf-8")
         self.assertIn("Files: vendor/a-1.0.0/*", copyright_text)

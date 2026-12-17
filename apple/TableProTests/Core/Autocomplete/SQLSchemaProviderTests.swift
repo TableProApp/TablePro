@@ -137,6 +137,10 @@ final class MockDatabaseDriver: DatabaseDriver, SchemaSwitchable, @unchecked Sen
     // Holds `execute` until the test opens it, whether or not the task awaiting it is cancelled.
     var executeGate: AsyncGate?
 
+    var executeResultToReturn = QueryResult(
+        columns: [], columnTypes: [], rows: [], rowsAffected: 0, executionTime: 0, error: nil
+    )
+
     func execute(query: String) async throws -> QueryResult {
         executedQueries.append(query)
         await executeGate?.wait()
@@ -144,7 +148,7 @@ final class MockDatabaseDriver: DatabaseDriver, SchemaSwitchable, @unchecked Sen
         if executeDelaySeconds > 0 {
             try await Task.sleep(nanoseconds: UInt64(executeDelaySeconds * 1_000_000_000))
         }
-        return QueryResult(columns: [], columnTypes: [], rows: [], rowsAffected: 0, executionTime: 0, error: nil)
+        return executeResultToReturn
     }
 
     private(set) var executedQueries: [String] = []

@@ -149,6 +149,13 @@ enum ShortcutAction: String, Codable, CaseIterable, Identifiable {
     case debugStepOut
     case toggleBreakpoint
 
+    // Terminal, listed only while the Terminal module is on
+    case newTerminalTab
+    case clearTerminal
+    case selectTerminalCommandOutput
+    case previousTerminalPrompt
+    case nextTerminalPrompt
+
     var id: String { rawValue }
 
     var command: Command {

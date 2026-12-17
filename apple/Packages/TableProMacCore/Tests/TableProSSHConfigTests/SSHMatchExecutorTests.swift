@@ -14,6 +14,33 @@ struct SSHMatchExecutorTests {
         #expect(!SSHMatchExecutor.evaluate(command: "false"))
     }
 
+    @Test("The command runs with the environment its caller hands in")
+    func runsWithGivenEnvironment() {
+        let environment = ["PATH": "/opt/shell/bin:/usr/bin:/bin"]
+        #expect(SSHMatchExecutor.evaluate(
+            command: #"[ "$PATH" = "/opt/shell/bin:/usr/bin:/bin" ]"#,
+            timeout: SSHMatchExecutor.timeoutSeconds,
+            environment: environment
+        ))
+        #expect(!SSHMatchExecutor.evaluate(
+            command: #"[ "$PATH" = "/elsewhere" ]"#,
+            timeout: SSHMatchExecutor.timeoutSeconds,
+            environment: environment
+        ))
+    }
+
+    @Test("The live resolver reads the Match exec environment at each run")
+    func liveResolverReadsEnvironmentAtRun() {
+        let reads = ReadCounter()
+        let resolver = ResolverEnvironment.live(matchExecEnvironment: {
+            reads.increment()
+            return ["PATH": "/usr/bin:/bin"]
+        })
+        #expect(resolver.runShell("true"))
+        #expect(resolver.runShell("true"))
+        #expect(reads.count == 2)
+    }
+
     @Test("Empty command does not match")
     func emptyDoesNotMatch() {
         #expect(!SSHMatchExecutor.evaluate(command: ""))
@@ -38,5 +65,16 @@ struct SSHMatchExecutorTests {
         #expect(SSHMatchExecutor.timeoutSeconds > 0)
         #expect(SSHMatchExecutor.timeoutSeconds < 6, "The connect path must stop a 6 second command")
         #expect(!SSHMatchExecutor.evaluate(command: "sleep 6", timeout: 0.1))
+    }
+}
+
+private final class ReadCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = 0
+
+    var count: Int { lock.withLock { value } }
+
+    func increment() {
+        lock.withLock { value += 1 }
     }
 }

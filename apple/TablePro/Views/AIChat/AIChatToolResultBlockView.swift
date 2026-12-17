@@ -11,11 +11,11 @@ struct AIChatToolResultBlockView: View {
 
     @State private var isExpanded: Bool = false
 
-    internal static let contentFont = Font.system(.caption, design: .monospaced)
+    internal static let contentTextStyle: NSFont.TextStyle = .caption1
 
     var body: some View {
         DisclosureGroup(isExpanded: $isExpanded) {
-            CodeWell(displayContent, font: Self.contentFont)
+            CodeWell(displayContent, textStyle: Self.contentTextStyle)
                 .padding(.top, 4)
         } label: {
             Label(headerLabel, systemImage: block.isError ? "exclamationmark.triangle" : "checkmark.circle")

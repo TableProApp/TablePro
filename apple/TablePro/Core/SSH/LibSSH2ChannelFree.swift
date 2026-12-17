@@ -20,13 +20,15 @@ nonisolated internal enum LibSSH2ChannelFree {
     // every wait. The EOF goes first, on its own: channel_close would send it anyway, from a packet on its stack
     // that a retry from another frame cannot finish (stackPacketReadiness), so it waits for room to go whole. A
     // wait on another packet is bounded by the poll timeout, as only that packet's own call can finish it.
+    // `onWait` hears whether the EOF or the CLOSE has yet to leave.
     static func run(
         channel: OpaquePointer,
         session: OpaquePointer,
         pump: SSHSessionPump,
         transportFD: Int32,
         deadline: Date = Date().addingTimeInterval(deadlineSeconds),
-        isActive: @escaping () -> Bool
+        isActive: @escaping () -> Bool,
+        onWait: @escaping (_ isUnsent: Bool) -> Void = { _ in }
     ) -> SSHChannelFreeOutcome {
         var eofSent = false
         let turn = SSHSendTurn(pump: pump)
@@ -48,7 +50,9 @@ nonisolated internal enum LibSSH2ChannelFree {
                 }
                 // Past the EOF and the CLOSE the free only waits for the server's reply.
                 if case .wouldBlock(let directions) = attempt {
-                    turn.waitsToSend(!eofSent || directions.contains(.outbound))
+                    let isUnsent = !eofSent || directions.contains(.outbound)
+                    turn.waitsToSend(isUnsent)
+                    onWait(isUnsent)
                 } else {
                     turn.end()
                 }

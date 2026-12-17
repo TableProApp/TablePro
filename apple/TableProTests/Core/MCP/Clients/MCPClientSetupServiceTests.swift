@@ -417,6 +417,56 @@ struct MCPClientSetupServiceTests {
         #expect(!MCPClientSetupService.reportsMissingEntry("EACCES: permission denied"))
     }
 
+    @Test("A client command gets the login shell's PATH as it is when the command runs")
+    func commandReadsPathAtRun() async throws {
+        let home = try MCPClientTestHome()
+        try home.makeExecutable(".local/bin/editor")
+        let tools = ChangingToolEnvironment(path: home.path + "/.local/bin")
+        let context = home.context(workspace: FakeMCPClientWorkspace(), tools: tools)
+        let executable = try #require(await context.executable(named: "editor", catalogPaths: []))
+
+        tools.path = home.path + "/.local/bin:/opt/later/bin"
+        let environment = await context.processEnvironment(for: executable)
+
+        #expect(environment["PATH"] == home.path + "/.local/bin:/opt/later/bin")
+        #expect(environment["HOME"] == home.path)
+    }
+
+    @Test("A client command found outside node's folder also gets the folder node was found in")
+    func commandGetsNodeFolder() async throws {
+        let home = try MCPClientTestHome()
+        let cliFolder = home.path + "/.npm-global/bin"
+        let nodeFolder = home.path + "/.nvm/versions/node/v22.1.0/bin"
+        let tools = ToolEnvironmentStub(path: "/usr/bin:/bin") { names, _, _ in
+            switch names {
+            case ["agent"]: .found(path: cliFolder + "/agent", source: .fallback)
+            case ["node"]: .found(path: nodeFolder + "/node", source: .fallback)
+            default: .notFound(searched: ["/usr/bin", "/bin"])
+            }
+        }
+        let context = home.context(workspace: FakeMCPClientWorkspace(), tools: tools)
+        let executable = try #require(await context.executable(named: "agent", catalogPaths: []))
+
+        let environment = await context.processEnvironment(for: executable)
+
+        #expect(environment["PATH"] == [cliFolder, nodeFolder, "/usr/bin", "/bin"].joined(separator: ":"))
+    }
+
+    @Test("A command on the login shell's PATH wins over the catalog's install folder")
+    func shellPathWinsOverCatalogPath() async throws {
+        let home = try MCPClientTestHome()
+        try home.makeExecutable(".local/bin/agent")
+        try home.makeExecutable("bin/agent")
+        let context = home.context(workspace: FakeMCPClientWorkspace())
+
+        let executable = await context.executable(named: "agent", catalogPaths: ["~/bin/agent"])
+        #expect(executable?.path == home.url(".local/bin/agent").path)
+
+        try home.remove(".local/bin/agent")
+        let fallback = await context.executable(named: "agent", catalogPaths: ["~/bin/agent"])
+        #expect(fallback?.path == home.url("bin/agent").path)
+    }
+
     private static func isDone(_ outcome: MCPClientActionOutcome) -> Bool {
         if case .done = outcome { return true }
         return false

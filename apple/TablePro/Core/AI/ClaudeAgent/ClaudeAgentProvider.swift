@@ -28,7 +28,7 @@ final class ClaudeAgentProvider: ChatTransport {
                 do {
                     grant = try await toolBridge.makeGrant(connectionId: options.connectionId, mode: options.chatMode)
                     let prompt = AgentPromptRenderer.renderPrompt(turns: turns, includingSystemPrompt: nil)
-                    let lines = try cli.streamLines(
+                    let lines = try await cli.streamLines(
                         arguments: Self.inferenceArguments(
                             prompt: prompt,
                             model: model,

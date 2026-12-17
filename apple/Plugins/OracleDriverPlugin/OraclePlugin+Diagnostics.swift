@@ -19,7 +19,7 @@ extension OraclePlugin: PluginDiagnosticProvider {
                 message: message,
                 suggestedActions: [
                     String(localized: "Verify the user account exists and the password is correct."),
-                    String(localized: "Ask your DBA to confirm the user has an 11G or 12C password verifier (SELECT password_versions FROM dba_users WHERE username = '<USER>')."),
+                    String(localized: "Ask your DBA to confirm the user has a 10G, 11G or 12C password verifier (SELECT password_versions FROM dba_users WHERE username = '<USER>')."),
                     String(localized: "If the verifier is brand-new (e.g. 23ai), file an issue with the verifier flag below.")
                 ],
                 diagnosticInfo: [
@@ -46,7 +46,7 @@ extension OraclePlugin: PluginDiagnosticProvider {
                 message: message,
                 suggestedActions: [
                     String(localized: "TablePro supports Oracle Database 11.1 and later. This server reports an older release (10g or earlier)."),
-                    String(localized: "Upgrade the database to 11.2 or later, or connect with a client that bundles Oracle's OCI client such as SQL Developer or DataGrip.")
+                    String(localized: "Upgrade the database to 11.1 or later.")
                 ],
                 supportURL: issuesURL
             )

@@ -32,6 +32,7 @@ internal static partial class Mapping
                 [.. challenge.AcrValues],
                 challenge.MaxAgeSecs is { } age ? TimeSpan.FromSeconds(checked((long)age)) : null)
             : null,
+        Terminal = info.Terminal is { } terminal ? TerminalFailure(terminal) : null,
     };
 
     private static TlsFailure TlsFailureKind(Native.TlsFailureTag failure) => failure switch
@@ -623,6 +624,9 @@ internal static partial class Mapping
         Native.ObjectKindTag.Key => Interop.ObjectKind.Key,
         _ => Interop.ObjectKind.Other,
     };
+
+    // The kinds a maintenance operation acts on, as the object tree names them.
+    public static ObjectKind Kind(Native.ObjectKindTag kind) => ObjectKind(kind);
 
     public static Native.CellEdit Edit(CellEdit edit) => edit switch
     {

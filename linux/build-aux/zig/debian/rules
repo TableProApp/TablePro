@@ -1,0 +1,46 @@
+#!/usr/bin/make -f
+
+include /usr/share/dpkg/architecture.mk
+include /usr/share/dpkg/pkg-info.mk
+
+builddir := obj-$(DEB_HOST_GNU_TYPE)
+prefix := /usr/lib/zig0.17
+zig := $(CURDIR)/$(builddir)/stage3/bin/zig
+
+# The only C is zig1 and zig2, which zig1.wasm generates and which only build the real compiler: LTO and debug info
+# for it cost time and gigabytes for nothing.
+export DEB_BUILD_MAINT_OPTIONS = hardening=+all optimize=-lto
+export DEB_CFLAGS_MAINT_STRIP = -g
+# build-deb.sh puts ccache first on the PATH, and Zig's generated C does not behave well under it.
+export CCACHE_DISABLE = 1
+# Zig keeps its global cache under the home directory, which a builder need not have.
+export ZIG_GLOBAL_CACHE_DIR = $(CURDIR)/debian/.zig-cache
+
+%:
+	dh $@ --buildsystem=cmake --builddirectory=$(builddir)
+
+# The version, since the tree is no git checkout. baseline, since CMake's default is the builder's own CPU.
+override_dh_auto_configure:
+	dh_auto_configure -- \
+		-DCMAKE_INSTALL_PREFIX=$(prefix) \
+		-DZIG_VERSION=$(DEB_VERSION_UPSTREAM) \
+		-DZIG_SHARED_LLVM=ON \
+		-DZIG_PIE=ON \
+		-DZIG_TARGET_MCPU=baseline
+
+# The build links LLVM through its folder under /usr/lib/llvm-22, which it also writes as the binary's RPATH; the
+# loader and dpkg-shlibdeps find the same libraries in the multiarch folder. help2man runs a link named zig0.17, so
+# the page carries the name of the command it describes.
+override_dh_auto_install:
+	dh_auto_install
+	chrpath -d debian/zig0.17$(prefix)/bin/zig
+	mkdir -p debian/help2man
+	ln -sf $(zig) debian/help2man/zig0.17
+	help2man --section=1 --no-info --version-option=version \
+		--name="Zig 0.17 compiler and build tool" --output=debian/zig0.17.1 debian/help2man/zig0.17
+
+override_dh_auto_test:
+ifeq (,$(filter nocheck,$(DEB_BUILD_OPTIONS)))
+	$(zig) version | grep -qx '$(DEB_VERSION_UPSTREAM)'
+	$(zig) test test/behavior.zig -Itest
+endif

@@ -18,13 +18,14 @@ internal enum ExecutionGateProvider {
     // The level the gate decides with. A run reads it here too, so the statement carries the level it was approved under.
     @MainActor
     static func effectiveSafeModeLevel(for connectionId: UUID, in manager: DatabaseManager? = nil) -> SafeModeLevel {
+        let manager = manager ?? .shared
         let connectionLevel: SafeModeLevel
-        switch (manager ?? .shared).connectionState(connectionId) {
-        case .live(_, let session):
+        // A session whose database is down keeps the level in force, which its stored connection may not have.
+        if let session = manager.session(for: connectionId) {
             connectionLevel = session.safeModeLevel
-        case .stored(let connection):
+        } else if case .stored(let connection) = manager.connectionState(connectionId) {
             connectionLevel = connection.safeModeLevel
-        case .unknown:
+        } else {
             connectionLevel = .silent
         }
         return ManagedPolicyResolver.effectiveSafeModeLevel(

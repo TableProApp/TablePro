@@ -18,6 +18,7 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
         <StackPanel Margin="0,0,0,12" Orientation="Horizontal" Spacing="16">
@@ -274,5 +275,14 @@
                 Click="OnSearchAllConnections"
                 Visibility="Collapsed" />
         </StackPanel>
+
+        <HyperlinkButton
+            x:Name="SupportLink"
+            x:Uid="SupportTableProLink"
+            Grid.Row="4"
+            Margin="0,8,0,12"
+            AutomationProperties.AutomationId="HomeSupportLink"
+            Click="OnSupportLink"
+            Visibility="Collapsed" />
     </Grid>
 </UserControl>

@@ -177,6 +177,10 @@ jobs:
       - name: Check child processes start only through ProcessLauncher
         run: python3 apple/scripts/ci/check-process-launches.py
 
+      # Clippy runs on Linux only, so this also reads the macOS, Windows and iOS cfg code it never compiles.
+      - name: Check Rust child processes start only through tablepro_process
+        run: python3 scripts/ci/check-rust-process-launches.py
+
       # PostgreSQL takes an exact match from any schema on search_path over a pg_catalog built-in that needs a cast.
       - name: Check PostgreSQL SQL calls built-ins through pg_catalog
         run: python3 apple/scripts/ci/check-postgresql-qualified-calls.py

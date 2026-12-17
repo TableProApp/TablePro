@@ -1,4 +1,5 @@
 import SwiftUI
+import TableProFFI
 
 internal struct WelcomeActions {
     let newConnection: () -> Void
@@ -15,6 +16,7 @@ struct WelcomeActionsPanel: View {
         VStack(spacing: 0) {
             Spacer(minLength: 24)
             identity
+                .layoutPriority(1)
             Spacer(minLength: 28)
             buttons
             Spacer(minLength: 24)
@@ -28,19 +30,31 @@ struct WelcomeActionsPanel: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    // A short window takes a smaller icon, then none, so the buttons and the launch checkbox stay in view. Only the icon
+    // changes, so the controls keep their identity and keyboard focus while the window resizes.
     private var identity: some View {
         VStack(spacing: 6) {
-            Image(nsImage: NSApp.applicationIconImage)
-                .resizable()
-                .frame(width: 128, height: 128)
-                .accessibilityHidden(true)
+            ViewThatFits(in: .vertical) {
+                appIcon(size: 128)
+                appIcon(size: 64)
+                Color.clear.frame(width: 0, height: 0)
+            }
             Text(verbatim: "TablePro")
                 .font(.largeTitle.bold())
             Text(String(format: String(localized: "Version %@"), Bundle.main.displayVersion))
                 .font(.title3)
                 .foregroundStyle(.secondary)
                 .accessibilityIdentifier("welcome-version-line")
+            SupportPromptLink(referrer: .welcome)
+                .font(.callout)
         }
+    }
+
+    private func appIcon(size: CGFloat) -> some View {
+        Image(nsImage: NSApp.applicationIconImage)
+            .resizable()
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
     }
 
     private var buttons: some View {

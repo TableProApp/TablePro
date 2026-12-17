@@ -271,6 +271,8 @@ fn unusable(error: &russh::keys::Error, path: &Path, chosen: bool) -> Result<Opt
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::disallowed_methods, reason = "a test makes its FIFO with mkfifo")]
+
     use std::time::Duration;
 
     use russh::keys::ssh_key::private::Ed25519Keypair;

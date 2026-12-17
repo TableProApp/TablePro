@@ -580,7 +580,7 @@ fn not_batchable() -> CoreError {
     )
 }
 
-fn catalog_gate(level: SafeModeLevel, access: StatementAccess, read_only: bool) -> SaveGate {
+pub(crate) fn catalog_gate(level: SafeModeLevel, access: StatementAccess, read_only: bool) -> SaveGate {
     if read_only {
         return SaveGate::Refuse;
     }

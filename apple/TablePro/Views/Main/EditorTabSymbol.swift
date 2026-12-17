@@ -35,6 +35,8 @@ internal enum EditorTabSymbol {
             return "ladybug"
         case .liveMessages:
             return "dot.radiowaves.left.and.right"
+        case .terminal:
+            return "terminal"
         }
     }
 }

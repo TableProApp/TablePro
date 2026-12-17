@@ -20,6 +20,8 @@
     <InternalsVisibleTo Include="TablePro.DataGrid" />
     <InternalsVisibleTo Include="TablePro.DataGrid.Tests" />
     <InternalsVisibleTo Include="TablePro.Editor.Tests" />
+    <InternalsVisibleTo Include="TablePro.Terminal" />
+    <InternalsVisibleTo Include="TablePro.Terminal.Tests" />
   </ItemGroup>
 
   <ItemGroup>

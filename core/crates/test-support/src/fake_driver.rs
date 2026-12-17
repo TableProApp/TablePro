@@ -183,7 +183,6 @@ impl DatabaseDriver for FakeDriver {
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
     use std::time::Duration;
 
     use tablepro_core::{
@@ -195,7 +194,7 @@ mod tests {
 
     fn options() -> ConnectOptions {
         ConnectOptions {
-            target: ConnectTarget::File(FileEndpoint::open_existing(PathBuf::from("/fake.db")).unwrap()),
+            target: ConnectTarget::File(FileEndpoint::open_existing(crate::fake_db_path()).unwrap()),
             workspace_settings: WorkspaceSettings::workspace(false),
             liveness: LivenessPolicy::DESKTOP,
             environment: ConnectEnvironment::new("test"),

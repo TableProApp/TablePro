@@ -18,6 +18,10 @@ set -euo pipefail
 # duckdb_register_static_extensions, which the app calls before opening a database.
 # Its declaration ships next to duckdb.h as duckdb_static_extensions.h.
 #
+# It builds for size, MinSizeRel (-Os) and DuckDB's SMALLER_BINARY, which swaps type-specialized fast paths for
+# generic ones with the same results. That takes DuckDB in the iOS app from 43 MB to 28 MB, at some speed on large
+# aggregations.
+#
 # Requirements: macOS, Xcode command line tools, cmake, git, libtool, lipo, python3.
 #
 # DUCKDB_VERSION matches the bundled macOS libduckdb.a so both platforms behave
@@ -88,7 +92,8 @@ build_platform() {
     -DDEPLOYMENT_TARGET="$DEPLOYMENT_TARGET" \
     -DENABLE_BITCODE=OFF \
     -DENABLE_ARC=OFF \
-    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_BUILD_TYPE=MinSizeRel \
+    -DSMALLER_BINARY=ON \
     -DDUCKDB_EXPLICIT_PLATFORM="$duckdb_platform" \
     -DDUCKDB_EXPLICIT_VERSION="$DUCKDB_VERSION" \
     -DBUILD_SHELL=0 \
@@ -99,7 +104,7 @@ build_platform() {
   local targets=(duckdb_static) name
   for name in "${CAPABILITIES[@]}"; do targets+=("duckdb_$name"); done
   for name in "${EXTENSIONS[@]}"; do targets+=("${name}_extension"); done
-  cmake --build "$build_dir" --config Release -j "$BUILD_JOBS" --target "${targets[@]}"
+  cmake --build "$build_dir" --config MinSizeRel -j "$BUILD_JOBS" --target "${targets[@]}"
 
   local loader_dir="$build_dir/tablepro-loader"
   mkdir -p "$loader_dir"

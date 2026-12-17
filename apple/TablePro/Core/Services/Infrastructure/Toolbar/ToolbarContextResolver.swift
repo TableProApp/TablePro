@@ -32,7 +32,7 @@ internal enum ToolbarContextResolver {
         case .usersRoles:
             String(localized: "Apply Changes")
         case .query, .table, .erDiagram, .serverDashboard, .insights, .tableHealth, .objectSource, .versionHistory,
-             .tableListing, .routineDebug, .liveMessages, nil:
+             .tableListing, .routineDebug, .liveMessages, .terminal, nil:
             String(localized: "Save Changes")
         }
     }
@@ -95,7 +95,7 @@ internal enum ToolbarContextResolver {
         case .objectSource where key.stagesObjectChanges:
             break
         case .serverDashboard, .insights, .tableHealth, .objectSource, .versionHistory, .tableListing, .routineDebug,
-             .liveMessages:
+             .liveMessages, .terminal:
             // None of these can stage a change, so the commit control could only ever be dim.
             hidden.insert(MainWindowToolbar.saveChanges)
         case .query, .table, .createTable, .usersRoles, .erDiagram:

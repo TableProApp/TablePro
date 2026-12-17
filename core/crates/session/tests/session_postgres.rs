@@ -1,5 +1,6 @@
 //! A Session against a real PostgreSQL, directly and through OpenSSH.
 
+#![allow(clippy::disallowed_methods, reason = "a test stops its ssh master with kill")]
 #![expect(
     clippy::expect_used,
     reason = "the setup helpers fail a test the way the test functions themselves do"

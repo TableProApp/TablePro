@@ -664,6 +664,33 @@ enum CommandRegistry {
             debug(action, String(localized: "Step Out"), key: .special(.f8))
         case .toggleBreakpoint:
             debug(action, String(localized: "Toggle Breakpoint"), key: nil)
+
+        // Control with Command: a bare Control chord would be the program's, and Control-digit switches Spaces.
+        case .newTerminalTab:
+            Command(
+                action, String(localized: "New Terminal Tab"), .navigation,
+                key: .character("t", command: true, control: true), module: .terminal
+            )
+        // Named for what the core does: the scrollback goes and every row but the cursor's, which moves to the top.
+        case .clearTerminal:
+            Command(
+                action, String(localized: "Clear to Start"), .editor,
+                key: .character("k", command: true, option: true), module: .terminal
+            )
+        // The shell marks its prompts (OSC 133). Command-Up and Shift-Command-Up move and select in every text view, and
+        // a menu item takes its key even while disabled, so the jumps add Option.
+        case .selectTerminalCommandOutput:
+            Command(action, String(localized: "Select Last Command Output"), .editor, module: .terminal)
+        case .previousTerminalPrompt:
+            Command(
+                action, String(localized: "Jump to Previous Prompt"), .navigation,
+                key: .special(.upArrow, command: true, shift: true, option: true), module: .terminal
+            )
+        case .nextTerminalPrompt:
+            Command(
+                action, String(localized: "Jump to Next Prompt"), .navigation,
+                key: .special(.downArrow, command: true, shift: true, option: true), module: .terminal
+            )
         }
     }
 

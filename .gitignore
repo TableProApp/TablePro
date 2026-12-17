@@ -6,6 +6,9 @@
 # Cargo's output for the workspace at the top
 /target/
 
+# What scripts/ghostty-vt/ downloads and installs: Zig, the libghostty-vt tarballs and bindgen-cli
+/.cache/
+
 # Local Windows build artifacts
 /windows/_build/
 

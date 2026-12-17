@@ -6,9 +6,7 @@ import Testing
 import TableProProcess
 import TableProTestSupport
 
-/// Fake cloudflared process. Depending on `behavior` it either opens a real
-/// loopback listener (so the manager's readiness probe succeeds), prints a
-/// browser sign-in line, or exits during startup.
+// `.ready` opens a real loopback listener, which is what the manager's readiness probe looks for.
 final class FakeCloudflaredRunner: SupervisedProcessRunner, @unchecked Sendable {
     enum Behavior {
         case ready
@@ -21,6 +19,7 @@ final class FakeCloudflaredRunner: SupervisedProcessRunner, @unchecked Sendable 
     private var startCalls = 0
     private var stopCalls = 0
     private var startedArgumentList: [String] = []
+    private var startedEnvironmentValues: [String: String] = [:]
     private var listenerFd: Int32?
 
     let stderrLines: AsyncStream<String>
@@ -52,11 +51,16 @@ final class FakeCloudflaredRunner: SupervisedProcessRunner, @unchecked Sendable 
         lock.withLock { startedArgumentList }
     }
 
+    var startedEnvironment: [String: String] {
+        lock.withLock { startedEnvironmentValues }
+    }
+
     func start(_ command: ProcessCommand) throws {
         _ = try ProcessLauncher.process(for: command)
         lock.withLock {
             startCalls += 1
             startedArgumentList = command.arguments
+            startedEnvironmentValues = command.environment
         }
 
         switch behavior {
@@ -154,7 +158,7 @@ struct CloudflareTunnelManagerTests {
     @Test("createTunnel returns the allocated port once cloudflared is listening")
     func readinessSucceeds() async throws {
         let fake = FakeCloudflaredRunner(behavior: .ready)
-        let manager = CloudflareTunnelManager(runnerFactory: { fake })
+        let manager = CloudflareTunnelManager(runnerFactory: { fake }, tools: ToolEnvironmentStub.nothingInstalled)
         let id = UUID()
 
         let port = try await manager.createTunnel(connectionId: id, config: config())
@@ -168,11 +172,57 @@ struct CloudflareTunnelManagerTests {
         #expect(!(await manager.hasTunnel(connectionId: id)))
     }
 
+    @Test("cloudflared found on the login shell's PATH runs with that PATH")
+    func bareCloudflaredUsesShellPath() async throws {
+        let fake = FakeCloudflaredRunner(behavior: .ready)
+        let tools = ToolEnvironmentStub(path: "/opt/shell/bin:/usr/bin:/bin") { names, _, _ in
+            names == ["cloudflared"] ? .found(path: "/opt/shell/bin/cloudflared", source: .shellPath) : .notFound(searched: [])
+        }
+        let manager = CloudflareTunnelManager(runnerFactory: { fake }, tools: tools)
+        let id = UUID()
+        let bare = CloudflareConfiguration(accessHostname: "db.example.com", localPort: nil, binaryPath: "")
+
+        _ = try await manager.createTunnel(connectionId: id, config: bare)
+
+        #expect(fake.startedEnvironment["PATH"] == "/opt/shell/bin:/usr/bin:/bin")
+        try await manager.closeTunnel(connectionId: id)
+    }
+
+    @Test("A close while the login shell is still being read never starts cloudflared")
+    func closeDuringEnvironmentReadNeverStarts() async throws {
+        let fake = FakeCloudflaredRunner(behavior: .ready)
+        let tools = PendingToolEnvironment()
+        let manager = CloudflareTunnelManager(runnerFactory: { fake }, tools: tools)
+        let id = UUID()
+        let config = config()
+        let creating = Task { try await manager.createTunnel(connectionId: id, config: config) }
+
+        await tools.gate.arrived(1)
+        try await manager.closeTunnel(connectionId: id)
+        await tools.gate.open()
+
+        await #expect(throws: CancellationError.self) { _ = try await creating.value }
+        #expect(fake.startCallCount == 0)
+        #expect(!(await manager.hasTunnel(connectionId: id)))
+    }
+
+    @Test("A cloudflared the login shell cannot find is reported before anything starts")
+    func missingCloudflaredNeverStarts() async {
+        let fake = FakeCloudflaredRunner(behavior: .ready)
+        let manager = CloudflareTunnelManager(runnerFactory: { fake }, tools: ToolEnvironmentStub.nothingInstalled)
+        let bare = CloudflareConfiguration(accessHostname: "db.example.com", localPort: nil, binaryPath: "")
+
+        await #expect(throws: CloudflareTunnelError.binaryNotFound) {
+            _ = try await manager.createTunnel(connectionId: UUID(), config: bare)
+        }
+        #expect(fake.startCallCount == 0)
+    }
+
     // cloudflared reads a word after `--` as an origin URL, and `--hostname` already keeps `-h` a value.
     @Test("A dash-led hostname is passed as the value of --hostname, with no --")
     func dashLedHostnameStaysTheValue() async throws {
         let fake = FakeCloudflaredRunner(behavior: .ready)
-        let manager = CloudflareTunnelManager(runnerFactory: { fake })
+        let manager = CloudflareTunnelManager(runnerFactory: { fake }, tools: ToolEnvironmentStub.nothingInstalled)
         let id = UUID()
 
         let port = try await manager.createTunnel(connectionId: id, config: config(hostname: "-h"))
@@ -184,7 +234,7 @@ struct CloudflareTunnelManagerTests {
     @Test("createTunnel surfaces a browser sign-in prompt")
     func browserAuthDetected() async {
         let fake = FakeCloudflaredRunner(behavior: .browserAuth)
-        let manager = CloudflareTunnelManager(runnerFactory: { fake })
+        let manager = CloudflareTunnelManager(runnerFactory: { fake }, tools: ToolEnvironmentStub.nothingInstalled)
 
         await #expect(throws: CloudflareTunnelError.self) {
             _ = try await manager.createTunnel(connectionId: UUID(), config: self.config())
@@ -194,7 +244,7 @@ struct CloudflareTunnelManagerTests {
     @Test("createTunnel fails when cloudflared exits during startup")
     func startupFailure() async {
         let fake = FakeCloudflaredRunner(behavior: .startupFailure)
-        let manager = CloudflareTunnelManager(runnerFactory: { fake })
+        let manager = CloudflareTunnelManager(runnerFactory: { fake }, tools: ToolEnvironmentStub.nothingInstalled)
 
         await #expect(throws: CloudflareTunnelError.self) {
             _ = try await manager.createTunnel(connectionId: UUID(), config: self.config(localPort: 59_998))
@@ -204,7 +254,7 @@ struct CloudflareTunnelManagerTests {
     @Test("connect deadline stops cloudflared before registration")
     func deadlineStopsUnreadyProcess() async throws {
         let fake = FakeCloudflaredRunner(behavior: .neverReady)
-        let manager = CloudflareTunnelManager(runnerFactory: { fake })
+        let manager = CloudflareTunnelManager(runnerFactory: { fake }, tools: ToolEnvironmentStub.nothingInstalled)
         let id = UUID()
         let creation = Task {
             let deadline = ConnectionDeadline(
@@ -240,7 +290,10 @@ struct CloudflareTunnelManagerTests {
 
     @Test("missing binary throws binaryNotFound")
     func missingBinary() async {
-        let manager = CloudflareTunnelManager(runnerFactory: { FakeCloudflaredRunner(behavior: .ready) })
+        let manager = CloudflareTunnelManager(
+            runnerFactory: { FakeCloudflaredRunner(behavior: .ready) },
+            tools: ToolEnvironmentStub.nothingInstalled
+        )
         let badConfig = CloudflareConfiguration(accessHostname: "db.example.com", binaryPath: "/nonexistent/cloudflared")
 
         await #expect(throws: CloudflareTunnelError.binaryNotFound) {
@@ -251,7 +304,7 @@ struct CloudflareTunnelManagerTests {
     @Test("terminateAllProcessesSync stops the running tunnel")
     func terminateAllStops() async throws {
         let fake = FakeCloudflaredRunner(behavior: .ready)
-        let manager = CloudflareTunnelManager(runnerFactory: { fake })
+        let manager = CloudflareTunnelManager(runnerFactory: { fake }, tools: ToolEnvironmentStub.nothingInstalled)
         _ = try await manager.createTunnel(connectionId: UUID(), config: config())
 
         manager.terminateAllProcessesSync()
@@ -269,7 +322,10 @@ struct CloudflareTunnelManagerTests {
             forKey: "cloudflaredStalePids"
         )
 
-        let manager = CloudflareTunnelManager(runnerFactory: { FakeCloudflaredRunner(behavior: .ready) })
+        let manager = CloudflareTunnelManager(
+            runnerFactory: { FakeCloudflaredRunner(behavior: .ready) },
+            tools: ToolEnvironmentStub.nothingInstalled
+        )
         await manager.sweepStalePidsIfNeeded()
 
         #expect(AppStorageEnvironment.shared.defaults.data(forKey: "cloudflaredStalePids") == nil)

@@ -14,14 +14,18 @@ enum CLIToolVersionProbe {
 
     static let outputCap = 64 * 1_024
 
-    static func versionOutput(of path: String, timeout: TimeInterval = defaultTimeout) -> String? {
+    static func versionOutput(
+        of path: String,
+        timeout: TimeInterval = defaultTimeout,
+        toolEnvironment: ToolEnvironment = ShellEnvironmentService.shared.lastKnown ?? .fallback
+    ) -> String? {
         let process: Process
         do {
             process = try ProcessLauncher.process(
                 for: ProcessCommand(
                     executable: URL(fileURLWithPath: path),
                     arguments: ["--version"],
-                    environment: ProcessEnvironment.addingToolSearchPaths(to: ProcessEnvironment.minimal())
+                    environment: toolEnvironment.applying(to: ProcessEnvironment.minimal())
                 )
             )
         } catch {

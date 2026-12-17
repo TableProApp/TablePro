@@ -1,0 +1,39 @@
+Source: zig0.17
+Section: devel
+Priority: optional
+Maintainer: TablePro Authors <hello@tablepro.app>
+Build-Depends:
+ debhelper-compat (= 13),
+ chrpath,
+ cmake (>= 3.15),
+ help2man,
+ libbsd-dev,
+ libclang-22-dev,
+ libclang-cpp22-dev,
+ libedit-dev,
+ libffi-dev,
+ liblld-22-dev,
+ libmd-dev,
+ libncurses-dev,
+ libunwind-dev,
+ libxml2-dev,
+ llvm-22-dev,
+ pkgconf,
+Standards-Version: 4.7.3
+Rules-Requires-Root: no
+Homepage: https://ziglang.org/
+Vcs-Browser: https://github.com/TableProApp/TablePro/tree/main/linux/build-aux/zig/debian
+Vcs-Git: https://github.com/TableProApp/TablePro.git -b main [linux/build-aux/zig]
+
+Package: zig0.17
+Architecture: amd64 arm64
+Multi-Arch: foreign
+Depends:
+ ${misc:Depends},
+ ${shlibs:Depends},
+Description: Zig 0.17 compiler and build system
+ Zig is a general-purpose programming language with its own build
+ system, and a C and C++ compiler.
+ .
+ This package installs Zig 0.17 as zig0.17, beside any other Zig. The
+ TablePro packages build their terminal's library with it.

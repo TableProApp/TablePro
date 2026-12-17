@@ -875,6 +875,19 @@ fn a_catalog_option_the_statement_cannot_carry_says_which() {
 }
 
 #[test]
+fn a_maintenance_option_the_operation_does_not_take_says_which() {
+    use tablepro_core::ddl::{BuildDdlError, DdlOperation};
+
+    let text = build_error_text(&BuildDdlError::InvalidMaintenanceOption {
+        operation: DdlOperation::Vacuum,
+        key: "full".to_owned(),
+        value: "maybe".to_owned(),
+    });
+
+    assert_eq!(text, "This operation takes no full of “maybe”.");
+}
+
+#[test]
 fn an_import_failure_names_where_the_server_failed() {
     let diagnostics = ServerDiagnostics {
         where_context: Some("COPY events, line 3, column ts: \"2024-13-01\"".to_owned()),

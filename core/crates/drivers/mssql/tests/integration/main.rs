@@ -8,6 +8,7 @@
     reason = "the setup helpers fail a test the way the test functions themselves do"
 )]
 
+mod activity;
 mod cancellation;
 mod catalog_operations;
 mod conformance_engine;

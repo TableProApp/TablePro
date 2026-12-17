@@ -225,6 +225,22 @@ struct OpenTableTabTests {
         #expect(coordinator.isActiveTabReusable == false)
     }
 
+    @Test("A transient tab resists an in-place retarget, which would leave its session running under a table tab",
+          arguments: [TabType.terminal, .liveMessages, .routineDebug])
+    @MainActor
+    func transientTabResistsRetarget(_ type: TabType) throws {
+        let coordinator = Self.makeCoordinator()
+        defer { coordinator.teardown() }
+        switch type {
+        case .terminal: coordinator.tabManager.addTerminalTab(title: "Terminal")
+        case .liveMessages: coordinator.tabManager.addLiveMessagesTab(title: "Live")
+        default: coordinator.tabManager.addRoutineDebugTab(title: "Debug", databaseName: "db", schemaName: nil)
+        }
+        let tab = try #require(coordinator.tabManager.selectedTab)
+        #expect(coordinator.selectedTabResistsRetarget(tab))
+        #expect(coordinator.isActiveTabReusable == false)
+    }
+
     @Test("A blank query tab is reusable")
     @MainActor
     func blankQueryTabIsReusable() {

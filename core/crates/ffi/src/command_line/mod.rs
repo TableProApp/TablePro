@@ -51,10 +51,13 @@ pub fn main() -> ExitCode {
 // Nothing of this console goes to the app, so a pipe the command writes to closes when the command ends.
 #[cfg(windows)]
 fn open_in_app(args: impl Iterator<Item = std::ffi::OsString>) -> std::io::Result<()> {
-    use std::process::{Command, Stdio};
+    use std::process::Stdio;
+
+    use tablepro_process::{Inherit, Program, command};
 
     let app = app_beside().ok_or_else(|| std::io::Error::other("TablePro.exe is not beside the command"))?;
-    Command::new(app)
+    let app = Program::absolute(app).map_err(std::io::Error::other)?;
+    command(&app, Inherit::All)
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())

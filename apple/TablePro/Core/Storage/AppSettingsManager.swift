@@ -148,6 +148,7 @@ final class AppSettingsManager {
             SoftwareUpdater.shared.resetUpdatePreferences()
             AppModuleActivation.resetToDefaults()
             FilterSettingsStorage.shared.resetSettings()
+            TerminalPreferences.resetToDefaults()
         }
     ) {
         self.storage = storage

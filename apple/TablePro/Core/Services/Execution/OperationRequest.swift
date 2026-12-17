@@ -18,6 +18,8 @@ internal struct OperationRequest: Sendable {
     let statements: [String]
     // Where a tab's statement runs, which its confirmation does not name: Oracle and Dameng resolve a bare name there.
     let runsIn: DatabaseScope?
+    // What the confirmation says besides where it runs, a file a client reads whole among them.
+    let note: String?
 
     init(
         connectionId: UUID,
@@ -29,7 +31,8 @@ internal struct OperationRequest: Sendable {
         operationDescription: String,
         scope: DatabaseScope? = nil,
         statements: [String] = [],
-        runsIn: DatabaseScope? = nil
+        runsIn: DatabaseScope? = nil,
+        note: String? = nil
     ) {
         self.connectionId = connectionId
         self.databaseType = databaseType
@@ -41,5 +44,6 @@ internal struct OperationRequest: Sendable {
         self.scope = scope
         self.statements = statements
         self.runsIn = runsIn
+        self.note = note
     }
 }
