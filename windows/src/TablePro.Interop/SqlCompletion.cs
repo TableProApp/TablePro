@@ -11,19 +11,23 @@ public enum CompletionKind
     MaterializedView,
     Column,
     Function,
+    // A saved query's keyword or a built-in statement, whose InsertText SqlSnippet.Read reads.
+    Snippet,
 }
 
 // UTF-16 units of the label.
 public readonly record struct MatchedSpan(int Start, int Length);
 
-// Label and InsertText are cased for the word ranked. DataType and Table are a column's.
+// Label and InsertText are cased for the word ranked. DataType and Table are a column's; SnippetName a snippet's: the
+// saved query's name, or the shape of the built-in's statement.
 public sealed record CompletionItem(
     string Label,
     string InsertText,
     CompletionKind Kind,
     string? DataType,
     TableName? Table,
-    IReadOnlyList<MatchedSpan> Matched);
+    IReadOnlyList<MatchedSpan> Matched,
+    string? SnippetName = null);
 
 // Total counts every match; Items holds the closest of them.
 public sealed record CompletionPage(int Total, IReadOnlyList<CompletionItem> Items);

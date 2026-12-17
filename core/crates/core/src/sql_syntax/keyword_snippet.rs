@@ -1,4 +1,5 @@
-// The macOS app's SQLSnippet syntax. Only braced forms are fields, so PostgreSQL's `$1`, `$$` and `$tag$` stay text.
+// The macOS app's SQLSnippet syntax, which saved-query keywords and the built-in snippets are written in and every app
+// reads (core ADR 0129). Only braced forms are fields, so PostgreSQL's `$1`, `$$` and `$tag$` stay text.
 
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;

@@ -8,6 +8,7 @@ use tablepro_core::browse::{
 use tablepro_core::dialect::DatabaseLayout;
 use tablepro_core::filter::FilterSet;
 use tablepro_core::meta::{ObjectInfo, ObjectScope, PagePosition, RowCountEstimate, RowIdentity, TableRef};
+use tablepro_core::sql_syntax::completion::CatalogAnswer;
 use tablepro_core::sql_syntax::{SortReference, sort_reference, with_order_by};
 use tablepro_core::{
     ByteLimit, ByteLimitSink, CallOptions, ColumnInfo, DriverError, EditorSession, EditorSessionOptions, LossPhase,
@@ -16,6 +17,8 @@ use tablepro_core::{
 use tablepro_session::completion::read_catalog;
 use tablepro_session::runtime::{Tasks, catch_panic};
 use tablepro_session::{FailureCause, MonitorSignal, OperationError, OperationKind, Session, SessionHealth};
+use tablepro_storage::SavedQueries;
+use tablepro_storage::saved_queries::{SavedQuery, offered_snippets};
 use tokio_util::sync::CancellationToken;
 
 use crate::cancel_token::{CancelToken, token};
@@ -32,6 +35,7 @@ use crate::row_edits::TableEditor;
 use crate::run::{QueryRun, RunListener, RunOutcome, RunSink, RunState, TransactionStateTag};
 use crate::runtime::on_runtime;
 use crate::safe_mode_gate::{self, RunGate};
+use crate::saved_queries::SavedQueryStore;
 use crate::script::{self, ScriptPlanInfo};
 use crate::statement_at::{self, StatementSpan};
 use crate::structure::{self, TableStructure};
@@ -628,20 +632,32 @@ impl DatabaseSession {
 
     // What completes at `caret`, in UTF-16 units of `text`, for an editor in `database` (None for the connection's).
     // None where nothing does, and where nothing is typed in a place that takes anything unless `asked`. The catalog
-    // reads are the ones the object tree shares, so typing does not reach the server again.
+    // reads are the ones the object tree shares, so typing does not reach the server again. Where a statement can go
+    // it offers the built-in snippets and the keywords of `saved_queries` this connection shows (core ADR 0129).
     pub async fn complete(
         &self,
         text: String,
         caret: u32,
         asked: bool,
         database: Option<String>,
+        saved_queries: Option<Arc<SavedQueryStore>>,
         cancel: Option<Arc<CancelToken>>,
     ) -> Result<Option<Arc<CompletionList>>, CoreError> {
         let session = self.session.clone();
+        let keywords = saved_queries.map(|store| store.queries.clone());
         self.cancellable(cancel, async move {
             let grammar = session.grammar();
             let Some(request) = CompletionRequest::new(&text, caret, grammar, asked) else {
                 return Ok(None);
+            };
+            let snippets = if request.offers_snippets() {
+                offered_snippets(&keyword_queries(keywords).await, Some(session.metadata().id), grammar)
+            } else {
+                Vec::new()
+            };
+            let Some(scope) = request.scope.clone() else {
+                return Ok((!snippets.is_empty())
+                    .then(|| Arc::new(request.list(&CatalogAnswer::default(), grammar, None, snippets))));
             };
             let dialect = session.current_dialect();
             let home = catalog_home(
@@ -649,8 +665,13 @@ impl DatabaseSession {
                 session.database(),
                 database.as_deref(),
             );
-            let answer = read_catalog(&session, request.scope.clone(), home).await;
-            Ok(Some(Arc::new(request.list(&answer, grammar, dialect.as_deref()))))
+            let answer = read_catalog(&session, scope, home).await;
+            Ok(Some(Arc::new(request.list(
+                &answer,
+                grammar,
+                dialect.as_deref(),
+                snippets,
+            ))))
         })
         .await
     }
@@ -778,6 +799,23 @@ impl DatabaseSession {
             }
         })
         .await
+    }
+}
+
+// A store that cannot be read offers the built-ins alone.
+async fn keyword_queries(store: Option<SavedQueries>) -> Vec<SavedQuery> {
+    let Some(store) = store else {
+        return Vec::new();
+    };
+    match store.with_keywords().await {
+        Ok(queries) => queries,
+        Err(error) => {
+            tracing::warn!(
+                code = error.code(),
+                "the saved query keywords were not read for completion"
+            );
+            Vec::new()
+        }
     }
 }
 

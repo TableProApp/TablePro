@@ -103,6 +103,7 @@ public sealed partial class SqlEditor
         var matches = FindMatchesIn(firstRow, lastRow);
         var statement = StatementBand();
         var brackets = BracketPair();
+        var outlines = SnippetOutlines();
         var spanIndex = 0;
         var primary = _model.Primary.Active;
         var primaryRow = rows.RowOf(primary);
@@ -209,6 +210,11 @@ public sealed partial class SqlEditor
                 }
             }
 
+            if (outlines is not null)
+            {
+                DrawSnippetOutlines(context, outlines, layout, rowStart, rowEnd, lastOfLine, originX, y, lineHeight);
+            }
+
             context->DrawTextLayout(new D2D_POINT_2F(originX, y), layout.Layout, brushes.Text,
                 D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
 
@@ -265,6 +271,33 @@ public sealed partial class SqlEditor
         FramePresented?.Invoke(this, new EditorFrame(presented, Milliseconds(started, presented), lexMilliseconds,
             Document.Version, rows.LineAtRow(firstRow), rows.LineAtRow(lastRow), created, _device.IsSoftware));
         ScheduleIdleLexing();
+    }
+
+    // An empty field still shows where it is, as a box one pixel wide.
+    private unsafe void DrawSnippetOutlines(
+        ID2D1DeviceContext* context,
+        List<SnippetSpan> outlines,
+        LineLayout layout,
+        int rowStart,
+        int rowEnd,
+        bool lastOfLine,
+        float originX,
+        float y,
+        float lineHeight)
+    {
+        foreach (var field in outlines)
+        {
+            var startsBy = field.Start < rowEnd || (field.Start == rowEnd && lastOfLine);
+            var endsAfter = field.Length == 0 ? field.Start >= rowStart : field.End > rowStart;
+            if (!startsBy || !endsAfter)
+            {
+                continue;
+            }
+            var x1 = layout.XAt(Math.Max(field.Start, rowStart) - rowStart);
+            var x2 = layout.XAt(Math.Min(field.End, rowEnd) - rowStart);
+            var edge = Rect(originX + x1 + 0.5f, y + 1.5f, Math.Max(2, x2 - x1) - 1, lineHeight - 3);
+            context->DrawRectangle(&edge, _brushes!.LineNumber, 1, null);
+        }
     }
 
     // Lexed by runs of lines that follow one another, so a fold's hidden lines are never lexed for the frame.

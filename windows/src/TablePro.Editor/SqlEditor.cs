@@ -280,6 +280,7 @@ public sealed partial class SqlEditor : UserControl, IDisposable
         model.Document.Changed += OnDocumentChanged;
         model.Document.Reset += (_, _) => OnDocumentReset();
         model.SelectionsChanged += (_, _) => OnSelectionsChanged();
+        model.SnippetChanged += (_, _) => OnSnippetChanged();
         model.Rows.Folds.Changed += (_, _) => OnFoldsChanged();
     }
 

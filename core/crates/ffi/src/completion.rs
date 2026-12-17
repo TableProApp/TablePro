@@ -9,6 +9,7 @@ use tablepro_core::sql_syntax::completion::{
 };
 use tablepro_core::sql_syntax::format::{format_selection, format_with_caret};
 use tablepro_core::sql_syntax::script::LexicalSettings;
+use tablepro_storage::saved_queries::OfferedSnippet;
 
 use crate::catalog::TableName;
 use crate::statement_at::byte_at_unit;
@@ -23,6 +24,8 @@ pub enum CompletionKindTag {
     MaterializedView,
     Column,
     Function,
+    // A saved query's keyword or a built-in statement; its insert text is in the snippet syntax `read_snippet` reads.
+    Snippet,
 }
 
 // UTF-16 units of the label.
@@ -41,6 +44,8 @@ pub struct CompletionItem {
     pub data_type: Option<String>,
     pub table: Option<TableName>,
     pub matched: Vec<MatchedSpan>,
+    // A snippet's: the saved query's name, or the shape of the built-in's statement.
+    pub snippet_name: Option<String>,
 }
 
 // `total` counts every match; `items` holds the closest of them.
@@ -93,7 +98,7 @@ impl CompletionList {
     }
 }
 
-// The editor's own proposal; Linux keeps its own, with its snippets, until it moves onto these.
+// The editor's own proposal; Linux keeps its own until it moves onto these.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum ProposalKind {
     Keyword,
@@ -103,6 +108,7 @@ enum ProposalKind {
     MaterializedView,
     Column { data_type: String, table: TableRef },
     Function,
+    Snippet { name: Option<String> },
 }
 
 impl ProposalKind {
@@ -138,6 +144,7 @@ impl Ranked for Candidate {
             ProposalKind::Table | ProposalKind::View | ProposalKind::MaterializedView => 1,
             ProposalKind::Schema => 2,
             ProposalKind::Function => 3,
+            ProposalKind::Snippet { .. } => 4,
             ProposalKind::Keyword => 5,
         }
     }
@@ -154,6 +161,15 @@ impl Candidate {
 
     fn keyword(keyword: &str) -> Self {
         Self::new(ProposalKind::Keyword, keyword, keyword.to_owned())
+    }
+
+    fn snippet(snippet: OfferedSnippet) -> Self {
+        let insert_text = snippet.text().to_owned();
+        Self {
+            kind: ProposalKind::Snippet { name: snippet.name },
+            label: snippet.trigger,
+            insert_text,
+        }
     }
 
     // A keyword goes in lower case once the word typed is all lower case, and as listed otherwise; a name keeps the
@@ -196,6 +212,11 @@ impl Candidate {
             ProposalKind::View => (CompletionKindTag::View, None, None),
             ProposalKind::MaterializedView => (CompletionKindTag::MaterializedView, None, None),
             ProposalKind::Function => (CompletionKindTag::Function, None, None),
+            ProposalKind::Snippet { .. } => (CompletionKindTag::Snippet, None, None),
+        };
+        let snippet_name = match &self.kind {
+            ProposalKind::Snippet { name } => name.clone(),
+            _ => None,
         };
         CompletionItem {
             insert_text: self.cased(&self.insert_text, word),
@@ -204,13 +225,15 @@ impl Candidate {
             data_type,
             table,
             matched,
+            snippet_name,
         }
     }
 }
 
 // What the text before the caret asks for, read before the catalog is.
 pub(crate) struct CompletionRequest {
-    pub(crate) scope: CompletionScope,
+    // None on an engine that is not SQL, which completes only its snippets.
+    pub(crate) scope: Option<CompletionScope>,
     word_start: u32,
     word: String,
 }
@@ -218,13 +241,18 @@ pub(crate) struct CompletionRequest {
 impl CompletionRequest {
     // None where nothing completes, and where nothing is typed yet in a place that takes anything, unless asked.
     pub(crate) fn new(text: &str, caret: u32, grammar: SqlGrammar, asked: bool) -> Option<Self> {
-        if !grammar.is_sql() {
-            return None;
-        }
         let caret = byte_at_unit(text, usize::try_from(caret).ok()?);
         let start = word_start(text, caret);
-        // A number is no name, and a name a `$` joins is longer than the word a list replaces.
         let word = text.get(start..caret).unwrap_or_default().to_owned();
+        let word_start = u32::try_from(Utf16Offsets::new(text).at(start)).ok()?;
+        if !grammar.is_sql() {
+            return (asked || !word.is_empty()).then_some(Self {
+                scope: None,
+                word_start,
+                word,
+            });
+        }
+        // A number is no name, and a name a `$` joins is longer than the word a list replaces.
         let joined = text.get(..start).and_then(|before| before.chars().next_back());
         if word.starts_with(|c: char| c.is_ascii_digit()) || joined.is_some_and(|c| joins_a_name(c, grammar)) {
             return None;
@@ -234,10 +262,17 @@ impl CompletionRequest {
             return None;
         }
         Some(Self {
-            scope,
-            word_start: u32::try_from(Utf16Offsets::new(text).at(start)).ok()?,
+            scope: Some(scope),
+            word_start,
             word,
         })
+    }
+
+    // Where a keyword can go, so can a statement, as the Linux editor offers them.
+    pub(crate) fn offers_snippets(&self) -> bool {
+        self.scope
+            .as_ref()
+            .is_none_or(|scope| matches!(scope, CompletionScope::General { .. }))
     }
 
     pub(crate) fn list(
@@ -245,9 +280,15 @@ impl CompletionRequest {
         answer: &CatalogAnswer,
         grammar: SqlGrammar,
         dialect: Option<&dyn SqlDialect>,
+        snippets: Vec<OfferedSnippet>,
     ) -> CompletionList {
+        let mut found = match &self.scope {
+            Some(scope) => candidates(scope, answer, grammar, dialect),
+            None => Vec::new(),
+        };
+        found.extend(snippets.into_iter().map(Candidate::snippet));
         CompletionList {
-            candidates: candidates(&self.scope, answer, grammar, dialect).into(),
+            candidates: found.into(),
             word_start: self.word_start,
             word: self.word,
         }
@@ -365,6 +406,7 @@ mod tests {
     use tablepro_core::ColumnInfo;
     use tablepro_core::column::{ColumnDefault, ColumnType};
     use tablepro_core::meta::SchemaInfo;
+    use tablepro_storage::saved_queries::SnippetOrigin;
 
     use super::*;
 
@@ -482,8 +524,61 @@ mod tests {
     }
 
     #[test]
-    fn a_language_that_is_not_sql_completes_nothing() {
-        assert!(CompletionRequest::new("GET k", 5, SqlGrammar::Redis, true).is_none());
+    fn a_language_that_is_not_sql_completes_only_its_snippets_once_a_word_is_typed_or_asked() {
+        let typed = CompletionRequest::new("GET k", 5, SqlGrammar::Redis, false).expect("a request");
+
+        assert!(typed.scope.is_none());
+        assert!(typed.offers_snippets());
+        assert_eq!((typed.word_start, typed.word.as_str()), (4, "k"));
+        assert!(CompletionRequest::new("GET ", 4, SqlGrammar::Redis, false).is_none());
+        assert!(CompletionRequest::new("GET ", 4, SqlGrammar::Redis, true).is_some());
+    }
+
+    #[test]
+    fn snippets_are_offered_only_where_a_statement_can_go() {
+        let offers = |marked: &str| request(marked, true).is_some_and(|found| found.offers_snippets());
+
+        assert!(offers("SELECT 1; del|"));
+        assert!(offers("ins|"));
+        assert!(!offers("SELECT * FROM ins|"));
+        assert!(!offers("SELECT p.ins| FROM people p"));
+    }
+
+    #[test]
+    fn a_snippet_ranks_before_the_keywords_and_goes_in_as_written_with_its_name() {
+        let template = "INSERT INTO ${1:table_name};${0}";
+        let found = CompletionRequest::new("ins", 3, SqlGrammar::PostgreSql, false)
+            .expect("a request")
+            .list(
+                &CatalogAnswer::default(),
+                SqlGrammar::PostgreSql,
+                None,
+                vec![OfferedSnippet {
+                    trigger: "ins".to_owned(),
+                    name: Some("INSERT INTO … VALUES".to_owned()),
+                    description: None,
+                    origin: SnippetOrigin::BuiltIn(template),
+                }],
+            );
+
+        let page = found.rank("ins".to_owned(), 10);
+
+        let first = page.items.first().expect("a match");
+        assert_eq!(
+            (first.label.as_str(), first.kind, first.insert_text.as_str()),
+            ("ins", CompletionKindTag::Snippet, template)
+        );
+        assert_eq!(first.snippet_name.as_deref(), Some("INSERT INTO … VALUES"));
+        assert!(
+            page.items
+                .iter()
+                .any(|item| item.label == "insert" && item.kind == CompletionKindTag::Keyword)
+        );
+        assert!(
+            page.items
+                .iter()
+                .all(|item| item.kind == CompletionKindTag::Snippet || item.snippet_name.is_none())
+        );
     }
 
     #[test]

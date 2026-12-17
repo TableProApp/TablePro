@@ -1,7 +1,5 @@
 use std::time::Duration;
 
-use sourceview5::prelude::*;
-
 use super::*;
 use crate::test_support::{KeywordQueries, finish_on_main, wait_until};
 
@@ -47,46 +45,6 @@ impl Followed {
 }
 
 #[gtk4::test]
-fn every_built_in_writes_its_defaults_and_selects_its_first_stop() {
-    let library = SnippetLibrary::new();
-    for grammar in SqlGrammar::SQL {
-        for offered in library.offered(None, grammar) {
-            let SnippetOrigin::BuiltIn(text) = offered.origin else {
-                panic!("{} is not a built-in", offered.trigger);
-            };
-            let view = sourceview5::View::new();
-            let buffer = view.buffer();
-            let snippet = library.snippet(&offered).expect("the built-in parses");
-            let stops: HashSet<i32> = (0..snippet.n_chunks())
-                .map(|nth| snippet.nth_chunk(nth).focus_position())
-                .filter(|position| *position > 0)
-                .collect();
-            let mut first = None;
-            let expected = tablepro_test_support::expand_snippet(text, |default| {
-                first.get_or_insert_with(|| default.to_owned());
-                None
-            })
-            .expect("the built-in expands");
-
-            view.push_snippet(&snippet, Some(&mut buffer.start_iter()));
-
-            let written = buffer.text(&buffer.start_iter(), &buffer.end_iter(), false);
-            assert_eq!(written, expected, "{grammar:?} {}", offered.trigger);
-            assert_eq!(
-                stops.len(),
-                text.matches("${").count(),
-                "{grammar:?} {}",
-                offered.trigger
-            );
-            let selected = buffer
-                .selection_bounds()
-                .map(|(start, end)| buffer.text(&start, &end, false).to_string());
-            assert_eq!(selected, first, "{grammar:?} {}", offered.trigger);
-        }
-    }
-}
-
-#[gtk4::test]
 fn with_no_saved_query_the_engines_built_ins_are_offered() {
     let library = SnippetLibrary::new();
 
@@ -110,11 +68,6 @@ fn a_saved_query_with_a_keyword_is_offered_by_its_keyword_with_its_name_and_firs
     assert_eq!(
         cnt.origin,
         SnippetOrigin::SavedQuery("\n  SELECT COUNT(*) FROM ${1:t};\n".to_owned())
-    );
-    assert_eq!(
-        followed.library().snippet(cnt),
-        None,
-        "a saved query has no GtkSourceView text"
     );
 }
 

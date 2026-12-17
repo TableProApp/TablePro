@@ -50,8 +50,13 @@ public sealed partial class SqlEditor
     // Normal, Visual and the command line draw a block over the character, as Vim and the macOS editor do.
     internal bool DrawsBlockCaret => _vim is { } vim && !vim.Mode.IsInsert();
 
+    // Leaving Insert mode, by Escape or Ctrl+[, leaves the snippet too.
     private void OnVimStatusChanged(object? sender, EventArgs e)
     {
+        if (_vim is { } vim && !vim.Mode.IsInsert())
+        {
+            _model.EndSnippet();
+        }
         Invalidate();
         VimStatusChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -63,6 +68,10 @@ public sealed partial class SqlEditor
         if (_vim is not { } vim)
         {
             return HandleKey(key, control, shift, alt);
+        }
+        if (HandleSnippetKey(key, control, shift, alt))
+        {
+            return true;
         }
         var down = ToVimKey(key, control, shift, alt);
         var route = VimKeyRouter.Route(down, vim.Mode, vim.IsPending);

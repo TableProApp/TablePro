@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use tablepro_session::runtime::Tasks;
-use tablepro_storage::saved_queries::{NewSavedQuery, SavedQuery};
+use tablepro_storage::saved_queries::{KeywordCheck, NewSavedQuery, SavedQuery};
 use tablepro_storage::{SavedQueries, SavedQueriesSnapshot, SavedQueryFolder, SavedQueryFolders};
 
 use crate::error::CoreError;
@@ -48,6 +48,16 @@ pub struct SavedQueryFolderInfo {
 pub struct SavedQueriesInfo {
     pub queries: Vec<SavedQueryInfo>,
     pub folders: Vec<SavedQueryFolderInfo>,
+}
+
+// What the macOS keyword field says as a keyword is typed; only `ShadowsSqlWord` still saves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum KeywordCheckTag {
+    Valid,
+    HasWhitespace,
+    Invalid { max: u32 },
+    Taken,
+    ShadowsSqlWord,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -121,6 +131,31 @@ impl SavedQueryStore {
         let queries = self.queries.clone();
         on_runtime(&self.tasks, async move {
             Ok(queries.set_keyword(id, keyword.as_deref()).await?)
+        })
+        .await
+    }
+
+    // For a field that checks as it is typed: `keyword` for a query of `connection_id`, the query `excluding_id` itself.
+    pub async fn check_keyword(
+        &self,
+        keyword: String,
+        connection_id: Option<String>,
+        excluding_id: Option<String>,
+    ) -> Result<KeywordCheckTag, CoreError> {
+        let connection = connection_id.as_deref().map(parse_id).transpose()?;
+        let excluding = excluding_id.as_deref().map(parse_id).transpose()?;
+        let queries = self.queries.clone();
+        on_runtime(&self.tasks, async move {
+            let check = queries.check_keyword(&keyword, connection, excluding).await?;
+            Ok(match check {
+                KeywordCheck::Valid => KeywordCheckTag::Valid,
+                KeywordCheck::HasWhitespace => KeywordCheckTag::HasWhitespace,
+                KeywordCheck::Invalid { max } => KeywordCheckTag::Invalid {
+                    max: u32::try_from(max).unwrap_or(u32::MAX),
+                },
+                KeywordCheck::Taken => KeywordCheckTag::Taken,
+                KeywordCheck::ShadowsSqlWord => KeywordCheckTag::ShadowsSqlWord,
+            })
         })
         .await
     }

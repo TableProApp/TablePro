@@ -132,3 +132,38 @@ async fn a_keyword_is_available_where_set_keyword_would_take_it() {
         Err(StorageError::KeywordInvalid { .. })
     ));
 }
+
+#[test]
+fn a_keyword_check_follows_the_macos_fields_order() {
+    assert_eq!(keyword_check("", false), KeywordCheck::Valid);
+    assert_eq!(keyword_check("a b", false), KeywordCheck::HasWhitespace);
+    assert_eq!(keyword_check(&"k".repeat(65), true), KeywordCheck::Invalid { max: 64 });
+    assert_eq!(keyword_check("cnt", false), KeywordCheck::Taken);
+    assert_eq!(keyword_check("From", true), KeywordCheck::ShadowsSqlWord);
+    assert_eq!(keyword_check("cnt", true), KeywordCheck::Valid);
+}
+
+#[tokio::test]
+async fn check_keyword_reads_whether_the_keyword_is_taken_where_its_query_shows() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let store = store(&root).await;
+    let (mine, other) = (Uuid::new_v4(), Uuid::new_v4());
+    let own = saved(&store, "own", Some(mine), Some("vac")).await;
+
+    assert_eq!(
+        store.check_keyword(" vac ", Some(mine), None).await.expect("check"),
+        KeywordCheck::Taken
+    );
+    assert_eq!(
+        store.check_keyword("vac", Some(mine), Some(own)).await.expect("check"),
+        KeywordCheck::Valid
+    );
+    assert_eq!(
+        store.check_keyword("vac", Some(other), None).await.expect("check"),
+        KeywordCheck::Valid
+    );
+    assert_eq!(
+        store.check_keyword("two words", Some(mine), None).await.expect("check"),
+        KeywordCheck::HasWhitespace
+    );
+}

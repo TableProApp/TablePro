@@ -65,6 +65,7 @@ mod saved_query_database;
 mod script;
 mod server_settings;
 mod session;
+mod snippet;
 mod sql_import;
 mod statement_at;
 mod structure;
@@ -230,7 +231,9 @@ pub use row_edits::{
 };
 pub use run::{QueryRun, RunEvent, RunListener, RunOutcome, TransactionStateTag, TruncationTag};
 pub use safe_mode_gate::RunGate;
-pub use saved_queries::{SavedQueriesInfo, SavedQueryDraft, SavedQueryFolderInfo, SavedQueryInfo, SavedQueryStore};
+pub use saved_queries::{
+    KeywordCheckTag, SavedQueriesInfo, SavedQueryDraft, SavedQueryFolderInfo, SavedQueryInfo, SavedQueryStore,
+};
 pub use saved_query_database::{SavedQueryDatabaseStore, StoreFilesInfo};
 pub use script::{
     BatchErrorPolicyTag, OpenConstructTag, PlannedScriptBatch, ScriptBatch, ScriptEntryInfo, ScriptPlanInfo, ScriptRun,
@@ -241,6 +244,7 @@ pub use session::{
     ColumnSort, DatabaseLayoutTag, DatabaseSession, FailureCauseTag, PageResume, RowEstimate, ServerIdentity,
     ServerKind, SessionHealthTag, TableInfoRecord, TablePageRead,
 };
+pub use snippet::{SnippetFieldInfo, SnippetRange, SnippetText, read_snippet};
 pub use sql_import::{
     SqlImportEndTag, SqlImportErrorPolicyTag, SqlImportFailureRecord, SqlImportFaultTag, SqlImportOptionsArg,
     SqlImportProgress, SqlImportReportRecord, SqlTransferInfo, TransactionOutcomeTag,

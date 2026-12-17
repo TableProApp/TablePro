@@ -10,8 +10,8 @@ use std::sync::Arc;
 use secrecy::SecretString;
 use tablepro_ffi::{
     Core, DatabaseEnvironmentTag, FavouriteTableInfo, FileOpenRequest, HistoryExportFormat, HistoryOutcomeTag,
-    HistoryRun, HostConfig, HostSecretError, HostSecrets, ProfileKindTag, SavedQueryDraft, SecretDeletionTag,
-    SecretItemTag, SecretKindTag,
+    HistoryRun, HostConfig, HostSecretError, HostSecrets, KeywordCheckTag, ProfileKindTag, SavedQueryDraft,
+    SecretDeletionTag, SecretItemTag, SecretKindTag,
 };
 
 fn shown(text: impl Into<String>, connection: Option<String>) -> tablepro_ffi::HistoryFilterArg {
@@ -447,4 +447,45 @@ async fn an_edit_by_id_reaches_the_query_after_a_rename_elsewhere() {
         (id.as_str(), "Weekly", "SELECT 7")
     );
     assert_eq!(gone.code(), "storage.not_found");
+}
+
+#[tokio::test]
+async fn a_keyword_is_checked_as_it_is_typed_with_the_macos_fields_rules() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = started(dir.path());
+    let queries = core.saved_query_database().await.unwrap().saved_queries();
+    let id = queries
+        .save(draft(SHOP, "Count", "SELECT COUNT(*) FROM t"), false)
+        .await
+        .unwrap()
+        .unwrap();
+    queries.set_keyword(id.clone(), Some("cnt".to_owned())).await.unwrap();
+    let long = "k".repeat(65);
+    let mut checks = Vec::new();
+    for (keyword, excluding) in [
+        ("cnt", None),
+        ("cnt", Some(id)),
+        ("a b", None),
+        ("select", None),
+        (long.as_str(), None),
+        ("", None),
+    ] {
+        let check = queries
+            .check_keyword(keyword.to_owned(), Some(SHOP.to_owned()), excluding)
+            .await
+            .unwrap();
+        checks.push(check);
+    }
+
+    assert_eq!(
+        checks,
+        [
+            KeywordCheckTag::Taken,
+            KeywordCheckTag::Valid,
+            KeywordCheckTag::HasWhitespace,
+            KeywordCheckTag::ShadowsSqlWord,
+            KeywordCheckTag::Invalid { max: 64 },
+            KeywordCheckTag::Valid,
+        ]
+    );
 }

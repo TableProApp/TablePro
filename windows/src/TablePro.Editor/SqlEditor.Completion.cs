@@ -208,8 +208,8 @@ public sealed partial class SqlEditor
     private async void RequestCompletion(bool asked)
     {
         _completionTimer?.Stop();
-        if (_completionSource is not { } source || _disposed || _model.HasMultipleSelections || !_model.Primary.IsEmpty
-            || IsComposing || (_vim is { } vim && !vim.Mode.IsInsert()))
+        if (_completionSource is not { } source || _disposed || !HasOneCaret || IsComposing
+            || (_vim is { } vim && !vim.Mode.IsInsert()))
         {
             return;
         }
@@ -287,10 +287,13 @@ public sealed partial class SqlEditor
         }
     }
 
+    // One caret, or one in each copy of a snippet's mirrored field, where a completion goes into every copy.
+    private bool HasOneCaret => _model.Primary.IsEmpty && (!_model.HasMultipleSelections || _model.CaretsAreSnippetCopies);
+
     // The word from start to the caret, or null once the caret has left it.
     private string? WordFrom(int start)
     {
-        if (_model.HasMultipleSelections || !_model.Primary.IsEmpty)
+        if (!HasOneCaret)
         {
             return null;
         }
@@ -412,7 +415,18 @@ public sealed partial class SqlEditor
             end++;
         }
         var text = item.InsertText;
-        Edit(() => _model.ReplaceRange(start, end, text));
+        if (item.Kind == CompletionKind.Snippet)
+        {
+            InsertSnippet(text, start, end);
+            return;
+        }
+        Edit(() =>
+        {
+            if (!_model.ReplaceInSnippetCopies(start, end, text))
+            {
+                _model.ReplaceRange(start, end, text);
+            }
+        });
     }
 
     private (int From, string Text) CompletionContext(int caret)

@@ -101,7 +101,7 @@ mod tests {
             trigger: "ins".to_owned(),
             name: None,
             description: None,
-            origin: crate::services::snippet_library::SnippetOrigin::BuiltIn("INSERT INTO ${1:t};$0"),
+            origin: crate::services::snippet_library::SnippetOrigin::BuiltIn("INSERT INTO ${1:t};${0}"),
         });
 
         assert!(ProposalKind::Function.rank() < snippet.rank());
