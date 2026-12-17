@@ -8,6 +8,7 @@ import os
 import TableProLogRedaction
 import TableProOracleCore
 import TableProPluginKit
+import TableProSQLGrammar
 import TableProSQLVocabulary
 
 nonisolated final class OraclePlugin: NSObject, TableProPlugin, DriverPlugin, Sendable {
@@ -193,7 +194,9 @@ nonisolated private extension SQLOperatorDescriptor {
 
 nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     let config: DriverConnectionConfig
-    private(set) var core: OracleCoreConnection?
+    // Read without a lease by the synchronous statement builders, while a connect or a disconnect writes it.
+    private let coreState = OSAllocatedUnfairLock<OracleCoreConnection?>(initialState: nil)
+    var core: OracleCoreConnection? { coreState.withLock { $0 } }
     // Read by statement generation on any thread while a connect or a schema switch writes it.
     private let sessionSchema = OSAllocatedUnfairLock<String?>(initialState: nil)
     // V$VERSION's BANNER, written by `connect()` and read on the main thread.
@@ -284,7 +287,7 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
         let connection = OracleCoreConnection(options: options)
         do {
             try await connection.connect()
-            self.core = connection
+            coreState.withLock { $0 = connection }
 
             // iOS never reads the output back, and an unread `ENABLE(NULL)` buffer grows with every line printed.
             #if !os(iOS)
@@ -324,12 +327,12 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
             shownServer.withLock { $0 = shown }
         } catch let error as OracleCoreError {
             if !connection.isConnected {
-                self.core = nil
+                coreState.withLock { $0 = nil }
             }
             throw error.asPluginError
         } catch is CancellationError {
             connection.disconnect(reason: .connectCancelled)
-            self.core = nil
+            coreState.withLock { $0 = nil }
             throw CancellationError()
         }
     }
@@ -366,7 +369,7 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
     // login budget under the caller's shorter deadline. Checked after each probe, so a redial cannot mask its failure.
     private func ensureAlive(_ connection: OracleCoreConnection) throws {
         guard connection.isConnected else {
-            core = nil
+            coreState.withLock { $0 = nil }
             throw OraclePluginError(core: .notConnected)
         }
     }
@@ -374,7 +377,7 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
     func disconnect() {
         shownServer.withLock { $0 = nil }
         core?.disconnect()
-        core = nil
+        coreState.withLock { $0 = nil }
     }
 
     func ping() async throws {
@@ -406,12 +409,14 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
 
     func execute(query: String) async throws -> PluginQueryResult {
         let startTime = Date()
-
-        // Health monitor sends "SELECT 1" as a ping; Oracle requires FROM DUAL.
-        let isBareSelectOne = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "select 1"
-        let result = try await rawQuery(isBareSelectOne ? OracleSchemaQueries.ping : query)
+        let result = try await rawQuery(Self.sentText(of: query))
         try await reportCompilationErrors(of: query)
         return pluginResult(of: query, result, executionTime: Date().timeIntervalSince(startTime))
+    }
+
+    // Health monitor sends "SELECT 1" as a ping; Oracle requires FROM DUAL.
+    private static func sentText(of query: String) -> String {
+        query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "select 1" ? OracleSchemaQueries.ping : query
     }
 
     func executeParameterized(query: String, parameters: [PluginCellValue]) async throws -> PluginQueryResult {
@@ -458,6 +463,9 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
         parameters: [PluginCellValue]?,
         context: PluginStatementContext
     ) async throws -> PluginQueryResult {
+        if let cap = rowCap, cap > 0, Self.returnsRows(query) {
+            return try await boundedRead(query: query, rowCap: cap, parameters: parameters ?? [], context: context)
+        }
         let raw: PluginQueryResult
         if let parameters {
             raw = try await executeParameterized(query: query, parameters: parameters, context: context)
@@ -474,6 +482,43 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
             isTruncated: true,
             statusMessage: raw.statusMessage,
             columnMeta: raw.columnMeta
+        )
+    }
+
+    // A cap on any other statement still runs it to its end, so the work after its rows happens.
+    private static func returnsRows(_ query: String) -> Bool {
+        let keyword = SQLStatementRowLimit.leadingKeyword(query, grammar: executionGrammar)
+        return keyword == "SELECT" || keyword == "WITH"
+    }
+
+    private static let executionGrammar = SQLLexicalReadings.resolve(
+        databaseTypeId: OraclePlugin.databaseTypeId, declared: nil, session: nil
+    ).execution
+
+    // A full read would go on to `OracleRowLimits.emergencyMax` rows before the cap cut it.
+    private func boundedRead(
+        query: String,
+        rowCap: Int,
+        parameters: [PluginCellValue],
+        context: PluginStatementContext
+    ) async throws -> PluginQueryResult {
+        guard !parameters.isEmpty else {
+            return try await boundedResult(sending: Self.sentText(of: query), binds: [], of: query, rowCap: rowCap)
+        }
+        let statement = try OracleBindPlaceholders.substituting(
+            query,
+            parameters: parameters,
+            kinds: context.parameterKinds,
+            typeNames: context.parameterTypeNames,
+            writesBooleans: core?.serverRelease?.hasBooleanType ?? false
+        )
+        guard !statement.binds.isEmpty else {
+            return try await boundedResult(
+                sending: Self.sentText(of: statement.sql), binds: [], of: statement.sql, rowCap: rowCap
+            )
+        }
+        return try await boundedResult(
+            sending: statement.sql, binds: statement.binds.map(\.oracleBindValue), of: query, rowCap: rowCap
         )
     }
 
@@ -521,12 +566,26 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
 
     // MARK: - Streaming
 
-    // The stream header has no field for classification hints, so they are added to the collected result.
     func executeBoundedQuery(query: String, rowCap: Int) async throws -> PluginQueryResult? {
+        try await boundedResult(sending: query, binds: [], of: query, rowCap: rowCap)
+    }
+
+    // The stream header has no field for classification hints, so they are added to the collected result.
+    private func boundedResult(
+        sending sql: String,
+        binds: [OracleBindValue],
+        of query: String,
+        rowCap: Int
+    ) async throws -> PluginQueryResult {
         // The collector needs one row past the cap to tell a full result from a truncated one.
         let cap = max(rowCap, 1)
         let result = try await PluginBoundedStream.collect(
-            rowStream(query: query, rowsPerBatch: OracleRowBatcher.batchRows, rowBudget: cap < Int.max ? cap + 1 : nil),
+            rowStream(
+                query: sql,
+                binds: binds,
+                rowsPerBatch: OracleRowBatcher.batchRows,
+                rowBudget: cap < Int.max ? cap + 1 : nil
+            ),
             rowCap: cap,
             startedAt: Date()
         )
@@ -546,6 +605,7 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
 
     private func rowStream(
         query: String,
+        binds: [OracleBindValue] = [],
         rowsPerBatch: Int,
         rowBudget: Int?
     ) -> AsyncThrowingStream<PluginStreamElement, Error> {
@@ -558,7 +618,7 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
             // A plain `Task {}` is not a child of this one, so only the explicit cancel on abort stops oracle-nio.
             let streamTask = Task {
                 do {
-                    try await core.streamQuery(query, batching: batching, onElement: { element in
+                    try await core.streamQuery(query, binds: binds, batching: batching, onElement: { element in
                         switch element {
                         case .header(let columns):
                             continuation.yield(.header(PluginStreamHeader(
@@ -934,6 +994,9 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
     }
 
     func schemaOperationRefusal(_ operation: PluginSchemaOperation) -> String? {
+        if case .reorderColumns = operation {
+            return columnReorderRefusal
+        }
         guard case .addColumn(let column) = operation, column.autoIncrement else { return nil }
         if let release = core?.serverRelease, !release.hasIdentityColumns {
             return String(localized: "Oracle 11g has no identity columns, so a column cannot be auto-increment.")
@@ -984,6 +1047,12 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
         "ALTER TABLE \(oracleQualifiedTable(table, schema: schema)) DROP COLUMN \(quoteIdentifier(columnName))"
     }
 
+    // Every move makes a column invisible, which came with 12.1.
+    private var columnReorderRefusal: String? {
+        guard let release = core?.serverRelease, release.major < 12 else { return nil }
+        return String(localized: "Oracle 11g has no invisible columns, so columns cannot be reordered.")
+    }
+
     // Making a column invisible and visible again moves it to the end, so any order is reachable. Measured on Oracle
     // Free 23: works on a primary key, identity and virtual column, keeps rows, defaults, NOT NULL, comments, identity
     // sequences, constraints, indexes and incoming foreign keys, and reads no data. Needs 12.1. One column at a time,
@@ -994,6 +1063,9 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
         columns: [PluginColumnDefinition],
         desiredOrder: [String]
     ) async throws -> PluginColumnReorderPlan? {
+        if let refusal = columnReorderRefusal {
+            throw OracleStatementError(message: refusal)
+        }
         let qt = oracleQualifiedTable(table, schema: schema)
         let currentOrder = try await fetchColumns(table: table, schema: schema).map(\.name)
         let cycled = PluginColumnReorderPlanner.appendCycle(from: currentOrder, to: desiredOrder)
@@ -1103,7 +1175,8 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
     ) -> String? {
         OracleBrowseSQL.browseQuery(
             qualifiedTable: OracleBrowseSQL.qualifiedName(schema: schema, table: table),
-            sortColumns: sortColumns, columns: columns, limit: limit, offset: offset
+            sortColumns: sortColumns, columns: columns, limit: limit, offset: offset,
+            release: core?.serverRelease
         )
     }
 
@@ -1176,8 +1249,13 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
             columns: columns,
             limit: limit,
             offset: offset,
-            columnKinds: columnKinds
+            columnKinds: columnKinds,
+            release: core?.serverRelease
         )
+    }
+
+    func windowedStatement(_ statement: String, columns: [String], limit: Int, offset: Int) -> String? {
+        OracleRowLimit.page(of: statement, columns: columns, limit: limit, offset: offset, release: core?.serverRelease)
     }
 
     // MARK: - Private Helpers

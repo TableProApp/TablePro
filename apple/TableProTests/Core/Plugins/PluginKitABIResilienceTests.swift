@@ -36,6 +36,35 @@ struct PluginKitABIResilienceTests {
         FakeMSSQLPluginDriver()
     }
 
+    @Test("A driver built before windowed statements existed leaves the row limit to the dialect, through the adapter too")
+    func windowedStatementDefaultsToNone() {
+        let driver: any PluginDatabaseDriver = BareRequiredSurfaceDriver()
+        #expect(driver.windowedStatement("SELECT * FROM t", columns: ["ID"], limit: 10, offset: 20) == nil)
+        #expect(driver.schemaOperationRefusal(.reorderColumns) == nil)
+        let adapter = PluginDriverAdapter(
+            connection: DatabaseConnection(name: "Test", type: .postgresql),
+            pluginDriver: driver
+        )
+        #expect(adapter.windowedStatement("SELECT * FROM t", columns: ["ID"], limit: 10, offset: 20) == nil)
+    }
+
+    @Test("The adapter hands the host the statement the driver spells")
+    func adapterBridgesWindowedStatement() {
+        let adapter: any DatabaseDriver = PluginDriverAdapter(
+            connection: DatabaseConnection(name: "Test", type: .oracle),
+            pluginDriver: WindowingDriverStub()
+        )
+        #expect(
+            adapter.windowedStatement("SELECT * FROM t", columns: ["ID", "NAME"], limit: 10, offset: 20)
+                == WindowingDriverStub.window("SELECT * FROM t", columns: ["ID", "NAME"], limit: 10, offset: 20)
+        )
+        let leaving: any DatabaseDriver = PluginDriverAdapter(
+            connection: DatabaseConnection(name: "Test", type: .oracle),
+            pluginDriver: WindowingDriverStub(windows: false)
+        )
+        #expect(leaving.windowedStatement("SELECT * FROM t", columns: [], limit: 10, offset: 0) == nil)
+    }
+
     @Test("A driver that omits defaulted requirements falls back to the documented synchronous defaults")
     func synchronousDefaults() {
         let driver = makeMinimalDriver()

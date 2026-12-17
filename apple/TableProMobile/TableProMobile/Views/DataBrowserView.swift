@@ -150,7 +150,10 @@ struct DataBrowserView: View {
     // A referenced table pushed from a row has no query of its own to start.
     private var newQueryTemplate: String? {
         guard reference == nil else { return nil }
-        return QueryTemplate.selectAll(table: table.name, schema: browserSchema, type: connection.type)
+        return QueryTemplate.selectAll(
+            table: table.name, schema: browserSchema, type: connection.type,
+            oracleRelease: SQLBuilder.oracleRelease(of: session?.driver)
+        )
     }
 
     var body: some View {

@@ -72,6 +72,41 @@ struct ForeignKeyPreviewQueryTests {
         #expect(sql == "SELECT * FROM \"users\" WHERE \"name\" = 'O''Brien' LIMIT 1")
     }
 
+    @Test("A driver that knows its server's release spells the one-row window")
+    func driverWindowsTheRow() {
+        let sql = ForeignKeyPreviewQuery.singleRow(
+            quotedTable: "\"HR\".\"DEPT\"",
+            quotedColumn: "\"DEPT_ID\"",
+            escapedValue: "10",
+            stringLiteralPrefix: "",
+            dialect: dialect(paginationStyle: .offsetFetch, offsetFetchOrderBy: ""),
+            driver: WindowingDriverStub()
+        )
+        #expect(sql == WindowingDriverStub.window("SELECT * FROM \"HR\".\"DEPT\" WHERE \"DEPT_ID\" = '10'", limit: 1))
+    }
+
+    @Test("A driver that leaves the window to the app gets the dialect's clause", arguments: [
+        SQLDialectDescriptor.PaginationStyle.limit, .offsetFetch,
+    ])
+    func driverWithoutAWindowKeepsTheClause(style: SQLDialectDescriptor.PaginationStyle) {
+        let routed = ForeignKeyPreviewQuery.singleRow(
+            quotedTable: "[dbo].[customers]",
+            quotedColumn: "[id]",
+            escapedValue: "42",
+            stringLiteralPrefix: "",
+            dialect: dialect(paginationStyle: style),
+            driver: WindowingDriverStub(windows: false)
+        )
+        let unrouted = ForeignKeyPreviewQuery.singleRow(
+            quotedTable: "[dbo].[customers]",
+            quotedColumn: "[id]",
+            escapedValue: "42",
+            stringLiteralPrefix: "",
+            dialect: dialect(paginationStyle: style)
+        )
+        #expect(routed == unrouted)
+    }
+
     /// A plain literal is a `varchar` on SQL Server, so a key holding non-Latin text matched the
     /// row whose own text the server had already damaged, and the popover reported the real row as
     /// missing.

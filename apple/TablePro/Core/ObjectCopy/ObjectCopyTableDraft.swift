@@ -334,7 +334,8 @@ internal enum ObjectCopySelectQuery {
             where: scope?.sanitizedFilter.nilIfEmpty,
             limit: scope?.rowLimit,
             driver: driver,
-            databaseType: databaseType
+            databaseType: databaseType,
+            windowedColumns: SQLRowLimitClause.distinctlyNamedList(columns, quote: driver.quoteIdentifier)
         )
     }
 }

@@ -816,6 +816,9 @@ public protocol PluginDatabaseDriver: AnyObject, Sendable {
 
     func injectRowLimit(_ sql: String, limit: Int) -> String?
 
+    // Rows `offset + 1` to `offset + limit` of `statement` in the connected server's spelling, `columns` in order where it must name them; nil keeps the dialect's.
+    func windowedStatement(_ statement: String, columns: [String], limit: Int, offset: Int) -> String?
+
     func quoteIdentifier(_ name: String) -> String
 
     func escapeStringLiteral(_ value: String) -> String
@@ -1677,6 +1680,8 @@ public extension PluginDatabaseDriver {
     }
 
     func injectRowLimit(_ sql: String, limit: Int) -> String? { nil }
+
+    func windowedStatement(_ statement: String, columns: [String], limit: Int, offset: Int) -> String? { nil }
 
     func createViewTemplate() -> String? { nil }
     func editViewFallbackTemplate(viewName: String) -> String? { nil }

@@ -6,26 +6,26 @@
 import Foundation
 import TableProPluginKit
 
-/// The single-row lookup behind Preview Referenced Row.
-///
-/// Pulled out of the popover so the clause it ends in can be tested. It shipped as a bare
-/// `OFFSET 0 ROWS FETCH NEXT 1 ROWS ONLY`, which T-SQL rejects outright, and the popover reported
-/// the failure as "Failed to load referenced row": the same thing it says for a key with no
-/// matching row, so the preview looked empty rather than broken on every SQL Server connection.
+// The single-row lookup behind Preview Referenced Row, out of the popover so its clause can be tested.
 enum ForeignKeyPreviewQuery {
+    // The connected driver's window first: it knows the server's release (Oracle before 12c has no OFFSET ... FETCH).
     static func singleRow(
         quotedTable: String,
         quotedColumn: String,
         escapedValue: String,
         stringLiteralPrefix: String,
-        dialect: SQLDialectDescriptor?
+        dialect: SQLDialectDescriptor?,
+        driver: (any PluginDatabaseDriver)? = nil
     ) -> String {
         let literal = "\(stringLiteralPrefix)'\(escapedValue)'"
-        return "SELECT * FROM \(quotedTable) WHERE \(quotedColumn) = \(literal) \(limitClause(dialect: dialect))"
+        let statement = "SELECT * FROM \(quotedTable) WHERE \(quotedColumn) = \(literal)"
+        if let windowed = driver?.windowedStatement(statement, columns: [], limit: 1, offset: 0) {
+            return windowed
+        }
+        return "\(statement) \(limitClause(dialect: dialect))"
     }
 
-    /// OFFSET/FETCH is part of ORDER BY in T-SQL and Oracle, so the dialect's filler clause travels
-    /// with it. A dialect that supplies an empty one is saying it does not need the filler.
+    // T-SQL parses OFFSET ... FETCH as part of ORDER BY, so the dialect's filler travels with it; an empty one needs none.
     static func limitClause(dialect: SQLDialectDescriptor?) -> String {
         switch dialect?.paginationStyle ?? .limit {
         case .offsetFetch:

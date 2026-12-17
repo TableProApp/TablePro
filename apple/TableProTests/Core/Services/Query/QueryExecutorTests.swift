@@ -126,23 +126,22 @@ struct QueryExecutorTests {
         ) == "users")
     }
 
-    @Test("stripTrailingOrderBy removes a trailing ORDER BY clause")
-    func stripTrailingOrderByRemovesClause() {
-        let stripped = QuerySqlParser.stripTrailingOrderBy(from: "SELECT * FROM users ORDER BY id DESC")
-        #expect(stripped == "SELECT * FROM users")
+    @Test("applyingOrderBy with no columns removes a trailing ORDER BY clause")
+    func clearingRemovesTrailingOrderBy() {
+        let cleared = QuerySqlParser.applyingOrderBy("", to: "SELECT * FROM users ORDER BY id DESC", grammar: TestGrammar.postgres)
+        #expect(cleared == "SELECT * FROM users")
     }
 
-    @Test("stripTrailingOrderBy preserves SQL without ORDER BY")
-    func stripTrailingOrderByPreservesUnchanged() {
-        let stripped = QuerySqlParser.stripTrailingOrderBy(from: "SELECT * FROM users WHERE id > 1")
-        #expect(stripped == "SELECT * FROM users WHERE id > 1")
+    @Test("applyingOrderBy with no columns leaves SQL without ORDER BY unchanged")
+    func clearingLeavesUnsortedSQL() {
+        let cleared = QuerySqlParser.applyingOrderBy("", to: "SELECT * FROM users WHERE id > 1", grammar: TestGrammar.postgres)
+        #expect(cleared == "SELECT * FROM users WHERE id > 1")
     }
 
-    @Test("stripTrailingOrderBy does not strip ORDER BY inside subquery")
-    func stripTrailingOrderByIgnoresInsideParens() {
+    @Test("applyingOrderBy with no columns keeps an ORDER BY inside a subquery")
+    func clearingKeepsSubqueryOrderBy() {
         let original = "SELECT id FROM (SELECT id FROM users ORDER BY id) AS sub"
-        let stripped = QuerySqlParser.stripTrailingOrderBy(from: original)
-        #expect(stripped == original)
+        #expect(QuerySqlParser.applyingOrderBy("", to: original, grammar: TestGrammar.postgres) == original)
     }
 
     @Test("parseSQLiteCheckConstraintValues extracts IN-list values")
@@ -274,12 +273,149 @@ struct QueryExecutorTests {
         #expect(sorted == "SELECT * FROM orders LIMIT 100")
     }
 
-    @Test("applyingOrderBy with no columns drops an OFFSET FETCH tail, which needs an ORDER BY")
-    func applyingOrderByEmptyClauseDropsAnsiTail() {
+    // Dropping the tail ran the statement under the app's row cap instead of the user's own limit.
+    @Test("applyingOrderBy with no columns keeps an OFFSET FETCH tail")
+    func applyingOrderByEmptyClauseKeepsAnsiTail() {
         let sorted = QuerySqlParser.applyingOrderBy(
             "",
             to: "SELECT * FROM t ORDER BY id OFFSET 0 ROWS FETCH NEXT 50 ROWS ONLY",
             grammar: TestGrammar.standard
+        )
+        #expect(sorted == "SELECT * FROM t OFFSET 0 ROWS FETCH NEXT 50 ROWS ONLY")
+    }
+
+    private static func dialect(_ style: SQLDialectDescriptor.PaginationStyle, filler: String) -> SQLDialectDescriptor {
+        SQLDialectDescriptor(
+            identifierQuote: "\"", keywords: [], functions: [], dataTypes: [],
+            paginationStyle: style, offsetFetchOrderBy: filler
+        )
+    }
+
+    @Test("applyingOrderBy with no columns keeps a FETCH FIRST tail where the window needs no order")
+    func applyingOrderByEmptyClauseKeepsFetchFirst() {
+        let sorted = QuerySqlParser.applyingOrderBy(
+            "",
+            to: "SELECT * FROM emp ORDER BY empno FETCH FIRST 10 ROWS ONLY",
+            grammar: TestGrammar.oracle,
+            dialect: Self.dialect(.offsetFetch, filler: "")
+        )
+        #expect(sorted == "SELECT * FROM emp FETCH FIRST 10 ROWS ONLY")
+    }
+
+    @Test("Clearing keeps the statement's own sort ahead of an OFFSET FETCH that needs one, DISTINCT included")
+    func clearingKeepsTheSortTSQLNeeds() {
+        let dialect = Self.dialect(.offsetFetch, filler: "ORDER BY (SELECT NULL)")
+        for sql in [
+            "SELECT * FROM t ORDER BY id OFFSET 0 ROWS FETCH NEXT 50 ROWS ONLY",
+            "SELECT DISTINCT id FROM t ORDER BY id OFFSET 0 ROWS FETCH NEXT 10 ROWS ONLY"
+        ] {
+            #expect(QuerySqlParser.applyingOrderBy("", to: sql, grammar: TestGrammar.sqlServer, dialect: dialect) == sql)
+        }
+    }
+
+    @Test("A sort replaces the statement's own ahead of an OFFSET FETCH")
+    func sortingReplacesTheSortAheadOfOffsetFetch() {
+        let dialect = Self.dialect(.offsetFetch, filler: "ORDER BY (SELECT NULL)")
+        let sorted = QuerySqlParser.applyingOrderBy(
+            "[name] DESC",
+            to: "SELECT * FROM t ORDER BY id OFFSET 0 ROWS FETCH NEXT 50 ROWS ONLY",
+            grammar: TestGrammar.sqlServer,
+            dialect: dialect
+        )
+        #expect(sorted == "SELECT * FROM t ORDER BY [name] DESC OFFSET 0 ROWS FETCH NEXT 50 ROWS ONLY")
+    }
+
+    @Test("applyingOrderBy replaces a sort whose expression calls a function")
+    func applyingOrderByReplacesFunctionSort() {
+        let sorted = QuerySqlParser.applyingOrderBy(
+            "\"id\" ASC", to: "SELECT * FROM users ORDER BY COALESCE(nick, name) DESC", grammar: TestGrammar.postgres
+        )
+        #expect(sorted == "SELECT * FROM users ORDER BY \"id\" ASC")
+    }
+
+    @Test("applyingOrderBy keeps a parenthesized LIMIT after the sort it replaces")
+    func applyingOrderByKeepsParenthesizedLimit() {
+        let sorted = QuerySqlParser.applyingOrderBy(
+            "\"id\" DESC", to: "SELECT id FROM t ORDER BY id LIMIT (1)", grammar: TestGrammar.sqlite
+        )
+        #expect(sorted == "SELECT id FROM t ORDER BY \"id\" DESC LIMIT (1)")
+    }
+
+    @Test("applyingOrderBy keeps a locking clause after the sort it replaces")
+    func applyingOrderByKeepsLock() {
+        let sorted = QuerySqlParser.applyingOrderBy(
+            "\"name\" ASC", to: "SELECT * FROM t ORDER BY id FOR UPDATE", grammar: TestGrammar.postgres
+        )
+        #expect(sorted == "SELECT * FROM t ORDER BY \"name\" ASC FOR UPDATE")
+    }
+
+    @Test("A sort cleared ahead of a lock comes back ahead of it")
+    func applyingOrderByAfterClearingKeepsLockLast() {
+        let cleared = QuerySqlParser.applyingOrderBy(
+            "", to: "SELECT * FROM t ORDER BY id FOR UPDATE", grammar: TestGrammar.postgres
+        )
+        #expect(cleared == "SELECT * FROM t FOR UPDATE")
+        #expect(QuerySqlParser.applyingOrderBy("\"name\" ASC", to: cleared, grammar: TestGrammar.postgres)
+            == "SELECT * FROM t ORDER BY \"name\" ASC FOR UPDATE")
+        #expect(QuerySqlParser.applyingOrderBy(
+            "[name] ASC", to: "SELECT * FROM t OPTION (RECOMPILE)", grammar: TestGrammar.sqlServer
+        ) == "SELECT * FROM t ORDER BY [name] ASC OPTION (RECOMPILE)")
+    }
+
+    @Test("Clearing the sort of a tie-based limit keeps the sort it ties on")
+    func clearingKeepsWithTiesSort() {
+        let sql = "SELECT * FROM t ORDER BY score FETCH FIRST 10 ROWS WITH TIES"
+        #expect(QuerySqlParser.applyingOrderBy("", to: sql, grammar: TestGrammar.postgres) == sql)
+        #expect(QuerySqlParser.applyingOrderBy("\"id\" ASC", to: sql, grammar: TestGrammar.postgres)
+            == "SELECT * FROM t ORDER BY \"id\" ASC FETCH FIRST 10 ROWS WITH TIES")
+    }
+
+    @Test("applyingOrderBy appends after a filter on a column named lock")
+    func applyingOrderByIgnoresLockColumn() {
+        #expect(QuerySqlParser.applyingOrderBy(
+            "\"id\" ASC", to: "SELECT * FROM t WHERE lock IN (1, 2)", grammar: TestGrammar.postgres
+        ) == "SELECT * FROM t WHERE lock IN (1, 2) ORDER BY \"id\" ASC")
+    }
+
+    @Test("A sort spliced after a line comment starts a line of its own")
+    func applyingOrderByAfterLineComment() {
+        let sql = "SELECT id FROM t -- note\nORDER BY lower(name) LIMIT 5"
+        #expect(QuerySqlParser.applyingOrderBy("\"id\" ASC", to: sql, grammar: TestGrammar.postgres)
+            == "SELECT id FROM t -- note\nORDER BY \"id\" ASC LIMIT 5")
+        #expect(QuerySqlParser.applyingOrderBy("", to: sql, grammar: TestGrammar.postgres)
+            == "SELECT id FROM t -- note\nLIMIT 5")
+        #expect(QuerySqlParser.applyingOrderBy("\"id\" ASC", to: "SELECT id FROM t -- note", grammar: TestGrammar.postgres)
+            == "SELECT id FROM t -- note\nORDER BY \"id\" ASC")
+    }
+
+    @Test("applyingOrderBy replaces a sort on a column named offset or limit")
+    func applyingOrderByReplacesSortOnKeywordNamedColumn() {
+        #expect(QuerySqlParser.applyingOrderBy(
+            "`name` ASC", to: "SELECT * FROM events ORDER BY offset DESC LIMIT 5", grammar: TestGrammar.mysql
+        ) == "SELECT * FROM events ORDER BY `name` ASC LIMIT 5")
+        #expect(QuerySqlParser.applyingOrderBy(
+            "\"NAME\" ASC", to: "SELECT * FROM quotas ORDER BY region, limit", grammar: TestGrammar.oracle
+        ) == "SELECT * FROM quotas ORDER BY \"NAME\" ASC")
+    }
+
+    @Test("applyingOrderBy with no columns keeps an OFFSET and adds no filler on a LIMIT engine")
+    func applyingOrderByEmptyClauseKeepsOffsetOnLimitEngine() {
+        let sorted = QuerySqlParser.applyingOrderBy(
+            "",
+            to: "SELECT * FROM t ORDER BY id OFFSET 5",
+            grammar: TestGrammar.postgres,
+            dialect: Self.dialect(.limit, filler: "ORDER BY (SELECT NULL)")
+        )
+        #expect(sorted == "SELECT * FROM t OFFSET 5")
+    }
+
+    @Test("applyingOrderBy with no columns and no row limit adds no filler")
+    func applyingOrderByEmptyClauseWithoutTailAddsNothing() {
+        let sorted = QuerySqlParser.applyingOrderBy(
+            "",
+            to: "SELECT * FROM t ORDER BY id",
+            grammar: TestGrammar.sqlServer,
+            dialect: Self.dialect(.offsetFetch, filler: "ORDER BY (SELECT NULL)")
         )
         #expect(sorted == "SELECT * FROM t")
     }

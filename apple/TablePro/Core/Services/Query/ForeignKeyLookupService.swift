@@ -80,6 +80,7 @@ enum ForeignKeyLookupService {
                 stringLiteralPrefix: SQLStringLiteralPrefix.forDatabaseType(databaseType),
                 databaseType: databaseType,
                 stringEscapes: SQLLexicalResolver.stringEscapes(for: databaseType, session: driver.sessionLexicalState),
+                driver: driver.plugin,
                 quoteIdentifier: driver.quoteIdentifier
             ) else {
                 return .termNotSearchable

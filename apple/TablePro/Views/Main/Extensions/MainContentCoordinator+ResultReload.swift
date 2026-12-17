@@ -14,7 +14,7 @@ extension MainContentCoordinator {
             runQuery(onTab: tabId, viewport: .keepPlace)
             return
         }
-        guard tab.display.activeResultSet != nil, let rerun = tab.sortRerun else { return }
+        guard tab.display.activeResultSet != nil, let rerun = tab.resultRerun else { return }
         rerunActiveResult(rerun, viewport: .keepPlace, onTab: tabId)
     }
 
@@ -67,8 +67,9 @@ extension MainContentCoordinator {
                 let direction = sortCol.direction == .ascending ? "ASC" : "DESC"
                 return "\(self.queryBuilder.quoteIdentifier(columnName)) \(direction)"
             }.joined(separator: ", ")
+            let dialect = self.services.pluginManager.sqlDialect(for: self.connection.type)
             let orderQuery = rerun.transformingSQL {
-                QuerySqlParser.applyingOrderBy(orderClause, to: $0, grammar: self.lexicalGrammar)
+                QuerySqlParser.applyingOrderBy(orderClause, to: $0, grammar: self.lexicalGrammar, dialect: dialect)
             }
             guard let current = self.tabManager.tabs.first(where: { $0.id == tabId }),
                   self.rerunBatches(for: orderQuery, of: current) != nil,

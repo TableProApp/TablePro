@@ -986,12 +986,22 @@ public final class OracleCoreConnection: @unchecked Sendable {
         continuation.finish()
     }
 
-    // The next row is read only once `onElement` returns, so a caller that waits in it holds the statement open.
     public func streamQuery(
         _ query: String,
         batching: OracleRowBatcher,
         onElement: @escaping @Sendable (OracleStreamElement) async -> Void
     ) async throws {
+        try await streamQuery(query, binds: [], batching: batching, onElement: onElement)
+    }
+
+    // The next row is read only once `onElement` returns, so a caller that waits in it holds the statement open.
+    public func streamQuery(
+        _ query: String,
+        binds: [OracleBindValue],
+        batching: OracleRowBatcher,
+        onElement: @escaping @Sendable (OracleStreamElement) async -> Void
+    ) async throws {
+        let statement = OracleStatement(unsafeSQL: query, binds: OracleBindValue.bindings(for: binds))
         let role = OracleTransactionRole(of: query)
         await queryGate.acquire()
 
@@ -1003,7 +1013,7 @@ public final class OracleCoreConnection: @unchecked Sendable {
                 let zones = await sessionZones(on: connection)
                 let regions = await timeZoneRegions(on: connection)
                 try await streamRows(
-                    query,
+                    statement,
                     options: OracleRowLimits.fetching(admitted.options, rowBudget: batching.expectedRows),
                     zones: zones,
                     regions: regions,
@@ -1025,7 +1035,7 @@ public final class OracleCoreConnection: @unchecked Sendable {
     }
 
     private func streamRows(
-        _ query: String,
+        _ statement: OracleStatement,
         options: StatementOptions,
         zones: OracleSessionTimeZones,
         regions: OracleTimeZoneRegions,
@@ -1033,7 +1043,6 @@ public final class OracleCoreConnection: @unchecked Sendable {
         on connection: OracleNIO.OracleConnection,
         onElement: @escaping @Sendable (OracleStreamElement) async -> Void
     ) async throws {
-        let statement = OracleStatement(unsafeSQL: query)
         let stream = try await connection.execute(statement, options: options, logger: nioLogger)
 
         let columns = stream.columns.map(OracleResultColumn.init)

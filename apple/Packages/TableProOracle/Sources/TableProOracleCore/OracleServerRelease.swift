@@ -18,6 +18,11 @@ public struct OracleServerRelease: Sendable, Equatable {
         major >= 12
     }
 
+    // 12.1 brought the row limiting clause, `OFFSET n ROWS` and `FETCH FIRST n ROWS ONLY`. 11g answers ORA-00933.
+    public var hasRowLimitingClause: Bool {
+        major >= 12
+    }
+
     // 23ai brought `DEFAULT ON NULL FOR INSERT AND UPDATE` and the `DEFAULT_ON_NULL_UPD` column that reports it.
     public var hasDefaultOnNullForUpdate: Bool {
         major >= 23

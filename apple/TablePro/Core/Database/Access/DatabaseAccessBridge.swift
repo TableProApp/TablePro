@@ -477,13 +477,14 @@ internal actor DatabaseAccessBridge {
         timeoutSeconds: Int,
         cancellation: (any StatementCancellationSignal)?,
         masking: ExternalRowMasking = .byOrigin,
-        budget: ExternalAnswerBudget? = nil
+        budget: ExternalAnswerBudget? = nil,
+        projection: ResultProjection? = nil
     ) async throws -> StatementOutcome {
         let reach = DriverReach()
         do {
             return try await runApprovedStatement(
                 operation, maxRows: maxRows, timeoutSeconds: timeoutSeconds, cancellation: cancellation, masking: masking,
-                budget: budget, reach: reach
+                budget: budget, projection: projection, reach: reach
             )
         } catch {
             throw await externalError(error, on: operation.scope.connectionId, reach: reach)
@@ -497,6 +498,7 @@ internal actor DatabaseAccessBridge {
         cancellation: (any StatementCancellationSignal)?,
         masking: ExternalRowMasking,
         budget: ExternalAnswerBudget?,
+        projection: ResultProjection?,
         reach: DriverReach
     ) async throws -> StatementOutcome {
         guard operation.unit == .statement, operation.statements.count == 1, let statement = operation.statements.first
@@ -585,7 +587,9 @@ internal actor DatabaseAccessBridge {
         let rules = await maskingPolicy(for: connectionId)
         let applied = await MainActor.run { masking.resolved(in: scope, databaseType: databaseType) }
         // Masked first, so a partial mask reads the whole value before any cut.
-        let masked = applied.apply(rules, to: result)
+        // Before the budget, so a column the caller did not ask for takes none of it.
+        let masked = try projection.map { try Self.project(applied.apply(rules, to: result), onto: $0) }
+            ?? applied.apply(rules, to: result)
         guard var spent = budget else {
             return StatementOutcome(result: masked, executionTimeMs: executionTimeMs, budget: nil)
         }

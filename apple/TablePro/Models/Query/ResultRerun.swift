@@ -46,23 +46,31 @@ enum ResultRerun: Equatable {
     }
 }
 
+extension ResultSet {
+    // Nil for rows with no statement of their own, such as one a SQL Server batch returned, or positional values with
+    // no named statement beside them.
+    var rerun: ResultRerun? {
+        if let namedParameterStatement { return .parameterized(namedParameterStatement) }
+        guard let baseQuery, baseQueryParameterValues?.isEmpty ?? true else { return nil }
+        return .statement(baseQuery)
+    }
+}
+
 extension QueryTab {
-    /// What a header click on this tab's result runs again, before the grid's ORDER BY goes on it.
-    ///
-    /// The result's own statement, never the editor text it came from, which can hold other statements, writes
-    /// included. Read from the result rather than from `pagination`, because Fetch All clears the pagination copy once
-    /// it has every row. Nil when the result has no statement of its own to run, such as one a SQL Server batch
-    /// returned, or positional values with no named statement beside them: those rows are sorted where they are. A tab
-    /// showing no result has only its own query to go on.
+    // The result's own statement, never the editor text, which can hold other statements, writes included. Fetch All
+    // clears the pagination copy once it has every row, so it is read from the result.
     @MainActor
-    var sortRerun: ResultRerun? {
+    var resultRerun: ResultRerun? {
         guard let result = display.activeResultSet else {
             return .statement(pagination.baseQueryForMore ?? content.query)
         }
-        if let statement = result.namedParameterStatement {
-            return .parameterized(statement)
-        }
-        guard let baseQuery = result.baseQuery, result.baseQueryParameterValues?.isEmpty ?? true else { return nil }
-        return .statement(baseQuery)
+        return result.rerun
+    }
+
+    // A header sort replaces the statement's ORDER BY, so clearing it runs the statement as written, whose own sort a
+    // tie-based or T-SQL OFFSET limit needs.
+    @MainActor
+    var sortRerun: ResultRerun? {
+        display.activeResultSet?.writtenRerun ?? resultRerun
     }
 }

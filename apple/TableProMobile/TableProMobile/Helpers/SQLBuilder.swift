@@ -2,6 +2,7 @@ import Foundation
 import TableProDatabase
 import TableProModels
 import TableProMSSQLCore
+import TableProOracleCore
 import TableProPluginKit
 import TableProQuery
 import TableProSQLGrammar
@@ -31,19 +32,58 @@ nonisolated enum SQLBuilder {
         }
     }
 
-    static func paginationClause(orderBy: String, limit: Int, offset: Int, for type: DatabaseType) -> String {
+    // Nil for another engine and before a login.
+    static func oracleRelease(of driver: (any DatabaseDriver)?) -> OracleServerRelease? {
+        (driver as? any OracleReleaseReporting)?.oracleServerRelease
+    }
+
+    // Oracle's spelling is the connected server's, `oracleRelease(of:)`: before 12c it takes only ROWNUM.
+    static func leadingRows(
+        _ statement: String, limit: Int, type: DatabaseType, oracleRelease: OracleServerRelease? = nil
+    ) -> String {
+        guard type != .oracle else {
+            return OracleRowLimit.leadingRows(of: statement, limit: limit, release: oracleRelease)
+        }
+        return "\(statement) \(paginationClause(orderBy: "", limit: limit, offset: 0, for: type))"
+    }
+
+    // Oracle has none: on 11g ROWNUM wraps the whole statement.
+    private static func paginationClause(orderBy: String, limit: Int, offset: Int, for type: DatabaseType) -> String {
         switch type {
         case .mssql:
             let order = orderBy.isEmpty ? "ORDER BY (SELECT NULL)" : orderBy
             return "\(order) OFFSET \(offset) ROWS FETCH NEXT \(limit) ROWS ONLY"
-        // No ORDER BY: `ORDER BY 1` fails with ORA-22848 when the first column is a LOB.
-        case .oracle:
-            let trailing = "OFFSET \(offset) ROWS FETCH NEXT \(limit) ROWS ONLY"
-            return orderBy.isEmpty ? trailing : "\(orderBy) \(trailing)"
         default:
             let trailing = "LIMIT \(limit) OFFSET \(offset)"
             return orderBy.isEmpty ? trailing : "\(orderBy) \(trailing)"
         }
+    }
+
+    // `columns` are the table's, which an 11g page after the first names to leave its row number out.
+    private static func pageSelect(
+        from quoted: String,
+        where condition: String?,
+        orderBy: String,
+        columns: [ColumnInfo],
+        limit: Int,
+        offset: Int,
+        type: DatabaseType,
+        oracleRelease: OracleServerRelease?
+    ) -> String {
+        guard type != .oracle else {
+            return OracleRowLimit.tablePage(
+                from: quoted,
+                where: condition,
+                orderBy: orderBy.isEmpty ? nil : orderBy,
+                columns: columns.map(\.name),
+                limit: limit,
+                offset: offset,
+                release: oracleRelease
+            )
+        }
+        var sql = "SELECT * FROM \(quoted)"
+        if let condition { sql += " WHERE \(condition)" }
+        return "\(sql) \(paginationClause(orderBy: orderBy, limit: limit, offset: offset, for: type))"
     }
 
     static func buildCount(table: String, schema: String?, database: String? = nil, type: DatabaseType) -> String {
@@ -52,11 +92,16 @@ nonisolated enum SQLBuilder {
     }
 
     static func buildSelect(
-        table: String, schema: String?, database: String? = nil, type: DatabaseType, limit: Int, offset: Int
+        table: String, schema: String?, database: String? = nil, type: DatabaseType,
+        columns: [ColumnInfo] = [],
+        oracleRelease: OracleServerRelease? = nil,
+        limit: Int, offset: Int
     ) -> String {
         let quoted = qualifiedIdentifier(table: table, schema: schema, database: database, for: type)
-        let pagination = paginationClause(orderBy: "", limit: limit, offset: offset, for: type)
-        return "SELECT * FROM \(quoted) \(pagination)"
+        return pageSelect(
+            from: quoted, where: nil, orderBy: "", columns: columns,
+            limit: limit, offset: offset, type: type, oracleRelease: oracleRelease
+        )
     }
 
     // Every pair of a composite key is matched: one column alone can return another tenant's row. A foreign key's
@@ -73,8 +118,10 @@ nonisolated enum SQLBuilder {
         let quotedTable = qualifiedIdentifier(table: table, schema: schema, database: database, for: type)
         let predicate = key.isEmpty
             ? "1 = 0" : keyPredicate(key, columns: columns, type: type, driver: driver, exactText: false)
-        let pagination = paginationClause(orderBy: "", limit: 1, offset: 0, for: type)
-        return "SELECT * FROM \(quotedTable) WHERE \(predicate) \(pagination)"
+        return pageSelect(
+            from: quotedTable, where: predicate, orderBy: "", columns: [],
+            limit: 1, offset: 0, type: type, oracleRelease: oracleRelease(of: driver)
+        )
     }
 
     // The literal rule the table browser's filter uses, so a row the lookup finds is the row Open Table lists.
@@ -245,13 +292,16 @@ nonisolated enum SQLBuilder {
 
     static func buildSelect(
         table: String, schema: String?, database: String? = nil, type: DatabaseType,
+        columns: [ColumnInfo] = [],
+        oracleRelease: OracleServerRelease? = nil,
         sortState: SortState,
         limit: Int, offset: Int
     ) -> String {
         let quoted = qualifiedIdentifier(table: table, schema: schema, database: database, for: type)
-        let orderBy = buildOrderByClause(sortState, for: type)
-        let pagination = paginationClause(orderBy: orderBy, limit: limit, offset: offset, for: type)
-        return "SELECT * FROM \(quoted) \(pagination)"
+        return pageSelect(
+            from: quoted, where: nil, orderBy: buildOrderByClause(sortState, for: type), columns: columns,
+            limit: limit, offset: offset, type: type, oracleRelease: oracleRelease
+        )
     }
 
     static func buildFilteredSelect(
@@ -259,17 +309,14 @@ nonisolated enum SQLBuilder {
         filters: [TableFilter], logicMode: FilterLogicMode,
         columns: [ColumnInfo] = [],
         session: SQLSessionLexicalFacts? = nil,
+        oracleRelease: OracleServerRelease? = nil,
         limit: Int, offset: Int
     ) -> String {
-        let dialect = dialectDescriptor(for: type)
-        let generator = filterGenerator(dialect: dialect, type: type, session: session)
-        let whereClause = generator.generateWhereClause(from: filters, logicMode: logicMode, columns: columns)
-        let quoted = qualifiedIdentifier(table: table, schema: schema, database: database, for: type)
-        let pagination = paginationClause(orderBy: "", limit: limit, offset: offset, for: type)
-        var sql = "SELECT * FROM \(quoted)"
-        if !whereClause.isEmpty { sql += " \(whereClause)" }
-        sql += " \(pagination)"
-        return sql
+        buildFilteredSelect(
+            table: table, schema: schema, database: database, type: type,
+            filters: filters, logicMode: logicMode, columns: columns, session: session,
+            oracleRelease: oracleRelease, sortState: SortState(), limit: limit, offset: offset
+        )
     }
 
     static func buildFilteredSelect(
@@ -277,19 +324,18 @@ nonisolated enum SQLBuilder {
         filters: [TableFilter], logicMode: FilterLogicMode,
         columns: [ColumnInfo] = [],
         session: SQLSessionLexicalFacts? = nil,
+        oracleRelease: OracleServerRelease? = nil,
         sortState: SortState,
         limit: Int, offset: Int
     ) -> String {
-        let dialect = dialectDescriptor(for: type)
-        let generator = filterGenerator(dialect: dialect, type: type, session: session)
-        let whereClause = generator.generateWhereClause(from: filters, logicMode: logicMode, columns: columns)
-        let orderBy = buildOrderByClause(sortState, for: type)
         let quoted = qualifiedIdentifier(table: table, schema: schema, database: database, for: type)
-        let pagination = paginationClause(orderBy: orderBy, limit: limit, offset: offset, for: type)
-        var sql = "SELECT * FROM \(quoted)"
-        if !whereClause.isEmpty { sql += " \(whereClause)" }
-        sql += " \(pagination)"
-        return sql
+        return pageSelect(
+            from: quoted,
+            where: filterConditions(filters: filters, logicMode: logicMode, columns: columns, type: type, session: session),
+            orderBy: buildOrderByClause(sortState, for: type),
+            columns: columns,
+            limit: limit, offset: offset, type: type, oracleRelease: oracleRelease
+        )
     }
 
     static func buildFilteredCount(
@@ -326,13 +372,13 @@ nonisolated enum SQLBuilder {
         sortState: SortState = SortState()
     ) -> String {
         let quoted = qualifiedIdentifier(table: table, schema: schema, database: database, for: type)
-        let whereClause = buildSearchWhereClause(
+        let condition = searchCondition(
             searchText: searchText ?? "", searchColumns: searchColumns,
             filters: filters, logicMode: logicMode, columns: columns, type: type, session: session
         )
         let orderBy = buildOrderByClause(sortState, for: type)
         var sql = "SELECT * FROM \(quoted)"
-        if !whereClause.isEmpty { sql += " \(whereClause)" }
+        if let condition { sql += " WHERE \(condition)" }
         if !orderBy.isEmpty { sql += " \(orderBy)" }
         return sql
     }
@@ -364,20 +410,19 @@ nonisolated enum SQLBuilder {
         filters: [TableFilter] = [], logicMode: FilterLogicMode = .and,
         columns: [ColumnInfo] = [],
         session: SQLSessionLexicalFacts? = nil,
+        oracleRelease: OracleServerRelease? = nil,
         sortState: SortState = SortState(),
         limit: Int, offset: Int
     ) -> String {
         let quoted = qualifiedIdentifier(table: table, schema: schema, database: database, for: type)
-        let whereClause = buildSearchWhereClause(
+        let condition = searchCondition(
             searchText: searchText, searchColumns: searchColumns,
             filters: filters, logicMode: logicMode, columns: columns, type: type, session: session
         )
-        let orderBy = buildOrderByClause(sortState, for: type)
-        let pagination = paginationClause(orderBy: orderBy, limit: limit, offset: offset, for: type)
-        var sql = "SELECT * FROM \(quoted)"
-        if !whereClause.isEmpty { sql += " \(whereClause)" }
-        sql += " \(pagination)"
-        return sql
+        return pageSelect(
+            from: quoted, where: condition, orderBy: buildOrderByClause(sortState, for: type), columns: columns,
+            limit: limit, offset: offset, type: type, oracleRelease: oracleRelease
+        )
     }
 
     static func buildSearchCount(
@@ -388,20 +433,20 @@ nonisolated enum SQLBuilder {
         session: SQLSessionLexicalFacts? = nil
     ) -> String {
         let quoted = qualifiedIdentifier(table: table, schema: schema, database: database, for: type)
-        let whereClause = buildSearchWhereClause(
+        let condition = searchCondition(
             searchText: searchText, searchColumns: searchColumns,
             filters: filters, logicMode: logicMode, columns: columns, type: type, session: session
         )
         var sql = "SELECT COUNT(*) FROM \(quoted)"
-        if !whereClause.isEmpty { sql += " \(whereClause)" }
+        if let condition { sql += " WHERE \(condition)" }
         return sql
     }
 
-    private static func buildSearchWhereClause(
+    private static func searchCondition(
         searchText: String, searchColumns: [ColumnInfo],
         filters: [TableFilter], logicMode: FilterLogicMode,
         columns: [ColumnInfo], type: DatabaseType, session: SQLSessionLexicalFacts?
-    ) -> String {
+    ) -> String? {
         var whereParts: [String] = []
 
         let searchClause = buildSearchClause(searchText: searchText, columns: searchColumns, type: type, session: session)
@@ -415,8 +460,8 @@ nonisolated enum SQLBuilder {
             whereParts.append("(\(filterConditions))")
         }
 
-        guard !whereParts.isEmpty else { return "" }
-        return "WHERE " + whereParts.joined(separator: " AND ")
+        guard !whereParts.isEmpty else { return nil }
+        return whereParts.joined(separator: " AND ")
     }
 
     private static func filterConditions(

@@ -12,6 +12,7 @@ struct ColumnReorderPolicyTests {
         support: ColumnReorderSupport = .alter,
         isColumnsTab: Bool = true,
         kindRefusal: String? = nil,
+        serverRefusal: String? = nil,
         canEditSchema: Bool = true,
         hasStagedChanges: Bool = false,
         isRearranged: Bool = false
@@ -21,6 +22,7 @@ struct ColumnReorderPolicyTests {
             engineName: "PostgreSQL",
             isColumnsTab: isColumnsTab,
             kindRefusal: kindRefusal,
+            serverRefusal: serverRefusal,
             canEditSchema: canEditSchema,
             hasStagedChanges: hasStagedChanges,
             isRearranged: isRearranged
@@ -93,6 +95,30 @@ struct ColumnReorderPolicyTests {
     func stagedChangesOutrankRearrangement() {
         let staged = resolve(hasStagedChanges: true, isRearranged: true)
         #expect(staged.unavailableReason == resolve(hasStagedChanges: true).unavailableReason)
+    }
+
+    @Test("A server whose release cannot reorder withholds the drag with the driver's reason")
+    func serverRefusalWithholdsTheDrag() {
+        let refusal = "This server cannot change the column order."
+        #expect(resolve(serverRefusal: refusal) == .unavailable(reason: refusal))
+        #expect(resolve(support: .rebuild, serverRefusal: refusal) == .unavailable(reason: refusal))
+    }
+
+    // Saving or clearing the filter would not make the drag work, so the server's reason comes first.
+    @Test("The server's refusal outranks staged edits and a rearranged list")
+    func serverRefusalOutranksStagedAndRearranged() {
+        let refusal = "This server cannot change the column order."
+        #expect(resolve(serverRefusal: refusal, hasStagedChanges: true, isRearranged: true).unavailableReason == refusal)
+    }
+
+    @Test("An object kind, a read-only structure or an engine without reorder speak before the server")
+    func earlierRefusalsOutrankTheServer() {
+        let refusal = "This server cannot change the column order."
+        #expect(resolve(kindRefusal: "A view has no column order.", serverRefusal: refusal).unavailableReason
+            == "A view has no column order.")
+        #expect(resolve(serverRefusal: refusal, canEditSchema: false).unavailableReason?.contains("PostgreSQL") == true)
+        #expect(resolve(support: .unsupported, serverRefusal: refusal).unavailableReason?.contains("PostgreSQL") == true)
+        #expect(resolve(isColumnsTab: false, serverRefusal: refusal) == .notApplicable)
     }
 }
 

@@ -33,7 +33,8 @@ struct DatabaseSearchQueryTests {
         target: DatabaseSearchTarget = DatabaseSearchTarget(name: "users", schema: "app"),
         columns: [Column] = Self.columns,
         dialect: SQLDialectDescriptor = Self.postgres,
-        rowCap: Int = 1_000
+        rowCap: Int = 1_000,
+        driver: (any PluginDatabaseDriver)? = nil
     ) -> DatabaseSearchQuery? {
         let filters = DatabaseSearchColumnPlanner.filters(
             for: columns,
@@ -48,8 +49,25 @@ struct DatabaseSearchQueryTests {
             databaseType: .postgresql,
             dialect: dialect,
             quoteIdentifier: Self.quote,
-            driver: nil
+            driver: driver
         )
+    }
+
+    @Test("A driver that knows its server's release spells the cap, ahead of its own injection")
+    func driverWindowsTheCap() throws {
+        let injected = try #require(build("42", driver: WindowingDriverStub(windows: false, injects: true))).sql
+        #expect(injected.hasSuffix(" LIMIT 1001"))
+        let unbounded = String(injected.dropLast(" LIMIT 1001".count))
+
+        let windowed = try #require(build("42", driver: WindowingDriverStub(windows: true, injects: true))).sql
+        #expect(windowed == WindowingDriverStub.window(unbounded, limit: 1_001))
+    }
+
+    @Test("A driver that leaves the cap to the app keeps the engine's own spelling")
+    func driverWithoutAWindowKeepsTheCap() throws {
+        let query = try #require(build("42", driver: WindowingDriverStub(windows: false)))
+        #expect(query.sql.hasSuffix(" LIMIT 1001"))
+        #expect(query.sql.contains("FROM \"app\".\"users\" WHERE ("))
     }
 
     @Test("One flag per searched column, the columns joined with OR, and one row past the cap")

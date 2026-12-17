@@ -90,7 +90,7 @@ public struct BrowseTableTool: MCPToolImplementation {
             connectionId: connectionId,
             services: services
         )
-        let built: (statement: OperationStatement, limit: Int)
+        let built: (statement: OperationStatement, limit: Int, projection: DatabaseAccessBridge.ResultProjection?)
         do {
             built = try await services.connectionBridge.browseStatement(scope: scope, request: request)
         } catch {
@@ -114,6 +114,7 @@ public struct BrowseTableTool: MCPToolImplementation {
                 operation,
                 request: request,
                 limit: built.limit,
+                projection: built.projection,
                 timeoutSeconds: timeoutSeconds,
                 cancellation: context.cancellation
             )

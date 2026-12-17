@@ -10,7 +10,6 @@ import Foundation
 import TableProPluginKit
 import TableProSQLQuoting
 
-/// Service for building SQL queries for table operations
 struct TableQueryBuilder {
     // MARK: - Properties
 
@@ -103,7 +102,11 @@ struct TableQueryBuilder {
 
         let quotedTable = qualifiedTable(tableName, schema: schemaName)
         var query = "SELECT \(selectClause(selectColumns, unloadedValues: unloadedValues)) FROM \(quotedTable)"
-        appendOrderAndWindow(to: &query, sortState: sortState, columns: columns, limit: limit, offset: offset, window: window)
+        appendOrderAndWindow(
+            to: &query, sortState: sortState, columns: columns,
+            resultColumns: resultColumns(selectColumns, unloadedValues: unloadedValues, columns: columns),
+            limit: limit, offset: offset, window: window
+        )
         return query
     }
 
@@ -112,12 +115,9 @@ struct TableQueryBuilder {
         dialect != nil
     }
 
-    /// A page found past the edge row of the page beside it, where the order is the table's unique key: the
-    /// server reads only the rows it returns, so page 5,000 costs what page 1 does. A backward read runs the order
-    /// in reverse and the caller flips the rows. The key goes to the driver as bound values, never into the text:
-    /// the page can run on another pooled connection, which may read a quote or backslash another way. Nil where a
-    /// plugin writes its own pages, a filter cannot be written, or a key value has no exact form; those pages read
-    /// at their offset.
+    // Seeks past the edge row's key, so page 5,000 costs what page 1 does. The key goes as bound values: the page can
+    // run on another pooled connection, which may read a quote or backslash another way. Nil where a plugin writes its
+    // own pages, a filter cannot be written, or a key value has no exact form: those pages read at their offset.
     func buildKeysetPageQuery(
         tableName: String,
         schemaName: String? = nil,
@@ -177,8 +177,12 @@ struct TableQueryBuilder {
             }
         }
         guard let orderBy = buildOrderByClause(sortState: order, columns: columns) else { return nil }
-        query += " \(orderBy) \(buildPaginationClause(limit: limit, offset: 0))"
-        return KeyedPageStatement(sql: query, keyValues: keyValues, readsBackward: seek.readsBackward)
+        query += " \(orderBy)"
+        let windowed = driverWindow(
+            query, resultColumns: resultColumns(selectColumns, unloadedValues: unloadedValues, columns: columns),
+            limit: limit, offset: 0
+        ) ?? "\(query) \(buildPaginationClause(limit: limit, offset: 0))"
+        return KeyedPageStatement(sql: windowed, keyValues: keyValues, readsBackward: seek.readsBackward)
     }
 
     // Swift's `==` joins NFC and NFD spellings of a name, which PostgreSQL and SQLite keep as two columns.
@@ -338,7 +342,11 @@ struct TableQueryBuilder {
         if !whereClause.isEmpty {
             query += " \(whereClause)"
         }
-        appendOrderAndWindow(to: &query, sortState: sortState, columns: columns, limit: limit, offset: offset, window: window)
+        appendOrderAndWindow(
+            to: &query, sortState: sortState, columns: columns,
+            resultColumns: resultColumns(selectColumns, unloadedValues: unloadedValues, columns: columns),
+            limit: limit, offset: offset, window: window
+        )
         return query
     }
 
@@ -397,7 +405,7 @@ struct TableQueryBuilder {
     }
 
     // Reads at most `limit` rows, so a view or an unanalyzed table costs a bounded read. The alias has no AS: Oracle refuses one.
-    // A plugin that writes its own pages may not speak LIMIT (Teradata), so only OFFSET FETCH is taken as its syntax.
+    // A plugin that writes its own pages and no window may not speak LIMIT (Teradata), so only OFFSET FETCH is taken as its syntax.
     func buildCappedCountQuery(
         tableName: String,
         schemaName: String? = nil,
@@ -407,7 +415,6 @@ struct TableQueryBuilder {
         columnTypes: [ColumnType] = [],
         limit: Int
     ) -> String? {
-        guard pluginDriver == nil || dialect?.paginationStyle == .offsetFetch else { return nil }
         guard let whereClause = countWhereClause(
             filters: filters, logicMode: logicMode, columns: columns, columnTypes: columnTypes
         ) else { return nil }
@@ -416,7 +423,11 @@ struct TableQueryBuilder {
         if !whereClause.isEmpty {
             rows += " \(whereClause)"
         }
-        appendOrderAndWindow(to: &rows, sortState: nil, columns: columns, limit: limit, offset: 0, window: true)
+        if let windowed = driverWindow(rows, resultColumns: [], limit: limit, offset: 0) {
+            return "SELECT COUNT(*) FROM (\(windowed)) capped_rows"
+        }
+        guard pluginDriver == nil || dialect?.paginationStyle == .offsetFetch else { return nil }
+        appendStaticOrderAndWindow(to: &rows, sortState: nil, columns: columns, limit: limit, offset: 0, window: true)
         return "SELECT COUNT(*) FROM (\(rows)) capped_rows"
     }
 
@@ -450,8 +461,52 @@ struct TableQueryBuilder {
         return selectColumns.map { quote($0) }.joined(separator: ", ")
     }
 
-    // Without a window only the person's own sort goes in: the default ORDER BY exists for OFFSET ... FETCH.
+    // A deferred value keeps its column's name; its length and head follow under their own aliases.
+    private func resultColumns(_ selectColumns: [String]?, unloadedValues: UnloadedValuePlan?, columns: [String]) -> [String] {
+        guard let selectColumns, !selectColumns.isEmpty else { return columns }
+        guard let unloadedValues else { return selectColumns }
+        return selectColumns + unloadedValues.layout(for: selectColumns).trailingColumns
+    }
+
+    // Asked before the static dialect: the connected driver knows the server's release (Oracle before 12c has no
+    // OFFSET ... FETCH), and the per-type dialect cannot.
+    private func driverWindow(_ ordered: String, resultColumns: [String], limit: Int, offset: Int) -> String? {
+        guard let driver = pluginDriver ?? sessionDriver?.plugin else { return nil }
+        let seeks = pagination.allowsSeeking
+        return driver.windowedStatement(
+            ordered,
+            columns: resultColumns,
+            limit: seeks ? limit : pagination.clampedRowCount(limit),
+            offset: seeks ? offset : 0
+        )
+    }
+
     private func appendOrderAndWindow(
+        to query: inout String,
+        sortState: SortState?,
+        columns: [String],
+        resultColumns: [String],
+        limit: Int,
+        offset: Int,
+        window: Bool
+    ) {
+        if window {
+            var ordered = query
+            if let orderBy = buildOrderByClause(sortState: sortState, columns: columns) {
+                ordered += " \(orderBy)"
+            }
+            if let windowed = driverWindow(ordered, resultColumns: resultColumns, limit: limit, offset: offset) {
+                query = windowed
+                return
+            }
+        }
+        appendStaticOrderAndWindow(
+            to: &query, sortState: sortState, columns: columns, limit: limit, offset: offset, window: window
+        )
+    }
+
+    // Without a window only the person's own sort goes in: the default ORDER BY exists for OFFSET ... FETCH.
+    private func appendStaticOrderAndWindow(
         to query: inout String,
         sortState: SortState?,
         columns: [String],

@@ -6,6 +6,7 @@
 import Foundation
 @testable import TablePro
 import TableProMCP
+import TableProPluginKit
 import Testing
 
 struct MCPFilterArgumentsTests {
@@ -130,6 +131,83 @@ struct MCPFilterArgumentsTests {
         #expect(try MCPFilterArguments.logicMode(.object(["logic": .string("or")])) == .or)
         #expect(throws: MCPToolExecutionError.self) {
             _ = try MCPFilterArguments.logicMode(.object(["logic": .string("xor")]))
+        }
+    }
+}
+
+struct BrowseProjectionTests {
+    private static func result(_ columns: [String]) -> QueryResult {
+        var result = QueryResult(
+            columns: columns,
+            columnTypes: columns.map { ColumnType.text(rawType: $0) },
+            rows: [columns.map { .text("\($0)1") }, columns.map { .text("\($0)2") }],
+            rowsAffected: 0,
+            executionTime: 0,
+            error: nil
+        )
+        result.absentCells = [1: [columns.count - 1]]
+        return result
+    }
+
+    private static func projection(_ columns: [String], allowsAbsent: Bool = false) -> DatabaseAccessBridge.ResultProjection {
+        DatabaseAccessBridge.ResultProjection(columns: columns, allowsAbsent: allowsAbsent)
+    }
+
+    @Test("A browse answer keeps the requested columns in their order, with their types and cells")
+    func keepsRequestedColumns() throws {
+        let kept = try DatabaseAccessBridge.project(Self.result(["ID", "NAME", "DOC"]), onto: Self.projection(["DOC", "ID"]))
+        #expect(kept.columns == ["DOC", "ID"])
+        #expect(kept.columnTypes == [.text(rawType: "DOC"), .text(rawType: "ID")])
+        #expect(kept.rows == [[.text("DOC1"), .text("ID1")], [.text("DOC2"), .text("ID2")]])
+        #expect(kept.absentCells == [1: [0]])
+    }
+
+    @Test("An answer that already holds just the requested columns is left as it is")
+    func leavesAMatchingAnswer() throws {
+        let result = Self.result(["ID", "NAME"])
+        let kept = try DatabaseAccessBridge.project(result, onto: Self.projection(["ID", "NAME"]))
+        #expect(kept.columns == result.columns && kept.rows == result.rows)
+    }
+
+    @Test("A requested column the server left out fails the read")
+    func failsOnAMissingColumn() {
+        #expect(throws: DatabaseAccessError.self) {
+            try DatabaseAccessBridge.project(Self.result(["ID", "NAME"]), onto: Self.projection(["ID", "HIDDEN"]))
+        }
+    }
+
+    @Test("A document store's field no document holds is left out")
+    func sampledFieldIsLeftOut() throws {
+        let kept = try DatabaseAccessBridge.project(
+            Self.result(["_id", "name", "extra"]), onto: Self.projection(["name", "missing"], allowsAbsent: true)
+        )
+        #expect(kept.columns == ["name"])
+        #expect(kept.absentCells.isEmpty)
+    }
+
+    @Test("Names match by code points, so an NFC and an NFD spelling are two columns")
+    func keepsCanonicallyEqualNamesApart() throws {
+        let composed = "caf\u{E9}"
+        let decomposed = "cafe\u{301}"
+        let kept = try DatabaseAccessBridge.project(Self.result([decomposed, composed]), onto: Self.projection([composed]))
+        #expect(kept.rows == [[.text("\(composed)1")], [.text("\(composed)2")]])
+    }
+
+    @Test("A column named twice is refused before anything runs")
+    func refusesARepeatedColumn() {
+        #expect(throws: DatabaseAccessError.self) {
+            try MCPConnectionBridge.validatedSelection(["ID", "NAME", "ID"], available: ["ID", "NAME"])
+        }
+        #expect((try? MCPConnectionBridge.validatedSelection(["NAME", "ID"], available: ["ID", "NAME"])) == ["NAME", "ID"])
+    }
+
+    @Test("A sort on the same column twice is refused, so it cannot widen the answer")
+    func refusesARepeatedSortColumn() {
+        #expect(throws: DatabaseAccessError.self) {
+            try MCPConnectionBridge.sortState(
+                from: [(column: "SALARY", descending: false), (column: "SALARY", descending: true)],
+                columns: ["ID", "SALARY"]
+            )
         }
     }
 }

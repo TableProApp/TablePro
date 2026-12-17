@@ -538,6 +538,9 @@ protocol DatabaseDriver: AnyObject, Sendable {
     func rowUpdateStatement(table: String, assignments: String, predicate: String) -> String?
     func rowDeleteStatement(table: String, predicate: String?) -> String?
 
+    // The plugin's `windowedStatement`: nil keeps the dialect's own row-limit spelling.
+    func windowedStatement(_ statement: String, columns: [String], limit: Int, offset: Int) -> String?
+
     // Definition SQL for clipboard copy
     func generateColumnDefinitionSQL(column: PluginColumnDefinition) -> String?
     func generateIndexDefinitionSQL(index: PluginIndexDefinition, tableName: String?) -> String?
@@ -791,6 +794,7 @@ extension DatabaseDriver {
     func foreignKeyEnableStatements() -> [String]? { nil }
     func rowUpdateStatement(table: String, assignments: String, predicate: String) -> String? { nil }
     func rowDeleteStatement(table: String, predicate: String?) -> String? { nil }
+    func windowedStatement(_ statement: String, columns: [String], limit: Int, offset: Int) -> String? { nil }
 
     func generateColumnDefinitionSQL(column: PluginColumnDefinition) -> String? { nil }
     func generateIndexDefinitionSQL(index: PluginIndexDefinition, tableName: String?) -> String? { nil }
