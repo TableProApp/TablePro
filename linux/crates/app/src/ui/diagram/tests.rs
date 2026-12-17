@@ -6,6 +6,8 @@ use gtk4 as gtk;
 use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
 use libadwaita as adw;
+use tablepro_core::diagram::layout::Point;
+use tablepro_core::diagram::{SchemaDiagram, TableRead};
 use tablepro_core::meta::{ObjectInfo, ObjectKind, TableRef};
 use tablepro_core::{ColumnInfo, DriverError, ForeignKeyInfo};
 use tablepro_session::runtime::CountingHold;
@@ -13,8 +15,7 @@ use tablepro_test_support::{ConnectionScript, FakeReply};
 use tokio_util::sync::CancellationToken;
 
 use super::canvas::DiagramCanvas;
-use super::model::tests::{column, key};
-use super::model::{SchemaDiagram, TableRead};
+use super::fixtures::{column, key};
 use super::*;
 use crate::runtime::AppRuntime;
 use crate::test_support::{FakeSession, OwnedWindow, assert_labelled, drain_main_context, test_runtime, wait_until};
@@ -488,7 +489,7 @@ fn best_fit_and_export_ignore_where_a_moved_table_was() {
 
     canvas.place_card(
         customers,
-        super::layout::Point {
+        Point {
             x: home.x + 5_000.0,
             y: home.y + 3_000.0,
         },
@@ -512,7 +513,7 @@ fn a_refresh_leaves_the_view_where_it_was() {
     let home = canvas.card_position(customers);
     canvas.place_card(
         customers,
-        super::layout::Point {
+        Point {
             x: home.x - 3_000.0,
             y: home.y - 2_000.0,
         },

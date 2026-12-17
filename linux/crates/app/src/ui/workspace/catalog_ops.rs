@@ -725,7 +725,7 @@ impl WorkspaceModel {
                 WorkspaceTab::Table(slot) => slot.schema.as_deref() == Some(schema),
                 WorkspaceTab::Structure(slot) => slot.schema.as_deref() == Some(schema),
                 WorkspaceTab::Diagram(slot) => slot.schema.as_deref() == Some(schema),
-                WorkspaceTab::Editor(_) | WorkspaceTab::Key(_) => false,
+                WorkspaceTab::Editor(_) | WorkspaceTab::Key(_) | WorkspaceTab::Terminal(_) => false,
             })
             .map(|(id, _)| *id)
             .collect();

@@ -65,18 +65,22 @@ Gained:
 
 **Per-connection encrypted blob with a master password the user enters once per session.** Considered, rejected as YAGNI for the spike's user base. Revisit if a user explicitly requests it; the storage layer's variant model can absorb it.
 
-## How oo7 reaches the keyring (2026-09-15)
+## How oo7 reaches the keyring (2026-12-13)
 
 Outside Flatpak, oo7 talks to the host Secret Service over D-Bus.
 
-Inside Flatpak, `Keyring::new` first calls the Secret portal's `retrieve`
-(oo7 0.6.0, `keyring.rs:30-37`, with `?`). A missing or failing portal
-therefore returns `File(Portal(_))` straight away, which the store maps to
-`SecretError::PortalUnavailable`. With the portal's key, oo7 opens its own
-keyring file under the sandbox's data directory. The D-Bus path is only
-reached when `retrieve` succeeds and the file load reports
-`PortalNotFound`. The manifest carries no `org.freedesktop.secrets`
-talk-name.
+Inside Flatpak, the store asks the Secret portal for the app's key itself
+and opens oo7's file keyring with it (`Keyring::sandboxed_with_path`, at
+`file::api::Keyring::default_path`). It does not use oo7 0.7's
+`Keyring::new` there, for three reasons:
+
+- Without the portal, `Keyring::new` falls back to the host Secret Service.
+  The manifest carries no `org.freedesktop.secrets` talk-name, so that call
+  fails and reads as a missing keyring rather than a missing portal.
+- ashpd 0.14.3's `retrieve` checks the Response before reading, but it
+  waits on the backend and reads the socket with no limit, on a blocking
+  thread that a timeout cannot stop.
+- It reads the key into a buffer it frees without zeroing.
 
 ## Rules this store follows
 

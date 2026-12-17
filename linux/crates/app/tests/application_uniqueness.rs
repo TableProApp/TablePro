@@ -1,6 +1,7 @@
 //! One TablePro per session: a second launch forwards its activation, or
 //! its files with `--new-window`, to the running one over D-Bus and exits.
 
+#![allow(clippy::disallowed_methods, reason = "a test runs the app in a child process")]
 #![expect(
     clippy::print_stderr,
     reason = "a harness-free test binary reports its own failures on stderr"

@@ -1,3 +1,4 @@
+pub mod admin;
 mod ai_policy;
 mod ai_provider;
 pub mod app_link;
@@ -22,6 +23,7 @@ pub mod connection_url;
 mod copy_in;
 pub mod credentials;
 pub mod ddl;
+pub mod diagram;
 pub mod dialect;
 pub mod dml;
 pub mod document;
@@ -82,6 +84,7 @@ mod server_diagnostics;
 mod server_info;
 mod server_name_override;
 mod server_page;
+pub mod server_settings;
 mod session_fate;
 mod sink_bridge;
 pub mod sql_syntax;
@@ -186,6 +189,9 @@ pub use server_diagnostics::{ServerCode, ServerDiagnostics};
 pub use server_info::ServerInfo;
 pub use server_name_override::ServerNameOverride;
 pub use server_page::{ServerPage, ServerPageRequest};
+pub use server_settings::{
+    ServerSetting, ServerSettingNames, ServerSettingsDialect, SettingMeasure, SettingText, read_settings,
+};
 pub use session_fate::SessionFate;
 pub use sink_bridge::bridged_sink;
 pub use ssh_algorithm_kind::SshAlgorithmKind;

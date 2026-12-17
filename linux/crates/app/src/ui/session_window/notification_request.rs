@@ -47,6 +47,27 @@ pub(crate) fn notification_request(
     })
 }
 
+// Headed by the tab's title, so a message always says which tab it came from. GNotification has no subtitle, so the
+// message's own title leads its body.
+#[cfg(feature = "terminal")]
+pub(crate) fn terminal_request(
+    window_id: u32,
+    notice: &crate::workspace::TerminalNotice,
+    tab_label: &str,
+) -> NotificationRequest {
+    let lines: Vec<&str> = [notice.title.as_str(), notice.body.as_str()]
+        .into_iter()
+        .filter(|line| !line.is_empty())
+        .collect();
+    NotificationRequest {
+        id: format!("terminal-{window_id}-{}", notice.tab),
+        title: tab_label.to_owned(),
+        body: lines.join("\n"),
+        window_id,
+        tab: notice.tab,
+    }
+}
+
 /// One per tab, so a newer notification replaces the tab's last one.
 fn notification_id(window_id: u32, tab: Uuid) -> String {
     format!("work-finished-{window_id}-{tab}")
@@ -85,6 +106,33 @@ mod tests {
         let request =
             notification_request(3, &work(WorkKind::Export, WorkOutcome::Failed), "orders", "Prod").expect("a request");
         assert_eq!((request.window_id, request.tab), (3, Uuid::from_u128(7)));
+    }
+
+    #[cfg(feature = "terminal")]
+    #[test]
+    fn a_terminal_s_message_is_headed_by_its_tab() {
+        let tab = Uuid::from_u128(7);
+        let body = |title: &str, body: &str| {
+            let notice = crate::workspace::TerminalNotice {
+                tab,
+                title: title.to_owned(),
+                body: body.to_owned(),
+            };
+            terminal_request(3, &notice, "make").body
+        };
+
+        assert_eq!(body("", "done"), "done");
+        assert_eq!(body("Build", ""), "Build");
+        assert_eq!(body("Build", "done"), "Build\ndone");
+        let notice = crate::workspace::TerminalNotice {
+            tab,
+            title: String::new(),
+            body: "done".to_owned(),
+        };
+        let request = terminal_request(3, &notice, "make");
+        assert_eq!(request.title, "make");
+        assert_eq!(request.id, format!("terminal-3-{tab}"));
+        assert_eq!((request.window_id, request.tab), (3, tab));
     }
 
     #[test]

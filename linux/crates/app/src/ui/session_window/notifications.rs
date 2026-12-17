@@ -50,6 +50,12 @@ impl SessionWindow {
     pub(super) fn follow_workspace_tabs(&self, workspace: &Workspace, input: &InputSender<SessionWindowInput>) {
         let completed = input.clone();
         workspace.connect_work_completed(move |_, work| completed.deliver(SessionWindowInput::WorkCompleted(work)));
+        #[cfg(feature = "terminal")]
+        {
+            let asked = input.clone();
+            workspace
+                .connect_terminal_notice(move |_, notice| asked.deliver(SessionWindowInput::TerminalNotice(notice)));
+        }
         let changed = input.clone();
         workspace.connect_tabs_changed(move |_| changed.deliver(SessionWindowInput::TabsChanged));
     }
@@ -73,6 +79,23 @@ impl SessionWindow {
         let connection = workspace.connection_name();
         if let Some(notifier) = self.imp().notifier.borrow().as_ref() {
             notifier.work_completed(&work, active, &label, &connection);
+        }
+    }
+
+    // The window in front shows what its programs do, whichever tab they run in (core ADR 0139).
+    #[cfg(feature = "terminal")]
+    pub(super) fn on_terminal_notice(&self, notice: &crate::workspace::TerminalNotice) {
+        if self.window_is_active() {
+            return;
+        }
+        let Some(label) = self
+            .workspace_with_tab(notice.tab)
+            .and_then(|workspace| workspace.notice_label(notice.tab))
+        else {
+            return;
+        };
+        if let Some(notifier) = self.imp().notifier.borrow().as_ref() {
+            notifier.terminal_notice(notice, &label);
         }
     }
 

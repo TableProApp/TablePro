@@ -25,6 +25,8 @@ engines = [
     "dep:tablepro-driver-redis",
     "dep:tablepro-driver-sqlite",
 ]
+# The terminal, on libghostty-vt built with Zig (core ADR 0132). Without it the same API answers terminal.unavailable.
+terminal = ["dep:tablepro-terminal"]
 
 [[bin]]
 # The Windows package's tablepro command, beside TablePro.exe (src/command_line/mod.rs).
@@ -50,6 +52,7 @@ tablepro-foreign-import.workspace = true
 tablepro-keys.workspace = true
 tablepro-mcp.workspace = true
 tablepro-net.workspace = true
+tablepro-process.workspace = true
 tablepro-session = { workspace = true, features = ["in-process-ssh"] }
 tablepro-ssh = { workspace = true, features = ["in-process"] }
 tablepro-records.workspace = true
@@ -72,6 +75,9 @@ uniffi.workspace = true
 uuid.workspace = true
 zeroize.workspace = true
 
+[target.'cfg(any(target_os = "macos", target_os = "linux", windows))'.dependencies]
+tablepro-terminal = { workspace = true, optional = true }
+
 [target.'cfg(windows)'.dependencies]
 windows-sys.workspace = true
 
@@ -85,6 +91,7 @@ csbindgen.workspace = true
 criterion.workspace = true
 russh.workspace = true
 tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
 
 [[bench]]
 name = "result_store"

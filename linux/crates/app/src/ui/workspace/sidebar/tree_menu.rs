@@ -1,4 +1,5 @@
 use gtk4::gio::prelude::MenuModelExt;
+use gtk4::prelude::ToVariant;
 use gtk4::{gio, glib};
 use tablepro_core::ddl::DatabaseNoun;
 use tablepro_session::SessionKey;
@@ -18,6 +19,8 @@ const DROP_DATABASE_IN: &str = "win.drop-database-in";
 pub(super) const DISCONNECT_SESSION: &str = "win.disconnect-session";
 const STOP_CONNECTING: &str = "win.stop-connecting";
 pub(super) const SHOW_CONNECT_FAILURE: &str = "win.show-connect-failure";
+// Present only while the terminal module is on.
+const OPEN_CLI_IN: &str = "win.open-cli-in";
 const FORGET_CONNECT_FAILURE: &str = "win.forget-connect-failure";
 
 /// What a connection is doing in the window, which its menu leads with.
@@ -40,8 +43,14 @@ pub(super) enum InWindow {
 /// connection's own row whose catalog holds one database, New Database…
 /// where the engine makes one, and Drop Database… on that row, which
 /// picks among the server's databases, or on another database's row
-/// beside it (0034).
-pub(super) fn session_section(key: &SessionKey, state: InWindow, affordances: SidebarAffordances) -> gio::Menu {
+/// beside it (0034). `client` names the command-line client an open
+/// session's terminal would run, when it may run one.
+pub(super) fn session_section(
+    key: &SessionKey,
+    state: InWindow,
+    affordances: SidebarAffordances,
+    client: Option<&str>,
+) -> gio::Menu {
     let target = crate::ui::session_target::to_variant(key);
     let menu = gio::Menu::new();
     let add = |label: String, action: &str| menu.append_item(&item(&label, action, &target));
@@ -49,6 +58,16 @@ pub(super) fn session_section(key: &SessionKey, state: InWindow, affordances: Si
         InWindow::Open => {
             // Q, so New Database… can take N: each of its other letters is Disconnect's or the picker's.
             add(crate::i18n::gettext("New _Query"), NEW_QUERY_IN);
+            if let Some(client) = client {
+                let open = item(
+                    &crate::i18n::gettext_f("Open _in {client}", &[("client", client)]),
+                    OPEN_CLI_IN,
+                    &crate::ui::session_target::with_client(key, client),
+                );
+                // The module can turn off while the menu is open.
+                open.set_attribute_value("hidden-when", Some(&"action-missing".to_variant()));
+                menu.append_item(&open);
+            }
             add(crate::i18n::gettext("Re_fresh"), REFRESH_IN);
             if matches!(key, SessionKey::Saved(_)) && affordances.opens_databases {
                 add(crate::i18n::gettext("_Open Database…"), OPEN_DATABASE_IN);
@@ -212,8 +231,8 @@ mod tests {
             ..schemas
         };
 
-        assert!(actions(&session_section(&key, InWindow::Open, schemas)).contains(&NEW_SCHEMA_IN.to_owned()));
-        assert!(!actions(&session_section(&key, InWindow::Open, read_only)).contains(&NEW_SCHEMA_IN.to_owned()));
+        assert!(actions(&session_section(&key, InWindow::Open, schemas, None)).contains(&NEW_SCHEMA_IN.to_owned()));
+        assert!(!actions(&session_section(&key, InWindow::Open, read_only, None)).contains(&NEW_SCHEMA_IN.to_owned()));
     }
 
     #[test]
@@ -236,7 +255,7 @@ mod tests {
         for affordances in [databases(), keyspaces()] {
             for state in stored {
                 assert_access_keys(&crate::ui::picker::connection_menu_with(
-                    &session_section(&key, state, affordances),
+                    &session_section(&key, state, affordances, Some("psql")),
                     id,
                     LibrarySection::Tree,
                     &outline,
@@ -252,12 +271,49 @@ mod tests {
                 stored: false,
             },
             databases(),
+            None,
         ));
         let beside = SessionKey::SavedIn {
             id,
             database: "shop".to_owned(),
         };
-        assert_access_keys(&session_section(&beside, InWindow::Open, databases()));
+        assert_access_keys(&session_section(
+            &beside,
+            InWindow::Open,
+            databases(),
+            Some("redis-cli"),
+        ));
+    }
+
+    #[test]
+    fn an_open_session_offers_its_own_client_by_name() {
+        let key = SessionKey::Saved(Uuid::new_v4());
+        let menu = session_section(&key, InWindow::Open, databases(), Some("psql"));
+        let position = (0..menu.n_items())
+            .find(|position| {
+                menu.item_attribute_value(*position, "action", None)
+                    .and_then(|value| value.get::<String>())
+                    .as_deref()
+                    == Some(OPEN_CLI_IN)
+            })
+            .expect("Open in psql");
+        let text = |attribute: &str| {
+            menu.item_attribute_value(position, attribute, None)
+                .and_then(|value| value.get::<String>())
+        };
+
+        assert_eq!(text("label").as_deref(), Some("Open _in psql"));
+        let target = menu
+            .item_attribute_value(position, "target", None)
+            .and_then(|value| crate::ui::session_target::client_from_variant(&value));
+        assert_eq!(target, Some((key.clone(), "psql".to_owned())), "the client it names");
+        assert_eq!(text("hidden-when").as_deref(), Some("action-missing"));
+        assert!(!actions(&session_section(&key, InWindow::Open, databases(), None)).contains(&OPEN_CLI_IN.to_owned()));
+        assert!(
+            !actions(&session_section(&key, InWindow::Connecting, databases(), Some("psql")))
+                .contains(&OPEN_CLI_IN.to_owned()),
+            "a session still connecting"
+        );
     }
 
     #[test]
@@ -272,8 +328,8 @@ mod tests {
             ..databases()
         };
 
-        let offered = actions(&session_section(&key, InWindow::Open, databases()));
-        let target = items(session_section(&key, InWindow::Open, databases()).upcast_ref())
+        let offered = actions(&session_section(&key, InWindow::Open, databases(), None));
+        let target = items(session_section(&key, InWindow::Open, databases(), None).upcast_ref())
             .into_iter()
             .find(|(action, _)| action == NEW_DATABASE_IN)
             .and_then(|(_, target)| target);
@@ -281,12 +337,13 @@ mod tests {
         assert!(offered.contains(&NEW_DATABASE_IN.to_owned()), "{offered:?}");
         assert_eq!(target, crate::ui::session_target::to_variant(&key).get::<String>());
         for affordances in [read_only, cannot] {
-            let offered = actions(&session_section(&key, InWindow::Open, affordances));
+            let offered = actions(&session_section(&key, InWindow::Open, affordances, None));
             assert!(!offered.contains(&NEW_DATABASE_IN.to_owned()), "{offered:?}");
             assert!(!offered.contains(&DROP_DATABASE_IN.to_owned()), "{offered:?}");
         }
         assert!(
-            !actions(&session_section(&key, InWindow::Connecting, databases())).contains(&NEW_DATABASE_IN.to_owned()),
+            !actions(&session_section(&key, InWindow::Connecting, databases(), None))
+                .contains(&NEW_DATABASE_IN.to_owned()),
             "a session still connecting"
         );
     }
@@ -304,7 +361,7 @@ mod tests {
             ..databases()
         };
         let drops = |key: &SessionKey, affordances| {
-            items(session_section(key, InWindow::Open, affordances).upcast_ref())
+            items(session_section(key, InWindow::Open, affordances, None).upcast_ref())
                 .into_iter()
                 .find(|(action, _)| action == DROP_DATABASE_IN)
                 .map(|(_, target)| target)
@@ -329,7 +386,7 @@ mod tests {
             None
         );
         assert_eq!(
-            actions(&session_section(&beside, InWindow::Open, databases())),
+            actions(&session_section(&beside, InWindow::Open, databases(), None)),
             [
                 NEW_QUERY_IN,
                 REFRESH_IN,

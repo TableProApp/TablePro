@@ -27,6 +27,10 @@ public sealed class SupportReferrer
 
     public static SupportReferrer Support { get; } = new(new Native.SupportReferrerArg.Support());
 
+    public static SupportReferrer Welcome { get; } = new(new Native.SupportReferrerArg.Welcome());
+
+    public static SupportReferrer Sidebar { get; } = new(new Native.SupportReferrerArg.Sidebar());
+
     public static SupportReferrer Settings { get; } = new(new Native.SupportReferrerArg.Settings());
 
     public static SupportReferrer Share { get; } = new(new Native.SupportReferrerArg.Share());

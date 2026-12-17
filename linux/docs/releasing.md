@@ -161,6 +161,40 @@ Prefer the corrected beta through the same install source in [README, Install](.
 
 If the notice offers an earlier tested version, link its exact release and package instructions. Disabling a beta PPA or COPR project does not uninstall or downgrade its package. Switching Flatpak branches does not restore older data. Follow [After a downgrade](troubleshooting.md#after-a-downgrade) for newer-format refusals and restoration, keeping the newer files aside. The maintainer must test that path with the affected versions before recommending it.
 
+## The Zig packages
+
+The .deb and .rpm build the terminal only once the PPA and COPR carry `zig0.17`, the Zig 0.17 that libghostty-vt builds with ([ADR 0056](decisions/0056-the-deb-and-rpm-take-zig-from-a-zig0-17-package-of-our-own.md)). `.github/workflows/linux-zig-packages.yml` builds, tests and keeps it as artifacts, and publishes nothing. A maintainer publishes it once, then again for each new Zig, from a green run of the workflow on `main`:
+
+1. **PPA**: on the team's page, Create a new PPA with URL `zig`, display name `TablePro Zig`, for amd64 and arm64. On `tablepro` and `tablepro-beta`, Edit PPA dependencies: add `~tablepro/ubuntu/zig`. Download the run's `linux-zig-source-package` artifact, then for each series sign and upload its source package with the PPA key:
+
+   ```sh
+   debsign -k <fingerprint> zig0.17_0.17.1-0ppa1~26.04_source.changes
+   dput ppa:tablepro/zig zig0.17_0.17.1-0ppa1~26.04_source.changes
+   ```
+
+   Launchpad builds it in about an hour per series and architecture.
+
+2. **COPR**: create the project and build the run's source RPM, from any `linux-zig-rpm-<fedora>-X64` artifact, then let the TablePro projects install from it:
+
+   ```sh
+   copr-cli create @tablepro/zig        --chroot fedora-44-x86_64 --chroot fedora-44-aarch64        --chroot fedora-45-x86_64 --chroot fedora-45-aarch64 --follow-fedora-branching on
+   copr-cli build @tablepro/zig zig0.17-0.17.1-1.*.src.rpm
+   for project in tablepro tablepro-beta; do
+       for chroot in fedora-44-x86_64 fedora-44-aarch64 fedora-45-x86_64 fedora-45-aarch64; do
+           copr-cli edit-chroot "@tablepro/$project/$chroot" --repos 'copr://@tablepro/zig'
+       done
+   done
+   ```
+
+3. **The switch**, one pull request once both carry `zig0.17` for every series and release:
+   - `build-aux/debian/control` takes `zig0.17 <!pkg.tablepro.noterminal>`, and `debian/rules` builds the terminal unless that profile is set, since Launchpad sets none.
+   - The spec's `%bcond terminal` defaults to 1.
+   - `build-deb.sh` and `build-rpm.sh` add the Zig PPA and COPR project, as `add-rust-toolchain-ppa.sh` adds the toolchain's.
+   - `make-sources.sh` and `build-linux.yml`'s minimum Rust job install the build dependencies with `-P nocheck` to build no package, so they add `pkg.tablepro.noterminal` to it.
+   - `linux-packages.yml` and `build-packages.sh` pass `--terminal` to `smoke-test.sh`, and `test_zig_packages.py` follows.
+
+A new Zig changes `build-aux/zig/zig.lock`, the spec's `Version` and `%changelog`, and for a new minor the package's name; `test_zig_packages.py` checks them against `ghostty-vt.lock`.
+
 ## A future Flathub submission
 
 [ADR 0041, Context](decisions/0041-beta-repositories-and-release-packages.md#context) amends the older permission-policy history in ADRs 0008 and 0018. Passing the linter is not permission approval. A maintainer writes the manifest and submission by hand, discloses AI-assisted material as required, and obtains Flathub's permission review under its [current requirements](https://docs.flathub.org/docs/for-app-authors/requirements). A new app enters stable before it can use Flathub beta.
@@ -176,9 +210,9 @@ Our existing installs keep their TablePro origin. Adding Flathub or changing the
 
 ## Release criteria
 
-What has to hold before 0.1.0, for a user on GNOME 50 with Ubuntu 26.04 or Fedora 44, and where each stands on 2026-11-08:
+What has to hold before 0.1.0, for a user on GNOME 50 with Ubuntu 26.04 or Fedora 44, and where each stands on 2026-12-15:
 
-beta.3 passed all seven items of the [installed-bundle smoke pass](#installed-bundle-smoke-pass) on Fedora 44 GNOME 50.6 and Fedora 44 KDE Plasma 6.8.2. The [record on #4089](https://github.com/TableProApp/TablePro/pull/4089#issuecomment-6713150474) includes the beta.1 to beta.3 Flatpak update on both desktops and the known issues. This does not close the manual accessibility pass or the week of daily use below.
+beta.3 passed all seven items of the [installed-bundle smoke pass](#installed-bundle-smoke-pass) on Fedora 44 GNOME 50.6 and Fedora 44 KDE Plasma 6.8.2. The [record on #4089](https://github.com/TableProApp/TablePro/pull/4089#issuecomment-6713150474) includes the beta.1 to beta.3 Flatpak update on both desktops and the known issues. The maintainer finished the manual accessibility pass and the week of daily use by 2026-12-15.
 
 | # | The user | Holds today | Still needed |
 |---|---|---|---|
@@ -189,9 +223,9 @@ beta.3 passed all seven items of the [installed-bundle smoke pass](#installed-bu
 | 5 | Edits data in place, and the changes commit correctly even when the connection or the app misbehaves | Write, row guard and commit resolution conformance on every engine, with the fault fakes and the grid save Docker test. `kill_during_save` kills TablePro halfway through a SQLite save: the file keeps none of it, and the next launch restores the session with its history, settings and saved tabs. A save into a SQLite file another program holds locked fails as `Busy(FileLocked)`, which says another program or an editor tab holds the file's lock, and leaves the file as it was whether the lock shows at `BEGIN IMMEDIATE` or at the `COMMIT` | Nothing |
 | 6 | Trusts the app with credentials: TLS, SSH tunnels, no password in plain text | Each engine's own client TLS default, Verify full one choice away, the TLS conformance suite, the Secret Service, and statement logging silenced | Nothing. In place of an outside review, a security review by a model other than the one that wrote the code covered every Linux and core surface in `.oss-scanner/threat_model.md` on the release candidate before 0.1.0-beta.1, and its confirmed findings are fixed |
 | 7 | Recovers when the network drops or the database restarts | Health monitoring, backoff and replay rules with their tests, a stopped container in the liveness tests, and a session test that restarts PostgreSQL: the read in flight runs again, the save in flight does not and leaves no row | Nothing |
-| 8 | Works with a screen reader, the keyboard alone and larger text | Label audits of the picker, the connect pages, the workspace, the connect dialog and preferences, labelled cells and real-key tests. Sorting from the cell menu, named filter fields and cell editors, focus handed on when a control hides, and announced query results and errors. Columns move and resize from the keyboard, and a column sized by a key or a header drag draws at that width, also when it comes back. The ER diagram's tables are focusable list items that name their columns and joins | R-10 in the [roadmap](../../ROADMAP.md#linux-010) |
+| 8 | Works with a screen reader, the keyboard alone and larger text | Label audits of the picker, the connect pages, the workspace, the connect dialog and preferences, labelled cells and real-key tests. Sorting from the cell menu, named filter fields and cell editors, focus handed on when a control hides, and announced query results and errors. Columns move and resize from the keyboard, and a column sized by a key or a header drag draws at that width, also when it comes back. The ER diagram's tables are focusable list items that name their columns and joins. The maintainer's manual pass with Orca, the keyboard alone, High Contrast, 1.5x text and a right-to-left locale, done by 2026-12-15 | Nothing |
 | 9 | Sees no message that cannot be translated, even while only English ships | Every string the app writes is in the template. Core errors carry values the app words itself: CSV import, cell and JSON parsing, type and default syntax, the keyring, certificate files, unsupported features, the SSH host, username and jump host checks, a failed write of the saved connections, the SSH runtime directory checks, ssh's exit status, and an ssh that would not start. A panic, an export encoder failure, an SSH failure with no sentence of its own and a TLS failure the app does not classify show the app's words and log the detail | Nothing |
-| 10 | Uses the app daily for a week without an unrecoverable failure | Nothing yet | A dated week of daily use |
+| 10 | Uses the app daily for a week without an unrecoverable failure | The maintainer's week of daily use, done by 2026-12-15 | Nothing |
 | 11 | Works with a database of many schemas or tables, such as one schema per tenant, without the sidebar or completion freezing | The large-catalog case on PostgreSQL with 100 schemas of 500 tables and MySQL with one database of 50,000: the sidebar's first listing, its search a key at a time, and completion after `FROM `, a key typed into it and after a schema's dot each have a time bound, none may stall the main loop past 100 ms, and the catalog has a bound on resident peak growth ([testing.md](testing.md#large-catalog-case)) | Nothing |
 
 ## The first release

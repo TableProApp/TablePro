@@ -6,7 +6,7 @@ using FlaUI.Core.WindowsAPI;
 namespace TablePro.App.UITests;
 
 // Snippets in the SQL editor: a built-in and a saved query's keyword from completion, filled in field by field with Tab,
-// and a saved query inserted from the Saved queries pane (windows/docs/decisions/0048-snippets-with-tab-stops.md).
+// and a saved query inserted from the Saved queries pane (windows/docs/decisions/0056-snippets-with-tab-stops.md).
 public sealed partial class ShellTests
 {
     private const string Ranked = "SELECT * FROM ${1:Track} ORDER BY 1 ${2|ASC,DESC|};";

@@ -3,6 +3,10 @@ use std::sync::Arc;
 use futures::future::BoxFuture;
 use tablepro_core::credentials::CredentialInteraction;
 use tablepro_core::{LivenessPolicy, NetworkEndpoint, Transport, TransportError};
+#[cfg(not(target_os = "ios"))]
+use tablepro_process::{PtyChannel, PtySize};
+#[cfg(not(target_os = "ios"))]
+use tablepro_ssh::{ShellPermit, SshShellError};
 use tablepro_ssh::{SshConfig, SshServices, SshSession};
 use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
 
@@ -33,6 +37,17 @@ impl SshTunnel for SshSession {
         liveness: LivenessPolicy,
     ) -> BoxFuture<'static, Result<Arc<dyn Transport>, TransportError>> {
         Box::pin(async move { SshSession::forward(&self, target, &liveness).await })
+    }
+
+    // iOS has no pseudo-terminal to run ssh on.
+    #[cfg(not(target_os = "ios"))]
+    fn open_shell(
+        self: Arc<Self>,
+        size: PtySize,
+        _liveness: LivenessPolicy,
+        permit: ShellPermit,
+    ) -> BoxFuture<'static, Result<PtyChannel, SshShellError>> {
+        Box::pin(async move { SshSession::open_shell(&self, size, permit).await })
     }
 
     fn closed(&self) -> WaitForCancellationFutureOwned {

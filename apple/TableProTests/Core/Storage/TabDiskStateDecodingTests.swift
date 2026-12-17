@@ -32,4 +32,15 @@ struct TabDiskStateDecodingTests {
         #expect(decoded.tabs.count == 1)
         #expect(decoded.tabs.first?.tabType == .query)
     }
+
+    @Test("Drops a transient tab found on disk", arguments: [TabType.routineDebug, .liveMessages, .terminal])
+    func dropsTransientTab(_ tabType: TabType) throws {
+        let queryTab = PersistedTab(id: UUID(), title: "My Query", query: "SELECT 1", tabType: .query, tableName: nil)
+        let transientTab = PersistedTab(id: UUID(), title: "Live", query: "", tabType: tabType, tableName: nil)
+        let encoded = try JSONEncoder().encode(TabDiskState(tabs: [transientTab, queryTab], selectedTabId: transientTab.id))
+
+        let decoded = try JSONDecoder().decode(TabDiskState.self, from: encoded)
+
+        #expect(decoded.tabs.map { $0.id } == [queryTab.id])
+    }
 }

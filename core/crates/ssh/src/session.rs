@@ -9,9 +9,10 @@ use std::time::Duration;
 
 use tablepro_core::credentials::CredentialInteraction;
 use tablepro_core::{LivenessPolicy, NetworkEndpoint, SshFailure, TimeoutPhase, TransportError};
+use tablepro_process::{Inherit, Program, tokio_command};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 use tokio::net::UnixListener;
-use tokio::process::{Child, ChildStderr, Command};
+use tokio::process::{Child, ChildStderr};
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
@@ -25,6 +26,7 @@ use crate::known_hosts::{known_hosts_lookup, spawn_failure};
 use crate::password_owner::password_owner;
 use crate::route::{JumpHop, Route, lookup, trace_route};
 use crate::runtime::unsafe_dir;
+use crate::services::program;
 use crate::stderr_classify::{ClassifyContext, classify};
 use crate::supervisor::{ForwardCancel, Supervisor, TASKS, run_control};
 use crate::{SshAuth, SshConfig, SshServices, lock};
@@ -83,13 +85,12 @@ impl MasterPlan {
         cancel: &CancellationToken,
     ) -> Result<Self, TransportError> {
         let config_file = services.config_file.as_deref();
-        let resolved = lookup(
-            &services.ssh_program,
-            config_file,
-            &config.destination,
-            &config.jump_hosts,
-        )
-        .await;
+        // `ssh -G` runs the user's Match exec commands, so a canceled connect stops before it starts them.
+        let resolved = tokio::select! {
+            biased;
+            () = cancel.cancelled() => return Err(SshFailure::InteractionCancelled.into()),
+            resolved = lookup(&services.ssh_program, config_file, &config.destination, &config.jump_hosts) => resolved,
+        };
         let password_owner = match config.auth {
             SshAuth::Password { .. } => resolved.as_deref().and_then(password_owner),
             SshAuth::Agent | SshAuth::PrivateKey { .. } | SshAuth::KeyboardInteractive => None,
@@ -124,13 +125,14 @@ impl MasterPlan {
 
     fn spawn_master(
         &self,
+        ssh: &Program,
         config: &SshConfig,
         services: &SshServices,
         liveness: &LivenessPolicy,
         control: &Path,
         master_dir: &Path,
     ) -> std::io::Result<Child> {
-        Command::new(&services.ssh_program)
+        tokio_command(ssh, Inherit::All)
             .args(master_args(
                 config,
                 control,
@@ -172,6 +174,14 @@ impl SshSession {
                 return Err(error);
             }
         };
+        let (ssh, services) = match pinned_ssh(services, &cancel).await {
+            Ok(found) => found,
+            Err(error) => {
+                remove_dir(&master_dir).await;
+                return Err(error);
+            }
+        };
+        let services = &services;
         let plan = match MasterPlan::resolve(config, services, &master_dir, &cancel).await {
             Ok(plan) => plan,
             Err(error) => {
@@ -179,7 +189,7 @@ impl SshSession {
                 return Err(error);
             }
         };
-        let mut child = match plan.spawn_master(config, services, liveness, &control, &master_dir) {
+        let mut child = match plan.spawn_master(&ssh, config, services, liveness, &control, &master_dir) {
             Ok(child) => child,
             Err(error) => {
                 remove_dir(&master_dir).await;
@@ -528,6 +538,24 @@ async fn abandon(mut child: Child, master_dir: &Path) {
     remove_dir(master_dir).await;
 }
 
+// Found once, so every ssh this session starts is the same binary. Finding it can wait seconds on the login shell.
+async fn pinned_ssh(
+    services: &SshServices,
+    cancel: &CancellationToken,
+) -> Result<(Program, SshServices), TransportError> {
+    let found = tokio::select! {
+        biased;
+        () = cancel.cancelled() => return Err(SshFailure::InteractionCancelled.into()),
+        found = program(&services.ssh_program) => found,
+    };
+    let ssh = found.map_err(|error| TransportError::from(spawn_failure(&services.ssh_program, &error)))?;
+    let pinned = SshServices {
+        ssh_program: ssh.path().to_owned(),
+        ..services.clone()
+    };
+    Ok((ssh, pinned))
+}
+
 pub(crate) async fn remove_dir(dir: &Path) {
     if let Err(error) = tokio::fs::remove_dir_all(dir).await {
         tracing::debug!(%error, dir = %dir.display(), "could not remove an ssh master directory");
@@ -536,6 +564,8 @@ pub(crate) async fn remove_dir(dir: &Path) {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::disallowed_methods, reason = "a test stands a shell in for the ssh master")]
+
     use super::*;
     use crate::SshDestination;
 
@@ -594,6 +624,39 @@ mod tests {
         assert!(strict_hosts("open", &[]).await.is_empty());
     }
 
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_canceled_connect_never_runs_ssh_s_config_lookup() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = tempfile::tempdir().unwrap();
+        let marker = dir.path().join("ran");
+        let ssh = dir.path().join("ssh");
+        std::fs::write(&ssh, format!("#!/bin/sh\ntouch '{}'\n", marker.display())).unwrap();
+        std::fs::set_permissions(&ssh, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let services = SshServices {
+            runtime: Arc::new(crate::SshRuntimeCell::new(dir.path().join("runtime"))),
+            ssh_program: ssh,
+            ssh_keygen_program: "ssh-keygen".into(),
+            askpass_program: "tablepro-askpass".into(),
+            config_file: None,
+        };
+        let config = SshConfig {
+            destination: SshDestination::new("db", None, None).unwrap(),
+            jump_hosts: Vec::new(),
+            auth: SshAuth::Agent,
+        };
+        let cancel = CancellationToken::new();
+        cancel.cancel();
+
+        let plan = MasterPlan::resolve(&config, &services, dir.path(), &cancel).await;
+
+        assert!(matches!(
+            plan,
+            Err(TransportError::Ssh(SshFailure::InteractionCancelled))
+        ));
+        assert!(!marker.exists());
+    }
+
     #[tokio::test]
     async fn a_master_that_exited_keeps_ssh_s_last_line_and_no_words_of_ours() {
         let dir = tempfile::tempdir().unwrap();
@@ -612,7 +675,10 @@ mod tests {
         let exited = async |stderr: &str| {
             let master_dir = tempfile::tempdir_in(dir.path()).unwrap().keep();
             let master = Master {
-                child: Command::new("sh").args(["-c", "exit 3"]).spawn().unwrap(),
+                child: tokio::process::Command::new("sh")
+                    .args(["-c", "exit 3"])
+                    .spawn()
+                    .unwrap(),
                 control: master_dir.join("control"),
                 master_dir,
                 stderr_tail: Arc::new(Mutex::new(stderr.to_owned())),

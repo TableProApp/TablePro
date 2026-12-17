@@ -690,7 +690,7 @@ impl Screen {
         tree.follow_search(&entry);
         let sidebar = SidebarView::new(|_| {}, SidebarAffordances::for_session(session), Some(tasks.clone()));
         let key = SessionKey::Saved(uuid::Uuid::new_v4());
-        tree.add_session(&key, "Large catalog", &sidebar);
+        tree.add_session(&key, "Large catalog", &sidebar, std::rc::Rc::new(|| None));
         let column = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
         column.append(&entry);
         column.append(&tree.widget());

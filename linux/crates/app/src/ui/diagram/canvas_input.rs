@@ -7,9 +7,10 @@ use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
 use gtk4::{gdk, gio};
 
+use tablepro_core::diagram::layout::Point;
+
 use super::canvas::{DiagramCanvas, Drag};
 use super::canvas_imp::has_primary_modifier;
-use super::layout::Point;
 use crate::application::menu_item;
 
 /// A press that moves less than this is a click, not a drag.
@@ -91,7 +92,7 @@ fn install_drag(canvas: &DiagramCanvas, button: u32, moves_cards: bool) {
 
 fn card_origin(canvas: &DiagramCanvas, index: usize) -> Option<Point> {
     let content = canvas.imp().content.borrow();
-    content.as_ref()?.cards.get(index).map(|card| card.at)
+    content.as_ref()?.arranged.card(index).map(|card| card.at)
 }
 
 fn drag_update(canvas: &DiagramCanvas, dx: f64, dy: f64) {

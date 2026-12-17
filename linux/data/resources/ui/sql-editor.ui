@@ -23,6 +23,13 @@
     </section>
     <section>
       <item>
+        <attribute name="label" translatable="yes">Run File in _Client</attribute>
+        <attribute name="action">win.run-file-in-cli</attribute>
+        <attribute name="hidden-when">action-disabled</attribute>
+      </item>
+    </section>
+    <section>
+      <item>
         <attribute name="label" translatable="yes">Save _Query…</attribute>
         <attribute name="action">win.save-query</attribute>
       </item>

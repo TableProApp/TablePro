@@ -3,33 +3,36 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
-use tokio::process::Command;
+use tablepro_process::{Inherit, Program, tokio_command};
+
+use crate::services::program;
 
 const PROBE_LIMIT: Duration = Duration::from_secs(5);
 
-/// Whether the master gets `IdentitiesOnly=yes` for the key file `key`.
-/// ssh puts a key file the agent holds first, with the agent's
-/// certificates for it after, so only a key the agent lacks needs the
-/// agent's other keys held back. ssh matches the file to the agent by
-/// its public half, which an encrypted PEM file without `.pub` hides.
+// Only a key file the agent lacks needs IdentitiesOnly: ssh offers the agent's copy and its certificates first.
 pub(crate) async fn pin_key_file(ssh_keygen: &Path, key: &Path, ssh_g_output: Option<&str>) -> bool {
-    let Some(fingerprint) = fingerprint(ssh_keygen, key).await else {
+    let Ok(ssh_keygen) = program(ssh_keygen).await else {
+        return false;
+    };
+    let Some(fingerprint) = fingerprint(&ssh_keygen, key).await else {
         return false;
     };
     let Some(socket) = agent_socket(ssh_g_output, std::env::var_os("SSH_AUTH_SOCK")) else {
         return true;
     };
     // ssh-add ships beside ssh-keygen in every OpenSSH client package.
-    match agent_fingerprints(&ssh_keygen.with_file_name("ssh-add"), &socket).await {
+    let Ok(ssh_add) = Program::absolute(ssh_keygen.path().with_file_name("ssh-add")) else {
+        return true;
+    };
+    match agent_fingerprints(&ssh_add, &socket).await {
         Some(held) => !held.contains(&fingerprint),
         None => true,
     }
 }
 
-/// The SHA256 fingerprint `ssh-keygen -l` prints when it can read the
-/// public half without the passphrase, as ssh must.
-async fn fingerprint(ssh_keygen: &Path, key: &Path) -> Option<String> {
-    let output = Command::new(ssh_keygen)
+// Read without the passphrase, as ssh must: an encrypted PEM file without its .pub hides the public half.
+async fn fingerprint(ssh_keygen: &Program, key: &Path) -> Option<String> {
+    let output = tokio_command(ssh_keygen, Inherit::All)
         .arg("-l")
         .arg("-f")
         .arg(key)
@@ -64,9 +67,8 @@ fn agent_socket(ssh_g_output: Option<&str>, environment: Option<OsString>) -> Op
     socket.filter(|socket| !socket.is_empty()).map(PathBuf::from)
 }
 
-/// What `ssh-add -l` lists, or `None` when the agent could not be asked.
-async fn agent_fingerprints(ssh_add: &Path, socket: &Path) -> Option<Vec<String>> {
-    let output = Command::new(ssh_add)
+async fn agent_fingerprints(ssh_add: &Program, socket: &Path) -> Option<Vec<String>> {
+    let output = tokio_command(ssh_add, Inherit::All)
         .arg("-l")
         .env("SSH_AUTH_SOCK", socket)
         .stdin(Stdio::null())
@@ -93,6 +95,11 @@ fn second_field(line: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::disallowed_methods,
+        reason = "a test makes its key files with ssh-keygen by name"
+    )]
+
     use tablepro_test_fixtures::{SshAgent, SshKeyPair, SshKeyType};
 
     use super::*;
@@ -136,7 +143,7 @@ mod tests {
         let openssh = generate("openssh", &[]);
         let pem = generate("pem", &["-m", "PEM"]);
         std::fs::remove_file(openssh.with_extension("pub")).unwrap();
-        let keygen = Path::new("ssh-keygen");
+        let keygen = &program(Path::new("ssh-keygen")).await.unwrap();
 
         assert!(
             fingerprint(keygen, &openssh)

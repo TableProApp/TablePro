@@ -191,7 +191,7 @@ struct DeeplinkImportSheet: View {
                 NoticeLabel(String(localized: "This connection runs SQL every time it connects, using your credentials."))
                     .font(.callout)
 
-                CodeWell(startupCommands, font: .system(.caption, design: .monospaced))
+                CodeWell(startupCommands, textStyle: .caption1)
             } header: {
                 Text("Startup SQL")
             }

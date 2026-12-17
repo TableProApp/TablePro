@@ -4,6 +4,12 @@
 //! link, one run at a time) so code under test sees what a real driver
 //! would do, and `conformance` holds the suites every driver runs.
 
+#![allow(
+    clippy::disallowed_methods,
+    reason = "test support runs host tools such as install; shipped code goes through tablepro_process"
+)]
+
+use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 mod call_counters;
@@ -24,6 +30,7 @@ mod fake_prompter;
 mod fake_reply;
 mod fake_run;
 mod fake_secret_vault;
+mod far_shell;
 mod fault;
 mod heap_peak;
 pub mod history_cases;
@@ -49,12 +56,18 @@ pub use fake_prompter::FakePrompter;
 pub use fake_reply::FakeReply;
 pub use fake_run::{FakeRun, RunWait};
 pub use fake_secret_vault::{Call, FakeSecretVault};
+pub use far_shell::FarShell;
 pub use fault::FaultTransport;
 pub use heap_peak::{HeapCounter, heap_peak_of};
 pub use replies::Replies;
 pub use round_trip_counter::{RoundTripCounter, StreamTally};
 pub use snippet_text::expand_snippet;
 pub use stream_end::StreamEnd;
+
+// Absolute on every platform, as a file endpoint needs; nothing is created there.
+pub fn fake_db_path() -> PathBuf {
+    std::env::temp_dir().join("fake.db")
+}
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)

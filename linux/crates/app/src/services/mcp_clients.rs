@@ -3,7 +3,7 @@ use std::ffi::OsString;
 use std::io::Write as _;
 use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -14,6 +14,7 @@ use tablepro_mcp::clients::{
     StaleReason, TemplateError, TemplateRenderer, UnsupportedReason, command_line, evaluate_status, expand_path,
     read_member, remove_member, snippet, upsert_member,
 };
+use tablepro_process::{Inherit, Program, ToolFamily};
 
 const PLATFORM: ClientPlatform = ClientPlatform::Linux;
 const FLATPAK_INFO: &str = "/.flatpak-info";
@@ -58,26 +59,32 @@ pub struct ClientHost {
     pub home: PathBuf,
     pub config: PathBuf,
     pub sandboxed: bool,
-    search_path: Vec<PathBuf>,
+    search: Search,
     variables: HashMap<String, String>,
     command_env: Vec<(OsString, OsString)>,
+}
+
+// Where a binary is looked for after the folders its catalog entry names.
+#[derive(Debug, Clone)]
+enum Search {
+    // The login shell's PATH, then the folders Node version managers install into.
+    Shell,
+    Folders(Vec<PathBuf>),
 }
 
 impl ClientHost {
     pub fn current() -> Self {
         let dirs = tablepro_linux_platform::foreign_app_dirs();
         let sandboxed = Path::new(FLATPAK_INFO).exists();
-        let search_path = match sandboxed {
-            true => Vec::new(),
-            false => std::env::var_os("PATH")
-                .map(|path| std::env::split_paths(&path).collect())
-                .unwrap_or_default(),
+        let search = match sandboxed {
+            true => Search::Folders(Vec::new()),
+            false => Search::Shell,
         };
         Self {
             home: dirs.home,
             config: dirs.config,
             sandboxed,
-            search_path,
+            search,
             // `vars()` panics on a variable that is not UTF-8; no catalog path names one.
             variables: std::env::vars_os()
                 .filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)))
@@ -95,12 +102,21 @@ impl ClientHost {
         }))
     }
 
+    // Blocking: the first lookup on the shell's PATH waits for the login shell.
     fn find_binary(&self, name: &str, paths: &[String]) -> Option<PathBuf> {
-        paths
+        let listed = paths
             .iter()
             .map(|path| self.expand(path))
-            .chain(self.search_path.iter().map(|dir| dir.join(name)))
-            .find(|path| is_executable(path))
+            .find(|path| is_executable(path));
+        listed.or_else(|| match &self.search {
+            Search::Shell => Program::find(&[name], ToolFamily::Node)
+                .ok()
+                .map(|program| program.path().to_owned()),
+            Search::Folders(folders) => folders
+                .iter()
+                .map(|dir| dir.join(name))
+                .find(|path| is_executable(path)),
+        })
     }
 
     fn detects(&self, rules: &[DetectRule]) -> bool {
@@ -338,12 +354,7 @@ pub fn setup_text(id: &str, url: &str, authorization: &str) -> Result<String, Cl
         authorization: Some(authorization.to_owned()),
     };
     let entry = rendered_entry(client, &target)?;
-    let cli = spec(client).and_then(|spec| {
-        spec.install.iter().find_map(|method| match method {
-            InstallMethod::Cli(cli) => Some(cli),
-            _ => None,
-        })
-    });
+    let cli = spec(client).and_then(cli_install);
     if let Some(cli) = cli {
         let arguments = TemplateRenderer::new(server_name(), &target).arguments(&cli.add, &entry)?;
         return Ok(command_line(&cli.binary, &arguments));
@@ -357,13 +368,20 @@ pub fn setup_text(id: &str, url: &str, authorization: &str) -> Result<String, Cl
     })
 }
 
-// The command Remove runs, for the confirmation to name.
+// For the confirmation, on the GTK thread: no lookup, since only a survey that found the CLI offers Remove.
 pub fn remove_command(host: &ClientHost, id: &str) -> Option<String> {
-    let client = client_by_id(id).ok()?;
-    let Some(Installer::Cli { cli, .. }) = installer(host, client) else {
+    if host.sandboxed {
         return None;
-    };
+    }
+    let cli = spec(client_by_id(id).ok()?).and_then(cli_install)?;
     Some(command_line(&cli.binary, &arguments_for(cli.remove.as_deref()?)))
+}
+
+fn cli_install(spec: &PlatformSpec) -> Option<&CliInstall> {
+    spec.install.iter().find_map(|method| match method {
+        InstallMethod::Cli(cli) => Some(cli),
+        _ => None,
+    })
 }
 
 fn arguments_for(template: &[String]) -> Vec<String> {
@@ -488,6 +506,21 @@ fn keep_private(path: &Path) {
     }
 }
 
+// An npm CLI starts through `env node`: its own folder comes first, then the one node was found in, which a CLI in
+// ~/.npm-global/bin needs when node lives under a version manager.
+fn with_folders_first(command: &std::process::Command, folders: &[&Path]) -> Option<OsString> {
+    let (_, path) = command.get_envs().find(|(name, _)| *name == "PATH")?;
+    let mut dirs: Vec<PathBuf> = std::env::split_paths(path?).collect();
+    let mut added = 0;
+    for folder in folders {
+        if !dirs.iter().any(|dir| dir == folder) {
+            dirs.insert(added, folder.to_path_buf());
+            added += 1;
+        }
+    }
+    (added > 0).then(|| std::env::join_paths(dirs).ok()).flatten()
+}
+
 // Where Install and Remove keep the file as it was: beside the file a
 // link points to, since the write goes through the link.
 pub fn backup_path(config: &Path) -> PathBuf {
@@ -497,23 +530,31 @@ pub fn backup_path(config: &Path) -> PathBuf {
 
 // Argument by argument, never through a shell.
 fn run(host: &ClientHost, binary: &Path, arguments: &[String]) -> Result<(), ClientSetupError> {
-    let mut child = Command::new(binary)
+    let io = |source| ClientSetupError::Io {
+        path: binary.to_owned(),
+        source,
+    };
+    let program = Program::absolute(binary).map_err(|error| io(std::io::Error::other(error)))?;
+    let mut command = tablepro_process::command(&program, Inherit::All);
+    let node = host.find_binary("node", &[]);
+    let folders: Vec<&Path> = [binary.parent(), node.as_deref().and_then(Path::parent)]
+        .into_iter()
+        .flatten()
+        .collect();
+    if let Some(path) = with_folders_first(&command, &folders) {
+        command.env("PATH", path);
+    }
+    let mut child = command
         .args(arguments)
         .envs(host.command_env.iter().cloned())
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
-        .map_err(|source| ClientSetupError::Io {
-            path: binary.to_owned(),
-            source,
-        })?;
+        .map_err(io)?;
     let started = Instant::now();
     loop {
-        let finished = child.try_wait().map_err(|source| ClientSetupError::Io {
-            path: binary.to_owned(),
-            source,
-        })?;
+        let finished = child.try_wait().map_err(io)?;
         match finished {
             Some(status) if status.success() => return Ok(()),
             Some(status) => {
@@ -656,6 +697,11 @@ fn write_new(path: &Path, bytes: &[u8], mode: u32) -> std::io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::disallowed_methods,
+        reason = "a test reruns its own binary with an environment it cannot set on itself"
+    )]
+
     use std::os::unix::fs::symlink;
 
     use super::*;
@@ -669,7 +715,7 @@ mod tests {
                 home: home.to_owned(),
                 config: home.join(".config"),
                 sandboxed: false,
-                search_path: vec![home.join("bin")],
+                search: Search::Folders(vec![home.join("bin")]),
                 variables: HashMap::new(),
                 command_env: vec![("HOME".into(), home.as_os_str().to_owned())],
             }
@@ -691,6 +737,29 @@ mod tests {
 
     fn mode(path: &Path) -> u32 {
         std::fs::metadata(path).expect("metadata").permissions().mode() & 0o777
+    }
+
+    #[test]
+    fn a_cli_found_off_path_runs_with_its_own_folder_and_node_s_first() {
+        let cli = PathBuf::from("/home/tester/.npm-global/bin");
+        let node = PathBuf::from("/home/tester/.nvm/versions/node/v22.1.0/bin");
+        let mut command = std::process::Command::new("/bin/true");
+        command.env("PATH", "/usr/bin:/bin");
+
+        let path = with_folders_first(&command, &[cli.as_path(), node.as_path(), cli.as_path()]).unwrap();
+
+        let dirs: Vec<PathBuf> = std::env::split_paths(&path).collect();
+        assert_eq!(
+            dirs,
+            [
+                cli.clone(),
+                node.clone(),
+                PathBuf::from("/usr/bin"),
+                PathBuf::from("/bin")
+            ]
+        );
+        command.env("PATH", &path);
+        assert_eq!(with_folders_first(&command, &[cli.as_path(), node.as_path()]), None);
     }
 
     #[test]
@@ -965,7 +1034,7 @@ mod tests {
             "{}::the_host_reads_an_environment_that_is_not_utf8",
             module_path!().split_once("::").map_or(module_path!(), |(_, rest)| rest)
         );
-        let child = Command::new(std::env::current_exe().expect("the test binary"))
+        let child = std::process::Command::new(std::env::current_exe().expect("the test binary"))
             .args([name.as_str(), "--exact", "--test-threads=1"])
             .env(MARKER, std::ffi::OsStr::from_bytes(b"caf\xe9"))
             .env("CODEX_HOME", "/srv/codex")
@@ -1113,6 +1182,7 @@ Authorization: Bearer tp_test\n"
             install(&host, "claude-code", URL, HEADER),
             Err(ClientSetupError::NoInstaller)
         ));
+        assert_eq!(remove_command(&host, "claude-code"), None);
         assert!(!home.path().join("argv.log").exists());
     }
 

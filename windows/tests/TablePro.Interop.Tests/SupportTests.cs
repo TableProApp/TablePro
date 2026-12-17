@@ -36,6 +36,8 @@ public sealed class SupportTests
     {
         Assert.Equal("app-settings", SupportReferrer.Settings.Code);
         Assert.Equal("app-share", SupportReferrer.Share.Code);
+        Assert.Equal("app-welcome", SupportReferrer.Welcome.Code);
+        Assert.Equal("app-sidebar", SupportReferrer.Sidebar.Code);
         Assert.Equal(new Uri("https://docs.tablepro.app/features/licensing"), Support.LicensingGuide);
     }
 

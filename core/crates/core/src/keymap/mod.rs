@@ -50,10 +50,13 @@ pub enum KeymapAction {
     CommitTransaction,
     DiscardChanges,
     ShowSettings,
+    NewTerminalTab,
+    PreviousTerminalPrompt,
+    NextTerminalPrompt,
 }
 
 impl KeymapAction {
-    pub const ALL: [Self; 24] = [
+    pub const ALL: [Self; 27] = [
         Self::ExecuteQuery,
         Self::ExecuteAllStatements,
         Self::ExplainQuery,
@@ -78,6 +81,9 @@ impl KeymapAction {
         Self::CommitTransaction,
         Self::DiscardChanges,
         Self::ShowSettings,
+        Self::NewTerminalTab,
+        Self::PreviousTerminalPrompt,
+        Self::NextTerminalPrompt,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -106,6 +112,9 @@ impl KeymapAction {
             Self::CommitTransaction => "commitTransaction",
             Self::DiscardChanges => "discardChanges",
             Self::ShowSettings => "showSettings",
+            Self::NewTerminalTab => "newTerminalTab",
+            Self::PreviousTerminalPrompt => "previousTerminalPrompt",
+            Self::NextTerminalPrompt => "nextTerminalPrompt",
         }
     }
 

@@ -66,7 +66,7 @@ struct ClaudeAgentConnectionScopeTests {
     func grantFailureEndsTheTurn() async throws {
         let provider = ClaudeAgentProvider(
             model: "sonnet",
-            cli: ClaudeAgentCLI(executableOverride: "/usr/bin/true"),
+            cli: ClaudeAgentCLI(executableOverride: "/usr/bin/true", tools: ToolEnvironmentStub(path: "/usr/bin:/bin")),
             toolBridge: FailingToolBridge()
         )
         let stream = provider.streamChat(
@@ -94,7 +94,7 @@ struct ClaudeAgentConnectionScopeTests {
         let bridge = RecordingToolBridge()
         let provider = ClaudeAgentProvider(
             model: "sonnet",
-            cli: ClaudeAgentCLI(executableOverride: "/usr/bin/true"),
+            cli: ClaudeAgentCLI(executableOverride: "/usr/bin/true", tools: ToolEnvironmentStub(path: "/usr/bin:/bin")),
             toolBridge: bridge
         )
 
@@ -114,7 +114,7 @@ struct ClaudeAgentConnectionScopeTests {
         let bridge = RecordingToolBridge()
         let provider = ClaudeAgentProvider(
             model: "sonnet",
-            cli: ClaudeAgentCLI(executableOverride: "/usr/bin/true"),
+            cli: ClaudeAgentCLI(executableOverride: "/usr/bin/true", tools: ToolEnvironmentStub(path: "/usr/bin:/bin")),
             toolBridge: bridge
         )
         let connectionId = UUID()

@@ -1123,8 +1123,10 @@ fn build_blocker_tag(error: BuildDdlError, pending: &PendingStructure) -> SaveBl
         },
         BuildDdlError::NoTableSource => SaveBlockerTag::NoTableSource,
         BuildDdlError::UnreplayableDependent(object) => SaveBlockerTag::UnreplayableDependent { object },
-        // Neither comes from a table's plan: a review check and a schema or database option.
-        BuildDdlError::NotAsReviewed | BuildDdlError::InvalidOption { .. } => SaveBlockerTag::Unsupported {
+        // Neither comes from a table's plan: a review check, a schema or database option, or a maintenance option.
+        BuildDdlError::NotAsReviewed
+        | BuildDdlError::InvalidOption { .. }
+        | BuildDdlError::InvalidMaintenanceOption { .. } => SaveBlockerTag::Unsupported {
             operation: pending.operation().code().to_owned(),
         },
     }

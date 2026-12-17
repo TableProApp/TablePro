@@ -1301,6 +1301,8 @@ fn json_filters() -> gio::ListStore {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::disallowed_methods, reason = "a test makes its FIFO with mkfifo")]
+
     use std::time::Duration;
 
     use secrecy::SecretString;

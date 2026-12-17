@@ -42,7 +42,13 @@ final class RecordingNotificationPresenter: UserNotificationPresenting {
 
     func setCategories(_ categories: Set<UNNotificationCategory>) {}
 
-    func post(_ request: UNNotificationRequest) async throws { posted.append(request) }
+    // Runs while the system takes a notification.
+    var onPost: (@MainActor () -> Void)?
+
+    func post(_ request: UNNotificationRequest) async throws {
+        posted.append(request)
+        onPost?()
+    }
 
     func removeDelivered(identifiers: [String]) { removedIdentifiers.append(contentsOf: identifiers) }
 

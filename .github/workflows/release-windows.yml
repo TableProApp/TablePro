@@ -160,6 +160,12 @@ jobs:
           $manifest.Package.Identity.Version = $env:PACKAGE
           if ($env:PUBLISHER) { $manifest.Package.Identity.Publisher = $env:PUBLISHER }
           $manifest.Save($path)
+      # No cache here, so build.rs builds libghostty-vt with Zig from the checked tarballs, about 3.5 minutes per
+      # architecture (core ADR 0132).
+      - name: Fetch libghostty-vt's sources and Zig
+        run: | # zizmor: ignore[github-env] the paths are in the workspace
+          scripts/ghostty-vt/fetch.ps1 | Add-Content -Encoding utf8 $env:GITHUB_ENV
+          if ($LASTEXITCODE) { throw "fetch.ps1 failed with $LASTEXITCODE" }
       - name: Build the MSIX
         working-directory: windows
         run: >-
@@ -185,6 +191,11 @@ jobs:
           }
           # Native AOT leaves no IL assembly beside the executable.
           if (Test-Path (Join-Path $layout TablePro.dll)) { throw 'TablePro.dll is in the package: the app was not compiled ahead of time' }
+          # The terminal's pseudo console host; libghostty-vt is linked into the core, never a DLL of its own.
+          foreach ($hostFile in 'conpty.dll', "$env:ARCHITECTURE\OpenConsole.exe") {
+            if (-not (Test-Path (Join-Path $layout $hostFile))) { throw "The package lacks $hostFile" }
+          }
+          if (Get-ChildItem -Recurse -Path $layout -Filter 'ghostty-vt*.dll') { throw 'The package carries a ghostty-vt DLL' }
           # Self-contained: no Windows App SDK or VCLibs framework package to install first.
           $frameworks = @($manifest.Package.Dependencies.PackageDependency | ForEach-Object Name)
           if ($frameworks) { throw "The package depends on $($frameworks -join ', ')" }

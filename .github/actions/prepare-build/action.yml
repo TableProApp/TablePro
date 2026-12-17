@@ -42,6 +42,18 @@ runs:
         key: apple-core-${{ inputs.core-arch }}${{ inputs.core-lto == 'false' && '-no-lto' || '' }}
         save-if: ${{ github.ref == 'refs/heads/main' }}
 
+    # The macOS slices link the terminal (apple/scripts/build-core.sh), on a libghostty-vt prefix built once per
+    # architecture and cached; build-core.sh finds each where this leaves it.
+    - uses: ./.github/actions/setup-ghostty-vt
+      if: inputs.core-arch != 'x86_64'
+      with:
+        target: aarch64-apple-darwin
+
+    - uses: ./.github/actions/setup-ghostty-vt
+      if: inputs.core-arch != 'arm64'
+      with:
+        target: x86_64-apple-darwin
+
     - name: Build the shared core
       shell: bash
       env:

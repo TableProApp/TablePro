@@ -37,6 +37,7 @@ public sealed class ExportPlan
         [
             ExportFormat.Csv,
             ExportFormat.Json,
+            ExportFormat.JsonLines,
             ExportFormat.Excel,
             ExportFormat.Markdown,
             ExportFormat.Html,
@@ -55,6 +56,7 @@ public sealed class ExportPlan
     {
         ExportFormat.Csv => ".csv",
         ExportFormat.Json => ".json",
+        ExportFormat.JsonLines => ".jsonl",
         ExportFormat.Excel => ".xlsx",
         ExportFormat.Markdown => ".md",
         ExportFormat.Html => ".html",

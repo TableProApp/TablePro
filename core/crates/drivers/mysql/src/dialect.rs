@@ -1,4 +1,5 @@
 use tablepro_core::ServerInfo;
+use tablepro_core::admin::ActivityDialect;
 use tablepro_core::column::{
     BoolStorage, ColumnInfo, ColumnKind, ColumnType, FloatWidth, IntegerKind, IntegerWidth, SqlExpression,
     TemporalZone, TextLength,
@@ -12,6 +13,7 @@ use tablepro_core::dump::DumpDialect;
 use tablepro_core::edit::{CellExpression, MomentKind};
 use tablepro_core::export::value_to_text;
 use tablepro_core::meta::{EngineRowId, EngineRowIdPart};
+use tablepro_core::server_settings::ServerSettingsDialect;
 use tablepro_core::sql_syntax::{
     ExpressionSyntaxError, HistoryRecording, MAX_EXPRESSION_LEN, MAX_TYPE_LEN, SqlGrammar, TypeSyntaxError,
     parse_expression, parse_type,
@@ -231,6 +233,14 @@ impl SqlDialect for MySqlDialect {
     }
 
     fn ddl(&self) -> Option<&dyn DdlDialect> {
+        Some(self)
+    }
+
+    fn activity(&self) -> Option<&dyn ActivityDialect> {
+        Some(self)
+    }
+
+    fn settings(&self) -> Option<&dyn ServerSettingsDialect> {
         Some(self)
     }
 

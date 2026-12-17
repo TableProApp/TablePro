@@ -39,7 +39,9 @@ internal struct ConnectionWindowToolbarTests {
         if #available(macOS 15.0, *) {
             let expected = ToolbarContextResolver.visibility(for: fixture.toolbarOwner.currentVisibilityKey()).hidden
             let hidden = Set(toolbar.items.filter { $0.isHidden }.map(\.itemIdentifier))
-            #expect(hidden == expected)
+            // Who has paid decides Support TablePro, not the tab.
+            #expect(hidden.subtracting([MainWindowToolbar.supportTablePro]) == expected)
+            #expect(hidden.contains(MainWindowToolbar.supportTablePro) == !FeatureAccess.shared.showsSupportPrompt)
             #expect(hidden.isDisjoint(with: drawn))
             #expect(hidden.contains(MainWindowToolbar.saveChanges), "Save stood with nothing to save")
         }

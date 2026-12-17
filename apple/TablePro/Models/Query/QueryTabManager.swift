@@ -678,6 +678,25 @@ final class QueryTabManager: ObservableObject {
         return newTab.id
     }
 
+    @discardableResult
+    func addTerminalTab(id: UUID = UUID(), title: String) -> UUID {
+        var newTab = QueryTab(id: id, title: title, tabType: .terminal)
+        newTab.tableContext.isEditable = false
+        newTab.hasUserInteraction = true
+        tabs.append(newTab)
+        selectedTabId = newTab.id
+        return newTab.id
+    }
+
+    // The program's own title, as the terminal's OSC title sets it.
+    func setTerminalTitle(_ title: String, forTab tabId: UUID) {
+        guard let index = tabs.firstIndex(where: { $0.id == tabId }), tabs[index].tabType == .terminal,
+              tabs[index].title != title
+        else { return }
+        tabs[index].title = title
+        markTabRenamed(tabId)
+    }
+
     // Qualified by schema where tables are listed per schema, or two listings in one database would share a label.
     static func tableListingTitle(kindTitle: String, schemaName: String?) -> String {
         guard let schemaName, !schemaName.isEmpty else { return kindTitle }
@@ -955,7 +974,7 @@ extension QueryTabManager {
         case .query, .table, .createTable, .erDiagram, .objectSource, .tableListing, .tableHealth:
             return true
         // A paused debug target holds locks, so its tab stays in sight whichever entry the sidebar shows.
-        case .serverDashboard, .usersRoles, .insights, .versionHistory, .routineDebug, .liveMessages:
+        case .serverDashboard, .usersRoles, .insights, .versionHistory, .routineDebug, .liveMessages, .terminal:
             return false
         }
     }

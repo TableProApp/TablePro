@@ -1,0 +1,22 @@
+[package]
+name = "ghostty-vt-sys"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+links = "ghostty-vt"
+
+[build-dependencies]
+flate2.workspace = true
+sha2.workspace = true
+tar = "0.4.46"
+
+# Zig reaches MSVC through the environment cc reads from the registry, and only a Windows host builds that target.
+[target.'cfg(windows)'.build-dependencies]
+cc = "1.4.6"
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

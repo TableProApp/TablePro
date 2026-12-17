@@ -1,7 +1,7 @@
 project(
   'tablepro',
   'rust',
-  version: '0.1.0-beta.5',
+  version: '0.1.0',
   meson_version: '>= 1.7',
   license: 'AGPL-3.0-or-later',
   license_files: 'LICENSE',
@@ -103,6 +103,7 @@ summary({
   'Application ID': application_id,
   'Version': version,
   'Kerberos': get_option('kerberos'),
+  'Terminal': get_option('terminal'),
   'Flatpak': get_option('flatpak'),
   'Account service': get_option('dev_account_url') == '' ? 'production' : get_option('dev_account_url'),
   'Usage data': get_option('posthog_key') == '' ? 'off' : 'PostHog, on by default',

@@ -3,15 +3,7 @@
 //! whole, at 100%, whatever the zoom and scroll.
 
 use gtk4::gsk;
-
-/// A PNG has twice the pixels of the screen at 100%, so it stays sharp
-/// on a high-resolution display or when printed.
-const PNG_SCALE: f64 = 2.0;
-/// Under cairo's own limit of 32,767 pixels a side.
-const MAX_PNG_SIDE: f64 = 16_384.0;
-/// About 160 MB of pixels while the file is encoded. A larger diagram's
-/// PNG gets fewer pixels; its SVG has no such limit.
-const MAX_PNG_PIXELS: f64 = 40_000_000.0;
+use tablepro_core::diagram::export::{MAX_PNG_SIDE, file_name, png_scale};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ImageFormat {
@@ -49,37 +41,9 @@ impl ImageFormat {
         }
     }
 
-    /// The file name the save dialog offers: the schema's, with what a
-    /// file name cannot hold taken out.
     pub(crate) fn suggested_name(self, schema: Option<&str>) -> String {
-        let base: String = schema
-            .unwrap_or_default()
-            .chars()
-            .map(|c| {
-                if c == '/' || c == '\\' || c.is_control() {
-                    '_'
-                } else {
-                    c
-                }
-            })
-            .collect();
-        let base = base.trim_matches(|c: char| c == '.' || c.is_whitespace());
-        match base.is_empty() {
-            true => format!("er-diagram.{}", self.name()),
-            false => format!("{base}-er-diagram.{}", self.name()),
-        }
+        file_name(schema, self.name())
     }
-}
-
-/// How many pixels a PNG of a `width` by `height` diagram gets per unit.
-pub(crate) fn png_scale(width: f64, height: f64) -> f64 {
-    if width <= 0.0 || height <= 0.0 {
-        return PNG_SCALE;
-    }
-    PNG_SCALE
-        .min(MAX_PNG_SIDE / width)
-        .min(MAX_PNG_SIDE / height)
-        .min((MAX_PNG_PIXELS / (width * height)).sqrt())
 }
 
 /// A drawn PNG's pixels, which the encode takes off the GTK thread.
@@ -197,15 +161,6 @@ mod tests {
             &graphene::Rect::new(0.0, 0.0, 30.0, 20.0),
         );
         snapshot.to_node().expect("a node")
-    }
-
-    #[test]
-    fn a_png_is_twice_the_size_unless_that_is_too_big() {
-        assert_eq!(png_scale(1000.0, 800.0), 2.0);
-        let big = png_scale(20_000.0, 10_000.0);
-        assert!(20_000.0 * big <= MAX_PNG_SIDE + 1.0, "{big}");
-        let many = png_scale(6000.0, 6000.0);
-        assert!(6000.0 * 6000.0 * many * many <= MAX_PNG_PIXELS * 1.001, "{many}");
     }
 
     #[test]

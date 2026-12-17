@@ -120,7 +120,7 @@ struct IntegrationsConnectedClientsPane: View {
 
     @concurrent
     nonisolated private static func detect(_ ids: Set<String>, scanner: MCPClientScanner) async -> Set<String> {
-        scanner.detectedIDs(among: ids)
+        await scanner.detectedIDs(among: ids)
     }
 
     @ToolbarContentBuilder

@@ -1,5 +1,4 @@
 use std::collections::VecDeque;
-use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -15,13 +14,26 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use crate::connect::{ConnectError, ConnectRequest, ConnectionMetadata, Connector, PendingSession, RequestTarget};
+use super::{FakeShellTunnel, FakeTunnel};
+use crate::connect::{
+    ConnectError, ConnectRequest, ConnectionMetadata, Connector, PendingSession, RequestTarget, SshTunnel,
+};
 use crate::link::EstablishedConnection;
 
 /// One scripted `establish` result.
 #[derive(Debug, Clone)]
 pub enum FakeEstablish {
     Connect(ConnectionScript),
+    // As Connect, with the connection running through `tunnel`.
+    ConnectThrough {
+        script: ConnectionScript,
+        tunnel: Arc<FakeTunnel>,
+    },
+    // As Connect, through a tunnel whose SSH host opens shells.
+    ConnectWithShells {
+        script: ConnectionScript,
+        tunnel: Arc<FakeShellTunnel>,
+    },
     Fail(ConnectError),
     // Concurrent tests must finish their setup before a failure can change the visible state.
     FailAfterRelease {
@@ -121,7 +133,7 @@ impl FakeConnector {
                 &FakeDriver::FILE_CAPABILITIES,
                 ConnectionScript::default(),
             )),
-            target: RequestTarget::File(FileEndpoint::open_existing(PathBuf::from("/fake.db"))?),
+            target: RequestTarget::File(FileEndpoint::open_existing(tablepro_test_support::fake_db_path())?),
             workspace_settings: WorkspaceSettings::workspace(false),
             safe_mode: tablepro_core::SafeModeLevel::Silent,
         })
@@ -152,12 +164,22 @@ impl FakeConnector {
 
     /// A pending session over a new fake connection, without a connector.
     pub fn pending_session(request: ConnectRequest, script: ConnectionScript) -> (PendingSession, Arc<FakeConnection>) {
+        Self::pending_session_through(request, script, None)
+    }
+
+    // As pending_session, with the connection running through `tunnel`.
+    pub fn pending_session_through(
+        request: ConnectRequest,
+        script: ConnectionScript,
+        tunnel: Option<Arc<dyn SshTunnel>>,
+    ) -> (PendingSession, Arc<FakeConnection>) {
         let connection = Arc::new(FakeConnection::new(script));
         let pending = PendingSession::new(
             request,
             EstablishedConnection {
                 connection: connection.clone(),
-                ssh_session: None,
+                ssh_session: tunnel,
+                ssh_transport: None,
             },
             Vec::new(),
             Vec::new(),
@@ -171,7 +193,16 @@ impl FakeConnector {
     }
 
     fn adopt(&self, request: ConnectRequest, script: ConnectionScript) -> PendingSession {
-        let (pending, connection) = Self::pending_session(request, script);
+        self.adopt_through(request, script, None)
+    }
+
+    fn adopt_through(
+        &self,
+        request: ConnectRequest,
+        script: ConnectionScript,
+        tunnel: Option<Arc<dyn SshTunnel>>,
+    ) -> PendingSession {
+        let (pending, connection) = Self::pending_session_through(request, script, tunnel);
         self.lock().connections.push(connection);
         pending
     }
@@ -197,6 +228,12 @@ impl Connector for FakeConnector {
         Box::pin(async move {
             match reply {
                 Some(FakeEstablish::Connect(script)) => Ok(connector.adopt(request, script)),
+                Some(FakeEstablish::ConnectThrough { script, tunnel }) => {
+                    Ok(connector.adopt_through(request, script, Some(tunnel)))
+                }
+                Some(FakeEstablish::ConnectWithShells { script, tunnel }) => {
+                    Ok(connector.adopt_through(request, script, Some(tunnel)))
+                }
                 Some(FakeEstablish::Fail(error)) => Err(error),
                 Some(FakeEstablish::FailAfterRelease { release, error }) => {
                     tokio::select! {

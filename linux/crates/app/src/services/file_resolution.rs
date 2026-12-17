@@ -167,6 +167,8 @@ pub fn read_header_blocking(path: &Path, len: usize) -> Result<Vec<u8>, DriverEr
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::disallowed_methods, reason = "a test makes its FIFO with mkfifo")]
+
     use tablepro_test_support::{ConnectionScript, FakeDriver};
 
     use super::*;

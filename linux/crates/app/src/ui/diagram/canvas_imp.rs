@@ -6,9 +6,10 @@ use gtk4 as gtk;
 use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
 use gtk4::{gdk, glib, graphene};
+use tablepro_core::diagram::zoom;
 
 use super::canvas::{Content, Drag, Probe, View};
-use super::draw::{self, DETAIL_ZOOM, Frame};
+use super::draw::{self, Frame};
 use super::node::DiagramNode;
 use super::palette::{Palette, ThemeColors};
 
@@ -198,19 +199,17 @@ impl WidgetImpl for DiagramCanvas {
             (view.pad_y - view.scroll_y) as f32,
         ));
         snapshot.scale(zoom as f32, zoom as f32);
-        snapshot.translate(&graphene::Point::new(
-            -content.extent.x as f32,
-            -content.extent.y as f32,
-        ));
+        let extent = content.arranged.extent();
+        snapshot.translate(&graphene::Point::new(-extent.x as f32, -extent.y as f32));
         let frame = Frame {
-            diagram: &content.diagram,
+            diagram: content.arranged.diagram(),
             texts: &content.texts,
-            cards: &content.cards,
-            edges: &content.edges,
-            order: &content.order,
+            cards: content.arranged.cards(),
+            edges: content.arranged.edges(),
+            order: content.arranged.order(),
             selected: self.selected.get(),
             focused: self.focus_ring(content),
-            detail: zoom >= DETAIL_ZOOM,
+            detail: zoom >= zoom::DETAIL,
         };
         draw::draw(snapshot, &frame, &view.visible(width, height), &palette);
         snapshot.restore();
@@ -310,7 +309,7 @@ impl DiagramCanvas {
     pub(super) fn view(&self) -> View {
         let canvas = self.obj();
         let (h, v) = self.adjustments();
-        let extent = self.content.borrow().as_ref().map(|content| content.extent);
+        let extent = self.content.borrow().as_ref().map(|content| content.arranged.extent());
         View::new(
             extent,
             self.zoom.get(),
@@ -357,7 +356,7 @@ impl DiagramCanvas {
             return;
         };
         for node in &content.nodes {
-            let Some(card) = content.cards.get(node.index()) else {
+            let Some(card) = content.arranged.card(node.index()) else {
                 continue;
             };
             let bounds = card.rect();

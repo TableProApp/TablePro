@@ -1,6 +1,6 @@
 # 0032: The support ask from the core, a teaching tip and Support TablePro
 
-- **Status**: Accepted; supersedes the license ask and Referrers parts of [0023](0023-license-ask-and-paid-feature-gate.md); Upgrade... for a signed-in Free account and where a purchase link opens superseded by [core 0124](../../../core/docs/decisions/0124-buy-a-license-opens-the-account-s-checkout-signed-in.md)
+- **Status**: Accepted; supersedes the license ask and Referrers parts of [0023](0023-license-ask-and-paid-feature-gate.md); Upgrade... for a signed-in Free account and where a purchase link opens superseded by [core 0124](../../../core/docs/decisions/0124-buy-a-license-opens-the-account-s-checkout-signed-in.md); standing Support TablePro entry points added by [0049](0049-support-tablepro-on-the-connections-page-and-the-title-bar.md)
 - **Date**: 2026-11-29
 
 ## Context

@@ -237,12 +237,23 @@ platform_step() {
             STEP_DETAIL=""
             prepare
             log="$(new_log setup)"
+            # The terminal's libghostty-vt builds from tarballs and a Zig that fetch.sh puts in .cache/ghostty-vt.
+            fetched=0
+            if [ -z "${GHOSTTY_VT_LIB_DIR:-}" ] && ! is_offline; then
+                "$REPO_ROOT/scripts/ghostty-vt/fetch.sh" > /dev/null 2> "$log" || fetched=$?
+            fi
             if [ -f "$BUILD_DIR/build.ninja" ]; then
-                (cd "$LINUX_DIR" && meson setup --reconfigure _build -Dprofile=development) > "$log" 2>&1
+                (cd "$LINUX_DIR" && meson setup --reconfigure _build -Dprofile=development) >> "$log" 2>&1
             else
-                (cd "$LINUX_DIR" && meson setup _build -Dprofile=development) > "$log" 2>&1
+                (cd "$LINUX_DIR" && meson setup _build -Dprofile=development) >> "$log" 2>&1
             fi
             code=$?
+            # Meson configures without them, and the build that needs them would fail for a reason not the change's.
+            if [ $code -eq 0 ] && [ $fetched -ne 0 ]; then
+                STATUS=INCONCLUSIVE
+                note "cause: scripts/ghostty-vt/fetch.sh failed, so the terminal has no sources or Zig to build from. Run it again, set GHOSTTY_VT_LIB_DIR, or configure with -Dterminal=false."
+                emit "$log" 2
+            fi
             if [ $code -eq 0 ]; then
                 STATUS=PASS
             else

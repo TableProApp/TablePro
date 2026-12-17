@@ -21,7 +21,7 @@ awk '/^## /{p=$0} /^ *- \[[ x]\]/{t[p]++} /^ *- \[x\]/{d[p]++} END{for(k in t) p
 
 ## Order
 
-1. Linux 0.1.0: the Linux items of Phase 0.
+1. Linux 0.1.0: the Linux items of Phase 0. Released 2026-12-15.
 2. Phase 1, then Windows: the Windows items of Phase 0 and every CORE item of Phase 2, then the first public Windows release (D-04).
 3. Phases 3 to 8, by tier and demand.
 4. Android (Phase 9): its own lane, a fast-follow after Linux 0.1.0 and the first public Windows release (D-07).
@@ -50,7 +50,7 @@ Phase 7 runs now as its own lane, ahead of this order (D-06).
 
 **iOS** (iPhone and iPad), 1.2.0: a native SwiftUI app with 14 engines compiled in, the mobile reference for Android. Has the connection library (groups, tags, favourites, projects, colours and icons), SSH with jump hosts, key and TOTP auth and a followed Mac SSH profile, TLS with PKCS#12, cloud IAM sign-in (RDS, Cloud SQL, Entra ID, AWS SSO), Safe Mode, an Environment label, paging and per-column filters, foreign-key navigation, value viewers, row edit, insert and delete, a touch SQL editor with completion, history and saved queries in folders, a read-only structure view, export to 6 formats and CSV, JSON, XLSX and SQL import with background transfer, iCloud sync including passwords, account and company sign-in, a widget, Live Activities, App Intents and five localizations. Missing: AI, the TablePro sync service and Team, a formatter, find and replace, a table designer, type editors, undo, query-result editing, raw-WHERE and cell filters, routine, trigger and sequence browsing, and Cassandra and other cloud engines.
 
-**Linux**, 0.1.0-beta.5: 9 engines from the core. Covers most of the CORE tier: connections with SSH, TLS and sockets, filters, editing with undo, completion, formatter, snippets, Vim, history, saved queries, structure editing, ER diagram, 7 export formats, dump and SQL import, AI chat, MCP with 11 tools and client setup, a CLI, share links. Missing: all of admin and monitoring, query parameters, drawn plans, charts, schema compare, data transfer, backup through native tools, SOCKS, cloud IAM, users and roles, view and routine editing, the 10 paid features. 0.1.0 waits on [release criteria](linux/docs/releasing.md#release-criteria) 8 and 10.
+**Linux**, 0.1.0: 9 engines from the core. Covers most of the CORE tier: connections with SSH, TLS and sockets, filters, editing with undo, completion, formatter, snippets, Vim, history, saved queries, structure editing, ER diagram, 7 export formats, dump and SQL import, AI chat, MCP with 11 tools and client setup, a CLI, share links. Missing: all of admin and monitoring, query parameters, drawn plans, charts, schema compare, data transfer, backup through native tools, SOCKS, cloud IAM, users and roles, view and routine editing, the 10 paid features.
 
 **Windows**, unreleased: 9 engines through the FFI. Has the connection library (groups, tags, favourites), in-process SSH, TLS with remedies, paging, sort and filters, a row estimate before an optional count, table-row editing with SQL review, read-only structure and routine, trigger and sequence definitions, export to 7 formats with progress and Stop, CSV import, filters kept per table and by a cell, create and drop of databases and schemas, Truncate and Drop, query history with search and pins, saved queries in folders, value viewers, FK navigation, a production cue, database switchers, a Direct2D editor with highlighting, multiple cursors, find and replace and .sql files, run statement, selection or script with transactions, Redis key tabs, Cassandra paging, Safe Mode (3 levels), tab tear-out, session restore with pending edits, account sign-in, share links, and an MSIX build whose release dry run passes. Missing from the CORE tier: copy formats, completion, formatter, a script runner, SQL dump and import, the table designer, Truncate and Drop held until Save, undo of edits.
 
@@ -90,10 +90,10 @@ Phase 7 runs now as its own lane, ahead of this order (D-06).
 
 ### Linux 0.1.0
 
-- [ ] **R-10** [Release criterion](linux/docs/releasing.md#release-criteria) 8: the manual pass with Orca, the keyboard alone, High Contrast, 1.5x text and a right-to-left locale
-- [ ] **R-11** Release criterion 10: a dated week of daily use
+- [x] **R-10** [Release criterion](linux/docs/releasing.md#release-criteria) 8: the manual pass with Orca, the keyboard alone, High Contrast, 1.5x text and a right-to-left locale: done by the maintainer, 2026-12-15
+- [x] **R-11** Release criterion 10: a dated week of daily use: done by the maintainer, 2026-12-15
 - [x] **R-12** Bring [linux/docs/features.md](linux/docs/features.md) up to date: about 40 features from #4108 to #4159, #4145 and #4147 are missing, and the Saved queries, Sidebar, Preferences, Connections import, MCP Tools and Copy rows are stale: #4281
-- [ ] **R-13** The display-scale pass on a real GPU and a HiDPI screen, and a hand install on Ubuntu 26.04
+- [x] **R-13** The display-scale pass on a real GPU and a HiDPI screen, and a hand install on Ubuntu 26.04: done by the maintainer, 2026-12-15
 - [ ] **R-14** Not a 0.1.0 blocker: #4099 (KDE Wallet prompt opens behind the window) and #4101 (`flatpak list` shows "Usage data") are fixed upstream in [xdg-desktop-portal#2203](https://github.com/flatpak/xdg-desktop-portal/pull/2203) and [flatpak#6965](https://github.com/flatpak/flatpak/pull/6965), in no release yet, and are known issues in 0.1.0's notes. Once an xdg-desktop-portal release has #2203, pass `parent_window` and `activation_token` to RetrieveSecret; ksecretd's side is [KDE bug 528518](https://bugs.kde.org/show_bug.cgi?id=528518)
 - [ ] **R-15** After 0.1.0: the Flathub manifest and exception request, by the maintainer, under [Flathub's requirements](linux/docs/decisions/0041-beta-repositories-and-release-packages.md#context) (#3640)
 - [ ] **R-16** After 0.1.0: an AUR PKGBUILD, kept by the community (#3639)
@@ -103,7 +103,7 @@ Phase 7 runs now as its own lane, ahead of this order (D-06).
 Each item ends in an FFI surface Windows needs. Linux paths are under `linux/crates/app/src/`.
 
 - [x] **C-01** Filters through the FFI: table pages and counts take a filter, and `filter_choices` gives each column's operators: #4213
-- [ ] **C-02** Export through the FFI: `core::export` encoders (CSV, TSV, JSON, JSON Lines, HTML, Markdown, SQL INSERT, XML, XLSX) as a streaming job with progress and Stop; the sinks and ledger in `ui/export/` move down · partly #4213: TSV, JSON Lines, CSV options, progress and the move of the sinks and ledger are left
+- [ ] **C-02** Export through the FFI: `core::export` encoders (CSV, TSV, JSON, JSON Lines, HTML, Markdown, SQL INSERT, XML, XLSX) as a streaming job with progress and Stop; the sinks and ledger in `ui/export/` move down · partly #4213, JSON Lines by #5065: TSV, CSV options, progress and the move of the sinks and ledger are left
 - [ ] **C-03** CSV import and pasted rows through the FFI: `core::import::{csv_import, plan_import, PastedRows}` · partly #4288: `PastedRows` stays off the FFI until C-10 ([core ADR 0030](core/docs/decisions/0030-storage-import-and-library-through-the-ffi.md))
 - [ ] **C-04** SQL dump and SQL file import through the FFI: `core::dump`, `SqlFileReader`, with the orchestration in `ui/export/dump_job.rs` and `services/import_file.rs` moved down
 - [ ] **C-05** Structure through the FFI: the table definition (columns, indexes, keys, comments), CREATE statements, `core::ddl` drafts, `diff_table`, plans and catalog operations (core ADR 0013); the logic in `services/pending_structure.rs` moves down · partly #4213: `core::ddl` drafts, `diff_table`, plans, catalog operations and the move of `services/pending_structure.rs` are left
@@ -342,13 +342,13 @@ The Windows box assumes its Phase 2 base. Linux-only items have no Windows box.
 ### Admin
 
 - **S-29** Process list with cancel and terminate · STD · macOS: yes
-  - [ ] core
+  - [x] core
   - [ ] Linux
-  - [ ] Windows
+  - [x] Windows
 - **S-30** Server variables and status · STD · macOS: partly
-  - [ ] core
+  - [x] core
   - [ ] Linux
-  - [ ] Windows
+  - [x] Windows
 - **S-31** Maintenance: VACUUM, ANALYZE, REINDEX, OPTIMIZE, CHECK, REPAIR, SQLite integrity check · STD · macOS: yes
   - [ ] core
   - [ ] Linux

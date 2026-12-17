@@ -27,17 +27,20 @@ actor CloudflareTunnelManager: TunnelManaging {
     private var creations = TunnelCreationGenerations()
     private var pidRecords: [UUID: CloudflaredPidRecord] = [:]
     private let runnerFactory: () -> any SupervisedProcessRunner
+    private let tools: any ToolEnvironmentProviding
     private var staleSweep: Task<Void, Never>?
     private let reaperTimings: StaleProcessReaper.Timings
 
-    /// Static registry for synchronous termination during app shutdown.
+    // applicationWillTerminate cannot await the actor, so shutdown stops the runners through this.
     private static let runnerRegistry = OSAllocatedUnfairLock(initialState: [UUID: any SupervisedProcessRunner]())
 
     init(
         runnerFactory: @escaping () -> any SupervisedProcessRunner = { ProcessSupervisedRunner() },
+        tools: any ToolEnvironmentProviding = ShellEnvironmentService.shared,
         reaperTimings: StaleProcessReaper.Timings = .production
     ) {
         self.runnerFactory = runnerFactory
+        self.tools = tools
         self.reaperTimings = reaperTimings
     }
 
@@ -61,8 +64,13 @@ actor CloudflareTunnelManager: TunnelManaging {
             try await discardTunnel(connectionId: connectionId)
         }
 
-        let binaryPath = try resolveBinaryPath(config: config)
-        let environment = Self.buildEnvironment(config: config, tokenId: tokenId, tokenSecret: tokenSecret)
+        let binaryPath = try await resolveBinaryPath(config: config)
+        let environment = Self.buildEnvironment(
+            base: await tools.environment().applying(to: ProcessEnvironment.inherited()),
+            config: config,
+            tokenId: tokenId,
+            tokenSecret: tokenSecret
+        )
         let listenHost = config.exposeToLAN ? "0.0.0.0" : "127.0.0.1"
         let attempts = config.localPort != nil ? 1 : Self.portRetryCount
 
@@ -79,6 +87,9 @@ actor CloudflareTunnelManager: TunnelManaging {
                 "--url", "\(listenHost):\(port)"
             ]
 
+            // The lookup and the environment can wait on the login shell; a close or a newer start may have come meanwhile.
+            try Task.checkCancellation()
+            guard creations.isNewest(generation, for: connectionId) else { throw CancellationError() }
             do {
                 try runner.start(ProcessCommand(
                     executable: URL(fileURLWithPath: binaryPath),
@@ -151,8 +162,6 @@ actor CloudflareTunnelManager: TunnelManaging {
         }
     }
 
-    /// Synchronously terminate all cloudflared processes.
-    /// Called from `applicationWillTerminate` where async is not available.
     nonisolated func terminateAllProcessesSync() {
         let runners = Self.runnerRegistry.withLock { dict -> [any SupervisedProcessRunner] in
             let values = Array(dict.values)
@@ -172,11 +181,7 @@ actor CloudflareTunnelManager: TunnelManaging {
         tunnels[connectionId]?.localPort
     }
 
-    /// Reap cloudflared processes left running by a previous session that crashed
-    /// or was force-quit. Verifies each recorded PID still points at cloudflared
-    /// before signalling it, so a recycled PID is never killed.
-    /// Runs at most once per process. `createTunnel` awaits it, so it is both the launch-time
-    /// cleanup and the barrier a connection needs before it can trust the port is free.
+    // createTunnel awaits it, so it is both the launch-time cleanup and the barrier before a port is trusted free.
     func sweepStalePidsIfNeeded() async {
         if let staleSweep {
             await staleSweep.value
@@ -200,8 +205,7 @@ actor CloudflareTunnelManager: TunnelManaging {
             timings: reaperTimings
         )
 
-        /// A process that outlived even `SIGKILL` keeps its record, so the next launch tries again
-        /// rather than forgetting a port is still held.
+        // A process that outlived even SIGKILL keeps its record, so the next launch tries again.
         guard !survivors.isEmpty else {
             defaults.removeObject(forKey: Self.stalePidsDefaultsKey)
             return
@@ -228,12 +232,14 @@ actor CloudflareTunnelManager: TunnelManaging {
     private func startDeathWatch(connectionId: UUID, runner: any SupervisedProcessRunner) {
         Task { [weak self] in
             let result = await runner.termination
-            await self?.handleTermination(connectionId: connectionId, result: result)
+            await self?.handleTermination(connectionId: connectionId, runner: runner, result: result)
         }
     }
 
-    private func handleTermination(connectionId: UUID, result: SubprocessTermination) async {
-        guard tunnels.removeValue(forKey: connectionId) != nil else { return }
+    // A runner a newer tunnel replaced can end after that tunnel is listed; the entry is the newer one's.
+    func handleTermination(connectionId: UUID, runner: any SupervisedProcessRunner, result: SubprocessTermination) async {
+        guard tunnels[connectionId]?.runner === runner else { return }
+        tunnels.removeValue(forKey: connectionId)
         Self.runnerRegistry.withLock { $0[connectionId] = nil }
         pidRecords.removeValue(forKey: connectionId)
         persistPidRecords()
@@ -283,7 +289,7 @@ actor CloudflareTunnelManager: TunnelManaging {
 
     // MARK: - Private: binary, environment, port
 
-    private func resolveBinaryPath(config: CloudflareConfiguration) throws -> String {
+    private func resolveBinaryPath(config: CloudflareConfiguration) async throws -> String {
         if !config.binaryPath.isEmpty {
             let expandedPath = (config.binaryPath as NSString).expandingTildeInPath
             guard FileManager.default.isExecutableFile(atPath: expandedPath) else {
@@ -291,18 +297,19 @@ actor CloudflareTunnelManager: TunnelManaging {
             }
             return expandedPath
         }
-        guard let resolved = CLIExecutableFinder.findExecutable("cloudflared") else {
+        guard let resolved = await tools.executablePath("cloudflared") else {
             throw CloudflareTunnelError.binaryNotFound
         }
         return resolved
     }
 
     private static func buildEnvironment(
+        base: [String: String],
         config: CloudflareConfiguration,
         tokenId: String?,
         tokenSecret: String?
     ) -> [String: String] {
-        var environment = ProcessEnvironment.inherited()
+        var environment = base
         guard config.authMethod == .serviceToken else { return environment }
         if let tokenId, !tokenId.isEmpty {
             environment["TUNNEL_SERVICE_TOKEN_ID"] = tokenId
@@ -356,8 +363,6 @@ struct CloudflaredPidRecord: Codable, Sendable, Equatable {
 
 // MARK: - Startup monitor
 
-/// Accumulates cloudflared stderr during startup so the manager can detect a
-/// browser sign-in prompt, surface an error tail, and notice an early exit.
 private actor CloudflaredStartupMonitor {
     private(set) var tail = ""
     private(set) var browserAuthURL: String?

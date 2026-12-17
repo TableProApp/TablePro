@@ -31,7 +31,7 @@ On 2026-12-09 the maintainer decided that a team carries the two presets, approv
 
 ## Consequences
 
-- A password sealed for a preset row by this build does not open on 0.91 or older, and one sealed there does not open here: the other build asks for it. Those Macs, Windows and Linux use no team tunnel.
+- A password sealed for a preset row by this build does not open on 0.90 or older, and one sealed there does not open here: the other build asks for it. Those Macs, Windows and Linux use no team tunnel.
 - A legacy custom row shows with no tunnel and its password still opens. Its command and executable stay on the server, put back from the base on each push, and never run.
 - A legacy SSM row whose target the documented forms refuse is hidden from every member until an editor fixes it.
 - A preset signs in with each person's own AWS profile or kube context; each app asks before that use.

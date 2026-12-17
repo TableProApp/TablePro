@@ -7,9 +7,7 @@ import Foundation
 import os
 import TableProProcess
 
-/// Resolves a connection password from an external source declared in connections.json.
-/// File and command sources require a non-sandboxed build; TablePro ships with the hardened
-/// runtime and no App Sandbox, so spawning a process and reading arbitrary files is allowed.
+// File and command sources need a build without App Sandbox; TablePro ships with the hardened runtime only.
 enum PasswordSourceResolver {
     private static let logger = Logger(subsystem: "com.TablePro", category: "PasswordSourceResolver")
 
@@ -29,7 +27,7 @@ enum PasswordSourceResolver {
         case storeNotTrusted
         case profileStoreNotTrusted
         case signsInWithLease
-        case toolNotInstalled(name: String)
+        case toolNotInstalled(name: String, searched: [String])
         case secretIdLoadedFromFileOrURL(secretId: String)
 
         var errorDescription: String? {
@@ -76,8 +74,13 @@ enum PasswordSourceResolver {
                     """)
             case .signsInWithLease:
                 return String(localized: "A Vault database role signs in with a username too, so it cannot stand in for a password alone.")
-            case let .toolNotInstalled(name):
-                return String(format: String(localized: "The %@ command line tool is not installed."), name)
+            case let .toolNotInstalled(name, searched):
+                let missing = String(format: String(localized: "The %@ command line tool is not installed."), name)
+                guard !searched.isEmpty else { return missing }
+                let folders = searched
+                    .map { ($0 as NSString).abbreviatingWithTildeInPath }
+                    .formatted(.list(type: .and))
+                return missing + " " + String(format: String(localized: "Looked for it in %@."), folders)
             case let .secretIdLoadedFromFileOrURL(secretId):
                 return String(
                     format: String(localized: "The secret ID %@ was not looked up: the AWS CLI would read it from a file or URL."),
@@ -91,7 +94,12 @@ enum PasswordSourceResolver {
     // A Vault role test may open the browser to sign in. It shows the user `leaseOwner` signs in as, and leaves the
     // lease for that owner's next connect, so a database slow to accept a new user has it ready by then. With no
     // owner, as for an unsaved connection, nothing would reuse it, so it is revoked at once.
-    static func test(_ source: PasswordSource, for context: ConnectionScriptContext, leaseOwner: UUID?) async throws -> String {
+    static func test(
+        _ source: PasswordSource,
+        for context: ConnectionScriptContext,
+        leaseOwner: UUID?,
+        tools: any ToolEnvironmentProviding = ShellEnvironmentService.shared
+    ) async throws -> String {
         if case .vaultDatabaseRole(let role) = source {
             let signIn = try await VaultDatabaseCredentials.shared.signIn(
                 role,
@@ -106,13 +114,14 @@ enum PasswordSourceResolver {
             }
             return signIn.username.map { "\($0) / \(signIn.password)" } ?? signIn.password
         }
-        return try await resolve(source.withoutReuse, for: context)
+        return try await resolve(source.withoutReuse, for: context, tools: tools)
     }
 
     static func resolve(
         _ source: PasswordSource,
         for context: ConnectionScriptContext? = nil,
         environment: [String: String] = ProcessInfo.processInfo.environment,
+        tools: any ToolEnvironmentProviding = ShellEnvironmentService.shared,
         cache: PasswordCommandCache = .shared
     ) async throws -> String {
         switch source {
@@ -127,7 +136,8 @@ enum PasswordSourceResolver {
                 try await resolveCommand(
                     shell: command,
                     environment: commandEnvironment,
-                    timeoutSeconds: commandTimeoutSeconds
+                    timeoutSeconds: commandTimeoutSeconds,
+                    tools: tools
                 )
             }
             guard let context, let reuseSeconds = PasswordSource.validReuseSeconds(reuseSeconds) else {
@@ -141,9 +151,9 @@ enum PasswordSourceResolver {
                 resolve: run
             )
         case .onePassword, .vault:
-            return try await resolveExternalTool(source, inheriting: environment)
+            return try await resolveExternalTool(source, inheriting: environment, tools: tools)
         case let .awsSecretsManager(_, jsonKey):
-            let secret = try await resolveExternalTool(source, inheriting: environment)
+            let secret = try await resolveExternalTool(source, inheriting: environment, tools: tools)
             guard let jsonKey, !jsonKey.isEmpty else { return secret }
             return try extractJsonField(jsonKey, from: secret)
         case .vaultDatabaseRole:
@@ -152,7 +162,13 @@ enum PasswordSourceResolver {
     }
 
     // No shell, and each value follows `--` or joins its flag with `=`, so a leading dash never reads as a flag.
-    static func externalTool(for source: PasswordSource, environment: [String: String]) throws -> ProcessCommand? {
+    // The CLIs read their own settings from the user's environment: VAULT_ADDR, AWS_PROFILE, OP_ACCOUNT.
+    @concurrent
+    static func externalTool(
+        for source: PasswordSource,
+        inheriting parent: [String: String],
+        tools: any ToolEnvironmentProviding
+    ) async throws -> ProcessCommand? {
         let tool: (name: String, arguments: [String])
         switch source {
         case .file, .env, .command, .vaultDatabaseRole:
@@ -167,9 +183,16 @@ enum PasswordSourceResolver {
             }
             tool = ("aws", ["secretsmanager", "get-secret-value", "--secret-id=\(secretId)", "--query", "SecretString", "--output", "text"])
         }
-        guard let path = ProcessEnvironment.executable(named: tool.name, in: environment) else {
-            throw ResolutionError.toolNotInstalled(name: tool.name)
+        let path: String
+        switch await tools.locate([tool.name], family: .other, overridePath: nil) {
+        case .found(let found, _):
+            path = found
+        case .notFound(let searched):
+            throw ResolutionError.toolNotInstalled(name: tool.name, searched: searched)
+        case .overrideNotExecutable:
+            throw ResolutionError.toolNotInstalled(name: tool.name, searched: [])
         }
+        let environment = await tools.environment().applying(to: ProcessEnvironment.inherited(from: parent))
         return ProcessCommand(executable: URL(fileURLWithPath: path), arguments: tool.arguments, environment: environment)
     }
 
@@ -190,13 +213,12 @@ enum PasswordSourceResolver {
         throw ResolutionError.invalidSecretJson
     }
 
-    // The CLIs read their own settings from the user's environment: VAULT_ADDR, AWS_PROFILE, OP_ACCOUNT.
     private static func resolveExternalTool(
         _ source: PasswordSource,
-        inheriting parent: [String: String]
+        inheriting parent: [String: String],
+        tools: any ToolEnvironmentProviding
     ) async throws -> String {
-        let environment = ProcessEnvironment.addingToolSearchPaths(to: ProcessEnvironment.inherited(from: parent))
-        guard let command = try externalTool(for: source, environment: environment) else {
+        guard let command = try await externalTool(for: source, inheriting: parent, tools: tools) else {
             throw ResolutionError.emptyPassword
         }
         return try await run(command, timeoutSeconds: commandTimeoutSeconds)
@@ -226,9 +248,10 @@ enum PasswordSourceResolver {
         shell: String,
         environment: [String: String] = [:],
         timeoutSeconds: UInt64,
+        tools: any ToolEnvironmentProviding = ShellEnvironmentService.shared,
         clock: any Clock<Duration> = ContinuousClock()
     ) async throws -> String {
-        let inherited = ProcessEnvironment.addingToolSearchPaths(to: ProcessEnvironment.inherited())
+        let inherited = await tools.environment().applying(to: ProcessEnvironment.inherited())
         let command = ProcessCommand.userShell(
             shell,
             shell: .bash,
@@ -242,6 +265,8 @@ enum PasswordSourceResolver {
         timeoutSeconds: UInt64,
         clock: any Clock<Duration> = ContinuousClock()
     ) async throws -> String {
+        // Reading the login shell can take seconds; a connect canceled meanwhile must not run the command.
+        try Task.checkCancellation()
         let output = try await Task.detached(priority: .userInitiated) { () async throws -> String in
             let process = try ProcessLauncher.process(for: command)
 

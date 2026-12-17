@@ -7,13 +7,15 @@ import AppKit
 
 @MainActor
 enum QueryMenuBuilder {
+    static let identifier = NSUserInterfaceItemIdentifier("menu.query")
     static let explainVariantsIdentifier = NSUserInterfaceItemIdentifier("menu.query.explainWith")
+    static let runFileIdentifier = NSUserInterfaceItemIdentifier("menu.query.runFileInClient")
     private static let explainVariantDelegate = ExplainVariantMenuDelegate()
     // Retained for the app's lifetime: `NSMenu.delegate` is unowned.
     private static let conversationHistoryDelegate = ConversationHistoryMenuDelegate()
 
-    static func build(keyboard: KeyboardSettings) -> NSMenuItem {
-        MenuItemFactory.menu(String(localized: "Query"), items: [
+    static func build(keyboard: KeyboardSettings, modules: Set<AppModule>) -> NSMenuItem {
+        let item = MenuItemFactory.menu(String(localized: "Query"), items: [
             MenuItemFactory.item(.executeQuery, action: #selector(MainSplitViewController.executeQuery(_:)), keyboard: keyboard),
             MenuItemFactory.item(
                 .executeAllStatements,
@@ -89,6 +91,31 @@ enum QueryMenuBuilder {
             MenuItemFactory.separator,
             assistantSubmenu(keyboard: keyboard)
         ])
+        item.identifier = identifier
+        if let menu = item.submenu {
+            applyModules(modules, to: menu)
+        }
+        return item
+    }
+
+    // Run File in <client> closes the run commands, titled at validation from the registry's closed set, and exists only
+    // while the Terminal module is on.
+    static func applyModules(_ modules: Set<AppModule>, to menu: NSMenu) {
+        let existing = menu.items.first { $0.identifier == runFileIdentifier }
+        switch (modules.contains(.terminal), existing) {
+        case (true, nil):
+            let anchor = menu.items.firstIndex { $0.action == #selector(MainSplitViewController.executeQueryWithoutLimit(_:)) }
+            let item = MenuItemFactory.item(
+                TerminalCLIRegistry.runFileTitle(for: nil),
+                action: #selector(MainSplitViewController.runFileInTerminalClient(_:))
+            )
+            item.identifier = runFileIdentifier
+            menu.insertItem(item, at: anchor.map { $0 + 1 } ?? menu.items.count)
+        case (false, let item?):
+            menu.removeItem(item)
+        default:
+            return
+        }
     }
 
     // Shown only for an engine with several plans; Explain Query runs the first.

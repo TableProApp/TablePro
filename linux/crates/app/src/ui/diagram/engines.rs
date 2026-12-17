@@ -13,6 +13,7 @@ use std::time::Duration;
 
 use secrecy::SecretString;
 use tablepro_core::credentials::CredentialInteraction;
+use tablepro_core::diagram::SchemaDiagram;
 use tablepro_core::meta::TableRef;
 use tablepro_core::statement::{GuardedStatement, StatementBuilder};
 use tablepro_core::{
@@ -35,7 +36,6 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 use super::fetch::{ReadProgress, read_diagram};
-use super::model::SchemaDiagram;
 
 const TABLES: usize = 50;
 /// 49 parents, four owners and one manager.

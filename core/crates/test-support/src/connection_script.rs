@@ -22,6 +22,8 @@ pub struct ConnectionScript {
     pub server_info: ServerInfo,
     pub dialect: Arc<dyn SqlDialect>,
     pub read_only: bool,
+    // What `default_database` answers, as a driver that picks one the request left out.
+    pub default_database: Option<String>,
     pub close: CloseBehaviour,
     pub probe: Replies<FakeReply<()>>,
     pub list_schemas: Replies<FakeReply<Vec<SchemaInfo>>>,
@@ -61,6 +63,7 @@ impl Default for ConnectionScript {
             server_info: ServerInfo::new("Fake", "1.0", 1, 0, 0),
             dialect: Arc::new(FakeDialect),
             read_only: false,
+            default_database: None,
             close: CloseBehaviour::Immediate,
             probe: Replies::default(),
             list_schemas: Replies::default(),

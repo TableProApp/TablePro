@@ -161,7 +161,10 @@ struct MainWindowToolbarValidationTests {
     @Test("Every toolbar item needs something behind it")
     func otherItemsNeedASubject() {
         let owner = MainWindowToolbar()
-        let connectionScoped = MainWindowToolbar.allowedItemIdentifiers.filter { !$0.rawValue.hasPrefix("NSToolbar") }
+        // Support TablePro answers to the account, not a connection.
+        let connectionScoped = MainWindowToolbar.allowedItemIdentifiers.filter {
+            !$0.rawValue.hasPrefix("NSToolbar") && $0 != MainWindowToolbar.supportTablePro
+        }
         for identifier in connectionScoped + [MainWindowToolbar.navigateBack, MainWindowToolbar.navigateForward] {
             #expect(
                 !owner.validateToolbarItem(NSToolbarItem(itemIdentifier: identifier)),

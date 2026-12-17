@@ -843,6 +843,7 @@ extension MainSplitViewController: NSMenuItemValidation {
         applyDynamicTitle(to: menuItem)
         guard let action = menuItem.action else { return false }
         if let identifier = menuItem.identifier, Self.manualCommitFootnotes.contains(identifier) { return false }
+        if let terminal = terminalMenuValidation(menuItem) { return terminal }
         // AppKit asks this for the View menu and `validateUserInterfaceItem` for the rest, so a rule must live in both.
         if action == #selector(toggleSidebar(_:)) { return true }
         if action == #selector(toggleInspector(_:)) { return canToggleTrailingPane }

@@ -17,6 +17,17 @@
       </object>
     </child>
     <child>
+      <object class="AdwPreferencesGroup" id="terminal_group">
+        <property name="title" translatable="yes">Terminal</property>
+        <child>
+          <object class="AdwSwitchRow" id="terminal_row">
+            <property name="title" translatable="yes">Terminal Tabs</property>
+            <property name="subtitle" translatable="yes">Run your shell, or open a connection in its own command-line client, in a tab</property>
+          </object>
+        </child>
+      </object>
+    </child>
+    <child>
       <object class="TableProHistoryGroup" id="history_group"/>
     </child>
     <child>

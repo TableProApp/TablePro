@@ -10,7 +10,7 @@ using Windows.System;
 namespace TablePro.Editor;
 
 // A saved query's keyword or a built-in statement, filled in field by field as the macOS editor does
-// (windows/docs/decisions/0048-snippets-with-tab-stops.md).
+// (windows/docs/decisions/0056-snippets-with-tab-stops.md).
 public sealed partial class SqlEditor
 {
     private int _choiceGeneration;

@@ -5,6 +5,8 @@ use libadwaita as adw;
 use libadwaita::prelude::*;
 
 mod imp {
+    use std::cell::RefCell;
+
     use super::*;
     use libadwaita::subclass::prelude::*;
 
@@ -31,6 +33,9 @@ mod imp {
         pub script_banner: TemplateChild<adw::Banner>,
         #[template_child]
         pub welcome_slot: TemplateChild<adw::Bin>,
+        #[template_child]
+        pub support_link: TemplateChild<gtk::Button>,
+        pub support_prompt: RefCell<Option<tablepro_session::runtime::WatchForwarder>>,
     }
 
     #[glib::object_subclass]
@@ -139,6 +144,17 @@ impl PickerPage {
             gtk::accessible::Property::Label(name),
             gtk::accessible::Property::Description(&crate::i18n::gettext("Switch Project")),
         ]);
+    }
+
+    pub fn follow_support_prompt(&self, shows: tokio::sync::watch::Receiver<bool>) {
+        let imp = self.imp();
+        imp.support_prompt
+            .replace(Some(crate::ui::shell::follow_support_prompt(&imp.support_link, shows)));
+    }
+
+    #[cfg(test)]
+    pub fn support_link(&self) -> gtk::Button {
+        self.imp().support_link.get()
     }
 
     #[cfg(test)]

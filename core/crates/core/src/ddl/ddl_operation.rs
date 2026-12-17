@@ -60,6 +60,23 @@ pub enum DdlOperation {
     DropDatabaseForce,
     /// Running the statement on every server of a cluster.
     OnCluster,
+    /// Vacuuming a table, or the whole database, into a compact shape.
+    Vacuum,
+    /// Refreshing the planner's statistics for a table or a database.
+    Analyze,
+    /// Rebuilding a table's indexes, or the database's.
+    Reindex,
+    /// Rewriting a table in the order of its clustering index.
+    Cluster,
+    /// Optimizing a table, MySQL's vacuum and analyze in one.
+    Optimize,
+    /// Checking a table's integrity, MySQL's CHECK TABLE.
+    Check,
+    /// Repairing a table, MySQL's REPAIR TABLE.
+    Repair,
+    /// Checking the whole database file's integrity, SQLite's
+    /// `PRAGMA integrity_check`.
+    IntegrityCheck,
 }
 
 impl DdlOperation {
@@ -108,6 +125,14 @@ impl DdlOperation {
             Self::DropDatabase => "drop_database",
             Self::DropDatabaseForce => "drop_database_force",
             Self::OnCluster => "on_cluster",
+            Self::Vacuum => "vacuum",
+            Self::Analyze => "analyze",
+            Self::Reindex => "reindex",
+            Self::Cluster => "cluster",
+            Self::Optimize => "optimize",
+            Self::Check => "check",
+            Self::Repair => "repair",
+            Self::IntegrityCheck => "integrity_check",
         }
     }
 }
@@ -157,6 +182,14 @@ impl fmt::Display for DdlOperation {
             Self::DropDatabase => "dropping a database",
             Self::DropDatabaseForce => "closing other sessions on a database",
             Self::OnCluster => "running on a cluster",
+            Self::Vacuum => "vacuuming a table",
+            Self::Analyze => "analyzing a table",
+            Self::Reindex => "rebuilding a table's indexes",
+            Self::Cluster => "clustering a table",
+            Self::Optimize => "optimizing a table",
+            Self::Check => "checking a table",
+            Self::Repair => "repairing a table",
+            Self::IntegrityCheck => "checking the database's integrity",
         })
     }
 }

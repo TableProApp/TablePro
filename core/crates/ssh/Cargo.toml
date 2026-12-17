@@ -8,13 +8,15 @@ publish.workspace = true
 [features]
 # The transport that runs SSH in process (core ADR 0009), which the Windows
 # app turns on. Off by default, so the Linux app links no russh.
-in-process = ["dep:aws-lc-rs", "dep:russh", "dep:tablepro-net", "dep:tempfile", "dep:windows-sys"]
+in-process = ["dep:aws-lc-rs", "dep:bytes", "dep:russh", "dep:tablepro-net", "dep:tempfile", "dep:windows-sys"]
 
 [dependencies]
 tablepro-core.workspace = true
 tablepro-net = { workspace = true, optional = true }
+tablepro-process.workspace = true
 async-trait.workspace = true
 aws-lc-rs = { workspace = true, optional = true }
+bytes = { workspace = true, optional = true }
 futures.workspace = true
 russh = { workspace = true, optional = true }
 secrecy.workspace = true
@@ -29,6 +31,7 @@ zeroize.workspace = true
 [target.'cfg(unix)'.dependencies]
 # mkdirat and openat with O_NOFOLLOW, and the effective uid, none of which std has.
 rustix = { workspace = true, features = ["fs", "process"] }
+tablepro-process = { workspace = true, features = ["tokio"] }
 
 [target.'cfg(windows)'.dependencies]
 # Who owns the agent's named pipe.
@@ -47,6 +50,10 @@ required-features = ["in-process"]
 
 [[test]]
 name = "in_process_session"
+required-features = ["in-process"]
+
+[[test]]
+name = "in_process_shell"
 required-features = ["in-process"]
 
 [[test]]

@@ -37,6 +37,11 @@
     <!-- The hybrid CRT, as Native AOT and the Windows App SDK link it: no VC++ redistributable on the machine (docs/decisions/0005-distribution.md). -->
     <CoreRustFlags Condition="$(CargoTriple.EndsWith('-windows-msvc'))">-C target-feature=+crt-static -C link-arg=/NODEFAULTLIB:libucrt.lib -C link-arg=/DEFAULTLIB:ucrt.lib</CoreRustFlags>
     <CoreBuildEnvironment Condition="'$(CoreRustFlags)' != ''">RUSTFLAGS=$(RUSTFLAGS) $(CoreRustFlags)</CoreBuildEnvironment>
+    <!-- The terminal, on libghostty-vt (core ADR 0132). -p:CoreTerminal=false builds the core without it, where every terminal call answers terminal.unavailable. -->
+    <CoreFeatureArguments Condition="'$(CoreTerminal)' != 'false'">--features terminal</CoreFeatureArguments>
+    <!-- The pseudo console host the core loads from beside the app, by absolute path (core/crates/process/src/pty/windows.rs). -->
+    <ConptyArchitecture Condition="'$(CoreRuntimeIdentifier)' == 'win-x64'">x64</ConptyArchitecture>
+    <ConptyArchitecture Condition="'$(CoreRuntimeIdentifier)' == 'win-arm64'">arm64</ConptyArchitecture>
   </PropertyGroup>
 
   <ItemGroup>
@@ -48,6 +53,21 @@
     <None Include="$(HanaHelperPath)" Condition="'$(HanaHelperPath)' != ''" Link="$(HanaHelperName)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
   </ItemGroup>
 
+  <!-- Only the files, laid out as the core looks for them: conpty.dll beside the library, OpenConsole.exe in a folder named for the architecture. -->
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Windows.Console.ConPTY" GeneratePathProperty="true" ExcludeAssets="all" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(ConptyArchitecture)' != ''">
+    <None Include="$(PkgMicrosoft_Windows_Console_ConPTY)/runtimes/win-$(ConptyArchitecture)/native/conpty.dll" Link="conpty.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
+    <None Include="$(PkgMicrosoft_Windows_Console_ConPTY)/build/native/runtimes/$(ConptyArchitecture)/OpenConsole.exe" Link="$(ConptyArchitecture)/OpenConsole.exe" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+
+  <!-- An x64 build also runs on Arm64 under emulation, where conpty.dll starts the native host, as the package's own props ship it. -->
+  <ItemGroup Condition="'$(ConptyArchitecture)' == 'x64'">
+    <None Include="$(PkgMicrosoft_Windows_Console_ConPTY)/build/native/runtimes/arm64/OpenConsole.exe" Link="arm64/OpenConsole.exe" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+
   <Target Name="BuildHanaHelper" BeforeTargets="BeforeBuild" Condition="'$(HanaArchitecture)' != '' And '$(SkipHanaBuild)' != 'true'">
     <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(RepositoryRoot)windows/scripts/build-hana.ps1&quot; -Architecture $(HanaArchitecture)" />
   </Target>
@@ -55,7 +75,7 @@
   <!-- Cargo reports its own errors and exits non-zero; its output is not MSBuild's error format. -->
   <Target Name="BuildCore" BeforeTargets="BeforeBuild" Condition="'$(SkipCoreBuild)' != 'true'">
     <Error Condition="'$(CargoTriple)' == ''" Text="No Rust target is known for the runtime identifier '$(CoreRuntimeIdentifier)'." />
-    <Exec Command="cargo build --locked -p tablepro-ffi --target $(CargoTriple) --profile $(CargoProfile)"
+    <Exec Command="cargo build --locked -p tablepro-ffi $(CoreFeatureArguments) --target $(CargoTriple) --profile $(CargoProfile)"
           WorkingDirectory="$(RepositoryRoot)"
           EnvironmentVariables="$(CoreBuildEnvironment)"
           IgnoreStandardErrorWarningFormat="true" />
@@ -78,7 +98,7 @@
     <Error Condition="!$(UniffiBindgenCsReported.EndsWith(' $(UniffiBindgenCsVersion)'))"
            Text="uniffi-bindgen-cs $(UniffiBindgenCsVersion) is needed, found '$(UniffiBindgenCsReported)'. windows/AGENTS.md, Bindings, has the install command." />
     <Exec Command="&quot;$(UniffiBindgenCs)&quot; --library &quot;$(CoreLibraryPath)&quot; --config &quot;$(RepositoryRoot)core/crates/ffi/uniffi.toml&quot; --no-format --out-dir &quot;$(GeneratedDirectory)&quot;" />
-    <Exec Command="cargo run --locked -p tablepro-ffi $(CsbindgenCargoArguments) --example csbindgen -- &quot;$(GeneratedDirectory)/WindowMethods.g.cs&quot;"
+    <Exec Command="cargo run --locked -p tablepro-ffi $(CoreFeatureArguments) $(CsbindgenCargoArguments) --example csbindgen -- &quot;$(GeneratedDirectory)/WindowMethods.g.cs&quot; &quot;$(GeneratedDirectory)/TerminalMethods.g.cs&quot;"
           WorkingDirectory="$(RepositoryRoot)"
           EnvironmentVariables="$(CsbindgenEnvironment)"
           IgnoreStandardErrorWarningFormat="true" />

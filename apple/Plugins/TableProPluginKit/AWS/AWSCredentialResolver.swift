@@ -291,6 +291,8 @@ public enum AWSCredentialResolver {
         profileName: String,
         deadline: AWSConnectDeadline?
     ) async throws -> Data {
+        await PluginToolEnvironment.resolve()
+        try Task.checkCancellation()
         let execution = AWSCredentialProcessExecution(
             arguments: arguments,
             profileName: profileName,
@@ -302,11 +304,16 @@ public enum AWSCredentialResolver {
         return output
     }
 
+    // `/usr/bin/env` reads an empty or relative PATH entry as the current folder, so only absolute ones are kept.
     private static func processEnvironment() -> [String: String] {
-        var environment = ProcessInfo.processInfo.environment
-        let searchPaths = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"]
-        let inherited = environment["PATH"].map { [$0] } ?? []
-        environment["PATH"] = (searchPaths + inherited).joined(separator: ":")
+        var environment = PluginToolEnvironment.applying(to: ProcessInfo.processInfo.environment)
+        let fallbackFolders = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"]
+        var folders: [String] = []
+        let resolved = (environment["PATH"] ?? "").split(separator: ":").map(String.init)
+        for folder in resolved + fallbackFolders where folder.hasPrefix("/") && !folders.contains(folder) {
+            folders.append(folder)
+        }
+        environment["PATH"] = folders.joined(separator: ":")
         return environment
     }
     #endif
@@ -427,9 +434,7 @@ private final class AWSCredentialProcessCapture: @unchecked Sendable {
     }
 }
 
-/// Owns one credential_process from launch through waitpid. Cancellation first asks the process to
-/// terminate, then closes both read pipes and sends SIGKILL if it does not leave promptly. The
-/// continuation resumes only after `waitUntilExit`, so a timed-out connect cannot leak a zombie.
+// Resumes only after `waitUntilExit`, so a timed-out connect cannot leak a zombie.
 private final class AWSCredentialProcessExecution: @unchecked Sendable {
     private enum StopReason {
         case cancelled

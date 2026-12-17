@@ -81,8 +81,7 @@ private struct ScratchRepository {
         return (String(bytes: result.standardOutput, encoding: .utf8) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// An index older than the files it lists is one plain `git status` rewrites, so a write the
-    /// client failed to suppress changes the index's identity.
+    // Plain `git status` rewrites an index older than its files, so a write the client failed to suppress shows up.
     func backdateIndex() throws {
         let index = url(".git/index").path
         let written = try FileManager.default.attributesOfItem(atPath: index)[.modificationDate] as? Date ?? Date()
@@ -103,7 +102,7 @@ struct GitIntegrationTests {
     private let client: GitClient
 
     init() throws {
-        client = try #require(GitClient.make())
+        client = try #require(GitClient.make(tools: ToolEnvironmentStub(path: "/usr/bin:/bin")))
     }
 
     @Test("Status from a linked subfolder maps paths into the folder and never writes the index")

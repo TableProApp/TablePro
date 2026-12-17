@@ -139,6 +139,26 @@ final class PaginationCoordinator: ObservableObject {
         parent.runQuery(onTab: tabId, viewport: .firstRow)
     }
 
+    // MARK: - Reload
+
+    // Nil where no count runs on its own: nothing would replace a total that is dropped.
+    var automaticCountThreshold: Int? {
+        guard PluginManager.shared.countsRowsAutomatically(for: parent.connection.type) else { return nil }
+        return parent.services.appSettings.dataGrid.countRowsIfEstimateLessThan
+    }
+
+    func carryRowCount(intoReloadOf tabId: UUID, tableWasTruncated: Bool = false) {
+        let browseSearchIsSupported = parent.filterCoordinator.usesBrowseSearch
+        let countThreshold = automaticCountThreshold
+        parent.tabManager.mutate(tabId: tabId) { tab in
+            tab.carryRowTotalIntoReload(
+                browseSearchIsSupported: browseSearchIsSupported,
+                tableWasTruncated: tableWasTruncated,
+                countThreshold: countThreshold
+            )
+        }
+    }
+
     // MARK: - Cancel Current Query
 
     // Acts on the visible tab: a window-wide stop let one tab's Stop roll back another tab's batch.

@@ -36,7 +36,7 @@ struct MainMenuStructureTests {
         #expect(MainMenuLink.changelog == "https://docs.tablepro.app/changelog")
     }
 
-    @Test("Help holds getting started, the documentation, setup, the sample, shortcuts, the issue tracker and a license, and nothing else")
+    @Test("Help holds getting started, the documentation, setup, the sample, shortcuts and the issue tracker, and nothing else")
     func helpMenuContents() throws {
         let help = try #require(buildMenu().items.first { $0.title == String(localized: "Help") }?.submenu)
         let entries = help.items.filter { !$0.isSeparatorItem }
@@ -47,8 +47,7 @@ struct MainMenuStructureTests {
             String(localized: "Set Up TablePro…"),
             String(localized: "Open Sample Database"),
             String(localized: "Keyboard Shortcuts"),
-            String(localized: "Report an Issue"),
-            String(localized: "Buy a License…")
+            String(localized: "Report an Issue")
         ])
         #expect(entries.map(\.action) == [
             #selector(AppDelegate.openGettingStarted(_:)),
@@ -57,8 +56,7 @@ struct MainMenuStructureTests {
             #selector(AppDelegate.showSetupGuide(_:)),
             #selector(AppDelegate.openSampleDatabase(_:)),
             #selector(AppDelegate.showKeyboardShortcuts(_:)),
-            #selector(AppDelegate.reportAnIssue(_:)),
-            #selector(AppDelegate.showSupport(_:))
+            #selector(AppDelegate.reportAnIssue(_:))
         ])
         #expect(entries.allSatisfy { $0.target == nil && $0.keyEquivalent.isEmpty })
     }
@@ -72,10 +70,17 @@ struct MainMenuStructureTests {
         #expect(MainMenuLink.gettingStarted == "https://docs.tablepro.app/quickstart")
     }
 
-    @Test("The license item offers a license to someone who has not paid and keeps the thanks for someone who has")
-    func supportItemFollowsTheAudience() {
-        #expect(HelpMenuBuilder.supportTitle(for: .prospect) == String(localized: "Buy a License…"))
-        #expect(HelpMenuBuilder.supportTitle(for: .supporter) == String(localized: "Support TablePro"))
+    @Test("The app menu offers Support TablePro right after Settings, under one title for everyone")
+    func supportItemFollowsSettings() throws {
+        let app = try #require(buildMenu().items.first { $0.title == "TablePro" }?.submenu)
+        let index = try #require(app.items.firstIndex { $0.action == #selector(AppDelegate.showSupport(_:)) })
+        let item = app.items[index]
+        #expect(app.items[index - 1].action == #selector(AppDelegate.openSettings(_:)))
+        #expect(item.target == nil)
+        #expect(item.keyEquivalent.isEmpty)
+        #expect(AppDelegate().validateMenuItem(item))
+        // Read after validation, which retitled the Help item this replaced.
+        #expect(item.title == String(localized: "Support TablePro"))
     }
 
     @Test("The About panel's credits link Website, GitHub, Documentation, Sponsor and Acknowledgements")

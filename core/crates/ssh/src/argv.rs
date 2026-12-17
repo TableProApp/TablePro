@@ -142,6 +142,31 @@ pub(crate) fn control_args(control: &Path, op: ControlOp<'_>) -> Vec<OsString> {
     args
 }
 
+// A shell as a client of the running master. ssh that finds no master, or one whose server refuses the session, goes on
+// to log in by itself: the proxy command gives that connection nothing to talk to, and nothing here could answer a
+// prompt. No escape character, so a line that starts with ~ reaches the server as typed.
+#[cfg(not(target_os = "ios"))]
+pub(crate) fn shell_args(control: &Path) -> Vec<OsString> {
+    let mut args: Vec<OsString> = vec!["-F".into(), "none".into(), "-tt".into()];
+    push_option(&mut args, control_path_option(control));
+    for option in [
+        "ControlMaster=no",
+        "ProxyCommand=false",
+        "BatchMode=yes",
+        "StrictHostKeyChecking=yes",
+        "ForwardAgent=no",
+        "ForwardX11=no",
+        "PermitLocalCommand=no",
+        "EscapeChar=none",
+        "LogLevel=ERROR",
+    ] {
+        push_option(&mut args, option.into());
+    }
+    args.push("--".into());
+    args.push("tablepro".into());
+    args
+}
+
 fn push_option(args: &mut Vec<OsString>, option: OsString) {
     args.push("-o".into());
     args.push(option);
@@ -410,6 +435,40 @@ mod tests {
                 .find(|arg| arg.starts_with("PreferredAuthentications="));
             assert_eq!(preferred, expected);
         }
+    }
+
+    #[test]
+    fn a_shell_only_ever_joins_the_running_master() {
+        assert_eq!(
+            strings(&shell_args(Path::new("/run/user/1000/m/control%"))),
+            [
+                "-F",
+                "none",
+                "-tt",
+                "-o",
+                "ControlPath=/run/user/1000/m/control%%",
+                "-o",
+                "ControlMaster=no",
+                "-o",
+                "ProxyCommand=false",
+                "-o",
+                "BatchMode=yes",
+                "-o",
+                "StrictHostKeyChecking=yes",
+                "-o",
+                "ForwardAgent=no",
+                "-o",
+                "ForwardX11=no",
+                "-o",
+                "PermitLocalCommand=no",
+                "-o",
+                "EscapeChar=none",
+                "-o",
+                "LogLevel=ERROR",
+                "--",
+                "tablepro",
+            ]
+        );
     }
 
     #[test]

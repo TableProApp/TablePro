@@ -22,6 +22,7 @@ private final class ScriptedAccountBackend: AccountBackend, @unchecked Sendable 
     private let state = OSAllocatedUnfairLock(initialState: State())
 
     var isRestored: Bool { true }
+    var isOpen: Bool { true }
     func waitUntilRestored() async {}
 
     var signIns: Int { state.withLock { $0.signIns } }

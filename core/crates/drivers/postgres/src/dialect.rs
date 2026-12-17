@@ -1,5 +1,6 @@
 use postgres_protocol::escape::{escape_identifier, escape_literal};
 use tablepro_core::ServerInfo;
+use tablepro_core::admin::ActivityDialect;
 use tablepro_core::column::{
     BoolStorage, CatalogType, ColumnInfo, ColumnKind, ColumnType, FloatWidth, IntegerKind, IntegerWidth, ReadForm,
     SqlExpression, SqlTypeExpr, TemporalZone, TextLength, classify_type_name, has_dynamic_storage,
@@ -13,6 +14,7 @@ use tablepro_core::dump::DumpDialect;
 use tablepro_core::edit::{CellExpression, MomentKind};
 use tablepro_core::export::value_to_text;
 use tablepro_core::meta::{EngineRowId, EngineRowIdPart};
+use tablepro_core::server_settings::ServerSettingsDialect;
 use tablepro_core::sql_syntax::{
     ExpressionSyntaxError, HistoryRecording, MAX_EXPRESSION_LEN, MAX_TYPE_LEN, SqlGrammar, TypeSyntaxError,
     parse_expression, parse_type,
@@ -186,8 +188,16 @@ impl SqlDialect for PgDialect {
         Some(self)
     }
 
+    fn activity(&self) -> Option<&dyn ActivityDialect> {
+        Some(self)
+    }
+
     fn dump(&self) -> Option<&dyn DumpDialect> {
         Some(&PgDump)
+    }
+
+    fn settings(&self) -> Option<&dyn ServerSettingsDialect> {
+        Some(self)
     }
 
     /// A column without a binary decoder is read as the server's text,

@@ -58,7 +58,7 @@ paths:
 
 - **Corners follow their container:** `ConcentricRectangle` or `.rect(corners: .concentric(minimum:))` (26), and in AppKit `cornerConfiguration` with `.containerConcentric` (27). No fixed radius near a window's edge, no hand-drawn border.
 - **SF Symbols render hierarchical or monochrome.** A symbol effect such as `.drawOn` marks a state that changed, never decoration.
-- **Color only where it means something:** the accent on the primary action and the selection, drawn by the system, and the color a user gave a connection. Nothing is told by color alone. No decorative color, gradients, drop shadows or capsule badges.
+- **Color only where it means something:** the accent on the primary action and the selection, drawn by the system, the color a user gave a connection, and the Support TablePro heart in `.systemPink` (`hierarchicalColor`), the sponsor color people know from GitHub, shown only to someone who has not paid. Nothing is told by color alone. No decorative color, gradients, drop shadows or capsule badges.
 - **Motion comes from the system:** glass morphing through `glassEffectID`, symbol effects, system transitions. Animate through `withMotion` or `.motionAnimation`, which read Reduce Motion and leave a crossfade or no motion under it.
 
 ## macOS 13 to 25

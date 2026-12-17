@@ -61,6 +61,7 @@ struct ShortcutUniquenessTests {
             .toggleBreakpoint,
             .commitTransaction, .rollbackTransaction,
             .fetchAllRows, .countRowsExactly,
+            .selectTerminalCommandOutput,
         ]
         let unbound = Set(ShortcutAction.allCases.filter { KeyboardSettings.defaultShortcuts[$0] == nil })
         let unlisted = unbound.subtracting(listed).map(\.rawValue).sorted()
@@ -79,6 +80,7 @@ struct ShortcutUniquenessTests {
         .copyPath, .copyRelativePath, .setCellsToValue, .pinTab, .renameTab, .keepTabOpen,
         .showServerDashboard, .showQueryInsights, .exportResults,
         .fetchAllRows, .countRowsExactly, .toggleQueryParameters,
+        .previousTerminalPrompt, .nextTerminalPrompt, .selectTerminalCommandOutput,
     ])
     func newlyRebindableCommandsAreListable(action: ShortcutAction) {
         #expect(!action.displayName.isEmpty)

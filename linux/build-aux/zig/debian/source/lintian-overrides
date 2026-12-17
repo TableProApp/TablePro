@@ -1,0 +1,4 @@
+# Zig bootstraps from this WebAssembly build of its own compiler, whose source is src/. Ubuntu's zig packages carry it too.
+zig0.17 source: source-contains-prebuilt-wasm-binary [stage1/zig1.wasm]
+# FreeBSD's header quotes an RFC's notice, and is itself under BSD-2-Clause, as its SPDX line says.
+zig0.17 source: license-problem-non-free-RFC [lib/libc/include/generic-freebsd/netlink/netlink.h]

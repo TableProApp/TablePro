@@ -39,7 +39,7 @@ internal struct ToolbarViewSwitcherState: Equatable {
         case .query?:
             [.data, .json, .chart]
         case .createTable?, .erDiagram?, .serverDashboard?, .usersRoles?, .insights?, .tableHealth?, .objectSource?,
-             .versionHistory?, .tableListing?, .routineDebug?, .liveMessages?, nil:
+             .versionHistory?, .tableListing?, .routineDebug?, .liveMessages?, .terminal?, nil:
             nil
         }
     }

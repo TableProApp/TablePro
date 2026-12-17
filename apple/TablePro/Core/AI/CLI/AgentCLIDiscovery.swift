@@ -6,86 +6,82 @@
 import Foundation
 
 struct AgentCLIDiscovery: Sendable {
-    let candidatePaths: [String]
-    let preferredPathDirectories: [String]
+    let toolNames: [String]
+    let tools: any ToolEnvironmentProviding
 
-    private let fileManager: @Sendable (String) -> Bool
-
-    init(
-        candidatePaths: [String],
-        preferredPathDirectories: [String] = AgentCLIDiscovery.defaultPathDirectories,
-        isExecutable: @escaping @Sendable (String) -> Bool = { FileManager.default.isExecutableFile(atPath: $0) }
-    ) {
-        self.candidatePaths = candidatePaths
-        self.preferredPathDirectories = preferredPathDirectories
-        self.fileManager = isExecutable
+    init(toolNames: [String], tools: any ToolEnvironmentProviding = ShellEnvironmentService.shared) {
+        self.toolNames = toolNames
+        self.tools = tools
     }
 
-    func resolveExecutable(override: String?) -> URL? {
+    // An override that is not an executable file fails closed rather than fall back to another copy.
+    @concurrent func resolveExecutable(override: String?) async -> URL? {
+        var overridePath: String?
         if let override, !override.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            let expanded = (override as NSString).expandingTildeInPath
-            return fileManager(expanded) ? URL(fileURLWithPath: expanded) : nil
+            overridePath = (override as NSString).expandingTildeInPath
         }
-        guard let match = candidatePaths.first(where: fileManager) else { return nil }
-        return URL(fileURLWithPath: match)
+        guard case .found(let path, _) = await tools.locate(toolNames, family: .node, overridePath: overridePath) else {
+            return nil
+        }
+        return URL(fileURLWithPath: path)
     }
 
     func makeEnvironment(
+        for executable: URL,
         base: [String: String] = ProcessInfo.processInfo.environment,
         removingKeys: Set<String> = [],
         adding overrides: [String: String] = [:]
-    ) -> [String: String] {
-        var environment = base
-        for key in removingKeys {
-            environment.removeValue(forKey: key)
-        }
-        environment["PATH"] = Self.composePath(
-            preferred: preferredPathDirectories,
-            existing: environment["PATH"] ?? ""
+    ) async -> [String: String] {
+        await Self.launchEnvironment(
+            tools: tools,
+            for: executable,
+            base: base,
+            removingKeys: removingKeys,
+            adding: overrides
         )
-        for (key, value) in overrides {
-            environment[key] = value
+    }
+
+    static func launchEnvironment(
+        tools: any ToolEnvironmentProviding,
+        for executable: URL,
+        base: [String: String],
+        removingKeys: Set<String> = [],
+        adding overrides: [String: String] = [:]
+    ) async -> [String: String] {
+        let toolEnvironment = await tools.environment()
+        var runtimeFolder: String?
+        if case .found(let node, _) = await tools.locate(["node"], family: .node, overridePath: nil) {
+            runtimeFolder = URL(fileURLWithPath: node).deletingLastPathComponent().path
         }
+        return environment(
+            toolEnvironment,
+            for: executable,
+            runtimeFolder: runtimeFolder,
+            base: base,
+            removingKeys: removingKeys,
+            adding: overrides
+        )
+    }
+
+    // An npm-installed CLI starts with `#!/usr/bin/env node`: its own folder comes first, then the folder the lookup
+    // found node in, which a CLI in ~/.npm-global/bin or ~/.bun/bin needs when node lives under a version manager.
+    static func environment(
+        _ toolEnvironment: ToolEnvironment,
+        for executable: URL,
+        runtimeFolder: String? = nil,
+        base: [String: String],
+        removingKeys: Set<String> = [],
+        adding overrides: [String: String] = [:]
+    ) -> [String: String] {
+        var environment = toolEnvironment.applying(to: base.filter { !removingKeys.contains($0.key) })
+        var entries = (environment["PATH"] ?? "").split(separator: ":").map(String.init)
+        let folders = [executable.deletingLastPathComponent().path] + [runtimeFolder].compactMap { $0 }
+        for folder in folders.reversed() where !entries.contains(folder) {
+            entries.insert(folder, at: 0)
+        }
+        environment["PATH"] = entries.joined(separator: ":")
+        environment.merge(overrides) { _, override in override }
         return environment
-    }
-
-    static func composePath(preferred: [String], existing: String) -> String {
-        let current = existing.split(separator: ":").map(String.init)
-        var seen = Set<String>()
-        return (preferred + current)
-            .filter { !$0.isEmpty && seen.insert($0).inserted }
-            .joined(separator: ":")
-    }
-
-    static var defaultPathDirectories: [String] {
-        let home = FileManager.default.homeDirectoryForCurrentUser.path
-        return [
-            "\(home)/.local/bin",
-            "\(home)/.claude/local",
-            "/opt/homebrew/bin",
-            "/usr/local/bin",
-            "\(home)/.npm-global/bin",
-            "\(home)/.bun/bin",
-            "\(home)/.volta/bin",
-            "/usr/bin",
-            "/bin",
-            "/usr/sbin",
-            "/sbin"
-        ] + nodeVersionManagerDirectories(home: home)
-    }
-
-    static func nodeVersionManagerDirectories(
-        home: String,
-        contentsOfDirectory: (String) -> [String] = { path in
-            (try? FileManager.default.contentsOfDirectory(atPath: path)) ?? []
-        }
-    ) -> [String] {
-        let nvmVersions = "\(home)/.nvm/versions/node"
-        let newest = contentsOfDirectory(nvmVersions)
-            .filter { $0.hasPrefix("v") }
-            .max { compareVersions($0, $1) == .orderedAscending }
-        guard let newest else { return [] }
-        return ["\(nvmVersions)/\(newest)/bin"]
     }
 
     static func compareVersions(_ lhs: String, _ rhs: String) -> ComparisonResult {

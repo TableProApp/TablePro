@@ -451,6 +451,136 @@ struct PaginationStateTests {
     }
 }
 
+@MainActor
+struct ContradictedRowTotalTests {
+    private func tab(total: Int, isApproximate: Bool = false, settledFiltered: Bool = false) -> QueryTab {
+        var tab = QueryTab(title: "users", query: "SELECT * FROM users", tabType: .table, tableName: "users")
+        var counted = tab
+        if settledFiltered {
+            counted.filterState.filters = [TestFixtures.makeTableFilter()]
+            counted.filterState.applied = .checkedRows(of: counted.filterState.filters, logicMode: .and)
+        }
+        tab.pagination.totalRowCount = total
+        tab.pagination.isApproximateRowCount = isApproximate
+        tab.pagination.settledRowCountScope = counted.rowCountScope(table: "users")
+        return tab
+    }
+
+    // A filter commit resets the page and leaves the filtered total on screen.
+    @Test("An exact total counted under filters the tab no longer applies is retired")
+    func totalOfOtherFiltersIsRetired() {
+        var cleared = tab(total: 12, settledFiltered: true)
+
+        cleared.reconcileRowTotal(withPageOf: 100, browseSearchIsSupported: false, countThreshold: 100_000)
+
+        #expect(cleared.pagination.totalRowCount == nil)
+        #expect(cleared.pagination.settledRowCountScope == nil)
+    }
+
+    @Test("An exact total of the tab's own filters stands until a read reaches past it")
+    func totalStandsUntilARowPassesIt() {
+        var counted = tab(total: 12)
+        counted.reconcileRowTotal(withPageOf: 12, browseSearchIsSupported: false, countThreshold: 100_000)
+        #expect(counted.pagination.totalRowCount == 12)
+
+        counted.reconcileRowTotal(withPageOf: 13, browseSearchIsSupported: false, countThreshold: 100_000)
+        #expect(counted.pagination.totalRowCount == nil)
+        #expect(counted.pagination.settledRowCountScope == nil)
+    }
+
+    @Test("A page past the table's end keeps the exact total when it is empty and retires it when it holds a row")
+    func emptyPagePastTheEndKeepsTheTotal() {
+        var shrunk = tab(total: 12)
+        shrunk.pagination.currentPage = 50
+        shrunk.pagination.currentOffset = 4_900
+        shrunk.reconcileRowTotal(withPageOf: 0, browseSearchIsSupported: false, countThreshold: 100_000)
+        #expect(shrunk.pagination.totalRowCount == 12)
+
+        shrunk.reconcileRowTotal(withPageOf: 1, browseSearchIsSupported: false, countThreshold: 100_000)
+        #expect(shrunk.pagination.totalRowCount == nil)
+    }
+
+    @Test("A total past the threshold that a page passes stays as an estimate of the rows the page proves")
+    func passedLargeTotalBecomesAnEstimate() {
+        var grown = tab(total: 100_010)
+        grown.pagination.currentOffset = 100_000
+        grown.reconcileRowTotal(withPageOf: 20, browseSearchIsSupported: false, countThreshold: 100_000)
+
+        #expect(grown.pagination.totalRowCount == 100_020)
+        #expect(grown.pagination.isApproximateRowCount)
+        #expect(grown.pagination.settledRowCountScope == nil)
+    }
+
+    @Test("An estimate ignores the scope a count settled last, and rises to the rows a page proves")
+    func estimateRisesToTheRowsRead() {
+        var estimated = tab(total: 5_000_000, isApproximate: true, settledFiltered: true)
+        estimated.reconcileRowTotal(withPageOf: 1_000, browseSearchIsSupported: false, countThreshold: 100_000)
+        #expect(estimated.pagination.totalRowCount == 5_000_000)
+
+        estimated.reconcileRowTotal(withPageOf: 6_000_000, browseSearchIsSupported: false, countThreshold: 100_000)
+        #expect(estimated.pagination.totalRowCount == 6_000_000)
+        #expect(estimated.pagination.isApproximateRowCount)
+    }
+
+    @Test("Where no count runs on its own, a passed total stays as an estimate at any size")
+    func passedTotalStaysWhereNothingCounts() {
+        var counted = tab(total: 12)
+        counted.reconcileRowTotal(withPageOf: 100, browseSearchIsSupported: false, countThreshold: nil)
+        #expect(counted.pagination.totalRowCount == 100)
+        #expect(counted.pagination.isApproximateRowCount)
+    }
+}
+
+@MainActor
+struct RowEstimateTests {
+    private func applying(_ estimate: Int, kept: Int? = nil, rowsReached: Int, countThreshold: Int? = 100_000) -> PaginationState {
+        var state = PaginationState(totalRowCount: kept, pageSize: 1_000)
+        state.isApproximateRowCount = kept != nil
+        state.applyRowEstimate(estimate, rowsReached: rowsReached, countThreshold: countThreshold)
+        return state
+    }
+
+    @Test("An estimate that covers the rows a page read replaces the kept one")
+    func coveringEstimateIsTaken() {
+        #expect(applying(4_000_000, kept: 5_000_000, rowsReached: 1_000).totalRowCount == 4_000_000)
+        #expect(applying(12, kept: 5_000_000, rowsReached: 12).totalRowCount == 12)
+    }
+
+    @Test("An estimate short of the rows a page read leaves the kept one")
+    func staleEstimateLeavesTheKeptOne() {
+        let state = applying(900, kept: 5_000_000, rowsReached: 1_000)
+        #expect(state.totalRowCount == 5_000_000)
+        #expect(state.isApproximateRowCount)
+    }
+
+    @Test("With no kept estimate the rows themselves stand in past the threshold, and nothing does under it")
+    func rowsStandInPastTheThreshold() {
+        let restored = applying(190_000, rowsReached: 201_000)
+        #expect(restored.totalRowCount == 201_000)
+        #expect(restored.isApproximateRowCount)
+        #expect(applying(900, rowsReached: 1_000).totalRowCount == nil)
+        #expect(applying(900, rowsReached: 1_000, countThreshold: nil).totalRowCount == 1_000)
+    }
+
+    @Test("Rejecting an estimate keeps the settled scope, so the next page does not count again")
+    func rejectedEstimateKeepsTheSettledScope() {
+        let tab = QueryTab(title: "users", query: "SELECT * FROM users", tabType: .table, tableName: "users")
+        var state = PaginationState(totalRowCount: nil, pageSize: 1_000)
+        state.settledRowCountScope = tab.rowCountScope(table: "users")
+        state.applyRowEstimate(900, rowsReached: 1_000, countThreshold: 100_000)
+        #expect(state.totalRowCount == nil)
+        #expect(state.settledRowCountScope == tab.rowCountScope(table: "users"))
+    }
+
+    @Test("An estimate never replaces an exact total")
+    func exactTotalStands() {
+        var state = PaginationState(totalRowCount: 500, pageSize: 1_000)
+        state.applyRowEstimate(900, rowsReached: 500, countThreshold: 100)
+        #expect(state.totalRowCount == 500)
+        #expect(state.hasExactRowCount)
+    }
+}
+
 struct PaginationSeekTests {
     @Test("Moving to a page by number drops the seek that reached the page before")
     func pageNumberDropsSeek() {

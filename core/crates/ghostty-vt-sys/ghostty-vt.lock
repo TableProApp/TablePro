@@ -1,0 +1,10 @@
+# One record per line: <name> <file> <sha256> <url>, fields split by spaces; a line starting with # is a comment.
+# build.rs reads ghostty-vt-* and its host's zig-<arch>-<os>; scripts/ghostty-vt/fetch.sh and fetch.ps1 read every record.
+ghostty-vt-source libghostty-vt-1.1.0.tar.gz e6bc7f1299b57c74c61fbf8d8a05cc102974d0a848731dae568bb7a362eee570 https://release.files.ghostty.org/libghostty-vt/1.1.0/libghostty-vt-1.1.0.tar.gz
+ghostty-vt-deps libghostty-vt-1.1.0-deps.tar.gz a4165a3ad16193a0740eb77d1b1379d43cfd90f42d42a89bf74ce21794eb5ac8 https://release.files.ghostty.org/libghostty-vt/1.1.0/libghostty-vt-1.1.0-deps.tar.gz
+zig-aarch64-macos zig-aarch64-macos-0.17.1.tar.xz 75f1bc7a1e9852f17ec9a0c1895f767c4ec56d46bc8a834920eece1d0359dd8d https://ziglang.org/download/0.17.1/zig-aarch64-macos-0.17.1.tar.xz
+zig-x86_64-macos zig-x86_64-macos-0.17.1.tar.xz 9af07b20319fbd0c92ee46ad23e81d6a782b1aaea2cfb8dcbff35f1d2c7ddbb7 https://ziglang.org/download/0.17.1/zig-x86_64-macos-0.17.1.tar.xz
+zig-x86_64-linux zig-x86_64-linux-0.17.1.tar.xz 3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a https://ziglang.org/download/0.17.1/zig-x86_64-linux-0.17.1.tar.xz
+zig-aarch64-linux zig-aarch64-linux-0.17.1.tar.xz a1546d5646eb184437918d6635ca6b762a0e889eac09cef720ee7a1ed3fe7795 https://ziglang.org/download/0.17.1/zig-aarch64-linux-0.17.1.tar.xz
+zig-x86_64-windows zig-x86_64-windows-0.17.1.zip b03f477a1943673e02aca0f570e8030dffd536ce1f45cbc4d3326ec31159562e https://ziglang.org/download/0.17.1/zig-x86_64-windows-0.17.1.zip
+zig-aarch64-windows zig-aarch64-windows-0.17.1.zip 4789895bdb1e312a2ea73b2a7c0a0cc8d2ab62ba6976e834a7c54cf443377c15 https://ziglang.org/download/0.17.1/zig-aarch64-windows-0.17.1.zip

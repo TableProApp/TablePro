@@ -6,6 +6,8 @@ import TableProTestSupport
 import Testing
 
 struct PasswordSourceResolverTests {
+    private static let loginShell = ToolEnvironmentStub(path: "/usr/bin:/bin")
+
     @Test("Reads a password from a file")
     func fileHappyPath() async throws {
         let url = try makeTempFile(contents: "filesecret")
@@ -101,26 +103,47 @@ struct PasswordSourceResolverTests {
 
     @Test("Reads a password from command stdout")
     func commandHappyPath() async throws {
-        let password = try await PasswordSourceResolver.resolve(.command(shell: "printf 'cmdsecret'"))
+        let password = try await PasswordSourceResolver.resolve(.command(shell: "printf 'cmdsecret'"), tools: Self.loginShell)
         #expect(password == "cmdsecret")
     }
 
     @Test("Trims a trailing newline from command stdout")
     func commandTrimsNewline() async throws {
-        let password = try await PasswordSourceResolver.resolve(.command(shell: "echo cmdsecret"))
+        let password = try await PasswordSourceResolver.resolve(.command(shell: "echo cmdsecret"), tools: Self.loginShell)
         #expect(password == "cmdsecret")
     }
 
     @Test("Preserves interior spaces in command stdout")
     func commandPreservesSpaces() async throws {
-        let password = try await PasswordSourceResolver.resolve(.command(shell: "printf 'a b c'"))
+        let password = try await PasswordSourceResolver.resolve(.command(shell: "printf 'a b c'"), tools: Self.loginShell)
         #expect(password == "a b c")
+    }
+
+    @Test("A connect canceled while the login shell is read never runs the command")
+    func canceledDuringEnvironmentReadNeverRuns() async throws {
+        let marker = FileManager.default.temporaryDirectory.appendingPathComponent("pw-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: marker) }
+        let tools = PendingToolEnvironment()
+        let resolving = Task {
+            try await PasswordSourceResolver.resolveCommand(
+                shell: "touch '\(marker.path)'; echo secret",
+                timeoutSeconds: 30,
+                tools: tools
+            )
+        }
+
+        await tools.gate.arrived(1)
+        resolving.cancel()
+        await tools.gate.open()
+
+        await #expect(throws: CancellationError.self) { _ = try await resolving.value }
+        #expect(!FileManager.default.fileExists(atPath: marker.path))
     }
 
     @Test("Throws with exit code and stderr on non-zero exit")
     func commandNonZeroExit() async {
         do {
-            _ = try await PasswordSourceResolver.resolveCommand(shell: "echo boom >&2; exit 7", timeoutSeconds: 30)
+            _ = try await PasswordSourceResolver.resolveCommand(shell: "echo boom >&2; exit 7", timeoutSeconds: 30, tools: Self.loginShell)
             Issue.record("Expected resolveCommand to throw")
         } catch let error as PasswordSourceResolver.ResolutionError {
             guard case let .commandFailed(exitCode, stderr) = error else {
@@ -137,14 +160,14 @@ struct PasswordSourceResolverTests {
     @Test("Throws when command produces empty stdout")
     func commandEmptyOutput() async {
         await #expect(throws: PasswordSourceResolver.ResolutionError.self) {
-            try await PasswordSourceResolver.resolve(.command(shell: "true"))
+            try await PasswordSourceResolver.resolve(.command(shell: "true"), tools: Self.loginShell)
         }
     }
 
     @Test("Rejects command output containing a NUL byte")
     func commandRejectsNul() async {
         await #expect(throws: PasswordSourceResolver.ResolutionError.self) {
-            try await PasswordSourceResolver.resolve(.command(shell: "printf 'a\\000b'"))
+            try await PasswordSourceResolver.resolve(.command(shell: "printf 'a\\000b'"), tools: Self.loginShell)
         }
     }
 
@@ -153,7 +176,8 @@ struct PasswordSourceResolverTests {
         do {
             _ = try await PasswordSourceResolver.resolveCommand(
                 shell: "head -c 2000000 /dev/zero | tr '\\0' 'a'",
-                timeoutSeconds: 30
+                timeoutSeconds: 30,
+                tools: Self.loginShell
             )
             Issue.record("Expected resolveCommand to reject oversized output")
         } catch let error as PasswordSourceResolver.ResolutionError {
@@ -170,7 +194,7 @@ struct PasswordSourceResolverTests {
     func commandTimesOut() async {
         let clock = ManualClock()
         let resolution = Task {
-            try await PasswordSourceResolver.resolveCommand(shell: "sleep 5", timeoutSeconds: 1, clock: clock)
+            try await PasswordSourceResolver.resolveCommand(shell: "sleep 5", timeoutSeconds: 1, tools: Self.loginShell, clock: clock)
         }
         await clock.waitUntilSleeping()
         clock.advance(by: .seconds(1))
@@ -202,19 +226,19 @@ struct PasswordSourceResolverTests {
             reuseSeconds: 60
         )
 
-        #expect(try await PasswordSourceResolver.resolve(source, for: context, cache: cache) == "1")
+        #expect(try await PasswordSourceResolver.resolve(source, for: context, tools: Self.loginShell, cache: cache) == "1")
         elapsed.value = .seconds(59)
-        #expect(try await PasswordSourceResolver.resolve(source, for: context, cache: cache) == "1")
+        #expect(try await PasswordSourceResolver.resolve(source, for: context, tools: Self.loginShell, cache: cache) == "1")
         elapsed.value = .seconds(61)
-        #expect(try await PasswordSourceResolver.resolve(source, for: context, cache: cache) == "2")
+        #expect(try await PasswordSourceResolver.resolve(source, for: context, tools: Self.loginShell, cache: cache) == "2")
         cache.forget(connectionId: context.connectionId)
-        #expect(try await PasswordSourceResolver.resolve(source, for: context, cache: cache) == "3")
+        #expect(try await PasswordSourceResolver.resolve(source, for: context, tools: Self.loginShell, cache: cache) == "3")
 
         let shorter = PasswordSource.command(
             shell: "echo run >> '\(counter.path)'; wc -l < '\(counter.path)' | tr -d ' '",
             reuseSeconds: 30
         )
-        #expect(try await PasswordSourceResolver.resolve(shorter, for: context, cache: cache) == "4")
+        #expect(try await PasswordSourceResolver.resolve(shorter, for: context, tools: Self.loginShell, cache: cache) == "4")
     }
 
     @MainActor
@@ -228,8 +252,8 @@ struct PasswordSourceResolverTests {
             shell: "echo run >> '\(counter.path)'; wc -l < '\(counter.path)' | tr -d ' '",
             reuseSeconds: 600
         )
-        #expect(try await PasswordSourceResolver.resolve(source, for: context) == "1")
-        #expect(try await PasswordSourceResolver.resolve(source, for: context) == "1")
+        #expect(try await PasswordSourceResolver.resolve(source, for: context, tools: Self.loginShell) == "1")
+        #expect(try await PasswordSourceResolver.resolve(source, for: context, tools: Self.loginShell) == "1")
 
         let adapter = PluginDriverAdapter(
             connection: connection,
@@ -241,7 +265,7 @@ struct PasswordSourceResolverTests {
             try await adapter.connect()
         }
 
-        #expect(try await PasswordSourceResolver.resolve(source, for: context) == "2")
+        #expect(try await PasswordSourceResolver.resolve(source, for: context, tools: Self.loginShell) == "2")
         PasswordCommandCache.shared.forget(connectionId: connection.id)
     }
 
@@ -258,10 +282,10 @@ struct PasswordSourceResolverTests {
             reuseSeconds: 600
         )
 
-        #expect(try await PasswordSourceResolver.resolve(source, for: context, cache: cache) == "1")
-        #expect(try await PasswordSourceResolver.test(source, for: context, leaseOwner: context.connectionId) == "2")
-        #expect(try await PasswordSourceResolver.test(source, for: context, leaseOwner: context.connectionId) == "3")
-        #expect(try await PasswordSourceResolver.resolve(source, for: context, cache: cache) == "1")
+        #expect(try await PasswordSourceResolver.resolve(source, for: context, tools: Self.loginShell, cache: cache) == "1")
+        #expect(try await PasswordSourceResolver.test(source, for: context, leaseOwner: context.connectionId, tools: Self.loginShell) == "2")
+        #expect(try await PasswordSourceResolver.test(source, for: context, leaseOwner: context.connectionId, tools: Self.loginShell) == "3")
+        #expect(try await PasswordSourceResolver.resolve(source, for: context, tools: Self.loginShell, cache: cache) == "1")
     }
 
     @Test("A test fills in the connection's details like a connect does")
@@ -273,7 +297,8 @@ struct PasswordSourceResolverTests {
         let output = try await PasswordSourceResolver.test(
             .command(shell: "echo {host}:$TABLEPRO_PORT"),
             for: context,
-            leaseOwner: context.connectionId
+            leaseOwner: context.connectionId,
+            tools: Self.loginShell
         )
 
         #expect(output == "db.example.com:5432")
@@ -289,8 +314,8 @@ struct PasswordSourceResolverTests {
         )
         let source = PasswordSource.command(shell: "echo run >> '\(counter.path)'; wc -l < '\(counter.path)' | tr -d ' '")
 
-        #expect(try await PasswordSourceResolver.resolve(source, for: context, cache: cache) == "1")
-        #expect(try await PasswordSourceResolver.resolve(source, for: context, cache: cache) == "2")
+        #expect(try await PasswordSourceResolver.resolve(source, for: context, tools: Self.loginShell, cache: cache) == "1")
+        #expect(try await PasswordSourceResolver.resolve(source, for: context, tools: Self.loginShell, cache: cache) == "2")
     }
 
     @Test("The password command runs under bash and reads the host from TABLEPRO_HOST, never as source")
@@ -302,7 +327,8 @@ struct PasswordSourceResolverTests {
 
         let output = try await PasswordSourceResolver.resolve(
             .command(shell: #"[ "$BASH" = /bin/bash ] && printf '%s' {host}"#),
-            for: context
+            for: context,
+            tools: Self.loginShell
         )
 
         #expect(output == host)
@@ -314,18 +340,29 @@ struct PasswordSourceResolverTests {
         head -c 300000 /dev/zero | tr '\\0' 'a'
         head -c 300000 /dev/zero | tr '\\0' 'b' >&2
         """
-        let output = try await PasswordSourceResolver.resolveCommand(shell: shell, timeoutSeconds: 30)
+        let output = try await PasswordSourceResolver.resolveCommand(shell: shell, timeoutSeconds: 30, tools: Self.loginShell)
         #expect(output.count == 300_000)
         #expect(output.allSatisfy { $0 == "a" })
+    }
+
+    @Test("A password command gets the login shell's PATH")
+    func commandGetsShellPath() async throws {
+        let output = try await PasswordSourceResolver.resolveCommand(
+            shell: #"printf '%s' "$PATH""#,
+            timeoutSeconds: 30,
+            tools: ToolEnvironmentStub(path: "/opt/shell/bin:/usr/bin:/bin")
+        )
+        #expect(output == "/opt/shell/bin:/usr/bin:/bin")
     }
 
     // MARK: - Secret manager references
 
     @Test("Local sources run no tool")
-    func localSourcesRunNoTool() throws {
-        #expect(try PasswordSourceResolver.externalTool(for: .file(path: "~/x"), environment: [:]) == nil)
-        #expect(try PasswordSourceResolver.externalTool(for: .env(variable: "X"), environment: [:]) == nil)
-        #expect(try PasswordSourceResolver.externalTool(for: .command(shell: "echo hi"), environment: [:]) == nil)
+    func localSourcesRunNoTool() async throws {
+        let none = ToolEnvironmentStub.nothingInstalled
+        #expect(try await PasswordSourceResolver.externalTool(for: .file(path: "~/x"), inheriting: [:], tools: none) == nil)
+        #expect(try await PasswordSourceResolver.externalTool(for: .env(variable: "X"), inheriting: [:], tools: none) == nil)
+        #expect(try await PasswordSourceResolver.externalTool(for: .command(shell: "echo hi"), inheriting: [:], tools: none) == nil)
     }
 
     @Test("A secret manager CLI runs with no shell, and a value that starts with a dash stays a value", arguments: [
@@ -349,11 +386,12 @@ struct PasswordSourceResolverTests {
         let tools = try FakeSecretTools()
         defer { tools.remove() }
 
-        let command = try #require(try PasswordSourceResolver.externalTool(for: source, environment: tools.environment))
+        let command = try #require(try await PasswordSourceResolver.externalTool(for: source, inheriting: [:], tools: tools.lookup))
         #expect(command.executable.path == tools.path(of: tool))
         #expect(command.arguments == arguments)
+        #expect(command.environment["PATH"] == tools.folder.path)
 
-        let output = try await PasswordSourceResolver.resolve(source, environment: tools.environment)
+        let output = try await PasswordSourceResolver.resolve(source, environment: [:], tools: tools.lookup)
         #expect(output == arguments.map { "[\($0)]" }.joined())
     }
 
@@ -367,23 +405,24 @@ struct PasswordSourceResolverTests {
         defer { tools.remove() }
         let source = PasswordSource.awsSecretsManager(secretId: secretId, jsonKey: nil)
 
-        #expect(throws: PasswordSourceResolver.ResolutionError.secretIdLoadedFromFileOrURL(secretId: secretId)) {
-            _ = try PasswordSourceResolver.externalTool(for: source, environment: tools.environment)
+        await #expect(throws: PasswordSourceResolver.ResolutionError.secretIdLoadedFromFileOrURL(secretId: secretId)) {
+            _ = try await PasswordSourceResolver.externalTool(for: source, inheriting: [:], tools: tools.lookup)
         }
         await #expect(throws: PasswordSourceResolver.ResolutionError.secretIdLoadedFromFileOrURL(secretId: secretId)) {
-            _ = try await PasswordSourceResolver.resolve(source, environment: tools.environment)
+            _ = try await PasswordSourceResolver.resolve(source, environment: [:], tools: tools.lookup)
         }
     }
 
     @Test("A secret ARN reaches aws as it was typed")
-    func awsSecretArnRuns() throws {
+    func awsSecretArnRuns() async throws {
         let tools = try FakeSecretTools()
         defer { tools.remove() }
         let arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:prod/db-AbCdEf"
 
-        let command = try #require(try PasswordSourceResolver.externalTool(
+        let command = try #require(try await PasswordSourceResolver.externalTool(
             for: .awsSecretsManager(secretId: arn, jsonKey: nil),
-            environment: tools.environment
+            inheriting: [:],
+            tools: tools.lookup
         ))
 
         #expect(command.arguments.contains("--secret-id=\(arn)"))
@@ -395,24 +434,27 @@ struct PasswordSourceResolverTests {
         defer { tools.remove() }
         let reference = "op://vault/it'em/$(id)`id`"
 
-        let output = try await PasswordSourceResolver.resolve(.onePassword(reference: reference), environment: tools.environment)
+        let output = try await PasswordSourceResolver.resolve(.onePassword(reference: reference), environment: [:], tools: tools.lookup)
 
         #expect(output == "[read][--no-newline][--][\(reference)]")
     }
 
-    @Test("A secret manager CLI missing from the search path is reported by name")
-    func missingToolIsReportedByName() throws {
+    @Test("A secret manager CLI missing from the login shell's PATH is reported by name and where it was looked for")
+    func missingToolIsReportedByName() async throws {
         let empty = FileManager.default.temporaryDirectory
             .appendingPathComponent("tablepro-empty-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: empty, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: empty) }
 
-        #expect(throws: PasswordSourceResolver.ResolutionError.toolNotInstalled(name: "vault")) {
-            _ = try PasswordSourceResolver.externalTool(
+        let missing = PasswordSourceResolver.ResolutionError.toolNotInstalled(name: "vault", searched: [empty.path])
+        await #expect(throws: missing) {
+            _ = try await PasswordSourceResolver.externalTool(
                 for: .vault(path: "secret/data/db", field: "password"),
-                environment: ["PATH": empty.path]
+                inheriting: [:],
+                tools: ToolEnvironmentStub(path: empty.path)
             )
         }
+        #expect(missing.errorDescription?.contains(empty.lastPathComponent) == true)
     }
 
     @Test("Extracts a JSON field from a secret string")
@@ -480,8 +522,8 @@ private struct FakeSecretTools {
         }
     }
 
-    var environment: [String: String] {
-        ["PATH": folder.path]
+    var lookup: ToolEnvironmentStub {
+        ToolEnvironmentStub(path: folder.path)
     }
 
     func path(of name: String) -> String {

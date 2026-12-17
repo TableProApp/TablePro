@@ -72,6 +72,8 @@ pub const SIDEBAR_SHOW_RIGHT: &str = "sidebar-show-right-symbolic";
 /// completion.
 pub const SNIPPET: &str = "completion-snippet-symbolic";
 pub const SUCCESS: &str = "object-select-symbolic";
+// Adwaita's filled heart, for Support TablePro.
+pub const SUPPORT: &str = "emote-love-symbolic";
 pub const SYSTEM_RUN: &str = "system-run-symbolic";
 pub const SYSTEM_SEARCH: &str = "system-search-symbolic";
 pub const TABLE_RELATION: &str = "table-relation-symbolic";
@@ -170,6 +172,7 @@ pub const ALL: &[&str] = &[
     STARRED,
     STATEMENT_PENDING,
     SUCCESS,
+    SUPPORT,
     SYSTEM_RUN,
     SYSTEM_SEARCH,
     TABLE_RELATION,

@@ -118,9 +118,14 @@ pub(super) struct TreeInner {
     middle: RefCell<Option<(SessionKey, TableRef)>>,
 }
 
+/// The command-line client a session's terminal would open, read when
+/// its menu opens, since Safe Mode and the module change under it.
+pub(crate) type ClientName = Rc<dyn Fn() -> Option<&'static str>>;
+
 /// An open session's part of the tree.
 struct Branch {
     view: SidebarView,
+    client: ClientName,
     observer: RowsObserverId,
     state: SessionRowState,
     /// The lone schema the tree opened, so a lone schema opens once, as
@@ -249,7 +254,7 @@ impl ConnectionTree {
     /// The session under `key` joined the window: its row lists its
     /// schemas, and opens once, on them. `title` names a session no saved
     /// connection describes.
-    pub(crate) fn add_session(&self, key: &SessionKey, title: &str, sidebar: &SidebarView) {
+    pub(crate) fn add_session(&self, key: &SessionKey, title: &str, sidebar: &SidebarView, client: ClientName) {
         let inner = &self.inner;
         let node = inner.node_for(key, title);
         if inner.saved_name(key).is_none() && node.title() != title {
@@ -267,6 +272,7 @@ impl ConnectionTree {
             key.clone(),
             Branch {
                 view: sidebar.clone(),
+                client,
                 observer,
                 state: SessionRowState::Ready,
                 lone: None,
@@ -1346,13 +1352,14 @@ impl TreeInner {
                 stored: self.stored(node).is_some(),
             }
         };
-        let affordances = self
+        let (affordances, client) = self
             .branches
             .borrow()
             .get(&key)
-            .map(|branch| branch.view.affordances())
+            .map(|branch| (branch.view.affordances(), Some(Rc::clone(&branch.client))))
             .unwrap_or_default();
-        let lead = session_section(&key, state, affordances);
+        let client = client.filter(|_| state == InWindow::Open).and_then(|client| client());
+        let lead = session_section(&key, state, affordances, client);
         let saved = match &key {
             SessionKey::Saved(id) => self.saved.get(*id),
             SessionKey::SavedIn { .. } | SessionKey::File(_) => None,

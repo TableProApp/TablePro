@@ -1,3 +1,4 @@
+mod maintenance;
 mod mysql_column_definition;
 
 use tablepro_core::column::ColumnDefault;
@@ -5,8 +6,9 @@ use tablepro_core::ddl::ddl_sql::{column_list, create_index_sql, foreign_key_sql
 use tablepro_core::ddl::{
     BuildDdlError, CatalogCapabilities, CatalogOption, ChangedAttributes, ColumnAlteration, ColumnCapabilities,
     ColumnDefinition, DatabaseDraft, DatabaseFields, DdlCapabilities, DdlDialect, DdlOperation, DdlPlan,
-    DraftTableOptions, NameLimit, Permission, ReferentialAction, RefusalReason, TableChanges, TableDefinition,
-    TableDraft, TableOptionsChange, bare_word, check_database_draft, named,
+    DraftTableOptions, MaintenanceInfo, MaintenanceOptions, MaintenanceTarget, NameLimit, Permission,
+    ReferentialAction, RefusalReason, TableChanges, TableDefinition, TableDraft, TableOptionsChange, bare_word,
+    check_database_draft, named,
 };
 use tablepro_core::dialect::SqlDialect;
 use tablepro_core::meta::TableRef;
@@ -320,6 +322,19 @@ impl DdlDialect for MySqlDialect {
             sql.push_str(bare_word(CatalogOption::Collation, collation)?);
         }
         Ok(DdlPlan::for_databases([sql]))
+    }
+
+    fn maintenance_operations(&self) -> Vec<MaintenanceInfo> {
+        maintenance::operations()
+    }
+
+    fn plan_maintenance(
+        &self,
+        operation: DdlOperation,
+        options: &MaintenanceOptions,
+        target: &MaintenanceTarget,
+    ) -> Result<DdlPlan, BuildDdlError> {
+        maintenance::plan(self, operation, options, target)
     }
 }
 

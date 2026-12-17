@@ -8,10 +8,10 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
 using TablePro.Editor.Automation;
-using TablePro.Editor.Input;
 using TablePro.Editor.Model;
 using TablePro.Editor.Rendering;
 using TablePro.Graphics;
+using TablePro.Graphics.Input;
 using Windows.UI.ViewManagement;
 
 namespace TablePro.Editor;

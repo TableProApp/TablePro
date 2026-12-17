@@ -440,6 +440,8 @@ pub(crate) fn file_error(kind: std::io::ErrorKind, path: &Path) -> DriverError {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::disallowed_methods, reason = "a test makes its FIFO with mkfifo")]
+
     use super::*;
 
     fn created(directory: &Path, name: &str) -> FileEndpoint {

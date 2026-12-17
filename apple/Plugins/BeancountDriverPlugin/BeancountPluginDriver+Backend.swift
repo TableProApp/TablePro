@@ -5,6 +5,7 @@
 
 import Foundation
 import os
+import TableProPluginKit
 
 extension BeancountPluginDriver {
     internal static func resolveProjectionBackend(
@@ -169,7 +170,6 @@ extension BeancountPluginDriver {
         return version.isEmpty ? nil : version
     }
 
-    /// Runs an `#entries` query against the metadata column this rledger has.
     internal static func entriesQuery(
         ledgerPath: String,
         bql: (BeancountEntriesMetadataColumn) -> String,
@@ -275,11 +275,7 @@ extension BeancountPluginDriver {
             )
         }
 
-        let pathEntries = (environment["PATH"] ?? "")
-            .split(separator: ":")
-            .map(String.init)
-        let fallbackDirectories = ["/opt/homebrew/bin", "/usr/local/bin"]
-        for directory in pathEntries + fallbackDirectories {
+        for directory in toolSearchFolders(fallback: ["/opt/homebrew/bin", "/usr/local/bin"]) {
             let candidate = URL(fileURLWithPath: directory).appendingPathComponent("rledger").path
             if FileManager.default.isExecutableFile(atPath: candidate) {
                 return candidate
@@ -287,6 +283,17 @@ extension BeancountPluginDriver {
         }
 
         return nil
+    }
+
+    // The host's resolved login-shell PATH, then fixed folders for when it has not resolved; absolute entries only.
+    private static func toolSearchFolders(fallback: [String]) -> [String] {
+        let path = PluginToolEnvironment.applying(to: ProcessInfo.processInfo.environment)["PATH"] ?? ""
+        var folders: [String] = []
+        for folder in path.split(separator: ":").map(String.init) + fallback
+        where folder.hasPrefix("/") && !folders.contains(folder) {
+            folders.append(folder)
+        }
+        return folders
     }
 
     internal static func pythonProjectionRows(
@@ -342,17 +349,9 @@ extension BeancountPluginDriver {
             )
         }
 
-        let pathEntries = (environment["PATH"] ?? "")
-            .split(separator: ":")
-            .map(String.init)
-        let fallbackCandidates = [
-            "/opt/homebrew/bin/python3",
-            "/usr/local/bin/python3",
-            "/usr/bin/python3"
-        ]
-        let candidates = pathEntries.map {
+        let candidates = toolSearchFolders(fallback: ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"]).map {
             URL(fileURLWithPath: $0).appendingPathComponent("python3").path
-        } + fallbackCandidates
+        }
 
         for candidate in candidates where FileManager.default.isExecutableFile(atPath: candidate) {
             if try pythonSupportsBeancount(candidate, connectAttempt: connectAttempt) {

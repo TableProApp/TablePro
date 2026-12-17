@@ -35,6 +35,8 @@ fn unreadable(error: glib::Error) -> String {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::disallowed_methods, reason = "a test makes its FIFO with mkfifo")]
+
     use std::time::Duration;
 
     use super::*;

@@ -113,6 +113,19 @@ impl WorkspaceShell {
         self.note_shown_tab();
     }
 
+    // This controller runs before the window's accelerators, so another command acts on the tab the walk reached.
+    // A step is taken here rather than by the accelerator, which a terminal the walk passes through has taken away.
+    fn walk_key(&self, steps: bool, modifier: bool) -> glib::Propagation {
+        if steps {
+            self.switch_recent_tab();
+            return glib::Propagation::Stop;
+        }
+        if !modifier {
+            self.end_recent_walk(true);
+        }
+        glib::Propagation::Proceed
+    }
+
     pub(super) fn hook_recent_walk(&self, window: &adw::ApplicationWindow) -> WalkHooks {
         // On the window and past the event boundary of a dialog or a
         // popover, so the release reaches it wherever the focus is.
@@ -142,12 +155,7 @@ impl WorkspaceShell {
             // GTK's own match, so Ctrl+E steps on a layout without E too.
             let steps = crate::application::component_trigger(SWITCH_RECENT_TAB)
                 .is_some_and(|trigger| trigger.trigger(&event, false) != gdk::KeyMatch::None);
-            // This controller runs before the window's accelerators, so
-            // another command acts on the tab the walk reached.
-            if !event.is_modifier() && !steps {
-                shell.end_recent_walk(true);
-            }
-            glib::Propagation::Proceed
+            shell.walk_key(steps, event.is_modifier())
         });
         let shell = self.downgrade();
         keys.connect_key_released(move |_, keyval, _, _| {
@@ -189,6 +197,7 @@ fn control_held(widget: &impl IsA<gtk::Widget>) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use gtk4::glib;
     use gtk4::prelude::*;
     use gtk4::subclass::prelude::*;
     use libadwaita as adw;
@@ -266,6 +275,20 @@ mod tests {
         shell.switch_recent_tab();
         assert_eq!(selected(&shell), "query");
         assert_eq!(titles(&shell.recent_pages()), ["query", "orders", "users"]);
+    }
+
+    #[gtk4::test]
+    fn a_step_during_a_walk_moves_on_without_the_accelerator() {
+        let (shell, pages) = shell_with_tabs(&["users", "orders", "query"]);
+        show(&shell, &pages, &[0, 1, 2]);
+        shell.imp().recent_walk.replace(Some(super::RecentWalk {
+            order: shell.recent_pages().iter().map(ObjectExt::downgrade).collect(),
+            at: 0,
+        }));
+
+        assert_eq!(shell.walk_key(true, false), glib::Propagation::Stop);
+        assert_eq!(selected(&shell), "orders");
+        assert_eq!(shell.walk_key(false, true), glib::Propagation::Proceed);
     }
 
     #[gtk4::test]

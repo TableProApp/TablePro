@@ -357,8 +357,9 @@ extension ConnectionEditorStore {
 
     func detectCloudflared() {
         cloudflaredDetection = .checking
+        let tools = self.tools
         Task { [weak self] in
-            let path = await Task.detached { CLIExecutableFinder.findExecutable("cloudflared") }.value
+            let path = await tools.executablePath("cloudflared")
             self?.cloudflaredDetection = path.map(BinaryDetection.found) ?? .notFound
         }
     }
@@ -366,9 +367,9 @@ extension ConnectionEditorStore {
     func detectCloudSQLProxy() {
         cloudSQLProxyDetection = .checking
         let binaryManager = cloudSQLProxyDownload.binaryManager
+        let tools = self.tools
         Task { [weak self] in
-            let found = await Task.detached { CLIExecutableFinder.findExecutable("cloud-sql-proxy") }.value
-            var path = found
+            var path = await tools.executablePath("cloud-sql-proxy")
             if path == nil, await binaryManager.installedBinaryIsCurrent() {
                 path = binaryManager.binaryExecutablePath
             }

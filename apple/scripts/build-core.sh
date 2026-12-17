@@ -2,12 +2,16 @@
 # Builds the shared Rust core as the static libraries the Apple apps link, and its Swift bindings from one of them,
 # into Packages/TableProFFI (core/docs/decisions/0010-macos-on-the-core.md). Neither is in git.
 #
+# The macOS slices link the terminal, on libghostty-vt built with Zig by scripts/ghostty-vt/build-prefix.sh once per
+# architecture (core/docs/decisions/0132-the-core-s-terminal-runs-on-libghostty-vt-built-from-source.md). The iOS app has
+# no terminal, so its slices leave the feature out and their calls answer terminal.unavailable.
+#
 # Usage: build-core.sh [--no-lto] [slice...]
 #   --no-lto               no LTO and 16 codegen units, for a build only tests run: the shipped fat LTO with one codegen
 #                          unit took 19 to 25 minutes of a hosted runner on its own
 #   arm64, x86_64, both    the macOS slice for that architecture; both is the universal one the app ships
-#   ios                    the iOS slice, for the iPhone and iPad
-#   ios-simulator          the iOS Simulator slice, Apple silicon only like the other iOS libraries
+#   ios                    the iOS slice, for the iPhone and iPad, optimized for size
+#   ios-simulator          the iOS Simulator slice, Apple silicon only like the other iOS libraries, optimized for size
 # With no slice it builds both. Each run replaces the XCFramework, so name every slice this checkout builds.
 set -euo pipefail
 
@@ -71,14 +75,28 @@ rustup target add "${TRIPLES[@]}"
 
 for triple in "${TRIPLES[@]}"; do
     # rustc and the cc crate read the minimum OS from these, IPHONEOS_ for the device and the Simulator alike.
+    # opt-level s takes the core in the iOS app from 40 MB to 27 MB, and the iOS app runs only its library, account and
+    # sync. The Mac slice keeps opt-level 3: the Mac app stores query results through the core.
     case "$triple" in
-        *-apple-darwin) minimum=(MACOSX_DEPLOYMENT_TARGET="$DEPLOY_TARGET") ;;
-        *) minimum=(IPHONEOS_DEPLOYMENT_TARGET="$IOS_TARGET") ;;
+        *-apple-darwin)
+            prefix="$("$REPO_ROOT/scripts/ghostty-vt/build-prefix.sh" "$triple")"
+            triple_env=(MACOSX_DEPLOYMENT_TARGET="$DEPLOY_TARGET" GHOSTTY_VT_LIB_DIR="$prefix")
+            features=(--features terminal)
+            ;;
+        *)
+            triple_env=(IPHONEOS_DEPLOYMENT_TARGET="$IOS_TARGET" CARGO_PROFILE_RELEASE_OPT_LEVEL=s)
+            features=()
+            ;;
     esac
     # The crate is a cdylib for Windows; the Apple apps link a static library, without the engines no slice moves yet.
-    env "${minimum[@]}" ${PROFILE[@]+"${PROFILE[@]}"} cargo rustc --locked -p tablepro-ffi --lib --release \
-        --no-default-features --target "$triple" --crate-type staticlib
+    env "${triple_env[@]}" ${PROFILE[@]+"${PROFILE[@]}"} cargo rustc --locked -p tablepro-ffi --lib --release \
+        --no-default-features ${features[@]+"${features[@]}"} --target "$triple" --crate-type staticlib
 done
+
+# A slice without the terminal answers terminal.unavailable to every call, which no build of the app would notice.
+terminal_symbols() {
+    nm -gU "$1" 2>/dev/null | grep -c ' _ghostty_terminal_new$' || true
+}
 
 rm -rf "$BUILD_DIR"
 mkdir -p "$BUILD_DIR/include" "$PACKAGE_DIR/Sources/TableProFFI"
@@ -90,6 +108,10 @@ if [ ${#MACOS_TRIPLES[@]} -gt 0 ]; then
     for triple in ${MACOS_TRIPLES[@]+"${MACOS_TRIPLES[@]}"}; do
         ARCHIVES+=("$(archive "$triple")")
     done
+    for archive in "${ARCHIVES[@]}"; do
+        [ "$(terminal_symbols "$archive")" -gt 0 ] \
+            || { echo "build-core.sh: $archive does not link libghostty-vt" >&2; exit 1; }
+    done
     lipo -create "${ARCHIVES[@]}" -output "$BUILD_DIR/macos/libtablepro_ffi.a"
     lipo -info "$BUILD_DIR/macos/libtablepro_ffi.a"
     verify_deployment_target "$BUILD_DIR/macos/libtablepro_ffi.a"
@@ -100,6 +122,8 @@ fi
 # The Simulator and the device read the same header, so one SDK's marks check both.
 ios_slice() {
     mkdir -p "$BUILD_DIR/$1"
+    [ "$(terminal_symbols "$(archive "$2")")" -eq 0 ] \
+        || { echo "build-core.sh: the $1 slice links libghostty-vt, which the iOS app never runs" >&2; exit 1; }
     cp "$(archive "$2")" "$BUILD_DIR/$1/libtablepro_ffi.a"
     verify_deployment_target_for iOS "$IOS_TARGET" "$BUILD_DIR/$1/libtablepro_ffi.a"
     verify_system_sqlite "$BUILD_DIR/$1/libtablepro_ffi.a" iphoneos ios "$IOS_TARGET" iOS
@@ -132,6 +156,15 @@ awk '{ print } /header "TableProFFIC.h"/ { print "    header \"batch_sink.h\"" }
 mv "$BUILD_DIR/include/module.modulemap.tmp" "$BUILD_DIR/include/module.modulemap"
 grep -q 'header "batch_sink.h"' "$BUILD_DIR/include/module.modulemap" \
     || { echo "build-core.sh: could not add batch_sink.h to the TableProFFIC module map" >&2; exit 1; }
+
+# The terminal frame ABI (core/crates/ffi/src/terminal_abi.rs) is raw extern "C" too, pinned to the Rust structs by
+# terminal_abi.rs's layout test. Every slice exports it; without the terminal feature its functions answer null.
+cp "$PACKAGE_DIR/CHeaders/terminal_abi.h" "$BUILD_DIR/include/terminal_abi.h"
+awk '{ print } /header "TableProFFIC.h"/ { print "    header \"terminal_abi.h\"" }' \
+    "$BUILD_DIR/include/module.modulemap" > "$BUILD_DIR/include/module.modulemap.tmp"
+mv "$BUILD_DIR/include/module.modulemap.tmp" "$BUILD_DIR/include/module.modulemap"
+grep -q 'header "terminal_abi.h"' "$BUILD_DIR/include/module.modulemap" \
+    || { echo "build-core.sh: could not add terminal_abi.h to the TableProFFIC module map" >&2; exit 1; }
 
 XCFRAMEWORK_ARGS=()
 for library in "${LIBRARIES[@]}"; do

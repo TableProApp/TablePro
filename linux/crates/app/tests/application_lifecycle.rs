@@ -4,6 +4,7 @@
 //! application per process on the main thread, and the application id
 //! can be registered on the bus only once at a time.
 
+#![allow(clippy::disallowed_methods, reason = "a test runs the app in a child process")]
 #![expect(
     clippy::print_stderr,
     reason = "a harness-free test binary reports its own failures on stderr"

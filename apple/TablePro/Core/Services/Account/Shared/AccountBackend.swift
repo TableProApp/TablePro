@@ -128,6 +128,8 @@ nonisolated internal protocol AccountBackend: AnyObject, Sendable {
     var machineID: String { get }
     // False until the account has read what the last run kept; until then it reads as signed out.
     var isRestored: Bool { get }
+    // False when the account could not open, so nothing it reports is the core's answer.
+    var isOpen: Bool { get }
     func waitUntilRestored() async
 
     func status() -> AccountSnapshot

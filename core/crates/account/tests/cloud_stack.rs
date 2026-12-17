@@ -1,5 +1,6 @@
 //! The account against a running tablepro-cloud: linux/docs/testing.md, tablepro-cloud stack.
 
+#![allow(clippy::disallowed_methods, reason = "a test runs the cloud stack's node scripts")]
 #![expect(
     clippy::expect_used,
     clippy::panic,

@@ -36,6 +36,7 @@ jobs:
       linux-docs: ${{ steps.decide.outputs.linux-docs }}
       linux-deps: ${{ steps.decide.outputs.linux-deps }}
       packages: ${{ steps.decide.outputs.packages }}
+      zig-packages: ${{ steps.decide.outputs.zig-packages }}
       core: ${{ steps.decide.outputs.core }}
       windows: ${{ steps.decide.outputs.windows }}
     steps:
@@ -84,10 +85,10 @@ jobs:
           release_line=false
           case "$REF" in refs/heads/release/*) release_line=true ;; esac
           case "$BASE_REF" in release/*) release_line=true ;; esac
-          for suite in macos plugins ios oracle hana swiftlint linux linux-docs linux-deps packages core windows; do
+          for suite in macos plugins ios oracle hana swiftlint linux linux-docs linux-deps packages zig-packages core windows; do
             verdict="$(scripts/ci/detect-changed-paths.sh --base "$BASE" "$suite")"
             case "$suite" in
-              linux | linux-docs | linux-deps | packages | core | windows) [ "$release_line" = false ] || verdict=false ;;
+              linux | linux-docs | linux-deps | packages | zig-packages | core | windows) [ "$release_line" = false ] || verdict=false ;;
             esac
             echo "$suite=$verdict"
             echo "$suite=$verdict" >> "$GITHUB_OUTPUT"
@@ -132,6 +133,12 @@ jobs:
     if: needs.plan.outputs.packages == 'true'
     uses: ./.github/workflows/linux-packages.yml
 
+  # The zig0.17 packages and the .deb and .rpm built with them, when their packaging changes.
+  zig-packages:
+    needs: plan
+    if: needs.plan.outputs.zig-packages == 'true'
+    uses: ./.github/workflows/linux-zig-packages.yml
+
   core:
     needs: plan
     if: needs.plan.outputs.core == 'true'
@@ -148,7 +155,7 @@ jobs:
   # is skipped, which passes.
   ci:
     name: CI
-    needs: [plan, lint, macos, ios, linux, packages, core, windows]
+    needs: [plan, lint, macos, ios, linux, packages, zig-packages, core, windows]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -161,12 +168,14 @@ jobs:
           IOS: ${{ needs.ios.result }}
           LINUX: ${{ needs.linux.result }}
           PACKAGES: ${{ needs.packages.result }}
+          ZIG_PACKAGES: ${{ needs.zig-packages.result }}
           CORE: ${{ needs.core.result }}
           WINDOWS: ${{ needs.windows.result }}
           WANT_MACOS: ${{ needs.plan.outputs.macos }}
           WANT_IOS: ${{ needs.plan.outputs.ios }}
           WANT_LINUX: ${{ needs.plan.outputs.linux-docs }}
           WANT_PACKAGES: ${{ needs.plan.outputs.packages }}
+          WANT_ZIG_PACKAGES: ${{ needs.plan.outputs.zig-packages }}
           WANT_CORE: ${{ needs.plan.outputs.core }}
           WANT_WINDOWS: ${{ needs.plan.outputs.windows }}
         run: |
@@ -191,6 +200,7 @@ jobs:
           check ios "$IOS" "$WANT_IOS"
           check linux "$LINUX" "$WANT_LINUX"
           check packages "$PACKAGES" "$WANT_PACKAGES"
+          check zig-packages "$ZIG_PACKAGES" "$WANT_ZIG_PACKAGES"
           check core "$CORE" "$WANT_CORE"
           check windows "$WINDOWS" "$WANT_WINDOWS"
           exit "$status"

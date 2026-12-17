@@ -30,6 +30,7 @@ internal enum AppShortcut {
     case focusObjectList
     case focusSidebarFilter
     case zoomIn
+    case newTerminalTab
 
     fileprivate var chord: (key: String, modifiers: XCUIElement.KeyModifierFlags) {
         switch self {
@@ -60,6 +61,7 @@ internal enum AppShortcut {
         case .focusObjectList: ("l", [.command, .option, .control])
         case .focusSidebarFilter: ("f", [.command, .option, .control])
         case .zoomIn: ("=", .command)
+        case .newTerminalTab: ("t", [.command, .control])
         }
     }
 }

@@ -499,6 +499,8 @@ fn import_rows(import: &CsvImport) -> Result<Vec<Vec<CellInput>>, String> {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::disallowed_methods, reason = "a test makes its FIFO with mkfifo")]
+
     use tablepro_core::column::{ColumnDefault, ColumnKind, ColumnType, TextLength};
     use tablepro_core::ddl::{ColumnAttributes, ColumnDefinition, IdentityStyle, TableDefinition};
     use tablepro_core::{ColumnInfo, LivenessPolicy, Value, WriteReport};

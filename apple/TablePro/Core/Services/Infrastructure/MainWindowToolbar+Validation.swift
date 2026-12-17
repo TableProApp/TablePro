@@ -18,7 +18,15 @@ extension MainWindowToolbar: NSToolbarItemValidation {
     }
 
     func validateToolbarItem(_ item: NSToolbarItem) -> Bool {
-        ToolbarContextResolver.isEnabled(item.itemIdentifier, context: validationContext())
+        answers(item.itemIdentifier)
+    }
+
+    // Support TablePro belongs to the account, not the connection.
+    func answers(_ identifier: NSToolbarItem.Identifier) -> Bool {
+        if identifier == Self.supportTablePro {
+            return showsSupportItem
+        }
+        return ToolbarContextResolver.isEnabled(identifier, context: validationContext())
     }
 }
 
@@ -41,6 +49,6 @@ internal final class ContextValidatedToolbar: NSToolbar {
 extension MainWindowToolbar: NSMenuItemValidation {
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         guard let itemIdentifier = itemIdentifier(forMenuFormAction: menuItem.action) else { return true }
-        return ToolbarContextResolver.isEnabled(itemIdentifier, context: validationContext())
+        return answers(itemIdentifier)
     }
 }

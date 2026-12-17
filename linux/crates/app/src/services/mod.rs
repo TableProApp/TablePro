@@ -57,5 +57,7 @@ pub mod tab_registry;
 pub mod tab_tracker_handle;
 pub mod telemetry;
 pub mod telemetry_connector;
+#[cfg(feature = "terminal")]
+pub(crate) mod terminal;
 pub mod tracker_delta;
 pub mod tracker_edit;

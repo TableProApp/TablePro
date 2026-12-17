@@ -72,7 +72,7 @@ struct TransportCommandRow: View {
             }
         case .tunnelCommandPreview:
             if let preview = store.tunnelCommandPreview {
-                CodeWell(preview, font: .system(.body, design: .monospaced))
+                CodeWell(preview, textStyle: .body)
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier(editorRow.accessibilityIdentifier)
             }

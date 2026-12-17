@@ -97,7 +97,7 @@ enum LibSSH2ExecChannel {
 
     /// The signal name libssh2 recorded for the channel's process, or nil when it exited normally.
     /// libssh2 allocates the string, so it is freed here.
-    private static func exitSignal(channel: OpaquePointer, session: OpaquePointer) -> String? {
+    static func exitSignal(channel: OpaquePointer, session: OpaquePointer) -> String? {
         var signalPtr: UnsafeMutablePointer<CChar>?
         var signalLen = 0
         libssh2_channel_get_exit_signal(channel, &signalPtr, &signalLen, nil, nil, nil, nil)

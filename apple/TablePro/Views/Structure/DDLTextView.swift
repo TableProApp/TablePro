@@ -56,12 +56,11 @@ struct DDLTextView: View {
         return .sql
     }
 
-    private static func makeConfiguration(fontSize: Double) -> SourceEditorConfiguration {
-        let font = NSFont.monospacedSystemFont(ofSize: CGFloat(fontSize), weight: .regular)
-        return SourceEditorConfiguration(
+    static func makeConfiguration(fontSize: Double) -> SourceEditorConfiguration {
+        SourceEditorConfiguration(
             appearance: .init(
                 theme: ThemeEngine.shared.makeEditorTheme(),
-                font: font,
+                font: ThemeEngine.shared.editorFonts.font(ofSize: CGFloat(fontSize)),
                 wrapLines: false
             ),
             behavior: .init(

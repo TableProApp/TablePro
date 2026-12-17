@@ -6,6 +6,7 @@ mod create_table_source;
 mod declared_shape;
 mod expression_columns;
 mod listed_columns;
+mod maintenance;
 mod native_change_rules;
 mod rebuild_plan;
 mod source_element;
@@ -15,8 +16,9 @@ use tablepro_core::column::{ColumnDefault, ColumnType};
 use tablepro_core::ddl::ddl_sql::{column_list, default_sql, index_keys_sql, parenthesized};
 use tablepro_core::ddl::{
     BuildDdlError, CatalogCapabilities, ColumnCapabilities, ColumnDefinition, DdlCapabilities, DdlDialect,
-    DdlOperation, DdlPlan, DdlPrecondition, DraftColumn, DropTableOptions, GeneratedStorage, Permission, RefusalReason,
-    SchemaObjectKind, TableChanges, TableDefinition, TableDraft, TruncateTableOptions, refuse_options,
+    DdlOperation, DdlPlan, DdlPrecondition, DraftColumn, DropTableOptions, GeneratedStorage, MaintenanceInfo,
+    MaintenanceOptions, MaintenanceTarget, Permission, RefusalReason, SchemaObjectKind, TableChanges, TableDefinition,
+    TableDraft, TruncateTableOptions, refuse_options,
 };
 use tablepro_core::dialect::SqlDialect;
 use tablepro_core::meta::{IndexInfo, TableRef};
@@ -250,6 +252,19 @@ impl DdlDialect for SqliteDialect {
         Ok(DdlPlan::from_sql(
             std::iter::once(source.create_statement.clone()).chain(dependents),
         ))
+    }
+
+    fn maintenance_operations(&self) -> Vec<MaintenanceInfo> {
+        maintenance::operations()
+    }
+
+    fn plan_maintenance(
+        &self,
+        operation: DdlOperation,
+        options: &MaintenanceOptions,
+        target: &MaintenanceTarget,
+    ) -> Result<DdlPlan, BuildDdlError> {
+        maintenance::plan(self, operation, options, target)
     }
 }
 

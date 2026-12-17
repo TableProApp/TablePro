@@ -6,6 +6,7 @@
 //! setting is ever sent, so nothing leaks to other clients of a
 //! transaction pooler.
 
+mod activity;
 mod cancel;
 mod capabilities;
 mod catalog;
@@ -19,10 +20,12 @@ mod driver;
 mod dump;
 mod editor;
 mod errors;
+mod maintenance;
 mod metadata;
 mod pg_call;
 mod physical;
 mod pool;
+mod settings;
 mod standalone;
 mod stream_read;
 mod tls;

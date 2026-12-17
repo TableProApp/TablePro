@@ -103,7 +103,7 @@ internal enum EditorTabOpener {
                 databaseName: payload.databaseName ?? openingDatabaseName,
                 schemaName: payload.schemaName
             )
-        case .routineDebug, .liveMessages:
+        case .routineDebug, .liveMessages, .terminal:
             // A payload cannot carry a live session; the coordinator opens these tabs itself.
             return
         }

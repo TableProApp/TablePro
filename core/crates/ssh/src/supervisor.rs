@@ -5,13 +5,14 @@ use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
 use tablepro_core::NetworkEndpoint;
-use tokio::process::{Child, Command};
+use tokio::process::Child;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
 use crate::argv::{ControlOp, control_args};
 use crate::lock;
+use crate::services::command;
 use crate::session::remove_dir;
 
 pub(crate) static TASKS: LazyLock<TaskTracker> = LazyLock::new(TaskTracker::new);
@@ -109,7 +110,8 @@ impl Supervisor {
 }
 
 pub(crate) async fn run_control(ssh_program: &Path, control: &Path, op: ControlOp<'_>) -> io::Result<Output> {
-    Command::new(ssh_program)
+    command(ssh_program)
+        .await?
         .args(control_args(control, op))
         .stdin(Stdio::null())
         .kill_on_drop(true)

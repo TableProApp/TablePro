@@ -31,7 +31,7 @@ mod widget_lookup;
 
 pub(crate) use access_keys::{access_key_problems, assert_access_keys, menu_pages};
 pub(crate) use accessible_label::{assert_labelled, test_backend_records_properties};
-pub(crate) use account_fakes::{Approving, MemoryKeyring, deliver, development_account};
+pub(crate) use account_fakes::{Approving, MemoryKeyring, deliver, development_account, licensed_sign_in};
 pub(crate) use alert_response::{click_response, respond};
 pub(crate) use application_end::end_application;
 pub(crate) use cloud_stub::CloudStub;
@@ -42,6 +42,8 @@ pub(crate) use connection_groups::{
 pub(crate) use fake_clocks::FakeClocks;
 pub(crate) use fake_reachability::{Attached, FakeProbe, attach_remote};
 pub(crate) use fake_session::FakeSession;
+#[cfg(feature = "terminal")]
+pub(crate) use fake_session::session_through;
 pub(crate) use focus_thief::FocusThief;
 pub(crate) use icon_buttons::{
     ButtonFace, button_face, has_accessible_label, tooltips_with_keys, unlabelled_icon_buttons,

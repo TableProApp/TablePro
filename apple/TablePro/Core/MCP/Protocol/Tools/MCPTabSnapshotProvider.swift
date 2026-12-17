@@ -191,7 +191,7 @@ private extension TabType {
         case .objectSource: "objectSource"
         case .versionHistory: "versionHistory"
         case .tableListing: "tableListing"
-        case .routineDebug, .liveMessages: nil
+        case .routineDebug, .liveMessages, .terminal: nil
         }
     }
 }
