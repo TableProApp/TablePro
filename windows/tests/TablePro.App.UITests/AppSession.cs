@@ -634,10 +634,27 @@ internal sealed class AppSession : IDisposable
     private InvalidOperationException Failure(string message, bool screen = false)
     {
         Screenshot("failure-" + DateTime.UtcNow.ToString("HHmmssfff", System.Globalization.CultureInfo.InvariantCulture), screen: screen);
+        var report = NewestReport();
+        var reportText = report is null ? string.Empty : Environment.NewLine + File.ReadAllText(report);
         var crash = Path.Combine(DataFolder, "crash.log");
         var log = File.Exists(crash) ? Environment.NewLine + File.ReadAllText(crash) : string.Empty;
         var exited = _application.HasExited ? " The app has exited." : string.Empty;
-        return new InvalidOperationException(message + exited + log);
+        return new InvalidOperationException(message + exited + reportText + log);
+    }
+
+    private string? NewestReport()
+    {
+        var folder = Path.Combine(DataFolder, "crashes");
+        try
+        {
+            return Directory.Exists(folder)
+                ? Directory.EnumerateFiles(folder, "crash-*.txt").Order(StringComparer.Ordinal).LastOrDefault()
+                : null;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
     }
 
     // A status has no UIA Name while its text is empty, and FlaUI's Name throws for it then.

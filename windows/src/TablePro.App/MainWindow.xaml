@@ -250,6 +250,23 @@
         </MenuBar>
 
         <StackPanel Grid.Row="2" AutomationProperties.LandmarkType="Custom" AutomationProperties.LocalizedLandmarkType="Notifications">
+            <!-- A crash left a report on this PC, offered once on the next launch. -->
+            <InfoBar
+                x:Name="CrashBar"
+                AutomationProperties.AutomationId="CrashBar"
+                AutomationProperties.LiveSetting="Polite"
+                IsOpen="False"
+                Severity="Warning"
+                Closed="OnCrashBarClosed">
+                <InfoBar.ActionButton>
+                    <Button
+                        x:Uid="CrashBarShowReport"
+                        AutomationProperties.AutomationId="CrashBarShowReport"
+                        Click="OnCrashBarShowReport" />
+                </InfoBar.ActionButton>
+            </InfoBar>
+
+            <!-- App-wide news about the app itself: an update to install, or the update that just arrived. -->
             <InfoBar
                 x:Name="UpdateBar"
                 AutomationProperties.AutomationId="UpdateBar"
