@@ -96,17 +96,22 @@ nonisolated struct SQLScriptText {
 
     func leadingKeyword(of statement: String) -> String? {
         let text = statement as NSString
-        let length = text.length
+        guard let index = firstCode(in: text, grammar: grammar) else { return nil }
+        let head = text.substring(with: NSRange(location: index, length: min(text.length - index, 64)))
+        return String(head.prefix { $0.isLetter }).uppercased()
+    }
+
+    // Past the blanks and comments it starts with.
+    private func firstCode(in text: NSString, grammar: SQLLexicalGrammar) -> Int? {
         var index = 0
-        while index < length {
+        while index < text.length {
             let blank = StatementBlank.blankLength(in: text, at: index)
             guard blank == 0 else {
                 index += blank
                 continue
             }
             guard let span = SQLNonCodeSpan.span(at: index, in: text, grammar: grammar), span.kind.isComment else {
-                let head = text.substring(with: NSRange(location: index, length: min(length - index, 64)))
-                return String(head.prefix { $0.isLetter }).uppercased()
+                return index
             }
             index = max(span.end, index + 1)
         }
@@ -130,6 +135,29 @@ nonisolated struct SQLScriptText {
         // A MySQL definition was recorded under its own sql_mode, so the export never cuts it with the session's.
         let statements = dialect == .mysql ? (sendableStatements(ofForeignText: ddl) ?? []) : sendableStatements(ddl)
         return statements.map(terminated).joined(separator: "\n")
+    }
+
+    // `text` as the user wrote it, for this engine's client to read from a file. SQL*Plus runs no statement the file
+    // leaves open, so the last one gets the ending it lacks: a `/` line after a unit, a `;` after any other. An `END` with
+    // no unit before it closes a block that follows a client command, which the split read as part of the command.
+    func clientFile(_ text: String) -> String {
+        guard endsUnitsWithSlashLines else { return text }
+        let segments = SQLStatementScanner.locatedStatements(in: text, grammar: Self.oracleGrammar)
+        guard let last = segments.lastIndex(where: \.hasContent) else { return text }
+        guard !segments[(last + 1)...].contains(where: { startsWithSlashLine($0.sql) }) else { return text }
+        let statement = StatementBlank.trimming(segments[last].sql)
+        if runsAsPLSQLUnit(statement) || leadingKeyword(of: statement) == "END" {
+            return "\(text)\n/\n"
+        }
+        let endsInComment = codeShape(of: statement, grammar: Self.oracleGrammar).endsInLineComment
+        return statement.hasSuffix(";") && !endsInComment ? text : "\(text)\n;\n"
+    }
+
+    // A comment may stand between the statement and the line that runs it.
+    private func startsWithSlashLine(_ segment: String) -> Bool {
+        let text = segment as NSString
+        guard let index = firstCode(in: text, grammar: Self.oracleGrammar), text.character(at: index) == 0x2F else { return false }
+        return SQLStatementScanner.isSlashLine(text, at: index, length: text.length)
     }
 
     // MARK: - Terminators

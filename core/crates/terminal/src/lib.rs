@@ -13,9 +13,9 @@ pub use a11y::{Announcer, CellRect, TextEdit, TextModel, TextOffset, TextUnit, v
 pub use cli::{
     CliClient, CliEngine, CliEnvValue, CliEnvVar, CliField, CliFlavour, CliGate, CliHost, CliLaunch, CliMongo,
     CliMongoOption, CliOpen, CliOracle, CliOracleEncryption, CliOracleRole, CliPlan, CliPrepareError, CliRefusal,
-    CliRoute, CliSource, CliTarget, CliTls, CliTool, CredentialFile, check_cli, classify_flavour, cli_gate, cli_route,
-    detect_flavour, flavour_named, offered_clients, plan_cli, prepare, refused_by_every_client, same_client,
-    target_from_request, version_argument,
+    CliRoute, CliScript, CliSource, CliTarget, CliTls, CliTool, CredentialFile, check_cli, classify_flavour, cli_gate,
+    cli_route, detect_flavour, flavour_named, offered_clients, plan_cli, plan_cli_script, prepare, prepare_script,
+    refused_by_every_client, same_client, target_from_request, version_argument,
 };
 pub use credentials::{CredentialError, CredentialRoot, SessionDir, sweep_stale};
 pub use cwd::local_directory;

@@ -64,7 +64,7 @@ internal sealed partial class TerminalTabView : UserControl, ITabContent, IDispo
         AutomationProperties.SetAutomationId(_terminal, "TerminalView");
         AutomationProperties.SetAutomationId(_state, "TerminalState");
         AutomationProperties.SetAutomationId(_reopen, "TerminalReopen");
-        _reopen.Content = Strings.Get("TerminalReopen");
+        _reopen.Content = Strings.Get(launch?.Script is null ? "TerminalReopen" : "TerminalRunAgain");
         _reopen.Click += (_, _) => _ = StartAsync(reopen: true);
         _state.ActionButton = _reopen;
         _state.IsOpen = false;
@@ -328,7 +328,8 @@ internal sealed partial class TerminalTabView : UserControl, ITabContent, IDispo
 
                 if (reopen)
                 {
-                    if (await TerminalLaunch.PrepareAsync(client.Session, this, _client).ConfigureAwait(true) is not { } launch
+                    if (await TerminalLaunch.PrepareAsync(client.Session, this, _client, _launch?.Script).ConfigureAwait(true)
+                            is not { } launch
                         || _closed || !ReferenceEquals(_opening, opening))
                     {
                         return;
@@ -422,7 +423,10 @@ internal sealed partial class TerminalTabView : UserControl, ITabContent, IDispo
                 options,
                 prepared.ToolPath,
                 await TerminalLaunch.PrepareCredentialRootAsync().ConfigureAwait(true),
-                prepared.Confirmed);
+                prepared.Confirmed)
+            {
+                Script = prepared.Script,
+            };
             return await owner.Session.OpenClientTerminalAsync(open, _terminal.EventsPending, cancellationToken)
                 .ConfigureAwait(true);
         }

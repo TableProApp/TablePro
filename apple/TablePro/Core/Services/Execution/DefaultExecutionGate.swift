@@ -109,7 +109,8 @@ internal actor DefaultExecutionGate: ExecutionGate {
                     caller: request.caller,
                     isDestructive: isDestructive,
                     scope: request.scope,
-                    statements: request.statements
+                    statements: request.statements,
+                    note: request.note
                 )
             )
             guard confirmed else {

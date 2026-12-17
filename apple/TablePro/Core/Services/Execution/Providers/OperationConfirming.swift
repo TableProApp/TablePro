@@ -16,6 +16,7 @@ internal struct OperationConfirmationRequest: Sendable {
     let isDestructive: Bool
     let scope: DatabaseScope?
     let statements: [String]
+    let note: String?
 
     init(
         sql: String?,
@@ -26,7 +27,8 @@ internal struct OperationConfirmationRequest: Sendable {
         caller: OperationCaller,
         isDestructive: Bool,
         scope: DatabaseScope? = nil,
-        statements: [String] = []
+        statements: [String] = [],
+        note: String? = nil
     ) {
         self.sql = sql
         self.operationDescription = operationDescription
@@ -37,6 +39,7 @@ internal struct OperationConfirmationRequest: Sendable {
         self.isDestructive = isDestructive
         self.scope = scope
         self.statements = statements
+        self.note = note
     }
 }
 
@@ -80,9 +83,11 @@ internal enum OperationConfirmationPrompt {
     }
 
     internal static func subtitle(of request: OperationConfirmationRequest) -> String {
-        let caller = subtitle(connectionName: request.connectionName, caller: request.caller)
-        guard let scope = scopeLine(of: request.scope) else { return caller }
-        return "\(caller)\n\(scope)"
+        [
+            subtitle(connectionName: request.connectionName, caller: request.caller),
+            scopeLine(of: request.scope),
+            request.note,
+        ].compactMap { $0 }.joined(separator: "\n")
     }
 
     // A connection reaches many databases, so the person approving reads which one this runs in.

@@ -46,7 +46,7 @@ enum MainMenuBuilder {
         bar.addItem(edit)
         bar.addItem(ViewMenuBuilder.build(keyboard: keyboard))
         bar.addItem(navigate)
-        bar.addItem(QueryMenuBuilder.build(keyboard: keyboard))
+        bar.addItem(QueryMenuBuilder.build(keyboard: keyboard, modules: modules))
         bar.addItem(DataMenuBuilder.build(keyboard: keyboard))
         bar.addItem(DatabaseMenuBuilder.build(keyboard: keyboard, modules: modules))
         if modules.contains(.routineDebugger) {
@@ -80,6 +80,9 @@ enum MainMenuBuilder {
     ) {
         if let database = bar.items.first(where: { $0.identifier == DatabaseMenuBuilder.identifier })?.submenu {
             DatabaseMenuBuilder.applyModules(modules, to: database)
+        }
+        if let query = bar.items.first(where: { $0.identifier == QueryMenuBuilder.identifier })?.submenu {
+            QueryMenuBuilder.applyModules(modules, to: query)
         }
         let newTab = MenuItemFactory.identifier(for: .newTab)
         if let file = bar.items.first(where: { $0.submenu?.items.contains { $0.identifier == newTab } == true })?.submenu {

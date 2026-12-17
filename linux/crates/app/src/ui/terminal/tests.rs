@@ -45,10 +45,15 @@ pub(super) struct Shown {
 }
 
 pub(super) fn shown() -> Shown {
+    shown_tab(false)
+}
+
+fn shown_tab(runs_file: bool) -> Shown {
     crate::register_test_resources();
     let settings = MemorySettings::new();
     let tab = TerminalTab::new(TerminalTabInit {
         settings: Rc::clone(settings.get()),
+        runs_file,
     });
     let window = OwnedWindow::presented(adw::ApplicationWindow::builder().content(&tab).build());
     Shown {
@@ -608,4 +613,15 @@ mod accessible_text {
             unsafe { call(self.text, 0, &mut range) != glib::ffi::GFALSE }
         }
     }
+}
+
+#[gtk4::test]
+fn a_tab_that_ran_a_file_offers_to_run_it_again() {
+    let prompt = shown().tab;
+    assert_eq!(prompt.banner_button().as_deref(), Some("_Reopen"));
+    assert_eq!(prompt.status_button().as_deref(), Some("_Reopen"));
+
+    let file = shown_tab(true).tab;
+    assert_eq!(file.banner_button().as_deref(), Some("_Run Again"));
+    assert_eq!(file.status_button().as_deref(), Some("_Run File"));
 }

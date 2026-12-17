@@ -1,6 +1,6 @@
 # 0138: MongoDB, ClickHouse, SQL Server and Oracle open their own clients
 
-- **Status**: Accepted; amends 0133 and 0136; mongosh's database and hosts, a seed list's TLS and clickhouse-client's user amended by 0140
+- **Status**: Accepted; amends 0133 and 0136; mongosh's database and hosts, a seed list's TLS and clickhouse-client's user amended by 0140; running a file added by 0145
 - **Date**: 2026-12-15
 
 ## Context

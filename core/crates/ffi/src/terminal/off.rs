@@ -7,10 +7,10 @@ use tablepro_session::Session;
 use tokio_util::sync::CancellationToken;
 
 use super::{
-    TerminalCellPoint, TerminalCliFlavour, TerminalCliGate, TerminalCliOffer, TerminalCliOpen, TerminalCliRoute,
-    TerminalCliTarget, TerminalEvent, TerminalKeyEvent, TerminalListener, TerminalMouseEvent, TerminalOptionAsAlt,
-    TerminalRequest, TerminalScroll, TerminalSearchMatch, TerminalSearchState, TerminalSize, TerminalSshShellOffer,
-    TerminalSshShellOpen, TerminalSurface, TerminalTextRange, TerminalTheme,
+    TerminalCellPoint, TerminalCliEngine, TerminalCliFlavour, TerminalCliGate, TerminalCliOffer, TerminalCliOpen,
+    TerminalCliRoute, TerminalCliTarget, TerminalEvent, TerminalKeyEvent, TerminalListener, TerminalMouseEvent,
+    TerminalOptionAsAlt, TerminalRequest, TerminalScroll, TerminalSearchMatch, TerminalSearchState, TerminalSize,
+    TerminalSshShellOffer, TerminalSshShellOpen, TerminalSurface, TerminalTextRange, TerminalTheme,
 };
 use crate::error::CoreError;
 use crate::library::SafeModeTag;
@@ -45,6 +45,10 @@ pub(crate) fn cli_route(_route: TerminalCliRoute, _relayed: bool) -> Result<(), 
 }
 
 pub(crate) fn cli_check(_target: TerminalCliTarget, _flavour: TerminalCliFlavour) -> Result<(), CoreError> {
+    Err(unavailable())
+}
+
+pub(crate) fn cli_runs_files(_engine: TerminalCliEngine) -> Result<bool, CoreError> {
     Err(unavailable())
 }
 
@@ -343,6 +347,7 @@ mod tests {
             tool_path: "/usr/bin/sqlite3".into(),
             roots_file: None,
             credential_root: "/tmp".into(),
+            script: None,
         };
 
         assert_eq!(
@@ -356,6 +361,10 @@ mod tests {
         assert_eq!(code(terminal_cli_gate(SafeModeTag::Silent)), "terminal.unavailable");
         assert_eq!(
             code(terminal_cli_route(TerminalCliRoute::Direct, false)),
+            "terminal.unavailable"
+        );
+        assert_eq!(
+            code(terminal_cli_runs_files(TerminalCliEngine::Postgres)),
             "terminal.unavailable"
         );
         assert_eq!(

@@ -26,7 +26,7 @@ use std::sync::Arc;
 
 use secrecy::SecretString;
 
-pub use client::{TerminalCliOffer, TerminalCliOpen};
+pub use client::{TerminalCliOffer, TerminalCliOpen, TerminalCliScript};
 pub(crate) use engine::TermView;
 pub use ssh_shell::{TerminalSshShellOffer, TerminalSshShellOpen};
 
@@ -115,6 +115,8 @@ pub enum TerminalCommand {
         roots_file: Option<String>,
         // An absolute folder only this account can open, which holds one folder per running client.
         credential_root: String,
+        // None opens the client's prompt.
+        script: Option<TerminalCliScript>,
     },
 }
 
@@ -476,6 +478,12 @@ pub fn terminal_cli_check(target: TerminalCliTarget, flavour: TerminalCliFlavour
     engine::cli_check(target, flavour)
 }
 
+// Whether the engine's client takes a script to run as a file.
+#[uniffi::export]
+pub fn terminal_cli_runs_files(engine: TerminalCliEngine) -> Result<bool, CoreError> {
+    engine::cli_runs_files(engine)
+}
+
 // Asks the tool its version, up to 3 s.
 #[uniffi::export]
 pub async fn terminal_cli_flavour(tool_path: String) -> Result<TerminalCliFlavour, CoreError> {
@@ -752,6 +760,7 @@ fn sample_open(tool_path: &str, credential_root: &str, confirmed: bool) -> Termi
         tool_path: tool_path.into(),
         credential_root: credential_root.into(),
         confirmed,
+        script: None,
     }
 }
 

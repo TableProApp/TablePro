@@ -65,16 +65,22 @@ final class TerminalTabSession {
     enum Kind: Equatable {
         case shell
         // The database the window showed at the open, which a Reopen opens again.
-        case client(TerminalCLIRegistry.Client, connectionId: UUID, database: String)
+        // The file it ran, which a Reopen runs again, or nil for its prompt.
+        case client(TerminalCLIRegistry.Client, connectionId: UUID, database: String, script: TerminalCliScript? = nil)
 
         var client: TerminalCLIRegistry.Client? {
-            guard case .client(let client, _, _) = self else { return nil }
+            guard case .client(let client, _, _, _) = self else { return nil }
             return client
         }
 
         var connectionId: UUID? {
-            guard case .client(_, let id, _) = self else { return nil }
+            guard case .client(_, let id, _, _) = self else { return nil }
             return id
+        }
+
+        var script: TerminalCliScript? {
+            guard case .client(_, _, _, let script) = self else { return nil }
+            return script
         }
     }
 

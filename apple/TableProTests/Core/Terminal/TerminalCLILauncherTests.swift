@@ -21,6 +21,7 @@ struct TerminalCLILauncherTests {
         var decisions: [OperationDecision?] = []
         var environment: [String: String] = [:]
         var request: TerminalRequest?
+        var asked: OperationRequest?
         var relayed: Bool?
         var cancel: CancelToken?
         var wanted = true
@@ -76,6 +77,7 @@ struct TerminalCLILauncherTests {
             checkTarget: { calls.log.append("check"); try terminalCliCheck(target: $0, flavour: $1) },
             authorize: { request in
                 calls.log.append("authorize")
+                calls.asked = request
                 if !calls.decisions.isEmpty, let next = calls.decisions.removeFirst() {
                     return next
                 }
@@ -109,6 +111,7 @@ struct TerminalCLILauncherTests {
         _ dependencies: TerminalCLILauncher.Dependencies,
         _ session: ConnectionSession,
         only: TerminalCLIRegistry.Client? = nil,
+        script: TerminalCliScript? = nil,
         cancel: CancelToken? = nil,
         stillWanted: @escaping @MainActor () -> Bool = { true }
     ) async -> Error? {
@@ -118,6 +121,7 @@ struct TerminalCLILauncherTests {
                 size: TerminalLaunch.size(fitting: nil, scale: 2),
                 appearance: NSApp.effectiveAppearance,
                 only: only,
+                script: script,
                 cancelToken: { cancel ?? CancelToken() },
                 stillWanted: stillWanted
             )
@@ -125,6 +129,65 @@ struct TerminalCLILauncherTests {
         } catch {
             return error
         }
+    }
+
+    private static let script = TerminalCliScript(sql: "DELETE FROM orders;", database: nil, schema: "sales")
+
+    @Test("A file reaches the core's command and never the arguments, and Safe Mode is asked about the file")
+    func fileReachesTheCore() async {
+        let calls = Calls()
+        let error = await launch(dependencies(calls), session(.postgresql), script: Self.script)
+
+        #expect(error is Opened)
+        guard case .cli(_, _, _, _, _, _, let script) = calls.request?.command else {
+            Issue.record("expected a client, got \(String(describing: calls.request))")
+            return
+        }
+        #expect(script == Self.script)
+        #expect(calls.log == ["route", "check", "locate", "authorize", "secret", "root", "open"])
+        #expect(calls.asked?.kind == .writeQuery)
+        #expect(calls.asked?.operationDescription == String(localized: "Run File in psql"))
+        #expect(calls.asked?.note == TerminalCLILauncher.runFileNote(for: TerminalCLIRegistry.psql))
+    }
+
+    @Test("A client opened at its prompt runs no file and asks no file question")
+    func promptHasNoFile() async {
+        let calls = Calls()
+        _ = await launch(dependencies(calls), session(.postgresql))
+
+        guard case .cli(_, _, _, _, _, _, let script) = calls.request?.command else {
+            Issue.record("expected a client, got \(String(describing: calls.request))")
+            return
+        }
+        #expect(script == nil)
+        #expect(calls.asked?.operationDescription == String(localized: "Open in psql"))
+        #expect(calls.asked?.note == nil)
+    }
+
+    @Test("Redis runs no file, so one is refused before anything is looked for")
+    func redisRunsNoFile() async {
+        let calls = Calls()
+        let error = await launch(dependencies(calls), session(.redis), script: Self.script)
+
+        guard case .unsupported = error as? TerminalLaunchFailure else {
+            Issue.record("expected unsupported, got \(String(describing: error))")
+            return
+        }
+        #expect(calls.log.isEmpty)
+    }
+
+    @Test("Read-Only refuses a file before the Keychain")
+    func readOnlyRefusesAFile() async {
+        let calls = Calls()
+        let deny = OperationDecision.denied(reason: "read-only", cause: .readOnly)
+        let error = await launch(dependencies(calls, decision: deny), session(.postgresql), script: Self.script)
+
+        guard case .denied(_, let readOnly) = error as? TerminalLaunchFailure else {
+            Issue.record("expected a denial, got \(String(describing: error))")
+            return
+        }
+        #expect(readOnly)
+        #expect(!calls.log.contains("secret"))
     }
 
     @Test("A tunnel with no relay in the session is refused before the Keychain is read", arguments: [
@@ -295,7 +358,7 @@ struct TerminalCLILauncherTests {
         calls.environment = ["HOME": home.path]
         _ = await launch(dependencies(calls), session(.postgresql, mode: .verifyIdentity))
 
-        guard case .cli(let target, _, _, _, let rootsFile, _)? = calls.request?.command else {
+        guard case .cli(let target, _, _, _, let rootsFile, _, _)? = calls.request?.command else {
             Issue.record("expected a client request, got \(String(describing: calls.request))")
             return
         }
@@ -375,7 +438,7 @@ struct TerminalCLILauncherTests {
         let tls = TerminalCliTls(mode: .disable, caFile: nil, clientCert: nil, clientKey: nil, serverName: nil)
         let target = TerminalCliTarget(engine: .sqlite, host: "", port: 0, database: database.path, user: "", tls: tls, redisDatabase: nil)
         let request = TerminalLaunch.request(
-            .cli(target: target, route: .direct, secret: nil, toolPath: "/usr/bin/sqlite3", rootsFile: nil, credentialRoot: root.path),
+            .cli(target: target, route: .direct, secret: nil, toolPath: "/usr/bin/sqlite3", rootsFile: nil, credentialRoot: root.path, script: nil),
             size: TerminalSize(cols: 80, rows: 24, cellWidthPx: 16, cellHeightPx: 32),
             appearance: NSApp.effectiveAppearance
         )
@@ -405,6 +468,31 @@ struct TerminalCLILauncherTests {
         #expect(error as? Opened == .reached)
         #expect(calls.opens == 2)
         #expect(calls.log.filter { $0 == "discard" }.count == 1)
+        #expect(late.isClosed())
+    }
+
+    @Test("A file started across a level change is stopped, told of and never run again by itself")
+    func fileStartedAcrossALevelChangeIsNotRunAgain() async throws {
+        let calls = Calls()
+        calls.level = .alert
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("tp-late-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let late = try await startedClient(in: folder)
+        var dependencies = dependencies(calls)
+        dependencies.open = { _, _, _ in
+            calls.opens += 1
+            calls.level = .silent
+            return late
+        }
+        dependencies.discard = { $0.close() }
+        let error = await launch(dependencies, session(.postgresql), script: Self.script)
+
+        guard case .failed(let message) = error as? TerminalLaunchFailure else {
+            Issue.record("expected a failure, got \(String(describing: error))")
+            return
+        }
+        #expect(message == TerminalCLILauncher.stoppedFileMessage(for: TerminalCLIRegistry.psql))
+        #expect(calls.opens == 1)
         #expect(late.isClosed())
     }
 
@@ -469,7 +557,7 @@ struct TerminalCLILauncherTests {
 
         #expect(error is Opened)
         #expect(calls.relayed == true)
-        guard case .cli(let target, let route, _, _, _, _)? = calls.request?.command else {
+        guard case .cli(let target, let route, _, _, _, _, _)? = calls.request?.command else {
             Issue.record("expected a client request, got \(String(describing: calls.request))")
             return
         }

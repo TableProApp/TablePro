@@ -8208,6 +8208,9 @@
     "%@ runs in a compatibility mode with column types of its own. Copy to a target of the same type in the same mode." : {
 
     },
+    "%@ runs the whole file, without Safe Mode asking about each statement." : {
+
+    },
     "%@ s" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -213827,6 +213830,9 @@
         }
       }
     },
+    "Run Again" : {
+
+    },
     "Run All" : {
       "localizations" : {
         "fr" : {
@@ -213986,6 +213992,36 @@
           }
         }
       }
+    },
+    "Run File in clickhouse" : {
+
+    },
+    "Run File in clickhouse-client" : {
+
+    },
+    "Run File in Command-Line Client" : {
+
+    },
+    "Run File in mariadb" : {
+
+    },
+    "Run File in mongosh" : {
+
+    },
+    "Run File in mysql" : {
+
+    },
+    "Run File in psql" : {
+
+    },
+    "Run File in sqlcmd" : {
+
+    },
+    "Run File in sqlite3" : {
+
+    },
+    "Run File in sqlplus" : {
+
     },
     "Run in a transaction" : {
       "localizations" : {
@@ -215689,6 +215725,9 @@
           }
         }
       }
+    },
+    "Safe Mode changed as the file started, so %@ was stopped. What it had already run stays." : {
+
     },
     "Safe Mode Is Read-Only" : {
       "localizations" : {

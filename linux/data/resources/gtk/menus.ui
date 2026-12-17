@@ -117,7 +117,7 @@
         <attribute name="hidden-when">action-missing</attribute>
       </item>
       <item>
-        <attribute name="label" translatable="yes">Open _SSH Shell</attribute>
+        <attribute name="label" translatable="yes">Open SSH She_ll</attribute>
         <attribute name="action">win.open-ssh-shell</attribute>
         <attribute name="hidden-when">action-disabled</attribute>
       </item>

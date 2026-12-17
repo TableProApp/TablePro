@@ -4,9 +4,9 @@ using TablePro.Interop;
 
 namespace TablePro.App.Services;
 
-// What a client tab opens with once each check before the keyring passed: the tool found, and the user's yes where
-// Safe Mode asks.
-internal sealed record ClientLaunch(TerminalClientOffer Offer, string ToolPath, string Client, bool Confirmed);
+// What a client tab opens with once each check before the keyring passed: the tool found, the user's yes where Safe Mode
+// asks, and the file it runs in place of its prompt.
+internal sealed record ClientLaunch(TerminalClientOffer Offer, string ToolPath, string Client, bool Confirmed, TerminalScript? Script);
 
 // What a tab with a shell on the connection's SSH server opens with (core ADR 0144).
 internal sealed record SshShellLaunch(string Host, bool Confirmed);
@@ -37,9 +37,13 @@ internal static class TerminalLaunch
     }
 
     // Null when it should not open: refused, not found, or the user said no; each said in a dialog over owner.
-    public static async Task<ClientLaunch?> PrepareAsync(DatabaseSession session, FrameworkElement owner, string? only = null)
+    public static async Task<ClientLaunch?> PrepareAsync(
+        DatabaseSession session,
+        FrameworkElement owner,
+        string? only = null,
+        TerminalScript? script = null)
     {
-        if (session.TerminalClient is not { } offer)
+        if (session.TerminalClient is not { } offer || (script is not null && !offer.RunsFiles))
         {
             await ShowRefusalAsync(owner, string.Empty, Strings.Get("TerminalNoClient")).ConfigureAwait(true);
             return null;
@@ -73,7 +77,7 @@ internal static class TerminalLaunch
         var confirmed = false;
         if (offer.Gate is TerminalClientGate.Confirm)
         {
-            if (!await ConfirmAsync(owner, found.Name).ConfigureAwait(true))
+            if (!await ConfirmAsync(owner, found.Name, script is not null).ConfigureAwait(true))
             {
                 return null;
             }
@@ -81,7 +85,7 @@ internal static class TerminalLaunch
             confirmed = true;
         }
 
-        return new ClientLaunch(offer, found.Path, found.Name, confirmed);
+        return new ClientLaunch(offer, found.Path, found.Name, confirmed, script);
     }
 
     // Null when the shell should not open: refused, or the user said no.
@@ -167,11 +171,17 @@ internal static class TerminalLaunch
             : text;
     }
 
-    private static Task<bool> ConfirmAsync(FrameworkElement owner, string client) => AskAsync(
-        owner,
-        Strings.Format("TerminalConfirmTitle", client),
-        Strings.Format("TerminalConfirmMessage", client),
-        Strings.Format("TerminalConfirmButton", client));
+    private static Task<bool> ConfirmAsync(FrameworkElement owner, string client, bool runsFile) => runsFile
+        ? AskAsync(
+            owner,
+            Strings.Format("TerminalRunFileTitle", client),
+            Strings.Format("TerminalRunFileMessage", client),
+            Strings.Get("TerminalRunFileButton"))
+        : AskAsync(
+            owner,
+            Strings.Format("TerminalConfirmTitle", client),
+            Strings.Format("TerminalConfirmMessage", client),
+            Strings.Format("TerminalConfirmButton", client));
 
     private static async Task<bool> AskAsync(FrameworkElement owner, string title, string message, string open)
     {

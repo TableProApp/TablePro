@@ -134,7 +134,7 @@ struct TerminalSessionsTests {
         let tls = TerminalCliTls(mode: .disable, caFile: nil, clientCert: nil, clientKey: nil, serverName: nil)
         let target = TerminalCliTarget(engine: .sqlite, host: "", port: 0, database: database.path, user: "", tls: tls, redisDatabase: nil)
         let request = TerminalLaunch.request(
-            .cli(target: target, route: .direct, secret: nil, toolPath: "/usr/bin/sqlite3", rootsFile: nil, credentialRoot: root.path),
+            .cli(target: target, route: .direct, secret: nil, toolPath: "/usr/bin/sqlite3", rootsFile: nil, credentialRoot: root.path, script: nil),
             size: TerminalSize(cols: 80, rows: 24, cellWidthPx: 16, cellHeightPx: 32),
             appearance: NSApp.effectiveAppearance
         )
@@ -188,7 +188,7 @@ struct TerminalSessionsTests {
         let tls = TerminalCliTls(mode: .disable, caFile: nil, clientCert: nil, clientKey: nil, serverName: nil)
         let target = TerminalCliTarget(engine: .sqlite, host: "", port: 0, database: database.path, user: "", tls: tls, redisDatabase: nil)
         let request = TerminalLaunch.request(
-            .cli(target: target, route: .direct, secret: nil, toolPath: "/usr/bin/sqlite3", rootsFile: nil, credentialRoot: root.path),
+            .cli(target: target, route: .direct, secret: nil, toolPath: "/usr/bin/sqlite3", rootsFile: nil, credentialRoot: root.path, script: nil),
             size: TerminalSize(cols: 80, rows: 24, cellWidthPx: 16, cellHeightPx: 32),
             appearance: NSApp.effectiveAppearance
         )
@@ -215,7 +215,7 @@ struct TerminalSessionsTests {
         let tls = TerminalCliTls(mode: .disable, caFile: nil, clientCert: nil, clientKey: nil, serverName: nil)
         let target = TerminalCliTarget(engine: .sqlite, host: "", port: 0, database: database.path, user: "", tls: tls, redisDatabase: nil)
         let request = TerminalLaunch.request(
-            .cli(target: target, route: .direct, secret: nil, toolPath: "/usr/bin/sqlite3", rootsFile: nil, credentialRoot: root.path),
+            .cli(target: target, route: .direct, secret: nil, toolPath: "/usr/bin/sqlite3", rootsFile: nil, credentialRoot: root.path, script: nil),
             size: TerminalSize(cols: 80, rows: 24, cellWidthPx: 16, cellHeightPx: 32),
             appearance: NSApp.effectiveAppearance
         )

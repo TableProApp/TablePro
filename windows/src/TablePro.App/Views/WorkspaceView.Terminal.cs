@@ -88,8 +88,18 @@ public sealed partial class WorkspaceView
         }
     }
 
-    // Every check before the keyring runs here, so a refused client opens no tab.
-    public async Task OpenClientTerminalAsync()
+    // The whole text, never the selection, in the tab's own database.
+    public async Task RunFileAsync()
+    {
+        if (ActiveTab is QueryTabView query && ((IQueryTabView)query).WholeText is var sql && !string.IsNullOrWhiteSpace(sql))
+        {
+            await OpenClientTerminalAsync(new TerminalScript(sql, query.Database)).ConfigureAwait(true);
+        }
+    }
+
+    // Every check before the keyring runs here, so a refused client opens no tab. The client runs script and exits, or
+    // opens its prompt with none.
+    public async Task OpenClientTerminalAsync(TerminalScript? script = null)
     {
         if (!CanOpenTerminal || _share is not { } share)
         {
@@ -97,7 +107,7 @@ public sealed partial class WorkspaceView
         }
 
         // The questions take time, in which Settings can turn the terminal off or the connection can go.
-        var launch = await TerminalLaunch.PrepareAsync(share.Session, this).ConfigureAwait(true);
+        var launch = await TerminalLaunch.PrepareAsync(share.Session, this, script: script).ConfigureAwait(true);
         if (launch is not null && CanOpenTerminal && ReferenceEquals(_share, share))
         {
             AddTerminal(new TerminalTabView(share, launch, share.Session.Health));

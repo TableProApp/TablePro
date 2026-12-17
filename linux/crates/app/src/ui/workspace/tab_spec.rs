@@ -60,7 +60,12 @@ pub(crate) enum TabSpec {
 )]
 pub(crate) enum TerminalOpen {
     Shell,
-    Client { name: Option<String> },
+    Client {
+        name: Option<String>,
+        // The file the client runs, and a Reopen runs again; None opens its prompt.
+        #[cfg(feature = "terminal")]
+        script: Option<std::sync::Arc<tablepro_terminal::CliScript>>,
+    },
     SshShell,
 }
 

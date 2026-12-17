@@ -76,25 +76,26 @@ extension MainContentCoordinator {
         }
     }
 
-    // `database` is the one the client opens, the window's own when nil.
-    func openTerminalClient(database requested: String? = nil) {
+    // `database` is the one the client opens, the window's own when nil, and `script` the file it runs instead of its
+    // prompt.
+    func openTerminalClient(database requested: String? = nil, script: TerminalCliScript? = nil) {
         guard isTerminalAvailable, let session = services.databaseManager.session(for: connectionId) else { return }
         let database = requested ?? newTabDatabaseName
         guard session.reportedStatus.isConnected else {
             presentTerminalFailure(.notConnected, client: terminalClientOffer(database: database), retry: { [weak self] in
-                self?.openTerminalClient(database: requested)
+                self?.openTerminalClient(database: requested, script: script)
             })
             return
         }
         let offered = terminalClientOffer(database: database)
         guard let ticket = TerminalSessions.shared.beginLaunch(owner: instanceId, connectionId: connectionId) else { return }
-        launchTerminalClient(session: session, ticket: ticket, client: offered, database: database, retry: { [weak self] in
-            self?.openTerminalClient(database: requested)
+        launchTerminalClient(session: session, ticket: ticket, client: offered, database: database, script: script, retry: { [weak self] in
+            self?.openTerminalClient(database: requested, script: script)
         }) { [weak self] launch in
             guard let self else { return false }
             self.addTerminalTab(TerminalTabSession(
                 tabId: UUID(),
-                kind: .client(launch.client, connectionId: self.connectionId, database: database),
+                kind: .client(launch.client, connectionId: self.connectionId, database: database, script: script),
                 core: launch.session,
                 wake: launch.wake,
                 trustAnchors: launch.trustAnchors,
@@ -137,7 +138,7 @@ extension MainContentCoordinator {
                     })
                 }
             }
-        case .client(let client, _, let database):
+        case .client(let client, _, let database, let script):
             guard let session = services.databaseManager.session(for: connectionId), session.reportedStatus.isConnected else {
                 presentTerminalFailure(.notConnected, client: client, retry: { [weak self] in
                     self?.reopenTerminal(tabId: tabId)
@@ -146,9 +147,12 @@ extension MainContentCoordinator {
             }
             guard let ticket = TerminalSessions.shared.beginLaunch(owner: instanceId, connectionId: connectionId, tabId: tabId)
             else { return }
-            launchTerminalClient(session: session, ticket: ticket, client: client, only: client, database: database, retry: { [weak self] in
-                self?.reopenTerminal(tabId: tabId)
-            }) { launch in
+            launchTerminalClient(
+                session: session, ticket: ticket, client: client, only: client, database: database, script: script,
+                retry: { [weak self] in
+                    self?.reopenTerminal(tabId: tabId)
+                }
+            ) { launch in
                 guard stillEnded() else { return false }
                 tabSession.replace(
                     core: launch.session,
@@ -168,6 +172,7 @@ extension MainContentCoordinator {
         client: TerminalCLIRegistry.Client?,
         only: TerminalCLIRegistry.Client? = nil,
         database: String,
+        script: TerminalCliScript?,
         retry: (@MainActor () -> Void)? = nil,
         accept: @escaping @MainActor (TerminalCLILauncher.Launch) -> Bool
     ) {
@@ -186,7 +191,7 @@ extension MainContentCoordinator {
             defer { TerminalSessions.shared.finishLaunch(ticket) }
             do {
                 let launch = try await launcher.launch(
-                    session: session, size: size, appearance: appearance, only: only, database: database,
+                    session: session, size: size, appearance: appearance, only: only, database: database, script: script,
                     cancelToken: { TerminalSessions.shared.cancelToken(for: ticket) }, stillWanted: stillWanted
                 )
                 guard stillWanted(), accept(launch) else {

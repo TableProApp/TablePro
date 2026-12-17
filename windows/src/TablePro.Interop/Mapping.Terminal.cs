@@ -133,9 +133,14 @@ internal static partial class Mapping
         },
         TerminalGate(offer.Gate))
     {
+        RunsFiles = offer.RunsFiles,
         Family = offer.Family,
         Relayed = offer.Relayed,
     };
+
+    // No schema: a Windows tab picks a database alone.
+    public static Native.TerminalCliScript? TerminalScript(TerminalScript? script) =>
+        script is null ? null : new Native.TerminalCliScript(script.Sql, script.Database, null);
 
     public static TerminalClientGate TerminalGate(Native.TerminalCliGate gate) => gate switch
     {

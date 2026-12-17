@@ -201,6 +201,8 @@
                     <MenuFlyoutItem.Icon><SymbolIcon Symbol="Play" /></MenuFlyoutItem.Icon>
                 </MenuFlyoutItem>
                 <MenuFlyoutItem x:Uid="MenuRunStatement" x:Name="MenuRunStatement" Click="OnRunStatement" IsEnabled="False" />
+                <!-- Its text names the connection's client, set in code. -->
+                <MenuFlyoutItem x:Name="MenuRunFile" AutomationProperties.AutomationId="MenuRunFile" Click="OnRunFile" Visibility="Collapsed" />
                 <MenuFlyoutItem x:Uid="MenuStop" x:Name="MenuStop" Click="OnStop" IsEnabled="False">
                     <MenuFlyoutItem.Icon><SymbolIcon Symbol="Stop" /></MenuFlyoutItem.Icon>
                 </MenuFlyoutItem>
