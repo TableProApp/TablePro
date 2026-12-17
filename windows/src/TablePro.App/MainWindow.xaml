@@ -250,6 +250,21 @@
         </MenuBar>
 
         <StackPanel Grid.Row="2">
+            <!-- A crash left a report on this PC, offered once on the next launch. -->
+            <InfoBar
+                x:Name="CrashBar"
+                AutomationProperties.AutomationId="CrashBar"
+                IsOpen="False"
+                Severity="Warning"
+                Closed="OnCrashBarClosed">
+                <InfoBar.ActionButton>
+                    <Button
+                        x:Uid="CrashBarShowReport"
+                        AutomationProperties.AutomationId="CrashBarShowReport"
+                        Click="OnCrashBarShowReport" />
+                </InfoBar.ActionButton>
+            </InfoBar>
+
             <!-- App-wide news about the app itself: an update to install, or the update that just arrived. -->
             <InfoBar
                 x:Name="UpdateBar"

@@ -7040,6 +7040,15 @@ New fingerprint: {2}</value>
   <data name="UpdateAvailableMessage" xml:space="preserve">
     <value>TablePro {0} is available.</value>
   </data>
+  <data name="CrashBarTitle" xml:space="preserve">
+    <value>TablePro quit unexpectedly last time</value>
+  </data>
+  <data name="CrashBarMessage" xml:space="preserve">
+    <value>A report of the crash is saved on this PC.</value>
+  </data>
+  <data name="CrashBarShowReport.Content" xml:space="preserve">
+    <value>Show Report</value>
+  </data>
   <data name="UpdatedMessage" xml:space="preserve">
     <value>TablePro was updated to {0}</value>
   </data>

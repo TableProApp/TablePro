@@ -21,10 +21,10 @@ public partial class App : Application
         // Never marked handled: nothing here can tell whether the app is still sound, so it ends as WinUI ends it.
         UnhandledException += (_, args) =>
         {
-            CrashLog.Write(args.Exception);
+            CrashLog.WriteCrash(args.Exception);
             _window?.SaveSessionBeforeCrash();
         };
-        AppDomain.CurrentDomain.UnhandledException += (_, args) => CrashLog.Write(args.ExceptionObject as Exception);
+        AppDomain.CurrentDomain.UnhandledException += (_, args) => CrashLog.WriteCrash(args.ExceptionObject as Exception);
         // A faulted task no one awaited ends nothing, so it is only written down.
         TaskScheduler.UnobservedTaskException += (_, args) => CrashLog.Write(args.Exception);
     }
@@ -51,6 +51,7 @@ public partial class App : Application
         _window.SessionSaved += (_, _) => ReleaseFolder();
         _window.Closed += (_, _) => ReleaseFolder();
         _window.ActivateRestored();
+        _window.StartCrashReport();
         _window.StartUpdates();
         _window.StartLicenseAsk();
         _window.StartApprovalNotices();
