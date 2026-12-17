@@ -10,6 +10,11 @@ extension MainSplitViewController {
         coordinator.openTerminalClient()
     }
 
+    @objc func openSSHShell(_ sender: Any?) {
+        guard let coordinator = terminalCoordinator, coordinator.sshShellServer != nil else { return }
+        coordinator.openSSHShell()
+    }
+
     @objc func runFileInTerminalClient(_ sender: Any?) {
         terminalCoordinator?.runFileInClient()
     }
@@ -41,6 +46,8 @@ extension MainSplitViewController {
             let offer = terminalCoordinator?.terminalClientOffer()
             item.title = TerminalCLIRegistry.openTitle(for: offer)
             return offer != nil
+        case #selector(openSSHShell(_:)):
+            return terminalCoordinator?.sshShellServer != nil
         case #selector(runFileInTerminalClient(_:)):
             item.title = TerminalCLIRegistry.runFileTitle(for: terminalCoordinator?.runFileOffer())
             item.isHidden = terminalCoordinator?.clientTakesNoFile == true
@@ -69,6 +76,17 @@ extension MainSplitViewController {
         let database = coordinator.terminalDatabase(forContainer: workspace.container)
         guard coordinator.terminalClientOffer(database: database) != nil else { return }
         coordinator.openTerminalClient(database: database)
+    }
+
+    // Only while the workspace shows its tabs, or the shell would open behind the pane that says it is unavailable.
+    func offersSSHShell(forHosted workspace: WorkspaceID) -> Bool {
+        workspaces.workspace(for: workspace.connectionId)?.resolvedPane == .content
+            && hostedTerminalCoordinator(for: workspace.connectionId)?.sshShellServer != nil
+    }
+
+    func openSSHShell(forHosted workspace: WorkspaceID) {
+        guard offersSSHShell(forHosted: workspace) else { return }
+        hostedTerminalCoordinator(for: workspace.connectionId)?.openSSHShell()
     }
 
     private func hostedTerminalCoordinator(for connectionId: UUID) -> MainContentCoordinator? {

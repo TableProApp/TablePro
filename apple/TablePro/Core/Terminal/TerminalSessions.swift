@@ -5,6 +5,8 @@ import TableProFFI
 // Every terminal tab's program, by the tab that shows it. Closing the tab ends it; the module going off or the app
 // quitting ends them all. A client also ends with its connection, so the registry follows connection status only while
 // a client runs or opens, and one that dials a tunnel's relay ends when DatabaseManager closes or rebuilds that relay.
+// A shell on the connection's SSH server ends with a disconnect or its own SSH session, never because the database is
+// down: restarting it may be what the shell is for (core ADR 0144).
 @MainActor
 final class TerminalSessions {
     static let shared = TerminalSessions()
@@ -13,14 +15,16 @@ final class TerminalSessions {
         let owner: UUID?
         let connectionId: UUID?
         let tabId: UUID?
+        let isSSHShell: Bool
         // One per open the launch makes; the core's open stops on it, its client's --version probe included, so a
         // withdrawn launch starts nothing.
         var tokens: [CancelToken] = []
 
-        init(owner: UUID?, connectionId: UUID?, tabId: UUID?) {
+        init(owner: UUID?, connectionId: UUID?, tabId: UUID?, isSSHShell: Bool) {
             self.owner = owner
             self.connectionId = connectionId
             self.tabId = tabId
+            self.isSSHShell = isSSHShell
         }
     }
 
@@ -48,12 +52,14 @@ final class TerminalSessions {
     }
 
     // Nil while the tab already has a Reopen running: one at a time, so a second cannot close the first's program.
-    func beginLaunch(owner: UUID? = nil, connectionId: UUID? = nil, tabId: UUID? = nil) -> UUID? {
+    func beginLaunch(
+        owner: UUID? = nil, connectionId: UUID? = nil, tabId: UUID? = nil, isSSHShell: Bool = false
+    ) -> UUID? {
         if let tabId, launches.values.contains(where: { $0.tabId == tabId }) {
             return nil
         }
         let ticket = UUID()
-        launches[ticket] = PendingLaunch(owner: owner, connectionId: connectionId, tabId: tabId)
+        launches[ticket] = PendingLaunch(owner: owner, connectionId: connectionId, tabId: tabId, isSSHShell: isSSHShell)
         followConnectionsWhileClientsRun()
         return ticket
     }
@@ -145,10 +151,10 @@ final class TerminalSessions {
     }
 
     // Before the connection's tunnel or proxy closes or is rebuilt on another port. A client that kept running would
-    // redial the old port, which any program on this Mac may hold next. Every launch on the connection goes too: one
-    // still opening read the old port.
+    // redial the old port, which any program on this Mac may hold next. Every client still opening on the connection
+    // goes too: it read the old port.
     func endRelayed(connectionId: UUID) {
-        withdraw { $0.connectionId == connectionId }
+        withdraw { $0.connectionId == connectionId && !$0.isSSHShell }
         for session in sessions(forConnection: connectionId) where session.relayed {
             session.end(because: .relayClosed)
         }
@@ -219,10 +225,18 @@ final class TerminalSessions {
         }
     }
 
+    private func endClients(connectionId: UUID) {
+        withdraw { $0.connectionId == connectionId && !$0.isSSHShell }
+        for session in sessions(forConnection: connectionId) where session.kind.client != nil {
+            session.end(because: .disconnect)
+        }
+    }
+
     private func connectionStatusChanged(_ change: ConnectionStatusChange) {
         switch change.status {
+        // A cancelled redial reports .disconnected too, with the session still there. Its end calls `end(connectionId:)`.
         case .disconnected, .error:
-            end(connectionId: change.connectionId)
+            endClients(connectionId: change.connectionId)
         case .connected, .connecting:
             return
         }

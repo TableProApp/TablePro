@@ -114,6 +114,17 @@ internal final class LibSSH2Tunnel: @unchecked Sendable {
         aliveLatch.isLive && session.isRunning
     }
 
+    // The server the tunnel ends at, the last hop of a jump chain, as the user names it.
+    var shellDestination: String {
+        let target = session.dialedRoute.target
+        return "\(target.username)@\(target.alias.isEmpty ? target.host : target.alias)"
+    }
+
+    func makeShell() -> LibSSH2Shell? {
+        guard isRunning else { return nil }
+        return LibSSH2Shell(session: session, destination: shellDestination)
+    }
+
     // MARK: - Opening
 
     // Confirms the SSH server can reach the destination before the port is handed back: otherwise a destination
