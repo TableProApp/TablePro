@@ -1,7 +1,8 @@
 name: Linux Zig packages
 
 # Builds the zig0.17 packages the .deb and .rpm build the terminal with (core
-# ADR 0132, Linux ADR 0056), from Zig's source tarball, for each Ubuntu series and Fedora release in release-matrix.json:
+# ADR 0132, Linux ADR 0056), from Zig's source tarball, for each Ubuntu
+# series and Fedora release in release-matrix.json:
 # the .deb the way Launchpad builds it, offline in a fresh container, then
 # lintian; the .rpm in Mock, offline, as COPR builds it, then rpmlint. Each is
 # installed in a fresh container of its release, where it must compile and
