@@ -50,7 +50,7 @@ class BuildRpmTest(unittest.TestCase):
             "ip": "#!/bin/sh\nexit 0\n",
             "unshare": "#!/bin/sh\nshift\nexec \"$@\"\n",
             "createrepo_c": "#!/bin/sh\nls \"$1\" > \"$REPOSITORY\"\n",
-            "install": "#!/bin/sh\nprintf '%s\\n' \"$*\" > \"$INSTALLED\"\n",
+            "install": "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$INSTALLED\"\n",
         }.items():
             tool = tools / name
             tool.write_text(script)
@@ -114,7 +114,7 @@ class BuildRpmTest(unittest.TestCase):
             self.assertIn(f"baseurl={copr}", lines)
             self.assertIn("gpgcheck=1", lines)
             self.assertIn("gpgkey=file:///etc/pki/mock/RPM-GPG-KEY-tablepro-zig", lines)
-            key, target = (work / "installed").read_text().split()[-2:]
+            key, target = (work / "installed").read_text().splitlines()[-2:]
             self.assertTrue(Path(key).is_file(), key)
             self.assertEqual(target, "/etc/pki/mock/RPM-GPG-KEY-tablepro-zig")
 
@@ -131,6 +131,8 @@ class BuildRpmTest(unittest.TestCase):
 
             self.assertEqual((work / "repository").read_text().split(), ["zig0.17-0.17.1-1.fc44.x86_64.rpm"])
             self.assertEqual((len(rpmbuild_calls), len(mock_calls)), (1, 3))
+            self.assertEqual({call.split()[0] for call in mock_calls}, {"-r"})
+            self.assertEqual(len({call.split()[1] for call in mock_calls}), 1)
             config = (work / "mock.cfg").read_text()
             self.assertRegex(config, r"(?m)^baseurl=file:///.+/zig-repo$")
             self.assertNotIn("copr", config)

@@ -73,6 +73,8 @@ class BuildPackagesTest(unittest.TestCase):
             deb = [call for call in calls if "--step build" in call]
             self.assertEqual(len(deb), 1)
             self.assertIn(f"-v {zig}:/zig:ro", deb[0])
+            smoke = [call for call in calls if "smoke-test.sh" in call]
+            self.assertEqual(len(smoke), 2)
 
 
 if __name__ == "__main__":
