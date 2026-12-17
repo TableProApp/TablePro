@@ -36,4 +36,6 @@ pub enum ShortcutOwner {
     InlineSuggestion,
     /// The assistant pane's message field.
     AssistantComposer,
+    // The terminal's view, which reads these before the program does.
+    Terminal,
 }

@@ -10,28 +10,30 @@ use tablepro_core::{Credentials, SafeModeLevel, TlsConfig};
 use tablepro_net::tls::ca_bundle_pem;
 use tablepro_process::{Program, ProgramError};
 use tablepro_session::runtime::Tasks;
-use tablepro_session::{ConnectRequest, RequestTarget, Session as DbSession};
+use tablepro_session::{ConnectRequest, RequestTarget, Session as DbSession, SshShellEnd};
 use tablepro_terminal::{
     CellPoint, CliClient, CliEngine, CliField, CliFlavour, CliGate, CliHost, CliMongo, CliMongoOption, CliOpen,
-    CliOracle, CliOracleEncryption, CliOracleRole, CliPrepareError, CliRefusal, CliRoute, CliSource, CliTarget, CliTls,
-    ClipboardTargets, CredentialError, CredentialRoot, Frame, Key, KeyAction, KeyEvent, KeyOptions, LaunchRefused,
-    Mods, MouseAction, MouseButton, MouseEvent, OptionAsAlt, Rgb, ScrollTarget, SearchDirection, SearchMatch,
-    SearchState, Session, SessionCommand, SessionConfig, SessionDir, SessionError, SessionEvent, SessionView,
-    SurfaceSize, TermSize, TextModel, TextRange, TextUnit, Theme, Win32Key, check_cli, cli_gate as gate_of,
-    cli_route as route_of, detect_flavour, offered_clients, prepare, refused_by_every_client, sweep_stale,
-    target_from_request,
+    CliOracle, CliOracleEncryption, CliOracleRole, CliPrepareError, CliRefusal, CliRoute, CliScript, CliSource,
+    CliTarget, CliTls, ClipboardTargets, CredentialError, CredentialRoot, Frame, Key, KeyAction, KeyEvent, KeyOptions,
+    LaunchRefused, Mods, MouseAction, MouseButton, MouseEvent, OptionAsAlt, Rgb, ScrollTarget, SearchDirection,
+    SearchMatch, SearchState, Session, SessionCommand, SessionConfig, SessionDir, SessionError, SessionEvent,
+    SessionView, SurfaceSize, TermSize, TextModel, TextRange, TextUnit, Theme, Win32Key, check_cli,
+    cli_gate as gate_of, cli_route as route_of, detect_flavour, offered_clients, prepare, prepare_script,
+    refused_by_every_client, sweep_stale, target_from_request,
 };
 use tokio_util::sync::CancellationToken;
 
 use super::relay;
 pub(crate) use super::relay::{RELAYING, Relaying};
+pub(crate) use super::remote::{open_ssh_shell, ssh_shell_offer};
 use super::{
     TerminalCellPoint, TerminalCliClient, TerminalCliEngine, TerminalCliField, TerminalCliFlavour, TerminalCliGate,
     TerminalCliMongo, TerminalCliOffer, TerminalCliOpen, TerminalCliOracle, TerminalCliOracleEncryption,
-    TerminalCliOracleRole, TerminalCliRoute, TerminalCliTarget, TerminalCliTls, TerminalColor, TerminalCommand,
-    TerminalEnvVar, TerminalEvent, TerminalFailureInfo, TerminalKeyAction, TerminalKeyEvent, TerminalListener,
-    TerminalMouseAction, TerminalMouseButton, TerminalMouseEvent, TerminalOptionAsAlt, TerminalRequest, TerminalScroll,
-    TerminalSearchMatch, TerminalSearchState, TerminalSize, TerminalSurface, TerminalTextRange, TerminalTheme,
+    TerminalCliOracleRole, TerminalCliRoute, TerminalCliScript, TerminalCliTarget, TerminalCliTls, TerminalColor,
+    TerminalCommand, TerminalEnvVar, TerminalEvent, TerminalFailureInfo, TerminalKeyAction, TerminalKeyEvent,
+    TerminalListener, TerminalMouseAction, TerminalMouseButton, TerminalMouseEvent, TerminalOptionAsAlt,
+    TerminalRequest, TerminalScroll, TerminalSearchMatch, TerminalSearchState, TerminalSize, TerminalSurface,
+    TerminalTextRange, TerminalTheme,
 };
 use crate::error::{CoreError, ErrorInfo};
 use crate::host_env::ToolFamilyKind;
@@ -48,6 +50,8 @@ const ROOTS_FILE: &str = "roots.pem";
 pub(crate) struct Live {
     session: Session,
     wake: Arc<Wake>,
+    // An SSH shell's, which ends with its SSH session (remote.rs).
+    pub(super) end: Option<SshShellEnd>,
 }
 
 impl Drop for Live {
@@ -86,7 +90,7 @@ pub(crate) async fn open(
 
 // The guard runs right before the spawn, with the terminal built; its refusal starts nothing and is what the call
 // returns.
-fn guarded_start(
+pub(super) fn guarded_start(
     mut config: SessionConfig,
     listener: Box<dyn TerminalListener>,
     tasks: Tasks,
@@ -120,7 +124,11 @@ pub(super) fn start(
     });
     let notified = Arc::clone(&wake);
     let session = Session::spawn(config, Arc::new(move || notified.schedule())).map_err(session_error)?;
-    Ok(Live { session, wake })
+    Ok(Live {
+        session,
+        wake,
+        end: None,
+    })
 }
 
 pub(crate) fn cli_gate(level: SafeModeTag) -> Result<TerminalCliGate, CoreError> {
@@ -133,6 +141,10 @@ pub(crate) fn cli_route(route: TerminalCliRoute, relayed: bool) -> Result<(), Co
 
 pub(crate) fn cli_check(target: TerminalCliTarget, flavour: TerminalCliFlavour) -> Result<(), CoreError> {
     check_cli(&target.into(), flavour.into()).map_err(|refused| refusal(&refused))
+}
+
+pub(crate) fn cli_runs_files(engine: TerminalCliEngine) -> Result<bool, CoreError> {
+    Ok(CliEngine::from(engine).runs_files())
 }
 
 pub(crate) async fn cli_flavour(tool_path: String) -> Result<TerminalCliFlavour, CoreError> {
@@ -156,15 +168,15 @@ pub(crate) async fn sweep_credentials(root: String, min_age_ms: u64) -> Result<u
 }
 
 // Where a terminal opens, the same for a shell and a client.
-struct Setup {
-    size: TerminalSize,
-    scrollback_lines: u32,
-    theme: TerminalTheme,
-    option_as_alt: TerminalOptionAsAlt,
-    cwd: Option<String>,
-    env: Vec<TerminalEnvVar>,
-    env_remove: Vec<String>,
-    app_version: String,
+pub(super) struct Setup {
+    pub(super) size: TerminalSize,
+    pub(super) scrollback_lines: u32,
+    pub(super) theme: TerminalTheme,
+    pub(super) option_as_alt: TerminalOptionAsAlt,
+    pub(super) cwd: Option<String>,
+    pub(super) env: Vec<TerminalEnvVar>,
+    pub(super) env_remove: Vec<String>,
+    pub(super) app_version: String,
 }
 
 fn config(request: TerminalRequest) -> Result<SessionConfig, CoreError> {
@@ -196,17 +208,22 @@ fn config(request: TerminalRequest) -> Result<SessionConfig, CoreError> {
         tool_path,
         roots_file,
         credential_root,
+        script,
     } = command
     {
         let roots_file = given_path(roots_file);
-        let launch = prepare(&CliOpen {
+        let open = CliOpen {
             target: &target.into(),
             route: route.into(),
             secret: secret.as_ref().map(ExposeSecret::expose_secret),
             tool: Path::new(&tool_path),
             roots_file: roots_file.as_deref(),
             credential_root: Path::new(&credential_root),
-        })
+        };
+        let launch = match script {
+            Some(script) => prepare_script(&open, &script.into()),
+            None => prepare(&open),
+        }
         .map_err(|error| prepare_error(&error))?;
         config
             .apply_cli(&launch.plan, launch.credentials)
@@ -215,7 +232,7 @@ fn config(request: TerminalRequest) -> Result<SessionConfig, CoreError> {
     Ok(config)
 }
 
-fn shell_config(setup: Setup) -> Result<SessionConfig, CoreError> {
+pub(super) fn shell_config(setup: Setup) -> Result<SessionConfig, CoreError> {
     let mut config = SessionConfig::new(SessionCommand::LoginShell, setup.size.into());
     config.scrollback_lines = usize::try_from(setup.scrollback_lines).unwrap_or(usize::MAX);
     config.theme = theme(&setup.theme)?;
@@ -258,6 +275,7 @@ pub(crate) fn cli_offer(session: &DbSession, relaying: Relaying) -> Result<Optio
         family,
         route: route.into(),
         gate: gate_of(session.safe_mode()).into(),
+        runs_files: engine.runs_files(),
         relayed,
     }))
 }
@@ -280,6 +298,9 @@ pub(crate) async fn open_cli(
     }
     pass_gate(session.safe_mode(), open.confirmed)?;
     let engine = client_engine(&session).ok_or_else(no_client)?;
+    if open.script.is_some() && !engine.runs_files() {
+        return Err(no_client());
+    }
     let relayed = relaying.relays(session_route(&session));
     route_of(session_route(&session), relayed).map_err(|refused| refusal(&refused))?;
     // The target as the offer reads it: one no client takes is refused before the keyring and the roots, and the plan
@@ -352,7 +373,7 @@ pub(crate) fn process_env(name: &str) -> Option<OsString> {
     std::env::var_os(name)
 }
 
-fn pass_gate(level: SafeModeLevel, confirmed: bool) -> Result<(), CoreError> {
+pub(super) fn pass_gate(level: SafeModeLevel, confirmed: bool) -> Result<(), CoreError> {
     match gate_of(level) {
         CliGate::Refuse => Err(CoreError::failed(
             "terminal.read_only_connection",
@@ -409,6 +430,7 @@ fn launch_cli(
         tool_path,
         credential_root,
         confirmed,
+        script,
     } = open;
     if abandoned.is_cancelled() {
         return Err(CoreError::Cancelled);
@@ -427,14 +449,18 @@ fn launch_cli(
     if roots.is_some() {
         target.tls.ca_file = None;
     }
-    let prepared = prepare(&CliOpen {
+    let open = CliOpen {
         target: &target,
         route,
         secret: secret.as_ref().map(ExposeSecret::expose_secret),
         tool: Path::new(&tool_path),
         roots_file: roots.as_ref().map(|roots| roots.path.as_path()),
         credential_root: &credential_root,
-    });
+    };
+    let prepared = match script {
+        Some(script) => prepare_script(&open, &script.into()),
+        None => prepare(&open),
+    };
     // A cancel during the --version probe outranks what the probe then found.
     if abandoned.is_cancelled() {
         return Err(CoreError::Cancelled);
@@ -469,13 +495,13 @@ fn launch_cli(
         }
     })?;
     // Before the Live goes back, so the relay outlives a call dropped meanwhile until the client it then closes is gone.
-    if let Some(relay) = relay {
-        relay.serve(live.session.program(), &session, &relay_tasks);
+    if let (Some(relay), Some(program)) = (relay, live.session.program()) {
+        relay.serve(program, &session, &relay_tasks);
     }
     Ok(live)
 }
 
-fn session_closed() -> CoreError {
+pub(super) fn session_closed() -> CoreError {
     CoreError::failed("ffi.session_closed", "the session was closed")
 }
 
@@ -882,7 +908,7 @@ impl Live {
     }
 
     pub(crate) fn pid(&self) -> u32 {
-        self.session.pid()
+        self.session.pid().unwrap_or_default()
     }
 
     pub(crate) fn close(&self) {
@@ -1099,7 +1125,7 @@ fn failure(codes: &[&str], message: String, path: Option<&Path>, detail: Termina
     CoreError::Failed { info: Box::new(info) }
 }
 
-fn session_error(error: SessionError) -> CoreError {
+pub(super) fn session_error(error: SessionError) -> CoreError {
     let mut codes = vec![error.code()];
     codes.extend(error.cause_code());
     let limit_bytes = match &error {
@@ -1139,7 +1165,8 @@ fn refusal(refusal: &CliRefusal) -> CoreError {
         | CliRefusal::ClientIdentityUnsupported { client }
         | CliRefusal::CaFileUnsupported { client }
         | CliRefusal::HostsNotRelayed { client }
-        | CliRefusal::HostUnsupported { client } => {
+        | CliRefusal::HostUnsupported { client }
+        | CliRefusal::FileModeUnsupported { client } => {
             detail.client = Some((*client).into());
         }
         CliRefusal::TrustRootsMissing { mode } => detail.tls_mode = Some(TlsModeTag::from(*mode)),
@@ -1362,6 +1389,16 @@ impl From<TerminalCliTarget> for CliTarget {
             relay_port: target.relay_port,
             mongo: target.mongo.map(Into::into).unwrap_or_default(),
             oracle: target.oracle.map(Into::into).unwrap_or_default(),
+        }
+    }
+}
+
+impl From<TerminalCliScript> for CliScript {
+    fn from(script: TerminalCliScript) -> Self {
+        Self {
+            sql: script.sql,
+            database: script.database,
+            schema: script.schema,
         }
     }
 }

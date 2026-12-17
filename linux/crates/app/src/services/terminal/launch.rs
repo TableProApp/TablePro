@@ -9,9 +9,9 @@ use tablepro_process::ToolFamily;
 use tablepro_session::health::SessionHealth;
 use tablepro_session::{ClientRelay, ClientRelayError, ConnectRequest, RelayPeer, RequestTarget, Session};
 use tablepro_terminal::{
-    CliEngine, CliGate, CliLaunch, CliOpen, CliPrepareError, CliRefusal, CliRoute, CliTarget, CredentialError,
-    CredentialRoot, LaunchRefused, SessionCommand, SessionConfig, SessionDir, SessionError, TermSize, check_cli,
-    cli_route, plan_cli, prepare, refused_by_every_client, same_client,
+    CliEngine, CliGate, CliLaunch, CliOpen, CliPrepareError, CliRefusal, CliRoute, CliScript, CliTarget,
+    CredentialError, CredentialRoot, LaunchRefused, SessionCommand, SessionConfig, SessionDir, SessionError, TermSize,
+    check_cli, cli_route, plan_cli, plan_cli_script, prepare, prepare_script, refused_by_every_client, same_client,
 };
 
 use super::flatpak_tool::{self, ToolLookup};
@@ -166,6 +166,9 @@ fn refusal_text(refusal: &CliRefusal, client: &str) -> String {
             &[("client", client)],
         ),
         CliRefusal::RouteUnsupported { route } => route_text(*route),
+        CliRefusal::FileModeUnsupported { .. } => {
+            crate::i18n::gettext_f("{client} cannot run a file.", &[("client", client)])
+        }
         // Only sqlite3's plan names the database as a file; another client's is a certificate or key.
         CliRefusal::MissingFile { path } if client == "sqlite3" => crate::i18n::gettext_f(
             "The database file {path} is missing.",
@@ -195,9 +198,19 @@ pub(crate) struct Prechecked {
     pub requested: Option<String>,
     // The user answered a Confirm level's question for this open.
     pub confirmed: bool,
+    // The file the client runs in place of its prompt (core ADR 0145).
+    pub script: Option<Arc<CliScript>>,
 }
 
 impl Prechecked {
+    pub(crate) fn running(mut self, script: Option<Arc<CliScript>>) -> Result<Self, OpenRefusal> {
+        if script.is_some() && !self.engine.runs_files() {
+            return Err(OpenRefusal::NoClient);
+        }
+        self.script = script;
+        Ok(self)
+    }
+
     pub(crate) fn client(&self) -> &'static str {
         self.names.first().copied().unwrap_or_default()
     }
@@ -257,6 +270,7 @@ pub(crate) fn precheck(session: &Session, client: Option<&str>) -> Result<Preche
         gate,
         requested: client.map(str::to_owned),
         confirmed: false,
+        script: None,
     })
 }
 
@@ -425,16 +439,23 @@ fn plan(inputs: PlanInputs<'_>) -> Result<SessionConfig, OpenRefusal> {
         target.tls.ca_file = Some(roots.path.clone());
     }
     let secret = secret.as_ref().map(ExposeSecret::expose_secret);
+    let script = checked.script.as_deref();
     let launch = match tool {
-        ToolLookup::Local(path) => prepare(&CliOpen {
-            target: &target,
-            route,
-            secret,
-            tool: &path,
-            roots_file: None,
-            credential_root: root,
-        })
-        .map_err(OpenRefusal::Prepare)?,
+        ToolLookup::Local(path) => {
+            let open = CliOpen {
+                target: &target,
+                route,
+                secret,
+                tool: &path,
+                roots_file: None,
+                credential_root: root,
+            };
+            match script {
+                Some(script) => prepare_script(&open, script),
+                None => prepare(&open),
+            }
+            .map_err(OpenRefusal::Prepare)?
+        }
         ToolLookup::Host(tool) => {
             cli_route(route, target.relay_port.is_some()).map_err(|_| OpenRefusal::Route(route))?;
             if target.engine == CliEngine::Sqlite {
@@ -457,7 +478,12 @@ fn plan(inputs: PlanInputs<'_>) -> Result<SessionConfig, OpenRefusal> {
             let credentials = CredentialRoot::acquire(root)
                 .and_then(|root| root.session_dir())
                 .map_err(OpenRefusal::Credentials)?;
-            let plan = plan_cli(&target, secret, &tool, None, credentials.path()).map_err(OpenRefusal::Check)?;
+            let folder = credentials.path();
+            let plan = match script {
+                Some(script) => plan_cli_script(&target, secret, &tool, None, folder, script),
+                None => plan_cli(&target, secret, &tool, None, folder),
+            }
+            .map_err(OpenRefusal::Check)?;
             CliLaunch { plan, credentials }
         }
         ToolLookup::NotFound => return Err(OpenRefusal::NotFound),
@@ -743,6 +769,43 @@ mod tests {
         assert_eq!(checked.names, ["sqlite3"]);
         assert_eq!(checked.client(), "sqlite3");
         assert_eq!(checked.gate, CliGate::Run);
+    }
+
+    fn script() -> Option<Arc<CliScript>> {
+        Some(Arc::new(CliScript {
+            sql: "SELECT 1".to_owned(),
+            ..CliScript::default()
+        }))
+    }
+
+    #[test]
+    fn a_session_runs_a_file_where_its_client_takes_one() {
+        let (fake, _runtime) = session("sqlite", None, tablepro_core::SafeModeLevel::Silent);
+
+        let checked = precheck(&fake.session, None).expect("an offer");
+
+        assert!(crate::services::terminal::runs_files(&fake.session));
+        assert!(checked.running(script()).is_ok_and(|checked| checked.script.is_some()));
+    }
+
+    #[test]
+    fn redis_opens_its_prompt_and_runs_no_file() {
+        let request =
+            tablepro_session::fakes::FakeConnector::network_request("cache.example.com", 6379).expect("a request");
+        let (fake, _runtime) = session("redis", Some(request), tablepro_core::SafeModeLevel::Silent);
+
+        let checked = precheck(&fake.session, None).expect("an offer");
+
+        assert!(!crate::services::terminal::runs_files(&fake.session));
+        assert!(checked.clone().running(None).is_ok());
+        assert_eq!(checked.running(script()).err(), Some(OpenRefusal::NoClient));
+    }
+
+    #[test]
+    fn read_only_offers_no_file_run() {
+        let (fake, _runtime) = session("sqlite", None, tablepro_core::SafeModeLevel::ReadOnly);
+
+        assert!(!crate::services::terminal::runs_files(&fake.session));
     }
 
     #[test]

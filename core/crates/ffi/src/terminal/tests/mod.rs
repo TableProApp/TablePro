@@ -1,8 +1,11 @@
+mod app_shell;
+mod ssh_shell;
+
 use std::ffi::OsString;
 use std::mem::offset_of;
 use std::net::SocketAddr;
 use std::os::unix::fs::PermissionsExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::ptr::with_exposed_provenance_mut;
 use std::slice;
 use std::sync::Mutex;
@@ -558,6 +561,7 @@ fn cli(target: TerminalCliTarget, route: TerminalCliRoute, tool_path: &str, root
         tool_path: tool_path.into(),
         roots_file: None,
         credential_root: root.into(),
+        script: None,
     }
 }
 
@@ -691,6 +695,115 @@ async fn a_client_the_core_cannot_start_is_refused_with_the_refusal_s_code() {
         ("credential.not_absolute", Some("tp"))
     );
     assert_eq!(std::fs::read_dir(&credentials).unwrap().count(), 0);
+}
+
+fn script(sql: &str, database: Option<&str>) -> TerminalCliScript {
+    TerminalCliScript {
+        sql: sql.to_owned(),
+        database: database.map(str::to_owned),
+        schema: None,
+    }
+}
+
+// A psql that prints the database it was given and the file it would run.
+fn reading_psql(folder: &Path) -> PathBuf {
+    let tool = folder.join("psql");
+    std::fs::write(
+        &tool,
+        "#!/bin/sh\nfor argument; do case \"$argument\" in\n--dbname=*) echo \"$argument\" ;;\n\
+         --file=*) cat \"${argument#--file=}\" ;;\nesac; done\nsleep 0.2\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+    tool
+}
+
+#[tokio::test]
+async fn a_script_runs_from_a_file_in_the_tab_s_database_and_goes_with_the_client() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path().join("credentials");
+    let tool = reading_psql(folder.path());
+    let (session, _) = database(network("postgres"), SafeModeLevel::Silent);
+    let mut open = sample_open(tool.to_str().unwrap(), root.to_str().unwrap(), false);
+    open.script = Some(script("select 'tp-file';\n", Some("archive")));
+    let (listener, wakes) = listener();
+
+    let terminal = session.open_cli_terminal(open, listener, None).await.unwrap();
+    let (events, _) = until_exit(&terminal, &wakes);
+
+    assert!(matches!(
+        events.last(),
+        Some(TerminalEvent::Exited { exit_code: Some(0), .. })
+    ));
+    let text = terminal.text(TerminalTextRange::Viewport).await.unwrap();
+    assert!(text.contains("--dbname=archive"), "{text}");
+    assert!(text.contains("select 'tp-file';"), "{text}");
+    assert_eq!(std::fs::read_dir(&root).unwrap().count(), 0);
+}
+
+#[tokio::test]
+async fn a_request_s_script_runs_from_a_file_too() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path().join("credentials");
+    let tool = reading_psql(folder.path());
+    let mut command = cli(
+        target(TerminalCliEngine::Postgres, "db.test", "app"),
+        TerminalCliRoute::Direct,
+        tool.to_str().unwrap(),
+        root.to_str().unwrap(),
+    );
+    let TerminalCommand::Cli { script: run, .. } = &mut command else {
+        panic!("a client")
+    };
+    *run = Some(script("select 'tp-request';\n", None));
+    let (listener, wakes) = listener();
+
+    let terminal = open_terminal(sample_request(command), listener, None).await.unwrap();
+    until_exit(&terminal, &wakes);
+
+    let text = terminal.text(TerminalTextRange::Viewport).await.unwrap();
+    assert!(text.contains("--dbname=app"), "{text}");
+    assert!(text.contains("select 'tp-request';"), "{text}");
+}
+
+// A file passes the gate of its client: an unanswered Confirm and Read-Only refuse it before the keyring.
+#[tokio::test]
+async fn a_script_passes_the_safe_mode_gate_and_needs_a_client_that_runs_files() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path().join("credentials");
+    let tool = reading_psql(folder.path());
+    for (engine, level, code) in [
+        ("postgres", SafeModeLevel::Alert, "terminal.not_confirmed"),
+        ("postgres", SafeModeLevel::ReadOnly, "terminal.read_only_connection"),
+        ("redis", SafeModeLevel::Silent, "terminal.no_client"),
+    ] {
+        let (session, credentials) = database(network(engine), level);
+        let mut open = sample_open(tool.to_str().unwrap(), root.to_str().unwrap(), false);
+        open.script = Some(script("drop table t", None));
+
+        let refused = session.open_cli_terminal(open, listener().0, None).await;
+
+        assert_eq!(failure_of(refused).0, code, "{engine} {level:?}");
+        assert!(credentials.refreshes().is_empty(), "{engine} {level:?}");
+    }
+    assert!(!root.exists());
+}
+
+#[test]
+fn every_engine_but_redis_runs_files() {
+    for engine in [
+        TerminalCliEngine::Postgres,
+        TerminalCliEngine::MySql,
+        TerminalCliEngine::MariaDb,
+        TerminalCliEngine::Sqlite,
+        TerminalCliEngine::MongoDb,
+        TerminalCliEngine::ClickHouse,
+        TerminalCliEngine::SqlServer,
+        TerminalCliEngine::Oracle,
+    ] {
+        assert_eq!(terminal_cli_runs_files(engine), Ok(true), "{engine:?}");
+    }
+    assert_eq!(terminal_cli_runs_files(TerminalCliEngine::Redis), Ok(false));
 }
 
 // The MySQL driver checks a socket's server as `localhost` when no name is given, so a target that says so opens, as
@@ -952,6 +1065,7 @@ async fn a_session_offers_its_engine_s_client_with_its_route_and_its_gate() {
             family: ToolFamilyKind::Postgres,
             route: TerminalCliRoute::Direct,
             gate: TerminalCliGate::Run,
+            runs_files: true,
             relayed: false,
         }
     );
@@ -972,12 +1086,19 @@ async fn a_session_offers_its_engine_s_client_with_its_route_and_its_gate() {
         )
     );
     assert_eq!(
-        (redis.names.as_slice(), redis.family, redis.route, redis.gate),
+        (
+            redis.names.as_slice(),
+            redis.family,
+            redis.route,
+            redis.gate,
+            redis.runs_files
+        ),
         (
             ["redis-cli".to_owned()].as_slice(),
             ToolFamilyKind::Other,
             TerminalCliRoute::SshTunnel,
-            TerminalCliGate::Refuse
+            TerminalCliGate::Refuse,
+            false
         )
     );
     assert_eq!(

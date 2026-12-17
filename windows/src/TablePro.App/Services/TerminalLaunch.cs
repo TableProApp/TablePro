@@ -4,9 +4,12 @@ using TablePro.Interop;
 
 namespace TablePro.App.Services;
 
-// What a client tab opens with once each check before the keyring passed: the tool found, and the user's yes where
-// Safe Mode asks.
-internal sealed record ClientLaunch(TerminalClientOffer Offer, string ToolPath, string Client, bool Confirmed);
+// What a client tab opens with once each check before the keyring passed: the tool found, the user's yes where Safe Mode
+// asks, and the file it runs in place of its prompt.
+internal sealed record ClientLaunch(TerminalClientOffer Offer, string ToolPath, string Client, bool Confirmed, TerminalScript? Script);
+
+// What a tab with a shell on the connection's SSH server opens with (core ADR 0144).
+internal sealed record SshShellLaunch(string Host, bool Confirmed);
 
 // The checks before a client opens, cheapest first and each before the keyring (core ADR 0133): the offer, Safe Mode's
 // refusal, the route, the tool on this PC and the user's yes. A refusal is said in a dialog that names the client.
@@ -34,9 +37,13 @@ internal static class TerminalLaunch
     }
 
     // Null when it should not open: refused, not found, or the user said no; each said in a dialog over owner.
-    public static async Task<ClientLaunch?> PrepareAsync(DatabaseSession session, FrameworkElement owner, string? only = null)
+    public static async Task<ClientLaunch?> PrepareAsync(
+        DatabaseSession session,
+        FrameworkElement owner,
+        string? only = null,
+        TerminalScript? script = null)
     {
-        if (session.TerminalClient is not { } offer)
+        if (session.TerminalClient is not { } offer || (script is not null && !offer.RunsFiles))
         {
             await ShowRefusalAsync(owner, string.Empty, Strings.Get("TerminalNoClient")).ConfigureAwait(true);
             return null;
@@ -70,7 +77,7 @@ internal static class TerminalLaunch
         var confirmed = false;
         if (offer.Gate is TerminalClientGate.Confirm)
         {
-            if (!await ConfirmAsync(owner, found.Name).ConfigureAwait(true))
+            if (!await ConfirmAsync(owner, found.Name, script is not null).ConfigureAwait(true))
             {
                 return null;
             }
@@ -78,7 +85,43 @@ internal static class TerminalLaunch
             confirmed = true;
         }
 
-        return new ClientLaunch(offer, found.Path, found.Name, confirmed);
+        return new ClientLaunch(offer, found.Path, found.Name, confirmed, script);
+    }
+
+    // Null when the shell should not open: refused, or the user said no.
+    public static async Task<SshShellLaunch?> PrepareSshShellAsync(DatabaseSession session, FrameworkElement owner)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        if (session.TerminalSshShell is not { } offer)
+        {
+            await ShowMessageAsync(owner, Strings.Get("TerminalSshShellCannotOpenAny"), Strings.Get("Error_ssh_shell_no_tunnel"))
+                .ConfigureAwait(true);
+            return null;
+        }
+
+        if (offer.Gate is TerminalClientGate.Refuse)
+        {
+            await ShowMessageAsync(
+                    owner,
+                    Strings.Format("TerminalSshShellCannotOpen", offer.Destination),
+                    Strings.Get("TerminalSshShellReadOnly"))
+                .ConfigureAwait(true);
+            return null;
+        }
+
+        var confirmed = offer.Gate is TerminalClientGate.Confirm;
+        if (confirmed
+            && !await AskAsync(
+                    owner,
+                    Strings.Format("TerminalSshShellConfirmTitle", offer.Destination),
+                    Strings.Get("TerminalSshShellConfirmMessage"),
+                    Strings.Get("TerminalSshShellConfirmButton"))
+                .ConfigureAwait(true))
+        {
+            return null;
+        }
+
+        return new SshShellLaunch(offer.Destination, confirmed);
     }
 
     // The folder for the clients' login files, swept once of what a stopped app left. The core makes it, with a DACL
@@ -128,28 +171,45 @@ internal static class TerminalLaunch
             : text;
     }
 
-    private static async Task<bool> ConfirmAsync(FrameworkElement owner, string client)
+    private static Task<bool> ConfirmAsync(FrameworkElement owner, string client, bool runsFile) => runsFile
+        ? AskAsync(
+            owner,
+            Strings.Format("TerminalRunFileTitle", client),
+            Strings.Format("TerminalRunFileMessage", client),
+            Strings.Get("TerminalRunFileButton"))
+        : AskAsync(
+            owner,
+            Strings.Format("TerminalConfirmTitle", client),
+            Strings.Format("TerminalConfirmMessage", client),
+            Strings.Format("TerminalConfirmButton", client));
+
+    private static async Task<bool> AskAsync(FrameworkElement owner, string title, string message, string open)
     {
         var dialog = new ContentDialog
         {
             XamlRoot = owner.XamlRoot,
             RequestedTheme = owner.ActualTheme,
-            Title = Strings.Format("TerminalConfirmTitle", client),
-            Content = new TextBlock { Text = Strings.Format("TerminalConfirmMessage", client), TextWrapping = TextWrapping.Wrap },
-            PrimaryButtonText = Strings.Format("TerminalConfirmButton", client),
+            Title = title,
+            Content = new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap },
+            PrimaryButtonText = open,
             CloseButtonText = Strings.Get("Cancel"),
             DefaultButton = ContentDialogButton.Close,
         };
         return await WindowDialogs.ShowAsync(dialog, owner).ConfigureAwait(true) == ContentDialogResult.Primary;
     }
 
-    private static async Task ShowRefusalAsync(FrameworkElement owner, string client, string message)
+    private static Task ShowRefusalAsync(FrameworkElement owner, string client, string message) => ShowMessageAsync(
+        owner,
+        client.Length == 0 ? Strings.Get("TerminalCannotOpenAny") : Strings.Format("TerminalCannotOpen", client),
+        message);
+
+    private static async Task ShowMessageAsync(FrameworkElement owner, string title, string message)
     {
         var dialog = new ContentDialog
         {
             XamlRoot = owner.XamlRoot,
             RequestedTheme = owner.ActualTheme,
-            Title = client.Length == 0 ? Strings.Get("TerminalCannotOpenAny") : Strings.Format("TerminalCannotOpen", client),
+            Title = title,
             Content = new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true },
             CloseButtonText = Strings.Get("Close"),
             DefaultButton = ContentDialogButton.Close,

@@ -43,16 +43,63 @@ public sealed partial class WorkspaceView
             ? _session?.Database
             : null;
 
+    // The SSH server a shell would open on, for the menu's name; null with the terminal off or no SSH tunnel.
+    internal TerminalSshShellOffer? SshShellOffer
+    {
+        get
+        {
+            if (!_workbench.Settings.TerminalEnabled || _session is not { } session)
+            {
+                return null;
+            }
+
+            try
+            {
+                return session.TerminalSshShell;
+            }
+            catch (TableProException)
+            {
+                return null;
+            }
+        }
+    }
+
     public void NewTerminalTab()
     {
         if (CanOpenTerminal)
         {
-            AddTerminal(new TerminalTabView(null, null));
+            // A shell opened from a terminal starts in its folder, read while the tab opens.
+            AddTerminal(new TerminalTabView(null, null, folder: (ActiveTab as TerminalTabView)?.FolderAsync()));
         }
     }
 
-    // Every check before the keyring runs here, so a refused client opens no tab.
-    public async Task OpenClientTerminalAsync()
+    // Only while this workspace's window is not the one in front, which shows what its programs do (core ADR 0139).
+    private void OnTerminalNotification(object? sender, TerminalEvent.Notification notice)
+    {
+        if (sender is TerminalTabView terminal && _workbench.Settings.NotifyLongWork && Host is { IsInFront: false })
+        {
+            FinishNotifications.Post(
+                terminal,
+                terminal.NoticeKey,
+                TerminalTabView.NoticeGroup,
+                TerminalNotice.Heading(terminal.Title),
+                null,
+                TerminalNotice.Lines(notice.Title, notice.Body));
+        }
+    }
+
+    // The whole text, never the selection, in the tab's own database.
+    public async Task RunFileAsync()
+    {
+        if (ActiveTab is QueryTabView query && ((IQueryTabView)query).WholeText is var sql && !string.IsNullOrWhiteSpace(sql))
+        {
+            await OpenClientTerminalAsync(new TerminalScript(sql, query.Database)).ConfigureAwait(true);
+        }
+    }
+
+    // Every check before the keyring runs here, so a refused client opens no tab. The client runs script and exits, or
+    // opens its prompt with none.
+    public async Task OpenClientTerminalAsync(TerminalScript? script = null)
     {
         if (!CanOpenTerminal || _share is not { } share)
         {
@@ -60,10 +107,25 @@ public sealed partial class WorkspaceView
         }
 
         // The questions take time, in which Settings can turn the terminal off or the connection can go.
-        var launch = await TerminalLaunch.PrepareAsync(share.Session, this).ConfigureAwait(true);
+        var launch = await TerminalLaunch.PrepareAsync(share.Session, this, script: script).ConfigureAwait(true);
         if (launch is not null && CanOpenTerminal && ReferenceEquals(_share, share))
         {
             AddTerminal(new TerminalTabView(share, launch, share.Session.Health));
+        }
+    }
+
+    // As a client: every check runs before a tab opens, and the question takes time in which the connection can go.
+    public async Task OpenSshShellAsync()
+    {
+        if (!CanOpenTerminal || _share is not { } share)
+        {
+            return;
+        }
+
+        var launch = await TerminalLaunch.PrepareSshShellAsync(share.Session, this).ConfigureAwait(true);
+        if (launch is not null && CanOpenTerminal && ReferenceEquals(_share, share))
+        {
+            AddTerminal(new TerminalTabView(share, launch: null, sshShell: launch));
         }
     }
 
@@ -71,7 +133,7 @@ public sealed partial class WorkspaceView
     // (docs/decisions/0048-terminal-tabs.md). The strip lets go of them first, so closing the rest leaves them alone.
     private void KeepShells()
     {
-        foreach (var item in Tabs.TabItems.OfType<TabViewItem>().Where(item => item.Content is TerminalTabView { IsClient: false }).ToList())
+        foreach (var item in Tabs.TabItems.OfType<TabViewItem>().Where(item => item.Content is TerminalTabView { HoldsConnection: false }).ToList())
         {
             Release(item);
             _keptShells.Add(item);

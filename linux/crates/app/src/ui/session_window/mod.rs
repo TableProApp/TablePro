@@ -548,6 +548,8 @@ impl SessionWindow {
             SessionWindowInput::NewTerminal(key) => self.open_terminal(&key, None),
             SessionWindowInput::OpenCli(key) => self.open_terminal(&key, Some(None)),
             SessionWindowInput::OpenCliIn(key, client) => self.open_terminal(&key, Some(Some(client))),
+            SessionWindowInput::RunFile(key) => self.run_file(&key),
+            SessionWindowInput::OpenSshShell(key) => self.open_ssh_shell(&key),
             SessionWindowInput::TerminalEnabled(on) => self.on_terminal_enabled(on),
             SessionWindowInput::FrontChanged => self.sync_actions(),
             SessionWindowInput::ReturnTab(page) => {
@@ -563,6 +565,8 @@ impl SessionWindow {
             SessionWindowInput::CloseRequested(reason) => self.on_close_requested(reason),
             SessionWindowInput::DirtyChanged | SessionWindowInput::SavesInFlightChanged => self.refresh_dirty(),
             SessionWindowInput::WorkCompleted(work) => self.on_work_completed(work),
+            #[cfg(feature = "terminal")]
+            SessionWindowInput::TerminalNotice(notice) => self.on_terminal_notice(&notice),
             SessionWindowInput::TabsChanged => self.on_tabs_changed(),
             SessionWindowInput::FocusTab(tab) => self.on_focus_tab(tab),
             SessionWindowInput::Command(command) => match *command {
@@ -952,7 +956,7 @@ impl SessionWindow {
     fn open_terminal(&self, key: &SessionKey, client: Option<Option<String>>) {
         use crate::ui::workspace::{TerminalInput, TerminalOpen};
         let open = match client {
-            Some(name) => TerminalOpen::Client { name },
+            Some(name) => TerminalOpen::Client { name, script: None },
             None => TerminalOpen::Shell,
         };
         self.deliver_to(key, WorkspaceInput::Terminal(TerminalInput::Open(open)));
@@ -960,6 +964,29 @@ impl SessionWindow {
 
     #[cfg(not(feature = "terminal"))]
     fn open_terminal(&self, _key: &SessionKey, _client: Option<Option<String>>) {}
+
+    #[cfg(feature = "terminal")]
+    fn run_file(&self, key: &SessionKey) {
+        self.deliver_to(
+            key,
+            WorkspaceInput::Terminal(crate::ui::workspace::TerminalInput::RunFile),
+        );
+    }
+
+    #[cfg(not(feature = "terminal"))]
+    fn run_file(&self, _key: &SessionKey) {}
+
+    #[cfg(feature = "terminal")]
+    fn open_ssh_shell(&self, key: &SessionKey) {
+        use crate::ui::workspace::{TerminalInput, TerminalOpen};
+        self.deliver_to(
+            key,
+            WorkspaceInput::Terminal(TerminalInput::Open(TerminalOpen::SshShell)),
+        );
+    }
+
+    #[cfg(not(feature = "terminal"))]
+    fn open_ssh_shell(&self, _key: &SessionKey) {}
 
     fn deliver_to(&self, key: &SessionKey, message: WorkspaceInput) {
         if let Some(input) = self.session_workspace(key).and_then(|workspace| workspace.sender()) {

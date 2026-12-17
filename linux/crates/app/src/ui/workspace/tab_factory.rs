@@ -402,6 +402,7 @@ impl TabFactory {
         let parts = &self.parts;
         let tab = TerminalTab::new(TerminalTabInit {
             settings: parts.settings.clone(),
+            runs_file: matches!(&open, super::tab_spec::TerminalOpen::Client { script: Some(_), .. }),
         });
         let page = self.append(&tab, id, None);
         page.connect_selected_notify(|page| {
@@ -419,12 +420,23 @@ impl TabFactory {
         let input = parts.input.clone();
         tab.connect_bell(move |_| input.deliver(WorkspaceInput::Terminal(TerminalInput::Bell { tab: id })));
         let input = parts.input.clone();
+        tab.connect_notification(move |_, title, body| {
+            input.deliver(WorkspaceInput::Terminal(TerminalInput::Notification(
+                crate::workspace::TerminalNotice {
+                    tab: id,
+                    title: title.to_owned(),
+                    body: body.to_owned(),
+                },
+            )));
+        });
+        let input = parts.input.clone();
         tab.connect_reopen(move |_| input.deliver(WorkspaceInput::Terminal(TerminalInput::Reopen { tab: id })));
         Some(WorkspaceTab::Terminal(super::TerminalTabSlot {
             page,
             tab,
             open,
             title: String::new(),
+            server: None,
             closed: std::sync::Arc::default(),
         }))
     }

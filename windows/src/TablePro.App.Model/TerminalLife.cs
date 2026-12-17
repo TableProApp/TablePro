@@ -14,7 +14,8 @@ public enum TerminalPhase
 
 // A terminal tab's life (docs/decisions/0048-terminal-tabs.md, Health). A shell lives with its window and never hears
 // of the connection's health. A client runs on the connection's own server, so it ends once the connection is offline
-// or failed, and waits through a reconnect; Reopen starts it again once the connection is back online.
+// or failed, and waits through a reconnect; Reopen starts it again once the connection is back online. A shell on the
+// connection's SSH server ends with its SSH session instead, which the core tells, so the database being away leaves it.
 public sealed class TerminalLife(bool client)
 {
     public bool IsClient { get; } = client;
@@ -70,6 +71,16 @@ public sealed class TerminalLife(bool client)
         {
             Phase = TerminalPhase.Exited;
             ExitCode = code;
+        }
+    }
+
+    // The core can tell that an SSH shell's connection took it a moment after the shell's own exit.
+    public void LostConnection()
+    {
+        if (Phase is TerminalPhase.Running or TerminalPhase.Exited)
+        {
+            Phase = TerminalPhase.ConnectionLost;
+            ExitCode = null;
         }
     }
 

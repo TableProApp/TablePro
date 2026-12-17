@@ -12,6 +12,7 @@ enum DatabaseMenuBuilder {
     static let serverIdentifier = NSUserInterfaceItemIdentifier("menu.database.server")
     static let liveMessagesIdentifier = NSUserInterfaceItemIdentifier("menu.database.liveMessages")
     static let openInClientIdentifier = NSUserInterfaceItemIdentifier("menu.database.openInClient")
+    static let openSSHShellIdentifier = NSUserInterfaceItemIdentifier("menu.database.openSSHShell")
     static let compareIdentifier = NSUserInterfaceItemIdentifier("menu.database.compare")
     static let compareSeparatorIdentifier = NSUserInterfaceItemIdentifier("menu.database.compareSeparator")
     static let manualCommitFootnoteIdentifier = NSUserInterfaceItemIdentifier("menu.database.manualCommitFootnote")
@@ -96,6 +97,7 @@ enum DatabaseMenuBuilder {
             applyLiveMessages(modules.contains(.liveMessages), to: server)
         }
         applyOpenInClient(modules.contains(.terminal), to: menu)
+        applyOpenSSHShell(modules.contains(.terminal), to: menu)
         applyCompare(modules.contains(.compareSync), to: menu)
     }
 
@@ -111,6 +113,25 @@ enum DatabaseMenuBuilder {
                 action: #selector(MainSplitViewController.openTerminalClient(_:))
             )
             item.identifier = openInClientIdentifier
+            menu.insertItem(item, at: anchor.map { $0 + 1 } ?? menu.items.count)
+        case (false, let item?):
+            menu.removeItem(item)
+        default:
+            return
+        }
+    }
+
+    // Open SSH Shell follows Open in <client>, whose module it shares.
+    private static func applyOpenSSHShell(_ enabled: Bool, to menu: NSMenu) {
+        let existing = menu.items.first { $0.identifier == openSSHShellIdentifier }
+        switch (enabled, existing) {
+        case (true, nil):
+            let anchor = menu.items.firstIndex { $0.identifier == openInClientIdentifier }
+            let item = MenuItemFactory.item(
+                TerminalSSHShellLauncher.title,
+                action: #selector(MainSplitViewController.openSSHShell(_:))
+            )
+            item.identifier = openSSHShellIdentifier
             menu.insertItem(item, at: anchor.map { $0 + 1 } ?? menu.items.count)
         case (false, let item?):
             menu.removeItem(item)

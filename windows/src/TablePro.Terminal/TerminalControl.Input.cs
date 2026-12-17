@@ -85,8 +85,15 @@ public sealed partial class TerminalControl
         switch (AppKeys.Route(virtualKey, scanCode, held, HasSelection))
         {
             case KeyRoute.App:
+            case KeyRoute.PreviousPrompt or KeyRoute.NextPrompt when !HasPromptMarks:
                 base.OnKeyDown(e);
                 return;
+            case KeyRoute.PreviousPrompt:
+                JumpToPrompt(-1);
+                break;
+            case KeyRoute.NextPrompt:
+                JumpToPrompt(1);
+                break;
             case KeyRoute.Copy:
                 // A copy the clipboard refused keeps the selection, so the next Ctrl+C copies again.
                 if (Copy())

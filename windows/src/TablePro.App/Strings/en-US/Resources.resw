@@ -11499,6 +11499,15 @@ New fingerprint: {2}</value>
   <data name="TerminalMenuSelectAll" xml:space="preserve">
     <value>Select all</value>
   </data>
+  <data name="TerminalMenuSelectOutput" xml:space="preserve">
+    <value>Select last command output</value>
+  </data>
+  <data name="TerminalMenuPreviousPrompt" xml:space="preserve">
+    <value>Jump to previous prompt</value>
+  </data>
+  <data name="TerminalMenuNextPrompt" xml:space="preserve">
+    <value>Jump to next prompt</value>
+  </data>
   <data name="TerminalMenuFind" xml:space="preserve">
     <value>Find</value>
   </data>
@@ -11522,6 +11531,12 @@ New fingerprint: {2}</value>
   </data>
   <data name="TerminalKeyFind" xml:space="preserve">
     <value>Ctrl+Shift+F</value>
+  </data>
+  <data name="TerminalKeyPreviousPrompt" xml:space="preserve">
+    <value>Ctrl+Shift+Left</value>
+  </data>
+  <data name="TerminalKeyNextPrompt" xml:space="preserve">
+    <value>Ctrl+Shift+Right</value>
   </data>
   <data name="Error_terminal_unavailable" xml:space="preserve">
     <value>This build of TablePro has no terminal.</value>
@@ -11664,11 +11679,69 @@ New fingerprint: {2}</value>
   <data name="TerminalKeyNew" xml:space="preserve">
     <value>Ctrl+`</value>
   </data>
+  <data name="MenuRunFile" xml:space="preserve">
+    <value>Run file in {0}</value>
+  </data>
+  <data name="TerminalRunAgain" xml:space="preserve">
+    <value>Run again</value>
+  </data>
+  <data name="TerminalRunFileTitle" xml:space="preserve">
+    <value>Run file in {0}?</value>
+  </data>
+  <data name="TerminalRunFileMessage" xml:space="preserve">
+    <value>Safe Mode asks before this connection writes. {0} runs the whole file without asking about each statement.</value>
+  </data>
+  <data name="TerminalRunFileButton" xml:space="preserve">
+    <value>Run file</value>
+  </data>
+  <data name="Error_cli_file_mode_unsupported" xml:space="preserve">
+    <value>The client cannot run a file.</value>
+  </data>
   <data name="MenuOpenClientIn" xml:space="preserve">
     <value>Open {1} in {0}</value>
   </data>
   <data name="TerminalClientOr" xml:space="preserve">
     <value>{0} or {1}</value>
+  </data>
+  <data name="MenuOpenSshShell" xml:space="preserve">
+    <value>Open shell on {0}</value>
+  </data>
+  <data name="TerminalSshShellCannotOpen" xml:space="preserve">
+    <value>Cannot open a shell on {0}</value>
+  </data>
+  <data name="TerminalSshShellCannotOpenAny" xml:space="preserve">
+    <value>Cannot open an SSH shell</value>
+  </data>
+  <data name="TerminalSshShellReadOnly" xml:space="preserve">
+    <value>The connection is read-only, and a shell on its SSH server can change data.</value>
+  </data>
+  <data name="TerminalSshShellTitle" xml:space="preserve">
+    <value>{0}: {1}</value>
+    <comment>An SSH shell's tab: the server it runs on, then the title the shell set.</comment>
+  </data>
+  <data name="TerminalSshShellConfirmTitle" xml:space="preserve">
+    <value>Open a shell on {0}?</value>
+  </data>
+  <data name="TerminalSshShellConfirmMessage" xml:space="preserve">
+    <value>Safe Mode asks before this connection writes. A shell on its SSH server can change any data there, and Safe Mode does not see what it runs.</value>
+  </data>
+  <data name="TerminalSshShellConfirmButton" xml:space="preserve">
+    <value>Open shell</value>
+  </data>
+  <data name="Error_ssh_shell_no_tunnel" xml:space="preserve">
+    <value>This connection does not go through an SSH tunnel.</value>
+  </data>
+  <data name="Error_ssh_shell_terminal_refused" xml:space="preserve">
+    <value>The SSH server does not give this account a terminal.</value>
+  </data>
+  <data name="Error_ssh_shell_refused" xml:space="preserve">
+    <value>The SSH server does not let this account open a shell.</value>
+  </data>
+  <data name="Error_ssh_shell_not_permitted" xml:space="preserve">
+    <value>The connection closed, or its Safe Mode level changed, before the shell opened.</value>
+  </data>
+  <data name="Error_ssh_shell_unsupported" xml:space="preserve">
+    <value>This connection cannot open a shell on its SSH server.</value>
   </data>
   <data name="MenuServerSettings.Text" xml:space="preserve">
     <value>Server variables and status...</value>

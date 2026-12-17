@@ -78,6 +78,26 @@ public sealed class TerminalLifeTests
         Assert.Equal(0, life.ExitCode);
     }
 
+    // The core tells a lost SSH session apart from an exit only once the shell has ended.
+    [Fact]
+    public void AnSshShellSaysItsConnectionWentEvenAfterItsExitAndIgnoresTheDatabase()
+    {
+        var life = new TerminalLife(client: false);
+        life.Started();
+
+        Assert.False(life.Heard(new SessionHealth.Offline()));
+        Assert.Equal(TerminalPhase.Running, life.Phase);
+        life.Exited(255);
+        life.LostConnection();
+        Assert.Equal(TerminalPhase.ConnectionLost, life.Phase);
+        Assert.Null(life.ExitCode);
+        Assert.True(life.CanReopen);
+
+        life.Reopening();
+        life.LostConnection();
+        Assert.Equal(TerminalPhase.Starting, life.Phase);
+    }
+
     [Fact]
     public void TerminalTabsAreNeverWrittenNorReopened()
     {

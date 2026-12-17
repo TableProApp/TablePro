@@ -1306,6 +1306,7 @@ extension DatabaseManager {
     // Every path that ends a session comes through here, so the gate, the pool and the post-disconnect script go with the entry.
     internal func removeSessionEntry(for connectionId: UUID) {
         activeSessions.removeValue(forKey: connectionId)
+        TerminalSessions.shared.end(connectionId: connectionId)
         endRecoveryLoop(for: connectionId)
         postDisconnectScripts.fire(for: connectionId)
         MetadataConnectionPool.shared.closeAll(connectionId: connectionId)

@@ -340,7 +340,8 @@ fn accept_clipboard_write(shared: &Shared, write: &GhosttyClipboardWrite) -> Opt
         .iter()
         .find(|content| is_plain_text(borrowed(&content.mime)))
         .map(|content| borrowed(&content.data))?;
-    if text.is_empty() || text.len() > CLIPBOARD_LIMIT {
+    // A platform's text clipboard ends at a NUL, so one that holds it would be pasted cut short.
+    if text.is_empty() || text.len() > CLIPBOARD_LIMIT || text.contains(&0) {
         return None;
     }
     let text = std::str::from_utf8(text).ok()?.to_owned();

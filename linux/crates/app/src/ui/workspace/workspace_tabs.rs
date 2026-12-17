@@ -1099,7 +1099,7 @@ pub(super) fn editor_file_record(editor: &crate::ui::editor::SqlEditor) -> Optio
 }
 
 /// The whole script, for the few places that need all of it at once.
-fn whole_text(buffer: &gtk::TextBuffer) -> String {
+pub(super) fn whole_text(buffer: &gtk::TextBuffer) -> String {
     buffer.text(&buffer.start_iter(), &buffer.end_iter(), false).to_string()
 }
 

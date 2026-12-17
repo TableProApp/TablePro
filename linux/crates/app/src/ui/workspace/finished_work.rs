@@ -24,6 +24,22 @@ impl Workspace {
         )
     }
 
+    // A program in a terminal tab that is still open asked for a notification.
+    #[cfg(feature = "terminal")]
+    pub(crate) fn connect_terminal_notice<F: Fn(&Self, crate::workspace::TerminalNotice) + 'static>(
+        &self,
+        f: F,
+    ) -> glib::SignalHandlerId {
+        self.connect_closure(
+            "terminal-notice",
+            false,
+            glib::closure_local!(move |workspace: &Self, notice: glib::BoxedAnyObject| {
+                let notice = notice.borrow::<crate::workspace::TerminalNotice>().clone();
+                f(workspace, notice);
+            }),
+        )
+    }
+
     /// Another tab came to the front, or one opened or closed.
     pub(crate) fn connect_tabs_changed<F: Fn(&Self) + 'static>(&self, f: F) -> glib::SignalHandlerId {
         self.connect_closure(

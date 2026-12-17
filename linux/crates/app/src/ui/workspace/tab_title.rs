@@ -140,13 +140,25 @@ fn name_place(title: TabTitle, place: &str) -> TabTitle {
     }
 }
 
-// A program's own title wins; until it sets one, the tab says what it runs.
-fn terminal_title(title: &str, open: &super::tab_spec::TerminalOpen) -> TabTitle {
+// A program's own title wins; until it sets one, the tab says what it runs. A shell on an SSH server is named for the
+// server first, so a title the server sets cannot pass it off as a tab of this machine.
+fn terminal_title(title: &str, open: &super::tab_spec::TerminalOpen, server: Option<&str>) -> TabTitle {
+    let title = title.trim();
+    if let Some(server) = server {
+        return TabTitle {
+            label: match title.is_empty() {
+                true => server.to_owned(),
+                // Translators: an SSH shell's tab, the server it runs on and the title the shell set.
+                false => crate::i18n::gettext_f("{server}: {title}", &[("server", server), ("title", title)]),
+            },
+            tooltip: None,
+        };
+    }
     let fallback = match open {
-        super::tab_spec::TerminalOpen::Client { name: Some(name) } => name.clone(),
+        super::tab_spec::TerminalOpen::Client { name: Some(name), .. } => name.clone(),
+        super::tab_spec::TerminalOpen::SshShell => crate::i18n::gettext("SSH Shell"),
         _ => crate::i18n::gettext("Terminal"),
     };
-    let title = title.trim();
     TabTitle {
         label: if title.is_empty() { fallback } else { title.to_owned() },
         tooltip: None,
@@ -162,7 +174,7 @@ pub(crate) fn resolve_tab_title(identity: &TabIdentity, naming: TableNaming) -> 
             label: key.clone(),
             tooltip: None,
         },
-        TabIdentity::Terminal { title, open } => terminal_title(title, open),
+        TabIdentity::Terminal { title, open, server } => terminal_title(title, open, server.as_deref()),
         TabIdentity::Structure(StructureTarget::Existing(table)) => {
             let structure = |name: &str| crate::i18n::gettext_f("{table} · Structure", &[("table", name)]);
             let base = table_title(table, naming);
@@ -238,6 +250,24 @@ mod tests {
 
     fn orders() -> TableRef {
         TableRef::new(Some("public".to_owned()), "orders")
+    }
+
+    #[test]
+    fn an_ssh_shell_keeps_its_server_ahead_of_any_title_it_sets() {
+        let shell = |title: &str| {
+            resolve_tab_title(
+                &TabIdentity::Terminal {
+                    title: title.to_owned(),
+                    open: super::super::tab_spec::TerminalOpen::SshShell,
+                    server: Some("deploy@bastion".to_owned()),
+                },
+                TableNaming::Bare,
+            )
+            .label
+        };
+
+        assert_eq!(shell(""), "deploy@bastion");
+        assert_eq!(shell("Terminal"), "deploy@bastion: Terminal");
     }
 
     #[test]

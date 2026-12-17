@@ -28,6 +28,12 @@ extension MainContentCoordinator {
         }
     }
 
+    // user@host of the server the connection's SSH tunnel ends at, read with no I/O. The database need not answer.
+    var sshShellServer: String? {
+        guard isTerminalAvailable, services.databaseManager.session(for: connectionId) != nil else { return nil }
+        return SSHTunnelManager.shellDestination(connectionId: connectionId)
+    }
+
     func terminalDatabase(forContainer container: String) -> String {
         Self.terminalDatabase(container: container, target: tabManager.containerTarget, browsing: browseDatabaseName)
     }
@@ -76,29 +82,49 @@ extension MainContentCoordinator {
         }
     }
 
-    // `database` is the one the client opens, the window's own when nil.
-    func openTerminalClient(database requested: String? = nil) {
+    // `database` is the one the client opens, the window's own when nil, and `script` the file it runs instead of its
+    // prompt.
+    func openTerminalClient(database requested: String? = nil, script: TerminalCliScript? = nil) {
         guard isTerminalAvailable, let session = services.databaseManager.session(for: connectionId) else { return }
         let database = requested ?? newTabDatabaseName
         guard session.reportedStatus.isConnected else {
             presentTerminalFailure(.notConnected, client: terminalClientOffer(database: database), retry: { [weak self] in
-                self?.openTerminalClient(database: requested)
+                self?.openTerminalClient(database: requested, script: script)
             })
             return
         }
         let offered = terminalClientOffer(database: database)
         guard let ticket = TerminalSessions.shared.beginLaunch(owner: instanceId, connectionId: connectionId) else { return }
-        launchTerminalClient(session: session, ticket: ticket, client: offered, database: database, retry: { [weak self] in
-            self?.openTerminalClient(database: requested)
+        launchTerminalClient(session: session, ticket: ticket, client: offered, database: database, script: script, retry: { [weak self] in
+            self?.openTerminalClient(database: requested, script: script)
         }) { [weak self] launch in
             guard let self else { return false }
             self.addTerminalTab(TerminalTabSession(
                 tabId: UUID(),
-                kind: .client(launch.client, connectionId: self.connectionId, database: database),
+                kind: .client(launch.client, connectionId: self.connectionId, database: database, script: script),
                 core: launch.session,
                 wake: launch.wake,
                 trustAnchors: launch.trustAnchors,
                 relayed: launch.relayed
+            ))
+            return true
+        }
+    }
+
+    func openSSHShell() {
+        guard isTerminalAvailable,
+              let ticket = TerminalSessions.shared.beginLaunch(owner: instanceId, connectionId: connectionId, isSSHShell: true)
+        else { return }
+        launchSSHShell(ticket: ticket, retry: { [weak self] in
+            self?.openSSHShell()
+        }) { [weak self] launch in
+            guard let self else { return false }
+            self.addTerminalTab(TerminalTabSession(
+                tabId: UUID(),
+                kind: .sshShell(connectionId: self.connectionId, server: launch.server),
+                core: launch.session,
+                wake: launch.wake,
+                connectionLost: launch.connectionLost
             ))
             return true
         }
@@ -137,7 +163,7 @@ extension MainContentCoordinator {
                     })
                 }
             }
-        case .client(let client, _, let database):
+        case .client(let client, _, let database, let script):
             guard let session = services.databaseManager.session(for: connectionId), session.reportedStatus.isConnected else {
                 presentTerminalFailure(.notConnected, client: client, retry: { [weak self] in
                     self?.reopenTerminal(tabId: tabId)
@@ -146,9 +172,12 @@ extension MainContentCoordinator {
             }
             guard let ticket = TerminalSessions.shared.beginLaunch(owner: instanceId, connectionId: connectionId, tabId: tabId)
             else { return }
-            launchTerminalClient(session: session, ticket: ticket, client: client, only: client, database: database, retry: { [weak self] in
-                self?.reopenTerminal(tabId: tabId)
-            }) { launch in
+            launchTerminalClient(
+                session: session, ticket: ticket, client: client, only: client, database: database, script: script,
+                retry: { [weak self] in
+                    self?.reopenTerminal(tabId: tabId)
+                }
+            ) { launch in
                 guard stillEnded() else { return false }
                 tabSession.replace(
                     core: launch.session,
@@ -157,6 +186,55 @@ extension MainContentCoordinator {
                     relayed: launch.relayed
                 )
                 return true
+            }
+        case .sshShell:
+            guard let ticket = TerminalSessions.shared.beginLaunch(
+                owner: instanceId, connectionId: connectionId, tabId: tabId, isSSHShell: true
+            ) else { return }
+            let connectionId = connectionId
+            launchSSHShell(ticket: ticket, retry: { [weak self] in
+                self?.reopenTerminal(tabId: tabId)
+            }) { launch in
+                guard stillEnded() else { return false }
+                tabSession.replace(
+                    core: launch.session,
+                    wake: launch.wake,
+                    trustAnchors: nil,
+                    kind: .sshShell(connectionId: connectionId, server: launch.server),
+                    connectionLost: launch.connectionLost
+                )
+                return true
+            }
+        }
+    }
+
+    // Wanted while the module is on, the ticket stands and the connection is not closing, whatever its database does.
+    private func launchSSHShell(
+        ticket: UUID,
+        retry: @escaping @MainActor () -> Void,
+        accept: @escaping @MainActor (TerminalSSHShellLauncher.Launch) -> Bool
+    ) {
+        let (size, appearance) = terminalLaunchGeometry()
+        let launcher = TerminalSSHShellLauncher(dependencies: .live(gate: executionGate))
+        let connection = services.databaseManager.session(for: connectionId)?.connection ?? connection
+        let stillWanted: @MainActor () -> Bool = { [weak self] in
+            guard let self, self.acceptsTerminalLaunch(ticket) else { return false }
+            return self.services.databaseManager.admitsSSHShell(connectionId: connection.id)
+        }
+        Task { [weak self] in
+            defer { TerminalSessions.shared.finishLaunch(ticket) }
+            do {
+                let launch = try await launcher.launch(
+                    connection: connection, size: size, appearance: appearance,
+                    cancelToken: { TerminalSessions.shared.cancelToken(for: ticket) }, stillWanted: stillWanted
+                )
+                guard stillWanted(), accept(launch) else {
+                    TerminalSessions.shared.discard(launch.session)
+                    return
+                }
+            } catch {
+                guard self?.acceptsTerminalLaunch(ticket) == true else { return }
+                self?.presentTerminalFailure(TerminalSSHShellLauncher.failure(error), client: nil, retry: retry)
             }
         }
     }
@@ -168,6 +246,7 @@ extension MainContentCoordinator {
         client: TerminalCLIRegistry.Client?,
         only: TerminalCLIRegistry.Client? = nil,
         database: String,
+        script: TerminalCliScript?,
         retry: (@MainActor () -> Void)? = nil,
         accept: @escaping @MainActor (TerminalCLILauncher.Launch) -> Bool
     ) {
@@ -186,7 +265,7 @@ extension MainContentCoordinator {
             defer { TerminalSessions.shared.finishLaunch(ticket) }
             do {
                 let launch = try await launcher.launch(
-                    session: session, size: size, appearance: appearance, only: only, database: database,
+                    session: session, size: size, appearance: appearance, only: only, database: database, script: script,
                     cancelToken: { TerminalSessions.shared.cancelToken(for: ticket) }, stillWanted: stillWanted
                 )
                 guard stillWanted(), accept(launch) else {
@@ -270,5 +349,11 @@ extension DatabaseManager {
         guard !disconnectsInFlight.contains(connectionId), let current = session(for: connectionId) else { return false }
         return current.driverGeneration == generation && current.reportedStatus.isConnected
             && TerminalCLIRegistry.relayHolds(relayPort, in: current)
+    }
+
+    // A disconnect ends the connection's shells before it closes the tunnel, so one admitted while it runs would outlive
+    // them.
+    func admitsSSHShell(connectionId: UUID) -> Bool {
+        !disconnectsInFlight.contains(connectionId) && session(for: connectionId) != nil
     }
 }

@@ -26,6 +26,7 @@ public sealed class TerminalClientMappingTests
                 Native.ToolFamilyKind.Other,
                 Native.TerminalCliRoute.Direct,
                 Gate: new Native.TerminalCliGate.Run(),
+                RunsFiles: false,
                 Relayed: false));
 
             Assert.Equal(expected, offer.Engine);
@@ -43,9 +44,51 @@ public sealed class TerminalClientMappingTests
             Native.ToolFamilyKind.Postgres,
             Native.TerminalCliRoute.SshTunnel,
             Gate: new Native.TerminalCliGate.Run(),
+            RunsFiles: true,
             Relayed: relayed));
 
         Assert.Equal((TerminalRoute.SshTunnel, relayed), (offer.Route, offer.Relayed));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnOfferKeepsWhetherItsClientRunsFiles(bool runsFiles)
+    {
+        var offer = Mapping.TerminalOffer(new Native.TerminalCliOffer(
+            Native.TerminalCliEngine.Sqlite,
+            ["sqlite3"],
+            Native.ToolFamilyKind.Sqlite,
+            Native.TerminalCliRoute.Direct,
+            Gate: new Native.TerminalCliGate.Run(),
+            RunsFiles: runsFiles,
+            Relayed: false));
+
+        Assert.Equal(runsFiles, offer.RunsFiles);
+    }
+
+    [Fact]
+    public void AScriptReachesTheCoreWithItsTabsDatabase()
+    {
+        var script = Mapping.TerminalScript(new TerminalScript("SELECT 1", "shop"));
+
+        Assert.NotNull(script);
+        Assert.Equal("SELECT 1", script.Sql);
+        Assert.Equal("shop", script.Database);
+        Assert.Null(script.Schema);
+        Assert.Null(Mapping.TerminalScript(null));
+    }
+
+    [Fact]
+    public void AScriptPrintsItsSizeAndNeverItsSql()
+    {
+        var open = new TerminalClientOpen(TerminalProbe.Options(), "/usr/bin/psql", "/tmp", Confirmed: true)
+        {
+            Script = new TerminalScript("SELECT 'secret'", "shop"),
+        };
+
+        Assert.DoesNotContain("secret", open.ToString(), StringComparison.Ordinal);
+        Assert.Equal("TerminalScript { Length = 15, Database = shop }", open.Script.ToString());
     }
 
     [Fact]

@@ -2,8 +2,8 @@ use std::ffi::{OsStr, OsString};
 use std::fmt;
 use std::path::PathBuf;
 
-use tablepro_process::pty::{self, PtyCommand, PtySize};
-use tablepro_process::{Inherit, Program};
+use tablepro_process::Program;
+use tablepro_process::pty::{PtyChannel, PtySize};
 
 use super::SessionError;
 use crate::cli::{CliEnvValue, CliPlan};
@@ -25,7 +25,7 @@ pub struct TermSize {
 }
 
 impl TermSize {
-    pub(super) fn pty(self) -> PtySize {
+    pub fn pty(self) -> PtySize {
         let pixels = |cells: u16, cell: u32| u16::try_from(u32::from(cells).saturating_mul(cell)).unwrap_or(u16::MAX);
         PtySize {
             cols: self.cols,
@@ -46,6 +46,8 @@ pub enum SessionCommand {
         // Removed as soon as the program exits.
         credentials: Option<SessionDir>,
     },
+    // A shell that already runs on another machine (core ADR 0144); the folder and the environment are its own.
+    Remote(PtyChannel),
 }
 
 // What the owner asks right before the program starts, with the terminal and the environment ready; a refusal starts
@@ -151,39 +153,6 @@ fn same_variable(name: &OsStr, other: &str) -> bool {
     } else {
         name == other
     }
-}
-
-pub(super) struct Launch {
-    pub(super) command: PtyCommand,
-    pub(super) credentials: Option<SessionDir>,
-}
-
-pub(super) fn launch(
-    command: SessionCommand,
-    cwd: Option<PathBuf>,
-    env: Vec<(OsString, OsString)>,
-    env_remove: Vec<OsString>,
-    app_version: &str,
-) -> Result<Launch, SessionError> {
-    let (program, args, arg0, credentials) = match command {
-        SessionCommand::LoginShell => {
-            let (program, arg0) = pty::default_shell().map_err(SessionError::NoShell)?;
-            (program, Vec::new(), arg0, None)
-        }
-        SessionCommand::Program {
-            program,
-            args,
-            credentials,
-        } => (program, args, None, credentials),
-    };
-    let mut command = PtyCommand::new(program);
-    command.args = args;
-    command.arg0 = arg0;
-    command.cwd = cwd.or_else(std::env::home_dir);
-    command.inherit = Inherit::All;
-    command.env = environment(env, &env_remove, app_version, |name| std::env::var_os(name));
-    command.env_remove = env_remove;
-    Ok(Launch { command, credentials })
 }
 
 // What the child gets on top of the app's own environment; `inherited` reads that environment.

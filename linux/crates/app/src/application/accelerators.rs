@@ -9,7 +9,7 @@ use ShortcutListing::{Listed, Unlisted, WhileTerminalOn};
 use ShortcutOwner::{
     AssistantComposer, BrowseTab, CellEditor, ConnectionTree, DiagramCanvas, DiagramTab, EditorResults, FilterStrip,
     Grid, GridCell, HistoryRow, InlineSuggestion, PickerPage, PickerRow, QuickOpen, SqlEditor, SqlEditorCursors,
-    SqlEditorTab, StructureTab, WorkspaceShell,
+    SqlEditorTab, StructureTab, Terminal, WorkspaceShell,
 };
 use ShortcutSection::{BrowseTable, DataGrid, ErDiagram, General, TableStructure, Tabs};
 
@@ -85,6 +85,15 @@ const fn component(
     }
 }
 
+const fn in_terminal(action: &'static str, triggers: &'static [&'static str]) -> Accelerator {
+    Accelerator {
+        action,
+        triggers,
+        scope: Component(Terminal),
+        listing: WhileTerminalOn(Tabs),
+    }
+}
+
 /// Every key the app binds or relies on. History is on Ctrl+Shift+H, not
 /// Ctrl+H: an application accelerator runs before the focused widget, and
 /// Ctrl+H is find and replace in a text editor.
@@ -110,6 +119,9 @@ pub const ACCELERATORS: &[Accelerator] = &[
     stock("dialog.close", &["Escape"], Listed(General)),
     application("win.new-editor-tab", &["<Primary>t"], Tabs),
     terminal("win.new-terminal", &["<Primary>grave"], Tabs),
+    // The keys GNOME users already jump between prompts with.
+    in_terminal("terminal.previous-prompt", &["<Primary><Shift>Left"]),
+    in_terminal("terminal.next-prompt", &["<Primary><Shift>Right"]),
     application("win.close-current", &["<Primary>w"], Tabs),
     application("win.reopen-closed-tab", &["<Primary><Shift>t"], Tabs),
     // Ctrl+Tab stays the tab view's next tab, as across GNOME.
@@ -612,6 +624,7 @@ pub const fn controller_name(owner: ShortcutOwner) -> &'static str {
         PickerPage => "tablepro-picker-page-shortcuts",
         InlineSuggestion => "tablepro-inline-suggestion-shortcuts",
         AssistantComposer => "tablepro-assistant-composer-shortcuts",
+        Terminal => "tablepro-terminal-shortcuts",
     }
 }
 

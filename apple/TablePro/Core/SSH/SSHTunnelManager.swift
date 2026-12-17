@@ -211,6 +211,19 @@ actor SSHTunnelManager: TunnelForwardOpening {
         tunnels[connectionId]?.dialedRoute
     }
 
+    // user@host of the server the connection's tunnel ends at, nil when none is up. No I/O and no hop to the actor, so
+    // a menu can ask.
+    nonisolated static func shellDestination(connectionId: UUID) -> String? {
+        guard let tunnel = tunnelRegistry.withLock({ $0[connectionId] }), tunnel.isRunning else { return nil }
+        return tunnel.shellDestination
+    }
+
+    // On the session the tunnel signed in with: nothing signs in again and no host key is asked about.
+    func makeShell(connectionId: UUID) throws -> LibSSH2Shell {
+        guard let shell = tunnels[connectionId]?.makeShell() else { throw SSHShellError.noTunnel }
+        return shell
+    }
+
     func getLocalPort(connectionId: UUID) -> Int? {
         guard let tunnel = tunnels[connectionId], tunnel.isRunning else {
             return nil

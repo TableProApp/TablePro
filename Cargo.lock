@@ -8305,6 +8305,7 @@ dependencies = [
  "tablepro-driver-postgres",
  "tablepro-driver-redis",
  "tablepro-net",
+ "tablepro-process",
  "tablepro-ssh",
  "tablepro-storage",
  "tablepro-test-fixtures",
@@ -8323,6 +8324,7 @@ version = "0.0.0"
 dependencies = [
  "async-trait",
  "aws-lc-rs",
+ "bytes",
  "futures",
  "russh",
  "rustix",
@@ -8484,6 +8486,7 @@ dependencies = [
  "serde_json",
  "tablepro-core",
  "tablepro-net",
+ "tablepro-process",
  "tempfile",
  "tokio",
  "tokio-util",

@@ -160,6 +160,7 @@ crates/app/src/services/terminal/flatpak_tool.rs
 crates/app/src/services/terminal/launch.rs
 crates/app/src/services/terminal/mod.rs
 crates/app/src/services/terminal/offer.rs
+crates/app/src/services/terminal/ssh_shell.rs
 crates/app/src/services/tracker_delta.rs
 crates/app/src/services/tracker_edit.rs
 crates/app/src/storage.rs
@@ -674,6 +675,8 @@ crates/app/src/ui/tags/tag_dialog.rs
 crates/app/src/ui/terminal/mod.rs
 crates/app/src/ui/terminal/off.rs
 crates/app/src/ui/terminal/paste.rs
+crates/app/src/ui/terminal/shell.rs
+crates/app/src/ui/terminal/shell_tests.rs
 crates/app/src/ui/terminal/tab.rs
 crates/app/src/ui/terminal/tests.rs
 crates/app/src/ui/terminal/theme.rs
@@ -748,6 +751,7 @@ crates/app/src/ui/workspace/tab_spec.rs
 crates/app/src/ui/workspace/tab_title.rs
 crates/app/src/ui/workspace/table_naming.rs
 crates/app/src/ui/workspace/terminal.rs
+crates/app/src/ui/workspace/terminal_ssh.rs
 crates/app/src/ui/workspace/tests/assistant.rs
 crates/app/src/ui/workspace/tests/catalog_ops.rs
 crates/app/src/ui/workspace/tests/close_tab.rs
@@ -815,6 +819,7 @@ crates/app/src/workspace/tab_directory.rs
 crates/app/src/workspace/tab_entry.rs
 crates/app/src/workspace/tab_record.rs
 crates/app/src/workspace/tab_snapshot.rs
+crates/app/src/workspace/terminal_notice.rs
 crates/app/src/workspace/test_workspace.rs
 crates/app/src/workspace/tests/mod.rs
 crates/app/src/workspace/tests/structure_review.rs

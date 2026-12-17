@@ -1,3 +1,4 @@
+using System.Globalization;
 using Native = TablePro.Interop.Native;
 
 namespace TablePro.Interop;
@@ -93,10 +94,23 @@ public sealed record TerminalClientOffer(
     TerminalRoute Route,
     TerminalClientGate Gate)
 {
+    // Whether the client takes a TerminalScript.
+    public bool RunsFiles { get; init; }
+
     internal Native.ToolFamilyKind Family { get; init; }
 
     // The client dials a relay the core holds for it in place of the route, so the route opens it (core ADR 0143).
     public bool Relayed { get; init; }
+}
+
+// SQL the client runs from a file in its credential folder, then exits (core ADR 0145). Database is the tab's own, null
+// for the connection's.
+public sealed record TerminalScript(string Sql, string? Database)
+{
+    // A log that prints the record, or one that holds it, keeps the SQL out.
+    public override string ToString() => string.Create(
+        CultureInfo.InvariantCulture,
+        $"{nameof(TerminalScript)} {{ Length = {Sql.Length}, Database = {Database} }}");
 }
 
 // The client's path, or the folders searched when none was found.
@@ -113,7 +127,11 @@ public abstract record TerminalToolLookup
 
 // ToolPath is the absolute path TerminalClients.LocateAsync found. CredentialRoot is an absolute folder only this
 // account can open, which holds one folder per running client. Confirmed is the user's yes to a Confirm gate.
-public sealed record TerminalClientOpen(TerminalOptions Options, string ToolPath, string CredentialRoot, bool Confirmed);
+public sealed record TerminalClientOpen(TerminalOptions Options, string ToolPath, string CredentialRoot, bool Confirmed)
+{
+    // Null opens the client's prompt.
+    public TerminalScript? Script { get; init; }
+}
 
 public static class TerminalClients
 {
@@ -170,7 +188,8 @@ public sealed partial class DatabaseSession
             options.AppVersion,
             open.ToolPath,
             open.CredentialRoot,
-            open.Confirmed);
+            open.Confirmed,
+            Mapping.TerminalScript(open.Script));
         var listener = TerminalSession.Listener(eventsPending);
         var session = await CoreCall.RunAsync(
                 token => _session.OpenCliTerminal(request, listener, token),

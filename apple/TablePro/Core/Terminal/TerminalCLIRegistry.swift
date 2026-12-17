@@ -113,6 +113,26 @@ enum TerminalCLIRegistry {
         }
     }
 
+    // redis-cli reads commands only from the terminal, so it runs no file and has no title here.
+    static func runFileTitle(for client: Client?) -> String {
+        switch client?.name {
+        case "psql": String(localized: "Run File in psql")
+        case "mysql": String(localized: "Run File in mysql")
+        case "mariadb": String(localized: "Run File in mariadb")
+        case "sqlite3": String(localized: "Run File in sqlite3")
+        case "mongosh": String(localized: "Run File in mongosh")
+        case "clickhouse-client": String(localized: "Run File in clickhouse-client")
+        case "clickhouse": String(localized: "Run File in clickhouse")
+        case "sqlcmd": String(localized: "Run File in sqlcmd")
+        case "sqlplus": String(localized: "Run File in sqlplus")
+        default: String(localized: "Run File in Command-Line Client")
+        }
+    }
+
+    static func runsFiles(_ engine: TerminalCliEngine) -> Bool {
+        (try? terminalCliRunsFiles(engine: engine)) == true
+    }
+
     static func exitedTitle(for client: Client?) -> String {
         switch client?.name {
         case "psql": String(localized: "psql Exited")

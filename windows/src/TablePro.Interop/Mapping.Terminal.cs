@@ -24,6 +24,8 @@ internal static partial class Mapping
         Native.TerminalEvent.TitleChanged title => new TerminalEvent.TitleChanged(title.Title),
         Native.TerminalEvent.WorkingDirectory folder => new TerminalEvent.WorkingDirectoryChanged(folder.Uri),
         Native.TerminalEvent.Bell => new TerminalEvent.Bell(),
+        Native.TerminalEvent.ClipboardWrite write => new TerminalEvent.ClipboardWrite(write.Text, write.Primary),
+        Native.TerminalEvent.Notification notice => new TerminalEvent.Notification(notice.Title, notice.Body),
         Native.TerminalEvent.Exited exited => new TerminalEvent.Exited(exited.ExitCode, exited.ExitSignal),
         _ => new TerminalEvent.Redraw(),
     };
@@ -129,15 +131,22 @@ internal static partial class Mapping
             Native.TerminalCliRoute.RemoteFile => TerminalRoute.RemoteFile,
             _ => TerminalRoute.Direct,
         },
-        offer.Gate switch
-        {
-            Native.TerminalCliGate.Confirm confirm => new TerminalClientGate.Confirm(confirm.AsksForProof),
-            Native.TerminalCliGate.Refuse => TerminalClientGate.Refuse.Instance,
-            _ => TerminalClientGate.Run.Instance,
-        })
+        TerminalGate(offer.Gate))
     {
+        RunsFiles = offer.RunsFiles,
         Family = offer.Family,
         Relayed = offer.Relayed,
+    };
+
+    // No schema: a Windows tab picks a database alone.
+    public static Native.TerminalCliScript? TerminalScript(TerminalScript? script) =>
+        script is null ? null : new Native.TerminalCliScript(script.Sql, script.Database, null);
+
+    public static TerminalClientGate TerminalGate(Native.TerminalCliGate gate) => gate switch
+    {
+        Native.TerminalCliGate.Confirm confirm => new TerminalClientGate.Confirm(confirm.AsksForProof),
+        Native.TerminalCliGate.Refuse => TerminalClientGate.Refuse.Instance,
+        _ => TerminalClientGate.Run.Instance,
     };
 
     public static TerminalFailure TerminalFailure(Native.TerminalFailureInfo info) => new(

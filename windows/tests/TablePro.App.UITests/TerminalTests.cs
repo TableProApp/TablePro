@@ -86,6 +86,26 @@ public sealed partial class ShellTests
         Assert.True(Printed(terminal, "tp-again"), ScreenText(terminal));
     }
 
+    // Run file names the connection's client, and only while the terminal is on.
+    [Theory]
+    [MemberData(nameof(Themes))]
+    public void TheQueryMenuRunsTheFileInTheConnectionsClient(string theme)
+    {
+        using (var off = AppSession.Launch(theme))
+        {
+            OpenSample(off);
+            off.Click(off.Find("QueryMenu"), () => off.TryFindMenuItem("Run statement at cursor") is not null);
+            Assert.Null(off.TryFind("MenuRunFile"));
+        }
+
+        using var app = LaunchWithTerminal(theme);
+        OpenSample(app);
+        app.Click(app.Find("QueryMenu"), () => app.TryFind("MenuRunFile") is not null);
+
+        Assert.Equal("Run file in sqlite3", app.Find("MenuRunFile").Name);
+        app.Screenshot("383-terminal-run-file-menu");
+    }
+
     // The menu's keys and letters stay the program's while a terminal has the keyboard.
     [Theory]
     [MemberData(nameof(Themes))]
@@ -109,6 +129,62 @@ public sealed partial class ShellTests
         Assert.Equal(tabs, TerminalTabs(app));
         Assert.True(terminal.Properties.HasKeyboardFocus.ValueOrDefault);
     }
+
+    // A shell that marks its prompts, copies through the terminal and reports its folder, as a prompt framework's does.
+    [Theory]
+    [MemberData(nameof(Themes))]
+    public void AShellsPromptsCopyAndFolderReachTheApp(string theme)
+    {
+        using var app = LaunchWithTerminal(theme);
+        OpenSample(app);
+        var folder = Directory.CreateDirectory(Path.Combine(app.DataFolder, "notes")).FullName;
+        File.WriteAllText(Path.Combine(folder, "here.txt"), "tp-here\r\n");
+        var copied = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes($"tp-copied-{theme}"));
+        var marks = Path.Combine(app.DataFolder, "marks.txt");
+        File.WriteAllText(
+            marks,
+            $"{Osc($"7;{new Uri(folder)}")}{Osc("133;A")}> {Osc("133;B")}run\r\n{Osc("133;C")}tp-out\r\n{Osc("133;D")}"
+            + $"{Osc($"52;c;{copied}")}{Osc("133;A")}tp-marked\r\n");
+
+        app.Click(app.Find("FileMenu"), () => app.TryFind("MenuNewTerminalTab") is { IsEnabled: true });
+        app.Click(app.Find("MenuNewTerminalTab"), () => app.TryFind("TerminalView") is not null);
+        var terminal = app.Find("TerminalView");
+        // Written as it is: PowerShell breaks a line it prints at the window's width, sequences counted.
+        Run(app, terminal, $"[Console]::Write([IO.File]::ReadAllText('{marks}'))");
+        Assert.True(Printed(terminal, "tp-marked"), ScreenText(terminal));
+
+        app.RightClick(terminal, () => app.TryFind("TerminalPreviousPrompt") is not null);
+        app.Screenshot("383-terminal-prompts");
+        app.Find("TerminalSelectOutput").Patterns.Invoke.Pattern.Invoke();
+        Assert.True(
+            Retry.WhileFalse(
+                () => terminal.Patterns.Text.Pattern.GetSelection().Any(range => range.GetText(-1).Contains("tp-out", StringComparison.Ordinal)),
+                AppSession.Wait,
+                throwOnTimeout: false).Success,
+            ScreenText(terminal));
+
+        // Pasted rather than read, so the text went through the clipboard as another app's paste takes it.
+        app.Click(terminal, () => terminal.Properties.HasKeyboardFocus.ValueOrDefault);
+        Keyboard.Type("echo ");
+        Keyboard.TypeSimultaneously(VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_V);
+        Assert.True(
+            Retry.WhileFalse(
+                () => ScreenText(terminal).Contains($"echo tp-copied-{theme}", StringComparison.Ordinal),
+                AppSession.Wait,
+                throwOnTimeout: false).Success,
+            ScreenText(terminal));
+        Keyboard.Type(VirtualKeyShort.RETURN);
+
+        var tabs = TerminalTabs(app);
+        terminal.Focus();
+        Keyboard.TypeSimultaneously(VirtualKeyShort.CONTROL, VirtualKeyShort.OEM_3);
+        Assert.True(Retry.WhileFalse(() => TerminalTabs(app) == tabs + 1, AppSession.Wait, throwOnTimeout: false).Success);
+        terminal = app.Find("TerminalView");
+        Run(app, terminal, "type here.txt");
+        Assert.True(Printed(terminal, "tp-here"), ScreenText(terminal));
+    }
+
+    private static string Osc(string body) => $"\u001b]{body}\u0007";
 
     private static AppSession LaunchWithTerminal(string theme)
     {

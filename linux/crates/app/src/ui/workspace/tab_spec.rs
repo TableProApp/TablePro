@@ -51,7 +51,8 @@ pub(crate) enum TabSpec {
     },
 }
 
-// The account's shell, or the session's own client by name; None is the first client the session offers.
+// The account's shell, the session's own client by name, where None is the first client the session offers, or a shell
+// on the SSH server of the session's tunnel.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(
     not(feature = "terminal"),
@@ -59,7 +60,13 @@ pub(crate) enum TabSpec {
 )]
 pub(crate) enum TerminalOpen {
     Shell,
-    Client { name: Option<String> },
+    Client {
+        name: Option<String>,
+        // The file the client runs, and a Reopen runs again; None opens its prompt.
+        #[cfg(feature = "terminal")]
+        script: Option<std::sync::Arc<tablepro_terminal::CliScript>>,
+    },
+    SshShell,
 }
 
 impl TabSpec {

@@ -6,7 +6,9 @@ mod credential_root;
 mod flatpak_tool;
 mod launch;
 mod offer;
+mod ssh_shell;
 
 pub(crate) use credential_root::{credential_root, sweep, sweep_at_start};
 pub(crate) use launch::{OpenRefusal, Prechecked, PreparedClient, precheck, prepare_client, shell_config};
-pub(crate) use offer::openable_client;
+pub(crate) use offer::{openable_client, runs_files};
+pub(crate) use ssh_shell::{OpenedShell, open_ssh_shell, ssh_shell_offer, ssh_shell_refusal};

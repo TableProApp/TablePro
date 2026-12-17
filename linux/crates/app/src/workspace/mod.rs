@@ -45,6 +45,8 @@ mod tab_directory;
 mod tab_entry;
 mod tab_record;
 mod tab_snapshot;
+#[cfg(feature = "terminal")]
+mod terminal_notice;
 #[cfg(test)]
 pub(crate) mod test_workspace;
 #[cfg(test)]
@@ -109,6 +111,8 @@ pub use tab_entry::TabEntry;
 pub use tab_record::TabRecord;
 pub(crate) use tab_record::normalized_tab_name;
 pub use tab_snapshot::TabSnapshot;
+#[cfg(feature = "terminal")]
+pub use terminal_notice::TerminalNotice;
 pub use unknown_cause::UnknownCause;
 #[cfg(test)]
 pub use window_inhibitor::InhibitTarget;

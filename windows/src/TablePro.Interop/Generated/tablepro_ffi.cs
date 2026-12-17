@@ -918,6 +918,14 @@ static class _UniFFILib {
         ulong @uniffiHandle,IntPtr @uniffiOutReturn,ref UniffiRustCallStatus _uniffi_out_err
     );
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    public delegate void UniffiCallbackInterfaceTerminalAppShellDeviceMethod0(
+        ulong @uniffiHandle,ushort @cols,ushort @rows,ushort @pixelWidth,ushort @pixelHeight,IntPtr @uniffiOutReturn,ref UniffiRustCallStatus _uniffi_out_err
+    );
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    public delegate void UniffiCallbackInterfaceTerminalAppShellDeviceMethod1(
+        ulong @uniffiHandle,IntPtr @uniffiOutReturn,ref UniffiRustCallStatus _uniffi_out_err
+    );
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     public delegate void UniffiCallbackInterfaceCloudKitTransportMethod0(
         ulong @uniffiHandle,IntPtr @uniffiFutureCallback,ulong @uniffiCallbackData,IntPtr /*_UniFFILib.UniffiForeignFutureDroppedCallbackStruct*/ @uniffiOutDroppedCallback
     );
@@ -1088,6 +1096,14 @@ static class _UniFFILib {
         public IntPtr @eventsPending;
     }
     [StructLayout(LayoutKind.Sequential)]
+    public struct UniffiVTableCallbackInterfaceTerminalAppShellDevice
+    {
+        public IntPtr @uniffiFree;
+        public IntPtr @uniffiClone;
+        public IntPtr @resize;
+        public IntPtr @close;
+    }
+    [StructLayout(LayoutKind.Sequential)]
     public struct UniffiVTableCallbackInterfaceCloudKitTransport
     {
         public IntPtr @uniffiFree;
@@ -1107,6 +1123,27 @@ static class _UniFFILib {
         public IntPtr @categories;
         public IntPtr @apply;
     }
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
     
     
     
@@ -2566,6 +2603,7 @@ static class _UniFFILib {
         UniffiCallbackInterfaceMcpListener.Register();
         UniffiCallbackInterfaceRunListener.Register();
         UniffiCallbackInterfaceSyncListener.Register();
+        UniffiCallbackInterfaceTerminalAppShellDevice.Register();
         UniffiCallbackInterfaceTerminalListener.Register();
         }
 
@@ -7648,6 +7686,28 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ulong uniffi_tablepro_ffi_fn_method_databasesession_open_ssh_shell_terminal(ulong @ptr,RustBuffer @open,ulong @listener,RustBuffer @cancel
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_method_databasesession_terminal_ssh_shell(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ulong uniffi_tablepro_ffi_fn_clone_pageresume(ulong @handle,ref UniffiRustCallStatus _uniffi_out_err
     );
 
@@ -9155,6 +9215,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ulong uniffi_tablepro_ffi_fn_method_terminalsession_connection_lost(ulong @ptr
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      RustBuffer uniffi_tablepro_ffi_fn_method_terminalsession_drain_events(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
     );
 
@@ -9496,6 +9567,72 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ulong uniffi_tablepro_ffi_fn_clone_terminalappshell(ulong @handle,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     void uniffi_tablepro_ffi_fn_free_terminalappshell(ulong @handle,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ulong uniffi_tablepro_ffi_fn_constructor_terminalappshell_new(ulong @device,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     void uniffi_tablepro_ffi_fn_method_terminalappshell_exited(ulong @ptr,RustBuffer @exitCode,RustBuffer @exitSignal,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ulong uniffi_tablepro_ffi_fn_method_terminalappshell_open_terminal(ulong @ptr,RustBuffer @open,ulong @listener,RustBuffer @cancel
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_method_terminalappshell_take_descriptor(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      void uniffi_tablepro_ffi_fn_init_callback_vtable_accountlistener(IntPtr /*_UniFFILib.UniffiVTableCallbackInterfaceAccountListener*/ @vtable
     );
 
@@ -9662,6 +9799,17 @@ static class _UniFFILib {
     public static extern
 #endif
      void uniffi_tablepro_ffi_fn_init_callback_vtable_terminallistener(IntPtr /*_UniFFILib.UniffiVTableCallbackInterfaceTerminalListener*/ @vtable
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     void uniffi_tablepro_ffi_fn_init_callback_vtable_terminalappshelldevice(IntPtr /*_UniFFILib.UniffiVTableCallbackInterfaceTerminalAppShellDevice*/ @vtable
     );
 
     #if NET8_0_OR_GREATER
@@ -10476,6 +10624,17 @@ static class _UniFFILib {
     public static extern
 #endif
      void uniffi_tablepro_ffi_fn_func_terminal_cli_route(RustBuffer @route,sbyte @relayed,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     sbyte uniffi_tablepro_ffi_fn_func_terminal_cli_runs_files(RustBuffer @engine,ref UniffiRustCallStatus _uniffi_out_err
     );
 
     #if NET8_0_OR_GREATER
@@ -11928,6 +12087,17 @@ static class _UniFFILib {
     public static extern
 #endif
      ushort uniffi_tablepro_ffi_checksum_func_terminal_cli_route(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_func_terminal_cli_runs_files(
     );
 
     #if NET8_0_OR_GREATER
@@ -16162,6 +16332,28 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ushort uniffi_tablepro_ffi_checksum_method_databasesession_open_ssh_shell_terminal(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_databasesession_terminal_ssh_shell(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ushort uniffi_tablepro_ffi_checksum_method_tablepageread_can_seek(
     );
 
@@ -17460,6 +17652,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ushort uniffi_tablepro_ffi_checksum_method_terminalsession_connection_lost(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ushort uniffi_tablepro_ffi_checksum_method_terminalsession_drain_events(
     );
 
@@ -17801,6 +18004,39 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ushort uniffi_tablepro_ffi_checksum_method_terminalappshell_exited(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_terminalappshell_open_terminal(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_terminalappshell_take_descriptor(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ushort uniffi_tablepro_ffi_checksum_constructor_canceltoken_new(
     );
 
@@ -17901,6 +18137,17 @@ static class _UniFFILib {
     public static extern
 #endif
      ushort uniffi_tablepro_ffi_checksum_constructor_sqlimportprogress_new(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_constructor_terminalappshell_new(
     );
 
     #if NET8_0_OR_GREATER
@@ -18373,6 +18620,28 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ushort uniffi_tablepro_ffi_checksum_method_terminalappshelldevice_resize(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_terminalappshelldevice_close(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      uint ffi_tablepro_ffi_uniffi_contract_version(
     );
 
@@ -18827,6 +19096,12 @@ static class _UniFFILib {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_terminal_cli_route();
             if (checksum != 51496) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_terminal_cli_route` checksum `51496`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_terminal_cli_runs_files();
+            if (checksum != 4398) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_terminal_cli_runs_files` checksum `4398`, library returned `{checksum}`");
             }
         }
         {
@@ -21134,6 +21409,18 @@ static class _UniFFILib {
             }
         }
         {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_databasesession_open_ssh_shell_terminal();
+            if (checksum != 5382) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_databasesession_open_ssh_shell_terminal` checksum `5382`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_databasesession_terminal_ssh_shell();
+            if (checksum != 30807) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_databasesession_terminal_ssh_shell` checksum `30807`, library returned `{checksum}`");
+            }
+        }
+        {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_tablepageread_can_seek();
             if (checksum != 58553) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_tablepageread_can_seek` checksum `58553`, library returned `{checksum}`");
@@ -21842,6 +22129,12 @@ static class _UniFFILib {
             }
         }
         {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_terminalsession_connection_lost();
+            if (checksum != 59707) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_terminalsession_connection_lost` checksum `59707`, library returned `{checksum}`");
+            }
+        }
+        {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_terminalsession_drain_events();
             if (checksum != 58373) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_terminalsession_drain_events` checksum `58373`, library returned `{checksum}`");
@@ -22028,6 +22321,24 @@ static class _UniFFILib {
             }
         }
         {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_terminalappshell_exited();
+            if (checksum != 19099) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_terminalappshell_exited` checksum `19099`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_terminalappshell_open_terminal();
+            if (checksum != 21066) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_terminalappshell_open_terminal` checksum `21066`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_terminalappshell_take_descriptor();
+            if (checksum != 21398) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_terminalappshell_take_descriptor` checksum `21398`, library returned `{checksum}`");
+            }
+        }
+        {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_constructor_canceltoken_new();
             if (checksum != 44262) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_constructor_canceltoken_new` checksum `44262`, library returned `{checksum}`");
@@ -22085,6 +22396,12 @@ static class _UniFFILib {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_constructor_sqlimportprogress_new();
             if (checksum != 64574) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_constructor_sqlimportprogress_new` checksum `64574`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_constructor_terminalappshell_new();
+            if (checksum != 55575) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_constructor_terminalappshell_new` checksum `55575`, library returned `{checksum}`");
             }
         }
         {
@@ -22337,6 +22654,18 @@ static class _UniFFILib {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_terminallistener_events_pending();
             if (checksum != 18583) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_terminallistener_events_pending` checksum `18583`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_terminalappshelldevice_resize();
+            if (checksum != 19591) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_terminalappshelldevice_resize` checksum `19591`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_terminalappshelldevice_close();
+            if (checksum != 39259) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_terminalappshelldevice_close` checksum `39259`, library returned `{checksum}`");
             }
         }
     }
@@ -26775,6 +27104,10 @@ internal interface IDatabaseSession {
     Task<TerminalSession> OpenCliTerminal(TerminalCliOpen @open, TerminalListener @listener, CancelToken? @cancel);
     /// <exception cref="CoreException"></exception>
     TerminalCliOffer? TerminalClient();
+    /// <exception cref="CoreException"></exception>
+    Task<TerminalSession> OpenSshShellTerminal(TerminalSshShellOpen @open, TerminalListener @listener, CancelToken? @cancel);
+    /// <exception cref="CoreException"></exception>
+    TerminalSshShellOffer? TerminalSshShell();
 }
 internal class DatabaseSession : IDatabaseSession, IDisposable {
     protected ulong pointer;
@@ -27827,6 +28160,37 @@ internal class DatabaseSession : IDatabaseSession, IDisposable {
         return CallWithPointer(thisPtr => FfiConverterOptionalTypeTerminalCliOffer.INSTANCE.Lift(
     _UniffiHelpers.RustCallWithError(FfiConverterTypeCoreError.INSTANCE, (ref UniffiRustCallStatus _status) =>
     _UniFFILib.uniffi_tablepro_ffi_fn_method_databasesession_terminal_client(thisPtr,  ref _status)
+)));
+    }
+    
+    
+    /// <exception cref="CoreException"></exception>
+    public async Task<TerminalSession> OpenSshShellTerminal(TerminalSshShellOpen @open, TerminalListener @listener, CancelToken? @cancel) {
+    return await _UniFFIAsync.UniffiRustCallAsync(
+        // Get rust future
+        CallWithPointer(thisPtr => {
+            return _UniFFILib.uniffi_tablepro_ffi_fn_method_databasesession_open_ssh_shell_terminal(thisPtr, FfiConverterTypeTerminalSshShellOpen.INSTANCE.Lower(@open), FfiConverterTypeTerminalListener.INSTANCE.Lower(@listener), FfiConverterOptionalTypeCancelToken.INSTANCE.Lower(@cancel));
+        }),
+        // Poll
+        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_u64(future, continuation, data),
+        // Complete
+        (ulong future, ref UniffiRustCallStatus status) => {
+            return _UniFFILib.ffi_tablepro_ffi_rust_future_complete_u64(future, ref status);
+        },
+        // Free
+        (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_u64(future),
+        // Lift
+        (result) => FfiConverterTypeTerminalSession.INSTANCE.Lift(result),
+        // Error
+        FfiConverterTypeCoreError.INSTANCE
+    );
+    }
+    
+    /// <exception cref="CoreException"></exception>
+    public TerminalSshShellOffer? TerminalSshShell() {
+        return CallWithPointer(thisPtr => FfiConverterOptionalTypeTerminalSshShellOffer.INSTANCE.Lift(
+    _UniffiHelpers.RustCallWithError(FfiConverterTypeCoreError.INSTANCE, (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_databasesession_terminal_ssh_shell(thisPtr,  ref _status)
 )));
     }
     
@@ -37162,6 +37526,175 @@ class FfiConverterTypeTablePageRead: FfiConverter<TablePageRead, ulong> {
 
 
 
+internal interface ITerminalAppShell {
+    void Exited(int? @exitCode, int? @exitSignal);
+    /// <exception cref="CoreException"></exception>
+    Task<TerminalSession> OpenTerminal(TerminalAppShellOpen @open, TerminalListener @listener, CancelToken? @cancel);
+    int? TakeDescriptor();
+}
+internal class TerminalAppShell : ITerminalAppShell, IDisposable {
+    protected ulong pointer;
+    private int _wasDestroyed = 0;
+    private long _callCounter = 1;
+
+    public TerminalAppShell(ulong pointer) {
+        this.pointer = pointer;
+    }
+
+    ~TerminalAppShell() {
+        Destroy();
+    }
+    public TerminalAppShell(TerminalAppShellDevice @device) :
+        this(
+    _UniffiHelpers.RustCallWithError(FfiConverterTypeCoreError.INSTANCE, (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_constructor_terminalappshell_new(FfiConverterTypeTerminalAppShellDevice.INSTANCE.Lower(@device), ref _status)
+)) {}
+
+    protected void FreeRustArcPtr() {
+        _UniffiHelpers.RustCall((ref UniffiRustCallStatus status) => {
+            _UniFFILib.uniffi_tablepro_ffi_fn_free_terminalappshell(this.pointer, ref status);
+        });
+    }
+
+    protected ulong CloneRustArcPtr() {
+        return _UniffiHelpers.RustCall((ref UniffiRustCallStatus status) => {
+            return _UniFFILib.uniffi_tablepro_ffi_fn_clone_terminalappshell(this.pointer, ref status);
+        });
+    }
+
+    public void Destroy()
+    {
+        // Only allow a single call to this method.
+        if (Interlocked.CompareExchange(ref _wasDestroyed, 1, 0) == 0)
+        {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (Interlocked.Decrement(ref _callCounter) == 0)
+            {
+                FreeRustArcPtr();
+            }
+        }
+    }
+
+    public void Dispose()
+    {
+        Destroy();
+        GC.SuppressFinalize(this); // Suppress finalization to avoid unnecessary GC overhead.
+    }
+
+    private void IncrementCallCounter() 
+    {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        long count;
+        do
+        {
+            count = Interlocked.Read(ref _callCounter);
+            if (count == 0L) throw new System.ObjectDisposedException(String.Format("'{0}' object has already been destroyed", this.GetType().Name));
+            if (count == long.MaxValue) throw new System.OverflowException(String.Format("'{0}' call counter would overflow", this.GetType().Name));
+
+        } while (Interlocked.CompareExchange(ref _callCounter, count + 1, count) != count);
+    }
+
+    private void DecrementCallCounter() 
+    {
+        // This decrement always matches the increment we performed above.
+        if (Interlocked.Decrement(ref _callCounter) == 0) {
+            FreeRustArcPtr();
+        }
+    }
+
+    internal void CallWithPointer(Action<ulong> action)
+    {
+        IncrementCallCounter();
+        try {
+            action(CloneRustArcPtr());
+        }
+        finally {
+            DecrementCallCounter();
+        }
+    }
+
+    internal T CallWithPointer<T>(Func<ulong, T> func)
+    {   
+        IncrementCallCounter();
+        try {
+            return func(CloneRustArcPtr());
+        }
+        finally {
+            DecrementCallCounter();
+        }
+    }
+
+    
+    public void Exited(int? @exitCode, int? @exitSignal) {
+        CallWithPointer(thisPtr =>
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_terminalappshell_exited(thisPtr, FfiConverterOptionalInt32.INSTANCE.Lower(@exitCode), FfiConverterOptionalInt32.INSTANCE.Lower(@exitSignal), ref _status)
+));
+    }
+    
+    
+    
+    /// <exception cref="CoreException"></exception>
+    public async Task<TerminalSession> OpenTerminal(TerminalAppShellOpen @open, TerminalListener @listener, CancelToken? @cancel) {
+    return await _UniFFIAsync.UniffiRustCallAsync(
+        // Get rust future
+        CallWithPointer(thisPtr => {
+            return _UniFFILib.uniffi_tablepro_ffi_fn_method_terminalappshell_open_terminal(thisPtr, FfiConverterTypeTerminalAppShellOpen.INSTANCE.Lower(@open), FfiConverterTypeTerminalListener.INSTANCE.Lower(@listener), FfiConverterOptionalTypeCancelToken.INSTANCE.Lower(@cancel));
+        }),
+        // Poll
+        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_u64(future, continuation, data),
+        // Complete
+        (ulong future, ref UniffiRustCallStatus status) => {
+            return _UniFFILib.ffi_tablepro_ffi_rust_future_complete_u64(future, ref status);
+        },
+        // Free
+        (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_u64(future),
+        // Lift
+        (result) => FfiConverterTypeTerminalSession.INSTANCE.Lift(result),
+        // Error
+        FfiConverterTypeCoreError.INSTANCE
+    );
+    }
+    
+    public int? TakeDescriptor() {
+        return CallWithPointer(thisPtr => FfiConverterOptionalInt32.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_terminalappshell_take_descriptor(thisPtr,  ref _status)
+)));
+    }
+    
+    
+
+    
+}
+class FfiConverterTypeTerminalAppShell: FfiConverter<TerminalAppShell, ulong> {
+    public static FfiConverterTypeTerminalAppShell INSTANCE = new FfiConverterTypeTerminalAppShell();
+
+
+    public override ulong Lower(TerminalAppShell value) {
+        return value.CallWithPointer(thisPtr => thisPtr);
+    }
+
+    public override TerminalAppShell Lift(ulong value) {
+        return new TerminalAppShell(value);
+    }
+
+    public override TerminalAppShell Read(BigEndianStream stream) {
+        return Lift(stream.ReadULong());
+    }
+
+    public override int AllocationSize(TerminalAppShell value) {
+        return 8;
+    }
+
+    public override void Write(TerminalAppShell value, BigEndianStream stream) {
+        stream.WriteULong(Lower(value));
+    }
+}
+
+
+
 internal interface ITerminalSession {
     void AcceptClipboardWrites(bool @primary);
     /// <exception cref="CoreException"></exception>
@@ -37170,6 +37703,7 @@ internal interface ITerminalSession {
     void ClearSearch();
     void ClearSelection();
     void Close();
+    Task<bool> ConnectionLost();
     TerminalEvent[] DrainEvents();
     bool EndSelection();
     /// <exception cref="CoreException"></exception>
@@ -37358,6 +37892,28 @@ internal class TerminalSession : ITerminalSession, IDisposable {
     }
     
     
+    
+    public async Task<bool> ConnectionLost() {
+    return await _UniFFIAsync.UniffiRustCallAsync(
+        // Get rust future
+        CallWithPointer(thisPtr => {
+            return _UniFFILib.uniffi_tablepro_ffi_fn_method_terminalsession_connection_lost(thisPtr);
+        }),
+        // Poll
+        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_i8(future, continuation, data),
+        // Complete
+        (ulong future, ref UniffiRustCallStatus status) => {
+            return _UniFFILib.ffi_tablepro_ffi_rust_future_complete_i8(future, ref status);
+        },
+        // Free
+        (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_i8(future),
+        // Lift
+        (result) => FfiConverterBoolean.INSTANCE.Lift(result),
+        // Error
+        NullCallStatusErrorHandler.INSTANCE
+        
+    );
+    }
     
     public TerminalEvent[] DrainEvents() {
         return CallWithPointer(thisPtr => FfiConverterSequenceTypeTerminalEvent.INSTANCE.Lift(
@@ -50448,6 +51004,44 @@ class FfiConverterTypeTeamWaitingInfo: FfiConverterRustBuffer<TeamWaitingInfo> {
 
 
 
+internal record TerminalAppShellOpen (
+    TerminalSize Size, 
+    uint ScrollbackLines, 
+    TerminalTheme Theme, 
+    TerminalOptionAsAlt OptionAsAlt
+) {
+}
+
+class FfiConverterTypeTerminalAppShellOpen: FfiConverterRustBuffer<TerminalAppShellOpen> {
+    public static FfiConverterTypeTerminalAppShellOpen INSTANCE = new FfiConverterTypeTerminalAppShellOpen();
+
+    public override TerminalAppShellOpen Read(BigEndianStream stream) {
+        return new TerminalAppShellOpen(
+            Size: FfiConverterTypeTerminalSize.INSTANCE.Read(stream),
+            ScrollbackLines: FfiConverterUInt32.INSTANCE.Read(stream),
+            Theme: FfiConverterTypeTerminalTheme.INSTANCE.Read(stream),
+            OptionAsAlt: FfiConverterTypeTerminalOptionAsAlt.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(TerminalAppShellOpen value) {
+        return 0
+            + FfiConverterTypeTerminalSize.INSTANCE.AllocationSize(value.Size)
+            + FfiConverterUInt32.INSTANCE.AllocationSize(value.ScrollbackLines)
+            + FfiConverterTypeTerminalTheme.INSTANCE.AllocationSize(value.Theme)
+            + FfiConverterTypeTerminalOptionAsAlt.INSTANCE.AllocationSize(value.OptionAsAlt);
+    }
+
+    public override void Write(TerminalAppShellOpen value, BigEndianStream stream) {
+            FfiConverterTypeTerminalSize.INSTANCE.Write(value.Size, stream);
+            FfiConverterUInt32.INSTANCE.Write(value.ScrollbackLines, stream);
+            FfiConverterTypeTerminalTheme.INSTANCE.Write(value.Theme, stream);
+            FfiConverterTypeTerminalOptionAsAlt.INSTANCE.Write(value.OptionAsAlt, stream);
+    }
+}
+
+
+
 internal record TerminalCellPoint (
     ushort X, 
     uint Y
@@ -50586,6 +51180,7 @@ internal record TerminalCliOffer (
     ToolFamilyKind Family, 
     TerminalCliRoute Route, 
     TerminalCliGate Gate, 
+    bool RunsFiles, 
     bool Relayed = false
 ) {
 }
@@ -50600,6 +51195,7 @@ class FfiConverterTypeTerminalCliOffer: FfiConverterRustBuffer<TerminalCliOffer>
             Family: FfiConverterTypeToolFamilyKind.INSTANCE.Read(stream),
             Route: FfiConverterTypeTerminalCliRoute.INSTANCE.Read(stream),
             Gate: FfiConverterTypeTerminalCliGate.INSTANCE.Read(stream),
+            RunsFiles: FfiConverterBoolean.INSTANCE.Read(stream),
             Relayed: FfiConverterBoolean.INSTANCE.Read(stream)
         );
     }
@@ -50611,6 +51207,7 @@ class FfiConverterTypeTerminalCliOffer: FfiConverterRustBuffer<TerminalCliOffer>
             + FfiConverterTypeToolFamilyKind.INSTANCE.AllocationSize(value.Family)
             + FfiConverterTypeTerminalCliRoute.INSTANCE.AllocationSize(value.Route)
             + FfiConverterTypeTerminalCliGate.INSTANCE.AllocationSize(value.Gate)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.RunsFiles)
             + FfiConverterBoolean.INSTANCE.AllocationSize(value.Relayed);
     }
 
@@ -50620,6 +51217,7 @@ class FfiConverterTypeTerminalCliOffer: FfiConverterRustBuffer<TerminalCliOffer>
             FfiConverterTypeToolFamilyKind.INSTANCE.Write(value.Family, stream);
             FfiConverterTypeTerminalCliRoute.INSTANCE.Write(value.Route, stream);
             FfiConverterTypeTerminalCliGate.INSTANCE.Write(value.Gate, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.RunsFiles, stream);
             FfiConverterBoolean.INSTANCE.Write(value.Relayed, stream);
     }
 }
@@ -50637,7 +51235,8 @@ internal record TerminalCliOpen (
     string AppVersion, 
     string ToolPath, 
     string CredentialRoot, 
-    bool Confirmed
+    bool Confirmed, 
+    TerminalCliScript? Script
 ) {
 }
 
@@ -50656,7 +51255,8 @@ class FfiConverterTypeTerminalCliOpen: FfiConverterRustBuffer<TerminalCliOpen> {
             AppVersion: FfiConverterString.INSTANCE.Read(stream),
             ToolPath: FfiConverterString.INSTANCE.Read(stream),
             CredentialRoot: FfiConverterString.INSTANCE.Read(stream),
-            Confirmed: FfiConverterBoolean.INSTANCE.Read(stream)
+            Confirmed: FfiConverterBoolean.INSTANCE.Read(stream),
+            Script: FfiConverterOptionalTypeTerminalCliScript.INSTANCE.Read(stream)
         );
     }
 
@@ -50672,7 +51272,8 @@ class FfiConverterTypeTerminalCliOpen: FfiConverterRustBuffer<TerminalCliOpen> {
             + FfiConverterString.INSTANCE.AllocationSize(value.AppVersion)
             + FfiConverterString.INSTANCE.AllocationSize(value.ToolPath)
             + FfiConverterString.INSTANCE.AllocationSize(value.CredentialRoot)
-            + FfiConverterBoolean.INSTANCE.AllocationSize(value.Confirmed);
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.Confirmed)
+            + FfiConverterOptionalTypeTerminalCliScript.INSTANCE.AllocationSize(value.Script);
     }
 
     public override void Write(TerminalCliOpen value, BigEndianStream stream) {
@@ -50687,6 +51288,7 @@ class FfiConverterTypeTerminalCliOpen: FfiConverterRustBuffer<TerminalCliOpen> {
             FfiConverterString.INSTANCE.Write(value.ToolPath, stream);
             FfiConverterString.INSTANCE.Write(value.CredentialRoot, stream);
             FfiConverterBoolean.INSTANCE.Write(value.Confirmed, stream);
+            FfiConverterOptionalTypeTerminalCliScript.INSTANCE.Write(value.Script, stream);
     }
 }
 
@@ -50721,6 +51323,40 @@ class FfiConverterTypeTerminalCliOracle: FfiConverterRustBuffer<TerminalCliOracl
             FfiConverterBoolean.INSTANCE.Write(value.Sid, stream);
             FfiConverterTypeTerminalCliOracleRole.INSTANCE.Write(value.Role, stream);
             FfiConverterTypeTerminalCliOracleEncryption.INSTANCE.Write(value.Encryption, stream);
+    }
+}
+
+
+
+internal record TerminalCliScript (
+    string Sql, 
+    string? Database, 
+    string? Schema
+) {
+}
+
+class FfiConverterTypeTerminalCliScript: FfiConverterRustBuffer<TerminalCliScript> {
+    public static FfiConverterTypeTerminalCliScript INSTANCE = new FfiConverterTypeTerminalCliScript();
+
+    public override TerminalCliScript Read(BigEndianStream stream) {
+        return new TerminalCliScript(
+            Sql: FfiConverterString.INSTANCE.Read(stream),
+            Database: FfiConverterOptionalString.INSTANCE.Read(stream),
+            Schema: FfiConverterOptionalString.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(TerminalCliScript value) {
+        return 0
+            + FfiConverterString.INSTANCE.AllocationSize(value.Sql)
+            + FfiConverterOptionalString.INSTANCE.AllocationSize(value.Database)
+            + FfiConverterOptionalString.INSTANCE.AllocationSize(value.Schema);
+    }
+
+    public override void Write(TerminalCliScript value, BigEndianStream stream) {
+            FfiConverterString.INSTANCE.Write(value.Sql, stream);
+            FfiConverterOptionalString.INSTANCE.Write(value.Database, stream);
+            FfiConverterOptionalString.INSTANCE.Write(value.Schema, stream);
     }
 }
 
@@ -51191,6 +51827,78 @@ class FfiConverterTypeTerminalSize: FfiConverterRustBuffer<TerminalSize> {
             FfiConverterUInt16.INSTANCE.Write(value.Rows, stream);
             FfiConverterUInt32.INSTANCE.Write(value.CellWidthPx, stream);
             FfiConverterUInt32.INSTANCE.Write(value.CellHeightPx, stream);
+    }
+}
+
+
+
+internal record TerminalSshShellOffer (
+    string Destination, 
+    TerminalCliGate Gate
+) {
+}
+
+class FfiConverterTypeTerminalSshShellOffer: FfiConverterRustBuffer<TerminalSshShellOffer> {
+    public static FfiConverterTypeTerminalSshShellOffer INSTANCE = new FfiConverterTypeTerminalSshShellOffer();
+
+    public override TerminalSshShellOffer Read(BigEndianStream stream) {
+        return new TerminalSshShellOffer(
+            Destination: FfiConverterString.INSTANCE.Read(stream),
+            Gate: FfiConverterTypeTerminalCliGate.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(TerminalSshShellOffer value) {
+        return 0
+            + FfiConverterString.INSTANCE.AllocationSize(value.Destination)
+            + FfiConverterTypeTerminalCliGate.INSTANCE.AllocationSize(value.Gate);
+    }
+
+    public override void Write(TerminalSshShellOffer value, BigEndianStream stream) {
+            FfiConverterString.INSTANCE.Write(value.Destination, stream);
+            FfiConverterTypeTerminalCliGate.INSTANCE.Write(value.Gate, stream);
+    }
+}
+
+
+
+internal record TerminalSshShellOpen (
+    TerminalSize Size, 
+    uint ScrollbackLines, 
+    TerminalTheme Theme, 
+    TerminalOptionAsAlt OptionAsAlt, 
+    bool Confirmed
+) {
+}
+
+class FfiConverterTypeTerminalSshShellOpen: FfiConverterRustBuffer<TerminalSshShellOpen> {
+    public static FfiConverterTypeTerminalSshShellOpen INSTANCE = new FfiConverterTypeTerminalSshShellOpen();
+
+    public override TerminalSshShellOpen Read(BigEndianStream stream) {
+        return new TerminalSshShellOpen(
+            Size: FfiConverterTypeTerminalSize.INSTANCE.Read(stream),
+            ScrollbackLines: FfiConverterUInt32.INSTANCE.Read(stream),
+            Theme: FfiConverterTypeTerminalTheme.INSTANCE.Read(stream),
+            OptionAsAlt: FfiConverterTypeTerminalOptionAsAlt.INSTANCE.Read(stream),
+            Confirmed: FfiConverterBoolean.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(TerminalSshShellOpen value) {
+        return 0
+            + FfiConverterTypeTerminalSize.INSTANCE.AllocationSize(value.Size)
+            + FfiConverterUInt32.INSTANCE.AllocationSize(value.ScrollbackLines)
+            + FfiConverterTypeTerminalTheme.INSTANCE.AllocationSize(value.Theme)
+            + FfiConverterTypeTerminalOptionAsAlt.INSTANCE.AllocationSize(value.OptionAsAlt)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.Confirmed);
+    }
+
+    public override void Write(TerminalSshShellOpen value, BigEndianStream stream) {
+            FfiConverterTypeTerminalSize.INSTANCE.Write(value.Size, stream);
+            FfiConverterUInt32.INSTANCE.Write(value.ScrollbackLines, stream);
+            FfiConverterTypeTerminalTheme.INSTANCE.Write(value.Theme, stream);
+            FfiConverterTypeTerminalOptionAsAlt.INSTANCE.Write(value.OptionAsAlt, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.Confirmed, stream);
     }
 }
 
@@ -65753,7 +66461,8 @@ internal record TerminalCommand {
         SecretString? Secret,
         string ToolPath,
         string? RootsFile,
-        string CredentialRoot
+        string CredentialRoot,
+        TerminalCliScript? Script
     ) : TerminalCommand {}
     
 
@@ -65776,7 +66485,8 @@ class FfiConverterTypeTerminalCommand : FfiConverterRustBuffer<TerminalCommand>{
                     FfiConverterOptionalTypeSecretString.INSTANCE.Read(stream),
                     FfiConverterString.INSTANCE.Read(stream),
                     FfiConverterOptionalString.INSTANCE.Read(stream),
-                    FfiConverterString.INSTANCE.Read(stream)
+                    FfiConverterString.INSTANCE.Read(stream),
+                    FfiConverterOptionalTypeTerminalCliScript.INSTANCE.Read(stream)
                 );
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeTerminalCommand.Read()", value));
@@ -65794,7 +66504,8 @@ class FfiConverterTypeTerminalCommand : FfiConverterRustBuffer<TerminalCommand>{
                     + FfiConverterOptionalTypeSecretString.INSTANCE.AllocationSize(variant_value.Secret)
                     + FfiConverterString.INSTANCE.AllocationSize(variant_value.ToolPath)
                     + FfiConverterOptionalString.INSTANCE.AllocationSize(variant_value.RootsFile)
-                    + FfiConverterString.INSTANCE.AllocationSize(variant_value.CredentialRoot);
+                    + FfiConverterString.INSTANCE.AllocationSize(variant_value.CredentialRoot)
+                    + FfiConverterOptionalTypeTerminalCliScript.INSTANCE.AllocationSize(variant_value.Script);
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeTerminalCommand.AllocationSize()", value));
         }
@@ -65813,6 +66524,7 @@ class FfiConverterTypeTerminalCommand : FfiConverterRustBuffer<TerminalCommand>{
                 FfiConverterString.INSTANCE.Write(variant_value.ToolPath, stream);
                 FfiConverterOptionalString.INSTANCE.Write(variant_value.RootsFile, stream);
                 FfiConverterString.INSTANCE.Write(variant_value.CredentialRoot, stream);
+                FfiConverterOptionalTypeTerminalCliScript.INSTANCE.Write(variant_value.Script, stream);
                 break;
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeTerminalCommand.Write()", value));
@@ -69738,6 +70450,128 @@ class FfiConverterTypeSyncListener: FfiConverter<SyncListener, ulong> {
 
 
 
+internal interface TerminalAppShellDevice {
+    void Resize(ushort @cols, ushort @rows, ushort @pixelWidth, ushort @pixelHeight);
+    void Close();
+}
+
+class UniffiCallbackInterfaceTerminalAppShellDevice {
+    static void Resize(ulong @uniffiHandle,ushort @cols,ushort @rows,ushort @pixelWidth,ushort @pixelHeight,IntPtr @uniffiOutReturn,ref UniffiRustCallStatus _uniffi_out_err) {
+        var handle = @uniffiHandle;
+        try {
+            if (!FfiConverterTypeTerminalAppShellDevice.INSTANCE.handleMap.TryGet(handle, out var uniffiObject)) {
+                throw new InternalException($"No callback in handlemap '{handle}'");
+            }
+            uniffiObject.Resize(
+                FfiConverterUInt16.INSTANCE.Lift(@cols), 
+                FfiConverterUInt16.INSTANCE.Lift(@rows), 
+                FfiConverterUInt16.INSTANCE.Lift(@pixelWidth), 
+                FfiConverterUInt16.INSTANCE.Lift(@pixelHeight));
+
+            _uniffi_out_err.code = UniffiCallbackResponseStatus.SUCCESS;
+        }
+        catch (System.Exception e){
+            _uniffi_out_err.code = UniffiCallbackResponseStatus.UNEXPECTED_ERROR;
+            try {
+                _uniffi_out_err.error_buf = FfiConverterString.INSTANCE.Lower(e.Message);
+            }
+            catch {
+            }
+        }
+    }
+    static void Close(ulong @uniffiHandle,IntPtr @uniffiOutReturn,ref UniffiRustCallStatus _uniffi_out_err) {
+        var handle = @uniffiHandle;
+        try {
+            if (!FfiConverterTypeTerminalAppShellDevice.INSTANCE.handleMap.TryGet(handle, out var uniffiObject)) {
+                throw new InternalException($"No callback in handlemap '{handle}'");
+            }
+            uniffiObject.Close();
+
+            _uniffi_out_err.code = UniffiCallbackResponseStatus.SUCCESS;
+        }
+        catch (System.Exception e){
+            _uniffi_out_err.code = UniffiCallbackResponseStatus.UNEXPECTED_ERROR;
+            try {
+                _uniffi_out_err.error_buf = FfiConverterString.INSTANCE.Lower(e.Message);
+            }
+            catch {
+            }
+        }
+    }
+
+    static void UniffiFree(ulong @handle) {
+        FfiConverterTypeTerminalAppShellDevice.INSTANCE.handleMap.Remove(@handle);
+    }
+
+    static ulong UniffiClone(ulong @handle) {
+        try {
+            if (!FfiConverterTypeTerminalAppShellDevice.INSTANCE.handleMap.TryGet(@handle, out var obj)) {
+                throw new InternalException($"No callback in handlemap '{@handle}'");
+            }
+            return FfiConverterTypeTerminalAppShellDevice.INSTANCE.handleMap.Insert(obj);
+        } catch (System.Exception) {
+            return 0; // 0 is never a valid handle; ConcurrentHandleMap starts at 1
+        }
+    }
+    static _UniFFILib.UniffiCallbackInterfaceTerminalAppShellDeviceMethod0 _m0 = new _UniFFILib.UniffiCallbackInterfaceTerminalAppShellDeviceMethod0(Resize);
+    static _UniFFILib.UniffiCallbackInterfaceTerminalAppShellDeviceMethod1 _m1 = new _UniFFILib.UniffiCallbackInterfaceTerminalAppShellDeviceMethod1(Close);
+    static _UniFFILib.UniffiCallbackInterfaceFree _callback_interface_free = new _UniFFILib.UniffiCallbackInterfaceFree(UniffiFree);
+    static _UniFFILib.UniffiCallbackInterfaceClone _callback_interface_clone = new _UniFFILib.UniffiCallbackInterfaceClone(UniffiClone);
+
+    private static GCHandle? _vtablePin;
+
+    public static void Register() {
+        if (_vtablePin.HasValue) return;
+        _UniFFILib.UniffiVTableCallbackInterfaceTerminalAppShellDevice _vtable = new _UniFFILib.UniffiVTableCallbackInterfaceTerminalAppShellDevice {
+            @resize = Marshal.GetFunctionPointerForDelegate(_m0),
+            @close = Marshal.GetFunctionPointerForDelegate(_m1),
+            @uniffiFree = Marshal.GetFunctionPointerForDelegate(_callback_interface_free),
+            @uniffiClone = Marshal.GetFunctionPointerForDelegate(_callback_interface_clone),
+        };
+
+        // Pin the vtable so the GC never moves it. The GCHandle is intentionally never freed —
+        // this pin must remain valid for the process lifetime.
+        _vtablePin = GCHandle.Alloc(_vtable, GCHandleType.Pinned);
+        _UniFFILib.uniffi_tablepro_ffi_fn_init_callback_vtable_terminalappshelldevice(_vtablePin.Value.AddrOfPinnedObject());
+    }
+}
+
+
+
+
+// The ffiConverter which transforms the Callbacks in to Handles to pass to Rust.
+class FfiConverterTypeTerminalAppShellDevice: FfiConverter<TerminalAppShellDevice, ulong> {
+    public static FfiConverterTypeTerminalAppShellDevice INSTANCE = new FfiConverterTypeTerminalAppShellDevice();
+
+    public ConcurrentHandleMap<TerminalAppShellDevice> handleMap = new ConcurrentHandleMap<TerminalAppShellDevice>();
+
+    public override ulong Lower(TerminalAppShellDevice value) {
+        return handleMap.Insert(value);
+    }
+
+    public override TerminalAppShellDevice Lift(ulong value) {
+        if (handleMap.TryGet(value, out var uniffiCallback)) {
+            return uniffiCallback;
+        } else {
+            throw new InternalException($"No callback in handlemap '{value}'");
+        }
+    }
+
+    public override TerminalAppShellDevice Read(BigEndianStream stream) {
+        return Lift(stream.ReadULong());
+    }
+
+    public override int AllocationSize(TerminalAppShellDevice value) {
+        return 8;
+    }
+
+    public override void Write(TerminalAppShellDevice value, BigEndianStream stream) {
+        stream.WriteULong(Lower(value));
+    }
+}
+
+
+
 internal interface TerminalListener {
     void EventsPending();
 }
@@ -71881,6 +72715,37 @@ class FfiConverterOptionalTypeTerminalCliOracle: FfiConverterRustBuffer<Terminal
 
 
 
+class FfiConverterOptionalTypeTerminalCliScript: FfiConverterRustBuffer<TerminalCliScript?> {
+    public static FfiConverterOptionalTypeTerminalCliScript INSTANCE = new FfiConverterOptionalTypeTerminalCliScript();
+
+    public override TerminalCliScript? Read(BigEndianStream stream) {
+        if (stream.ReadByte() == 0) {
+            return null;
+        }
+        return FfiConverterTypeTerminalCliScript.INSTANCE.Read(stream);
+    }
+
+    public override int AllocationSize(TerminalCliScript? value) {
+        if (value == null) {
+            return 1;
+        } else {
+            return 1 + FfiConverterTypeTerminalCliScript.INSTANCE.AllocationSize((TerminalCliScript)value);
+        }
+    }
+
+    public override void Write(TerminalCliScript? value, BigEndianStream stream) {
+        if (value == null) {
+            stream.WriteByte(0);
+        } else {
+            stream.WriteByte(1);
+            FfiConverterTypeTerminalCliScript.INSTANCE.Write((TerminalCliScript)value, stream);
+        }
+    }
+}
+
+
+
+
 class FfiConverterOptionalTypeTerminalColor: FfiConverterRustBuffer<TerminalColor?> {
     public static FfiConverterOptionalTypeTerminalColor INSTANCE = new FfiConverterOptionalTypeTerminalColor();
 
@@ -71967,6 +72832,37 @@ class FfiConverterOptionalTypeTerminalSearchMatch: FfiConverterRustBuffer<Termin
         } else {
             stream.WriteByte(1);
             FfiConverterTypeTerminalSearchMatch.INSTANCE.Write((TerminalSearchMatch)value, stream);
+        }
+    }
+}
+
+
+
+
+class FfiConverterOptionalTypeTerminalSshShellOffer: FfiConverterRustBuffer<TerminalSshShellOffer?> {
+    public static FfiConverterOptionalTypeTerminalSshShellOffer INSTANCE = new FfiConverterOptionalTypeTerminalSshShellOffer();
+
+    public override TerminalSshShellOffer? Read(BigEndianStream stream) {
+        if (stream.ReadByte() == 0) {
+            return null;
+        }
+        return FfiConverterTypeTerminalSshShellOffer.INSTANCE.Read(stream);
+    }
+
+    public override int AllocationSize(TerminalSshShellOffer? value) {
+        if (value == null) {
+            return 1;
+        } else {
+            return 1 + FfiConverterTypeTerminalSshShellOffer.INSTANCE.AllocationSize((TerminalSshShellOffer)value);
+        }
+    }
+
+    public override void Write(TerminalSshShellOffer? value, BigEndianStream stream) {
+        if (value == null) {
+            stream.WriteByte(0);
+        } else {
+            stream.WriteByte(1);
+            FfiConverterTypeTerminalSshShellOffer.INSTANCE.Write((TerminalSshShellOffer)value, stream);
         }
     }
 }
@@ -83521,6 +84417,15 @@ internal static class CoreMethods {
     _UniffiHelpers.RustCallWithError(FfiConverterTypeCoreError.INSTANCE, (ref UniffiRustCallStatus _status) =>
     _UniFFILib.uniffi_tablepro_ffi_fn_func_terminal_cli_route(FfiConverterTypeTerminalCliRoute.INSTANCE.Lower(@route), FfiConverterBoolean.INSTANCE.Lower(@relayed), ref _status)
 );
+    }
+
+
+    /// <exception cref="CoreException"></exception>
+    public static bool TerminalCliRunsFiles(TerminalCliEngine @engine) {
+        return FfiConverterBoolean.INSTANCE.Lift(
+    _UniffiHelpers.RustCallWithError(FfiConverterTypeCoreError.INSTANCE, (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_func_terminal_cli_runs_files(FfiConverterTypeTerminalCliEngine.INSTANCE.Lower(@engine), ref _status)
+));
     }
 
 
