@@ -15,6 +15,10 @@ extension MainSplitViewController {
         coordinator.openSSHShell()
     }
 
+    @objc func runFileInTerminalClient(_ sender: Any?) {
+        terminalCoordinator?.runFileInClient()
+    }
+
     // The terminal surface answers this itself while it has focus; this reaches the selected terminal tab otherwise.
     @objc func clearTerminal(_ sender: Any?) {
         terminalCoordinator?.clearSelectedTerminal()
@@ -32,8 +36,8 @@ extension MainSplitViewController {
         terminalCoordinator?.selectedTerminalSession?.jumpToPrompt(by: 1)
     }
 
-    // Nil for an action that is not the terminal's. Open in <client> takes its title from the client the connection's
-    // target allows, a title from the registry's closed set.
+    // Nil for an action that is not the terminal's. Open in <client> and Run File in <client> take their titles from the
+    // client the connection's target allows, from the registry's closed sets.
     func terminalMenuValidation(_ item: NSMenuItem) -> Bool? {
         switch item.action {
         case #selector(newTerminalTab(_:)):
@@ -44,6 +48,10 @@ extension MainSplitViewController {
             return offer != nil
         case #selector(openSSHShell(_:)):
             return terminalCoordinator?.sshShellServer != nil
+        case #selector(runFileInTerminalClient(_:)):
+            item.title = TerminalCLIRegistry.runFileTitle(for: terminalCoordinator?.runFileOffer())
+            item.isHidden = terminalCoordinator?.clientTakesNoFile == true
+            return terminalCoordinator?.canRunFileInClient() == true
         case #selector(clearTerminal(_:)):
             return terminalCoordinator?.selectedTerminalSession?.isRunning == true
         case #selector(selectTerminalCommandOutput(_:)),

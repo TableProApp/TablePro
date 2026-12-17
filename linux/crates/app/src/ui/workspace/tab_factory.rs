@@ -402,6 +402,7 @@ impl TabFactory {
         let parts = &self.parts;
         let tab = TerminalTab::new(TerminalTabInit {
             settings: parts.settings.clone(),
+            runs_file: matches!(&open, super::tab_spec::TerminalOpen::Client { script: Some(_), .. }),
         });
         let page = self.append(&tab, id, None);
         page.connect_selected_notify(|page| {

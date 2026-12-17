@@ -65,19 +65,20 @@ final class TerminalTabSession {
     enum Kind: Equatable {
         case shell
         // The database the window showed at the open, which a Reopen opens again.
-        case client(TerminalCLIRegistry.Client, connectionId: UUID, database: String)
+        // The file it ran, which a Reopen runs again, or nil for its prompt.
+        case client(TerminalCLIRegistry.Client, connectionId: UUID, database: String, script: TerminalCliScript? = nil)
         // `server` is user@host, which names the tab before any title the server sets (core ADR 0144).
         case sshShell(connectionId: UUID, server: String)
 
         var client: TerminalCLIRegistry.Client? {
-            guard case .client(let client, _, _) = self else { return nil }
+            guard case .client(let client, _, _, _) = self else { return nil }
             return client
         }
 
         var connectionId: UUID? {
             switch self {
             case .shell: return nil
-            case .client(_, let id, _), .sshShell(let id, _): return id
+            case .client(_, let id, _, _), .sshShell(let id, _): return id
             }
         }
 
@@ -85,9 +86,14 @@ final class TerminalTabSession {
             let program = program.trimmingCharacters(in: .whitespacesAndNewlines)
             switch self {
             case .shell: return program.isEmpty ? String(localized: "Terminal") : program
-            case .client(let client, _, _): return program.isEmpty ? client.name : program
+            case .client(let client, _, _, _): return program.isEmpty ? client.name : program
             case .sshShell(_, let server): return program.isEmpty ? server : "\(server): \(program)"
             }
+        }
+
+        var script: TerminalCliScript? {
+            guard case .client(_, _, _, let script) = self else { return nil }
+            return script
         }
     }
 

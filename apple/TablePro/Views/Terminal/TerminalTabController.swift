@@ -3,7 +3,8 @@ import SwiftUI
 import TableProFFI
 
 // A terminal tab's content: the find bar, the surface in its scroller, and once the program ends, a pane that says so
-// and offers Reopen. A tab switch frees the controller and its reader; the session goes on without them.
+// and offers Reopen. A client that ran a file keeps its output on screen with a bar under it instead. A tab switch frees
+// the controller and its reader; the session goes on without them.
 @MainActor
 final class TerminalTabController: NSViewController, TerminalTabSessionObserver {
     let session: TerminalTabSession
@@ -63,7 +64,7 @@ final class TerminalTabController: NSViewController, TerminalTabSessionObserver 
             showState()
         }
         surface.requestFrame()
-        if session.isRunning {
+        if session.isRunning || showsOutputAfterExit {
             view.window?.makeFirstResponder(surface)
         }
     }
@@ -92,25 +93,27 @@ final class TerminalTabController: NSViewController, TerminalTabSessionObserver 
         }
     }
 
+    // A file's output is what the tab was opened for.
+    private var showsOutputAfterExit: Bool {
+        session.kind.script != nil
+    }
+
     private func showState() {
         exitPane?.removeFromSuperview()
         exitPane = nil
         guard case .exited(let code, let signal) = session.state else {
+            dropFindBar()
             scrollView.isHidden = false
             surface.requestFrame()
             // A Reopen brings the surface back with no appearance callback, so it takes the keys here.
-            if findBar == nil, let window = view.window {
-                window.makeFirstResponder(surface)
-            }
+            view.window?.makeFirstResponder(surface)
             return
         }
-        // The bar searched the program that ended; a Reopen starts a new one with nothing to find yet.
-        if let bar = findBar {
-            bar.cancel()
-            stack.removeArrangedSubview(bar)
-            bar.removeFromSuperview()
-            findBar = nil
+        if showsOutputAfterExit {
+            showExitBar(code: code, signal: signal)
+            return
         }
+        dropFindBar()
         // The program's last words are at the bottom, wherever the user had scrolled.
         try? session.core.scroll(target: .bottom)
         surface.render()
@@ -137,19 +140,55 @@ final class TerminalTabController: NSViewController, TerminalTabSessionObserver 
         exitPane = pane
     }
 
-    private func exitMessage(code: Int32?, signal: Int32?) -> String {
-        var lines: [String] = []
+    // The bar searched the program that ended; a Reopen starts a new one with nothing to find yet.
+    private func dropFindBar() {
+        guard let bar = findBar else { return }
+        bar.cancel()
+        stack.removeArrangedSubview(bar)
+        bar.removeFromSuperview()
+        findBar = nil
+    }
+
+    // psql and others exit with 0 after a statement failed, so a clean exit is no success to show.
+    private func showExitBar(code: Int32?, signal: Int32?) {
+        surface.requestFrame()
+        let exitedCleanly = session.endCause == nil && signal == nil && code == 0
+        let bar = NSHostingView(rootView: NoticeBar(
+            severity: exitedCleanly ? .info : .error,
+            message: TerminalCLIRegistry.exitedTitle(for: session.kind.client),
+            detail: exitReason(code: code, signal: signal),
+            actions: [
+                PaneAction(String(localized: "Run Again"), identifier: "terminal.reopen") { [weak self] in
+                    self?.onReopen()
+                },
+                PaneAction(String(localized: "Close Tab"), identifier: "terminal.closeTab") { [weak self] in
+                    self?.onClose()
+                },
+            ]
+        ))
+        bar.setContentHuggingPriority(.required, for: .vertical)
+        stack.addArrangedSubview(bar)
+        exitPane = bar
+    }
+
+    private func exitReason(code: Int32?, signal: Int32?) -> String? {
         if session.endCause == .disconnect {
-            lines.append(String(localized: "The connection closed."))
-        } else if session.endCause == .relayClosed {
-            lines.append(String(localized: "The connection's tunnel or proxy closed."))
-        } else if session.endCause == .sshConnectionLost {
-            lines.append(String(localized: "The connection to the SSH server closed."))
-        } else if let signal {
-            lines.append(String(format: String(localized: "Ended by signal %lld."), Int64(signal)))
-        } else if let code {
-            lines.append(String(format: String(localized: "Exit code %lld."), Int64(code)))
+            return String(localized: "The connection closed.")
         }
+        if session.endCause == .relayClosed {
+            return String(localized: "The connection's tunnel or proxy closed.")
+        }
+        if session.endCause == .sshConnectionLost {
+            return String(localized: "The connection to the SSH server closed.")
+        }
+        if let signal {
+            return String(format: String(localized: "Ended by signal %lld."), Int64(signal))
+        }
+        return code.map { String(format: String(localized: "Exit code %lld."), Int64($0)) }
+    }
+
+    private func exitMessage(code: Int32?, signal: Int32?) -> String {
+        var lines = [exitReason(code: code, signal: signal)].compactMap { $0 }
         let last = surface.reader?.textModel.string
             .split(separator: "\n", omittingEmptySubsequences: true)
             .last { !$0.trimmingCharacters(in: .whitespaces).isEmpty }

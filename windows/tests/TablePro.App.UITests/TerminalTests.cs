@@ -86,6 +86,26 @@ public sealed partial class ShellTests
         Assert.True(Printed(terminal, "tp-again"), ScreenText(terminal));
     }
 
+    // Run file names the connection's client, and only while the terminal is on.
+    [Theory]
+    [MemberData(nameof(Themes))]
+    public void TheQueryMenuRunsTheFileInTheConnectionsClient(string theme)
+    {
+        using (var off = AppSession.Launch(theme))
+        {
+            OpenSample(off);
+            off.Click(off.Find("QueryMenu"), () => off.TryFindMenuItem("Run statement at cursor") is not null);
+            Assert.Null(off.TryFind("MenuRunFile"));
+        }
+
+        using var app = LaunchWithTerminal(theme);
+        OpenSample(app);
+        app.Click(app.Find("QueryMenu"), () => app.TryFind("MenuRunFile") is not null);
+
+        Assert.Equal("Run file in sqlite3", app.Find("MenuRunFile").Name);
+        app.Screenshot("383-terminal-run-file-menu");
+    }
+
     // The menu's keys and letters stay the program's while a terminal has the keyboard.
     [Theory]
     [MemberData(nameof(Themes))]

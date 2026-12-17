@@ -11610,6 +11610,24 @@ New fingerprint: {2}</value>
   <data name="TerminalKeyNew" xml:space="preserve">
     <value>Ctrl+`</value>
   </data>
+  <data name="MenuRunFile" xml:space="preserve">
+    <value>Run file in {0}</value>
+  </data>
+  <data name="TerminalRunAgain" xml:space="preserve">
+    <value>Run again</value>
+  </data>
+  <data name="TerminalRunFileTitle" xml:space="preserve">
+    <value>Run file in {0}?</value>
+  </data>
+  <data name="TerminalRunFileMessage" xml:space="preserve">
+    <value>Safe Mode asks before this connection writes. {0} runs the whole file without asking about each statement.</value>
+  </data>
+  <data name="TerminalRunFileButton" xml:space="preserve">
+    <value>Run file</value>
+  </data>
+  <data name="Error_cli_file_mode_unsupported" xml:space="preserve">
+    <value>The client cannot run a file.</value>
+  </data>
   <data name="MenuOpenClientIn" xml:space="preserve">
     <value>Open {1} in {0}</value>
   </data>

@@ -155,7 +155,7 @@ fn terminal_title(title: &str, open: &super::tab_spec::TerminalOpen, server: Opt
         };
     }
     let fallback = match open {
-        super::tab_spec::TerminalOpen::Client { name: Some(name) } => name.clone(),
+        super::tab_spec::TerminalOpen::Client { name: Some(name), .. } => name.clone(),
         super::tab_spec::TerminalOpen::SshShell => crate::i18n::gettext("SSH Shell"),
         _ => crate::i18n::gettext("Terminal"),
     };

@@ -22,11 +22,13 @@ mod postgres;
 mod prepare;
 mod probe;
 mod redis;
+mod run_file;
 mod sqlserver;
 
 pub use clients::{flavour_named, offered_clients, refused_by_every_client, same_client};
-pub use prepare::{CliLaunch, CliOpen, CliPrepareError, CliSource, prepare, target_from_request};
+pub use prepare::{CliLaunch, CliOpen, CliPrepareError, CliSource, prepare, prepare_script, target_from_request};
 pub use probe::{classify_flavour, detect_flavour, version_argument};
+pub use run_file::{CliScript, plan_cli_script};
 
 // Where the app's own relays listen on this machine.
 const RELAY_ADDRESS: &str = "127.0.0.1";
@@ -348,6 +350,9 @@ pub enum CliRefusal {
 
     #[error("{client:?} cannot take the host as the connection writes it")]
     HostUnsupported { client: CliClient },
+
+    #[error("{client:?} runs no file")]
+    FileModeUnsupported { client: CliClient },
 }
 
 impl CliRefusal {
@@ -367,6 +372,7 @@ impl CliRefusal {
             Self::CaFileUnsupported { .. } => "cli.ca_file_unsupported",
             Self::HostsNotRelayed { .. } => "cli.hosts_not_relayed",
             Self::HostUnsupported { .. } => "cli.host_unsupported",
+            Self::FileModeUnsupported { .. } => "cli.file_mode_unsupported",
         }
     }
 }
@@ -609,3 +615,5 @@ fn plain(name: &'static str, value: impl Into<OsString>) -> CliEnvVar {
 mod tests;
 #[cfg(test)]
 mod tests_engines;
+#[cfg(test)]
+mod tests_run_file;

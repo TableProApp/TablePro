@@ -9,7 +9,7 @@ struct TerminalSafeModeGate {
     let level: @MainActor (UUID) -> SafeModeLevel
 
     // The level the gate decided at, read before it asks, as the gate reads it.
-    func authorize(_ title: String, on connection: DatabaseConnection) async throws -> SafeModeLevel {
+    func authorize(_ title: String, note: String? = nil, on connection: DatabaseConnection) async throws -> SafeModeLevel {
         let level = level(connection.id)
         let decision = await decide(OperationRequest(
             connectionId: connection.id,
@@ -18,7 +18,8 @@ struct TerminalSafeModeGate {
             kind: .writeQuery,
             caller: .userInterface,
             capabilities: .interactiveUser,
-            operationDescription: title
+            operationDescription: title,
+            note: note
         ))
         switch decision {
         case .authorized:
@@ -33,13 +34,14 @@ struct TerminalSafeModeGate {
     func reconfirm(
         _ approved: SafeModeLevel,
         _ title: String,
+        note: String? = nil,
         on connection: DatabaseConnection,
         stillWanted: @MainActor () -> Bool
     ) async throws -> SafeModeLevel {
         var answered = approved
         while level(connection.id) != answered {
             guard stillWanted() else { throw TerminalLaunchFailure.cancelled }
-            answered = try await authorize(title, on: connection)
+            answered = try await authorize(title, note: note, on: connection)
             guard stillWanted() else { throw TerminalLaunchFailure.cancelled }
         }
         return answered

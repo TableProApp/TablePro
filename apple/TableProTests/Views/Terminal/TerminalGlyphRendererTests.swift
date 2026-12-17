@@ -41,7 +41,7 @@ struct TerminalGlyphRendererTests {
         )
         let appearance = try #require(NSAppearance(named: .darkAqua))
         let request = TerminalLaunch.request(
-            .cli(target: target, route: .direct, secret: nil, toolPath: "/usr/bin/sqlite3", rootsFile: nil, credentialRoot: root.path),
+            .cli(target: target, route: .direct, secret: nil, toolPath: "/usr/bin/sqlite3", rootsFile: nil, credentialRoot: root.path, script: nil),
             size: TerminalSize(cols: 80, rows: 24, cellWidthPx: 16, cellHeightPx: 32),
             appearance: appearance
         )

@@ -98,7 +98,7 @@ struct TerminalFrameTests {
         return TerminalRequest(
             command: .cli(
                 target: target, route: .direct, secret: nil, toolPath: "/usr/bin/sqlite3", rootsFile: nil,
-                credentialRoot: root
+                credentialRoot: root, script: nil
             ),
             size: TerminalSize(cols: 80, rows: 24, cellWidthPx: 8, cellHeightPx: 16),
             scrollbackLines: 1_000,
