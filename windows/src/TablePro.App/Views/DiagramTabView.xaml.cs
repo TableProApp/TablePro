@@ -302,7 +302,11 @@ public sealed partial class DiagramTabView : UserControl, ITabContent, IDiagramT
         bar.Visibility = Visibility.Collapsed;
     }
 
-    private void OnBarClosed(InfoBar sender, InfoBarClosedEventArgs args) => sender.Visibility = Visibility.Collapsed;
+    private void OnOutdatedBarClosed(InfoBar sender, InfoBarClosedEventArgs args) =>
+        OutdatedBar.Visibility = Visibility.Collapsed;
+
+    private void OnMessageBarClosed(InfoBar sender, InfoBarClosedEventArgs args) =>
+        MessageBar.Visibility = Visibility.Collapsed;
 
     private void OnRefresh(object sender, RoutedEventArgs e)
     {
