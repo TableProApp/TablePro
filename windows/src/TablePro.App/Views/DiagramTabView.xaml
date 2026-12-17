@@ -74,7 +74,7 @@
             IsOpen="False"
             Severity="Informational"
             Visibility="Collapsed"
-            Closed="OnBarClosed">
+            Closed="OnOutdatedBarClosed">
             <InfoBar.ActionButton>
                 <Button x:Uid="DiagramOutdatedRefresh" AutomationProperties.AutomationId="DiagramOutdatedRefresh" Click="OnRefresh" />
             </InfoBar.ActionButton>
@@ -87,7 +87,7 @@
             AutomationProperties.AutomationId="DiagramMessageBar"
             IsOpen="False"
             Visibility="Collapsed"
-            Closed="OnBarClosed" />
+            Closed="OnMessageBarClosed" />
 
         <Grid Grid.Row="3">
             <ScrollViewer
