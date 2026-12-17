@@ -220,9 +220,15 @@ internal sealed class AppSession : IDisposable
     public void RightClick(AutomationElement element, Func<bool> landed) =>
         Again(() => RightClick(element), landed, "The right-click");
 
-    public void RightClick(AutomationElement element)
+    // A list built again after a change drops the row just found, so each try finds it again.
+    public void RightClick(Func<AutomationElement> find, Func<bool> landed) =>
+        Again(() => RightClick(find), landed, "The right-click");
+
+    public void RightClick(AutomationElement element) => RightClick(() => element);
+
+    private void RightClick(Func<AutomationElement> find)
     {
-        var point = PointOf(element);
+        var (element, point) = PointOf(find);
         Front();
         Uncovered(point, $"Right-clicking {element.Properties.AutomationId.ValueOrDefault}");
         Mouse.RightClick(point);
@@ -511,15 +517,21 @@ internal sealed class AppSession : IDisposable
     }
 
     // FlaUI's own click gives up on the first failed read, and a live element's point can fail to read for a moment.
-    public System.Drawing.Point PointOf(AutomationElement element)
+    public System.Drawing.Point PointOf(AutomationElement element) => PointOf(() => element).Point;
+
+    private (AutomationElement Element, System.Drawing.Point Point) PointOf(Func<AutomationElement> find)
     {
+        AutomationElement? element = null;
         var point = System.Drawing.Point.Empty;
-        if (!Retry.WhileFalse(() => element.TryGetClickablePoint(out point), TimeSpan.FromSeconds(5), throwOnTimeout: false).Success)
+        if (!Retry.WhileFalse(
+                () => Holds(() => (element = find()).TryGetClickablePoint(out point)),
+                TimeSpan.FromSeconds(5),
+                throwOnTimeout: false).Success)
         {
             throw Failure("The element to click has no clickable point.", screen: true);
         }
 
-        return point;
+        return (element!, point);
     }
 
     // A click the app's own window took can be dropped while a runner window takes the activation; it goes again.
