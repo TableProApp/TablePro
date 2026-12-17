@@ -27,8 +27,8 @@ name: Linux packages
 # Only release-linux.yml passes the PostHog key, so every other run builds
 # packages that send no usage data.
 # linux-zig-packages.yml calls it with zig-packages, after it built the
-# zig0.17 packages in the same run, to build the .deb and .rpm with the
-# terminal; every artifact name then ends in -terminal.
+# zig0.17 packages in the same run, to build the .deb and .rpm with those
+# instead of the published ones; every artifact name then ends in -zig.
 
 on:
   workflow_dispatch:
@@ -77,13 +77,13 @@ on:
         type: number
         default: 0
       zig-packages:
-        description: Build the .deb and .rpm with the terminal, from the zig0.17 packages linux-zig-packages.yml uploaded in this run.
+        description: Build the .deb and .rpm with the zig0.17 packages linux-zig-packages.yml uploaded in this run, not the published ones.
         type: boolean
         default: false
 
 env:
   # A CI run can call this workflow twice, once from linux-zig-packages.yml, and artifact names are the run's.
-  ARTIFACT_SUFFIX: ${{ inputs.zig-packages && '-terminal' || '' }}
+  ARTIFACT_SUFFIX: ${{ inputs.zig-packages && '-zig' || '' }}
 
 permissions:
   contents: read
@@ -238,10 +238,8 @@ jobs:
         env:
           SERIES: ${{ matrix.series }}
           RELEASE_TAG: ${{ inputs.release-tag }}
-          TERMINAL: ${{ inputs.zig-packages && '--terminal' || '' }}
         run: |
-          # shellcheck disable=SC2086 # empty or one word
-          set -- $TERMINAL "$(find _packages/deb -name 'tablepro_*.deb')"
+          set -- "$(find _packages/deb -name 'tablepro_*.deb')"
           # A published release's tarballs may ship other languages than
           # this checkout's LINGUAS names.
           if [ -z "$RELEASE_TAG" ]; then
@@ -335,11 +333,8 @@ jobs:
           name: linux-rpm-${{ matrix.fedora }}-${{ runner.arch }}${{ env.ARTIFACT_SUFFIX }}
           path: _packages/rpm
       - name: Install, start and validate
-        env:
-          TERMINAL: ${{ inputs.zig-packages && '--terminal' || '' }}
         run: |
-          # shellcheck disable=SC2086 # empty or one word
-          linux/build-aux/packaging/smoke-test.sh $TERMINAL \
+          linux/build-aux/packaging/smoke-test.sh \
             "$(find _packages/rpm -name 'tablepro-[0-9]*.rpm' ! -name '*.src.rpm')" linux/po/LINGUAS
 
   # From the same tarballs as the packages, offline, with every Meson suite in

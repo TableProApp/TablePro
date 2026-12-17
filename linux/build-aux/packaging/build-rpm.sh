@@ -6,9 +6,9 @@
 # rpmlint checks the spec and every package. COPR takes its sources from
 # the release (build-aux/rpm/copr-sources.sh). The container must be
 # privileged, since Mock mounts filesystems and unshares namespaces.
-# ZIG_PACKAGES names a folder of zig0.17 RPMs (linux/build-aux/zig): Mock
-# then takes the one for its release from it, and the build has the
-# terminal.
+# Zig comes from the COPR project @tablepro/zig. ZIG_PACKAGES names a folder
+# of zig0.17 RPMs (linux/build-aux/zig): Mock then takes the one for its
+# release from it instead.
 # Usage: build-rpm.sh <tablepro-X.Y.Z.tar.xz> <tablepro-X.Y.Z-vendor.tar.xz> <output dir>
 set -eu
 
@@ -78,23 +78,30 @@ cp "$1" "$2" "$top/SOURCES/"
 dnf install -y --setopt=install_weak_deps=False mock rpm-build rpmlint glibc-langpack-en tar xz iproute util-linux \
     createrepo_c
 
-# The terminal's BuildRequires go into the source RPM's header, which Mock
-# installs from, so the source RPM is built with it too. Only this release's
-# zig0.17: Mock would take a later release's over it.
-terminal=""
+fedora="$(rpm -E %fedora)"
+arch="$(uname -m)"
+# Mock copies the RPM-GPG-KEY files in /etc/pki/mock to where its dnf reads
+# them. The key is committed, so no run trusts a key it fetched.
+zig_key=/etc/pki/mock/RPM-GPG-KEY-tablepro-zig
 if [ -n "${ZIG_PACKAGES:-}" ]; then
-    terminal="$top/zig-repo"
-    mkdir "$terminal"
-    find "$ZIG_PACKAGES" -name "zig0.17-[0-9]*.fc$(rpm -E %fedora).*.rpm" ! -name '*.src.rpm' \
-        -exec cp {} "$terminal/" \;
-    createrepo_c "$terminal"
+    # Only this release's zig0.17: Mock would take a later release's over it.
+    zig_repo="$top/zig-repo"
+    mkdir "$zig_repo"
+    find "$ZIG_PACKAGES" -name "zig0.17-[0-9]*.fc$fedora.*.rpm" ! -name '*.src.rpm' -exec cp {} "$zig_repo/" \;
+    createrepo_c "$zig_repo"
+    zig_url="file://$zig_repo"
+    zig_check=0
+else
+    install -D -m 0644 "$(dirname "$0")/tablepro-zig-copr.asc" "$zig_key"
+    zig_url="https://download.copr.fedorainfracloud.org/results/@tablepro/zig/fedora-$fedora-$arch/"
+    zig_check=1
 fi
 
 # Outside SPECS, where rpmbuild --rebuild removes the spec it unpacks, so
 # rpmlint still has this one to read.
 spec="$top/tablepro.spec"
 tar -xOf "$1" "$name/linux/build-aux/rpm/tablepro.spec" > "$spec"
-rpmbuild --define "_topdir $top" ${terminal:+--with terminal} -bs "$spec"
+rpmbuild --define "_topdir $top" -bs "$spec"
 srpm="$(find "$top/SRPMS" -name '*.src.rpm')"
 
 # Unlike COPR, the build runs gcc and g++ through ccache. %check builds
@@ -103,20 +110,24 @@ srpm="$(find "$top/SRPMS" -name '*.src.rpm')"
 # Mock's plugin installs ccache and mounts its cache; the PATH is ours.
 config="$top/mock.cfg"
 cat > "$config" <<EOF
-include('fedora-$(rpm -E %fedora)-$(uname -m).cfg')
+include('fedora-$fedora-$arch.cfg')
 config_opts['plugin_conf']['ccache_enable'] = True
 config_opts['plugin_conf']['ccache_opts']['show_stats'] = True
 config_opts['environment']['PATH'] = '/usr/lib64/ccache:' + config_opts['environment']['PATH']
+config_opts['dnf.conf'] += """
+[tablepro-zig]
+name=tablepro-zig
+baseurl=$zig_url
+gpgcheck=$zig_check
+gpgkey=file://$zig_key
+"""
 EOF
 
 # A container runs neither systemd-nspawn nor the podman that would pull
 # Mock's bootstrap image, so Mock isolates with chroot alone.
 set -- -r "$config" --isolation=simple --no-bootstrap-image
-if [ -n "$terminal" ]; then
-    set -- "$@" --addrepo "file://$terminal" --with terminal
-fi
 
-# The BuildRequires come from Fedora's repositories first.
+# The BuildRequires come from the repositories first.
 mock "$@" --init
 mock "$@" --installdeps "$srpm"
 

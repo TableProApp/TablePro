@@ -19,14 +19,18 @@ A repository admin does these once. The workflow's header names the same secrets
 2. **Launchpad**, signed in as the maintainer whose account will hold the key:
    1. Add the fingerprint at [OpenPGP keys](https://launchpad.net/~/+editpgpkeys) and open the link in the encrypted mail Launchpad sends. Launchpad mails a failed build to the owner of the key that signed the upload, so that account's mail has to reach someone.
    2. [Register a team](https://launchpad.net/people/+newteam) named `tablepro`, with that account a member.
-   3. On the team's page, Create a new PPA twice: URL `tablepro`, display name `TablePro`, and URL `tablepro-beta`, display name `TablePro beta`. In the beta one's description, tell testers to add `ppa:tablepro/tablepro` as well.
-   4. On each PPA, Edit PPA dependencies: add `~rust-toolchain/ubuntu/staging`. Change details: under Processors, amd64 and arm64, and turn on Build debug symbols and Publish debug symbols.
+   3. On the team's page, Create a new PPA three times: URL `tablepro`, display name `TablePro`; URL `tablepro-beta`, display name `TablePro beta`; and URL `zig`, display name `TablePro Zig`. In the beta one's description, tell testers to add `ppa:tablepro/tablepro` as well.
+   4. On each PPA, Change details: under Processors, amd64 and arm64. On `tablepro` and `tablepro-beta`, also turn on Build debug symbols and Publish debug symbols, and under Edit PPA dependencies add `~rust-toolchain/ubuntu/staging` and `~tablepro/ubuntu/zig`.
 3. **COPR**:
    1. A COPR group is a Fedora Accounts group, which only Fedora Infrastructure creates: [open a ticket](https://forge.fedoraproject.org/infra/tickets/issues/new) asking for the group `tablepro`, then add the maintainers at [Fedora Accounts](https://accounts.fedoraproject.org).
    2. Sign out of COPR and in again, so it reads the group, and choose Activate this group on [My groups](https://copr.fedorainfracloud.org/groups/list/my).
    3. With `copr-cli` and the API token from [COPR's API page](https://copr.fedorainfracloud.org/api/) in `~/.config/copr`, from the repository root:
 
       ```sh
+      copr-cli create @tablepro/zig \
+          --chroot fedora-44-x86_64 --chroot fedora-44-aarch64 \
+          --chroot fedora-45-x86_64 --chroot fedora-45-aarch64 \
+          --follow-fedora-branching on
       for project in tablepro tablepro-beta; do
           copr-cli create "@tablepro/$project" \
               --chroot fedora-44-x86_64 --chroot fedora-44-aarch64 \
@@ -35,7 +39,8 @@ A repository admin does these once. The workflow's header names the same secrets
           copr-cli add-package-custom "@tablepro/$project" --name tablepro --webhook-rebuild on --timeout 36000 \
               --script linux/build-aux/rpm/copr-sources.sh --script-builddeps 'curl rpmdevtools'
           for chroot in fedora-44-x86_64 fedora-44-aarch64 fedora-45-x86_64 fedora-45-aarch64; do
-              copr-cli edit-chroot "@tablepro/$project/$chroot" --rpmbuild-without check
+              copr-cli edit-chroot "@tablepro/$project/$chroot" --rpmbuild-without check \
+                  --repos 'copr://@tablepro/zig'
           done
       done
       ```
@@ -43,6 +48,7 @@ A repository admin does these once. The workflow's header names the same secrets
       COPR builds without `%check`: the release dry run already runs it with this spec on the same Fedora versions and architectures. A chroot that Fedora branching adds needs the same `edit-chroot`.
 
    4. In each project's Settings, tell `tablepro-beta`'s users under Instructions to enable `@tablepro/tablepro` as well, and turn on build failure emails for the admins. Integrations shows the custom webhook URL; add the package name to it: `https://copr.fedorainfracloud.org/webhooks/custom/<id>/<uuid>/tablepro/`.
+   5. Publish [the Zig packages](#the-zig-packages) to the PPA and COPR. Neither builds TablePro without them.
 4. **The Flatpak repository**, in the Cloudflare account that holds the `tablepro.app` zone:
    1. **R2**: under R2 Object Storage, create the bucket `tablepro-flatpak`. Leave its `r2.dev` public URL off.
    2. **The domain**: in the bucket's Settings, under Custom Domains, connect `flatpak.tablepro.app`. Cloudflare adds the DNS record. The release job uploads `repo/` and `beta-repo/` there.
@@ -163,35 +169,22 @@ If the notice offers an earlier tested version, link its exact release and packa
 
 ## The Zig packages
 
-The .deb and .rpm build the terminal only once the PPA and COPR carry `zig0.17`, the Zig 0.17 that libghostty-vt builds with ([ADR 0056](decisions/0056-the-deb-and-rpm-take-zig-from-a-zig0-17-package-of-our-own.md)). `.github/workflows/linux-zig-packages.yml` builds, tests and keeps it as artifacts, and publishes nothing. A maintainer publishes it once, then again for each new Zig, from a green run of the workflow on `main`:
+The .deb and .rpm build the terminal with `zig0.17`, the Zig 0.17 that libghostty-vt builds with ([ADR 0056](decisions/0056-the-deb-and-rpm-take-zig-from-a-zig0-17-package-of-our-own.md)), from `ppa:tablepro/zig` and the COPR project `@tablepro/zig`. `.github/workflows/linux-zig-packages.yml` builds, tests and keeps it as artifacts, and publishes nothing. A maintainer publishes it for each new Zig, Ubuntu series and Fedora release, from the run of the pull request that adds it, once that run's Zig jobs pass. `linux-packages.yml` builds with the published Zig, so its jobs fail in that pull request until then: rerun them after.
 
-1. **PPA**: on the team's page, Create a new PPA with URL `zig`, display name `TablePro Zig`, for amd64 and arm64. On `tablepro` and `tablepro-beta`, Edit PPA dependencies: add `~tablepro/ubuntu/zig`. Download the run's `linux-zig-source-package` artifact, then for each series sign and upload its source package with the PPA key:
+1. **PPA**: download the run's `linux-zig-source-package` artifact, then for each series that lacks this version sign and upload its source package with the PPA key. Launchpad rejects a version it already has:
 
    ```sh
    debsign -k <fingerprint> zig0.17_0.17.1-0ppa1~26.04_source.changes
    dput ppa:tablepro/zig zig0.17_0.17.1-0ppa1~26.04_source.changes
    ```
 
-   Launchpad builds it in about an hour per series and architecture.
-
-2. **COPR**: create the project and build the run's source RPM, from any `linux-zig-rpm-<fedora>-X64` artifact, then let the TablePro projects install from it:
+2. **COPR**: build the run's source RPM, from any `linux-zig-rpm-<fedora>-X64` artifact:
 
    ```sh
-   copr-cli create @tablepro/zig        --chroot fedora-44-x86_64 --chroot fedora-44-aarch64        --chroot fedora-45-x86_64 --chroot fedora-45-aarch64 --follow-fedora-branching on
    copr-cli build @tablepro/zig zig0.17-0.17.1-1.*.src.rpm
-   for project in tablepro tablepro-beta; do
-       for chroot in fedora-44-x86_64 fedora-44-aarch64 fedora-45-x86_64 fedora-45-aarch64; do
-           copr-cli edit-chroot "@tablepro/$project/$chroot" --repos 'copr://@tablepro/zig'
-       done
-   done
    ```
 
-3. **The switch**, one pull request once both carry `zig0.17` for every series and release:
-   - `build-aux/debian/control` takes `zig0.17 <!pkg.tablepro.noterminal>`, and `debian/rules` builds the terminal unless that profile is set, since Launchpad sets none.
-   - The spec's `%bcond terminal` defaults to 1.
-   - `build-deb.sh` and `build-rpm.sh` add the Zig PPA and COPR project, as `add-rust-toolchain-ppa.sh` adds the toolchain's.
-   - `make-sources.sh` and `build-linux.yml`'s minimum Rust job install the build dependencies with `-P nocheck` to build no package, so they add `pkg.tablepro.noterminal` to it.
-   - `linux-packages.yml` and `build-packages.sh` pass `--terminal` to `smoke-test.sh`, and `test_zig_packages.py` follows.
+   For a new Fedora release, add `--chroot` for each of its chroots.
 
 A new Zig changes `build-aux/zig/zig.lock`, the spec's `Version` and `%changelog`, and for a new minor the package's name; `test_zig_packages.py` checks them against `ghostty-vt.lock`.
 

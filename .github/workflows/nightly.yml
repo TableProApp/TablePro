@@ -3,7 +3,7 @@ name: Nightly
 # The one schedule. Every suite a change can select runs on main in full, which also saves main's caches, and so does
 # the coverage pull requests leave out: every other server release, the minimum Rust version, the Arm64 Flatpak and
 # SSH tunnel tests, the advisory database, the x86_64 distribution packages and Flatpak repository (Arm64 on Sundays),
-# the zig0.17 packages and the distribution packages with the terminal (Sundays), and the app and registry plugins
+# the zig0.17 packages and the distribution packages built with them (Sundays), and the app and registry plugins
 # built and packaged as a tag does, unsigned. It also regenerates and publishes the AI
 # model catalog. GitHub mails a red run to whoever last edited the schedule.
 

@@ -24,10 +24,10 @@ on PATH. linux/build-aux/packaging/check_packaging.py keeps the three in step.
 Ubuntu 26.04 gets them from ppa:rust-toolchain/staging, which the PPA depends
 on; Ubuntu 26.10 has them in its archive.
 
-Terminal: the pkg.tablepro.terminal build profile builds the terminal,
-with Zig from the zig0.17 helper package in linux/build-aux/zig and
-libghostty-vt's tarballs from vendor/ghostty-vt. Launchpad builds with no
-profile, so the PPA leaves the terminal out until it carries zig0.17
+Terminal: the package builds it with Zig from the zig0.17 helper package in
+linux/build-aux/zig and libghostty-vt's tarballs from vendor/ghostty-vt. The
+PPA gets zig0.17 from ppa:tablepro/zig, which it depends on. The
+pkg.tablepro.noterminal build profile leaves the terminal and Zig out
 (linux/docs/decisions/0056-the-deb-and-rpm-take-zig-from-a-zig0-17-package-of-our-own.md).
 
 Versions: X.Y.Z-0ppaN~YY.MM, as Launchpad's PPA guide describes for a

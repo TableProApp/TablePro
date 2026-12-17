@@ -4,8 +4,8 @@
 # in a fresh container of the source's Ubuntu series:
 #
 # 1. with network, it downloads the build dependencies the .dsc declares
-#    from the archive and, where the archive lacks the toolchain,
-#    ppa:rust-toolchain/staging, and lintian;
+#    from the archive and, where the archive lacks them, the toolchain from
+#    ppa:rust-toolchain/staging and Zig from ppa:tablepro/zig, and lintian;
 # 2. with no network, it installs only the build dependencies, unpacks the
 #    source and runs every Meson suite inside dpkg-buildpackage, as a user
 #    that is not root;
@@ -25,8 +25,7 @@
 # CONTAINER_ENGINE picks docker (the default) or podman. UBUNTU_IMAGE names
 # the image the steps run in, ubuntu by default, tagged with the series.
 # ZIG_PACKAGES names a folder of zig0.17 .debs (linux/build-aux/zig): the
-# build then takes the one for its series from it and builds TablePro's
-# terminal, with the pkg.tablepro.terminal profile.
+# build then takes the one for its series from it rather than the PPA.
 set -eu
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -36,6 +35,9 @@ download() {
     # zig0.17 builds with no Rust.
     if [ -n "$rust" ]; then
         "$here/add-rust-toolchain-ppa.sh" "${rust#rustc-}"
+        if [ ! -d /zig ]; then
+            "$here/add-ppa.sh" zig0.17 tablepro/zig tablepro-ppa.asc
+        fi
     else
         apt-get update
     fi
@@ -52,8 +54,7 @@ download() {
         apt-get update
     fi
     mkdir -p /build/debs/partial /build/lintian/partial
-    apt-get build-dep -y --download-only -o Dir::Cache::Archives=/build/debs \
-        ${DEB_BUILD_PROFILES:+-P "$DEB_BUILD_PROFILES"} "$1"
+    apt-get build-dep -y --download-only -o Dir::Cache::Archives=/build/debs "$1"
     apt-get install -y --download-only --no-install-recommends -o Dir::Cache::Archives=/build/debs ccache
     apt-get install -y --download-only --no-install-recommends -o Dir::Cache::Archives=/build/lintian lintian
 }
@@ -72,7 +73,7 @@ build() {
     status=0
     # shellcheck disable=SC2016 # the inner sh expands $1
     runuser -u builder -- env HOME=/home/builder DEB_BUILD_OPTIONS="parallel=$(nproc)" \
-        DEB_BUILD_PROFILES="${DEB_BUILD_PROFILES:-}" PATH="/usr/lib/ccache:$PATH" CCACHE_DIR=/build/ccache \
+        PATH="/usr/lib/ccache:$PATH" CCACHE_DIR=/build/ccache \
         sh -euc 'cd /build/work && dpkg-source -x "$1" src && cd src && dpkg-buildpackage -b -us -uc' sh "$1" ||
         status=$?
     runuser -u builder -- env CCACHE_DIR=/build/ccache ccache --show-stats || true
@@ -137,7 +138,7 @@ step() {
         set -- "$image" /packaging/build-deb.sh --step "$@"
     fi
     if [ -n "$zig" ]; then
-        set -- -v "$zig:/zig:ro" -e DEB_BUILD_PROFILES=pkg.tablepro.terminal "$@"
+        set -- -v "$zig:/zig:ro" "$@"
     fi
     "$engine" run --rm -v "$volume:/build" -v "$here:/packaging:ro" -v "$source_dir:/source:ro" \
         -v "$out:/out" "$@"

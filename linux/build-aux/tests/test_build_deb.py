@@ -49,10 +49,10 @@ class BuildDebTest(unittest.TestCase):
 
             offline = {step: "--network none" in call for step, call in steps.items()}
             self.assertEqual(offline, {"download": False, "build": True, "check": True})
-            self.assertFalse(any("pkg.tablepro.terminal" in call for call in steps.values()))
+            self.assertFalse(any(":/zig:ro" in call for call in steps.values()))
 
-    # The profile adds zig0.17 to the build dependencies and turns the terminal on in debian/rules.
-    def test_zig_packages_reach_every_step_with_the_terminal_profile(self):
+    # Without the folder the download step takes zig0.17 from the PPA.
+    def test_zig_packages_reach_every_step(self):
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory)
             zig = work / "zig"
@@ -64,8 +64,7 @@ class BuildDebTest(unittest.TestCase):
             for step, call in steps.items():
                 with self.subTest(step=step):
                     self.assertIn(f"-v {zig}:/zig:ro", call)
-                    self.assertIn("-e DEB_BUILD_PROFILES=pkg.tablepro.terminal", call)
-                    self.assertLess(call.index("DEB_BUILD_PROFILES"), call.index("ubuntu:resolute"))
+                    self.assertLess(call.index("/zig:ro"), call.index("ubuntu:resolute"))
 
 
 if __name__ == "__main__":

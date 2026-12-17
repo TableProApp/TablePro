@@ -57,6 +57,7 @@ done
             for name, script in {
                 "rpm": "#!/bin/sh\necho 44\n",
                 "ip": "#!/bin/sh\nexit 0\n",
+                "install": "#!/bin/sh\nexit 0\n",
                 "unshare": "#!/bin/sh\nshift\nexec \"$@\"\n",
             }.items():
                 tool = tools / name

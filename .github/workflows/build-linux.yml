@@ -277,13 +277,14 @@ jobs:
       - name: Install the package's build dependencies
         # The toolchain comes from ppa:rust-toolchain/staging, as on
         # Launchpad. The test-only ones are left out: no test runs here.
+        # So is Zig, which setup-ghostty-vt brings.
         # Cargo needs the CA certificates to fetch the crates.
         id: toolchain
         run: |
           version="$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' ../Cargo.toml)"
           sh build-aux/packaging/add-rust-toolchain-ppa.sh "$version"
           apt-get install -y --no-install-recommends ca-certificates
-          apt-get build-dep -y --no-install-recommends -P nocheck ./build-aux
+          apt-get build-dep -y --no-install-recommends -P nocheck,pkg.tablepro.noterminal ./build-aux
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/setup-ghostty-vt
         with:

@@ -176,6 +176,7 @@ class DetectChangedPathsTests(unittest.TestCase):
             "linux/crates/platform/Cargo.toml",
             "linux/build-aux/flatpak/app.tablepro.TablePro.Devel.json",
             "linux/build-aux/debian/control",
+            "linux/build-aux/packaging/add-ppa.sh",
             "linux/build-aux/packaging/add-rust-toolchain-ppa.sh",
             ".github/workflows/build-linux.yml",
         ]:

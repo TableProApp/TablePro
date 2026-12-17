@@ -49,16 +49,16 @@ class BuildPackagesTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         return calls.read_text().splitlines()
 
-    def test_without_zig_packages_the_smoke_tests_want_no_terminal(self):
+    def test_each_package_is_smoke_tested_and_takes_the_published_zig(self):
         with tempfile.TemporaryDirectory() as directory:
             calls = self.build(Path(directory))
 
             smoke = [call for call in calls if "smoke-test.sh" in call]
             self.assertEqual(len(smoke), 2)
-            self.assertFalse(any("--terminal" in call or "ZIG_PACKAGES" in call for call in calls))
+            self.assertFalse(any("ZIG_PACKAGES" in call or ":/zig:ro" in call for call in calls))
 
     # The .deb takes the folder from the environment build-deb.sh runs in, and the .rpm from its container's.
-    def test_zig_packages_reach_the_rpm_build_and_every_smoke_test(self):
+    def test_zig_packages_reach_both_builds(self):
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory)
             zig = work / "zig"
@@ -70,14 +70,11 @@ class BuildPackagesTest(unittest.TestCase):
             self.assertEqual(len(rpm), 1)
             self.assertIn("-e ZIG_PACKAGES=/zig", rpm[0])
             self.assertIn(f"-v {zig}:/zig:ro", rpm[0])
-            smoke = [call for call in calls if "smoke-test.sh" in call]
-            self.assertEqual(len(smoke), 2)
-            for call in smoke:
-                with self.subTest(call=call):
-                    self.assertIn("smoke-test.sh --terminal ", call)
             deb = [call for call in calls if "--step build" in call]
             self.assertEqual(len(deb), 1)
-            self.assertIn("-e DEB_BUILD_PROFILES=pkg.tablepro.terminal", deb[0])
+            self.assertIn(f"-v {zig}:/zig:ro", deb[0])
+            smoke = [call for call in calls if "smoke-test.sh" in call]
+            self.assertEqual(len(smoke), 2)
 
 
 if __name__ == "__main__":
