@@ -134,7 +134,7 @@ case "$SUITE" in
         # version with the distribution's compiler, the Arm64 Flatpak and the advisory database.
         PATTERNS=('Cargo\.(toml|lock)$' '(linux|core)/(.*/)?Cargo\.toml$' '(rust-toolchain|deny)\.toml$'
             'linux/build-aux/flatpak/' 'linux/build-aux/debian/control$'
-            'linux/build-aux/packaging/add-rust-toolchain-ppa\.sh$' 'scripts/ci/detect-changed-paths\.sh$'
+            'linux/build-aux/packaging/add-(rust-toolchain-)?ppa\.sh$' 'scripts/ci/detect-changed-paths\.sh$'
             '\.github/workflows/(ci|build-linux)\.yml$'
             # The Flatpak builds libghostty-vt from the tarballs and Zig the lock pins.
             'core/crates/ghostty-vt-sys/ghostty-vt\.lock$')

@@ -79,8 +79,7 @@ test_packages = [
   '--exclude', 'tablepro-ffi',
   '--exclude', 'tablepro-bindgen',
 ]
-# Built without the terminal, as the deb and rpm are until the PPA and COPR carry zig0.17 (Linux ADR 0056), nothing
-# else links libghostty-vt.
+# Built without the terminal, nothing else links libghostty-vt.
 if not get_option('terminal')
   test_packages += ['--exclude', 'ghostty-vt-sys', '--exclude', 'tablepro-terminal']
 endif

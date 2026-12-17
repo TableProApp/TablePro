@@ -18,11 +18,11 @@
 %global _vpath_srcdir linux
 
 %bcond check 1
-# The terminal links libghostty-vt, which builds only with Zig 0.17: with it
-# on, Zig comes from the zig0.17 helper package and libghostty-vt's tarballs
-# from vendor/ghostty-vt (core ADR 0132, Linux ADR 0056). Off until COPR
-# carries zig0.17.
-%bcond terminal 0
+# The terminal links libghostty-vt, which builds only with Zig 0.17: Zig
+# comes from the zig0.17 package in the COPR project @tablepro/zig and
+# libghostty-vt's tarballs from vendor/ghostty-vt (core ADR 0132, Linux ADR
+# 0056).
+%bcond terminal 1
 %if %{with terminal}
 %global terminal_env export ZIG=%{_bindir}/zig0.17 GHOSTTY_VT_SOURCES="$PWD/vendor/ghostty-vt"
 %endif

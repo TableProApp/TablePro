@@ -3,8 +3,8 @@
 # tablepro-X.Y.Z.tar.xz from make-dist.sh, and tablepro-X.Y.Z-vendor.tar.xz,
 # which holds vendor/ with every crate in Cargo.lock and
 # vendor/cargo-config.toml, so the packages build offline, and in
-# vendor/ghostty-vt the libghostty-vt tarballs ghostty-vt.lock pins, which a
-# package with the terminal builds from.
+# vendor/ghostty-vt the libghostty-vt tarballs ghostty-vt.lock pins, which the
+# terminal builds from.
 #
 # --install-deps first installs, as root in a throwaway ubuntu:26.04, git
 # and the build dependencies in build-aux/debian/control, the toolchain
@@ -63,7 +63,7 @@ if [ -n "$container" ]; then
     git config --global --add safe.directory '*'
     rust="$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' "$workspace/Cargo.toml")"
     "$here/add-rust-toolchain-ppa.sh" "$rust"
-    apt-get build-dep -y --no-install-recommends -P nocheck "$root/build-aux"
+    apt-get build-dep -y --no-install-recommends -P nocheck,pkg.tablepro.noterminal "$root/build-aux"
     PATH="/usr/lib/rust-$rust/bin:$PATH"
 fi
 

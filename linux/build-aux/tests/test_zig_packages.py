@@ -12,7 +12,7 @@ SPEC = ROOT / "build-aux" / "rpm" / "tablepro.spec"
 SMOKE_TEST = ROOT / "build-aux" / "packaging" / "smoke-test.sh"
 BUNDLE = ROOT / "build-aux" / "about" / "bundled" / "ghostty-vt-sys" / "manifest.json"
 TERMINAL_UI = ROOT / "crates" / "app" / "src" / "ui" / "terminal"
-PROFILE = "pkg.tablepro.terminal"
+PROFILE = "pkg.tablepro.noterminal"
 
 
 def records(path):
@@ -122,19 +122,18 @@ class ZigPackagesTest(unittest.TestCase):
                 self.assertEqual(path.parent, TERMINAL_UI)
                 self.assertIn(f'#[cfg(feature = "terminal")]\nmod {path.stem};', gated)
 
-    # Launchpad sets no build profile and the spec's default is off, so the PPA and COPR keep building without the
-    # terminal until they carry zig0.17 (Linux ADR 0056).
-    def test_the_terminal_needs_the_profile_or_the_bcond_and_is_off_by_default(self):
+    # Launchpad sets no build profile and COPR no bcond, so the defaults are what the PPA and COPR build.
+    def test_the_packages_have_the_terminal_unless_the_profile_or_the_bcond_leaves_it_out(self):
         name = "zig" + series(zig_version())
         control = CONTROL.read_text(encoding="utf-8")
-        self.assertRegex(control, rf"(?m)^ {re.escape(name)} <{re.escape(PROFILE)}>,$")
+        self.assertRegex(control, rf"(?m)^ {re.escape(name)} <!{re.escape(PROFILE)}>,$")
         rules = RULES.read_text(encoding="utf-8")
-        self.assertIn(f"ifneq (,$(filter {PROFILE},$(DEB_BUILD_PROFILES)))", rules)
+        self.assertIn(f"ifneq (,$(filter {PROFILE},$(DEB_BUILD_PROFILES)))\nterminal := false\nelse\n", rules)
         self.assertIn(f"export ZIG := /usr/bin/{name}", rules)
         self.assertIn("export GHOSTTY_VT_SOURCES := $(CURDIR)/vendor/ghostty-vt", rules)
         self.assertIn("-Dterminal=$(terminal)", rules)
         spec = SPEC.read_text(encoding="utf-8")
-        self.assertRegex(spec, r"(?m)^%bcond terminal 0$")
+        self.assertRegex(spec, r"(?m)^%bcond terminal 1$")
         self.assertRegex(spec, rf"(?m)^%if %{{with terminal}}\nBuildRequires:\s+{re.escape(name)}\n%endif$")
         self.assertIn(f"export ZIG=%{{_bindir}}/{name}", spec)
         self.assertIn("-Dterminal=%{?with_terminal:true}%{!?with_terminal:false}", spec)

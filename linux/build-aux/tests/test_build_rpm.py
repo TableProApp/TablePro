@@ -50,6 +50,7 @@ class BuildRpmTest(unittest.TestCase):
             "ip": "#!/bin/sh\nexit 0\n",
             "unshare": "#!/bin/sh\nshift\nexec \"$@\"\n",
             "createrepo_c": "#!/bin/sh\nls \"$1\" > \"$REPOSITORY\"\n",
+            "install": "#!/bin/sh\nprintf '%s\\n' \"$*\" > \"$INSTALLED\"\n",
         }.items():
             tool = tools / name
             tool.write_text(script)
@@ -69,6 +70,7 @@ class BuildRpmTest(unittest.TestCase):
             MOCK_CONFIG=str(work / "mock.cfg"),
             RPMBUILD_CALLS=str(work / "rpmbuild-calls"),
             REPOSITORY=str(work / "repository"),
+            INSTALLED=str(work / "installed"),
             **(environment or {}),
         )
 
@@ -92,7 +94,7 @@ class BuildRpmTest(unittest.TestCase):
 
             self.assertEqual(len(mock_calls), 3)
             self.assertTrue(all(call.startswith("-r ") and ".cfg " in call for call in mock_calls))
-            self.assertFalse(any("terminal" in call or "--addrepo" in call for call in mock_calls + rpmbuild_calls))
+            self.assertFalse(any("terminal" in call for call in mock_calls + rpmbuild_calls))
             lines = (work / "mock.cfg").read_text().splitlines()
             self.assertEqual(lines[0], "include('fedora-44-x86_64.cfg')")
             self.assertIn("config_opts['plugin_conf']['ccache_enable'] = True", lines)
@@ -101,8 +103,22 @@ class BuildRpmTest(unittest.TestCase):
                 lines,
             )
 
-    # The source RPM's header holds the terminal's BuildRequires, which Mock installs from the local repository.
-    def test_zig_packages_turn_the_terminal_on_from_a_local_repository(self):
+    def test_zig_comes_from_copr_checked_against_the_committed_key(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+
+            self.build(work)
+
+            lines = (work / "mock.cfg").read_text().splitlines()
+            copr = "https://download.copr.fedorainfracloud.org/results/@tablepro/zig/fedora-44-x86_64/"
+            self.assertIn(f"baseurl={copr}", lines)
+            self.assertIn("gpgcheck=1", lines)
+            self.assertIn("gpgkey=file:///etc/pki/mock/RPM-GPG-KEY-tablepro-zig", lines)
+            key, target = (work / "installed").read_text().split()[-2:]
+            self.assertTrue(Path(key).is_file(), key)
+            self.assertEqual(target, "/etc/pki/mock/RPM-GPG-KEY-tablepro-zig")
+
+    def test_zig_packages_replace_copr_with_a_local_repository(self):
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory)
             zig = work / "zig"
@@ -114,14 +130,11 @@ class BuildRpmTest(unittest.TestCase):
             mock_calls, rpmbuild_calls = self.build(work, {"ZIG_PACKAGES": str(zig)})
 
             self.assertEqual((work / "repository").read_text().split(), ["zig0.17-0.17.1-1.fc44.x86_64.rpm"])
-            self.assertEqual(len(rpmbuild_calls), 1)
-            self.assertIn("--with terminal", rpmbuild_calls[0])
-            self.assertEqual(len(mock_calls), 3)
-            for call in mock_calls:
-                with self.subTest(call=call):
-                    self.assertIn("--with terminal", call)
-                    repository = call.split("--addrepo ", 1)[1].split()[0]
-                    self.assertTrue(repository.startswith("file:///"))
+            self.assertEqual((len(rpmbuild_calls), len(mock_calls)), (1, 3))
+            config = (work / "mock.cfg").read_text()
+            self.assertRegex(config, r"(?m)^baseurl=file:///.+/zig-repo$")
+            self.assertNotIn("copr", config)
+            self.assertFalse((work / "installed").exists())
 
 
 if __name__ == "__main__":
