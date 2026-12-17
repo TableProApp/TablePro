@@ -19,7 +19,7 @@ public sealed partial class ShellTests
 
         app.Front();
         app.RightClick(
-            app.FindByNamePrefix("Chinook (Sample),", tree),
+            () => app.FindByNamePrefix("Chinook (Sample),", tree),
             () => app.TryFindMenuItem("Duplicate") is not null);
         app.FindMenuItem("Duplicate").Patterns.Invoke.Pattern.Invoke();
         var form = app.WaitForWindow("Edit connection");

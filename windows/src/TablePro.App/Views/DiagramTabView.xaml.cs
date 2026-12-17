@@ -1,8 +1,11 @@
+using System.Runtime.InteropServices.WindowsRuntime;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.Windows.Storage.Pickers;
 using TablePro.App.Model;
 using TablePro.App.Services;
 using TablePro.DataGrid;
@@ -370,8 +373,7 @@ public sealed partial class DiagramTabView : UserControl, ITabContent, IDiagramT
             96 * scale, 96 * scale,
             pixels.ToArray());
         await encoder.FlushAsync();
-        await Windows.Storage.FileIO.WriteBytesAsync(
-            await Windows.Storage.StorageFile.GetFileFromPathAsync(path), StreamToBytes(stream));
+        await System.IO.File.WriteAllBytesAsync(path, StreamToBytes(stream));
     }
 
     private async void OnExportSvg(object sender, RoutedEventArgs e)
@@ -394,9 +396,9 @@ public sealed partial class DiagramTabView : UserControl, ITabContent, IDiagramT
 
     private async Task<string?> PickExportFileAsync(XamlRoot root, string extension, string filterName, string filterExt)
     {
-        var picker = new Windows.Storage.Pickers.FileSavePicker(root.ContentIslandEnvironment.AppWindowId)
+        var picker = new FileSavePicker(root.ContentIslandEnvironment.AppWindowId)
         {
-            SuggestedStartLocation = Windows.Storage.Pickers.PickerLocationId.DocumentsLibrary,
+            SuggestedStartLocation = PickerLocationId.DocumentsLibrary,
             SuggestedFileName = DiagramGeometry.FileName(_model.Schema, extension),
         };
         picker.FileTypeChoices.Add(filterName, [filterExt]);
