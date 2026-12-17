@@ -290,6 +290,12 @@ internal sealed class DefinitionSession : ITabSession
     public Task<IReadOnlyList<ObjectEntry>> GetObjectsAsync(ObjectScope scope, CancellationToken cancellationToken) =>
         throw new NotSupportedException();
 
+    public Task<SchemaDiagram> ReadDiagramAsync(
+        string? schema,
+        IProgress<DiagramReadProgress>? progress,
+        CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
     public RunGate GateRun(string sql) => throw new NotSupportedException();
 
     public ScriptPlan PlanScript(string sql) => throw new NotSupportedException();

@@ -2,13 +2,13 @@ namespace TablePro.App.Model;
 
 public static class SessionTabs
 {
-    // Definition, key, new table, terminal and processes tabs are left out: an older build reads an unknown TabKind as
-    // a broken file and loses the session, and a terminal's program does not outlive the app.
+    // Definition, key, new table, terminal, processes and diagram tabs are left out: an older build reads an unknown
+    // TabKind as a broken file and loses the session, and a terminal's program does not outlive the app.
     public static (IReadOnlyList<SessionTab> Tabs, int Selected) Persisted(
         IReadOnlyList<SessionTab> tabs,
         int selected) =>
         Without(tabs, selected, tab => tab.Kind is TabKind.Definition or TabKind.Key or TabKind.NewTable or TabKind.Terminal
-            or TabKind.Processes);
+            or TabKind.Processes or TabKind.Diagram);
 
     // What a reconnect brings back, in place: every tab but a client's terminal, whose program ended with the old session.
     public static (IReadOnlyList<SessionTab> Tabs, int Selected) Reconnected(

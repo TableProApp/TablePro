@@ -22,6 +22,9 @@ public enum TabKind
 
     // The server's sessions, never written to the session file.
     Processes,
+
+    // The ER diagram of Schema, which is never written to the session file.
+    Diagram,
 }
 
 public sealed record SessionTab
@@ -91,6 +94,10 @@ public sealed record SessionTab
     // A terminal tab whose program goes on across a reconnect: a shell, which never used the connection.
     [JsonIgnore]
     public bool KeepsRunning { get; set; }
+
+    // Where the user put a diagram's tables, which Reopen closed tab brings back; a diagram tab is never written.
+    [JsonIgnore]
+    public IReadOnlyDictionary<string, DiagramPoint>? DiagramPlaces { get; set; }
 
     // What the app ended holding without a close, which a launch brings back even with Reopen at startup off.
     [JsonIgnore]

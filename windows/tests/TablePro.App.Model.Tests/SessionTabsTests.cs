@@ -44,6 +44,17 @@ public sealed class SessionTabsTests
     }
 
     [Fact]
+    public void DiagramTabsAreLeftOutAsDefinitionTabsAre()
+    {
+        var diagram = new SessionTab { Kind = TabKind.Diagram, Title = "public · ER diagram", Schema = "public" };
+
+        var (tabs, selected) = SessionTabs.Persisted([Query, diagram, Table], 1);
+
+        Assert.Equal<SessionTab>([Query, Table], tabs);
+        Assert.Equal(0, selected);
+    }
+
+    [Fact]
     public void ASelectedDefinitionTabHandsTheSelectionToTheNearestKeptTabBeforeIt()
     {
         var (tabs, selected) = SessionTabs.Persisted([Query, Table, Definition, Definition], 3);
