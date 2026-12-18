@@ -894,7 +894,7 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.ico"));
         if (MicaController.IsSupported())
         {
-            SystemBackdrop = new MicaBackdrop();
+            SystemBackdrop = new MicaBackdrop { Kind = MicaKind.BaseAlt };
         }
 
         var area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
