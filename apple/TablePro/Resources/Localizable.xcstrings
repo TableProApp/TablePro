@@ -80037,6 +80037,9 @@
         }
       }
     },
+    "Couldn't Reconnect" : {
+
+    },
     "Couldn't refresh" : {
       "localizations" : {
         "fr" : {
@@ -285743,6 +285746,9 @@
         }
       }
     },
+    "Turn it on only for a database you trust. TablePro reconnects to apply it." : {
+
+    },
     "Turn loaded query results into native bar, line, area, and scatter charts." : {
       "localizations" : {
         "fr" : {
@@ -285889,6 +285895,22 @@
           }
         }
       }
+    },
+    "Turn on %@ for “%@”?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Turn on %1$@ for “%2$@”?"
+          }
+        }
+      }
+    },
+    "Turn On %@…" : {
+
+    },
+    "Turn On and Reconnect" : {
+
     },
     "Turn on Apple Intelligence in System Settings > Apple Intelligence & Siri." : {
 
@@ -286069,6 +286091,9 @@
       }
     },
     "Turned off" : {
+
+    },
+    "Turning on %@ for this connection lets the statement run." : {
 
     },
     "Turning this off needs the Pro plan." : {
