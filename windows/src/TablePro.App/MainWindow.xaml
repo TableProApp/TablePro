@@ -72,11 +72,11 @@
                 </MenuFlyoutItem>
                 <MenuFlyoutSeparator />
                 <!-- The keymap gives the managed items their keys and labels in code (docs/decisions/0025), so one press never runs twice. -->
-                <MenuFlyoutItem x:Uid="MenuSaveChanges" x:Name="MenuSaveChanges" Click="OnSaveChanges" IsEnabled="False">
+                <MenuFlyoutItem x:Uid="MenuSaveChanges" x:Name="MenuSaveChanges" AutomationProperties.AutomationId="MenuSaveChanges" Click="OnSaveChanges" IsEnabled="False">
                     <MenuFlyoutItem.Icon><SymbolIcon Symbol="Save" /></MenuFlyoutItem.Icon>
                 </MenuFlyoutItem>
                 <MenuFlyoutItem x:Uid="MenuSaveAs" x:Name="MenuSaveAs" Click="OnSaveAs" IsEnabled="False" />
-                <MenuFlyoutItem x:Uid="MenuDiscardChanges" x:Name="MenuDiscardChanges" Click="OnDiscardChanges" IsEnabled="False" />
+                <MenuFlyoutItem x:Uid="MenuDiscardChanges" x:Name="MenuDiscardChanges" AutomationProperties.AutomationId="MenuDiscardChanges" Click="OnDiscardChanges" IsEnabled="False" />
                 <MenuFlyoutSeparator />
                 <MenuFlyoutItem x:Uid="MenuExportResults" x:Name="MenuExportResults" Click="OnExportResults" IsEnabled="False">
                     <MenuFlyoutItem.Icon><SymbolIcon Symbol="Download" /></MenuFlyoutItem.Icon>

@@ -57,6 +57,8 @@ public sealed partial class ShellTests
             app.Chord(() => GridEditor(grid) is null, VirtualKeyShort.RETURN);
             Assert.Equal(Added, app.WaitForCell(grid, 275, 1, value => value == Added));
 
+            // The new row scrolled the grid to its end; the first artist's cell has no bounds to click until it is back.
+            app.Chord(() => !CellOf(grid, 0, 1).BoundingRectangle.IsEmpty, VirtualKeyShort.CONTROL, VirtualKeyShort.HOME);
             app.Click(CellOf(grid, 0, 1));
             app.Chord(() => GridEditor(grid) is not null, VirtualKeyShort.F2);
             Keyboard.Type(Renamed);
@@ -106,7 +108,7 @@ public sealed partial class ShellTests
             Assert.Equal("edited", ItemStatusOf(grid, 0, 1));
             Assert.Equal("new row", ItemStatusOf(grid, 275, 1));
             Assert.NotNull(again.TryFind("RecoveredEditsBar"));
-            Assert.False(again.Find("SaveChangesButton").IsEnabled);
+            Assert.False(FileMenuItemEnabled(again, "MenuSaveChanges"));
             again.Screenshot("65-kill-during-save-recovered");
 
             // A query tab reads the table itself, not the edits laid over it.
@@ -122,17 +124,27 @@ public sealed partial class ShellTests
 
             again.Click(again.FindByName("Artist", again.Find("ObjectTree")), () => again.TryFind("RecoveredEditsBar") is not null);
             var table = again.Find("ResultsGrid");
-            again.Click(again.Find("DiscardChangesButton"), () => again.TryFind("PrimaryButton") is not null);
+            again.Click(again.Find("FileMenu"), () => again.TryFind("MenuDiscardChanges") is { IsEnabled: true });
+            again.Click(again.Find("MenuDiscardChanges"), () => again.TryFind("PrimaryButton") is not null);
             again.PressDialogButton();
             Assert.Equal("AC/DC", again.WaitForCell(table, 0, 1, value => value == "AC/DC"));
             Assert.True(Retry.WhileFalse(() => ItemStatusOf(table, 0, 1).Length == 0, AppSession.Wait, throwOnTimeout: false).Success);
             Assert.Equal(275, table.Patterns.Grid.Pattern.RowCount);
-            Assert.False(again.Find("SaveChangesButton").IsEnabled);
+            Assert.False(FileMenuItemEnabled(again, "MenuSaveChanges"));
             Assert.True(again.TryFind("RecoveredEditsBar") is null or { IsOffscreen: true });
             Assert.True(
                 Retry.WhileFalse(() => ArtistEditRows(session) is { Length: 0 }, AppSession.Wait, throwOnTimeout: false).Success,
                 "the session file still holds edits for Artist after Discard");
         }
+    }
+
+    // A narrow command bar moves Save and Discard into its overflow first; the File menu always holds them.
+    private static bool FileMenuItemEnabled(AppSession app, string automationId)
+    {
+        app.Click(app.Find("FileMenu"), () => app.TryFind(automationId) is not null);
+        var enabled = app.Find(automationId).IsEnabled;
+        app.Chord(() => app.TryFind(automationId) is null, VirtualKeyShort.ESCAPE);
+        return enabled;
     }
 
     private static bool Poll(Func<bool> condition, TimeSpan timeout)

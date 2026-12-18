@@ -69,10 +69,7 @@ public sealed partial class ShellTests
         Assert.Equal("edited", ItemStatusOf(table, 0, 1));
         Assert.NotNull(again.TryFind("RecoveredEditsBar"));
         Assert.True(
-            Retry.WhileFalse(
-                () => again.Find("SaveChangesButton").IsEnabled,
-                AppSession.Wait,
-                throwOnTimeout: false).Success,
+            Retry.WhileFalse(() => FileMenuItemEnabled(again, "MenuSaveChanges"), AppSession.Wait, throwOnTimeout: false).Success,
             "the recovered edit is blocked from saving");
         again.Screenshot("63-table-edits-recovered");
         // Closing would ask about the change; the data folder goes with the test.
