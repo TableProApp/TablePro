@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-17T19:22:13Z",
+  "generated": "2026-12-18T19:23:10Z",
   "providers": {
     "anthropic": {
       "default": "claude-opus-5-5",
@@ -398,7 +398,6 @@
             "chat-completions",
             "generate-content"
           ],
-          "deprecated": true,
           "id": "gemini-3.1-flash-lite",
           "images": true,
           "name": "Gemini 3.1 Flash Lite",
@@ -584,6 +583,20 @@
             "default": "minimal"
           },
           "released": "2026-07-21"
+        },
+        {
+          "apis": [
+            "chat-completions",
+            "generate-content"
+          ],
+          "id": "gemini-helium",
+          "images": true,
+          "name": "Gemini Helium",
+          "output": 65536,
+          "reasoning": {
+            "default": "high"
+          },
+          "released": "2026-12-18"
         },
         {
           "apis": [
@@ -1571,7 +1584,7 @@
       ]
     },
     "openai-codex": {
-      "client_version": "0.178.0",
+      "client_version": "0.179.0",
       "default": "gpt-6.2-sol",
       "models": [
         {
