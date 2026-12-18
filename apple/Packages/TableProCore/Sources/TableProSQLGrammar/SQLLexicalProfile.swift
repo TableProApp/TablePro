@@ -91,6 +91,8 @@ public struct SQLLexicalProfile: Sendable, Hashable {
                     .statementsAsValues, .bracketedStatementSources, .pipeOperatorChains, .psqlScripts,
                     // An unknown engine reads `BT` and `ET` as names, not as transaction control.
                     .transactionShortForms,
+                    // A regex is SurrealQL's, and reading one elsewhere would refuse every `/` near a literal.
+                    .slashRegexLiterals,
                 ])
                 if seen.insert(unitless).inserted {
                     result.append(unitless)
@@ -141,7 +143,7 @@ public struct SQLLexicalProfile: Sendable, Hashable {
     /// pre-lexing pass sees.
     static let duckDB: SQLLexicalGrammar = [
         .taggedDollarQuotes, .nestedBlockComments, .escapeStringPrefix, .backtickQuotes,
-        .carriageReturnEndsLineComments, .atomicRoutineBodies, .nonASCIISpacesEndNames,
+        .carriageReturnEndsLineComments, .atomicRoutineBodies, .nonASCIISpacesEndNames, .symbolsAndControlsInNames,
     ]
 
     /// Oracle 23.26, measured: a backslash is literal, block comments do not nest, `q'[...]'` is a literal, `$` and
@@ -188,7 +190,8 @@ public struct SQLLexicalProfile: Sendable, Hashable {
     /// Not measured.
     static let clickHouse: SQLLexicalGrammar = [
         .backslashEscapesInSingleQuotes, .backslashEscapesInDoubleQuotes, .backslashEscapesInBackticks,
-        .backtickQuotes, .hashLineComments, .doubleSlashLineComments, .taggedDollarQuotes,
+        .backtickQuotes, .hashLineComments, .doubleSlashLineComments, .taggedDollarQuotes, .heredocDollarQuotes,
+        .curlyQuotes,
     ]
 
     /// Snowflake, from its reference: a backslash escapes in single-quoted strings, `$$` bodies are literals, `//`
@@ -217,7 +220,7 @@ public struct SQLLexicalProfile: Sendable, Hashable {
     static let surrealQL: SQLLexicalGrammar = [
         .backslashEscapesInSingleQuotes, .backslashEscapesInDoubleQuotes, .backslashEscapesInBackticks,
         .backtickQuotes, .angleQuotedIdentifiers, .backslashEscapesInAngleQuotes, .hashLineComments,
-        .doubleSlashLineComments, .statementsAsValues,
+        .doubleSlashLineComments, .statementsAsValues, .slashRegexLiterals,
     ]
 
     // Cypher, from the Neo4j manual: a backslash escapes in both quotes, backticks quote names, `//` is a comment and
@@ -227,7 +230,18 @@ public struct SQLLexicalProfile: Sendable, Hashable {
         .withoutDashComments,
     ]
 
-    private static let cypherProfile = SQLLexicalProfile(grammar: cypher, undetermined: [.carriageReturnEndsLineComments])
+    private static let cypherProfile = SQLLexicalProfile(
+        grammar: cypher,
+        undetermined: keywordFolds.union(.carriageReturnEndsLineComments)
+    )
+
+    // Only SQL Server was measured to read a keyword in ASCII alone, so elsewhere a gate also reads the case folds.
+    private static let keywordFolds: SQLLexicalGrammar = [.uppercaseFoldedKeywords, .lowercaseFoldedKeywords]
+
+    // Neither of MySQL's empty exponent rules was measured on a server.
+    private static let mySQLEmptyExponents: SQLLexicalGrammar = [
+        .pointedExponentSignsNeedNoDigits, .emptyExponentsEndInOneCharacterTokens,
+    ]
 
     /// DynamoDB, from the driver's statement forms: a request is `<Action> {JSON}`, and a backslash escapes inside a
     /// JSON string. PartiQL, the other form, documents only a doubled quote, so plain ANSI is kept as an alternative
@@ -250,17 +264,29 @@ public struct SQLLexicalProfile: Sendable, Hashable {
     ]
 
     private static let profiles: [String: SQLLexicalProfile] = {
+        Dictionary(uniqueKeysWithValues: measuredProfiles.map { typeId, profile in
+            guard typeId != "SQL Server" else { return (typeId, profile) }
+            let folded = SQLLexicalProfile(
+                grammar: profile.grammar,
+                alternatives: profile.alternatives,
+                undetermined: profile.undetermined.union(keywordFolds)
+            )
+            return (typeId, folded)
+        })
+    }()
+
+    private static let measuredProfiles: [String: SQLLexicalProfile] = {
         let postgreSQLFamily = SQLLexicalProfile(grammar: postgreSQL, undetermined: [.backslashEscapesInSingleQuotes])
         let mySQLFamily = SQLLexicalProfile(
             grammar: mySQL,
-            undetermined: [.backslashEscapesInSingleQuotes, .backslashEscapesInDoubleQuotes]
+            undetermined: mySQLEmptyExponents.union([.backslashEscapesInSingleQuotes, .backslashEscapesInDoubleQuotes])
         )
         let mySQLCompatible = SQLLexicalProfile(
             grammar: mySQL,
-            undetermined: [
+            undetermined: mySQLEmptyExponents.union([
                 .backslashEscapesInSingleQuotes, .backslashEscapesInDoubleQuotes, .dashCommentsNeedWhitespace,
                 .executableComments, .carriageReturnEndsLineComments,
-            ]
+            ])
         )
         let sqliteFamily = SQLLexicalProfile(grammar: sqlite)
         let cqlFamily = SQLLexicalProfile(grammar: cql, undetermined: [.carriageReturnEndsLineComments])
@@ -292,7 +318,9 @@ public struct SQLLexicalProfile: Sendable, Hashable {
             ),
             "MySQL": SQLLexicalProfile(
                 grammar: mySQL,
-                undetermined: [.backslashEscapesInSingleQuotes, .backslashEscapesInDoubleQuotes, .taggedDollarQuotes]
+                undetermined: mySQLEmptyExponents.union([
+                    .backslashEscapesInSingleQuotes, .backslashEscapesInDoubleQuotes, .taggedDollarQuotes,
+                ])
             ),
             "MariaDB": mySQLFamily,
             "TiDB": mySQLCompatible,
@@ -313,17 +341,23 @@ public struct SQLLexicalProfile: Sendable, Hashable {
             // (measured by hand on 1.5.4 and 2.0.0; the probe checks the execution reading only). So a gate reads both.
             "DuckDB": SQLLexicalProfile(
                 grammar: duckDB,
-                undetermined: [.escapeStringContinuations, .nonASCIISpacesEndNames]
+                undetermined: [.escapeStringContinuations, .nonASCIISpacesEndNames, .symbolsAndControlsInNames]
             ),
             "Oracle": SQLLexicalProfile(grammar: oracle),
             "Dameng": SQLLexicalProfile(
                 grammar: dameng,
                 undetermined: [.backslashEscapesInSingleQuotes, .backslashEscapesInDoubleQuotes]
             ),
-            "SQL Server": SQLLexicalProfile(grammar: sqlServer, undetermined: [.exponentSignsNeedNoDigits]),
+            "SQL Server": SQLLexicalProfile(
+                grammar: sqlServer,
+                undetermined: [.exponentSignsNeedNoDigits, .backslashContinuesBinaryConstants, .moneyWithoutExponents]
+            ),
             "ClickHouse": SQLLexicalProfile(
                 grammar: clickHouse,
-                undetermined: [.nestedBlockComments, .taggedDollarQuotes, .carriageReturnEndsLineComments]
+                undetermined: [
+                    .nestedBlockComments, .taggedDollarQuotes, .heredocDollarQuotes, .heredocTagsTakeAnyText,
+                    .curlyQuotes, .carriageReturnEndsLineComments,
+                ]
             ),
             "Snowflake": SQLLexicalProfile(
                 grammar: snowflake,
@@ -356,6 +390,7 @@ public struct SQLLexicalProfile: Sendable, Hashable {
                 grammar: surrealQL,
                 undetermined: [
                     .backslashEscapesInBackticks, .backslashEscapesInAngleQuotes, .carriageReturnEndsLineComments,
+                    .unicodeLineBreaksEndLineComments,
                 ]
             ),
             "Neo4j": cypherProfile,
