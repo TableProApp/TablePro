@@ -170,6 +170,7 @@ jobs:
       VERSION: ${{ needs.version.outputs.version }}
       PACKAGE: ${{ needs.version.outputs.package }}
       ARCHITECTURE: ${{ matrix.architecture }}
+      STORE: ${{ needs.version.outputs.store }}
     defaults:
       run:
         shell: pwsh
@@ -199,6 +200,18 @@ jobs:
           if ($env:STORE -eq 'true') {
             $manifest.Package.Identity.Name = $env:STORE_NAME
             $manifest.Package.Identity.Publisher = $env:STORE_PUBLISHER
+            # Store requires revision 0 and rejects ms-resource for PublisherDisplayName.
+            $v = [version]$env:PACKAGE
+            $manifest.Package.Identity.Version = "$($v.Major).$($v.Minor).$($v.Build).0"
+            $manifest.Package.Properties.PublisherDisplayName = 'TablePro'
+            # Remove AppListEntry="none" on the CLI entry: Store rejects headless apps without a waiver.
+            $ns = @{ x = 'http://schemas.microsoft.com/appx/manifest/uap/windows10' }
+            foreach ($app in $manifest.Package.Applications.Application) {
+              $ve = $app.SelectSingleNode('x:VisualElements', (New-Object Xml.XmlNamespaceManager $manifest.NameTable))
+              if ($ve -and $ve.HasAttribute('AppListEntry') -and $ve.AppListEntry -eq 'none') {
+                $ve.RemoveAttribute('AppListEntry')
+              }
+            }
           } elseif ($env:PUBLISHER) {
             $manifest.Package.Identity.Publisher = $env:PUBLISHER
           }
@@ -226,7 +239,9 @@ jobs:
           $identity = $manifest.Package.Identity
           "$($msix[0].Name): $('{0:N1}' -f ($msix[0].Length / 1MB)) MB, $($identity.Name) $($identity.Version) $($identity.ProcessorArchitecture), $($identity.Publisher)" |
             Tee-Object -Append -FilePath $env:GITHUB_STEP_SUMMARY
-          if ($identity.Version -ne $env:PACKAGE) { throw "Version $($identity.Version), not $env:PACKAGE" }
+          $expected = $env:PACKAGE
+          if ($env:STORE -eq 'true') { $v = [version]$expected; $expected = "$($v.Major).$($v.Minor).$($v.Build).0" }
+          if ($identity.Version -ne $expected) { throw "Version $($identity.Version), not $expected" }
           if ($identity.ProcessorArchitecture -ne $env:ARCHITECTURE) { throw "Architecture $($identity.ProcessorArchitecture)" }
           foreach ($family in $manifest.Package.Dependencies.TargetDeviceFamily) {
             "$($family.Name): $($family.MinVersion) to $($family.MaxVersionTested)" | Tee-Object -Append -FilePath $env:GITHUB_STEP_SUMMARY
@@ -272,6 +287,7 @@ jobs:
     env:
       VERSION: ${{ needs.version.outputs.version }}
       PACKAGE: ${{ needs.version.outputs.package }}
+      STORE: ${{ needs.version.outputs.store }}
     defaults:
       run:
         shell: pwsh
@@ -288,7 +304,9 @@ jobs:
         run: |
           $sdk = "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.0.26100.0\x64"
           New-Item -ItemType Directory release | Out-Null
-          & "$sdk\makeappx.exe" bundle /d packages /p "release\TablePro_$($env:PACKAGE)_x64_arm64.msixbundle" /bv $env:PACKAGE /o
+          $bv = $env:PACKAGE
+          if ($env:STORE -eq 'true') { $v = [version]$bv; $bv = "$($v.Major).$($v.Minor).$($v.Build).0" }
+          & "$sdk\makeappx.exe" bundle /d packages /p "release\TablePro_$($bv)_x64_arm64.msixbundle" /bv $bv /o
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Sign in to Azure
         if: needs.version.outputs.sign == 'true'
