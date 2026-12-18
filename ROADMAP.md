@@ -560,7 +560,7 @@ Linux already holds each bar; these bring Windows to it, plus one shared item.
 - [ ] **Q-05** Windows manual pass: Narrator, the keyboard alone, high contrast, 200% text
 - [ ] **Q-06** Cold start and memory budgets in CI on Linux and Windows (survey reason 1); the first Windows launch took 16.7 s with JIT
 - [ ] **Q-07** On Windows, offer the crash report on the next launch, as Linux does
-- [ ] **Q-08** Security review of the Windows surfaces in `.oss-scanner/threat_model.md` before the first release, as Linux had before beta.1 (the surfaces and manual review path are in #5089; the maintainer review remains)
+- [ ] **Q-08** Security review of the Windows surfaces in `.oss-scanner/threat_model.md` before the first release, as Linux had before beta.1
 
 ## Phase 7: Sync and teams
 
