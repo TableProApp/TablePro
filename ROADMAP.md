@@ -38,11 +38,11 @@ Phase 7 runs now as its own lane, ahead of this order (D-06).
 | Phase 3: Standard features both apps lack | 118 | 4 |
 | Phase 4: Advanced tier | 57 | 0 |
 | Phase 5: Engines | 27 | 0 |
-| Phase 6: Quality bars | 8 | 1 |
+| Phase 6: Quality bars | 8 | 2 |
 | Phase 7: Sync and teams | 30 | 2 |
 | Phase 8: Beyond the market | 40 | 0 |
 | Phase 9: Android app | 70 | 0 |
-| Total | 451 | 92 |
+| Total | 451 | 93 |
 
 ## Where each app stands
 
