@@ -63,6 +63,7 @@
                 <SelectorBarItem x:Uid="PaletteScopeQueries" x:Name="ScopeQueries" AutomationProperties.AutomationId="PaletteScopeQueries" />
                 <SelectorBarItem x:Uid="PaletteScopeConnections" x:Name="ScopeConnections" AutomationProperties.AutomationId="PaletteScopeConnections" />
                 <SelectorBarItem x:Uid="PaletteScopeCommands" x:Name="ScopeCommands" AutomationProperties.AutomationId="PaletteScopeCommands" />
+                <SelectorBarItem x:Uid="PaletteScopeSettings" x:Name="ScopeSettings" AutomationProperties.AutomationId="PaletteScopeSettings" />
             </SelectorBar>
 
             <ListView

@@ -133,7 +133,7 @@ public sealed partial class CommandPalette : UserControl
 
                 e.Handled = true;
                 break;
-            case >= VirtualKey.Number1 and <= VirtualKey.Number6 when control:
+            case >= VirtualKey.Number1 and <= VirtualKey.Number7 when control:
                 SelectScope(e.Key - VirtualKey.Number1);
                 e.Handled = true;
                 break;
@@ -240,6 +240,7 @@ internal static class PaletteGlyphs
         PaletteItemKind.History => "",
         PaletteItemKind.Connection => "",
         PaletteItemKind.Command => "",
+        PaletteItemKind.Setting => "",
         _ => "",
     };
 }

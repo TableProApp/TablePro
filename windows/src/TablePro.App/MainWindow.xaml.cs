@@ -2439,6 +2439,8 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         _paletteCommands = invoke;
         items.AddRange(commands);
 
+        items.AddRange(PaletteSettings.Build());
+
         model.SetItems(items);
     }
 
@@ -2480,6 +2482,10 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
                 break;
             case PaletteItemKind.History when e.Item.HistoryId is { } id:
                 _ = OpenPastQueryAsync(e.Item, id);
+                break;
+            case PaletteItemKind.Setting when e.Item.Action is { } cardKey:
+                ShowSettings();
+                Settings().ShowCard(cardKey);
                 break;
             default:
                 Workspace?.CommitPalette(e.Item, e.Intent);
