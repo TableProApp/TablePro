@@ -75,6 +75,9 @@
             <!-- The presenter places a direct child by its content's width, so a Grid spans the viewport and centres the column as the footer is. -->
             <Grid>
                 <StackPanel x:Name="Column" MaxWidth="680" Padding="36,32,36,24" Spacing="24">
+                <StackPanel.ChildrenTransitions>
+                    <EntranceThemeTransition FromVerticalOffset="40" />
+                </StackPanel.ChildrenTransitions>
                     <StackPanel Spacing="8">
                         <Grid Margin="0,0,0,8" HorizontalAlignment="Left">
                             <Image
