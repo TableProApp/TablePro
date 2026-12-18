@@ -30,14 +30,13 @@ public sealed class LargeTableTests(ITestOutputHelper output)
         var directory = Path.GetDirectoryName(database.Path)!;
 
         var filled = Stopwatch.StartNew();
-        await FillAsync(database, Million.Name, Rows);
+        await WithinAsync(FillLimit, "the fill", token => FillAsync(database.Editor, Million.Name, Rows, token), cancellationToken);
         filled.Stop();
-        Assert.True(filled.Elapsed <= FillLimit, $"filling {Rows:N0} rows took {filled.Elapsed}");
         Assert.Equal(Rows, await session.CountRowsAsync(Million, cancellationToken: cancellationToken));
 
         // A first page and a small export load the code the timed walk and export run.
         await ReadPageAsync(session, Million, 0, cancellationToken);
-        await FillAsync(database, "warm", PageSize);
+        await FillAsync(database.Editor, "warm", PageSize, cancellationToken);
         var warm = Path.Combine(directory, "warm.csv");
         Assert.Equal(PageSize, await WithinAsync(
             ExportLimit,
@@ -57,8 +56,11 @@ public sealed class LargeTableTests(ITestOutputHelper output)
                 for (var page = 0; page < pageTimes.Length; page++)
                 {
                     var offset = (long)page * PageSize;
-                    var elapsed = await ReadPageAsync(session, Million, offset, token);
-                    Assert.True(elapsed <= PageLimit, $"the page at offset {offset:N0} took {elapsed.TotalMilliseconds:F1} ms");
+                    var elapsed = await WithinAsync(
+                        PageLimit,
+                        $"the page at offset {offset:N0}",
+                        pageToken => ReadPageAsync(session, Million, offset, pageToken),
+                        token);
                     pageTimes[page] = elapsed.TotalMilliseconds;
                     peak.Touch();
                 }
@@ -69,7 +71,6 @@ public sealed class LargeTableTests(ITestOutputHelper output)
             pagingGrowth = peak.Growth();
         }
 
-        Assert.True(walk <= WalkLimit, $"the walk took {walk}");
         Assert.True(pagingGrowth <= MemoryLimit, $"paging raised the working set by {Mebibytes(pagingGrowth):F1} MiB");
 
         // A jump straight to the end, as the pager's Last does.
@@ -109,13 +110,23 @@ public sealed class LargeTableTests(ITestOutputHelper output)
             $"export {export.TotalSeconds:F2} s, {new FileInfo(exportPath).Length:N0} bytes, growth {Mebibytes(exportGrowth):F1} MiB"));
     }
 
-    private static async Task FillAsync(SqliteDatabase database, string table, int rows)
+    private static async Task<int> FillAsync(QueryEditor editor, string table, int rows, CancellationToken token)
     {
-        await database.ExecuteAsync($"CREATE TABLE {table} (id INTEGER PRIMARY KEY, label TEXT NOT NULL)");
-        await database.ExecuteAsync(string.Create(
-            CultureInfo.InvariantCulture,
-            $"WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < {rows}) " +
-            $"INSERT INTO {table} (id, label) SELECT i, printf('%0{LabelWidth}d', i) FROM n"));
+        await ExecuteAsync(editor, $"CREATE TABLE {table} (id INTEGER PRIMARY KEY, label TEXT NOT NULL)", token);
+        await ExecuteAsync(
+            editor,
+            string.Create(
+                CultureInfo.InvariantCulture,
+                $"WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < {rows}) " +
+                $"INSERT INTO {table} (id, label) SELECT i, printf('%0{LabelWidth}d', i) FROM n"),
+            token);
+        return rows;
+    }
+
+    private static async Task ExecuteAsync(QueryEditor editor, string sql, CancellationToken token)
+    {
+        using var run = editor.Run(sql, cancellationToken: token);
+        Assert.IsType<QueryOutcome.Completed>(await run.Completion);
     }
 
     private static Task<long> ExportAsync(DatabaseSession session, TableName table, string path, CancellationToken token) =>
@@ -123,7 +134,7 @@ public sealed class LargeTableTests(ITestOutputHelper output)
             table, null, null, ExportFormat.Csv, new CsvExportOptions(Quote: CsvExportQuote.Always), path,
             cancellationToken: token);
 
-    // The core gives an export no deadline of its own, so a stall would otherwise run until the job's timeout.
+    // The cancel stops a stall the core sets no deadline for; a call can still end late, so the time is checked too.
     private static async Task<T> WithinAsync<T>(
         TimeSpan limit,
         string what,
@@ -132,17 +143,21 @@ public sealed class LargeTableTests(ITestOutputHelper output)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(limit);
+        var started = Stopwatch.GetTimestamp();
+        T result;
         try
         {
-            return await work(deadline.Token);
+            result = await work(deadline.Token);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             throw new TimeoutException($"{what} ran past {limit}");
         }
+
+        var elapsed = Stopwatch.GetElapsedTime(started);
+        return elapsed <= limit ? result : throw new TimeoutException($"{what} took {elapsed}, past {limit}");
     }
 
-    // Reads one page, checks every id and label on it, and returns how long the read took.
     private static async Task<TimeSpan> ReadPageAsync(
         DatabaseSession session,
         TableName table,
