@@ -1812,7 +1812,6 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
             };
             var chosen = false;
             rename.Click += (_, _) => chosen = true;
-            // Once the menu has handed focus back, which would otherwise take it from the box as it opens.
             menu.Closed += (_, _) =>
             {
                 if (chosen)
@@ -1823,6 +1822,17 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
             menu.Items.Add(rename);
         }
 
+        if (item.Content is QueryTabView)
+        {
+            var duplicate = new MenuFlyoutItem
+            {
+                Text = Strings.Get("MenuDuplicateTab"),
+                Icon = new SymbolIcon(Symbol.Copy),
+            };
+            duplicate.Click += (_, _) => DuplicateTab(item);
+            menu.Items.Add(duplicate);
+        }
+
         var move = new MenuFlyoutItem
         {
             Text = Strings.Get("MenuMoveToNewWindow"),
@@ -1830,11 +1840,42 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
             IsEnabled = CanMoveActiveTab,
         };
         move.Click += (_, _) => Host?.MoveToNewWindow(item);
-        var close = new MenuFlyoutItem { Text = Strings.Get("MenuCloseThisTab"), Icon = new SymbolIcon(Symbol.Cancel) };
-        close.Click += async (_, _) => await CloseTabAsync(item).ConfigureAwait(true);
         menu.Items.Add(move);
         menu.Items.Add(new MenuFlyoutSeparator());
+
+        var close = new MenuFlyoutItem { Text = Strings.Get("MenuCloseThisTab"), Icon = new SymbolIcon(Symbol.Cancel) };
+        close.Click += async (_, _) => await CloseTabAsync(item).ConfigureAwait(true);
         menu.Items.Add(close);
+
+        var others = Tabs.TabItems.OfType<TabViewItem>().Where(t => !ReferenceEquals(t, item)).ToList();
+        if (others.Count > 0)
+        {
+            var closeOthers = new MenuFlyoutItem { Text = Strings.Get("MenuCloseOtherTabs") };
+            closeOthers.Click += async (_, _) =>
+            {
+                foreach (var other in others)
+                {
+                    await CloseTabAsync(other).ConfigureAwait(true);
+                }
+            };
+            menu.Items.Add(closeOthers);
+        }
+
+        var index = Tabs.TabItems.IndexOf(item);
+        var toRight = Tabs.TabItems.OfType<TabViewItem>().Skip(index + 1).ToList();
+        if (toRight.Count > 0)
+        {
+            var closeRight = new MenuFlyoutItem { Text = Strings.Get("MenuCloseTabsToRight") };
+            closeRight.Click += async (_, _) =>
+            {
+                for (var i = toRight.Count - 1; i >= 0; i--)
+                {
+                    await CloseTabAsync(toRight[i]).ConfigureAwait(true);
+                }
+            };
+            menu.Items.Add(closeRight);
+        }
+
         if (position is { } point)
         {
             menu.ShowAt(item, new FlyoutShowOptions { Position = point });
@@ -1843,6 +1884,21 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
         {
             menu.ShowAt(item);
         }
+    }
+
+    private void DuplicateTab(TabViewItem source)
+    {
+        if (source.Content is not QueryTabView query || _share is null)
+        {
+            return;
+        }
+
+        var index = Tabs.TabItems.IndexOf(source) + 1;
+        AddQuery(
+            query.Editor?.Document.Text,
+            query.Title,
+            index,
+            query.Database);
     }
 
     // On the tab itself, never as an accelerator: F2 in the grid edits a cell.

@@ -1699,6 +1699,15 @@
   <data name="MenuCloseThisTab" xml:space="preserve">
     <value>Close tab</value>
   </data>
+  <data name="MenuCloseOtherTabs" xml:space="preserve">
+    <value>Close other tabs</value>
+  </data>
+  <data name="MenuCloseTabsToRight" xml:space="preserve">
+    <value>Close tabs to the right</value>
+  </data>
+  <data name="MenuDuplicateTab" xml:space="preserve">
+    <value>Duplicate tab</value>
+  </data>
   <data name="MenuRenameTab" xml:space="preserve">
     <value>Rename tab</value>
   </data>
