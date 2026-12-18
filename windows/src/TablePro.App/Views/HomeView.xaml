@@ -13,9 +13,6 @@
     </UserControl.KeyboardAccelerators>
 
     <Grid Padding="36,24,36,0">
-        <Grid.ChildrenTransitions>
-            <EntranceThemeTransition FromVerticalOffset="40" />
-        </Grid.ChildrenTransitions>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
@@ -152,10 +149,6 @@
             SelectionChanged="OnLibrarySelectionChanged"
             SelectionMode="Single"
             Visibility="Collapsed">
-            <TreeView.ItemContainerTransitions>
-                <AddDeleteThemeTransition />
-                <RepositionThemeTransition />
-            </TreeView.ItemContainerTransitions>
             <TreeView.ItemTemplate>
                 <DataTemplate x:DataType="local:LibraryItem">
                     <TreeViewItem

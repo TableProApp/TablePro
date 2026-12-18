@@ -2331,11 +2331,19 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
         _narrowLayout = narrow;
         VisualStateManager.GoToState(this, narrow ? "NarrowLayout" : "WideLayout", true);
 
-        if (!narrow && WorkspaceGrid.Visibility == Visibility.Visible && _objectsVisibleBeforeNarrow)
+        if (narrow)
+        {
+            ObjectsColumn.MinWidth = 0;
+            ObjectsColumn.MaxWidth = 0;
+        }
+        else
         {
             ObjectsColumn.MaxWidth = ObjectPane.MaxWidth;
             ObjectsColumn.MinWidth = ObjectPane.MinWidth;
-            ObjectsColumn.Width = new GridLength(_workbench.ObjectPaneWidth);
+            if (WorkspaceGrid.Visibility == Visibility.Visible && _objectsVisibleBeforeNarrow)
+            {
+                ObjectsColumn.Width = new GridLength(_workbench.ObjectPaneWidth);
+            }
         }
 
         CommandsChanged?.Invoke(this, EventArgs.Empty);
