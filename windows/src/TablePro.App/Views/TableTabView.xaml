@@ -6,6 +6,9 @@
     xmlns:local="using:TablePro.App.Views">
 
     <Grid>
+        <Grid.ChildrenTransitions>
+            <EntranceThemeTransition FromVerticalOffset="28" />
+        </Grid.ChildrenTransitions>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
