@@ -23,10 +23,16 @@ public sealed partial class WorkspaceView
         }
 
         var diagram = new DiagramTabView(share, TabContext, schema, null);
+        var source = new FontIconSource { Glyph = DiagramGlyph };
+        if (diagram is IPaneContent pane && ConnectionColorBrush(pane) is { } brush)
+        {
+            source.Foreground = brush;
+        }
+
         var tabItem = new TabViewItem
         {
             Header = diagram.Title,
-            IconSource = new FontIconSource { Glyph = DiagramGlyph },
+            IconSource = source,
             Content = diagram,
         };
         Take(tabItem);

@@ -23,6 +23,7 @@ namespace TablePro.App.Views;
 public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabViewItem>
 {
     private const double SidePaneWidth = 320;
+    private const double NarrowBreakpoint = 640;
 
     private readonly Workbench _workbench;
     private readonly OpenConnection _connection;
@@ -55,6 +56,8 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
     private WindowId _tearOutWindow;
     private CancellationTokenSource? _recoveringHostKey;
     private HostKeyFailure? _hostKeyFailure;
+    private bool _narrowLayout;
+    private bool _objectsVisibleBeforeNarrow = true;
 
     // The pane reads one connection's runs, so a session of another id builds a new one.
     private HistoryPane? _historyPane;
@@ -109,7 +112,11 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
         }
 
         KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
-        ActualThemeChanged += (_, _) => ShowCue(_cueColor);
+        ActualThemeChanged += (_, _) =>
+        {
+            ShowCue(_cueColor);
+            UpdateTabIconColors();
+        };
         ApplyPaneWidth();
         Tabs.Loaded += (_, _) => UpdateTearOut();
         // Settings can clear every connection's history while this workspace's pane shows some of it.
@@ -741,10 +748,14 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
 
     public void ToggleObjects()
     {
+        if (_narrowLayout)
+        {
+            return;
+        }
+
         var show = !ObjectsVisible;
         ObjectsPane.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         ObjectsSplitter.Visibility = ObjectsPane.Visibility;
-        // A hidden pane's column has no width to keep, so its limits go with it.
         ObjectsColumn.MinWidth = show ? ObjectPane.MinWidth : 0;
         ObjectsColumn.Width = show ? new GridLength(_workbench.ObjectPaneWidth) : new GridLength(0);
     }
@@ -1354,13 +1365,46 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
 
     private void AddTab(ITabContent content, Symbol icon, int? index = null)
     {
+        var source = new SymbolIconSource { Symbol = icon };
+        if (content is IPaneContent pane && ConnectionColorBrush(pane) is { } brush)
+        {
+            source.Foreground = brush;
+        }
+
         var item = new TabViewItem
         {
             Header = content.Title,
-            IconSource = new SymbolIconSource { Symbol = icon },
+            IconSource = source,
             Content = content,
         };
         Take(item, index);
+    }
+
+    private SolidColorBrush? ConnectionColorBrush(IPaneContent pane) =>
+        EngineIcons.Brush(ActualTheme, pane.ConnectionColor);
+
+    private void UpdateTabIconColors()
+    {
+        foreach (var item in Tabs.TabItems.OfType<TabViewItem>())
+        {
+            if (item.Content is not IPaneContent pane)
+            {
+                continue;
+            }
+
+            var brush = ConnectionColorBrush(pane);
+            switch (item.IconSource)
+            {
+                case SymbolIconSource symbol:
+                    if (brush is not null) symbol.Foreground = brush;
+                    else symbol.ClearValue(SymbolIconSource.ForegroundProperty);
+                    break;
+                case FontIconSource font:
+                    if (brush is not null) font.Foreground = brush;
+                    else font.ClearValue(FontIconSource.ForegroundProperty);
+                    break;
+            }
+        }
     }
 
     // The workspace whose strip a tab is in, which moves with the tab between windows.
