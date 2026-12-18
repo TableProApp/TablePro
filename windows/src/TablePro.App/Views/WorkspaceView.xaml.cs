@@ -23,6 +23,7 @@ namespace TablePro.App.Views;
 public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabViewItem>
 {
     private const double SidePaneWidth = 320;
+    private const double NarrowBreakpoint = 640;
 
     private readonly Workbench _workbench;
     private readonly OpenConnection _connection;
@@ -55,6 +56,8 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
     private WindowId _tearOutWindow;
     private CancellationTokenSource? _recoveringHostKey;
     private HostKeyFailure? _hostKeyFailure;
+    private bool _narrowLayout;
+    private bool _objectsVisibleBeforeNarrow = true;
 
     // The pane reads one connection's runs, so a session of another id builds a new one.
     private HistoryPane? _historyPane;
@@ -109,7 +112,11 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
         }
 
         KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
-        ActualThemeChanged += (_, _) => ShowCue(_cueColor);
+        ActualThemeChanged += (_, _) =>
+        {
+            ShowCue(_cueColor);
+            UpdateTabIconColors();
+        };
         ApplyPaneWidth();
         Tabs.Loaded += (_, _) => UpdateTearOut();
         // Settings can clear every connection's history while this workspace's pane shows some of it.
@@ -186,6 +193,8 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
     public bool HistoryVisible => SideHost.Visibility == Visibility.Visible && SideHost.Child is HistoryPane;
 
     public bool SavedQueriesVisible => SideHost.Visibility == Visibility.Visible && SideHost.Child is SavedQueriesPane;
+
+    private ConnectionContext TabContext => new(_connection.Name, _connection.Origin.EngineId, _connection.Color, _connection.Database);
 
     // A file opened without saving gets a new id each time it opens, so only a saved connection keeps queries.
     public bool CanShowSavedQueries => _connection.ConnectionId is not null;
@@ -495,6 +504,7 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
             new QueryTabView(
                 _workbench,
                 _share,
+                TabContext,
                 title,
                 sql,
                 database,
@@ -591,7 +601,7 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
 
         // Its first page is read when the tab first shows, so a restored session reads only the tab it shows.
         var table = new TableTabView(
-            _workbench, _share, schema, name, kind, restore, TableFilters,
+            _workbench, _share, TabContext, schema, name, kind, restore, TableFilters,
             _workbench.ColumnLayouts.For(FilterConnection, _session?.Database),
             _workbench.HighlightRules.For(FilterConnection, _session?.Database));
         AddTab(table, IconOf(kind), index);
@@ -605,7 +615,7 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
             return;
         }
 
-        var view = new NewTableTabView(_share, schema);
+        var view = new NewTableTabView(_share, TabContext, schema);
         AddTab(view, IconOf(ObjectKind.Table), index);
         view.Load();
     }
@@ -678,7 +688,7 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
             return;
         }
 
-        var view = new KeyTabView(_share, key);
+        var view = new KeyTabView(_share, TabContext, key);
         AddTab(view, IconOf(ObjectKind.Key), index);
         view.Load();
     }
@@ -690,7 +700,7 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
             return;
         }
 
-        var definition = new DefinitionTabView(_share, entry);
+        var definition = new DefinitionTabView(_share, TabContext, entry);
         AddTab(definition, IconOf(entry.Kind), index);
         definition.Load();
     }
@@ -738,10 +748,14 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
 
     public void ToggleObjects()
     {
+        if (_narrowLayout)
+        {
+            return;
+        }
+
         var show = !ObjectsVisible;
         ObjectsPane.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         ObjectsSplitter.Visibility = ObjectsPane.Visibility;
-        // A hidden pane's column has no width to keep, so its limits go with it.
         ObjectsColumn.MinWidth = show ? ObjectPane.MinWidth : 0;
         ObjectsColumn.Width = show ? new GridLength(_workbench.ObjectPaneWidth) : new GridLength(0);
     }
@@ -1351,13 +1365,60 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
 
     private void AddTab(ITabContent content, Symbol icon, int? index = null)
     {
+        var source = new SymbolIconSource { Symbol = icon };
+        if (content is IPaneContent pane && ConnectionColorBrush(pane) is { } brush)
+        {
+            source.Foreground = brush;
+        }
+
         var item = new TabViewItem
         {
             Header = content.Title,
-            IconSource = new SymbolIconSource { Symbol = icon },
+            IconSource = source,
             Content = content,
         };
         Take(item, index);
+    }
+
+    private SolidColorBrush? ConnectionColorBrush(IPaneContent pane) =>
+        EngineIcons.Brush(ActualTheme, pane.ConnectionColor);
+
+    private void UpdateTabIconColors()
+    {
+        foreach (var item in Tabs.TabItems.OfType<TabViewItem>())
+        {
+            if (item.Content is not IPaneContent pane)
+            {
+                continue;
+            }
+
+            var brush = ConnectionColorBrush(pane);
+            switch (item.IconSource)
+            {
+                case SymbolIconSource symbol:
+                    if (brush is not null)
+                    {
+                        symbol.Foreground = brush;
+                    }
+                    else
+                    {
+                        symbol.ClearValue(SymbolIconSource.ForegroundProperty);
+                    }
+
+                    break;
+                case FontIconSource font:
+                    if (brush is not null)
+                    {
+                        font.Foreground = brush;
+                    }
+                    else
+                    {
+                        font.ClearValue(FontIconSource.ForegroundProperty);
+                    }
+
+                    break;
+            }
+        }
     }
 
     // The workspace whose strip a tab is in, which moves with the tab between windows.
@@ -2252,6 +2313,40 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
                 ReconnectButton.IsEnabled = true;
             }
         }
+    }
+
+    private void OnRootSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        var narrow = e.NewSize.Width < NarrowBreakpoint;
+        if (narrow == _narrowLayout)
+        {
+            return;
+        }
+
+        if (narrow)
+        {
+            _objectsVisibleBeforeNarrow = ObjectsVisible;
+        }
+
+        _narrowLayout = narrow;
+        VisualStateManager.GoToState(this, narrow ? "NarrowLayout" : "WideLayout", true);
+
+        if (narrow)
+        {
+            ObjectsColumn.MinWidth = 0;
+            ObjectsColumn.MaxWidth = 0;
+        }
+        else
+        {
+            ObjectsColumn.MaxWidth = ObjectPane.MaxWidth;
+            ObjectsColumn.MinWidth = ObjectPane.MinWidth;
+            if (WorkspaceGrid.Visibility == Visibility.Visible && _objectsVisibleBeforeNarrow)
+            {
+                ObjectsColumn.Width = new GridLength(_workbench.ObjectPaneWidth);
+            }
+        }
+
+        CommandsChanged?.Invoke(this, EventArgs.Empty);
     }
 
     private void OnObjectsPaneSizeChanged(object sender, SizeChangedEventArgs e)

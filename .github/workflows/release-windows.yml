@@ -118,6 +118,9 @@ jobs:
               exit 1
             fi
             identity_name="$WINDOWS_STORE_NAME"
+            # Store requires revision 0; the .99 convention is for the GitHub Releases channel only.
+            package="$(echo "$found" | sed -n 's/^package=//p')"
+            echo "package=${package%.*}.0" >> "$GITHUB_OUTPUT"
           fi
           echo "store=$store" >> "$GITHUB_OUTPUT"
           echo "identity-name=$identity_name" >> "$GITHUB_OUTPUT"
@@ -170,6 +173,7 @@ jobs:
       VERSION: ${{ needs.version.outputs.version }}
       PACKAGE: ${{ needs.version.outputs.package }}
       ARCHITECTURE: ${{ matrix.architecture }}
+      STORE: ${{ needs.version.outputs.store }}
     defaults:
       run:
         shell: pwsh
@@ -199,6 +203,16 @@ jobs:
           if ($env:STORE -eq 'true') {
             $manifest.Package.Identity.Name = $env:STORE_NAME
             $manifest.Package.Identity.Publisher = $env:STORE_PUBLISHER
+            $manifest.Package.Properties.PublisherDisplayName = 'TablePro'
+            # The CLI entry's AppListEntry="none" needs a HeadlessAppBypass waiver the account does not have.
+            $nsm = New-Object Xml.XmlNamespaceManager $manifest.NameTable
+            $nsm.AddNamespace('uap', 'http://schemas.microsoft.com/appx/manifest/uap/windows10')
+            foreach ($app in $manifest.Package.Applications.Application) {
+              $ve = $app.SelectSingleNode('uap:VisualElements', $nsm)
+              if ($ve -and $ve.HasAttribute('AppListEntry') -and $ve.AppListEntry -eq 'none') {
+                $ve.RemoveAttribute('AppListEntry')
+              }
+            }
           } elseif ($env:PUBLISHER) {
             $manifest.Package.Identity.Publisher = $env:PUBLISHER
           }
@@ -272,6 +286,7 @@ jobs:
     env:
       VERSION: ${{ needs.version.outputs.version }}
       PACKAGE: ${{ needs.version.outputs.package }}
+      STORE: ${{ needs.version.outputs.store }}
     defaults:
       run:
         shell: pwsh
@@ -329,6 +344,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       # Next to the bundle on the release; its Uri is the channel's file, so an install from it follows the channel.
       - name: Write the App Installer file
+        if: env.STORE != 'true'
         shell: bash
         env:
           APPINSTALLER: ${{ needs.version.outputs.appinstaller }}
@@ -345,7 +361,7 @@ jobs:
           path: |
             release/*.msixbundle
             release/*.appinstaller
-          if-no-files-found: error
+          if-no-files-found: warn
 
   # Windows Server 2022 (build 20348) is the oldest Windows a hosted runner has; the app's floor is 1809 (17763).
   install:

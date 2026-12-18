@@ -10,13 +10,17 @@ namespace TablePro.App.Views;
 
 // The designer on an empty draft, opened from New Table... Once the table is created the workspace opens it in this
 // tab's place (docs/decisions/0034-table-designer.md).
-public sealed partial class NewTableTabView : UserControl, ITabContent, INewTableTabView
+public sealed partial class NewTableTabView : UserControl, IPaneContent, INewTableTabView
 {
     private readonly NewTableTab _model;
     private readonly TableDesignerView _designer;
+    private readonly SessionShare<DatabaseSession> _share;
+    private readonly ConnectionContext _connectionContext;
 
-    internal NewTableTabView(SessionShare<DatabaseSession> share, string? schema)
+    internal NewTableTabView(SessionShare<DatabaseSession> share, ConnectionContext connectionContext, string? schema)
     {
+        _share = share;
+        _connectionContext = connectionContext;
         InitializeComponent();
         _model = new NewTableTab(new CoreTabSession(share), this, schema, Strings.Get("NewTableTabTitle"));
         _model.StateChanged += (_, _) => StateChanged?.Invoke(this, EventArgs.Empty);
@@ -33,6 +37,16 @@ public sealed partial class NewTableTabView : UserControl, ITabContent, INewTabl
     }
 
     public event EventHandler? StateChanged;
+
+    public SessionShare<DatabaseSession>? Share => _share;
+
+    public string ConnectionName => _connectionContext.Name;
+
+    public string EngineId => _connectionContext.EngineId;
+
+    public string? ConnectionColor => _connectionContext.Color;
+
+    public string? ConnectionDatabase => _connectionContext.Database;
 
     // The table the save created, which the workspace opens in this tab's place.
     internal event EventHandler<TableName>? Created;

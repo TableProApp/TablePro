@@ -63,6 +63,7 @@ public sealed partial class TerminalControl : UserControl, IDisposable
         IsTabStop = true;
         UseSystemFocusVisuals = false;
         Background = new SolidColorBrush(Colors.Transparent);
+        _root.Background = new SolidColorBrush(Colors.Transparent);
         _root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         _root.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         _root.Children.Add(_panel);

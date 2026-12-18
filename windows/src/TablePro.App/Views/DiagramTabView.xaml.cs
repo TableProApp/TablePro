@@ -16,12 +16,14 @@ namespace TablePro.App.Views;
 
 // A schema's ER diagram: the core reads, lays out and places the tables (core ADR 0130); this draws them as cards and
 // lines in a ScrollViewer that pans and zooms, and exports them (docs/decisions/0049-er-diagram.md).
-public sealed partial class DiagramTabView : UserControl, ITabContent, IDiagramTabView
+public sealed partial class DiagramTabView : UserControl, IPaneContent, IDiagramTabView
 {
     // DirectManipulation zooms no lower, so Best Fit stops here where the core would go on to 2%.
     private const double LowestZoom = 0.1;
 
     private readonly DiagramTab _model;
+    private readonly SessionShare<DatabaseSession> _share;
+    private readonly ConnectionContext _connectionContext;
     private readonly DiagramSurface _surface = new() { TabFocusNavigation = KeyboardNavigationMode.Once };
     private readonly DiagramText _text = new();
     private readonly SolidColorBrush _canvasBrush = new();
@@ -37,9 +39,12 @@ public sealed partial class DiagramTabView : UserControl, ITabContent, IDiagramT
 
     internal DiagramTabView(
         SessionShare<DatabaseSession> share,
+        ConnectionContext connectionContext,
         string? schema,
         IReadOnlyDictionary<string, DiagramPoint>? places)
     {
+        _share = share;
+        _connectionContext = connectionContext;
         InitializeComponent();
         Title = schema is null ? Strings.Get("DiagramTitle") : Strings.Format("DiagramTitleSchema", schema);
         _model = new DiagramTab(new CoreTabSession(share), this, schema, Title) { Places = places };
@@ -64,6 +69,16 @@ public sealed partial class DiagramTabView : UserControl, ITabContent, IDiagramT
     }
 
     public event EventHandler? StateChanged;
+
+    public SessionShare<DatabaseSession>? Share => _share;
+
+    public string ConnectionName => _connectionContext.Name;
+
+    public string EngineId => _connectionContext.EngineId;
+
+    public string? ConnectionColor => _connectionContext.Color;
+
+    public string? ConnectionDatabase => _connectionContext.Database;
 
     // The workspace holding the tab opens the table, or its structure.
     public event EventHandler<TableName>? OpenTableRequested;

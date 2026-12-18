@@ -14,10 +14,12 @@ using Windows.System;
 namespace TablePro.App.Views;
 
 // Data and Structure over one table; the page, its count and filter, every reload and every save are TableTab's.
-public sealed partial class TableTabView : UserControl, ITabContent, ITableTabView, IShareSource, IExportSource
+public sealed partial class TableTabView : UserControl, IPaneContent, ITableTabView, IShareSource, IExportSource
 {
     private readonly TableTab _model;
     private readonly GridRowsClipboard _rows;
+    private readonly SessionShare<DatabaseSession> _share;
+    private readonly ConnectionContext _connectionContext;
     private bool _messagesIsTarget;
     private bool _showsStructure;
     private bool _structureOnLoad;
@@ -31,6 +33,7 @@ public sealed partial class TableTabView : UserControl, ITabContent, ITableTabVi
     internal TableTabView(
         Workbench workbench,
         SessionShare<DatabaseSession> share,
+        ConnectionContext connectionContext,
         string? schema,
         string table,
         ObjectKind kind,
@@ -39,6 +42,8 @@ public sealed partial class TableTabView : UserControl, ITabContent, ITableTabVi
         ITableColumns? columns = null,
         ITableHighlights? highlights = null)
     {
+        _share = share;
+        _connectionContext = connectionContext;
         InitializeComponent();
         DisplaySettings.FollowKeys(this, ShowKeys);
         Results.ShowsEdits = true;
@@ -107,6 +112,16 @@ public sealed partial class TableTabView : UserControl, ITabContent, ITableTabVi
     }
 
     public event EventHandler? StateChanged;
+
+    public SessionShare<DatabaseSession>? Share => _share;
+
+    public string ConnectionName => _connectionContext.Name;
+
+    public string EngineId => _connectionContext.EngineId;
+
+    public string? ConnectionColor => _connectionContext.Color;
+
+    public string? ConnectionDatabase => _connectionContext.Database;
 
     // Share... on the grid's menu shares the page shown; the workspace opens the sheet.
     public event EventHandler<ShareKind>? ShareRequested;
