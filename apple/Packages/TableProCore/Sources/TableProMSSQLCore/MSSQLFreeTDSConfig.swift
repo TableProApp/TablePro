@@ -36,6 +36,7 @@ public enum MSSQLEncryptionLevel: String, CaseIterable, Equatable, Sendable {
 public enum MSSQLFreeTDSConfigError: LocalizedError, Equatable, Sendable {
     case invalidPort(Int)
     case unreadableHost
+    case authorityRequired
     case unreadableAuthorityPath
     case unreadableServicePrincipal
     case nameInUse(String)
@@ -49,6 +50,11 @@ public enum MSSQLFreeTDSConfigError: LocalizedError, Equatable, Sendable {
             return String(localized: """
                 The host cannot be passed to FreeTDS. Use a host name or an IP address, without spaces, brackets, \
                 “=”, “;” or “#”.
+                """)
+        case .authorityRequired:
+            return String(localized: """
+                Verify CA needs a CA certificate. In the connection's SSL/TLS settings, choose the CA certificate \
+                that signed the server's certificate, or set SSL Mode to Verify Identity.
                 """)
         case .unreadableAuthorityPath:
             return String(localized: """
@@ -74,18 +80,25 @@ public enum MSSQLFreeTDSConfigError: LocalizedError, Equatable, Sendable {
 }
 
 public enum MSSQLFreeTDSConfig {
-    /// macOS ships the system roots as a PEM bundle, which is what FreeTDS wants. Without this a
-    /// verifying mode would need a CA file from the user even for a public certificate authority.
+    // macOS ships the system roots as a PEM bundle, which is what FreeTDS wants. Without it Verify Identity would need
+    // a CA file from the user even for a public certificate authority.
     public static let systemTrustStorePath = "/etc/ssl/cert.pem"
 
     /// libtds reads freetds.conf a line at a time into a 256 byte buffer, so a longer line is cut.
     static let maximumLineLength = 255
 
-    public static func authorityPath(userSupplied: String?) -> String {
-        guard let userSupplied, !userSupplied.trimmingCharacters(in: .whitespaces).isEmpty else {
-            return systemTrustStorePath
+    // Any public authority can sign a certificate for any domain under the system roots. With the host name checked
+    // that still proves who answered; with the chain alone it proves nothing, so Verify CA needs its own CA file.
+    public static func authorityPath(
+        userSupplied: String?,
+        verification: MSSQLCertificateVerification
+    ) throws -> String? {
+        guard verification.needsAuthority else { return nil }
+        if let userSupplied, !userSupplied.trimmingCharacters(in: .whitespaces).isEmpty {
+            return userSupplied
         }
-        return userSupplied
+        guard verification.checksHostname else { throw MSSQLFreeTDSConfigError.authorityRequired }
+        return systemTrustStorePath
     }
 }
 
@@ -130,9 +143,10 @@ public struct MSSQLFreeTDSServerEntry: Equatable, Sendable {
         guard Self.isReadableHost(dialled), Self.fitsOnOneLine("[\(name)]") else {
             throw MSSQLFreeTDSConfigError.unreadableHost
         }
-        let authorityPath = verification.needsAuthority
-            ? MSSQLFreeTDSConfig.authorityPath(userSupplied: caCertificatePath)
-            : nil
+        let authorityPath = try MSSQLFreeTDSConfig.authorityPath(
+            userSupplied: caCertificatePath,
+            verification: verification
+        )
         if let authorityPath, !Self.isReadableValue(authorityPath, option: "ca file") {
             throw MSSQLFreeTDSConfigError.unreadableAuthorityPath
         }
