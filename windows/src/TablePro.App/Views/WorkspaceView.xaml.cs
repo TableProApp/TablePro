@@ -2301,6 +2301,32 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
         }
     }
 
+    private void OnRootSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        var narrow = e.NewSize.Width < NarrowBreakpoint;
+        if (narrow == _narrowLayout)
+        {
+            return;
+        }
+
+        if (narrow)
+        {
+            _objectsVisibleBeforeNarrow = ObjectsVisible;
+        }
+
+        _narrowLayout = narrow;
+        VisualStateManager.GoToState(this, narrow ? "NarrowLayout" : "WideLayout", true);
+
+        if (!narrow && WorkspaceGrid.Visibility == Visibility.Visible && _objectsVisibleBeforeNarrow)
+        {
+            ObjectsColumn.MaxWidth = ObjectPane.MaxWidth;
+            ObjectsColumn.MinWidth = ObjectPane.MinWidth;
+            ObjectsColumn.Width = new GridLength(_workbench.ObjectPaneWidth);
+        }
+
+        CommandsChanged?.Invoke(this, EventArgs.Empty);
+    }
+
     private void OnObjectsPaneSizeChanged(object sender, SizeChangedEventArgs e)
     {
         if (ObjectsVisible && e.NewSize.Width > 0)

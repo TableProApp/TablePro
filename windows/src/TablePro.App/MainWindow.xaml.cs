@@ -868,7 +868,7 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
     private void Prepare()
     {
         var scale = WindowInterop.Scale(this);
-        _presenter.PreferredMinimumWidth = (int)(720 * scale);
+        _presenter.PreferredMinimumWidth = (int)(500 * scale);
         _presenter.PreferredMinimumHeight = (int)(480 * scale);
         AppWindow.SetPresenter(_presenter);
         ExtendsContentIntoTitleBar = true;
