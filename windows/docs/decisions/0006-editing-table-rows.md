@@ -38,7 +38,7 @@ A table tab edits its page as the macOS app does, with the commands and words of
 - Preview SQL (Ctrl+Shift+P) shows the same statements, with Copy all and Done, or why the edits cannot be planned. Discard changes asks first.
 - Save, Discard changes and Preview SQL are in the tab's command bar and the File and Query menus; Add row, Duplicate row and Delete in the command bar and the Edit menu. The keys belong to the menu items alone, so a press never runs twice. The command bar holds them after Refresh and Stop, so a narrow bar moves them to its overflow first and keeps the pager. A query tab has none of them.
 
-`ASaveKilledBeforeItsCommitKeepsTheRowsAndRecoversTheEdits` holds a read transaction in a query tab, so the table's save writes its rollback journal and waits at COMMIT, then kills the process. The next launch rolls the journal back, so the table still holds every old row and none of the new ones, while the session file brings back the update and the insert as uncertain with Save blocked. Discarding them reads the old rows and clears the tracker. The test runs in Light and Dark.
+`ASaveKilledDuringItsCommitRollsBackAndRecoversTheEdits` makes the sample's `Artist` update rewrite a 10,000-row `padding` table through a trigger, so SQLite spills the save to a rollback journal while the transaction runs. The test waits for the journal to start with SQLite's header magic, waits for the database file to change, and kills the process while the journal is hot. The next launch rolls the journal back: the database checks clean, the artist row and the padding rows are as before, and the session file restores the update and the insert as uncertain with Save blocked until Discard. The test runs in Light and Dark.
 
 ## Rationale
 
