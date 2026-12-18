@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.Text.Json;
 using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Input;
@@ -19,9 +19,9 @@ public sealed partial class ShellTests
 
     [Theory]
     [MemberData(nameof(Themes))]
-    public void ASaveKilledDuringItsCommitRollsBackAndRecoversTheEdits(string theme)
+    public void ASaveKilledWhileItsJournalIsHotRollsBackAndRecoversTheEdits(string theme)
     {
-        const string Renamed = "AC/DC (killed during commit)";
+        const string Renamed = "AC/DC (killed during save)";
         const string Added = "Inserted before the kill";
         var folder = AppSession.NewDataFolder(theme);
         var session = Path.Combine(folder, "session.json");
