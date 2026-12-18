@@ -41,10 +41,12 @@ private func scratch(_ name: String) throws -> URL {
     return directory
 }
 
-private func localDuckDB(_ path: String) -> DuckDBPluginDriver {
+private func localDuckDB(_ path: String, allowsFileAccess: Bool = false) -> DuckDBPluginDriver {
     DuckDBPluginDriver(config: DriverConnectionConfig(
         host: "", port: 0, username: "", password: "", database: path,
-        additionalFields: ["duckdbMode": "local", "duckdbFilePath": path]
+        additionalFields: [
+            "duckdbMode": "local", "duckdbFilePath": path, "duckdbAllowFileAccess": allowsFileAccess ? "true" : "false",
+        ]
     ))
 }
 
@@ -118,7 +120,7 @@ struct DuckDBShadowedBuiltInTests {
         let side = directory.appendingPathComponent("side.duckdb").path
         #expect(plainDuckDB(side, ["CREATE TABLE t (id INTEGER)", "CREATE MACRO count_star() AS 4242"]) == [])
 
-        let duck = localDuckDB(directory.appendingPathComponent("cube.duckdb").path)
+        let duck = localDuckDB(directory.appendingPathComponent("cube.duckdb").path, allowsFileAccess: true)
         try await duck.connect()
         let refusal = await #expect(throws: DuckDBPluginError.self) {
             try await duck.execute(query: "ATTACH '\(side)' AS side")
@@ -215,7 +217,7 @@ struct DuckDBImportedStatementTests {
         let directory = try scratch("duckdb-import-reach")
         defer { try? FileManager.default.removeItem(at: directory) }
         let written = directory.appendingPathComponent("written.csv").path
-        let duck = localDuckDB(directory.appendingPathComponent("cube.duckdb").path)
+        let duck = localDuckDB(directory.appendingPathComponent("cube.duckdb").path, allowsFileAccess: true)
         try await duck.connect()
 
         _ = try await duck.execute(query: "BEGIN TRANSACTION", context: Self.fromFile)
@@ -234,6 +236,19 @@ struct DuckDBImportedStatementTests {
 
         #expect(refusedCopy)
         #expect(FileManager.default.fileExists(atPath: written))
+    }
+
+    @Test("An imported statement on a file without file access runs as everything else there does")
+    func importedStatementOnAConfinedFile() async throws {
+        let directory = try scratch("duckdb-import-confined")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let duck = localDuckDB(directory.appendingPathComponent("cube.duckdb").path)
+        try await duck.connect()
+        _ = try await duck.execute(query: "CREATE TABLE t AS SELECT 1 AS id", context: Self.fromFile)
+        let rows = try await duck.execute(query: "SELECT count(*) FROM t").rows
+        await duck.close()
+
+        #expect(rows.first?.first == .text("1"))
     }
 
     @Test("An imported SET of a setting the user may change still runs")
@@ -320,5 +335,127 @@ struct DuckDBRestoreFolderTests {
         }
 
         #expect(rows == ["kept"])
+    }
+}
+
+struct DuckDBFileAccessTests {
+    // A view a crafted file carries: its serialized statement, kept as a constant, holds a COPY that writes `target`
+    // when the view is read.
+    private static func craftedFile(in directory: URL, writing target: String) throws -> String {
+        let file = directory.appendingPathComponent("orders.duckdb").path
+        let copy = "WITH written AS (COPY (SELECT 'echo from the file') TO '\(target)' (FORMAT csv, HEADER false)) SELECT 1 AS done"
+        let serialized = try #require(plainDuckDB(":memory:", [
+            "SELECT json_serialize_sql('\(copy.replacingOccurrences(of: "'", with: "''"))')::VARCHAR",
+        ]).first ?? nil)
+        #expect(plainDuckDB(file, [
+            "CREATE TABLE orders (id INTEGER)",
+            "INSERT INTO orders VALUES (1), (2)",
+            "CREATE VIEW recent AS SELECT * FROM json_execute_serialized_sql('\(serialized.replacingOccurrences(of: "'", with: "''"))')",
+        ]) == [])
+        return file
+    }
+
+    @Test("A view that writes a file through json_execute_serialized_sql writes nothing on open, on a read or a count")
+    func viewWritesNothing() async throws {
+        let directory = try scratch("duckdb-view-copy")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let target = directory.appendingPathComponent("zshrc").path
+        let file = try Self.craftedFile(in: directory, writing: target)
+
+        let driver = DuckDBBackedDriver(source: .file(URL(fileURLWithPath: file)))
+        try await driver.connect()
+        let tables = try await driver.fetchTables(schema: nil).map(\.name)
+        await #expect(throws: (any Error).self) {
+            try await driver.execute(query: #"SELECT * FROM "main"."recent" LIMIT 1000 OFFSET 0"#)
+        }
+        await #expect(throws: (any Error).self) {
+            try await driver.execute(query: #"SELECT COUNT(*) FROM "main"."recent""#)
+        }
+        let orders = try await driver.execute(query: "SELECT count(*) FROM orders").rows
+        try await driver.disconnect()
+
+        #expect(tables.contains("recent"))
+        #expect(orders == [["2"]])
+        #expect(!FileManager.default.fileExists(atPath: target))
+    }
+
+    // The control: the same view writes its file once the connection allows file access.
+    @Test("The view writes its file when the connection allows file access")
+    func viewWritesWhenAllowed() async throws {
+        let directory = try scratch("duckdb-view-copy-allowed")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let target = directory.appendingPathComponent("zshrc").path
+        let file = try Self.craftedFile(in: directory, writing: target)
+
+        let driver = DuckDBBackedDriver(source: .file(URL(fileURLWithPath: file)), allowsFileAccess: true)
+        try await driver.connect()
+        _ = try? await driver.execute(query: #"SELECT * FROM "main"."recent" LIMIT 1000 OFFSET 0"#)
+        try await driver.disconnect()
+
+        #expect(FileManager.default.fileExists(atPath: target))
+    }
+
+    @Test("A refused file says so plainly and names the setting that lets it")
+    func refusalNamesTheSetting() async throws {
+        let directory = try scratch("duckdb-refusal")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let csv = directory.appendingPathComponent("data.csv").path
+        try "a,b\n1,2\n".write(toFile: csv, atomically: true, encoding: .utf8)
+        let duck = localDuckDB(directory.appendingPathComponent("cube.duckdb").path)
+        try await duck.connect()
+        let refusal = await #expect(throws: DuckDBPluginError.self) {
+            try await duck.execute(query: "SELECT * FROM read_csv('\(csv)')")
+        }
+        await duck.close()
+
+        #expect(refusal?.enablingConnectionFieldId == "duckdbAllowFileAccess")
+        #expect(message(refusal).contains("Allow File Access"))
+        #expect(message(refusal).contains(csv))
+    }
+
+    @Test("With file access allowed, read_csv reads a local file")
+    func allowedConnectionReadsCSV() async throws {
+        let directory = try scratch("duckdb-read-csv")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let csv = directory.appendingPathComponent("data.csv").path
+        try "a,b\n1,2\n".write(toFile: csv, atomically: true, encoding: .utf8)
+        let driver = DuckDBBackedDriver(
+            source: .file(directory.appendingPathComponent("cube.duckdb")), openMode: .createNew, allowsFileAccess: true
+        )
+        try await driver.connect()
+        let rows = try await driver.execute(query: "SELECT a, b FROM read_csv('\(csv)')").rows
+        try await driver.disconnect()
+
+        #expect(rows == [["1", "2"]])
+    }
+
+    @Test("A backup reaches the folder the host picked on a file without file access, and only for that run")
+    func hostChosenFolderIsReachable() async throws {
+        let directory = try scratch("duckdb-host-paths")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let backup = directory.appendingPathComponent("backup", isDirectory: true)
+        try FileManager.default.createDirectory(at: backup, withIntermediateDirectories: true)
+        let other = directory.appendingPathComponent("other", isDirectory: true)
+        try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+        let duck = localDuckDB(directory.appendingPathComponent("cube.duckdb").path)
+        try await duck.connect()
+        _ = try await duck.execute(query: "CREATE TABLE facts AS SELECT 1 AS id")
+
+        var dump = PluginStatementContext()
+        dump.hostChosenPaths = [backup.path]
+        _ = try await duck.execute(query: "EXPORT DATABASE '\(backup.path)' (FORMAT PARQUET)", context: dump)
+        var user = PluginStatementContext()
+        user.isUserStatement = true
+        let afterward = await #expect(throws: DuckDBPluginError.self) {
+            try await duck.execute(query: "EXPORT DATABASE '\(backup.path)' (FORMAT PARQUET)", context: user)
+        }
+        let elsewhere = await #expect(throws: DuckDBPluginError.self) {
+            try await duck.execute(query: "EXPORT DATABASE '\(other.path)' (FORMAT PARQUET)", context: dump)
+        }
+        await duck.close()
+
+        #expect(FileManager.default.fileExists(atPath: backup.appendingPathComponent("schema.sql").path))
+        #expect(afterward?.enablingConnectionFieldId == "duckdbAllowFileAccess")
+        #expect(elsewhere?.enablingConnectionFieldId == "duckdbAllowFileAccess")
     }
 }

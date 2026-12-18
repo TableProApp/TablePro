@@ -301,6 +301,7 @@ public enum ConnectionFieldCatalog {
         "wvApiKey": .secret,
 
         "beancountRunLedgerPlugins": .ownDevices,
+        "duckdbAllowFileAccess": .ownDevices,
         "postDisconnectScript": .ownDevices,
         "preConnectScript": .ownDevices,
         "promptForPassword": .ownDevices,

@@ -255,6 +255,7 @@ final class PaginationCoordinator: ObservableObject {
             guard !DatabaseCancellationDiagnosis.isCancellation(error) else { return }
             let message = DatabaseWriteRejectionDiagnosis.formatted(error)
             tab.execution.errorMessage = message
+            tab.execution.settingOffer = ConnectionSettingOffer(error)
             tab.pagination.exactCountError = message
         }
     }

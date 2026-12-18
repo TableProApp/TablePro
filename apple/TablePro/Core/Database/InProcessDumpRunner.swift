@@ -5,6 +5,7 @@
 
 import Foundation
 import os
+import TableProPluginKit
 
 /// Runs a dump the engine performs for itself, over the connection the app already holds.
 ///
@@ -96,10 +97,12 @@ final class InProcessDumpRunner: NativeDumpRunner, @unchecked Sendable {
                         throw IsolatedImportFailure(underlying: error)
                     }
                 }
+                var context = PluginStatementContext()
+                context.hostChosenPaths = job.hostChosenPaths
                 do {
                     for statement in job.statements {
                         try Task.checkCancellation()
-                        _ = try await driver.execute(query: statement)
+                        _ = try await driver.execute(query: statement, context: context)
                     }
                 } catch {
                     // Ignored: the DETACH can fail in the transaction the COPY aborted, and the alias is unique per run.

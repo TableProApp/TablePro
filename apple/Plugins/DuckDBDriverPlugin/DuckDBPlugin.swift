@@ -156,6 +156,14 @@ nonisolated final class DuckDBPlugin: NSObject, TableProPlugin, DriverPlugin {
             visibleWhen: FieldVisibilityRule(fieldId: "duckdbMode", values: ["local"])
         ),
         ConnectionField(
+            id: DuckDBFileAccess.fieldId,
+            label: String(localized: "Allow File Access"),
+            defaultValue: "false",
+            fieldType: .toggle,
+            section: .advanced,
+            visibleWhen: FieldVisibilityRule(fieldId: "duckdbMode", values: ["local"])
+        ),
+        ConnectionField(
             id: DuckDBIdleRelease.fieldId,
             label: String(localized: "Release the File Lock After (minutes, 0 to keep it)"),
             defaultValue: DuckDBIdleRelease.neverValue,
@@ -446,10 +454,17 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
             }
         }
 
+        // A database in memory holds no SQL anyone else wrote, so it stays as it was.
+        let confinesFiles = !DuckDBFileAccess.isAllowed(fields: config.additionalFields)
+            && DuckDBAccessMode.carriesAccessMode(path: path)
+        let attachments = (try? AttachedDatabaseList.decode(config.additionalFields[AttachedDatabaseList.fieldId])) ?? []
         let spec = DuckDBOpenSpec(
             path: path,
             accessMode: DuckDBAccessMode.resolve(fields: config.additionalFields, path: path),
-            guardsStoredSQL: true
+            allowsPersistentSecrets: !confinesFiles,
+            guardsStoredSQL: true,
+            confinesFiles: confinesFiles,
+            reachableFiles: attachments.map(\.expandedPath)
         )
         try await connectionActor.open(spec: spec)
         // DuckDB holds an exclusive lock on the file for as long as the handle is open, and
@@ -854,16 +869,9 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
             return .released
         case .alreadyReleased, .notOpen, .notIdleYet:
             return .nothingToRelease
-        case .holdsOpenTransaction:
-            return .kept(String(localized: "This connection has an open transaction. Commit or roll it back first."))
-        case .holdsSessionObjects:
-            return .kept(String(localized: "This connection has session objects, such as a temporary table, a macro or a prepared statement, which closing the file would delete."))
-        case .holdsAttachedCatalogs:
-            return .kept(String(localized: "This connection has another database attached, which closing the file would detach."))
-        case .holdsChangedSettings:
-            return .kept(String(localized: "This connection has settings that closing the file would reset."))
-        case .stateUnreadable:
-            return .kept(String(localized: "TablePro could not read what this connection is holding, so it kept the file."))
+        case .holdsOpenTransaction, .holdsSessionObjects, .holdsAttachedCatalogs, .holdsChangedSettings,
+             .stateUnreadable:
+            return .kept(outcome.keptReason ?? "")
         }
     }
 
@@ -918,6 +926,9 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
     // An app statement that may not reach files, as Import SQL sends a file's statements, runs with the instance's
     // external access off; an external client's statement is its gate's to decide.
     func execute(query: String, context: PluginStatementContext) async throws -> PluginQueryResult {
+        if mode == .local, !context.hostChosenPaths.isEmpty {
+            try await connectionActor.reachHostChosenPaths(context.hostChosenPaths)
+        }
         if !context.allowsServerCode, context.origin == .app, mode == .local {
             try await connectionActor.closeExternalAccess()
         }
@@ -1609,5 +1620,27 @@ nonisolated private final class DuckDBPulledRows<Value: Sendable>: @unchecked Se
 
     private func markEnded() {
         lock.withLock { ended = true }
+    }
+}
+
+nonisolated extension DuckDBReleaseOutcome {
+    // Why a session kept its file, as a release or a reopen reports it.
+    var keptReason: String? {
+        switch self {
+        case .holdsOpenTransaction:
+            String(localized: "This connection has an open transaction. Commit or roll it back first.")
+        case .holdsSessionObjects:
+            String(localized: "This connection has session objects, such as a temporary table, a macro or a prepared statement, which closing the file would delete.")
+        case .holdsAttachedCatalogs:
+            String(localized: "This connection has another database attached, which closing the file would detach.")
+        case .holdsChangedSettings:
+            String(localized: "This connection has settings that closing the file would reset.")
+        case .stateUnreadable:
+            String(localized: "TablePro could not read what this connection is holding, so it kept the file.")
+        case .notIdleYet:
+            String(localized: "A transfer is reading this database. Try again once it ends.")
+        case .released, .alreadyReleased, .notOpen:
+            nil
+        }
     }
 }

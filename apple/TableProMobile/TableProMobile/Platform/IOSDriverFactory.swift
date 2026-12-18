@@ -175,7 +175,10 @@ nonisolated final class IOSDriverFactory: DriverFactory {
                 source: try sqliteSource(for: connection), busyTimeoutSeconds: connection.queryTimeoutSeconds
             )
         case .duckdb:
-            return DuckDBBackedDriver(source: try duckDBSource(for: connection))
+            return DuckDBBackedDriver(
+                source: try duckDBSource(for: connection),
+                allowsFileAccess: DuckDBFileAccess.isAllowed(fields: connection.additionalFields)
+            )
         case .mysql, .mariadb, .tidb, .oceanbase:
             guard connection.macSocketPath == nil else {
                 throw ConnectionError.localSocketNotSupported

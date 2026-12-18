@@ -57,7 +57,9 @@ struct DuckDBDriverFileTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         let attached = directory.appendingPathComponent("side.duckdb")
 
-        let driver = DuckDBBackedDriver(source: .file(directory.appendingPathComponent("cube.duckdb")), openMode: .createNew)
+        let driver = DuckDBBackedDriver(
+            source: .file(directory.appendingPathComponent("cube.duckdb")), openMode: .createNew, allowsFileAccess: true
+        )
         try await driver.connect()
         _ = try await driver.execute(query: "CREATE TABLE facts (id INTEGER)")
         _ = try await driver.execute(query: "ATTACH '\(attached.path)' AS side")
@@ -392,7 +394,9 @@ struct DuckDBDriverCatalogTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         let attached = directory.appendingPathComponent("side.duckdb")
 
-        let driver = DuckDBBackedDriver(source: .file(directory.appendingPathComponent("cube.duckdb")), openMode: .createNew)
+        let driver = DuckDBBackedDriver(
+            source: .file(directory.appendingPathComponent("cube.duckdb")), openMode: .createNew, allowsFileAccess: true
+        )
         try await driver.connect()
         _ = try await driver.execute(query: "CREATE SCHEMA side")
         _ = try await driver.execute(query: "CREATE TABLE cube.side.facts (id INTEGER)")

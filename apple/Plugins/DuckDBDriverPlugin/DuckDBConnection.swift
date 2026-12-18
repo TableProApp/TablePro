@@ -22,6 +22,9 @@ nonisolated struct DuckDBOpenSpec: Sendable, Equatable {
     // A database the user opens from a path holds views, macros, defaults and triggers its author wrote: the
     // configuration is locked against them, and a file whose macros take a built-in's name is refused.
     var guardsStoredSQL = false
+    // SQL reaches no file but the database and `reachableFiles`, the databases the connection attaches itself.
+    var confinesFiles = false
+    var reachableFiles: [String] = []
 }
 
 /// Why a release did not happen, for the log line that tells a user whose lock never comes back
@@ -164,10 +167,10 @@ actor DuckDBConnectionActor {
     private var hasOpenTransaction = false
     private var lastActivity = ContinuousClock.now
     private var isReleased = false
-    // Set by an imported statement for the life of the instance: DuckDB cannot turn external access back on.
+    // Off for a confined file, or for any instance an imported statement ran on: DuckDB cannot turn it back on.
     private var externalAccessClosed = false
-    // The baseline from before the import closed access, which also adds the open files to the allowed paths.
-    private var baselineBeforeClosing: [String: String]?
+    // What a backup or restore picked, reachable until the next user statement reopens the file without them.
+    private var hostChosenPaths: [String] = []
 
     private var pulledRead: PulledRead?
     private var lastPulledRead: UInt64 = 0
@@ -249,7 +252,7 @@ actor DuckDBConnectionActor {
         configuredAttachments = []
         attachmentsReadOnly = false
         baselineSettings = [:]
-        baselineBeforeClosing = nil
+        hostChosenPaths = []
         hasOpenTransaction = false
         isReleased = false
     }
@@ -316,6 +319,8 @@ actor DuckDBConnectionActor {
             isReleased = true
             throw error
         }
+        // A reopen leaves nothing the user changed, and may open with other allowed files than the last instance.
+        baselineSettings = (try? readSettings()) ?? baselineSettings
         lastActivity = ContinuousClock.now
     }
 
@@ -702,10 +707,22 @@ actor DuckDBConnectionActor {
             duckdb_close(&db)
             throw error
         }
-        if spec.guardsStoredSQL, let conn = handles.connection {
+        if let conn = handles.connection {
             do {
-                try Self.lockConfiguration(on: conn)
-                try Self.refuseShadowedBuiltIns(on: conn)
+                if spec.confinesFiles {
+                    let chosen = DuckDBFileAccess.allowances(for: hostChosenPaths) { path in
+                        var isFolder: ObjCBool = false
+                        return FileManager.default.fileExists(atPath: path, isDirectory: &isFolder) && isFolder.boolValue
+                    }
+                    let files = spec.reachableFiles.flatMap(DuckDBFileAccess.databaseFiles) + chosen.files
+                    for statement in DuckDBFileAccess.statements(files: files, folders: chosen.folders) {
+                        _ = try Self.textRows(statement, on: conn)
+                    }
+                }
+                if spec.guardsStoredSQL {
+                    try Self.lockConfiguration(on: conn)
+                    try Self.refuseShadowedBuiltIns(on: conn)
+                }
             } catch {
                 handles.close()
                 duckdb_close(&db)
@@ -714,9 +731,7 @@ actor DuckDBConnectionActor {
         }
         database = db
         taskThreads = DuckDBTaskThreads(database: openedDB)
-        externalAccessClosed = false
-        if let baselineBeforeClosing { baselineSettings = baselineBeforeClosing }
-        baselineBeforeClosing = nil
+        externalAccessClosed = spec.confinesFiles
     }
 
     // Both connections of `handles`, or neither.
@@ -746,24 +761,40 @@ actor DuckDBConnectionActor {
     // MARK: - SQL stored in the file
 
     // A second instance on an open file would write past the first, so a file's imported statements run on this one
-    // with external access off. The database's own file and those already attached stay readable and writable.
+    // with external access off. The database's own file and those already attached stay readable and writable. Turning
+    // it off also adds those files to the allowed lists, which the baseline takes in so a release still happens.
     func closeExternalAccess() throws {
         try ensureOpen()
         guard !externalAccessClosed else { return }
         guard let conn = connection else { throw DuckDBPluginError.notConnected }
         _ = try Self.textRows("SET enable_external_access = false", on: conn)
         externalAccessClosed = true
-        baselineBeforeClosing = baselineSettings
         baselineSettings = (try? readSettings()) ?? baselineSettings
     }
 
-    // The user's next statement on a file that holds nothing a close would destroy reopens it, which gives access back.
-    // An in-memory database keeps it off until the connection reconnects.
+    // A confined file reopens with the backup's or restore's files added: DuckDB fixes the allowed lists once access
+    // is off. A session holding something a close would destroy keeps the file and says what.
+    func reachHostChosenPaths(_ paths: [String]) throws {
+        try ensureOpen()
+        guard externalAccessClosed, !Set(paths).isSubset(of: Set(hostChosenPaths)) else { return }
+        guard let spec = openSpec, DuckDBAccessMode.carriesAccessMode(path: spec.path) else {
+            throw DuckDBPluginError.hostPathsUnreachable(nil)
+        }
+        let outcome = releaseFile(idleFor: nil)
+        guard outcome == .released else { throw DuckDBPluginError.hostPathsUnreachable(outcome) }
+        hostChosenPaths = Array(Set(hostChosenPaths).union(paths)).sorted()
+        try ensureOpen()
+    }
+
+    // The user's next statement on a file that holds nothing a close would destroy reopens it as the connection opens
+    // it: access back on after an import where the connection allows it, and a backup's files no longer reachable. An
+    // in-memory database keeps an import's restriction until the connection reconnects.
     private func reopenWithExternalAccess() {
-        guard externalAccessClosed, !isReleased, let spec = openSpec,
-              DuckDBAccessMode.carriesAccessMode(path: spec.path)
+        guard !isReleased, let spec = openSpec, DuckDBAccessMode.carriesAccessMode(path: spec.path),
+              externalAccessClosed != spec.confinesFiles || !hostChosenPaths.isEmpty,
+              releaseFile(idleFor: nil) == .released
         else { return }
-        _ = releaseFile(idleFor: nil)
+        hostChosenPaths = []
     }
 
     // Before anything else runs on the instance: its settings stay open to the user, but not to the logging and

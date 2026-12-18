@@ -76,6 +76,8 @@ nonisolated struct ConnectionFormEdits: Equatable, Sendable {
     var mongo: MongoOptions?
     var iam: IAMOptions?
     var cloudflareD1: CloudflareD1Options?
+    // Nil for anything but a DuckDB database file.
+    var duckDBAllowsFileAccess: Bool?
 
     // What the form added and removed lands on the tags the record holds now, in their order: a tag another device
     // added while the form was open stays, and one it removed stays removed.
@@ -118,6 +120,9 @@ nonisolated struct ConnectionFormEdits: Equatable, Sendable {
         if changed(\.mongo) { applyMongoOptions(to: &connection, changedSince: opening?.mongo) }
         if changed(\.iam) { applyIAMOptions(to: &connection, changedSince: opening?.iam) }
         if changed(\.cloudflareD1) { applyCloudflareD1Options(to: &connection, changedSince: opening?.cloudflareD1) }
+        if changed(\.duckDBAllowsFileAccess), let duckDBAllowsFileAccess {
+            connection.additionalFields[DuckDBFileAccess.fieldId] = duckDBAllowsFileAccess ? "true" : "false"
+        }
         return connection
     }
 
