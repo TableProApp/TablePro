@@ -59,6 +59,7 @@ public sealed partial class ShellTests
             app.Kill();
         }
 
+        Assert.DoesNotContain("\"uncertain\"", File.ReadAllText(session), StringComparison.Ordinal);
         File.WriteAllText(
             Path.Combine(folder, "settings.json"),
             $$"""{ "theme": "{{theme}}", "setupGuideSeen": true, "reopenSession": false }""");
@@ -67,6 +68,9 @@ public sealed partial class ShellTests
         Assert.Equal(Renamed, again.WaitForCell(table, 0, 1, value => value == Renamed));
         Assert.Equal("edited", ItemStatusOf(table, 0, 1));
         Assert.NotNull(again.TryFind("RecoveredEditsBar"));
+        Assert.True(
+            Retry.WhileFalse(() => FileMenuItemEnabled(again, "MenuSaveChanges"), AppSession.Wait, throwOnTimeout: false).Success,
+            "the recovered edit is blocked from saving");
         again.Screenshot("63-table-edits-recovered");
         // Closing would ask about the change; the data folder goes with the test.
         again.Kill();

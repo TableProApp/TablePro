@@ -86,6 +86,14 @@ public sealed partial class SettingsView : UserControl
         AboutExpander.StartBringIntoView();
     }
 
+    public void ShowCard(string cardKey)
+    {
+        if (FindName(cardKey) is FrameworkElement card)
+        {
+            card.StartBringIntoView();
+        }
+    }
+
     // A key or model being typed stays unless the pull changed the assistant's own settings.
     private void OnSettingsSynced(object? sender, SettingsSyncedEventArgs e) =>
         Load(assistant: e.Categories.Contains("ai", StringComparer.Ordinal));
