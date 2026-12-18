@@ -10,7 +10,7 @@ The same protocol helper can be cross-compiled for the Windows app while its sha
 
 What the plugin does:
 
-- User name and password login, with TLS in every TablePro mode. Preferred and Required encrypt without checking the certificate, Verify CA checks the chain only, and Verify Identity checks the chain and the host name, against the system roots unless a CA file is set. A client certificate and key can be added for mutual TLS. The TLS Server Name field overrides the name checked by Verify Identity when the certificate names another host.
+- User name and password login, with TLS in every TablePro mode. Preferred and Required encrypt without checking the certificate, Verify CA checks the chain only, against the CA file it requires, and Verify Identity checks the chain and the host name, against the system roots unless a CA file is set. A client certificate and key can be added for mutual TLS. The TLS Server Name field overrides the name checked by Verify Identity when the certificate names another host.
 - Schema browsing, columns with full types, primary keys, identity and generated columns, indexes, foreign keys, row counts, table DDL and view definitions.
 - SQL execution with bound parameters, so grid edits, inserts and deletes work.
 - Exports and capped editor reads stream. The helper keeps the statement's result open as a cursor and sends it in batches of up to 1,000 rows or 4 MiB, so the row count has no limit. The query timeout covers running the statement and stops once its result is ready. A stream that ends early, or Stop after the result is ready, ends the fetch at its next row and closes the result without `ALTER SYSTEM CANCEL SESSION`.

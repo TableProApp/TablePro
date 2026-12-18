@@ -60,8 +60,7 @@ internal final class TypesenseConnection: NSObject, @unchecked Sendable {
     private let baseURL: URL
     private let apiKey: String
     private let skipTLSVerify: Bool
-    // Behind a tunnel the URL names its loopback forward, so URLSession's own check would test 127.0.0.1.
-    private let tunneledTrustPolicy: SecPolicy?
+    private let serverTrust: PluginServerTrust?
     private var _trustRefusal: SSLHandshakeError?
     private let connectTimeoutMilliseconds: Int
 
@@ -81,7 +80,7 @@ internal final class TypesenseConnection: NSObject, @unchecked Sendable {
         self.apiKey = config.additionalFields[TypesensePlugin.apiKeyFieldId] ?? config.password
         self.skipTLSVerify = (config.additionalFields[TypesensePlugin.skipTLSVerifyFieldId] == "true")
             || (config.ssl.isEnabled && !config.ssl.verifiesCertificate)
-        self.tunneledTrustPolicy = Self.tunneledTrustPolicy(for: config, skipTLSVerify: skipTLSVerify)
+        self.serverTrust = try skipTLSVerify ? nil : PluginServerTrust.make(for: config.ssl, serverName: config.tunneledServerName)
         self.connectTimeoutMilliseconds = PluginConnectTimeout.milliseconds(
             in: config.additionalFields,
             default: Int(HttpQueryTimeout.sessionBootstrapRequestTimeout * 1_000)
@@ -375,25 +374,16 @@ extension TypesenseConnection: URLSessionTaskDelegate {
             completionHandler(.useCredential, URLCredential(trust: trust))
             return
         }
-        guard let tunneledTrustPolicy else {
+        guard let serverTrust else {
             completionHandler(.performDefaultHandling, nil)
             return
         }
-        var evaluationError: CFError?
-        guard SecTrustSetPolicies(trust, tunneledTrustPolicy) == errSecSuccess,
-              SecTrustEvaluateWithError(trust, &evaluationError) else {
-            lock.withLock { _trustRefusal = Self.refusal(for: evaluationError) }
+        if let refusal = serverTrust.refusal(of: trust, host: challenge.protectionSpace.host) {
+            lock.withLock { _trustRefusal = refusal }
             completionHandler(.cancelAuthenticationChallenge, nil)
             return
         }
         completionHandler(.useCredential, URLCredential(trust: trust))
-    }
-
-    private static func tunneledTrustPolicy(for config: DriverConnectionConfig, skipTLSVerify: Bool) -> SecPolicy? {
-        guard !skipTLSVerify, config.ssl.verifiesCertificate, let serverName = config.tunneledServerName else {
-            return nil
-        }
-        return SecPolicyCreateSSL(true, config.ssl.verifiesHostname ? serverName as CFString : nil)
     }
 
     private func takeTrustRefusal() -> SSLHandshakeError? {
@@ -401,14 +391,6 @@ extension TypesenseConnection: URLSessionTaskDelegate {
             defer { _trustRefusal = nil }
             return _trustRefusal
         }
-    }
-
-    private static func refusal(for error: CFError?) -> SSLHandshakeError {
-        let message = error.map { CFErrorCopyDescription($0) as String } ?? ""
-        guard let error, CFErrorGetCode(error) == Int(errSecHostNameMismatch) else {
-            return .untrustedCertificate(serverMessage: message)
-        }
-        return .hostnameMismatch(serverMessage: message)
     }
 
     // A redirect would carry the API key to wherever it points.
