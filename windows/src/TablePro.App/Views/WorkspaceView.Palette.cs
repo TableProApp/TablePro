@@ -18,7 +18,7 @@ public sealed partial class WorkspaceView
         }
 
         var items = new List<PaletteItem>();
-        var open = Tabs.TabItems.OfType<TabViewItem>().Select(tab => tab.Content).OfType<TableTabView>().ToList();
+        var open = _tabManager.TabItems.Select(tab => _tabManager.ContentOf(tab)).OfType<TableTabView>().ToList();
 
         var scope = _singleSchema ? ObjectScope.DefaultSchema : ObjectScope.AllSchemas;
         foreach (var entry in await session.GetObjectsAsync(scope, cancellationToken).ConfigureAwait(true))

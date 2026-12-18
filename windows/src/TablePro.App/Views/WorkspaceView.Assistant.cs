@@ -65,8 +65,8 @@ public sealed partial class WorkspaceView
     public void AssistantChanged()
     {
         _assistantPane?.Refresh();
-        foreach (var query in Tabs.TabItems.OfType<Microsoft.UI.Xaml.Controls.TabViewItem>()
-                     .Select(item => item.Content)
+        foreach (var query in _tabManager.TabItems
+                     .Select(item => _tabManager.ContentOf(item))
                      .OfType<QueryTabView>())
         {
             query.OfferFix();

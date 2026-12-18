@@ -13,11 +13,11 @@ public sealed partial class WorkspaceView
             return;
         }
 
-        foreach (var item in Tabs.TabItems.OfType<TabViewItem>())
+        foreach (var item in _tabManager.TabItems)
         {
-            if (item.Content is DiagramTabView view && view.Shows(schema))
+            if (_tabManager.ContentOf(item) is DiagramTabView view && view.Shows(schema))
             {
-                Tabs.SelectedItem = item;
+                _tabManager.SelectedItem = item;
                 return;
             }
         }

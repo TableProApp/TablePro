@@ -289,25 +289,8 @@
                     </InfoBar.Content>
                 </InfoBar>
 
-                <!-- TabView's style sets VerticalAlignment to Top, which sizes a tab's content to its smallest. -->
-                <!-- CanTearOutTabs is set once the strip is on screen and cleared before it leaves (WorkspaceView.Leave). -->
-                <TabView
-                    x:Name="Tabs"
-                    x:Uid="Tabs"
-                    Grid.Row="5"
-                    AddTabButtonClick="OnAddTab"
-                    AutomationProperties.AutomationId="Tabs"
-                    CanDragTabs="False"
-                    CanReorderTabs="True"
-                    ExternalTornOutTabsDropped="OnExternalTornOutTabsDropped"
-                    ExternalTornOutTabsDropping="OnExternalTornOutTabsDropping"
-                    IsAddTabButtonVisible="True"
-                    SelectionChanged="OnTabSelectionChanged"
-                    TabCloseRequested="OnTabCloseRequested"
-                    TabTearOutRequested="OnTabTearOutRequested"
-                    TabTearOutWindowRequested="OnTabTearOutWindowRequested"
-                    TabWidthMode="Equal"
-                    VerticalAlignment="Stretch" />
+                <!-- The title bar's TabView owns the strip; this host shows the selected tab's content. -->
+                <Border x:Name="TabContentHost" Grid.Row="5" />
             </Grid>
 
             <!-- Closed by default; View > Show query history or Show saved queries opens one of them beside the tabs. -->

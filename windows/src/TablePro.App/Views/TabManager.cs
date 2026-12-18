@@ -15,6 +15,7 @@ internal sealed class TabManager : IWorkspaceTabsView<TabViewItem>
     private readonly TabView _strip;
     private readonly WorkspaceTabs<TabViewItem> _tabs;
     private readonly WorkspaceView _owner;
+    private readonly Dictionary<TabViewItem, ITabContent> _contents = new();
 
     private TabRename? _renaming;
     private TabViewItem? _pressedTab;
@@ -40,7 +41,9 @@ internal sealed class TabManager : IWorkspaceTabsView<TabViewItem>
 
     internal event EventHandler? RenameFinished;
 
-    internal int Count => _strip.TabItems.Count;
+    internal TabView Strip => _strip;
+
+    internal int Count => OwnItems().Count();
 
     internal int ClosedCount => _tabs.ClosedCount;
 
@@ -48,19 +51,48 @@ internal sealed class TabManager : IWorkspaceTabsView<TabViewItem>
 
     internal TabViewItem? SelectedItem
     {
-        get => _strip.SelectedItem as TabViewItem;
+        get => _strip.SelectedItem is TabViewItem item && IsOwn(item) ? item : null;
         set => _strip.SelectedItem = value;
     }
 
     internal int SelectedIndex
     {
-        get => _strip.SelectedIndex;
-        set => _strip.SelectedIndex = value;
+        get
+        {
+            if (_strip.SelectedItem is not TabViewItem item || !IsOwn(item))
+            {
+                return -1;
+            }
+
+            return OwnItems().TakeWhile(own => !ReferenceEquals(own, item)).Count();
+        }
+        set
+        {
+            var items = OwnItems().ToList();
+            if (value >= 0 && value < items.Count)
+            {
+                _strip.SelectedItem = items[value];
+            }
+        }
     }
 
-    internal ITabContent? ActiveContent => SelectedItem?.Content as ITabContent;
+    internal ITabContent? ActiveContent
+    {
+        get
+        {
+            if (_strip.SelectedItem is TabViewItem item && IsOwn(item))
+            {
+                return ContentOf(item);
+            }
 
-    internal IEnumerable<TabViewItem> TabItems => _strip.TabItems.OfType<TabViewItem>();
+            return null;
+        }
+    }
+
+    internal IEnumerable<TabViewItem> TabItems => OwnItems();
+
+    internal ITabContent? ContentOf(TabViewItem item) =>
+        _contents.TryGetValue(item, out var content) ? content : null;
 
     internal TabViewItem AddTab(ITabContent content, IconSource icon, int? index = null)
     {
@@ -68,8 +100,8 @@ internal sealed class TabManager : IWorkspaceTabsView<TabViewItem>
         {
             Header = content.Title,
             IconSource = icon,
-            Content = content,
         };
+        _contents[item] = content;
         Take(item, index);
         return item;
     }
@@ -80,7 +112,7 @@ internal sealed class TabManager : IWorkspaceTabsView<TabViewItem>
         item.ContextRequested += OnTabContextRequested;
         item.KeyDown += OnTabKeyDown;
         item.DoubleTapped += OnTabDoubleTapped;
-        if (item.Content is ITabContent content)
+        if (ContentOf(item) is { } content)
         {
             content.StateChanged += OnTabStateChanged;
             if (content.Editor is { } editor)
@@ -93,13 +125,18 @@ internal sealed class TabManager : IWorkspaceTabsView<TabViewItem>
         TabAttaching?.Invoke(item);
 
         ShowHeader(item);
-        if (index is { } at && at >= 0 && at <= _strip.TabItems.Count)
+        var ownItems = OwnItems().ToList();
+        if (index is { } at && at >= 0 && at <= ownItems.Count)
         {
-            _strip.TabItems.Insert(at, item);
+            var globalIndex = at < ownItems.Count
+                ? _strip.TabItems.IndexOf(ownItems[at])
+                : FindInsertionPoint();
+            _strip.TabItems.Insert(globalIndex, item);
         }
         else
         {
-            _strip.TabItems.Add(item);
+            var insertAt = FindInsertionPoint();
+            _strip.TabItems.Insert(insertAt, item);
         }
 
         _strip.SelectedItem = item;
@@ -124,7 +161,7 @@ internal sealed class TabManager : IWorkspaceTabsView<TabViewItem>
         item.ContextRequested -= OnTabContextRequested;
         item.KeyDown -= OnTabKeyDown;
         item.DoubleTapped -= OnTabDoubleTapped;
-        if (item.Content is ITabContent content)
+        if (ContentOf(item) is { } content)
         {
             content.StateChanged -= OnTabStateChanged;
             if (content.Editor is { } editor)
@@ -137,8 +174,58 @@ internal sealed class TabManager : IWorkspaceTabsView<TabViewItem>
         TabDetaching?.Invoke(item, closed);
 
         _strip.TabItems.Remove(item);
+        _contents.Remove(item);
         CommandsChanged?.Invoke(this, EventArgs.Empty);
         SessionChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    internal int IndexOf(TabViewItem item)
+    {
+        var index = 0;
+        foreach (var own in OwnItems())
+        {
+            if (ReferenceEquals(own, item))
+            {
+                return index;
+            }
+
+            index++;
+        }
+
+        return -1;
+    }
+
+    internal void ClearAll()
+    {
+        foreach (var item in OwnItems().ToList())
+        {
+            _strip.TabItems.Remove(item);
+            _contents.Remove(item);
+        }
+    }
+
+    internal void ShowTabContent(Border host)
+    {
+        if (SelectedItem is { } item && ContentOf(item) is UIElement view)
+        {
+            host.Child = view;
+        }
+    }
+
+    private bool IsOwn(TabViewItem item) => ReferenceEquals(item.Tag, _owner);
+
+    private IEnumerable<TabViewItem> OwnItems() =>
+        _strip.TabItems.OfType<TabViewItem>().Where(IsOwn);
+
+    private int FindInsertionPoint()
+    {
+        var last = OwnItems().LastOrDefault();
+        if (last is null)
+        {
+            return _strip.TabItems.Count;
+        }
+
+        return _strip.TabItems.IndexOf(last) + 1;
     }
 
     internal Task CloseAsync(TabViewItem item)
@@ -169,14 +256,14 @@ internal sealed class TabManager : IWorkspaceTabsView<TabViewItem>
     internal Task CloseAllAsync(bool keepClosed) => _tabs.CloseAllAsync(keepClosed);
 
     internal TabViewItem? FindByContent(object content) =>
-        _strip.TabItems.OfType<TabViewItem>().FirstOrDefault(item => ReferenceEquals(item.Content, content));
+        OwnItems().FirstOrDefault(item => ReferenceEquals(ContentOf(item), content));
 
     internal TabViewItem? FindByContent<T>(Func<T, bool> predicate) where T : class =>
-        _strip.TabItems.OfType<TabViewItem>().FirstOrDefault(item => item.Content is T typed && predicate(typed));
+        OwnItems().FirstOrDefault(item => ContentOf(item) is T typed && predicate(typed));
 
     internal void ShowHeader(TabViewItem item)
     {
-        if (item.Content is not ITabContent content)
+        if (ContentOf(item) is not ITabContent content)
         {
             return;
         }
@@ -194,9 +281,9 @@ internal sealed class TabManager : IWorkspaceTabsView<TabViewItem>
 
     internal void UpdateIconColors(ElementTheme theme, Func<IPaneContent, SolidColorBrush?> brushOf)
     {
-        foreach (var item in _strip.TabItems.OfType<TabViewItem>())
+        foreach (var item in OwnItems())
         {
-            if (item.Content is not IPaneContent pane)
+            if (ContentOf(item) is not IPaneContent pane)
             {
                 continue;
             }
@@ -284,7 +371,8 @@ internal sealed class TabManager : IWorkspaceTabsView<TabViewItem>
     {
         var pressed = _pressedTab;
         _pressedTab = null;
-        if (TabAt(screenPoint, out var onClose) is not { Content: QueryTabView { CanRename: true } } item
+        if (TabAt(screenPoint, out var onClose) is not { } item
+            || ContentOf(item) is not QueryTabView { CanRename: true }
             || onClose
             || !ReferenceEquals(item, pressed))
         {
@@ -326,7 +414,7 @@ internal sealed class TabManager : IWorkspaceTabsView<TabViewItem>
     {
         _strip.SelectedItem = item;
         var menu = new MenuFlyout();
-        if (item.Content is QueryTabView { CanRename: true })
+        if (ContentOf(item) is QueryTabView { CanRename: true })
         {
             var rename = new MenuFlyoutItem
             {
@@ -380,7 +468,7 @@ internal sealed class TabManager : IWorkspaceTabsView<TabViewItem>
 
     internal void StartRename(TabViewItem item)
     {
-        if (item.Content is not QueryTabView { CanRename: true } tab || !_strip.TabItems.Contains(item))
+        if (ContentOf(item) is not QueryTabView { CanRename: true } tab || !_strip.TabItems.Contains(item))
         {
             return;
         }
@@ -462,7 +550,7 @@ internal sealed class TabManager : IWorkspaceTabsView<TabViewItem>
             FinishRename(commit: false, focus: false);
         }
 
-        if (_strip.TabItems.OfType<TabViewItem>().FirstOrDefault(item => ReferenceEquals(item.Content, sender)) is { } changed)
+        if (OwnItems().FirstOrDefault(item => ReferenceEquals(ContentOf(item), sender)) is { } changed)
         {
             ShowHeader(changed);
         }
@@ -479,9 +567,9 @@ internal sealed class TabManager : IWorkspaceTabsView<TabViewItem>
 
     internal void NoteContentChanged(object? sender)
     {
-        if (_strip.TabItems.OfType<TabViewItem>()
-            .FirstOrDefault(item => ReferenceEquals(item.Content, sender)
-                || (item.Content is QueryTabView query && ReferenceEquals(query.Editor, sender))) is { } changed)
+        if (OwnItems()
+            .FirstOrDefault(item => ReferenceEquals(ContentOf(item), sender)
+                || (ContentOf(item) is QueryTabView query && ReferenceEquals(query.Editor, sender))) is { } changed)
         {
             ShowHeader(changed);
         }
@@ -507,7 +595,8 @@ internal sealed class TabManager : IWorkspaceTabsView<TabViewItem>
     {
         if (e.Key == VirtualKey.F2
             && _renaming is null
-            && sender is TabViewItem { Content: QueryTabView { CanRename: true } } item
+            && sender is TabViewItem item
+            && ContentOf(item) is QueryTabView { CanRename: true }
             && ReferenceEquals(e.OriginalSource, item))
         {
             e.Handled = true;
@@ -518,7 +607,8 @@ internal sealed class TabManager : IWorkspaceTabsView<TabViewItem>
     private void OnTabDoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
     {
         if (_renaming is null
-            && sender is TabViewItem { Content: QueryTabView { CanRename: true } } item
+            && sender is TabViewItem item
+            && ContentOf(item) is QueryTabView { CanRename: true }
             && !InButton(e.OriginalSource as DependencyObject, item))
         {
             e.Handled = true;
@@ -636,10 +726,10 @@ internal sealed class TabManager : IWorkspaceTabsView<TabViewItem>
     }
 
     IReadOnlyList<TabViewItem> IWorkspaceTabsView<TabViewItem>.Items =>
-        [.. _strip.TabItems.OfType<TabViewItem>()];
+        [.. OwnItems()];
 
     IWorkspaceTab? IWorkspaceTabsView<TabViewItem>.ContentOf(TabViewItem item) =>
-        item.Content as ITabContent;
+        ContentOf(item) as IWorkspaceTab;
 
     void IWorkspaceTabsView<TabViewItem>.SelectTab(TabViewItem item) =>
         _strip.SelectedItem = item;
