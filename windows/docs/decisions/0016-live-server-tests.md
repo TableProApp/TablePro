@@ -29,10 +29,11 @@ Each one is set up the way that measured fastest and held on `windows-2025`:
 | Cassandra 4.0.21 | The Apache tarball on the image's Java 11, its java command written out with `disk_access_mode: standard` | 46 s |
 | ClickHouse 26.8 LTS | Its Linux binary in a WSL 1 distribution imported from the Ubuntu base tarball | 14 s |
 | DuckDB | In process: no server, so it runs in every Windows job and on macOS | none |
+| SQLite | In process: no server, so it runs in every Windows job and on macOS | none |
 
 - The `live` job in `windows.yml` runs them on `windows-2025` beside the x64 test job, one step per server, then `dotnet test --filter-namespace TablePro.Interop.Tests.Live --fail-skips on`, so a server that did not start fails its tests rather than skipping them. It reads the x64 job's Cargo cache and saves none. `ci.yml` calls `windows.yml` only when the `windows` suite changed.
 - The x64 test job also starts Redis, after its interop tests, for the UI test of Redis's database switcher: it starts in under a second, and the Live tests still run only in the `live` job.
-- Arm64 runs DuckDB only. Its image has no PostgreSQL, MongoDB or SQL Server, SQL Server installs on x64 alone, and every driver is the same Rust code on both.
+- Arm64 runs DuckDB and SQLite only. Its image has no PostgreSQL, MongoDB or SQL Server, SQL Server installs on x64 alone, and every driver is the same Rust code on both.
 
 ## What the runner showed
 
@@ -57,4 +58,4 @@ Probes on `windows-2025` (runs 44241847132, 44242839754 and 44243471366):
 
 - Cassandra on Windows is 4.0, the older of the two releases the core's fixtures run; 5.0 stays covered on Linux.
 - The Linux suites' guide (`linux/docs/testing.md`, Value corpus) still names the corpus as Rust builders; it moves to the JSON files after Linux 0.1.0.
-- A new engine with a corpus adds its file to `corpus/`, a `ValueCorpus` variant, a class here and a step in `live-servers.ps1`.
+- A new engine with a corpus adds its file to `corpus/`, a `ValueCorpus` variant, a class here and, unless it runs in process, a step in `live-servers.ps1`.
