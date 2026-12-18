@@ -556,7 +556,7 @@ Linux already holds each bar; these bring Windows to it, plus one shared item.
 - [ ] **Q-01** Large-catalog case on Windows: 100 schemas of 500 tables and one database of 50,000; the sidebar, its search and completion within time bounds
 - [ ] **Q-02** 1,000,000-row paging and export on Windows, with bounds on time and resident memory
 - [ ] **Q-03** The value corpus on Windows: dates at their extremes, decimals, JSON, UUIDs, Unicode and binary read back correctly per engine
-- [x] **Q-04** Kill-during-save recovery test on Windows (SQLite, a save killed while its rollback journal is hot, rollback, uncertain edits and the pending-edit tracker; #5088)
+- [x] **Q-04** Kill-during-save recovery test on Windows: #5088
 - [ ] **Q-05** Windows manual pass: Narrator, the keyboard alone, high contrast, 200% text
 - [ ] **Q-06** Cold start and memory budgets in CI on Linux and Windows (survey reason 1); the first Windows launch took 16.7 s with JIT
 - [ ] **Q-07** On Windows, offer the crash report on the next launch, as Linux does
