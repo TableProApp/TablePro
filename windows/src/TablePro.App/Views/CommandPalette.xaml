@@ -80,6 +80,7 @@
                                 <TextBlock
                                     Text="{x:Bind Title}"
                                     Visibility="{x:Bind HeaderVisibility}"
+                                    AutomationProperties.HeadingLevel="Level2"
                                     Style="{ThemeResource BodyStrongTextBlockStyle}"
                                     Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                             </DataTemplate>
@@ -96,7 +97,7 @@
                 Visibility="Collapsed"
                 Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
 
-            <StackPanel Grid.Row="3" Orientation="Horizontal" Spacing="16">
+            <StackPanel Grid.Row="3" Orientation="Horizontal" Spacing="16" AutomationProperties.AccessibilityView="Raw">
                 <TextBlock x:Uid="PaletteHintOpen" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                 <TextBlock x:Uid="PaletteHintNewTab" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                 <TextBlock x:Uid="PaletteHintScope" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />

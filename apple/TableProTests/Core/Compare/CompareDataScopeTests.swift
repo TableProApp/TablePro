@@ -408,6 +408,15 @@ struct SQLRowLimitClauseTests {
         #expect(sql == "SELECT * FROM t WHERE a = 1 ORDER BY k LIMIT 10")
     }
 
+    @Test("A filter ending in a line comment ends on a line break, so the limit after it still applies")
+    func filterLineCommentKeepsTheLimit() {
+        let sql = SQLRowLimitClause.select(
+            columns: "*", from: "t", where: "a = 1 -- recent", orderBy: nil, limit: 10, dialect: nil
+        )
+
+        #expect(sql == "SELECT * FROM t WHERE a = 1 -- recent\n LIMIT 10")
+    }
+
     @Test
     func anOffsetFetchDialectPutsTheFetchAfterTheOrderBy() {
         let sql = SQLRowLimitClause.select(
@@ -471,6 +480,138 @@ struct SQLRowLimitClauseTests {
         )
 
         #expect(sql == "SELECT * FROM t")
+    }
+
+    // MARK: - The driver's window
+
+    @Test
+    func anOrderedReadTakesTheDriversWindowWithItsOrder() {
+        let sql = SQLRowLimitClause.select(
+            columns: "id", from: "t", where: "a = 1", orderBy: "k", limit: 5,
+            driver: WindowingDriverStub(), dialect: ScopeDialect.make(paginationStyle: .offsetFetch)
+        )
+
+        #expect(sql == WindowingDriverStub.window("SELECT id FROM t WHERE a = 1 ORDER BY k", limit: 5))
+    }
+
+    @Test
+    func anOrderedReadADriverLeavesToTheAppKeepsTheDialectsText() {
+        let dialects: [SQLDialectDescriptor?] = [
+            nil,
+            ScopeDialect.make(paginationStyle: .offsetFetch),
+            ScopeDialect.make(paginationStyle: .offsetFetch, offsetFetchOrderBy: ""),
+            ScopeDialect.make(paginationStyle: .limit, autoLimitStyle: .top)
+        ]
+
+        for dialect in dialects {
+            for orderBy in [nil, "k"] {
+                let routed = SQLRowLimitClause.select(
+                    columns: "id", from: "t", where: "a = 1", orderBy: orderBy, limit: 5,
+                    driver: WindowingDriverStub(windows: false), dialect: dialect
+                )
+                let unrouted = SQLRowLimitClause.select(
+                    columns: "id", from: "t", where: "a = 1", orderBy: orderBy, limit: 5, dialect: dialect
+                )
+                #expect(routed == unrouted)
+            }
+        }
+    }
+
+    @Test
+    func anUnlimitedOrderedReadNeverAsksTheDriver() {
+        let sql = SQLRowLimitClause.select(
+            columns: "*", from: "t", orderBy: "k", driver: WindowingDriverStub(), dialect: nil
+        )
+
+        #expect(sql == "SELECT * FROM t ORDER BY k")
+    }
+
+    @Test
+    func theDriversWindowGoesBeforeItsInjection() {
+        let sql = SQLRowLimitClause.select(
+            columns: "\"id\"", from: "\"t\"", where: "a = 1", limit: 10,
+            driver: WindowingDriverStub(windows: true, injects: true), databaseType: .postgresql
+        )
+
+        #expect(sql == WindowingDriverStub.window("SELECT \"id\" FROM \"t\" WHERE a = 1", limit: 10))
+    }
+
+    @Test
+    func aDriverWithNoWindowStillInjects() {
+        let sql = SQLRowLimitClause.select(
+            columns: "\"id\"", from: "\"t\"", where: nil, limit: 10,
+            driver: WindowingDriverStub(windows: false, injects: true), databaseType: .postgresql
+        )
+
+        #expect(sql == "SELECT \"id\" FROM \"t\" LIMIT 10")
+    }
+
+    @Test
+    func aDriverWithNoWindowKeepsEachEnginesLeadingRows() {
+        let expected: [(DatabaseType, String)] = [
+            (.mssql, "SELECT TOP 10 \"id\" FROM \"t\""),
+            (.teradata, "SELECT TOP 10 \"id\" FROM \"t\""),
+            (.oracle, "SELECT \"id\" FROM \"t\" FETCH FIRST 10 ROWS ONLY"),
+            (.dameng, "SELECT \"id\" FROM \"t\" FETCH FIRST 10 ROWS ONLY"),
+            (.trino, "SELECT \"id\" FROM \"t\" LIMIT 10"),
+            (.mysql, "SELECT \"id\" FROM \"t\" LIMIT 10")
+        ]
+
+        for (databaseType, sql) in expected {
+            let built = SQLRowLimitClause.select(
+                columns: "\"id\"", from: "\"t\"", where: nil, limit: 10,
+                driver: WindowingDriverStub(windows: false), databaseType: databaseType
+            )
+            #expect(built == sql, Comment(rawValue: databaseType.rawValue))
+        }
+    }
+
+    @Test
+    func anUnlimitedReadNeverAsksTheDriver() {
+        let sql = SQLRowLimitClause.select(
+            columns: "\"id\"", from: "\"t\"", where: nil, limit: nil,
+            driver: WindowingDriverStub(), databaseType: .oracle
+        )
+
+        #expect(sql == "SELECT \"id\" FROM \"t\"")
+    }
+
+    @Test
+    func theWindowedListReachesOnlyTheDriversWindow() {
+        let windowed = SQLRowLimitClause.select(
+            columns: "\"id\", \"id\"", from: "\"t\"", where: nil, limit: 3,
+            driver: WindowingDriverStub(), databaseType: .oracle, windowedColumns: "\"id\", \"id\" AS \"tablepro_1\""
+        )
+        let fallback = SQLRowLimitClause.select(
+            columns: "\"id\", \"id\"", from: "\"t\"", where: nil, limit: 3,
+            driver: WindowingDriverStub(windows: false), databaseType: .mysql, windowedColumns: "\"id\", \"id\" AS \"tablepro_1\""
+        )
+
+        #expect(windowed == WindowingDriverStub.window("SELECT \"id\", \"id\" AS \"tablepro_1\" FROM \"t\"", limit: 3))
+        #expect(fallback == "SELECT \"id\", \"id\" FROM \"t\" LIMIT 3")
+    }
+
+    // MARK: - Repeated names
+
+    @Test
+    func aListWithNoRepeatNeedsNoAliases() {
+        #expect(SQLRowLimitClause.distinctlyNamedList(["id", "name"], quote: { "\"\($0)\"" }) == nil)
+        #expect(SQLRowLimitClause.distinctlyNamedList([], quote: { "\"\($0)\"" }) == nil)
+    }
+
+    @Test
+    func eachRepeatGetsAnAliasNoOtherColumnHas() {
+        let list = SQLRowLimitClause.distinctlyNamedList(["id", "tablepro_1", "id", "id"], quote: { "\"\($0)\"" })
+
+        #expect(list == "\"id\", \"tablepro_1\", \"id\" AS \"tablepro_2\", \"id\" AS \"tablepro_3\"")
+    }
+
+    @Test
+    func anAliasStaysWithinOracle11gIdentifierLimitForALongName() throws {
+        let long = String(repeating: "C", count: 30)
+        let list = try #require(SQLRowLimitClause.distinctlyNamedList([long, long], quote: { "\"\($0)\"" }))
+
+        #expect(list == "\"\(long)\", \"\(long)\" AS \"tablepro_1\"")
     }
 }
 
@@ -542,6 +683,29 @@ struct KeyOrderedQueryScopeTests {
         #expect(offsetFetch.hasSuffix(#"ORDER BY "id" OFFSET 0 ROWS FETCH NEXT 11 ROWS ONLY"#), Comment(rawValue: offsetFetch))
         #expect(top.hasPrefix(#"SELECT TOP 11 "id" FROM "#), Comment(rawValue: top))
         #expect(top.hasSuffix(#"ORDER BY "id""#), Comment(rawValue: top))
+    }
+
+    @Test
+    func aLimitedReadTakesTheDriversWindowOverItsKeyOrder() {
+        let sql = KeyOrderedQuery.build(
+            table: "EMP", schema: "HR", columns: ["ID", "NAME"], keyColumns: ["ID"], rowLimit: 10,
+            driver: WindowingDriverStub(), databaseType: .oracle,
+            dialect: ScopeDialect.make(paginationStyle: .offsetFetch, offsetFetchOrderBy: "")
+        )
+
+        #expect(sql == WindowingDriverStub.window(
+            #"SELECT "ID", "NAME" FROM "HR"."EMP" WHERE "ID" IS NOT NULL ORDER BY "ID""#, limit: 11
+        ))
+    }
+
+    @Test
+    func anUnlimitedReadIsNeverWindowed() {
+        let sql = KeyOrderedQuery.build(
+            table: "EMP", schema: "HR", columns: ["ID"], keyColumns: ["ID"],
+            driver: WindowingDriverStub(), databaseType: .oracle
+        )
+
+        #expect(sql == #"SELECT "ID" FROM "HR"."EMP" ORDER BY "ID""#)
     }
 
     // MARK: - Looking rows up by key

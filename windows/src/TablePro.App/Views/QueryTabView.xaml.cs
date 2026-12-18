@@ -21,7 +21,7 @@ internal sealed record AssistantRequest(AiAction Action, string Statement, strin
 
 // The editor over the run's results; the run, the close, the transaction and the result's edits are QueryTab's.
 public sealed partial class QueryTabView
-    : UserControl, ITabContent, IQueryTabView, IQueryFileView, IResultEditView, IShareSource, IExportSource
+    : UserControl, IPaneContent, IQueryTabView, IQueryFileView, IResultEditView, IShareSource, IExportSource
 {
     // In the order macOS lists them, after the editor's own commands.
     private static readonly AiAction[] EditorActions = [AiAction.Review, AiAction.Explain, AiAction.Optimize];
@@ -29,6 +29,7 @@ public sealed partial class QueryTabView
     private readonly QueryTab _model;
     private readonly GridRowsClipboard _rows;
     private readonly SessionShare<DatabaseSession> _share;
+    private readonly ConnectionContext _connectionContext;
     private readonly IReadOnlyList<ExplainVariant> _explainVariants;
     private CancellationTokenSource? _explainCancel;
     private EditTarget _target;
@@ -45,6 +46,7 @@ public sealed partial class QueryTabView
     internal QueryTabView(
         Workbench workbench,
         SessionShare<DatabaseSession> share,
+        ConnectionContext connectionContext,
         string title,
         string? sql,
         string? database = null,
@@ -58,6 +60,7 @@ public sealed partial class QueryTabView
         bool? wrapText = null)
     {
         _share = share;
+        _connectionContext = connectionContext;
         var engineId = share.Session.EngineId;
         _explainVariants = QueryPlans.VariantsFor(engineId);
         var restoring = filePath is not null && onDisk is null;
@@ -145,6 +148,16 @@ public sealed partial class QueryTabView
         await _model.LoadRestoredFileAsync(stamp, unsaved).ConfigureAwait(true);
 
     public event EventHandler? StateChanged;
+
+    public SessionShare<DatabaseSession>? Share => _share;
+
+    public string ConnectionName => _connectionContext.Name;
+
+    public string EngineId => _connectionContext.EngineId;
+
+    public string? ConnectionColor => _connectionContext.Color;
+
+    public string? ConnectionDatabase => _connectionContext.Database;
 
     // A run the user started ended; the workspace holding the tab decides whether it notifies.
     internal event EventHandler<RunEnd>? RunEnded;

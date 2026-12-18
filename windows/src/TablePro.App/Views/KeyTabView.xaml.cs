@@ -11,14 +11,18 @@ using TablePro.Interop;
 namespace TablePro.App.Views;
 
 // One key's value a window at a time; the reads and the close are KeyTab's, so Run does nothing here.
-public sealed partial class KeyTabView : UserControl, ITabContent, IKeyTabView
+public sealed partial class KeyTabView : UserControl, IPaneContent, IKeyTabView
 {
     private readonly KeyTab _model;
+    private readonly SessionShare<DatabaseSession> _share;
+    private readonly ConnectionContext _connectionContext;
     private ResultSet? _rows;
     private bool _gridIsTarget;
 
-    internal KeyTabView(SessionShare<DatabaseSession> share, string key)
+    internal KeyTabView(SessionShare<DatabaseSession> share, ConnectionContext connectionContext, string key)
     {
+        _share = share;
+        _connectionContext = connectionContext;
         InitializeComponent();
         _model = new KeyTab(new CoreTabSession(share), this, key, () => new CoreKeyRead(share.Session.OpenKey(key)));
         _model.StateChanged += (_, _) =>
@@ -35,6 +39,16 @@ public sealed partial class KeyTabView : UserControl, ITabContent, IKeyTabView
     }
 
     public event EventHandler? StateChanged;
+
+    public SessionShare<DatabaseSession>? Share => _share;
+
+    public string ConnectionName => _connectionContext.Name;
+
+    public string EngineId => _connectionContext.EngineId;
+
+    public string? ConnectionColor => _connectionContext.Color;
+
+    public string? ConnectionDatabase => _connectionContext.Database;
 
     public string Title { get; }
 

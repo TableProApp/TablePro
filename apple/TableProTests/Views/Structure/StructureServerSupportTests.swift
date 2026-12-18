@@ -17,10 +17,16 @@ private final class StructureSupportStubDriver: PluginDriverStub, @unchecked Sen
     var hiddenFields: Set<StructureColumnField> = []
     var hiddenIndexTypes: Set<String> = []
     var checkRefusal: String?
+    var reorderRefusal: String?
 
     var unsupportedStructureColumnFields: Set<StructureColumnField> { hiddenFields }
     var unsupportedIndexTypes: Set<String> { hiddenIndexTypes }
     var checkConstraintRefusal: String? { checkRefusal }
+
+    func schemaOperationRefusal(_ operation: PluginSchemaOperation) -> String? {
+        guard case .reorderColumns = operation else { return nil }
+        return reorderRefusal
+    }
 
     func ping() async throws {}
     func execute(query: String) async throws -> PluginQueryResult {
@@ -171,6 +177,26 @@ struct StructureServerSupportTests {
             #expect(support.offers(tab), "\(tab)")
         }
         #expect(StructureServerSupport.unrestricted.offers(.checkConstraints))
+    }
+
+    @Test("The connected driver's refusal of a column reorder reaches the Structure tab, and nothing else does")
+    func reorderRefusalComesFromTheDriver() {
+        let driver = StructureSupportStubDriver()
+        driver.reorderRefusal = "This server's release cannot change the column order."
+        let adapter = PluginDriverAdapter(
+            connection: DatabaseConnection(name: "Test", type: .oracle),
+            pluginDriver: driver
+        )
+        let support = StructureServerSupport(driver: adapter)
+        #expect(support.columnReorderRefusal == "This server's release cannot change the column order.")
+        #expect(support.checkConstraintRefusal == nil)
+        for tab in StructureSection.allCases {
+            #expect(support.offers(tab), "\(tab)")
+        }
+
+        driver.reorderRefusal = nil
+        #expect(StructureServerSupport(driver: adapter).columnReorderRefusal == nil)
+        #expect(StructureServerSupport.unrestricted.columnReorderRefusal == nil)
     }
 
     @Test("A driver built before the hook existed restricts nothing")

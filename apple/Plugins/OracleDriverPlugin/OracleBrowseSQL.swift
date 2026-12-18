@@ -4,6 +4,7 @@
 //
 
 import Foundation
+import TableProOracleCore
 import TableProPluginKit
 import TableProSQLQuoting
 
@@ -14,10 +15,12 @@ nonisolated internal enum OracleBrowseSQL {
         sortColumns: [(columnIndex: Int, ascending: Bool)],
         columns: [String],
         limit: Int,
-        offset: Int
+        offset: Int,
+        release: OracleServerRelease?
     ) -> String {
-        "SELECT * FROM \(qualifiedTable)" + pageClause(
-            sortColumns: sortColumns, columns: columns, limit: limit, offset: offset
+        page(
+            of: qualifiedTable, where: nil, sortColumns: sortColumns, columns: columns,
+            limit: limit, offset: offset, release: release
         )
     }
 
@@ -29,7 +32,8 @@ nonisolated internal enum OracleBrowseSQL {
         columns: [String],
         limit: Int,
         offset: Int,
-        columnKinds: [String: PluginColumnKind]
+        columnKinds: [String: PluginColumnKind],
+        release: OracleServerRelease?
     ) -> String {
         let whereClause = PluginSQLFilter.buildWhereClause(
             filters: filters,
@@ -44,9 +48,9 @@ nonisolated internal enum OracleBrowseSQL {
                 return "REGEXP_LIKE(\(quoted), \(pattern), 'i')"
             }
         )
-        let filterClause = whereClause.isEmpty ? "" : " WHERE \(whereClause)"
-        return "SELECT * FROM \(qualifiedTable)\(filterClause)" + pageClause(
-            sortColumns: sortColumns, columns: columns, limit: limit, offset: offset
+        return page(
+            of: qualifiedTable, where: whereClause.isEmpty ? nil : whereClause, sortColumns: sortColumns,
+            columns: columns, limit: limit, offset: offset, release: release
         )
     }
 
@@ -79,16 +83,24 @@ nonisolated internal enum OracleBrowseSQL {
     private static let timestampPattern =
         "^[0-9]{4}-[0-9]{2}-[0-9]{2}[ T][0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?( ?[+-][0-9]{2}:[0-9]{2})?$"
 
-    private static func pageClause(
+    private static func page(
+        of qualifiedTable: String,
+        where condition: String?,
         sortColumns: [(columnIndex: Int, ascending: Bool)],
         columns: [String],
         limit: Int,
-        offset: Int
+        offset: Int,
+        release: OracleServerRelease?
     ) -> String {
-        let orderBy = PluginSQLFilter.buildOrderByClause(
-            sortColumns: sortColumns, columns: columns, quoteIdentifier: quote
+        OracleRowLimit.tablePage(
+            from: qualifiedTable,
+            where: condition,
+            orderBy: PluginSQLFilter.buildOrderByClause(sortColumns: sortColumns, columns: columns, quoteIdentifier: quote),
+            columns: columns,
+            limit: limit,
+            offset: offset,
+            release: release
         )
-        return (orderBy.map { " \($0)" } ?? "") + " OFFSET \(offset) ROWS FETCH NEXT \(limit) ROWS ONLY"
     }
 
     static func quote(_ identifier: String) -> String {

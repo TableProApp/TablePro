@@ -12,9 +12,15 @@ import Testing
 /// statements back. The rules under test are about which name is used, not about how it is quoted.
 private final class ServerSideInsertDriver: PluginDriverStub, @unchecked Sendable {
     private let injectsRowLimit: Bool
+    private let windows: Bool
 
-    init(injectsRowLimit: Bool = true) {
+    init(injectsRowLimit: Bool = true, windows: Bool = false) {
         self.injectsRowLimit = injectsRowLimit
+        self.windows = windows
+    }
+
+    func windowedStatement(_ statement: String, columns: [String], limit: Int, offset: Int) -> String? {
+        windows ? WindowingDriverStub.window(statement, columns: columns, limit: limit, offset: offset) : nil
     }
 
     func execute(query: String) async throws -> PluginQueryResult {
@@ -208,6 +214,22 @@ struct ObjectCopyServerSideInsertTests {
         )
         #expect(sql == "INSERT INTO `ARCHIVE`.`orders` (`id`, `name`) SELECT `id`, `name` FROM `HR`.`orders`"
                 + " FETCH FIRST 100 ROWS ONLY")
+    }
+
+    @Test
+    func aRowLimitTakesTheDriversWindowOverTheSelect() {
+        let sql = ObjectCopyServerSideInsert.statement(
+            input(
+                source: endpoint("ORCL", schema: "HR", type: .oracle),
+                target: endpoint("ORCL", schema: "ARCHIVE", type: .oracle),
+                sourceSchema: "HR",
+                targetSchema: "ARCHIVE",
+                scope: PluginExportRowScope(rowLimit: 100)
+            ),
+            driver: ServerSideInsertDriver(injectsRowLimit: true, windows: true)
+        )
+        #expect(sql == "INSERT INTO `ARCHIVE`.`orders` (`id`, `name`) "
+                + WindowingDriverStub.window("SELECT `id`, `name` FROM `HR`.`orders`", limit: 100))
     }
 
     /// The same rule the streamed path follows: a filter is one expression, and text carrying a

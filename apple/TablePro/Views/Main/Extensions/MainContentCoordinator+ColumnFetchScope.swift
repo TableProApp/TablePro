@@ -143,7 +143,10 @@ extension MainContentCoordinator {
         guard !Task.isCancelled,
               let index = tabManager.tabs.firstIndex(where: { $0.id == tabId }),
               tabManager.tabs[index].tableContext.tableName == tableName else { return false }
-        filterCoordinator.rebuildTableQuery(at: index)
+        // On the table's columns, not the loaded rows': those lack every column the last scope left out, and a driver
+        // that names its columns would keep them out after Show All. A sampled list can miss fields the rows hold.
+        let schema = connection.type.columnsAreSampled ? nil : cachedSchemaColumns(for: tabManager.tabs[index])
+        filterCoordinator.rebuildTableQuery(at: index, builtOn: schema)
         return true
     }
 
@@ -252,7 +255,12 @@ extension MainContentCoordinator {
     func queryColumns(for tab: QueryTab) -> (columns: [String], columnTypes: [ColumnType]) {
         let buffer = tabSessionRegistry.tableRows(for: tab.id)
         let schema = cachedSchemaColumns(for: tab)
-        guard buffer.columns.isEmpty else {
+        // Rows read before a change to the table's definition name the columns it had, which a driver that names its
+        // columns would select. A sampled list can miss fields the rows hold, and with no definition read the rows
+        // still hold the only column types a filter can use.
+        let rowsPredateDefinition = tabSessionRegistry.needsDefinition(tab.id) && !connection.type.columnsAreSampled
+            && schema != nil
+        guard buffer.columns.isEmpty || rowsPredateDefinition else {
             return appendingHiddenColumns(to: buffer.columns, types: buffer.columnTypes, of: tab, schema: schema)
         }
         let columns = effectiveResultColumns(for: tab)

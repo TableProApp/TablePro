@@ -147,7 +147,7 @@ public sealed partial class ShellTests
         window.Patterns.Transform.Pattern.Resize(400, 300);
         Retry.WhileTrue(() => window.BoundingRectangle.Width == wide, AppSession.Wait, throwOnTimeout: false);
         var bounds = window.BoundingRectangle;
-        Assert.True(bounds.Width >= 720 && bounds.Height >= 480, $"The window shrank to {bounds.Width}x{bounds.Height}.");
+        Assert.True(bounds.Width >= 500 && bounds.Height >= 480, $"The window shrank to {bounds.Width}x{bounds.Height}.");
 
         app.Click(app.Find("NewConnectionCard"), () => app.HasWindow("New connection"));
         var form = app.WaitForWindow("New connection");

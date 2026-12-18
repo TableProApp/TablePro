@@ -87,6 +87,44 @@ struct ForeignKeyLookupQueryTests {
         )
     }
 
+    @Test("A driver that knows its server's release windows the list in key order, naming what it selects")
+    func driverWindowsTheList() {
+        let sql = ForeignKeyLookupQuery.rows(
+            quotedTable: "\"Artist\"",
+            key: key,
+            labels: [label],
+            searchTerm: "",
+            dialect: dialect(paginationStyle: .offsetFetch),
+            stringLiteralPrefix: "",
+            driver: WindowingDriverStub(),
+            quoteIdentifier: quote
+        )
+        #expect(
+            sql == WindowingDriverStub.window(
+                "SELECT \"ArtistId\", \"Name\" FROM \"Artist\" WHERE \"ArtistId\" IS NOT NULL ORDER BY \"ArtistId\"",
+                columns: ["ArtistId", "Name"],
+                limit: 50
+            )
+        )
+    }
+
+    @Test("A driver that leaves the window to the app gets the dialect's clause", arguments: [
+        SQLDialectDescriptor.PaginationStyle.limit, .offsetFetch,
+    ])
+    func driverWithoutAWindowKeepsTheClause(style: SQLDialectDescriptor.PaginationStyle) {
+        let routed = ForeignKeyLookupQuery.rows(
+            quotedTable: "\"Artist\"",
+            key: key,
+            labels: [label],
+            searchTerm: "42",
+            dialect: dialect(paginationStyle: style),
+            stringLiteralPrefix: "",
+            driver: WindowingDriverStub(windows: false),
+            quoteIdentifier: quote
+        )
+        #expect(routed == rows(label: label, term: "42", dialect: dialect(paginationStyle: style)))
+    }
+
     @Test("A table with no label column selects the key alone")
     func noLabelSelectsTheKeyAlone() {
         #expect(

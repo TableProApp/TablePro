@@ -141,10 +141,15 @@ struct ColumnFetchScopeTests {
         let result = ColumnFetchScope.selectColumns(
             schemaColumns: columns,
             hiddenColumns: Set(columns),
-            primaryKeyColumns: [],
+            primaryKeyColumns: ["id"],
             sortColumns: ["name"]
         )
-        #expect(result == ["name"])
+        #expect(result == ["id", "name"])
+    }
+
+    @Test("A keyless table reads every column, since a save finds its row by all of them")
+    func keylessTableIsNotScoped() {
+        #expect(ColumnFetchScope.selectColumns(schemaColumns: columns, hiddenColumns: ["payload"], primaryKeyColumns: []) == nil)
     }
 
     // MARK: - visibilityPickerColumns

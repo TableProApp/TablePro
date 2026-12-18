@@ -178,6 +178,143 @@ struct SQLStatementRowLimitTests {
         #expect(!hasLimit("SELECT * FROM t;"))
     }
 
+    // MARK: - The statement's sort
+
+    private func sortClause(_ sql: String) -> String {
+        (sql as NSString).substring(with: SQLStatementRowLimit.sortClauseRange(sql, grammar: Self.postgreSQL))
+    }
+
+    private func sortLocation(_ sql: String) -> Int {
+        SQLStatementRowLimit.sortClauseRange(sql, grammar: Self.postgreSQL).location
+    }
+
+    @Test("sortClauseRange covers a sort whose expression holds parentheses")
+    func sortWithParentheses() {
+        #expect(sortClause("SELECT * FROM t ORDER BY (SELECT NULL)") == "ORDER BY (SELECT NULL)")
+        #expect(sortClause("SELECT * FROM t ORDER BY COALESCE(a, b) DESC") == "ORDER BY COALESCE(a, b) DESC")
+        #expect(sortClause("SELECT * FROM t ORDER BY (SELECT NULL) OFFSET 0 ROWS") == "ORDER BY (SELECT NULL) ")
+    }
+
+    @Test("sortClauseRange ends the sort at the clause after it")
+    func sortEndsAtNextClause() {
+        #expect(sortClause("SELECT id FROM t ORDER BY id LIMIT 1") == "ORDER BY id ")
+        #expect(sortClause("SELECT id FROM t ORDER BY id DESC NULLS LAST LIMIT ALL") == "ORDER BY id DESC NULLS LAST ")
+        #expect(sortClause("SELECT id FROM t ORDER BY 2 FOR UPDATE") == "ORDER BY 2 ")
+        #expect(sortClause("SELECT id FROM t ORDER BY \"id\" OFFSET :skip ROWS") == "ORDER BY \"id\" ")
+        #expect(sortClause("SELECT id FROM t ORDER BY id COLLATE \"C\" FETCH FIRST 5 ROWS ONLY") == "ORDER BY id COLLATE \"C\" ")
+    }
+
+    @Test("A sort before a set operator belongs to its branch, not the statement")
+    func branchSortIsNotTheStatements() {
+        let branch = "SELECT id FROM a ORDER BY abs(id) UNION ALL SELECT id FROM b"
+        #expect(sortLocation(branch) == (branch as NSString).length)
+        let last = "SELECT id FROM a UNION ALL SELECT id FROM b ORDER BY id LIMIT 5"
+        #expect(sortClause(last) == "ORDER BY id ")
+        let limited = "SELECT id FROM a LIMIT 1 UNION ALL SELECT id FROM b"
+        #expect(sortLocation(limited) == (limited as NSString).length)
+        let column = "SELECT minus FROM t ORDER BY minus"
+        #expect(sortClause(column) == "ORDER BY minus")
+    }
+
+    @Test("A CTE, table function or call named limit is not a row limit")
+    func limitNamedObjects() {
+        for sql in [
+            "WITH limit(id) AS (SELECT 1) SELECT id FROM limit",
+            "SELECT * FROM t WHERE n = limit(1) AND m = 2",
+            "SELECT * FROM dbo.limit(5)"
+        ] {
+            #expect(sortLocation(sql) == (sql as NSString).length, "\(sql)")
+        }
+    }
+
+    @Test("sortClauseRange keeps a column named after a clause inside the sort")
+    func sortKeepsKeywordNamedColumns() {
+        #expect(sortClause("SELECT * FROM t ORDER BY offset DESC LIMIT 5") == "ORDER BY offset DESC ")
+        #expect(sortClause("SELECT * FROM t ORDER BY region, limit") == "ORDER BY region, limit")
+        #expect(sortClause("SELECT * FROM t ORDER BY t.format") == "ORDER BY t.format")
+        #expect(sortClause("SELECT * FROM t ORDER BY CASE WHEN a THEN limit ELSE offset END") ==
+            "ORDER BY CASE WHEN a THEN limit ELSE offset END")
+        #expect(sortClause("SELECT * FROM t ORDER BY amount DIV offset DESC LIMIT 5") == "ORDER BY amount DIV offset DESC ")
+        #expect(sortClause("SELECT * FROM t ORDER BY a IS DISTINCT FROM offset LIMIT 5") ==
+            "ORDER BY a IS DISTINCT FROM offset ")
+        #expect(sortClause("SELECT * FROM t ORDER BY ts AT TIME ZONE format LIMIT 5") ==
+            "ORDER BY ts AT TIME ZONE format ")
+    }
+
+    @Test("sortClauseRange covers Oracle's ORDER SIBLINGS BY")
+    func sortSiblings() {
+        #expect(sortClause("SELECT * FROM emp CONNECT BY PRIOR id = mgr ORDER SIBLINGS BY name") == "ORDER SIBLINGS BY name")
+    }
+
+    @Test("sortClauseRange skips an ORDER BY inside parentheses, a string or a comment")
+    func sortIgnoresNested() {
+        let window = "SELECT ROW_NUMBER() OVER (ORDER BY a) FROM t"
+        #expect(sortLocation(window) == (window as NSString).length)
+        let subquery = "SELECT * FROM (SELECT * FROM t ORDER BY a) s LIMIT 3"
+        #expect(sortLocation(subquery) == (subquery as NSString).range(of: "LIMIT 3").location)
+        let quoted = "SELECT 'ORDER BY a' FROM t -- ORDER BY b"
+        #expect(sortLocation(quoted) == (quoted as NSString).length)
+        #expect(sortClause("SELECT ROW_NUMBER() OVER (ORDER BY a) FROM t ORDER BY b") == "ORDER BY b")
+    }
+
+    @Test("sortClauseRange takes the last sort of a compound statement")
+    func sortCompound() {
+        #expect(sortClause("SELECT a FROM t UNION SELECT a FROM u ORDER BY a") == "ORDER BY a")
+    }
+
+    @Test("sortClauseRange puts a missing sort before the row limit, past a column named offset")
+    func sortInsertionPoint() {
+        let sql = "SELECT offset, name FROM events LIMIT 10 OFFSET 20"
+        #expect(sortLocation(sql) == (sql as NSString).range(of: "LIMIT").location)
+        #expect(SQLStatementRowLimit.sortClauseRange(sql, grammar: Self.postgreSQL).length == 0)
+    }
+
+    @Test("sortClauseRange puts a missing sort before a lock, but not before a table's FOR SYSTEM_TIME")
+    func sortInsertionBeforeLock() {
+        let locked = "SELECT * FROM t WHERE a = 1 FOR UPDATE SKIP LOCKED"
+        #expect(sortLocation(locked) == (locked as NSString).range(of: "FOR UPDATE").location)
+        let shared = "SELECT * FROM t LOCK IN SHARE MODE"
+        #expect(sortLocation(shared) == (shared as NSString).range(of: "LOCK").location)
+        let hinted = "SELECT * FROM t OPTION (MAXDOP 1)"
+        #expect(sortLocation(hinted) == (hinted as NSString).range(of: "OPTION").location)
+        let planHint = "SELECT * FROM t OPTION (KEEPFIXED PLAN, RECOMPILE)"
+        #expect(sortLocation(planHint) == (planHint as NSString).range(of: "OPTION").location)
+        let temporal = "SELECT * FROM t FOR SYSTEM_TIME AS OF '2024-01-01'"
+        #expect(sortLocation(temporal) == (temporal as NSString).length)
+        let lockColumn = "SELECT * FROM t WHERE lock IN (1, 2)"
+        #expect(sortLocation(lockColumn) == (lockColumn as NSString).length)
+        let optionTable = "WITH option(x) AS (VALUES (2), (1)) SELECT * FROM option"
+        #expect(sortLocation(optionTable) == (optionTable as NSString).length)
+        let optionAlias = "SELECT * FROM (VALUES (1)) AS option(id)"
+        #expect(sortLocation(optionAlias) == (optionAlias as NSString).length)
+        let optionFunction = "SELECT * FROM t WHERE a = option(1)"
+        #expect(sortLocation(optionFunction) == (optionFunction as NSString).length)
+        let leadingInto = "SELECT a INTO OUTFILE '/tmp/a' FROM t"
+        #expect(sortLocation(leadingInto) == (leadingInto as NSString).length)
+    }
+
+    @Test("limitsWithTies finds a top-level WITH TIES, not a CTE named ties")
+    func withTies() {
+        #expect(SQLStatementRowLimit.limitsWithTies(
+            "SELECT * FROM t ORDER BY s FETCH FIRST 10 ROWS WITH TIES", grammar: Self.postgreSQL
+        ))
+        #expect(SQLStatementRowLimit.limitsWithTies("SELECT TOP (5) WITH TIES * FROM t ORDER BY s", grammar: Self.postgreSQL))
+        #expect(!SQLStatementRowLimit.limitsWithTies(
+            "WITH ties AS (SELECT 1 AS a) SELECT * FROM ties ORDER BY a", grammar: Self.postgreSQL
+        ))
+        #expect(!SQLStatementRowLimit.limitsWithTies(
+            "SELECT * FROM (SELECT * FROM t ORDER BY s FETCH FIRST 1 ROWS WITH TIES) x", grammar: Self.postgreSQL
+        ))
+    }
+
+    @Test("endsInLineComment tells a trailing -- comment from one a line break ended")
+    func lineCommentAtEnd() {
+        #expect(SQLStatementRowLimit.endsInLineComment("SELECT 1 -- note", grammar: Self.postgreSQL))
+        #expect(!SQLStatementRowLimit.endsInLineComment("SELECT 1 -- note\nFROM t", grammar: Self.postgreSQL))
+        #expect(!SQLStatementRowLimit.endsInLineComment("SELECT '-- no'", grammar: Self.postgreSQL))
+        #expect(!SQLStatementRowLimit.endsInLineComment("SELECT 1 /* note */", grammar: Self.postgreSQL))
+    }
+
     // MARK: - First row-limiting clause
 
     @Test("firstRowLimitClauseOffset points at the top-level LIMIT, OFFSET or FETCH")

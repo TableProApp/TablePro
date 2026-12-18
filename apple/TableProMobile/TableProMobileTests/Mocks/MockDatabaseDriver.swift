@@ -1,11 +1,12 @@
 import Foundation
 import TableProDatabase
 import TableProModels
+import TableProOracleCore
 import TableProPluginKit
 import TableProSQLGrammar
 @testable import TableProMobile
 
-final class MockDatabaseDriver: DatabaseDriver, @unchecked Sendable {
+final class MockDatabaseDriver: DatabaseDriver, OracleReleaseReporting, @unchecked Sendable {
     enum MockError: Error { case scripted }
 
     var scriptedExecuteResults: [Result<QueryResult, Error>] = []
@@ -62,6 +63,8 @@ final class MockDatabaseDriver: DatabaseDriver, @unchecked Sendable {
     var sendsBatchesWhole: Bool = false
     var usesBackslashEscaping: Bool = false
     var enforcesReadOnlyMode: Bool = false
+    // What an Oracle login would have reported; nil is a session that has not reported one.
+    var oracleServerRelease: OracleServerRelease?
 
     func escapeStringLiteral(_ value: String) -> String {
         usesBackslashEscaping

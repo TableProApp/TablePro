@@ -69,7 +69,7 @@ public sealed partial class WorkspaceView
         if (CanOpenTerminal)
         {
             // A shell opened from a terminal starts in its folder, read while the tab opens.
-            AddTerminal(new TerminalTabView(null, null, folder: (ActiveTab as TerminalTabView)?.FolderAsync()));
+            AddTerminal(new TerminalTabView(null, TabContext, null, folder: (ActiveTab as TerminalTabView)?.FolderAsync()));
         }
     }
 
@@ -110,7 +110,7 @@ public sealed partial class WorkspaceView
         var launch = await TerminalLaunch.PrepareAsync(share.Session, this, script: script).ConfigureAwait(true);
         if (launch is not null && CanOpenTerminal && ReferenceEquals(_share, share))
         {
-            AddTerminal(new TerminalTabView(share, launch, share.Session.Health));
+            AddTerminal(new TerminalTabView(share, TabContext, launch, share.Session.Health));
         }
     }
 
@@ -125,7 +125,7 @@ public sealed partial class WorkspaceView
         var launch = await TerminalLaunch.PrepareSshShellAsync(share.Session, this).ConfigureAwait(true);
         if (launch is not null && CanOpenTerminal && ReferenceEquals(_share, share))
         {
-            AddTerminal(new TerminalTabView(share, launch: null, sshShell: launch));
+            AddTerminal(new TerminalTabView(share, TabContext, launch: null, sshShell: launch));
         }
     }
 
@@ -194,10 +194,16 @@ public sealed partial class WorkspaceView
 
     private void AddTerminal(TerminalTabView view)
     {
+        var source = new FontIconSource { Glyph = TerminalGlyph };
+        if (view is IPaneContent pane && ConnectionColorBrush(pane) is { } brush)
+        {
+            source.Foreground = brush;
+        }
+
         var item = new TabViewItem
         {
             Header = view.Title,
-            IconSource = new FontIconSource { Glyph = TerminalGlyph },
+            IconSource = source,
             Content = view,
         };
         Take(item);
