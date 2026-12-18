@@ -81,7 +81,8 @@ struct PluginMetadataSnapshot: Sendable {
         // A URL or port that asks for TLS without naming a mode gets Verify Identity rather than Required. Kept apart from
         // `verifiesServerWithSystemTrust`: a libpq server on a private CA that connects with `ssl=true` today would stop.
         var requestedTLSVerifiesIdentity: Bool = false
-        var supportsPerConnectionCertificatePaths: Bool = true
+        // Whether the form offers a client certificate and key. FreeTDS sends neither, so SQL Server has none.
+        var supportsClientCertificates: Bool = true
         var supportsClientKeyPassphrase: Bool = false
         var supportsConnectionPooling: Bool = true
         // Whether two pooled drivers for the same connection sit on one physical session. Snowflake
@@ -839,8 +840,7 @@ final class PluginMetadataRegistry: @unchecked Sendable {
                     .verifiesServerWithSystemTrust ?? false,
                 requestedTLSVerifiesIdentity: existingSnapshot?.capabilities
                     .requestedTLSVerifiesIdentity ?? false,
-                supportsPerConnectionCertificatePaths: existingSnapshot?.capabilities
-                    .supportsPerConnectionCertificatePaths ?? true,
+                supportsClientCertificates: existingSnapshot?.capabilities.supportsClientCertificates ?? true,
                 supportsClientKeyPassphrase: existingSnapshot?.capabilities.supportsClientKeyPassphrase ?? false,
                 supportsConnectionPooling: existingSnapshot?.capabilities.supportsConnectionPooling ?? true,
                 pooledDriversShareOneSession: existingSnapshot?.capabilities

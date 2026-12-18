@@ -135,16 +135,19 @@ struct ConnectionEditorStorePortTLSTests {
         #expect(store.draft.ssl.mode == .disabled)
     }
 
-    @Test("SQL Server verify modes save, since the form has no CA field for them")
-    func mssqlVerifyModesSave() throws {
+    @Test("SQL Server shows a CA certificate row, optional for Verify Identity and required for Verify CA, and no client certificate")
+    func mssqlNeedsACAOnlyForVerifyCA() throws {
         let fixture = try ConnectionEditorStoreFixture()
         let store = newConnection(.mssql, in: fixture)
         store.selectSSLMode(.verifyIdentity)
         #expect(store.issues(for: .sslTLS).isEmpty)
-        #expect(!store.layout.contains(.builtIn(.sslCACertificate)))
+        #expect(store.layout.contains(.builtIn(.sslCACertificate)))
+        #expect(!store.layout.contains(.builtIn(.sslClientCertificate)))
+        #expect(!store.layout.contains(.builtIn(.sslClientKey)))
 
         store.selectSSLMode(.verifyCa)
-        #expect(store.issues(for: .sslTLS).isEmpty)
+        #expect(store.issue(for: .builtIn(.sslCACertificate)) != nil)
+        #expect(store.layout.contains(.builtIn(.sslCACertificate)))
     }
 
     @Test("PostgreSQL Verify Identity saves without a CA certificate, and Verify CA still asks for one")

@@ -680,11 +680,12 @@ struct PluginMetadataRegistryCuratedCapabilityTests {
         #expect(PluginMetadataRegistry.shared.snapshot(forRegisteredTypeId: "etcd")?.capabilities.supportsSSL == false)
     }
 
-    @Test("SQL Server keeps its missing certificate fields when its plugin registers")
-    func mssqlKeepsItsCertificateFieldOptOut() {
+    @Test("SQL Server keeps its system trust and its missing client certificate fields when its plugin registers")
+    func mssqlKeepsItsClientCertificateOptOut() {
         let built = PluginMetadataRegistry.shared.buildMetadataSnapshot(from: MockMSSQLPlugin.self)
 
-        #expect(built.capabilities.supportsPerConnectionCertificatePaths == false)
+        #expect(built.capabilities.verifiesServerWithSystemTrust == true)
+        #expect(built.capabilities.supportsClientCertificates == false)
     }
 
     @Test("A plugin with no curated entry falls back to the defaults")
@@ -708,7 +709,7 @@ struct PluginMetadataRegistryCuratedCapabilityTests {
         #expect(built.capabilities.tlsImpliedPorts.isEmpty)
         #expect(built.capabilities.verifiesServerWithSystemTrust == false)
         #expect(built.capabilities.requestedTLSVerifiesIdentity == false)
-        #expect(built.capabilities.supportsPerConnectionCertificatePaths == true)
+        #expect(built.capabilities.supportsClientCertificates == true)
         #expect(built.capabilities.newDatabaseFileExtensions.isEmpty)
         #expect(built.schema.implicitSchemaName == nil)
     }
