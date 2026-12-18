@@ -6,7 +6,21 @@
     xmlns:local="using:TablePro.App.Views"
     xmlns:toolkit="using:CommunityToolkit.WinUI.Controls">
 
-    <Grid>
+    <Grid x:Name="RootGrid" SizeChanged="OnRootSizeChanged">
+        <VisualStateManager.VisualStateGroups>
+            <VisualStateGroup x:Name="LayoutStates">
+                <VisualState x:Name="WideLayout" />
+                <VisualState x:Name="NarrowLayout">
+                    <VisualState.Setters>
+                        <Setter Target="ObjectsPane.Visibility" Value="Collapsed" />
+                        <Setter Target="ObjectsSplitter.Visibility" Value="Collapsed" />
+                        <Setter Target="ObjectsColumn.MinWidth" Value="0" />
+                        <Setter Target="ObjectsColumn.MaxWidth" Value="0" />
+                    </VisualState.Setters>
+                </VisualState>
+            </VisualStateGroup>
+        </VisualStateManager.VisualStateGroups>
+
         <StackPanel
             x:Name="ConnectingPanel"
             HorizontalAlignment="Center"
