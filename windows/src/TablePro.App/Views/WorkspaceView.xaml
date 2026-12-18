@@ -64,9 +64,6 @@
         </StackPanel>
 
         <Grid x:Name="WorkspaceGrid" Visibility="Collapsed">
-            <Grid.ChildrenTransitions>
-                <EntranceThemeTransition FromVerticalOffset="40" />
-            </Grid.ChildrenTransitions>
             <Grid.ColumnDefinitions>
                 <ColumnDefinition x:Name="ObjectsColumn" Width="280" MinWidth="180" MaxWidth="640" />
                 <ColumnDefinition Width="*" />
@@ -139,9 +136,6 @@
                     ItemInvoked="OnTreeItemInvoked"
                     ItemsSource="{x:Bind Objects}"
                     SelectionMode="Single">
-                    <TreeView.ItemContainerTransitions>
-                        <AddDeleteThemeTransition />
-                    </TreeView.ItemContainerTransitions>
                     <TreeView.ItemTemplate>
                         <DataTemplate x:DataType="local:ObjectNode">
                             <TreeViewItem
@@ -182,9 +176,6 @@
                     ItemClick="OnObjectListClick"
                     SelectionMode="Single"
                     Visibility="Collapsed">
-                    <ListView.ItemContainerTransitions>
-                        <AddDeleteThemeTransition />
-                    </ListView.ItemContainerTransitions>
                     <ListView.ItemTemplate>
                         <DataTemplate x:DataType="local:ObjectNode">
                             <StackPanel Orientation="Horizontal" Spacing="8" AutomationProperties.Name="{x:Bind AccessibleName, Mode=OneWay}">

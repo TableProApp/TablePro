@@ -8,9 +8,6 @@
     xmlns:toolkit="using:CommunityToolkit.WinUI.Controls">
 
     <Grid>
-        <Grid.ChildrenTransitions>
-            <EntranceThemeTransition FromVerticalOffset="28" />
-        </Grid.ChildrenTransitions>
         <!-- Vim's mode badge, colored by mode as the macOS editor bar colors it. -->
         <VisualStateManager.VisualStateGroups>
             <VisualStateGroup x:Name="VimModes">

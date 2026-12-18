@@ -11,9 +11,6 @@
                 <ColumnDefinition Width="*" MaxWidth="1000" />
             </Grid.ColumnDefinitions>
             <StackPanel Spacing="{StaticResource SettingsCardSpacing}">
-                <StackPanel.ChildrenTransitions>
-                    <EntranceThemeTransition FromVerticalOffset="40" />
-                </StackPanel.ChildrenTransitions>
                 <TextBlock
                     x:Uid="AccountKeysTitle"
                     Margin="0,0,0,4"
