@@ -73,6 +73,7 @@
                         <TextBlock
                             x:Name="VimModeText"
                             AutomationProperties.AutomationId="VimMode"
+                            AutomationProperties.LiveSetting="Assertive"
                             FontFamily="Cascadia Mono, Consolas"
                             FontWeight="SemiBold"
                             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
@@ -118,9 +119,11 @@
         <editor:SqlEditor x:Name="SqlText" Grid.Row="1" AutomationProperties.AutomationId="SqlEditor" />
 
         <toolkit:GridSplitter
+            x:Uid="QuerySplitter"
             Grid.Row="2"
             Height="8"
             HorizontalAlignment="Stretch"
+            AutomationProperties.AutomationId="QuerySplitter"
             ResizeBehavior="PreviousAndNext"
             ResizeDirection="Rows" />
 
@@ -158,6 +161,7 @@
                     x:Name="TransactionBar"
                     Margin="8,8,8,0"
                     AutomationProperties.AutomationId="TransactionBar"
+                    AutomationProperties.LiveSetting="Polite"
                     IsClosable="False"
                     IsOpen="False">
                     <InfoBar.Content>
