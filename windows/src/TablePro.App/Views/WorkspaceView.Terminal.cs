@@ -188,7 +188,7 @@ public sealed partial class WorkspaceView
         await CloseKeptShellsAsync().ConfigureAwait(true);
         foreach (var item in Tabs.TabItems.OfType<TabViewItem>().Where(item => item.Content is TerminalTabView).ToList())
         {
-            await CloseTabAsync(item).ConfigureAwait(true);
+            await _tabManager.CloseAsync(item).ConfigureAwait(true);
         }
     }
 
