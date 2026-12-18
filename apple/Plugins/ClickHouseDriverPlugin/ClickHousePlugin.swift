@@ -221,6 +221,7 @@ nonisolated final class ClickHousePluginDriver: PluginDatabaseDriver, @unchecked
     private let sessionConfiguration: URLSessionConfiguration
     private var _serverVersion: String?
     private var _serverProfile = ClickHouseServerProfile.bootstrap
+    private var _nonDefaultColumnKinds: Set<String> = []
 
     let lock = NSLock()
     var session: URLSession?
@@ -232,10 +233,13 @@ nonisolated final class ClickHousePluginDriver: PluginDatabaseDriver, @unchecked
 
     static let logger = Logger(subsystem: "com.TablePro", category: "ClickHousePluginDriver")
 
-    /// The columns the last schema read found under a kind other than DEFAULT, by name. It is the
-    /// driver's own record of what the server told it, because the kind has nowhere to ride on a
-    /// column definition and `generateModifyColumnSQL` is synchronous, so it cannot ask again.
-    var nonDefaultColumnKinds: Set<String> = []
+    // By name, the columns the last schema read found under a kind other than DEFAULT: the kind has no place on a
+    // column definition, and `generateModifyColumnSQL` is synchronous. Data compare and Copy To read several tables at
+    // once on one driver, where two unlocked swaps free the old set twice.
+    var nonDefaultColumnKinds: Set<String> {
+        get { lock.withLock { _nonDefaultColumnKinds } }
+        set { lock.withLock { _nonDefaultColumnKinds = newValue } }
+    }
 
     var serverVersion: String? { lock.withLock { _serverVersion } }
 
