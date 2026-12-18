@@ -1,8 +1,8 @@
 import Foundation
 
-// One reader for EXPLAIN, MySQL's DESCRIBE of a statement and a bare ANALYZE. It fails closed: an option it does not
-// know, or one it cannot read because it is quoted, may run the statement, and a text with no statement it can find
-// is unreadable.
+// One reader for EXPLAIN, MySQL's DESCRIBE of a statement and a bare ANALYZE. It fails closed, as the core's
+// `plans_only` does: an ANALYZE anywhere, an option it does not know, or one it cannot read because it is quoted, may
+// run the statement, and a text with no statement it can find is unreadable.
 public enum SQLExplainStatement {
     public enum Reading: Equatable, Sendable {
         case describesObject
@@ -37,12 +37,18 @@ public enum SQLExplainStatement {
         "PRAGMA", "SET", "USE", "EXEC", "ATTACH", "DETACH", "VACUUM", "LOAD", "IMPORT", "EXPORT", "INSTALL",
     ])
 
+    // A statement of its own is no option, and what follows it belongs to it: DuckDB takes `SET`, `RESET`, `PRAGMA` and
+    // `PREPARE` after EXPLAIN and runs them under ANALYZE, and `SET log_query_path = values."f"` holds a VALUES.
+    static let unexplainedStatements: Set<String> = SQLStatementTiering.writeKeywords
+        .union(SQLStatementTiering.filesystemOrCodeKeywords)
+        .union(SQLStatementTiering.destructiveKeywords)
+        .subtracting(statementStarts)
+        .subtracting(executingOptions)
+
     static let signatureWords: Set<String> = ["FUNCTION", "PROCEDURE"]
 
     private static let equals = UInt16(UnicodeScalar("=").value)
     private static let period = UInt16(UnicodeScalar(".").value)
-    private static let zero = UInt16(UnicodeScalar("0").value)
-    private static let comma = UInt16(UnicodeScalar(",").value)
 
     public static func read(_ statement: String, grammar: SQLLexicalGrammar) -> (keyword: String, reading: Reading)? {
         let text = statement as NSString
@@ -52,12 +58,16 @@ public enum SQLExplainStatement {
         let rest = tokens[1..<end]
         if namesObject(rest, in: text) { return (keyword, .describesObject) }
         let reader = Reader(text: text, grammar: grammar, tokens: Array(tokens[..<end]))
-        return (keyword, reader.reading(runs: executingOptions.contains(keyword)))
+        // DuckDB runs `EXPLAIN (ANALYZE FALSE) ...`: the option's presence is what it reads.
+        let analyzes = rest.contains { $0.word.map(executingOptions.contains) == true }
+        return (keyword, reader.reading(runs: executingOptions.contains(keyword) || analyzes))
     }
 
+    // Only a kind that leads the text takes a signature, as in `DESC FUNCTION f(NUMBER)`. A later FUNCTION is a name
+    // beside an option list or a call.
     private static func namesObject(_ tokens: ArraySlice<TSQLTokens.Token>, in text: NSString) -> Bool {
         guard let first = tokens.first else { return false }
-        let takesSignature = tokens.contains { $0.word.map(signatureWords.contains) == true }
+        let takesSignature = first.word.map(signatureWords.contains) == true
         return tokens.allSatisfy { token in
             switch token.kind {
             case .word(let word):
@@ -98,6 +108,8 @@ public enum SQLExplainStatement {
                 switch token.kind {
                 case .word(let word) where statementStarts.contains(word):
                     return .explains(statementStart: start(after: index - 1), runsStatement: runs)
+                case .word(let word) where unexplainedStatements.contains(word) && !namesOption(index):
+                    return .unreadable
                 case .word(let word):
                     if !planningOptions.contains(word) { runs = true }
                     index += 1
@@ -154,6 +166,12 @@ public enum SQLExplainStatement {
             return text.character(at: tokens[index].location) == equals
         }
 
+        // Right before `=` such a word is a setting, like ClickHouse's `optimize = 0`, and SET after PLAN labels the
+        // plan in Oracle's `EXPLAIN PLAN SET STATEMENT_ID = 'x' FOR ...` and HANA's `SET STATEMENT_NAME`.
+        private func namesOption(_ index: Int) -> Bool {
+            isEquals(index + 1) || (tokens[index].word == "SET" && tokens[index - 1].word == "PLAN")
+        }
+
         private func afterValue(_ index: Int) -> Int {
             guard index < tokens.count else { return index }
             switch tokens[index].kind {
@@ -183,8 +201,8 @@ public enum SQLExplainStatement {
             return cursor
         }
 
-        // Each option's name is the first token of its item. One that is quoted or unknown may run it, and so does
-        // ANALYZE unless PostgreSQL's FALSE, OFF or 0 alone follows it.
+        // Each option's name is the first token of its item. One that is quoted, unknown or ANALYZE may run it,
+        // whatever value follows: DuckDB runs the statement under `ANALYZE FALSE`.
         private func optionListMayRun(from open: Int, to close: Int) -> Bool {
             let depth = tokens[open].depth + 1
             var items: [[TSQLTokens.Token]] = [[]]
@@ -198,17 +216,8 @@ public enum SQLExplainStatement {
             return items.contains { item in
                 guard let first = item.first else { return false }
                 guard let word = first.word else { return true }
-                if planningOptions.contains(word) { return false }
-                return !(executingOptions.contains(word) && item.count == 2 && turnsOptionOff(item[1]))
+                return !planningOptions.contains(word)
             }
-        }
-
-        private func turnsOptionOff(_ token: TSQLTokens.Token) -> Bool {
-            if let word = token.word { return word == "FALSE" || word == "OFF" }
-            guard token.kind == .other, code.character(at: token.location) == zero else { return false }
-            let next = token.location + 1
-            return next == code.length || StatementBlank.blankLength(in: code, at: next) > 0
-                || code.character(at: next) == SqlLexer.closeParen || code.character(at: next) == comma
         }
     }
 }

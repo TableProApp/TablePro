@@ -43,6 +43,10 @@ struct QueryClassifierUnfilteredDeleteTests {
         ("EXPLAIN (ANALYZE TRUE) DELETE FROM orders", .postgresql),
         ("EXPLAIN (ANALYZE OFF, ANALYZE) DELETE FROM orders", .postgresql),
         ("EXPLAIN (ANALYZE OFFSET) DELETE FROM orders", .postgresql),
+        ("EXPLAIN (ANALYZE FALSE) DELETE FROM orders", .duckdb),
+        ("EXPLAIN (ANALYZE FALSE) DELETE FROM orders", .postgresql),
+        ("EXPLAIN (ANALYZE OFF, FORMAT JSON) DELETE FROM orders", .postgresql),
+        ("EXPLAIN (ANALYZE 0) DELETE FROM orders", .postgresql),
     ])
     func explainThatRunsAnUnfilteredDeleteIsDangerous(sql: String, databaseType: DatabaseType) {
         #expect(QueryClassifier.isDangerousQuery(sql, databaseType: databaseType))
@@ -52,9 +56,6 @@ struct QueryClassifierUnfilteredDeleteTests {
         "EXPLAIN DELETE FROM orders",
         "EXPLAIN (FORMAT JSON) DELETE FROM orders",
         "EXPLAIN ANALYZE DELETE FROM orders WHERE id = 1",
-        "EXPLAIN (ANALYZE FALSE) DELETE FROM orders",
-        "EXPLAIN (ANALYZE OFF, FORMAT JSON) DELETE FROM orders",
-        "EXPLAIN (ANALYZE 0) DELETE FROM orders",
         "ANALYZE orders",
     ])
     func explainThatDeletesNothingUnfilteredIsNotDangerous(sql: String) {

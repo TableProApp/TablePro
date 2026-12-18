@@ -101,7 +101,7 @@ extension SQLStatementTiering {
 
     private func changesOnlyRows(_ code: StatementCode, grammar: SQLLexicalGrammar, depth: Int) -> Bool {
         guard depth <= Self.deepestNesting else { return false }
-        let calls = SQLFunctionCallScanner.calls(in: code.text, code: code.code as NSString)
+        let calls = calledFunctions(in: code, grammar: grammar)
         guard !changesSessionOrServer(code, calls: calls, grammar: grammar),
               dynamicSQLClassification(code, grammar: grammar, depth: depth) == nil,
               Self.conditionalCommentClassification(code.statement, grammar: grammar) == nil
@@ -185,23 +185,66 @@ extension SQLStatementTiering {
         guard !schemas.isEmpty || !prefixes.isEmpty else { return false }
         return code.tokens.indices.contains { index in
             if !prefixes.isEmpty, Self.spellsEscapedName(at: index, in: code) { return true }
-            guard let name = Self.identifier(at: index, in: code, grammar: grammar) else { return false }
+            let isCall = Self.isCall(at: index, in: code)
+            let name: String
+            switch Self.identifier(at: index, in: code, grammar: grammar) {
+            case nil:
+                return false
+            case .undecoded:
+                return code.isSymbol(Self.period, at: index + 1) || (!prefixes.isEmpty && !isCall)
+            case .name(let spelled):
+                name = spelled
+            }
             if schemas.contains(name), code.isSymbol(Self.period, at: index + 1) { return true }
-            let isCall = code.tokens.indices.contains(index + 1) && code.tokens[index + 1].kind == .open
             return !isCall && prefixes.contains(where: name.hasPrefix)
         }
     }
 
-    // A word, or the name inside an identifier quote, in capitals.
-    private static func identifier(at index: Int, in code: StatementCode, grammar: SQLLexicalGrammar) -> String? {
+    // A name with a parenthesis after it is a call, like `pg_backend_pid()`, unless an INSERT writes to it: in
+    // `INSERT INTO pg_authid (rolname, rolsuper)` the parenthesis opens the column list.
+    private static func isCall(at index: Int, in code: StatementCode) -> Bool {
+        let tokens = code.tokens
+        guard tokens.indices.contains(index + 1), tokens[index + 1].kind == .open else { return false }
+        return index == 0 || tokens[index - 1].word.map(insertTargetIntroducers.contains) != true
+    }
+
+    // An INSERT's table follows one of these directly, INTO written or not. A call follows neither.
+    private static let insertTargetIntroducers: Set<String> = ["INTO", "INSERT"]
+
+    private enum Identifier {
+        case name(String)
+        // Spelled in escapes the engine decodes and this reader does not: ClickHouse reads `` `\x73ystem` `` as
+        // `system`, so it may be any name.
+        case undecoded
+    }
+
+    // A word, or the name inside an identifier quote, folded as a server compares it.
+    private static func identifier(at index: Int, in code: StatementCode, grammar: SQLLexicalGrammar) -> Identifier? {
         let token = code.tokens[index]
-        if let word = token.word { return word }
+        switch token.kind {
+        case .word(let word):
+            return .name(word)
+        case .name:
+            var end = token.location
+            while end < code.text.length, SQLNonCodeSpan.isWordUnit(code.text.character(at: end)) {
+                end += 1
+            }
+            let spelling = NSRange(location: token.location, length: end - token.location)
+            return .name(SQLNameFold.folded(code.text.substring(with: spelling)))
+        default:
+            break
+        }
         guard token.kind == .quoted,
               let span = SQLNonCodeSpan.span(at: token.location, in: code.text, grammar: grammar),
               identifierQuotes.contains(code.text.character(at: span.start))
         else { return nil }
-        let inner = NSRange(location: span.start + 1, length: max(0, span.contentEnd - span.start - 1))
-        return code.text.substring(with: inner).uppercased()
+        let inner = code.text.substring(
+            with: NSRange(location: span.start + 1, length: max(0, span.contentEnd - span.start - 1))
+        )
+        if inner.contains("\\"), grammar.backslashEscapes(inQuote: code.text.character(at: span.start)) {
+            return .undecoded
+        }
+        return .name(SQLNameFold.folded(inner))
     }
 
     // PostgreSQL's `U&"pg\005fsettings"` spells a name in escapes this reader does not decode: the word U, then `&`,

@@ -29,6 +29,7 @@ struct SQLStateChangingFunctionsTests {
         "scheduled_jobs": SQLStateChangingFunctions.scheduledJobs,
         "hypertables_and_chunks": SQLStateChangingFunctions.hypertablesAndChunks,
         "roles_and_grants": SQLStateChangingFunctions.rolesAndGrants,
+        "mysql_loadable_functions": SQLStateChangingFunctions.mysqlLoadableFunctions,
         "duckdb_calls": SQLStateChangingFunctions.duckDBCalls,
         "duckdb_call_families": Set(SQLStateChangingFunctions.duckDBCallFamilies),
         "duckdb_destructive_call_families": Set(SQLStateChangingFunctions.duckDBDestructiveCallFamilies)
@@ -45,7 +46,8 @@ struct SQLStateChangingFunctionsTests {
     }
 
     @Test("A listed name matches in any case, under sys_, and with a letter MariaDB folds", arguments: [
-        "relea\u{017F}e_lock", "RELEA\u{017F}E_ALL_LOCK\u{017F}", "PG_TERMINATE_BACKEND", "sys_terminate_backend"
+        "relea\u{017F}e_lock", "RELEA\u{017F}E_ALL_LOCK\u{017F}", "PG_TERMINATE_BACKEND", "sys_terminate_backend",
+        "pg_terminate_backend ", "\u{FF50}g_terminate_backend", "pg_t\u{E9}rminate_backend", "keyring_key_remove",
     ])
     func foldedNameIsListed(name: String) {
         #expect(SQLStateChangingFunctions.contains(name))

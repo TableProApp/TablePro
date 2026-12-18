@@ -28,7 +28,7 @@ extension SQLStatementTiering {
         duckDB: [
             "GLOB", "SNIFF_CSV", "GETENV", "QUERY", "QUERY_TABLE", "JSON_EXECUTE_SERIALIZED_SQL", "FROM_SUBSTRAIT",
             "FROM_SUBSTRAIT_JSON", "IMPORT_DATABASE", "ARROW_SCAN", "ARROW_SCAN_DUMB", "LOAD_AWS_CREDENTIALS",
-            "ENABLE_LOGGING", "START_UI", "START_UI_SERVER", "GET_MD_TOKEN", "PROMPT", "EMBEDDING"
+            "ENABLE_LOGGING", "ENABLE_PROFILING", "START_UI", "START_UI_SERVER", "GET_MD_TOKEN", "PROMPT", "EMBEDDING"
         ],
         clickHouse: [
             "FILE", "FILECLUSTER", "URL", "URLCLUSTER", "S3", "S3CLUSTER", "GCS", "COSN", "OSS", "HDFS", "HDFSCLUSTER",
@@ -69,31 +69,32 @@ extension SQLStatementTiering {
         }
     }
 
-    // A server resolves an object name by its own case folding, under which `utl_ınaddr` and `xp_cmdſhell` may be the
-    // packages they spell, so a name with a letter outside ASCII is compared uppercased, as a call's name is. The name
-    // ends at the first blank scalar, as the token did, even one that joins the letter before it.
+    // A server resolves an object name by its own folding, under which `utl_ınaddr` and `xp_cmdſhell` may be the
+    // packages they spell. The name ends at the first blank scalar, as the token did, even one that joins the letter
+    // before it.
     private static func nameText(at index: Int, in tokens: [TSQLTokens.Token], code: NSString) -> String {
         let start = tokens[index].location
         let end = tokens.indices.contains(index + 1) ? tokens[index + 1].location : code.length
         let span = code.substring(with: NSRange(location: start, length: end - start))
         var name = String.UnicodeScalarView()
         name.append(contentsOf: span.unicodeScalars.prefix { !StatementBlank.isBlank($0) })
-        return String(name).uppercased()
+        return SQLNameFold.folded(String(name))
     }
 
     // A callee the scanner cannot name counts as one.
     static func callsFilesystemFunction(_ calls: [SQLFunctionCallScanner.Call]) -> Bool {
         calls.contains { call in
             guard case .named(let name, _) = call.callee else { return true }
-            let function = name.uppercased()
+            let function = SQLNameFold.folded(name)
             // KingbaseES ships each pg_ function under a sys_ name too.
             let alias = function.hasPrefix("SYS_") ? "PG_" + function.dropFirst(4) : function
             return filesystemFunctions.contains(function) || filesystemFunctions.contains(alias)
         }
     }
 
+    // ClickHouse quotes a name in `“...”` too.
     static let identifierQuotes: Set<UInt16> = [
-        SqlLexer.doubleQuote, SqlLexer.backtick, UInt16(UnicodeScalar("[").value)
+        SqlLexer.doubleQuote, SqlLexer.backtick, UInt16(UnicodeScalar("[").value), SqlLexer.openCurlyDoubleQuote
     ]
 
     // `EXEC [xp_cmdshell] 'dir'` runs the procedure its plain spelling does.
@@ -117,7 +118,7 @@ extension SQLStatementTiering {
             }
             if span.kind == .quoted, identifierQuotes.contains(text.character(at: span.start)) {
                 let inner = NSRange(location: span.start + 1, length: max(0, span.contentEnd - span.start - 1))
-                if filesystemNames.contains(text.substring(with: inner).uppercased()) { return true }
+                if filesystemNames.contains(SQLNameFold.folded(text.substring(with: inner))) { return true }
             }
             index = max(span.end, index + 1)
         }
@@ -137,7 +138,7 @@ extension SQLStatementTiering {
                   identifierQuotes.contains(code.text.character(at: span.start))
             else { return false }
             let inner = NSRange(location: span.start + 1, length: max(0, span.contentEnd - span.start - 1))
-            return duckDBPragmasReachingOutside.contains(code.text.substring(with: inner).uppercased())
+            return duckDBPragmasReachingOutside.contains(SQLNameFold.folded(code.text.substring(with: inner)))
         default:
             return false
         }
@@ -158,13 +159,15 @@ extension SQLStatementTiering {
         guard let names = Self.functionsReachingOutside[databaseTypeId] else { return false }
         if databaseTypeId == Self.duckDB,
            SQLFileNamedAsTable.appears(in: code.statement, grammar: grammar)
-               || Self.namesDuckDBPragmaReachingOutside(code, grammar: grammar) {
+               || Self.namesDuckDBPragmaReachingOutside(code, grammar: grammar)
+               || Self.duckDBStatementReachesOutside(code, grammar: grammar)
+               || Self.copiesInCommonTableExpression(code.tokens) {
             return true
         }
         let families = Self.functionFamiliesReachingOutside[databaseTypeId] ?? []
         return calls.contains { call in
             guard case .named(let name, _) = call.callee else { return true }
-            let function = name.uppercased()
+            let function = SQLNameFold.folded(name)
             return names.contains(function) || families.contains(where: function.hasPrefix)
         }
     }
