@@ -9,6 +9,13 @@ struct OracleServerReleaseTests {
         #expect(OracleServerRelease(major: 23).hasIdentityColumns)
     }
 
+    @Test func testRowLimitingClauseArrivesInTwelveC() {
+        #expect(!OracleServerRelease(major: 11, update: 2).hasRowLimitingClause)
+        #expect(OracleServerRelease(major: 12, update: 1).hasRowLimitingClause)
+        #expect(OracleServerRelease(major: 19).hasRowLimitingClause)
+        #expect(OracleServerRelease(major: 23, update: 26).hasRowLimitingClause)
+    }
+
     @Test func testDefaultOnNullForUpdateArrivesIn23ai() {
         #expect(!OracleServerRelease(major: 12).hasDefaultOnNullForUpdate)
         #expect(!OracleServerRelease(major: 21).hasDefaultOnNullForUpdate)
@@ -20,7 +27,7 @@ struct OracleServerReleaseTests {
         #expect(OracleServerRelease(major: 23, update: 26).update == 26)
     }
 
-    /// 26ai reports itself as release 23, update 26 (`23.26.3.0.0`, measured).
+    // 26ai reports itself as release 23, update 26 (`23.26.3.0.0`, measured).
     @Test func testVectorInfoArrivesIn23ai4() {
         #expect(!OracleServerRelease(major: 21).hasVectorInfo)
         #expect(!OracleServerRelease(major: 23).hasVectorInfo)

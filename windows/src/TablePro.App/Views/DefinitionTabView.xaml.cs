@@ -9,12 +9,16 @@ using TablePro.Interop;
 namespace TablePro.App.Views;
 
 // An object's definition, read only; the read and the close are DefinitionTab's, so Run and Stop do nothing here.
-public sealed partial class DefinitionTabView : UserControl, ITabContent, IDefinitionTabView
+public sealed partial class DefinitionTabView : UserControl, IPaneContent, IDefinitionTabView
 {
     private readonly DefinitionTab _model;
+    private readonly SessionShare<DatabaseSession> _share;
+    private readonly ConnectionContext _connectionContext;
 
-    internal DefinitionTabView(SessionShare<DatabaseSession> share, ObjectEntry entry)
+    internal DefinitionTabView(SessionShare<DatabaseSession> share, ConnectionContext connectionContext, ObjectEntry entry)
     {
+        _share = share;
+        _connectionContext = connectionContext;
         InitializeComponent();
         _model = new DefinitionTab(new CoreTabSession(share), this, entry);
         _model.StateChanged += (_, _) => StateChanged?.Invoke(this, EventArgs.Empty);
@@ -23,6 +27,16 @@ public sealed partial class DefinitionTabView : UserControl, ITabContent, IDefin
     }
 
     public event EventHandler? StateChanged;
+
+    public SessionShare<DatabaseSession>? Share => _share;
+
+    public string ConnectionName => _connectionContext.Name;
+
+    public string EngineId => _connectionContext.EngineId;
+
+    public string? ConnectionColor => _connectionContext.Color;
+
+    public string? ConnectionDatabase => _connectionContext.Database;
 
     // The workspace holding the tab opens a query tab with the text.
     public event EventHandler<ObjectSource>? OpenInEditorRequested;

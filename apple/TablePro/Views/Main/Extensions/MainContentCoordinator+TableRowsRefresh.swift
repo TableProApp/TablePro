@@ -95,7 +95,11 @@ extension MainContentCoordinator {
             break
         case .reloadNow:
             guard let selectedId = tabManager.selectedTabId else { return }
-            reloadTableTab(selectedId)
+            guard tabSessionRegistry.needsDefinition(selectedId), !connection.type.columnsAreSampled else {
+                reloadTableTab(selectedId)
+                return
+            }
+            reloadTableTabOnCurrentDefinition(selectedId)
         case .reloadBehindStructure:
             guard let selectedId = selectedState?.id else { return }
             if case .running = selectedState?.load {
@@ -104,6 +108,34 @@ extension MainContentCoordinator {
             }
             retireDerivedRowCountIfSet(forTab: selectedId)
             lazyLoadCurrentTabIfNeeded()
+        }
+    }
+
+    // Reads the table's columns first, as a first load does: built on the loaded rows, the reload would name the
+    // columns the table had, and a driver that names its columns would select a dropped one or miss an added one.
+    private func reloadTableTabOnCurrentDefinition(_ tabId: UUID) {
+        guard let tab = tabManager.tabs.first(where: { $0.id == tabId }),
+              let tableName = tab.tableContext.tableName else {
+            reloadTableTab(tabId)
+            return
+        }
+        stopExecution(for: tabId)
+        let tabScope = scope(for: tab)
+        // A run, Stop or retarget while the columns are read moves this, and the reload yields to it.
+        let epoch = tabExecution.contentEpoch(for: tabId)
+        definitionReloadTask?.cancel()
+        definitionReloadTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            let read = await self.loadSchemaColumns(for: tableName, scope: tabScope)
+            guard !Task.isCancelled, !self.isTearingDown, self.tabManager.selectedTabId == tabId,
+                  self.tabExecution.isSameContent(epoch, for: tabId),
+                  let current = self.tabManager.tabs.first(where: { $0.id == tabId }),
+                  current.tableContext.tableName == tableName, self.scope(for: current) == tabScope,
+                  !self.holdsUnsavedWork(current) else { return }
+            // The run takes this read rather than fetching the definition again.
+            self.firstLoadColumnReads[tabId] = read
+            self.reloadTableTab(tabId, builtOn: self.cachedSchemaColumns(for: current))
+            self.firstLoadColumnReads[tabId] = nil
         }
     }
 

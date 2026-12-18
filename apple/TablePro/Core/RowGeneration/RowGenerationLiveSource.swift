@@ -90,23 +90,43 @@ internal final class RowGenerationLiveSource: RowGenerationDataSource {
         let referencedColumns = request.referencedColumns
         let limit = Self.referenceSampleLimit
         let tuples = try await manager.withMetadataDriver(scope: targetScope, workload: .bulk) { driver in
-            let quoted = referencedColumns.map { driver.quoteIdentifier($0) }
-            let list = quoted.joined(separator: ", ")
             let table = SchemaQualifiedName.render(
                 name: reference.referencedTable,
                 schema: reference.referencedSchema,
                 databaseType: databaseType,
                 quote: driver.quoteIdentifier
             )
-            let filter = quoted.map { "\($0) IS NOT NULL" }.joined(separator: " AND ")
-            let sql = "SELECT DISTINCT \(list) FROM \(table) WHERE \(filter) "
-                + Self.orderAndLimit(list, limit: limit, dialect: dialect)
+            let sql = Self.referenceSampleQuery(
+                columns: referencedColumns, quotedTable: table, limit: limit, dialect: dialect,
+                driver: driver.plugin, quote: driver.quoteIdentifier
+            )
             let result = try await driver.execute(query: sql)
             if let error = result.error { throw error }
             return result.rows.map { Array($0.prefix(referencedColumns.count)) }
         }
         let name = [reference.referencedSchema, reference.referencedTable].compactMap { $0?.nilIfEmpty }.joined(separator: ".")
         return RowGenerationReferenceSource(id: request.id, referencedTable: name, columns: request.columns, tuples: tuples)
+    }
+
+    // The connected driver's window first: it knows the server's release, and the dialect does not.
+    nonisolated internal static func referenceSampleQuery(
+        columns: [String],
+        quotedTable: String,
+        limit: Int,
+        dialect: SQLDialectDescriptor,
+        driver: (any PluginDatabaseDriver)?,
+        quote: (String) -> String
+    ) -> String {
+        let quoted = columns.map(quote)
+        let list = quoted.joined(separator: ", ")
+        let filter = quoted.map { "\($0) IS NOT NULL" }.joined(separator: " AND ")
+        let statement = "SELECT DISTINCT \(list) FROM \(quotedTable) WHERE \(filter)"
+        if let windowed = driver?.windowedStatement(
+            "\(statement) ORDER BY \(list)", columns: columns, limit: limit, offset: 0
+        ) {
+            return windowed
+        }
+        return "\(statement) " + orderAndLimit(list, limit: limit, dialect: dialect)
     }
 
     nonisolated private static func orderAndLimit(_ list: String, limit: Int, dialect: SQLDialectDescriptor) -> String {

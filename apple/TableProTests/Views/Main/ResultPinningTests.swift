@@ -42,6 +42,28 @@ struct ResultPinningTests {
         #expect(rereadPinned.label == "users" && rereadPinned.isPinned)
     }
 
+    @Test("A re-read keeps the statement as it was run, so clearing a header sort brings back its own")
+    @MainActor
+    func rereadKeepsTheWrittenStatement() {
+        var tab = QueryTab(title: "Query", query: "", tabType: .query)
+        let written = "SELECT id FROM t ORDER BY id OFFSET 0 ROWS FETCH NEXT 10 ROWS ONLY"
+        let sorted = "SELECT id FROM t ORDER BY [name] ASC OFFSET 0 ROWS FETCH NEXT 10 ROWS ONLY"
+        let first = Self.makeResultSet(label: "Result 1")
+        first.baseQuery = written
+        tab.display.resultSets = [first]
+        tab.display.activeResultSetId = first.id
+
+        let bySort = Self.makeResultSet(label: "fresh")
+        bySort.baseQuery = sorted
+        tab.display.replaceResult(first.id, with: bySort)
+        let byReload = Self.makeResultSet(label: "fresh")
+        byReload.baseQuery = sorted
+        tab.display.replaceResult(bySort.id, with: byReload)
+
+        #expect(tab.resultRerun == .statement(sorted))
+        #expect(tab.sortRerun == .statement(written))
+    }
+
     @Test("A new execution never targets a pinned result when every result is pinned")
     @MainActor
     func replaceWhenAllResultsArePinned() {

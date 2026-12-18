@@ -139,6 +139,27 @@ struct ObjectCopySelectQueryTests {
             ) == "SELECT \"id\" FROM \"orders\" WHERE total > 10 LIMIT 10")
     }
 
+    @Test
+    func aRowLimitTakesTheDriversWindowFirst() {
+        #expect(ObjectCopySelectQuery.build(
+                columns: ["ID"], table: "ORDERS", schema: "HR", driver: WindowingDriverStub(windows: true, injects: true),
+                databaseType: .oracle, scope: PluginExportRowScope(filter: "TOTAL > 10", rowLimit: 10)
+            ) == WindowingDriverStub.window("SELECT \"ID\" FROM \"HR\".\"ORDERS\" WHERE TOTAL > 10", limit: 10))
+    }
+
+    // A wrapping window refuses a repeated name, and the rows land in the INSERT by position.
+    @Test
+    func aRepeatedColumnIsAliasedOnlyInTheDriversWindow() {
+        #expect(ObjectCopySelectQuery.build(
+                columns: ["ID", "ID"], table: "ORDERS", schema: "HR", driver: WindowingDriverStub(),
+                databaseType: .oracle, scope: PluginExportRowScope(rowLimit: 10)
+            ) == WindowingDriverStub.window("SELECT \"ID\", \"ID\" AS \"tablepro_1\" FROM \"HR\".\"ORDERS\"", limit: 10))
+        #expect(ObjectCopySelectQuery.build(
+                columns: ["ID", "ID"], table: "ORDERS", schema: "HR", driver: WindowingDriverStub(windows: false),
+                databaseType: .oracle, scope: PluginExportRowScope(rowLimit: 10)
+            ) == "SELECT \"ID\", \"ID\" FROM \"HR\".\"ORDERS\" FETCH FIRST 10 ROWS ONLY")
+    }
+
     /// The text is spliced into this statement, so the rule that a filter is one expression is what
     /// stops a second statement riding in with it.
     @Test

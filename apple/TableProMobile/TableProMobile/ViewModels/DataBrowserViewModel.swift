@@ -2,6 +2,7 @@ import Foundation
 import os
 import TableProDatabase
 import TableProModels
+import TableProOracleCore
 import TableProQuery
 
 @MainActor
@@ -347,12 +348,14 @@ final class DataBrowserViewModel {
 
     private func buildSelectQuery(table: TableInfo) -> String {
         let activeSort = effectiveSortState()
+        let oracleRelease = SQLBuilder.oracleRelease(of: session?.driver)
         if hasActiveSearch {
             return SQLBuilder.buildSearchSelect(
                 table: table.name, schema: schema, database: database, type: databaseType,
                 searchText: activeSearchText, searchColumns: searchableColumns(),
                 filters: filters, logicMode: filterLogicMode, columns: columnDetails,
                 session: session?.driver.settledLexicalFacts,
+                oracleRelease: oracleRelease,
                 sortState: activeSort,
                 limit: pagination.pageSize, offset: pagination.currentOffset
             )
@@ -362,6 +365,7 @@ final class DataBrowserViewModel {
                 table: table.name, schema: schema, database: database, type: databaseType,
                 filters: filters, logicMode: filterLogicMode, columns: columnDetails,
                 session: session?.driver.settledLexicalFacts,
+                oracleRelease: oracleRelease,
                 sortState: activeSort,
                 limit: pagination.pageSize, offset: pagination.currentOffset
             )
@@ -369,26 +373,29 @@ final class DataBrowserViewModel {
         if activeSort.isSorting {
             return SQLBuilder.buildSelect(
                 table: table.name, schema: schema, database: database, type: databaseType,
+                columns: columnDetails, oracleRelease: oracleRelease,
                 sortState: activeSort,
                 limit: pagination.pageSize, offset: pagination.currentOffset
             )
         }
         return SQLBuilder.buildSelect(
             table: table.name, schema: schema, database: database, type: databaseType,
+            columns: columnDetails, oracleRelease: oracleRelease,
             limit: pagination.pageSize, offset: pagination.currentOffset
         )
     }
 
     // The whole key orders the page, after the user's sort as its tiebreak. PostgreSQL and ClickHouse return an
     // unpredictable subset for LIMIT and OFFSET without an order, so Next Page repeats and skips rows; a ClickHouse key
-    // need not be unique, so rows that share one can still trade places. SQL Server and Oracle `OFFSET FETCH` needs an
-    // ORDER BY, so a keyless table there sorts by its first column. Redshift keys are not enforced and its sort is a full
+    // need not be unique, so rows that share one can still trade places. SQL Server's `OFFSET FETCH` needs an ORDER BY,
+    // so a keyless table there sorts by its first column, and so does a keyless Oracle table whose first column Oracle
+    // can sort: ORDER BY a LOB or XMLTYPE fails on every release. Redshift keys are not enforced and its sort is a full
     // sort, so it pages as it scans.
     private func effectiveSortState() -> SortState {
         guard Self.keyOrderedPaging.contains(databaseType) else { return sortState }
         var keyColumns = columnDetails.filter(\.isPrimaryKey).map(\.name)
-        if keyColumns.isEmpty, !sortState.isSorting, databaseType == .mssql || databaseType == .oracle,
-           let first = columnDetails.first {
+        if keyColumns.isEmpty, !sortState.isSorting, let first = columnDetails.first,
+           databaseType == .mssql || (databaseType == .oracle && OracleScalarType.contains(first.typeName)) {
             keyColumns = [first.name]
         }
         let tiebreak = keyColumns.filter { key in !sortState.columns.contains { $0.name == key } }
@@ -811,7 +818,10 @@ final class DataBrowserViewModel {
         case .mssql:
             query = "SELECT TOP 1 \(column) FROM \(table) WHERE \(predicate)"
         case .oracle:
-            query = "SELECT \(column) FROM \(table) WHERE \(predicate) FETCH FIRST 1 ROWS ONLY"
+            query = SQLBuilder.leadingRows(
+                "SELECT \(column) FROM \(table) WHERE \(predicate)", limit: 1, type: .oracle,
+                oracleRelease: SQLBuilder.oracleRelease(of: driver)
+            )
         default:
             query = "SELECT \(column) FROM \(table) WHERE \(predicate) LIMIT 1"
         }

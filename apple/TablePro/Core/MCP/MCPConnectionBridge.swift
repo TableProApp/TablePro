@@ -139,7 +139,8 @@ public actor MCPConnectionBridge {
         timeoutSeconds: Int,
         cancellation: MCPCancellationToken?,
         masking: ExternalRowMasking = .byOrigin,
-        budget: ExternalAnswerBudget = .mcpAnswer
+        budget: ExternalAnswerBudget = .mcpAnswer,
+        projection: DatabaseAccessBridge.ResultProjection? = nil
     ) async throws -> JsonValue {
         let outcome = try await runStatement(
             operation,
@@ -147,7 +148,8 @@ public actor MCPConnectionBridge {
             timeoutSeconds: timeoutSeconds,
             cancellation: cancellation,
             masking: masking,
-            budget: budget
+            budget: budget,
+            projection: projection
         )
         return Self.encode(
             result: outcome.result,
@@ -181,7 +183,8 @@ public actor MCPConnectionBridge {
         timeoutSeconds: Int,
         cancellation: MCPCancellationToken?,
         masking: ExternalRowMasking = .byOrigin,
-        budget: ExternalAnswerBudget? = .mcpAnswer
+        budget: ExternalAnswerBudget? = .mcpAnswer,
+        projection: DatabaseAccessBridge.ResultProjection? = nil
     ) async throws -> DatabaseAccessBridge.StatementOutcome {
         try await access.runStatement(
             operation,
@@ -189,7 +192,8 @@ public actor MCPConnectionBridge {
             timeoutSeconds: timeoutSeconds,
             cancellation: cancellation,
             masking: masking,
-            budget: budget
+            budget: budget,
+            projection: projection
         )
     }
 

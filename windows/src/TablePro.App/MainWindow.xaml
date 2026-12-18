@@ -41,7 +41,7 @@
             </TitleBar.RightHeader>
         </TitleBar>
 
-        <MenuBar x:Name="AppMenuBar" Grid.Row="1" AutomationProperties.AutomationId="AppMenuBar">
+        <MenuBar x:Name="AppMenuBar" Grid.Row="1" AutomationProperties.AutomationId="AppMenuBar" AutomationProperties.LandmarkType="Navigation">
             <MenuBarItem x:Uid="FileMenu" x:Name="FileMenu">
                 <MenuFlyoutItem x:Uid="MenuNewConnection" x:Name="MenuNewConnection" Click="OnNewConnection">
                     <MenuFlyoutItem.Icon><SymbolIcon Symbol="Add" /></MenuFlyoutItem.Icon>
@@ -249,11 +249,11 @@
             </MenuBarItem>
         </MenuBar>
 
-        <StackPanel Grid.Row="2">
-            <!-- A crash left a report on this PC, offered once on the next launch. -->
+        <StackPanel Grid.Row="2" AutomationProperties.LandmarkType="Custom" AutomationProperties.LocalizedLandmarkType="Notifications">
             <InfoBar
                 x:Name="CrashBar"
                 AutomationProperties.AutomationId="CrashBar"
+                AutomationProperties.LiveSetting="Polite"
                 IsOpen="False"
                 Severity="Warning"
                 Closed="OnCrashBarClosed">
@@ -265,18 +265,18 @@
                 </InfoBar.ActionButton>
             </InfoBar>
 
-            <!-- App-wide news about the app itself: an update to install, or the update that just arrived. -->
             <InfoBar
                 x:Name="UpdateBar"
                 AutomationProperties.AutomationId="UpdateBar"
+                AutomationProperties.LiveSetting="Polite"
                 IsOpen="False"
                 Severity="Informational"
                 Closed="OnUpdateBarClosed" />
 
-            <!-- Another device asking for the account's keys (core ADR 0109); the close button is Not now. -->
             <InfoBar
                 x:Name="ApprovalBar"
                 AutomationProperties.AutomationId="ApprovalBar"
+                AutomationProperties.LiveSetting="Assertive"
                 IsOpen="False"
                 Severity="Informational"
                 Closed="OnApprovalBarClosed">
@@ -288,10 +288,10 @@
                 </InfoBar.ActionButton>
             </InfoBar>
 
-            <!-- Team Library edits a sign-in by another account deleted before they went up. -->
             <InfoBar
                 x:Name="TeamDiscardedBar"
                 AutomationProperties.AutomationId="TeamDiscardedBar"
+                AutomationProperties.LiveSetting="Polite"
                 IsOpen="False"
                 Severity="Warning" />
         </StackPanel>

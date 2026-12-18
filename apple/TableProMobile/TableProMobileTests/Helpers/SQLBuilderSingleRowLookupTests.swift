@@ -1,14 +1,16 @@
 import Foundation
 import TableProDatabase
 import TableProModels
+import TableProOracleCore
 import Testing
 
 @testable import TableProMobile
 
 struct SQLBuilderSingleRowLookupTests {
-    private func driver(backslashEscaping: Bool = false) -> MockDatabaseDriver {
+    private func driver(backslashEscaping: Bool = false, oracleRelease: OracleServerRelease? = nil) -> MockDatabaseDriver {
         let driver = MockDatabaseDriver()
         driver.usesBackslashEscaping = backslashEscaping
+        driver.oracleServerRelease = oracleRelease
         return driver
     }
 
@@ -17,11 +19,12 @@ struct SQLBuilderSingleRowLookupTests {
         schema: String? = nil,
         columns: [ColumnInfo] = [],
         type: DatabaseType = .postgresql,
-        backslashEscaping: Bool = false
+        backslashEscaping: Bool = false,
+        oracleRelease: OracleServerRelease? = nil
     ) -> String {
         SQLBuilder.buildSingleRowLookup(
             table: "parent", schema: schema, key: key, columns: columns,
-            type: type, driver: driver(backslashEscaping: backslashEscaping)
+            type: type, driver: driver(backslashEscaping: backslashEscaping, oracleRelease: oracleRelease)
         )
     }
 
@@ -58,12 +61,26 @@ struct SQLBuilderSingleRowLookupTests {
     }
 
     // SQL Server and Oracle reject `LIMIT`, and the failure reads exactly like a key with no matching row.
-    @Test("An OFFSET/FETCH engine gets its own clause")
-    func offsetFetchEngines() {
-        for type in [DatabaseType.mssql, .oracle] {
-            let sql = lookup([("code", "abc")], type: type)
-            #expect(sql.contains("OFFSET 0 ROWS FETCH NEXT 1 ROWS ONLY"))
-            #expect(!sql.contains("LIMIT"))
+    @Test("SQL Server gets its OFFSET/FETCH clause")
+    func sqlServerOffsetFetch() {
+        let sql = lookup([("code", "abc")], type: .mssql)
+        #expect(sql.contains("OFFSET 0 ROWS FETCH NEXT 1 ROWS ONLY"))
+        #expect(!sql.contains("LIMIT"))
+    }
+
+    @Test("Oracle 12c and later get the row limiting clause the driver's release takes")
+    func oracle12cFetchFirst() {
+        let sql = lookup([("code", "abc")], type: .oracle, oracleRelease: OracleServerRelease(major: 19, update: 22))
+        #expect(sql == "SELECT * FROM \"parent\" WHERE \"code\" = 'abc' FETCH FIRST 1 ROWS ONLY")
+    }
+
+    // The 12c clause on 11g is ORA-00933, which the preview showed as a failed read for every referenced row.
+    @Test("Oracle 11g and a driver that reported no release get ROWNUM")
+    func oracle11gRownum() {
+        for release in [OracleServerRelease(major: 11, update: 2), nil] {
+            let sql = lookup([("code", "abc")], type: .oracle, oracleRelease: release)
+            #expect(sql == "SELECT * FROM (SELECT * FROM \"parent\" WHERE \"code\" = 'abc') WHERE ROWNUM <= 1")
+            #expect(!sql.contains("FETCH"))
         }
     }
 

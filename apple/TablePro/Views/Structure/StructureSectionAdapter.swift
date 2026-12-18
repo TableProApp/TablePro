@@ -94,6 +94,7 @@ final class StructureSectionAdapter {
             engineName: context.databaseType.displayName,
             isColumnsTab: section == .columns && !context.isCreatingTable,
             kindRefusal: context.editGate.kindRefusal(.reorderColumns),
+            serverRefusal: serverSupport.columnReorderRefusal,
             canEditSchema: context.editGate.canEditSchema && editor?.isReadOnly != true,
             hasStagedChanges: manager.hasChanges,
             isRearranged: !searchText.isEmpty || sortDescriptor != nil || store.valueFilter.isActive

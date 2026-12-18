@@ -106,6 +106,7 @@ extension MainContentCoordinator {
             || tab.filterState.isFiltering
             || tab.pendingRestoredSort != nil
             || tab.restoredPage != nil
+            || tabSessionRegistry.needsDefinition(tab.id)
     }
 
     private func applyPendingRestoredViewState(at index: Int) -> Bool {
