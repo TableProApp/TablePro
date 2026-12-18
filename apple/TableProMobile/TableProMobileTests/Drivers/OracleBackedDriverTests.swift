@@ -165,6 +165,81 @@ struct OracleBackedDriverTests {
         try await Self.makeDriver(DatabaseConnection(type: .oracle, host: "db.example.com")).cancelCurrentQuery()
     }
 
+    // Only a login sets the release, so the driver tests below run at the release a never-connected session has:
+    // unknown, which takes the forms 11g reads.
+    @Test("A session that never connected reports no release to SQLBuilder")
+    func neverConnectedReportsNoRelease() throws {
+        let driver = try Self.makeDriver(DatabaseConnection(type: .oracle, host: "db.example.com"))
+
+        #expect(driver.oracleServerRelease == nil)
+        #expect(SQLBuilder.oracleRelease(of: driver) == nil)
+    }
+
+    @Test("The plugin's browse and filtered pages read through ROWNUM while the release is unknown, and are never nil")
+    func pluginPagesWithoutARelease() throws {
+        let plugin = try Self.makeDriver(DatabaseConnection(type: .oracle, host: "db.example.com")).plugin
+
+        let first = plugin.buildBrowseQuery(
+            table: "EMP", schema: "HR", sortColumns: [], columns: ["ID", "NAME"], limit: 100, offset: 0
+        )
+        #expect(first == "SELECT * FROM (SELECT * FROM \"HR\".\"EMP\") WHERE ROWNUM <= 100")
+
+        let later = plugin.buildBrowseQuery(
+            table: "EMP", schema: "HR", sortColumns: [(columnIndex: 0, ascending: true)], columns: ["ID", "NAME"],
+            limit: 100, offset: 200
+        )
+        #expect(later == """
+            SELECT "ID", "NAME" FROM (SELECT "tablepro_page".*, ROWNUM "tablepro_rn" FROM \
+            (SELECT "ID", "NAME" FROM "HR"."EMP" ORDER BY "ID" ASC) "tablepro_page" WHERE ROWNUM <= 300) \
+            WHERE "tablepro_rn" > 200 ORDER BY "tablepro_rn"
+            """)
+
+        let filtered = try #require(plugin.buildFilteredQuery(
+            table: "EMP", schema: "HR", filters: [(column: "ID", op: "=", value: "5")], logicMode: "and",
+            sortColumns: [], columns: ["ID", "NAME"], limit: 100, offset: 0
+        ))
+        #expect(filtered.hasPrefix("SELECT * FROM (SELECT * FROM \"HR\".\"EMP\" WHERE "))
+        #expect(filtered.hasSuffix(") WHERE ROWNUM <= 100"))
+        #expect(!filtered.contains("FETCH"))
+    }
+
+    @Test("The plugin windows a host statement while the release is unknown, and gives no window for a later page without columns")
+    func pluginWindowsWithoutARelease() throws {
+        let plugin = try Self.makeDriver(DatabaseConnection(type: .oracle, host: "db.example.com")).plugin
+        let statement = "SELECT * FROM \"HR\".\"EMP\" ORDER BY \"ID\""
+
+        #expect(plugin.windowedStatement(statement, columns: ["ID"], limit: 50, offset: 0)
+            == "SELECT * FROM (SELECT * FROM \"HR\".\"EMP\" ORDER BY \"ID\") WHERE ROWNUM <= 50")
+        #expect(plugin.windowedStatement(statement, columns: ["ID"], limit: 50, offset: 50) == """
+            SELECT "ID" FROM (SELECT "tablepro_page".*, ROWNUM "tablepro_rn" FROM \
+            (SELECT * FROM "HR"."EMP" ORDER BY "ID") "tablepro_page" WHERE ROWNUM <= 100) \
+            WHERE "tablepro_rn" > 50 ORDER BY "tablepro_rn"
+            """)
+        #expect(plugin.windowedStatement(statement, columns: [], limit: 50, offset: 50) == nil)
+    }
+
+    @Test("The plugin's browse SQL takes the row limiting clause from 12c and ROWNUM before it")
+    func browseSQLFollowsTheRelease() {
+        func page(offset: Int, release: OracleServerRelease?) -> String {
+            OracleBrowseSQL.browseQuery(
+                qualifiedTable: "\"HR\".\"EMP\"", sortColumns: [(columnIndex: 0, ascending: true)],
+                columns: ["ID", "NAME"], limit: 10, offset: offset, release: release
+            )
+        }
+
+        #expect(page(offset: 0, release: OracleServerRelease(major: 23, update: 26))
+            == "SELECT * FROM \"HR\".\"EMP\" ORDER BY \"ID\" ASC FETCH FIRST 10 ROWS ONLY")
+        #expect(page(offset: 20, release: OracleServerRelease(major: 12, update: 1))
+            == "SELECT * FROM \"HR\".\"EMP\" ORDER BY \"ID\" ASC OFFSET 20 ROWS FETCH NEXT 10 ROWS ONLY")
+        #expect(page(offset: 0, release: OracleServerRelease(major: 11, update: 2))
+            == "SELECT * FROM (SELECT * FROM \"HR\".\"EMP\" ORDER BY \"ID\" ASC) WHERE ROWNUM <= 10")
+        #expect(page(offset: 20, release: OracleServerRelease(major: 11, update: 2)) == """
+            SELECT "ID", "NAME" FROM (SELECT "tablepro_page".*, ROWNUM "tablepro_rn" FROM \
+            (SELECT "ID", "NAME" FROM "HR"."EMP" ORDER BY "ID" ASC) "tablepro_page" WHERE ROWNUM <= 30) \
+            WHERE "tablepro_rn" > 20 ORDER BY "tablepro_rn"
+            """)
+    }
+
     @Test("A long value is cut for display with a reference built from the key, and bytes stay a binary cell")
     func gridCutsEachRow() async throws {
         let read = PluginRead()

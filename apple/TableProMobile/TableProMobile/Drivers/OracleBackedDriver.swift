@@ -5,10 +5,20 @@ import TableProOracleCore
 import TableProPluginKit
 import TableProQuery
 
+// The release an Oracle login reported, nil before one: 11g has no row limiting clause, so SQLBuilder spells a row
+// limit for it.
+nonisolated protocol OracleReleaseReporting: DatabaseDriver {
+    var oracleServerRelease: OracleServerRelease? { get }
+}
+
 // The Mac's Oracle plugin driver. Its plugin writes rows of its own, but edits here stay on SQLBuilder's Oracle SQL, as
 // they were before the plugin ran on this device.
-nonisolated final class OracleBackedDriver: PluginBackedDriver, @unchecked Sendable {
+nonisolated final class OracleBackedDriver: PluginBackedDriver, OracleReleaseReporting, @unchecked Sendable {
     private let oracle: OraclePluginDriver
+
+    var oracleServerRelease: OracleServerRelease? {
+        try? oracle.serverRelease()
+    }
 
     init(oracle: OraclePluginDriver, dialedHosts: [String], queryTimeoutSeconds: Int? = nil) {
         self.oracle = oracle
@@ -111,7 +121,7 @@ nonisolated final class OracleBackedDriver: PluginBackedDriver, @unchecked Senda
         OracleMobileWriteDialect(
             databaseTypeId: DatabaseType.oracle.rawValue,
             createTableSchema: oracle.effectiveSchema(nil),
-            supportsIdentity: (try? oracle.serverRelease())?.hasIdentityColumns ?? true
+            supportsIdentity: oracleServerRelease?.hasIdentityColumns ?? true
         )
     }
 }

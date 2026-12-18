@@ -2,6 +2,7 @@ import Foundation
 import TableProDatabase
 @testable import TableProMobile
 import TableProModels
+import TableProOracleCore
 import TableProPluginKit
 import TableProQuery
 import Testing
@@ -1009,10 +1010,12 @@ struct DataBrowserViewModelTests {
     private func firstPageQuery(
         _ type: DatabaseType,
         columns: [ColumnInfo],
-        sort: SortState = SortState()
+        sort: SortState = SortState(),
+        oracleRelease: OracleServerRelease? = nil
     ) async -> String? {
         let driver = MockDatabaseDriver()
         driver.scriptedColumns = columns
+        driver.oracleServerRelease = oracleRelease
         let vm = DataBrowserViewModel()
         vm.attach(session: makeSession(driver: driver), table: TableInfo(name: "events"), databaseType: type, host: "localhost")
         vm.sortState = sort
@@ -1020,6 +1023,8 @@ struct DataBrowserViewModelTests {
         // The page size is the user's default, so the expected text names it as `{limit}`.
         return driver.executedQueries.first?.replacingOccurrences(of: "LIMIT \(vm.pagination.pageSize) ", with: "LIMIT {limit} ")
             .replacingOccurrences(of: "NEXT \(vm.pagination.pageSize) ROWS", with: "NEXT {limit} ROWS")
+            .replacingOccurrences(of: "FIRST \(vm.pagination.pageSize) ROWS", with: "FIRST {limit} ROWS")
+            .replacingOccurrences(of: "ROWNUM <= \(vm.pagination.pageSize)", with: "ROWNUM <= {limit}")
     }
 
     private var compositeKey: [ColumnInfo] {
@@ -1073,6 +1078,61 @@ struct DataBrowserViewModelTests {
         #expect(keyed == "SELECT * FROM [events] ORDER BY [tenant] ASC, [id] ASC OFFSET 0 ROWS FETCH NEXT {limit} ROWS ONLY")
         let keyless = await firstPageQuery(.mssql, columns: [ColumnInfo(name: "note", typeName: "NVARCHAR", ordinalPosition: 0)])
         #expect(keyless == "SELECT * FROM [events] ORDER BY [note] ASC OFFSET 0 ROWS FETCH NEXT {limit} ROWS ONLY")
+    }
+
+    @Test("An Oracle page orders by the whole key and limits rows the way the session's release reads")
+    func oraclePageFollowsTheSessionRelease() async {
+        let on19 = await firstPageQuery(.oracle, columns: compositeKey, oracleRelease: OracleServerRelease(major: 19))
+        #expect(on19 == #"SELECT * FROM "events" ORDER BY "tenant" ASC, "id" ASC FETCH FIRST {limit} ROWS ONLY"#)
+        // 11g answers the 12c clause with ORA-00933; a session that reported nothing may be 11g.
+        for release in [OracleServerRelease(major: 11, update: 2), nil] {
+            let query = await firstPageQuery(.oracle, columns: compositeKey, oracleRelease: release)
+            #expect(query == #"SELECT * FROM (SELECT * FROM "events" ORDER BY "tenant" ASC, "id" ASC) WHERE ROWNUM <= {limit}"#)
+        }
+    }
+
+    // ORDER BY a CLOB is ORA-00932 on 11g and ORA-22848 on 23ai; ORDER BY an XMLTYPE is ORA-22950 on both.
+    @Test("A keyless Oracle table pages by a first column Oracle can sort")
+    func keylessOraclePageSortsByAScalarFirstColumn() async {
+        let columns = [
+            ColumnInfo(name: "ID", typeName: "NUMBER(10)", ordinalPosition: 0),
+            ColumnInfo(name: "BODY", typeName: "CLOB", ordinalPosition: 1)
+        ]
+        let on11 = await firstPageQuery(.oracle, columns: columns, oracleRelease: OracleServerRelease(major: 11, update: 2))
+        #expect(on11 == #"SELECT * FROM (SELECT * FROM "events" ORDER BY "ID" ASC) WHERE ROWNUM <= {limit}"#)
+    }
+
+    @Test("A keyless Oracle table pages with no ORDER BY when its first column is a LOB, which cannot be sorted")
+    func keylessOraclePageHasNoOrder() async {
+        let columns = [
+            ColumnInfo(name: "BODY", typeName: "CLOB", ordinalPosition: 0),
+            ColumnInfo(name: "ID", typeName: "NUMBER", ordinalPosition: 1)
+        ]
+        let on23 = await firstPageQuery(.oracle, columns: columns, oracleRelease: OracleServerRelease(major: 23, update: 26))
+        #expect(on23 == #"SELECT * FROM "events" FETCH FIRST {limit} ROWS ONLY"#)
+        let on11 = await firstPageQuery(.oracle, columns: columns, oracleRelease: OracleServerRelease(major: 11, update: 2))
+        #expect(on11 == #"SELECT * FROM (SELECT * FROM "events") WHERE ROWNUM <= {limit}"#)
+    }
+
+    @Test("A later Oracle 11g page names the table's columns, so its row number stays out of the grid")
+    func oracle11gLaterPageNamesTheColumns() async {
+        let driver = MockDatabaseDriver()
+        driver.scriptedColumns = makeColumns()
+        driver.oracleServerRelease = OracleServerRelease(major: 11, update: 2)
+        let vm = DataBrowserViewModel()
+        driver.scriptedExecuteResults = [fullPage(vm), rowCount(5_000)]
+        vm.attach(session: makeSession(driver: driver), table: TableInfo(name: "users"), databaseType: .oracle, host: "localhost")
+        await vm.load(isInitial: true)
+
+        driver.scriptedExecuteResults = [fullPage(vm, from: vm.pagination.pageSize)]
+        await vm.goToNextPage()
+
+        let size = vm.pagination.pageSize
+        #expect(driver.executedQueries.last == """
+            SELECT "id", "name" FROM (SELECT "tablepro_page".*, ROWNUM "tablepro_rn" FROM \
+            (SELECT "id", "name" FROM "users" ORDER BY "id" ASC) "tablepro_page" WHERE ROWNUM <= \(size * 2)) \
+            WHERE "tablepro_rn" > \(size) ORDER BY "tablepro_rn"
+            """)
     }
 
     @Test("A SQL Server page, its count and its column and key reads name the browser's database")
@@ -1154,6 +1214,24 @@ struct DataBrowserViewModelTests {
 
         #expect(value == "full")
         #expect(driver.executedQueries.first?.hasPrefix("SELECT TOP 1 [bio] FROM [shop].[dbo].[users] WHERE") == true)
+    }
+
+    // The 12c clause made every full value and every delete's row check fail with ORA-00933 on 11g.
+    @Test("An Oracle full value is read with the row limit the driver's release takes")
+    func oracleFullValueFollowsTheRelease() async throws {
+        let driver = MockDatabaseDriver()
+        let vm = DataBrowserViewModel()
+        let found = Result<QueryResult, Error>.success(QueryResult(columns: [], rows: [["full"]], rowsAffected: 0, executionTime: 0))
+
+        driver.oracleServerRelease = OracleServerRelease(major: 11, update: 2)
+        driver.scriptedExecuteResults = [found]
+        #expect(try await vm.loadFullValue(driver: driver, ref: bodyRef("bio"), databaseType: .oracle, schema: "HR") == "full")
+        #expect(driver.executedQueries.last == #"SELECT * FROM (SELECT "bio" FROM "HR"."users" WHERE "id" = '1') WHERE ROWNUM <= 1"#)
+
+        driver.oracleServerRelease = OracleServerRelease(major: 23, update: 26)
+        driver.scriptedExecuteResults = [found]
+        #expect(try await vm.loadFullValue(driver: driver, ref: bodyRef("bio"), databaseType: .oracle, schema: "HR") == "full")
+        #expect(driver.executedQueries.last == #"SELECT "bio" FROM "HR"."users" WHERE "id" = '1' FETCH FIRST 1 ROWS ONLY"#)
     }
 
     @Test("MySQL and Redshift pages keep their scan order")

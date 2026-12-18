@@ -2,9 +2,9 @@ import Foundation
 import TableProConnectionLibrary
 @testable import TableProMobile
 import TableProModels
+import TableProOracleCore
 import Testing
 
-@Suite("Query editor SELECT template")
 struct QueryTemplateTests {
     @Test("SQL Server gets OFFSET/FETCH and the schema the app has selected")
     func mssql() {
@@ -12,10 +12,37 @@ struct QueryTemplateTests {
         #expect(sql == "SELECT * FROM [sales].[t] ORDER BY (SELECT NULL) OFFSET 0 ROWS FETCH NEXT 100 ROWS ONLY")
     }
 
-    @Test("Oracle gets FETCH NEXT instead of LIMIT")
-    func oracle() {
+    @Test("Oracle 12c and later get FETCH FIRST instead of LIMIT")
+    func oracle12c() {
+        for major in [12, 19, 23] {
+            let sql = QueryTemplate.selectAll(
+                table: "EMP", schema: "HR", type: .oracle, oracleRelease: OracleServerRelease(major: major)
+            )
+            #expect(sql == "SELECT * FROM \"HR\".\"EMP\" FETCH FIRST 100 ROWS ONLY", "\(major)")
+        }
+    }
+
+    // 11g has no row limiting clause, so the 12c text fails there with ORA-00933 when the user runs it.
+    @Test("Oracle 11g gets the ROWNUM form it runs")
+    func oracle11g() {
+        let sql = QueryTemplate.selectAll(
+            table: "EMP", schema: "HR", type: .oracle, oracleRelease: OracleServerRelease(major: 11, update: 2)
+        )
+        #expect(sql == "SELECT * FROM (SELECT * FROM \"HR\".\"EMP\") WHERE ROWNUM <= 100")
+    }
+
+    @Test("Oracle with no release reported gets the form every release runs")
+    func oracleUnknownRelease() {
         let sql = QueryTemplate.selectAll(table: "EMP", schema: "HR", type: .oracle)
-        #expect(sql == "SELECT * FROM \"HR\".\"EMP\" OFFSET 0 ROWS FETCH NEXT 100 ROWS ONLY")
+        #expect(sql == "SELECT * FROM (SELECT * FROM \"HR\".\"EMP\") WHERE ROWNUM <= 100")
+    }
+
+    @Test("A release given for another engine changes nothing")
+    func releaseIsOracleOnly() {
+        let sql = QueryTemplate.selectAll(
+            table: "users", schema: "billing", type: .postgresql, oracleRelease: OracleServerRelease(major: 11)
+        )
+        #expect(sql == "SELECT * FROM \"billing\".\"users\" LIMIT 100 OFFSET 0")
     }
 
     @Test("MySQL keeps LIMIT")

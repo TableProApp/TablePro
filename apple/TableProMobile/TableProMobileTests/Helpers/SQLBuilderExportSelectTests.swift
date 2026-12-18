@@ -13,8 +13,9 @@ struct SQLBuilderExportSelectTests {
         for type in [DatabaseType.postgresql, .mysql, .mssql, .oracle, .sqlite, .clickhouse] {
             let sql = SQLBuilder.buildExportSelect(table: "orders", schema: nil, type: type)
             #expect(!sql.contains("LIMIT"), "\(type.rawValue)")
-            #expect(!sql.contains("FETCH NEXT"), "\(type.rawValue)")
+            #expect(!sql.contains("FETCH"), "\(type.rawValue)")
             #expect(!sql.contains("OFFSET"), "\(type.rawValue)")
+            #expect(!sql.contains("ROWNUM"), "\(type.rawValue)")
         }
         #expect(SQLBuilder.buildExportSelect(table: "orders", schema: "public", type: .postgresql)
             == "SELECT * FROM \"public\".\"orders\"")

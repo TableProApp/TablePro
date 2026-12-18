@@ -104,6 +104,27 @@ struct StructureAvailabilityTests {
         #expect(!editor.sections.contains(.checkConstraints))
     }
 
+    // MARK: - Column order
+
+    @Test("A server that refuses a column reorder withholds the drag and the commands, with the driver's reason")
+    func serverReorderRefusalWithholdsTheDrag() {
+        let refusal = "This server's release cannot change the column order."
+        let editor = makeEditor(.mysql, support: StructureServerSupport(
+            unsupportedColumnFields: [], unsupportedIndexTypes: [], columnReorderRefusal: refusal
+        ))
+        let adapter = editor.adapter(for: .columns)
+
+        #expect(adapter.columnReorderAvailability == .unavailable(reason: refusal))
+        #expect(!adapter.model.configuration.rowReorder.isEnabled)
+        #expect(adapter.model.configuration.rowReorder.unavailableReason == refusal)
+        #expect(!adapter.model.configuration.commands.contains(.moveRows))
+
+        editor.serverSupport = .unrestricted
+
+        #expect(adapter.columnReorderAvailability.isAvailable)
+        #expect(adapter.model.configuration.rowReorder.isEnabled)
+    }
+
     // MARK: - Panes
 
     @Test("Columns and DDL are offered on every engine, Columns first")

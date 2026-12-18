@@ -354,6 +354,7 @@ final class MainContentCoordinator: ObservableObject {
 
     let schemaColumns = SchemaColumnStore()
     var columnScopeRequeryTask: Task<Void, Never>?
+    var definitionReloadTask: Task<Void, Never>?
 
     var openTabInNewWindow: (EditorTabPayload) -> Void = {
         WindowManager.shared.openTab(payload: $0)
@@ -977,6 +978,7 @@ final class MainContentCoordinator: ObservableObject {
         tableMetadataFailures.removeAll()
         schemaColumns.removeAll()
         columnScopeRequeryTask?.cancel()
+        definitionReloadTask?.cancel()
         releaseImportFile()
 
         TerminalSessions.shared.withdrawLaunches(owner: instanceId)

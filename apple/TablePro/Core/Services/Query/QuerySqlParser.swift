@@ -18,14 +18,7 @@ enum QuerySqlParser {
         options: []
     )
 
-    /// The table a result grid may be edited through, or `nil` when the statement reads from
-    /// anything other than exactly one table.
-    ///
-    /// The generated `UPDATE` and `DELETE` name the table without a qualifier and rely on the
-    /// session's own schema to resolve it. So a statement that spells a schema is only writable
-    /// when that schema is the one the session is already pointed at; `browseSchema` supplies it.
-    /// Any other schema stays read-only, because an unqualified write would land on whatever the
-    /// session resolves rather than on the table the query read.
+    // The generated UPDATE and DELETE leave the table unqualified, so a schema other than the session's stays read-only.
     static func extractTableName(
         from sql: String,
         dialect: SqlDialect = .generic,
@@ -61,47 +54,46 @@ enum QuerySqlParser {
         return nil
     }
 
-    /// Compares case-insensitively. An unquoted identifier folds case on every engine TablePro
-    /// reaches here, and a quoted one that differs only by case would still resolve to the same
-    /// schema through the session, so treating them as equal cannot widen the write target.
+    // Case folds on every engine that reaches here, so ignoring case cannot widen the write target.
     private static func matchesSessionSchema(_ parsed: String, _ session: String) -> Bool {
         parsed.compare(session, options: .caseInsensitive) == .orderedSame
     }
 
-    /// Splices an ORDER BY into `sql` ahead of any row-limiting clause the user wrote.
-    ///
-    /// Appending it to the end instead produced `... LIMIT 100 ORDER BY "total" ASC`, a syntax
-    /// error on every engine, and stripping the old ORDER BY took the user's LIMIT with it, which
-    /// silently replaced their limit with the app's row cap.
-    static func applyingOrderBy(_ orderClause: String, to sql: String, grammar: SQLLexicalGrammar) -> String {
+    // In place of the statement's own sort, ahead of every clause after it: dropping the user's LIMIT ran the
+    // statement under the app's row cap instead, and dropping a lock or an OPTION changed what it does.
+    static func applyingOrderBy(
+        _ orderClause: String,
+        to sql: String,
+        grammar: SQLLexicalGrammar,
+        dialect: SQLDialectDescriptor? = nil
+    ) -> String {
         let trimmed = sql.trimmingCharacters(in: .whitespacesAndNewlines)
         let buffer = trimmed as NSString
-        let splitOffset = SQLLimitDetector.firstRowLimitClauseOffset(trimmed, grammar: grammar)
-        let head = splitOffset.map { buffer.substring(to: $0) } ?? trimmed
-        let tail = splitOffset.map { buffer.substring(from: $0) } ?? ""
-
-        let strippedHead = stripTrailingOrderBy(from: head)
-        guard !orderClause.isEmpty else {
-            /// `OFFSET n ROWS FETCH NEXT m ROWS ONLY` is only legal with an ORDER BY, so clearing
-            /// the sort has to take that tail with it. A `LIMIT` tail stands on its own and stays.
-            let keepsTail = tail.uppercased().hasPrefix("LIMIT")
-            return [strippedHead, keepsTail ? tail : ""].filter { !$0.isEmpty }.joined(separator: " ")
+        let sort = SQLStatementRowLimit.sortClauseRange(trimmed, grammar: grammar)
+        let head = buffer.substring(to: sort.location).trimmingCharacters(in: .whitespacesAndNewlines)
+        let tail = buffer.substring(from: NSMaxRange(sort)).trimmingCharacters(in: .whitespacesAndNewlines)
+        let clause: String
+        if orderClause.isEmpty {
+            // A tie-based limit, and T-SQL's OFFSET ... FETCH, fail without a sort, so clearing keeps the statement's
+            // own. A stand-in such as `ORDER BY (SELECT NULL)` fails on a DISTINCT or a UNION.
+            let leadingWord = tail.prefix { $0.isLetter }.uppercased()
+            let tailNeedsSort = (leadingWord == "OFFSET" || leadingWord == "FETCH") && offsetFetchNeedsSort(dialect)
+            if tailNeedsSort || SQLStatementRowLimit.limitsWithTies(trimmed, grammar: grammar) { return trimmed }
+            clause = ""
+        } else {
+            clause = "ORDER BY \(orderClause)"
         }
-        return [strippedHead, "ORDER BY \(orderClause)", tail]
-            .filter { !$0.isEmpty }
-            .joined(separator: " ")
+        let rest = [clause, tail].filter { !$0.isEmpty }.joined(separator: " ")
+        guard !head.isEmpty, !rest.isEmpty else { return head + rest }
+        // A `--` comment ends at the line break, so what follows one goes on a line of its own.
+        let separator = SQLStatementRowLimit.endsInLineComment(head, grammar: grammar) ? "\n" : " "
+        return head + separator + rest
     }
 
-    static func stripTrailingOrderBy(from sql: String) -> String {
-        let trimmed = sql.trimmingCharacters(in: .whitespacesAndNewlines)
-        let nsString = trimmed as NSString
-        let pattern = "\\s+ORDER\\s+BY\\s+(?![^(]*\\))[^)]*$"
-        guard let regex = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive) else {
-            return trimmed
-        }
-        let range = NSRange(location: 0, length: nsString.length)
-        return regex.stringByReplacingMatches(in: trimmed, range: range, withTemplate: "")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+    // A dialect that pages with OFFSET ... FETCH and fills in a sort for it needs one there.
+    private static func offsetFetchNeedsSort(_ dialect: SQLDialectDescriptor?) -> Bool {
+        guard let dialect, dialect.paginationStyle == .offsetFetch else { return false }
+        return !dialect.offsetFetchOrderBy.isEmpty
     }
 
     static func parseSQLiteCheckConstraintValues(createSQL: String, columnName: String) -> [String]? {

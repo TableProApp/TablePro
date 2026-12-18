@@ -868,7 +868,7 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
     private void Prepare()
     {
         var scale = WindowInterop.Scale(this);
-        _presenter.PreferredMinimumWidth = (int)(720 * scale);
+        _presenter.PreferredMinimumWidth = (int)(500 * scale);
         _presenter.PreferredMinimumHeight = (int)(480 * scale);
         AppWindow.SetPresenter(_presenter);
         ExtendsContentIntoTitleBar = true;
@@ -894,7 +894,7 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.ico"));
         if (MicaController.IsSupported())
         {
-            SystemBackdrop = new MicaBackdrop();
+            SystemBackdrop = new MicaBackdrop { Kind = MicaKind.BaseAlt };
         }
 
         var area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
@@ -907,6 +907,12 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
             height));
         Themes.Apply(this, _workbench.Settings.Theme);
         Root.ActualThemeChanged += (_, _) => ShowCue(_cue);
+        Root.SizeChanged += (_, args) =>
+        {
+            Rail.PaneDisplayMode = args.NewSize.Width < 640
+                ? NavigationViewPaneDisplayMode.LeftMinimal
+                : NavigationViewPaneDisplayMode.LeftCompact;
+        };
         // Another program may have changed an open .sql file while the window was in the background.
         Activated += async (_, args) =>
         {

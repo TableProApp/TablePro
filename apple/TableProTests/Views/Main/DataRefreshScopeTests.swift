@@ -245,6 +245,53 @@ struct DataRefreshScopeTests {
         #expect(coordinator.schemaColumns.cached(unshownKey) == nil)
     }
 
+    // A driver that names its columns, as Oracle before 12c and Teradata do, selected a dropped column on this reload.
+    @Test("A reload after a definition change names the table's columns, not the old rows'")
+    func definitionReloadIgnoresTheOldRowsColumns() async throws {
+        let driver = MockDatabaseDriver()
+        driver.columnsToReturn = ["orders": [
+            TestFixtures.makeColumnInfo(name: "id"),
+            TestFixtures.makeColumnInfo(name: "added_col", isPrimaryKey: false)
+        ]]
+        let (fixture, tabId) = definitionReloadFixture(driver: driver)
+
+        fixture.coordinator.applyDataRefresh(DataRefreshRequest(connectionId: fixture.connection.id))
+        await fixture.coordinator.definitionReloadTask?.value
+
+        let reloaded = try #require(fixture.tabManager.tabs.first { $0.id == tabId })
+        #expect(reloaded.content.query == "BROWSE id, added_col")
+    }
+
+    @Test("A failed definition read keeps the loaded columns, whose types a filter still needs")
+    func failedDefinitionReadKeepsTheRowsColumns() async throws {
+        let (fixture, tabId) = definitionReloadFixture(driver: MockDatabaseDriver())
+
+        fixture.coordinator.applyDataRefresh(DataRefreshRequest(connectionId: fixture.connection.id))
+        await fixture.coordinator.definitionReloadTask?.value
+
+        let reloaded = try #require(fixture.tabManager.tabs.first { $0.id == tabId })
+        #expect(reloaded.content.query == "BROWSE id, dropped_col")
+    }
+
+    private func definitionReloadFixture(driver: MockDatabaseDriver) -> (CoordinatorFixture, UUID) {
+        let fixture = CoordinatorFixture(connection: TestFixtures.makeConnection(database: "shop"), driver: driver)
+        fixture.coordinator.queryBuilder = TableQueryBuilder(
+            databaseType: .mysql, pluginDriver: ColumnNamingBrowseDriver(), pagination: .offset,
+            dialectQuote: SQLEscaping.quoteIdentifier
+        )
+        var tab = QueryTab(title: "orders", query: "SELECT 1", tabType: .table, tableName: "orders")
+        tab.tableContext.databaseName = "shop"
+        // A temporary table is read on the session, so the mock driver answers the definition read.
+        tab.tableContext.isTemporary = true
+        tab.execution.lastExecutedAt = Date()
+        let rows = TableRows.from(
+            queryRows: [["1", "gone"]], columns: ["id", "dropped_col"],
+            columnTypes: [.text(rawType: nil), .text(rawType: nil)]
+        )
+        fixture.addTab(tab, rows: rows)
+        return (fixture, tab.id)
+    }
+
     private static func loadedStructure(
         of tab: QueryTab,
         connection: DatabaseConnection,
@@ -308,5 +355,14 @@ struct DataRefreshScopeTests {
         coordinator.applyDataRefresh(DataRefreshRequest(connectionId: UUID()))
 
         #expect(!coordinator.tabSessionRegistry.isStale(tab.id))
+    }
+}
+
+private final class ColumnNamingBrowseDriver: PluginDriverStub, @unchecked Sendable {
+    func buildBrowseQuery(
+        table: String, schema: String?, sortColumns: [(columnIndex: Int, ascending: Bool)], columns: [String],
+        limit: Int, offset: Int
+    ) -> String? {
+        "BROWSE \(columns.joined(separator: ", "))"
     }
 }

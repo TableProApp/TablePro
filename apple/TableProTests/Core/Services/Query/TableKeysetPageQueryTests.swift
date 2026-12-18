@@ -178,6 +178,18 @@ struct TableKeysetPageQueryTests {
         #expect(!statement.sql.contains("OR 1=1"))
     }
 
+    @Test("A session driver that knows its server's release windows the keyed page")
+    func sessionDriverWindowsTheKeyedPage() throws {
+        let session = PluginDriverAdapter(
+            connection: TestFixtures.makeConnection(type: .postgresql), pluginDriver: WindowingDriverStub()
+        )
+        let statement = try #require(Self.query(Self.seek(["100"]), builder: Self.builder(session: session)))
+        #expect(statement.sql == WindowingDriverStub.window(
+            #"SELECT * FROM "users" WHERE "id" > $1 ORDER BY "id" ASC"#, columns: ["id", "name"], limit: 100
+        ))
+        #expect(statement.keyValues == [Self.integer("100")])
+    }
+
     @Test("Filters match any keep their own parentheses beside the seek")
     func filtersKeepTheirGrouping() throws {
         let statement = try #require(

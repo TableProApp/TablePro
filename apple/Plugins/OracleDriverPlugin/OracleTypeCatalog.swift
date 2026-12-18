@@ -4,6 +4,7 @@
 //
 
 import Foundation
+import TableProOracleCore
 import TableProPluginKit
 import TableProSQLVocabulary
 
@@ -64,24 +65,8 @@ nonisolated internal enum OracleTypeCatalog {
         return isQualified || isReference ? trimmed : nil
     }
 
-    /// The type a column name reads as for matching: uppercased, every parenthesized modifier removed and spaces
-    /// collapsed, so `TIMESTAMP(6) WITH TIME ZONE`, `timestamp with time zone` and `TIMESTAMP WITH TIME ZONE` agree.
-    /// Matching only the part before the first parenthesis would read the first of those as a plain `TIMESTAMP`.
     static func baseTypeName(_ typeName: String) -> String {
-        var result = ""
-        var depth = 0
-        for character in typeName.uppercased() {
-            switch character {
-            case "(":
-                depth += 1
-            case ")":
-                depth = max(depth - 1, 0)
-            default:
-                guard depth == 0 else { continue }
-                result.append(character)
-            }
-        }
-        return result.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        OracleScalarType.baseName(typeName)
     }
 }
 

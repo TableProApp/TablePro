@@ -18,6 +18,8 @@ enum ColumnFetchScope {
         valueFilteredColumns: [String] = []
     ) -> [String]? {
         guard !hiddenColumns.isEmpty, !schemaColumns.isEmpty else { return nil }
+        // A save finds a keyless row by every column it read, so a hidden one left out could match another row.
+        guard !primaryKeyColumns.isEmpty else { return nil }
         let schema = Set(schemaColumns)
         guard sortColumns.allSatisfy(schema.contains) else { return nil }
         let retained = Set(primaryKeyColumns).union(sortColumns).union(valueFilteredColumns)

@@ -940,6 +940,9 @@
         }
       }
     },
+    "%@ is no longer a view, so it was not renamed." : {
+
+    },
     "%@ is not a CSV, JSON, Excel or SQL file." : {
 
     },
@@ -21626,6 +21629,12 @@
       }
     },
     "Oracle 11g has no identity columns, so a column cannot be auto-increment." : {
+
+    },
+    "Oracle 11g has no invisible columns, so columns cannot be reordered." : {
+
+    },
+    "Oracle renames a view only in the schema of the user signed in, so this view in %@ cannot be renamed." : {
 
     },
     "Oracle returned no definition for view “%@”." : {

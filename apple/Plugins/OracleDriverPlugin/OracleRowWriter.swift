@@ -4,6 +4,7 @@
 //
 
 import Foundation
+import TableProOracleCore
 import TableProPluginKit
 import TableProSQLQuoting
 
@@ -220,26 +221,14 @@ nonisolated internal struct OracleRowWriter {
         return change.cellChanges.first { $0.columnName == column }?.oldValue
     }
 
-    /// Whether a keyless match can compare the column with `=`. Measured on 23ai, everything outside the scalar types
-    /// fails or matches nothing: a LOB or VECTOR raises ORA-22848, a LONG ORA-00997, XMLTYPE and object types
-    /// ORA-00932, and a JSON column compared with its own text matches no row at all. `IS NULL` works on every one of
-    /// them. The host's exclusions and text-compared columns count too, because Oracle has no conversion that renders
-    /// a value the way the grid read it.
+    // The host's exclusions and text-compared columns count too, because Oracle has no conversion that renders a value
+    // the way the grid read it. `IS NULL` works on every type.
     private func isComparable(_ column: String) -> Bool {
         guard !context.rowMatchExcludedColumns.contains(column),
               !context.rowMatchTextColumns.contains(column) else { return false }
         guard let typeName = context.columnTypeNames[column] else { return true }
-        return Self.comparableTypes.contains(OracleTypeCatalog.baseTypeName(typeName))
+        return OracleScalarType.contains(typeName)
     }
-
-    private static let comparableTypes: Set<String> = [
-        "VARCHAR2", "VARCHAR", "NVARCHAR2", "CHAR", "NCHAR",
-        "NUMBER", "FLOAT", "INTEGER", "INT", "SMALLINT", "DECIMAL", "DEC", "NUMERIC", "REAL", "DOUBLE PRECISION",
-        "BINARY_FLOAT", "BINARY_DOUBLE", "BINARY_INTEGER", "PLS_INTEGER",
-        "DATE", "TIMESTAMP", "TIMESTAMP WITH TIME ZONE", "TIMESTAMP WITH LOCAL TIME ZONE",
-        "INTERVAL DAY TO SECOND", "INTERVAL YEAR TO MONTH",
-        "RAW", "ROWID", "UROWID", "BOOLEAN"
-    ]
 
     // MARK: - Values
 
