@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Text.Json;
 using FlaUI.Core.AutomationElements;
@@ -9,13 +10,17 @@ namespace TablePro.App.UITests;
 
 public sealed partial class ShellTests
 {
+    // The recursive count holds the transaction open after the update spills, so the kill does not race the commit.
     private const string SlowSaveSetup =
         "CREATE TABLE padding (id INTEGER PRIMARY KEY, body BLOB); "
         + "INSERT INTO padding (body) SELECT zeroblob(4000) FROM "
         + "(WITH RECURSIVE numbers(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM numbers WHERE n < 10000) "
         + "SELECT n FROM numbers); "
         + "CREATE TRIGGER pad_artist_rename AFTER UPDATE OF Name ON Artist "
-        + "BEGIN UPDATE padding SET body = zeroblob(4001); END;";
+        + "BEGIN UPDATE padding SET body = zeroblob(4001); "
+        + "SELECT COUNT(*) FROM (WITH RECURSIVE slowdown(n) AS "
+        + "(SELECT 1 UNION ALL SELECT n + 1 FROM slowdown WHERE n < 5000000) "
+        + "SELECT n FROM slowdown); END;";
 
     [Theory]
     [MemberData(nameof(Themes))]
@@ -98,7 +103,7 @@ public sealed partial class ShellTests
 
             Assert.True(JournalIsHot(journal), "the save did not make its rollback journal hot");
             var written = Stopwatch.StartNew();
-            while (File.GetLastWriteTimeUtc(database) == beforeSave && written.Elapsed < TimeSpan.FromMilliseconds(100))
+            while (File.GetLastWriteTimeUtc(database) == beforeSave && written.Elapsed < AppSession.Wait)
             {
                 Thread.Sleep(1);
             }
@@ -166,8 +171,10 @@ public sealed partial class ShellTests
         {
             using var stream = new FileStream(
                 journal, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            var head = new byte[4];
-            return stream.Read(head, 0, head.Length) == head.Length && head.AsSpan().SequenceEqual(JournalMagic);
+            var head = new byte[12];
+            return stream.Read(head, 0, head.Length) == head.Length
+                && head.AsSpan(0, JournalMagic.Length).SequenceEqual(JournalMagic)
+                && BinaryPrimitives.ReadUInt32BigEndian(head.AsSpan(8, sizeof(uint))) != 0;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
