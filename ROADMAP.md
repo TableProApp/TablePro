@@ -554,7 +554,7 @@ Microsoft's mssql-tds is checked again each release as a SQL Server client. Toda
 Linux already holds each bar; these bring Windows to it, plus one shared item.
 
 - [ ] **Q-01** Large-catalog case on Windows: 100 schemas of 500 tables and one database of 50,000; the sidebar, its search and completion within time bounds
-- [x] **Q-02** 1,000,000-row paging and export on Windows, with bounds on time and resident memory (SQLite, 1,000-row pages, a 240 s walk, 5 s a page and 64 MiB of growth; #5087)
+- [x] **Q-02** 1,000,000-row paging and export on Windows, with bounds on time and resident memory: #5087
 - [ ] **Q-03** The value corpus on Windows: dates at their extremes, decimals, JSON, UUIDs, Unicode and binary read back correctly per engine
 - [ ] **Q-04** Kill-during-save recovery test on Windows
 - [ ] **Q-05** Windows manual pass: Narrator, the keyboard alone, high contrast, 200% text

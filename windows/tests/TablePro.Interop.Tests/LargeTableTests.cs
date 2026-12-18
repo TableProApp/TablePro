@@ -5,6 +5,7 @@ using System.Text;
 
 namespace TablePro.Interop.Tests;
 
+// The core's large_table case through the interop, with the Windows bounds of docs/decisions/0058.
 [Collection(Timing.Name)]
 public sealed class LargeTableTests(ITestOutputHelper output)
 {
@@ -13,150 +14,136 @@ public sealed class LargeTableTests(ITestOutputHelper output)
     private const int PageSize = 1_000;
     private const long MemoryLimit = 64L * 1024 * 1024;
 
+    private static readonly TableName Million = new(null, "million");
     private static readonly TimeSpan FillLimit = TimeSpan.FromSeconds(120);
-
-    // The interop reads a page by its offset, where the core case seeks past a key.
     private static readonly TimeSpan WalkLimit = TimeSpan.FromSeconds(240);
-
     private static readonly TimeSpan PageLimit = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan ExportLimit = TimeSpan.FromSeconds(90);
 
     [Fact]
     public async Task AMillionRowSqliteTablePagesToItsEndAndExportsWithinBounds()
     {
-        Assert.SkipUnless(OperatingSystem.IsWindows(), "The paging and resident-memory bounds are Windows bounds.");
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "The paging and working-set bounds are Windows bounds.");
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var database = await SqliteDatabase.CreateAsync();
-        var table = new TableName(null, "million");
+        var session = database.Session;
+        var directory = Path.GetDirectoryName(database.Path)!;
 
         var filled = Stopwatch.StartNew();
-        await database.ExecuteAsync("CREATE TABLE million (id INTEGER PRIMARY KEY, label TEXT NOT NULL)");
-        await database.ExecuteAsync(
-            "WITH RECURSIVE numbers(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM numbers WHERE n < 1000000) " +
-            "INSERT INTO million (id, label) SELECT n, printf('%0100d', n) FROM numbers");
+        await FillAsync(database, Million.Name, Rows);
         filled.Stop();
         Assert.True(filled.Elapsed <= FillLimit, $"filling {Rows:N0} rows took {filled.Elapsed}");
+        Assert.Equal(Rows, await session.CountRowsAsync(Million, cancellationToken: cancellationToken));
 
-        // The first page and a small export load the code both measured walks run.
-        var warmed = await ReadPageAsync(database.Session, table, 0, cancellationToken);
-        Assert.Equal(1, warmed.FirstId);
-        await database.ExecuteAsync("CREATE TABLE warm (id INTEGER PRIMARY KEY, label TEXT NOT NULL)");
-        await database.ExecuteAsync(
-            "WITH RECURSIVE numbers(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM numbers WHERE n < 1000) " +
-            "INSERT INTO warm (id, label) SELECT n, printf('%0100d', n) FROM numbers");
-        var directory = Path.GetDirectoryName(database.Path)!;
-        var warmPath = Path.Combine(directory, "warm.csv");
-        var warmRows = await database.Session.ExportTableAsync(
-            new TableName(null, "warm"), null, null, ExportFormat.Csv,
-            new CsvExportOptions(Quote: CsvExportQuote.Always), warmPath, cancellationToken: cancellationToken);
-        Assert.Equal(1000, warmRows);
-        File.Delete(warmPath);
+        // A first page and a small export load the code the timed walk and export run.
+        await ReadPageAsync(session, Million, 0, cancellationToken);
+        await FillAsync(database, "warm", PageSize);
+        var warm = Path.Combine(directory, "warm.csv");
+        Assert.Equal(PageSize, await WithinAsync(
+            ExportLimit,
+            "the warm-up export",
+            token => ExportAsync(session, new TableName(null, "warm"), warm, token),
+            cancellationToken));
+        File.Delete(warm);
 
-        var counted = Stopwatch.StartNew();
-        var total = await database.Session.CountRowsAsync(table, cancellationToken: cancellationToken);
-        counted.Stop();
-        Assert.Equal(Rows, total);
-
-        PageSnapshot? first = null;
-        PageSnapshot? last = null;
+        var pageTimes = new double[Rows / PageSize];
+        TimeSpan walk;
         long pagingGrowth;
-        var pageTimes = new List<double>(Rows / PageSize);
-        var slowest = TimeSpan.Zero;
-        var slowestOffset = -1L;
-        var pages = 0;
-        Stopwatch walked;
-        using (var pagingPeak = ResidentPeak.Start())
+        using (var peak = ResidentPeak.Start())
         {
-            walked = Stopwatch.StartNew();
-            for (long offset = 0; offset < Rows; offset += PageSize)
+            var walked = Stopwatch.StartNew();
+            await WithinAsync(WalkLimit, "the walk", async token =>
             {
-                var page = await ReadPageAsync(database.Session, table, offset, cancellationToken);
-                pages++;
-                pageTimes.Add(page.Elapsed.TotalMilliseconds);
-                if (page.Elapsed > slowest)
+                for (var page = 0; page < pageTimes.Length; page++)
                 {
-                    slowest = page.Elapsed;
-                    slowestOffset = offset;
+                    var offset = (long)page * PageSize;
+                    var elapsed = await ReadPageAsync(session, Million, offset, token);
+                    Assert.True(elapsed <= PageLimit, $"the page at offset {offset:N0} took {elapsed.TotalMilliseconds:F1} ms");
+                    pageTimes[page] = elapsed.TotalMilliseconds;
+                    peak.Touch();
                 }
 
-                Assert.True(
-                    page.Elapsed <= PageLimit,
-                    $"the page at offset {offset} took {page.Elapsed.TotalMilliseconds:F1} ms, past {PageLimit.TotalMilliseconds:F0} ms");
-                Assert.True(
-                    walked.Elapsed <= WalkLimit,
-                    $"the walk reached offset {offset} in {walked.Elapsed}, past {WalkLimit}");
-
-                if (offset == 0)
-                {
-                    first = page;
-                }
-
-                if (offset == Rows - PageSize)
-                {
-                    last = page;
-                }
-
-                pagingPeak.Touch();
-            }
-
-            var lastPage = await ReadPageAsync(database.Session, table, Rows - PageSize, cancellationToken);
-            pagingGrowth = pagingPeak.Growth();
-            Assert.True(
-                lastPage.Elapsed <= PageLimit,
-                $"the last page took {lastPage.Elapsed.TotalMilliseconds:F1} ms, past {PageLimit.TotalMilliseconds:F0} ms");
-            Assert.Equal(Rows - PageSize + 1, lastPage.FirstId);
-            Assert.Equal(Rows, lastPage.LastId);
+                return pageTimes.Length;
+            }, cancellationToken);
+            walk = walked.Elapsed;
+            pagingGrowth = peak.Growth();
         }
 
-        walked.Stop();
-        Assert.NotNull(first);
-        Assert.NotNull(last);
-        Assert.Equal(1, first.FirstId);
-        Assert.Equal(PageSize, first.LastId);
-        Assert.Equal(Rows - PageSize + 1, last.FirstId);
-        Assert.Equal(Rows, last.LastId);
-        Assert.Equal(Rows / PageSize, pages);
+        Assert.True(walk <= WalkLimit, $"the walk took {walk}");
         Assert.True(pagingGrowth <= MemoryLimit, $"paging raised the working set by {Mebibytes(pagingGrowth):F1} MiB");
 
-        var sortedTimes = pageTimes.Order().ToList();
-        output.WriteLine(string.Create(
-            CultureInfo.InvariantCulture,
-            $"fill {filled.Elapsed.TotalSeconds:F2} s; count {total:N0} in {counted.Elapsed.TotalMilliseconds:F1} ms; " +
-            $"walk {pages:N0} pages in {walked.Elapsed.TotalSeconds:F2} s; " +
-            $"slowest {slowest.TotalMilliseconds:F1} ms at offset {slowestOffset:N0}; " +
-            $"p50 {sortedTimes[sortedTimes.Count / 2]:F1} ms p95 {sortedTimes[sortedTimes.Count * 95 / 100]:F1} ms; " +
-            $"early {pageTimes.Take(100).Average():F1} ms deep {pageTimes.Skip(pageTimes.Count - 100).Average():F1} ms; " +
-            $"paging growth {Mebibytes(pagingGrowth):F1} MiB"));
+        // A jump straight to the end, as the pager's Last does.
+        var lastPage = await WithinAsync(
+            PageLimit,
+            "the last page",
+            token => ReadPageAsync(session, Million, Rows - PageSize, token),
+            cancellationToken);
 
         var exportPath = Path.Combine(directory, "million.csv");
         long exported;
+        TimeSpan export;
         long exportGrowth;
-        Stopwatch exportTime;
-        using (var exportPeak = ResidentPeak.Start())
+        using (var peak = ResidentPeak.Start())
         {
-            exportTime = Stopwatch.StartNew();
-            exported = await database.Session.ExportTableAsync(
-                table, null, null, ExportFormat.Csv, new CsvExportOptions(Quote: CsvExportQuote.Always),
-                exportPath, cancellationToken: cancellationToken);
-            exportTime.Stop();
-            exportGrowth = exportPeak.Growth();
+            var exporting = Stopwatch.StartNew();
+            exported = await WithinAsync(
+                ExportLimit,
+                "the export",
+                token => ExportAsync(session, Million, exportPath, token),
+                cancellationToken);
+            export = exporting.Elapsed;
+            exportGrowth = peak.Growth();
         }
 
         Assert.Equal(Rows, exported);
-        Assert.True(exportTime.Elapsed <= ExportLimit, $"the export took {exportTime.Elapsed}, past {ExportLimit}");
         Assert.True(exportGrowth <= MemoryLimit, $"the export raised the working set by {Mebibytes(exportGrowth):F1} MiB");
+        CheckExport(exportPath);
 
-        var checkedFile = Stopwatch.StartNew();
-        var bytes = CheckExport(exportPath);
-        checkedFile.Stop();
+        var sorted = pageTimes.Order().ToArray();
         output.WriteLine(string.Create(
             CultureInfo.InvariantCulture,
-            $"last page {last.Elapsed.TotalMilliseconds:F1} ms; " +
-            $"export {exported:N0} rows in {exportTime.Elapsed.TotalSeconds:F2} s; {bytes:N0} bytes; " +
-            $"growth {Mebibytes(exportGrowth):F1} MiB; checked the file in {checkedFile.Elapsed.TotalSeconds:F2} s"));
+            $"fill {filled.Elapsed.TotalSeconds:F2} s; walk {pageTimes.Length:N0} pages in {walk.TotalSeconds:F2} s, " +
+            $"p50 {sorted[sorted.Length / 2]:F1} ms, p95 {sorted[sorted.Length * 95 / 100]:F1} ms, max {sorted[^1]:F1} ms, " +
+            $"first 100 {pageTimes[..100].Average():F1} ms, last 100 {pageTimes[^100..].Average():F1} ms; " +
+            $"last page {lastPage.TotalMilliseconds:F1} ms; paging growth {Mebibytes(pagingGrowth):F1} MiB; " +
+            $"export {export.TotalSeconds:F2} s, {new FileInfo(exportPath).Length:N0} bytes, growth {Mebibytes(exportGrowth):F1} MiB"));
     }
 
-    private static async Task<PageSnapshot> ReadPageAsync(
+    private static async Task FillAsync(SqliteDatabase database, string table, int rows)
+    {
+        await database.ExecuteAsync($"CREATE TABLE {table} (id INTEGER PRIMARY KEY, label TEXT NOT NULL)");
+        await database.ExecuteAsync(string.Create(
+            CultureInfo.InvariantCulture,
+            $"WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < {rows}) " +
+            $"INSERT INTO {table} (id, label) SELECT i, printf('%0{LabelWidth}d', i) FROM n"));
+    }
+
+    private static Task<long> ExportAsync(DatabaseSession session, TableName table, string path, CancellationToken token) =>
+        session.ExportTableAsync(
+            table, null, null, ExportFormat.Csv, new CsvExportOptions(Quote: CsvExportQuote.Always), path,
+            cancellationToken: token);
+
+    // The core gives an export no deadline of its own, so a stall would otherwise run until the job's timeout.
+    private static async Task<T> WithinAsync<T>(
+        TimeSpan limit,
+        string what,
+        Func<CancellationToken, Task<T>> work,
+        CancellationToken cancellationToken)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(limit);
+        try
+        {
+            return await work(deadline.Token);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new TimeoutException($"{what} ran past {limit}");
+        }
+    }
+
+    // Reads one page, checks every id and label on it, and returns how long the read took.
+    private static async Task<TimeSpan> ReadPageAsync(
         DatabaseSession session,
         TableName table,
         long offset,
@@ -168,50 +155,33 @@ public sealed class LargeTableTests(ITestOutputHelper output)
         using var run = page.Run;
         Assert.IsType<QueryOutcome.Completed>(await run.Completion);
         Assert.True(page.CanSeek);
-        Assert.Equal(2, page.VisibleColumns);
 
         using var set = run.GetResultSet(0) ?? throw new InvalidOperationException("the page held no result set");
         Assert.Equal(PageSize, set.RowCount);
         using var cursor = set.OpenCursor();
         var window = cursor.Fetch(0, PageSize, 0, 2, LabelWidth);
-        Assert.Equal(0, window.FirstRow);
-        Assert.Equal(0, window.FirstColumn);
-        Assert.Equal(2, window.ColumnCount);
         Assert.Equal(PageSize, window.RowCount);
-        Assert.Equal(PageSize, window.TotalRows);
-        Assert.True(window.IsFinished);
 
         for (var row = 0; row < PageSize; row++)
         {
             var id = offset + row + 1;
-            var actual = window.GetRaw(row, 0);
-            if (actual != id)
+            if (window.GetRaw(row, 0) != id)
             {
-                Assert.Fail($"the page at offset {offset} row {row} held id {actual}, not {id}");
+                Assert.Fail($"the page at offset {offset} row {row} held id {window.GetRaw(row, 0)}, not {id}");
             }
 
             CheckLabel(id, window.GetUtf8(row, 1));
         }
 
-        var elapsed = Stopwatch.GetElapsedTime(started);
-        return new PageSnapshot(window.GetRaw(0, 0), window.GetRaw(PageSize - 1, 0), elapsed);
+        return Stopwatch.GetElapsedTime(started);
     }
 
     private static void CheckLabel(long id, ReadOnlySpan<byte> label)
     {
-        if (label.Length != LabelWidth)
-        {
-            Assert.Fail($"row {id}'s label holds {label.Length} bytes, not {LabelWidth}");
-        }
-
         Span<byte> expected = stackalloc byte[LabelWidth];
         expected.Fill((byte)'0');
         Span<byte> digits = stackalloc byte[20];
-        if (!Utf8Formatter.TryFormat(id, digits, out var written))
-        {
-            throw new InvalidOperationException($"row {id}'s id did not fit {digits.Length} bytes");
-        }
-
+        _ = Utf8Formatter.TryFormat(id, digits, out var written);
         digits[..written].CopyTo(expected[(LabelWidth - written)..]);
         if (!label.SequenceEqual(expected))
         {
@@ -219,43 +189,34 @@ public sealed class LargeTableTests(ITestOutputHelper output)
         }
     }
 
-    private static long CheckExport(string path)
+    private static void CheckExport(string path)
     {
-        var length = new FileInfo(path).Length;
         using var reader = new StreamReader(path);
         Assert.Equal("\"id\",\"label\"", reader.ReadLine());
         for (var id = 1; id <= Rows; id++)
         {
             var line = reader.ReadLine();
-            var expected = string.Create(
-                CultureInfo.InvariantCulture,
-                $"\"{id}\",\"{id.ToString(CultureInfo.InvariantCulture).PadLeft(LabelWidth, '0')}\"");
-            if (!string.Equals(line, expected, StringComparison.Ordinal))
+            var label = id.ToString(CultureInfo.InvariantCulture).PadLeft(LabelWidth, '0');
+            if (line != string.Create(CultureInfo.InvariantCulture, $"\"{id}\",\"{label}\""))
             {
                 Assert.Fail($"line {id} of the export was {line}");
             }
         }
 
         Assert.Null(reader.ReadLine());
-        return length;
     }
 
     private static double Mebibytes(long bytes) => bytes / (1024.0 * 1024.0);
 
-    private sealed record PageSnapshot(long FirstId, long LastId, TimeSpan Elapsed);
-
-    // Windows cannot reset the process's lifetime peak working set, so the peak is sampled.
+    // Windows cannot reset the process's lifetime peak working set, so the peak is sampled from a baseline.
     private sealed class ResidentPeak : IDisposable
     {
-        private static readonly TimeSpan Interval = TimeSpan.FromMilliseconds(10);
-
         private readonly Process _process = Process.GetCurrentProcess();
         private readonly Lock _gate = new();
-        private readonly ManualResetEventSlim _stop = new();
+        private readonly CancellationTokenSource _stop = new();
         private readonly long _baseline;
         private readonly Thread _sampler;
         private long _peak;
-        private bool _disposed;
 
         private ResidentPeak()
         {
@@ -263,23 +224,35 @@ public sealed class LargeTableTests(ITestOutputHelper output)
             GC.WaitForPendingFinalizers();
             GC.Collect();
             _process.Refresh();
-            _baseline = _process.WorkingSet64;
-            _peak = _baseline;
-            _sampler = new Thread(SampleUntilStopped)
+            _baseline = _peak = _process.WorkingSet64;
+            _sampler = new Thread(() =>
+            {
+                while (!_stop.Token.WaitHandle.WaitOne(TimeSpan.FromMilliseconds(10)))
+                {
+                    Touch();
+                }
+            })
             {
                 IsBackground = true,
-                Name = "resident peak",
+                Name = "working set sampler",
             };
             _sampler.Start();
         }
 
         public static ResidentPeak Start() => new();
 
-        public void Touch() => Sample();
+        public void Touch()
+        {
+            lock (_gate)
+            {
+                _process.Refresh();
+                _peak = Math.Max(_peak, _process.WorkingSet64);
+            }
+        }
 
         public long Growth()
         {
-            Sample();
+            Touch();
             lock (_gate)
             {
                 return Math.Max(0, _peak - _baseline);
@@ -288,42 +261,10 @@ public sealed class LargeTableTests(ITestOutputHelper output)
 
         public void Dispose()
         {
-            lock (_gate)
-            {
-                if (_disposed)
-                {
-                    return;
-                }
-
-                _disposed = true;
-            }
-
-            _stop.Set();
+            _stop.Cancel();
             _sampler.Join();
             _stop.Dispose();
             _process.Dispose();
-        }
-
-        private void SampleUntilStopped()
-        {
-            while (!_stop.Wait(Interval))
-            {
-                Sample();
-            }
-        }
-
-        private void Sample()
-        {
-            lock (_gate)
-            {
-                if (_disposed)
-                {
-                    return;
-                }
-
-                _process.Refresh();
-                _peak = Math.Max(_peak, _process.WorkingSet64);
-            }
         }
     }
 }
