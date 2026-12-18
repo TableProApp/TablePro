@@ -184,6 +184,8 @@ fn clickhouse_words_heredocs_and_spaces_read_as_the_server_does() {
         "SELECT $--$x$--$ AS a, * FROM url('http://h/', 'CSV')",
         // A number takes no `$`.
         "SELECT 1$$ $$, * FROM url('http://h/', 'CSV') --$$",
+        // A lone `$` is a token, and the `$` after it opens the heredoc.
+        "SELECT $$a$'$a$, * FROM url('http://h/', 'CSV') --'",
         "SELECT * FROM\u{a0}url('http://h/', 'CSV')",
         "SELECT * FROM\u{180e}url('http://h/', 'CSV')",
         "SELECT * FROM\u{85}url('http://h/', 'CSV')",

@@ -461,6 +461,15 @@ impl<'a> Lexer<'a> {
                 if let Some(end) = self.heredoc_end(start) {
                     return self.plain(ScriptTokenKind::DollarQuoted, end);
                 }
+                // A `$` before anything but a word character is a token of its own on ClickHouse, so a `$` right
+                // after it may still open a heredoc.
+                if !self
+                    .bytes
+                    .get(start + 1)
+                    .is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'_')
+                {
+                    return self.plain(ScriptTokenKind::Punct, start + 1);
+                }
             }
             DollarQuote::Untagged if self.bytes.get(start + 1) == Some(&b'$') => {
                 return match self.text[start + 2..].find("$$") {
