@@ -59,6 +59,8 @@ pub(super) fn build(tab: &BrowseTab, init: &LayoutInit<'_>) -> BrowseTabWidgets 
         inner_stack: imp.inner_stack.get(),
         loading_page: imp.loading_page.get(),
         error_page: imp.error_page.get(),
+        retry_button: imp.retry_button.get(),
+        file_access_button: imp.file_access_button.get(),
         stale_banner: StaleBanner::new(imp.stale_banner.get(), sender(tab, || PagingInput::Refresh)),
         read_only_banner: imp.read_only_banner.get(),
         no_pk_banner: imp.no_pk_banner.get(),

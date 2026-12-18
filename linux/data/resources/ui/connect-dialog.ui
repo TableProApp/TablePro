@@ -127,6 +127,13 @@
                     <child>
                       <object class="TableProDatabaseFileRow" id="file_row"/>
                     </child>
+                    <child>
+                      <!-- A view, trigger or default in the file is SQL its author wrote, so it reaches no other file unless this is on. -->
+                      <object class="AdwSwitchRow" id="file_access_row">
+                        <property name="title" translatable="yes">Allow File Access</property>
+                        <property name="subtitle" translatable="yes">Let SQL read and write files outside this database</property>
+                      </object>
+                    </child>
                   </object>
                 </child>
                 <child>
