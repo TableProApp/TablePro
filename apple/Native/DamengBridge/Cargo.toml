@@ -14,11 +14,11 @@ crate-type = ["staticlib"]
 # OracleNIO fork. Cargo.lock pins this rev, so --locked builds stay reproducible.
 [dependencies.dameng]
 git = "https://github.com/TableProApp/rust-dameng"
-rev = "de0fb79cdd7a6e0522eaa187ae121a213a8fcc69"
+rev = "237e28b44ed90a95fd946f59f97a56c2eed8d3aa"
 
 [dependencies.dameng-types]
 git = "https://github.com/TableProApp/rust-dameng"
-rev = "de0fb79cdd7a6e0522eaa187ae121a213a8fcc69"
+rev = "237e28b44ed90a95fd946f59f97a56c2eed8d3aa"
 
 [profile.release]
 codegen-units = 1

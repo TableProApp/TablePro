@@ -164,7 +164,7 @@ checksum = "773648b94d0e5d620f64f280777445740e61fe701025087ec8b57f45c791888b"
 [[package]]
 name = "dameng"
 version = "0.1.0"
-source = "git+https://github.com/TableProApp/rust-dameng?rev=de0fb79cdd7a6e0522eaa187ae121a213a8fcc69#de0fb79cdd7a6e0522eaa187ae121a213a8fcc69"
+source = "git+https://github.com/TableProApp/rust-dameng?rev=237e28b44ed90a95fd946f59f97a56c2eed8d3aa#237e28b44ed90a95fd946f59f97a56c2eed8d3aa"
 dependencies = [
  "bytes",
  "chrono",
@@ -178,7 +178,7 @@ dependencies = [
 [[package]]
 name = "dameng-protocol"
 version = "0.1.0"
-source = "git+https://github.com/TableProApp/rust-dameng?rev=de0fb79cdd7a6e0522eaa187ae121a213a8fcc69#de0fb79cdd7a6e0522eaa187ae121a213a8fcc69"
+source = "git+https://github.com/TableProApp/rust-dameng?rev=237e28b44ed90a95fd946f59f97a56c2eed8d3aa#237e28b44ed90a95fd946f59f97a56c2eed8d3aa"
 dependencies = [
  "bytes",
  "dameng-types",
@@ -187,7 +187,7 @@ dependencies = [
 [[package]]
 name = "dameng-types"
 version = "0.1.0"
-source = "git+https://github.com/TableProApp/rust-dameng?rev=de0fb79cdd7a6e0522eaa187ae121a213a8fcc69#de0fb79cdd7a6e0522eaa187ae121a213a8fcc69"
+source = "git+https://github.com/TableProApp/rust-dameng?rev=237e28b44ed90a95fd946f59f97a56c2eed8d3aa#237e28b44ed90a95fd946f59f97a56c2eed8d3aa"
 dependencies = [
  "bytes",
  "chrono",
