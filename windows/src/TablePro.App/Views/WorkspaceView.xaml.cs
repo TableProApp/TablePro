@@ -1396,12 +1396,26 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
             switch (item.IconSource)
             {
                 case SymbolIconSource symbol:
-                    if (brush is not null) symbol.Foreground = brush;
-                    else symbol.ClearValue(SymbolIconSource.ForegroundProperty);
+                    if (brush is not null)
+                    {
+                        symbol.Foreground = brush;
+                    }
+                    else
+                    {
+                        symbol.ClearValue(SymbolIconSource.ForegroundProperty);
+                    }
+
                     break;
                 case FontIconSource font:
-                    if (brush is not null) font.Foreground = brush;
-                    else font.ClearValue(FontIconSource.ForegroundProperty);
+                    if (brush is not null)
+                    {
+                        font.Foreground = brush;
+                    }
+                    else
+                    {
+                        font.ClearValue(FontIconSource.ForegroundProperty);
+                    }
+
                     break;
             }
         }
