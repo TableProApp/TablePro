@@ -14,8 +14,6 @@
                     <VisualState.Setters>
                         <Setter Target="ObjectsPane.Visibility" Value="Collapsed" />
                         <Setter Target="ObjectsSplitter.Visibility" Value="Collapsed" />
-                        <Setter Target="ObjectsColumn.MinWidth" Value="0" />
-                        <Setter Target="ObjectsColumn.MaxWidth" Value="0" />
                     </VisualState.Setters>
                 </VisualState>
             </VisualStateGroup>
