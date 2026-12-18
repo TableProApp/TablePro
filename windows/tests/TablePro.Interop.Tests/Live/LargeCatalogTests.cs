@@ -83,28 +83,16 @@ public sealed class LargeCatalogTests(ITestOutputHelper output) : IAsyncDisposab
         {
             var session = await OpenAsync(engine, "measured", cancellationToken);
             var culture = CultureInfo.CurrentCulture;
+            // The sidebar lists the schemas and opens the default one, as Linux's case does.
             var listingStarted = Stopwatch.StartNew();
             var schemas = await session.GetSchemasAsync(cancellationToken);
-            var shown = schemas.Where(schema => !schema.IsSystem).ToArray();
-            List<ObjectEntry> objects = new(Tables);
-            List<IReadOnlyList<ObjectFolder>> tree = new(shown.Length);
-            foreach (var schema in shown)
-            {
-                var inSchema = await session.RefreshObjectsAsync(
-                    ObjectScope.Schema(schema.Name),
-                    cancellationToken);
-                objects.AddRange(inSchema);
-                var folders = await Task.Run(
-                    () => ObjectFolders.Group(inSchema, culture),
-                    cancellationToken);
-                Assert.Equal(
-                    engine == Engine.Postgres ? TablesPerSchema : Tables,
-                    Assert.Single(folders, folder => folder.Kind == FolderKind.Tables).Objects.Count);
-                tree.Add(folders);
-            }
-
+            var opened = await session.RefreshObjectsAsync(ObjectScope.DefaultSchema, cancellationToken);
+            var folders = await Task.Run(() => ObjectFolders.Group(opened, culture), cancellationToken);
             listing = listingStarted.Elapsed;
             peak.Touch();
+            Assert.Equal(engine == Engine.Postgres ? Schemas : 1, schemas.Count(schema => !schema.IsSystem));
+            var listed = Assert.Single(folders, folder => folder.Kind == FolderKind.Tables).Objects;
+            Assert.True(defaultNames.SetEquals(listed.Select(entry => entry.Name)), "the default schema listed other tables");
 
             // The sidebar's search reads its catalog the way WorkspaceView.OnFilterChanged does.
             var searchStarted = Stopwatch.StartNew();
@@ -113,14 +101,9 @@ public sealed class LargeCatalogTests(ITestOutputHelper output) : IAsyncDisposab
             var catalog = await Task.Run(() => new ObjectCatalog(searchable, culture), cancellationToken);
             searchRead = searchStarted.Elapsed;
             peak.Touch();
-            Assert.Equal(Tables, searchable.Count(entry => entry.Kind == ObjectKind.Table));
-
-            Assert.Equal(engine == Engine.Postgres ? Schemas : 1, shown.Length);
-            Assert.Equal(shown.Length, tree.Count);
-            Assert.Equal(Tables, objects.Count);
             Assert.Equal(
                 names.Order(StringComparer.Ordinal),
-                objects.Select(entry => entry.Name).Order(StringComparer.Ordinal));
+                searchable.Where(entry => entry.Kind == ObjectKind.Table).Select(entry => entry.Name).Order(StringComparer.Ordinal));
 
             foreach (var query in Searches)
             {
