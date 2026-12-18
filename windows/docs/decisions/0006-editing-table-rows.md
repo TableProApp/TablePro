@@ -38,6 +38,8 @@ A table tab edits its page as the macOS app does, with the commands and words of
 - Preview SQL (Ctrl+Shift+P) shows the same statements, with Copy all and Done, or why the edits cannot be planned. Discard changes asks first.
 - Save, Discard changes and Preview SQL are in the tab's command bar and the File and Query menus; Add row, Duplicate row and Delete in the command bar and the Edit menu. The keys belong to the menu items alone, so a press never runs twice. The command bar holds them after Refresh and Stop, so a narrow bar moves them to its overflow first and keeps the pager. A query tab has none of them.
 
+A save killed partway is a UI test, `ASaveKilledWhileItsJournalIsHotRollsBackAndRecoversTheEdits`, in Light and Dark. A trigger makes the sample's `Artist` rename rewrite a 10,000-page table, so SQLite writes pages to the database file under a hot rollback journal, then holds the transaction open. The test adds a row before the rename, so the insert runs first, and kills the app once a page has changed under the hot journal. The next launch rolls the journal back: the insert and the rename are gone, the database checks clean, and the session restores both edits as uncertain with Save blocked until Discard, which leaves no edit in the session file.
+
 ## Rationale
 
 - The core plans and runs the save, so Windows writes nothing Linux would not, and the SQL generation has one home.
