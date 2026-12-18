@@ -194,10 +194,16 @@ public sealed partial class WorkspaceView
 
     private void AddTerminal(TerminalTabView view)
     {
+        var source = new FontIconSource { Glyph = TerminalGlyph };
+        if (view is IPaneContent pane && ConnectionColorBrush(pane) is { } brush)
+        {
+            source.Foreground = brush;
+        }
+
         var item = new TabViewItem
         {
             Header = view.Title,
-            IconSource = new FontIconSource { Glyph = TerminalGlyph },
+            IconSource = source,
             Content = view,
         };
         Take(item);
