@@ -6,7 +6,19 @@
     xmlns:local="using:TablePro.App.Views"
     xmlns:toolkit="using:CommunityToolkit.WinUI.Controls">
 
-    <Grid>
+    <Grid x:Name="RootGrid" SizeChanged="OnRootSizeChanged">
+        <VisualStateManager.VisualStateGroups>
+            <VisualStateGroup x:Name="LayoutStates">
+                <VisualState x:Name="WideLayout" />
+                <VisualState x:Name="NarrowLayout">
+                    <VisualState.Setters>
+                        <Setter Target="ObjectsPane.Visibility" Value="Collapsed" />
+                        <Setter Target="ObjectsSplitter.Visibility" Value="Collapsed" />
+                    </VisualState.Setters>
+                </VisualState>
+            </VisualStateGroup>
+        </VisualStateManager.VisualStateGroups>
+
         <StackPanel
             x:Name="ConnectingPanel"
             HorizontalAlignment="Center"
@@ -60,6 +72,7 @@
 
             <Grid
                 x:Name="ObjectsPane"
+                AutomationProperties.LandmarkType="Navigation"
                 BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
                 BorderThickness="0,0,1,0"
                 SizeChanged="OnObjectsPaneSizeChanged">
@@ -132,7 +145,7 @@
                                 HasUnrealizedChildren="{x:Bind HasUnrealizedChildren, Mode=OneWay}"
                                 ItemsSource="{x:Bind Children}">
                                 <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <Viewbox Width="16" Height="16">
+                                    <Viewbox Width="16" Height="16" AutomationProperties.AccessibilityView="Raw">
                                         <SymbolIcon Symbol="{x:Bind Icon}" />
                                     </Viewbox>
                                     <TextBlock Text="{x:Bind Title}" TextDecorations="{x:Bind TitleDecorations, Mode=OneWay}" VerticalAlignment="Center" />
@@ -140,7 +153,6 @@
                                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                         Text="{x:Bind Detail}"
                                         VerticalAlignment="Center" />
-                                    <!-- A change held until Save, as the Mac's sidebar marks one. -->
                                     <FontIcon
                                         FontSize="12"
                                         Foreground="{ThemeResource SystemFillColorCautionBrush}"
@@ -167,7 +179,7 @@
                     <ListView.ItemTemplate>
                         <DataTemplate x:DataType="local:ObjectNode">
                             <StackPanel Orientation="Horizontal" Spacing="8" AutomationProperties.Name="{x:Bind AccessibleName, Mode=OneWay}">
-                                <Viewbox Width="16" Height="16">
+                                <Viewbox Width="16" Height="16" AutomationProperties.AccessibilityView="Raw">
                                     <SymbolIcon Symbol="{x:Bind Icon}" />
                                 </Viewbox>
                                 <TextBlock Text="{x:Bind Title}" TextDecorations="{x:Bind TitleDecorations, Mode=OneWay}" VerticalAlignment="Center" />
@@ -196,7 +208,7 @@
                     Visibility="Collapsed" />
             </Grid>
 
-            <Grid Grid.Column="1">
+            <Grid Grid.Column="1" AutomationProperties.LandmarkType="Main">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
@@ -210,6 +222,7 @@
                     x:Name="HealthBar"
                     Margin="8,8,8,0"
                     AutomationProperties.AutomationId="HealthBar"
+                    AutomationProperties.LiveSetting="Assertive"
                     IsClosable="False"
                     IsOpen="False">
                     <InfoBar.ActionButton>
@@ -245,6 +258,7 @@
                     Grid.Row="3"
                     Margin="8,8,8,0"
                     AutomationProperties.AutomationId="ExportBar"
+                    AutomationProperties.LiveSetting="Polite"
                     Closed="OnExportBarClosed"
                     IsOpen="False"
                     Visibility="Collapsed">

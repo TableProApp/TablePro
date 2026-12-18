@@ -174,7 +174,7 @@
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
-                            <Viewbox Width="16" Height="16" VerticalAlignment="Center">
+                            <Viewbox Width="16" Height="16" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw">
                                 <ContentPresenter Content="{x:Bind Glyph}" />
                             </Viewbox>
                             <TextBlock

@@ -41,7 +41,7 @@ public sealed partial class WorkspaceView
             return;
         }
 
-        var view = new ProcessesTabView(share);
+        var view = new ProcessesTabView(share, TabContext);
         AddTab(view, Symbol.List, index);
         view.Load();
     }

@@ -10,7 +10,6 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use dameng::{Client, Interrupt};
-use dameng_types::encoding::ServerEncoding;
 use dameng_types::{DmValue, DmValueType};
 
 const MAX_HOST_BYTES: usize = 1_024;
@@ -156,23 +155,6 @@ unsafe fn optional_sql(bytes: *const u8, length: usize) -> Result<String, String
         .map_err(|_| "query is not valid UTF-8".to_string())
 }
 
-fn detect_server_encoding(client: &mut Client) -> Result<(), String> {
-    let result = client
-        .query("SELECT UNICODE()")
-        .map_err(|error| error.to_string())?;
-    let row = result
-        .rows
-        .first()
-        .ok_or_else(|| "DM8 did not return its Unicode mode".to_string())?;
-    let flag = row.get_i32(0).map_err(|error| error.to_string())?;
-    client.server_encoding = if flag == 1 {
-        ServerEncoding::Utf8
-    } else {
-        ServerEncoding::Gb18030
-    };
-    Ok(())
-}
-
 fn text_cell(value: impl ToString) -> TpDmCell {
     TpDmCell::Text(value.to_string().into_bytes())
 }
@@ -226,6 +208,9 @@ fn convert_cell(
         DmValue::Date(value) => Ok(text_cell(value)),
         DmValue::Time(value) => Ok(text_cell(value)),
         DmValue::Timestamp(value) => Ok(text_cell(value)),
+        DmValue::TimeTz(time, offset) => Ok(text_cell(format!("{time} {offset}"))),
+        DmValue::TimestampTz(value) => Ok(text_cell(value)),
+        DmValue::Interval(value) => Ok(text_cell(value)),
         DmValue::LobLocator(_) => Ok(TpDmCell::Null),
     }
 }
@@ -420,7 +405,6 @@ pub unsafe extern "C" fn tp_dm_connect(
         client
             .connect(&username, &password)
             .map_err(|error| error.to_string())?;
-        detect_server_encoding(&mut client)?;
         let interrupt = Arc::clone(&client.interrupt);
         Ok(TpDmConnection {
             client: Some(client),
