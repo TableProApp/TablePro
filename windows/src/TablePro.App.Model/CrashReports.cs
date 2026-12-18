@@ -1,75 +1,70 @@
 using System.Globalization;
+using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
 
 namespace TablePro.App.Model;
 
-// One file per crash, named by the time so the newest is the last name, and the newest one the person was not told
-// about is offered at the next launch, as the Linux app's crash_report.rs does.
-public static class CrashReports
+// One file per crash, named by UTC time so the newest is the last name, as the Linux app's crash_report.rs does.
+public static partial class CrashReports
 {
-    public const string Prefix = "crash-";
-    public const string Suffix = ".txt";
-    public const string Announced = "announced";
+    public const string Marker = "announced";
 
-    // A launch that crashes every time leaves one report each, so the oldest go once there are more than this.
+    // A launch that crashes every time leaves one report each.
     public const int Kept = 20;
 
     public static string Name(DateTimeOffset time, int processId) =>
-        $"{Prefix}{time.UtcDateTime.ToString("yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture)}-{processId}{Suffix}";
+        string.Create(CultureInfo.InvariantCulture, $"crash-{time.UtcDateTime:yyyyMMdd'T'HHmmss'Z'}-{processId}.txt");
 
-    public static void Write(string folder, string name, string text)
+    public static string Text(string version, string build, DateTimeOffset time, int processId, Exception exception) =>
+        string.Create(
+            CultureInfo.InvariantCulture,
+            $"""
+            TablePro {version}
+            Build: {build}
+            OS: {Environment.OSVersion.VersionString}
+            Architecture: {RuntimeInformation.ProcessArchitecture}
+            Time: {time.UtcDateTime:yyyy-MM-dd'T'HH:mm:ss'Z'}
+            Process: {processId}
+
+            {exception}
+
+
+            """);
+
+    public static void Append(string folder, string name, string text)
     {
         Directory.CreateDirectory(folder);
         File.AppendAllText(Path.Combine(folder, name), text);
     }
 
-    // The newest report, for a test's failure message, with nothing marked.
-    public static string? Newest(string folder)
+    // Runs first at launch, so a launch that crashes every time still leaves at most Kept reports.
+    public static void Prune(string folder)
     {
-        try
-        {
-            var names = Names(folder);
-            return names.Count == 0 ? null : Path.Combine(folder, names[^1]);
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-        {
-            return null;
-        }
-    }
-
-    // The newest report the person has not been told about, marked as told. Runs at startup, before this run could
-    // have written one, and drops the oldest reports past Kept.
-    public static string? TakeUnannounced(string folder)
-    {
-        List<string> names;
-        try
-        {
-            names = Names(folder);
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-        {
-            return null;
-        }
-
-        var surplus = Math.Max(0, names.Count - Kept);
-        for (var index = 0; index < surplus; index++)
+        var names = Names(folder);
+        foreach (var name in names.Take(names.Count - Kept))
         {
             try
             {
-                File.Delete(Path.Combine(folder, names[index]));
+                File.Delete(Path.Combine(folder, name));
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
-                // A report that cannot go stays; the next launch tries again.
+                // Left for the next launch to try again.
             }
         }
+    }
 
-        if (names.Count == surplus)
+    // The newest report not offered yet, marked as offered.
+    public static string? TakeUnannounced(string folder)
+    {
+        var names = Names(folder);
+        if (names.Count == 0)
         {
             return null;
         }
 
         var newest = names[^1];
-        var marker = Path.Combine(folder, Announced);
+        var marker = Path.Combine(folder, Marker);
         try
         {
             var announced = File.Exists(marker) ? File.ReadAllText(marker).Trim() : string.Empty;
@@ -90,17 +85,23 @@ public static class CrashReports
 
     private static List<string> Names(string folder)
     {
-        if (!Directory.Exists(folder))
+        try
+        {
+            return Directory.Exists(folder)
+                ? [.. Directory.EnumerateFiles(folder, "crash-*.txt")
+                    .Select(Path.GetFileName)
+                    .OfType<string>()
+                    .Where(name => ReportName().IsMatch(name))
+                    .Order(StringComparer.Ordinal)]
+                : [];
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             return [];
         }
-
-        return [.. Directory.EnumerateFiles(folder)
-            .Select(Path.GetFileName)
-            .Where(name => name is not null
-                && name.StartsWith(Prefix, StringComparison.Ordinal)
-                && name.EndsWith(Suffix, StringComparison.Ordinal))
-            .Select(name => name!)
-            .Order(StringComparer.Ordinal)];
     }
+
+    // Only the names Name writes, so another file in the folder is never offered or deleted.
+    [GeneratedRegex("^crash-[0-9]{8}T[0-9]{6}Z-[0-9]+\\.txt$", RegexOptions.CultureInvariant)]
+    private static partial Regex ReportName();
 }

@@ -1,26 +1,26 @@
 # 0057: A crash writes one report and the next launch offers it
 
 - **Status**: Accepted
-- **Date**: 2026-12-17
+- **Date**: 2026-12-18
 
 ## Context
 
-The Windows app wrote every exception to one `crash.log` in its data folder: fatal crashes and caught errors alike. A person who filed a bug report had to find that file and pick the crash's lines out of it. The Linux app already writes a timestamped report per crash, keeps the newest 20 and shows a notice on the next launch with Show Report.
+The app wrote every exception, fatal or caught, to one `crash.log` in its data folder, so a bug report meant finding that file and picking the crash out of it. The Linux app writes a report per crash, keeps the newest 20 and offers the newest on the next launch (`linux/crates/app/src/crash_report.rs`).
 
 ## Decision
 
-- **A fatal crash writes one report file.** `CrashLog.WriteCrash` writes `crashes/crash-yyyyMMddTHHmmssZ-<pid>.txt` with the version, build, OS, architecture, time, process, and the exception's type, message and stack trace. Both WinUI's `UnhandledException` and the AppDomain's handler call it; a repeated call for the same exception is ignored. `crash.log` keeps `Note` and caught errors that the app carries on from. `TaskScheduler.UnobservedTaskException` is a caught error and writes no report.
-- **The next launch offers the newest report once.** `CrashReports.TakeUnannounced` reads the `crashes` folder, drops reports past the newest 20, and returns the newest when its name is later than the `announced` marker, which it writes. The primary window shows `CrashBar`, an InfoBar with Show Report, which reveals the report in File Explorer. The marker keeps the bar from returning on a later launch.
-- **What the app cannot catch is no report.** A native crash, a kill from Task Manager or a power cut runs no managed handler, so only managed unhandled exceptions leave a report. The session's recovery covers the rest.
+- **A crash writes its own report.** WinUI's `UnhandledException` and the AppDomain's handler call `CrashLog.WriteCrash`, which appends to `crashes/crash-<UTC yyyyMMddTHHmmssZ>-<pid>.txt` the version, build, OS, architecture, time, process and the whole exception. The same exception seen by both handlers is written once. `crash.log` keeps `Note` and the caught errors, an unobserved task's included.
+- **Launch prunes first.** `OnLaunched` starts with `CrashReports.Prune`, which keeps the newest 20, so a launch that crashes every time leaves at most 21.
+- **The primary window offers the newest report once.** `CrashReports.TakeUnannounced` returns the newest report whose name sorts after the one in the `announced` marker, and writes it there. `CrashBar` offers it with Show Report, which opens File Explorer by its full path with the report selected.
+- **Only the names `CrashReports.Name` writes count.** Another file in `crashes` is never offered, marked or deleted.
+- **What runs no managed handler leaves no report:** a native crash, a kill or a power cut. The session's recovery covers those.
 
 ## Rationale
 
-- One file per crash gives a bug report one file to attach, without the person choosing lines from a shared log.
-- Naming the report by UTC time makes the newest the last name in ordinal order, as on Linux, so no file metadata decides it.
-- The model owns naming, retention and the marker, so `TablePro.App.Model.Tests` runs on any machine without WinUI.
+- One file per crash is one file to attach to a bug report.
+- A UTC name makes the newest the last name in ordinal order, as on Linux, with no file times to read.
+- Naming, pruning and the marker live in `TablePro.App.Model`, so their tests run without WinUI.
 
 ## Consequences
 
-- The `crashes` folder holds at most 20 reports of at most one per crash.
-- The `announced` marker holds the newest report name that was offered, and the bar does not show again for it.
-- A crash in a release build writes the same report as a debug build, with `Build: release` or `debug`.
+- The report holds the exception's message and stack, which can name a table, a path or a server's words. It stays on this PC until the person sends it.

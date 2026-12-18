@@ -31,6 +31,8 @@ public partial class App : Application
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
+        // First, so a launch that crashes every time still keeps the reports bounded.
+        CrashReports.Prune(CrashLog.ReportsFolder);
         FinishNotifications.Start(DispatcherQueue.GetForCurrentThread());
         FinishNotifications.TabRequested += (_, tab) => _window?.ShowTab(tab);
         var folder = AppStorage.DataFolder;

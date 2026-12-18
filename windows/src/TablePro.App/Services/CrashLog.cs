@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Runtime.InteropServices;
 using TablePro.App.Model;
 
 namespace TablePro.App.Services;
@@ -7,8 +6,14 @@ namespace TablePro.App.Services;
 // For a bug report, and for the UI tests to print when the app ends under them.
 internal static class CrashLog
 {
-    private static readonly object ReportLock = new();
-    private static string? _report;
+#if DEBUG
+    private const string Build = "debug";
+#else
+    private const string Build = "release";
+#endif
+
+    private static readonly Lock CrashGate = new();
+    private static string? _crashReport;
     private static Exception? _lastCrash;
 
     public static string Path => System.IO.Path.Combine(AppStorage.DataFolder, "crash.log");
@@ -30,7 +35,6 @@ internal static class CrashLog
         }
     }
 
-    // A failure the app caught and carried on from.
     public static void Write(Exception? exception)
     {
         if (exception is null)
@@ -50,7 +54,7 @@ internal static class CrashLog
         }
     }
 
-    // A crash: one report of its own, named for this process, which the next launch offers (docs/decisions/0057).
+    // A crash the app ends on: a report of its own, offered at the next launch (docs/decisions/0057).
     public static void WriteCrash(Exception? exception)
     {
         if (exception is null)
@@ -58,50 +62,28 @@ internal static class CrashLog
             return;
         }
 
-        try
+        lock (CrashGate)
         {
-            lock (ReportLock)
+            // WinUI's handler and the AppDomain's can both see one crash.
+            if (ReferenceEquals(_lastCrash, exception))
             {
-                // WinUI's handler and the AppDomain's can both see one crash.
-                if (ReferenceEquals(_lastCrash, exception))
-                {
-                    return;
-                }
+                return;
+            }
 
-                _lastCrash = exception;
-                _report ??= CrashReports.Name(DateTimeOffset.Now, Environment.ProcessId);
-                CrashReports.Write(ReportsFolder, _report, ReportText(exception));
+            _lastCrash = exception;
+            var now = DateTimeOffset.UtcNow;
+            _crashReport ??= CrashReports.Name(now, Environment.ProcessId);
+            try
+            {
+                CrashReports.Append(
+                    ReportsFolder,
+                    _crashReport,
+                    CrashReports.Text(AppStorage.Version, Build, now, Environment.ProcessId, exception));
+            }
+            catch (Exception logged) when (logged is IOException or UnauthorizedAccessException)
+            {
+                // Nothing is left to tell when the report itself cannot be written.
             }
         }
-        catch (Exception logged) when (logged is IOException or UnauthorizedAccessException)
-        {
-            // Nothing is left to tell when the report itself cannot be written.
-        }
-    }
-
-    private static string ReportText(Exception exception)
-    {
-        var build = BuildName();
-        var time = DateTimeOffset.Now.ToString("O", CultureInfo.InvariantCulture);
-        return $"""
-            TablePro {AppStorage.Version}
-            Build: {build}
-            OS: {Environment.OSVersion.VersionString}
-            Architecture: {RuntimeInformation.ProcessArchitecture}
-            Time: {time}
-            Process: {Environment.ProcessId}
-
-            {exception}
-
-            """;
-    }
-
-    private static string BuildName()
-    {
-#if DEBUG
-        return "debug";
-#else
-        return "release";
-#endif
     }
 }

@@ -252,6 +252,7 @@
         <StackPanel Grid.Row="2" AutomationProperties.LandmarkType="Custom" AutomationProperties.LocalizedLandmarkType="Notifications">
             <InfoBar
                 x:Name="CrashBar"
+                x:Uid="CrashBar"
                 AutomationProperties.AutomationId="CrashBar"
                 AutomationProperties.LiveSetting="Polite"
                 IsOpen="False"

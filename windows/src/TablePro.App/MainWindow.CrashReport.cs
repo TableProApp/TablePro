@@ -7,26 +7,19 @@ using TablePro.App.Services;
 
 namespace TablePro.App;
 
-// The report a crash left on this PC, offered once on the next launch (docs/decisions/0057).
+// The report a crash left, offered once at the next launch (docs/decisions/0057).
 public sealed partial class MainWindow
 {
     private string? _crashReport;
 
     internal void StartCrashReport()
     {
-        if (!IsPrimary)
-        {
-            return;
-        }
-
-        if (CrashReports.TakeUnannounced(CrashLog.ReportsFolder) is not { } report)
+        if (!IsPrimary || CrashReports.TakeUnannounced(CrashLog.ReportsFolder) is not { } report)
         {
             return;
         }
 
         _crashReport = report;
-        CrashBar.Title = Strings.Get("CrashBarTitle");
-        CrashBar.Message = Strings.Get("CrashBarMessage");
         CrashBar.IsOpen = true;
     }
 
@@ -37,12 +30,11 @@ public sealed partial class MainWindow
             return;
         }
 
+        // By full path: a bare explorer.exe would be looked up in the working directory first.
+        var explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
         try
         {
-            using var explorer = Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{report}\"")
-            {
-                UseShellExecute = true,
-            });
+            using var process = Process.Start(new ProcessStartInfo(explorer, $"/select,\"{report}\""));
         }
         catch (Exception exception) when (exception is Win32Exception or InvalidOperationException)
         {
@@ -53,8 +45,5 @@ public sealed partial class MainWindow
         CrashBar.IsOpen = false;
     }
 
-    private void OnCrashBarClosed(InfoBar sender, InfoBarClosedEventArgs args)
-    {
-        _crashReport = null;
-    }
+    private void OnCrashBarClosed(InfoBar sender, InfoBarClosedEventArgs args) => _crashReport = null;
 }

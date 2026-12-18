@@ -19,12 +19,34 @@ public sealed class CrashReportTests : IDisposable
     public void ReportNamesSortByTime()
     {
         var earlier = new DateTimeOffset(2026, 9, 30, 23, 59, 59, TimeSpan.Zero);
-        var later = new DateTimeOffset(2026, 10, 1, 0, 0, 0, TimeSpan.Zero);
+        var later = new DateTimeOffset(2026, 10, 1, 7, 0, 0, TimeSpan.FromHours(7));
 
         Assert.Equal("crash-20260930T235959Z-42.txt", CrashReports.Name(earlier, 42));
-        Assert.True(string.CompareOrdinal(
-            CrashReports.Name(earlier, 99_999),
-            CrashReports.Name(later, 1)) < 0);
+        Assert.Equal("crash-20261001T000000Z-1.txt", CrashReports.Name(later, 1));
+        Assert.True(string.CompareOrdinal(CrashReports.Name(earlier, 99_999), CrashReports.Name(later, 1)) < 0);
+    }
+
+    [Fact]
+    public void AReportNamesTheBuildTheTimeAndTheException()
+    {
+        var time = new DateTimeOffset(2026, 12, 17, 8, 30, 0, TimeSpan.FromHours(7));
+        // A Windows checkout can give the source, and so the template, CRLF line ends.
+        var text = CrashReports.Text("1.2.3", "release", time, 42, new InvalidOperationException("a test crash"))
+            .ReplaceLineEndings("\n");
+
+        Assert.StartsWith("TablePro 1.2.3\nBuild: release\n", text, StringComparison.Ordinal);
+        Assert.Contains("\nTime: 2026-12-17T01:30:00Z\nProcess: 42\n", text, StringComparison.Ordinal);
+        Assert.Contains("System.InvalidOperationException: a test crash", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ACrashAppendsToItsReport()
+    {
+        var name = CrashReports.Name(DateTimeOffset.UtcNow, 1);
+        CrashReports.Append(Path.Combine(_folder, "new"), name, "first");
+        CrashReports.Append(Path.Combine(_folder, "new"), name, "second");
+
+        Assert.Equal("firstsecond", File.ReadAllText(Path.Combine(_folder, "new", name)));
     }
 
     [Fact]
@@ -33,15 +55,21 @@ public sealed class CrashReportTests : IDisposable
         Report("crash-20261001T000000Z-1.txt");
         Report("crash-20261002T000000Z-2.txt");
 
-        Assert.Equal(
-            Path.Combine(_folder, "crash-20261002T000000Z-2.txt"),
-            CrashReports.TakeUnannounced(_folder));
+        Assert.Equal(Path.Combine(_folder, "crash-20261002T000000Z-2.txt"), CrashReports.TakeUnannounced(_folder));
         Assert.Null(CrashReports.TakeUnannounced(_folder));
 
         Report("crash-20261003T000000Z-3.txt");
-        Assert.Equal(
-            Path.Combine(_folder, "crash-20261003T000000Z-3.txt"),
-            CrashReports.TakeUnannounced(_folder));
+        Assert.Equal(Path.Combine(_folder, "crash-20261003T000000Z-3.txt"), CrashReports.TakeUnannounced(_folder));
+    }
+
+    [Fact]
+    public void AReportOlderThanTheAnnouncedOneIsNotAnnounced()
+    {
+        Report("crash-20261002T000000Z-2.txt");
+        File.WriteAllText(Path.Combine(_folder, CrashReports.Marker), "crash-20261002T000000Z-2.txt");
+        Report("crash-20261001T000000Z-1.txt");
+
+        Assert.Null(CrashReports.TakeUnannounced(_folder));
     }
 
     [Fact]
@@ -49,65 +77,57 @@ public sealed class CrashReportTests : IDisposable
     {
         Assert.Null(CrashReports.TakeUnannounced(Path.Combine(_folder, "missing")));
         Assert.Null(CrashReports.TakeUnannounced(_folder));
-        Assert.Null(CrashReports.Newest(Path.Combine(_folder, "missing")));
+        Assert.False(File.Exists(Path.Combine(_folder, CrashReports.Marker)));
+    }
+
+    [Theory]
+    [InlineData("crash-notes.txt")]
+    [InlineData("crash-20261001T000000Z-.txt")]
+    [InlineData("crash-20261001T000000-1.txt")]
+    [InlineData("crash-20261001T000000Z-1.txt.bak")]
+    [InlineData("crash-2026100xT000000Z-1.txt")]
+    public void AnotherFileIsNeverOfferedOrPruned(string name)
+    {
+        var other = Report(name);
+        var report = Report("crash-20261001T000000Z-1.txt");
+
+        Assert.Equal(report, CrashReports.TakeUnannounced(_folder));
+        Assert.Equal("crash-20261001T000000Z-1.txt", File.ReadAllText(Path.Combine(_folder, CrashReports.Marker)));
+
+        for (var day = 2; day <= CrashReports.Kept + 1; day++)
+        {
+            Report($"crash-202610{day:00}T000000Z-1.txt");
+        }
+
+        CrashReports.Prune(_folder);
+        Assert.True(File.Exists(other));
     }
 
     [Fact]
-    public void OnlyTheNewestReportsAreKept()
+    public void PruneKeepsTheNewestReports()
     {
         for (var day = 1; day <= CrashReports.Kept + 3; day++)
         {
             Report($"crash-202610{day:00}T000000Z-1.txt");
         }
 
-        var newest = CrashReports.TakeUnannounced(_folder);
+        CrashReports.Prune(_folder);
 
-        Assert.Equal(Path.Combine(_folder, $"crash-202610{CrashReports.Kept + 3:00}T000000Z-1.txt"), newest);
-        var left = Directory.GetFiles(_folder, "crash-*.txt");
-        Assert.Equal(CrashReports.Kept, left.Length);
-        Assert.DoesNotContain(Path.Combine(_folder, "crash-20261001T000000Z-1.txt"), left);
+        var left = Directory.GetFiles(_folder, "crash-*.txt").Select(Path.GetFileName).Order(StringComparer.Ordinal).ToList();
+        Assert.Equal(CrashReports.Kept, left.Count);
+        Assert.Equal("crash-20261004T000000Z-1.txt", left[0]);
+        Assert.Equal($"crash-202610{CrashReports.Kept + 3:00}T000000Z-1.txt", left[^1]);
+        Assert.False(File.Exists(Path.Combine(_folder, CrashReports.Marker)));
     }
 
     [Fact]
-    public void OtherFilesAreNoReports()
+    public void PruneLeavesAMissingOrSmallFolderAlone()
     {
-        File.WriteAllText(Path.Combine(_folder, "crash.log"), "a log");
-        File.WriteAllText(Path.Combine(_folder, "notes.txt"), "notes");
-        File.WriteAllText(Path.Combine(_folder, "crash-notes.md"), "notes");
+        CrashReports.Prune(Path.Combine(_folder, "missing"));
         Report("crash-20261001T000000Z-1.txt");
 
-        Assert.Equal(
-            Path.Combine(_folder, "crash-20261001T000000Z-1.txt"),
-            CrashReports.TakeUnannounced(_folder));
-    }
+        CrashReports.Prune(_folder);
 
-    [Fact]
-    public void AReportOlderThanTheAnnouncedOneIsNotAnnounced()
-    {
-        Report("crash-20261002T000000Z-2.txt");
-        File.WriteAllText(Path.Combine(_folder, CrashReports.Announced), "crash-20261002T000000Z-2.txt");
-        Report("crash-20261001T000000Z-1.txt");
-
-        Assert.Null(CrashReports.TakeUnannounced(_folder));
-    }
-
-    [Fact]
-    public void AReportIsAppendedToItsFile()
-    {
-        var name = CrashReports.Name(DateTimeOffset.UtcNow, 1);
-        CrashReports.Write(_folder, name, "first");
-        CrashReports.Write(_folder, name, "second");
-
-        Assert.Equal("firstsecond", File.ReadAllText(Path.Combine(_folder, name)));
-    }
-
-    [Fact]
-    public void NewestFindsTheLastReportWithoutMarkingIt()
-    {
-        Report("crash-20261001T000000Z-1.txt");
-        Report("crash-20261002T000000Z-2.txt");
-
-        Assert.Equal(Path.Combine(_folder, "crash-20261002T000000Z-2.txt"), CrashReports.Newest(_folder));
-        Assert.False(File.Exists(Path.Combine(_folder, CrashReports.Announced)));
+        Assert.Single(Directory.GetFiles(_folder));
     }
 }
