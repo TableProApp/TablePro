@@ -22,7 +22,7 @@ public sealed partial class WorkspaceView
             }
         }
 
-        var diagram = new DiagramTabView(share, schema, null);
+        var diagram = new DiagramTabView(share, TabContext, schema, null);
         var tabItem = new TabViewItem
         {
             Header = diagram.Title,

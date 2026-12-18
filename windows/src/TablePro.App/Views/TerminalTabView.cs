@@ -15,7 +15,7 @@ namespace TablePro.App.Views;
 // A terminal tab: the account's shell, a connection's own client, or a shell on its SSH server
 // (docs/decisions/0048-terminal-tabs.md). Never written to the session file nor kept to reopen; the last two hold their
 // connection's session: a client ends when the connection goes offline or fails, an SSH shell with its SSH session.
-internal sealed partial class TerminalTabView : UserControl, ITabContent, IDisposable
+internal sealed partial class TerminalTabView : UserControl, IPaneContent, IDisposable
 {
     internal const string NoticeGroup = "terminal";
 
@@ -27,6 +27,7 @@ internal sealed partial class TerminalTabView : UserControl, ITabContent, IDispo
     private readonly TerminalFindBar _find;
     private readonly TerminalLife _life;
     private readonly SessionShare<DatabaseSession>? _share;
+    private readonly ConnectionContext _connectionContext;
     private readonly string _client;
     private readonly bool _isClient;
     private readonly Task<string?> _folder;
@@ -44,6 +45,7 @@ internal sealed partial class TerminalTabView : UserControl, ITabContent, IDispo
     // The folder is where a shell first starts, null for home, where a Reopen starts too.
     public TerminalTabView(
         SessionShare<DatabaseSession>? share,
+        ConnectionContext connectionContext,
         ClientLaunch? launch,
         SessionHealth? health = null,
         SshShellLaunch? sshShell = null,
@@ -51,6 +53,7 @@ internal sealed partial class TerminalTabView : UserControl, ITabContent, IDispo
     {
         _folder = folder ?? Task.FromResult<string?>(null);
         _share = share?.Hold();
+        _connectionContext = connectionContext;
         _launch = launch;
         _sshShell = sshShell;
         _client = launch?.Client ?? sshShell?.Host ?? string.Empty;
@@ -91,6 +94,16 @@ internal sealed partial class TerminalTabView : UserControl, ITabContent, IDispo
     }
 
     public event EventHandler? StateChanged;
+
+    public SessionShare<DatabaseSession>? Share => _share;
+
+    public string ConnectionName => _connectionContext.Name;
+
+    public string EngineId => _connectionContext.EngineId;
+
+    public string? ConnectionColor => _connectionContext.Color;
+
+    public string? ConnectionDatabase => _connectionContext.Database;
 
     // A program asked to notify; the workspace that holds the tab knows its window.
     public event EventHandler<TerminalEvent.Notification>? NotificationSent;
