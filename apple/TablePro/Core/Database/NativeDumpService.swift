@@ -48,6 +48,7 @@ enum NativeDumpError: LocalizedError, Equatable {
     case nulInArgument
     case uncheckedThroughTunnel(tool: String, mode: SSLMode, supportedModes: [SSLMode])
     case systemTrustUnavailable(message: String)
+    case clientKeyNamesEngine
 
     var errorDescription: String? {
         switch self {
@@ -76,6 +77,8 @@ enum NativeDumpError: LocalizedError, Equatable {
             return message
         case .nulInArgument:
             return String(localized: "The database name or a sign-in value holds a NUL character, which a command line cannot carry.")
+        case .clientKeyNamesEngine:
+            return LibPQClientKeyRule.refusalMessage
         case .uncheckedThroughTunnel(let tool, let mode, let supportedModes):
             return String(
                 format: String(
