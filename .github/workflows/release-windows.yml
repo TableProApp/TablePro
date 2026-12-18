@@ -118,6 +118,9 @@ jobs:
               exit 1
             fi
             identity_name="$WINDOWS_STORE_NAME"
+            # Store requires revision 0; the .99 convention is for the GitHub Releases channel only.
+            package="$(echo "$found" | sed -n 's/^package=//p')"
+            echo "package=${package%.*}.0" >> "$GITHUB_OUTPUT"
           fi
           echo "store=$store" >> "$GITHUB_OUTPUT"
           echo "identity-name=$identity_name" >> "$GITHUB_OUTPUT"
@@ -200,11 +203,8 @@ jobs:
           if ($env:STORE -eq 'true') {
             $manifest.Package.Identity.Name = $env:STORE_NAME
             $manifest.Package.Identity.Publisher = $env:STORE_PUBLISHER
-            # Store requires revision 0 and rejects ms-resource for PublisherDisplayName.
-            $v = [version]$env:PACKAGE
-            $manifest.Package.Identity.Version = "$($v.Major).$($v.Minor).$($v.Build).0"
             $manifest.Package.Properties.PublisherDisplayName = 'TablePro'
-            # Remove AppListEntry="none" on the CLI entry: Store rejects headless apps without a waiver.
+            # The CLI entry's AppListEntry="none" needs a HeadlessAppBypass waiver the account does not have.
             $nsm = New-Object Xml.XmlNamespaceManager $manifest.NameTable
             $nsm.AddNamespace('uap', 'http://schemas.microsoft.com/appx/manifest/uap/windows10')
             foreach ($app in $manifest.Package.Applications.Application) {
@@ -240,9 +240,7 @@ jobs:
           $identity = $manifest.Package.Identity
           "$($msix[0].Name): $('{0:N1}' -f ($msix[0].Length / 1MB)) MB, $($identity.Name) $($identity.Version) $($identity.ProcessorArchitecture), $($identity.Publisher)" |
             Tee-Object -Append -FilePath $env:GITHUB_STEP_SUMMARY
-          $expected = $env:PACKAGE
-          if ($env:STORE -eq 'true') { $v = [version]$expected; $expected = "$($v.Major).$($v.Minor).$($v.Build).0" }
-          if ($identity.Version -ne $expected) { throw "Version $($identity.Version), not $expected" }
+          if ($identity.Version -ne $env:PACKAGE) { throw "Version $($identity.Version), not $env:PACKAGE" }
           if ($identity.ProcessorArchitecture -ne $env:ARCHITECTURE) { throw "Architecture $($identity.ProcessorArchitecture)" }
           foreach ($family in $manifest.Package.Dependencies.TargetDeviceFamily) {
             "$($family.Name): $($family.MinVersion) to $($family.MaxVersionTested)" | Tee-Object -Append -FilePath $env:GITHUB_STEP_SUMMARY
@@ -305,9 +303,7 @@ jobs:
         run: |
           $sdk = "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.0.26100.0\x64"
           New-Item -ItemType Directory release | Out-Null
-          $bv = $env:PACKAGE
-          if ($env:STORE -eq 'true') { $v = [version]$bv; $bv = "$($v.Major).$($v.Minor).$($v.Build).0" }
-          & "$sdk\makeappx.exe" bundle /d packages /p "release\TablePro_$($bv)_x64_arm64.msixbundle" /bv $bv /o
+          & "$sdk\makeappx.exe" bundle /d packages /p "release\TablePro_$($env:PACKAGE)_x64_arm64.msixbundle" /bv $env:PACKAGE /o
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Sign in to Azure
         if: needs.version.outputs.sign == 'true'
@@ -348,6 +344,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       # Next to the bundle on the release; its Uri is the channel's file, so an install from it follows the channel.
       - name: Write the App Installer file
+        if: env.STORE != 'true'
         shell: bash
         env:
           APPINSTALLER: ${{ needs.version.outputs.appinstaller }}
@@ -364,7 +361,7 @@ jobs:
           path: |
             release/*.msixbundle
             release/*.appinstaller
-          if-no-files-found: error
+          if-no-files-found: warn
 
   # Windows Server 2022 (build 20348) is the oldest Windows a hosted runner has; the app's floor is 1809 (17763).
   install:
