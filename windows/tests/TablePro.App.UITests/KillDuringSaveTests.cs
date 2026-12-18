@@ -9,14 +9,18 @@ namespace TablePro.App.UITests;
 
 public sealed partial class ShellTests
 {
+    private const string Added = "Inserted before the kill";
+
     // Renaming an artist rewrites 10,000 pages, more than SQLite's page cache holds, so the save spills to the database
-    // file under a hot rollback journal; the recursive count then holds the transaction open for the kill.
+    // file under a hot rollback journal; the recursive count then holds the transaction open for the kill. It fires only
+    // once the new row is in, so a save that ran the update first commits fast and the test fails.
     private const string SlowSaveSetup =
         "CREATE TABLE padding (id INTEGER PRIMARY KEY, body BLOB); "
         + "INSERT INTO padding (body) SELECT zeroblob(4000) FROM "
         + "(WITH RECURSIVE numbers(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM numbers WHERE n < 10000) "
         + "SELECT n FROM numbers); "
         + "CREATE TRIGGER pad_artist_rename AFTER UPDATE OF Name ON Artist "
+        + "WHEN EXISTS (SELECT 1 FROM Artist WHERE Name = '" + Added + "') "
         + "BEGIN UPDATE padding SET body = zeroblob(4001); "
         + "SELECT COUNT(*) FROM (WITH RECURSIVE slowdown(n) AS "
         + "(SELECT 1 UNION ALL SELECT n + 1 FROM slowdown WHERE n < 20000000) "
@@ -29,7 +33,6 @@ public sealed partial class ShellTests
     public void ASaveKilledWhileItsJournalIsHotRollsBackAndRecoversTheEdits(string theme)
     {
         const string Renamed = "AC/DC (killed during save)";
-        const string Added = "Inserted before the kill";
         var folder = AppSession.NewDataFolder(theme);
         var session = Path.Combine(folder, "session.json");
         var database = Path.Combine(folder, "Samples", "Chinook.sqlite");
@@ -252,5 +255,8 @@ public sealed partial class ShellTests
         app.TypeInto("Query 2", sql);
         Keyboard.TypeSimultaneously(VirtualKeyShort.CONTROL, VirtualKeyShort.RETURN);
         Assert.Equal(expected, app.WaitForCell(app.Find("ResultsGrid"), 0, 0, value => value == expected));
+
+        // The cell shows before the run lets go of the tab, and a run that is still going ignores the next Ctrl+Enter.
+        Assert.True(Retry.WhileTrue(() => app.Find("StopButton").IsEnabled, AppSession.Wait, throwOnTimeout: false).Success);
     }
 }
