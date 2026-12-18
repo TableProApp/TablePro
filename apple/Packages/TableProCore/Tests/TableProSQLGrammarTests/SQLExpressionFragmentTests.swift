@@ -98,6 +98,26 @@ struct SQLExpressionFragmentTests {
         #expect(!SQLExpressionFragment.isSingleQuery("SELECT 1 /* open", databaseTypeId: "DuckDB"))
     }
 
+    // As the defaults of columns `a` and `b` in one CREATE TABLE, these two made DuckDB 2.0.0 create a column `extra`:
+    // its pass is inside a quote after `E'\''`, keeps the first space and blanks the second.
+    @Test("On DuckDB a non-ASCII space it may blank or keep stands only inside a literal, a quoted name or a comment")
+    func duckDBSpacesOutsideLiterals() {
+        let first = "E'\\''"
+        let second = "struct_pack(q\u{A0}$$ := E'\\'')::varchar || (varchar\u{A0}$$ ) '$$)"
+            + ", extra VARCHAR DEFAULT E'\\''"
+        #expect(SQLExpressionFragment.isSingleExpression(first, databaseTypeId: "DuckDB"))
+        #expect(!SQLExpressionFragment.isSingleExpression(second, databaseTypeId: "DuckDB"))
+        let hidden = "'x' LIKE\u{A0}E'\\'' || a\u{A0}$$, extra 'x$$ || ''"
+        #expect(!SQLExpressionFragment.isSingleExpression(hidden, databaseTypeId: "DuckDB"))
+        #expect(!SQLExpressionFragment.isSingleExpression("x\u{A0}+ 1", databaseTypeId: "DuckDB"))
+        #expect(!SQLExpressionFragment.isSingleType("DECIMAL(10,\u{3000}2)", databaseTypeId: "DuckDB"))
+        #expect(!SQLExpressionFragment.isSingleQuery("SELECT\u{200B}a FROM t", databaseTypeId: "DuckDB"))
+        let quoted = "'a\u{A0}b' || \"c\u{3000}d\" || $$\u{200B}$$"
+        #expect(SQLExpressionFragment.isSingleExpression(quoted, databaseTypeId: "DuckDB"))
+        #expect(SQLExpressionFragment.isSingleQuery("SELECT a /* b\u{A0}c */ FROM t", databaseTypeId: "DuckDB"))
+        #expect(SQLExpressionFragment.isSingleExpression("x\u{A0}+ 1", databaseTypeId: "PostgreSQL"))
+    }
+
     @Test("A comment stored after a default is dropped, and what is left is checked as usual")
     func strippingComments() {
         let stored = SQLExpressionFragment.strippingComments("'NEW' -- initial\n", databaseTypeId: "Oracle")
