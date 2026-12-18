@@ -86,6 +86,9 @@ public sealed class CrashReportTests : IDisposable
     [InlineData("crash-20261001T000000-1.txt")]
     [InlineData("crash-20261001T000000Z-1.txt.bak")]
     [InlineData("crash-2026100xT000000Z-1.txt")]
+    [InlineData("crash-99999999T999999Z-1.txt")]
+    [InlineData("crash-20261301T000000Z-1.txt")]
+    [InlineData("crash-20261001T000000Z-01.txt")]
     public void AnotherFileIsNeverOfferedOrPruned(string name)
     {
         var other = Report(name);

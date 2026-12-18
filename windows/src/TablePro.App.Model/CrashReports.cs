@@ -91,7 +91,7 @@ public static partial class CrashReports
                 ? [.. Directory.EnumerateFiles(folder, "crash-*.txt")
                     .Select(Path.GetFileName)
                     .OfType<string>()
-                    .Where(name => ReportName().IsMatch(name))
+                    .Where(IsReportName)
                     .Order(StringComparer.Ordinal)]
                 : [];
         }
@@ -101,7 +101,16 @@ public static partial class CrashReports
         }
     }
 
-    // Only the names Name writes, so another file in the folder is never offered or deleted.
-    [GeneratedRegex("^crash-[0-9]{8}T[0-9]{6}Z-[0-9]+\\.txt$", RegexOptions.CultureInvariant)]
+    // Only a name Name could write, so another file in the folder is never offered, marked or deleted.
+    private static bool IsReportName(string name) =>
+        ReportName().Match(name) is { Success: true } match
+        && DateTime.TryParseExact(
+            match.Groups["time"].Value,
+            "yyyyMMdd'T'HHmmss",
+            CultureInfo.InvariantCulture,
+            DateTimeStyles.None,
+            out _);
+
+    [GeneratedRegex("^crash-(?<time>[0-9]{8}T[0-9]{6})Z-(0|[1-9][0-9]*)\\.txt$", RegexOptions.CultureInvariant)]
     private static partial Regex ReportName();
 }
