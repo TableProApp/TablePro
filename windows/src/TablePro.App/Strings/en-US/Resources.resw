@@ -7713,6 +7713,9 @@ New fingerprint: {2}</value>
   <data name="PaletteScopeCommands.Text" xml:space="preserve">
     <value>Commands</value>
   </data>
+  <data name="PaletteScopeSettings.Text" xml:space="preserve">
+    <value>Settings</value>
+  </data>
   <data name="PaletteHintOpen.Text" xml:space="preserve">
     <value>Enter Open</value>
   </data>
@@ -7720,7 +7723,7 @@ New fingerprint: {2}</value>
     <value>Ctrl+Enter New tab</value>
   </data>
   <data name="PaletteHintScope.Text" xml:space="preserve">
-    <value>Ctrl+1-6 Scope</value>
+    <value>Ctrl+1-7 Scope</value>
   </data>
   <data name="PaletteHintClose.Text" xml:space="preserve">
     <value>Esc Close</value>
@@ -7779,6 +7782,9 @@ New fingerprint: {2}</value>
   </data>
   <data name="PaletteSection_Command" xml:space="preserve">
     <value>Commands</value>
+  </data>
+  <data name="PaletteSection_Setting" xml:space="preserve">
+    <value>Settings</value>
   </data>
   <data name="SyncHeader.Text" xml:space="preserve">
     <value>Sync</value>

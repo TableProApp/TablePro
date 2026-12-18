@@ -19,6 +19,7 @@ public enum PaletteItemKind
     History,
     Connection,
     Command,
+    Setting,
 }
 
 // How a committed item opens, as QuickSwitcherCommitIntent.
@@ -38,12 +39,13 @@ public enum PaletteScope
     Queries,
     Connections,
     Commands,
+    Settings,
 }
 
 public static class PaletteScopes
 {
     public static IReadOnlyList<PaletteScope> All { get; } =
-        [PaletteScope.All, PaletteScope.Tables, PaletteScope.Databases, PaletteScope.Queries, PaletteScope.Connections, PaletteScope.Commands];
+        [PaletteScope.All, PaletteScope.Tables, PaletteScope.Databases, PaletteScope.Queries, PaletteScope.Connections, PaletteScope.Commands, PaletteScope.Settings];
 
     // Null for All, which shows every kind.
     public static IReadOnlySet<PaletteItemKind>? IncludedKinds(this PaletteScope scope) => scope switch
@@ -54,6 +56,7 @@ public static class PaletteScopes
         PaletteScope.Queries => Queries,
         PaletteScope.Connections => Connections,
         PaletteScope.Commands => Commands,
+        PaletteScope.Settings => Settings,
         _ => null,
     };
 
@@ -69,6 +72,8 @@ public static class PaletteScopes
     private static readonly HashSet<PaletteItemKind> Connections = [PaletteItemKind.Connection];
 
     private static readonly HashSet<PaletteItemKind> Commands = [PaletteItemKind.Command];
+
+    private static readonly HashSet<PaletteItemKind> Settings = [PaletteItemKind.Setting];
 }
 
 // Where a result in another connection lives, so a committed row reaches that connection and database.
