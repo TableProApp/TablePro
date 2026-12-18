@@ -75,6 +75,12 @@ impl SqlDialect for DuckDbDialect {
         true
     }
 
+    // DuckDB holds this per database, not per session, and never turns it back on, so the database reaches no other
+    // file until every window and tab has closed it. A database of the import's own would write past this one.
+    fn untrusted_script_preamble(&self) -> &'static [&'static str] {
+        &["SET enable_external_access = false"]
+    }
+
     fn quote_identifier(&self, name: &str) -> String {
         format!("\"{}\"", name.replace('"', "\"\""))
     }

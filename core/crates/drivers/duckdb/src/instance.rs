@@ -24,6 +24,7 @@ use tokio_util::sync::CancellationToken;
 use crate::create_file::{create_new, replace};
 use crate::driver::ENGINE;
 use crate::errors::{map_error, map_open_error};
+use crate::lockdown::{lock_settings, refuse_planted_names};
 
 /// The files this process has open. An entry whose instance is gone is
 /// a database still closing: its drop removes the entry once DuckDB has
@@ -228,8 +229,14 @@ impl Instance {
             let claim = tablepro_core::claim_file(&canonical, ENGINE)?;
             let root = duckdb::Connection::open_with_flags(&canonical, config(read_only)?)
                 .map_err(|error| map_open_error(error, path))?;
+            // Before any statement that names a built-in by itself, so the file's own SQL runs neither in their place
+            // nor with logging it may turn on.
+            lock_settings(&root)?;
+            refuse_planted_names(&root)?;
             let catalog = root
-                .query_row("SELECT current_database()", [], |row| row.get::<_, String>(0))
+                .query_row("SELECT system.main.current_database()", [], |row| {
+                    row.get::<_, String>(0)
+                })
                 .map_err(|error| map_open_error(error, path))?;
             let root: Root = Arc::new(Mutex::new(Some(root)));
             let instance = Arc::new(Self {
@@ -289,7 +296,7 @@ fn database_paths(entry: &Opened) -> Vec<String> {
         return Vec::new();
     };
     let paths = root
-        .prepare("SELECT path FROM duckdb_databases() WHERE path IS NOT NULL")
+        .prepare("SELECT path FROM system.main.duckdb_databases() WHERE path IS NOT NULL")
         .and_then(|mut statement| {
             statement
                 .query_map([], |row| row.get::<_, String>(0))

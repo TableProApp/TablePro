@@ -22,7 +22,7 @@ pub(crate) fn transaction_state(link: &Link) -> TransactionState {
 
 fn transaction_id(link: &Link) -> Result<u64, DriverError> {
     link.connection
-        .query_row("SELECT txid_current()", [], |row| row.get::<_, u64>(0))
+        .query_row("SELECT system.main.txid_current()", [], |row| row.get::<_, u64>(0))
         .map_err(map_error)
 }
 
