@@ -637,7 +637,23 @@ internal sealed class AppSession : IDisposable
         var crash = Path.Combine(DataFolder, "crash.log");
         var log = File.Exists(crash) ? Environment.NewLine + File.ReadAllText(crash) : string.Empty;
         var exited = _application.HasExited ? " The app has exited." : string.Empty;
-        return new InvalidOperationException(message + exited + log);
+        return new InvalidOperationException(message + exited + NewestCrashReport() + log);
+    }
+
+    private string NewestCrashReport()
+    {
+        try
+        {
+            var folder = Path.Combine(DataFolder, "crashes");
+            var report = Directory.Exists(folder)
+                ? Directory.GetFiles(folder, "crash-*.txt").Order(StringComparer.Ordinal).LastOrDefault()
+                : null;
+            return report is null ? string.Empty : Environment.NewLine + File.ReadAllText(report);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return string.Empty;
+        }
     }
 
     // A status has no UIA Name while its text is empty, and FlaUI's Name throws for it then.
