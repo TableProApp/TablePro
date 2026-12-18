@@ -907,6 +907,12 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
             height));
         Themes.Apply(this, _workbench.Settings.Theme);
         Root.ActualThemeChanged += (_, _) => ShowCue(_cue);
+        Root.SizeChanged += (_, args) =>
+        {
+            Rail.PaneDisplayMode = args.NewSize.Width < 640
+                ? NavigationViewPaneDisplayMode.LeftMinimal
+                : NavigationViewPaneDisplayMode.LeftCompact;
+        };
         // Another program may have changed an open .sql file while the window was in the background.
         Activated += async (_, args) =>
         {
