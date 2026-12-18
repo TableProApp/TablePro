@@ -23,6 +23,12 @@ public enum MSSQLSchemaQueries {
         SQLQuoting.identifier(schema, quote: .bracket) + "." + SQLQuoting.identifier(table, quote: .bracket)
     }
 
+    // db-lib's `dbuse` sends a name that starts with `[` and ends with `]` as written, so `[a];DROP TABLE t;--]` runs a
+    // second statement. Quoted here, every name reaches it as one identifier.
+    public static func dbuseName(_ database: String) -> String {
+        SQLQuoting.identifier(database, quote: .bracket)
+    }
+
     // Both views are scoped to a database. `size` counts 8 KB pages and with ANSI_WARNINGS off an int overflow reads NULL.
     public static func databaseMetadata(database: String) -> String {
         let qualified = SQLQuoting.identifier(database, quote: .bracket)
