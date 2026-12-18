@@ -24,6 +24,7 @@ from beancount import loader
 allow_ledger_plugins = os.environ.get("TABLEPRO_BEANCOUNT_RUN_LEDGER_PLUGINS") == "1"
 suppressed_plugins = []
 original_run_transformations = loader.run_transformations
+trusted_import_path = list(sys.path)
 bundled_plugin_name = re.compile(r"beancount\\.plugins\\.[A-Za-z_][A-Za-z0-9_]*")
 
 # Importing any other beancount module can import a library not loaded yet, such as csv for
@@ -33,13 +34,19 @@ def runs_without_consent(plugin):
     name, config = plugin[0], plugin[1]
     return config is None and bundled_plugin_name.fullmatch(name) is not None
 
+# option "insert_pythonpath" puts the ledger's folder first on sys.path, where a planted module would answer
+# an import. Beancount 2 adds it while parsing and reports nothing, Beancount 3 adds it around the plugins.
+# Asked first for every import, this finder puts the trusted path back and leaves the lookup to the rest.
+class TrustedImportPath:
+    @staticmethod
+    def find_spec(name, path=None, target=None):
+        sys.path[:] = trusted_import_path
+        return None
+
 if not allow_ledger_plugins:
+    sys.meta_path.insert(0, TrustedImportPath)
+
     def run_transformations_without_ledger_plugins(entries, parse_errors, options_map, log_timings):
-        # option "insert_pythonpath" puts the ledger folders first on sys.path while plugins run, where a
-        # planted module would answer an import. The loader restores sys.path afterwards.
-        for folder in options_map.get("pythonpath", []):
-            while folder in sys.path:
-                sys.path.remove(folder)
         declared = options_map.get("plugin", [])
         kept = [plugin for plugin in declared if runs_without_consent(plugin)]
         suppressed_plugins.extend(
