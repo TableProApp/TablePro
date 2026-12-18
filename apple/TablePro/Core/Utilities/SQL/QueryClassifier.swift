@@ -190,15 +190,25 @@ enum QueryClassifier {
 }
 
 extension QueryClassifier {
+    // The query engine's index drops come last: `DD` deletes the documents with the index.
     static let redisDestructiveCommands: Set<String> = [
         "FLUSHDB", "FLUSHALL", "SHUTDOWN", "MIGRATE", "SWAPDB", "REPLICAOF", "SLAVEOF",
-        "CLUSTER", "FAILOVER", "RESET"
+        "CLUSTER", "FAILOVER", "RESET",
+        "FT.DROPINDEX", "FT.DROP", "FT._DROPINDEXIFX", "FT._DROPIFX"
     ]
 
+    // Redis's own, then the verbs forks and modules run code under: Redis Stack 7.2 triggers and functions, KeyDB's
+    // scheduled scripts, and RedisAI's TorchScript, models and backend libraries.
     static let redisCodeExecutionCommands: Set<String> = [
         "EVAL", "EVALSHA", "EVAL_RO", "EVALSHA_RO", "FCALL", "FCALL_RO",
-        "FUNCTION", "SCRIPT", "MODULE", "DEBUG"
+        "FUNCTION", "SCRIPT", "MODULE", "DEBUG",
+        "TFUNCTION", "TFCALL", "TFCALLASYNC", "KEYDB.CRON",
+        "AI.SCRIPTSTORE", "AI.SCRIPTSET", "AI.SCRIPTEXECUTE", "AI.SCRIPTRUN", "AI.MODELSTORE", "AI.MODELSET",
+        "AI.MODELEXECUTE", "AI.MODELRUN", "AI.DAGEXECUTE", "AI.DAGEXECUTE_RO", "AI.DAGRUN", "AI.DAGRUN_RO", "AI.CONFIG"
     ]
+
+    // RedisGears exists to run Python, JVM and JavaScript code, and every command it adds starts with `RG.`.
+    static let redisCodeExecutionPrefixes = ["RG."]
 
     static let redisFilesystemCommands: Set<String> = [
         "SAVE", "BGSAVE", "BGREWRITEAOF", "DEBUG"
@@ -221,8 +231,12 @@ extension QueryClassifier {
         }
         let statement = redisCommandPastPrefixes(arguments.map { String(bytes: $0, encoding: .utf8) ?? "" })
         guard let command = statement.first?.uppercased() else { return .safe }
+        // Redis finds a command with strcasecmp, which stops at a NUL, so the word may run as the name before it. Bytes,
+        // since a word that is not UTF-8 decodes to "".
+        guard !arguments[statement.startIndex].contains(0) else { return .mostSevere }
 
         let touchesUnsafeSurface = redisCodeExecutionCommands.contains(command)
+            || redisCodeExecutionPrefixes.contains(where: command.hasPrefix)
             || redisFilesystemCommands.contains(command)
 
         if command == "CONFIG" {

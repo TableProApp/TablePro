@@ -226,31 +226,59 @@ const READ_SUBCOMMANDS: &[(&str, &[&str])] = &[
 ];
 
 /// Commands whose damage cannot be undone by another command: they
-/// empty databases, stop the server or lose code.
-const DESTRUCTIVE: &[&str] = &["FLUSHALL", "FLUSHDB", "SWAPDB", "SHUTDOWN", "DEBUG"];
+/// empty or replace databases, drop a search index (with `DD`, its
+/// documents too), stop the server or lose code.
+const DESTRUCTIVE: &[&str] = &[
+    "FLUSHALL",
+    "FLUSHDB",
+    "SWAPDB",
+    "SHUTDOWN",
+    "DEBUG",
+    "FT.DROPINDEX",
+    "FT.DROP",
+    "FT._DROPINDEXIFX",
+    "FT._DROPIFX",
+];
 
-const DESTRUCTIVE_SUBCOMMANDS: &[(&str, &str)] = &[("FUNCTION", "FLUSH")];
+// On a replica `CLUSTER RESET` throws its dataset away.
+const DESTRUCTIVE_SUBCOMMANDS: &[(&str, &str)] = &[("FUNCTION", "FLUSH"), ("CLUSTER", "RESET")];
 
 /// What running one command can do. `arguments` starts with the command
 /// name.
 pub fn command_access(arguments: &[Vec<u8>]) -> StatementAccess {
-    let Some(name) = arguments.first().map(|name| upper(name)) else {
+    let Some(name) = arguments.first() else {
         return StatementAccess::Read;
     };
+    // The server ends the name at a NUL, but the driver tracks the
+    // session by the whole word, so the name may run as something the
+    // app never saw.
+    if name.contains(&0) {
+        return StatementAccess::Destructive;
+    }
+    let name = upper(name);
     let sub = arguments.get(1).map(|sub| upper(sub));
     let sub = sub.as_deref().unwrap_or_default();
-    if DESTRUCTIVE.contains(&name.as_str())
-        || DESTRUCTIVE_SUBCOMMANDS
-            .iter()
-            .any(|(container, subcommand)| *container == name && *subcommand == sub)
-    {
+    let word_at = |index: usize, word: &str| arguments.get(index).is_some_and(|argument| upper(argument) == word);
+    let destructive = match name.as_str() {
+        // A full sync swaps this server's keys for the primary's; only `NO ONE` keeps them.
+        "REPLICAOF" | "SLAVEOF" => !(sub == "NO" && word_at(2, "ONE")),
+        // The FLUSH policy deletes every library before the payload loads.
+        "FUNCTION" if sub == "RESTORE" => word_at(3, "FLUSH"),
+        _ => {
+            DESTRUCTIVE.contains(&name.as_str())
+                || DESTRUCTIVE_SUBCOMMANDS
+                    .iter()
+                    .any(|(container, subcommand)| *container == name && *subcommand == sub)
+        }
+    };
+    if destructive {
         return StatementAccess::Destructive;
     }
     let reads = match name.as_str() {
         "SORT" => !stores_result(arguments, 2, sort_operands),
         "GEORADIUS" => !stores_result(arguments, 6, georadius_operands),
         "GEORADIUSBYMEMBER" => !stores_result(arguments, 5, georadius_operands),
-        "ACL" if sub == "LOG" => !arguments.get(2).is_some_and(|word| word.eq_ignore_ascii_case(b"RESET")),
+        "ACL" if sub == "LOG" => !word_at(2, "RESET"),
         _ => {
             READS.contains(&name.as_str())
                 || READ_SUBCOMMANDS
@@ -330,8 +358,11 @@ fn georadius_operands(option: &str) -> Option<usize> {
     }
 }
 
+// A subcommand or an option as the server compares it: `strcasecmp`
+// stops at a NUL, so `RESET\0x` is `RESET`.
 fn upper(bytes: &[u8]) -> String {
-    String::from_utf8_lossy(bytes).to_ascii_uppercase()
+    let word = bytes.split(|&byte| byte == 0).next().unwrap_or_default();
+    String::from_utf8_lossy(word).to_ascii_uppercase()
 }
 
 #[cfg(test)]
@@ -426,6 +457,99 @@ mod tests {
         ] {
             assert_eq!(access(command), StatementAccess::Destructive, "{command}");
         }
+    }
+
+    #[test]
+    fn dropping_a_search_index_is_destructive() {
+        for command in [
+            "FT.DROPINDEX idx:orders DD",
+            "ft.dropindex idx",
+            "FT.DROP idx",
+            "FT._DROPINDEXIFX idx",
+            "FT._DROPIFX idx",
+        ] {
+            assert_eq!(access(command), StatementAccess::Destructive, "{command}");
+        }
+        assert_eq!(access("FT.SEARCH idx *"), StatementAccess::Read);
+        assert_eq!(access("FT.CREATE idx SCHEMA f TEXT"), StatementAccess::Write);
+    }
+
+    #[test]
+    fn replacing_the_data_or_every_library_is_destructive() {
+        for command in [
+            "REPLICAOF other.host 6379",
+            "slaveof other.host 6379",
+            "REPLICAOF no 6379",
+            "CLUSTER RESET",
+            "cluster reset hard",
+            "FUNCTION RESTORE payload FLUSH",
+            "function restore payload flush",
+        ] {
+            assert_eq!(access(command), StatementAccess::Destructive, "{command}");
+        }
+    }
+
+    #[test]
+    fn ending_replication_or_adding_libraries_is_a_write() {
+        for command in [
+            "REPLICAOF NO ONE",
+            "slaveof no one",
+            "FUNCTION RESTORE payload",
+            "FUNCTION RESTORE payload APPEND",
+            "FUNCTION RESTORE payload REPLACE",
+            "FUNCTION RESTORE flush",
+            "FUNCTION LOAD code",
+            "CLUSTER MEET 10.0.0.2 6379",
+        ] {
+            assert_eq!(access(command), StatementAccess::Write, "{command}");
+        }
+    }
+
+    fn lexed(text: &str) -> Vec<Vec<u8>> {
+        crate::sql_syntax::redis::split_command(text).unwrap_or_default()
+    }
+
+    #[test]
+    fn a_name_that_holds_a_nul_is_never_a_read() {
+        for command in [
+            r#""FLUSHALL\x00539""#,
+            r#""GET\x00" k"#,
+            r#""select\x007" 1"#,
+            r#""\x00""#,
+        ] {
+            assert_eq!(
+                command_access(&lexed(command)),
+                StatementAccess::Destructive,
+                "{command}"
+            );
+        }
+        assert_eq!(command_access(&lexed(r#"GET "k\x00""#)), StatementAccess::Read);
+        assert_eq!(command_access(&lexed(r#"SET k "a\x00b""#)), StatementAccess::Write);
+    }
+
+    #[test]
+    fn a_subcommand_or_an_option_is_read_up_to_a_nul() {
+        assert_eq!(
+            command_access(&lexed(r#"FUNCTION "flush\x00x""#)),
+            StatementAccess::Destructive
+        );
+        assert_eq!(command_access(&lexed(r#"ACL LOG "RESET\x00""#)), StatementAccess::Write);
+        assert_eq!(
+            command_access(&lexed(r#"SORT list "store\x00" out"#)),
+            StatementAccess::Write
+        );
+        assert_eq!(
+            command_access(&lexed(r#"REPLICAOF NO "one\x00""#)),
+            StatementAccess::Write
+        );
+        assert_eq!(
+            editor_use(&lexed(r#""SUBSCRIBE\x007" news"#)),
+            EditorUse::Refused("SUBSCRIBE")
+        );
+        assert_eq!(
+            editor_use(&lexed(r#"CLIENT "reply\x00" OFF"#)),
+            EditorUse::Refused("CLIENT REPLY")
+        );
     }
 
     #[test]
