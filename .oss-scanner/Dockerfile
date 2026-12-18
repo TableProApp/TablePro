@@ -1,7 +1,7 @@
 # Build image for Anthropic's OSS Scanner (github.com/anthropics/oss-scanner/tree/main/projects/tablepro).
 # The scanner builds it online, then scans offline, so every dependency a test needs is fetched here.
-# The Mac and iOS apps need Xcode and are scanned as source; this builds the Linux app and the
-# TableProCore targets that compile on Linux.
+# The Mac, iOS and Windows apps need their platform SDKs and are scanned as source; this builds the Linux app
+# and the TableProCore targets that compile on Linux.
 # The official Swift image is Ubuntu 26.04 with the toolchain installed, the base the Linux app needs.
 FROM swift:6.4.1-resolute
 
