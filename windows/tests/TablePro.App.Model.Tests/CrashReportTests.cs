@@ -102,6 +102,21 @@ public sealed class CrashReportTests : IDisposable
     }
 
     [Fact]
+    public void WritesKeepOnlyTheNewestReports()
+    {
+        for (var day = 1; day <= CrashReports.Kept + 3; day++)
+        {
+            var name = CrashReports.Name(new DateTimeOffset(2026, 10, day, 0, 0, 0, TimeSpan.Zero), 1);
+            CrashReports.Write(_folder, name, "report");
+        }
+
+        var files = Directory.GetFiles(_folder, "crash-*.txt");
+        Assert.Equal(CrashReports.Kept, files.Length);
+        Assert.DoesNotContain(Path.Combine(_folder, "crash-20261001T000000Z-1.txt"), files);
+        Assert.Contains(Path.Combine(_folder, $"crash-202610{CrashReports.Kept + 3:00}T000000Z-1.txt"), files);
+    }
+
+    [Fact]
     public void NewestFindsTheLastReportWithoutMarkingIt()
     {
         Report("crash-20261001T000000Z-1.txt");

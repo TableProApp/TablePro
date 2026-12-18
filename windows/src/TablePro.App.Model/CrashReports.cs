@@ -20,6 +20,7 @@ public static class CrashReports
     {
         Directory.CreateDirectory(folder);
         File.AppendAllText(Path.Combine(folder, name), text);
+        Prune(folder);
     }
 
     // The newest report, for a test's failure message, with nothing marked.
@@ -36,9 +37,8 @@ public static class CrashReports
         }
     }
 
-    // The newest report the person has not been told about, marked as told. Runs at startup, before this run could
-    // have written one, and drops the oldest reports past Kept.
-    public static string? TakeUnannounced(string folder)
+    // Delete oldest reports past Kept and return the rest. Failures are ignored so a write or launch carries on.
+    private static List<string> Prune(string folder)
     {
         List<string> names;
         try
@@ -47,7 +47,7 @@ public static class CrashReports
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            return null;
+            return [];
         }
 
         var surplus = Math.Max(0, names.Count - Kept);
@@ -63,7 +63,15 @@ public static class CrashReports
             }
         }
 
-        if (names.Count == surplus)
+        return names.Count > surplus ? names.GetRange(surplus, names.Count - surplus) : [];
+    }
+
+    // The newest report the person has not been told about, marked as told. Runs at startup, before this run could
+    // have written one.
+    public static string? TakeUnannounced(string folder)
+    {
+        var names = Prune(folder);
+        if (names.Count == 0)
         {
             return null;
         }
