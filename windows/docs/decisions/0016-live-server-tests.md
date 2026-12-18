@@ -15,7 +15,7 @@ The interop tests reached a server only for PostgreSQL (`NoticeTests` and the SS
 - MongoDB's class does the same with a collection and the document of every BSON type the driver's own tests read, where a table tab shows a binary field and a field of nulls as the extended JSON it edits them as. Redis's writes a key of each type from the editor, lists them there, reads each through `KeyReader` as a key tab does, and changes and deletes keys, with a key's expiry; it also lists the numbered databases and moves an editor between them (core ADR 0038).
 - The corpus is one home for both sides: `core/crates/test-support/corpus/<engine>.json`, which the Rust conformance cases read through `ValueCorpus` and the test project copies beside its assembly. A column marked `only` belongs to one flavour of a file two engines share (MySQL and MariaDB).
 - A class whose server is not there skips. `ci/live-servers.ps1` names each server in `TABLEPRO_TEST_LIVE_<ENGINE>_PORT`, `_USER` and `_PASSWORD`.
-- The Q-01 large-catalog case (`LargeCatalogTests.cs`) runs in an exclusive xUnit collection so no other Live test shares its server while it measures. PostgreSQL gets 100 schemas of 500 tables and MySQL one database of 50,000, through four filler connections. The case measures the catalog read with `ObjectFolders` and `ObjectCatalog` construction, two searches, completion after `FROM`, a narrowed completion and a qualified schema, and the working-set peak. Its bounds are Linux's: 600 s to fill, 3 s to list, 250 ms a search and a narrowed completion, 8 s a completion, and 256 MiB of resident growth.
+- `LargeCatalogTests` is the Q-01 case: 100 PostgreSQL schemas of 500 tables and one MySQL database of 50,000, with Linux's bounds. It runs alone, in a `tablepro_large` database and login of its own, so no other class lists its tables.
 
 ### Servers
 
@@ -23,8 +23,7 @@ Each one is set up the way that measured fastest and held on `windows-2025`:
 
 | Engine | How it runs | Setup |
 | --- | --- | --- |
-| MySQL 8.4 | The image's install, a new data folder (`--initialize-insecure`), a password user, and a `tablepro_large` database and login for Q-01; the server skips the binary log for the DDL fill | 10 s |
-| PostgreSQL | The image's service, a `tablepro` database, and a separate `tablepro_large` database and login for Q-01 | 10 s |
+| MySQL 8.4 | The image's install, a new data folder (`--initialize-insecure`), a password user; no binary log, for the large-catalog fill | 10 s |
 | SQL Server 2022 Express CU1 | `core/crates/drivers/mssql/tests/windows/sql-server.ps1 -Install -SaPassword`, its certificate verified with the CA file the script writes | 4 min 39 s |
 | MongoDB 7.0 | The image's service, started | 9 s |
 | Redis 8.10.3 | The redis-windows msys2 build, pinned by SHA-256 | 2 s |
@@ -34,7 +33,7 @@ Each one is set up the way that measured fastest and held on `windows-2025`:
 | SQLite | In process: no server, so it runs in every Windows job and on macOS | none |
 
 - The `live` job in `windows.yml` runs them on `windows-2025` beside the x64 test job, one step per server, then `dotnet test --filter-namespace TablePro.Interop.Tests.Live --fail-skips on`, so a server that did not start fails its tests rather than skipping them. It reads the x64 job's Cargo cache and saves none. `ci.yml` calls `windows.yml` only when the `windows` suite changed.
-- The large-catalog case reads `TABLEPRO_TEST_LIVE_POSTGRES_LARGE_*` and `TABLEPRO_TEST_LIVE_MYSQL_LARGE_*`, which `live-servers.ps1` sets for its dedicated databases.
+- The large-catalog case reads `TABLEPRO_TEST_LIVE_POSTGRES_LARGE_*` and `TABLEPRO_TEST_LIVE_MYSQL_LARGE_*`.
 - The x64 test job also starts Redis, after its interop tests, for the UI test of Redis's database switcher: it starts in under a second, and the Live tests still run only in the `live` job.
 - Arm64 runs DuckDB and SQLite only. Its image has no PostgreSQL, MongoDB or SQL Server, SQL Server installs on x64 alone, and every driver is the same Rust code on both.
 

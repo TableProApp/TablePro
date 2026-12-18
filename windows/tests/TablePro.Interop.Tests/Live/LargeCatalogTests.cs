@@ -16,14 +16,14 @@ public sealed class LargeCatalogTests(ITestOutputHelper output) : IAsyncDisposab
     private const int TablesPerSchema = Tables / Schemas;
     private const int Fillers = 4;
     private const int ProbedSchema = Schemas / 2;
-    private const int CompletionLimit = 1_000;
+    private const int CompletionRows = 1_000;
     private const string Database = "tablepro_large";
     private const long MemoryLimit = 256L * 1024 * 1024;
 
     private static readonly TimeSpan SetupLimit = TimeSpan.FromSeconds(600);
     private static readonly TimeSpan ListingLimit = TimeSpan.FromSeconds(3);
     private static readonly TimeSpan SearchLimit = TimeSpan.FromMilliseconds(250);
-    private static readonly TimeSpan CompletionLimitTime = TimeSpan.FromSeconds(8);
+    private static readonly TimeSpan CompletionLimit = TimeSpan.FromSeconds(8);
     private static readonly TimeSpan NarrowLimit = TimeSpan.FromMilliseconds(250);
 
     private static readonly string[] Kinds =
@@ -70,11 +70,11 @@ public sealed class LargeCatalogTests(ITestOutputHelper output) : IAsyncDisposab
                 : names,
             StringComparer.Ordinal);
 
-        var fill = await FillAsync(engine, cancellationToken);
-        Assert.True(fill <= SetupLimit, $"{engine} filling took {fill}, past {SetupLimit}");
+        var fill = await FillWithinAsync(engine, cancellationToken);
 
         long growth;
         TimeSpan listing;
+        TimeSpan searchRead;
         TimeSpan from;
         TimeSpan narrow;
         TimeSpan qualified;
@@ -103,9 +103,17 @@ public sealed class LargeCatalogTests(ITestOutputHelper output) : IAsyncDisposab
                 tree.Add(folders);
             }
 
-            var catalog = await Task.Run(() => new ObjectCatalog(objects, culture), cancellationToken);
             listing = listingStarted.Elapsed;
             peak.Touch();
+
+            // The sidebar's search reads its catalog the way WorkspaceView.OnFilterChanged does.
+            var searchStarted = Stopwatch.StartNew();
+            var searchScope = engine == Engine.Postgres ? ObjectScope.AllSchemas : ObjectScope.DefaultSchema;
+            var searchable = await session.GetObjectsAsync(searchScope, cancellationToken);
+            var catalog = await Task.Run(() => new ObjectCatalog(searchable, culture), cancellationToken);
+            searchRead = searchStarted.Elapsed;
+            peak.Touch();
+            Assert.Equal(Tables, searchable.Count(entry => entry.Kind == ObjectKind.Table));
 
             Assert.Equal(engine == Engine.Postgres ? Schemas : 1, shown.Length);
             Assert.Equal(shown.Length, tree.Count);
@@ -117,9 +125,9 @@ public sealed class LargeCatalogTests(ITestOutputHelper output) : IAsyncDisposab
             foreach (var query in Searches)
             {
                 var expected = names.Count(name => name.Contains(query, StringComparison.OrdinalIgnoreCase));
-                var searchStarted = Stopwatch.StartNew();
+                var filterStarted = Stopwatch.StartNew();
                 var found = await Task.Run(() => catalog.Filter(query, cancellationToken), cancellationToken);
-                var elapsed = searchStarted.Elapsed;
+                var elapsed = filterStarted.Elapsed;
                 peak.Touch();
                 Assert.Equal(expected, found.Count);
                 Assert.All(found, entry => Assert.True(
@@ -128,41 +136,41 @@ public sealed class LargeCatalogTests(ITestOutputHelper output) : IAsyncDisposab
                 searchTimes.Add((query, found.Count, elapsed));
             }
 
+            // A session of its own has read no schema yet, so each completion reads its tables from the server.
+            var editing = await OpenAsync(engine, "completion", cancellationToken);
             var fromText = "SELECT * FROM ";
             var fromStarted = Stopwatch.StartNew();
-            using var completion = await session.CompleteAsync(
+            using var completion = await editing.CompleteAsync(
                 fromText,
                 fromText.Length,
                 asked: true,
                 cancellationToken: cancellationToken);
             Assert.NotNull(completion);
-            var fromPage = completion.Rank(string.Empty, CompletionLimit);
+            var fromPage = completion.Rank(string.Empty, CompletionRows);
             from = fromStarted.Elapsed;
             peak.Touch();
-            AssertTables(fromPage.Items, defaultNames);
+            AssertTables(fromPage, defaultNames);
 
             var narrowStarted = Stopwatch.StartNew();
-            var narrowPage = completion.Rank("i", CompletionLimit);
+            var narrowPage = completion.Rank("i", CompletionRows);
             narrow = narrowStarted.Elapsed;
             peak.Touch();
-            AssertTables(
-                narrowPage.Items,
-                [.. defaultNames.Where(name => name.Contains('i'))]);
+            AssertTables(narrowPage, [.. defaultNames.Where(name => name.Contains('i'))]);
 
             var qualifiedText = engine == Engine.Postgres
                 ? $"SELECT * FROM {Schema(ProbedSchema)}."
                 : $"SELECT * FROM {Database}.";
             var qualifiedStarted = Stopwatch.StartNew();
-            using var qualifiedCompletion = await session.CompleteAsync(
+            using var qualifiedCompletion = await editing.CompleteAsync(
                 qualifiedText,
                 qualifiedText.Length,
                 asked: true,
                 cancellationToken: cancellationToken);
             Assert.NotNull(qualifiedCompletion);
-            var qualifiedPage = qualifiedCompletion.Rank(string.Empty, CompletionLimit);
+            var qualifiedPage = qualifiedCompletion.Rank(string.Empty, CompletionRows);
             qualified = qualifiedStarted.Elapsed;
             peak.Touch();
-            AssertTables(qualifiedPage.Items, qualifiedNames);
+            AssertTables(qualifiedPage, qualifiedNames);
             growth = peak.Growth();
         }
 
@@ -176,14 +184,15 @@ public sealed class LargeCatalogTests(ITestOutputHelper output) : IAsyncDisposab
         }
 
         Bound("the first listing", listing, ListingLimit);
+        Bound("the search's catalog read", searchRead, ListingLimit);
         foreach (var (query, _, elapsed) in searchTimes)
         {
             Bound($"the search for {query}", elapsed, SearchLimit);
         }
 
-        Bound("the completion after FROM", from, CompletionLimitTime);
+        Bound("the completion after FROM", from, CompletionLimit);
         Bound("the completion narrowed by i", narrow, NarrowLimit);
-        Bound("the completion after a schema's dot", qualified, CompletionLimitTime);
+        Bound("the completion after a schema's dot", qualified, CompletionLimit);
         if (growth > MemoryLimit)
         {
             missed.Add(
@@ -193,12 +202,28 @@ public sealed class LargeCatalogTests(ITestOutputHelper output) : IAsyncDisposab
 
         output.WriteLine(
             $"{engine} catalog of {Tables:N0} tables: filled in {fill.TotalSeconds:F2} s; "
-            + $"listing {listing.TotalMilliseconds:F1} ms; "
+            + $"listing {listing.TotalMilliseconds:F1} ms; search read {searchRead.TotalMilliseconds:F1} ms; "
             + string.Join(", ", searchTimes.Select(search =>
                 $"search {search.Query} {search.Elapsed.TotalMilliseconds:F1} ms ({search.Count:N0} rows)"))
             + $"; FROM {from.TotalMilliseconds:F1} ms; narrow {narrow.TotalMilliseconds:F1} ms; "
             + $"qualified {qualified.TotalMilliseconds:F1} ms; growth {Mebibytes(growth):F1} MiB");
         Assert.True(missed.Count == 0, $"{engine}: {string.Join("; ", missed)}");
+    }
+
+    // A cancel only asks the core to stop, so the wait has its own bound too.
+    private async Task<TimeSpan> FillWithinAsync(Engine engine, CancellationToken cancellationToken)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(SetupLimit);
+        try
+        {
+            return await FillAsync(engine, deadline.Token).WaitAsync(SetupLimit, cancellationToken);
+        }
+        catch (Exception error) when (error is TimeoutException
+            || (error is OperationCanceledException && !cancellationToken.IsCancellationRequested))
+        {
+            throw new TimeoutException($"{engine} filling ran past {SetupLimit}");
+        }
     }
 
     private async Task<TimeSpan> FillAsync(Engine engine, CancellationToken cancellationToken)
@@ -350,10 +375,7 @@ public sealed class LargeCatalogTests(ITestOutputHelper output) : IAsyncDisposab
     private static string Schema(int schema) =>
         schema == 0 ? "public" : string.Create(CultureInfo.InvariantCulture, $"tenant_{schema:D3}");
 
-    private const char Quote = '"';
-
-    private static string Identifier(string name) =>
-        $"{Quote}{name.Replace(Quote.ToString(), new string(Quote, 2), StringComparison.Ordinal)}{Quote}";
+    private static string Identifier(string name) => $"\"{name.Replace("\"", "\"\"", StringComparison.Ordinal)}\"";
 
     private static string MySqlIdentifier(string name) => $"`{name.Replace("`", "``", StringComparison.Ordinal)}`";
 
@@ -385,12 +407,15 @@ public sealed class LargeCatalogTests(ITestOutputHelper output) : IAsyncDisposab
         Assert.IsType<QueryOutcome.Completed>(outcome);
     }
 
-    private static void AssertTables(IReadOnlyList<CompletionItem> items, HashSet<string> expected)
+    // Total counts every proposal ranked, so a completion that dropped tables before paging falls short of it.
+    private static void AssertTables(CompletionPage page, HashSet<string> expected)
     {
-        var tables = items.Where(item => item.Kind == CompletionKind.Table).Select(item => item.Label).ToArray();
+        var tables = page.Items.Where(item => item.Kind == CompletionKind.Table).Select(item => item.Label).ToArray();
         Assert.NotEmpty(tables);
         Assert.All(tables, table => Assert.True(expected.Contains(table), $"completion offered {table}"));
-        Assert.Equal(Math.Min(expected.Count, CompletionLimit), tables.Length);
+        Assert.Equal(tables.Length, tables.Distinct(StringComparer.Ordinal).Count());
+        Assert.Equal(Math.Min(expected.Count, CompletionRows), tables.Length);
+        Assert.True(page.Total >= expected.Count, $"completion ranked {page.Total:N0} proposals for {expected.Count:N0} tables");
     }
 
     private static double Mebibytes(long bytes) => bytes / (1024.0 * 1024.0);
