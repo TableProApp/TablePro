@@ -1,6 +1,6 @@
 namespace TablePro.Interop.Tests.Live;
 
-// In process, so it runs in every job, not only the live one.
+// In process, so it runs wherever the tests do.
 public sealed class SqliteTests : SqlEngineTests
 {
     protected override string CorpusFile => "sqlite";
