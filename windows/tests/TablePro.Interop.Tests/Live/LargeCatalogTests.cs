@@ -136,7 +136,7 @@ public sealed class LargeCatalogTests(ITestOutputHelper output) : IAsyncDisposab
                 searchTimes.Add((query, found.Count, elapsed));
             }
 
-            // A session of its own has read no schema yet, so each completion reads its tables from the server.
+            // Connecting read only the default schema, so the qualified completion reads its schema from the server.
             var editing = await OpenAsync(engine, "completion", cancellationToken);
             var fromText = "SELECT * FROM ";
             var fromStarted = Stopwatch.StartNew();
@@ -149,13 +149,13 @@ public sealed class LargeCatalogTests(ITestOutputHelper output) : IAsyncDisposab
             var fromPage = completion.Rank(string.Empty, CompletionRows);
             from = fromStarted.Elapsed;
             peak.Touch();
-            AssertTables(fromPage, defaultNames);
+            AssertTables(completion, string.Empty, fromPage, defaultNames);
 
             var narrowStarted = Stopwatch.StartNew();
             var narrowPage = completion.Rank("i", CompletionRows);
             narrow = narrowStarted.Elapsed;
             peak.Touch();
-            AssertTables(narrowPage, [.. defaultNames.Where(name => name.Contains('i'))]);
+            AssertTables(completion, "i", narrowPage, [.. defaultNames.Where(name => name.Contains('i'))]);
 
             var qualifiedText = engine == Engine.Postgres
                 ? $"SELECT * FROM {Schema(ProbedSchema)}."
@@ -170,7 +170,7 @@ public sealed class LargeCatalogTests(ITestOutputHelper output) : IAsyncDisposab
             var qualifiedPage = qualifiedCompletion.Rank(string.Empty, CompletionRows);
             qualified = qualifiedStarted.Elapsed;
             peak.Touch();
-            AssertTables(qualifiedPage, qualifiedNames);
+            AssertTables(qualifiedCompletion, string.Empty, qualifiedPage, qualifiedNames);
             growth = peak.Growth();
         }
 
@@ -407,16 +407,20 @@ public sealed class LargeCatalogTests(ITestOutputHelper output) : IAsyncDisposab
         Assert.IsType<QueryOutcome.Completed>(outcome);
     }
 
-    // Total counts every proposal ranked, so a completion that dropped tables before paging falls short of it.
-    private static void AssertTables(CompletionPage page, HashSet<string> expected)
+    // The page shown, then every proposal ranked, untimed, so a completion that dropped tables cannot pass.
+    private static void AssertTables(SqlCompletion completion, string word, CompletionPage page, HashSet<string> expected)
     {
-        var tables = page.Items.Where(item => item.Kind == CompletionKind.Table).Select(item => item.Label).ToArray();
-        Assert.NotEmpty(tables);
-        Assert.All(tables, table => Assert.True(expected.Contains(table), $"completion offered {table}"));
-        Assert.Equal(tables.Length, tables.Distinct(StringComparer.Ordinal).Count());
-        Assert.Equal(Math.Min(expected.Count, CompletionRows), tables.Length);
-        Assert.True(page.Total >= expected.Count, $"completion ranked {page.Total:N0} proposals for {expected.Count:N0} tables");
+        var shown = TableLabels(page);
+        Assert.NotEmpty(shown);
+        Assert.All(shown, table => Assert.True(expected.Contains(table), $"completion offered {table}"));
+        Assert.Equal(Math.Min(expected.Count, CompletionRows), shown.Length);
+        var all = TableLabels(completion.Rank(word, page.Total));
+        Assert.Equal(all.Length, all.Distinct(StringComparer.Ordinal).Count());
+        Assert.True(expected.SetEquals(all), $"completion ranked {all.Length:N0} tables for {expected.Count:N0}");
     }
+
+    private static string[] TableLabels(CompletionPage page) =>
+        [.. page.Items.Where(item => item.Kind == CompletionKind.Table).Select(item => item.Label)];
 
     private static double Mebibytes(long bytes) => bytes / (1024.0 * 1024.0);
 
