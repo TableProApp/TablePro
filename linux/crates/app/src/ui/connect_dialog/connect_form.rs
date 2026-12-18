@@ -1867,7 +1867,11 @@ mod tests {
         assert!(reach(&allowed));
         assert!(!saved_off.allows_file_access());
         assert_eq!(
-            saved_off.details.additional_fields.get(tablepro_storage::ALLOW_FILE_ACCESS_FIELD).map(String::as_str),
+            saved_off
+                .details
+                .additional_fields
+                .get(tablepro_storage::ALLOW_FILE_ACCESS_FIELD)
+                .map(String::as_str),
             Some("false"),
             "a new connection writes its choice down"
         );
@@ -1885,7 +1889,12 @@ mod tests {
         let valid = form.validate(sqlite()).expect("a file");
         let saved = form.saved_connection(sqlite(), &valid, Uuid::new_v4(), None);
 
-        assert!(!saved.details.additional_fields.contains_key(tablepro_storage::ALLOW_FILE_ACCESS_FIELD));
+        assert!(
+            !saved
+                .details
+                .additional_fields
+                .contains_key(tablepro_storage::ALLOW_FILE_ACCESS_FIELD)
+        );
         assert!(matches!(valid.target, RequestTarget::File(endpoint) if !endpoint.allows_file_access()));
     }
 }

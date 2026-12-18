@@ -289,7 +289,10 @@ mod tests {
                 .expect("a status page")
         };
 
-        let offered = page(true).child().and_downcast::<gtk4::Button>().expect("Allow File Access");
+        let offered = page(true)
+            .child()
+            .and_downcast::<gtk4::Button>()
+            .expect("Allow File Access");
 
         assert_eq!(offered.action_name().as_deref(), Some("win.allow-file-access"));
         assert!(page(false).child().is_none());
