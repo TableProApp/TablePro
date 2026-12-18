@@ -187,6 +187,8 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
 
     public bool SavedQueriesVisible => SideHost.Visibility == Visibility.Visible && SideHost.Child is SavedQueriesPane;
 
+    private ConnectionContext TabContext => new(_connection.Name, _connection.Origin.EngineId, _connection.Color, _connection.Database);
+
     // A file opened without saving gets a new id each time it opens, so only a saved connection keeps queries.
     public bool CanShowSavedQueries => _connection.ConnectionId is not null;
 
@@ -495,6 +497,7 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
             new QueryTabView(
                 _workbench,
                 _share,
+                TabContext,
                 title,
                 sql,
                 database,
@@ -591,7 +594,7 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
 
         // Its first page is read when the tab first shows, so a restored session reads only the tab it shows.
         var table = new TableTabView(
-            _workbench, _share, schema, name, kind, restore, TableFilters,
+            _workbench, _share, TabContext, schema, name, kind, restore, TableFilters,
             _workbench.ColumnLayouts.For(FilterConnection, _session?.Database),
             _workbench.HighlightRules.For(FilterConnection, _session?.Database));
         AddTab(table, IconOf(kind), index);
@@ -605,7 +608,7 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
             return;
         }
 
-        var view = new NewTableTabView(_share, schema);
+        var view = new NewTableTabView(_share, TabContext, schema);
         AddTab(view, IconOf(ObjectKind.Table), index);
         view.Load();
     }
@@ -678,7 +681,7 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
             return;
         }
 
-        var view = new KeyTabView(_share, key);
+        var view = new KeyTabView(_share, TabContext, key);
         AddTab(view, IconOf(ObjectKind.Key), index);
         view.Load();
     }
@@ -690,7 +693,7 @@ public sealed partial class WorkspaceView : UserControl, IWorkspaceTabsView<TabV
             return;
         }
 
-        var definition = new DefinitionTabView(_share, entry);
+        var definition = new DefinitionTabView(_share, TabContext, entry);
         AddTab(definition, IconOf(entry.Kind), index);
         definition.Load();
     }
