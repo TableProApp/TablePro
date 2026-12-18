@@ -34,9 +34,9 @@ public sealed class LargeTableTests(ITestOutputHelper output)
         filled.Stop();
         Assert.Equal(Rows, await session.CountRowsAsync(Million, cancellationToken: cancellationToken));
 
-        // A first page and a small export load the code the timed walk and export run.
-        await ReadPageAsync(session, Million, 0, cancellationToken);
+        // A small table's page and export load the code the timed steps run, so the million rows are first read in them.
         await FillAsync(database.Editor, "warm", PageSize, cancellationToken);
+        await ReadPageAsync(session, new TableName(null, "warm"), 0, cancellationToken);
         var warm = Path.Combine(directory, "warm.csv");
         Assert.Equal(PageSize, await WithinAsync(
             ExportLimit,
@@ -134,7 +134,7 @@ public sealed class LargeTableTests(ITestOutputHelper output)
             table, null, null, ExportFormat.Csv, new CsvExportOptions(Quote: CsvExportQuote.Always), path,
             cancellationToken: token);
 
-    // The cancel stops a stall the core sets no deadline for; a call can still end late, so the time is checked too.
+    // A cancel only asks the core to stop, so the wait has its own bound and a call that ends late still fails.
     private static async Task<T> WithinAsync<T>(
         TimeSpan limit,
         string what,
@@ -147,9 +147,10 @@ public sealed class LargeTableTests(ITestOutputHelper output)
         T result;
         try
         {
-            result = await work(deadline.Token);
+            result = await work(deadline.Token).WaitAsync(limit, cancellationToken);
         }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        catch (Exception error) when (error is TimeoutException
+            || (error is OperationCanceledException && !cancellationToken.IsCancellationRequested))
         {
             throw new TimeoutException($"{what} ran past {limit}");
         }
