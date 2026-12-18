@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Text.Json;
+using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Input;
 using FlaUI.Core.Tools;
 using FlaUI.Core.WindowsAPI;
@@ -60,8 +61,8 @@ public sealed partial class ShellTests
             app.Chord(() => GridEditor(grid) is null, VirtualKeyShort.RETURN);
             Assert.Equal(Added, app.WaitForCell(grid, 275, 1, value => value == Added));
 
-            // The new row scrolled the grid to its end; the first artist's cell has no bounds to click until it is back.
-            app.Chord(() => !CellOf(grid, 0, 1).BoundingRectangle.IsEmpty, VirtualKeyShort.CONTROL, VirtualKeyShort.HOME);
+            // The new row scrolled the grid to its end, and the scroll back lags the grid's own count of what shows.
+            app.Chord(() => InView(grid, CellOf(grid, 0, 1)), VirtualKeyShort.CONTROL, VirtualKeyShort.HOME);
             app.Click(CellOf(grid, 0, 1));
             app.Chord(() => GridEditor(grid) is not null, VirtualKeyShort.F2);
             Keyboard.Type(Renamed);
@@ -148,6 +149,12 @@ public sealed partial class ShellTests
         var enabled = app.Find(automationId).IsEnabled;
         app.Chord(() => app.TryFind(automationId) is null, VirtualKeyShort.ESCAPE);
         return enabled;
+    }
+
+    private static bool InView(AutomationElement grid, AutomationElement cell)
+    {
+        var bounds = cell.BoundingRectangle;
+        return !bounds.IsEmpty && grid.BoundingRectangle.Contains(bounds.X + (bounds.Width / 2), bounds.Y + (bounds.Height / 2));
     }
 
     private static bool Poll(Func<bool> condition, TimeSpan timeout)
