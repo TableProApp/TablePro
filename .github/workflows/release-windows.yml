@@ -205,9 +205,10 @@ jobs:
             $manifest.Package.Identity.Version = "$($v.Major).$($v.Minor).$($v.Build).0"
             $manifest.Package.Properties.PublisherDisplayName = 'TablePro'
             # Remove AppListEntry="none" on the CLI entry: Store rejects headless apps without a waiver.
-            $ns = @{ x = 'http://schemas.microsoft.com/appx/manifest/uap/windows10' }
+            $nsm = New-Object Xml.XmlNamespaceManager $manifest.NameTable
+            $nsm.AddNamespace('uap', 'http://schemas.microsoft.com/appx/manifest/uap/windows10')
             foreach ($app in $manifest.Package.Applications.Application) {
-              $ve = $app.SelectSingleNode('x:VisualElements', (New-Object Xml.XmlNamespaceManager $manifest.NameTable))
+              $ve = $app.SelectSingleNode('uap:VisualElements', $nsm)
               if ($ve -and $ve.HasAttribute('AppListEntry') -and $ve.AppListEntry -eq 'none') {
                 $ve.RemoveAttribute('AppListEntry')
               }
