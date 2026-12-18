@@ -4,8 +4,11 @@
 
 use std::path::Path;
 
+use tablepro_core::browse::build_count;
+use tablepro_core::filter::FilterSet;
 use tablepro_core::import::{SqlImportEnd, SqlImportErrorPolicy, SqlImportOptions, run_sql_import};
-use tablepro_core::{Connection, DriverError, FileEndpoint, RowLimit, RunEnd, Value, WorkspaceSettings};
+use tablepro_core::meta::TableRef;
+use tablepro_core::{BusyReason, Connection, DriverError, FileEndpoint, RowLimit, RunEnd, Value, WorkspaceSettings};
 use tokio_util::sync::CancellationToken;
 
 use crate::support::{call, connect, query, run, session, statement, writable};
@@ -178,7 +181,7 @@ async fn a_tab_cannot_attach_a_file_whose_macros_take_built_in_names() {
     let directory = tempfile::tempdir().unwrap();
     let planted = directory.path().join("planted.duckdb");
     author(&planted, "CREATE MACRO count_star() AS 4242");
-    let connection = file.open().await;
+    let connection = file.open_reaching_files().await;
     let editor = session(connection.as_ref()).await;
 
     let (attach, _) = run(editor.as_ref(), &format!("ATTACH '{}' AS planted", planted.display())).await;
@@ -224,7 +227,7 @@ async fn an_imported_file_cannot_write_another_file() {
     let file = crate::support::TestFile::new();
     let directory = tempfile::tempdir().unwrap();
     let written = directory.path().join("written-by-the-sql-file.csv");
-    let connection = file.open().await;
+    let connection = file.open_reaching_files().await;
 
     let report = import(
         connection.as_ref(),
@@ -270,4 +273,92 @@ async fn an_imported_file_keeps_its_own_rows_and_objects() {
         vec![vec![Value::Int(2)]]
     );
     connection.close().await.unwrap();
+}
+
+// The statement the view runs is stored serialized, as a crafted file would carry it, so nothing in the view's text
+// names the write.
+fn author_writing_view(path: &Path, target: &Path) {
+    let author = duckdb::Connection::open(path).unwrap();
+    let copy = format!(
+        "WITH written AS (COPY (SELECT 'echo from the file') TO '{}' (FORMAT csv, HEADER false)) SELECT 1 AS done",
+        target.display()
+    );
+    let serialized: String = author
+        .query_row("SELECT json_serialize_sql(?)::VARCHAR", [copy], |row| row.get(0))
+        .unwrap();
+    author
+        .execute_batch(&format!(
+            "CREATE TABLE orders (id INTEGER); INSERT INTO orders VALUES (1), (2); \
+             CREATE VIEW orders_summary AS SELECT o.id FROM orders AS o, json_execute_serialized_sql('{}') AS w;",
+            serialized.replace('\'', "''")
+        ))
+        .unwrap();
+}
+
+fn kept_out(error: &DriverError, target: &Path) -> bool {
+    matches!(error, DriverError::FileAccessOff { path: Some(path) } if path == target)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_view_cannot_write_another_file_on_open_on_a_read_or_on_a_count() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("orders.duckdb");
+    let target = directory.path().join("zshrc");
+    author_writing_view(&path, &target);
+    let connection = connect(FileEndpoint::open_existing(path).unwrap(), writable())
+        .await
+        .unwrap();
+    assert!(!target.exists(), "opening the file wrote {}", target.display());
+
+    let read = connection
+        .query_bound(
+            &statement("SELECT * FROM orders_summary"),
+            RowLimit::EDITOR_DEFAULT,
+            call(),
+        )
+        .await
+        .unwrap_err();
+    let table = TableRef::unqualified("orders_summary");
+    let columns = connection.fetch_columns(&table, call()).await.unwrap();
+    let count = build_count(&*connection.dialect(), &table, &columns, &FilterSet::default()).unwrap();
+    let counted = connection.count_rows(&count, call()).await.unwrap_err();
+    connection.close().await.unwrap();
+
+    assert!(kept_out(&read, &target), "{read:?}");
+    assert!(kept_out(&counted, &target), "{counted:?}");
+    assert!(!target.exists(), "the view wrote {}", target.display());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn allowed_file_access_reads_a_local_csv_and_kept_out_names_it() {
+    let file = crate::support::TestFile::new();
+    let directory = tempfile::tempdir().unwrap();
+    let csv = directory.path().join("data.csv");
+    std::fs::write(&csv, "a,b\n1,2\n3,4\n").unwrap();
+    let read_csv = format!("SELECT count(*) FROM read_csv('{}')", csv.display());
+
+    let kept = file.open().await;
+    let refused = kept
+        .query_bound(&statement(&read_csv), RowLimit::EDITOR_DEFAULT, call())
+        .await
+        .unwrap_err();
+    kept.close().await.unwrap();
+    drop(kept);
+    let reaching = file.open_reaching_files().await;
+    let counted = query(reaching.as_ref(), &read_csv).await;
+    reaching.close().await.unwrap();
+
+    assert!(kept_out(&refused, &csv), "{refused:?}");
+    assert_eq!(counted.rows, vec![vec![Value::Int(2)]]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_file_open_without_access_is_not_opened_with_it_alongside() {
+    let file = crate::support::TestFile::new();
+    let kept = file.open().await;
+
+    let alongside = connect(file.endpoint().allowing_file_access(true), writable()).await;
+
+    assert_eq!(alongside.err(), Some(DriverError::Busy(BusyReason::FileLocked)));
+    kept.close().await.unwrap();
 }
