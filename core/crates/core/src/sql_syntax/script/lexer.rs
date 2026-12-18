@@ -2,10 +2,13 @@ use std::cell::RefCell;
 use std::collections::HashSet;
 use std::ops::Range;
 
+use crate::sql_syntax::script::mysql_empty_exponent::{self, Part};
 use crate::sql_syntax::script::script_rules::{
     BackslashPolicy, BracketIdentifier, DollarQuote, HashComment, QuoteKind, QuoteRule, ScriptSyntax,
 };
-use crate::sql_syntax::script::server_reading::{CommentRead, NameQuotes, ServerReading, dollar_tag_end, read_at};
+use crate::sql_syntax::script::server_reading::{
+    CommentRead, EmptyExponents, NameQuotes, ServerReading, dollar_tag_end, is_tsql_sign, read_at,
+};
 use crate::sql_syntax::script::unicode_spaces::{self, UnicodeSpaces};
 use crate::sql_syntax::script::{LexicalSettings, OpenConstruct, ScriptTokenKind};
 
@@ -14,6 +17,28 @@ const MARIADB_BRACKETS: BracketIdentifier = BracketIdentifier::Doubling;
 
 /// U+FEFF as UTF-8.
 const BYTE_ORDER_MARK: &[u8] = b"\xEF\xBB\xBF";
+
+#[derive(Clone, Copy)]
+struct UnicodeQuote {
+    open: &'static str,
+    close: &'static str,
+    kind: ScriptTokenKind,
+    construct: OpenConstruct,
+}
+
+const UNICODE_STRING_QUOTE: UnicodeQuote = UnicodeQuote {
+    open: "\u{2018}",
+    close: "\u{2019}",
+    kind: ScriptTokenKind::StringLiteral,
+    construct: OpenConstruct::StringLiteral,
+};
+
+const UNICODE_NAME_QUOTE: UnicodeQuote = UnicodeQuote {
+    open: "\u{201c}",
+    close: "\u{201d}",
+    kind: ScriptTokenKind::QuotedIdentifier,
+    construct: OpenConstruct::QuotedIdentifier,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct LexedToken {
@@ -117,6 +142,9 @@ impl<'a> Lexer<'a> {
         {
             return self.plain(ScriptTokenKind::Word, end);
         }
+        if let Some(len) = self.sign_at(start) {
+            return self.plain(ScriptTokenKind::Punct, start + len);
+        }
         match first {
             b if is_space(b) => self.plain(ScriptTokenKind::Whitespace, self.whitespace_end(start)),
             _ if self.blank_at(start).is_some() => self.plain(ScriptTokenKind::Whitespace, self.whitespace_end(start)),
@@ -133,6 +161,7 @@ impl<'a> Lexer<'a> {
                 Some(rule) => self.quoted(start, rule),
                 None => self.plain(ScriptTokenKind::Punct, start + 1),
             },
+            0xE2 if self.unicode_quote_at(start).is_some() => self.unicode_quoted(start),
             b'[' => self.bracketed(start),
             b'$' => self.dollar(start, delimiter),
             b';' if delimiter.is_none() => self.plain(ScriptTokenKind::Semicolon, start + 1),
@@ -143,6 +172,7 @@ impl<'a> Lexer<'a> {
                 self.plain(ScriptTokenKind::Number, self.number_end(start, delimiter))
             }
             b if self.is_word_start(b) => self.word(start, delimiter),
+            b if b >= 0x80 => self.plain(ScriptTokenKind::Punct, start + char_len(self.text, start)),
             _ => self.plain(ScriptTokenKind::Punct, start + 1),
         }
     }
@@ -182,11 +212,23 @@ impl<'a> Lexer<'a> {
     }
 
     fn dash_comment_starts(&self, start: usize) -> bool {
-        !self.syntax.dash_comment_needs_space
+        let spaced = !self.syntax.dash_comment_needs_space
             || self
                 .bytes
                 .get(start + 2)
-                .is_none_or(|b| b.is_ascii_whitespace() || b.is_ascii_control())
+                .is_none_or(|b| b.is_ascii_whitespace() || b.is_ascii_control());
+        spaced && !self.empty_exponent_takes(start)
+    }
+
+    // Whether this reading's server took the `-` at `dash` with the exponent before it, so no comment starts there.
+    fn empty_exponent_takes(&self, dash: usize) -> bool {
+        let exponents = self.reading.empty_exponents();
+        exponents != EmptyExponents::Unsigned
+            && match mysql_empty_exponent::part(self.bytes, dash) {
+                Some(Part::Sign) => true,
+                Some(Part::Following) => exponents == EmptyExponents::SignedBeforeOneCharacter,
+                None => false,
+            }
     }
 
     fn hash_comment_starts(&self, next: Option<u8>) -> bool {
@@ -344,6 +386,27 @@ impl<'a> Lexer<'a> {
                 b'\'' if line_broke => return Some(index),
                 _ => return None,
             }
+        }
+    }
+
+    fn unicode_quote_at(&self, at: usize) -> Option<UnicodeQuote> {
+        if !self.syntax.unicode_quotes {
+            return None;
+        }
+        let rest = self.bytes.get(at..)?;
+        [UNICODE_STRING_QUOTE, UNICODE_NAME_QUOTE]
+            .into_iter()
+            .find(|quote| rest.starts_with(quote.open.as_bytes()))
+    }
+
+    fn unicode_quoted(&self, start: usize) -> LexedToken {
+        let Some(quote) = self.unicode_quote_at(start) else {
+            return self.plain(ScriptTokenKind::Punct, start + 1);
+        };
+        let from = start + quote.open.len();
+        match self.text.get(from..).and_then(|rest| rest.find(quote.close)) {
+            Some(offset) => self.plain(quote.kind, from + offset + quote.close.len()),
+            None => self.unterminated(start, quote.construct),
         }
     }
 
@@ -516,6 +579,13 @@ impl<'a> Lexer<'a> {
     fn heredoc_end(&mut self, start: usize) -> Option<usize> {
         let close = find_byte(self.bytes, start + 1, b'$')?;
         let opener = &self.text[start..=close];
+        if self.reading.heredoc_word_tags()
+            && !opener[1..opener.len() - 1]
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        {
+            return None;
+        }
         if self.missing_heredoc_closers.contains(opener) {
             return None;
         }
@@ -545,7 +615,10 @@ impl<'a> Lexer<'a> {
         let mut end = from;
         while let Some(&b) = self.bytes.get(end) {
             if !self.is_word_part(b)
-                || (b >= 0x80 && self.blank_at(end).is_some())
+                || (b >= 0x80
+                    && (self.blank_at(end).is_some()
+                        || self.sign_at(end).is_some()
+                        || self.unicode_quote_at(end).is_some()))
                 || delimiter.is_some_and(|d| self.bytes[end..].starts_with(d.as_bytes()))
             {
                 break;
@@ -559,8 +632,11 @@ impl<'a> Lexer<'a> {
     /// and an optional exponent, so `0.5` and `1.5e-3` stay one token.
     /// Letters and underscores glued on after that (`0x1F`, `1_000`, a
     /// malformed `1abc`) stay part of it, as they did before. An exponent
-    /// needs a digit, but for the reading that signs an empty one.
+    /// needs a digit.
     fn number_end(&self, start: usize, delimiter: Option<&str>) -> usize {
+        if self.syntax.numbers_end_before_words {
+            return self.tsql_number_end(start);
+        }
         let digit_at = |at: usize| self.bytes.get(at).is_some_and(u8::is_ascii_digit);
         let digits_end = |mut at: usize| {
             loop {
@@ -583,11 +659,65 @@ impl<'a> Lexer<'a> {
         }
         if matches!(self.bytes.get(end), Some(b'e' | b'E')) {
             let sign = usize::from(matches!(self.bytes.get(end + 1), Some(b'+' | b'-')));
-            if digit_at(end + 1 + sign) || self.reading.signs_empty_exponents() {
+            if digit_at(end + 1 + sign) {
                 end = digits_end(end + 1 + sign);
             }
         }
+        if self.syntax.ascii_words {
+            return end
+                + self.bytes[end..]
+                    .iter()
+                    .take_while(|b| b.is_ascii_alphanumeric() || **b == b'_')
+                    .count();
+        }
         self.word_end(end, delimiter)
+    }
+
+    // T-SQL ends a constant where its digits end, so whatever is glued on starts the next token: `1DELETE`, `1E+DELETE`
+    // (an `e` with no digits is the number's) and `0xDELETE` (the hex digits `DE`). Measured on Azure SQL Edge; the
+    // readings in `TSqlConstants` cover what was not.
+    fn tsql_number_end(&self, start: usize) -> usize {
+        let constants = self.reading.tsql();
+        let digits_end = |from: usize| from + self.bytes[from..].iter().take_while(|b| b.is_ascii_digit()).count();
+        if matches!(self.bytes.get(start..start + 2), Some([b'0', b'x' | b'X'])) {
+            let mut end = start + 2;
+            loop {
+                end += self.bytes[end..].iter().take_while(|b| b.is_ascii_hexdigit()).count();
+                let line_break = match self.bytes.get(end..end + 3) {
+                    _ if !constants.continued_binaries || self.bytes.get(end) != Some(&b'\\') => 0,
+                    Some([_, b'\r', b'\n']) => 2,
+                    _ if self.bytes.get(end + 1) == Some(&b'\n') => 1,
+                    _ => 0,
+                };
+                if line_break == 0 {
+                    return end;
+                }
+                end += 1 + line_break;
+            }
+        }
+        let mut end = digits_end(start);
+        if self.bytes.get(end) == Some(&b'.') {
+            end = digits_end(end + 1);
+        }
+        if !matches!(self.bytes.get(end), Some(b'e' | b'E'))
+            || (constants.money_without_exponents && self.follows_currency(start))
+        {
+            return end;
+        }
+        let sign = matches!(self.bytes.get(end + 1), Some(b'+' | b'-'));
+        let dashes = self.bytes.get(end + 1..end + 3) == Some(b"--".as_slice());
+        if digits_end(end + 1 + usize::from(sign)) > end + 1 + usize::from(sign)
+            || (dashes && constants.signed_empty_exponents)
+        {
+            return digits_end(end + 1 + usize::from(sign));
+        }
+        end + 1
+    }
+
+    // `$`, `£` or another sign before the number, with only blanks and a sign between, makes it money.
+    fn follows_currency(&self, start: usize) -> bool {
+        let before = self.text[..start].trim_end_matches(|c: char| is_space_char(c) || c == '+' || c == '-');
+        before.chars().next_back().is_some_and(|c| c == '$' || is_tsql_sign(c))
     }
 
     /// The second dot of a `1..2` range is punctuation, not the start of `.2`.
@@ -596,11 +726,26 @@ impl<'a> Lexer<'a> {
     }
 
     fn is_word_start(&self, b: u8) -> bool {
-        b.is_ascii_alphabetic() || b == b'_' || b >= 0x80 || self.syntax.word_start_extra.contains(&b)
+        b.is_ascii_alphabetic()
+            || b == b'_'
+            || (b >= 0x80 && !self.syntax.ascii_words)
+            || self.syntax.word_start_extra.contains(&b)
     }
 
     fn is_word_part(&self, b: u8) -> bool {
-        b.is_ascii_alphanumeric() || b == b'_' || b >= 0x80 || self.syntax.word_part_extra.contains(&b)
+        b.is_ascii_alphanumeric()
+            || b == b'_'
+            || (b >= 0x80 && !self.syntax.ascii_words)
+            || self.syntax.word_part_extra.contains(&b)
+    }
+
+    // A character outside ASCII that T-SQL keeps out of every name ends a word and stands alone.
+    fn sign_at(&self, at: usize) -> Option<usize> {
+        if !self.syntax.non_ascii_signs_end_words || self.bytes.get(at).is_none_or(|b| b.is_ascii()) {
+            return None;
+        }
+        let sign = self.text.get(at..)?.chars().next()?;
+        is_tsql_sign(sign).then_some(sign.len_utf8())
     }
 
     fn non_ascii_name_byte(&self, at: usize) -> bool {
@@ -610,10 +755,43 @@ impl<'a> Lexer<'a> {
     /// How long the non-ASCII space at `at` is, when DuckDB's pass turns it
     /// into a space.
     fn blank_at(&self, at: usize) -> Option<usize> {
+        if self.syntax.ascii_words {
+            return clickhouse_space_len(self.bytes, at);
+        }
         let spaces = self.unicode_spaces.as_ref()?;
         let len = unicode_spaces::space_len(self.bytes, at)?;
         spaces.borrow_mut().blanks(self.bytes, at).then_some(len)
     }
+}
+
+pub(crate) fn unquoted_name(text: &str) -> &str {
+    text.strip_prefix(UNICODE_NAME_QUOTE.open)
+        .and_then(|inner| inner.strip_suffix(UNICODE_NAME_QUOTE.close))
+        .or_else(|| text.get(1..text.len().saturating_sub(1)))
+        .unwrap_or_default()
+}
+
+// The spaces outside ASCII that ClickHouse's `skipWhitespacesUTF8` skips.
+fn clickhouse_space_len(bytes: &[u8], at: usize) -> Option<usize> {
+    match bytes.get(at..)? {
+        [0xC2, 0x85 | 0xA0, ..] => Some(2),
+        [0xE1, 0xA0, 0x8E, ..]
+        | [0xE2, 0x80, 0x80..=0x8D | 0xA8 | 0xA9 | 0xAF, ..]
+        | [0xE2, 0x81, 0x9F | 0xA0, ..]
+        | [0xE3, 0x80, 0x80, ..]
+        | [0xEF, 0xBB, 0xBF, ..] => Some(3),
+        _ => None,
+    }
+}
+
+fn char_len(text: &str, at: usize) -> usize {
+    text.get(at..)
+        .and_then(|rest| rest.chars().next())
+        .map_or(1, char::len_utf8)
+}
+
+fn is_space_char(c: char) -> bool {
+    c.is_ascii() && is_space(c as u8)
 }
 
 fn is_space(b: u8) -> bool {
