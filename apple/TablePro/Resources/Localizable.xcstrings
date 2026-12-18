@@ -99330,6 +99330,10 @@
         }
       }
     },
+    "DuckDB did not switch to the database %@. A schema of the same name in the current database takes its place." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "DuckDB opened %d catalogs and none of them is current" : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -262176,6 +262180,10 @@
         }
       }
     },
+    "The folder holds %@, which is not a regular file or folder. A DuckDB export holds only those." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "The folder with the server's socket, or the socket file. SHOW unix_socket_directories in psql lists the folders." : {
 
     },
@@ -275624,6 +275632,10 @@
           }
         }
       }
+    },
+    "This DuckDB database defines macros named like DuckDB's own functions: %@. TablePro does not open it, because its own queries would run those macros in their place." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "This element is not valid JSON" : {
       "localizations" : {

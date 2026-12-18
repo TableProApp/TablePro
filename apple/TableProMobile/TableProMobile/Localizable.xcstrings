@@ -11993,6 +11993,9 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "DuckDB did not switch to the database %@. A schema of the same name in the current database takes its place." : {
+
+    },
     "DuckDB opened %d catalogs and none of them is current" : {
 
     },
@@ -31902,6 +31905,9 @@
         }
       }
     },
+    "The folder holds %@, which is not a regular file or folder. A DuckDB export holds only those." : {
+
+    },
     "The FreeTDS configuration could not be written: %@" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -35178,6 +35184,9 @@
     "This driver cannot send rows to COPY FROM STDIN." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
+    },
+    "This DuckDB database defines macros named like DuckDB's own functions: %@. TablePro does not open it, because its own queries would run those macros in their place." : {
+
     },
     "This engine has no conflict handling for INSERT, so the rows are written as plain inserts." : {
 

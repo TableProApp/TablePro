@@ -53,7 +53,7 @@ public struct MotherDuckConnectPlan: Sendable, Equatable {
 
     public static let motherDuckCatalogsQuery = """
         SELECT database_name
-        FROM duckdb_databases()
+        FROM system.main.duckdb_databases()
         WHERE type = 'motherduck'
         ORDER BY database_name
         """

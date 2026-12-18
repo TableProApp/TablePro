@@ -19,6 +19,9 @@ nonisolated struct DuckDBOpenSpec: Sendable, Equatable {
     /// the user stored in `~/.duckdb` for the server stood in for an empty Token, and its pin replaced the
     /// CA and name check of the SSL Mode the form chose (measured).
     var allowsPersistentSecrets = true
+    // A database the user opens from a path holds views, macros, defaults and triggers its author wrote: the
+    // configuration is locked against them, and a file whose macros take a built-in's name is refused.
+    var guardsStoredSQL = false
 }
 
 /// Why a release did not happen, for the log line that tells a user whose lock never comes back
@@ -161,6 +164,10 @@ actor DuckDBConnectionActor {
     private var hasOpenTransaction = false
     private var lastActivity = ContinuousClock.now
     private var isReleased = false
+    // Set by an imported statement for the life of the instance: DuckDB cannot turn external access back on.
+    private var externalAccessClosed = false
+    // The baseline from before the import closed access, which also adds the open files to the allowed paths.
+    private var baselineBeforeClosing: [String: String]?
 
     private var pulledRead: PulledRead?
     private var lastPulledRead: UInt64 = 0
@@ -242,6 +249,7 @@ actor DuckDBConnectionActor {
         configuredAttachments = []
         attachmentsReadOnly = false
         baselineSettings = [:]
+        baselineBeforeClosing = nil
         hasOpenTransaction = false
         isReleased = false
     }
@@ -294,6 +302,10 @@ actor DuckDBConnectionActor {
             for statement in sessionSetup {
                 _ = try runSetup(statement)
             }
+            // The replay attaches the configured databases again, which may have changed while the file was released.
+            if spec.guardsStoredSQL, let conn = connection {
+                try Self.refuseShadowedBuiltIns(on: conn)
+            }
         } catch {
             /// The session could not be put back where it was, so the handle is closed again
             /// rather than handed over half restored. A `USE` that fails because the schema was
@@ -343,6 +355,7 @@ actor DuckDBConnectionActor {
     private func run(
         _ query: String, parameters: [PluginCellValue], limit: Int, unread: DuckDBUnreadRows, isUserStatement: Bool
     ) throws -> DuckDBRawResult {
+        if isUserStatement { reopenWithExternalAccess() }
         try ensureOpen()
         guard let conn = connection else {
             throw DuckDBPluginError.notConnected
@@ -381,6 +394,7 @@ actor DuckDBConnectionActor {
         _ query: String, parameters: [PluginCellValue], limit: Int, unread: DuckDBUnreadRows, isUserStatement: Bool,
         into sink: PluginColumnBatchSink
     ) throws -> DuckDBSinkedResult {
+        if isUserStatement { reopenWithExternalAccess() }
         try ensureOpen()
         guard let conn = connection else {
             throw DuckDBPluginError.notConnected
@@ -426,6 +440,7 @@ actor DuckDBConnectionActor {
         reason: DuckDBReadOnlyStatement.Reason,
         isUserStatement: Bool
     ) throws -> DuckDBRawResult {
+        if isUserStatement { reopenWithExternalAccess() }
         let conn = try readOnlyConnection()
         let startTime = Date()
         return try DuckDBReadOnlyStatement.run(on: conn, session: sessionTransactionState(), reason: reason) {
@@ -452,6 +467,7 @@ actor DuckDBConnectionActor {
         isUserStatement: Bool,
         into sink: PluginColumnBatchSink
     ) throws -> DuckDBSinkedResult {
+        if isUserStatement { reopenWithExternalAccess() }
         let conn = try readOnlyConnection()
         let startTime = Date()
         return try DuckDBReadOnlyStatement.run(on: conn, session: sessionTransactionState(), reason: reason) {
@@ -686,8 +702,21 @@ actor DuckDBConnectionActor {
             duckdb_close(&db)
             throw error
         }
+        if spec.guardsStoredSQL, let conn = handles.connection {
+            do {
+                try Self.lockConfiguration(on: conn)
+                try Self.refuseShadowedBuiltIns(on: conn)
+            } catch {
+                handles.close()
+                duckdb_close(&db)
+                throw error
+            }
+        }
         database = db
         taskThreads = DuckDBTaskThreads(database: openedDB)
+        externalAccessClosed = false
+        if let baselineBeforeClosing { baselineSettings = baselineBeforeClosing }
+        baselineBeforeClosing = nil
     }
 
     // Both connections of `handles`, or neither.
@@ -712,6 +741,79 @@ actor DuckDBConnectionActor {
         handles.renderConnection = renderConn
         handles.renderSettings = [:]
         handles.live.set(conn)
+    }
+
+    // MARK: - SQL stored in the file
+
+    // A second instance on an open file would write past the first, so a file's imported statements run on this one
+    // with external access off. The database's own file and those already attached stay readable and writable.
+    func closeExternalAccess() throws {
+        try ensureOpen()
+        guard !externalAccessClosed else { return }
+        guard let conn = connection else { throw DuckDBPluginError.notConnected }
+        _ = try Self.textRows("SET enable_external_access = false", on: conn)
+        externalAccessClosed = true
+        baselineBeforeClosing = baselineSettings
+        baselineSettings = (try? readSettings()) ?? baselineSettings
+    }
+
+    // The user's next statement on a file that holds nothing a close would destroy reopens it, which gives access back.
+    // An in-memory database keeps it off until the connection reconnects.
+    private func reopenWithExternalAccess() {
+        guard externalAccessClosed, !isReleased, let spec = openSpec,
+              DuckDBAccessMode.carriesAccessMode(path: spec.path)
+        else { return }
+        _ = releaseFile(idleFor: nil)
+    }
+
+    // Before anything else runs on the instance: its settings stay open to the user, but not to the logging and
+    // profiling table functions a view or a macro can call.
+    private static func lockConfiguration(on connection: duckdb_connection) throws {
+        let names = try textRows(DuckDBConfigurationLock.settingNamesQuery, on: connection).compactMap { $0.first ?? nil }
+        for statement in DuckDBConfigurationLock.statements(settingNames: names) {
+            _ = try textRows(statement, on: connection)
+        }
+    }
+
+    // `catalog` limits the check to one database, for a switch onto a database the user attached by hand.
+    private static func refuseShadowedBuiltIns(on connection: duckdb_connection, catalog: String? = nil) throws {
+        let found = DuckDBBuiltInShadowing.names(
+            fromRows: try textRows(DuckDBBuiltInShadowing.query(catalog: catalog), on: connection)
+        )
+        guard found.isEmpty else { throw DuckDBPluginError.shadowsBuiltIns(found) }
+    }
+
+    // A database attached by hand, or a backup a restore attaches before copying from it, becomes the current one with
+    // a `USE` or hands its macros to the user's database, so it goes before anything reads through it.
+    private static func detachShadowingCatalogs(on connection: duckdb_connection) throws {
+        let rows = try textRows(DuckDBBuiltInShadowing.query(), on: connection)
+        guard !rows.isEmpty else { return }
+        for catalog in Set(rows.compactMap { $0.first ?? nil }) {
+            _ = try? textRows("DETACH \(DuckDBSchemaQueries.quoteIdentifier(catalog))", on: connection)
+        }
+        throw DuckDBPluginError.shadowsBuiltIns(DuckDBBuiltInShadowing.names(fromRows: rows))
+    }
+
+    func refuseShadowedBuiltIns(catalog: String? = nil) throws {
+        try ensureOpen()
+        guard let conn = connection else { throw DuckDBPluginError.notConnected }
+        try Self.refuseShadowedBuiltIns(on: conn, catalog: catalog)
+    }
+
+    private static func textRows(_ sql: String, on connection: duckdb_connection) throws -> [[String?]] {
+        var result = duckdb_result()
+        defer { duckdb_destroy_result(&result) }
+        guard duckdb_query(connection, sql, &result) != DuckDBError else {
+            throw DuckDBPluginError.connectionFailed(errorMessage(from: &result))
+        }
+        let columns = duckdb_column_count(&result)
+        return (0..<duckdb_row_count(&result)).map { row in
+            (0..<columns).map { column in
+                guard let cell = duckdb_value_varchar(&result, column, row) else { return nil }
+                defer { duckdb_free(cell) }
+                return String(cString: cell)
+            }
+        }
     }
 
     // A transfer connection left open would keep the file after the close.
@@ -805,14 +907,16 @@ actor DuckDBConnectionActor {
             excluding: configuredAttachments,
             readOnly: attachmentsReadOnly
         ))
-        guard let row = result.rows.first, row.count >= 2 else {
+        guard let row = result.rows.first else {
             throw DuckDBPluginError.queryFailed("DuckDB reported no session state")
         }
         let values = row.compactMap { $0.asText.flatMap(Int.init) }
-        guard values.count >= 2 else {
+        guard values.count == row.count,
+              let counts = DuckDBSchemaQueries.heldStateCounts(values, configuredAttachments: configuredAttachments.count)
+        else {
             throw DuckDBPluginError.queryFailed("DuckDB reported unreadable session state")
         }
-        return (catalogs: values[0], sessionObjects: values[1])
+        return counts
     }
 
     /// The settings the driver moves itself, which a reopen replays from `sessionSetup` and which
@@ -959,6 +1063,14 @@ actor DuckDBConnectionActor {
             let message = Self.errorMessage(from: &result)
             duckdb_destroy_result(&result)
             throw DuckDBPluginError.queryFailed(message)
+        }
+        if statementType == DUCKDB_STATEMENT_TYPE_ATTACH, openSpec?.guardsStoredSQL == true {
+            do {
+                try Self.detachShadowingCatalogs(on: connection)
+            } catch {
+                duckdb_destroy_result(&result)
+                throw error
+            }
         }
         alignRenderSession(for: (0..<duckdb_column_count(&result)).map { duckdb_column_type(&result, $0) }, on: connection)
         return Self.materialized(result, statementType: statementType)

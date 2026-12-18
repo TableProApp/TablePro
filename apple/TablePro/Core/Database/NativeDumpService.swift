@@ -744,7 +744,7 @@ final class NativeDumpService: ObservableObject {
         ) else { return nil }
         return try? await DatabaseManager.shared.withMetadataDriver(scope: scope) { driver in
             let reported = (try? await driver.fetchDatabases()) ?? []
-            let current = try? await driver.execute(query: "SELECT current_database()")
+            let current = try? await driver.execute(query: "SELECT system.main.current_database()")
             return catalogName(
                 picked: database,
                 reported: reported,

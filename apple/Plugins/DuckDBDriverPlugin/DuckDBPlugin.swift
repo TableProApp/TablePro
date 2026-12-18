@@ -425,6 +425,11 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
 
     private func connectLocal() async throws {
         let path = resolvedFilePath
+        guard DuckDBDatabasePath.isFullPathOrInMemory(path) else {
+            throw DuckDBPluginError.connectionFailed(
+                String(format: String(localized: "“%@” is not a full path."), path)
+            )
+        }
 
         if !FileManager.default.fileExists(atPath: path) {
             guard DuckDBFileKinds.canBeCreated(atPath: path) else {
@@ -443,7 +448,8 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
 
         let spec = DuckDBOpenSpec(
             path: path,
-            accessMode: DuckDBAccessMode.resolve(fields: config.additionalFields, path: path)
+            accessMode: DuckDBAccessMode.resolve(fields: config.additionalFields, path: path),
+            guardsStoredSQL: true
         )
         try await connectionActor.open(spec: spec)
         // DuckDB holds an exclusive lock on the file for as long as the handle is open, and
@@ -462,6 +468,12 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
         // A CSV, Parquet or in-memory main file opens read-write whatever the setting says, but an
         // attached database file can still be written, so it follows the setting itself.
         await attachConfiguredDatabases(readOnly: config.additionalFields[DuckDBAccessMode.fieldId] == "true")
+        do {
+            try await connectionActor.refuseShadowedBuiltIns()
+        } catch {
+            await connectionActor.close()
+            throw error
+        }
         await connectionActor.captureSettingsBaseline()
         await startIdleReleaseIfRequested()
     }
@@ -903,7 +915,12 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
     }
 
     // Host cleanup after a Stop comes here too, so only a statement the host marks as the user's checks for one.
+    // An app statement that may not reach files, as Import SQL sends a file's statements, runs with the instance's
+    // external access off; an external client's statement is its gate's to decide.
     func execute(query: String, context: PluginStatementContext) async throws -> PluginQueryResult {
+        if !context.allowsServerCode, context.origin == .app, mode == .local {
+            try await connectionActor.closeExternalAccess()
+        }
         guard let reason = DuckDBReadOnlyStatement.reason(for: context) else {
             return Self.queryResult(try await connectionActor.executePrepared(
                 query, parameters: [], isUserStatement: context.isUserStatement
@@ -1276,7 +1293,7 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
         guard value.utf8.contains(0) else { return SQLQuoting.stringLiteralBody(value) }
         return value.unicodeScalars.split(separator: "\0", omittingEmptySubsequences: false)
             .map { SQLQuoting.stringLiteralBody(String(Substring($0))) }
-            .joined(separator: "'||chr(0)||'")
+            .joined(separator: "'||system.main.chr(0)||'")
     }
 
     func objectCommentStatement(name: String, objectType: String, schema: String?, comment: String?) -> String? {
@@ -1307,28 +1324,53 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
 
     // MARK: - Database Operations
 
-    /// `USE` on a catalog also moves the connection onto that catalog's default schema, so
-    /// the tracked schema has to follow or the next `pin` skips a switch it still needs.
-    /// The new schema is read back rather than assumed to be `main`: a catalog attached
-    /// through the postgres or mysql scanner defaults to that engine's own schema.
-    /// The name is canonicalised against `duckdb_databases()` rather than stored as typed.
-    /// DuckDB resolves a catalog case-insensitively, so `USE "FIXTURE"` moves to `fixture`
-    /// and writes `FIXTURE.main` into `search_path`, but `duckdb_tables()` compares
-    /// `database_name` exactly: every metadata query would then filter on `FIXTURE` and
-    /// return nothing, which is an empty sidebar on a connection that switched fine.
-    ///
-    /// The reads run before the state is committed and each falls back rather than throwing.
-    /// The `USE` has already moved the connection by then, so an early return would leave the
-    /// tracked catalog pointing at the database the connection just left.
+    // `USE` moves onto the catalog's default schema, which a scanner catalog names after its engine, so the schema is
+    // read back. The catalog is canonicalised against `duckdb_databases()`, whose `database_name` the metadata reads
+    // compare exactly. A one-part `USE` reads the name as a schema of the current catalog first, so a schema named
+    // like an attached database would keep the connection where it was: a landing off the catalog is redone onto its
+    // `main`, and one that cannot be is undone before the throw.
     func switchDatabase(to database: String) async throws {
+        let (previousDatabase, previousSchema) = stateLock.withLock { (_currentDatabase, _currentSchema) }
+        if mode == .local {
+            try await connectionActor.refuseShadowedBuiltIns(
+                catalog: await canonicalCatalogName(matching: database) ?? database
+            )
+        }
         _ = try await execute(query: DuckDBSchemaQueries.useDatabase(database))
         let canonical = await canonicalCatalogName(matching: database) ?? database
-        let landedSchema = try? await readPosition().schema
+        let landed = try? await readPosition()
+        var landedSchema = landed?.schema
+        let isOnCatalog = landed?.catalog?.lowercased() == canonical.lowercased()
+        if !isOnCatalog || landedSchema?.lowercased() == canonical.lowercased() {
+            do {
+                if await hasMainSchema(inCatalog: canonical) {
+                    _ = try await execute(query: DuckDBSchemaQueries.useSchema("main", in: canonical))
+                    landedSchema = "main"
+                } else if !isOnCatalog {
+                    throw DuckDBPluginError.queryFailed(String(
+                        format: String(
+                            localized: "DuckDB did not switch to the database %@. A schema of the same name in the current database takes its place."
+                        ),
+                        canonical
+                    ))
+                }
+            } catch {
+                if let previousDatabase, !previousDatabase.isEmpty {
+                    _ = try? await execute(query: DuckDBSchemaQueries.useSchema(previousSchema, in: previousDatabase))
+                }
+                throw error
+            }
+        }
         stateLock.withLock {
             _currentDatabase = canonical
-            _currentSchema = landedSchema.flatMap { $0 } ?? "main"
+            _currentSchema = landedSchema ?? "main"
         }
         await refreshSessionSetup()
+    }
+
+    private func hasMainSchema(inCatalog catalog: String) async -> Bool {
+        let result = try? await execute(query: DuckDBSchemaQueries.schema("main", inCatalog: catalog))
+        return result?.rows.isEmpty == false
     }
 
     private func canonicalCatalogName(matching database: String) async -> String? {

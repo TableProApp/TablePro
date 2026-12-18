@@ -12,17 +12,17 @@ public enum DuckDBObjectQueries {
         let schemaPredicate = schema.map { " AND schema_name = \(SQLQuoting.stringLiteral($0))" } ?? ""
         return """
             SELECT f.macro_index, f.schema_name, f.function_name, f.macro_definition, f.function_type, p.parameter,
-                f.parameter_types[p.position] AS parameter_type
+                system.main.list_extract(f.parameter_types, p.position) AS parameter_type
             FROM (
-                SELECT row_number() OVER (
+                SELECT system.main.row_number() OVER (
                         ORDER BY schema_name, function_name, function_type, parameters, parameter_types
                     ) AS macro_index,
                     schema_name, function_name, macro_definition, function_type, parameters, parameter_types
-                FROM duckdb_functions()
+                FROM system.main.duckdb_functions()
                 WHERE database_name = \(SQLQuoting.stringLiteral(catalog))\(schemaPredicate)
                     AND function_type IN ('macro', 'table_macro') AND NOT internal
             ) AS f
-            LEFT JOIN LATERAL unnest(f.parameters) WITH ORDINALITY AS p(parameter, position) ON true
+            LEFT JOIN LATERAL system.main.unnest(f.parameters) WITH ORDINALITY AS p(parameter, position) ON true
             ORDER BY f.macro_index, p.position
             """
     }

@@ -14,6 +14,7 @@ nonisolated enum DuckDBPluginError: Error {
     case unsupportedOperation
     case fileLocked(DuckDBLockConflict)
     case fileMissing(String)
+    case shadowsBuiltIns([String])
 }
 
 nonisolated extension DuckDBPluginError: PluginDriverError {
@@ -32,6 +33,14 @@ nonisolated extension DuckDBPluginError: PluginDriverError {
             return String(
                 format: String(localized: "The database file is no longer at %@."),
                 path
+            )
+        case .shadowsBuiltIns(let names):
+            return String(
+                format: String(localized: """
+                    This DuckDB database defines macros named like DuckDB's own functions: %@. TablePro does not open \
+                    it, because its own queries would run those macros in their place.
+                    """),
+                names.joined(separator: ", ")
             )
         }
     }

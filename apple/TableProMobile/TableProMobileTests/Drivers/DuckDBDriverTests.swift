@@ -385,6 +385,72 @@ struct DuckDBDriverCatalogTests {
         #expect(tables.map(\.name) == ["only_here"])
         #expect(read.rows == [["0"]])
     }
+
+    @Test("A database switch lands in the attached database, past a schema of its name in the open one")
+    func switchDatabasePastASchemaOfItsName() async throws {
+        let directory = try scratchDirectory("duckdb-switch")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let attached = directory.appendingPathComponent("side.duckdb")
+
+        let driver = DuckDBBackedDriver(source: .file(directory.appendingPathComponent("cube.duckdb")), openMode: .createNew)
+        try await driver.connect()
+        _ = try await driver.execute(query: "CREATE SCHEMA side")
+        _ = try await driver.execute(query: "CREATE TABLE cube.side.facts (id INTEGER)")
+        _ = try await driver.execute(query: "ATTACH '\(attached.path)' AS side")
+        _ = try await driver.execute(query: "CREATE TABLE side.main.facts (id INTEGER)")
+        try await driver.switchDatabase(to: "side")
+        _ = try await driver.execute(query: "INSERT INTO facts VALUES (1)")
+        let counts = try await driver.execute(
+            query: "SELECT (SELECT count(*) FROM side.main.facts), (SELECT count(*) FROM cube.side.facts)"
+        )
+        let current = driver.currentSchema
+        try await driver.disconnect()
+
+        #expect(current == "main")
+        #expect(counts.rows == [["1", "0"]])
+    }
+
+    @Test("A database switch to a name that is only a schema fails and leaves the session where it was")
+    func switchDatabaseToASchemaName() async throws {
+        let driver = try await connectedDuckDB()
+        _ = try await driver.execute(query: "CREATE SCHEMA side")
+        _ = try await driver.execute(query: "CREATE SCHEMA other")
+        _ = try await driver.execute(query: "CREATE TABLE other.only_here (x INTEGER)")
+        try await driver.switchSchema(to: "other")
+        await #expect(throws: (any Error).self) { try await driver.switchDatabase(to: "side") }
+        let read = try await driver.execute(query: "SELECT count(*) FROM only_here")
+        let current = driver.currentSchema
+        try await driver.disconnect()
+
+        #expect(current == "other")
+        #expect(read.rows == [["0"]])
+    }
+}
+
+struct DuckDBPositionParserTests {
+    private static func position(_ searchPath: String, schema: String = "main") -> [String?] {
+        let position = DuckDBPositionParser.parse(settings: ["search_path": searchPath, "schema": schema])
+        return [position.catalog, position.schema]
+    }
+
+    @Test("The first entry of the search path is the catalog and schema the session is on")
+    func plainNames() {
+        #expect(Self.position("payroll.main,system.main") == ["payroll", "main"])
+        #expect(Self.position("") == [nil, "main"])
+    }
+
+    @Test("A one-part entry is a schema, never the catalog a switch asked for")
+    func schemaOnly() {
+        #expect(Self.position("payroll", schema: "payroll") == [nil, "payroll"])
+        #expect(Self.position("\"a.b\"", schema: "a.b") == [nil, "a.b"])
+    }
+
+    @Test("A name DuckDB quotes reads as the name, with its dots, commas and quotes")
+    func quotedNames() {
+        #expect(Self.position("\"a.b\".main") == ["a.b", "main"])
+        #expect(Self.position("\"c,d\".\"s.t\",system.main", schema: "s.t") == ["c,d", "s.t"])
+        #expect(Self.position("\"q\"\"x\".main") == ["q\"x", "main"])
+    }
 }
 
 struct DuckDBGridDecodeTests {
@@ -718,11 +784,8 @@ struct DuckDBDeepExpressionTests {
         #expect(lowering?.localizedDescription.contains("external threads") == true)
     }
 
-    @Test(
-        "An import whose statements raise the count and lock the configuration leaves the threads to the app",
-        .timeLimit(.minutes(1))
-    )
-    func importThatLocksIsTakenOver() async throws {
+    @Test("An import whose statements raise the count leaves the threads to the app", .timeLimit(.minutes(1)))
+    func importThatRaisesIsTakenOver() async throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("duckdb-deep-import-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -730,7 +793,7 @@ struct DuckDBDeepExpressionTests {
         let folder = directory.appendingPathComponent("export", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let raised = String(ProcessInfo.processInfo.processorCount + 40)
-        try "SET threads = \(raised);\nSET lock_configuration = true;\n".write(
+        try "SET threads = \(raised);\n".write(
             to: folder.appendingPathComponent("schema.sql"), atomically: true, encoding: .utf8
         )
         try "".write(to: folder.appendingPathComponent("load.sql"), atomically: true, encoding: .utf8)
@@ -747,7 +810,7 @@ struct DuckDBDeepExpressionTests {
         #expect(counts == [[raised, raised]])
     }
 
-    @Test("A locked configuration keeps DuckDB's tasks on threads with its stack")
+    @Test("The configuration the open locked keeps DuckDB's tasks on threads with its stack")
     func lockedConfigurationKeepsTheThreads() async throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("duckdb-deep-locked-\(UUID().uuidString)", isDirectory: true)
@@ -755,7 +818,7 @@ struct DuckDBDeepExpressionTests {
         let file = try await deepFile(in: directory)
 
         let driver = try await connectedDuckDB()
-        _ = try await driver.execute(query: "SET lock_configuration = true")
+        let locked = try await driver.execute(query: "SELECT current_setting('lock_configuration')").rows
         for _ in 0..<20 {
             _ = try await driver.execute(query: "ATTACH '\(file.path)' AS deep (READ_ONLY)")
             _ = try await driver.execute(query: "DETACH deep")
@@ -764,6 +827,7 @@ struct DuckDBDeepExpressionTests {
         try await driver.disconnect()
 
         let all = String(ProcessInfo.processInfo.processorCount)
+        #expect(locked == [["true"]])
         #expect(counts == [[all, all]])
     }
 
