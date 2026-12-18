@@ -543,7 +543,7 @@ struct ExternalStatementGateCutStatementTests {
     private func approve(_ sql: String, on type: DatabaseType, kind: OperationKind) async throws {
         _ = try await ExternalStatementGate.approve(
             PendingOperation(
-                scope: DatabaseScope(connectionId: UUID(), database: nil, schema: nil),
+                scope: DatabaseScope(connectionId: UUID(), database: "app", schema: nil),
                 driverGeneration: nil,
                 databaseType: type,
                 statements: [OperationStatement(sql: sql)],
