@@ -965,7 +965,6 @@ public sealed partial class DataGridView : UserControl, IGridWindow
         }
         catch (ArgumentException)
         {
-            return;
         }
         Follow(_viewX, _viewY);
     }
