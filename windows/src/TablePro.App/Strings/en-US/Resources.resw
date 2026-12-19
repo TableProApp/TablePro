@@ -12142,4 +12142,7 @@ New fingerprint: {2}</value>
   <data name="SidebarToggleButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Toggle sidebar</value>
   </data>
+  <data name="TitleBarTabs.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Tabs</value>
+  </data>
 </root>
