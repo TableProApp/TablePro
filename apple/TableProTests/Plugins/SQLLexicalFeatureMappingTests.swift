@@ -30,10 +30,13 @@ struct SQLLexicalFeatureMappingTests {
             .backslashEscapesInAngleQuotes, .escapeBytesPrefix, .exponentSignsNeedNoDigits, .formFeedEndsLineComments,
             .atomicRoutineBodies, .triggerBodies, .statementsAsValues, .bracketedStatementSources, .pipeOperatorChains,
             .withoutDashComments, .escapeStringContinuations, .databendTokens, .psqlScripts, .nonASCIISpacesEndNames,
-            .transactionShortForms, .compoundStatementBodies,
+            .transactionShortForms, .compoundStatementBodies, .backslashContinuesBinaryConstants, .moneyWithoutExponents,
+            .pointedExponentSignsNeedNoDigits, .emptyExponentsEndInOneCharacterTokens, .uppercaseFoldedKeywords,
+            .lowercaseFoldedKeywords, .symbolsAndControlsInNames, .heredocDollarQuotes, .curlyQuotes,
+            .unicodeLineBreaksEndLineComments, .slashRegexLiterals, .heredocTagsTakeAnyText,
         ]
         #expect(grammarBits.isDisjoint(with: curatedOnly))
-        #expect(grammarBits.union(curatedOnly).rawValue == (1 << 45) - 1)
+        #expect(grammarBits.union(curatedOnly).rawValue == (1 << 57) - 1)
     }
 
     @Test("SAP HANA's SQLScript blocks stay in the app's curated grammar and never reach the kit")
@@ -66,7 +69,7 @@ struct SQLLexicalFeatureMappingTests {
         #expect(surrealQL.isSuperset(of: curatedOnly))
         #expect(
             SQLLexicalGrammar(pluginFeatures: surrealQL.pluginFeatures)
-                == surrealQL.subtracting(curatedOnly.union(.statementsAsValues))
+                == surrealQL.subtracting(curatedOnly.union([.statementsAsValues, .slashRegexLiterals]))
         )
     }
 

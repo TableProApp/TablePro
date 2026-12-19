@@ -1,6 +1,7 @@
 use std::ops::Range;
 
 use crate::sql_syntax::SqlGrammar;
+use crate::sql_syntax::script::lexer::unquoted_name;
 use crate::sql_syntax::script::{LexicalSettings, ScriptPlan, ScriptTokenKind};
 
 /// One token of a statement, with comments, whitespace and client
@@ -100,7 +101,7 @@ fn push_significant<'a>(
         | ScriptTokenKind::Directive
         | ScriptTokenKind::ExecutableMarker => return,
         ScriptTokenKind::Word => StatementToken::Word(text),
-        ScriptTokenKind::QuotedIdentifier => StatementToken::QuotedName(unquoted(text)),
+        ScriptTokenKind::QuotedIdentifier => StatementToken::QuotedName(unquoted_name(text)),
         ScriptTokenKind::DollarQuoted => StatementToken::DollarBody(dollar_body(text)),
         ScriptTokenKind::StringLiteral => StatementToken::StringLiteral(text),
         ScriptTokenKind::OpenParen => StatementToken::OpenParen,
@@ -109,12 +110,6 @@ fn push_significant<'a>(
         ScriptTokenKind::Number | ScriptTokenKind::CloseParen | ScriptTokenKind::Unterminated => StatementToken::Other,
     };
     tokens.push(token);
-}
-
-/// Every quote the lexer accepts for a name (`"`, `` ` ``, `[` and `]`)
-/// is one byte, so dropping the first and last byte leaves the name.
-fn unquoted(text: &str) -> &str {
-    text.get(1..text.len().saturating_sub(1)).unwrap_or_default()
 }
 
 /// `$tag$body$tag$` gives `body`.
@@ -184,6 +179,22 @@ mod tests {
                     StatementToken::Word("utf8"),
                 ],
             ]
+        );
+    }
+
+    #[test]
+    fn a_clickhouse_name_in_curly_quotes_is_the_name() {
+        assert_eq!(
+            lex_statements("SELECT * FROM \u{201c}url\u{201d}('http://h/')", SqlGrammar::ClickHouse).statements,
+            vec![vec![
+                StatementToken::Word("SELECT"),
+                StatementToken::Punct('*'),
+                StatementToken::Word("FROM"),
+                StatementToken::QuotedName("url"),
+                StatementToken::OpenParen,
+                StatementToken::StringLiteral("'http://h/'"),
+                StatementToken::Other,
+            ]]
         );
     }
 

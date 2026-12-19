@@ -17,6 +17,8 @@ struct SQLDataStatementTests {
         ("WITH gone AS (DELETE FROM orders WHERE id = 1 RETURNING *) INSERT INTO archive SELECT * FROM gone", "PostgreSQL"),
         ("WITH recent AS (SELECT id FROM orders) UPDATE orders SET seen = true WHERE id IN (SELECT id FROM recent)",
          "PostgreSQL"),
+        ("WITH RECURSIVE w(set) AS (SELECT 1) SEARCH DEPTH FIRST BY set SET values UPDATE orders SET seen = true",
+         "PostgreSQL"),
         ("EXPLAIN ANALYZE UPDATE orders SET paid = true WHERE id = 1", "PostgreSQL"),
         ("EXPLAIN SELECT * FROM orders", "PostgreSQL"),
         ("INSERT INTO orders (id) VALUES (nextval('orders_id_seq'))", "PostgreSQL"),
@@ -90,6 +92,14 @@ struct SQLDataStatementTests {
         ("UPDATE pg_settings SET setting = 'replica' WHERE name = 'session_replication_role'", "PostgreSQL"),
         ("UPDATE pg_catalog.pg_authid SET rolsuper = true WHERE rolname = 'app'", "PostgreSQL"),
         ("INSERT INTO \"pg_catalog\".\"pg_authid\" (rolname) VALUES ('x')", "PostgreSQL"),
+        ("INSERT INTO pg_authid (oid, rolname, rolsuper) VALUES (99999, 'helper', true)", "PostgreSQL"),
+        ("INSERT INTO \"pg_auth_members\"(roleid, member) VALUES (10, 99999)", "PostgreSQL"),
+        ("INSERT INTO pg_authid /* roles */ (rolname) VALUES ('x')", "PostgreSQL"),
+        ("WITH made AS (INSERT INTO pg_authid (rolname) VALUES ('x') RETURNING oid) SELECT * FROM made", "PostgreSQL"),
+        ("EXPLAIN ANALYZE INSERT INTO pg_db_role_setting (setdatabase, setrole) VALUES (0, 10)", "PostgreSQL"),
+        ("UPSERT INTO pg_authid (rolname) VALUES ('x')", "CockroachDB"),
+        ("INSERT INTO sys_authid (rolname, rolsuper) VALUES ('helper', true)", "KingbaseES"),
+        ("INSERT sys_authid (rolname, rolsuper) VALUES ('helper', true)", "KingbaseES"),
         ("UPDATE sys_settings SET setting = 'x' WHERE name = 'search_path'", "KingbaseES"),
         ("UPSERT INTO system.users (username) VALUES ('x')", "CockroachDB"),
         ("UPDATE mysql.user SET Super_priv = 'Y' WHERE User = 'app'", "MySQL"),
@@ -99,9 +109,25 @@ struct SQLDataStatementTests {
         ("UPDATE U&\"pg\\005fsettings\" SET setting = 'x' WHERE name = 'search_path'", "PostgreSQL"),
         ("INSERT INTO msdb.dbo.sysjobsteps (job_id, command) VALUES (1, 'x')", "SQL Server"),
         ("UPDATE system.help SET text = 'x'", "Oracle"),
+        ("ALTER TABLE `\\x73ystem`.query_log DELETE WHERE user = 'app'", "ClickHouse"),
+        ("INSERT INTO \"\\x73ystem\".query_log (query) VALUES ('x')", "ClickHouse"),
+        ("INSERT INTO \u{201C}system\u{201D}.query_log (query) VALUES ('x')", "ClickHouse"),
+        ("INSERT INTO [msdb ].dbo.sysjobsteps (job_id, command) VALUES (1, 'x')", "SQL Server"),
+        ("INSERT INTO \u{FF4D}sdb.dbo.sysjobsteps (job_id, command) VALUES (1, 'x')", "SQL Server"),
     ])
     func systemRelationsAreNot(sql: String, engine: String) {
         #expect(!Self.isData(sql, engine))
+    }
+
+    @Test("A catalog row change after a SEARCH or CYCLE clause is not, whatever the clause's columns are named", arguments: [
+        "SEARCH DEPTH FIRST BY set SET values UPDATE pg_authid SET rolsuper = true WHERE rolname = 'app'",
+        "SEARCH DEPTH FIRST BY set SET values, d AS (UPDATE pg_authid SET rolsuper = true) SELECT 1",
+        "SEARCH DEPTH FIRST BY n SET ord\u{A0}values UPDATE pg_settings SET setting = 'x'",
+        "SEARCH DEPTH FIRST BY n\u{A0}set SET values UPDATE pg_settings SET setting = 'x'",
+        "CYCLE set SET c USING p\u{A0}values UPDATE pg_settings SET setting = 'x'",
+    ])
+    func systemRelationAfterSearchClause(clause: String) {
+        #expect(!Self.isData("WITH RECURSIVE w(n, set) AS (SELECT 1, 2) \(clause)"))
     }
 
     @Test("A scope in the engine's own schemas is a system scope, in any case, and only on that engine")
@@ -118,6 +144,9 @@ struct SQLDataStatementTests {
     @Test("A call that happens to start like a catalog name is not a catalog relation")
     func catalogNamedCallIsData() {
         #expect(Self.isData("UPDATE orders SET pid = pg_backend_pid() WHERE id = 1"))
+        #expect(Self.isData("INSERT INTO orders (id, pid) VALUES (1, pg_backend_pid())"))
+        #expect(Self.isData("INSERT INTO orders (pid) SELECT pg_backend_pid()"))
+        #expect(Self.isData("INSERT INTO orders SELECT pg_backend_pid()"))
     }
 
     @Test("A request form with no data reading is refused, and its own reading decides")

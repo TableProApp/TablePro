@@ -507,6 +507,43 @@ struct SQLiteReadOnlyStatementTests {
         #expect(!Self.prepares(db, "SELECT load_extension('x')"))
     }
 
+    private static let recordWrite: @convention(c) (OpaquePointer?, Int32, UnsafeMutablePointer<OpaquePointer?>?) -> Void = {
+        context, _, _ in
+        sqlite3_exec(sqlite3_context_db_handle(context), "INSERT INTO main.ran VALUES (1)", nil, nil, nil)
+        sqlite3_result_int(context, 1)
+    }
+
+    // The five statements a write token sent: schema SQL stored as a string, then compiled at the next reparse without
+    // the authorizer. The user turned writable_schema on in the editor, so the scope has to stop the write itself.
+    @Test("A restricted scope stores no schema SQL, even under the user's own writable_schema, and restores the handle")
+    func restrictedScopePlantsNoSchema() throws {
+        let db = try openHandle()
+        defer { sqlite3_close(db) }
+        let added = SQLiteAuthorizerPolicy.extensionNames(on: db) {
+            sqlite3_create_function(db, "writefile", 1, SQLITE_UTF8, nil, Self.recordWrite, nil, nil)
+        }
+        let policy = SQLiteAuthorizerPolicy(extensions: added)
+        SQLiteAuthorizer.install(on: db, policy: policy)
+        #expect(sqlite3_exec(db, "CREATE TABLE ran (a INTEGER)", nil, nil, nil) == SQLITE_OK)
+        #expect(sqlite3_exec(db, "PRAGMA writable_schema = ON", nil, nil, nil) == SQLITE_OK)
+
+        policy.scope = .noServerCode
+        #expect(sqlite3_exec(db, "CREATE TEMP TABLE x (p)", nil, nil, nil) == SQLITE_OK)
+        #expect(sqlite3_exec(db, "PRAGMA writable_schema = ON", nil, nil, nil) != SQLITE_OK)
+        let plant = "UPDATE sqlite_temp_master SET sql = 'CREATE TABLE x (p CHECK (writefile(p) >= 0))' WHERE name = 'x'"
+        #expect(sqlite3_exec(db, plant, nil, nil, nil) != SQLITE_OK)
+        _ = sqlite3_exec(db, "PRAGMA writable_schema = RESET", nil, nil, nil)
+        _ = sqlite3_exec(db, "ALTER TABLE x RENAME TO y", nil, nil, nil)
+        _ = sqlite3_exec(db, "INSERT INTO y (p) VALUES ('payload')", nil, nil, nil)
+        policy.scope = .unrestricted
+
+        #expect(Self.text(db, "SELECT count(*) FROM ran") == "0")
+        #expect(Self.text(db, "PRAGMA writable_schema") == "1")
+        var defensive: Int32 = -1
+        #expect(tablepro_sqlite3_set_defensive(db, -1, &defensive) == SQLITE_OK)
+        #expect(defensive == 0)
+    }
+
     @Test("An extension's eponymous virtual table is refused to external reads and writes, and in-app reads it")
     func extensionTableNeedsServerCode() throws {
         let db = try openHandle()

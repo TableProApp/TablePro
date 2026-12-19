@@ -47,7 +47,11 @@ public enum SQLFunctionCallScanner {
         return isBlank(unit) ? 1 : 0
     }
 
-    private static let quoteClosers: Set<UInt16> = [0x22, 0x60, 0x5D]
+    private static let quoteClosers: Set<UInt16> = [0x22, 0x60, 0x5D, SqlLexer.closeCurlyDoubleQuote]
+    private static let openBracket = UInt16(UnicodeScalar("[").value)
+    private static let nameQuotes: [UInt16: UInt16] = [
+        0x22: 0x22, 0x60: 0x60, 0x5B: 0x5D, SqlLexer.openCurlyDoubleQuote: SqlLexer.closeCurlyDoubleQuote,
+    ]
     private static let ampersand = UInt16(UnicodeScalar("&").value)
     private static let unicodeEscapeMarkers: Set<UInt16> = [
         UInt16(UnicodeScalar("U").value), UInt16(UnicodeScalar("u").value)
@@ -92,24 +96,45 @@ public enum SQLFunctionCallScanner {
         return unicodeEscapeMarkers.contains(code.character(at: cursor - 1))
     }
 
-    /// The name inside the one quoted identifier a stretch holds, and nothing else but blanks and
-    /// comments around it. Anything less certain is left unnamed.
+    // The name of the one quoted identifier a stretch holds, with only white space around it. A comment may end in a
+    // closer, as `[name]--]` does, and an escape is decoded by the engine, as ClickHouse reads `\x66ile` as `file`, so a
+    // stretch holding either is left unnamed. Compared by unit, since a closer and a U+200C after it are one Character.
     private static func quotedName(in stretch: String) -> String? {
-        let trimmed = stretch.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let first = trimmed.first, let last = trimmed.last, trimmed.count >= 2 else { return nil }
-        let pairs: [Character: Character] = ["\"": "\"", "`": "`", "[": "]"]
-        guard pairs[first] == last else { return nil }
-        let inner = String(trimmed.dropFirst().dropLast())
-        let unescaped = first == "[" ? inner : inner.replacingOccurrences(of: "\(last)\(last)", with: "\(last)")
-        guard !unescaped.contains(last) || first == "[" else { return nil }
-        return unescaped
+        let trimmed = stretch.trimmingCharacters(in: .whitespacesAndNewlines) as NSString
+        guard trimmed.length >= 2, let closer = nameQuotes[trimmed.character(at: 0)],
+              trimmed.character(at: trimmed.length - 1) == closer
+        else { return nil }
+        if closer == 0x5D { return lastBracketedName(in: trimmed) }
+        let inner = trimmed.substring(with: NSRange(location: 1, length: trimmed.length - 2))
+        guard !inner.utf16.contains(where: { $0 == closer || $0 == SqlLexer.backslash }) else { return nil }
+        return inner
+    }
+
+    // A column definition puts bracketed names side by side, as `[price] [decimal]` before `(10, 2)`, and the call is
+    // the last one's. `]]` is one `]` in a name: a grammar that closes at the first leaves the second as code.
+    private static func lastBracketedName(in stretch: NSString) -> String? {
+        var name: String?
+        var cursor = 0
+        while cursor < stretch.length {
+            let unit = stretch.character(at: cursor)
+            if let scalar = UnicodeScalar(unit), CharacterSet.whitespacesAndNewlines.contains(scalar) {
+                cursor += 1
+                continue
+            }
+            guard unit == openBracket else { return nil }
+            let span = SqlLexer.skipBracketedIdentifier(stretch, from: cursor, length: stretch.length, doubledCloseEscapes: true)
+            guard span.isClosed else { return nil }
+            name = stretch.substring(with: NSRange(location: cursor + 1, length: span.next - cursor - 2))
+            cursor = span.next
+        }
+        return name
     }
 
     /// A quoted name a reading left as code, which happens for `[name]` under a grammar without
     /// bracket quoting.
     private static func quotedName(endingAt closer: Int, in code: NSString) -> (name: String, start: Int)? {
         let closing = code.character(at: closer)
-        let opening = closing == 0x5D ? UInt16(UnicodeScalar("[").value) : closing
+        let opening = nameQuotes.first { $0.value == closing }?.key ?? closing
         var cursor = closer - 1
         while cursor >= 0, code.character(at: cursor) != opening, code.character(at: cursor) != openParenthesis {
             cursor -= 1
@@ -132,7 +157,7 @@ public enum SQLFunctionCallScanner {
     private static let digits = UInt16(UnicodeScalar("0").value)...UInt16(UnicodeScalar("9").value)
 
     // A quote mark where the projection is blank: a string or a quoted name stands there, not just a comment.
-    private static let quoteMarks = Set("'\"`[$".utf16)
+    private static let quoteMarks = Set("'\"`[$\u{2018}\u{201C}".utf16)
 
     // A clause word before the alias says the AS is not in a FROM or JOIN list.
     private static let clausesOutsideTableLists: Set<String> = [

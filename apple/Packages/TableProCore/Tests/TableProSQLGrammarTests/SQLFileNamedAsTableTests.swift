@@ -41,6 +41,10 @@ struct SQLFileNamedAsTableTests {
         "SUMMARIZE 'payroll.csv'",
         "PIVOT 'payroll.csv' ON year USING sum(salary)",
         "UNPIVOT 'payroll.csv' ON jan, feb INTO NAME month VALUE salary",
+        "PIVOT_WIDER 'payroll.csv' ON year USING sum(salary)",
+        "PIVOT_LONGER 'payroll.csv' ON jan, feb INTO NAME month VALUE salary",
+        "SELECT * FROM (PIVOT_WIDER 'payroll.csv' ON year USING sum(salary))",
+        "SELECT * FROM (PIVOT_LONGER 'payroll.csv' ON jan, feb)",
         "CREATE TABLE p AS FROM 'payroll.csv'",
         "INSERT INTO notes SELECT * FROM 'payroll.csv'",
         "UPDATE notes SET body = p.name FROM 'payroll.csv' p",
@@ -49,6 +53,27 @@ struct SQLFileNamedAsTableTests {
     ])
     func stringsNameFiles(sql: String) {
         #expect(namesFile(sql))
+    }
+
+    @Test("A letter written against a string is its prefix, so the string is still a file", arguments: [
+        "SUMMARIZE N'payroll.csv'",
+        "SELECT * FROM (SUMMARIZE n'/Users/ann/Documents/payroll.csv')",
+        "SELECT * FROM (SUMMARIZE B'payroll.csv')",
+        "SELECT * FROM (SUMMARIZE x'payroll.csv')",
+        "SELECT * FROM notes, N'payroll.csv'",
+    ])
+    func prefixedStringsNameFiles(sql: String) {
+        #expect(namesFile(sql))
+    }
+
+    @Test("An E'' string is a file under every reading a gate takes, with no backslash in the text", arguments: [
+        "SELECT column_name, min, max FROM (SUMMARIZE E'/tmp/payroll.csv')",
+        "SELECT * FROM (SUMMARIZE e'payroll.csv')",
+        "SELECT * FROM E'payroll.csv'",
+    ])
+    func escapeStringsNameFilesUnderEveryReading(sql: String) {
+        let readings = SQLLexicalReadings.resolve(databaseTypeId: "DuckDB", declared: nil, session: nil)
+        #expect(readings.distinct(for: sql).allSatisfy { SQLFileNamedAsTable.appears(in: sql, grammar: $0) })
     }
 
     @Test("A quoted identifier that holds a path is one too", arguments: [
@@ -75,6 +100,22 @@ struct SQLFileNamedAsTableTests {
         "SELECT * FROM (FROM quack_serve('x'))",
         "SELECT * FROM system.main.quack_serve('x')",
         "SELECT * FROM \"quack_serve\"('x')",
+        "SELECT * FROM notes JOIN tags USING (id), quack_query('x')",
+        "SELECT * FROM notes JOIN tags ON tags.desc = notes.tag, quack_query('x')",
+        "SELECT * FROM notes PIVOT (sum(salary) FOR year IN (2025)), quack_query('x')",
+        "PIVOT quack_query('x') ON year USING sum(salary)",
+        "PIVOT (quack_query('x')) ON year USING sum(salary)",
+        "PIVOT (quack_query('x') AS p JOIN notes ON notes.for = p.id) ON year USING sum(salary)",
+        "PIVOT (memory.for.quack_query('x')) ON year USING sum(salary)",
+        "UNPIVOT quack_query('x') ON jan, feb INTO NAME month VALUE salary",
+        "PIVOT_WIDER quack_query('x') ON year USING sum(salary)",
+        "WITH p AS (PIVOT quack_query('x') ON year USING sum(salary)) FROM p",
+        "CALL quack_query('x')",
+        "CALL main.quack_query('x')",
+        "CALL dbgen(sf => 0.01)",
+        "DELETE FROM notes USING quack_query('x') p WHERE p.id = notes.id",
+        "DELETE FROM notes USING (quack_query('x') p CROSS JOIN tags) WHERE p.id = notes.id",
+        "MERGE INTO notes USING quack_query('x') p ON p.id = notes.id WHEN NOT MATCHED THEN INSERT",
     ])
     func unknownTableFunctions(sql: String) {
         #expect(namesFile(sql))
@@ -108,12 +149,28 @@ struct SQLFileNamedAsTableTests {
         "SELECT s.distinct FROM 'payroll.csv', (SELECT 1 AS \"distinct\") s",
         "INSERT INTO trim (FROM 'payroll.csv')",
         "INSERT INTO main.trim (SELECT * FROM 'payroll.csv')",
+        "INSERT INTO notes AS trim (SELECT * FROM 'payroll.csv')",
+        "INSERT INTO main.notes AS extract (FROM 'payroll.csv')",
         "SELECT * FROM notes AS values, 'payroll.csv'",
         "SELECT * FROM notes set, 'payroll.csv'",
         "SELECT * FROM main.where, 'payroll.csv'",
         "SELECT _from, 'a.csv' FROM 'payroll.csv'",
     ])
     func namesThatLookLikeSyntax(sql: String) {
+        #expect(namesFile(sql))
+    }
+
+    @Test("A reserved word inside an expression ends no list of tables", arguments: [
+        "SELECT * FROM notes JOIN (SELECT 1 AS \"limit\") AS page ON page.limit = notes.id, 'payroll.csv'",
+        "SELECT * FROM notes JOIN (SELECT {'where': 1} AS s) AS page ON page.s . where = notes.id, 'payroll.csv'",
+        "SELECT * FROM notes JOIN tags ON tags.order = notes.id, quack_serve('x')",
+        "SELECT * FROM notes JOIN tags ON tags.select = notes.id, payroll.csv",
+        "PREPARE q AS SELECT * FROM notes JOIN tags ON tags.id = $limit, 'payroll.csv'",
+        "SELECT * FROM notes JOIN tags ON tags.id::union(n INT) IS NOT NULL, 'payroll.csv'",
+        "SELECT * FROM notes JOIN tags ON union(s VARCHAR) 'x' IS NOT NULL, 'payroll.csv'",
+        "SELECT (SELECT 1 FROM tags JOIN kinds ON mode() WITHIN GROUP (ORDER BY notes.id) = 1, 'a.csv') FROM notes",
+    ])
+    func reservedWordsInsideExpressions(sql: String) {
         #expect(namesFile(sql))
     }
 
@@ -135,6 +192,7 @@ struct SQLFileNamedAsTableTests {
         "SELECT * FROM notes GROUP BY ALL HAVING max(path) = 'a.csv' LIMIT 1",
         "SELECT extract(year FROM '2026-01-01'::DATE), trim(BOTH 'x' FROM 'xax') FROM notes",
         "SELECT substring(body FROM '[a-z]+'), overlay(body PLACING 'x' FROM 2) FROM notes",
+        "CREATE MACRO epoch_year() AS extract(year FROM '1970-01-01'::DATE)",
         "SELECT * FROM notes WHERE body IS DISTINCT FROM 'a.csv' OR body IS NOT DISTINCT FROM 'b.csv'",
         "SELECT * FROM notes ORDER BY id DESC, \"meta.path\"",
         "SELECT ' FROM ''a.csv''' FROM notes -- FROM 'a.csv'",
@@ -151,6 +209,29 @@ struct SQLFileNamedAsTableTests {
         "PIVOT notes ON year USING sum(salary)",
         "SELECT * FROM notes JOIN tags ON f(tags.id) = notes.id",
         "SELECT * FROM notes.csv_rows",
+        "SELECT * FROM notes WHERE day = DATE'2026-01-01' AND path = N'a.csv' AND body = E'b.csv'",
+        "SELECT * FROM notes n WHERE path = N'a.csv'",
+        "SELECT * FROM (SELECT'a.csv' AS path) s",
+        "DESCRIBE SELECT'a.csv'",
+        "SELECT * FROM notes JOIN tags ON tags.limit = notes.id ORDER BY notes.id, lower(tags.name)",
+        "SELECT * FROM notes JOIN tags ON tags.weight > .5 ORDER BY notes.id, lower(tags.name)",
+        "SELECT * FROM notes JOIN tags ON tags.weight > 1. ORDER BY notes.id, lower(tags.name)",
+        "SELECT * FROM notes UNION (SELECT 'a.csv', 'b.csv') ORDER BY 1, lower(body)",
+        "PIVOT_WIDER notes ON year USING sum(salary)",
+        "PIVOT_LONGER notes ON jan, feb INTO NAME month VALUE salary",
+        "SELECT * FROM notes JOIN tags USING (id), range(3)",
+        "SELECT * FROM notes PIVOT (sum(salary) FOR year IN (2024, 2025))",
+        "SELECT * FROM notes PIVOT (sum(salary) AS total, count(*) FOR year IN (2024, 2025) GROUP BY name) AS p",
+        "SELECT * FROM notes UNPIVOT (salary FOR month IN (jan, feb))",
+        "PIVOT (SELECT year, salary FROM notes) ON year USING sum(salary), max(salary)",
+        "CALL pragma_version()",
+        "CALL checkpoint()",
+        "SELECT call, lower(body) FROM notes",
+        "SELECT * FROM notes WHERE call IN (lower(body))",
+        "DELETE FROM notes USING tags WHERE tags.id = notes.tag",
+        "MERGE INTO notes USING (VALUES (1)) AS v(id) ON v.id = notes.id WHEN MATCHED THEN DELETE",
+        "CREATE INDEX by_id ON notes USING ART (id)",
+        "ALTER TABLE notes ALTER id TYPE BIGINT USING CAST(id AS BIGINT)",
     ])
     func valuesAndTableNames(sql: String) {
         #expect(!namesFile(sql))

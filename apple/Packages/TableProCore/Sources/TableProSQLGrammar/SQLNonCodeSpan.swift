@@ -73,6 +73,10 @@ public enum SQLNonCodeSpan {
         if grammar.isQuote(character) {
             return quotedSpan(at: index, quote: character, in: text, length: length, grammar: grammar)
         }
+        if grammar.contains(.curlyQuotes),
+           character == SqlLexer.openCurlySingleQuote || character == SqlLexer.openCurlyDoubleQuote {
+            return closedSpan(.quoted, at: index, SqlLexer.skipCurlyQuoted(text, from: index, length: length), closerLength: 1)
+        }
         if grammar.contains(.bracketQuotedIdentifiers), character == openBracket {
             let span = SqlLexer.skipBracketedIdentifier(
                 text,
@@ -126,7 +130,8 @@ public enum SQLNonCodeSpan {
         switch unit {
         case SqlLexer.dash, SqlLexer.hash, SqlLexer.slash, SqlLexer.singleQuote, SqlLexer.doubleQuote, SqlLexer.backtick,
              openBracket, SqlLexer.openAngleQuote, SqlDollarQuote.dollar, at, colon, capitalE, smallE, smallB,
-             SqlLexer.smallQ, SqlLexer.capitalQ, SqlLexer.smallN, SqlLexer.capitalN:
+             SqlLexer.smallQ, SqlLexer.capitalQ, SqlLexer.smallN, SqlLexer.capitalN, SqlLexer.openCurlySingleQuote,
+             SqlLexer.openCurlyDoubleQuote:
             return true
         default:
             return false
@@ -158,6 +163,9 @@ public enum SQLNonCodeSpan {
     // A dollar tag or a Tcl-style parameter name can run past any fixed lookahead before it shows what it opens.
     private static func opensPastTheEnd(at index: Int, in text: NSString, grammar: SQLLexicalGrammar) -> Bool {
         let length = text.length
+        if grammar.contains(.heredocDollarQuotes), text.character(at: index) == SqlDollarQuote.dollar {
+            return ClickHouseHeredoc.mayOpen(at: index, in: text, anyTag: grammar.contains(.heredocTagsTakeAnyText))
+        }
         if let style = grammar.dollarQuoteStyle, text.character(at: index) == SqlDollarQuote.dollar,
            case .needsMoreData = SqlDollarQuote.scanOpener(
                at: index,
@@ -185,6 +193,9 @@ public enum SQLNonCodeSpan {
     /// KingbaseES, a PostgreSQL fork, is taken to. Oracle and Dameng document `$` and `#` as name characters, and run
     /// one statement per call.
     public static func continuesName(beforePrefix unit: UInt16, grammar: SQLLexicalGrammar) -> Bool {
+        if grammar.contains(.symbolsAndControlsInNames), isControlNameUnit(unit) {
+            return true
+        }
         if unit >= 0x80 {
             return !endsNameAsBlank(unit, grammar: grammar)
         }
@@ -195,7 +206,28 @@ public enum SQLNonCodeSpan {
     /// Whether a `$` right after `unit` is part of the name `unit` belongs to, as in `a$$b`, rather than a dollar
     /// quote's opener. On DuckDB `SELECT` + U+200B + `$$...$$` opens one, measured on 2.0.0.
     public static func continuesName(beforeDollar unit: UInt16, grammar: SQLLexicalGrammar) -> Bool {
-        SqlDollarQuote.isIdentifierContinuation(unit) && !endsNameAsBlank(unit, grammar: grammar)
+        if grammar.contains(.symbolsAndControlsInNames), isControlNameUnit(unit) {
+            return true
+        }
+        return SqlDollarQuote.isIdentifierContinuation(unit) && !endsNameAsBlank(unit, grammar: grammar)
+    }
+
+    // A unit that continues a name only where the grammar has `.symbolsAndControlsInNames`, as DuckDB 2.0 reads one:
+    // an ASCII control other than a blank or NUL, and any unit from 0x80 up but a space DuckDB blanks first.
+    static func continuesNameAsSymbolOrControl(_ unit: UInt16, grammar: SQLLexicalGrammar) -> Bool {
+        guard grammar.contains(.symbolsAndControlsInNames) else { return false }
+        return isControlNameUnit(unit) || (unit >= 0x80 && !endsNameAsBlank(unit, grammar: grammar))
+    }
+
+    // Whether a text holding `unit` can read differently under `.symbolsAndControlsInNames`.
+    static func isControlOrSymbolNameUnit(_ unit: UInt16) -> Bool {
+        if unit < 0x80 { return isControlNameUnit(unit) }
+        guard let scalar = UnicodeScalar(unit) else { return true }
+        return !scalar.properties.isAlphabetic
+    }
+
+    private static func isControlNameUnit(_ unit: UInt16) -> Bool {
+        (0x01...0x08).contains(unit) || (0x0E...0x1F).contains(unit) || unit == 0x7F
     }
 
     private static func endsNameAsBlank(_ unit: UInt16, grammar: SQLLexicalGrammar) -> Bool {
@@ -217,7 +249,8 @@ public enum SQLNonCodeSpan {
                 from: index,
                 length: length,
                 carriageReturnEnds: grammar.contains(.carriageReturnEndsLineComments),
-                formFeedEnds: grammar.contains(.formFeedEndsLineComments)
+                formFeedEnds: grammar.contains(.formFeedEndsLineComments),
+                unicodeLineBreaksEnd: grammar.contains(.unicodeLineBreaksEndLineComments)
             )
             return Span(kind: .lineComment, start: index, end: end, contentEnd: end, newlines: 0, isTerminated: true)
         }
@@ -294,6 +327,10 @@ public enum SQLNonCodeSpan {
         )
     }
 
+    private static let emptyExponentFacts: SQLLexicalGrammar = [
+        .pointedExponentSignsNeedNoDigits, .emptyExponentsEndInOneCharacterTokens,
+    ]
+
     private static func startsLineComment(
         at index: Int,
         character: UInt16,
@@ -308,7 +345,15 @@ public enum SQLNonCodeSpan {
                 length: length,
                 needsWhitespace: grammar.contains(.dashCommentsNeedWhitespace)
             ) else { return false }
-            return !grammar.contains(.exponentSignsNeedNoDigits) || !TSQLTokens.signsExponent(at: index, in: text)
+            if grammar.contains(.exponentSignsNeedNoDigits), TSQLTokens.signsExponent(at: index, in: text, grammar: grammar) {
+                return false
+            }
+            guard !grammar.isDisjoint(with: emptyExponentFacts) else { return true }
+            switch MySQLEmptyExponent.part(at: index, in: text) {
+            case .sign: return !grammar.contains(.pointedExponentSignsNeedNoDigits)
+            case .following: return !grammar.contains(.emptyExponentsEndInOneCharacterTokens)
+            case nil: return true
+            }
         }
         if character == SqlLexer.hash {
             return grammar.contains(.hashLineComments)
@@ -462,6 +507,9 @@ public enum SQLNonCodeSpan {
     }
 
     private static func dollarQuotedSpan(at index: Int, in text: NSString, grammar: SQLLexicalGrammar) -> Span? {
+        if grammar.contains(.heredocDollarQuotes) {
+            return ClickHouseHeredoc.span(at: index, in: text, anyTag: grammar.contains(.heredocTagsTakeAnyText))
+        }
         let length = text.length
         guard let style = grammar.dollarQuoteStyle,
               case .opener(let openerLength, let tag) = SqlDollarQuote.scanOpener(

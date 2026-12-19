@@ -173,10 +173,53 @@ public struct SQLLexicalGrammar: OptionSet, Hashable, Sendable {
     /// 13.0.2. Curated only.
     public static let compoundStatementBodies = SQLLexicalGrammar(rawValue: 1 << 44)
 
+    // A binary constant goes on after a backslash and a line break, as T-SQL's `\` rule splits `0xabc\` + `def`.
+    // Curated only.
+    public static let backslashContinuesBinaryConstants = SQLLexicalGrammar(rawValue: 1 << 45)
+
+    // A number after a currency sign is money and takes no exponent, so `$1EXEC` is `$1` and `EXEC`. Curated only.
+    public static let moneyWithoutExponents = SQLLexicalGrammar(rawValue: 1 << 46)
+
+    // After a number with a point, `e` takes its sign with no digit after it, as MySQL's lexer reads `1.e-`, so the
+    // `--` of `1.e-- 1` is that sign and a minus. Curated only.
+    public static let pointedExponentSignsNeedNoDigits = SQLLexicalGrammar(rawValue: 1 << 47)
+
+    // An empty exponent's sign stays a sign only before a one-character token, as MariaDB reads `1.e+-- 1`.
+    // Curated only.
+    public static let emptyExponentsEndInOneCharacterTokens = SQLLexicalGrammar(rawValue: 1 << 48)
+
+    // A keyword may be spelled with a letter whose upper case is ASCII, `ıNTO` for `INTO`. Curated only.
+    public static let uppercaseFoldedKeywords = SQLLexicalGrammar(rawValue: 1 << 49)
+
+    // A keyword may be spelled with a letter whose lower case is ASCII, `İNTO`, or a Kelvin sign for a `K`. Curated only.
+    public static let lowercaseFoldedKeywords = SQLLexicalGrammar(rawValue: 1 << 50)
+
+    // ASCII controls and non-ASCII symbols are name characters, as DuckDB 2.0's tokenizer reads them. Curated only.
+    public static let symbolsAndControlsInNames = SQLLexicalGrammar(rawValue: 1 << 51)
+
+    // `$tag$` is a ClickHouse heredoc: the tag runs to the next `$` and holds only ASCII letters, digits and `_`, a
+    // `$` whose closer never comes is code, and a `$` inside a letter-led word continues it. Curated only.
+    public static let heredocDollarQuotes = SQLLexicalGrammar(rawValue: 1 << 52)
+
+    // `‘...’` is a string and `“...”` a quoted name, with no escape, as ClickHouse reads them. Curated only.
+    public static let curlyQuotes = SQLLexicalGrammar(rawValue: 1 << 53)
+
+    // U+0085, U+2028 and U+2029 end a line comment, as SurrealDB's lexer is taken to read them. Curated only.
+    public static let unicodeLineBreaksEndLineComments = SQLLexicalGrammar(rawValue: 1 << 54)
+
+    // `/.../` is a regex literal where a value stands, as in SurrealQL, so a quote inside one quotes nothing.
+    // Curated only.
+    public static let slashRegexLiterals = SQLLexicalGrammar(rawValue: 1 << 55)
+
+    // A heredoc's tag is any text up to the next `$`, as ClickHouse releases before the word-only rule read `$--$`.
+    // Curated only.
+    public static let heredocTagsTakeAnyText = SQLLexicalGrammar(rawValue: 1 << 56)
+
     /// Standard SQL: quotes close only on a doubled quote, `--` and flat `/* */` are the only comments.
     public static let ansi: SQLLexicalGrammar = []
 
     public var dollarQuoteStyle: SqlDollarQuote.Style? {
+        if contains(.heredocDollarQuotes) { return .heredoc }
         if contains(.taggedDollarQuotes) { return .tagged }
         if contains(.untaggedDollarQuotes) { return .untagged }
         return nil
