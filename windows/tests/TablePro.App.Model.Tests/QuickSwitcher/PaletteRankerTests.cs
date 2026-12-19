@@ -174,6 +174,68 @@ public sealed class PaletteRankerTests
     }
 
     [Fact]
+    public void TheSettingsScopeHidesCommands()
+    {
+        var items = new[]
+        {
+            Item("Run query", PaletteItemKind.Command),
+            Item("Theme", PaletteItemKind.Setting),
+        };
+
+        var results = Results(Filtered(items, "e", scope: PaletteScope.Settings));
+
+        Assert.Equal("Theme", Assert.Single(results).Name);
+    }
+
+    [Fact]
+    public void TheCommandsScopeHidesSettings()
+    {
+        var items = new[]
+        {
+            Item("Run query", PaletteItemKind.Command),
+            Item("Theme", PaletteItemKind.Setting),
+        };
+
+        var results = Results(Filtered(items, "e", scope: PaletteScope.Commands));
+
+        Assert.Equal("Run query", Assert.Single(results).Name);
+    }
+
+    [Fact]
+    public void AnEmptySettingsScopeNamesItsSectionSettings()
+    {
+        var items = new[]
+        {
+            Item("Run query", PaletteItemKind.Command),
+            Item("Theme", PaletteItemKind.Setting),
+        };
+
+        var group = Assert.Single(Empty(items, PaletteScope.Settings, []));
+
+        var header = Assert.IsType<PaletteGroupHeader.SectionHeader>(group.Header);
+        Assert.Equal(PaletteItemKind.Setting, header.Kind);
+        Assert.Equal("kind-Setting", group.Id);
+        Assert.Equal("Theme", Assert.Single(group.Items).Name);
+    }
+
+    [Fact]
+    public void AnEmptyCommandsScopeNamesItsSectionCommands()
+    {
+        var items = new[]
+        {
+            Item("Run query", PaletteItemKind.Command),
+            Item("Theme", PaletteItemKind.Setting),
+        };
+
+        var group = Assert.Single(Empty(items, PaletteScope.Commands, []));
+
+        var header = Assert.IsType<PaletteGroupHeader.SectionHeader>(group.Header);
+        Assert.Equal(PaletteItemKind.Command, header.Kind);
+        Assert.Equal("kind-Command", group.Id);
+        Assert.Equal("Run query", Assert.Single(group.Items).Name);
+    }
+
+    [Fact]
     public void APastQueryIsFoundByAWordPastItsFirstLine()
     {
         var items = new[] { Item("SELECT id", PaletteItemKind.History) with { Body = "SELECT id\nFROM invoices" } };
