@@ -9,7 +9,8 @@
     <Grid x:Name="RootGrid" SizeChanged="OnRootSizeChanged">
         <VisualStateManager.VisualStateGroups>
             <VisualStateGroup x:Name="LayoutStates">
-                <VisualState x:Name="WideLayout" />
+                <VisualState x:Name="LargeLayout" />
+                <VisualState x:Name="MediumLayout" />
                 <VisualState x:Name="NarrowLayout">
                     <VisualState.Setters>
                         <Setter Target="ObjectsPane.Visibility" Value="Collapsed" />

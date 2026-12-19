@@ -370,8 +370,14 @@ public static class ObjectPane
     public const double MinWidth = 180;
     public const double MaxWidth = 640;
 
+    public const double CompactDefaultWidth = 220;
+    public const double CompactMaxWidth = 320;
+
     public static double Clamp(double width) =>
         double.IsFinite(width) ? Math.Clamp(width, MinWidth, MaxWidth) : DefaultWidth;
+
+    public static double ClampCompact(double width) =>
+        double.IsFinite(width) ? Math.Clamp(width, MinWidth, CompactMaxWidth) : CompactDefaultWidth;
 }
 
 public sealed class SessionStore(string path)
