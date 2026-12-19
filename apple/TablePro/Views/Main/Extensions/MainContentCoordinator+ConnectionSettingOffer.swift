@@ -8,7 +8,7 @@ import TableProPluginKit
 
 extension MainContentCoordinator {
     func settingLabel(for offer: ConnectionSettingOffer) -> String {
-        PluginManager.shared.additionalConnectionFields(for: connection.type)
+        services.pluginManager.additionalConnectionFields(for: connection.type)
             .first { $0.id == offer.fieldId }?.label ?? offer.fieldId
     }
 
@@ -26,17 +26,17 @@ extension MainContentCoordinator {
                 confirmButton: String(localized: "Turn On and Reconnect"),
                 window: window
             ) else { return }
-            ConnectionStorage.shared.mutateConnections(ids: [connectionId]) {
+            services.connectionStorage.mutateConnections(ids: [connectionId]) {
                 $0.additionalFields[offer.fieldId] = "true"
             }
-            DatabaseManager.shared.updateSession(connectionId) {
+            services.databaseManager.updateSession(connectionId) {
                 $0.connection.additionalFields[offer.fieldId] = "true"
             }
             for tab in tabManager.tabs where tab.execution.settingOffer == offer {
                 tabManager.mutate(tabId: tab.id) { $0.execution.settingOffer = nil }
             }
             do {
-                try await DatabaseManager.shared.reconnectSession(connectionId)
+                try await services.databaseManager.reconnectSession(connectionId)
             } catch {
                 AlertHelper.showError(error, title: String(localized: "Couldn't Reconnect"), window: window)
             }
