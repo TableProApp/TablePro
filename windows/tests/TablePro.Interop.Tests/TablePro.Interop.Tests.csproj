@@ -22,6 +22,7 @@
   <ItemGroup>
     <ProjectReference Include="../../src/TablePro.Interop/TablePro.Interop.csproj" />
     <ProjectReference Include="../../src/TablePro.DataGrid.Model/TablePro.DataGrid.Model.csproj" />
+    <ProjectReference Include="../../src/TablePro.App.Model/TablePro.App.Model.csproj" />
   </ItemGroup>
 
 </Project>
