@@ -25,6 +25,8 @@ Native database clients with a native UI per platform: `apple/` holds the macOS 
 
 - The PR title is the squash commit subject, `type(scope): description`. The body follows `.github/pull_request_template.md`.
 - A rename or signature change updates every caller and test in the same commit.
+- A defect found and left unfixed gets a GitHub issue before the work is reported, never only a line in a PR body or a chat. Search open issues first and add to a match instead of filing a second.
+- That issue carries `bug`, or `enhancement` for a missing capability, and the `platform-*` label of each app it reaches. It opens with `Follow-up to #<PR>.`, then says what fails, where, and the fix it needs. The PR body lists it under `Not fixed here`, one line with its number.
 - Agents merge on green with `gh pr merge <N> --auto --squash`, into main or a `release/*` line. They create a `release/*` branch or a tag only when the maintainer says to release, and use `--admin` only on the maintainer's word.
 
 ## CI
