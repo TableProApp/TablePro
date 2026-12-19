@@ -6,7 +6,7 @@ using System.Numerics;
 
 namespace TablePro.App.Views;
 
-internal sealed class ShimmerGrid : Control
+internal sealed partial class ShimmerGrid : Control
 {
     private const int RowCount = 8;
     private const float RowHeight = 32f;
