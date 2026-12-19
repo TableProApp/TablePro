@@ -11,12 +11,7 @@
             <VisualStateGroup x:Name="LayoutStates">
                 <VisualState x:Name="LargeLayout" />
                 <VisualState x:Name="MediumLayout" />
-                <VisualState x:Name="NarrowLayout">
-                    <VisualState.Setters>
-                        <Setter Target="ObjectsPane.Visibility" Value="Collapsed" />
-                        <Setter Target="ObjectsSplitter.Visibility" Value="Collapsed" />
-                    </VisualState.Setters>
-                </VisualState>
+                <VisualState x:Name="NarrowLayout" />
             </VisualStateGroup>
         </VisualStateManager.VisualStateGroups>
 
@@ -85,39 +80,19 @@
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
 
-                <Grid Margin="8,8,8,0">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-
-                    <!-- The database the pane browses; its menu is read from the server each time it opens. -->
-                    <DropDownButton
-                        x:Name="DatabaseButton"
-                        HorizontalAlignment="Stretch"
-                        HorizontalContentAlignment="Left"
-                        AutomationProperties.AutomationId="DatabaseButton"
-                        Click="OnDatabaseButtonClick"
-                        Visibility="Collapsed">
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <FontIcon FontSize="14" Glyph="&#xE1D3;" />
-                            <TextBlock x:Name="DatabaseButtonText" TextTrimming="CharacterEllipsis" />
-                        </StackPanel>
-                    </DropDownButton>
-
-                    <Button
-                        x:Name="SidebarToggleButton"
-                        x:Uid="SidebarToggleButton"
-                        Grid.Column="1"
-                        Width="32"
-                        Height="32"
-                        Padding="0"
-                        AutomationProperties.AutomationId="SidebarToggleButton"
-                        Click="OnSidebarToggle"
-                        Style="{StaticResource SubtleButtonStyle}">
-                        <FontIcon x:Name="SidebarToggleIcon" FontSize="12" Glyph="&#xE89F;" />
-                    </Button>
-                </Grid>
+                <DropDownButton
+                    x:Name="DatabaseButton"
+                    Margin="8,8,8,0"
+                    HorizontalAlignment="Stretch"
+                    HorizontalContentAlignment="Left"
+                    AutomationProperties.AutomationId="DatabaseButton"
+                    Click="OnDatabaseButtonClick"
+                    Visibility="Collapsed">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon FontSize="14" Glyph="&#xE1D3;" />
+                        <TextBlock x:Name="DatabaseButtonText" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                </DropDownButton>
 
                 <BreadcrumbBar
                     x:Name="ObjectBreadcrumb"
@@ -344,6 +319,23 @@
                     <TranslateTransform X="-7" />
                 </toolkit:GridSplitter.RenderTransform>
             </toolkit:GridSplitter>
+
+            <Button
+                x:Name="SidebarToggleButton"
+                x:Uid="SidebarToggleButton"
+                Grid.Column="1"
+                Width="32"
+                Height="32"
+                Padding="0"
+                HorizontalAlignment="Left"
+                VerticalAlignment="Top"
+                Margin="4,4,0,0"
+                Canvas.ZIndex="1"
+                AutomationProperties.AutomationId="SidebarToggleButton"
+                Click="OnSidebarToggle"
+                Style="{StaticResource SubtleButtonStyle}">
+                <FontIcon x:Name="SidebarToggleIcon" FontSize="12" Glyph="&#xE89F;" />
+            </Button>
         </Grid>
     </Grid>
 </UserControl>
