@@ -5,6 +5,8 @@
 #
 # Python backend: beancount 3.2.3 in a throwaway venv runs the projection script taken verbatim from
 # BeancountPluginDriver+PythonScript.swift, the way the driver runs it (cwd /, a minimal environment).
+# BEANCOUNT_PROBE_VERSION picks another release. The driver takes any, and 2.x puts the ledger folder on sys.path
+# while parsing where 3.x does it around the plugins, so run it with 2.3.6 as well.
 # - A bundled plugin given a config never runs: commodity_attr evals it, so the payload would write a marker.
 # - A beancount module outside beancount.plugins never runs: with insert_pythonpath, beancount.projects.export
 #   would import a planted csv.py.
@@ -54,8 +56,9 @@ done
 [ -n "$PYTHON" ] || inconclusive "no python3 found; set BEANCOUNT_PROBE_PYTHON"
 
 "$PYTHON" -I -m venv "$WORK/venv" > /dev/null 2>&1 || inconclusive "$PYTHON could not create a venv"
-"$WORK/venv/bin/python" -I -m pip install --quiet --disable-pip-version-check "beancount==3.2.3" > "$WORK/pip.log" 2>&1 ||
-    inconclusive "pip could not install beancount 3.2.3 (offline?): $(tail -n 1 "$WORK/pip.log")"
+BEANCOUNT_VERSION="${BEANCOUNT_PROBE_VERSION:-3.2.3}"
+"$WORK/venv/bin/python" -I -m pip install --quiet --disable-pip-version-check "beancount==$BEANCOUNT_VERSION" > "$WORK/pip.log" 2>&1 ||
+    inconclusive "pip could not install beancount $BEANCOUNT_VERSION (offline?): $(tail -n 1 "$WORK/pip.log")"
 VENV_PYTHON="$WORK/venv/bin/python"
 
 # The script as Swift hands it to python3: the text of the multi-line literal with its escapes resolved.

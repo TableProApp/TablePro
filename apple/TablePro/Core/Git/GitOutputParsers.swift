@@ -17,6 +17,19 @@ internal struct GitRepositoryInfo: Equatable, Sendable {
     let prefix: String
 }
 
+internal struct GitRepositoryLayout: Equatable, Sendable {
+    let commonDirectory: URL
+    let topLevel: URL
+    let prefix: String
+}
+
+// Bytes as `git config --list -z` prints them: section and name in lower case, a subsection as written. A nil value is
+// a key written with no `=`, which git reads as true.
+internal struct GitConfigEntry: Equatable, Sendable {
+    let key: Data
+    let value: Data?
+}
+
 internal struct GitCommitRecord: Equatable, Sendable {
     let hash: String
     let author: String
@@ -104,6 +117,32 @@ internal enum GitRepositoryInfoParser {
             gitDirectory: URL(fileURLWithPath: lines[1], isDirectory: true),
             prefix: lines.count > 2 ? lines[2] : ""
         )
+    }
+}
+
+// A path holding a line feed splits the answer into more lines than asked for, and such a layout is refused.
+internal enum GitRepositoryLayoutParser {
+    static func parse(_ data: Data) -> GitRepositoryLayout? {
+        guard let text = String(bytes: data, encoding: .utf8) else { return nil }
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        guard lines.count == 4, lines[3].isEmpty, lines[0].hasPrefix("/"), lines[1].hasPrefix("/") else { return nil }
+        return GitRepositoryLayout(
+            commonDirectory: URL(fileURLWithPath: lines[0], isDirectory: true),
+            topLevel: URL(fileURLWithPath: lines[1], isDirectory: true),
+            prefix: lines[2]
+        )
+    }
+}
+
+// A key holds no line feed, so the first one ends it.
+internal enum GitConfigListParser {
+    static func parse(_ data: Data) -> [GitConfigEntry] {
+        data.split(separator: 0).map { entry in
+            guard let newline = entry.firstIndex(of: UInt8(ascii: "\n")) else {
+                return GitConfigEntry(key: Data(entry), value: nil)
+            }
+            return GitConfigEntry(key: Data(entry[..<newline]), value: Data(entry[(newline + 1)...]))
+        }
     }
 }
 
