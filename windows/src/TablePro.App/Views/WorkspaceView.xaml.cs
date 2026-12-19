@@ -761,6 +761,8 @@ public sealed partial class WorkspaceView : UserControl
         }
     }
 
+    internal void CloseTab(TabViewItem item) => _ = _tabManager.CloseAsync(item);
+
     public void ToggleObjects()
     {
         if (_layoutSize == LayoutSize.Narrow)
