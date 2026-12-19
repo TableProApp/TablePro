@@ -1733,7 +1733,7 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
     {
         if (args.Tab is TabViewItem item && TabManager.HolderOf(item) is { } workspace)
         {
-            _ = workspace._tabManager.CloseAsync(item);
+            workspace.CloseTab(item);
         }
     }
 
