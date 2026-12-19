@@ -57,6 +57,7 @@ public sealed partial class WorkspaceView : UserControl
     private HostKeyFailure? _hostKeyFailure;
     private bool _narrowLayout;
     private bool _objectsVisibleBeforeNarrow = true;
+    private readonly ObservableCollection<BreadcrumbItem> _breadcrumbItems = [];
 
     // The pane reads one connection's runs, so a session of another id builds a new one.
     private HistoryPane? _historyPane;
@@ -771,6 +772,67 @@ public sealed partial class WorkspaceView : UserControl
         ObjectsSplitter.Visibility = ObjectsPane.Visibility;
         ObjectsColumn.MinWidth = show ? ObjectPane.MinWidth : 0;
         ObjectsColumn.Width = show ? new GridLength(_workbench.ObjectPaneWidth) : new GridLength(0);
+        SidebarToggleIcon.Glyph = show ? "\uE89F" : "\uE8A0";
+    }
+
+    private void OnSidebarToggle(object sender, RoutedEventArgs e) => ToggleObjects();
+
+    private void OnBreadcrumbItemClicked(BreadcrumbBar sender, BreadcrumbBarItemClickedEventArgs args)
+    {
+        if (args.Item is not BreadcrumbItem crumb)
+        {
+            return;
+        }
+
+        if (crumb.TreeNode is { } treeNode)
+        {
+            ObjectTree.SelectedNode = treeNode;
+        }
+
+        UpdateBreadcrumb();
+    }
+
+    internal void UpdateBreadcrumb()
+    {
+        _breadcrumbItems.Clear();
+        var database = DatabaseButtonText.Text;
+        if (!string.IsNullOrEmpty(database))
+        {
+            _breadcrumbItems.Add(new BreadcrumbItem(database, null));
+        }
+
+        if (ObjectTree.SelectedNode is { } selectedTreeNode)
+        {
+            CollectTreePath(selectedTreeNode);
+        }
+
+        ObjectBreadcrumb.ItemsSource = _breadcrumbItems;
+        ObjectBreadcrumb.Visibility = _breadcrumbItems.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void CollectTreePath(TreeViewNode treeNode)
+    {
+        var ancestors = new List<TreeViewNode>();
+        var current = treeNode.Parent;
+        while (current is not null)
+        {
+            ancestors.Add(current);
+            current = current.Parent;
+        }
+
+        ancestors.Reverse();
+        foreach (var ancestor in ancestors)
+        {
+            if (ancestor.Content is ObjectNode node && node.Kind is ObjectNodeKind.Schema or ObjectNodeKind.Folder)
+            {
+                _breadcrumbItems.Add(new BreadcrumbItem(node.Title, ancestor));
+            }
+        }
+
+        if (treeNode.Content is ObjectNode selected)
+        {
+            _breadcrumbItems.Add(new BreadcrumbItem(selected.Title, treeNode));
+        }
     }
 
     public void ReopenClosedTab()
@@ -2235,6 +2297,8 @@ public sealed partial class WorkspaceView : UserControl
             default:
                 break;
         }
+
+        UpdateBreadcrumb();
     }
 
     // A list item's name comes from its container, not from the template inside it.
@@ -2639,6 +2703,7 @@ public sealed partial class WorkspaceView : UserControl
         DatabaseButtonText.Text = current ?? Strings.Get("DatabaseNone");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(
             DatabaseButton, Strings.Format("DatabaseButtonName", current ?? Strings.Get("DatabaseNone")));
+        UpdateBreadcrumb();
         if (current is null)
         {
             _ = LearnOwnDatabaseAsync(session);
@@ -2844,4 +2909,9 @@ public sealed partial class WorkspaceView : UserControl
     private void OnEditConnection(object sender, RoutedEventArgs e) => EditRequested?.Invoke(this, EventArgs.Empty);
 
     private void OnCopyDetails(object sender, RoutedEventArgs e) => CopyText(_failureDetails);
+}
+
+internal sealed record BreadcrumbItem(string Label, TreeViewNode? TreeNode)
+{
+    public override string ToString() => Label;
 }
