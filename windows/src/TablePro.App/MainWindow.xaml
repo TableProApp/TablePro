@@ -31,6 +31,7 @@
                             <Image Source="ms-appx:///Assets/AppIcon.png" Width="16" Height="16" />
                             <TextBlock
                                 x:Name="TitleBarConnectionName"
+                                AutomationProperties.AutomationId="TitleBarConnectionName"
                                 VerticalAlignment="Center"
                                 Style="{StaticResource CaptionTextBlockStyle}" />
                         </StackPanel>
@@ -63,6 +64,7 @@
                     <Image Source="ms-appx:///Assets/AppIcon.png" Width="16" Height="16" />
                     <TextBlock
                         x:Name="TitleBarAppName"
+                        AutomationProperties.AutomationId="TitleBarAppName"
                         VerticalAlignment="Center"
                         Style="{StaticResource CaptionTextBlockStyle}" />
                 </StackPanel>

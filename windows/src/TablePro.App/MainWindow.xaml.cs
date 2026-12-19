@@ -428,7 +428,7 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
             async () => await ManageProjectsAsync());
         if (_home is not null && ReferenceEquals(Rail.Content, _home))
         {
-            Title = ProjectSubtitle();
+            TitleBarAppName.Text = HomeTitle();
         }
     }
 
@@ -437,8 +437,8 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
     // The item clicked checked itself; the menu goes back to the project the lists show.
     private void OnScopeReadFailed(object? sender, ScopeReadFailedEventArgs e) => ShowProjects();
 
-    // All connections adds nothing to the title, so a library with no project looks as it did.
-    private string ProjectSubtitle() => _workbench.ActiveProjectRecord?.Name ?? string.Empty;
+    // All connections shows the app's name; a project shows its name in the title bar.
+    private string HomeTitle() => _workbench.ActiveProjectRecord?.Name ?? Strings.Get("AppDisplayName");
 
     private async Task NewProjectAsync()
     {
@@ -1335,10 +1335,10 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
     private void Show(UIElement page)
     {
         SetContent(page);
-        Title = ReferenceEquals(page, _home) ? ProjectSubtitle() : Strings.Get("AppDisplayName");
+        Title = Strings.Get("AppDisplayName");
         TitleBarTabs.Visibility = Visibility.Collapsed;
         TitleBarPlain.Visibility = Visibility.Visible;
-        TitleBarAppName.Text = Title;
+        TitleBarAppName.Text = ReferenceEquals(page, _home) ? HomeTitle() : Title;
         ShowCue(null);
         UpdateCommands();
     }
@@ -1365,7 +1365,7 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
     // A tab window is named for its connection in the taskbar and in Alt+Tab, once it shows.
     private void ShowName(OpenConnection open)
     {
-        Title = IsPrimary || _isSpare ? open.Title : Strings.Format("TabWindowTitle", open.Title);
+        Title = IsPrimary || _isSpare ? Strings.Get("AppDisplayName") : Strings.Format("TabWindowTitle", open.Title);
         ShowCue(open);
     }
 
