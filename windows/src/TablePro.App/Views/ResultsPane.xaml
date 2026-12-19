@@ -3,7 +3,8 @@
     x:Class="TablePro.App.Views.ResultsPane"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:grid="using:TablePro.DataGrid">
+    xmlns:grid="using:TablePro.DataGrid"
+    xmlns:local="using:TablePro.App.Views">
 
     <!-- A script line's glyph takes its state's color, which follows the theme. -->
     <UserControl.Resources>
@@ -101,6 +102,15 @@
                 Grid.Row="2"
                 Grid.Column="1"
                 AutomationProperties.AutomationId="ResultsGrid"
+                Visibility="Collapsed" />
+
+            <local:ShimmerGrid
+                x:Name="Shimmer"
+                x:Uid="ResultsShimmer"
+                Grid.Row="2"
+                Grid.Column="1"
+                AutomationProperties.AutomationId="ResultsShimmer"
+                IsHitTestVisible="False"
                 Visibility="Collapsed" />
 
             <TextBlock
