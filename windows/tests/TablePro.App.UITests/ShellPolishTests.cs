@@ -15,6 +15,27 @@ public sealed partial class ShellTests
 {
     [Theory]
     [MemberData(nameof(Themes))]
+    public void TheMainWindowKeepsTheAppNameOnHomeAndInAWorkspace(string theme)
+    {
+        using var app = AppSession.Launch(theme);
+
+        // The title bar shows the active project, while the taskbar and Alt+Tab keep the app's name.
+        Assert.Equal("TablePro", app.Window.Title);
+        Assert.Equal("TablePro", AppSession.TextOf(app.Find("TitleBarAppName")));
+        NewProject(app, "Acme");
+        Assert.Equal("TablePro", app.Window.Title);
+        Assert.Equal("Acme", AppSession.TextOf(app.Find("TitleBarAppName")));
+        SwitchProject(app, "All connections");
+        Assert.Equal("TablePro", AppSession.TextOf(app.Find("TitleBarAppName")));
+
+        app.OpenSampleFromHelp();
+        app.Find("ObjectTree");
+        Assert.Equal("TablePro", app.Window.Title);
+        Assert.Equal("Chinook (Sample)", AppSession.TextOf(app.Find("TitleBarConnectionName")));
+    }
+
+    [Theory]
+    [MemberData(nameof(Themes))]
     public void TheEngineChooserListsEachFamilyAsTheMacAppDoes(string theme)
     {
         using var app = AppSession.Launch(theme);
