@@ -79,7 +79,7 @@ public sealed class LargeCatalogTests(ITestOutputHelper output) : IAsyncDisposab
         TimeSpan narrow;
         TimeSpan qualified;
         var searchTimes = new List<(string Query, int Count, TimeSpan Elapsed)>();
-        using (var peak = WorkingSetPeak.Start())
+        using (var peak = ResidentPeak.Start())
         {
             var session = await OpenAsync(engine, "measured", cancellationToken);
             var culture = CultureInfo.CurrentCulture;
@@ -431,83 +431,5 @@ public sealed class LargeCatalogTests(ITestOutputHelper output) : IAsyncDisposab
     {
         Postgres,
         MySql,
-    }
-
-    // Windows cannot reset the process's lifetime peak working set, so the peak is sampled.
-    private sealed class WorkingSetPeak : IDisposable
-    {
-        private static readonly TimeSpan Interval = TimeSpan.FromMilliseconds(10);
-
-        private readonly Process _process = Process.GetCurrentProcess();
-        private readonly Lock _gate = new();
-        private readonly ManualResetEventSlim _stop = new();
-        private readonly long _baseline;
-        private readonly Thread _sampler;
-        private long _peak;
-        private bool _disposed;
-
-        private WorkingSetPeak()
-        {
-            GC.Collect();
-            GC.WaitForPendingFinalizers();
-            GC.Collect();
-            _process.Refresh();
-            _baseline = _process.WorkingSet64;
-            _peak = _baseline;
-            _sampler = new Thread(SampleUntilStopped)
-            {
-                IsBackground = true,
-                Name = "large catalog resident peak",
-            };
-            _sampler.Start();
-        }
-
-        public static WorkingSetPeak Start() => new();
-
-        public void Touch() => Sample();
-
-        public long Growth()
-        {
-            Sample();
-            lock (_gate)
-            {
-                return Math.Max(0, _peak - _baseline);
-            }
-        }
-
-        public void Dispose()
-        {
-            lock (_gate)
-            {
-                if (_disposed)
-                {
-                    return;
-                }
-
-                _disposed = true;
-            }
-
-            _stop.Set();
-            _sampler.Join();
-            _stop.Dispose();
-            _process.Dispose();
-        }
-
-        private void SampleUntilStopped()
-        {
-            while (!_stop.Wait(Interval))
-            {
-                Sample();
-            }
-        }
-
-        private void Sample()
-        {
-            lock (_gate)
-            {
-                _process.Refresh();
-                _peak = Math.Max(_peak, _process.WorkingSet64);
-            }
-        }
     }
 }
