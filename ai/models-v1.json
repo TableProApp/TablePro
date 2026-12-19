@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-18T19:23:10Z",
+  "generated": "2026-12-19T19:24:41Z",
   "providers": {
     "anthropic": {
       "default": "claude-opus-5-5",
@@ -402,7 +402,9 @@
           "images": true,
           "name": "Gemini 3.1 Flash Lite",
           "output": 65536,
-          "reasoning": {},
+          "reasoning": {
+            "default": "minimal"
+          },
           "released": "2026-05-07"
         },
         {
@@ -428,7 +430,9 @@
           "images": true,
           "name": "Gemini 3.1 Pro Preview Custom Tools",
           "output": 65536,
-          "reasoning": {},
+          "reasoning": {
+            "default": "high"
+          },
           "released": "2026-02-19"
         },
         {
