@@ -428,7 +428,7 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
             async () => await ManageProjectsAsync());
         if (_home is not null && ReferenceEquals(Rail.Content, _home))
         {
-            Title = ProjectSubtitle();
+            Title = ProjectTitle();
         }
     }
 
@@ -437,8 +437,12 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
     // The item clicked checked itself; the menu goes back to the project the lists show.
     private void OnScopeReadFailed(object? sender, ScopeReadFailedEventArgs e) => ShowProjects();
 
-    // All connections adds nothing to the title, so a library with no project looks as it did.
-    private string ProjectSubtitle() => _workbench.ActiveProjectRecord?.Name ?? string.Empty;
+    private string ProjectTitle()
+    {
+        var app = Strings.Get("AppDisplayName");
+        var project = _workbench.ActiveProjectRecord?.Name;
+        return string.IsNullOrEmpty(project) ? app : $"{app} - {project}";
+    }
 
     private async Task NewProjectAsync()
     {
@@ -1335,7 +1339,7 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
     private void Show(UIElement page)
     {
         SetContent(page);
-        Title = ReferenceEquals(page, _home) ? ProjectSubtitle() : Strings.Get("AppDisplayName");
+        Title = ReferenceEquals(page, _home) ? ProjectTitle() : Strings.Get("AppDisplayName");
         TitleBarTabs.Visibility = Visibility.Collapsed;
         TitleBarPlain.Visibility = Visibility.Visible;
         TitleBarAppName.Text = Title;
