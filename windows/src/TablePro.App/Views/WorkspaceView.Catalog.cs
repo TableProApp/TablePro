@@ -445,7 +445,7 @@ public sealed partial class WorkspaceView
     }
 
     private List<TableTabView> TableViews() =>
-        [.. Tabs.TabItems.OfType<TabViewItem>().Select(item => item.Content).OfType<TableTabView>()];
+        [.. _tabManager.TabItems.Select(item => _tabManager.ContentOf(item)).OfType<TableTabView>()];
 
     // A read can outlast the window's session: a disconnect replaces it, and the last holder disposes it.
     private bool Holds(DatabaseSession session) => ReferenceEquals(_session, session);
@@ -523,13 +523,13 @@ public sealed partial class WorkspaceView
     };
 
     private List<ShownObject> ObjectTabs() =>
-        [.. Tabs.TabItems.OfType<TabViewItem>().Select(item => ShownBy(item.Content)).OfType<ShownObject>()];
+        [.. _tabManager.TabItems.Select(item => ShownBy(_tabManager.ContentOf(item))).OfType<ShownObject>()];
 
     // The object is gone, so its tabs close without asking, and none is kept to reopen.
     private async Task DiscardObjectTabsAsync(Func<ShownObject, bool> shows)
     {
-        var items = Tabs.TabItems.OfType<TabViewItem>()
-            .Where(item => ShownBy(item.Content) is { } shown && shows(shown))
+        var items = _tabManager.TabItems
+            .Where(item => ShownBy(_tabManager.ContentOf(item)) is { } shown && shows(shown))
             .ToList();
         foreach (var item in items)
         {
@@ -540,8 +540,8 @@ public sealed partial class WorkspaceView
     // The table is gone, so its tabs close without asking about their changes, and none is kept to reopen.
     private async Task DiscardTabsAsync(Func<TableTabView, bool> shows)
     {
-        var items = Tabs.TabItems.OfType<TabViewItem>()
-            .Where(item => item.Content is TableTabView view && shows(view))
+        var items = _tabManager.TabItems
+            .Where(item => _tabManager.ContentOf(item) is TableTabView view && shows(view))
             .ToList();
         foreach (var item in items)
         {

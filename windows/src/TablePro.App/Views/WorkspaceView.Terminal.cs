@@ -133,7 +133,7 @@ public sealed partial class WorkspaceView
     // (docs/decisions/0048-terminal-tabs.md). The strip lets go of them first, so closing the rest leaves them alone.
     private void KeepShells()
     {
-        foreach (var item in Tabs.TabItems.OfType<TabViewItem>().Where(item => item.Content is TerminalTabView { HoldsConnection: false }).ToList())
+        foreach (var item in _tabManager.TabItems.Where(item => _tabManager.ContentOf(item) is TerminalTabView { HoldsConnection: false }).ToList())
         {
             Release(item);
             _keptShells.Add(item);
@@ -186,7 +186,7 @@ public sealed partial class WorkspaceView
     internal async Task CloseTerminalTabsAsync()
     {
         await CloseKeptShellsAsync().ConfigureAwait(true);
-        foreach (var item in Tabs.TabItems.OfType<TabViewItem>().Where(item => item.Content is TerminalTabView).ToList())
+        foreach (var item in _tabManager.TabItems.Where(item => _tabManager.ContentOf(item) is TerminalTabView).ToList())
         {
             await _tabManager.CloseAsync(item).ConfigureAwait(true);
         }

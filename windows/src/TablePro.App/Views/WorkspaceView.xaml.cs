@@ -27,7 +27,7 @@ public sealed partial class WorkspaceView : UserControl
 
     private readonly Workbench _workbench;
     private readonly OpenConnection _connection;
-    private readonly TabManager _tabManager;
+    private TabManager _tabManager = null!;
     private SessionShare<DatabaseSession>? _share;
     private DatabaseSession? _session;
     private ObjectCatalog? _everyObject;
@@ -83,20 +83,6 @@ public sealed partial class WorkspaceView : UserControl
         _connection = connection;
         _pending.Changed += OnPendingChanged;
         InitializeComponent();
-        _tabManager = new TabManager(Tabs, this);
-        _tabManager.Emptied += (_, _) => Emptied?.Invoke(this, EventArgs.Empty);
-        _tabManager.CommandsChanged += (_, _) =>
-        {
-            UpdateElsewhereBar();
-            CommandsChanged?.Invoke(this, EventArgs.Empty);
-        };
-        _tabManager.SessionChanged += (_, _) => SessionChanged?.Invoke(this, EventArgs.Empty);
-        _tabManager.TabAttaching += OnTabAttaching;
-        _tabManager.TabDetaching += OnTabDetaching;
-        _tabManager.ContextMenuRequested += (item, point) =>
-            ShowTabContextMenu(item, point);
-        _tabManager.RenameFinished += (_, _) => UpdateTearOut();
-        _tabManager.ConfirmCloseHeldRequested = ConfirmCloseHeldAsync;
         DisplaySettings.FollowKeys(
             this,
             () => ToolTipService.SetToolTip(DatabaseButton, DisplaySettings.Tip(Strings.Get("DatabaseButtonTip"), "openDatabase")));
@@ -123,8 +109,6 @@ public sealed partial class WorkspaceView : UserControl
             _tabManager.UpdateIconColors(ActualTheme, ConnectionColorBrush);
         };
         ApplyPaneWidth();
-        Tabs.Loaded += (_, _) => UpdateTearOut();
-        Tabs.LayoutUpdated += (_, _) => _tabManager.OnLayoutUpdated();
         Loaded += (_, _) =>
         {
             _workbench.HistoryCleared -= OnHistoryRecorded;
@@ -158,9 +142,26 @@ public sealed partial class WorkspaceView : UserControl
         };
     }
 
+    internal void BindTabs(TabView sharedTabs)
+    {
+        _tabManager = new TabManager(sharedTabs, this);
+        _tabManager.Emptied += (_, _) => Emptied?.Invoke(this, EventArgs.Empty);
+        _tabManager.CommandsChanged += (_, _) =>
+        {
+            UpdateElsewhereBar();
+            CommandsChanged?.Invoke(this, EventArgs.Empty);
+        };
+        _tabManager.SessionChanged += (_, _) => SessionChanged?.Invoke(this, EventArgs.Empty);
+        _tabManager.TabAttaching += OnTabAttaching;
+        _tabManager.TabDetaching += OnTabDetaching;
+        _tabManager.ContextMenuRequested += (item, point) =>
+            ShowTabContextMenu(item, point);
+        _tabManager.RenameFinished += (_, _) => UpdateTearOut();
+        _tabManager.ConfirmCloseHeldRequested = ConfirmCloseHeldAsync;
+    }
+
     public event EventHandler? EditRequested;
 
-    // Another of the server's databases, where each holds schemas of its own: the window opens it beside this one.
     public event EventHandler<string>? DatabaseRequested;
 
     // Files dropped on an editor; the window opens a .sql file here and a database file as a connection.
@@ -193,6 +194,18 @@ public sealed partial class WorkspaceView : UserControl
     public bool ObjectsVisible => ObjectsPane.Visibility == Visibility.Visible;
 
     public bool CanReopenTab => _session is not null && _tabManager.ClosedCount > 0;
+
+    internal void ShowActiveTabContent()
+    {
+        if (_tabManager.SelectedItem is { } item && _tabManager.ContentOf(item) is UIElement view)
+        {
+            TabContentHost.Child = view;
+        }
+        else
+        {
+            TabContentHost.Child = null;
+        }
+    }
 
     public bool HistoryVisible => SideHost.Visibility == Visibility.Visible && SideHost.Child is HistoryPane;
 
@@ -230,7 +243,6 @@ public sealed partial class WorkspaceView : UserControl
     public void ShowCue(string? color)
     {
         _cueColor = color;
-        ConnectionCue.Paint(Tabs, ConnectionCue.Tint(ActualTheme, color));
     }
 
     // Every workspace shares the width the last one was given.
@@ -339,9 +351,9 @@ public sealed partial class WorkspaceView : UserControl
 
         // A definition this build cannot read again is left out, which can leave no tab at all. The index itself, not
         // Ctrl+number's rule, which reads 9 as the last tab.
-        if (Tabs.TabItems.Count > 0)
+        if (_tabManager.Count > 0)
         {
-            Tabs.SelectedIndex = Math.Clamp(selected, 0, Tabs.TabItems.Count - 1);
+            _tabManager.SelectedIndex = Math.Clamp(selected, 0, _tabManager.Count - 1);
         }
         else
         {
@@ -382,15 +394,15 @@ public sealed partial class WorkspaceView : UserControl
             return origin;
         }
 
-        var tabs = Tabs.TabItems.OfType<TabViewItem>()
-            .Select(item => item.Content)
+        var tabs = _tabManager.TabItems
+            .Select(item => _tabManager.ContentOf(item))
             .OfType<ITabContent>()
             .Select(content => withWork ? content.WithPendingWork(SnapshotOf(content)) : SnapshotOf(content))
             .ToList();
         return origin with
         {
             Tabs = tabs,
-            SelectedTab = Math.Max(0, Tabs.SelectedIndex),
+            SelectedTab = Math.Max(0, _tabManager.SelectedIndex),
             DefaultDatabase = _defaultDatabase,
         };
     }
@@ -461,7 +473,7 @@ public sealed partial class WorkspaceView : UserControl
         EndAssistant();
         _exporting?.Cancel();
         _tabManager.FinishRename(commit: false, focus: false);
-        Tabs.CanTearOutTabs = false;
+        _tabManager.Leave();
         _watching?.Cancel();
         _watching = null;
         _loadingTree?.Cancel();
@@ -474,7 +486,7 @@ public sealed partial class WorkspaceView : UserControl
         ElsewhereBar.IsOpen = false;
         HideChangesOnConnect();
         await _tabManager.CloseAllAsync(keepClosed).ConfigureAwait(true);
-        Tabs.TabItems.Clear();
+        _tabManager.ClearAll();
         _snapshots.Clear();
         Objects.Clear();
         ObjectList.ItemsSource = null;
@@ -533,12 +545,12 @@ public sealed partial class WorkspaceView : UserControl
             return false;
         }
 
-        foreach (var item in Tabs.TabItems.OfType<TabViewItem>())
+        foreach (var item in _tabManager.TabItems)
         {
-            if (item.Content is QueryTabView { FilePath: { } open } && string.Equals(
+            if (_tabManager.ContentOf(item) is QueryTabView { FilePath: { } open } && string.Equals(
                     Path.GetFullPath(open), Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase))
             {
-                Tabs.SelectedItem = item;
+                _tabManager.SelectedItem = item;
                 return true;
             }
         }
@@ -584,11 +596,11 @@ public sealed partial class WorkspaceView : UserControl
     // The open tab of the table is brought forward rather than a second one opened.
     private TableTabView? OpenTable(ObjectEntry entry)
     {
-        foreach (var item in Tabs.TabItems.OfType<TabViewItem>())
+        foreach (var item in _tabManager.TabItems)
         {
-            if (item.Content is TableTabView view && view.Shows(entry.Schema, entry.Name))
+            if (_tabManager.ContentOf(item) is TableTabView view && view.Shows(entry.Schema, entry.Name))
             {
-                Tabs.SelectedItem = item;
+                _tabManager.SelectedItem = item;
                 return view;
             }
         }
@@ -627,20 +639,18 @@ public sealed partial class WorkspaceView : UserControl
     // The created table takes the new table tab's place, on its Structure, once the tree lists it.
     private async void OnTableCreated(object? sender, TableName table)
     {
-        if (Tabs.TabItems.OfType<TabViewItem>().FirstOrDefault(item => ReferenceEquals(item.Content, sender)) is not { } item)
+        if (_tabManager.FindByContent(sender!) is not { } item)
         {
             return;
         }
 
         await RefreshAsync().ConfigureAwait(true);
-        // A tab moved to another window meanwhile is that window's now, and stays as it is.
-        var index = Tabs.TabItems.IndexOf(item);
-        if (index < 0 || !ReferenceEquals(item.Content, sender))
+        var index = _tabManager.IndexOf(item);
+        if (index < 0 || !ReferenceEquals(_tabManager.ContentOf(item), sender))
         {
             return;
         }
 
-        // The table's tab goes in beside it first, so a window whose only tab this was never empties and closes.
         if (AddTable(table.Schema, table.Name, ObjectKind.Table, index + 1, null) is not { } created)
         {
             return;
@@ -648,10 +658,9 @@ public sealed partial class WorkspaceView : UserControl
 
         created.ShowStructure();
         await _tabManager.DiscardAsync(item).ConfigureAwait(true);
-        // Removing the draft's tab moves the strip's selection, so the table's own tab is shown again.
-        if (Tabs.TabItems.OfType<TabViewItem>().FirstOrDefault(tab => ReferenceEquals(tab.Content, created)) is { } shown)
+        if (_tabManager.FindByContent(created) is { } shown)
         {
-            Tabs.SelectedItem = shown;
+            _tabManager.SelectedItem = shown;
         }
     }
 
@@ -659,11 +668,11 @@ public sealed partial class WorkspaceView : UserControl
 
     private void OpenDefinition(ObjectEntry entry)
     {
-        foreach (var item in Tabs.TabItems.OfType<TabViewItem>())
+        foreach (var item in _tabManager.TabItems)
         {
-            if (item.Content is DefinitionTabView view && view.Shows(entry))
+            if (_tabManager.ContentOf(item) is DefinitionTabView view && view.Shows(entry))
             {
-                Tabs.SelectedItem = item;
+                _tabManager.SelectedItem = item;
                 return;
             }
         }
@@ -673,11 +682,11 @@ public sealed partial class WorkspaceView : UserControl
 
     private void OpenKey(ObjectEntry entry)
     {
-        foreach (var item in Tabs.TabItems.OfType<TabViewItem>())
+        foreach (var item in _tabManager.TabItems)
         {
-            if (item.Content is KeyTabView view && view.Shows(entry.Name))
+            if (_tabManager.ContentOf(item) is KeyTabView view && view.Shows(entry.Name))
             {
-                Tabs.SelectedItem = item;
+                _tabManager.SelectedItem = item;
                 return;
             }
         }
@@ -773,7 +782,7 @@ public sealed partial class WorkspaceView : UserControl
 
         // A new tab may have taken the closed one's number meanwhile, as the lowest free one.
         var tab = QueryTitles.Reopened(closed.Tab, TakenQueryTitles(), Strings.Get("QueryTabTitle"));
-        Restore(tab, Math.Min(closed.Index, Tabs.TabItems.Count));
+        Restore(tab, Math.Min(closed.Index, _tabManager.Count));
         CommandsChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -1141,14 +1150,14 @@ public sealed partial class WorkspaceView : UserControl
             if (result.TableChanged)
             {
                 // Taken before the first refresh, since a tab can open, close or move while one runs.
-                var views = Tabs.TabItems.OfType<TabViewItem>()
-                    .Select(item => item.Content)
+                var views = _tabManager.TabItems
+                    .Select(item => _tabManager.ContentOf(item))
                     .OfType<TableTabView>()
                     .Where(view => view.Shows(entry.Schema, entry.Name))
                     .ToList();
                 foreach (var view in views)
                 {
-                    if (Tabs.TabItems.OfType<TabViewItem>().Any(item => ReferenceEquals(item.Content, view)))
+                    if (_tabManager.FindByContent(view) is not null)
                     {
                         await view.RefreshRowsAsync().ConfigureAwait(true);
                     }
@@ -1234,18 +1243,18 @@ public sealed partial class WorkspaceView : UserControl
         }
 
         int? index = null;
-        foreach (var item in Tabs.TabItems.OfType<TabViewItem>().ToList())
+        foreach (var item in _tabManager.TabItems.ToList())
         {
-            if (item.Content is TableTabView view && view.Model.ShowsReference(reference))
+            if (_tabManager.ContentOf(item) is TableTabView view && view.Model.ShowsReference(reference))
             {
                 view.ShowData();
-                Tabs.SelectedItem = item;
+                _tabManager.SelectedItem = item;
                 return;
             }
 
-            if (ReferenceEquals(item.Content, sender))
+            if (ReferenceEquals(_tabManager.ContentOf(item), sender))
             {
-                index = Tabs.TabItems.IndexOf(item) + 1;
+                index = _tabManager.IndexOf(item) + 1;
             }
         }
 
@@ -1307,34 +1316,33 @@ public sealed partial class WorkspaceView : UserControl
     {
         if (command is VimExCommand.CloseTab)
         {
-            var typedIn = Tabs.TabItems.OfType<TabViewItem>().FirstOrDefault(item => ReferenceEquals(item.Content, sender));
+            var typedIn = _tabManager.FindByContent(sender!);
             if (typedIn is not null)
             {
                 _ = _tabManager.CloseAsync(typedIn);
             }
         }
-        else if (VimCommandLine.TargetTab(command, Tabs.SelectedIndex, Tabs.TabItems.Count) is { } target)
+        else if (VimCommandLine.TargetTab(command, _tabManager.SelectedIndex, _tabManager.Count) is { } target)
         {
-            Tabs.SelectedIndex = target;
+            _tabManager.SelectedIndex = target;
         }
     }
 
     private bool SelectTab(int position)
     {
-        var count = Tabs.TabItems.Count;
+        var count = _tabManager.Count;
         if (count == 0)
         {
             return false;
         }
 
-        // Ctrl+9 goes to the last tab, as in a browser.
         var index = position == 9 ? count - 1 : position - 1;
         if (index >= count)
         {
             return false;
         }
 
-        Tabs.SelectedIndex = index;
+        _tabManager.SelectedIndex = index;
         return true;
     }
 
@@ -1349,8 +1357,7 @@ public sealed partial class WorkspaceView : UserControl
             ? host.WorkspacesOf(session).Append(this).Distinct()
             : [this];
         var tabs = workspaces
-            .SelectMany(workspace => workspace.Tabs.TabItems.OfType<TabViewItem>())
-            .Select(item => item.Content)
+            .SelectMany(workspace => workspace._tabManager.TabItems.Select(item => workspace._tabManager.ContentOf(item)))
             .OfType<QueryTabView>();
         if (leaving is not null)
         {
@@ -1620,7 +1627,7 @@ public sealed partial class WorkspaceView : UserControl
         HolderOf(tab) is { } source
         && _connection.IsSame(source._connection.Origin)
         && !(source.Host is { IsPrimary: true } && source.TabCount == 1)
-        && !(tab.Content is ProcessesTabView && ProcessesItem is { } open && !ReferenceEquals(open, tab));
+        && !(source._tabManager.ContentOf(tab) is ProcessesTabView && ProcessesItem is { } open && !ReferenceEquals(open, tab));
 
     private void OnExternalTornOutTabsDropped(TabView sender, TabViewExternalTornOutTabsDroppedEventArgs args)
     {
@@ -1675,11 +1682,11 @@ public sealed partial class WorkspaceView : UserControl
     private void UpdateElsewhereBar()
     {
         var tabs = new List<HeldTab>();
-        foreach (var item in Tabs.TabItems.OfType<TabViewItem>())
+        foreach (var item in _tabManager.TabItems)
         {
-            if (item.Content is ITabContent content)
+            if (_tabManager.ContentOf(item) is ITabContent content)
             {
-                tabs.Add(new HeldTab(content.Title, content.Transaction, ReferenceEquals(item, Tabs.SelectedItem)));
+                tabs.Add(new HeldTab(content.Title, content.Transaction, ReferenceEquals(item, _tabManager.SelectedItem)));
             }
         }
 
@@ -1706,9 +1713,9 @@ public sealed partial class WorkspaceView : UserControl
 
     private void OnShowTransactionTab(object sender, RoutedEventArgs e)
     {
-        if (ShowTransactionTabButton.Tag is int target && target < Tabs.TabItems.Count)
+        if (ShowTransactionTabButton.Tag is int target && target < _tabManager.Count)
         {
-            Tabs.SelectedIndex = target;
+            _tabManager.SelectedIndex = target;
         }
     }
 
