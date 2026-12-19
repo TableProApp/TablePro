@@ -13,20 +13,26 @@ public sealed partial class WorkspaceView
             return;
         }
 
-        foreach (var item in Tabs.TabItems.OfType<TabViewItem>())
+        foreach (var item in _tabManager.TabItems)
         {
-            if (item.Content is DiagramTabView view && view.Shows(schema))
+            if (_tabManager.ContentOf(item) is DiagramTabView view && view.Shows(schema))
             {
-                Tabs.SelectedItem = item;
+                _tabManager.SelectedItem = item;
                 return;
             }
         }
 
-        var diagram = new DiagramTabView(share, schema, null);
+        var diagram = new DiagramTabView(share, TabContext, schema, null);
+        var source = new FontIconSource { Glyph = DiagramGlyph };
+        if (diagram is IPaneContent pane && ConnectionColorBrush(pane) is { } brush)
+        {
+            source.Foreground = brush;
+        }
+
         var tabItem = new TabViewItem
         {
             Header = diagram.Title,
-            IconSource = new FontIconSource { Glyph = DiagramGlyph },
+            IconSource = source,
             Content = diagram,
         };
         Take(tabItem);

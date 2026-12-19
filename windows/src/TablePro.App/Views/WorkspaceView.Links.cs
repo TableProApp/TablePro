@@ -49,13 +49,13 @@ public sealed partial class WorkspaceView
         ArgumentNullException.ThrowIfNull(sql);
         // A past query runs where it ran, so a tab holding its text in another database is not it.
         var place = _session is { Layout: not DatabaseLayout.OneDatabase } ? database : null;
-        foreach (var item in Tabs.TabItems.OfType<TabViewItem>())
+        foreach (var item in _tabManager.TabItems)
         {
-            if (item.Content is QueryTabView tab
+            if (_tabManager.ContentOf(item) is QueryTabView tab
                 && string.Equals(((IQueryTabView)tab).WholeText, sql, StringComparison.Ordinal)
                 && (place is null || string.Equals(tab.ShownDatabase, place, StringComparison.Ordinal)))
             {
-                Tabs.SelectedItem = item;
+                _tabManager.SelectedItem = item;
                 return;
             }
         }

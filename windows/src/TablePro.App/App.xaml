@@ -54,6 +54,13 @@
                 <Setter Property="BorderBrush" Value="{ThemeResource DividerStrokeColorDefaultBrush}" />
                 <Setter Property="BorderThickness" Value="1,0,0,0" />
             </Style>
+            <Style BasedOn="{StaticResource DefaultMenuFlyoutPresenterStyle}" TargetType="MenuFlyoutPresenter">
+                <Setter Property="SystemBackdrop">
+                    <Setter.Value>
+                        <DesktopAcrylicBackdrop />
+                    </Setter.Value>
+                </Setter>
+            </Style>
         </ResourceDictionary>
     </Application.Resources>
 </Application>

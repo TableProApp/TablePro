@@ -637,7 +637,23 @@ internal sealed class AppSession : IDisposable
         var crash = Path.Combine(DataFolder, "crash.log");
         var log = File.Exists(crash) ? Environment.NewLine + File.ReadAllText(crash) : string.Empty;
         var exited = _application.HasExited ? " The app has exited." : string.Empty;
-        return new InvalidOperationException(message + exited + log);
+        return new InvalidOperationException(message + exited + NewestCrashReport() + log);
+    }
+
+    private string NewestCrashReport()
+    {
+        try
+        {
+            var folder = Path.Combine(DataFolder, "crashes");
+            var report = Directory.Exists(folder)
+                ? Directory.GetFiles(folder, "crash-*.txt").Order(StringComparer.Ordinal).LastOrDefault()
+                : null;
+            return report is null ? string.Empty : Environment.NewLine + File.ReadAllText(report);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return string.Empty;
+        }
     }
 
     // A status has no UIA Name while its text is empty, and FlaUI's Name throws for it then.
@@ -676,6 +692,31 @@ internal sealed class AppSession : IDisposable
         }
 
         Capture.Element(window ?? Window).ToFile(Path.Combine(folder, name + ".png"));
+    }
+
+    public IReadOnlyList<string> ScanAccessibility()
+    {
+        var config = Axe.Windows.Automation.Config.Builder
+            .ForProcessId(_application.ProcessId)
+            .Build();
+        using var scanner = Axe.Windows.Automation.ScannerFactory.CreateScanner(config);
+        var output = scanner.Scan(null);
+        if (output.ErrorCount == 0)
+        {
+            return [];
+        }
+
+        var errors = new List<string>();
+        foreach (var windowOutput in output.WindowScanOutputs)
+        {
+            foreach (var error in windowOutput.Errors)
+            {
+                var rule = error.Rule;
+                errors.Add($"[{rule.Id}] {rule.Description} at {error.Element?.Name ?? "(unknown)"}");
+            }
+        }
+
+        return errors;
     }
 
     public void Close()

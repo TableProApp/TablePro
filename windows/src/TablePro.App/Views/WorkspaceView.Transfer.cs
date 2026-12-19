@@ -159,7 +159,7 @@ public sealed partial class WorkspaceView
         await RefreshAsync().ConfigureAwait(true);
         foreach (var view in TableViews())
         {
-            if (Tabs.TabItems.OfType<TabViewItem>().Any(item => ReferenceEquals(item.Content, view)))
+            if (_tabManager.FindByContent(view) is not null)
             {
                 await view.ForgetCatalogAsync().ConfigureAwait(true);
                 await view.RefreshRowsAsync().ConfigureAwait(true);

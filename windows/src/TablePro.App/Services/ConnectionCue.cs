@@ -35,6 +35,19 @@ internal static class ConnectionCue
         }
     }
 
+    public static void Paint(Panel panel, Brush? tint)
+    {
+        ArgumentNullException.ThrowIfNull(panel);
+        if (tint is null)
+        {
+            panel.ClearValue(Panel.BackgroundProperty);
+        }
+        else
+        {
+            panel.Background = tint;
+        }
+    }
+
     // A dot in each tag's colour beside its name, read as one environment label; null for a connection with no tags.
     public static FrameworkElement? Label(IReadOnlyList<ConnectionTag> tags, ElementTheme theme)
     {

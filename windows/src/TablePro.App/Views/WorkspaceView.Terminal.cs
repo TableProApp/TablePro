@@ -69,7 +69,7 @@ public sealed partial class WorkspaceView
         if (CanOpenTerminal)
         {
             // A shell opened from a terminal starts in its folder, read while the tab opens.
-            AddTerminal(new TerminalTabView(null, null, folder: (ActiveTab as TerminalTabView)?.FolderAsync()));
+            AddTerminal(new TerminalTabView(null, TabContext, null, folder: (ActiveTab as TerminalTabView)?.FolderAsync()));
         }
     }
 
@@ -110,7 +110,7 @@ public sealed partial class WorkspaceView
         var launch = await TerminalLaunch.PrepareAsync(share.Session, this, script: script).ConfigureAwait(true);
         if (launch is not null && CanOpenTerminal && ReferenceEquals(_share, share))
         {
-            AddTerminal(new TerminalTabView(share, launch, share.Session.Health));
+            AddTerminal(new TerminalTabView(share, TabContext, launch, share.Session.Health));
         }
     }
 
@@ -125,7 +125,7 @@ public sealed partial class WorkspaceView
         var launch = await TerminalLaunch.PrepareSshShellAsync(share.Session, this).ConfigureAwait(true);
         if (launch is not null && CanOpenTerminal && ReferenceEquals(_share, share))
         {
-            AddTerminal(new TerminalTabView(share, launch: null, sshShell: launch));
+            AddTerminal(new TerminalTabView(share, TabContext, launch: null, sshShell: launch));
         }
     }
 
@@ -133,7 +133,7 @@ public sealed partial class WorkspaceView
     // (docs/decisions/0048-terminal-tabs.md). The strip lets go of them first, so closing the rest leaves them alone.
     private void KeepShells()
     {
-        foreach (var item in Tabs.TabItems.OfType<TabViewItem>().Where(item => item.Content is TerminalTabView { HoldsConnection: false }).ToList())
+        foreach (var item in _tabManager.TabItems.Where(item => _tabManager.ContentOf(item) is TerminalTabView { HoldsConnection: false }).ToList())
         {
             Release(item);
             _keptShells.Add(item);
@@ -186,18 +186,24 @@ public sealed partial class WorkspaceView
     internal async Task CloseTerminalTabsAsync()
     {
         await CloseKeptShellsAsync().ConfigureAwait(true);
-        foreach (var item in Tabs.TabItems.OfType<TabViewItem>().Where(item => item.Content is TerminalTabView).ToList())
+        foreach (var item in _tabManager.TabItems.Where(item => _tabManager.ContentOf(item) is TerminalTabView).ToList())
         {
-            await CloseTabAsync(item).ConfigureAwait(true);
+            await _tabManager.CloseAsync(item).ConfigureAwait(true);
         }
     }
 
     private void AddTerminal(TerminalTabView view)
     {
+        var source = new FontIconSource { Glyph = TerminalGlyph };
+        if (view is IPaneContent pane && ConnectionColorBrush(pane) is { } brush)
+        {
+            source.Foreground = brush;
+        }
+
         var item = new TabViewItem
         {
             Header = view.Title,
-            IconSource = new FontIconSource { Glyph = TerminalGlyph },
+            IconSource = source,
             Content = view,
         };
         Take(item);

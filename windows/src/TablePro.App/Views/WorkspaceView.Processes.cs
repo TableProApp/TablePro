@@ -24,7 +24,7 @@ public sealed partial class WorkspaceView
 
     // One list per window is enough: a second one is neither opened, reopened nor dropped in from another window.
     private TabViewItem? ProcessesItem =>
-        Tabs.TabItems.OfType<TabViewItem>().FirstOrDefault(item => item.Content is ProcessesTabView);
+        _tabManager.TabItems.FirstOrDefault(item => _tabManager.ContentOf(item) is ProcessesTabView);
 
     public void OpenProcesses() => AddProcesses(null);
 
@@ -37,11 +37,11 @@ public sealed partial class WorkspaceView
 
         if (ProcessesItem is { } open)
         {
-            Tabs.SelectedItem = open;
+            _tabManager.SelectedItem = open;
             return;
         }
 
-        var view = new ProcessesTabView(share);
+        var view = new ProcessesTabView(share, TabContext);
         AddTab(view, Symbol.List, index);
         view.Load();
     }

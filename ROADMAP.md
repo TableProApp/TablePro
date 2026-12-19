@@ -38,11 +38,11 @@ Phase 7 runs now as its own lane, ahead of this order (D-06).
 | Phase 3: Standard features both apps lack | 118 | 4 |
 | Phase 4: Advanced tier | 57 | 0 |
 | Phase 5: Engines | 27 | 0 |
-| Phase 6: Quality bars | 8 | 0 |
+| Phase 6: Quality bars | 8 | 4 |
 | Phase 7: Sync and teams | 30 | 2 |
 | Phase 8: Beyond the market | 40 | 0 |
 | Phase 9: Android app | 70 | 0 |
-| Total | 451 | 91 |
+| Total | 451 | 95 |
 
 ## Where each app stands
 
@@ -553,13 +553,13 @@ Microsoft's mssql-tds is checked again each release as a SQL Server client. Toda
 
 Linux already holds each bar; these bring Windows to it, plus one shared item.
 
-- [ ] **Q-01** Large-catalog case on Windows: 100 schemas of 500 tables and one database of 50,000; the sidebar, its search and completion within time bounds
-- [ ] **Q-02** 1,000,000-row paging and export on Windows, with bounds on time and resident memory
-- [ ] **Q-03** The value corpus on Windows: dates at their extremes, decimals, JSON, UUIDs, Unicode and binary read back correctly per engine
-- [ ] **Q-04** Kill-during-save recovery test on Windows
+- [ ] **Q-01** Large-catalog case on Windows: 100 schemas of 500 tables and one database of 50,000; the sidebar, its search and completion within time bounds: partly #5103: the sidebar's rows in a UI test
+- [x] **Q-02** 1,000,000-row paging and export on Windows, with bounds on time and resident memory: #5087
+- [x] **Q-03** The value corpus on Windows: dates at their extremes, decimals, JSON, UUIDs, Unicode and binary read back correctly per engine: #5086
+- [x] **Q-04** Kill-during-save recovery test on Windows: #5088
 - [ ] **Q-05** Windows manual pass: Narrator, the keyboard alone, high contrast, 200% text
 - [ ] **Q-06** Cold start and memory budgets in CI on Linux and Windows (survey reason 1); the first Windows launch took 16.7 s with JIT
-- [ ] **Q-07** On Windows, offer the crash report on the next launch, as Linux does
+- [x] **Q-07** On Windows, offer the crash report on the next launch, as Linux does: #5085
 - [ ] **Q-08** Security review of the Windows surfaces in `.oss-scanner/threat_model.md` before the first release, as Linux had before beta.1
 
 ## Phase 7: Sync and teams

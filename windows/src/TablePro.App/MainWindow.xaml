@@ -12,36 +12,48 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <TitleBar
-            x:Name="AppTitleBar"
-            AutomationProperties.AutomationId="AppTitleBar"
-            BackRequested="OnBackRequested"
-            PaneToggleRequested="OnPaneToggleRequested">
-            <TitleBar.IconSource>
-                <ImageIconSource ImageSource="ms-appx:///Assets/AppIcon.png" />
-            </TitleBar.IconSource>
-            <!-- Set in code only while it holds something, since any right header makes the title bar taller. -->
-            <TitleBar.RightHeader>
-                <StackPanel x:Name="TitleBarEnd" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Border x:Name="EnvironmentHost" />
-                    <Button
-                        x:Uid="TitleBarSupportButton"
-                        x:Name="SupportButton"
-                        Width="40"
-                        Height="32"
-                        Padding="0"
-                        Margin="0,0,12,0"
-                        Style="{StaticResource SubtleButtonStyle}"
-                        AutomationProperties.AutomationId="WorkspaceSupportButton"
-                        Click="OnSupportButton"
-                        Visibility="Collapsed">
-                        <FontIcon x:Name="SupportHeart" Glyph="&#xEB52;" FontSize="16" />
-                    </Button>
-                </StackPanel>
-            </TitleBar.RightHeader>
-        </TitleBar>
+        <Grid x:Name="TitleBarGrid" Height="40">
+            <TabView
+                x:Name="TitleBarTabs"
+                x:Uid="TitleBarTabs"
+                AutomationProperties.AutomationId="TitleBarTabs"
+                IsAddTabButtonVisible="True"
+                TabWidthMode="Equal"
+                CanReorderTabs="True"
+                CanDragTabs="False"
+                AddTabButtonClick="OnTitleBarAddTab"
+                TabCloseRequested="OnTitleBarTabCloseRequested"
+                SelectionChanged="OnTitleBarTabSelectionChanged"
+                VerticalAlignment="Stretch">
+                <TabView.TabStripHeader>
+                    <Grid Background="Transparent" Padding="8,0,0,0" VerticalAlignment="Center">
+                        <Image Source="ms-appx:///Assets/AppIcon.png" Width="16" Height="16" />
+                    </Grid>
+                </TabView.TabStripHeader>
+                <TabView.TabStripFooter>
+                    <Grid x:Name="DragRegion" Background="Transparent" MinWidth="48">
+                        <StackPanel x:Name="TitleBarEnd" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                            <Border x:Name="EnvironmentHost" />
+                            <Button
+                                x:Uid="TitleBarSupportButton"
+                                x:Name="SupportButton"
+                                Width="40"
+                                Height="32"
+                                Padding="0"
+                                Margin="0,0,12,0"
+                                Style="{StaticResource SubtleButtonStyle}"
+                                AutomationProperties.AutomationId="WorkspaceSupportButton"
+                                Click="OnSupportButton"
+                                Visibility="Collapsed">
+                                <FontIcon x:Name="SupportHeart" Glyph="&#xEB52;" FontSize="16" />
+                            </Button>
+                        </StackPanel>
+                    </Grid>
+                </TabView.TabStripFooter>
+            </TabView>
+        </Grid>
 
-        <MenuBar x:Name="AppMenuBar" Grid.Row="1" AutomationProperties.AutomationId="AppMenuBar">
+        <MenuBar x:Name="AppMenuBar" Grid.Row="1" AutomationProperties.AutomationId="AppMenuBar" AutomationProperties.LandmarkType="Navigation">
             <MenuBarItem x:Uid="FileMenu" x:Name="FileMenu">
                 <MenuFlyoutItem x:Uid="MenuNewConnection" x:Name="MenuNewConnection" Click="OnNewConnection">
                     <MenuFlyoutItem.Icon><SymbolIcon Symbol="Add" /></MenuFlyoutItem.Icon>
@@ -72,11 +84,11 @@
                 </MenuFlyoutItem>
                 <MenuFlyoutSeparator />
                 <!-- The keymap gives the managed items their keys and labels in code (docs/decisions/0025), so one press never runs twice. -->
-                <MenuFlyoutItem x:Uid="MenuSaveChanges" x:Name="MenuSaveChanges" Click="OnSaveChanges" IsEnabled="False">
+                <MenuFlyoutItem x:Uid="MenuSaveChanges" x:Name="MenuSaveChanges" AutomationProperties.AutomationId="MenuSaveChanges" Click="OnSaveChanges" IsEnabled="False">
                     <MenuFlyoutItem.Icon><SymbolIcon Symbol="Save" /></MenuFlyoutItem.Icon>
                 </MenuFlyoutItem>
                 <MenuFlyoutItem x:Uid="MenuSaveAs" x:Name="MenuSaveAs" Click="OnSaveAs" IsEnabled="False" />
-                <MenuFlyoutItem x:Uid="MenuDiscardChanges" x:Name="MenuDiscardChanges" Click="OnDiscardChanges" IsEnabled="False" />
+                <MenuFlyoutItem x:Uid="MenuDiscardChanges" x:Name="MenuDiscardChanges" AutomationProperties.AutomationId="MenuDiscardChanges" Click="OnDiscardChanges" IsEnabled="False" />
                 <MenuFlyoutSeparator />
                 <MenuFlyoutItem x:Uid="MenuExportResults" x:Name="MenuExportResults" Click="OnExportResults" IsEnabled="False">
                     <MenuFlyoutItem.Icon><SymbolIcon Symbol="Download" /></MenuFlyoutItem.Icon>
@@ -249,19 +261,35 @@
             </MenuBarItem>
         </MenuBar>
 
-        <StackPanel Grid.Row="2">
-            <!-- App-wide news about the app itself: an update to install, or the update that just arrived. -->
+        <StackPanel Grid.Row="2" AutomationProperties.LandmarkType="Custom" AutomationProperties.LocalizedLandmarkType="Notifications">
+            <InfoBar
+                x:Name="CrashBar"
+                x:Uid="CrashBar"
+                AutomationProperties.AutomationId="CrashBar"
+                AutomationProperties.LiveSetting="Polite"
+                IsOpen="False"
+                Severity="Warning"
+                Closed="OnCrashBarClosed">
+                <InfoBar.ActionButton>
+                    <Button
+                        x:Uid="CrashBarShowReport"
+                        AutomationProperties.AutomationId="CrashBarShowReport"
+                        Click="OnCrashBarShowReport" />
+                </InfoBar.ActionButton>
+            </InfoBar>
+
             <InfoBar
                 x:Name="UpdateBar"
                 AutomationProperties.AutomationId="UpdateBar"
+                AutomationProperties.LiveSetting="Polite"
                 IsOpen="False"
                 Severity="Informational"
                 Closed="OnUpdateBarClosed" />
 
-            <!-- Another device asking for the account's keys (core ADR 0109); the close button is Not now. -->
             <InfoBar
                 x:Name="ApprovalBar"
                 AutomationProperties.AutomationId="ApprovalBar"
+                AutomationProperties.LiveSetting="Assertive"
                 IsOpen="False"
                 Severity="Informational"
                 Closed="OnApprovalBarClosed">
@@ -273,10 +301,10 @@
                 </InfoBar.ActionButton>
             </InfoBar>
 
-            <!-- Team Library edits a sign-in by another account deleted before they went up. -->
             <InfoBar
                 x:Name="TeamDiscardedBar"
                 AutomationProperties.AutomationId="TeamDiscardedBar"
+                AutomationProperties.LiveSetting="Polite"
                 IsOpen="False"
                 Severity="Warning" />
         </StackPanel>

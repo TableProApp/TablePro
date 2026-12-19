@@ -324,6 +324,9 @@
   <data name="RefreshTableButton.Label" xml:space="preserve">
     <value>Refresh</value>
   </data>
+  <data name="ResultsShimmer.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Loading</value>
+  </data>
   <data name="ResultsGrid.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Results</value>
   </data>
@@ -1652,6 +1655,9 @@
   </data>
   <data name="ObjectsSplitter.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Object pane width</value>
+  </data>
+  <data name="QuerySplitter.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Editor and results split</value>
   </data>
   <data name="FirstPageButton.Label" xml:space="preserve">
     <value>First page</value>
@@ -7040,6 +7046,15 @@ New fingerprint: {2}</value>
   <data name="UpdateAvailableMessage" xml:space="preserve">
     <value>TablePro {0} is available.</value>
   </data>
+  <data name="CrashBar.Title" xml:space="preserve">
+    <value>TablePro quit unexpectedly last time</value>
+  </data>
+  <data name="CrashBar.Message" xml:space="preserve">
+    <value>A report of the crash is saved on this PC.</value>
+  </data>
+  <data name="CrashBarShowReport.Content" xml:space="preserve">
+    <value>Show Report</value>
+  </data>
   <data name="UpdatedMessage" xml:space="preserve">
     <value>TablePro was updated to {0}</value>
   </data>
@@ -7701,6 +7716,9 @@ New fingerprint: {2}</value>
   <data name="PaletteScopeCommands.Text" xml:space="preserve">
     <value>Commands</value>
   </data>
+  <data name="PaletteScopeSettings.Text" xml:space="preserve">
+    <value>Settings</value>
+  </data>
   <data name="PaletteHintOpen.Text" xml:space="preserve">
     <value>Enter Open</value>
   </data>
@@ -7708,7 +7726,7 @@ New fingerprint: {2}</value>
     <value>Ctrl+Enter New tab</value>
   </data>
   <data name="PaletteHintScope.Text" xml:space="preserve">
-    <value>Ctrl+1-6 Scope</value>
+    <value>Ctrl+1-7 Scope</value>
   </data>
   <data name="PaletteHintClose.Text" xml:space="preserve">
     <value>Esc Close</value>
@@ -7767,6 +7785,9 @@ New fingerprint: {2}</value>
   </data>
   <data name="PaletteSection_Command" xml:space="preserve">
     <value>Commands</value>
+  </data>
+  <data name="PaletteSection_Setting" xml:space="preserve">
+    <value>Settings</value>
   </data>
   <data name="SyncHeader.Text" xml:space="preserve">
     <value>Sync</value>
@@ -12117,5 +12138,14 @@ New fingerprint: {2}</value>
   </data>
   <data name="DiagramBadgePrimaryForeign" xml:space="preserve">
     <value>PK FK</value>
+  </data>
+  <data name="SidebarToggleButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Toggle sidebar</value>
+  </data>
+  <data name="SidebarToggleButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Toggle sidebar</value>
+  </data>
+  <data name="TitleBarTabs.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Tabs</value>
   </data>
 </root>

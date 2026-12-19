@@ -92,7 +92,6 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         InitializeComponent();
         Prepare();
         Title = Strings.Get("AppDisplayName");
-        AppTitleBar.Title = Title;
         _saves = new SessionWriter(workbench.Sessions);
         _saveTimer = DispatcherQueue.CreateTimer();
         _saveTimer.Interval = SaveDelay;
@@ -150,7 +149,6 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
             WindowInterop.Cloak(this, true);
         }
 
-        AppTitleBar.IsPaneToggleButtonVisible = false;
         Add(connection);
         Show(connection);
     }
@@ -430,7 +428,7 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
             async () => await ManageProjectsAsync());
         if (_home is not null && ReferenceEquals(Rail.Content, _home))
         {
-            AppTitleBar.Subtitle = ProjectSubtitle();
+            Title = ProjectSubtitle();
         }
     }
 
@@ -649,12 +647,8 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         }
     }
 
-    private void ShowSetupBack()
+    private static void ShowSetupBack()
     {
-        if (_setup is { } setup && ReferenceEquals(Rail.Content, setup))
-        {
-            AppTitleBar.IsBackButtonVisible = setup.CanGoBack;
-        }
     }
 
     public async Task ExportConnectionsAsync()
@@ -868,16 +862,13 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
     private void Prepare()
     {
         var scale = WindowInterop.Scale(this);
-        _presenter.PreferredMinimumWidth = (int)(720 * scale);
+        _presenter.PreferredMinimumWidth = (int)(500 * scale);
         _presenter.PreferredMinimumHeight = (int)(480 * scale);
         AppWindow.SetPresenter(_presenter);
         ExtendsContentIntoTitleBar = true;
-        SetTitleBar(AppTitleBar);
-        // The title bar sizes a header's click-through area when the header is set, not when its content resizes.
-        TitleBarEnd.SizeChanged += (_, _) => AppTitleBar.RecomputeDragRegions();
-        // Pink sets the heart apart from the window's commands; a contrast theme keeps its own colours.
+        SetTitleBar(DragRegion);
         EngineIcons.Tint(SupportHeart, "pink");
-        AppTitleBar.SizeChanged += (_, args) =>
+        TitleBarGrid.SizeChanged += (_, args) =>
         {
             if (args.NewSize.Width != args.PreviousSize.Width)
             {
@@ -885,6 +876,7 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
             }
         };
         ShowTitleBarEnd();
+        TitleBarTabs.Loaded += (_, _) => CollapseTabContent(TitleBarTabs);
         var tabContextMenu = new WindowContextMenu(
             this,
             point => Workspace?.ShowTabContextMenu(point) == true,
@@ -894,7 +886,7 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.ico"));
         if (MicaController.IsSupported())
         {
-            SystemBackdrop = new MicaBackdrop();
+            SystemBackdrop = new MicaBackdrop { Kind = MicaKind.BaseAlt };
         }
 
         var area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
@@ -907,6 +899,12 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
             height));
         Themes.Apply(this, _workbench.Settings.Theme);
         Root.ActualThemeChanged += (_, _) => ShowCue(_cue);
+        Root.SizeChanged += (_, args) =>
+        {
+            Rail.PaneDisplayMode = args.NewSize.Width < 640
+                ? NavigationViewPaneDisplayMode.LeftMinimal
+                : NavigationViewPaneDisplayMode.LeftCompact;
+        };
         // Another program may have changed an open .sql file while the window was in the background.
         Activated += async (_, args) =>
         {
@@ -1258,6 +1256,7 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
 
     private OpenConnection Add(OpenConnection open)
     {
+        open.View.BindTabs(TitleBarTabs);
         open.StateChanged += (_, _) => UpdateCommands();
         open.Cancelled += async (_, _) => await CloseConnectionAsync(open);
         open.View.CommandsChanged += (_, _) => UpdateCommands();
@@ -1316,7 +1315,6 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         open.View.ApplyPaneWidth();
         SetContent(open.View);
         ShowName(open);
-        AppTitleBar.IsBackButtonVisible = false;
         if (open.State == ConnectionState.NotConnected)
         {
             _ = open.ConnectAsync();
@@ -1329,17 +1327,8 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
     private void Show(UIElement page)
     {
         SetContent(page);
-        AppTitleBar.Subtitle = ReferenceEquals(page, _home) ? ProjectSubtitle() : string.Empty;
+        Title = ReferenceEquals(page, _home) ? ProjectSubtitle() : Strings.Get("AppDisplayName");
         ShowCue(null);
-        // The keyboard page always leads back to Settings; while the rail is hidden, Settings is reached from the
-        // Connections page, so the title bar leads back from it too.
-        AppTitleBar.IsBackButtonVisible = page is SetupView setup
-            ? setup.CanGoBack
-            : ReferenceEquals(page, _keyboard)
-                || ReferenceEquals(page, _keys)
-                || ReferenceEquals(page, _teamKeys)
-                || ReferenceEquals(page, _approvalsPage)
-                || (!Rail.IsPaneVisible && ReferenceEquals(page, _settings));
         UpdateCommands();
     }
 
@@ -1365,37 +1354,28 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
     // A tab window is named for its connection in the taskbar and in Alt+Tab, once it shows.
     private void ShowName(OpenConnection open)
     {
-        AppTitleBar.Subtitle = IsPrimary || _isSpare ? open.Title : string.Empty;
+        Title = IsPrimary || _isSpare ? open.Title : Strings.Format("TabWindowTitle", open.Title);
         ShowCue(open);
-        if (!IsPrimary && !_isSpare)
-        {
-            AppTitleBar.Title = Strings.Format("TabWindowTitle", open.Title);
-        }
     }
 
-    // The connection in front tints the title bar and the menu bar, and the title bar names its tags.
     private void ShowCue(OpenConnection? open)
     {
         _cue = open;
         var theme = Root.ActualTheme;
         var tint = open is null ? null : ConnectionCue.Tint(theme, open.Color);
-        ConnectionCue.Paint(AppTitleBar, tint);
+        ConnectionCue.Paint(TitleBarGrid, tint);
         ConnectionCue.Paint(AppMenuBar, tint);
         EnvironmentHost.Child = open is null ? null : ConnectionCue.Label(open.Tags, theme);
         ShowTitleBarEnd();
     }
 
-    // Support TablePro is the workspace's alone; the Connections page has its own link, and the Help menu keeps it.
     private void ShowTitleBarEnd()
     {
         SupportButton.Visibility = _cue is not null
-            && AppTitleBar.ActualWidth >= SupportButtonMinimumWidth
+            && TitleBarGrid.ActualWidth >= SupportButtonMinimumWidth
             && SupportPrompt.Shows(_workbench.HasPaid)
             ? Visibility.Visible
             : Visibility.Collapsed;
-        AppTitleBar.RightHeader = EnvironmentHost.Child is null && SupportButton.Visibility == Visibility.Collapsed
-            ? null
-            : TitleBarEnd;
     }
 
     private void ShowHome()
@@ -1426,12 +1406,7 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
 
         var visible = _open.Count > 0;
         Rail.IsPaneVisible = visible;
-        AppTitleBar.IsPaneToggleButtonVisible = visible;
         _home.SetSettingsButtonVisible(!visible);
-        if (!visible && ReferenceEquals(Rail.Content, _settings))
-        {
-            AppTitleBar.IsBackButtonVisible = true;
-        }
     }
 
     // Disconnect asks about held transactions in either window, and about a running query in neither, as Reconnect.
@@ -1752,27 +1727,69 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         }
     }
 
-    private void OnBackRequested(TitleBar sender, object args)
+    private void OnTitleBarAddTab(TabView sender, object args) => Workspace?.NewQueryTab();
+
+#pragma warning disable CA1822 // XAML event handler
+    private void OnTitleBarTabCloseRequested(TabView sender, TabViewTabCloseRequestedEventArgs args)
+#pragma warning restore CA1822
     {
-        if (Rail.Content is SetupView setup)
+        if (args.Tab is TabViewItem item && TabManager.HolderOf(item) is { } workspace)
         {
-            setup.Back();
-            return;
-        }
-
-        if (Rail.Content is KeyboardShortcutsView or AccountKeysView or TeamKeysView or SyncApprovalsView)
-        {
-            Show(Settings());
-            return;
-        }
-
-        if (_home is not null)
-        {
-            Show(_home);
+            workspace.CloseTab(item);
         }
     }
 
-    private void OnPaneToggleRequested(TitleBar sender, object args) => Rail.IsPaneOpen = !Rail.IsPaneOpen;
+    private void OnTitleBarTabSelectionChanged(object sender, SelectionChangedEventArgs args)
+    {
+        if (args.AddedItems.Count == 0)
+        {
+            return;
+        }
+
+        if (args.AddedItems[0] is TabViewItem item && TabManager.HolderOf(item) is { } workspace)
+        {
+            var open = _open.FirstOrDefault(o => ReferenceEquals(o.View, workspace));
+            if (open is not null && !ReferenceEquals(open, _front))
+            {
+                Show(open);
+            }
+
+            workspace.ShowActiveTabContent();
+        }
+    }
+
+    private static void CollapseTabContent(TabView tabs)
+    {
+        for (var i = 0; i < Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(tabs); i++)
+        {
+            var child = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(tabs, i);
+            if (child is Border border && border.Name == "TabContentBorder")
+            {
+                border.Visibility = Visibility.Collapsed;
+                return;
+            }
+
+            if (child is FrameworkElement fe)
+            {
+                CollapseTabContentInner(fe);
+            }
+        }
+    }
+
+    private static void CollapseTabContentInner(DependencyObject parent)
+    {
+        for (var i = 0; i < Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            var child = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(parent, i);
+            if (child is Border border && border.Name == "TabContentBorder")
+            {
+                border.Visibility = Visibility.Collapsed;
+                return;
+            }
+
+            CollapseTabContentInner(child);
+        }
+    }
 
     private void OnClosing(AppWindow sender, AppWindowClosingEventArgs args)
     {
@@ -2433,6 +2450,8 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         _paletteCommands = invoke;
         items.AddRange(commands);
 
+        items.AddRange(PaletteSettings.Build());
+
         model.SetItems(items);
     }
 
@@ -2474,6 +2493,10 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
                 break;
             case PaletteItemKind.History when e.Item.HistoryId is { } id:
                 _ = OpenPastQueryAsync(e.Item, id);
+                break;
+            case PaletteItemKind.Setting when e.Item.Action is { } cardKey:
+                ShowSettings();
+                Settings().ShowCard(cardKey);
                 break;
             default:
                 Workspace?.CommitPalette(e.Item, e.Intent);

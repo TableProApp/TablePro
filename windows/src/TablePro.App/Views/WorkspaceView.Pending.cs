@@ -260,13 +260,13 @@ public sealed partial class WorkspaceView
         {
             // A cascade empties the tables pointing at an emptied one, so every table tab reads again; one holding
             // edits comes forward first, since the question names no table.
-            foreach (var item in Tabs.TabItems.OfType<TabViewItem>().Where(item => item.Content is TableTabView).ToList())
+            foreach (var item in _tabManager.TabItems.Where(item => _tabManager.ContentOf(item) is TableTabView).ToList())
             {
-                if (item.Content is TableTabView view && Tabs.TabItems.Contains(item))
+                if (_tabManager.ContentOf(item) is TableTabView view && _tabManager.IndexOf(item) >= 0)
                 {
                     if (view.Model.HasUnsavedChanges)
                     {
-                        Tabs.SelectedItem = item;
+                        _tabManager.SelectedItem = item;
                     }
 
                     await view.RefreshRowsAsync().ConfigureAwait(true);

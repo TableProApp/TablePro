@@ -6,7 +6,20 @@
     xmlns:local="using:TablePro.App.Views"
     xmlns:toolkit="using:CommunityToolkit.WinUI.Controls">
 
-    <Grid>
+    <Grid x:Name="RootGrid" SizeChanged="OnRootSizeChanged">
+        <VisualStateManager.VisualStateGroups>
+            <VisualStateGroup x:Name="LayoutStates">
+                <VisualState x:Name="LargeLayout" />
+                <VisualState x:Name="MediumLayout" />
+                <VisualState x:Name="NarrowLayout">
+                    <VisualState.Setters>
+                        <Setter Target="ObjectsPane.Visibility" Value="Collapsed" />
+                        <Setter Target="ObjectsSplitter.Visibility" Value="Collapsed" />
+                    </VisualState.Setters>
+                </VisualState>
+            </VisualStateGroup>
+        </VisualStateManager.VisualStateGroups>
+
         <StackPanel
             x:Name="ConnectingPanel"
             HorizontalAlignment="Center"
@@ -60,6 +73,7 @@
 
             <Grid
                 x:Name="ObjectsPane"
+                AutomationProperties.LandmarkType="Navigation"
                 BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
                 BorderThickness="0,0,1,0"
                 SizeChanged="OnObjectsPaneSizeChanged">
@@ -67,34 +81,62 @@
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
 
-                <!-- The database the pane browses; its menu is read from the server each time it opens. -->
-                <DropDownButton
-                    x:Name="DatabaseButton"
-                    Margin="8,8,8,0"
-                    HorizontalAlignment="Stretch"
-                    HorizontalContentAlignment="Left"
-                    AutomationProperties.AutomationId="DatabaseButton"
-                    Click="OnDatabaseButtonClick"
-                    Visibility="Collapsed">
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                        <FontIcon FontSize="14" Glyph="&#xE1D3;" />
-                        <TextBlock x:Name="DatabaseButtonText" TextTrimming="CharacterEllipsis" />
-                    </StackPanel>
-                </DropDownButton>
+                <Grid Margin="8,8,8,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <!-- The database the pane browses; its menu is read from the server each time it opens. -->
+                    <DropDownButton
+                        x:Name="DatabaseButton"
+                        HorizontalAlignment="Stretch"
+                        HorizontalContentAlignment="Left"
+                        AutomationProperties.AutomationId="DatabaseButton"
+                        Click="OnDatabaseButtonClick"
+                        Visibility="Collapsed">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <FontIcon FontSize="14" Glyph="&#xE1D3;" />
+                            <TextBlock x:Name="DatabaseButtonText" TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                    </DropDownButton>
+
+                    <Button
+                        x:Name="SidebarToggleButton"
+                        x:Uid="SidebarToggleButton"
+                        Grid.Column="1"
+                        Width="32"
+                        Height="32"
+                        Padding="0"
+                        AutomationProperties.AutomationId="SidebarToggleButton"
+                        Click="OnSidebarToggle"
+                        Style="{StaticResource SubtleButtonStyle}">
+                        <FontIcon x:Name="SidebarToggleIcon" FontSize="12" Glyph="&#xE89F;" />
+                    </Button>
+                </Grid>
+
+                <BreadcrumbBar
+                    x:Name="ObjectBreadcrumb"
+                    Grid.Row="1"
+                    Margin="8,4,8,0"
+                    AutomationProperties.AutomationId="ObjectBreadcrumb"
+                    ItemClicked="OnBreadcrumbItemClicked"
+                    Visibility="Collapsed" />
 
                 <AutoSuggestBox
                     x:Uid="ObjectFilter"
                     x:Name="ObjectFilter"
-                    Grid.Row="1"
+                    Grid.Row="2"
                     Margin="8,8,8,4"
                     AutomationProperties.AutomationId="ObjectFilter"
                     QueryIcon="Find"
                     TextChanged="OnFilterChanged" />
 
-                <Grid x:Name="ListHeader" Grid.Row="2" Margin="8,0,8,4" Visibility="Collapsed">
+                <Grid x:Name="ListHeader" Grid.Row="3" Margin="8,0,8,4" Visibility="Collapsed">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
@@ -114,7 +156,7 @@
                 <TreeView
                     x:Name="ObjectTree"
                     x:Uid="ObjectTree"
-                    Grid.Row="3"
+                    Grid.Row="4"
                     AutomationProperties.AutomationId="ObjectTree"
                     CanDragItems="False"
                     CanReorderItems="False"
@@ -132,7 +174,7 @@
                                 HasUnrealizedChildren="{x:Bind HasUnrealizedChildren, Mode=OneWay}"
                                 ItemsSource="{x:Bind Children}">
                                 <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <Viewbox Width="16" Height="16">
+                                    <Viewbox Width="16" Height="16" AutomationProperties.AccessibilityView="Raw">
                                         <SymbolIcon Symbol="{x:Bind Icon}" />
                                     </Viewbox>
                                     <TextBlock Text="{x:Bind Title}" TextDecorations="{x:Bind TitleDecorations, Mode=OneWay}" VerticalAlignment="Center" />
@@ -140,7 +182,6 @@
                                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                         Text="{x:Bind Detail}"
                                         VerticalAlignment="Center" />
-                                    <!-- A change held until Save, as the Mac's sidebar marks one. -->
                                     <FontIcon
                                         FontSize="12"
                                         Foreground="{ThemeResource SystemFillColorCautionBrush}"
@@ -157,7 +198,7 @@
                 <ListView
                     x:Name="ObjectList"
                     x:Uid="ObjectList"
-                    Grid.Row="3"
+                    Grid.Row="4"
                     AutomationProperties.AutomationId="ObjectList"
                     ContextRequested="OnObjectListContextRequested"
                     IsItemClickEnabled="True"
@@ -167,7 +208,7 @@
                     <ListView.ItemTemplate>
                         <DataTemplate x:DataType="local:ObjectNode">
                             <StackPanel Orientation="Horizontal" Spacing="8" AutomationProperties.Name="{x:Bind AccessibleName, Mode=OneWay}">
-                                <Viewbox Width="16" Height="16">
+                                <Viewbox Width="16" Height="16" AutomationProperties.AccessibilityView="Raw">
                                     <SymbolIcon Symbol="{x:Bind Icon}" />
                                 </Viewbox>
                                 <TextBlock Text="{x:Bind Title}" TextDecorations="{x:Bind TitleDecorations, Mode=OneWay}" VerticalAlignment="Center" />
@@ -189,14 +230,14 @@
 
                 <TextBlock
                     x:Name="NoMatchesText"
-                    Grid.Row="3"
+                    Grid.Row="4"
                     Margin="16"
                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                     TextWrapping="Wrap"
                     Visibility="Collapsed" />
             </Grid>
 
-            <Grid Grid.Column="1">
+            <Grid Grid.Column="1" AutomationProperties.LandmarkType="Main">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
@@ -210,6 +251,7 @@
                     x:Name="HealthBar"
                     Margin="8,8,8,0"
                     AutomationProperties.AutomationId="HealthBar"
+                    AutomationProperties.LiveSetting="Assertive"
                     IsClosable="False"
                     IsOpen="False">
                     <InfoBar.ActionButton>
@@ -245,6 +287,7 @@
                     Grid.Row="3"
                     Margin="8,8,8,0"
                     AutomationProperties.AutomationId="ExportBar"
+                    AutomationProperties.LiveSetting="Polite"
                     Closed="OnExportBarClosed"
                     IsOpen="False"
                     Visibility="Collapsed">
@@ -275,25 +318,8 @@
                     </InfoBar.Content>
                 </InfoBar>
 
-                <!-- TabView's style sets VerticalAlignment to Top, which sizes a tab's content to its smallest. -->
-                <!-- CanTearOutTabs is set once the strip is on screen and cleared before it leaves (WorkspaceView.Leave). -->
-                <TabView
-                    x:Name="Tabs"
-                    x:Uid="Tabs"
-                    Grid.Row="5"
-                    AddTabButtonClick="OnAddTab"
-                    AutomationProperties.AutomationId="Tabs"
-                    CanDragTabs="False"
-                    CanReorderTabs="True"
-                    ExternalTornOutTabsDropped="OnExternalTornOutTabsDropped"
-                    ExternalTornOutTabsDropping="OnExternalTornOutTabsDropping"
-                    IsAddTabButtonVisible="True"
-                    SelectionChanged="OnTabSelectionChanged"
-                    TabCloseRequested="OnTabCloseRequested"
-                    TabTearOutRequested="OnTabTearOutRequested"
-                    TabTearOutWindowRequested="OnTabTearOutWindowRequested"
-                    TabWidthMode="Equal"
-                    VerticalAlignment="Stretch" />
+                <!-- The title bar's TabView owns the strip; this host shows the selected tab's content. -->
+                <Border x:Name="TabContentHost" Grid.Row="5" />
             </Grid>
 
             <!-- Closed by default; View > Show query history or Show saved queries opens one of them beside the tabs. -->

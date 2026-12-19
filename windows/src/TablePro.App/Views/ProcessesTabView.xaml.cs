@@ -13,12 +13,14 @@ using TablePro.Interop;
 namespace TablePro.App.Views;
 
 // The server's sessions, read again on a timer while the tab shows; the reads and the actions are ProcessesTab's.
-public sealed partial class ProcessesTabView : UserControl, ITabContent, IProcessesTabView
+public sealed partial class ProcessesTabView : UserControl, IPaneContent, IProcessesTabView
 {
     // Seconds between two reads, 0 for none, as the macOS dashboard offers them.
     private static readonly int[] Intervals = [0, 2, 5, 10, 30];
 
     private readonly ProcessesTab _model;
+    private readonly SessionShare<DatabaseSession> _share;
+    private readonly ConnectionContext _connectionContext;
     private readonly string _connection;
     private readonly DispatcherQueueTimer _timer;
     private IReadOnlyList<ProcessColumn> _columns = [];
@@ -32,8 +34,10 @@ public sealed partial class ProcessesTabView : UserControl, ITabContent, IProces
     // What the Edit menu acts on: the part of the tab that had the focus last.
     private TargetPart _target;
 
-    internal ProcessesTabView(SessionShare<DatabaseSession> share)
+    internal ProcessesTabView(SessionShare<DatabaseSession> share, ConnectionContext connectionContext)
     {
+        _share = share;
+        _connectionContext = connectionContext;
         InitializeComponent();
         _connection = share.Session.Name;
         Title = Strings.Get("ProcessesTitle");
@@ -76,6 +80,16 @@ public sealed partial class ProcessesTabView : UserControl, ITabContent, IProces
     }
 
     public event EventHandler? StateChanged;
+
+    public SessionShare<DatabaseSession>? Share => _share;
+
+    public string ConnectionName => _connectionContext.Name;
+
+    public string EngineId => _connectionContext.EngineId;
+
+    public string? ConnectionColor => _connectionContext.Color;
+
+    public string? ConnectionDatabase => _connectionContext.Database;
 
     public string Title { get; }
 
