@@ -61,13 +61,6 @@
                     </Setter.Value>
                 </Setter>
             </Style>
-            <Style BasedOn="{StaticResource DefaultFlyoutPresenterStyle}" TargetType="FlyoutPresenter">
-                <Setter Property="SystemBackdrop">
-                    <Setter.Value>
-                        <DesktopAcrylicBackdrop />
-                    </Setter.Value>
-                </Setter>
-            </Style>
         </ResourceDictionary>
     </Application.Resources>
 </Application>
