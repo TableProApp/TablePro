@@ -8635,6 +8635,10 @@
     "%@ takes rows from two files, so Delete existing rows before import would remove the first file's rows." : {
 
     },
+    "%@ The connection was closed, so the transaction was rolled back." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "%@ to %@ characters" : {
       "localizations" : {
         "en" : {
@@ -22019,6 +22023,10 @@
           }
         }
       }
+    },
+    "A client certificate needs its private key file." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "A Cloudflare tunnel already exists for connection: %@" : {
       "localizations" : {
@@ -47597,6 +47605,10 @@
         }
       }
     },
+    "Built in" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "Built-in" : {
       "localizations" : {
         "fr" : {
@@ -53594,6 +53606,9 @@
       }
     },
     "Check Constraint" : {
+
+    },
+    "Check constraint %@ is not enforced on existing rows. Changing it here would drop it and add it back enforced, so change it in SQL instead." : {
 
     },
     "Check constraint must have a name and an expression" : {
@@ -84922,6 +84937,10 @@
     "Cycle" : {
 
     },
+    "Dameng cannot add IDENTITY to an existing column or remove it from one." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "Dameng cannot store a text value that contains a null character." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -84933,6 +84952,10 @@
           }
         }
       }
+    },
+    "Dameng created the object with compilation errors, so it is invalid and every call to it fails. Fix the code and run it again." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "Dameng did not return the table definition." : {
       "extractionState" : "manual",
@@ -182019,6 +182042,10 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "Packages" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "Page" : {
       "localizations" : {
         "fr" : {
@@ -247631,6 +247658,14 @@
         }
       }
     },
+    "Synonym" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Synonyms" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "Syntax" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -250382,6 +250417,10 @@
           }
         }
       }
+    },
+    "TablePro could not find where the body of trigger %@ starts, so it cannot keep the trigger's status in its definition." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "TablePro could not look up “%@” in DNS to find the AWS endpoint it points to. Check the network and try again." : {
       "extractionState" : "manual",
@@ -257936,6 +257975,10 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "The certificate is not trusted." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "The change could not be applied: %@" : {
       "localizations" : {
         "fr" : {
@@ -258062,6 +258105,10 @@
           }
         }
       }
+    },
+    "The check constraint %@ cannot be written as SQL." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "The CHECK on column %@ names column %@, which this save renames. Save the rename on its own first." : {
       "extractionState" : "manual",
@@ -260127,6 +260174,14 @@
         }
       }
     },
+    "The Dameng catalog has more rows than can be read at once." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "The Dameng connection closed while the transaction was committing, so whether it committed is unknown. Check the data before running it again." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "The Dameng connection is closed." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -260186,6 +260241,26 @@
           }
         }
       }
+    },
+    "The Dameng server asks for an encryption TablePro does not support: GMSSL or a COMM_ENCRYPT_NAME cipher. Use ENABLE_ENCRYPT 1 with TLS instead." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "The Dameng server certificate was not accepted: %@" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "The Dameng server does not offer TLS, and this connection's SSL mode requires it. Set ENABLE_ENCRYPT to 1 on the server, or set the SSL mode to Preferred." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "The Dameng server requires TLS. Set the SSL mode to Preferred or higher." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "The Dameng server uses TLS only to check certificates (ENABLE_ENCRYPT 2), so the session would not be encrypted. Set ENABLE_ENCRYPT to 1 on the server, or set the SSL mode to Preferred." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "The data changed after it was read." : {
       "extractionState" : "manual",
@@ -260671,6 +260746,10 @@
       "generatesSymbol" : false
     },
     "The default of column %@ is not one SQL expression, so it cannot be written." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "The definition of function-based index %@ could not be read." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
@@ -262431,6 +262510,10 @@
       }
     },
     "The identity of column %@ is not a whole-number seed and increment: %@" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "The identity seed and increment of column %@ could not be read." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
@@ -295336,6 +295419,10 @@
           }
         }
       }
+    },
+    "Verify CA needs a CA certificate file." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "Verify CA needs a CA certificate. Choose the CA certificate that signed the server's certificate." : {
       "extractionState" : "manual",

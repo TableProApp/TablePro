@@ -1,6 +1,6 @@
 import TableProPluginKit
 
-// The bridge opens plain TCP only, so Preferred falls back to it and nothing stronger can be kept.
+// Through a tunnel's loopback forward the bridge checks the certificate against `tunneledServerName`.
 extension DamengPlugin {
-    static var supportedSSLModes: [SSLMode] { [.disabled, .preferred] }
+    static var sslModesThroughTunnel: [SSLMode] { SSLMode.allCases }
 }

@@ -83,7 +83,7 @@ struct ManualCommitTests {
     }
 
     @Test("Manual Commit is not offered where DDL commits on its own, and a stored one runs as automatic", arguments: [
-        DatabaseType.mysql, .mariadb, .oracle, .clickhouse, .redshift, .cockroachdb,
+        DatabaseType.mysql, .mariadb, .oracle, .clickhouse, .redshift, .cockroachdb, .dameng,
     ])
     func unavailableWhereDDLCommits(type: DatabaseType) {
         #expect(!ManualCommit.isAvailable(for: type))

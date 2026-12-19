@@ -126,11 +126,11 @@ internal enum ManualCommit {
     }
 
     // These commit schema and maintenance statements on their own, so nothing can wait there; Redshift's TRUNCATE
-    // and CockroachDB's DDL commit the open transaction too.
+    // and CockroachDB's and Dameng's DDL commit the open transaction too.
     nonisolated internal static func isAvailable(for databaseType: DatabaseType) -> Bool {
         guard TableEditDialect.of(databaseType)?.commitsDDLImplicitly != true else { return false }
         let family = TransactionEngineFamily.of(databaseType)
-        return family != .redshift && family != .cockroach
+        return family != .redshift && family != .cockroach && family != .dameng
     }
 
     nonisolated internal static func effectiveMode(

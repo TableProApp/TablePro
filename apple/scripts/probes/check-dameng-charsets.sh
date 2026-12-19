@@ -50,7 +50,6 @@ cat > "$WORK/dmq.c" <<'C'
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <strings.h>
 #include "CDameng.h"
 
 static void print_error(TpDmError *error) {
@@ -63,9 +62,14 @@ static void print_error(TpDmError *error) {
 int main(int argc, char **argv) {
     if (argc != 5) return 3;
     TpDmError *error = NULL;
-    TpDmConnection *connection = tp_dm_connect(
-        (const uint8_t *)argv[1], strlen(argv[1]), (uint16_t)atoi(argv[2]),
-        (const uint8_t *)argv[3], strlen(argv[3]), (const uint8_t *)argv[4], strlen(argv[4]), &error);
+    TpDmConnectOptions options = {
+        .host = (const uint8_t *)argv[1], .host_length = strlen(argv[1]), .port = (uint16_t)atoi(argv[2]),
+        .username = (const uint8_t *)argv[3], .username_length = strlen(argv[3]),
+        .password = (const uint8_t *)argv[4], .password_length = strlen(argv[4]),
+        .connect_timeout_millis = 10000, .message_language = TP_DM_LANGUAGE_ENGLISH,
+        .tls_mode = TP_DM_TLS_PREFERRED,
+    };
+    TpDmConnection *connection = tp_dm_connect(&options, &error);
     if (!connection) {
         print_error(error);
         return 3;
@@ -76,9 +80,8 @@ int main(int argc, char **argv) {
     while ((read = getline(&line, &capacity, stdin)) > 0) {
         if (line[read - 1] == '\n') line[--read] = '\0';
         if (read == 0) continue;
-        bool rows = strncasecmp(line, "SELECT", 6) == 0;
         error = NULL;
-        TpDmResult *result = tp_dm_execute(connection, (const uint8_t *)line, (size_t)read, rows, 0, 30000, &error);
+        TpDmResult *result = tp_dm_execute(connection, (const uint8_t *)line, (size_t)read, NULL, 0, 0, 30, &error);
         if (!result) {
             print_error(error);
             continue;
@@ -115,7 +118,7 @@ int main(int argc, char **argv) {
 C
 
 if ! cc -O1 -I "$HEADER_DIR" -o "$WORK/dmq" "$WORK/dmq.c" "$ARCHIVE" \
-    -framework Security -framework CoreFoundation -liconv 2> "$WORK/cc.log"; then
+    -framework Security -framework CoreFoundation 2> "$WORK/cc.log"; then
     cat "$WORK/cc.log" >&2
     exit 3
 fi

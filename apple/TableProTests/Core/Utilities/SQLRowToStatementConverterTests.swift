@@ -253,9 +253,9 @@ struct SQLRowToStatementConverterTests {
             """)
     }
 
-    /// The `N` is not decoration: a plain `'…'` is a `varchar` literal, so pasting these
-    /// statements into a database with a non-Unicode collation stores `?` for every character
-    /// outside its code page, whatever the column type is.
+    // The `N` is not decoration: a plain `'…'` is a `varchar` literal, so pasting these
+    // statements into a database with a non-Unicode collation stores `?` for every character
+    // outside its code page, whatever the column type is.
     @Test("MSSQL uses bracket quoting and N-prefixed literals")
     func mssqlUsesBracketQuoting() throws {
         let converter = try makeConverter(databaseType: .mssql, dialect: Self.mssqlDialect)
@@ -693,5 +693,22 @@ struct SQLRowToStatementConverterTests {
         #expect(converter.generateInserts(rows: rows).contains("decode('DEAD', 'hex')"))
         #expect(converter.generateUpdates(rows: rows).contains("\"payload\" = decode('DEAD', 'hex')"))
         #expect(!converter.generateInserts(rows: rows).contains("X'DEAD'"))
+    }
+
+    // DM8 stores `X'DEAD'` as the integer 57005, and reads a bare `0x` as a syntax error.
+    @Test("Dameng copies binary values as 0x constants, and an empty one as an empty string")
+    func damengBinaryStatements() throws {
+        let converter = try makeConverter(
+            tableName: "documents", columns: ["id", "payload"],
+            databaseType: .dameng, dialect: Self.postgresDialect
+        )
+        let rows = plain([[.text("1"), .bytes(Data([0xDE, 0xAD]))]])
+        #expect(converter.generateInserts(rows: rows).contains("VALUES ('1', 0xDEAD)"))
+        #expect(converter.generateUpdates(rows: rows).contains("\"payload\" = 0xDEAD"))
+        #expect(!converter.generateInserts(rows: rows).contains("X'DEAD'"))
+
+        let empty = plain([[.text("1"), .bytes(Data())]])
+        #expect(converter.generateInserts(rows: empty).contains("VALUES ('1', '')"))
+        #expect(converter.generateUpdates(rows: empty).contains("\"payload\" = ''"))
     }
 }

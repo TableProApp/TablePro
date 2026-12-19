@@ -209,13 +209,17 @@ extension PluginMetadataRegistry {
         ]
 
         let damengColumnTypes: [String: [String]] = [
-            "Integer": ["TINYINT", "SMALLINT", "INT", "INTEGER", "BIGINT"],
-            "Float": ["REAL", "FLOAT", "DOUBLE", "DEC", "DECIMAL", "NUMERIC", "NUMBER"],
-            "String": ["CHAR", "CHARACTER", "VARCHAR", "VARCHAR2", "TEXT", "CLOB"],
-            "Date": ["DATE", "TIME", "DATETIME", "TIMESTAMP"],
-            "Binary": ["BINARY", "VARBINARY", "BLOB", "IMAGE"],
-            "Boolean": ["BIT", "BOOLEAN"],
-            "Other": ["ROWID", "INTERVAL"]
+            "Integer": ["TINYINT", "SMALLINT", "INT", "INTEGER", "BIGINT", "BYTE"],
+            "Float": ["REAL", "FLOAT", "DOUBLE", "DOUBLE PRECISION", "DEC", "DECIMAL", "NUMERIC", "NUMBER"],
+            "String": ["CHAR", "CHARACTER", "NCHAR", "VARCHAR", "VARCHAR2", "NVARCHAR", "TEXT", "LONGVARCHAR", "CLOB"],
+            "Date": [
+                "DATE", "TIME", "TIME WITH TIME ZONE", "DATETIME", "DATETIME WITH TIME ZONE", "TIMESTAMP",
+                "TIMESTAMP WITH TIME ZONE", "TIMESTAMP WITH LOCAL TIME ZONE",
+                "INTERVAL YEAR TO MONTH", "INTERVAL DAY TO SECOND"
+            ],
+            "Binary": ["BINARY", "VARBINARY", "RAW", "BLOB", "IMAGE", "LONGVARBINARY", "BFILE"],
+            "Boolean": ["BIT"],
+            "Other": ["ROWID"]
         ]
         let damengDialect = SQLDialectDescriptor(
             identifierQuote: "\"",
@@ -244,7 +248,7 @@ extension PluginMetadataRegistry {
             booleanLiteralStyle: .numeric,
             likeEscapeStyle: .explicit,
             paginationStyle: .offsetFetch,
-            offsetFetchOrderBy: "ORDER BY 1",
+            offsetFetchOrderBy: "",
             autoLimitStyle: .fetchFirst,
             caseSensitivityStyle: .caseFoldFunction,
             textCastTypeName: nil,

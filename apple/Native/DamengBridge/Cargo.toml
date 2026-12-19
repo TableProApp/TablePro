@@ -9,16 +9,15 @@ license = "AGPL-3.0-only"
 [lib]
 crate-type = ["staticlib"]
 
-# TablePro's fork of rarnu/rust-dameng, pinned by revision. The DM8 compatibility work
-# lives there as reviewable commits on top of upstream c5120eb0, the same shape as the
-# OracleNIO fork. Cargo.lock pins this rev, so --locked builds stay reproducible.
+[dependencies]
+core-foundation = "0.10"
+security-framework = { version = "3.7", default-features = false }
+
+# TablePro's fork of rarnu/rust-dameng, pinned by revision. Cargo.lock pins this rev, so
+# --locked builds stay reproducible.
 [dependencies.dameng]
 git = "https://github.com/TableProApp/rust-dameng"
-rev = "c22bdce7aa8b20dd94380988689029a635f200c3"
-
-[dependencies.dameng-types]
-git = "https://github.com/TableProApp/rust-dameng"
-rev = "c22bdce7aa8b20dd94380988689029a635f200c3"
+rev = "b9e1db91ae7a2e6477f624ae0d576e480e379dc2"
 
 [profile.release]
 codegen-units = 1

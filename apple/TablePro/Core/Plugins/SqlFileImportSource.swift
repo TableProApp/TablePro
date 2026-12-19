@@ -89,7 +89,7 @@ extension TransactionEngineFamily {
             return .mysql
         case .postgres, .redshift, .cockroach:
             return .postgres
-        case .sqlite, .duckdb, .sqlServer, .oracle, .redis, .teradata, .other:
+        case .sqlite, .duckdb, .sqlServer, .oracle, .redis, .teradata, .dameng, .other:
             return .other
         }
     }

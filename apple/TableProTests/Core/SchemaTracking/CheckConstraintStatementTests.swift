@@ -220,6 +220,25 @@ struct CheckConstraintStatementTests {
         ])
     }
 
+    @Test("two constraints trading names are refused when either is unenforced, since adding it back enforces it")
+    func swappedUnenforcedNamesAreRefused() {
+        var unenforced = constraint(name: "a", expression: "x > 0")
+        unenforced.isValidated = false
+        var renamedUnenforced = unenforced
+        renamedUnenforced.name = "b"
+        do {
+            _ = try generator(ConstraintDDLDriver()).generate(changes: [
+                .modifyCheckConstraint(old: unenforced, new: renamedUnenforced),
+                renamed("b", to: "a", expression: "y > 0")
+            ])
+            Issue.record("A swap that re-adds an unenforced check was generated")
+        } catch let error as SchemaOperationRefusedError {
+            #expect(error.reason == SchemaOperationRefusal.unenforcedCheck("a"))
+        } catch {
+            Issue.record("Unexpected error: \(error)")
+        }
+    }
+
     @Test("adding a check scans every existing row, so it counts as a data migration")
     func addingAConstraintRequiresDataMigration() {
         let change = SchemaChange.addCheckConstraint(constraint(name: "ck", expression: "a > 0"))

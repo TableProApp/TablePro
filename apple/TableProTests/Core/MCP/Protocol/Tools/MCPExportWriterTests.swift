@@ -231,6 +231,15 @@ struct MCPSqlExportDialectTests {
         #expect(oracle.binary(Data()) == "EMPTY_BLOB()")
     }
 
+    // DM8 reads `X'DEAD'` as an integer and a bare `0x` as a syntax error.
+    @Test("A Dameng binary cell uses a 0x constant, and an empty one an empty string")
+    func damengBinaryLiterals() throws {
+        let dameng = try #require(MCPSqlExportDialect.resolve(for: .dameng))
+        #expect(dameng.binaryStyle == .zeroXEmptyAsString)
+        #expect(dameng.binary(Data([0xDE, 0xAD])) == "0xdead")
+        #expect(dameng.binary(Data()) == "''")
+    }
+
     @Test("A table with no columns produces nothing rather than broken SQL")
     func emptyColumnsProduceNothing() {
         let sql = MCPSqlExportWriter.write(

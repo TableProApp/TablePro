@@ -1,53 +1,47 @@
 import Foundation
 import TableProPluginKit
 
-/// Whether a statement may be sent again after the connection was rebuilt under it.
-///
-/// A DM8 connection cannot survive a stop or a timeout, so recovering means running the
-/// statement on a new one. That is only safe when running it twice is the same as running it
-/// once: the server may already have applied the first attempt before the reply was abandoned.
+// Whether a statement may run again on a rebuilt connection: only when running it twice equals running it once, since
+// the server may have applied the first attempt before the connection died.
 enum DamengReplayPolicy {
-    /// Reads, and the driver's own session statements, which land the same way every time.
-    ///
-    /// The test is the leading keyword, so a read that writes through a function it calls, or
-    /// one the caller appended a second statement to, is still sent twice. That is the same
-    /// bound the shipped MySQL driver works to.
+    // Reads and the driver's own session statements. The test is the leading keyword, the bound MySQL works to too.
     case replayable
-    /// Anything that can change data. A write is reported instead, because the abandoned
-    /// attempt may have committed.
+    // Anything that can change data: the lost attempt may have committed.
     case reportFailure
 }
 
+enum DamengTransactionHold {
+    case none
+    case open
+    case lost
+}
+
 extension DamengPluginDriver {
-    /// Runs a statement, and when the connection died under it, rebuilds the connection and
-    /// runs it once more.
-    ///
-    /// This is the shape MySQL (`MySQLPluginDriver.executeWithReconnect`) already ships, and it
-    /// is what the Dameng driver's own documentation has always claimed to do. A stop is never retried: the user
-    /// asked for the statement to end.
+    // Rebuilds a connection that died under a statement and runs it once more, as MySQL does. A Stop is never retried.
     func executeWithReconnect(
         query: String,
         parameters: [PluginCellValue],
         rowCap: Int?,
         replay: DamengReplayPolicy,
         hostSplit: Bool = false,
+        action: UInt64? = nil,
         isRetry: Bool = false
     ) async throws -> PluginQueryResult {
+        try refuseWriteOutsideLostTransaction(replay)
+        let held = transactionHold
+        let started = connection.statementsStarted
+        defer { if connection.statementsStarted != started { noteStatementRan(replay: replay) } }
         do {
-            return try await executeOnce(query: query, parameters: parameters, rowCap: rowCap, hostSplit: hostSplit)
-        } catch let error as DamengError where error.closedConnection && hasOpenTransaction {
-            // Rebuilding here would put the rest of the transaction on a connection that never
-            // saw its BEGIN, and the commit would then report success having written nothing.
-            endTransaction()
-            throw DamengError(message: String(localized: """
-                The Dameng connection was lost, so the open transaction was rolled back. \
-                Run its statements again.
-                """))
-        } catch let error as DamengError where !isRetry
-            && error.closedConnection
-            && replay == .replayable
-            && hasConnectedBefore
-        {
+            return try await executeOnce(
+                query: query,
+                parameters: parameters,
+                rowCap: rowCap,
+                hostSplit: hostSplit,
+                action: action
+            )
+        } catch let error as DamengError where error.closedConnection && held == .open {
+            throw transactionLost()
+        } catch let error as DamengError where !isRetry && mayReplay(error, policy: replay) {
             try await reconnect()
             return try await executeWithReconnect(
                 query: query,
@@ -55,17 +49,27 @@ extension DamengPluginDriver {
                 rowCap: rowCap,
                 replay: replay,
                 hostSplit: hostSplit,
+                action: action,
                 isRetry: true
             )
         }
     }
 
-    /// Rebuilds the connection once, however many statements found it dead.
-    ///
-    /// Each caller starting its own rebuild would retire the connection the previous one had
-    /// just adopted, so the winner's own follow-up statements would fail on a handle replaced
-    /// under them. Concurrent callers await the same task instead, which is the shape
-    /// `SQLSchemaProvider` uses for the same reason.
+    // The write would land on a session outside the transaction its caller still counts it in.
+    func refuseWriteOutsideLostTransaction(_ replay: DamengReplayPolicy) throws {
+        guard replay == .reportFailure, transactionHold == .lost else { return }
+        throw transactionLost()
+    }
+
+    func transactionLost() -> DamengError {
+        DamengError(message: String(localized: """
+            The Dameng connection was lost, so the open transaction was rolled back. \
+            Run its statements again.
+            """))
+    }
+
+    // One rebuild however many statements found the connection dead: each starting its own would retire the one the
+    // previous rebuild adopted.
     func reconnect(restoringSchema schema: String? = nil) async throws {
         let target = schema ?? activeSchema
         let rebuild: (task: Task<Void, any Error>, isOwn: Bool) = sessionLock.withLock {
@@ -74,9 +78,7 @@ extension DamengPluginDriver {
             let generation = reconnectGeneration
             let task = Task { [weak self] in
                 guard let self else { return }
-                // Cleared only while this rebuild still owns the slot. A cancelled one that
-                // finishes late would otherwise wipe the rebuild that replaced it, and the next
-                // failure would start a second, which is what the single flight prevents.
+                // Cleared only while this rebuild owns the slot, or a late cancelled one would wipe its replacement.
                 defer {
                     self.sessionLock.withLock {
                         if self.reconnectGeneration == generation { self.reconnectInFlight = nil }
@@ -88,19 +90,13 @@ extension DamengPluginDriver {
             return (task, true)
         }
         try await rebuild.task.value
-        // A rebuild started by someone else restored the schema THEY asked for, so a caller
-        // switching to a different one has to apply it itself or it would return success
-        // having left the session resolving names in the old schema.
+        // Another caller's rebuild restored the schema it asked for, so a caller switching elsewhere applies its own.
         guard !rebuild.isOwn, let target, !target.isEmpty, target != activeSchema else { return }
         try await applySchema(target)
     }
 
-    /// Puts the session back where the statements expect it.
-    ///
-    /// Only the state this driver established itself is restored. The schema defaults to
-    /// `activeSchema` rather than `config.database`, because the user may have switched since
-    /// connecting and a statement that resolves unqualified names would otherwise land in the
-    /// wrong schema.
+    // Restores only what this driver established. The schema is `activeSchema`, not `config.database`: the user may
+    // have switched since connecting.
     private func rebuildSession(restoringSchema schema: String?) async throws {
         try Task.checkCancellation()
         try await connection.connect(
@@ -108,10 +104,12 @@ extension DamengPluginDriver {
             port: config.port,
             username: config.username,
             password: config.password,
-            timeoutMilliseconds: connectTimeout.reconnectMilliseconds
+            timeoutMilliseconds: connectTimeout.reconnectMilliseconds,
+            messageLanguage: Self.messageLanguage,
+            sessionTimeZoneMinutes: Self.sessionTimeZoneMinutes,
+            tls: try DamengTLSSettings(config.ssl, serverName: config.tunneledServerName)
         )
-        textEscaping = await detectTextEscaping()
-        await readServerRelease()
+        await prepareSession()
         guard let schema, !schema.isEmpty else { return }
         try await applySchema(schema)
     }

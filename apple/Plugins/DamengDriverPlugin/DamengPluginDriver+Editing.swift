@@ -1,4 +1,5 @@
 import Foundation
+import TableProDamengCore
 import TableProPluginKit
 
 extension DamengPluginDriver {
@@ -12,22 +13,52 @@ extension DamengPluginDriver {
         deletedRowIndices: Set<Int>,
         insertedRowIndices: Set<Int>
     ) throws -> [PluginRowWrite]? {
+        try generateRowWrites(
+            table: table,
+            schema: schema,
+            columns: columns,
+            primaryKeyColumns: primaryKeyColumns,
+            changes: changes,
+            insertedRowData: insertedRowData,
+            deletedRowIndices: deletedRowIndices,
+            insertedRowIndices: insertedRowIndices,
+            context: PluginRowWriteContext()
+        )
+    }
+
+    func generateRowWrites(
+        table: String,
+        schema: String?,
+        columns: [String],
+        primaryKeyColumns: [String],
+        changes: [PluginRowChange],
+        insertedRowData: [Int: [PluginCellValue]],
+        deletedRowIndices: Set<Int>,
+        insertedRowIndices: Set<Int>,
+        context: PluginRowWriteContext
+    ) throws -> [PluginRowWrite]? {
         let qualifiedTable = qualifiedName(schema: schema, object: table)
         var writes: [PluginRowWrite] = []
         for change in changes {
-            let expressions = change.expressionColumns ?? []
             switch change.type {
             case .insert:
                 guard insertedRowIndices.contains(change.rowIndex), let row = insertedRowData[change.rowIndex],
-                      let statement = insertStatement(
-                          table: qualifiedTable, columns: columns, values: row, expressions: expressions,
-                          defaults: change.defaultColumns ?? []
-                      )
+                      let write = insertWrite(table: qualifiedTable, columns: columns, values: row, change: change, context: context)
                 else { continue }
-                writes.append(PluginRowWrite(statement: statement.statement, parameters: statement.parameters, rowIndices: [change.rowIndex]))
+                writes.append(write)
             case .update:
                 guard !change.cellChanges.isEmpty else { continue }
-                let match = try rowMatch(table: qualifiedTable, columns: columns, primaryKeyColumns: primaryKeyColumns, change: change)
+                // Measured on DM8: an identity column refuses any new value (-2664).
+                if let owned = change.cellChanges.first(where: { context.serverOwnedColumns.contains($0.columnName) }) {
+                    throw PluginRowWriteRefusal(
+                        rowIndex: change.rowIndex,
+                        reason: String(
+                            format: String(localized: "The server fills in %@, so it cannot be given a value."),
+                            owned.columnName
+                        )
+                    )
+                }
+                let expressions = change.expressionColumns ?? []
                 var parameters: [PluginCellValue] = []
                 let assignments = change.cellChanges.map { cell -> String in
                     let column = quoteIdentifier(cell.columnName)
@@ -36,6 +67,9 @@ extension DamengPluginDriver {
                     parameters.append(cell.newValue)
                     return "\(column) = ?"
                 }
+                let match = try rowMatch(
+                    table: qualifiedTable, columns: columns, primaryKeyColumns: primaryKeyColumns, change: change, context: context
+                )
                 // Measured on DM8: the count takes in a row already holding the value and leaves out rows a trigger writes.
                 writes.append(PluginRowWrite(
                     statement: "UPDATE \(qualifiedTable) SET \(assignments.joined(separator: ", ")) WHERE \(match.predicate) AND ROWNUM = 1",
@@ -46,7 +80,9 @@ extension DamengPluginDriver {
                 ))
             case .delete:
                 guard deletedRowIndices.contains(change.rowIndex) else { continue }
-                let match = try rowMatch(table: qualifiedTable, columns: columns, primaryKeyColumns: primaryKeyColumns, change: change)
+                let match = try rowMatch(
+                    table: qualifiedTable, columns: columns, primaryKeyColumns: primaryKeyColumns, change: change, context: context
+                )
                 writes.append(PluginRowWrite(
                     statement: "DELETE FROM \(qualifiedTable) WHERE \(match.predicate) AND ROWNUM = 1",
                     parameters: match.parameters,
@@ -67,8 +103,17 @@ extension DamengPluginDriver {
         rows: [[PluginCellValue]]
     ) -> [(statement: String, parameters: [PluginCellValue])]? {
         let qualifiedTable = qualifiedName(schema: schema, object: table)
-        return rows.compactMap {
-            insertStatement(table: qualifiedTable, columns: columns, values: $0, expressions: [], defaults: [])
+        let names = columns.map(quoteIdentifier)
+        return rows.compactMap { row in
+            let values = Array(row.prefix(names.count))
+            guard !values.isEmpty else { return nil }
+            let statement = DamengRowWriteStatements.identityPreservingInsert(
+                table: qualifiedTable,
+                columns: Array(names.prefix(values.count)),
+                values: values.map { _ in "?" },
+                literal: stringLiteral
+            )
+            return (statement, values)
         }
     }
 
@@ -77,7 +122,9 @@ extension DamengPluginDriver {
         let table = qualifiedName(schema: schema, object: definition.tableName)
         let primaryKeys = definition.columns.filter(\.isPrimaryKey)
         let inlinePrimaryKey = primaryKeys.count == 1
-        var definitions = definition.columns.map { columnDefinition($0, inlinePrimaryKey: inlinePrimaryKey) }
+        var definitions = definition.columns.map {
+            DamengDDLStatements.columnDefinition(ddlColumn($0), inlinePrimaryKey: inlinePrimaryKey, quote: quoteIdentifier)
+        }
         if primaryKeys.count > 1 {
             definitions.append("PRIMARY KEY (\(primaryKeys.map { quoteIdentifier($0.name) }.joined(separator: ", ")))")
         }
@@ -86,13 +133,15 @@ extension DamengPluginDriver {
         let indexes = definition.indexes.map { indexDefinition($0, table: table) }
         let comments = definition.columns.compactMap { column -> String? in
             guard let comment = column.comment, !comment.isEmpty else { return nil }
-            return "COMMENT ON COLUMN \(table).\(quoteIdentifier(column.name)) IS \(stringLiteral(comment))"
+            return DamengDDLStatements.columnComment(
+                comment, column: column.name, table: table, quote: quoteIdentifier, literal: stringLiteral
+            )
         }
         return [createTable] + indexes + comments
     }
 
     func generateColumnDefinitionSQL(column: PluginColumnDefinition) -> String? {
-        columnDefinition(column, inlinePrimaryKey: false)
+        DamengDDLStatements.columnDefinition(ddlColumn(column), inlinePrimaryKey: false, quote: quoteIdentifier)
     }
 
     func generateIndexDefinitionSQL(index: PluginIndexDefinition, tableName: String?) -> String? {
@@ -103,8 +152,42 @@ extension DamengPluginDriver {
         foreignKeyDefinition(fk)
     }
 
+    // A comment rides on the same save, after the column it describes.
     func generateAddColumnSQL(table: String, schema: String?, column: PluginColumnDefinition) -> String? {
-        "ALTER TABLE \(qualifiedName(schema: schema, object: table)) ADD \(columnDefinition(column, inlinePrimaryKey: false))"
+        DamengDDLStatements.addColumn(
+            ddlColumn(column),
+            table: qualifiedName(schema: schema, object: table),
+            quote: quoteIdentifier,
+            literal: stringLiteral
+        ).joined(separator: ";\n")
+    }
+
+    func schemaOperationRefusal(_ operation: PluginSchemaOperation) -> String? {
+        switch operation {
+        case .addColumn(let column):
+            return columnTextRefusal(column)
+        case .modifyColumn(let old, let new):
+            // MODIFY refuses IDENTITY on every column (`DamengDDLStatements.modifyColumn`), so the rest of the edit
+            // would save without it.
+            guard old.autoIncrement == new.autoIncrement else {
+                return String(localized: "Dameng cannot add IDENTITY to an existing column or remove it from one.")
+            }
+            return columnTextRefusal(new)
+        default:
+            return nil
+        }
+    }
+
+    private func columnTextRefusal(_ column: PluginColumnDefinition) -> String? {
+        guard !DamengDDLStatements.isSingleFragment(type: column.dataType, defaultValue: column.defaultValue) else {
+            return nil
+        }
+        return String(
+            format: String(
+                localized: "Column %@ has a type, default, generation expression or check that is not one SQL expression."
+            ),
+            column.name
+        )
     }
 
     func generateModifyColumnSQL(
@@ -113,21 +196,13 @@ extension DamengPluginDriver {
         oldColumn: PluginColumnDefinition,
         newColumn: PluginColumnDefinition
     ) -> String? {
-        let qualifiedTable = qualifiedName(schema: schema, object: table)
-        var statements: [String] = []
-        if oldColumn.name != newColumn.name {
-            statements.append(
-                "ALTER TABLE \(qualifiedTable) RENAME COLUMN \(quoteIdentifier(oldColumn.name)) TO \(quoteIdentifier(newColumn.name))"
-            )
-        }
-        let attributesChanged = oldColumn.dataType != newColumn.dataType ||
-            oldColumn.isNullable != newColumn.isNullable ||
-            oldColumn.defaultValue != newColumn.defaultValue
-        if attributesChanged {
-            statements.append(
-                "ALTER TABLE \(qualifiedTable) MODIFY \(columnDefinition(newColumn, inlinePrimaryKey: false))"
-            )
-        }
+        let statements = DamengDDLStatements.modifyColumn(
+            from: ddlColumn(oldColumn),
+            to: ddlColumn(newColumn),
+            table: qualifiedName(schema: schema, object: table),
+            quote: quoteIdentifier,
+            literal: stringLiteral
+        )
         return statements.isEmpty ? nil : statements.joined(separator: ";\n")
     }
 
@@ -148,7 +223,34 @@ extension DamengPluginDriver {
     }
 
     func generateDropForeignKeySQL(table: String, schema: String?, constraintName: String) -> String? {
-        "ALTER TABLE \(qualifiedName(schema: schema, object: table)) DROP CONSTRAINT \(quoteIdentifier(constraintName))"
+        DamengDDLStatements.dropConstraint(
+            name: constraintName, table: qualifiedName(schema: schema, object: table), quote: quoteIdentifier
+        )
+    }
+
+    func generateAddCheckConstraintSQL(
+        table: String,
+        schema: String?,
+        constraint: PluginCheckConstraintDefinition
+    ) -> String? {
+        DamengDDLStatements.addCheckConstraint(
+            name: constraint.name,
+            expression: constraint.expression,
+            table: qualifiedName(schema: schema, object: table),
+            quote: quoteIdentifier
+        )
+    }
+
+    func generateDropCheckConstraintSQL(table: String, schema: String?, constraintName: String) -> String? {
+        DamengDDLStatements.dropConstraint(
+            name: constraintName, table: qualifiedName(schema: schema, object: table), quote: quoteIdentifier
+        )
+    }
+
+    func generateRenameCheckConstraintSQL(table: String, schema: String?, from oldName: String, to newName: String) -> String? {
+        DamengDDLStatements.renameConstraint(
+            from: oldName, to: newName, table: qualifiedName(schema: schema, object: table), quote: quoteIdentifier
+        )
     }
 
     func generateModifyPrimaryKeySQL(
@@ -174,6 +276,30 @@ extension DamengPluginDriver {
         return statements.isEmpty ? nil : statements
     }
 
+    func createTriggerTemplate(table: String, schema: String?) -> String? {
+        DamengDDLStatements.triggerTemplate(schema: effectiveSchema(schema), table: table, quote: quoteIdentifier)
+    }
+
+    func generateDropTriggerSQL(name: String, table: String, schema: String?) -> String? {
+        DamengDDLStatements.dropTrigger(name: name, schema: effectiveSchema(schema), quote: quoteIdentifier)
+    }
+
+    func generateDropRoutineSQL(name: String, signature: String?, schema: String?, isFunction: Bool) -> String? {
+        DamengDDLStatements.dropRoutine(
+            name: name, schema: effectiveSchema(schema), isFunction: isFunction, quote: quoteIdentifier
+        )
+    }
+
+    func createSequenceTemplate() -> String? {
+        DamengDDLStatements.sequenceTemplate
+    }
+
+    // Measured on DM8 8.1: a CREATE OR REPLACE the server refuses (syntax, missing table) leaves the trigger, procedure
+    // or view as it was; one that only fails to compile replaces it with an invalid object, as on Oracle.
+    var triggerEditUsesReplace: Bool { true }
+
+    var replacesDefinitionsInPlace: Bool { true }
+
     func truncateTableStatements(table: String, schema: String?, cascade: Bool) -> [String]? {
         ["TRUNCATE TABLE \(qualifiedName(schema: schema, object: table))"]
     }
@@ -196,39 +322,47 @@ extension DamengPluginDriver {
         "SELECT * FROM \(qualifiedName(schema: schema, object: table))"
     }
 
-    /// Tables only: the comment is read from `ALL_TABLES`, which has no row for a view. DM8 takes a
-    /// string literal after `IS`, so an empty string is what removes the comment.
+    // Tables only: the comment is read from `ALL_TABLES`, which has no row for a view. DM8 takes only a string literal
+    // after IS, so an empty one is what removes the comment.
     func objectCommentStatement(name: String, objectType: String, schema: String?, comment: String?) -> String? {
         guard objectType.uppercased() == "TABLE" else { return nil }
         return "COMMENT ON TABLE \(qualifiedName(schema: schema, object: name)) IS \(stringLiteral(comment ?? ""))"
     }
 
-    private func insertStatement(
+    // A default-marked column is left out rather than written as DEFAULT: it takes its default either way, and an
+    // identity column refuses DEFAULT (-2871).
+    private func insertWrite(
         table: String,
         columns: [String],
         values: [PluginCellValue],
-        expressions: Set<Int>,
-        defaults: Set<Int>
-    ) -> (statement: String, parameters: [PluginCellValue])? {
-        var insertColumns: [String] = []
+        change: PluginRowChange,
+        context: PluginRowWriteContext
+    ) -> PluginRowWrite? {
+        guard !columns.isEmpty else { return nil }
+        let expressions = change.expressionColumns ?? []
+        let defaults = change.defaultColumns ?? []
+        var names: [String] = []
         var placeholders: [String] = []
         var parameters: [PluginCellValue] = []
-        for (index, value) in values.enumerated() where index < columns.count {
-            insertColumns.append(quoteIdentifier(columns[index]))
+        var defaultedColumn: String?
+        for (index, (column, value)) in zip(columns, values).enumerated()
+        where !context.serverOwnedColumns.contains(column) {
             if defaults.contains(index) {
-                placeholders.append("DEFAULT")
-            } else if expressions.contains(index), case .text(let sql) = value {
+                defaultedColumn = defaultedColumn ?? quoteIdentifier(column)
+                continue
+            }
+            names.append(quoteIdentifier(column))
+            if expressions.contains(index), case .text(let sql) = value {
                 placeholders.append(sql)
             } else {
                 placeholders.append("?")
                 parameters.append(value)
             }
         }
-        guard !insertColumns.isEmpty else { return nil }
-        return (
-            "INSERT INTO \(table) (\(insertColumns.joined(separator: ", "))) VALUES (\(placeholders.joined(separator: ", ")))",
-            parameters
+        let statement = DamengRowWriteStatements.insert(
+            table: table, columns: names, values: placeholders, defaultedColumn: defaultedColumn
         )
+        return PluginRowWrite(statement: statement, parameters: parameters, rowIndices: [change.rowIndex])
     }
 
     // ROWNUM = 1 picks one of the rows a keyless match finds, which need not be the one edited, so a keyless change
@@ -237,20 +371,13 @@ extension DamengPluginDriver {
         table: String,
         columns: [String],
         primaryKeyColumns: [String],
-        change: PluginRowChange
+        change: PluginRowChange,
+        context: PluginRowWriteContext
     ) throws -> (predicate: String, parameters: [PluginCellValue], lookup: PluginRowLookup?) {
         var parameters: [PluginCellValue] = []
-        guard let original = change.originalRow, let predicate = rowPredicate(
-            columns: columns,
-            primaryKeyColumns: primaryKeyColumns,
-            original: original,
-            parameters: &parameters
-        ) else {
-            throw PluginRowWriteRefusal(
-                rowIndex: change.rowIndex,
-                reason: String(localized: "The row's loaded values are missing, so it cannot be found again.")
-            )
-        }
+        let predicate = try rowPredicate(
+            columns: columns, primaryKeyColumns: primaryKeyColumns, change: change, context: context, parameters: &parameters
+        )
         let lookup = primaryKeyColumns.isEmpty
             ? PluginRowLookup(
                 query: "SELECT 1 FROM \(table) WHERE \(predicate) AND ROWNUM <= 2",
@@ -262,54 +389,86 @@ extension DamengPluginDriver {
         return (predicate, parameters, lookup)
     }
 
+    // Measured on DM8: '' and NULL are different values, so an empty text cell matches `= ''` and only a NULL one
+    // `IS NULL`, which works on every type.
     private func rowPredicate(
         columns: [String],
         primaryKeyColumns: [String],
-        original: [PluginCellValue],
+        change: PluginRowChange,
+        context: PluginRowWriteContext,
         parameters: inout [PluginCellValue]
-    ) -> String? {
-        let selectedColumns = primaryKeyColumns.isEmpty ? columns : primaryKeyColumns
-        let keyed = !primaryKeyColumns.isEmpty
-        var predicates: [String] = []
-        for column in selectedColumns {
-            guard let index = columns.firstIndex(of: column), index < original.count else {
-                // Dropping a declared key column would leave an under-determined predicate,
-                // and ROWNUM = 1 would then write to an arbitrary matching row.
-                if keyed { return nil }
-                continue
+    ) throws -> String {
+        let missing = PluginRowWriteRefusal(
+            rowIndex: change.rowIndex,
+            reason: String(localized: "The row's loaded values are missing, so it cannot be found again.")
+        )
+        guard let original = change.originalRow else { throw missing }
+        var terms: [(column: String, value: PluginCellValue)] = []
+        if primaryKeyColumns.isEmpty {
+            for (column, value) in zip(columns, original) {
+                guard value.isNull || isComparable(column, value: value, context: context) else {
+                    throw PluginRowWriteRefusal(
+                        rowIndex: change.rowIndex,
+                        reason: String(
+                            format: String(localized: "This table has no primary key, and %@ cannot be compared to find the row."),
+                            column
+                        )
+                    )
+                }
+                terms.append((column, value))
             }
-            let value = original[index]
-            if value.isNull {
-                predicates.append("\(quoteIdentifier(column)) IS NULL")
-            } else {
-                predicates.append("\(quoteIdentifier(column)) = ?")
-                parameters.append(value)
+        } else {
+            for column in primaryKeyColumns {
+                // Dropping a declared key column would leave an under-determined predicate, and ROWNUM = 1 would then
+                // write to an arbitrary matching row.
+                guard let index = columns.firstIndex(of: column), index < original.count else { throw missing }
+                terms.append((column, original[index]))
             }
         }
-        return predicates.isEmpty ? nil : predicates.joined(separator: " AND ")
+        guard !terms.isEmpty else { throw missing }
+        var conditions: [String] = []
+        for term in terms {
+            if term.value.isNull {
+                conditions.append("\(quoteIdentifier(term.column)) IS NULL")
+            } else {
+                conditions.append("\(quoteIdentifier(term.column)) = ?")
+                parameters.append(term.value)
+            }
+        }
+        return conditions.joined(separator: " AND ")
     }
 
-    private func columnDefinition(_ column: PluginColumnDefinition, inlinePrimaryKey: Bool) -> String {
-        var definition = "\(quoteIdentifier(column.name)) \(column.dataType.uppercased())"
-        if column.autoIncrement {
-            definition += " IDENTITY(1,1)"
+    // A value of no known type is compared unless it is bytes, which could be a BLOB.
+    private func isComparable(_ column: String, value: PluginCellValue, context: PluginRowWriteContext) -> Bool {
+        guard !context.rowMatchExcludedColumns.contains(column), !context.rowMatchTextColumns.contains(column) else {
+            return false
         }
-        if let defaultValue = column.defaultValue, !defaultValue.isEmpty {
-            definition += " DEFAULT \(defaultValue)"
-        }
-        if !column.isNullable {
-            definition += " NOT NULL"
-        }
-        if inlinePrimaryKey, column.isPrimaryKey {
-            definition += " PRIMARY KEY"
-        }
-        return definition
+        guard let typeName = context.columnTypeNames[column] else { return value.asBytes == nil }
+        return !DamengRowWriteStatements.isLargeObject(typeName: typeName)
+    }
+
+    private func ddlColumn(_ column: PluginColumnDefinition) -> DamengDDLColumn {
+        DamengDDLColumn(
+            name: column.name,
+            dataType: column.dataType,
+            defaultValue: column.defaultValue,
+            isNullable: column.isNullable,
+            autoIncrement: column.autoIncrement,
+            isPrimaryKey: column.isPrimaryKey,
+            comment: column.comment
+        )
     }
 
     private func indexDefinition(_ index: PluginIndexDefinition, table: String) -> String {
-        let unique = index.isUnique ? "UNIQUE " : ""
-        let columns = index.columns.map(quoteIdentifier).joined(separator: ", ")
-        return "CREATE \(unique)INDEX \(quoteIdentifier(index.name)) ON \(table) (\(columns))"
+        DamengDDLIndexes.createIndex(
+            name: index.name,
+            table: table,
+            columns: index.columns,
+            expressions: Set(index.expressions ?? []),
+            isUnique: index.isUnique,
+            methodAndKeys: index.ddlMethodAndKeys,
+            quote: quoteIdentifier
+        )
     }
 
     private func foreignKeyDefinition(_ foreignKey: PluginForeignKeyDefinition) -> String {
@@ -322,9 +481,8 @@ extension DamengPluginDriver {
         return "\(constraint)FOREIGN KEY (\(columns)) REFERENCES \(referencedTable)\(references)\(onDelete)"
     }
 
-    /// Routes through the driver's single escaping seam. `replacingOccurrences` matches whole
-    /// grapheme clusters, so a quote carrying a combining mark would not be doubled and the
-    /// value would escape its own literal.
+    // Through the driver's one escaping seam: `replacingOccurrences` matches whole grapheme clusters, so a quote
+    // carrying a combining mark would not be doubled and the value would escape its literal.
     private func stringLiteral(_ value: String) -> String {
         "'\(escapeStringLiteral(value))'"
     }

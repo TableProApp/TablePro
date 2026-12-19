@@ -27,7 +27,8 @@ internal enum SchemaOperationRefusal {
             return driver.schemaOperationRefusal(.dropIndex(index.toPlugin()))
         case .modifyCheckConstraint(let old, let new):
             if let refusal = driver.checkConstraintRefusal { return refusal }
-            guard old.expression == new.expression, old.name != new.name else { return nil }
+            guard old.expression == new.expression else { return old.isValidated ? nil : unenforcedCheck(old.name) }
+            guard old.name != new.name else { return nil }
             return driver.schemaOperationRefusal(.renameCheckConstraint(from: old.name, to: new.name))
         case .addCheckConstraint, .deleteCheckConstraint:
             return driver.checkConstraintRefusal
@@ -41,8 +42,20 @@ internal enum SchemaOperationRefusal {
         }
     }
 
-    /// A check constraint is an operation only when it is renamed, and foreign key, primary key,
-    /// comment and table option changes have no case at all.
+    // A change that drops the constraint and adds it back: the one added checks every row and is enforced, so one the
+    // server holds disabled or unvalidated would come back enforced, or be lost when a row fails the check.
+    static func unenforcedCheck(_ name: String) -> String {
+        String(
+            format: String(localized: """
+                Check constraint %@ is not enforced on existing rows. Changing it here would drop it and add it back \
+                enforced, so change it in SQL instead.
+                """),
+            name
+        )
+    }
+
+    // A check constraint is an operation only when it is renamed, and foreign key, primary key,
+    // comment and table option changes have no case at all.
     static func operations(for change: SchemaChange) -> [PluginSchemaOperation] {
         switch change {
         case .addColumn(let column):

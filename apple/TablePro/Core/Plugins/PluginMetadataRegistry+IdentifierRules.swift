@@ -37,6 +37,29 @@ extension SQLIdentifierRules {
     ])
 
     // Snowflake SQL reference, Reserved & limited keywords.
+    // DM8 V8 `V$RESERVED_WORDS` where `RES_SQL = 'Y'`, the same on every charset. A column named after a built-in such
+    // as `SYSDATE` or `LEVEL` reads as the column, measured, so no pseudocolumn is added.
+    static let dameng = SQLIdentifierRules(folding: .upper, reservedWords: [
+        "ADD", "ADMIN", "ALL", "ALTER", "AND", "ANY", "ARRAY", "ARRAYLEN", "AS", "ASC", "AUDIT", "AUTO_INCREMENT",
+        "BEGIN", "BETWEEN", "BIGDATEDIFF", "BINARY", "BOTH", "BY", "BYTE", "CALL", "CASE", "CAST", "CHAR", "CHECK",
+        "CLUSTER", "CLUSTERBTR", "COLLATION", "COLLECT", "COLUMN", "COMMENT", "COMMIT", "CONNECT",
+        "CONNECT_BY_ROOT", "CONSTRAINT", "CONTAINS", "CONTEXT", "CONVERT", "CORRESPONDING", "CREATE", "CROSS",
+        "CRYPTO", "CUBE", "CURRENT", "CURSOR", "DATEADD", "DATEDIFF", "DATEPART", "DECIMAL", "DECLARE", "DECODE",
+        "DEFAULT", "DELETE", "DESC", "DISABLE", "DISKSPACE", "DISTINCT", "DISTRIBUTED", "DOMAIN", "DOUBLE", "DROP",
+        "ELSE", "ENABLE", "END", "EQU", "EXCHANGE", "EXEC", "EXECUTE", "EXISTS", "EXTRACT", "FETCH", "FIRST",
+        "FLOAT", "FOR", "FOREIGN", "FROM", "FULL", "FULLY", "FUNCTION", "GOTO", "GRANT", "GROUP", "GROUPING",
+        "HAVING", "IDENTITY", "IF", "IFNULL", "IMMEDIATE", "IN", "INDEX", "INNER", "INSERT", "INT", "INTERSECT",
+        "INTERVAL", "INTO", "IS", "JOIN", "KEEP", "LEADING", "LEFT", "LIKE", "LIST", "LNNVL", "LOGIN", "MINUS",
+        "MULTISET", "NATURAL", "NEW", "NEXT", "NOCYCLE", "NOT", "NULL", "OBJECT", "OF", "ON", "OR", "ORDER", "OUT",
+        "OVER", "OVERLAY", "PARTITION", "PENDANT", "PERCENT", "PRIMARY", "PRIOR", "PRIVILEGES", "PROCEDURE",
+        "PUBLIC", "REF", "REFERENCE", "REFERENCES", "REFERENCING", "REPEAT", "REPLICATE", "RETURN", "RETURNING",
+        "REVERSE", "REVOKE", "RIGHT", "ROLLBACK", "ROLLUP", "ROW", "ROWNUM", "ROWS", "SAVEPOINT", "SCHEMA",
+        "SECTION", "SELECT", "SET", "SETS", "SIZEOF", "SOME", "STATIC", "SUBPARTITION", "SYNONYM", "TABLE",
+        "TIMESTAMPADD", "TIMESTAMPDIFF", "TO", "TOP", "TRAILING", "TRIGGER", "TRIM", "TRUNCATE", "TYPEOF", "UNION",
+        "UNIQUE", "UPDATE", "USER", "USING", "VALUES", "VERIFY", "VIEW", "VIRTUAL", "WHEN", "WHENEVER", "WHERE",
+        "WITH", "WITHIN", "XMLAGG", "XMLPARSE", "XMLTABLE",
+    ])
+
     static let snowflake = SQLIdentifierRules(folding: .upper, reservedWords: [
         "ACCOUNT", "ALL", "ALTER", "AND", "ANY", "AS", "BETWEEN", "BY", "CASE", "CAST", "CHECK", "COLUMN", "CONNECT",
         "CONNECTION", "CONSTRAINT", "CREATE", "CROSS", "CURRENT", "CURRENT_DATE", "CURRENT_TIME",

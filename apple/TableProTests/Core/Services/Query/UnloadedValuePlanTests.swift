@@ -181,6 +181,26 @@ struct UnloadedValuePlanTests {
             """)
     }
 
+    @Test("Dameng measures every LOB type with LENGTHB and reads a long text's head with SUBSTR")
+    func damengProjection() throws {
+        let types: [String: ColumnType] = [
+            "id": .integer(rawType: "INT"), "body": .text(rawType: "CLOB"),
+            "notes": .text(rawType: "LONGVARCHAR"), "raw": .blob(rawType: "LONGVARBINARY")
+        ]
+        let columns = ["id", "body", "notes", "raw"]
+        let plan = try #require(Self.plan(columns: columns, types: types, functions: .dameng, limit: 1_024))
+        #expect(plan.selectList(for: columns, quote: { "\"\($0)\"" }) == """
+            "id", CASE WHEN LENGTHB("body") <= 1024 THEN "body" END AS "body", \
+            CASE WHEN LENGTHB("notes") <= 1024 THEN "notes" END AS "notes", \
+            CASE WHEN LENGTHB("raw") <= 1024 THEN "raw" END AS "raw", \
+            LENGTHB("body") AS "__tablepro_byte_length_1", \
+            LENGTHB("notes") AS "__tablepro_byte_length_2", \
+            LENGTHB("raw") AS "__tablepro_byte_length_3", \
+            CASE WHEN LENGTHB("body") > 1024 THEN SUBSTR("body", 1, 256) END AS "__tablepro_head_1", \
+            CASE WHEN LENGTHB("notes") > 1024 THEN SUBSTR("notes", 1, 256) END AS "__tablepro_head_2"
+            """)
+    }
+
     @Test("SQLite counts a text's bytes through a cast, and keeps a row whose key is NULL whole")
     func sqliteProjection() throws {
         let types: [String: ColumnType] = ["id": .integer(rawType: "INTEGER"), "body": .text(rawType: "TEXT")]

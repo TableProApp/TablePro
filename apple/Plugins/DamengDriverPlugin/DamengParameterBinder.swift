@@ -33,38 +33,43 @@ enum DamengTextEscaping: Sendable {
 }
 
 enum DamengParameterBinder {
-    static func bind(
-        query: String,
-        parameters: [PluginCellValue],
-        escaping: DamengTextEscaping
-    ) throws -> String {
-        let pieces = DamengPlaceholders.pieces(of: query, backslashEscapes: escaping == .backslashEscape)
-        var bound = pieces[0]
-        for (index, piece) in pieces.dropFirst().enumerated() {
-            guard index < parameters.count else {
-                throw DamengParameterBindingError.insufficientParameters
+    // The bridge prepares the statement and writes each value in the type the server gives its placeholder.
+    static func binds(for values: [PluginCellValue]) throws -> [DamengBind] {
+        try values.map { value in
+            switch value {
+            case .null:
+                return .null
+            case .bytes(let data):
+                return .bytes(data)
+            case .text(let text):
+                guard !text.unicodeScalars.contains("\0") else {
+                    throw DamengParameterBindingError.embeddedNull
+                }
+                return .text(text)
             }
-            bound += try literal(for: parameters[index], escaping: escaping)
-            bound += piece
         }
-        guard pieces.count - 1 == parameters.count else {
-            throw DamengParameterBindingError.unusedParameters
-        }
-        return bound
     }
 
-    private static func literal(for value: PluginCellValue, escaping: DamengTextEscaping) throws -> String {
-        switch value {
-        case .null:
-            return "NULL"
-        case .text(let text):
-            guard !text.unicodeScalars.contains("\0") else {
-                throw DamengParameterBindingError.embeddedNull
+    // A script runs a statement at a time, so each statement takes the values for its own placeholders, in order.
+    static func distribute(
+        _ binds: [DamengBind],
+        over statements: [String],
+        backslashEscapes: Bool
+    ) throws -> [[DamengBind]] {
+        var remaining = binds[...]
+        var shares: [[DamengBind]] = []
+        for statement in statements {
+            let count = DamengPlaceholders.pieces(of: statement, backslashEscapes: backslashEscapes).count - 1
+            guard remaining.count >= count else {
+                throw DamengParameterBindingError.insufficientParameters
             }
-            return "'\(try escapedText(text, escaping: escaping))'"
-        case .bytes(let data):
-            return "HEXTORAW('\(data.map { String(format: "%02X", $0) }.joined())')"
+            shares.append(Array(remaining.prefix(count)))
+            remaining = remaining.dropFirst(count)
         }
+        guard remaining.isEmpty else {
+            throw DamengParameterBindingError.unusedParameters
+        }
+        return shares
     }
 
     // With the mode unknown, text without a backslash is written the way both modes read it.

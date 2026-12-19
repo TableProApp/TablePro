@@ -7,10 +7,7 @@ import Foundation
 import TableProPluginKit
 import Testing
 
-/// `X'4142'` is three different things across the engines this export writes for, and on PostgreSQL
-/// it is a bit string rather than binary. Measured on PostgreSQL 17.11:
-/// `INSERT INTO b (payload) VALUES (X'414243')` answers
-/// `column "payload" is of type bytea but expression is of type bit`.
+// PostgreSQL 17.11 answers `X'414243'` into bytea with "expression is of type bit".
 struct SQLExportBinaryLiteralTests {
     private let sample = Data([0x41, 0x42, 0x43])
 
@@ -21,10 +18,7 @@ struct SQLExportBinaryLiteralTests {
         }
     }
 
-    /// `decode` rather than `'\x414243'::bytea` because the backslash form's meaning depends on
-    /// `standard_conforming_strings`, which this dump never sets. Measured on PostgreSQL 17.11 with
-    /// it off: the cast form stored `\x4134323433` and reported success, so the restore wrote
-    /// different bytes and raised nothing.
+    // With standard_conforming_strings off, PostgreSQL 17.11 stored `'\x414243'::bytea` as `\x4134323433`.
     @Test("A true PostgreSQL-family engine gets decode, which means the same under either escape mode")
     func postgresUsesDecode() {
         for typeId in ["PostgreSQL", "Greenplum", "AlloyDB", "Citus", "CockroachDB", "PGlite"] {
@@ -32,16 +26,13 @@ struct SQLExportBinaryLiteralTests {
         }
     }
 
-    /// KingbaseES documents `decode` only as Oracle's DECODE(expr, search, result), so it reads
-    /// `decode('414243','hex')` as that and restores wrong bytes; it takes the bytea cast instead.
-    /// Spelling from the app's measured `CompareSQLLiteral.postgresFamilyBinaryLiteral`.
+    // KingbaseES reads `decode('414243','hex')` as Oracle's DECODE(expr, search, result).
     @Test("KingbaseES takes the bytea cast, not decode")
     func kingbaseESUsesByteaCast() {
         #expect(SQLExportBinaryLiteral.render(sample, databaseTypeId: "KingbaseES") == "'\\x414243'::bytea")
     }
 
-    /// Redshift has no bytea and reads VARBYTE, which takes `from_hex`, not `decode`. Spelling from
-    /// the app's measured `CompareSQLLiteral.postgresFamilyBinaryLiteral`.
+    // Redshift has no bytea; a VARBYTE takes `from_hex`.
     @Test("Redshift takes from_hex, not decode")
     func redshiftUsesFromHex() {
         #expect(SQLExportBinaryLiteral.render(sample, databaseTypeId: "Redshift") == "from_hex('414243')")
@@ -60,26 +51,27 @@ struct SQLExportBinaryLiteralTests {
         #expect(SQLExportBinaryLiteral.render(Data(), databaseTypeId: "SQL Server") == "0x")
     }
 
-    /// Measured on Oracle AI Database 26ai Free: `X'414243'` is `ORA-00917: missing comma`, and
-    /// `HEXTORAW('414243')` is accepted into `BLOB`, `RAW(2000)` and `LONG RAW` alike, so one
-    /// spelling serves every binary type and the column's own type need not be consulted.
+    // Measured on DM 8.1: `X'ABCD'` is the integer 43981, a bare `0x` is -2007, and `''` stores an empty value.
+    @Test("Dameng takes a 0x constant, and an empty value as an empty string")
+    func damengUsesAHexConstant() {
+        #expect(SQLExportBinaryLiteral.render(sample, databaseTypeId: "Dameng") == "0x414243")
+        #expect(SQLExportBinaryLiteral.render(Data(), databaseTypeId: "Dameng") == "''")
+        #expect(SQLExportBinaryLiteral.render(Data([0x00]), databaseTypeId: "Dameng") == "0x00")
+    }
+
+    // Oracle 26ai Free: `X'414243'` is ORA-00917; HEXTORAW is accepted into BLOB, RAW(2000) and LONG RAW alike.
     @Test("Oracle takes HEXTORAW, which it accepts for every binary type")
     func oracleUsesHextoraw() {
         #expect(SQLExportBinaryLiteral.render(sample, databaseTypeId: "Oracle") == "HEXTORAW('414243')")
     }
 
-    /// `HEXTORAW('')` stores NULL, and into a `BLOB NOT NULL` it is `ORA-01400: cannot insert NULL`.
-    /// An empty BLOB is not a null one, so the empty case is its own spelling. Measured:
-    /// `EMPTY_BLOB()` stores length 0 and is accepted by `BLOB`, `BLOB NOT NULL` and `RAW(2000)`.
+    // `HEXTORAW('')` stores NULL (ORA-01400 into BLOB NOT NULL); EMPTY_BLOB() stores length 0.
     @Test("An empty Oracle value is EMPTY_BLOB, which stores nothing rather than NULL")
     func oracleEmptyValueIsNotNull() {
         #expect(SQLExportBinaryLiteral.render(Data(), databaseTypeId: "Oracle") == "EMPTY_BLOB()")
     }
 
-    /// Hex doubles the payload and Oracle caps a string literal at 4,000 characters, so `HEXTORAW`
-    /// carries 2,000 binary bytes: measured, 2,000 stored 2,000 and 2,001 is `ORA-01704: string
-    /// literal too long`. Nothing can express one past that in a single statement, so it is written
-    /// anyway and counted, and the export names how many rather than reporting a clean dump.
+    // Measured: 2,000 bytes stored, 2,001 is ORA-01704. Such a value is written anyway and counted.
     @Test("A value past Oracle's literal ceiling is flagged, and only on Oracle")
     func oracleLiteralCeilingIsReported() {
         let atCeiling = Data(repeating: 0xAB, count: SQLExportBinaryLiteral.oracleLiteralByteCeiling)
@@ -90,14 +82,11 @@ struct SQLExportBinaryLiteralTests {
         #expect(SQLExportBinaryLiteral.exceedsLiteralCeiling(overCeiling, databaseTypeId: "Oracle"))
         #expect(!SQLExportBinaryLiteral.exceedsLiteralCeiling(Data(), databaseTypeId: "Oracle"))
 
-        /// No other engine has this ceiling, so none of them may be counted against it.
         for typeId in ["MySQL", "PostgreSQL", "SQLite", "SQL Server", "Dameng"] {
             #expect(!SQLExportBinaryLiteral.exceedsLiteralCeiling(overCeiling, databaseTypeId: typeId))
         }
     }
 
-    /// An engine whose spelling has not been verified keeps what the export already wrote, so this
-    /// change cannot regress one.
     @Test("An unlisted engine keeps the hex literal")
     func unlistedEnginesFallBackToHex() {
         for typeId in ["Snowflake", "Trino", "ClickHouse", "Teradata", "SomeFuturePlugin"] {
@@ -105,9 +94,7 @@ struct SQLExportBinaryLiteralTests {
         }
     }
 
-    /// The encoder is rebuilt whenever a stream emits another header, and only the last one used to
-    /// reach the export's tally, so a value over the ceiling in an earlier segment was dropped from
-    /// the count and an export whose last segment held none reported clean.
+    // Each header rebuilds the encoder, and only the last one's count used to reach the tally.
     @Test("Each segment's unrepresentable values are counted, not just the last one's")
     func everySegmentsCountIsKept() {
         let over = Data(repeating: 0xAB, count: SQLExportBinaryLiteral.oracleLiteralByteCeiling + 1)
@@ -144,8 +131,7 @@ struct SQLExportBinaryLiteralTests {
         #expect(hex == everyByte.map { String(format: "%02X", $0) }.joined())
     }
 
-    /// A driver hands back slices of a larger buffer, whose indices do not start at zero. A loop
-    /// that indexed the `Data` rather than iterating it would read the wrong bytes or trap.
+    // A driver hands back slices whose indices do not start at zero.
     @Test("A slice of a larger buffer renders its own bytes")
     func slicesRenderTheirOwnBytes() {
         let backing = Data((0 ..< 300).map { UInt8($0 % 256) })

@@ -41,6 +41,20 @@
     diacritics (Karoly Lorentey, with o-acute and o-double-acute) in the original file; reproduce it from
     texts/bigint.LICENSE.txt rather than from this YAML, which is ASCII-folded. Transitive via oracle-nio.
     Zero `$s6BigInt` symbols in the app dylib.
+- id: bitflags
+  name: bitflags
+  version: 2.13.1
+  spdx: MIT OR Apache-2.0
+  copyrights:
+  - Copyright (c) 2014 The Rust Project Developers
+  homepageURL: https://github.com/bitflags/bitflags
+  licenseTextURL: https://github.com/bitflags/bitflags/blob/f92a2921b41644b02ca5d50a6ace542e309e6a6f/LICENSE-MIT
+  textFile: texts/bitflags.txt
+  source: manual
+  patched: false
+  platforms: [macos]
+  notes: Pulled in by security-framework. Pinned by Native/DamengBridge/Cargo.lock and statically linked into
+    libdameng_bridge.a; reaches users only through the registry-only Dameng plugin.
 - id: catppuccin-vscode
   name: Catppuccin for VSCode
   version: 3.18.1
@@ -58,6 +72,35 @@
     from themes/mocha.json and themes/latte.json in the npm package @catppuccin/vscode 3.18.1 (tag
     @catppuccin/vscode-v3.18.1 at 155479e33394). The package carries the same LICENSE as the repository.
     No code or file from the project ships.
+- id: cfb-mode
+  name: cfb-mode
+  version: 0.9.1
+  spdx: MIT OR Apache-2.0
+  copyrights:
+  - Copyright (c) 2018-2022 RustCrypto Developers
+  - Copyright (c) 2018 Artyom Pavlov
+  homepageURL: https://github.com/RustCrypto/block-modes
+  licenseTextURL: https://github.com/RustCrypto/block-modes/blob/2fce5053a789840aa401148b76e01f39fe37de6a/cfb-mode/LICENSE-MIT
+  textFile: texts/cfb-mode.txt
+  source: manual
+  patched: false
+  platforms: [macos]
+  notes: Pulled in by dameng-protocol for the DES-CFB login encryption. Pinned by Native/DamengBridge/Cargo.lock and
+    statically linked into libdameng_bridge.a; reaches users only through the registry-only Dameng plugin.
+- id: cfg-if
+  name: cfg-if
+  version: 1.0.4
+  spdx: MIT OR Apache-2.0
+  copyrights:
+  - Copyright (c) 2014 Alex Crichton
+  homepageURL: https://github.com/rust-lang/cfg-if
+  licenseTextURL: https://github.com/rust-lang/cfg-if/blob/3510ca6abea34cbbc702509a4e50ea9709925eda/LICENSE-MIT
+  textFile: texts/cfg-if.txt
+  source: manual
+  patched: false
+  platforms: [macos]
+  notes: Pulled in by encoding_rs and getrandom. Pinned by Native/DamengBridge/Cargo.lock and statically linked into
+    libdameng_bridge.a; reaches users only through the registry-only Dameng plugin.
 - id: chinook
   name: Chinook Database
   version: vendored at ac32dbc3d, 2025-10-04
@@ -76,6 +119,36 @@
     tag, predates the regenerated invoice dates. GitHub''s detector reports "other" / NOASSERTION because
     LICENSE.md opens with a "Chinook Database" title and a rule of dashes; the body is the verbatim MIT
     grant and warranty, and it has been unchanged since 2024-01-24 (800ed2d792).'
+- id: chrono
+  name: chrono
+  version: 0.4.45
+  spdx: MIT OR Apache-2.0
+  copyrights:
+  - Copyright (c) 2014--2026, Kang Seonghoon and contributors.
+  - Copyright (c) 2014, Kang Seonghoon.
+  homepageURL: https://github.com/chronotope/chrono
+  licenseTextURL: https://github.com/chronotope/chrono/blob/170338250e836976a211e64728ec956e45e78a39/LICENSE.txt
+  textFile: texts/chrono.txt
+  source: manual
+  patched: false
+  platforms: [macos]
+  notes: Pulled in by dameng and dameng-types. LICENSE.txt holds both the MIT and the Apache-2.0 text. Pinned by
+    Native/DamengBridge/Cargo.lock and statically linked into libdameng_bridge.a; reaches users only through the
+    registry-only Dameng plugin.
+- id: cipher
+  name: cipher
+  version: 0.5.2
+  spdx: MIT OR Apache-2.0
+  copyrights:
+  - Copyright (c) 2016-2025 RustCrypto Developers
+  homepageURL: https://github.com/RustCrypto/traits
+  licenseTextURL: https://github.com/RustCrypto/traits/blob/f836f71fadb3b975b577a293d57851d044f0a44b/cipher/LICENSE-MIT
+  textFile: texts/cipher.txt
+  source: manual
+  patched: false
+  platforms: [macos]
+  notes: Pulled in by cfb-mode and des. Pinned by Native/DamengBridge/Cargo.lock and statically linked into
+    libdameng_bridge.a; reaches users only through the registry-only Dameng plugin.
 - id: codeeditsourceeditor
   name: CodeEditSourceEditor
   version: vendored at 1fa4d3c3f, 2026-03; see Packages/TableProEditor/ORIGIN.md
@@ -106,6 +179,50 @@
   notes: 'Vendored as the TableProTextEngine and TableProTextEngineObjC targets of Packages/TableProEditor.
     The notice travels with the sources at Packages/TableProEditor/LICENSE-CodeEditTextView.md. Note the
     year differs from CodeEditSourceEditor (2023 vs 2022), so the two notices are NOT interchangeable.'
+- id: core-foundation
+  name: core-foundation
+  version: 0.10.1
+  spdx: MIT OR Apache-2.0
+  copyrights:
+  - Copyright (c) 2012-2013 Mozilla Foundation
+  homepageURL: https://github.com/servo/core-foundation-rs
+  licenseTextURL: https://github.com/servo/core-foundation-rs/blob/548b65cd3046bb46fc5cebb9f39e7bfd56eaeaa2/core-foundation/LICENSE-MIT
+  textFile: texts/core-foundation.txt
+  source: manual
+  patched: false
+  platforms: [macos]
+  notes: A direct dependency of the bridge, also pulled in by security-framework. Pinned by
+    Native/DamengBridge/Cargo.lock and statically linked into libdameng_bridge.a; reaches users only through the
+    registry-only Dameng plugin.
+- id: core-foundation-sys
+  name: core-foundation-sys
+  version: 0.8.7
+  spdx: MIT OR Apache-2.0
+  copyrights:
+  - Copyright (c) 2012-2013 Mozilla Foundation
+  homepageURL: https://github.com/servo/core-foundation-rs
+  licenseTextURL: https://github.com/servo/core-foundation-rs/blob/652bab0a62d87df8a974ffad2ad9f7be218a8b56/core-foundation-sys/LICENSE-MIT
+  textFile: texts/core-foundation-sys.txt
+  source: manual
+  patched: false
+  platforms: [macos]
+  notes: Pulled in by core-foundation, security-framework and security-framework-sys. Pinned by
+    Native/DamengBridge/Cargo.lock and statically linked into libdameng_bridge.a; reaches users only through the
+    registry-only Dameng plugin.
+- id: crypto-common
+  name: crypto-common
+  version: 0.2.2
+  spdx: MIT OR Apache-2.0
+  copyrights:
+  - Copyright (c) 2021-2026 RustCrypto Developers
+  homepageURL: https://github.com/RustCrypto/traits
+  licenseTextURL: https://github.com/RustCrypto/traits/blob/93dee26c6bde3741a197f1c5f6b7baac277705f3/crypto-common/LICENSE-MIT
+  textFile: texts/crypto-common.txt
+  source: manual
+  patched: false
+  platforms: [macos]
+  notes: Pulled in by cipher. Pinned by Native/DamengBridge/Cargo.lock and statically linked into
+    libdameng_bridge.a; reaches users only through the registry-only Dameng plugin.
 - id: cassandra-cpp-driver
   name: DataStax C/C++ Driver for Apache Cassandra
   version: 2.17.1
@@ -125,6 +242,21 @@
     rewrites the upstream CMakeLists.txt in place with sed to accept AppleClang. That is a build-system
     edit made inside the script, not a file under scripts/patches/, so patched is false but the tree is
     not byte-identical to upstream. The build uses Homebrew openssl@3, not the pinned OpenSSL.'
+- id: des
+  name: des
+  version: 0.9.0
+  spdx: MIT OR Apache-2.0
+  copyrights:
+  - Copyright (c) 2017-2024 The RustCrypto Project Developers
+  - Copyright (c) 2017 Gulshan Singh, Antoni Boucher, Artyom Pavlov
+  homepageURL: https://github.com/RustCrypto/block-ciphers
+  licenseTextURL: https://github.com/RustCrypto/block-ciphers/blob/c69a235c1289b8743aa66db6e6ed1bdfcf1e956d/des/LICENSE-MIT
+  textFile: texts/des.txt
+  source: manual
+  patched: false
+  platforms: [macos]
+  notes: Pulled in by dameng-protocol for the DES-CFB login encryption. Pinned by Native/DamengBridge/Cargo.lock and
+    statically linked into libdameng_bridge.a; reaches users only through the registry-only Dameng plugin.
 - id: dracula-visual-studio-code
   name: Dracula Theme Official
   version: vendored at a08a206f2, 2026-09-14
@@ -160,6 +292,23 @@
     yyjson, zstd), each under its own licence. Those sub-licences are NOT enumerated here: UNVERIFIED.
     scripts/build-duckdb-ios.sh pins the same tag for the iOS xcframework, with the same extensions
     (scripts/duckdb-ios-extensions.cmake).'
+- id: encoding-rs
+  name: encoding_rs
+  version: 0.8.35
+  spdx: (Apache-2.0 OR MIT) AND BSD-3-Clause
+  copyrights:
+  - Copyright Mozilla Foundation
+  - Copyright (c) WHATWG (Apple, Google, Mozilla, Microsoft).
+  homepageURL: https://github.com/hsivonen/encoding_rs
+  licenseTextURL: https://github.com/hsivonen/encoding_rs/blob/2fa58aecf537cc76ff52c0eb3d5e9f8fda466844/COPYRIGHT
+  textFile: texts/encoding-rs.txt
+  source: manual
+  patched: false
+  platforms: [macos]
+  notes: Pulled in by dameng-types. COPYRIGHT puts the code under Apache-2.0 or MIT and the data derived from the
+    WHATWG Encoding Standard under BSD-3-Clause; the text holds COPYRIGHT and all three licenses. Pinned by
+    Native/DamengBridge/Cargo.lock and statically linked into libdameng_bridge.a; reaches users only through the
+    registry-only Dameng plugin.
 - id: freetds
   name: FreeTDS
   version: 1.4.22
@@ -193,6 +342,21 @@
     sources, so the modified library stays LGPL-2.0-or-later and the modification must be offered alongside.
     Static-linked LGPL: same relinking obligation as MariaDB Connector/C. One source tree serves the macOS
     and both iOS slices, so the patch covers all of them.'
+- id: getrandom
+  name: getrandom
+  version: 0.4.3
+  spdx: MIT OR Apache-2.0
+  copyrights:
+  - Copyright (c) 2018-2026 The rust-random Project Developers
+  - Copyright (c) 2014 The Rust Project Developers
+  homepageURL: https://github.com/rust-random/getrandom
+  licenseTextURL: https://github.com/rust-random/getrandom/blob/5e7cd5733536844a9856dc7259bd4696bbe5e3ae/LICENSE-MIT
+  textFile: texts/getrandom.txt
+  source: manual
+  patched: false
+  platforms: [macos]
+  notes: Pulled in by dameng. Pinned by Native/DamengBridge/Cargo.lock and statically linked into
+    libdameng_bridge.a; reaches users only through the registry-only Dameng plugin.
 - id: github-vscode-theme
   name: GitHub Theme
   version: 6.3.5
@@ -328,6 +492,50 @@
     sds.c (Sanfilippo 2006-2015, Oran Agra, Redis Labs, Inc) and alloc.c (Michael Grunder). All are the
     same BSD-3-Clause grant. Tarball is the GitHub source archive for v1.2.0, pinned by SHA-256.
     scripts/ios/build-hiredis-ios.sh pins the same 1.2.0.'
+- id: hybrid-array
+  name: hybrid-array
+  version: 0.4.16
+  spdx: MIT OR Apache-2.0
+  copyrights:
+  - Copyright (c) 2022-2026 The RustCrypto Project Developers
+  homepageURL: https://github.com/RustCrypto/hybrid-array
+  licenseTextURL: https://github.com/RustCrypto/hybrid-array/blob/88165faad1f7e0cc8c27f35498820b04b4522655/LICENSE-MIT
+  textFile: texts/hybrid-array.txt
+  source: manual
+  patched: false
+  platforms: [macos]
+  notes: Pulled in by crypto-common and inout. Pinned by Native/DamengBridge/Cargo.lock and statically linked into
+    libdameng_bridge.a; reaches users only through the registry-only Dameng plugin.
+- id: inout
+  name: inout
+  version: 0.2.6
+  spdx: MIT OR Apache-2.0
+  copyrights:
+  - Copyright (c) 2022-2025 The RustCrypto Project Developers
+  - Copyright (c) 2022 Artyom Pavlov
+  homepageURL: https://github.com/RustCrypto/utils
+  licenseTextURL: https://github.com/RustCrypto/utils/blob/d730578e69d68e185d07cb55e32eff1691133a46/inout/LICENSE-MIT
+  textFile: texts/inout.txt
+  source: manual
+  patched: false
+  platforms: [macos]
+  notes: Pulled in by cipher. Pinned by Native/DamengBridge/Cargo.lock and statically linked into
+    libdameng_bridge.a; reaches users only through the registry-only Dameng plugin.
+- id: libc
+  name: libc
+  version: 0.2.189
+  spdx: MIT OR Apache-2.0
+  copyrights:
+  - Copyright (c) The Rust Project Developers
+  homepageURL: https://github.com/rust-lang/libc
+  licenseTextURL: https://github.com/rust-lang/libc/blob/ef0906e20828777175f65caa7e681a0ce33c559a/LICENSE-MIT
+  textFile: texts/libc.txt
+  source: manual
+  patched: false
+  platforms: [macos]
+  notes: Pulled in by core-foundation, getrandom, security-framework and security-framework-sys. Pinned by
+    Native/DamengBridge/Cargo.lock and statically linked into libdameng_bridge.a; reaches users only through the
+    registry-only Dameng plugin.
 - id: libssh2
   name: libssh2
   version: 1.11.2-dev.3209951db4e4
@@ -496,6 +704,48 @@
   notes: Color values only, for the built-in Nord theme (TablePro/Resources/Themes/tablepro.nord.json). Every
     value in that file is in themes/nord-color-theme.json (package version 0.19.0). The palette repository,
     nordtheme/nord, carries the same license and holder. No code or file from the project ships.
+- id: num-bigint
+  name: num-bigint
+  version: 0.5.1
+  spdx: MIT OR Apache-2.0
+  copyrights:
+  - Copyright (c) 2014 The Rust Project Developers
+  homepageURL: https://github.com/rust-num/num-bigint
+  licenseTextURL: https://github.com/rust-num/num-bigint/blob/33c59ba44b7bdb09975b38a321b1b88c6a444005/LICENSE-MIT
+  textFile: texts/num-bigint.txt
+  source: manual
+  patched: false
+  platforms: [macos]
+  notes: Pulled in by dameng-protocol. Pinned by Native/DamengBridge/Cargo.lock and statically linked into
+    libdameng_bridge.a; reaches users only through the registry-only Dameng plugin.
+- id: num-integer
+  name: num-integer
+  version: 0.1.47
+  spdx: MIT OR Apache-2.0
+  copyrights:
+  - Copyright (c) 2014 The Rust Project Developers
+  homepageURL: https://github.com/rust-num/num-integer
+  licenseTextURL: https://github.com/rust-num/num-integer/blob/765fd9b3eb9397471d41b9f613e530f6d9d6383f/LICENSE-MIT
+  textFile: texts/num-integer.txt
+  source: manual
+  patched: false
+  platforms: [macos]
+  notes: Pulled in by num-bigint. Pinned by Native/DamengBridge/Cargo.lock and statically linked into
+    libdameng_bridge.a; reaches users only through the registry-only Dameng plugin.
+- id: num-traits
+  name: num-traits
+  version: 0.2.19
+  spdx: MIT OR Apache-2.0
+  copyrights:
+  - Copyright (c) 2014 The Rust Project Developers
+  homepageURL: https://github.com/rust-num/num-traits
+  licenseTextURL: https://github.com/rust-num/num-traits/blob/7ec3d41d39b28190ec1d42db38021107b3951f3a/LICENSE-MIT
+  textFile: texts/num-traits.txt
+  source: manual
+  patched: false
+  platforms: [macos]
+  notes: Pulled in by chrono, num-bigint and num-integer. Pinned by Native/DamengBridge/Cargo.lock and statically
+    linked into libdameng_bridge.a; reaches users only through the registry-only Dameng plugin.
 - id: one-dark-pro
   name: One Dark Pro
   version: 3.20.3
@@ -681,6 +931,51 @@
   notes: 'Transitive (via TextStory / TextFormation). LICENSE is 1518 bytes, 5 bytes longer than the other
     Chime files, because the holder is "Chime Systems Inc." rather than "Chime". Confirmed shipping: 544
     `$s9Rearrange` symbols.'
+- id: rust-dameng
+  name: rust-dameng (dameng, dameng-protocol, dameng-types)
+  version: 0.1.0 at b9e1db91ae7a
+  spdx: MIT
+  copyrights:
+  - Copyright (c) 2020 指令集
+  homepageURL: https://github.com/TableProApp/rust-dameng
+  licenseTextURL: https://github.com/TableProApp/rust-dameng/blob/b9e1db91ae7a2e6477f624ae0d576e480e379dc2/LICENSE.txt
+  textFile: texts/rust-dameng.txt
+  source: manual
+  patched: false
+  platforms: [macos]
+  notes: The bridge's DM8 wire protocol, from TablePro's fork of rarnu/rust-dameng, pinned by rev in
+    Native/DamengBridge/Cargo.toml and Cargo.lock. All three crates declare MIT and share the repository's
+    LICENSE.txt, the same file as Native/DamengBridge/LICENSES/rust-dameng.txt. The holder has no ASCII form, so it
+    is kept as written. Statically linked into libdameng_bridge.a; reaches users only through the registry-only
+    Dameng plugin.
+- id: security-framework
+  name: security-framework
+  version: 3.7.0
+  spdx: MIT OR Apache-2.0
+  copyrights:
+  - Copyright (c) 2015 Steven Fackler
+  homepageURL: https://github.com/kornelski/rust-security-framework
+  licenseTextURL: https://github.com/kornelski/rust-security-framework/blob/5f6e65114b77d5bc161d2b099cad09f2a67609d2/security-framework/LICENSE-MIT
+  textFile: texts/security-framework.txt
+  source: manual
+  patched: false
+  platforms: [macos]
+  notes: A direct dependency of the bridge, for its TLS. Pinned by Native/DamengBridge/Cargo.lock and statically
+    linked into libdameng_bridge.a; reaches users only through the registry-only Dameng plugin.
+- id: security-framework-sys
+  name: security-framework-sys
+  version: 2.17.0
+  spdx: MIT OR Apache-2.0
+  copyrights:
+  - Copyright (c) 2015 Steven Fackler
+  homepageURL: https://github.com/kornelski/rust-security-framework
+  licenseTextURL: https://github.com/kornelski/rust-security-framework/blob/5f6e65114b77d5bc161d2b099cad09f2a67609d2/security-framework-sys/LICENSE-MIT
+  textFile: texts/security-framework-sys.txt
+  source: manual
+  patched: false
+  platforms: [macos]
+  notes: Pulled in by security-framework. Pinned by Native/DamengBridge/Cargo.lock and statically linked into
+    libdameng_bridge.a; reaches users only through the registry-only Dameng plugin.
 - id: solarized
   name: Solarized
   version: vendored at 62f656a02, 2018-04-02
@@ -1264,6 +1559,20 @@
     every colour in the SQL editor. The upstream LICENSE travels with the sources at
     Sources/TreeSitterGrammars/sql/LICENSE. Confirmed shipping: the `_tree_sitter_sql` entry point in the
     app dylib.'
+- id: typenum
+  name: typenum
+  version: 1.20.1
+  spdx: MIT OR Apache-2.0
+  copyrights:
+  - Copyright (c) 2014 Paho Lurie-Gregg
+  homepageURL: https://github.com/paholg/typenum
+  licenseTextURL: https://github.com/paholg/typenum/blob/0db9a0f731981f29266b63586c29fa07e4477b1a/LICENSE-MIT
+  textFile: texts/typenum.txt
+  source: manual
+  patched: false
+  platforms: [macos]
+  notes: Pulled in by hybrid-array. Pinned by Native/DamengBridge/Cargo.lock and statically linked into
+    libdameng_bridge.a; reaches users only through the registry-only Dameng plugin.
 - id: yams
   name: Yams
   version: 5.4.0

@@ -5,20 +5,18 @@
 
 import Foundation
 
-/// How an engine accepts an explicit value for a `GENERATED ALWAYS` or `IDENTITY` column, which a plain INSERT is
-/// refused for. An engine not listed has no such form, and a write that needs one is refused instead.
+// An engine not listed has no form for an explicit identity value, so a write that needs one is refused.
 enum ExplicitIdentityInsert: Equatable {
-    /// PostgreSQL: `INSERT INTO t (...) OVERRIDING SYSTEM VALUE VALUES (...)`.
     case overridingSystemValue
-    /// SQL Server: `SET IDENTITY_INSERT t ON` before the inserts and `OFF` after, on the same session. Only one table
-    /// per session may hold it, and it needs ALTER permission on the table.
+    // ON before the inserts and OFF after, on one session. One table per session holds it: SQL Server refuses a
+    // second, DM8 silently moves it, so a caller closes each table before opening the next.
     case identityInsertSession
 
     static func style(for databaseType: DatabaseType) -> ExplicitIdentityInsert? {
         switch databaseType {
         case .postgresql, .pglite, .kingbasees:
             return .overridingSystemValue
-        case .mssql:
+        case .mssql, .dameng:
             return .identityInsertSession
         default:
             return nil

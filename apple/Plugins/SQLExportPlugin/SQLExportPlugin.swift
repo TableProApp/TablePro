@@ -30,9 +30,9 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
         .routine, .trigger, .event, .grant
     ]
 
-    /// A routine has no rows, and a grant is a statement rather than an object with a definition to
-    /// drop, so those columns are blank slots for those kinds. The positions never move, because
-    /// `optionValues` stays aligned with the full column list for every kind.
+    // A routine has no rows, and a grant is a statement rather than an object with a definition to
+    // drop, so those columns are blank slots for those kinds. The positions never move, because
+    // `optionValues` stays aligned with the full column list for every kind.
     static func supportsOption(columnId: String, for kind: PluginExportObjectKind) -> Bool {
         switch columnId {
         case "data": return kind.carriesRows
@@ -373,8 +373,8 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
             + wanted.filter { $0.kind == .materializedView }.count
     }
 
-    /// The size a byte limit should be judged against, in the same binary units the limit's own menu
-    /// names, so a statement that hit a 1 MB limit reads as 1 MB rather than 1.05 MB.
+    // The size a byte limit should be judged against, in the same binary units the limit's own menu
+    // names, so a statement that hit a 1 MB limit reads as 1 MB rather than 1.05 MB.
     private static func formatted(bytes: Int) -> String {
         let formatter = ByteCountFormatter()
         formatter.countStyle = .binary
@@ -393,8 +393,8 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
             Int64(tally.largestStatementRows))]
     }
 
-    /// Named rather than left to the restore, because no single-statement form of such a value
-    /// exists on this engine: the dump carries the closest thing there is and says so.
+    // Named rather than left to the restore, because no single-statement form of such a value
+    // exists on this engine: the dump carries the closest thing there is and says so.
     private static func unrepresentableValueWarning(tally: SQLExportStatementTally) -> String? {
         guard tally.unrepresentableValues > 0 else { return nil }
         let ceiling = formatted(bytes: SQLExportBinaryLiteral.oracleLiteralByteCeiling)
@@ -410,8 +410,8 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
         return String(format: template, ceiling, Int64(tally.unrepresentableValues))
     }
 
-    /// The limit comes off the tally rather than the settings, so a second window moving the setting
-    /// mid-export cannot make this name a size this export never ran under.
+    // The limit comes off the tally rather than the settings, so a second window moving the setting
+    // mid-export cannot make this name a size this export never ran under.
     private static func oversizedRowWarning(tally: SQLExportStatementTally) -> String? {
         guard tally.oversizedRowCount > 0, tally.limitBytes > 0 else { return nil }
         let template = tally.oversizedRowCount == 1
@@ -660,8 +660,8 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
         try writer.write("\n")
     }
 
-    /// `CASCADE` is not portable: PostgreSQL drops dependent objects with it, SQLite and SQL Server
-    /// have no such clause and reject the statement, and MySQL parses it and does nothing.
+    // `CASCADE` is not portable: PostgreSQL drops dependent objects with it, SQLite and SQL Server
+    // have no such clause and reject the statement, and MySQL parses it and does nothing.
     private func cascadeClause(_ dataSource: any PluginExportDataSource) -> String {
         dataSource.supportsCascadeDrop ? " CASCADE" : ""
     }
@@ -777,14 +777,13 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
         }
     }
 
-    /// The kinds whose `CREATE` this dump writes as the object the driver's `COMMENT` keyword names.
-    /// A routine, trigger, sequence or type is skipped rather than asked, so a dump of one costs no
-    /// round trip.
-    ///
-    /// A foreign table is left out for a harder reason: the dump writes `CREATE TABLE` for it, so
-    /// PostgreSQL's own `COMMENT ON FOREIGN TABLE` fails the restore with `"f_orders" is not a
-    /// foreign table`. Measured on PostgreSQL 17.11. Add it back once a foreign table's `CREATE` is
-    /// its own.
+    // The kinds whose `CREATE` this dump writes as the object the driver's `COMMENT` keyword names.
+    // A routine, trigger, sequence or type is skipped rather than asked, so a dump of one costs no
+    // round trip.
+    // A foreign table is left out for a harder reason: the dump writes `CREATE TABLE` for it, so
+    // PostgreSQL's own `COMMENT ON FOREIGN TABLE` fails the restore with `"f_orders" is not a
+    // foreign table`. Measured on PostgreSQL 17.11. Add it back once a foreign table's `CREATE` is
+    // its own.
     private static let commentedKinds: Set<PluginExportObjectKind> = [
         .table, .view, .materializedView
     ]
@@ -861,7 +860,7 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
         }
     }
 
-    /// The kinds a server stores the creating session's settings with, such as MySQL's `sql_mode`.
+    // The kinds a server stores the creating session's settings with, such as MySQL's `sql_mode`.
     private static let creationScopedKinds: Set<PluginExportObjectKind> = [.routine, .trigger, .event]
 
     // An unreadable scope is noted in the file and still lets the definition be written.
@@ -886,7 +885,7 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
         }
     }
 
-    /// One string, so the writer cannot rotate between the settings and the definition they apply to.
+    // One string, so the writer cannot rotate between the settings and the definition they apply to.
     private func creationScript(
         ddl: String,
         scope: PluginStatementScope?,
@@ -1152,6 +1151,8 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
         return table.optionValues[index]
     }
 
+    private static let identityInsertEngines: Set<String> = ["SQL Server", "Dameng"]
+
     private func writeTableData(
         table: PluginExportTable,
         columnInfo: [PluginColumnInfo],
@@ -1169,9 +1170,9 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
             && columnInfo.contains { $0.identityKind == .always }
         let tableRef = qualifiedRef(
             schema: table.databaseName, table: table.name, dataSource: dataSource, run: run)
-        // SQL Server rejects an explicit IDENTITY value unless the table is opened for it. A writer scope, so a part
-        // rotation inside the rows carries it into the next part (#2533).
-        let needsIdentityInsert = dataSource.databaseTypeId == "SQL Server"
+        // SQL Server and DM8 reject an explicit IDENTITY value unless the table is opened for it. A writer scope, so a
+        // part rotation inside the rows carries it into the next part (#2533).
+        let needsIdentityInsert = Self.identityInsertEngines.contains(dataSource.databaseTypeId)
             && columnInfo.contains(where: \.isIdentity)
         let identityInsert = needsIdentityInsert
             ? SQLExportSessionScope.identityInsert(tableRef: tableRef, statementEnd: dataSource.dumpStatementEnd)
@@ -1282,9 +1283,9 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
         return tally
     }
 
-    /// The accumulator for one table, with its prefix and suffix rendered once, and whatever the
-    /// insert mode could not spell on this engine. The caller holds that warning until a row is
-    /// written under it rather than raising it here.
+    // The accumulator for one table, with its prefix and suffix rendered once, and whatever the
+    // insert mode could not spell on this engine. The caller holds that warning until a row is
+    // written under it rather than raising it here.
     private func makeStatementAccumulator(
         tableRef: String,
         columns: [String],
@@ -1316,8 +1317,8 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
         return (accumulator, rendered.warning)
     }
 
-    /// The row ceiling is the user's choice clamped by what the engine can parse, so a dialect that
-    /// rejects a multi-row `VALUES` gets one row per statement rather than a dump it cannot read.
+    // The row ceiling is the user's choice clamped by what the engine can parse, so a dialect that
+    // rejects a multi-row `VALUES` gets one row per statement rather than a dump it cannot read.
     private func statementBudget(
         for databaseTypeId: String,
         options: SQLExportOptions
