@@ -324,6 +324,9 @@
   <data name="RefreshTableButton.Label" xml:space="preserve">
     <value>Refresh</value>
   </data>
+  <data name="ResultsShimmer.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Loading</value>
+  </data>
   <data name="ResultsGrid.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Results</value>
   </data>

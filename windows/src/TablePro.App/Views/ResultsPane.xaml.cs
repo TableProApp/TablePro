@@ -356,6 +356,7 @@ public sealed partial class ResultsPane : UserControl, IResultsView
         RowsAffected = null;
         ClearErrorActions();
         ErrorBar.IsOpen = false;
+        Shimmer.Visibility = Visibility.Collapsed;
         Placeholder.Text = Strings.Get("ResultsEmpty");
         _messages.Reset();
         ShowMessages();
@@ -407,6 +408,11 @@ public sealed partial class ResultsPane : UserControl, IResultsView
         Outcome = null;
         RowsAffected = null;
         _milliseconds = null;
+        if (_picked is null)
+        {
+            Shimmer.Visibility = Visibility.Visible;
+        }
+
         // The last run's messages stay on screen until this one's arrive or it ends, as its rows do.
         _messages.Reset();
         _pickedView = null;
@@ -499,6 +505,7 @@ public sealed partial class ResultsPane : UserControl, IResultsView
                         break;
                     case QueryEvent.Finished finished:
                         Adopt();
+                        Shimmer.Visibility = Visibility.Collapsed;
                         ShowAtEnd(results, heldBy);
                         LetGoOfLeaving();
                         _droppedSets = results.Dropped;
@@ -881,6 +888,7 @@ public sealed partial class ResultsPane : UserControl, IResultsView
     // The run's sets replace the last run's, and the grid shows its first.
     private void ShowRun(List<HeldSet> incoming, GridSort sort)
     {
+        Shimmer.Visibility = Visibility.Collapsed;
         var (held, sorted) = (_held, _sorted);
         var first = incoming[0];
         _held = incoming;
