@@ -506,7 +506,7 @@ nonisolated final class FreeTDSConnection: @unchecked Sendable {
             }
             try self.requestGate.beginRequest(call)
             defer { self.requestGate.endRequest() }
-            guard dbuse(proc, database) != FAIL else {
+            guard dbuse(proc, MSSQLSchemaQueries.dbuseName(database)) != FAIL else {
                 if self.requestGate.isCancelled(call) { throw CancellationError() }
                 throw MSSQLCoreError.queryFailed("Cannot switch to database '\(database)'")
             }

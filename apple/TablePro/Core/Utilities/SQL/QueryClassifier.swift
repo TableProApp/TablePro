@@ -190,15 +190,25 @@ enum QueryClassifier {
 }
 
 extension QueryClassifier {
+    // The query engine's index drops come last: `DD` deletes the documents with the index.
     static let redisDestructiveCommands: Set<String> = [
         "FLUSHDB", "FLUSHALL", "SHUTDOWN", "MIGRATE", "SWAPDB", "REPLICAOF", "SLAVEOF",
-        "CLUSTER", "FAILOVER", "RESET"
+        "CLUSTER", "FAILOVER", "RESET",
+        "FT.DROPINDEX", "FT.DROP", "FT._DROPINDEXIFX", "FT._DROPIFX"
     ]
 
+    // Redis's own, then the verbs forks and modules run code under: Redis Stack 7.2 triggers and functions, KeyDB's
+    // scheduled scripts, and RedisAI's TorchScript, models and backend libraries.
     static let redisCodeExecutionCommands: Set<String> = [
         "EVAL", "EVALSHA", "EVAL_RO", "EVALSHA_RO", "FCALL", "FCALL_RO",
-        "FUNCTION", "SCRIPT", "MODULE", "DEBUG"
+        "FUNCTION", "SCRIPT", "MODULE", "DEBUG",
+        "TFUNCTION", "TFCALL", "TFCALLASYNC", "KEYDB.CRON",
+        "AI.SCRIPTSTORE", "AI.SCRIPTSET", "AI.SCRIPTEXECUTE", "AI.SCRIPTRUN", "AI.MODELSTORE", "AI.MODELSET",
+        "AI.MODELEXECUTE", "AI.MODELRUN", "AI.DAGEXECUTE", "AI.DAGEXECUTE_RO", "AI.DAGRUN", "AI.DAGRUN_RO", "AI.CONFIG"
     ]
+
+    // RedisGears exists to run Python, JVM and JavaScript code, and every command it adds starts with `RG.`.
+    static let redisCodeExecutionPrefixes = ["RG."]
 
     static let redisFilesystemCommands: Set<String> = [
         "SAVE", "BGSAVE", "BGREWRITEAOF", "DEBUG"
@@ -221,8 +231,12 @@ extension QueryClassifier {
         }
         let statement = redisCommandPastPrefixes(arguments.map { String(bytes: $0, encoding: .utf8) ?? "" })
         guard let command = statement.first?.uppercased() else { return .safe }
+        // Redis finds a command with strcasecmp, which stops at a NUL, so the word may run as the name before it. Bytes,
+        // since a word that is not UTF-8 decodes to "".
+        guard !arguments[statement.startIndex].contains(0) else { return .mostSevere }
 
         let touchesUnsafeSurface = redisCodeExecutionCommands.contains(command)
+            || redisCodeExecutionPrefixes.contains(where: command.hasPrefix)
             || redisFilesystemCommands.contains(command)
 
         if command == "CONFIG" {
@@ -356,20 +370,21 @@ extension QueryClassifier {
         if request.hasPrefix("ELASTICSEARCH_SEARCH:") { return .safe }
         var lines = request.components(separatedBy: "\n")
         let header = lines.removeFirst().trimmingCharacters(in: .whitespaces)
-        let hasBody = !lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let body = lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
         let parts = header.split(separator: " ", maxSplits: 1, omittingEmptySubsequences: true)
         let declared = parts.first.map { $0.uppercased() } ?? ""
-        let method = hasBody && (declared == "GET" || declared == "HEAD") ? "POST" : declared
+        let method = !body.isEmpty && (declared == "GET" || declared == "HEAD") ? "POST" : declared
         let path = parts.count == 2 ? parts[1].trimmingCharacters(in: .whitespaces) : ""
         let upper = request.uppercased()
         let touchesUnsafeSurface = upper.contains("_SCRIPTS") || upper.contains("_PAINLESS_EXECUTE")
+            || elasticsearchReachesUnsafeRoute(path)
 
         let tier: QueryTier
         switch method {
         case "GET", "HEAD":
             tier = .safe
         case "POST":
-            if path.lowercased().contains("_delete_by_query") {
+            if path.lowercased().contains("_delete_by_query") || elasticsearchRemovesIndex(path: path, body: body) {
                 tier = .destructive
             } else {
                 let readsOnly = elasticsearchEndpoint(of: path).map(elasticsearchReadEndpoints.contains) ?? false
@@ -383,40 +398,71 @@ extension QueryClassifier {
         return QueryClassification(tier: tier, reachesFilesystemOrExecutesCode: touchesUnsafeSurface)
     }
 
+    // Enrolling is a bodyless GET, yet `/kibana` mints a service account token and `/node` hands out the cluster's keys.
+    static let elasticsearchUnsafeRoutes: [[String]] = [["_SECURITY", "ENROLL"]]
+
+    // On the route the driver's URL resolves to, since the text can spell it many ways. One that cannot be read may be any.
+    static func elasticsearchReachesUnsafeRoute(_ path: String) -> Bool {
+        guard let route = requestRoute(of: path.hasPrefix("/") ? path : "/" + path) else { return true }
+        return elasticsearchUnsafeRoutes.contains { unsafe in route.starts(with: unsafe) }
+    }
+
+    // A `remove_index` action drops its index as `DELETE /<index>` does. `add` and `remove` are the only actions that
+    // change aliases and nothing else, so any other action, or a body this cannot read, counts as that drop. A path whose
+    // API cannot be told may still reach `_aliases`.
+    static func elasticsearchRemovesIndex(path: String, body: String) -> Bool {
+        let endpoint = elasticsearchEndpoint(of: path.lowercased())
+        guard !body.isEmpty, endpoint == nil || endpoint == "_aliases" else { return false }
+        guard let request = try? JSONSerialization.jsonObject(with: Data(body.utf8)) as? [String: Any] else {
+            return true
+        }
+        guard let actions = request["actions"] else { return false }
+        guard let list = actions as? [[String: Any]] else { return true }
+        return !list.allSatisfy { Set($0.keys).isSubset(of: elasticsearchAliasActions) }
+    }
+
+    private static let elasticsearchAliasActions: Set<String> = ["add", "remove"]
+
     // `/<index>/_doc/<id>` on one concrete index. A name cannot start with `_`, `-` or `+`, one starting with `.` is a
     // system index, and the characters below make a pattern, a list, date math or a remote target. An id starting with
     // `_` stays destructive, as older servers read `/<index>/<type>/_query` as a delete by query.
     static func elasticsearchDeletesOneDocument(_ path: String) -> Bool {
         let rooted = path.hasPrefix("/") ? path : "/" + path
         guard elasticsearchEndpoint(of: rooted) == "_doc" else { return false }
-        let route = rooted.prefix { $0 != "?" && $0 != "#" }
-        let segments = Array(route.split(separator: "/", omittingEmptySubsequences: false).dropFirst())
-        guard segments.count == 3, segments[1] == "_doc", let idStart = segments[2].first, idStart != "_",
-              let indexStart = segments[0].first, !"_-+.".contains(indexStart)
+        let segments = elasticsearchRouteScalars(rooted)
+            .split(separator: "/", omittingEmptySubsequences: false).dropFirst().map(String.init)
+        guard segments.count == 3, segments[1] == "_doc", let idStart = segments[2].unicodeScalars.first, idStart != "_",
+              let indexStart = segments[0].unicodeScalars.first, !"_-+.".unicodeScalars.contains(indexStart)
         else { return false }
-        return !segments[0].contains { elasticsearchIndexExpressionCharacters.contains($0) }
+        return !segments[0].unicodeScalars.contains { elasticsearchIndexExpressionCharacters.contains($0) }
     }
 
-    private static let elasticsearchIndexExpressionCharacters: Set<Character> = [
+    private static let elasticsearchIndexExpressionCharacters: Set<Unicode.Scalar> = [
         "*", "?", ",", "<", ">", ":", "|", "\""
     ]
+
+    // Up to the query or fragment, by scalar as the driver's URL parser cuts it: as a Character, a `/`, `?` or `#` with a
+    // combining mark after it is no delimiter.
+    private static func elasticsearchRouteScalars(_ path: String) -> String.UnicodeScalarView.SubSequence {
+        path.unicodeScalars.prefix { $0 != "?" && $0 != "#" }
+    }
 
     /// The first path segment naming an API, `_search` in `/orders/_search/template`, since an index
     /// name cannot start with `_` and the body or an index may spell `_search` anywhere. Nil when the
     /// URL the driver builds could reach another path: a `.` or `..` segment resolves away, and a
     /// space, `%` or `\` is encoded or decoded on the way.
     static func elasticsearchEndpoint(of path: String) -> String? {
-        let route = path.prefix { $0 != "?" && $0 != "#" }
-        guard !route.contains(where: { $0.isWhitespace || $0 == "%" || $0 == "\\" }) else { return nil }
-        let segments = route.split(separator: "/")
+        let route = elasticsearchRouteScalars(path)
+        guard !route.contains(where: { $0.properties.isWhitespace || $0 == "%" || $0 == "\\" }) else { return nil }
+        let segments = route.split(separator: "/").map(String.init)
         guard !segments.contains(where: { $0 == "." || $0 == ".." }) else { return nil }
         // `_all` is a target, not an API: `GET /_all/_search`.
-        return segments.first { $0.hasPrefix("_") && $0 != "_all" }.map(String.init)
+        return segments.first { $0.unicodeScalars.first == "_" && $0 != "_all" }
     }
 
     // An async ES|QL query keeps its results on the cluster, as `_async_search` does.
     static func elasticsearchKeepsResults(_ path: String) -> Bool {
-        let segments = path.prefix { $0 != "?" && $0 != "#" }.split(separator: "/")
+        let segments = elasticsearchRouteScalars(path).split(separator: "/").map(String.init)
         return zip(segments, segments.dropFirst()).contains { $0 == "_query" && $1 == "async" }
     }
 
@@ -442,10 +488,10 @@ extension QueryClassifier {
         return (String(verb).uppercased(), path.uppercased())
     }
 
-    // Resolved with `URL(string:relativeTo:)` as the driver resolves it, so `/a/../keys` and `//host/keys` are `/keys`.
-    // A dot segment an escape hid could still move the request.
-    static func typesenseRoute(of path: String) -> [String]? {
-        guard let base = typesenseResolutionBase,
+    // Resolved with `URL(string:relativeTo:)` as the HTTP drivers resolve it, so `/a/../keys` and `//host/keys` are
+    // `/keys`. A dot segment an escape hid could still move the request.
+    static func requestRoute(of path: String) -> [String]? {
+        guard let base = requestResolutionBase,
               let resolved = URL(string: path, relativeTo: base)?.absoluteURL,
               let decoded = resolved.path(percentEncoded: true).removingPercentEncoding
         else { return nil }
@@ -454,7 +500,7 @@ extension QueryClassifier {
         return segments
     }
 
-    static let typesenseResolutionBase = URL(string: "http://typesense.invalid/")
+    static let requestResolutionBase = URL(string: "http://request.invalid/")
 
     static func typesenseReadsOnly(_ route: [String]) -> Bool {
         if route == ["MULTI_SEARCH"] { return true }
@@ -466,7 +512,7 @@ extension QueryClassifier {
         // The grid builds a search as an opaque tag the driver renders into a read; it only reads.
         if trimmed.hasPrefix("TYPESENSE_SEARCH:") { return .safe }
         let (verb, path) = typesenseRequestLine(trimmed)
-        let route = typesenseRoute(of: path)
+        let route = requestRoute(of: path)
         let touchesUnsafeSurface = route.map { route in
             typesenseUnsafePaths.contains { unsafe in route.starts(with: unsafe) }
         } ?? true

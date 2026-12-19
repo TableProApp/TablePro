@@ -23,6 +23,14 @@ struct MSSQLSchemaQueriesTests {
         #expect(MSSQLSchemaQueries.bracketed(schema: "weird]", table: "x") == "[weird]]].[x]")
     }
 
+    @Test func testDbuseNameIsOneBracketedIdentifierWhateverTheName() {
+        #expect(MSSQLSchemaQueries.dbuseName("shop") == "[shop]")
+        #expect(MSSQLSchemaQueries.dbuseName("odd];name") == "[odd]];name]")
+        #expect(MSSQLSchemaQueries.dbuseName("[shop]") == "[[shop]]]")
+        #expect(MSSQLSchemaQueries.dbuseName("[shop];DELETE FROM orders;--]") == "[[shop]];DELETE FROM orders;--]]]")
+        #expect(MSSQLSchemaQueries.dbuseName("[shop] DELETE FROM orders --]") == "[[shop]] DELETE FROM orders --]]]")
+    }
+
     /// Unqualified, both views describe the database the connection is using, so every name got that database's
     /// numbers. Measured on SQL Server 2022 connected to AppDb: msdb reported 16 MB and 2 tables instead of 145.
     @Test func testDatabaseMetadataReadsTheNamedDatabasesCatalog() {

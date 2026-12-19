@@ -7,18 +7,18 @@ import Foundation
 import TableProSQLGrammar
 import TableProUtilities
 
-/// Tiering a DynamoDB request by the action it names and what its body asks for.
-///
-/// A request is one statement of its own, so it is tiered where every split statement is, under each reading. A
-/// read is safe. A write is a write, and destructive where the request takes data or a safeguard away: deleting a
-/// table, an index or a replica, turning deletion protection or point-in-time recovery off, shortening the recovery
-/// period, enabling a TTL that expires items, or deleting items in a batch or a transaction. A table or backup setting
-/// this reader does not know is destructive, since a newer API can take something away with it. An action it does not
-/// know is destructive, because a plugin from the registry can be newer than the app and run one this list has never
-/// heard of. A body it cannot read is the worst its action can do, because the text no longer shows which of those
-/// requests will run and the driver may still send it. Text after the body that is not a read window is tiered as
-/// statements of its own, which is how a gate reads statements joined without a semicolon. PartiQL keeps the SQL
-/// rules, including the PartiQL a request carries in its body.
+// Tiering a DynamoDB request by the action it names and what its body asks for.
+//
+// A request is one statement of its own, so it is tiered where every split statement is, under each reading. A read is
+// safe. A write is a write, and destructive where the request takes data or a safeguard away: deleting a table, an index
+// or a replica, turning deletion protection, the stream or point-in-time recovery off, changing the encryption key of a
+// table or a replica, shortening the recovery period, enabling a TTL that expires items, or deleting items in a batch or
+// a transaction. A table or backup setting this reader does not know is destructive, since a newer API can take
+// something away with it. An action it does not know is destructive, because a plugin from the registry can be newer
+// than the app and run one this list has never heard of. A body it cannot read is the worst its action can do, because
+// the text no longer shows which of those requests will run and the driver may still send it. Text after the body that
+// is not a read window is tiered as statements of its own, which is how a gate reads statements joined without a
+// semicolon. PartiQL keeps the SQL rules, including the PartiQL a request carries in its body.
 extension QueryClassifier {
     static func dynamoDBClassification(_ statement: String, grammar: SQLLexicalGrammar) -> QueryClassification? {
         guard let request = DynamoDBRequestStatement(statement, grammar: grammar) else { return nil }
@@ -104,11 +104,12 @@ extension QueryClassifier {
         }
     }
 
-    /// The UpdateTable members that change a setting without taking data or a safeguard away. Indexes, replicas and
-    /// witnesses are read entry by entry, since each entry may delete one.
+    // The UpdateTable members that change a setting without taking data or a safeguard away. Indexes, replicas and
+    // witnesses are read entry by entry, since each entry may delete one. Encryption is not among them: the text does not
+    // show the key in force, so any change may drop the owner's own key.
     private static let updateTableSettings: Set<String> = [
         "TableName", "AttributeDefinitions", "BillingMode", "ProvisionedThroughput", "OnDemandThroughput",
-        "WarmThroughput", "SSESpecification", "StreamSpecification", "TableClass", "MultiRegionConsistency",
+        "WarmThroughput", "StreamSpecification", "TableClass", "MultiRegionConsistency",
         "DeletionProtectionEnabled", "GlobalSecondaryIndexUpdates", "ReplicaUpdates", "GlobalTableWitnessUpdates",
     ]
 
@@ -117,7 +118,20 @@ extension QueryClassifier {
             body.values(forKey: key).flatMap(\.elements).contains { $0.hasMember("Delete") }
         }
         let liftsProtection = body.values(forKey: "DeletionProtectionEnabled").contains { $0.boolValue != true }
-        return deletesEntry || liftsProtection || !hasOnlyMembers(updateTableSettings, body)
+        let changesReplicaKey = body.values(forKey: "ReplicaUpdates")
+            .flatMap(\.elements)
+            .flatMap { $0.values(forKey: "Update") }
+            .contains { $0.hasMember("KMSMasterKeyId") }
+        return deletesEntry || liftsProtection || changesReplicaKey || !streamStaysOn(body)
+            || !hasOnlyMembers(updateTableSettings, body)
+    }
+
+    // A stream turned off stops recording changes, and one turned back on is a new stream its consumers do not read.
+    private static func streamStaysOn(_ body: DynamoDBRequestJSON) -> Bool {
+        body.values(forKey: "StreamSpecification").allSatisfy { specification in
+            let settings = specification.values(forKey: "StreamEnabled")
+            return !settings.isEmpty && settings.allSatisfy { $0.boolValue == true }
+        }
     }
 
     private static func hasOnlyMembers(_ known: Set<String>, _ object: DynamoDBRequestJSON) -> Bool {
