@@ -9,6 +9,8 @@ pub(super) struct BrowseTabWidgets {
     pub(super) inner_stack: gtk::Stack,
     pub(super) loading_page: adw::StatusPage,
     pub(super) error_page: adw::StatusPage,
+    pub(super) retry_button: gtk::Button,
+    pub(super) file_access_button: gtk::Button,
     pub(super) stale_banner: StaleBanner,
     /// Banners are for states the user cannot clear by saving; pending
     /// edits show in the footer and the tab title instead.

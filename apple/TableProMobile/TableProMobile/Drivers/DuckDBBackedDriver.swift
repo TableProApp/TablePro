@@ -14,9 +14,15 @@ nonisolated final class DuckDBBackedDriver: PluginBackedDriver, DedicatedTransfe
     private let openMode: LocalDatabaseOpenMode
     private let fileAccess = LocalDatabaseFileAccess()
 
-    convenience init(source: LocalDatabaseFileSource, openMode: LocalDatabaseOpenMode = .existingOnly) {
+    convenience init(
+        source: LocalDatabaseFileSource,
+        openMode: LocalDatabaseOpenMode = .existingOnly,
+        allowsFileAccess: Bool = false
+    ) {
         self.init(
-            duck: DuckDBPluginDriver(config: DuckDBBackedDriver.config(opening: source)), source: source, openMode: openMode
+            duck: DuckDBPluginDriver(config: DuckDBBackedDriver.config(opening: source, allowsFileAccess: allowsFileAccess)),
+            source: source,
+            openMode: openMode
         )
     }
 
@@ -34,7 +40,7 @@ nonisolated final class DuckDBBackedDriver: PluginBackedDriver, DedicatedTransfe
 
     // Only the file the app resolved: a connection from the Mac can carry a Mac path, Remote mode, attached databases
     // or an idle release, none of which this app opens.
-    private static func config(opening source: LocalDatabaseFileSource) -> DriverConnectionConfig {
+    private static func config(opening source: LocalDatabaseFileSource, allowsFileAccess: Bool) -> DriverConnectionConfig {
         let path: String
         switch source {
         case .inMemory: path = LocalDatabaseLocation.inMemoryPath
@@ -46,7 +52,11 @@ nonisolated final class DuckDBBackedDriver: PluginBackedDriver, DedicatedTransfe
             username: "",
             password: "",
             database: path,
-            additionalFields: ["duckdbMode": "local", "duckdbFilePath": path]
+            additionalFields: [
+                "duckdbMode": "local",
+                "duckdbFilePath": path,
+                DuckDBFileAccess.fieldId: allowsFileAccess ? "true" : "false",
+            ]
         )
     }
 

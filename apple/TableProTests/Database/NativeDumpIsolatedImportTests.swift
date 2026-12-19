@@ -212,6 +212,21 @@ struct NativeDumpIsolatedImportTests {
         #expect(fileRestore.isolatedImport == nil)
     }
 
+    // A DuckDB file opened without file access reaches only what the user picked, or the file the import built.
+    @Test("A job names the file or folder its statements reach")
+    func jobsNameWhatTheyReach() throws {
+        let connection = TestFixtures.makeConnection(database: "live", type: .duckdb)
+        let scope = DatabaseScope(connectionId: connection.id, database: "live", schema: nil)
+        let backup = try NativeDumpService.statementJob(
+            kind: .backup, engine: parquet, request: request(connection, catalog: "live"), alias: "bak1", scope: scope
+        )
+        let restore = try job(for: connection)
+        defer { restore.isolatedImport.map { try? FileManager.default.removeItem(at: $0.directory) } }
+
+        #expect(backup.hostChosenPaths == ["/tmp/sales-export's"])
+        #expect(restore.hostChosenPaths == [try #require(restore.isolatedImport).file.path])
+    }
+
     @Test("The import runs before the session restores its file, and the staging directory goes")
     func importThenRestore() async throws {
         let driver = IsolatedRestoreDriver(import: .succeeds)

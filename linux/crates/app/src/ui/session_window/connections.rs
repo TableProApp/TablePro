@@ -768,6 +768,72 @@ impl SessionWindow {
         self.show_safe_mode();
     }
 
+    /// Ask before letting SQL on the saved connection in front reach other files, then save that and connect again
+    /// as Safe Mode's change does. A file opened without a saved connection is saved first.
+    pub(super) fn on_allow_file_access(&self) {
+        let Some((key, _)) = self.front_session() else {
+            return;
+        };
+        let id = match key {
+            SessionKey::Saved(id) | SessionKey::SavedIn { id, .. } => id,
+            SessionKey::File(_) => {
+                self.show_toast(&crate::i18n::gettext(
+                    "Save this connection to allow file access, then turn it on in Edit Connection.",
+                ));
+                return;
+            }
+        };
+        let Some(saved) = self.stored_connection(id) else {
+            return;
+        };
+        let dialog = adw::AlertDialog::new(
+            Some(&crate::i18n::gettext("Allow File Access?")),
+            Some(&crate::i18n::gettext_f(
+                "SQL on {name} will be able to read and write files outside the database, and so will the views and triggers stored in it. Allow this only for a database you trust. The connection reconnects.",
+                &[("name", &saved.name)],
+            )),
+        );
+        dialog.set_heading_use_markup(false);
+        dialog.set_body_use_markup(false);
+        dialog.add_response("cancel", &crate::i18n::gettext("Cancel"));
+        dialog.add_response("allow", &crate::i18n::gettext("Allow and Reconnect"));
+        dialog.set_response_appearance("allow", adw::ResponseAppearance::Destructive);
+        dialog.set_default_response(Some("cancel"));
+        dialog.set_close_response("cancel");
+        let window = self.downgrade();
+        dialog.connect_response(None, move |_, response| {
+            if response == "allow"
+                && let Some(window) = window.upgrade()
+            {
+                window.save_file_access(id);
+            }
+        });
+        dialog.present(Some(self));
+    }
+
+    fn save_file_access(&self, id: Uuid) {
+        let Some(state) = self.state() else {
+            return;
+        };
+        let editor = state.services.saved_connection_editor.clone();
+        let hold = state.services.hold().acquire();
+        let window = self.downgrade();
+        let saving = async move { editor.set_file_access(id, true).await };
+        crate::runtime::spawn_and_deliver(&state.services.tasks, saving, move |outcome| {
+            drop(hold);
+            let Some(window) = window.upgrade() else {
+                return;
+            };
+            match flatten(outcome) {
+                Ok(()) => window.reopen_after_teardown(id),
+                Err(error) => window.show_saved_connection_error(
+                    |reason| crate::i18n::gettext_f("File access could not be saved. {reason}", &[("reason", reason)]),
+                    &error,
+                ),
+            }
+        });
+    }
+
     /// The saved connection `id` as the list on disk holds it now.
     fn stored_connection(&self, id: Uuid) -> Option<SavedConnection> {
         match self.state()?.services.storage.connections().snapshot().state {

@@ -178,6 +178,31 @@ fn first_load_failure_shows_error_page_with_try_again() {
 }
 
 #[gtk4::test]
+fn a_file_the_connection_keeps_out_offers_to_allow_file_access() {
+    let mut script = serving_table();
+    script
+        .query_bound
+        .once(FakeReply::err(DriverError::FileAccessOff {
+            path: Some("/home/me/data.csv".into()),
+        }))
+        .always(FakeReply::err(DriverError::server("relation users is gone")));
+    let harness = Harness::open(script, []);
+    let imp = harness.tab().imp();
+
+    wait_until(WAIT, || harness.visible_page().as_deref() == Some("error")).expect("the error page");
+    let offered = imp.file_access_button.is_visible();
+    imp.retry_button.emit_clicked();
+    wait_until(WAIT, || !imp.file_access_button.is_visible()).expect("another failure hid the offer");
+
+    assert!(offered, "the page did not offer Allow File Access");
+    assert_eq!(
+        imp.file_access_button.action_name().as_deref(),
+        Some("win.allow-file-access")
+    );
+    assert_eq!(harness.visible_page().as_deref(), Some("error"));
+}
+
+#[gtk4::test]
 fn refresh_restores_multi_row_selection_and_focus_by_key() {
     let mut script = serving_table();
     script

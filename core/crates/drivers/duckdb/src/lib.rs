@@ -16,6 +16,7 @@ mod editor_session;
 mod encode;
 mod errors;
 mod instance;
+mod lockdown;
 mod pool;
 mod result_origin;
 mod result_stream;
