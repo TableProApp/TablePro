@@ -12121,4 +12121,7 @@ New fingerprint: {2}</value>
   <data name="DiagramBadgePrimaryForeign" xml:space="preserve">
     <value>PK FK</value>
   </data>
+  <data name="TitleBarTabs.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Tabs</value>
+  </data>
 </root>
