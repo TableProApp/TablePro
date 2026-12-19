@@ -1,3 +1,5 @@
+using FlaUI.Core.AutomationElements;
+
 namespace TablePro.App.UITests;
 
 public sealed partial class ShellTests
