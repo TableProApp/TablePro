@@ -82,6 +82,13 @@ struct TransactionEngineFamilyTests {
         }
     }
 
+    @Test("Dameng, keyed by the id its plugin registers, reads its own rules")
+    func damengIsItsOwnFamily() {
+        #expect(TransactionEngineFamily.of(.dameng) == .dameng)
+        #expect(!TransactionEngineFamily.dameng.failedStatementAbortsTransaction)
+        #expect(TransactionEngineFamily.dameng.wrapsBatchInTransaction)
+    }
+
     @Test("Redis has rules of its own, so it is not the fallback")
     func redisIsItsOwnFamily() {
         #expect(TransactionEngineFamily.of(.redis) == .redis)

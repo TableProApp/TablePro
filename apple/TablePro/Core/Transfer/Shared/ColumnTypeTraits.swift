@@ -4,9 +4,10 @@ import TableProPluginKit
 // The two readings of a column type name an import needs, made as macOS `ColumnTypeClassifier` makes them for
 // `.blob` and `.boolean`. `ColumnTypeTraitsTests` runs both over the same names.
 nonisolated enum ColumnTypeTraits {
-    // Oracle's `LONG RAW` holds bytes, and no pattern reads the name as binary.
+    // Oracle's `LONG RAW` and Dameng's `LONGVARBINARY` hold bytes, and no pattern reads either name as binary.
     static let byteTypeNames: Set<String> = [
-        "BLOB", "BYTEA", "BINARY", "VARBINARY", "RAW", "IMAGE", "TINYBLOB", "MEDIUMBLOB", "LONGBLOB", "LONG RAW"
+        "BLOB", "BYTEA", "BINARY", "VARBINARY", "RAW", "IMAGE", "TINYBLOB", "MEDIUMBLOB", "LONGBLOB", "LONG RAW",
+        "LONGVARBINARY"
     ]
 
     private static let caseSensitiveBytesTypeName = "BYTES"

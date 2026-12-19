@@ -38,6 +38,10 @@ struct LargeValueFunctions: Equatable, Sendable {
         binaryLength: "octet_length({})", textLength: "octet_length({}::text)", textHead: "substr({}::text, 1, {count})",
         documentStoredSize: "pg_column_size({})"
     )
+    // `LENGTHB` counts bytes for every Dameng LOB type, and `SUBSTR` reads a CLOB's head as VARCHAR.
+    static let dameng = LargeValueFunctions(
+        binaryLength: "LENGTHB({})", textLength: "LENGTHB({})", textHead: "SUBSTR({}, 1, {count})"
+    )
     // `length` counts a text's characters, its bytes only once cast. A rowid table's key that is not the rowid
     // takes NULL.
     static let sqlite = LargeValueFunctions(
@@ -204,7 +208,7 @@ struct UnloadedValuePlan: Equatable, Sendable {
     }
 
     private static let characterTypeNames: Set<String> = [
-        "TEXT", "TINYTEXT", "MEDIUMTEXT", "LONGTEXT", "CLOB", "NCLOB", "NTEXT", "CITEXT", "STRING",
+        "TEXT", "TINYTEXT", "MEDIUMTEXT", "LONGTEXT", "LONGVARCHAR", "CLOB", "NCLOB", "NTEXT", "CITEXT", "STRING",
         "VARCHAR", "CHARACTER VARYING", "NVARCHAR", "NATIONAL CHARACTER VARYING", "VARCHAR2", "NVARCHAR2",
         "CHAR", "CHARACTER", "NCHAR", "NATIONAL CHARACTER", "BPCHAR"
     ]

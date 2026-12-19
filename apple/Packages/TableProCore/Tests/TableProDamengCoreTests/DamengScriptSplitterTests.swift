@@ -109,4 +109,19 @@ struct DamengStatementClassifierTests {
         #expect(DamengStatementClassifier.likelyReturnsRows("WITH a AS (SELECT 1 FROM DUAL) SELECT * FROM a"))
         #expect(!DamengStatementClassifier.likelyReturnsRows("UPDATE t SET a = 1"))
     }
+
+    @Test("A read runs again after a reconnect only when the new session answers it the same", arguments: [
+        ("SELECT \"ID\", UPPER(\"NAME\") FROM \"S\".\"T\" WHERE \"ID\" > 3", true),
+        ("SELECT COUNT(*) FROM T", true),
+        ("SELECT CAST(A AS DECIMAL(10, 2)) FROM T", true),
+        ("SELECT AUDIT_LOG('x') FROM DUAL", false),
+        ("SELECT PKG.F FROM DUAL", false),
+        ("SELECT SEQ1.NEXTVAL FROM DUAL", false),
+        ("SELECT SEQ1.CURRVAL FROM DUAL", false),
+        ("UPDATE T SET A = 1", false),
+        ("WITH A AS (SELECT 1 FROM DUAL) SELECT * FROM A", false),
+    ])
+    func replaysOnlyWhatMeansTheSameTwice(sql: String, replays: Bool) {
+        #expect(DamengStatementClassifier.isSafeToReplay(sql, backslashEscapes: nil, typeNames: ["DECIMAL"]) == replays)
+    }
 }

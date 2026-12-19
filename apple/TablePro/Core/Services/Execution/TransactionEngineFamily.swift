@@ -28,6 +28,7 @@ internal enum TransactionEngineFamily: String, Hashable, Sendable, CaseIterable 
     case oracle
     case redis
     case teradata
+    case dameng
     case other
 
     internal static func of(_ type: DatabaseType) -> TransactionEngineFamily {
@@ -72,7 +73,7 @@ internal enum TransactionEngineFamily: String, Hashable, Sendable, CaseIterable 
         // deadlock; the family cannot see the session's mode, so it takes the stricter one.
         case .postgres, .redshift, .cockroach, .duckdb, .teradata:
             return true
-        case .mysql, .sqlite, .sqlServer, .oracle, .redis, .other:
+        case .mysql, .sqlite, .sqlServer, .oracle, .redis, .dameng, .other:
             return false
         }
     }
@@ -114,6 +115,7 @@ internal enum TransactionEngineFamily: String, Hashable, Sendable, CaseIterable 
         "SQL Server": .sqlServer,
         "Oracle": .oracle,
         "Redis": .redis,
-        "Teradata": .teradata
+        "Teradata": .teradata,
+        "Dameng": .dameng
     ]
 }

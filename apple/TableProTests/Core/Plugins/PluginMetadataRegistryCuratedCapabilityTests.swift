@@ -9,6 +9,7 @@
 
 import Foundation
 @testable import TablePro
+import TableProAutocomplete
 import TableProPluginKit
 import TableProUtilities
 import Testing
@@ -136,6 +137,22 @@ private final class MockHanaPlugin: NSObject, TableProPlugin, DriverPlugin {
     static let databaseDisplayName = "SAP HANA"
     static let iconName = "cylinder"
     static let defaultPort = 443
+
+    func createDriver(config: DriverConnectionConfig) -> any PluginDatabaseDriver {
+        fatalError("Not used in tests")
+    }
+}
+
+private final class MockDamengPlugin: NSObject, TableProPlugin, DriverPlugin {
+    static let pluginName = "Mock Dameng"
+    static let pluginVersion = "1.0.0"
+    static let pluginDescription = "Stands in for the registry-distributed Dameng plugin"
+    static let capabilities: [PluginCapability] = [.databaseDriver]
+
+    static let databaseTypeId = "Dameng"
+    static let databaseDisplayName = "Dameng DM8"
+    static let iconName = "cylinder"
+    static let defaultPort = 5_236
 
     func createDriver(config: DriverConnectionConfig) -> any PluginDatabaseDriver {
         fatalError("Not used in tests")
@@ -590,6 +607,33 @@ struct PluginMetadataRegistryCuratedCapabilityTests {
             QueryExecutor.columns(in: columns, typedAnyOf: prefixes)
                 == ["PHOTO", "NOTES", "BODY", "SEARCHABLE", "BYTES", "SHAPE", "SPOT"]
         )
+    }
+
+    @Test("Dameng keeps its LOB handling, identifier rules and principal limits when its plugin registers")
+    @MainActor
+    func damengKeepsItsCuratedFacts() throws {
+        let built = PluginMetadataRegistry.shared.buildMetadataSnapshot(from: MockDamengPlugin.self)
+        let columns = [
+            "ID": "INT", "NAME": "VARCHAR(50)", "RAW": "VARBINARY(16)", "BODY": "CLOB", "NOTES": "TEXT",
+            "LOG": "LONGVARCHAR", "PHOTO": "BLOB", "SCAN": "IMAGE", "DUMP": "LONGVARBINARY", "FILE": "BFILE"
+        ].map { name, type in
+            ColumnInfo(name: name, dataType: type, isNullable: true, isPrimaryKey: false)
+        }
+
+        #expect(
+            QueryExecutor.columns(in: columns, typedAnyOf: built.schema.rowMatchExcludedTypePrefixes)
+                == ["BODY", "NOTES", "LOG", "PHOTO", "SCAN", "DUMP", "FILE"]
+        )
+        #expect(built.capabilities.largeValueFunctions == .dameng)
+        #expect(built.capabilities.supportsPrincipalConnectionLimit == false)
+        #expect(built.capabilities.supportsRoleLogin == false)
+        let rules = try #require(built.schema.identifierRules)
+        #expect(rules.folding == .upper)
+        #expect(rules.reservedWords.isSuperset(of: ["TOP", "ROWNUM", "LIST", "VERIFY", "CLUSTER"]))
+        #expect(!rules.reservedWords.contains("SYSDATE"))
+        #expect(built.capabilities.defaultSSLMode == .preferred)
+        #expect(built.capabilities.supportsOpportunisticTLS)
+        #expect(built.capabilities.verifiesServerWithSystemTrust)
     }
 
     @Test("The curated SAP HANA entry declares what its plugin declares")

@@ -1081,7 +1081,7 @@ targets:
       principalClass: DamengPlugin
     dependencies:
       - package: TableProCore
-        product: TableProDamengCore
+        products: [TableProDamengCore, TableProTLSClientIdentity]
     settings:
       base:
         HEADER_SEARCH_PATHS:
@@ -1098,7 +1098,6 @@ targets:
           - Security
           - -framework
           - CoreFoundation
-          - -liconv
         SWIFT_INCLUDE_PATHS: $(SRCROOT)/Plugins/DamengDriverPlugin/CDameng
 
   HanaDriver:

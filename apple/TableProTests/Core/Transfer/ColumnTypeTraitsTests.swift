@@ -15,7 +15,7 @@ struct ColumnTypeTraitsTests {
     private static let typeNames = [
         "", " bit", "bit ", "BLOB", "blob", "BLOB SUB_TYPE 1", "BLOBTEXT", "BLOBINT", "TIMEBLOB", "tinyblob", "MEDIUMBLOB",
         "longblob", "bytea", "bytea[]", "BYTES", "bytes", "Bytes", "VARBINARY(16)", "varbinary(max)", "binary(16)",
-        "BINARY_DOUBLE", "RAW(16)", "LONG RAW", "long raw", "IMAGE", "Nullable(String)", "LowCardinality(Nullable(String))",
+        "BINARY_DOUBLE", "RAW(16)", "LONG RAW", "long raw", "IMAGE", "LONGVARBINARY", "longvarbinary", "LONGVARCHAR", "Nullable(String)", "LowCardinality(Nullable(String))",
         "Nullable(Bool)", "boolean", "BOOL", "_bool", "boolean[]", "ARRAY<BOOL>", "STRUCT<a BLOB>", "Array(Bool)",
         "MAP(String, Bool)", "tinyint(1)", "TINYINT(1) UNSIGNED", "tinyint( 1 )", "tinyint(4)", "TINYINT", "bit", "BIT",
         "bit(1)", "bit(8)", "BIT(64)", "bit varying(5)", "bit(3) varying", "varbit", "bit(1)[]", "BITSTRING",
@@ -33,6 +33,15 @@ struct ColumnTypeTraitsTests {
                 "\(name) on \(databaseTypeId)"
             )
         }
+    }
+
+    @Test("Dameng's LONGVARBINARY holds bytes and its LONGVARCHAR holds text")
+    func damengLongTypes() {
+        let classifier = ColumnTypeClassifier(family: SQLTypeFamily.of(.dameng))
+        #expect(ColumnTypeTraits.holdsBytes("LONGVARBINARY"))
+        #expect(classifier.classify(rawTypeName: "LONGVARBINARY").isBlobType)
+        #expect(!ColumnTypeTraits.holdsBytes("LONGVARCHAR"))
+        #expect(!classifier.classify(rawTypeName: "LONGVARCHAR").isBlobType)
     }
 
     @Test("A boolean word becomes a digit only for a flag column on a dialect that writes numbers")

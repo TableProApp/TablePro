@@ -145,7 +145,7 @@ extension SQLSessionDialect {
             self = .sqlite
         case .duckdb:
             self = .duckDB
-        case .redis, .teradata, .other:
+        case .redis, .teradata, .dameng, .other:
             return nil
         }
     }

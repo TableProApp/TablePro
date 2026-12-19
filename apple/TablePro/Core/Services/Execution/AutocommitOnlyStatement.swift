@@ -47,7 +47,7 @@ internal enum AutocommitOnlyStatement {
             return matchesSQLServer(statement, grammar: grammar)
         case .teradata:
             return matchesTeradata(statement, grammar: grammar)
-        case .oracle, .redis, .other:
+        case .oracle, .redis, .dameng, .other:
             return false
         }
     }

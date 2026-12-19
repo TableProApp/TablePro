@@ -142,6 +142,8 @@ struct MCPSqlExportDialect: Sendable {
             return "decode('\(hex)', 'hex')"
         case .zeroX:
             return "0x\(hex)"
+        case .zeroXEmptyAsString:
+            return data.isEmpty ? "''" : "0x\(hex)"
         case .hexToRaw:
             return data.isEmpty ? "EMPTY_BLOB()" : "HEXTORAW('\(hex)')"
         case .unhexFunction:
@@ -152,8 +154,8 @@ struct MCPSqlExportDialect: Sendable {
     }
 }
 
-/// Escaping and quoting live in `PluginRowWriters`, so a tool result and an exported file spell a
-/// value the same way. Only the mapping from `JsonValue` to text is MCP's own.
+// Escaping and quoting live in `PluginRowWriters`, so a tool result and an exported file spell a
+// value the same way. Only the mapping from `JsonValue` to text is MCP's own.
 enum MCPCsvWriter {
     static let options = PluginCsvWriteOptions.toolResult
 
@@ -173,8 +175,8 @@ enum MCPCsvWriter {
         PluginRowWriters.csvField(value, options: options)
     }
 
-    /// A null is an empty cell rather than the word `null`, which is what a spreadsheet expects and
-    /// what every reader round-trips back to nothing.
+    // A null is an empty cell rather than the word `null`, which is what a spreadsheet expects and
+    // what every reader round-trips back to nothing.
     private static func text(_ value: MCPExportValue) -> String {
         switch value {
         case .null: return ""

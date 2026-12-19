@@ -21,12 +21,16 @@ private final class ScopeRecordingDriver: PluginDriverStub, @unchecked Sendable 
     var progressCancellingStatement: String?
     var progressToCancel: Progress?
     var taskCancellingStatement: String?
+    var cancelsProgressOnStateProbeAfterWork = false
+    // A driver that checks for cancellation before sending, as Dameng does, never sends what a cancelled task asks.
+    var refusesFromACancelledTask = false
 
     var capabilities: PluginCapabilities { [] }
     var supportsTransactions: Bool { true }
     var supportsTransactionalDDL: Bool { true }
 
     func execute(query: String) async throws -> PluginQueryResult {
+        try refuseIfCancelled()
         executed.append(query)
         events.append(query)
         if query == progressCancellingStatement {
@@ -48,8 +52,29 @@ private final class ScopeRecordingDriver: PluginDriverStub, @unchecked Sendable 
     }
 
     func beginTransaction() async throws { events.append(Self.beginEvent) }
-    func commitTransaction() async throws { events.append(Self.commitEvent) }
-    func rollbackTransaction() async throws { events.append(Self.rollbackEvent) }
+
+    func sessionTransactionState() async -> PluginSessionTransactionState {
+        if cancelsProgressOnStateProbeAfterWork, !executed.isEmpty {
+            progressToCancel?.cancel()
+        }
+        return .unknown
+    }
+
+    func commitTransaction() async throws {
+        try refuseIfCancelled()
+        events.append(Self.commitEvent)
+    }
+
+    func rollbackTransaction() async throws {
+        try refuseIfCancelled()
+        events.append(Self.rollbackEvent)
+    }
+
+    private func refuseIfCancelled() throws {
+        if refusesFromACancelledTask, Task.isCancelled {
+            throw CancellationError()
+        }
+    }
 }
 
 private enum ScopeFixture {
@@ -157,7 +182,7 @@ final class CompareSyncExecutorScopeTests: XCTestCase {
         )
     }
 
-    /// MySQL reports zero affected rows for an UPDATE that writes the value the row already holds.
+    // MySQL reports zero affected rows for an UPDATE that writes the value the row already holds.
     func testZeroRowsAffectedForAnExpectedOneIsNotAFailure() async throws {
         let driver = ScopeRecordingDriver()
         let update = ScopeFixture.statement("UPDATE dbo.orders SET total = 5 WHERE id = 1;", expectedRowCount: 1)
@@ -271,7 +296,7 @@ final class CompareSyncExecutorScopeTests: XCTestCase {
         )
     }
 
-    /// A statement that failed to open its scope changed no session state, so there is nothing to close.
+    // A statement that failed to open its scope changed no session state, so there is nothing to close.
     func testScopeWhoseOpeningStatementFailedIsNotClosed() async throws {
         let driver = ScopeRecordingDriver()
         driver.failingStatements = [ScopeFixture.identityOn]
@@ -331,6 +356,45 @@ final class CompareSyncExecutorScopeTests: XCTestCase {
         XCTAssertFalse(result.outcomes.contains { $0.id == close.id })
     }
 
+    func testStopDuringTheLastStatementRollsBackInsteadOfCommitting() async throws {
+        let driver = ScopeRecordingDriver()
+        let progress = Progress()
+        let insert = ScopeFixture.insert(id: 1)
+        let close = ScopeFixture.closeIdentityInsert()
+        driver.rowsAffectedByStatement = [insert.sql: 1]
+        driver.progressCancellingStatement = close.sql
+        driver.progressToCancel = progress
+
+        let result = try await run(
+            [ScopeFixture.openIdentityInsert(), insert, close],
+            driver: driver,
+            settings: stopAndRollback(),
+            progress: progress
+        )
+
+        XCTAssertEqual(
+            driver.events,
+            [ScopeFixture.begin, ScopeFixture.identityOn, insert.sql, ScopeFixture.identityOff, ScopeFixture.rollback]
+        )
+        XCTAssertTrue(result.cancelled)
+        XCTAssertTrue(result.rolledBack)
+    }
+
+    func testStopWhileTheTransactionStateIsProbedRollsBackInsteadOfCommitting() async throws {
+        let driver = ScopeRecordingDriver()
+        let progress = Progress()
+        let insert = ScopeFixture.insert(id: 1)
+        driver.rowsAffectedByStatement = [insert.sql: 1]
+        driver.cancelsProgressOnStateProbeAfterWork = true
+        driver.progressToCancel = progress
+
+        let result = try await run([insert], driver: driver, settings: stopAndRollback(), progress: progress)
+
+        XCTAssertEqual(driver.events, [ScopeFixture.begin, insert.sql, ScopeFixture.rollback])
+        XCTAssertTrue(result.cancelled)
+        XCTAssertTrue(result.rolledBack)
+    }
+
     func testTaskCancelledMidRunClosesTheOpenScopeBeforeTheRollback() async throws {
         let driver = ScopeRecordingDriver()
         let insert = ScopeFixture.insert(id: 1)
@@ -354,6 +418,35 @@ final class CompareSyncExecutorScopeTests: XCTestCase {
 
         XCTAssertTrue(outcome.cancelled)
         XCTAssertTrue(outcome.rolledBack)
+        XCTAssertEqual(
+            driver.events,
+            [ScopeFixture.begin, ScopeFixture.identityOn, insert.sql, ScopeFixture.identityOff, ScopeFixture.rollback]
+        )
+    }
+
+    func testTaskCancelledMidRunStillReachesADriverThatRefusesCancelledTasks() async throws {
+        let driver = ScopeRecordingDriver()
+        let insert = ScopeFixture.insert(id: 1)
+        let statements = [ScopeFixture.openIdentityInsert(), insert, ScopeFixture.closeIdentityInsert()]
+        let target = ScopeFixture.endpoint()
+        driver.rowsAffectedByStatement = [insert.sql: 1]
+        driver.taskCancellingStatement = insert.sql
+        driver.refusesFromACancelledTask = true
+
+        let task = Task { () async throws -> Bool in
+            let result = try await CompareSyncExecutor(gate: AlwaysAllowGate()).apply(
+                statements: statements,
+                mode: .data,
+                settings: CompareSyncExecutionSettings(),
+                target: target,
+                driver: driver,
+                progress: Progress()
+            )
+            return result.rolledBack
+        }
+        let rolledBack = try await task.value
+
+        XCTAssertTrue(rolledBack)
         XCTAssertEqual(
             driver.events,
             [ScopeFixture.begin, ScopeFixture.identityOn, insert.sql, ScopeFixture.identityOff, ScopeFixture.rollback]
@@ -443,9 +536,9 @@ final class CompareSyncExecutorScopeTests: XCTestCase {
         XCTAssertFalse(result.rollbackLeftWritesInPlace)
     }
 
-    /// The warning names what ran, not what the script mentioned. A MyISAM table the run never
-    /// reached has nothing written in it, and naming it sends the user looking for rows that are
-    /// not there.
+    // The warning names what ran, not what the script mentioned. A MyISAM table the run never
+    // reached has nothing written in it, and naming it sends the user looking for rows that are
+    // not there.
     func testANonTransactionalTableTheRunNeverReachedIsNotReported() async throws {
         let driver = ScopeRecordingDriver()
         let first = ScopeFixture.insert(id: 1)
@@ -519,8 +612,8 @@ final class CompareSyncExecutorDigestTests: XCTestCase {
 }
 
 final class CompareSyncRunResultRollbackTests: XCTestCase {
-    /// A statement that ran is what puts rows in a table that cannot roll them back, so the
-    /// outcomes here say whether the target was reached, not only whether it answered.
+    // A statement that ran is what puts rows in a table that cannot roll them back, so the
+    // outcomes here say whether the target was reached, not only whether it answered.
     private func outcome(
         error: String? = nil,
         wasSkipped: Bool = false,
@@ -580,9 +673,9 @@ final class CompareSyncRunResultRollbackTests: XCTestCase {
         XCTAssertFalse(result.rollbackLeftWritesInPlace)
     }
 
-    /// A statement whose row count came back wider than the script expected is reported as a
-    /// failure, and it still wrote the rows. Reading the error as "nothing happened" is how a
-    /// rolled-back run over a MyISAM table told the user their target was untouched.
+    // A statement whose row count came back wider than the script expected is reported as a
+    // failure, and it still wrote the rows. Reading the error as "nothing happened" is how a
+    // rolled-back run over a MyISAM table told the user their target was untouched.
     func testAStatementThatWroteAndThenFailedVerificationLeftWritesInPlace() {
         let result = CompareSyncRunResult(
             outcomes: [outcome(error: "too many rows", didExecute: true)],

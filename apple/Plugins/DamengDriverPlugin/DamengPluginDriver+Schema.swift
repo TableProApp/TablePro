@@ -1,312 +1,215 @@
 import Foundation
+import TableProDamengCore
 import TableProPluginKit
-import TableProSQLGrammar
 
 extension DamengPluginDriver {
-    // The listing's 'TABLE' and 'VIEW' are the values `ALL_TAB_COMMENTS.TABLE_TYPE` holds, so a view joins its own comment.
-    func fetchTables(schema: String?) async throws -> [PluginTableInfo] {
-        let result = try await executeParameterized(
-            query: """
-                SELECT x.TABLE_NAME, x.TABLE_TYPE, CAST(c.COMMENTS AS VARCHAR(8188)) AS COMMENTS
-                FROM (
-                    SELECT OWNER, TABLE_NAME, 'TABLE' AS TABLE_TYPE FROM SYS.ALL_TABLES WHERE OWNER = ?
-                    UNION ALL
-                    SELECT OWNER, VIEW_NAME, 'VIEW' FROM SYS.ALL_VIEWS WHERE OWNER = ?
-                ) x
-                LEFT JOIN SYS.ALL_TAB_COMMENTS c
-                  ON c.OWNER = x.OWNER AND c.TABLE_NAME = x.TABLE_NAME AND c.TABLE_TYPE = x.TABLE_TYPE
-                ORDER BY 1
-                """,
-            parameters: [.text(effectiveSchema(schema)), .text(effectiveSchema(schema))]
+    // A catalog read stopped at the emergency row limit would pass for the whole catalog.
+    // The driver's own catalog reads change nothing, so they replay after a lost connection and leave later reads
+    // free to: the statement classifier does not know DM's catalog functions, such as IDENT_SEED.
+    func catalogRows(_ query: DamengCatalogQuery) async throws -> [[String?]] {
+        let result = try await executeWithReconnect(
+            query: query.sql, parameters: query.parameters.map { .text($0) }, rowCap: nil, replay: .replayable
         )
-        return result.rows.compactMap { row in
-            guard let name = row[safe: 0]?.asText else { return nil }
-            return PluginTableInfo(
-                name: name,
-                type: row[safe: 1]?.asText ?? "TABLE",
-                comment: DamengSchemaValue.nonEmpty(row[safe: 2]?.asText)
+        guard !result.isTruncated else {
+            throw DamengError(message: String(localized: "The Dameng catalog has more rows than can be read at once."))
+        }
+        return result.rows.map { row in row.map(\.asText) }
+    }
+
+    func qualifiedName(_ schema: String, _ name: String) -> String {
+        DamengCatalogQueries.qualified(schema, name, quote: quoteIdentifier)
+    }
+
+    func catalogLiteral(_ value: String) -> String {
+        "'\(escapeStringLiteral(value))'"
+    }
+
+    // MARK: - Tables
+
+    func fetchTables(schema: String?) async throws -> [PluginTableInfo] {
+        try await tables(owners: [effectiveSchema(schema)]).map { table in
+            PluginTableInfo(
+                name: table.name,
+                type: table.type,
+                comment: table.comment,
+                partitionCount: table.partitionCount
             )
         }
     }
 
+    // DM8 follows Oracle here, so each statement stays under Oracle's 1,000-expression IN limit.
     func fetchTables(inSchemas schemas: [String]) async throws -> [PluginTableInfo]? {
-        // DM8 follows Oracle here, so each statement stays under Oracle's 1,000-expression IN limit.
         let chunkSize = 1_000
         var tables: [PluginTableInfo] = []
         for start in stride(from: 0, to: schemas.count, by: chunkSize) {
             let owners = Array(schemas[start..<min(start + chunkSize, schemas.count)])
-            let placeholders = Array(repeating: "?", count: owners.count).joined(separator: ", ")
-            let result = try await executeParameterized(
-                query: """
-                    SELECT x.TABLE_NAME, x.TABLE_TYPE, x.OWNER, CAST(c.COMMENTS AS VARCHAR(8188)) AS COMMENTS
-                    FROM (
-                        SELECT OWNER, TABLE_NAME, 'TABLE' AS TABLE_TYPE FROM SYS.ALL_TABLES WHERE OWNER IN (\(placeholders))
-                        UNION ALL
-                        SELECT OWNER, VIEW_NAME, 'VIEW' FROM SYS.ALL_VIEWS WHERE OWNER IN (\(placeholders))
-                    ) x
-                    LEFT JOIN SYS.ALL_TAB_COMMENTS c
-                      ON c.OWNER = x.OWNER AND c.TABLE_NAME = x.TABLE_NAME AND c.TABLE_TYPE = x.TABLE_TYPE
-                    ORDER BY 3, 1
-                    """,
-                parameters: (owners + owners).map { .text($0) }
-            )
-            tables += result.rows.compactMap { row in
-                guard let name = row[safe: 0]?.asText, let owner = row[safe: 2]?.asText else { return nil }
+            tables += try await self.tables(owners: owners).compactMap { table in
+                guard let owner = table.schema else { return nil }
                 return PluginTableInfo(
-                    name: name,
-                    type: row[safe: 1]?.asText ?? "TABLE",
+                    name: table.name,
+                    type: table.type,
                     schema: owner,
-                    comment: DamengSchemaValue.nonEmpty(row[safe: 3]?.asText)
+                    comment: table.comment,
+                    partitionCount: table.partitionCount
                 )
             }
         }
         return tables
     }
 
-    func fetchColumns(table: String, schema: String?) async throws -> [PluginColumnInfo] {
-        let owner = effectiveSchema(schema)
-        let result = try await executeParameterized(
-            query: """
-                SELECT c.COLUMN_NAME,
-                       c.DATA_TYPE,
-                       c.DATA_LENGTH,
-                       c.DATA_PRECISION,
-                       c.DATA_SCALE,
-                       c.NULLABLE,
-                       CAST(c.DATA_DEFAULT AS VARCHAR(8188)) AS DATA_DEFAULT,
-                       CAST(com.COMMENTS AS VARCHAR(8188)) AS COMMENTS,
-                       CASE WHEN pk.COLUMN_NAME IS NOT NULL THEN 'Y' ELSE 'N' END AS IS_PK
-                FROM SYS.ALL_TAB_COLUMNS c
-                LEFT JOIN (
-                    SELECT acc.COLUMN_NAME
-                    FROM SYS.ALL_CONS_COLUMNS acc
-                    JOIN SYS.ALL_CONSTRAINTS ac
-                      ON acc.CONSTRAINT_NAME = ac.CONSTRAINT_NAME
-                     AND acc.OWNER = ac.OWNER
-                    WHERE ac.CONSTRAINT_TYPE = 'P'
-                      AND ac.OWNER = ?
-                      AND ac.TABLE_NAME = ?
-                ) pk ON c.COLUMN_NAME = pk.COLUMN_NAME
-                LEFT JOIN SYS.ALL_COL_COMMENTS com
-                  ON c.OWNER = com.SCHEMA_NAME
-                 AND c.TABLE_NAME = com.TABLE_NAME
-                 AND c.COLUMN_NAME = com.COLUMN_NAME
-                WHERE c.OWNER = ?
-                  AND c.TABLE_NAME = ?
-                ORDER BY c.COLUMN_ID
-                """,
-            parameters: [.text(owner), .text(table), .text(owner), .text(table)]
-        )
-        return result.rows.compactMap { row in
-            guard let name = row[safe: 0]?.asText else { return nil }
-            return PluginColumnInfo(
-                name: name,
-                dataType: DamengSchemaValue.fullType(
-                    name: row[safe: 1]?.asText ?? "VARCHAR",
-                    length: row[safe: 2]?.asText,
-                    precision: row[safe: 3]?.asText,
-                    scale: row[safe: 4]?.asText
-                ),
-                isNullable: row[safe: 5]?.asText == "Y",
-                isPrimaryKey: row[safe: 8]?.asText == "Y",
-                defaultValue: DamengSchemaValue.nonEmpty(row[safe: 6]?.asText),
-                comment: DamengSchemaValue.nonEmpty(row[safe: 7]?.asText)
-            )
-        }
+    private func tables(owners: [String]) async throws -> [DamengTableRow] {
+        guard !owners.isEmpty else { return [] }
+        return try await catalogRows(DamengCatalogQueries.tables(owners: owners))
+            .compactMap(DamengCatalogQueries.tableRow)
     }
+
+    // MARK: - Columns
+
+    func fetchColumns(table: String, schema: String?) async throws -> [PluginColumnInfo] {
+        try await columnsByTable(schema: effectiveSchema(schema), table: table).only(table) ?? []
+    }
+
+    var providesBulkColumnFetch: Bool { true }
 
     var fetchesAllColumnsInOneRequest: Bool { true }
 
     func fetchAllColumns(schema: String?) async throws -> [String: [PluginColumnInfo]] {
-        try await allColumns(schema: schema, keepsSpellingsApart: true)
+        try await columnsByTable(schema: effectiveSchema(schema), table: nil)
     }
 
     func fetchAllColumnsForExport(schema: String?) async throws -> [String: [PluginColumnInfo]] {
-        try await allColumns(schema: schema, keepsSpellingsApart: true)
+        try await columnsByTable(schema: effectiveSchema(schema), table: nil)
     }
 
-    func fetchAllForeignKeysForExport(schema: String?) async throws -> [String: [PluginForeignKeyInfo]] {
-        try await PluginNameSpellings.readEachTable(try await fetchTables(schema: schema).map(\.name)) {
-            try await fetchForeignKeys(table: $0, schema: schema)
+    // The per-table and the schema-wide read are one query and one reader, so both report the same columns.
+    private func columnsByTable(schema: String, table: String?) async throws -> [String: [PluginColumnInfo]] {
+        let rows = try await catalogRows(DamengCatalogQueries.columns(schema: schema, table: table))
+            .compactMap(DamengCatalogQueries.columnRow)
+        if table == nil {
+            try PluginNameSpellings.requireDistinctSpellings(rows.map(\.table))
         }
-    }
-
-    private func allColumns(schema: String?, keepsSpellingsApart: Bool) async throws -> [String: [PluginColumnInfo]] {
-        let owner = effectiveSchema(schema)
-        let result = try await executeParameterized(
-            query: """
-                SELECT c.TABLE_NAME,
-                       c.COLUMN_NAME,
-                       c.DATA_TYPE,
-                       c.DATA_LENGTH,
-                       c.DATA_PRECISION,
-                       c.DATA_SCALE,
-                       c.NULLABLE,
-                       CAST(c.DATA_DEFAULT AS VARCHAR(8188)) AS DATA_DEFAULT,
-                       CAST(com.COMMENTS AS VARCHAR(8188)) AS COMMENTS,
-                       CASE WHEN pk.COLUMN_NAME IS NOT NULL THEN 'Y' ELSE 'N' END AS IS_PK
-                FROM SYS.ALL_TAB_COLUMNS c
-                LEFT JOIN (
-                    SELECT acc.OWNER, acc.TABLE_NAME, acc.COLUMN_NAME
-                    FROM SYS.ALL_CONS_COLUMNS acc
-                    JOIN SYS.ALL_CONSTRAINTS ac
-                      ON acc.CONSTRAINT_NAME = ac.CONSTRAINT_NAME
-                     AND acc.OWNER = ac.OWNER
-                    WHERE ac.CONSTRAINT_TYPE = 'P'
-                ) pk
-                  ON c.OWNER = pk.OWNER
-                 AND c.TABLE_NAME = pk.TABLE_NAME
-                 AND c.COLUMN_NAME = pk.COLUMN_NAME
-                LEFT JOIN SYS.ALL_COL_COMMENTS com
-                  ON c.OWNER = com.SCHEMA_NAME
-                 AND c.TABLE_NAME = com.TABLE_NAME
-                 AND c.COLUMN_NAME = com.COLUMN_NAME
-                WHERE c.OWNER = ?
-                ORDER BY c.TABLE_NAME, c.COLUMN_ID
-                """,
-            parameters: [.text(owner)]
-        )
-        if keepsSpellingsApart {
-            try PluginNameSpellings.requireDistinctSpellings(in: result.rows, nameAt: 0)
-        }
-        var columnsByTable: [String: [PluginColumnInfo]] = [:]
-        for row in result.rows {
-            guard let table = row[safe: 0]?.asText,
-                  let name = row[safe: 1]?.asText else {
-                continue
-            }
-            columnsByTable[table, default: []].append(PluginColumnInfo(
-                name: name,
-                dataType: DamengSchemaValue.fullType(
-                    name: row[safe: 2]?.asText ?? "VARCHAR",
-                    length: row[safe: 3]?.asText,
-                    precision: row[safe: 4]?.asText,
-                    scale: row[safe: 5]?.asText
-                ),
-                isNullable: row[safe: 6]?.asText == "Y",
-                isPrimaryKey: row[safe: 9]?.asText == "Y",
-                defaultValue: DamengSchemaValue.nonEmpty(row[safe: 7]?.asText),
-                comment: DamengSchemaValue.nonEmpty(row[safe: 8]?.asText)
+        let identities = try await identityColumns(schema: schema, table: table)
+        var columns: [String: [PluginColumnInfo]] = [:]
+        for row in rows {
+            let isIdentity = identities[row.table]?[row.name] != nil
+            columns[row.table, default: []].append(PluginColumnInfo(
+                name: row.name,
+                dataType: row.dataType,
+                isNullable: row.isNullable,
+                isPrimaryKey: row.isPrimaryKey,
+                defaultValue: row.defaultValue,
+                extra: isIdentity ? "IDENTITY" : nil,
+                comment: row.comment,
+                identityKind: isIdentity ? .always : nil
             ))
         }
-        return columnsByTable
+        return columns
     }
 
-    func fetchIndexes(table: String, schema: String?) async throws -> [PluginIndexInfo] {
-        let result = try await executeParameterized(
-            query: """
-                SELECT i.INDEX_NAME,
-                       i.UNIQUENESS,
-                       ic.COLUMN_NAME,
-                       CASE WHEN c.CONSTRAINT_TYPE = 'P' THEN 'Y' ELSE 'N' END AS IS_PK
-                FROM SYS.ALL_INDEXES i
-                JOIN SYS.ALL_IND_COLUMNS ic
-                  ON i.INDEX_NAME = ic.INDEX_NAME
-                 AND i.OWNER = ic.INDEX_OWNER
-                LEFT JOIN SYS.ALL_CONSTRAINTS c
-                  ON i.INDEX_NAME = c.INDEX_NAME
-                 AND i.OWNER = c.OWNER
-                 AND c.CONSTRAINT_TYPE = 'P'
-                WHERE i.TABLE_NAME = ?
-                  AND i.OWNER = ?
-                ORDER BY i.INDEX_NAME, ic.COLUMN_POSITION
-                """,
-            parameters: [.text(table), .text(effectiveSchema(schema))]
-        )
-        var grouped: [String: (isUnique: Bool, isPrimary: Bool, columns: [String])] = [:]
-        for row in result.rows {
-            guard let name = row[safe: 0]?.asText, let column = row[safe: 2]?.asText else { continue }
-            var item = grouped[name] ?? (false, false, [])
-            item.isUnique = row[safe: 1]?.asText == "UNIQUE"
-            item.isPrimary = row[safe: 3]?.asText == "Y"
-            item.columns.append(column)
-            grouped[name] = item
+    // A failed read throws rather than reading as no identity: a dump would restore the column as a plain one. A column
+    // maps to nil when its seed or increment did not read as a number.
+    func identityColumns(schema: String, table: String?) async throws -> [String: [String: DamengIdentity?]] {
+        let rows = try await catalogRows(DamengCatalogQueries.identityColumns(schema: schema, table: table))
+        var identities: [String: [String: DamengIdentity?]] = [:]
+        for row in rows.compactMap(DamengCatalogQueries.identityRow) {
+            identities[row.table, default: [:]][row.column] = .some(row.identity)
         }
-        return grouped.map { name, item in
-            PluginIndexInfo(
-                name: name,
-                columns: item.columns,
-                isUnique: item.isUnique,
-                isPrimary: item.isPrimary
-            )
-        }.sorted { $0.name < $1.name }
+        return identities
+    }
+
+    // MARK: - Indexes
+
+    func fetchIndexes(table: String, schema: String?) async throws -> [PluginIndexInfo] {
+        let rows = try await catalogRows(DamengCatalogQueries.indexes(schema: effectiveSchema(schema), table: table))
+        return DamengCatalogQueries.indexRows(rows).map { index in
+            PluginIndexInfo(name: index.name, columns: index.columns, isUnique: index.isUnique, isPrimary: index.isPrimary)
+        }
     }
 
     func fetchIndexDDL(table: String, schema: String?) async throws -> [String] {
         let owner = effectiveSchema(schema)
-        let result = try await executeParameterized(
-            query: """
-                SELECT i.INDEX_NAME, i.UNIQUENESS, ic.COLUMN_NAME
-                FROM SYS.ALL_INDEXES i
-                JOIN SYS.ALL_IND_COLUMNS ic
-                  ON i.INDEX_NAME = ic.INDEX_NAME
-                 AND i.OWNER = ic.INDEX_OWNER
-                WHERE i.TABLE_NAME = ?
-                  AND i.OWNER = ?
-                  AND NOT EXISTS (
-                    -- Only the primary key. fetchTableDDL declares that inline and no other
-                    -- constraint, so a unique constraint's index has to come through here or the
-                    -- restore loses the uniqueness.
-                    SELECT 1 FROM SYS.ALL_CONSTRAINTS c
-                    WHERE c.INDEX_NAME = i.INDEX_NAME
-                      AND c.OWNER = i.OWNER
-                      AND c.CONSTRAINT_TYPE = 'P'
-                  )
-                ORDER BY i.INDEX_NAME, ic.COLUMN_POSITION
-                """,
-            parameters: [.text(table), .text(owner)]
-        )
-        return DamengIndexStatements.render(
-            rows: result.rows.map { row in row.map { $0.asText } },
-            schema: owner,
-            table: table,
-            quote: quoteIdentifier)
-    }
-
-    func fetchForeignKeys(table: String, schema: String?) async throws -> [PluginForeignKeyInfo] {
-        let result = try await executeParameterized(
-            query: """
-                SELECT ac.CONSTRAINT_NAME,
-                       acc.COLUMN_NAME,
-                       rc.TABLE_NAME,
-                       rcc.COLUMN_NAME,
-                       ac.DELETE_RULE,
-                       rc.OWNER
-                FROM SYS.ALL_CONSTRAINTS ac
-                JOIN SYS.ALL_CONS_COLUMNS acc
-                  ON ac.CONSTRAINT_NAME = acc.CONSTRAINT_NAME
-                 AND ac.OWNER = acc.OWNER
-                JOIN SYS.ALL_CONSTRAINTS rc
-                  ON ac.R_CONSTRAINT_NAME = rc.CONSTRAINT_NAME
-                 AND ac.R_OWNER = rc.OWNER
-                JOIN SYS.ALL_CONS_COLUMNS rcc
-                  ON rc.CONSTRAINT_NAME = rcc.CONSTRAINT_NAME
-                 AND rc.OWNER = rcc.OWNER
-                 AND acc.POSITION = rcc.POSITION
-                WHERE ac.CONSTRAINT_TYPE = 'R'
-                  AND ac.TABLE_NAME = ?
-                  AND ac.OWNER = ?
-                ORDER BY ac.CONSTRAINT_NAME, acc.POSITION
-                """,
-            parameters: [.text(table), .text(effectiveSchema(schema))]
-        )
-        return result.rows.compactMap { row in
-            guard let name = row[safe: 0]?.asText,
-                  let column = row[safe: 1]?.asText,
-                  let referencedTable = row[safe: 2]?.asText,
-                  let referencedColumn = row[safe: 3]?.asText else {
-                return nil
-            }
-            return PluginForeignKeyInfo(
-                name: name,
-                column: column,
-                referencedTable: referencedTable,
-                referencedColumn: referencedColumn,
-                referencedSchema: row[safe: 5]?.asText,
-                onDelete: row[safe: 4]?.asText ?? "NO ACTION"
+        let rows = try await catalogRows(DamengCatalogQueries.indexDefinitions(schema: owner, table: table))
+        do {
+            return try DamengDDLIndexes.createStatements(
+                rows: rows.compactMap(DamengCatalogQueries.indexDefinitionRow).map(\.index),
+                schema: owner,
+                table: table,
+                quote: quoteIdentifier
             )
+        } catch let error as DamengTableDDLError {
+            throw DamengError(message: Self.message(for: error))
         }
     }
+
+    // MARK: - Foreign keys
+
+    func fetchForeignKeys(table: String, schema: String?) async throws -> [PluginForeignKeyInfo] {
+        try await foreignKeysByTable(schema: effectiveSchema(schema), table: table).only(table) ?? []
+    }
+
+    var providesBulkForeignKeyFetch: Bool { true }
+
+    func fetchAllForeignKeys(schema: String?) async throws -> [String: [PluginForeignKeyInfo]] {
+        try await foreignKeysByTable(schema: effectiveSchema(schema), table: nil)
+    }
+
+    func fetchAllForeignKeysForExport(schema: String?) async throws -> [String: [PluginForeignKeyInfo]] {
+        try await foreignKeysByTable(schema: effectiveSchema(schema), table: nil)
+    }
+
+    private func foreignKeysByTable(schema: String, table: String?) async throws -> [String: [PluginForeignKeyInfo]] {
+        let rows = try await catalogRows(DamengCatalogQueries.foreignKeys(schema: schema, table: table))
+            .compactMap(DamengCatalogQueries.foreignKeyRow)
+        if table == nil {
+            try PluginNameSpellings.requireDistinctSpellings(rows.map(\.table))
+        }
+        var keys: [String: [PluginForeignKeyInfo]] = [:]
+        for row in rows {
+            keys[row.table, default: []].append(PluginForeignKeyInfo(
+                name: row.name,
+                column: row.column,
+                referencedTable: row.referencedTable,
+                referencedColumn: row.referencedColumn,
+                referencedSchema: row.referencedSchema,
+                onDelete: row.onDelete
+            ))
+        }
+        return keys
+    }
+
+    // MARK: - Constraints and comments
+
+    func fetchCheckConstraints(table: String, schema: String?) async throws -> [PluginCheckConstraintInfo] {
+        try await tableConstraints(schema: effectiveSchema(schema), table: table)
+            .filter { $0.kind == .check }
+            .map { constraint in
+                PluginCheckConstraintInfo(
+                    name: constraint.name,
+                    expression: constraint.trimmedCondition,
+                    columns: constraint.columns,
+                    isValidated: constraint.isEnabled && constraint.isValidated
+                )
+            }
+    }
+
+    private func tableConstraints(schema: String, table: String) async throws -> [DamengTableConstraint] {
+        DamengTableDDL.constraints(
+            from: try await catalogRows(DamengCatalogQueries.tableConstraints(schema: schema, table: table))
+        )
+    }
+
+    func fetchCommentDDL(table: String, schema: String?) async throws -> [String] {
+        let owner = effectiveSchema(schema)
+        let rows = try await catalogRows(DamengCatalogQueries.comments(schema: owner, table: table))
+        return DamengCatalogQueries.commentStatements(
+            rows,
+            qualifiedTable: qualifiedName(owner, table),
+            quote: quoteIdentifier,
+            literal: catalogLiteral
+        )
+    }
+
+    // MARK: - Schemas
 
     func fetchSchemas() async throws -> [String] {
         let result = try await execute(query: """
@@ -334,109 +237,158 @@ extension DamengPluginDriver {
         )
     }
 
-    // NUM_ROWS is the last statistics gather, and NULL on a table that never had one.
+    // MARK: - Table metadata
+
+    // TABLE_ROWCOUNT is exact and reads no rows; NUM_ROWS, the last statistics gather, answers where it fails.
     func fetchApproximateRowCount(table: String, schema: String?) async throws -> Int? {
+        let owner = effectiveSchema(schema)
+        if let rows = try? await catalogRows(DamengCatalogQueries.exactRowCount(schema: owner, table: table)),
+           let count = (rows.first?[safe: 0] ?? nil).flatMap({ Int($0) }) {
+            return count
+        }
         let result = try await executeParameterized(
             query: "SELECT NUM_ROWS FROM SYS.ALL_TABLES WHERE OWNER = ? AND TABLE_NAME = ?",
-            parameters: [.text(effectiveSchema(schema)), .text(table)]
+            parameters: [.text(owner), .text(table)]
         )
         return result.rows.first?[safe: 0]?.asText.flatMap(Int.init)
     }
 
-    /// `ALL_TAB_COMMENTS.OWNER` really is the schema, unlike `ALL_COL_COMMENTS.OWNER`, which is
-    /// the schema's owning user. The two catalog views disagree, so this join stays on `OWNER`.
     func fetchTableMetadata(table: String, schema: String?) async throws -> PluginTableMetadata {
-        let result = try await executeParameterized(
-            query: """
-                SELECT t.NUM_ROWS, t.AVG_ROW_LEN, CAST(c.COMMENTS AS VARCHAR(8188)) AS COMMENTS
-                FROM SYS.ALL_TABLES t
-                LEFT JOIN SYS.ALL_TAB_COMMENTS c
-                  ON t.OWNER = c.OWNER
-                 AND t.TABLE_NAME = c.TABLE_NAME
-                WHERE t.OWNER = ?
-                  AND t.TABLE_NAME = ?
-                """,
-            parameters: [.text(effectiveSchema(schema)), .text(table)]
-        )
-        guard let row = result.rows.first else {
-            return PluginTableMetadata(tableName: table)
-        }
-        return PluginTableMetadata(
-            tableName: table,
-            avgRowLength: row[safe: 1]?.asText.flatMap(Int64.init),
-            rowCount: row[safe: 0]?.asText.flatMap(Int64.init),
-            comment: DamengSchemaValue.nonEmpty(row[safe: 2]?.asText)
-        )
+        try await tableMetadata(schema: effectiveSchema(schema), table: table).only(table)
+            ?? PluginTableMetadata(tableName: table)
     }
+
+    var providesBulkTableMetadataFetch: Bool { true }
+
+    func fetchAllTableMetadata(schema: String?) async throws -> [String: PluginTableMetadata] {
+        try await tableMetadata(schema: effectiveSchema(schema), table: nil)
+    }
+
+    // Sizes and exact counts are a second, best-effort read: a table one of those functions refuses must not cost the
+    // comment and statistics of every other.
+    private func tableMetadata(schema: String, table: String?) async throws -> [String: PluginTableMetadata] {
+        let rows = try await catalogRows(DamengCatalogQueries.tableMetadata(schema: schema, table: table))
+        if table == nil {
+            try PluginNameSpellings.requireDistinctSpellings(rows.compactMap { $0[safe: 0] ?? nil })
+        }
+        var sizes: [String: DamengTableSizeRow] = [:]
+        if let sizeRows = try? await catalogRows(DamengCatalogQueries.tableSizes(schema: schema, table: table)) {
+            for size in sizeRows.compactMap(DamengCatalogQueries.tableSizeRow) {
+                sizes[size.table] = size
+            }
+        }
+        var metadata: [String: PluginTableMetadata] = [:]
+        for row in rows {
+            guard let name = row[safe: 0] ?? nil else { continue }
+            let size = sizes[name]
+            let indexBytes = size?.indexBytes
+            metadata[name] = PluginTableMetadata(
+                tableName: name,
+                dataSize: size?.totalBytes.map { max(0, $0 - (indexBytes ?? 0)) },
+                indexSize: indexBytes,
+                totalSize: size?.totalBytes,
+                avgRowLength: (row[safe: 2] ?? nil).flatMap { Int64($0) },
+                rowCount: size?.rowCount ?? (row[safe: 1] ?? nil).flatMap { Int64($0) },
+                comment: DamengCatalogQueries.nonEmpty(row[safe: 3] ?? nil)
+            )
+        }
+        return metadata
+    }
+
+    // `schema` arrives escaped for a string literal.
+    func allTablesMetadataSQL(schema: String?) -> String? {
+        DamengCatalogQueries.allTablesListing(escapedSchema: schema ?? escapeStringLiteral(effectiveSchema(nil)))
+    }
+
+    // MARK: - DDL
 
     func fetchViewDefinition(view: String, schema: String?) async throws -> String {
-        try viewDefinition(from: try await storedView(view, schema: effectiveSchema(schema)))
+        try await viewStatement(effectiveSchema(schema), view)
     }
 
-    private func storedView(_ view: String, schema: String) async throws -> PluginQueryResult {
-        try await executeParameterized(
-            query: """
-                SELECT CAST(TEXT AS VARCHAR(8188)), LENGTHB(TEXT) FROM SYS.ALL_VIEWS
-                WHERE OWNER = ? AND VIEW_NAME = ?
-                """,
-            parameters: [.text(schema), .text(view)]
+    // Without DBMS_METADATA the view is written from ALL_VIEWS.TEXT, the query alone with the names it resolved, and
+    // its columns from ALL_TAB_COLUMNS. On a server that has the package, its failure is the answer.
+    private func viewStatement(_ schema: String, _ view: String) async throws -> String {
+        do {
+            let rows = try await catalogRows(DamengCatalogQueries.viewDDL(schema: schema, view: view))
+            if let ddl = DamengCatalogQueries.nonEmpty(rows.first?[safe: 0] ?? nil) {
+                return DamengCatalogQueries.replacingCreate(ddl)
+            }
+        } catch let error as DamengError where !error.closedConnection {
+            guard try await !hasMetadataPackage() else { throw error }
+        }
+        let rows = try await catalogRows(DamengCatalogQueries.viewText(schema: schema, view: view))
+        guard let query = DamengCatalogQueries.nonEmpty(rows.first?[safe: 0] ?? nil) else {
+            throw DamengError(message: String(localized: "Dameng did not return the view definition."))
+        }
+        let columns = try await catalogRows(DamengCatalogQueries.columns(schema: schema, table: view))
+            .compactMap(DamengCatalogQueries.columnRow)
+            .map(\.name)
+        return DamengTableDDL.createView(
+            qualifiedView: qualifiedName(schema, view), columns: columns, query: query, quote: quoteIdentifier
         )
     }
 
-    private func viewDefinition(from result: PluginQueryResult) throws -> String {
-        guard let row = result.rows.first, let definition = row[safe: 0]?.asText else {
-            throw DamengError(message: String(localized: "Dameng did not return the view definition."))
-        }
-        let storedLength = row[safe: 1]?.asText.flatMap(Int.init)
-        guard !DamengSchemaValue.isCastTruncated(definition, storedLength: storedLength) else {
-            throw DamengError(message: String(localized: """
-                Dameng returned only the first 8188 bytes of this view definition. \
-                Saving it here would replace the view with the truncated text.
-                """))
-        }
-        return definition
+    private func hasMetadataPackage() async throws -> Bool {
+        let rows = try await catalogRows(DamengCatalogQuery(DamengCatalogQueries.metadataPackageCheck))
+        return (rows.first?[safe: 0] ?? nil)?.trimmingCharacters(in: .whitespaces) == "1"
     }
 
-    // `ALL_TAB_COLUMNS` lists a view's columns as a table's, so a view is looked up first. Catalog text goes in
-    // only as one expression.
+    // `ALL_TAB_COLUMNS` lists a view's columns as a table's, so a view is looked up first. Foreign keys, indexes and
+    // comments come as their own statements.
     func fetchTableDDL(table: String, schema: String?) async throws -> String {
         let owner = effectiveSchema(schema)
-        let view = try await storedView(table, schema: owner)
-        if !view.rows.isEmpty {
-            return try viewDefinition(from: view)
+        let viewCount = try await catalogRows(DamengCatalogQueries.isView(schema: owner, name: table))
+        if let count = viewCount.first?[safe: 0] ?? nil, let views = Int(count), views > 0 {
+            return try await viewStatement(owner, table)
         }
-        let columns = try await fetchColumns(table: table, schema: owner)
-        guard !columns.isEmpty else {
-            throw DamengError(message: String(localized: "Dameng did not return the table definition."))
-        }
-        let typeId = DamengPlugin.databaseTypeId
-        var definitions = try columns.map { column in
-            guard SQLExpressionFragment.isSingleType(column.dataType, databaseTypeId: typeId) else {
-                throw DamengError(message: String(
-                    format: String(localized: "The type of column %@ cannot be written as SQL."), column.name
-                ))
-            }
-            var definition = "    \(quoteIdentifier(column.name)) \(column.dataType)"
-            if let stored = column.defaultValue {
-                let defaultValue = SQLExpressionFragment.strippingComments(stored, databaseTypeId: typeId)
-                guard SQLExpressionFragment.isSingleExpression(defaultValue, databaseTypeId: typeId) else {
+        let rows = try await catalogRows(DamengCatalogQueries.columns(schema: owner, table: table))
+            .compactMap(DamengCatalogQueries.columnRow)
+        let identities = try await identityColumns(schema: owner, table: table).only(table) ?? [:]
+        let columns = try rows.map { row in
+            var identity: DamengIdentity?
+            if let entry = identities[row.name] {
+                guard let entry else {
                     throw DamengError(message: String(
-                        format: String(localized: "The default of column %@ cannot be written as SQL."), column.name
+                        format: String(localized: "The identity seed and increment of column %@ could not be read."),
+                        row.name
                     ))
                 }
-                definition += " DEFAULT \(defaultValue)"
+                identity = entry
             }
-            if !column.isNullable {
-                definition += " NOT NULL"
-            }
-            return definition
+            return DamengTableColumn(
+                name: row.name,
+                type: row.dataType,
+                defaultValue: row.defaultValue,
+                isNullable: row.isNullable,
+                identity: identity
+            )
         }
-        let primaryKeys = columns.filter(\.isPrimaryKey).map { quoteIdentifier($0.name) }
-        if !primaryKeys.isEmpty {
-            definitions.append("    PRIMARY KEY (\(primaryKeys.joined(separator: ", ")))")
+        do {
+            return try DamengTableDDL.createTable(
+                qualifiedTable: qualifiedName(owner, table),
+                columns: columns,
+                constraints: try await tableConstraints(schema: owner, table: table),
+                quote: quoteIdentifier
+            )
+        } catch let error as DamengTableDDLError {
+            throw DamengError(message: Self.message(for: error))
         }
-        return "CREATE TABLE \(quoteIdentifier(owner)).\(quoteIdentifier(table)) (\n" +
-            definitions.joined(separator: ",\n") + "\n);"
+    }
+
+    static func message(for error: DamengTableDDLError) -> String {
+        switch error {
+        case .noColumns:
+            return String(localized: "Dameng did not return the table definition.")
+        case .unwritableType(let column):
+            return String(format: String(localized: "The type of column %@ cannot be written as SQL."), column)
+        case .unwritableDefault(let column):
+            return String(format: String(localized: "The default of column %@ cannot be written as SQL."), column)
+        case .unwritableCheck(let constraint):
+            return String(format: String(localized: "The check constraint %@ cannot be written as SQL."), constraint)
+        case .unwritableIndex(let name):
+            return String(format: String(localized: "The definition of function-based index %@ could not be read."), name)
+        }
     }
 
     func effectiveSchema(_ schema: String?) -> String {
@@ -453,39 +405,10 @@ extension DamengPluginDriver {
     }
 }
 
-enum DamengSchemaValue {
-    static let castByteLimit = 8_188
-
-    /// The server's own byte length decides truncation. Falling back to the returned length alone would
-    /// reject a definition of exactly `castByteLimit` bytes, which the cast returns complete.
-    static func isCastTruncated(_ value: String, storedLength: Int?) -> Bool {
-        guard let storedLength else { return value.utf8.count >= castByteLimit }
-        return storedLength > castByteLimit
-    }
-
-    static func nonEmpty(_ value: String?) -> String? {
-        guard let value = value?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty else {
-            return nil
-        }
-        return value
-    }
-
-    static func fullType(name: String, length: String?, precision: String?, scale: String?) -> String {
-        let type = name.uppercased()
-        if ["CHAR", "CHARACTER", "VARCHAR", "VARCHAR2", "BINARY", "VARBINARY"].contains(type),
-           let length, let lengthValue = Int(length), lengthValue > 0 {
-            return "\(type)(\(lengthValue))"
-        }
-        if ["DEC", "DECIMAL", "NUMERIC", "NUMBER"].contains(type),
-           let precision, let precisionValue = Int(precision), precisionValue > 0 {
-            if let scale, let scaleValue = Int(scale), scaleValue > 0 {
-                return "\(type)(\(precisionValue),\(scaleValue))"
-            }
-            return "\(type)(\(precisionValue))"
-        }
-        if type == "TIMESTAMP", let scale, let scaleValue = Int(scale), scaleValue > 0 {
-            return "TIMESTAMP(\(scaleValue))"
-        }
-        return type
+private extension Dictionary where Key == String {
+    // A read filtered to one table is keyed by the catalog's spelling, which a case-insensitive instance lets differ
+    // from the name asked for.
+    func only(_ table: String) -> Value? {
+        self[table] ?? (count == 1 ? values.first : nil)
     }
 }

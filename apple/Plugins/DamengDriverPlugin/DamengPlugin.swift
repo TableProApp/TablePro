@@ -1,4 +1,6 @@
+import CDameng
 import Foundation
+import os
 import TableProDamengCore
 import TableProPluginKit
 import TableProSQLQuoting
@@ -12,18 +14,23 @@ final class DamengPlugin: NSObject, TableProPlugin, DriverPlugin {
     static let databaseTypeId = "Dameng"
 
     static let supportsRenameTable = true
+    static let supportsRenameView = false
     static let databaseDisplayName = "Dameng DM8"
     static let iconName = "cylinder"
     static let defaultPort = 5_236
     static let isDownloadable = true
     static let urlSchemes = ["dm"]
     static let brandColorHex = "#C60018"
-    static let supportsSSL = false
+    static let supportsSSL = true
     static let supportsDatabaseSwitching = false
     static let supportsSchemaSwitching = true
     static let schemaSwitchScopesUnqualifiedNames = true
     static let supportsRoutines = true
     static let supportsDatabaseTriggerBrowse = true
+    static let supportsTriggers = true
+    static let supportsTriggerEditing = true
+    static let supportsCheckConstraints = true
+    static let supportsCheckConstraintEditing = true
     static let defaultSchemaName = ""
     static let containerEntityName = "Schema"
     static let postConnectActions: [PostConnectAction] = [.selectSchemaFromLastSession]
@@ -38,13 +45,17 @@ final class DamengPlugin: NSObject, TableProPlugin, DriverPlugin {
     static let supportsForeignKeyDisable = false
     static let supportsRenameColumn = true
     static let columnTypesByCategory: [String: [String]] = [
-        "Integer": ["TINYINT", "SMALLINT", "INT", "INTEGER", "BIGINT"],
-        "Float": ["REAL", "FLOAT", "DOUBLE", "DEC", "DECIMAL", "NUMERIC", "NUMBER"],
-        "String": ["CHAR", "CHARACTER", "VARCHAR", "VARCHAR2", "TEXT", "CLOB"],
-        "Date": ["DATE", "TIME", "DATETIME", "TIMESTAMP"],
-        "Binary": ["BINARY", "VARBINARY", "BLOB", "IMAGE"],
-        "Boolean": ["BIT", "BOOLEAN"],
-        "Other": ["ROWID", "INTERVAL"]
+        "Integer": ["TINYINT", "SMALLINT", "INT", "INTEGER", "BIGINT", "BYTE"],
+        "Float": ["REAL", "FLOAT", "DOUBLE", "DOUBLE PRECISION", "DEC", "DECIMAL", "NUMERIC", "NUMBER"],
+        "String": ["CHAR", "CHARACTER", "NCHAR", "VARCHAR", "VARCHAR2", "NVARCHAR", "TEXT", "LONGVARCHAR", "CLOB"],
+        "Date": [
+            "DATE", "TIME", "TIME WITH TIME ZONE", "DATETIME", "DATETIME WITH TIME ZONE", "TIMESTAMP",
+            "TIMESTAMP WITH TIME ZONE", "TIMESTAMP WITH LOCAL TIME ZONE",
+            "INTERVAL YEAR TO MONTH", "INTERVAL DAY TO SECOND"
+        ],
+        "Binary": ["BINARY", "VARBINARY", "RAW", "BLOB", "IMAGE", "LONGVARBINARY", "BFILE"],
+        "Boolean": ["BIT"],
+        "Other": ["ROWID"]
     ]
     static let statementCompletions = [
         CompletionEntry(label: "SELECT", insertText: "SELECT"),
@@ -100,7 +111,7 @@ final class DamengPlugin: NSObject, TableProPlugin, DriverPlugin {
         booleanLiteralStyle: .numeric,
         likeEscapeStyle: .explicit,
         paginationStyle: .offsetFetch,
-        offsetFetchOrderBy: "ORDER BY 1",
+        offsetFetchOrderBy: "",
         autoLimitStyle: .fetchFirst,
         caseSensitivityStyle: .caseFoldFunction,
         textCastTypeName: nil,
@@ -121,21 +132,29 @@ final class DamengPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         // A driver that never reached the server has nothing to reconnect to, so a closed connection there is the
         // connect failing rather than a session to rebuild.
         var hasConnectedBefore = false
-        var openTransactions = 0
+        // The session the app's transaction began on (`DamengConnection.openSession`).
+        var transactionSession: UInt64?
+        // GTT rows, session settings and package state live only in the session, so once anything but a read ran, a
+        // read replayed on a rebuilt session could answer differently.
+        var ranBeyondReads = false
         var banner: String?
         var serverVersionText: String?
+        var serverOutput: [String] = []
+        var serverOutputTruncated = false
     }
+
+    static let serverOutputLineLimit = 10_000
+    static let createdWithCompilationErrors: Int32 = 125
 
     let config: DriverConnectionConfig
     let connection = DamengConnection()
     let connectTimeout: DamengConnectTimeout
-    private let cancellationGate = PluginQueryCancellationGate()
+    let principalState = OSAllocatedUnfairLock(initialState: DamengPrincipalState())
 
     let sessionLock = NSLock()
     var sessionState = SessionState()
 
-    /// Concurrent callers await one rebuild instead of each starting their own, which would
-    /// have each retired the connection the previous one had just adopted.
+    // Concurrent callers await one rebuild: each starting its own would retire the connection the previous one adopted.
     var reconnectInFlight: Task<Void, any Error>?
     var reconnectGeneration: UInt64 = 0
 
@@ -154,14 +173,35 @@ final class DamengPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         set { sessionLock.withLock { sessionState.hasConnectedBefore = newValue } }
     }
 
-    var hasOpenTransaction: Bool {
-        sessionLock.withLock { sessionState.openTransactions > 0 }
+    // Lost once its session closed or was replaced: the server rolled it back, and it stays reported until its owner
+    // ends it, so a write meant for it never lands outside it.
+    var transactionHold: DamengTransactionHold {
+        guard let owner = sessionLock.withLock({ sessionState.transactionSession }) else { return .none }
+        return connection.openSession == owner ? .open : .lost
+    }
+
+    func forgetTransaction() {
+        sessionLock.withLock { sessionState.transactionSession = nil }
+    }
+
+    func noteStatementRan(replay: DamengReplayPolicy) {
+        guard replay == .reportFailure else { return }
+        sessionLock.withLock { sessionState.ranBeyondReads = true }
+    }
+
+    func mayReplay(_ error: DamengError, policy: DamengReplayPolicy) -> Bool {
+        policy == .replayable
+            && error.closedConnection
+            && !error.isTimeout
+            && hasConnectedBefore
+            && transactionHold != .open
+            && !sessionLock.withLock { sessionState.ranBeyondReads }
     }
 
     var capabilities: PluginCapabilities {
         [
             .parameterizedQueries, .transactions, .alterTableDDL, .multiSchema, .schemaCompare, .dataCompare,
-            .rowWrites, .cellExpressions, .columnDefaultMarks,
+            .rowWrites, .cellExpressions, .columnDefaultMarks, .userManagement,
         ]
     }
 
@@ -186,24 +226,17 @@ final class DamengPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     }
 
     func connect() async throws {
-        // The bridge opens plain TCP only. The form offers no SSL mode, but a dm:// URL or an import can store one.
-        switch config.ssl.mode {
-        case .disabled, .preferred:
-            break
-        case .required, .verifyCa, .verifyIdentity:
-            throw DamengError(message: String(localized: """
-                This connection asks for TLS, which the Dameng driver does not support. Add the connection again \
-                without an SSL mode, and use an SSH, SOCKS or Cloudflare tunnel on a network you do not trust.
-                """))
-        }
         try await connection.connect(
             host: config.host,
             port: config.port,
             username: config.username,
             password: config.password,
-            timeoutMilliseconds: connectTimeout.milliseconds
+            timeoutMilliseconds: connectTimeout.milliseconds,
+            messageLanguage: Self.messageLanguage,
+            sessionTimeZoneMinutes: Self.sessionTimeZoneMinutes,
+            tls: try DamengTLSSettings(config.ssl, serverName: config.tunneledServerName)
         )
-        textEscaping = await detectTextEscaping()
+        await prepareSession()
         do {
             let initialSchema = config.database.trimmingCharacters(in: .whitespacesAndNewlines)
             if !initialSchema.isEmpty {
@@ -215,26 +248,44 @@ final class DamengPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
             disconnect()
             throw error
         }
-        await readServerRelease()
         hasConnectedBefore = true
+    }
+
+    // DM reads SQL literals and shows TIMESTAMP WITH LOCAL TIME ZONE values in the session's zone, as DM's own drivers
+    // log in with the client's.
+    static var sessionTimeZoneMinutes: Int32 {
+        Int32(TimeZone.current.secondsFromGMT() / 60)
+    }
+
+    // Server messages follow the language the app runs in, as DM's own drivers follow the client's locale.
+    static var messageLanguage: Int32 {
+        let language = Bundle.main.preferredLocalizations.first ?? ""
+        return language.hasPrefix("zh") ? Int32(TP_DM_LANGUAGE_CHINESE) : Int32(TP_DM_LANGUAGE_ENGLISH)
+    }
+
+    func prepareSession() async {
+        sessionLock.withLock { sessionState.ranBeyondReads = false }
+        textEscaping = await detectTextEscaping()
+        // DBMS_OUTPUT.PUT_LINE sends nothing until the session enables it. A server without the package still sends
+        // PRINT output, so a failure here is not the connection's.
+        _ = try? await executeOnce(query: "CALL SYS.DBMS_OUTPUT.ENABLE(NULL)", parameters: [], rowCap: nil)
+        await readServerRelease()
     }
 
     // Read again by every rebuilt session, since a failover can land on another build.
     func readServerRelease() async {
-        let banner = try? await scalarText("SELECT BANNER FROM SYS.V$VERSION WHERE ROWNUM = 1")
+        let banner = (try? await scalarText("SELECT BANNER FROM SYS.V$VERSION WHERE ROWNUM = 1"))?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
         let versionText = (try? await scalarText(DamengServerRelease.instanceQuery))?
-            .trimmingCharacters(in: .whitespaces)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
         sessionLock.withLock {
             sessionState.banner = banner
             sessionState.serverVersionText = versionText
         }
     }
 
-    /// Keeps the mode the previous connection established when the probe fails, because
-    /// `.unknown` refuses every value containing a backslash for the rest of the session.
-    ///
-    /// No `FROM DUAL`: DM8 has no `SYS.DUAL`, and a bare `DUAL` resolves to a table a schema the session switched into
-    /// could plant. DM8 evaluates a `SELECT` with no `FROM`, so the probe reads the built-in `LENGTH` on its own.
+    // A failed probe keeps the previous mode, because `.unknown` refuses every value holding a backslash. No `FROM DUAL`:
+    // a bare `DUAL` resolves to a table a schema the session switched into could plant.
     func detectTextEscaping() async -> DamengTextEscaping {
         guard let length = try? await scalarText("SELECT LENGTH('\\\\')") else {
             return textEscaping
@@ -256,10 +307,10 @@ final class DamengPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         }
         textEscaping = .unknown
         hasConnectedBefore = false
+        forgetTransaction()
     }
 
-    /// A rebuild that outlived the caller would open a DM8 session after the user closed the
-    /// connection, and repopulate the schema on a driver the app considers disconnected.
+    // A rebuild that outlived the caller would open a session after the user closed the connection.
     func cancelReconnect() {
         let inFlight = sessionLock.withLock { () -> Task<Void, any Error>? in
             let task = reconnectInFlight
@@ -273,15 +324,42 @@ final class DamengPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         try await connection.ping()
     }
 
-    /// DM8 has no out-of-band cancel request, so stopping abandons the reply and closes the
-    /// connection. The app reconnects on the next statement.
+    // Only sets a flag: the statement's own thread asks the server to stop it and keeps the session when it can.
     func cancelQuery() throws {
-        cancellationGate.cancel()
-        connection.cancelInFlightStatement()
+        connection.stop()
     }
 
     func applyQueryTimeout(_ seconds: Int) async throws {
         connection.applyQueryTimeout(seconds: seconds)
+    }
+
+    func sessionTransactionState() async -> PluginSessionTransactionState {
+        guard hasConnectedBefore else { return .unknown }
+        switch transactionHold {
+        case .none: return .idle
+        case .open: return .inTransaction
+        case .lost: return .abortedTransaction
+        }
+    }
+
+    func fetchServerOutput() async throws -> PluginServerOutput {
+        sessionLock.withLock {
+            let output = PluginServerOutput(
+                lines: sessionState.serverOutput, isTruncated: sessionState.serverOutputTruncated
+            )
+            sessionState.serverOutput = []
+            sessionState.serverOutputTruncated = false
+            return output
+        }
+    }
+
+    func recordServerOutput(_ lines: [String]) {
+        guard !lines.isEmpty else { return }
+        sessionLock.withLock {
+            let room = max(0, Self.serverOutputLineLimit - sessionState.serverOutput.count)
+            sessionState.serverOutput.append(contentsOf: lines.prefix(room))
+            if lines.count > room { sessionState.serverOutputTruncated = true }
+        }
     }
 
     func execute(query: String) async throws -> PluginQueryResult {
@@ -336,58 +414,111 @@ final class DamengPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         context: PluginStatementContext
     ) async throws -> PluginQueryResult {
         try await executeWithReconnect(
-            query: query, parameters: parameters, rowCap: nil, replay: replayPolicy(for: query), hostSplit: context.hostSplit
+            query: query,
+            parameters: parameters,
+            rowCap: nil,
+            replay: replayPolicy(for: query),
+            hostSplit: context.hostSplit
         )
     }
 
-    // PluginKit's default stream runs `execute(query:)`, which cuts the text again.
+    func streamRows(query: String) -> AsyncThrowingStream<PluginStreamElement, Error> {
+        rowStream(query: query, hostSplit: false)
+    }
+
     func streamRows(query: String, context: PluginStatementContext) -> AsyncThrowingStream<PluginStreamElement, Error> {
-        guard context.hostSplit else { return streamRows(query: query) }
-        return AsyncThrowingStream { continuation in
-            let task = Task {
-                do {
-                    let result = try await self.execute(query: query, context: context)
-                    var header = PluginStreamHeader(columns: result.columns, columnTypeNames: result.columnTypeNames)
-                    if result.isTruncated { header.rowLimit = result.rows.count }
-                    continuation.yield(.header(header))
-                    if !result.rows.isEmpty {
-                        continuation.yield(.rows(result.rows))
-                    }
-                    continuation.finish()
-                } catch {
-                    continuation.finish(throwing: error)
-                }
-            }
-            continuation.onTermination = { _ in task.cancel() }
+        rowStream(query: query, hostSplit: context.hostSplit)
+    }
+
+    // Every statement has to be safe, or `SELECT ...; DELETE ...` would replay the DELETE on a rebuilt connection.
+    // Nil while the session's BACKSLASH_ESCAPE is unknown.
+    var backslashEscapes: Bool? {
+        switch textEscaping {
+        case .backslashEscape: true
+        case .backslashLiteral: false
+        case .unknown: nil
         }
     }
 
-    // Every statement has to be a read, or `SELECT ...; DELETE ...` would replay the DELETE on a rebuilt connection.
     func replayPolicy(for query: String) -> DamengReplayPolicy {
-        let statements = DamengScriptSplitter.statements(in: query, backslashEscapes: textEscaping == .backslashEscape)
+        let escapes = backslashEscapes
+        let statements = DamengScriptSplitter.statements(in: query, backslashEscapes: escapes == true)
         guard !statements.isEmpty else { return .reportFailure }
-        return statements.allSatisfy(DamengStatementClassifier.isReadOnly) ? .replayable : .reportFailure
+        let typeNames = DamengPlugin.sqlDialect?.dataTypes ?? []
+        let safe = statements.allSatisfy {
+            DamengStatementClassifier.isSafeToReplay($0, backslashEscapes: escapes, typeNames: typeNames)
+        }
+        return safe ? .replayable : .reportFailure
     }
 
+    // DM8 has no nested transactions: a BEGIN inside one changes nothing. One begun on a session that was lost since
+    // replaces it, since nothing of it is left on the server.
     func beginTransaction() async throws {
-        try await connection.beginTransaction()
-        sessionLock.withLock { sessionState.openTransactions += 1 }
+        let session = try await connection.beginTransaction()
+        sessionLock.withLock { sessionState.transactionSession = session }
     }
 
-    /// The count drops whether or not the server accepted the end, because a failure means the
-    /// transaction is over too. Leaving it raised would refuse every later reconnect.
+    // A cancellation that left the connection open was never sent or was undone, so the transaction is still open. A
+    // COMMIT or ROLLBACK the server refused closes the session, which rolls it back, and one cut by a closed connection
+    // may have landed.
     func commitTransaction() async throws {
-        defer { endTransaction() }
-        try await connection.commitTransaction()
+        if transactionHold == .lost {
+            forgetTransaction()
+            throw transactionLost()
+        }
+        try await endingTransaction(isCommit: true) { try await self.connection.commitTransaction() }
     }
 
+    // The server rolled a lost transaction back with its session, so there is nothing left to send.
     func rollbackTransaction() async throws {
-        defer { endTransaction() }
-        try await connection.rollbackTransaction()
+        if transactionHold == .lost {
+            forgetTransaction()
+            return
+        }
+        // Apart from the caller's task: an owner cancelled mid-write still rolls back, or a session a DBA Stop kept
+        // would hold its writes and locks.
+        try await endingTransaction(isCommit: false) {
+            try await Task { try await self.connection.rollbackTransaction() }.value
+        }
     }
 
-    func endTransaction() {
-        sessionLock.withLock { sessionState.openTransactions = max(0, sessionState.openTransactions - 1) }
+    private func endingTransaction(isCommit: Bool, _ end: @Sendable () async throws -> Void) async throws {
+        let wasOpen = connection.isOpen
+        do {
+            try await end()
+        } catch is CancellationError {
+            guard !connection.isOpen else { throw CancellationError() }
+            forgetTransaction()
+            guard isCommit else { throw CancellationError() }
+            throw Self.commitOutcomeUnknown
+        } catch let error as DamengError where error.closedConnection {
+            forgetTransaction()
+            if error.serverCode != 0 {
+                throw DamengError(
+                    message: String(
+                        format: String(localized: "%@ The connection was closed, so the transaction was rolled back."),
+                        error.message
+                    ),
+                    closedConnection: true,
+                    serverCode: error.serverCode
+                )
+            }
+            throw isCommit && wasOpen ? Self.commitOutcomeUnknown : error
+        } catch {
+            forgetTransaction()
+            throw error
+        }
+        forgetTransaction()
+    }
+
+    private static var commitOutcomeUnknown: DamengError {
+        DamengError(
+            message: String(localized: """
+                The Dameng connection closed while the transaction was committing, so whether it committed is \
+                unknown. Check the data before running it again.
+                """),
+            closedConnection: true
+        )
     }
 
     func switchSchema(to schema: String) async throws {
@@ -395,34 +526,18 @@ final class DamengPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         guard !normalized.isEmpty else {
             throw DamengError(message: String(localized: "The Dameng schema name cannot be empty."))
         }
+        let held = transactionHold
         do {
             try await applySchema(normalized)
-        } catch let error as DamengError where error.closedConnection && hasOpenTransaction {
-            // Rebuilding under an open transaction would leave the count raised on a session
-            // that never saw the BEGIN, and the later commit would report success regardless.
-            endTransaction()
-            throw DamengError(message: String(localized: """
-                The Dameng connection was lost, so the open transaction was rolled back. \
-                Run its statements again.
-                """))
+        } catch let error as DamengError where error.closedConnection && held == .open {
+            throw transactionLost()
         } catch let error as DamengError where error.closedConnection && hasConnectedBefore {
             try await reconnect(restoringSchema: normalized)
         }
     }
 
-    /// Moves the session onto `schema` and confirms the server agrees.
-    ///
-    /// `SET SCHEMA` is wrapped in an anonymous block because DM8 rejects it as a prepared
-    /// statement: sent bare over the wire the server answers with a truncated frame and the
-    /// driver reports "incomplete protocol data", which also desyncs the connection.
     func applySchema(_ schema: String) async throws {
-        let setSchema = "SET SCHEMA \(quoteIdentifier(schema))"
-        let escaped = try DamengParameterBinder.escapedText(setSchema, escaping: textEscaping)
-        _ = try await executeOnce(
-            query: "BEGIN EXECUTE IMMEDIATE '\(escaped)'; END;",
-            parameters: [],
-            rowCap: nil
-        )
+        _ = try await executeOnce(query: "SET SCHEMA \(quoteIdentifier(schema))", parameters: [], rowCap: nil)
         let selected = try await scalarText("SELECT SF_GET_SCHEMA_NAME_BY_ID(CURRENT_SCHID)")
         guard selected.caseInsensitiveCompare(schema) == .orderedSame else {
             throw DamengError(message: String(localized: "Dameng did not switch to the requested schema."))
@@ -446,8 +561,7 @@ final class DamengPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
 
     var requiresBackslashEscapingInLiterals: Bool { textEscaping == .backslashEscape }
 
-    /// The server's `BACKSLASH_ESCAPE` mode as the connect probe measured it. It is a static `dm.ini` parameter, so
-    /// it holds for the whole session; an unknown mode leaves the app reading both.
+    // `BACKSLASH_ESCAPE` is a static `dm.ini` parameter, so the connect probe's answer holds for the session.
     var sessionLexicalState: PluginSessionLexicalState? {
         switch textEscaping {
         case .backslashEscape:
@@ -484,38 +598,42 @@ final class DamengPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         "EXPLAIN \(sql)"
     }
 
-    // DM8 rejects a batch, so a script goes a statement at a time; one statement goes through untouched, terminator and all.
+    // DM8 runs one statement per request, so a script goes a statement at a time, each with its own placeholders'
+    // values; one statement goes through untouched, terminator and all.
     func executeOnce(
         query: String,
         parameters: [PluginCellValue],
         rowCap: Int?,
-        hostSplit: Bool = false
+        hostSplit: Bool = false,
+        action: UInt64? = nil
     ) async throws -> PluginQueryResult {
-        let bound = parameters.isEmpty
-            ? query
-            : try DamengParameterBinder.bind(query: query, parameters: parameters, escaping: textEscaping)
+        let backslashEscapes = textEscaping == .backslashEscape
         let statements = DamengScriptSplitter.statements(
-            in: bound, backslashEscapes: textEscaping == .backslashEscape, hostSplit: hostSplit
+            in: query, backslashEscapes: backslashEscapes, hostSplit: hostSplit
         )
-        let generation = cancellationGate.beginQuery()
-        defer { cancellationGate.endQuery(generation) }
+        let binds = try DamengParameterBinder.binds(for: parameters)
+        let owned = action == nil
+        let action = action ?? connection.beginAction()
+        defer { if owned { connection.endAction(action) } }
 
         guard statements.count > 1 else {
-            return try await runOne(bound, rowCap: rowCap, generation: generation)
+            return try await runOne(query, binds: binds, rowCap: rowCap, action: action)
         }
+        let shares = try DamengParameterBinder.distribute(binds, over: statements, backslashEscapes: backslashEscapes)
         var last: PluginQueryResult?
         for (offset, statement) in statements.enumerated() {
             do {
-                last = try await runOne(statement, rowCap: rowCap, generation: generation)
+                last = try await runOne(statement, binds: shares[offset], rowCap: rowCap, action: action)
             } catch let error as DamengError {
-                // Naming the statement matters because the ones before it already ran and
-                // cannot be rolled back: DM8 commits DDL as it goes.
+                // The statements before it already ran and cannot be rolled back: DM8 commits DDL as it goes.
                 throw DamengError(
                     message: String(
                         format: String(localized: "Statement %1$d of %2$d failed: %3$@"),
                         offset + 1, statements.count, error.message
                     ),
-                    closedConnection: error.closedConnection
+                    closedConnection: error.closedConnection,
+                    serverCode: error.serverCode,
+                    isTimeout: error.isTimeout
                 )
             }
         }
@@ -525,16 +643,17 @@ final class DamengPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         return last
     }
 
+    // A statement that finished keeps its result though a Stop came in meanwhile: it ran. The connection refuses the
+    // action's next statement instead.
     private func runOne(
         _ statement: String,
+        binds: [DamengBind],
         rowCap: Int?,
-        generation: Int
+        action: UInt64
     ) async throws -> PluginQueryResult {
-        let expectsRows = DamengStatementClassifier.likelyReturnsRows(statement)
-        let result = try await connection.execute(statement, expectsRows: expectsRows, rowCap: rowCap)
-        if cancellationGate.isCancelled(generation) {
-            throw CancellationError()
-        }
+        let result = try await connection.execute(statement, binds: binds, rowCap: rowCap, action: action)
+        recordServerOutput(result.outputLines)
+        try rejectInvalidObject(warningCode: result.warningCode)
         return PluginQueryResult(
             columns: result.columns,
             columnTypeNames: result.columnTypeNames,
@@ -545,8 +664,20 @@ final class DamengPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         )
     }
 
-    /// Session probes run on the connection they are given: they are the statements a
-    /// reconnect is made of, so routing them back through the retry would recurse.
+    // DM keeps the object, invalid, in place of the one it replaced, so the save has to read as failed.
+    func rejectInvalidObject(warningCode: Int32) throws {
+        guard warningCode == Self.createdWithCompilationErrors else { return }
+        throw DamengError(
+            message: String(localized: """
+                Dameng created the object with compilation errors, so it is invalid and every call to it fails. \
+                Fix the code and run it again.
+                """),
+            serverCode: warningCode
+        )
+    }
+
+    // Session probes run on the connection they are given: they are what a reconnect is made of, so routing them
+    // back through the retry would recurse.
     private func scalarText(_ query: String) async throws -> String {
         let result = try await executeOnce(query: query, parameters: [], rowCap: 1)
         guard let value = result.rows.first?.first?.asText else {

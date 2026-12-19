@@ -206,6 +206,18 @@ struct RowChangeStatementFactoryServerOwnedTests {
         #expect(!sql.contains("Doubled"))
     }
 
+    // DM8 refuses an explicit identity value with -2723 unless IDENTITY_INSERT is on and the INSERT names its columns.
+    @Test
+    func aDamengRestoreWritesTheIdentityBackInsideIdentityInsert() throws {
+        let restored = try factory(databaseType: .dameng, schemaName: "SYSDBA").restoreStatements(
+            rows: [["5", "a", "10"]]
+        )
+        #expect(restored.prologue == [#"SET IDENTITY_INSERT "SYSDBA"."Ord" ON"#])
+        #expect(restored.epilogue == [#"SET IDENTITY_INSERT "SYSDBA"."Ord" OFF"#])
+        let sql = try #require(restored.statements.first?.sql)
+        #expect(sql.hasPrefix(#"INSERT INTO "SYSDBA"."Ord" ("ID", "Name") VALUES ("#))
+    }
+
     @Test(arguments: [DatabaseType.postgresql, .pglite, .kingbasees])
     func aPostgreSQLRestoreOverridesTheSystemValue(databaseType: DatabaseType) throws {
         let restored = try factory(databaseType: databaseType, schemaName: "sales").restoreStatements(

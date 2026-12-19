@@ -30,7 +30,7 @@ private enum AutocommitOnlyFixture {
             return TestGrammar.oracle
         case .teradata:
             return DatabaseType.teradata.lexicalGrammar
-        case .redis, .other:
+        case .redis, .dameng, .other:
             return TestGrammar.standard
         }
     }
