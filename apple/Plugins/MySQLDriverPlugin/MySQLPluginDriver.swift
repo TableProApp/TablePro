@@ -766,18 +766,25 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         sessionLock.withLock { change(&footprint) }
     }
 
-    // Takes a server connection again if the last one was handed back or retired.
+    // Takes a server connection again if the last one was handed back or retired. Seeing the connection and taking it
+    // are one step: a read that saw it just before another read retired it would fail instead of waiting for the
+    // replacement.
     private func requireConnection() async throws -> MariaDBPluginConnection {
         try settleSessionEndedByKill()
-        let state = sessionLock.withLock {
-            (released: isReleased, disconnected: isDisconnected, hasConnection: mariadbConnection != nil)
+        if let conn = try takeConnection() { return conn }
+        guard !Self.isReacquiring else { throw MariaDBPluginError.notConnected }
+        try await reacquireOnce()
+        guard let conn = try takeConnection() else { throw MariaDBPluginError.notConnected }
+        return conn
+    }
+
+    private func takeConnection() throws -> MariaDBPluginConnection? {
+        try sessionLock.withLock {
+            guard !isDisconnected else { throw MariaDBPluginError.notConnected }
+            guard !isReleased, let conn = mariadbConnection else { return nil }
+            activeOperations += 1
+            return conn
         }
-        guard !state.disconnected else { throw MariaDBPluginError.notConnected }
-        if state.released || !state.hasConnection {
-            guard !Self.isReacquiring else { throw MariaDBPluginError.notConnected }
-            try await reacquireOnce()
-        }
-        return try requireLiveConnection()
     }
 
     /// After a `KILL <id>` every statement on the handle fails with 2013, then 2006. A session that

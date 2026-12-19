@@ -6,6 +6,7 @@
 import Darwin
 import Foundation
 import TableProPluginKit
+import TableProTestSupport
 import Testing
 
 // A server, or anyone between it and the app, hangs up on the first session as soon as a catalog read reaches it, with
@@ -39,10 +40,67 @@ struct MySQLConcurrentReconnectTests {
         // The session the server dropped and the one that took its place.
         #expect(server.sessionCount == 2)
     }
+
+    // Each read takes its turn as the one whose statement reaches the server first and is cut, and the other two start
+    // while that statement is still unanswered: they meet the dropped session, the moment it is retired, or its
+    // replacement.
+    @Test("Whichever read the server cuts, all three are answered on the one replacement", arguments: SchemaLoadRead.allCases)
+    func everyCutReadSharesTheReplacement(cut: SchemaLoadRead) async throws {
+        let server = try ConnectionDroppingMySQLServer(closesFirstSessionOn: cut.catalogTable, holdsTheCut: true)
+        defer { server.close() }
+        server.start()
+        let driver = MySQLPluginDriver(config: DriverConnectionConfig(
+            host: "127.0.0.1",
+            port: server.port,
+            username: "app",
+            password: "app-password",
+            database: "shop",
+            ssl: SSLConfiguration(mode: .disabled)
+        ))
+        try await driver.connect()
+
+        let first = cut.start(on: driver)
+        try await waitUntil { server.isHoldingTheCut }
+        let others = SchemaLoadRead.allCases.filter { $0 != cut }.map { $0.start(on: driver) }
+        server.dropTheCut()
+        var answers = [await first.result]
+        for other in others {
+            answers.append(await other.result)
+        }
+        driver.disconnect()
+
+        #expect(answers.allSatisfy { answer in (try? answer.get()) != nil })
+        #expect(server.sessionCount == 2)
+    }
+}
+
+// The three reads SchemaService.runLoad starts together.
+enum SchemaLoadRead: CaseIterable, Sendable {
+    case tables
+    case routines
+    case triggers
+
+    // Named by this read's catalog statement and no other's.
+    var catalogTable: String {
+        switch self {
+        case .tables: "information_schema.TABLES"
+        case .routines: "information_schema.ROUTINES"
+        case .triggers: "information_schema.TRIGGERS"
+        }
+    }
+
+    func start(on driver: MySQLPluginDriver) -> Task<Int, Error> {
+        switch self {
+        case .tables: Task.detached { try await driver.fetchTables(schema: nil).count }
+        case .routines: Task.detached { try await driver.fetchRoutines(schema: nil).count }
+        case .triggers: Task.detached { try await driver.fetchAllTriggers(schema: nil).count }
+        }
+    }
 }
 
 // Signs in any login without TLS and answers OK to every command, a thread per session. Only the first session is cut
-// off, unanswered, at a query whose text contains `word`.
+// off, unanswered, at a query whose text contains `word`; with `holdsTheCut` it stays open on that query until
+// `dropTheCut()`.
 final class ConnectionDroppingMySQLServer: @unchecked Sendable {
     struct SetupFailure: Error {}
 
@@ -53,14 +111,20 @@ final class ConnectionDroppingMySQLServer: @unchecked Sendable {
     let port: Int
     private let listener: Int32
     private let word: String
+    private let holdsTheCut: Bool
+    private let cutRelease = DispatchSemaphore(value: 0)
     private let lock = NSLock()
     private var sessions = 0
     private var isClosed = false
+    private var holding = false
 
     var sessionCount: Int { lock.withLock { sessions } }
 
-    init(closesFirstSessionOn word: String) throws {
+    var isHoldingTheCut: Bool { lock.withLock { holding } }
+
+    init(closesFirstSessionOn word: String, holdsTheCut: Bool = false) throws {
         self.word = word
+        self.holdsTheCut = holdsTheCut
         let socketFD = socket(AF_INET, SOCK_STREAM, 0)
         guard socketFD >= 0 else { throw SetupFailure() }
         var address = sockaddr_in()
@@ -86,6 +150,11 @@ final class ConnectionDroppingMySQLServer: @unchecked Sendable {
 
     func close() {
         lock.withLock { isClosed = true }
+        cutRelease.signal()
+    }
+
+    func dropTheCut() {
+        cutRelease.signal()
     }
 
     func start() {
@@ -114,7 +183,12 @@ final class ConnectionDroppingMySQLServer: @unchecked Sendable {
         else { return }
         while let command = readPacket(client), command.payload.first != Self.quitCommand {
             let text = String(decoding: command.payload.dropFirst(), as: UTF8.self)
-            if dropsOnWord, command.payload.first == Self.queryCommand, text.contains(word) { return }
+            if dropsOnWord, command.payload.first == Self.queryCommand, text.contains(word) {
+                guard holdsTheCut else { return }
+                lock.withLock { holding = true }
+                cutRelease.wait()
+                return
+            }
             guard send(Self.okPacket, sequence: command.sequence &+ 1, to: client) else { return }
         }
     }
