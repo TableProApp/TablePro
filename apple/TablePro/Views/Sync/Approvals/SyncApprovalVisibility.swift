@@ -173,9 +173,9 @@ internal enum SyncApprovalVisibility {
         case "mode":
             return true
         case "ca_certificate_path":
-            return traits.ssl.supportsPerConnectionCertificatePaths && (mode == nil || mode == .verifyCa || mode == .verifyIdentity)
+            return mode == nil || mode == .verifyCa || mode == .verifyIdentity
         case "client_certificate_path", "client_key_path":
-            return traits.ssl.supportsPerConnectionCertificatePaths && mode != .disabled
+            return traits.ssl.supportsClientCertificates && mode != .disabled
         default:
             return true
         }

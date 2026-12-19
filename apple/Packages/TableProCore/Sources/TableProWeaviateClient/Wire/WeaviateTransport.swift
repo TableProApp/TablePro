@@ -71,37 +71,9 @@ private final class ParsedResponseJSON: @unchecked Sendable {
     }
 }
 
-// Behind a tunnel the URL names its loopback forward, so URLSession's own check would test 127.0.0.1.
-public struct WeaviateTunneledTrust: Sendable, Equatable {
-    public let serverName: String
-    public let checksServerName: Bool
-
-    public init(serverName: String, checksServerName: Bool) {
-        self.serverName = serverName
-        self.checksServerName = checksServerName
-    }
-
-    func refusal(of trust: SecTrust) -> WeaviateError? {
-        let policy = SecPolicyCreateSSL(true, checksServerName ? serverName as CFString : nil)
-        let status = SecTrustSetPolicies(trust, policy)
-        guard status == errSecSuccess else {
-            return Self.untrusted(SecCopyErrorMessageString(status, nil) as String? ?? "OSStatus \(status)")
-        }
-        var error: CFError?
-        guard !SecTrustEvaluateWithError(trust, &error) else { return nil }
-        let detail = error.map { CFErrorCopyDescription($0) as String } ?? ""
-        guard let error, CFErrorGetCode(error) == Int(errSecHostNameMismatch) else { return Self.untrusted(detail) }
-        return .transport(String(
-            format: String(localized: "The server's TLS certificate does not name %1$@. %2$@"),
-            serverName,
-            detail
-        ))
-    }
-
-    private static func untrusted(_ detail: String) -> WeaviateError {
-        .transport(String(format: String(localized: "The server's TLS certificate could not be verified. %@"), detail))
-    }
-}
+// Decides a server certificate for the host a request dialed. Nil accepts it; an error refuses it and is what the
+// request throws.
+public typealias WeaviateServerTrustCheck = @Sendable (_ trust: SecTrust, _ host: String) -> (any Error)?
 
 public protocol WeaviateTransport: Sendable {
     func send(_ request: WeaviateHTTPRequest) async throws -> WeaviateHTTPResponse
@@ -110,7 +82,7 @@ public protocol WeaviateTransport: Sendable {
 
 public final class URLSessionWeaviateTransport: WeaviateTransport, @unchecked Sendable {
     private let session: URLSession
-    private let tunneledTrust: WeaviateTunneledTrust?
+    private let serverTrustCheck: WeaviateServerTrustCheck?
     private let lock = NSLock()
     private var inFlight: [ObjectIdentifier: URLSessionTask] = [:]
 
@@ -118,10 +90,10 @@ public final class URLSessionWeaviateTransport: WeaviateTransport, @unchecked Se
         configuration: URLSessionConfiguration = .ephemeral,
         resourceTimeout: TimeInterval,
         skipTLSVerify: Bool = false,
-        tunneledTrust: WeaviateTunneledTrust? = nil
+        serverTrustCheck: WeaviateServerTrustCheck? = nil
     ) {
         configuration.timeoutIntervalForResource = resourceTimeout
-        self.tunneledTrust = skipTLSVerify ? nil : tunneledTrust
+        self.serverTrustCheck = skipTLSVerify ? nil : serverTrustCheck
         if skipTLSVerify {
             let delegate = InsecureTLSDelegate()
             session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
@@ -148,7 +120,7 @@ public final class URLSessionWeaviateTransport: WeaviateTransport, @unchecked Se
             urlRequest.setValue(value, forHTTPHeaderField: name)
         }
 
-        let tracker = TaskTracker(transport: self, tunneledTrust: tunneledTrust)
+        let tracker = TaskTracker(transport: self, serverTrustCheck: serverTrustCheck)
         defer { tracker.finish() }
         do {
             let (data, response) = try await session.data(for: urlRequest, delegate: tracker)
@@ -192,17 +164,17 @@ private final class InsecureTLSDelegate: NSObject, URLSessionDelegate {
 
 private final class TaskTracker: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     private weak var transport: URLSessionWeaviateTransport?
-    private let tunneledTrust: WeaviateTunneledTrust?
+    private let serverTrustCheck: WeaviateServerTrustCheck?
     private let lock = NSLock()
     private var task: URLSessionTask?
-    private var refusal: WeaviateError?
+    private var refusal: (any Error)?
 
-    init(transport: URLSessionWeaviateTransport, tunneledTrust: WeaviateTunneledTrust?) {
+    init(transport: URLSessionWeaviateTransport, serverTrustCheck: WeaviateServerTrustCheck?) {
         self.transport = transport
-        self.tunneledTrust = tunneledTrust
+        self.serverTrustCheck = serverTrustCheck
     }
 
-    var trustRefusal: WeaviateError? {
+    var trustRefusal: (any Error)? {
         lock.withLock { refusal }
     }
 
@@ -213,14 +185,14 @@ private final class TaskTracker: NSObject, URLSessionTaskDelegate, @unchecked Se
         didReceive challenge: URLAuthenticationChallenge,
         completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
     ) {
-        guard let tunneledTrust,
+        guard let serverTrustCheck,
               challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
               let trust = challenge.protectionSpace.serverTrust
         else {
             completionHandler(.performDefaultHandling, nil)
             return
         }
-        if let refused = tunneledTrust.refusal(of: trust) {
+        if let refused = serverTrustCheck(trust, challenge.protectionSpace.host) {
             lock.withLock { refusal = refused }
             completionHandler(.cancelAuthenticationChallenge, nil)
             return

@@ -84,6 +84,17 @@ struct ConnectionEditorEngineSSLTests {
         #expect(sslIssues(for: type, mode: .verifyCa, caCertPath: "/tmp/ca.pem").isEmpty)
     }
 
+    // FreeTDS checks Verify Identity against /etc/ssl/cert.pem with no file; Verify CA checks no name, so it needs one.
+    @Test("SQL Server saves Verify Identity without a CA file and needs one for Verify CA")
+    func sqlServerNeedsACAFileOnlyForVerifyCA() {
+        #expect(DatabaseType.mssql.verifiesServerWithSystemTrust)
+        #expect(sslIssues(for: .mssql, mode: .verifyIdentity).isEmpty)
+        let issues = sslIssues(for: .mssql, mode: .verifyCa)
+        #expect(issues.count == 1)
+        #expect(issues.first?.row == .builtIn(.sslCACertificate))
+        #expect(sslIssues(for: .mssql, mode: .verifyCa, caCertPath: "/tmp/ca.pem").isEmpty)
+    }
+
     // MARK: - Port
 
     @Test("A Trino port of 443 escalates the type default to Verify Identity, and another port reverts it")

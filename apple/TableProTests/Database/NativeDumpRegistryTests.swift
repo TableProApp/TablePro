@@ -804,6 +804,24 @@ struct NativeDumpRegistryTests {
         #expect(disabled.environment["PGSSLKEY"] == nil)
     }
 
+    // libpq splits a PGSSLKEY holding a colon into engine:key, and OpenSSL loads an engine given as a path as a library.
+    @Test(
+        "A client key libpq would read as an OpenSSL engine is refused before the tool runs",
+        arguments: [NativeDumpKind.backup, .restore]
+    )
+    func postgresRefusesAClientKeyNamingAnEngine(kind: NativeDumpKind) throws {
+        var secured = connection(type: .postgresql, sslMode: .required, sslEnabled: true)
+        secured.sslConfig.clientCertificatePath = "/tmp/team-repo/client.crt"
+        secured.sslConfig.clientKeyPath = "/tmp/team-repo/libclient.dylib:key"
+        #expect(throws: NativeDumpError.clientKeyNamesEngine) {
+            try command(.postgresql, kind: kind, connection: secured)
+        }
+
+        var off = secured
+        off.sslConfig.mode = .disabled
+        #expect(try command(.postgresql, kind: kind, connection: off).environment["PGSSLKEY"] == nil)
+    }
+
     // The CA belongs to the modes that verify one, which is the rule the live connection already
     // follows in `LibPQConnectionString`.
     @Test("A required connection sends its client certificate but not a CA it does not check")

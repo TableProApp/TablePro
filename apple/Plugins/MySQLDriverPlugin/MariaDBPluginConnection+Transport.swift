@@ -33,6 +33,12 @@ enum MySQLTransport: Sendable, Equatable {
         return MySQLLocalSocket.issue(for: path)
     }
 
+    // A socket dial hands Connector/C the literal `localhost`, so only a TCP host reaches it as typed.
+    var hostIssue: String? {
+        guard case .tcp(let host, _) = self, MySQLHostArgument.isConnectionString(host) else { return nil }
+        return MySQLHostArgument.refusalMessage
+    }
+
     func configureProtocol(on handle: UnsafeMutablePointer<MYSQL>) {
         let selected = isUnixSocket ? MYSQL_PROTOCOL_SOCKET : MYSQL_PROTOCOL_TCP
         var value = UInt32(selected.rawValue)

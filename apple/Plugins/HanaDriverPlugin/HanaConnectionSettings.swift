@@ -16,6 +16,11 @@ enum HanaConnectionSettings {
         guard !config.username.isEmpty else {
             throw HanaError(kind: .configuration, message: String(localized: "Enter the SAP HANA user name."))
         }
+        do {
+            try PluginServerTrust.requireAuthority(for: config.ssl)
+        } catch {
+            throw HanaError(kind: .configuration, message: error.localizedDescription)
+        }
         let usesTLS = config.ssl.mode != .disabled
         let certificatePath = usesTLS ? nonEmpty(config.ssl.clientCertificatePath) ?? "" : ""
         let keyPath = usesTLS ? nonEmpty(config.ssl.clientKeyPath) ?? "" : ""

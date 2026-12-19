@@ -38,10 +38,27 @@ impl SshDestination {
     }
 
     fn parse(entry: &str) -> Result<SshDestination, SshDestinationProblem> {
+        // ssh reads a hop that starts with ssh:// as a URI and percent-decodes
+        // its user, and expands %r and %% in every hop but the last, so the
+        // text checked here would not be the text ssh runs. The scheme is
+        // dropped, and a % or another scheme left in either part is refused.
+        let entry = match entry.strip_prefix(URI_SCHEME) {
+            Some(uri) => uri.strip_suffix('/').unwrap_or(uri),
+            None => entry,
+        };
         let (user, rest) = match entry.rsplit_once('@') {
             Some((user, rest)) => (Some(user.to_owned()), rest),
             None => (None, entry),
         };
+        let parts = [(Part::User, user.as_deref().unwrap_or_default()), (Part::Host, rest)];
+        for (part, value) in parts {
+            if value.contains('%') {
+                return Err(SshDestinationProblem::Character { part, character: '%' });
+            }
+            if value.contains("://") {
+                return Err(SshDestinationProblem::Character { part, character: '/' });
+            }
+        }
         let (host, port) = if let Some(bracketed) = rest.strip_prefix('[') {
             let (host, after) = bracketed
                 .split_once(']')
@@ -98,6 +115,8 @@ const SHELL_CHARACTERS: &[char] = &['\'', '`', '"', '$', ';', '&', '<', '>', '|'
 /// What the shell globs in that proxy command, and where OpenSSH cuts a
 /// ProxyJump value as a comment.
 const GLOB_AND_COMMENT_CHARACTERS: &[char] = &['*', '?', '[', ']', '#'];
+
+const URI_SCHEME: &str = "ssh://";
 
 /// A Windows account may be DOMAIN\user; a host name never holds a
 /// backslash.
@@ -222,6 +241,40 @@ mod tests {
         for (list, expected) in cases {
             assert_eq!(SshDestination::parse_jump_list(list), Err(expected), "{list}");
         }
+    }
+
+    #[test]
+    fn a_jump_hop_ssh_would_decode_or_expand_is_refused() {
+        let cases = [
+            (
+                "ssh://deploy%20db1.internal%20%2Ftmp%2Fjob%20%23@192.0.2.1",
+                character(Part::User, '%'),
+            ),
+            (
+                "ssh://deploy%20127.0.0.2%20%2Ftmp%2Fjob%20%23@127.0.0.9",
+                character(Part::User, '%'),
+            ),
+            (
+                "%r://deploy%%20x%%20%%23@127.0.0.9,127.0.0.10",
+                character(Part::User, '%'),
+            ),
+            ("s%r,192.0.2.3", character(Part::Host, '%')),
+            ("s%r//deploy%%20x@192.0.2.1,192.0.2.3", character(Part::User, '%')),
+            ("ops@jump1,jump%h", character(Part::Host, '%')),
+            ("ssh://ssh://ops@jump1", character(Part::User, '/')),
+            ("[ssh://jump1:2200]", character(Part::Host, '/')),
+        ];
+        for (list, expected) in cases {
+            assert_eq!(SshDestination::parse_jump_list(list), Err(expected), "{list}");
+        }
+    }
+
+    #[test]
+    fn a_jump_hop_written_as_a_uri_reaches_ssh_without_its_scheme() {
+        let hops = SshDestination::parse_jump_list("ssh://ops@jump1:2200,ssh://jump2/,ssh://[fd00::1]:22").unwrap();
+        let rendered: Vec<String> = hops.iter().map(ToString::to_string).collect();
+        assert_eq!(rendered, ["ops@jump1:2200", "jump2", "[fd00::1]:22"]);
+        assert_eq!(hops[0].user(), Some("ops"));
     }
 
     #[test]

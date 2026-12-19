@@ -36,9 +36,9 @@ public struct SurrealDBConnectionConfig: Sendable {
     public let access: String
     public let useTLS: Bool
     public let skipTLSVerify: Bool
+    public let ssl: SSLConfiguration
     // Behind a tunnel the URL names its loopback forward, so URLSession's own check would test 127.0.0.1.
     public let tunneledServerName: String?
-    public let verifiesHostname: Bool
 
     public init(config: DriverConnectionConfig) {
         let fields = config.additionalFields
@@ -54,8 +54,14 @@ public struct SurrealDBConnectionConfig: Sendable {
         self.useTLS = config.ssl.isEnabled
         self.skipTLSVerify = fields[Self.skipTLSVerifyField] == "true"
             || (config.ssl.isEnabled && !config.ssl.verifiesCertificate)
-        self.tunneledServerName = skipTLSVerify || !config.ssl.verifiesCertificate ? nil : config.tunneledServerName
-        self.verifiesHostname = config.ssl.verifiesHostname
+        self.ssl = config.ssl
+        self.tunneledServerName = config.tunneledServerName
+    }
+
+    // Nil when the session skips the check.
+    public func serverTrust() throws -> PluginServerTrust? {
+        guard useTLS, !skipTLSVerify else { return nil }
+        return try PluginServerTrust.make(for: ssl, serverName: tunneledServerName)
     }
 
     public var baseURL: URL? {

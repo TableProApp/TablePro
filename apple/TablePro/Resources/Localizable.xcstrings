@@ -257880,6 +257880,10 @@
         }
       }
     },
+    "The Cassandra driver checks Verify Identity against the server's IP address, and %@ is a host name. Enter the server's IP address, or set SSL Mode to Verify CA." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "The catalog location is not a folder: %@" : {
       "localizations" : {
         "fr" : {
@@ -258237,6 +258241,10 @@
           }
         }
       }
+    },
+    "The client key path holds a colon, which PostgreSQL reads as an OpenSSL engine and not as a file. Move or rename the key." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "The client private key could not be read. It may be malformed or in an unsupported format." : {
       "extractionState" : "manual",
@@ -262370,6 +262378,10 @@
           }
         }
       }
+    },
+    "The host cannot be passed to MySQL. Use a host name or an IP address, without “=”, “;” or “/”." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "The host is not valid in a URL." : {
       "extractionState" : "manual",

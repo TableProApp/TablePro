@@ -97,6 +97,15 @@ for app in macos ios; do
         verify-identity "$SECRET" ca.pem
     check "Verify Identity, matching name" $app connect "--cert local.pem --key local.key" localhost \
         verify-identity "$SECRET" ca.pem
+    # A 127.0.0.1 dial with no tunnel can be a forward the user opened, so Verify Identity checks its address too.
+    check "Verify Identity, other name, dialed by address" $app refuse "--cert other.pem --key other.key" 127.0.0.1 \
+        verify-identity "$SECRET" ca.pem
+    check "Verify Identity, matching address" $app connect "--cert local.pem --key local.key" 127.0.0.1 \
+        verify-identity "$SECRET" ca.pem
+    check "Verify Identity, no CA, self-signed, dialed by address" $app refuse "--cert self.pem --key self.key" \
+        127.0.0.1 verify-identity "$SECRET"
+    check "Verify CA, other name, dialed by address" $app connect "--cert other.pem --key other.key" 127.0.0.1 \
+        verify-ca "$SECRET" ca.pem
     # A tunnel dials its forward on 127.0.0.1 and hands over the name of the server behind it.
     check "Tunnel Verify Identity, right server name" $app connect "--cert other.pem --key other.key" 127.0.0.1 \
         verify-identity "$SECRET" ca.pem db.example.com
