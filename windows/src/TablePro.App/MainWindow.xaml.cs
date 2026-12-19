@@ -866,7 +866,8 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         _presenter.PreferredMinimumHeight = (int)(480 * scale);
         AppWindow.SetPresenter(_presenter);
         ExtendsContentIntoTitleBar = true;
-        SetTitleBar(DragRegion);
+        SetTitleBar(TitleBarGrid);
+        UpdateCaptionPadding();
         EngineIcons.Tint(SupportHeart, "pink");
         TitleBarGrid.SizeChanged += (_, args) =>
         {
@@ -1315,9 +1316,16 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         open.View.ApplyPaneWidth();
         SetContent(open.View);
         ShowName(open);
+        TitleBarTabs.Visibility = Visibility.Visible;
+        TitleBarPlain.Visibility = Visibility.Collapsed;
+        TitleBarConnectionName.Text = open.Title;
         if (open.State == ConnectionState.NotConnected)
         {
             _ = open.ConnectAsync();
+        }
+        else if (!open.View.HasTabs)
+        {
+            open.View.NewQueryTab();
         }
 
         UpdateCommands();
@@ -1328,6 +1336,9 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
     {
         SetContent(page);
         Title = ReferenceEquals(page, _home) ? ProjectSubtitle() : Strings.Get("AppDisplayName");
+        TitleBarTabs.Visibility = Visibility.Collapsed;
+        TitleBarPlain.Visibility = Visibility.Visible;
+        TitleBarAppName.Text = Title;
         ShowCue(null);
         UpdateCommands();
     }
@@ -1367,6 +1378,14 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         ConnectionCue.Paint(AppMenuBar, tint);
         EnvironmentHost.Child = open is null ? null : ConnectionCue.Label(open.Tags, theme);
         ShowTitleBarEnd();
+    }
+
+    private void UpdateCaptionPadding()
+    {
+        var scale = WindowInterop.Scale(this);
+        var rightInset = AppWindow.TitleBar.RightInset;
+        var padding = rightInset > 0 ? rightInset / scale : 138;
+        DragRegion.Padding = new Thickness(0, 0, padding, 0);
     }
 
     private void ShowTitleBarEnd()
@@ -1727,7 +1746,20 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         }
     }
 
-    private void OnTitleBarAddTab(TabView sender, object args) => Workspace?.NewQueryTab();
+    private void OnTitleBarAddTab(TabView sender, object args)
+    {
+        if (Workspace is { } workspace)
+        {
+            workspace.NewQueryTab();
+            return;
+        }
+
+        if (_front is { } front)
+        {
+            Select(front);
+            front.View.NewQueryTab();
+        }
+    }
 
 #pragma warning disable CA1822 // XAML event handler
     private void OnTitleBarTabCloseRequested(TabView sender, TabViewTabCloseRequestedEventArgs args)

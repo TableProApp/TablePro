@@ -105,7 +105,9 @@
                 <AppBarButton.Icon><FontIcon Glyph="&#xE1D3;" /></AppBarButton.Icon>
             </AppBarButton>
             <AppBarButton x:Uid="RunButton" x:Name="RunButton" AutomationProperties.AutomationId="RunButton" Icon="Play" Click="OnRun" />
-            <AppBarButton x:Uid="StopButton" x:Name="StopButton" AutomationProperties.AutomationId="StopButton" Icon="Stop" IsEnabled="False" Click="OnStop" />
+            <AppBarButton x:Uid="StopButton" x:Name="StopButton" AutomationProperties.AutomationId="StopButton" IsEnabled="False" Click="OnStop">
+                <AppBarButton.Icon><FontIcon Glyph="&#xE15B;" /></AppBarButton.Icon>
+            </AppBarButton>
             <!-- Shown while the result's rows edit, as a table tab's; Ctrl+S in the grid saves them. -->
             <AppBarSeparator x:Name="EditSeparator" Visibility="Collapsed" />
             <AppBarButton x:Uid="SaveChangesButton" x:Name="SaveChangesButton" AutomationProperties.AutomationId="ResultSaveChangesButton" Icon="Save" IsEnabled="False" Click="OnSaveChanges" Visibility="Collapsed" />

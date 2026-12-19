@@ -27,7 +27,13 @@
                 VerticalAlignment="Stretch">
                 <TabView.TabStripHeader>
                     <Grid Background="Transparent" Padding="8,0,0,0" VerticalAlignment="Center">
-                        <Image Source="ms-appx:///Assets/AppIcon.png" Width="16" Height="16" />
+                        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                            <Image Source="ms-appx:///Assets/AppIcon.png" Width="16" Height="16" />
+                            <TextBlock
+                                x:Name="TitleBarConnectionName"
+                                VerticalAlignment="Center"
+                                Style="{StaticResource CaptionTextBlockStyle}" />
+                        </StackPanel>
                     </Grid>
                 </TabView.TabStripHeader>
                 <TabView.TabStripFooter>
@@ -40,7 +46,7 @@
                                 Width="40"
                                 Height="32"
                                 Padding="0"
-                                Margin="0,0,12,0"
+                                Margin="0,0,4,0"
                                 Style="{StaticResource SubtleButtonStyle}"
                                 AutomationProperties.AutomationId="WorkspaceSupportButton"
                                 Click="OnSupportButton"
@@ -51,6 +57,16 @@
                     </Grid>
                 </TabView.TabStripFooter>
             </TabView>
+
+            <Grid x:Name="TitleBarPlain" Background="Transparent" Visibility="Collapsed">
+                <StackPanel Orientation="Horizontal" Spacing="8" Padding="12,0" VerticalAlignment="Center">
+                    <Image Source="ms-appx:///Assets/AppIcon.png" Width="16" Height="16" />
+                    <TextBlock
+                        x:Name="TitleBarAppName"
+                        VerticalAlignment="Center"
+                        Style="{StaticResource CaptionTextBlockStyle}" />
+                </StackPanel>
+            </Grid>
         </Grid>
 
         <MenuBar x:Name="AppMenuBar" Grid.Row="1" AutomationProperties.AutomationId="AppMenuBar" AutomationProperties.LandmarkType="Navigation">

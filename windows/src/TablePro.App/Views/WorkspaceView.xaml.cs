@@ -195,6 +195,8 @@ public sealed partial class WorkspaceView : UserControl
 
     public bool ObjectsVisible => ObjectsPane.Visibility == Visibility.Visible;
 
+    internal bool HasTabs => _tabManager.Count > 0;
+
     public bool CanReopenTab => _session is not null && _tabManager.ClosedCount > 0;
 
     internal void ShowActiveTabContent()
@@ -765,19 +767,27 @@ public sealed partial class WorkspaceView : UserControl
 
     public void ToggleObjects()
     {
-        if (_layoutSize == LayoutSize.Narrow)
-        {
-            return;
-        }
-
         var show = !ObjectsVisible;
         ObjectsPane.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         ObjectsSplitter.Visibility = ObjectsPane.Visibility;
-        ObjectsColumn.MinWidth = show ? ObjectPane.MinWidth : 0;
-        var width = _layoutSize == LayoutSize.Medium
-            ? ObjectPane.ClampCompact(_workbench.ObjectPaneWidth)
-            : _workbench.ObjectPaneWidth;
-        ObjectsColumn.Width = show ? new GridLength(width) : new GridLength(0);
+
+        if (show)
+        {
+            ObjectsColumn.MaxWidth = _layoutSize == LayoutSize.Large
+                ? ObjectPane.MaxWidth
+                : ObjectPane.CompactMaxWidth;
+            ObjectsColumn.MinWidth = ObjectPane.MinWidth;
+            var width = _layoutSize == LayoutSize.Large
+                ? _workbench.ObjectPaneWidth
+                : ObjectPane.ClampCompact(_workbench.ObjectPaneWidth);
+            ObjectsColumn.Width = new GridLength(width);
+        }
+        else
+        {
+            ObjectsColumn.MinWidth = 0;
+            ObjectsColumn.Width = new GridLength(0);
+        }
+
         SidebarToggleIcon.Glyph = show ? "\uE89F" : "\uE8A0";
     }
 
@@ -1935,16 +1945,22 @@ public sealed partial class WorkspaceView : UserControl
         switch (size)
         {
             case LayoutSize.Narrow:
+                ObjectsPane.Visibility = Visibility.Collapsed;
+                ObjectsSplitter.Visibility = Visibility.Collapsed;
                 ObjectsColumn.MinWidth = 0;
                 ObjectsColumn.MaxWidth = 0;
+                SidebarToggleIcon.Glyph = "\uE8A0";
                 break;
             case LayoutSize.Medium:
                 ObjectsColumn.MaxWidth = ObjectPane.CompactMaxWidth;
                 ObjectsColumn.MinWidth = ObjectPane.MinWidth;
                 if (WorkspaceGrid.Visibility == Visibility.Visible && _objectsVisibleBeforeNarrow)
                 {
+                    ObjectsPane.Visibility = Visibility.Visible;
+                    ObjectsSplitter.Visibility = Visibility.Visible;
                     ObjectsColumn.Width = new GridLength(
                         ObjectPane.ClampCompact(_workbench.ObjectPaneWidth));
+                    SidebarToggleIcon.Glyph = "\uE89F";
                 }
 
                 break;
@@ -1953,7 +1969,10 @@ public sealed partial class WorkspaceView : UserControl
                 ObjectsColumn.MinWidth = ObjectPane.MinWidth;
                 if (WorkspaceGrid.Visibility == Visibility.Visible && _objectsVisibleBeforeNarrow)
                 {
+                    ObjectsPane.Visibility = Visibility.Visible;
+                    ObjectsSplitter.Visibility = Visibility.Visible;
                     ObjectsColumn.Width = new GridLength(_workbench.ObjectPaneWidth);
+                    SidebarToggleIcon.Glyph = "\uE89F";
                 }
 
                 break;
