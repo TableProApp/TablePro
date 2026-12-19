@@ -46,7 +46,8 @@ public sealed class TerminalControlTests
                 $"read '{read}'; core '{held}'; frames {terminal.FramesPresented}; loaded {terminal.IsLoaded} "
                 + $"{terminal.ActualWidth}x{terminal.ActualHeight}; closed {session.IsClosed}; unhandled {WinUiApp.Unhandled}");
             Assert.True(terminal.FramesPresented > 0, "the control drew no frame");
-            Assert.Equal(read, terminal.View?.Text);
+            // The shell's next prompt can land between two frames, so both sides are read in this one.
+            Assert.Equal(peer.DocumentRange.GetText(-1), terminal.View?.Text);
             session.Close();
             terminal.DetachSession();
             session.Dispose();
