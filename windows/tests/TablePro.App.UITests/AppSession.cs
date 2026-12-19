@@ -678,6 +678,31 @@ internal sealed class AppSession : IDisposable
         Capture.Element(window ?? Window).ToFile(Path.Combine(folder, name + ".png"));
     }
 
+    public IReadOnlyList<string> ScanAccessibility()
+    {
+        var config = Axe.Windows.Automation.Config.Builder
+            .ForProcessId(_application.ProcessId)
+            .Build();
+        using var scanner = Axe.Windows.Automation.ScannerFactory.CreateScanner(config);
+        var output = scanner.Scan(null);
+        if (output.ErrorCount == 0)
+        {
+            return [];
+        }
+
+        var errors = new List<string>();
+        foreach (var windowOutput in output.WindowScanOutputs)
+        {
+            foreach (var error in windowOutput.Errors)
+            {
+                var rule = error.Rule;
+                errors.Add($"[{rule.Id}] {rule.Description} at {error.Element?.Name ?? "(unknown)"}");
+            }
+        }
+
+        return errors;
+    }
+
     public void Close()
     {
         Window.Close();

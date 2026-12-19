@@ -12,6 +12,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="Axe.Windows" />
     <PackageReference Include="FlaUI.UIA3" />
     <PackageReference Include="xunit.v3" />
   </ItemGroup>
