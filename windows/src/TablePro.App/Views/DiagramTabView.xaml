@@ -48,7 +48,9 @@
             </AppBarButton>
             <AppBarSeparator />
             <AppBarButton x:Uid="DiagramRefreshButton" x:Name="RefreshButton" AutomationProperties.AutomationId="DiagramRefresh" Icon="Refresh" Click="OnRefresh" />
-            <AppBarButton x:Uid="DiagramStopButton" x:Name="StopButton" AutomationProperties.AutomationId="DiagramStop" Icon="Stop" Visibility="Collapsed" Click="OnStop" />
+            <AppBarButton x:Uid="DiagramStopButton" x:Name="StopButton" AutomationProperties.AutomationId="DiagramStop" Visibility="Collapsed" Click="OnStop">
+                <AppBarButton.Icon><FontIcon Glyph="&#xE15B;" /></AppBarButton.Icon>
+            </AppBarButton>
             <AppBarButton x:Uid="DiagramExportButton" x:Name="ExportButton" AutomationProperties.AutomationId="DiagramExport" Icon="Save" IsEnabled="False">
                 <AppBarButton.Flyout>
                     <MenuFlyout Placement="Bottom">

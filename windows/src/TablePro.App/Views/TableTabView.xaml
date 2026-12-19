@@ -76,7 +76,9 @@
                 <AppBarButton x:Uid="CountRowsButton" x:Name="CountRowsButton" AutomationProperties.AutomationId="CountRowsButton" Icon="Calculator" Click="OnCountRows" Visibility="Collapsed" />
                 <AppBarSeparator />
                 <AppBarButton x:Uid="RefreshTableButton" x:Name="RefreshButton" AutomationProperties.AutomationId="RefreshTableButton" Icon="Refresh" Click="OnRefresh" />
-                <AppBarButton x:Uid="StopButton" x:Name="StopButton" AutomationProperties.AutomationId="StopTableButton" Icon="Stop" IsEnabled="False" Click="OnStop" />
+                <AppBarButton x:Uid="StopButton" x:Name="StopButton" AutomationProperties.AutomationId="StopTableButton" IsEnabled="False" Click="OnStop">
+                    <AppBarButton.Icon><FontIcon Glyph="&#xE15B;" /></AppBarButton.Icon>
+                </AppBarButton>
                 <AppBarToggleButton
                     x:Uid="FilterButton"
                     x:Name="FilterButton"

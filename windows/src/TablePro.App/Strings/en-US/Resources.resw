@@ -1261,7 +1261,7 @@
     <value>The connection was lost.</value>
   </data>
   <data name="Error_driver_server" xml:space="preserve">
-    <value>The server returned an error.</value>
+    <value>The statement failed.</value>
   </data>
   <data name="Error_driver_read_only" xml:space="preserve">
     <value>This connection is read only.</value>
