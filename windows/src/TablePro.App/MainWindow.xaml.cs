@@ -1779,6 +1779,7 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
     {
         if (args.AddedItems.Count == 0)
         {
+            Workspace?.ShowActiveTabContent();
             return;
         }
 

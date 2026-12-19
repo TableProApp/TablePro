@@ -29,13 +29,7 @@ public sealed partial class WorkspaceView
             source.Foreground = brush;
         }
 
-        var tabItem = new TabViewItem
-        {
-            Header = diagram.Title,
-            IconSource = source,
-            Content = diagram,
-        };
-        Take(tabItem);
+        _tabManager.AddTab(diagram, source);
         diagram.Load();
     }
 }
