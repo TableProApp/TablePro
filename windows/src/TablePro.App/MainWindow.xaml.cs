@@ -647,7 +647,7 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         }
     }
 
-    private void ShowSetupBack()
+    private static void ShowSetupBack()
     {
     }
 
@@ -1729,7 +1729,9 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
 
     private void OnTitleBarAddTab(TabView sender, object args) => Workspace?.NewQueryTab();
 
+#pragma warning disable CA1822 // XAML event handler
     private void OnTitleBarTabCloseRequested(TabView sender, TabViewTabCloseRequestedEventArgs args)
+#pragma warning restore CA1822
     {
         if (args.Tab is TabViewItem item && TabManager.HolderOf(item) is { } workspace)
         {
