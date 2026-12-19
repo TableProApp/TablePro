@@ -1506,7 +1506,8 @@ public sealed partial class WorkspaceView : UserControl
             terminal.NotificationSent -= OnTerminalNotification;
         }
 
-        if (!closed && _tabManager.Count == 0 && Host is { IsPrimary: true })
+        // TabManager raises this before the tab leaves the strip; native tear-out cannot drop back into an empty primary strip.
+        if (!closed && _tabManager.Count == 1 && Host is { IsPrimary: true })
         {
             var leaving = item.Content as QueryTabView;
             NewQueryTab(title: NextQueryTitle(leaving));
