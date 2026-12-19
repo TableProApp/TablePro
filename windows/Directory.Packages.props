@@ -8,6 +8,7 @@
   <ItemGroup>
     <PackageVersion Include="CommunityToolkit.WinUI.Controls.SettingsControls" Version="8.2.251219" />
     <PackageVersion Include="CommunityToolkit.WinUI.Controls.Sizers" Version="8.2.251219" />
+    <PackageVersion Include="Axe.Windows" Version="2.4.2" />
     <PackageVersion Include="FlaUI.UIA3" Version="5.0.0" />
     <!-- conpty.dll and OpenConsole.exe, the pseudo console host the terminal ships with (docs/decisions/0048-terminal-tabs.md). -->
     <PackageVersion Include="Microsoft.Windows.Console.ConPTY" Version="1.25.261109001" />

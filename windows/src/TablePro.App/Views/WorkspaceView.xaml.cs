@@ -24,6 +24,7 @@ public sealed partial class WorkspaceView : UserControl
 {
     private const double SidePaneWidth = 320;
     private const double NarrowBreakpoint = 640;
+    private const double LargeBreakpoint = 1008;
 
     private readonly Workbench _workbench;
     private readonly OpenConnection _connection;
@@ -55,7 +56,7 @@ public sealed partial class WorkspaceView : UserControl
     private WindowId _tearOutWindow;
     private CancellationTokenSource? _recoveringHostKey;
     private HostKeyFailure? _hostKeyFailure;
-    private bool _narrowLayout;
+    private LayoutSize _layoutSize;
     private bool _objectsVisibleBeforeNarrow = true;
     private readonly ObservableCollection<BreadcrumbItem> _breadcrumbItems = [];
 
@@ -762,7 +763,7 @@ public sealed partial class WorkspaceView : UserControl
 
     public void ToggleObjects()
     {
-        if (_narrowLayout)
+        if (_layoutSize == LayoutSize.Narrow)
         {
             return;
         }
@@ -771,7 +772,10 @@ public sealed partial class WorkspaceView : UserControl
         ObjectsPane.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         ObjectsSplitter.Visibility = ObjectsPane.Visibility;
         ObjectsColumn.MinWidth = show ? ObjectPane.MinWidth : 0;
-        ObjectsColumn.Width = show ? new GridLength(_workbench.ObjectPaneWidth) : new GridLength(0);
+        var width = _layoutSize == LayoutSize.Medium
+            ? ObjectPane.ClampCompact(_workbench.ObjectPaneWidth)
+            : _workbench.ObjectPaneWidth;
+        ObjectsColumn.Width = show ? new GridLength(width) : new GridLength(0);
         SidebarToggleIcon.Glyph = show ? "\uE89F" : "\uE8A0";
     }
 
@@ -1903,36 +1907,64 @@ public sealed partial class WorkspaceView : UserControl
 
     private void OnRootSizeChanged(object sender, SizeChangedEventArgs e)
     {
-        var narrow = e.NewSize.Width < NarrowBreakpoint;
-        if (narrow == _narrowLayout)
+        var size = e.NewSize.Width < NarrowBreakpoint ? LayoutSize.Narrow
+            : e.NewSize.Width < LargeBreakpoint ? LayoutSize.Medium
+            : LayoutSize.Large;
+
+        if (size == _layoutSize)
         {
             return;
         }
 
-        if (narrow)
+        if (size == LayoutSize.Narrow && _layoutSize != LayoutSize.Narrow)
         {
             _objectsVisibleBeforeNarrow = ObjectsVisible;
         }
 
-        _narrowLayout = narrow;
-        VisualStateManager.GoToState(this, narrow ? "NarrowLayout" : "WideLayout", true);
+        _layoutSize = size;
+        var state = size switch
+        {
+            LayoutSize.Narrow => "NarrowLayout",
+            LayoutSize.Medium => "MediumLayout",
+            _ => "LargeLayout",
+        };
+        VisualStateManager.GoToState(this, state, true);
 
-        if (narrow)
+        switch (size)
         {
-            ObjectsColumn.MinWidth = 0;
-            ObjectsColumn.MaxWidth = 0;
-        }
-        else
-        {
-            ObjectsColumn.MaxWidth = ObjectPane.MaxWidth;
-            ObjectsColumn.MinWidth = ObjectPane.MinWidth;
-            if (WorkspaceGrid.Visibility == Visibility.Visible && _objectsVisibleBeforeNarrow)
-            {
-                ObjectsColumn.Width = new GridLength(_workbench.ObjectPaneWidth);
-            }
+            case LayoutSize.Narrow:
+                ObjectsColumn.MinWidth = 0;
+                ObjectsColumn.MaxWidth = 0;
+                break;
+            case LayoutSize.Medium:
+                ObjectsColumn.MaxWidth = ObjectPane.CompactMaxWidth;
+                ObjectsColumn.MinWidth = ObjectPane.MinWidth;
+                if (WorkspaceGrid.Visibility == Visibility.Visible && _objectsVisibleBeforeNarrow)
+                {
+                    ObjectsColumn.Width = new GridLength(
+                        ObjectPane.ClampCompact(_workbench.ObjectPaneWidth));
+                }
+
+                break;
+            default:
+                ObjectsColumn.MaxWidth = ObjectPane.MaxWidth;
+                ObjectsColumn.MinWidth = ObjectPane.MinWidth;
+                if (WorkspaceGrid.Visibility == Visibility.Visible && _objectsVisibleBeforeNarrow)
+                {
+                    ObjectsColumn.Width = new GridLength(_workbench.ObjectPaneWidth);
+                }
+
+                break;
         }
 
         CommandsChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private enum LayoutSize
+    {
+        Narrow,
+        Medium,
+        Large,
     }
 
     private void OnObjectsPaneSizeChanged(object sender, SizeChangedEventArgs e)
