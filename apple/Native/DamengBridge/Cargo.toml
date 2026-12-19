@@ -17,7 +17,7 @@ security-framework = { version = "3.7", default-features = false }
 # --locked builds stay reproducible.
 [dependencies.dameng]
 git = "https://github.com/TableProApp/rust-dameng"
-rev = "b9e1db91ae7a2e6477f624ae0d576e480e379dc2"
+rev = "1c64f693d48c31ce46158c115c689bf3b8b27192"
 
 [profile.release]
 codegen-units = 1

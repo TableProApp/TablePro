@@ -933,12 +933,12 @@
     `$s9Rearrange` symbols.'
 - id: rust-dameng
   name: rust-dameng (dameng, dameng-protocol, dameng-types)
-  version: 0.1.0 at b9e1db91ae7a
+  version: 0.1.0 at 1c64f693d48c
   spdx: MIT
   copyrights:
   - Copyright (c) 2020 指令集
   homepageURL: https://github.com/TableProApp/rust-dameng
-  licenseTextURL: https://github.com/TableProApp/rust-dameng/blob/b9e1db91ae7a2e6477f624ae0d576e480e379dc2/LICENSE.txt
+  licenseTextURL: https://github.com/TableProApp/rust-dameng/blob/1c64f693d48c31ce46158c115c689bf3b8b27192/LICENSE.txt
   textFile: texts/rust-dameng.txt
   source: manual
   patched: false
