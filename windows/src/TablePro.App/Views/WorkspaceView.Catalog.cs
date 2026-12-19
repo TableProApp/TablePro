@@ -533,7 +533,7 @@ public sealed partial class WorkspaceView
             .ToList();
         foreach (var item in items)
         {
-            await _tabs.DiscardAsync(item).ConfigureAwait(true);
+            await _tabManager.DiscardAsync(item).ConfigureAwait(true);
         }
     }
 
@@ -545,7 +545,7 @@ public sealed partial class WorkspaceView
             .ToList();
         foreach (var item in items)
         {
-            await _tabs.DiscardAsync(item).ConfigureAwait(true);
+            await _tabManager.DiscardAsync(item).ConfigureAwait(true);
         }
     }
 }
