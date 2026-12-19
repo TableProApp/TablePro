@@ -41,14 +41,22 @@ public static class PaletteRanker
         ArgumentNullException.ThrowIfNull(index);
         ArgumentNullException.ThrowIfNull(items);
         ArgumentNullException.ThrowIfNull(recentKeys);
-        return [.. index.Browse(Kinds(scope), recentKeys, cancellationToken).Select(group => group.Header switch
+        var groups = new List<PaletteGroup>();
+        foreach (var group in index.Browse(Kinds(scope), recentKeys, cancellationToken))
         {
-            QuickOpenHeader.Section section => new PaletteGroup(
-                $"kind-{Kind(section.Kind)}",
-                PaletteGroupHeader.Section(Kind(section.Kind)),
-                [.. group.Items.Select(at => items[at])]),
-            _ => new PaletteGroup("recent", PaletteGroupHeader.Recent, [.. group.Items.Select(at => items[at])]),
-        })];
+            var kept = group.Items.Select(at => items[at]).Where(item => InScope(item, scope)).ToList();
+            if (kept.Count == 0)
+            {
+                continue;
+            }
+
+            // The core has no Setting kind, so settings and commands share its Command kind and separate here.
+            groups.Add(group.Header is QuickOpenHeader.Section
+                ? new PaletteGroup($"kind-{kept[0].Kind}", PaletteGroupHeader.Section(kept[0].Kind), kept)
+                : new PaletteGroup("recent", PaletteGroupHeader.Recent, kept));
+        }
+
+        return groups;
     }
 
     // One results group, best first; only the rows shown carry the letters the search matched.
@@ -65,6 +73,11 @@ public static class PaletteRanker
         ArgumentNullException.ThrowIfNull(query);
         ArgumentNullException.ThrowIfNull(frecencyScores);
         var hits = index.Search(query, Kinds(scope), frecencyScores, cancellationToken);
+        if (scope != PaletteScope.All)
+        {
+            hits = [.. hits.Where(hit => InScope(items[hit.Index], scope))];
+        }
+
         if (hits.Count == 0)
         {
             return [];
@@ -72,6 +85,9 @@ public static class PaletteRanker
 
         return [new PaletteGroup("results", PaletteGroupHeader.None, [.. hits.Select(hit => items[hit.Index] with { MatchedIndices = hit.Matched })])];
     }
+
+    private static bool InScope(PaletteItem item, PaletteScope scope) =>
+        scope == PaletteScope.All || scope.IncludedKinds()?.Contains(item.Kind) == true;
 
     private static QuickOpenItem Row(PaletteItem item, Guid connectionId) => new(item.FrecencyKey, item.Name, Kind(item.Kind))
     {
@@ -102,22 +118,5 @@ public static class PaletteRanker
         PaletteItemKind.History => QuickOpenKind.History,
         PaletteItemKind.Connection => QuickOpenKind.Connection,
         _ => QuickOpenKind.Command,
-    };
-
-    private static PaletteItemKind Kind(QuickOpenKind kind) => kind switch
-    {
-        QuickOpenKind.Table => PaletteItemKind.Table,
-        QuickOpenKind.View => PaletteItemKind.View,
-        QuickOpenKind.SystemTable => PaletteItemKind.SystemTable,
-        QuickOpenKind.Database => PaletteItemKind.Database,
-        QuickOpenKind.Schema => PaletteItemKind.Schema,
-        QuickOpenKind.Procedure => PaletteItemKind.Procedure,
-        QuickOpenKind.Function => PaletteItemKind.Function,
-        QuickOpenKind.Trigger => PaletteItemKind.Trigger,
-        QuickOpenKind.Type => PaletteItemKind.Type,
-        QuickOpenKind.SavedQuery => PaletteItemKind.SavedQuery,
-        QuickOpenKind.History => PaletteItemKind.History,
-        QuickOpenKind.Connection => PaletteItemKind.Connection,
-        _ => PaletteItemKind.Command,
     };
 }
