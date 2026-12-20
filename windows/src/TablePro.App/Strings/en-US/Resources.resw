@@ -791,6 +791,15 @@
   <data name="ConnectionTimeoutBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Query timeout in seconds</value>
   </data>
+  <data name="FileAccessCard.Header" xml:space="preserve">
+    <value>Allow file access</value>
+  </data>
+  <data name="FileAccessCard.Description" xml:space="preserve">
+    <value>Let SQL read and write files outside this database. Turn it on only for a database you trust.</value>
+  </data>
+  <data name="FileAccessSwitch.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Allow file access</value>
+  </data>
   <data name="LocalOnlyCard.Header" xml:space="preserve">
     <value>Local only</value>
   </data>
@@ -1190,6 +1199,9 @@
   <data name="OptionsSummaryTimeout" xml:space="preserve">
     <value>query timeout {0} s</value>
   </data>
+  <data name="OptionsSummaryFileAccess" xml:space="preserve">
+    <value>file access allowed</value>
+  </data>
   <data name="OptionsSummaryConnectTimeout" xml:space="preserve">
     <value>connect timeout {0} s</value>
   </data>
@@ -1232,6 +1244,13 @@
   </data>
   <data name="Error_driver_file_access_denied" xml:space="preserve">
     <value>Windows refused access to the file.</value>
+  </data>
+  <data name="Error_driver_file_access_off" xml:space="preserve">
+    <value>This connection keeps SQL from files outside its database. Turn on Allow file access in the connection's options to let it.</value>
+  </data>
+  <data name="Error_driver_file_access_off_path" xml:space="preserve">
+    <value>This connection keeps SQL from files outside its database, so {0} wasn't opened. Turn on Allow file access in the connection's options to let it.</value>
+    <comment>{0} is the path of the file.</comment>
   </data>
   <data name="Error_driver_file_io" xml:space="preserve">
     <value>The file couldn't be read.</value>
@@ -3034,6 +3053,9 @@ New fingerprint: {2}</value>
   <data name="StructureRetryButton.Content" xml:space="preserve">
     <value>Try again</value>
   </data>
+  <data name="StructureFileAccessButton.Content" xml:space="preserve">
+    <value>Allow file access...</value>
+  </data>
   <data name="StructureLoadingRing.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Reading the structure</value>
   </data>
@@ -4686,6 +4708,30 @@ New fingerprint: {2}</value>
   </data>
   <data name="ColorSchemeDefault" xml:space="preserve">
     <value>Default</value>
+  </data>
+  <data name="AllowFileAccess" xml:space="preserve">
+    <value>Allow file access...</value>
+  </data>
+  <data name="AllowFileAccessTitle" xml:space="preserve">
+    <value>Allow file access?</value>
+  </data>
+  <data name="AllowFileAccessText" xml:space="preserve">
+    <value>SQL on {0} will be able to read and write files outside {1}, and so will the views and triggers stored in that database. Allow this only for a database you trust. The connection reconnects.</value>
+    <comment>{0} is the connection's name, {1} the path of its database file.</comment>
+  </data>
+  <data name="AllowFileAccessConfirm" xml:space="preserve">
+    <value>Allow and reconnect</value>
+  </data>
+  <data name="DatabaseOpenElsewhereTitle" xml:space="preserve">
+    <value>{0} has this database open</value>
+    <comment>{0} is another connection's name.</comment>
+  </data>
+  <data name="DatabaseOpenElsewhereText" xml:space="preserve">
+    <value>The change is saved, but the database is already open another way, with or without file access or as read only. Disconnect {0}, then connect again.</value>
+    <comment>{0} is another connection's name.</comment>
+  </data>
+  <data name="AllowFileAccessFailedTitle" xml:space="preserve">
+    <value>File access wasn't saved</value>
   </data>
   <data name="GoToError" xml:space="preserve">
     <value>Go to Error</value>

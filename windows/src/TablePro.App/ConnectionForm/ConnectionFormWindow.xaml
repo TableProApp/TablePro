@@ -141,7 +141,7 @@
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <TextBox x:Uid="FileBox" x:Name="FileBox" AutomationProperties.AutomationId="FileBox" />
+                    <TextBox x:Uid="FileBox" x:Name="FileBox" AutomationProperties.AutomationId="FileBox" TextChanged="OnFileChanged" />
                     <Button x:Uid="BrowseButton" x:Name="BrowseFileButton" Grid.Column="1" Margin="0,28,0,0" VerticalAlignment="Top" Click="OnBrowseFile" />
                     <Button x:Uid="NewFileButton" x:Name="NewFileButton" Grid.Column="2" Margin="0,28,0,0" VerticalAlignment="Top" Click="OnNewFile" />
                 </Grid>
@@ -242,6 +242,9 @@
                             </toolkit:SettingsCard>
                             <toolkit:SettingsCard x:Uid="ConnectionTimeoutCard">
                                 <TextBox x:Name="TimeoutBox" x:Uid="ConnectionTimeoutBox" MinWidth="120" InputScope="Number" TextChanged="OnTimeoutChanged" />
+                            </toolkit:SettingsCard>
+                            <toolkit:SettingsCard x:Uid="FileAccessCard" x:Name="FileAccessCard" Visibility="Collapsed">
+                                <ToggleSwitch x:Uid="FileAccessSwitch" x:Name="FileAccessSwitch" AutomationProperties.AutomationId="FileAccessSwitch" Toggled="OnFileAccessToggled" />
                             </toolkit:SettingsCard>
                             <toolkit:SettingsCard x:Uid="LocalOnlyCard" x:Name="LocalOnlyCard" Visibility="Collapsed">
                                 <ToggleSwitch x:Uid="LocalOnlySwitch" x:Name="LocalOnlySwitch" AutomationProperties.AutomationId="LocalOnlySwitch" />

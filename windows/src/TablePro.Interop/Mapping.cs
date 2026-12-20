@@ -83,6 +83,7 @@ internal static partial class Mapping
         },
         SupportsIntegratedAuth = driver.SupportsIntegratedAuth,
         SupportsClientIdentity = driver.SupportsClientIdentity,
+        OffersFileAccess = driver.OffersFileAccess,
     };
 
     public static SchemaEntry Schema(Native.SchemaEntry schema) =>
@@ -488,7 +489,8 @@ internal static partial class Mapping
         connection.ExternalAccess is { } access ? Access(access) : null,
         connection.ProjectId?.ToString(),
         LocalOnly: connection.LocalOnly,
-        ConnectTimeoutSecs: connection.ConnectTimeoutSeconds is { } connect ? checked((uint)connect) : null);
+        ConnectTimeoutSecs: connection.ConnectTimeoutSeconds is { } connect ? checked((uint)connect) : null,
+        AllowsFileAccess: connection.AllowsFileAccess);
 
     public static SavedConnection Connection(Native.ConnectionRecord record) => new(
         Guid.Parse(record.Id),
@@ -533,6 +535,7 @@ internal static partial class Mapping
         ExternalAccess = Access(record.ExternalAccess ?? Native.ExternalAccessTag.ReadOnly),
         ProjectId = record.ProjectId is { } project ? Guid.Parse(project) : null,
         ConnectTimeoutSeconds = record.ConnectTimeoutSecs is { } connect ? checked((int)connect) : null,
+        AllowsFileAccess = record.AllowsFileAccess,
     };
 
     public static ConnectionGroup Group(Native.GroupRecord group) => new(

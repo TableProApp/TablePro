@@ -154,6 +154,16 @@ public sealed class ConnectionLife<TSession>
 
     public void Rename(string name) => Origin = Origin with { Name = name };
 
+    // A file or a team's copy is now open as the connection the person saved for it, from its next connect on.
+    public void Become(Guid id, string name)
+    {
+        Origin = Saved(Origin);
+        _restore = _restore is { } restore ? Saved(restore) : null;
+
+        SessionConnection Saved(SessionConnection opened) =>
+            opened with { ConnectionId = id, FilePath = null, TeamRow = null, Name = name };
+    }
+
     public void SetEngine(string engineId) => Origin = Origin with { EngineId = engineId };
 
     // ByPerson: the person asked for this connect, so a team row may ask before it uses this computer's credentials.

@@ -345,6 +345,13 @@ final class MariaDBPluginConnection: @unchecked Sendable {
 
     private var _isInTransaction = false
 
+    // The same answer with the number of the reply it came with, so of two read out of order the later one stands.
+    var transactionReply: (number: UInt64, isOpen: Bool) {
+        stateLock.withLock { (_transactionReplies, _isInTransaction) }
+    }
+
+    private var _transactionReplies: UInt64 = 0
+
     /// Whether the session runs with `NO_BACKSLASH_ESCAPES`, from the status flags of the last reply, or nil before
     /// any reply this connection read. Measured on MySQL 8.4.11 and MariaDB 11.8.9: the flag follows every session
     /// `sql_mode` change on the next OK packet, and a mode `init_connect` sets shows only from the first reply after
@@ -362,6 +369,7 @@ final class MariaDBPluginConnection: @unchecked Sendable {
         let escapesOff = (serverStatus & UInt32(SERVER_STATUS_NO_BACKSLASH_ESCAPES)) != 0
         stateLock.lock()
         _isInTransaction = isOpen
+        _transactionReplies += 1
         _noBackslashEscapes = escapesOff
         stateLock.unlock()
     }

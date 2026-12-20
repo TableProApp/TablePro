@@ -598,6 +598,7 @@ impl ConnectDialog {
         let weak = self.downgrade();
         imp.file_row.connect_changed(move |_| {
             if let Some(dialog) = weak.upgrade() {
+                dialog.follow_file();
                 dialog.refresh();
             }
         });
@@ -814,6 +815,7 @@ impl ConnectDialog {
         if form.file.is_some() || imp.file_row.endpoint().is_some() {
             imp.file_row.set_endpoint(form.file.clone());
         }
+        self.follow_file();
         if let Some(ssh) = &form.ssh {
             imp.ssh_section.set_state(Some(ssh));
         }
@@ -1029,6 +1031,18 @@ impl ConnectDialog {
     }
 
     /// Paint the rows, and allow Connect only on a form that would work.
+    /// Access is given to one file: there is none to give before a file is chosen, and another file starts without.
+    fn follow_file(&self) {
+        let imp = self.imp();
+        let file = imp.file_row.endpoint().map(|endpoint| endpoint.path().to_path_buf());
+        imp.file_access_row.set_sensitive(file.is_some());
+        let is_another = *imp.access_file.borrow() != file;
+        imp.access_file.replace(file);
+        if is_another && !imp.updating.get() {
+            imp.file_access_row.set_active(false);
+        }
+    }
+
     fn refresh(&self) {
         let imp = self.imp();
         if imp.updating.get() {
@@ -1292,9 +1306,10 @@ impl ConnectDialog {
             match outcome {
                 Ok(Ok(())) => {
                     if let Some(made) = made
-                        && imp.file_row.endpoint().as_ref() == Some(&made)
+                        && let Some(file) = imp.file_row.endpoint()
+                        && (file.path(), file.mode()) == (made.path(), made.mode())
                     {
-                        imp.file_row.set_endpoint(Some(made.for_reopen()));
+                        imp.file_row.set_endpoint(Some(file.for_reopen()));
                     }
                     dialog.show_toast(&crate::i18n::gettext("Connection works"), None);
                 }

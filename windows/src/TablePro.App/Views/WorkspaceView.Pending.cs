@@ -75,12 +75,17 @@ public sealed partial class WorkspaceView
         PendingBar.Message = Strings.Sentences(
             truncated.Count > 0 ? Strings.Format("PendingTruncateList", Strings.List(truncated)) : null,
             dropped.Count > 0 ? Strings.Format("PendingDropList", Strings.List(dropped)) : null);
-        PendingSaveButton.IsEnabled = !_savingPending;
-        PendingDiscardButton.IsEnabled = !_savingPending;
+        UpdatePendingButtons();
         PendingBar.Visibility = Visibility.Visible;
         // Narrator reads an InfoBar when it opens, not when its text changes, so it opens again.
         PendingBar.IsOpen = false;
         PendingBar.IsOpen = true;
+    }
+
+    private void UpdatePendingButtons()
+    {
+        PendingSaveButton.IsEnabled = !_savingPending && !EditingHeld;
+        PendingDiscardButton.IsEnabled = !_savingPending && !EditingHeld;
     }
 
     private async void OnSavePending(object sender, RoutedEventArgs e) => await SavePendingAsync().ConfigureAwait(true);
