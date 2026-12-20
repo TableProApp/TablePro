@@ -9,7 +9,7 @@ use tablepro_session::runtime::Tasks;
 use tablepro_storage::saved_queries::SavedQueries;
 use tablepro_storage::{
     ConnectionColor, ConnectionGroup, ConnectionGroupName, ConnectionIcon, ConnectionProject, ConnectionProjectName,
-    ConnectionStore, ConnectionTag, ConnectionTagName, LibraryIcon, SavedConnection, StorageError,
+    ConnectionStore, ConnectionTag, ConnectionTagName, LibraryIcon, SavedConnection, StorageError, offers_file_access,
 };
 use uuid::Uuid;
 
@@ -546,12 +546,19 @@ impl SavedConnectionEditor {
             .ok_or(SavedConnectionError::NotFound(id))
     }
 
-    /// Let SQL on the DuckDB connection `id` reach files outside its database, or keep it from them.
-    pub async fn set_file_access(&self, id: Uuid, allowed: bool) -> Result<(), SavedConnectionError> {
-        self.write(id, move |entry| entry.set_allows_file_access(allowed))
+    /// Let SQL on the DuckDB connection `id` reach files outside `file`.
+    /// Returns `Ok(false)` when the connection no longer opens `file` or no longer offers file access.
+    pub async fn allow_file_access(&self, id: Uuid, file: String) -> Result<bool, SavedConnectionError> {
+        let expected = file.clone();
+        let saved = self
+            .write(id, move |entry| {
+                if opens_file_for_access(entry, &file) {
+                    entry.set_allows_file_access(true);
+                }
+            })
             .await?
-            .map(drop)
-            .ok_or(SavedConnectionError::NotFound(id))
+            .ok_or(SavedConnectionError::NotFound(id))?;
+        Ok(opens_file_for_access(&saved, &expected))
     }
 
     async fn list(&self) -> Result<Arc<[SavedConnection]>, SavedConnectionError> {
@@ -596,6 +603,11 @@ impl SavedConnectionEditor {
             tracing::warn!(%error, "secrets of a connection that was not saved are still in the keyring");
         }
     }
+}
+
+// Keep an open session from granting file access after the saved entry moved to another file or engine.
+fn opens_file_for_access(entry: &SavedConnection, file: &str) -> bool {
+    offers_file_access(&entry.driver_id) && entry.database == file
 }
 
 impl std::fmt::Debug for SavedConnectionEditor {
@@ -1813,5 +1825,57 @@ mod tests {
             .await;
         assert!(matches!(result, Err(SavedConnectionError::Storage(_))));
         assert_eq!(queries.list(None).await.expect("queries").len(), 1);
+    }
+
+    #[tokio::test]
+    async fn allow_file_access_only_enables_the_matching_duckdb_file() {
+        let fixture = fixture().await;
+        let duckdb = SavedConnection {
+            id: Uuid::new_v4(),
+            name: "Sales".to_owned(),
+            driver_id: "duckdb".to_owned(),
+            host: String::new(),
+            port: 0,
+            database: "/data/sales.duckdb".to_owned(),
+            ..fixture.saved.clone()
+        };
+        crate::test_support::save_filed(&fixture.store, duckdb.clone());
+        let saved_by_id = |id: Uuid| {
+            stored(&fixture.store)
+                .into_iter()
+                .find(|entry| entry.id == id)
+                .expect("the saved connection")
+        };
+
+        let other = fixture
+            .editor
+            .allow_file_access(duckdb.id, "/data/other.duckdb".to_owned())
+            .await
+            .expect("the write");
+        assert!(!other);
+        assert!(!saved_by_id(duckdb.id).allows_file_access());
+
+        let non_duckdb = fixture
+            .editor
+            .allow_file_access(fixture.saved.id, fixture.saved.database.clone())
+            .await
+            .expect("the write");
+        assert!(!non_duckdb);
+        assert!(!saved_by_id(fixture.saved.id).allows_file_access());
+
+        let missing_id = Uuid::new_v4();
+        let missing = fixture
+            .editor
+            .allow_file_access(missing_id, duckdb.database.clone())
+            .await;
+        assert!(matches!(missing, Err(SavedConnectionError::NotFound(id)) if id == missing_id));
+
+        let allowed = fixture
+            .editor
+            .allow_file_access(duckdb.id, duckdb.database.clone())
+            .await
+            .expect("the write");
+        assert!(allowed);
+        assert!(saved_by_id(duckdb.id).allows_file_access());
     }
 }
