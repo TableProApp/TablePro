@@ -305,7 +305,7 @@ final class ImportDataSinkAdapter: PluginImportDataSink, @unchecked Sendable {
         let texts = statements.map(\.text)
         let driver = self.driver
         let send: () async throws -> [BatchedStatementOutcome]? = {
-            try await driver.executeStatements(texts.map { BatchedStatement(sql: $0) })
+            try await driver.executeStatements(texts.map { BatchedStatement(sql: $0, context: Self.fileStatement) })
         }
         let answered = if let importControl {
             try await importControl.statements(texts, operation: send)
@@ -345,10 +345,18 @@ final class ImportDataSinkAdapter: PluginImportDataSink, @unchecked Sendable {
         }
     }
 
+    // A file's statement may not reach other files: SQLite runs it without ATTACH or VACUUM INTO, and an in-process
+    // DuckDB with its external access off.
+    static var fileStatement: PluginStatementContext {
+        var context = PluginStatementContext()
+        context.allowsServerCode = false
+        return context
+    }
+
     // T-SQL scopes a variable and a TRY...CATCH to its batch, so a batch goes whole where the driver can send it so.
     private func send(_ statement: String, line: Int, grammar: SQLLexicalGrammar) async throws {
         guard grammar.contains(.batchSeparatorLines) else {
-            _ = try await driver.execute(query: statement)
+            _ = try await driver.execute(query: statement, context: Self.fileStatement)
             return
         }
         if driver.supportsResultSetBatches,
@@ -358,7 +366,7 @@ final class ImportDataSinkAdapter: PluginImportDataSink, @unchecked Sendable {
         }
         for batchStatement in SQLStatementScanner.executableStatements(in: statement, grammar: grammar) {
             guard !isCancelled() else { throw PluginImportCancellationError() }
-            _ = try await driver.execute(query: batchStatement.sql)
+            _ = try await driver.execute(query: batchStatement.sql, context: Self.fileStatement)
         }
     }
 

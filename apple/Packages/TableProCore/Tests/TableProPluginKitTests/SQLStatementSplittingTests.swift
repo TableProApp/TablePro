@@ -57,6 +57,31 @@ struct SQLStatementSplittingTests {
             .count == 1)
     }
 
+    @Test("A DuckDB name holds an ASCII control character, so no dollar quote or E'...' starts after one")
+    func controlCharacterInADuckDBName() {
+        let duckDB: SQLLexicalFeatures = [.taggedDollarQuotes, .nestedBlockComments, .escapeStringPrefix, .backtickQuotes]
+        for control in ["\u{01}", "\u{08}", "\u{0E}", "\u{1F}", "\u{7F}"] {
+            #expect(SQLStatementSplitting.statements(
+                in: "SELECT 1 AS x\(control)$$; DROP TABLE t; --$$",
+                lexicalFeatures: duckDB
+            ).count == 2)
+            #expect(SQLStatementSplitting.statements(
+                in: "SELECT x\(control)e'\\'; DROP TABLE t; --'",
+                lexicalFeatures: duckDB
+            ).count == 2)
+        }
+        for space in ["\t", "\u{0B}", "\u{0C}", " "] {
+            #expect(SQLStatementSplitting.statements(
+                in: "SELECT 1 AS x,\(space)$$; DROP TABLE t; --$$",
+                lexicalFeatures: duckDB
+            ).count == 1)
+        }
+        #expect(SQLStatementSplitting.statements(
+            in: "SELECT 1 AS x\u{01}$$; DROP TABLE t; --$$",
+            lexicalFeatures: .taggedDollarQuotes
+        ).count == 1)
+    }
+
     @Test("SQLite's $name(...) parameter keeps a semicolon, and a $ inside a name starts none")
     func featuresReadParenthesizedParameters() {
         #expect(SQLStatementSplitting.statements(in: "SELECT $a(;)", lexicalFeatures: .parenthesizedParameterNames)

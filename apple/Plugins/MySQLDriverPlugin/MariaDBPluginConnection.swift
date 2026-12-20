@@ -435,6 +435,9 @@ final class MariaDBPluginConnection: @unchecked Sendable {
             if let issue = self.transport.pathIssue {
                 throw MariaDBPluginError(issue)
             }
+            if let issue = self.transport.hostIssue {
+                throw MariaDBPluginError(code: 0, message: issue, sqlState: nil)
+            }
             let mode = self.sslConfig.mode
             let startsWithTLS = MySQLLocalSocket.attemptsTLS(mode, overSocket: self.transport.isUnixSocket)
             // Connector/C 3.4.4 takes a requested TLS for an established one and answers caching_sha2_password's full

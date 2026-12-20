@@ -95,7 +95,8 @@ struct SQLLexicalReadingsTests {
         let escapes = SQLSessionLexicalFacts(determined: .hashLineComments, enabled: .hashLineComments)
         let readings = SQLLexicalReadings.resolve(databaseTypeId: "Oracle", declared: nil, session: escapes)
         #expect(readings.execution.contains(.hashLineComments))
-        #expect(readings.all.count == 2)
+        let curated = SQLLexicalProfile.curated(forDatabaseTypeId: "Oracle")?.readings ?? []
+        #expect(readings.all.count == curated.count + 1)
     }
 
     @Test("A fact no character in the text can trigger collapses the readings to one")

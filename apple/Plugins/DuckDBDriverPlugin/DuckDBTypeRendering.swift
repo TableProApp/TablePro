@@ -98,7 +98,7 @@ nonisolated enum DuckDBProjectedQuery {
         guard DuckDBLogicalType.requiresTextProjection(type) else {
             return "\(source) AS \(alias)"
         }
-        let rendered = type == .geometry ? "ST_AsText(\(source))" : "CAST(\(source) AS VARCHAR)"
+        let rendered = type == .geometry ? "system.main.ST_AsText(\(source))" : "CAST(\(source) AS VARCHAR)"
         return "CASE WHEN \(source) IS NULL THEN NULL ELSE \(rendered) END AS \(alias)"
     }
 

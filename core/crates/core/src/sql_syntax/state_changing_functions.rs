@@ -11,6 +11,11 @@
 
 use std::borrow::Cow;
 
+use unicode_normalization::UnicodeNormalization;
+use unicode_normalization::char::is_combining_mark;
+
+use crate::unicode_blank::is_blank;
+
 const SERVER_SIGNALS: &[&str] = &[
     "pg_cancel_backend",
     "pg_terminate_backend",
@@ -252,6 +257,65 @@ const ROLES_AND_GRANTS: &[&str] = &[
     "pg_background_drop_executor_role",
 ];
 
+// What MySQL's plugins and components add: the keyring, the locking service, Version Tokens, Enterprise Audit,
+// Firewall and Data Masking, Group Replication, connection failover and the Rewriter. A read-only transaction stops
+// changes to tables only, and none of a key, a lock, the token list, the audit log or the group's primary is one. The
+// names are the reference manual's; none was run against a server.
+const MYSQL_LOADABLE_FUNCTIONS: &[&str] = &[
+    "keyring_key_generate",
+    "keyring_key_store",
+    "keyring_key_remove",
+    "keyring_aws_rotate_cmk",
+    "keyring_aws_rotate_keys",
+    "keyring_hashicorp_update_config",
+    "service_get_read_locks",
+    "service_get_write_locks",
+    "service_release_locks",
+    "version_tokens_set",
+    "version_tokens_edit",
+    "version_tokens_delete",
+    "version_tokens_lock_shared",
+    "version_tokens_lock_exclusive",
+    "version_tokens_unlock",
+    "audit_log_rotate",
+    "audit_log_encryption_password_set",
+    "audit_log_filter_set_filter",
+    "audit_log_filter_remove_filter",
+    "audit_log_filter_set_user",
+    "audit_log_filter_remove_user",
+    "audit_log_filter_flush",
+    "audit_api_message_emit_udf",
+    "set_firewall_mode",
+    "set_firewall_group_mode",
+    "firewall_group_enlist",
+    "firewall_group_delist",
+    "mysql_firewall_flush_status",
+    "read_firewall_whitelist",
+    "read_firewall_users",
+    "read_firewall_groups",
+    "read_firewall_group_allowlist",
+    "gen_dictionary_load",
+    "gen_dictionary_drop",
+    "masking_dictionary_term_add",
+    "masking_dictionary_term_remove",
+    "masking_dictionary_remove",
+    "masking_dictionaries_flush",
+    "group_replication_set_as_primary",
+    "group_replication_switch_to_single_primary_mode",
+    "group_replication_switch_to_multi_primary_mode",
+    "group_replication_set_write_concurrency",
+    "group_replication_set_communication_protocol",
+    "group_replication_enable_member_action",
+    "group_replication_disable_member_action",
+    "group_replication_reset_member_actions",
+    "asynchronous_connection_failover_add_source",
+    "asynchronous_connection_failover_delete_source",
+    "asynchronous_connection_failover_add_managed",
+    "asynchronous_connection_failover_delete_managed",
+    "asynchronous_connection_failover_reset",
+    "load_rewrite_rules",
+];
+
 /// DuckDB's own calls. `query` and `json_execute_serialized_sql` run the
 /// SELECT in their text, the postgres, mysql and sqlite extensions'
 /// query and execute functions run any statement on an attached
@@ -275,7 +339,7 @@ const DUCKDB_CALL_FAMILIES: &[&str] = &["md_", "__md_"];
 // MotherDuck's drop and delete calls remove a database, share or dive on the service.
 const DUCKDB_DESTRUCTIVE_CALL_FAMILIES: &[&str] = &["md_drop_", "md_delete_"];
 
-const FAMILIES: [(&str, &[&str]); 15] = [
+const FAMILIES: [(&str, &[&str]); 16] = [
     ("server_signals", SERVER_SIGNALS),
     ("session_control", SESSION_CONTROL),
     ("recovery_and_backup", RECOVERY_AND_BACKUP),
@@ -291,11 +355,10 @@ const FAMILIES: [(&str, &[&str]); 15] = [
     ("scheduled_jobs", SCHEDULED_JOBS),
     ("hypertables_and_chunks", HYPERTABLES_AND_CHUNKS),
     ("roles_and_grants", ROLES_AND_GRANTS),
+    ("mysql_loadable_functions", MYSQL_LOADABLE_FUNCTIONS),
 ];
 
-/// Whether a call of `name` can change state, compared without regard
-/// to case. MariaDB looks `releaſe_lock` up as `RELEASE_LOCK`, so a
-/// name is compared upper-cased.
+// Compared as `folded` reads the name.
 pub(crate) fn changes_state(name: &str) -> bool {
     FAMILIES.iter().any(|(_, names)| lists(names, name))
 }
@@ -322,11 +385,20 @@ fn starts_with_any(prefixes: &[&str], name: &str) -> bool {
     })
 }
 
-fn folded(name: &str) -> Cow<'_, str> {
-    match name.is_ascii() {
-        true => Cow::Borrowed(name),
-        false => Cow::Owned(name.to_uppercase()),
+// A name as the loosest server compares it: SQL Server ignores the blanks that close a bracketed name and, under a
+// collation without `_WS` or `_AS`, a letter's width and accents, and MariaDB looks `releaſe_lock` up as
+// `RELEASE_LOCK`. Compare the result without regard to ASCII case.
+pub(crate) fn folded(name: &str) -> Cow<'_, str> {
+    if name.bytes().all(|byte| byte > b' ' && byte.is_ascii()) {
+        return Cow::Borrowed(name);
     }
+    Cow::Owned(
+        name.trim_matches(is_blank)
+            .nfkd()
+            .filter(|c| !is_combining_mark(*c))
+            .flat_map(char::to_uppercase)
+            .collect(),
+    )
 }
 
 #[cfg(test)]
@@ -368,6 +440,14 @@ mod tests {
             "timescaledb_pre_restore",
             "pg_background_submit_v2",
             "alter_job",
+            "keyring_key_remove",
+            "SERVICE_GET_WRITE_LOCKS",
+            "version_tokens_set",
+            "group_replication_set_as_primary",
+            "pg_terminate_backend ",
+            "\u{ff50}g_terminate_backend",
+            "pg_t\u{e9}rminate_backend",
+            "\u{3000}get_lock",
         ] {
             assert!(changes_state(name), "{name}");
         }
@@ -410,6 +490,8 @@ mod tests {
             "show_chunks",
             "dblink_connect",
             "postgres_scan",
+            "keyring_key_fetch",
+            "version_tokens_show",
         ] {
             assert!(!changes_state(name), "{name}");
         }

@@ -122,13 +122,30 @@
                                 <property name="icon-name">dialog-error-symbolic</property>
                                 <property name="title" translatable="yes">Couldn't Load Rows</property>
                                 <property name="child">
-                                  <object class="GtkButton" id="retry_button">
-                                    <property name="label" translatable="yes">Try Again</property>
+                                  <object class="GtkBox">
+                                    <property name="spacing">12</property>
                                     <property name="halign">center</property>
-                                    <style>
-                                      <class name="pill" />
-                                      <class name="suggested-action" />
-                                    </style>
+                                    <child>
+                                      <object class="GtkButton" id="retry_button">
+                                        <property name="label" translatable="yes">Try Again</property>
+                                        <property name="halign">center</property>
+                                        <style>
+                                          <class name="pill" />
+                                          <class name="suggested-action" />
+                                        </style>
+                                      </object>
+                                    </child>
+                                    <child>
+                                      <!-- Shown only when the connection kept the read from a file outside the database. -->
+                                      <object class="GtkButton" id="file_access_button">
+                                        <property name="label" translatable="yes">Allow File Access…</property>
+                                        <property name="action-name">win.allow-file-access</property>
+                                        <property name="visible">false</property>
+                                        <style>
+                                          <class name="pill" />
+                                        </style>
+                                      </object>
+                                    </child>
                                   </object>
                                 </property>
                               </object>

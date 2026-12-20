@@ -3,6 +3,7 @@ import GameController
 import SwiftUI
 import TableProDatabase
 import TableProModels
+import TableProPluginKit
 import TableProQuery
 import TableProSQLGrammar
 import TableProUIModels
@@ -23,6 +24,8 @@ struct QueryEditorView: View {
     private static let logger = Logger(subsystem: "com.TablePro", category: "QueryEditorView")
 
     @State private var query = ""
+    // The connection field a failure says would have let the run through, while the person decides.
+    @State private var settingOffer: String?
     @State private var editorFocused = false
     @State private var editorHandle = SQLEditorHandle()
     @State private var completion = QueryCompletionController()
@@ -288,6 +291,18 @@ struct QueryEditorView: View {
     // A host already showing a sheet cannot present, so while the results sheet is up its content presents these.
     private func editorPresentations(_ content: some View, inResultsSheet: Bool) -> some View {
         content
+            .alert(
+                String(localized: "Turn On File Access?"),
+                isPresented: gate(Binding(get: { settingOffer != nil }, set: { if !$0 { settingOffer = nil } }), inResultsSheet),
+                presenting: settingOffer
+            ) { fieldId in
+                Button("Turn On and Reconnect") {
+                    appState.mutateConnection(connectionId) { $0.additionalFields[fieldId] = "true" }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: { _ in
+                Text("SQL on this connection, including the database's own views and macros, can then read and write files outside it. Turn it on only for a database you trust.")
+            }
             .alert(String(localized: "Write Query Blocked"), isPresented: gate($showWriteBlockedAlert, inResultsSheet)) {
                 Button("OK", role: .cancel) {}
             } message: {
@@ -736,6 +751,14 @@ struct QueryEditorView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .padding(.leading, 28)
+                }
+                if let fieldId = (appError.underlying as? any PluginDriverError)?.enablingConnectionFieldId {
+                    Button("Allow File Access…") {
+                        settingOffer = fieldId
+                    }
+                    .buttonStyle(.bordered)
+                    .padding(.leading, 28)
+                    .padding(.top, 4)
                 }
                 if let range = failedStatementRange(isScriptFailure: isScriptFailure) {
                     Button("Show in Editor") {

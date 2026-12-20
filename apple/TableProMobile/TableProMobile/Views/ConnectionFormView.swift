@@ -453,6 +453,12 @@ struct ConnectionFormView: View {
                     Label("Create New Database", systemImage: "plus.circle")
                 }
             }
+
+            Section {
+                Toggle("Allow File Access", isOn: $viewModel.duckDBAllowsFileAccess)
+            } footer: {
+                Text("Let SQL read and write files outside this database. Turn it on only for a file you trust.")
+            }
         }
     }
 

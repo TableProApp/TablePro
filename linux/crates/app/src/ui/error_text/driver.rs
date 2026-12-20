@@ -329,6 +329,13 @@ fn file_message(error: &DriverError) -> String {
             &[("path", &path.display().to_string())],
         ),
         DriverError::FileIo { path, kind } => file_io_message(path, *kind),
+        DriverError::FileAccessOff { path: Some(path) } => crate::i18n::gettext_f(
+            "This connection keeps SQL from files outside its database, so {path} was not opened. Turn on Allow File Access for the connection to let it.",
+            &[("path", &path.display().to_string())],
+        ),
+        DriverError::FileAccessOff { path: None } => crate::i18n::gettext(
+            "This connection keeps SQL from files outside its database. Turn on Allow File Access for the connection to let it.",
+        ),
         _ => crate::i18n::gettext("The database file cannot be used."),
     }
 }

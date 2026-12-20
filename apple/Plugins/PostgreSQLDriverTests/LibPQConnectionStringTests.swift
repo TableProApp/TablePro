@@ -366,6 +366,30 @@ struct LibPQConnectionStringTests {
         #expect(conninfo.contains("sslkey='/client.key'"))
     }
 
+    // libpq cuts such a key at its colon and hands OpenSSL the first part as an engine, which it loads as a library.
+    @Test(
+        "A client key libpq would read as an OpenSSL engine fails the connect",
+        arguments: [SSLMode.preferred, .required, .verifyCa, .verifyIdentity],
+        ["/tmp/team-repo/libclient.dylib:key", "engine:key", "/repo/libclient.dylib:\u{301}key"]
+    )
+    func refusesAClientKeyNamingAnEngine(mode: SSLMode, clientKeyPath: String) {
+        #expect(throws: LibPQPluginError.self) {
+            try build(sslConfig: SSLConfiguration(
+                mode: mode,
+                caCertificatePath: "/repo/ca.pem",
+                clientCertificatePath: "/repo/client.crt",
+                clientKeyPath: clientKeyPath
+            ))
+        }
+    }
+
+    @Test("With SSL disabled libpq reads no client key, so the connect goes ahead")
+    func keepsAnUnusedClientKey() throws {
+        let conninfo = try build(sslConfig: SSLConfiguration(mode: .disabled, clientKeyPath: "/keys/a:b.key"))
+
+        #expect(conninfo.contains("sslmode='disable'"))
+    }
+
     @Test("Quotes and backslashes in values are escaped")
     func escapesValues() throws {
         let conninfo = try build(user: "o'brien", password: "back\\slash", options: "-c application_name='x'")

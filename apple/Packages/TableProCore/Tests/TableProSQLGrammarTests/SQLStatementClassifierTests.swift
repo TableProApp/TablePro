@@ -73,6 +73,35 @@ struct SQLStatementClassifierTests {
         #expect(Self.classify("SELECT * FROM `payroll.csv`", "DuckDB").reachesFilesystemOrExecutesCode)
     }
 
+    // DuckDB v2.0.0 wrote the file for every one of these, for the PREPARE when it was executed.
+    @Test("A DuckDB COPY in a CTE body writes a file, wherever the WITH list stands", arguments: [
+        "WITH x AS (COPY (SELECT 1 AS a) TO '/tmp/out.csv') SELECT 1",
+        "WITH x USING KEY (a) AS (COPY (SELECT 1 AS a) TO '/tmp/out.csv') SELECT 1",
+        "WITH x USING KEY (a) AS NOT MATERIALIZED (COPY orders TO '/tmp/out.csv') SELECT 1",
+        "CREATE TABLE scratch AS WITH x AS (COPY (SELECT 1) TO '/tmp/out.csv') SELECT 1",
+        "CREATE TABLE scratch AS (WITH x AS MATERIALIZED /* body */ ( copy orders TO '/tmp/out.csv') SELECT 1)",
+        "CREATE TABLE scratch AS WITH x USING KEY (a) AS (COPY (SELECT 1 AS a) TO '/tmp/out.csv') SELECT 1",
+        "CREATE TYPE mood AS ENUM (WITH x AS (COPY (SELECT 1) TO '/tmp/out.csv') SELECT 'calm')",
+        "EXPLAIN ANALYZE CREATE TABLE scratch AS WITH x AS (COPY (SELECT 1) TO '/tmp/out.csv') SELECT 1",
+        "PREPARE p AS WITH x USING KEY (a) AS (COPY (SELECT 1 AS a) TO '/tmp/out.csv') SELECT 1",
+    ])
+    func duckDBCopyInCommonTableExpressionWritesAFile(sql: String) {
+        let classification = Self.classify(sql, "DuckDB")
+        #expect(classification.tier == .write)
+        #expect(classification.reachesFilesystemOrExecutesCode)
+    }
+
+    @Test("A DuckDB column or CTE named copy is no COPY", arguments: [
+        "CREATE TABLE t (copy INTEGER, note VARCHAR)",
+        "CREATE TABLE scratch AS SELECT (copy + 1) AS next FROM t",
+        "CREATE TABLE scratch AS WITH copy AS (SELECT 1 AS a) SELECT * FROM copy",
+        "WITH x USING KEY (copy) AS (SELECT copy FROM t) SELECT count(copy) FROM x",
+        "INSERT INTO t (copy) VALUES (1)",
+    ])
+    func duckDBNameSpelledCopyReachesNoFile(sql: String) {
+        #expect(!Self.classify(sql, "DuckDB").reachesFilesystemOrExecutesCode)
+    }
+
     @Test("INSERT OVERWRITE empties the table before it inserts, and into a directory writes files")
     func insertOverwriteIsDestructive() {
         #expect(Self.tier("INSERT OVERWRITE INTO orders SELECT * FROM staged", "Snowflake") == .destructive)
@@ -231,7 +260,7 @@ struct SQLStatementClassifierTests {
     }
 
     @Test("A DuckDB CALL of a built-in that is not MotherDuck's stays a plain write", arguments: [
-        "CALL dbgen(sf => 0.01)",
+        "CALL checkpoint()",
         "CALL pragma_version()",
     ])
     func duckDBCallOfBuiltInStaysAWrite(sql: String) {
@@ -298,6 +327,29 @@ struct SQLStatementClassifierTests {
     ])
     func extensionReadStaysSafe(sql: String) {
         #expect(Self.tier(sql, "PostgreSQL") == .safe)
+    }
+
+    @Test("A MySQL plugin or component function that changes the server is a write", arguments: [
+        "SELECT keyring_key_remove('billing_card_key')",
+        "SELECT service_get_write_locks('orders', 'nightly_batch', 0)",
+        "SELECT VERSION_TOKENS_SET('release=blocked')",
+        "SELECT audit_log_rotate()",
+        "SELECT set_firewall_mode('app@localhost', 'OFF')",
+        "SELECT group_replication_set_as_primary('00371d66-3c45-11ea-804b-080027337932')",
+        "SELECT read_firewall_whitelist('app@localhost', fw.rule) FROM mysql.firewall_whitelist AS fw",
+    ])
+    func mysqlLoadableFunctionWrites(sql: String) {
+        #expect(Self.tier(sql, "MySQL") == .write)
+    }
+
+    @Test("A MySQL plugin or component function that only reads stays a read", arguments: [
+        "SELECT keyring_key_length_fetch('billing_card_key')",
+        "SELECT version_tokens_show()",
+        "SELECT group_replication_get_write_concurrency()",
+        "SELECT keyring_key_remove FROM audit_notes",
+    ])
+    func mysqlLoadableReadStaysSafe(sql: String) {
+        #expect(Self.tier(sql, "MySQL") == .safe)
     }
 
     @Test("SurrealQL's REMOVE drops what it names, wherever the statement stands", arguments: [
@@ -419,6 +471,29 @@ struct SQLStatementClassifierTests {
         ("MySQL", "EXPLAIN FORMAT=JSON INTO @plan SELECT 1"),
     ])
     func explainIntoIsAWrite(engine: String, sql: String) {
+        #expect(Self.tier(sql, engine) == .write)
+    }
+
+    // DuckDB executes these even inside the read-only transaction a read is sent in, and a setting it changes is
+    // still there after the ROLLBACK. To DuckDB `values."x"` is the value, not a VALUES query.
+    @Test("An EXPLAIN of a statement that changes the session is a write", arguments: [
+        "EXPLAIN ANALYZE SET log_query_path = values.\"/tmp/out\"",
+        "EXPLAIN (ANALYZE) SET log_query_path = values.\"/tmp/out\"",
+        "EXPLAIN ANALYZE SET GLOBAL memory_limit = values.\"100MB\"",
+        "EXPLAIN ANALYZE SET VARIABLE v = (SELECT 42)",
+        "EXPLAIN ANALYZE PREPARE p AS SELECT 1",
+        "EXPLAIN ANALYZE PRAGMA threads = values.\"2\"",
+    ])
+    func explainedSessionStatementIsAWrite(sql: String) {
+        #expect(Self.tier(sql, "DuckDB") == .write)
+    }
+
+    @Test("An EXPLAIN with a quoted option is tiered by what it runs, even when it names a function", arguments: [
+        ("PostgreSQL", "EXPLAIN (\"analyze\") TABLE t ORDER BY concat(pg_terminate_backend(pid), xmlelement(name function))"),
+        ("DuckDB", "EXPLAIN (\"analyze\") RESET VARIABLE function"),
+        ("DuckDB", "EXPLAIN (\"analyze\") RESET VARIABLE procedure"),
+    ])
+    func explainNamingAFunctionIsAWrite(engine: String, sql: String) {
         #expect(Self.tier(sql, engine) == .write)
     }
 

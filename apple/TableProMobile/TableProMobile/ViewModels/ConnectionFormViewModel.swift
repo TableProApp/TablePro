@@ -114,6 +114,7 @@ final class ConnectionFormViewModel {
     // File picker output
     var selectedFileURL: URL?
     var newDatabaseName = ""
+    var duckDBAllowsFileAccess = false
     var duckDBInMemory = false {
         didSet { onDuckDBInMemoryChange() }
     }
@@ -186,6 +187,7 @@ final class ConnectionFormViewModel {
         mongoReplicaSet = conn.additionalFields[MongoDBDialPlan.replicaSetField] ?? ""
         mongoUsesSRV = conn.additionalFields[MongoDBDialPlan.srvField] == "true"
         cloudflareAccountId = conn.additionalFields[CloudflareD1Plugin.accountIdFieldId] ?? ""
+        duckDBAllowsFileAccess = DuckDBFileAccess.isAllowed(fields: conn.additionalFields)
         iam = ConnectionIAMFormState(connection: conn)
         // The SSH section is hidden for an engine dialed some other way, where a synced tunnel could not be turned off.
         sshEnabled = conn.sshEnabled && hasNetworkTransport
@@ -339,7 +341,8 @@ final class ConnectionFormViewModel {
             oracle: oracleOptions,
             mongo: mongoOptions,
             iam: iamOptions,
-            cloudflareD1: cloudflareD1Options
+            cloudflareD1: cloudflareD1Options,
+            duckDBAllowsFileAccess: type == .duckdb && !duckDBInMemory ? duckDBAllowsFileAccess : nil
         )
     }
 

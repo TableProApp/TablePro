@@ -189,6 +189,15 @@ internal final class CassandraPluginDriver: PluginDatabaseDriver, @unchecked Sen
     // MARK: - Connection
 
     func connect() async throws {
+        if config.ssl.verifiesHostname, let name = CassandraContactPoints.firstHostName(in: config.host) {
+            throw CassandraPluginError.connectionFailed(String(
+                format: String(localized: """
+                    The Cassandra driver checks Verify Identity against the server's IP address, and %@ is a host \
+                    name. Enter the server's IP address, or set SSL Mode to Verify CA.
+                    """),
+                name
+            ))
+        }
         let connectDeadline = CassandraConnectDeadline(
             timeout: CassandraConnectTimeout(additionalFields: config.additionalFields)
         )

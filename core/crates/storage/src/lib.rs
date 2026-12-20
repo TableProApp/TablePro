@@ -44,15 +44,16 @@ pub use connection_tag::ConnectionTag;
 pub use connection_tag_name::ConnectionTagName;
 pub use connections::field_trust;
 pub use connections::{
-    AwsTargetKind, CONNECT_TIMEOUT_FIELD, CONNECT_TIMEOUT_SECS, CloudSqlAuth, CloudSqlProxy, CloudflareAuth,
-    CloudflareTunnel, CommittedWrite, ConnectionDetails, ConnectionList, ConnectionListSnapshot, ConnectionListState,
-    ConnectionOrigin, ConnectionStore, CredentialPassword, CredentialProfile, CredentialReference, DeviceOnly,
-    HandedProfile, ImportChange, ImportEntry, ImportPreview, ImportReport, ImportedConnection, KnownOrigin,
+    ALLOW_FILE_ACCESS_FIELD, AwsTargetKind, CONNECT_TIMEOUT_FIELD, CONNECT_TIMEOUT_SECS, CloudSqlAuth, CloudSqlProxy,
+    CloudflareAuth, CloudflareTunnel, CommittedWrite, ConnectionDetails, ConnectionList, ConnectionListSnapshot,
+    ConnectionListState, ConnectionOrigin, ConnectionStore, CredentialPassword, CredentialProfile, CredentialReference,
+    DeviceOnly, HandedProfile, ImportChange, ImportEntry, ImportPreview, ImportReport, ImportedConnection, KnownOrigin,
     LibraryChange, LibraryRead, LibraryWrite, LocalPasswordSource, ProfileHandoverPlan, ProjectMembership,
     PulledProfileDeletion, Rebuilt, RemoteFileAccess, RemoveOutcome, SavedConnection, SavedSshAuth, SavedSshConfig,
     SecretOwner, SecretOwnerKind, SocksProxy, SshJumpAuth, SshJumpHost, SshProfile, SshRemoteFile, SshRoute,
     SshRouteHop, SshRouteTarget, SshTotp, SshTotpAlgorithm, SshTotpMode, SyncedLibrary, TunnelCommand,
-    TunnelCommandMethod, VaultAuth, VaultDatabaseRole, connect_timeout_in, set_connect_timeout_in,
+    TunnelCommandMethod, VaultAuth, VaultDatabaseRole, allows_file_access_in, connect_timeout_in, offers_file_access,
+    set_connect_timeout_in, set_file_access_in,
 };
 pub use credentials::{
     CredentialDemand, CredentialError, KeyringCredentials, KeyringError, ResolvedSecret, SecretItemLabeler,

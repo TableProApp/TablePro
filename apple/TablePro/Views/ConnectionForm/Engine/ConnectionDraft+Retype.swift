@@ -129,8 +129,8 @@ extension ConnectionDraft {
         } else {
             next.reconcileSSLWithPort(traits: newTraits)
         }
-        guard newTraits.ssl.supportsPerConnectionCertificatePaths else { return }
         next.ssl.caCertPath = ssl.caCertPath
+        guard newTraits.ssl.supportsClientCertificates else { return }
         next.ssl.clientCertPath = ssl.clientCertPath
         next.ssl.clientKeyPath = ssl.clientKeyPath
         next.ssl.clientKeyPassphrase = ssl.clientKeyPassphrase

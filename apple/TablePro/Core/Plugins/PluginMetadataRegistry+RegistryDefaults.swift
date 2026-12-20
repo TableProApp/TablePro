@@ -346,7 +346,8 @@ extension PluginMetadataRegistry {
                     supportsDatabaseTriggerBrowse: true,
                     supportsUserDefinedTypeBrowse: true,
                     defaultSSLMode: .preferred,
-                    supportsPerConnectionCertificatePaths: false,
+                    verifiesServerWithSystemTrust: true,
+                    supportsClientCertificates: false,
                     supportsPrincipalConnectionLimit: false,
                     supportsRoleLogin: false,
                     readsCheckListsFromDDL: false

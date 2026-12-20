@@ -2219,3 +2219,58 @@ fn a_rebuild_keeps_the_profiles_it_names() {
     assert_eq!(list.ssh_profiles.to_vec(), [ssh]);
     assert_eq!(list.credential_profiles.to_vec(), [credential]);
 }
+
+fn duckdb(name: &str) -> SavedConnection {
+    SavedConnection {
+        driver_id: "duckdb".to_owned(),
+        host: String::new(),
+        port: 0,
+        database: format!("/home/me/{name}.duckdb"),
+        ..plain(name)
+    }
+}
+
+fn file_access_of(store: &ConnectionStore, id: Uuid) -> bool {
+    let list = store.load_blocking().expect("load");
+    list.iter()
+        .find(|saved| saved.id == id)
+        .expect("saved")
+        .allows_file_access()
+}
+
+#[test]
+fn a_duckdb_connection_saved_before_the_choice_keeps_file_access_through_later_writes() {
+    let root = TempDir::new().expect("tempdir");
+    let earlier = duckdb("earlier");
+    let seeded = seeded_with(&root, &json!({ "version": 1, "connections": [earlier] }));
+
+    let read = file_access_of(&seeded, earlier.id);
+    seeded.upsert_blocking(plain("another")).expect("upsert");
+    let reread = file_access_of(&store(&root), earlier.id);
+
+    assert!(read, "the earlier connection lost file access");
+    assert!(reread, "the write did not keep it");
+}
+
+#[test]
+fn a_duckdb_connection_imported_into_a_new_list_starts_without_file_access() {
+    let root = TempDir::new().expect("tempdir");
+    let mut shared = duckdb("shared");
+    shared.set_allows_file_access(true);
+    let bytes = crate::document::encode_document(&ConnectionsDocument {
+        connections: vec![shared].into(),
+        ..ConnectionsDocument::default()
+    })
+    .expect("encode");
+    let fresh = store(&root);
+
+    let report = fresh
+        .import_blocking(std::path::Path::new("/tmp/c.json"), &bytes)
+        .expect("import");
+    let id = report.connection_ids[0];
+    let read = file_access_of(&fresh, id);
+    let reread = file_access_of(&store(&root), id);
+
+    assert!(!read, "the file carried file access in");
+    assert!(!reread, "a later read gave it file access");
+}

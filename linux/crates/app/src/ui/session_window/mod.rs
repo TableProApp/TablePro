@@ -561,6 +561,7 @@ impl SessionWindow {
             SessionWindowInput::ReopenApproved(id) => self.on_reopen_approved(id),
             SessionWindowInput::CloseCurrent => self.on_close_current(),
             SessionWindowInput::Reconnect => self.on_reconnect(),
+            SessionWindowInput::AllowFileAccess => self.on_allow_file_access(),
             SessionWindowInput::ResetWorkspaceLayout => self.on_reset_workspace_layout(),
             SessionWindowInput::CloseRequested(reason) => self.on_close_requested(reason),
             SessionWindowInput::DirtyChanged | SessionWindowInput::SavesInFlightChanged => self.refresh_dirty(),

@@ -28,6 +28,10 @@ struct SQLOutsideReachNamesTests {
             "duckdb_functions": SQLStatementTiering.functionsReachingOutside[duckDB] ?? [],
             "duckdb_families": Set(SQLStatementTiering.functionFamiliesReachingOutside[duckDB] ?? []),
             "duckdb_pragmas": SQLStatementTiering.duckDBPragmasReachingOutside,
+            "duckdb_settings": SQLStatementTiering.duckDBSettings,
+            "duckdb_statement_keywords": SQLStatementTiering.duckDBStatementKeywords,
+            "duckdb_table_functions": SQLFileNamedAsTable.tableFunctionsInsideDatabase,
+            "duckdb_word_runs": Set(SQLStatementTiering.duckDBWordRuns.map { $0.joined(separator: " ") }),
             "clickhouse_functions": SQLStatementTiering.functionsReachingOutside[clickHouse] ?? [],
             "clickhouse_families": Set(SQLStatementTiering.functionFamiliesReachingOutside[clickHouse] ?? []),
         ]

@@ -695,10 +695,10 @@ struct ApprovedTargetTests {
         let scope = try await bridge.resolveStatementScope(connectionId: id, database: nil, schema: nil)
         let statement = try await bridge.plannedStatement(scope: scope, query: "DELETE FROM orders WHERE id = 1", maxRows: 10)
         let operation = try await ApprovedOperationFixture.approve([statement], scope: scope, databaseType: .mysql)
+        let sessionDriver = try #require(DatabaseManager.shared.driver(for: id))
 
-        _ = try await bridge.runStatement(
-            scope: scope, query: "EXECUTE IMMEDIATE 'USE production'", maxRows: 10, timeoutSeconds: 30, cancellation: nil
-        )
+        // An external caller is refused dynamic SQL, so the USE comes from the user's own tab.
+        _ = try await sessionDriver.execute(query: "EXECUTE IMMEDIATE 'USE production'")
         let error = await #expect(throws: DatabaseAccessError.self) {
             _ = try await bridge.runStatement(operation, maxRows: 10, timeoutSeconds: 30, cancellation: nil)
         }

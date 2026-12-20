@@ -290,6 +290,19 @@ fn a_file_already_there_names_it_and_says_it_was_kept() {
 }
 
 #[test]
+fn a_file_the_connection_keeps_out_is_named_with_the_setting_that_lets_it() {
+    let named = driver_message(&DriverError::FileAccessOff {
+        path: Some(PathBuf::from("/home/me/data.csv")),
+    });
+    let unnamed = driver_message(&DriverError::FileAccessOff { path: None });
+
+    assert!(named.contains("/home/me/data.csv"), "{named}");
+    for message in [&named, &unnamed] {
+        assert!(message.contains("Allow File Access"), "{message}");
+    }
+}
+
+#[test]
 fn timeout_phase_login_vs_statement_differ() {
     let timeout = |phase| {
         driver_message(&DriverError::Timeout {

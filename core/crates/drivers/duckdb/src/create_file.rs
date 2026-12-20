@@ -113,7 +113,7 @@ fn beside(parent: &Path, name: &OsStr, suffix: &str) -> PathBuf {
 
 // Checkpointed, so no log goes with the file.
 fn build_empty(temporary: &Path, target: &Path) -> Result<(), DriverError> {
-    let connection = duckdb::Connection::open_with_flags(temporary, config(false)?).map_err(map_error)?;
+    let connection = duckdb::Connection::open_with_flags(temporary, config(false, false)?).map_err(map_error)?;
     connection.execute_batch("CHECKPOINT").map_err(map_error)?;
     connection.close().map_err(|(_, error)| map_error(error))?;
     #[cfg(unix)]

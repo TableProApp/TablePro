@@ -200,6 +200,7 @@ fn refusal(batch: usize) -> BatchReport {
         entries: vec![EntryKind::Failed {
             message: crate::ui::error_text::driver_message(&DriverError::ReadOnly(ReadOnlyRefusal::ClientGuard)),
             error_char: None,
+            file_access_off: false,
         }],
         verdict: Verdict::Failed,
         transaction: None,
@@ -215,6 +216,7 @@ async fn refuse(events: &mpsc::Sender<RunEvent>, message: String, lost: bool) {
         entries: vec![EntryKind::Failed {
             message,
             error_char: None,
+            file_access_off: false,
         }],
         verdict: Verdict::Stopped,
         transaction: None,

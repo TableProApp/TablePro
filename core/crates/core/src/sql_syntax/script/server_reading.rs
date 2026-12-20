@@ -2,12 +2,15 @@ use std::collections::{BTreeSet, HashSet};
 use std::ops::RangeInclusive;
 
 use crate::sql_syntax::SqlGrammar;
+use crate::sql_syntax::script::mysql_empty_exponent::{self, Part};
 use crate::sql_syntax::script::unicode_spaces;
+use crate::unicode_blank::is_blank;
 
 /// How the lexer reads the text whose meaning hangs on who reads it. On
 /// MySQL, an executable comment (`/*! … */`, `/*!50100 … */`, MariaDB's
-/// `/*M!100100 … */`), a `$tag$` quote and a `DELIMITER` line. On SQL
-/// Server, a `--` after a number's `e`. On DuckDB, a non-ASCII space.
+/// `/*M!100100 … */`), a `$tag$` quote, a `DELIMITER` line and a `-- `
+/// after the `e` of a number with a point. On SQL Server, the constants
+/// nobody measured. On DuckDB, a non-ASCII space.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ServerReading {
     /// As the mysql client reads a script to split it: every executable
@@ -15,23 +18,34 @@ pub(crate) enum ServerReading {
     /// is the client's.
     Client,
     /// What one server session runs of the text it is sent: the comments
-    /// its version allows, names quoted as its sql_mode says, and no
-    /// `DELIMITER` line, which only a client reads.
+    /// its version allows, names quoted as its sql_mode says, no
+    /// `DELIMITER` line, which only a client reads, and an exponent with
+    /// no digits read the way its lexer may read one.
     Server {
         server: Server,
         version: u32,
         quotes: NameQuotes,
+        exponents: EmptyExponents,
     },
-    /// As the client reads it, but for an exponent with no digits. SQL
-    /// Server runs the DELETE of `1E+DELETE`, so the sign is the number's,
-    /// and the `--` of `1E--1` would be that sign and a minus where the
-    /// client reads a comment. Nobody measured that, so both are read.
-    SignedEmptyExponents,
+    TSql(TSqlConstants),
+    // Older ClickHouse releases take any text up to the next `$` as a heredoc's tag, current ones only a word's
+    // characters, so there `$--$` is a `$` and a comment. The client reads the older rule.
+    HeredocWordTags,
     /// As the client reads it, but with no DuckDB pass over its non-ASCII
     /// spaces: each stays a name character, as DuckDB reads one the pass
     /// keeps. The pass is mirrored from one DuckDB version, so a gate also
     /// reads the text without it.
     UnicodeSpacesInNames,
+}
+
+// Where a SQL Server constant ends in the cases nobody measured, each read both ways: the `--` of `1E--1` as the
+// exponent's sign and a minus rather than a comment, `$1EXEC` as money and an EXEC, and `0x1\` plus a line break plus
+// `ATRUNCATE` as `0x1A` and a TRUNCATE, as the T-SQL reference says a backslash goes on with a binary constant.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub(crate) struct TSqlConstants {
+    pub signed_empty_exponents: bool,
+    pub money_without_exponents: bool,
+    pub continued_binaries: bool,
 }
 
 impl ServerReading {
@@ -43,8 +57,24 @@ impl ServerReading {
         self != Self::UnicodeSpacesInNames
     }
 
-    pub(crate) fn signs_empty_exponents(self) -> bool {
-        self == Self::SignedEmptyExponents
+    pub(crate) fn heredoc_word_tags(self) -> bool {
+        self == Self::HeredocWordTags
+    }
+
+    pub(crate) fn tsql(self) -> TSqlConstants {
+        match self {
+            Self::TSql(constants) => constants,
+            _ => TSqlConstants::default(),
+        }
+    }
+
+    pub(crate) fn empty_exponents(self) -> EmptyExponents {
+        match self {
+            Self::Server { exponents, .. } => exponents,
+            Self::Client | Self::TSql(_) | Self::HeredocWordTags | Self::UnicodeSpacesInNames => {
+                EmptyExponents::Unsigned
+            }
+        }
     }
 
     pub(crate) fn quotes_dollar_tags(self) -> bool {
@@ -59,10 +89,20 @@ impl ServerReading {
 
     pub(crate) fn name_quotes(self) -> NameQuotes {
         match self {
-            Self::Client | Self::SignedEmptyExponents | Self::UnicodeSpacesInNames => NameQuotes::Default,
+            Self::Client | Self::TSql(_) | Self::HeredocWordTags | Self::UnicodeSpacesInNames => NameQuotes::Default,
             Self::Server { quotes, .. } => quotes,
         }
     }
+}
+
+// What a MySQL or MariaDB server makes of `1.e-` (`mysql_empty_exponent`): the client reads the `-- ` of `1.e-- 1`
+// as a comment, both servers take its first dash as the sign, and MariaDB, unlike MySQL, opens no comment at the
+// character after the sign either, so neither dash of `1.e+-- 1` does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum EmptyExponents {
+    Unsigned,
+    Signed,
+    SignedBeforeOneCharacter,
 }
 
 /// What a session's sql_mode makes of `"` and `[`.
@@ -210,14 +250,20 @@ pub(crate) fn dollar_tag_end(bytes: &[u8], at: usize) -> Option<usize> {
 
 /// The client's reading of `text`, then each distinct one the servers it
 /// may meet give it: each kind of server at version 0 and at each version
-/// the text's comments name, since only those change which comments run.
-/// On SQL Server, one more where a `--` follows an `e`. On DuckDB, one more
+/// the text's comments name, since only those change which comments run,
+/// and each way a server may read an exponent with no digits that the text
+/// writes before a `-- `. On SQL Server, one more for each mix of the
+/// constants nobody measured that the text writes. On DuckDB, one more
 /// without its pass when the text holds a space the pass may blank. `None`
-/// when there are more than are worth trying.
+/// when there are more than are worth trying, or when the version of a
+/// comment runs on into such an exponent.
 pub(crate) fn server_readings(text: &str, grammar: SqlGrammar) -> Option<Vec<ServerReading>> {
     let mut readings = vec![ServerReading::Client];
-    if grammar == SqlGrammar::MsSql && (text.contains("e--") || text.contains("E--")) {
-        readings.push(ServerReading::SignedEmptyExponents);
+    if grammar == SqlGrammar::MsSql {
+        readings.extend(tsql_readings(text));
+    }
+    if grammar == SqlGrammar::ClickHouse && text.contains('$') {
+        readings.push(ServerReading::HeredocWordTags);
     }
     if grammar == SqlGrammar::DuckDb && unicode_spaces::any(text.as_bytes()) {
         readings.push(ServerReading::UnicodeSpacesInNames);
@@ -248,7 +294,8 @@ pub(crate) fn server_readings(text: &str, grammar: SqlGrammar) -> Option<Vec<Ser
     if text.contains('[') {
         quotes.push(NameQuotes::Brackets);
     }
-    if markers.is_empty() && !dollars && !directives && quotes.len() == 1 {
+    let exponents = empty_exponents(bytes, &markers)?;
+    if markers.is_empty() && !dollars && !directives && quotes.len() == 1 && exponents.len() == 1 {
         return Some(readings);
     }
     // A marker's reading turns on its opener, six digits and the byte
@@ -270,8 +317,8 @@ pub(crate) fn server_readings(text: &str, grammar: SqlGrammar) -> Option<Vec<Ser
             return None;
         }
     }
-    // Two readings that read every marker, `$tag$` and name quote alike
-    // lex the text alike.
+    // Two readings that read every marker, `$tag$`, name quote and empty
+    // exponent alike lex the text alike.
     let mut seen = HashSet::new();
     for server in Server::ALL {
         for &version in &versions {
@@ -279,23 +326,85 @@ pub(crate) fn server_readings(text: &str, grammar: SqlGrammar) -> Option<Vec<Ser
                 if quotes == NameQuotes::Brackets && !server.mariadb() {
                     continue;
                 }
-                let reading = ServerReading::Server {
-                    server,
-                    version,
-                    quotes,
-                };
-                let decisions: Vec<Option<CommentRead>> = shapes.iter().map(|shape| read_at(shape, reading)).collect();
-                if seen.insert((reading.quotes_dollar_tags() && dollars, quotes, decisions)) {
-                    readings.push(reading);
-                    // Each reading is lexed with backslash escapes on and off.
-                    if readings.len() * 2 * text.len() > MAX_LEXED_BYTES {
-                        return None;
+                for &exponents in &exponents {
+                    let reading = ServerReading::Server {
+                        server,
+                        version,
+                        quotes,
+                        exponents,
+                    };
+                    let decisions: Vec<Option<CommentRead>> =
+                        shapes.iter().map(|shape| read_at(shape, reading)).collect();
+                    if seen.insert((reading.quotes_dollar_tags() && dollars, quotes, exponents, decisions)) {
+                        readings.push(reading);
+                        // Each reading is lexed with backslash escapes on and off.
+                        if readings.len() * 2 * text.len() > MAX_LEXED_BYTES {
+                            return None;
+                        }
                     }
                 }
             }
         }
     }
     Some(readings)
+}
+
+// Every mix of the facts the text can turn on, so no two of them together hide what one alone shows.
+fn tsql_readings(text: &str) -> Vec<ServerReading> {
+    let signed = text.contains("e--") || text.contains("E--");
+    let money = text.contains(|c: char| c == '$' || is_tsql_sign(c));
+    let continued = text.contains("\\\n") || text.contains("\\\r\n");
+    let mut readings = Vec::new();
+    for signed_empty_exponents in [false, true] {
+        for money_without_exponents in [false, true] {
+            for continued_binaries in [false, true] {
+                let constants = TSqlConstants {
+                    signed_empty_exponents,
+                    money_without_exponents,
+                    continued_binaries,
+                };
+                let relevant = (signed || !signed_empty_exponents)
+                    && (money || !money_without_exponents)
+                    && (continued || !continued_binaries);
+                if relevant && constants != TSqlConstants::default() {
+                    readings.push(ServerReading::TSql(constants));
+                }
+            }
+        }
+    }
+    readings
+}
+
+// A character outside ASCII that SQL Server keeps out of every name: no letter, digit, blank or control. It opens a
+// money constant as `$` does when it is a currency sign.
+pub(crate) fn is_tsql_sign(c: char) -> bool {
+    !c.is_ascii() && !c.is_alphanumeric() && !is_blank(c) && !c.is_control()
+}
+
+// Every `--` after an exponent counts, even one inside a string, since another reading may find it outside one. No
+// reading is a server's when the number before one begins at a marker's version digits, as in `/*!500000b1.5e-- 1`:
+// MySQL takes five of them and reads `0b1.5e-`, MariaDB six and reads `b1.5e-`, and the lexer reads from the first.
+fn empty_exponents(bytes: &[u8], markers: &[usize]) -> Option<Vec<EmptyExponents>> {
+    let versions: HashSet<usize> = markers
+        .iter()
+        .map(|&at| at + if bytes.get(at + 2) == Some(&b'M') { 4 } else { 3 })
+        .filter(|&start| version_gate(bytes.get(start..).unwrap_or_default(), Server::MySql80).is_some())
+        .collect();
+    let mut parts = HashSet::new();
+    for (at, _) in bytes.windows(2).enumerate().filter(|(_, pair)| pair == b"--") {
+        if mysql_empty_exponent::run_start(bytes, at).is_some_and(|start| versions.contains(&start)) {
+            return None;
+        }
+        parts.extend(mysql_empty_exponent::part(bytes, at));
+    }
+    let mut ways = vec![EmptyExponents::Unsigned];
+    if parts.contains(&Part::Sign) {
+        ways.push(EmptyExponents::Signed);
+    }
+    if parts.contains(&Part::Following) {
+        ways.push(EmptyExponents::SignedBeforeOneCharacter);
+    }
+    Some(ways)
 }
 
 #[cfg(test)]
@@ -309,6 +418,7 @@ mod tests {
                 server,
                 version,
                 quotes: NameQuotes::Default,
+                exponents: EmptyExponents::Unsigned,
             },
         )
     }
@@ -450,7 +560,13 @@ mod tests {
         );
         assert_eq!(
             server_readings("SELECT 1E--1", SqlGrammar::MsSql),
-            Some(vec![ServerReading::Client, ServerReading::SignedEmptyExponents])
+            Some(vec![
+                ServerReading::Client,
+                ServerReading::TSql(TSqlConstants {
+                    signed_empty_exponents: true,
+                    ..TSqlConstants::default()
+                })
+            ])
         );
         assert_eq!(
             server_readings("SELECT 1E--1", SqlGrammar::PostgreSql),
@@ -474,6 +590,78 @@ mod tests {
                 "{text:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_constant_nobody_measured_is_read_each_way() {
+        assert_eq!(
+            server_readings("SELECT name-- e\nFROM t", SqlGrammar::MySql),
+            Some(vec![ServerReading::Client])
+        );
+        for (text, count) in [("SELECT 1.e-- 1", 3), ("SELECT 1.e+-- 1", 3), ("SELECT 1.e--- 1", 4)] {
+            assert_eq!(
+                server_readings(text, SqlGrammar::MySql).map(|readings| readings.len()),
+                Some(count),
+                "{text:?}"
+            );
+        }
+        // No server reads a version whose digits run on into such an exponent the way the lexer does.
+        assert_eq!(server_readings("SELECT /*!500000b1.5e-- 1 */", SqlGrammar::MySql), None);
+        assert_eq!(
+            server_readings("SELECT /*M!1001001.e+-- 1\n*/", SqlGrammar::MySql),
+            None
+        );
+        assert!(server_readings("SELECT /*!5000.5e-- 1\n*/", SqlGrammar::MySql).is_some());
+        assert!(server_readings("SELECT /*!50000 1.e-- 1\n*/", SqlGrammar::MySql).is_some());
+        assert_eq!(
+            server_readings("SELECT $1E--1", SqlGrammar::MsSql).map(|readings| readings.len()),
+            Some(4)
+        );
+        for text in ["SELECT $1EXEC('x')", "SELECT \u{a3}1EXEC('x')"] {
+            assert_eq!(
+                server_readings(text, SqlGrammar::MsSql),
+                Some(vec![
+                    ServerReading::Client,
+                    ServerReading::TSql(TSqlConstants {
+                        money_without_exponents: true,
+                        ..TSqlConstants::default()
+                    })
+                ]),
+                "{text:?}"
+            );
+        }
+        for text in ["SELECT 0x1\\\nA", "SELECT 0x1\\\r\nA"] {
+            assert_eq!(
+                server_readings(text, SqlGrammar::MsSql),
+                Some(vec![
+                    ServerReading::Client,
+                    ServerReading::TSql(TSqlConstants {
+                        continued_binaries: true,
+                        ..TSqlConstants::default()
+                    })
+                ]),
+                "{text:?}"
+            );
+        }
+        for (text, grammar) in [
+            ("SELECT 1EXEC, \u{e9}t\u{e9} FROM t", SqlGrammar::MsSql),
+            ("SELECT 0x1\\ A", SqlGrammar::MsSql),
+            ("SELECT $1EXEC('x')", SqlGrammar::PostgreSql),
+        ] {
+            assert_eq!(
+                server_readings(text, grammar),
+                Some(vec![ServerReading::Client]),
+                "{text:?}"
+            );
+        }
+        assert_eq!(
+            server_readings("SELECT $--$x$--$", SqlGrammar::ClickHouse),
+            Some(vec![ServerReading::Client, ServerReading::HeredocWordTags])
+        );
+        assert_eq!(
+            server_readings("SELECT 1", SqlGrammar::ClickHouse),
+            Some(vec![ServerReading::Client])
+        );
     }
 
     #[test]

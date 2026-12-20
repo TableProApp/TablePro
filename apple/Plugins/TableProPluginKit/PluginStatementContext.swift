@@ -61,6 +61,10 @@ public struct PluginStatementContext: Sendable, Equatable {
     // savepoint. A driver never aborts or holds it back for a Stop, even one that reaches it late.
     public var isHostCleanup = false
 
+    // Files and folders the host itself picked for this statement, such as a backup's target. A driver that keeps its
+    // engine from other files lets the statement reach these.
+    public var hostChosenPaths: [String] = []
+
     // Kept at its published signature: a defaulted parameter would replace its mangled symbol.
     @_disfavoredOverload
     public init() {}

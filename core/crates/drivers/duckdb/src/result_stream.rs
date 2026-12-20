@@ -27,6 +27,7 @@ use crate::duck_type::DuckType;
 use crate::encode::bind_all;
 use crate::errors::map_error;
 use crate::instance::{AttachTarget, Link, attach_unless_open};
+use crate::lockdown::{catalog_names, planted_names, planted_names_refused};
 use crate::result_origin::{TracedTable, traced_table};
 use crate::transaction_state::transaction_state;
 
@@ -257,14 +258,36 @@ fn run_one(
         });
     }
     let targets = attach_targets(link, statement, path)?;
+    let before = catalog_names(&link.connection)?;
     attach_unless_open(link, &targets, || {
         // A stop that came while the ATTACH waited its turn: DuckDB clears
         // an interrupt as a statement starts.
         if halt() {
             return Ok(false);
         }
-        run_statement(link, statement, &[], limit, None, events, outcome).map(|()| true)
+        run_statement(link, statement, &[], limit, None, events, outcome)?;
+        refuse_attached_planted_names(link, &before)?;
+        Ok(true)
     })
+}
+
+// The file just attached is detached again, before it is claimed, when it holds a macro under a built-in's name.
+fn refuse_attached_planted_names(link: &Link, before: &[String]) -> Result<(), DriverError> {
+    let added: Vec<String> = catalog_names(&link.connection)?
+        .into_iter()
+        .filter(|name| !before.contains(name))
+        .collect();
+    if added.is_empty() {
+        return Ok(());
+    }
+    let planted = planted_names(&link.connection, Some(added.as_slice()))?;
+    if planted.is_empty() {
+        return Ok(());
+    }
+    for name in &added {
+        batch(link, &format!("DETACH \"{}\"", name.replace('"', "\"\"")))?;
+    }
+    Err(planted_names_refused(&planted))
 }
 
 // Stops are held off the COMMIT and the ROLLBACK, which a stop would cut short, and back on for the rest of the run. A
@@ -688,7 +711,7 @@ fn attach_targets(link: &Link, statement: &str, path: Range<usize>) -> Result<Ve
     literal.push_str(statement.get(at..path.end).unwrap_or_default());
     // The path stands on lines of its own, so a comment after it hides
     // nothing.
-    let head = "SELECT current_setting('home_directory'), CAST(path AS VARCHAR) FROM (SELECT\n";
+    let head = "SELECT system.main.current_setting('home_directory'), CAST(path AS VARCHAR) FROM (SELECT\n";
     let query = format!("{head}{literal}\n) AS attach_path(path)");
     // `query_row` runs every statement of its text, and the pass must
     // leave the path as it is.

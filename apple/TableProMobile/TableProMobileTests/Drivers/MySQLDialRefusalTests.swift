@@ -1,6 +1,7 @@
 import Foundation
 @testable import TableProMobile
 import TableProModels
+import TableProMySQLCore
 import Testing
 
 @Suite(.timeLimit(.minutes(1)))
@@ -70,6 +71,23 @@ struct MySQLDialRefusalTests {
             return
         }
         #expect(message == refusal.message)
+    }
+
+    // Left to Connector/C, this host would set its options and dial 127.0.0.1:1.
+    @Test("A host that is a connection string is refused before Connector/C reads it")
+    func connectionStringHostIsRefused() async {
+        let driver = MySQLDriver(
+            host: "host=127.0.0.1;init-command=SHUTDOWN;local-infile=1", port: 1, user: "app", password: "app-password",
+            database: "", ssl: .disabled
+        )
+
+        let error = await #expect(throws: MySQLError.self) { try await driver.connect() }
+
+        guard case .connectionFailed(let message)? = error else {
+            Issue.record("Expected a failed connect, got \(String(describing: error))")
+            return
+        }
+        #expect(message == MySQLHostArgument.refusalMessage)
     }
 
     private func connectError(

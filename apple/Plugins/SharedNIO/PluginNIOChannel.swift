@@ -34,6 +34,7 @@ enum PluginNIOChannel {
 
     static func tlsContext(for ssl: SSLConfiguration) throws -> NIOSSLContext? {
         guard ssl.isEnabled else { return nil }
+        try PluginServerTrust.requireAuthority(for: ssl)
         var configuration = TLSConfiguration.makeClientConfiguration()
         switch ssl.mode {
         case .verifyIdentity: configuration.certificateVerification = .fullVerification

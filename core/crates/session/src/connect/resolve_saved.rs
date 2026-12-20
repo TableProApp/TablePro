@@ -37,7 +37,9 @@ fn saved_request(saved: &SavedConnection, drivers: &DriverRegistry) -> Result<Co
         return Err(DriverError::from(ConfigError::RemoteFileOverSsh).into());
     }
     let target = if driver.capabilities().is_file_based() {
-        let endpoint = FileEndpoint::open_existing(PathBuf::from(&saved.database)).map_err(DriverError::from)?;
+        let endpoint = FileEndpoint::open_existing(PathBuf::from(&saved.database))
+            .map_err(DriverError::from)?
+            .allowing_file_access(saved.allows_file_access());
         RequestTarget::File(endpoint)
     } else {
         let endpoint = NetworkEndpoint::new(&saved.host, saved.port).map_err(DriverError::from)?;
@@ -493,6 +495,38 @@ mod tests {
             panic!("a file driver resolved to a network target");
         };
         assert_eq!(endpoint.path(), std::path::Path::new("/srv/app.db"));
+    }
+
+    #[tokio::test]
+    async fn a_file_reaches_other_files_only_when_the_connection_allows_it() {
+        let mut drivers = DriverRegistry::new();
+        drivers.register(Arc::new(FakeDriver::connecting(
+            &FakeDriver::FILE_CAPABILITIES,
+            ConnectionScript::default(),
+        )));
+        let mut file = saved(None);
+        file.database = "/srv/app.db".to_owned();
+        let mut reaches = Vec::new();
+        for allowed in [None, Some(false), Some(true)] {
+            if let Some(allowed) = allowed {
+                file.set_allows_file_access(allowed);
+            }
+            let refreshed = resolve_saved(
+                &file,
+                &drivers,
+                &NoStoredCredentials,
+                CredentialInteraction::Unattended,
+                CredentialDemand::default(),
+            )
+            .await
+            .unwrap();
+            let RequestTarget::File(endpoint) = refreshed.request.target else {
+                panic!("a file driver resolved to a network target");
+            };
+            reaches.push(endpoint.allows_file_access());
+        }
+
+        assert_eq!(reaches, [false, false, true]);
     }
 
     #[tokio::test]
