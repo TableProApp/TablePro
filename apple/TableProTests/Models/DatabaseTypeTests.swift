@@ -150,13 +150,13 @@ struct DatabaseTypeTests {
         #expect(DatabaseType(rawValue: "FutureDB").requiresCACertificate(for: .verifyIdentity) == true)
     }
 
-    @Test("Verify CA checks no hostname, so it always needs a CA file where the form shows one")
+    @Test("Verify CA checks no hostname, so it always needs a CA file")
     func testVerifyCAAlwaysRequiresTheCAFile() {
         #expect(DatabaseType.trino.requiresCACertificate(for: .verifyCa) == true)
         #expect(DatabaseType.clickhouse.requiresCACertificate(for: .verifyCa) == true)
         #expect(DatabaseType.postgresql.requiresCACertificate(for: .verifyCa) == true)
-        #expect(DatabaseType.mssql.supportsPerConnectionCertificatePaths == false)
-        #expect(DatabaseType.mssql.requiresCACertificate(for: .verifyCa) == false)
+        #expect(DatabaseType.mssql.supportsClientCertificates == false)
+        #expect(DatabaseType.mssql.requiresCACertificate(for: .verifyCa) == true)
         #expect(DatabaseType.mssql.requiresCACertificate(for: .verifyIdentity) == false)
         #expect(DatabaseType.trino.requiresCACertificate(for: .required) == false)
     }

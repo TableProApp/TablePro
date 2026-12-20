@@ -30908,7 +30908,8 @@
 
     },
     "The CA certificate at %@ could not be read as a PEM or DER certificate." : {
-
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "The CA Certificate at %@ is not a PEM certificate. DuckDB reads PEM files only. Convert a DER file with: openssl x509 -inform der -in ca.der -out ca.pem" : {
       "extractionState" : "manual",
@@ -31088,6 +31089,10 @@
           }
         }
       }
+    },
+    "The client key path holds a colon, which PostgreSQL reads as an OpenSSL engine and not as a file. Move or rename the key." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "The client private key could not be read. It may be malformed or in an unsupported format." : {
       "extractionState" : "manual",
@@ -31921,6 +31926,10 @@
       "generatesSymbol" : false
     },
     "The host cannot be passed to FreeTDS. Use a host name or an IP address, without spaces, brackets, “=”, “;” or “#”." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "The host cannot be passed to MySQL. Use a host name or an IP address, without “=”, “;” or “/”." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
@@ -37535,7 +37544,8 @@
       "generatesSymbol" : false
     },
     "Verify CA needs a CA certificate. In the connection's SSL/TLS settings, choose the CA certificate that signed the server's certificate, or set SSL Mode to Verify Identity." : {
-
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "Verify CA needs a CA certificate. On the connection's Network tab, choose the CA certificate that signed the server's certificate, or set SSL Mode to Verify Identity." : {
 

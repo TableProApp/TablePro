@@ -68,7 +68,7 @@ final class SurrealDBPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
 
     func connect() async throws {
         try settings.validate()
-        client.start(connectTimeoutMilliseconds: connectTimeoutMilliseconds)
+        try client.start(connectTimeoutMilliseconds: connectTimeoutMilliseconds)
         defer { client.finishConnecting() }
         do {
             try await client.probeVersion()

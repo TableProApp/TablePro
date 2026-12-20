@@ -57,21 +57,29 @@ static int tablepro_mysql_verify_chain(MARIADB_TLS *ctls, unsigned int flags) {
     return tablepro_mysql_refuse_on_tunnel(ctls->pvio->mysql, failed);
 }
 
-// Runs the library's own check with the server's name in place of the tunnel's 127.0.0.1.
+// Runs the library's own check with the host check on every TCP dial. Connector/C leaves it out of a dial
+// to 127.0.0.1 or ::1, which can be a forward the user opened, and forgives what fails there, so a failure
+// is raised past that. Through a tunnel the name checked is the server's, in place of the forward's address.
+// A Unix socket keeps the library's own flags.
 static int tablepro_mysql_verify_identity(MARIADB_TLS *ctls, unsigned int flags) {
     if (ctls == NULL || ctls->pvio == NULL || ctls->pvio->mysql == NULL) {
         return 1;
     }
-    MYSQL *mysql = ctls->pvio->mysql;
-    const char *server_name = tablepro_mysql_server_name(mysql);
-    if (server_name == NULL) {
+    if (ctls->pvio->type != PVIO_TYPE_SOCKET) {
         return ma_pvio_tls_verify_server_cert(ctls, flags);
     }
+    MYSQL *mysql = ctls->pvio->mysql;
+    const char *server_name = tablepro_mysql_server_name(mysql);
     char *dialed = mysql->host;
-    mysql->host = (char *)server_name;
+    if (server_name != NULL) {
+        mysql->host = (char *)server_name;
+    }
     int failed = ma_pvio_tls_verify_server_cert(ctls, flags | MARIADB_TLS_VERIFY_HOST);
     mysql->host = dialed;
-    return tablepro_mysql_refuse_on_tunnel(mysql, failed);
+    if (failed) {
+        mysql->net.tls_verify_status |= MARIADB_TLS_VERIFY_ERROR;
+    }
+    return failed;
 }
 
 static inline void tablepro_mysql_verify_server_certificate(MYSQL *mysql, int (*callback)(MARIADB_TLS *, unsigned int)) {

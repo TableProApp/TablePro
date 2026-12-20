@@ -282,6 +282,11 @@ actor MemcachedConnection {
 
     private static func makeSSLContext(_ ssl: SSLConfiguration) throws -> NIOSSLContext? {
         guard ssl.isEnabled else { return nil }
+        do {
+            try PluginServerTrust.requireAuthority(for: ssl)
+        } catch {
+            throw MemcachedError.refused(error.localizedDescription)
+        }
         var configuration = TLSConfiguration.makeClientConfiguration()
         switch ssl.mode {
         case .verifyIdentity: configuration.certificateVerification = .fullVerification

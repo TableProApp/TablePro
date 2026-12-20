@@ -160,6 +160,9 @@ internal enum LibPQConnectionString {
             parameters.append(("sslcert", sslConfig.clientCertificatePath))
         }
         if !sslConfig.clientKeyPath.isEmpty {
+            guard !LibPQClientKeyRule.namesEngine(clientKeyPath: sslConfig.clientKeyPath, sslEnabled: sslConfig.isEnabled) else {
+                throw LibPQPluginError(message: LibPQClientKeyRule.refusalMessage, sqlState: nil, detail: nil)
+            }
             parameters.append(("sslkey", sslConfig.clientKeyPath))
         }
 
