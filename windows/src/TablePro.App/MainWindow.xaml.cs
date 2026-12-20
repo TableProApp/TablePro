@@ -1537,7 +1537,6 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         SavedConnection saved;
         try
         {
-            string? agreed = null;
             while (true)
             {
                 var snapshot = await _workbench.Library.GetSnapshotAsync();
@@ -1546,20 +1545,17 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
                     return;
                 }
 
-                // The person allows one file, so a connection edited to another while the question showed asks again.
-                if (stored.Database == agreed)
-                {
-                    saved = await _workbench.Library.SaveAsync(
-                        stored with { AllowsFileAccess = true }, ConnectionSecrets.None);
-                    break;
-                }
-
                 if (!await ConfirmFileAccessAsync(stored))
                 {
                     return;
                 }
 
-                agreed = stored.Database;
+                // The person allows one file, so a connection edited to another while the question showed asks again.
+                if (await _workbench.Library.AllowFileAccessAsync(id, stored.Database) is { } allowed)
+                {
+                    saved = allowed;
+                    break;
+                }
             }
         }
         catch (TableProException exception)

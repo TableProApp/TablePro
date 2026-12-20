@@ -36,12 +36,15 @@ public sealed class FileAccessTests : IDisposable
             new SavedConnection(null, "Shop", "duckdb", string.Empty, 0, database, string.Empty, TlsSettings.Disabled),
             ConnectionSecrets.None);
         var refused = Assert.IsType<QueryOutcome.Failed>(await ReadAsync(saved, csv, cancellationToken));
-        var allowed = await _core.Library.SaveAsync(saved with { AllowsFileAccess = true }, ConnectionSecrets.None);
+        var other = await _core.Library.AllowFileAccessAsync(saved.Id!.Value, csv);
+        var allowed = await _core.Library.AllowFileAccessAsync(saved.Id!.Value, database);
+        Assert.NotNull(allowed);
         var read = await ReadAsync(allowed, csv, cancellationToken);
 
         Assert.False(saved.AllowsFileAccess);
         Assert.Contains("driver.file_access_off", refused.Error.Codes);
         Assert.Equal("rates.csv", Path.GetFileName(refused.Error.Path));
+        Assert.Null(other);
         Assert.True(allowed.AllowsFileAccess);
         Assert.IsType<QueryOutcome.Completed>(read);
     }

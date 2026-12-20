@@ -890,6 +890,30 @@ impl ConnectionLibrary {
         .await
     }
 
+    // Writes the choice alone, so an edit saved at the same moment keeps its other fields. None once the connection
+    // opens another file than the one the person allowed.
+    pub async fn allow_file_access(&self, id: String, file: String) -> Result<Option<ConnectionRecord>, CoreError> {
+        let id = parse_id(&id)?;
+        let _held = self.hold_writes().await;
+        let opens = move |saved: &SavedConnection| offers_file_access(&saved.driver_id) && saved.database == file;
+        let saved = self
+            .blocking(move |store| {
+                let saved = store
+                    .update_blocking(id, |saved| {
+                        if opens(saved) {
+                            saved.set_allows_file_access(true);
+                        }
+                    })?
+                    .ok_or(StorageError::ConnectionNotFound { id })?;
+                Ok(opens(&saved).then_some(saved))
+            })
+            .await?;
+        match saved {
+            Some(saved) => Ok(Some(self.shown(saved).await)),
+            None => Ok(None),
+        }
+    }
+
     // A top-level group is made in `project_id`; a subgroup follows its top-level group, whatever is passed.
     pub async fn create_group(
         &self,

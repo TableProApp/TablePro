@@ -36,6 +36,14 @@ public sealed class ConnectionLibrary : IDisposable
         return Mapping.Connection(saved);
     }
 
+    // The choice alone, so an edit saved at the same moment stays. Null once the connection opens another file.
+    public async Task<SavedConnection?> AllowFileAccessAsync(Guid id, string file)
+    {
+        ArgumentNullException.ThrowIfNull(file);
+        var saved = await CoreCall.RunAsync(() => _library.AllowFileAccess(id.ToString(), file)).ConfigureAwait(false);
+        return saved is null ? null : Mapping.Connection(saved);
+    }
+
     // The library's records of these connections, as a Team Library publish sends them; one the library no longer
     // holds is left out.
     internal async Task<Native.LibraryConnectionRecord[]> RecordsAsync(IReadOnlyCollection<Guid> ids)

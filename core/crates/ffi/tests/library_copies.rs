@@ -329,6 +329,36 @@ async fn a_duckdb_connection_s_file_access_is_saved_kept_for_its_file_and_never_
 }
 
 #[tokio::test]
+async fn allowing_file_access_writes_it_alone_and_only_for_the_file_allowed() {
+    let dir = tempfile::tempdir().unwrap();
+    let library = core(dir.path(), MemorySecrets::default()).library().unwrap();
+    let save = |record| library.save(record, ConnectionSecrets::default());
+    let seen = save(duckdb("Shop", None)).await.unwrap();
+    let edited = save(ConnectionRecord {
+        safe_mode: SafeModeTag::ReadOnly,
+        ..seen.clone()
+    })
+    .await
+    .unwrap();
+    let shop = save(record("Shop")).await.unwrap();
+
+    let other = library.allow_file_access(seen.id.clone(), "/data/other.duckdb".to_owned());
+    assert_eq!(other.await.unwrap(), None);
+    let allowed = library.allow_file_access(seen.id.clone(), seen.database.clone());
+    assert_eq!(
+        allowed.await.unwrap(),
+        Some(ConnectionRecord {
+            allows_file_access: Some(true),
+            ..edited
+        })
+    );
+    let another_engine = library.allow_file_access(shop.id.clone(), shop.database.clone());
+    assert_eq!(another_engine.await.unwrap(), None);
+    let gone = library.allow_file_access(uuid::Uuid::new_v4().to_string(), seen.database.clone());
+    assert!(gone.await.is_err());
+}
+
+#[tokio::test]
 async fn an_engine_without_the_choice_neither_takes_nor_shows_file_access() {
     let dir = tempfile::tempdir().unwrap();
     let library = core(dir.path(), MemorySecrets::default()).library().unwrap();

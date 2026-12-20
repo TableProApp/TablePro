@@ -1713,10 +1713,12 @@ public sealed partial class WorkspaceView : UserControl
         }
     }
 
-    // A tab moved back from a window that reconnected on its own still runs on the session it came with.
+    // A tab moved back keeps the session it came with, and a closing one stays in the strip after it let go of its own.
     internal IReadOnlyList<DatabaseSession> Sessions =>
         [.. _tabManager.TabItems.Select(_tabManager.ContentOf).OfType<IPaneContent>()
-            .Select(content => content.Share?.Session)
+            .Select(content => content.Share)
+            .Where(share => share is { Holders: > 0 })
+            .Select(share => share?.Session)
             .Append(_session)
             .OfType<DatabaseSession>()
             .Distinct()];
