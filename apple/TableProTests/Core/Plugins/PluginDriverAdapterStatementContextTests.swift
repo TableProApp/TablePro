@@ -246,12 +246,12 @@ extension GlobalStateSuites {
             #expect(!context.allowsServerCode)
         }
 
-        @Test("A read approval is enforced as a read even when its text grades as a write")
+        @Test("A read approval is enforced as a read, and one whose text grades as a write is refused")
         func readApprovalStaysReadOnly() async throws {
             let installed = Installed(.postgresql)
             defer { installed.tearDown() }
             let operation = try await ApprovedOperationFixture.approve(
-                [OperationStatement(sql: "UPDATE orders SET total = 0 WHERE id = 1")],
+                [OperationStatement(sql: "SELECT * FROM orders")],
                 scope: installed.scope,
                 databaseType: .postgresql,
                 kind: .readQuery,
@@ -261,6 +261,15 @@ extension GlobalStateSuites {
             _ = try await DatabaseAccessBridge().runStatement(operation, maxRows: 10, timeoutSeconds: 30, cancellation: nil)
 
             #expect(installed.driver.contexts.last?.readOnly == true)
+            await #expect(throws: ExternalStatementGateError.denied(ExternalStatementGate.readRefusal)) {
+                try await ApprovedOperationFixture.approve(
+                    [OperationStatement(sql: "UPDATE orders SET total = 0 WHERE id = 1")],
+                    scope: installed.scope,
+                    databaseType: .postgresql,
+                    kind: .readQuery,
+                    capabilities: [.mayWrite]
+                )
+            }
         }
 
         @Test("A statement the app runs for itself keeps the default policy, goes as the user's and carries the session's lexing")

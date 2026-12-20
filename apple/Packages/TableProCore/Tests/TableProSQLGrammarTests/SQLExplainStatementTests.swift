@@ -29,23 +29,26 @@ struct SQLExplainStatementTests {
         "EXPLAIN frobnicate DELETE FROM t",
         "DESC ANALYZE DELETE FROM t",
         "ANALYZE SELECT 1",
+        "EXPLAIN (\"analyze\") TABLE t ORDER BY concat(f(), xmlelement(name function))",
     ])
     func optionThatMayRun(sql: String) {
         #expect(explained(sql)?.runs == true)
     }
 
-    @Test("ANALYZE turned off with FALSE, OFF or 0 only plans", arguments: [
-        ("EXPLAIN (ANALYZE FALSE) DELETE FROM t", false),
-        ("EXPLAIN (analyze off, FORMAT JSON) DELETE FROM t", false),
-        ("EXPLAIN (ANALYZE 0) DELETE FROM t", false),
-        ("EXPLAIN (ANALYZE TRUE) DELETE FROM t", true),
-        ("EXPLAIN (ANALYZE OFF, ANALYZE) DELETE FROM t", true),
-        ("EXPLAIN (ANALYZE OFFSET) DELETE FROM t", true),
-        ("EXPLAIN (ANALYZE 01) DELETE FROM t", true),
-        ("EXPLAIN (ANALYZE 'off') DELETE FROM t", true),
+    // DuckDB 2.0 runs the statement under `ANALYZE FALSE`: what it reads is the option, not its value.
+    @Test("ANALYZE with any value, or anywhere in the text, may run the statement", arguments: [
+        "EXPLAIN (ANALYZE FALSE) DELETE FROM t",
+        "EXPLAIN (analyze off, FORMAT JSON) DELETE FROM t",
+        "EXPLAIN (ANALYZE 0) DELETE FROM t",
+        "EXPLAIN (ANALYZE TRUE) DELETE FROM t",
+        "EXPLAIN (ANALYZE OFF, ANALYZE) DELETE FROM t",
+        "EXPLAIN (ANALYZE OFFSET) DELETE FROM t",
+        "EXPLAIN (ANALYZE 01) DELETE FROM t",
+        "EXPLAIN (ANALYZE 'off') DELETE FROM t",
+        "EXPLAIN (ANALYZE FALSE) DROP PERSISTENT SECRET warehouse",
     ])
-    func analyzeTurnedOff(sql: String, runs: Bool) {
-        #expect(explained(sql)?.runs == runs)
+    func analyzeWithAnyValueRuns(sql: String) {
+        #expect(explained(sql)?.runs == true)
     }
 
     @Test("A planning option leaves the statement unrun, and its comments stay with it", arguments: [
@@ -59,11 +62,37 @@ struct SQLExplainStatementTests {
         #expect(explained(sql)?.runs == false)
     }
 
+    @Test("The keyword of a statement of its own is not an option, so no later word is the statement", arguments: [
+        "EXPLAIN ANALYZE SET log_query_path = values.\"/tmp/out\"",
+        "EXPLAIN (ANALYZE) SET threads = values.\"2\"",
+        "EXPLAIN ANALYZE SET VARIABLE v = (SELECT 42)",
+        "EXPLAIN ANALYZE PREPARE p AS SELECT 1",
+        "EXPLAIN ANALYZE PRAGMA threads = values.\"2\"",
+        "EXPLAIN ANALYZE LOAD values",
+        "EXPLAIN SET threads = values.\"2\"",
+        "EXPLAIN FORMAT JSON SET threads = values.\"2\"",
+    ])
+    func statementKeywordIsNotAnOption(sql: String) {
+        #expect(read(sql) == .unreadable)
+    }
+
+    @Test("A statement's keyword before = is a setting, and SET after PLAN names the plan", arguments: [
+        ("EXPLAIN PLAN SET STATEMENT_ID = 'TP1' INTO plan_table FOR SELECT 1 FROM dual", "SELECT 1 FROM dual"),
+        ("EXPLAIN PLAN SET STATEMENT_NAME = 'TP1' FOR SELECT 1 FROM dummy", "SELECT 1 FROM dummy"),
+        ("EXPLAIN AST optimize = 1 SELECT 1", "SELECT 1"),
+    ])
+    func statementKeywordThatNamesAnOption(sql: String, statement: String) {
+        #expect(explained(sql)?.statement == statement)
+    }
+
     @Test("A name alone is described, and a text with no statement is unreadable")
     func describedAndUnreadable() {
         #expect(read("DESC orders") == .describesObject)
         #expect(read("ANALYZE TABLE orders") == .describesObject)
         #expect(read("DESC FUNCTION f(NUMBER)") == .describesObject)
+        #expect(read("DESCRIBE PROCEDURE s.p(VARCHAR, NUMBER(38, 0))") == .describesObject)
+        #expect(read("EXPLAIN (\"analyze\") RESET VARIABLE function") == .unreadable)
+        #expect(read("DESCRIBE FROM t function JOIN f(1) ON 1") == .unreadable)
         #expect(read("EXPLAIN PRAGMA query_only(1)") == .unreadable)
         #expect(read("EXPLAIN QUERY PLAN PRAGMA query_only = ON") == .unreadable)
         #expect(read("EXPLAIN") == .unreadable)
@@ -98,11 +127,39 @@ struct SQLCommonTableExpressionsTests {
         #expect(parts(sql)?.main == main)
     }
 
+    @Test("A SEARCH or CYCLE column named as a keyword of the clause is a column", arguments: [
+        ("WITH t(set) AS (SELECT 1) SEARCH DEPTH FIRST BY set SET values UPDATE x SET a = 1", "UPDATE x SET a = 1"),
+        ("WITH t(a, set) AS (SELECT 1, 2) SEARCH BREADTH FIRST BY a, set SET set DELETE FROM x", "DELETE FROM x"),
+        ("WITH t(set) AS (SELECT 1) CYCLE set SET set TO 'y' DEFAULT 'n' USING values SELECT 2", "SELECT 2"),
+        ("WITH t(a) AS (SELECT 1) SEARCH DEPTH FIRST BY a SET ord CYCLE a SET set USING p SELECT 2", "SELECT 2"),
+        ("WITH t(a, b) AS (SELECT 1, 2) SEARCH DEPTH FIRST BY a DESC NULLS LAST, b SET ord SELECT 2", "SELECT 2"),
+        ("WITH t(gr\u{F6}\u{DF}e) AS (SELECT 1) SEARCH DEPTH FIRST BY gr\u{F6}\u{DF}e SET \"o\u{A0}d\" SELECT 2",
+         "SELECT 2"),
+    ])
+    func searchClauseColumns(sql: String, main: String) {
+        #expect(parts(sql)?.main == main)
+    }
+
+    @Test("A body after a SEARCH clause over a column named set is read")
+    func bodyAfterSearchClause() {
+        let sql = "WITH t(set) AS (SELECT 1) SEARCH DEPTH FIRST BY set SET values, d AS (DELETE FROM x) SELECT 2"
+        #expect(parts(sql)?.main == "SELECT 2")
+        #expect(parts(sql)?.bodies == ["SELECT 1", "DELETE FROM x"])
+    }
+
     @Test("A list this reader does not know is unreadable", arguments: [
         "WITH",
         "WITH x AS (SELECT 1)",
         "WITH p AS PROCEDURE () RETURNS INT AS $$ SELECT 1 $$ CALL p()",
         "WITH x AS (SELECT 1) , ",
+        "WITH x AS (SELECT 1) SEARCH DEPTH FIRST BY U&\"a\", set SET ord SELECT 1",
+        "WITH x AS (SELECT 1) SEARCH BY a SET ord SELECT 1",
+        "WITH x AS (SELECT 1) SEARCH DEPTH FIRST BY a SET ord",
+        "WITH x AS (SELECT 1) CYCLE a RESTRICT SELECT 1",
+        "WITH x AS (SELECT 1) SEARCH DEPTH FIRST BY a SET ord\u{A0}values UPDATE t SET a = 1",
+        "WITH x AS (SELECT 1) SEARCH DEPTH FIRST BY a SET \u{20AC}values UPDATE t SET a = 1",
+        "WITH x AS (SELECT 1) SEARCH DEPTH FIRST BY a\u{A0}set SET values UPDATE t SET a = 1",
+        "WITH x AS (SELECT 1) CYCLE a SET c USING p\u{200B}values UPDATE t SET a = 1",
         "SELECT 1",
     ])
     func unknownList(sql: String) {

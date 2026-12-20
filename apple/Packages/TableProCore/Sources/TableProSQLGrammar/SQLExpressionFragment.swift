@@ -44,7 +44,7 @@ public enum SQLExpressionFragment {
     }
 
     public static func isSingleExpression(_ text: String, grammar: SQLLexicalGrammar) -> Bool {
-        isSingle(text, shape: .expression, grammar: grammar)
+        isSingle(text, shape: .expression, readings: [grammar])
     }
 
     public static func isSingleType(_ text: String, databaseTypeId: String) -> Bool {
@@ -109,10 +109,14 @@ public enum SQLExpressionFragment {
 
     private static func isSingle(_ text: String, shape: Shape, readings: [SQLLexicalGrammar]) -> Bool {
         guard !readings.isEmpty else { return false }
-        return readings.allSatisfy { isSingle(text, shape: shape, grammar: $0) }
+        // DuckDB's pass that blanks a non-ASCII space starts at the statement the fragment goes into, not at the
+        // fragment, so after a default of `E'\''` it is inside a quote and keeps the space (measured on 2.0.0). Where
+        // any reading may blank one, none may stand in code.
+        let refusesSpaces = readings.contains { $0.contains(.nonASCIISpacesEndNames) }
+        return readings.allSatisfy { isSingle(text, shape: shape, grammar: $0, refusesSpaces: refusesSpaces) }
     }
 
-    private static func isSingle(_ text: String, shape: Shape, grammar: SQLLexicalGrammar) -> Bool {
+    private static func isSingle(_ text: String, shape: Shape, grammar: SQLLexicalGrammar, refusesSpaces: Bool) -> Bool {
         let source = text as NSString
         let length = source.length
         var open: [UInt16] = []
@@ -139,6 +143,7 @@ public enum SQLExpressionFragment {
             let unit = source.character(at: index)
             index += 1
             if SqlLexer.isWhitespace(unit) { continue }
+            if refusesSpaces, SQLNonCodeSpan.spacesBeforeLexing.contains(unit) { return false }
             if firstCode == nil, unit != openParen { wrapped = false }
             if outerGroupClosed { wrapped = false }
             firstCode = firstCode ?? unit
