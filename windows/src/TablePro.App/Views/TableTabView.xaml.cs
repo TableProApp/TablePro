@@ -14,7 +14,8 @@ using Windows.System;
 namespace TablePro.App.Views;
 
 // Data and Structure over one table; the page, its count and filter, every reload and every save are TableTab's.
-public sealed partial class TableTabView : UserControl, IPaneContent, ITableTabView, IShareSource, IExportSource
+public sealed partial class TableTabView
+    : UserControl, IPaneContent, ITableTabView, IShareSource, IExportSource, IFileAccessSource
 {
     private readonly TableTab _model;
     private readonly GridRowsClipboard _rows;
@@ -47,6 +48,7 @@ public sealed partial class TableTabView : UserControl, IPaneContent, ITableTabV
         InitializeComponent();
         DisplaySettings.FollowKeys(this, ShowKeys);
         Results.ShowsEdits = true;
+        Results.FileAccessRequested += (_, _) => FileAccessRequested?.Invoke(this, EventArgs.Empty);
         var grid = Results.GridView;
         _model = new TableTab(
             new CoreTabSession(share),
@@ -127,6 +129,8 @@ public sealed partial class TableTabView : UserControl, IPaneContent, ITableTabV
     public event EventHandler<ShareKind>? ShareRequested;
 
     public event EventHandler? ExportRequested;
+
+    public event EventHandler? FileAccessRequested;
 
     // A foreign key's rows to open, in a tab of the workspace that holds this one.
     public event EventHandler<FollowedReference.Rows>? ReferenceRequested;
@@ -567,6 +571,7 @@ public sealed partial class TableTabView : UserControl, IPaneContent, ITableTabV
             UpdateEditing();
             StateChanged?.Invoke(this, EventArgs.Empty);
         };
+        structure.FileAccessRequested += (_, _) => FileAccessRequested?.Invoke(this, EventArgs.Empty);
         StructureHost.Child = structure;
         return structure;
     }

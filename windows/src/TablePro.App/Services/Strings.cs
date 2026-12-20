@@ -54,7 +54,8 @@ internal static class Strings
         ArgumentNullException.ThrowIfNull(error);
         for (var index = error.Codes.Count - 1; index >= 0; index--)
         {
-            var text = Get("Error_" + error.Codes[index].Replace('.', '_'));
+            var key = "Error_" + error.Codes[index].Replace('.', '_');
+            var text = error.Path is { } path && Get(key + "_path").Length > 0 ? Format(key + "_path", path) : Get(key);
             if (!string.IsNullOrEmpty(text))
             {
                 return error.Server is { } server ? Format("ErrorWithServerMessage", text, server.Message) : text;

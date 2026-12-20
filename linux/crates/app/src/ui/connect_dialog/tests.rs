@@ -495,6 +495,49 @@ fn new_database_sets_create_new_endpoint() {
     assert!(harness.dialog.imp().connect_button.is_sensitive());
 }
 
+#[gtk4::test]
+fn file_access_is_for_the_file_it_was_given_to() {
+    let harness = dialog();
+    select(&harness.dialog, "duckdb");
+    let imp = harness.dialog.imp();
+    let root = tempfile::tempdir().expect("tempdir");
+    let choose = |name: &str| {
+        imp.file_row
+            .adopt_choice(root.path().join(name), FileOpenMode::OpenExisting);
+    };
+    assert!(!imp.file_access_row.is_sensitive(), "there is no file yet");
+
+    choose("sales.duckdb");
+    assert!(imp.file_access_row.is_sensitive());
+    imp.file_access_row.set_active(true);
+    choose("sales.duckdb");
+    assert!(harness.dialog.form().allows_file_access, "the same file");
+
+    choose("other.duckdb");
+    assert!(!harness.dialog.form().allows_file_access, "another file");
+}
+
+#[gtk4::test]
+fn an_edit_keeps_the_saved_file_access_until_the_file_changes() {
+    let mut saved = SavedConnection {
+        driver_id: "duckdb".to_owned(),
+        database: "/srv/sales.duckdb".to_owned(),
+        ..shop()
+    };
+    saved.set_allows_file_access(true);
+    let harness = open(Options {
+        saved: vec![saved.clone()],
+        mode: ConnectDialogMode::Edit(Box::new(saved)),
+        ..Options::default()
+    });
+    let imp = harness.dialog.imp();
+
+    assert!(harness.dialog.form().allows_file_access);
+    imp.file_row
+        .adopt_choice("/srv/other.duckdb".into(), FileOpenMode::OpenExisting);
+    assert!(!harness.dialog.form().allows_file_access);
+}
+
 // The save chooser asked only about a file there when it closed; a free name must not replace one made later.
 #[gtk4::test]
 fn a_new_name_replaces_only_a_file_the_chooser_asked_about() {
@@ -525,11 +568,12 @@ fn a_tested_new_file_is_opened_by_connect() {
         connector: FakeConnector::new([FakeEstablish::Connect(ConnectionScript::default())]),
         ..Options::default()
     });
-    select(&harness.dialog, "sqlite");
+    select(&harness.dialog, "duckdb");
     let root = tempfile::tempdir().expect("tempdir");
-    let path = root.path().join("tested.sqlite3");
+    let path = root.path().join("tested.duckdb");
     let imp = harness.dialog.imp();
     imp.file_row.adopt_choice(path.clone(), FileOpenMode::CreateNew);
+    imp.file_access_row.set_active(true);
 
     imp.test_button.emit_clicked();
     wait_until(WAIT, || !imp.toasts.borrow().is_empty()).expect("the test result");
@@ -538,6 +582,7 @@ fn a_tested_new_file_is_opened_by_connect() {
     let file = imp.file_row.endpoint().expect("a file");
     assert_eq!(file.path(), path);
     assert_eq!(file.mode(), FileOpenMode::OpenExisting);
+    assert!(imp.file_access_row.is_active());
 }
 
 #[gtk4::test]

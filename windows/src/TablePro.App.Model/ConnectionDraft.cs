@@ -45,6 +45,9 @@ public sealed class ConnectionDraft
     private AiPolicy? _savedAiPolicy;
     private ExternalAccess? _savedExternalAccess;
     private bool? _savedLocalOnly;
+    private bool? _savedFileAccess;
+    private string? _savedDatabase;
+    private string? _fileWithAccess;
 
     public Guid? Id { get; set; }
 
@@ -62,7 +65,19 @@ public sealed class ConnectionDraft
 
     public string Port { get; set; } = string.Empty;
 
-    public string Database { get; set; } = string.Empty;
+    public string Database
+    {
+        get;
+        set
+        {
+            field = value;
+            // Access is given to one file, so another starts without it.
+            if (_fileWithAccess is { } file && value.Trim() != file)
+            {
+                AllowsFileAccess = false;
+            }
+        }
+    } = string.Empty;
 
     public string UserName { get; set; } = string.Empty;
 
@@ -111,6 +126,20 @@ public sealed class ConnectionDraft
 
     // Kept on this computer and off TablePro Sync, as the Mac's Local Only.
     public bool LocalOnly { get; set; }
+
+    // DuckDB runs inside the app, so its SQL can reach this computer's files; a new connection keeps it to its own.
+    public bool OffersFileAccess { get; set; }
+
+    public bool AllowsFileAccess
+    {
+        get;
+        set
+        {
+            field = value;
+            _fileWithAccess = value ? Database.Trim() : null;
+        }
+    }
+
     public string Timeout { get; set; } = string.Empty;
 
     // Seconds for the whole connect, as the Mac's Connect Timeout; empty leaves the core's own bounds.
@@ -148,6 +177,7 @@ public sealed class ConnectionDraft
             IsFileEngine = engine.DefaultPort is null,
             SupportsClientIdentity = engine.SupportsClientIdentity,
             ServerNameOverride = engine.ServerNameOverride,
+            OffersFileAccess = engine.OffersFileAccess,
             Host = engine.DefaultPort is null ? string.Empty : "localhost",
             Port = engine.DefaultPort?.ToString(CultureInfo.InvariantCulture) ?? string.Empty,
             TlsMode = engine.NewConnectionTls(engine.DefaultPort),
@@ -159,6 +189,16 @@ public sealed class ConnectionDraft
     {
         var draft = New(engine);
         draft.Apply(url, engine);
+        return draft;
+    }
+
+    // For a file opened with no saved connection of the person's to hold the choice, at the level its tabs run under.
+    public static ConnectionDraft AllowingFileAccess(string path, DatabaseEngine engine, SafeMode safeMode)
+    {
+        var draft = New(engine);
+        draft.SafeMode = safeMode;
+        draft.Database = path;
+        draft.AllowsFileAccess = draft.OffersFileAccess;
         return draft;
     }
 
@@ -174,10 +214,12 @@ public sealed class ConnectionDraft
             IsFileEngine = engine.DefaultPort is null,
             SupportsClientIdentity = engine.SupportsClientIdentity,
             ServerNameOverride = engine.ServerNameOverride,
+            OffersFileAccess = engine.OffersFileAccess,
             Name = connection.Name,
             Host = connection.Host,
             Port = connection.Port > 0 ? connection.Port.ToString(CultureInfo.InvariantCulture) : string.Empty,
             Database = connection.Database,
+            AllowsFileAccess = connection.AllowsFileAccess ?? false,
             UserName = connection.UserName,
             IntegratedAuth = connection.IntegratedAuth,
             UseSsh = connection.Ssh is not null,
@@ -200,6 +242,8 @@ public sealed class ConnectionDraft
             _savedExternalAccess = connection.ExternalAccess,
             LocalOnly = connection.LocalOnly ?? false,
             _savedLocalOnly = connection.LocalOnly,
+            _savedFileAccess = connection.AllowsFileAccess,
+            _savedDatabase = connection.Database,
             Timeout = connection.QueryTimeoutSeconds?.ToString(CultureInfo.InvariantCulture) ?? string.Empty,
             ConnectTimeout = connection.ConnectTimeoutSeconds?.ToString(CultureInfo.InvariantCulture) ?? string.Empty,
             Color = connection.Color,
@@ -216,6 +260,7 @@ public sealed class ConnectionDraft
         IsFileEngine = engine.DefaultPort is null;
         SupportsClientIdentity = engine.SupportsClientIdentity;
         ServerNameOverride = engine.ServerNameOverride;
+        OffersFileAccess = engine.OffersFileAccess;
         Host = url.Host;
         Port = (url.Port ?? engine.DefaultPort)?.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
         UserName = url.UserName;
@@ -331,6 +376,7 @@ public sealed class ConnectionDraft
                 ProjectId = ProjectId,
                 LocalOnly = ChosenLocalOnly(),
                 ConnectTimeoutSeconds = Seconds(ConnectTimeout),
+                AllowsFileAccess = ChosenFileAccess(),
             };
         }
 
@@ -386,6 +432,12 @@ public sealed class ConnectionDraft
     // Unchanged, the save sends nothing, so an exclusion made from the list while the form was open stands.
     private bool? ChosenLocalOnly() => LocalOnly == (_savedLocalOnly ?? false) ? null : LocalOnly;
 
+    // Unchanged for the same file, access allowed or taken back elsewhere while the form was open stands.
+    private bool? ChosenFileAccess() =>
+        OffersFileAccess && (AllowsFileAccess != _savedFileAccess || Database.Trim() != _savedDatabase)
+            ? AllowsFileAccess
+            : null;
+
     // The name, colour, group, AI policy and Local only are nothing a connect reads, so a connect under way goes on.
     public static bool ChangesConnect(SavedConnection before, SavedConnection after)
     {
@@ -405,6 +457,7 @@ public sealed class ConnectionDraft
             AiPolicy = before.AiPolicy,
             ExternalAccess = before.ExternalAccess,
             LocalOnly = before.LocalOnly,
+            AllowsFileAccess = after.AllowsFileAccess ?? before.AllowsFileAccess,
             Ssh = ssh,
         } != before;
     }

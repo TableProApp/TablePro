@@ -1432,12 +1432,12 @@
     BoringSSL C code is NOT covered by this record.
 - id: swifttreesitter
   name: SwiftTreeSitter
-  version: 0.25.0
+  version: 0.10.0
   spdx: BSD-3-Clause
   copyrights:
   - Copyright (c) 2021, Chime
   homepageURL: https://github.com/ChimeHQ/SwiftTreeSitter
-  licenseTextURL: https://github.com/ChimeHQ/SwiftTreeSitter/blob/0.25.0/LICENSE
+  licenseTextURL: https://github.com/ChimeHQ/SwiftTreeSitter/blob/0.10.0/LICENSE
   textFile: texts/swifttreesitter.txt
   source: spm:swifttreesitter
   patched: false

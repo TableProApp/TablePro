@@ -83,6 +83,8 @@ public sealed partial class StructureView : UserControl
     // The designer's draft or save changed, which the tab's commands and close prompt read.
     internal event EventHandler? DesignChanged;
 
+    internal event EventHandler? FileAccessRequested;
+
     // Null while the structure shows read only.
     internal TableDesignerView? Designer => _designer is { Design: not null } designer ? designer : null;
 
@@ -138,6 +140,7 @@ public sealed partial class StructureView : UserControl
     {
         ShowLoading(false);
         ErrorBar.Message = Strings.Error(failure);
+        FileAccessButton.Visibility = FileAccessRefusal.Is(failure) ? Visibility.Visible : Visibility.Collapsed;
         // Narrator reads an InfoBar when it opens, not when its text changes.
         ErrorBar.IsOpen = false;
         ErrorBar.IsOpen = true;
@@ -414,4 +417,7 @@ public sealed partial class StructureView : UserControl
 
     private async void OnRetry(object sender, RoutedEventArgs e) =>
         await LoadAsync(refresh: true).ConfigureAwait(true);
+
+    private void OnAllowFileAccess(object sender, RoutedEventArgs e) =>
+        FileAccessRequested?.Invoke(this, EventArgs.Empty);
 }

@@ -141,6 +141,7 @@ fn record(name: &str) -> ConnectionRecord {
         order: 0,
         local_only: None,
         connect_timeout_secs: None,
+        allows_file_access: None,
     }
 }
 
@@ -264,6 +265,118 @@ async fn a_connect_timeout_is_saved_read_back_cleared_and_kept_by_the_connection
     assert_eq!(imported, Some(45));
     assert_eq!(cleared.connect_timeout_secs, None);
     assert_eq!(refused.connect_timeout_secs, None);
+}
+
+fn duckdb(name: &str, allows_file_access: Option<bool>) -> ConnectionRecord {
+    ConnectionRecord {
+        driver_id: "duckdb".to_owned(),
+        host: String::new(),
+        port: 0,
+        database: "/data/shop.duckdb".to_owned(),
+        username: String::new(),
+        ssh: None,
+        allows_file_access,
+        ..record(name)
+    }
+}
+
+#[tokio::test]
+async fn a_duckdb_connection_s_file_access_is_saved_kept_for_its_file_and_never_exported() {
+    let dir = tempfile::tempdir().unwrap();
+    let library = core(&dir.path().join("one"), MemorySecrets::default())
+        .library()
+        .unwrap();
+    let save = |record| library.save(record, ConnectionSecrets::default());
+
+    let untouched = save(duckdb("Untouched", None)).await.unwrap();
+    let allowed = save(duckdb("Shop", Some(true))).await.unwrap();
+    let renamed = save(ConnectionRecord {
+        name: "Store".to_owned(),
+        allows_file_access: None,
+        ..allowed.clone()
+    })
+    .await
+    .unwrap();
+    let file = dir.path().join("connections.json");
+    library.export_file(file.display().to_string(), None).await.unwrap();
+    let elsewhere = core(&dir.path().join("two"), MemorySecrets::default())
+        .library()
+        .unwrap();
+    elsewhere.import_file(file.display().to_string(), None).await.unwrap();
+    let imported = elsewhere.snapshot().await.unwrap().connections;
+    let taken_back = save(ConnectionRecord {
+        allows_file_access: Some(false),
+        ..renamed.clone()
+    })
+    .await
+    .unwrap();
+    save(renamed.clone()).await.unwrap();
+    let moved = save(ConnectionRecord {
+        database: "/data/other.duckdb".to_owned(),
+        allows_file_access: None,
+        ..renamed.clone()
+    })
+    .await
+    .unwrap();
+
+    assert_eq!(untouched.allows_file_access, Some(false));
+    assert_eq!(allowed.allows_file_access, Some(true));
+    assert_eq!(renamed.allows_file_access, Some(true));
+    assert_eq!(imported.len(), 2);
+    assert!(imported.iter().all(|each| each.allows_file_access == Some(false)));
+    assert_eq!(taken_back.allows_file_access, Some(false));
+    assert_eq!(moved.allows_file_access, Some(false));
+}
+
+#[tokio::test]
+async fn allowing_file_access_writes_it_alone_and_only_for_the_file_allowed() {
+    let dir = tempfile::tempdir().unwrap();
+    let library = core(dir.path(), MemorySecrets::default()).library().unwrap();
+    let save = |record| library.save(record, ConnectionSecrets::default());
+    let seen = save(duckdb("Shop", None)).await.unwrap();
+    let edited = save(ConnectionRecord {
+        safe_mode: SafeModeTag::ReadOnly,
+        ..seen.clone()
+    })
+    .await
+    .unwrap();
+    let shop = save(record("Shop")).await.unwrap();
+
+    let other = library.allow_file_access(seen.id.clone(), "/data/other.duckdb".to_owned());
+    assert_eq!(other.await.unwrap(), None);
+    let allowed = library.allow_file_access(seen.id.clone(), seen.database.clone());
+    assert_eq!(
+        allowed.await.unwrap(),
+        Some(ConnectionRecord {
+            allows_file_access: Some(true),
+            ..edited
+        })
+    );
+    let another_engine = library.allow_file_access(shop.id.clone(), shop.database.clone());
+    assert_eq!(another_engine.await.unwrap(), None);
+    let gone = library.allow_file_access(uuid::Uuid::new_v4().to_string(), seen.database.clone());
+    assert!(gone.await.is_err());
+}
+
+#[tokio::test]
+async fn an_engine_without_the_choice_neither_takes_nor_shows_file_access() {
+    let dir = tempfile::tempdir().unwrap();
+    let library = core(dir.path(), MemorySecrets::default()).library().unwrap();
+
+    let shop = library
+        .save(
+            ConnectionRecord {
+                allows_file_access: Some(true),
+                ..record("Shop")
+            },
+            ConnectionSecrets::default(),
+        )
+        .await
+        .unwrap();
+    let details = library.connection_details(shop.id.clone()).await.unwrap();
+
+    assert_eq!(shop.allows_file_access, None);
+    assert!(!details.additional_fields.contains_key("duckdbAllowFileAccess"));
 }
 
 #[tokio::test]

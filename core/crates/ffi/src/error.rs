@@ -408,7 +408,8 @@ fn file_path(error: &DriverError) -> Option<&Path> {
         | DriverError::FileAccessDenied { path }
         | DriverError::FileExists { path }
         | DriverError::NotADatabase { path }
-        | DriverError::FileIo { path, .. } => Some(path),
+        | DriverError::FileIo { path, .. }
+        | DriverError::FileAccessOff { path: Some(path) } => Some(path),
         _ => None,
     }
 }
@@ -580,6 +581,18 @@ mod tests {
             CoreError::Failed { info } => *info,
             CoreError::Cancelled => panic!("cancelled"),
         }
+    }
+
+    #[test]
+    fn a_statement_kept_from_another_file_names_the_file_when_the_engine_did() {
+        let named = info(CoreError::from(DriverError::FileAccessOff {
+            path: Some(PathBuf::from("/data/rates.csv")),
+        }));
+        let unnamed = info(CoreError::from(DriverError::FileAccessOff { path: None }));
+
+        assert_eq!(named.code, "driver.file_access_off");
+        assert_eq!(named.path.as_deref(), Some("/data/rates.csv"));
+        assert_eq!((unnamed.code.as_str(), unnamed.path), ("driver.file_access_off", None));
     }
 
     #[test]

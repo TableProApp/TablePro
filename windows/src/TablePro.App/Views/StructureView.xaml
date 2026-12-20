@@ -76,11 +76,18 @@
             IsOpen="False"
             Severity="Error">
             <InfoBar.Content>
-                <Button
-                    x:Uid="StructureRetryButton"
-                    Margin="0,0,0,12"
-                    AutomationProperties.AutomationId="StructureRetryButton"
-                    Click="OnRetry" />
+                <StackPanel Margin="0,0,0,12" Orientation="Horizontal" Spacing="8">
+                    <Button
+                        x:Uid="StructureRetryButton"
+                        AutomationProperties.AutomationId="StructureRetryButton"
+                        Click="OnRetry" />
+                    <Button
+                        x:Uid="StructureFileAccessButton"
+                        x:Name="FileAccessButton"
+                        AutomationProperties.AutomationId="StructureFileAccessButton"
+                        Click="OnAllowFileAccess"
+                        Visibility="Collapsed" />
+                </StackPanel>
             </InfoBar.Content>
         </InfoBar>
 

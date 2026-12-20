@@ -56,6 +56,9 @@ public sealed record DatabaseEngine(
     public bool SupportsIntegratedAuth { get; init; }
 
     public bool SupportsClientIdentity { get; init; }
+
+    // Whether a connection carries the choice to let its SQL reach files outside the database.
+    public bool OffersFileAccess { get; init; }
 }
 
 public sealed record SchemaEntry(string Name, bool IsDefault, bool IsSystem);

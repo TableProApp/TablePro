@@ -25,6 +25,12 @@ public sealed partial class DatabaseSession : IAsyncDisposable
 
     public bool IsReadOnly => _session.ReadOnly();
 
+    // The file the session opened, which a connection edited since may no longer name. Null for a server.
+    public string? FilePath => _session.FilePath();
+
+    // Whether the session opened with access to files outside its database, whatever was saved since.
+    public bool AllowsFileAccess => _session.AllowsFileAccess();
+
     // Whether the engine reads SQL, so an IN list copied from its rows is something it runs.
     public bool SpeaksSql => _session.SpeaksSql();
 
@@ -268,6 +274,9 @@ public sealed partial class DatabaseSession : IAsyncDisposable
             .ConfigureAwait(false);
         return list is null ? null : new SqlCompletion(list);
     }
+
+    // The level every run goes through now, Read only for a session that opened so.
+    public SafeMode SafeMode => Mapping.Level(_session.SafeMode());
 
     // A level saved while the session is open applies to it at once. False when it crosses Read only, which only a
     // new connection can do; the session keeps its level until then.

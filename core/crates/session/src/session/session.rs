@@ -8,8 +8,8 @@ use tablepro_core::dump::SqlTransfer;
 use tablepro_core::meta::{ObjectInfo, ObjectScope, SchemaInfo};
 use tablepro_core::sql_syntax::SqlGrammar;
 use tablepro_core::{
-    CallOptions, ColumnInfo, DriverError, EditorSession, EditorSessionOptions, SafeModeLevel, ServerInfo, TableRef,
-    TlsConfig, UnsupportedFeature, WorkspaceSettings,
+    CallOptions, ColumnInfo, DriverError, EditorSession, EditorSessionOptions, FileEndpoint, SafeModeLevel, ServerInfo,
+    TableRef, TlsConfig, UnsupportedFeature, WorkspaceSettings,
 };
 use tablepro_storage::{CredentialDemand, KeyringError};
 use tokio::sync::watch;
@@ -328,6 +328,15 @@ impl Session {
     /// it: a name, or a key-value engine's number. `None` for a file.
     pub fn database(&self) -> Option<&str> {
         self.database.as_deref()
+    }
+
+    /// The file the session holds open, and whether its SQL may reach
+    /// others. `None` for a server.
+    pub fn file(&self) -> Option<&FileEndpoint> {
+        match &self.origin.request.target {
+            RequestTarget::File(endpoint) => Some(endpoint),
+            RequestTarget::Network { .. } => None,
+        }
     }
 
     /// A session of this connection in another of the server's databases,

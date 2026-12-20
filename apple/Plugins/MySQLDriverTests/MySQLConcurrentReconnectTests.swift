@@ -19,14 +19,7 @@ struct MySQLConcurrentReconnectTests {
         let server = try ConnectionDroppingMySQLServer(closesFirstSessionOn: "information_schema")
         defer { server.close() }
         server.start()
-        let driver = MySQLPluginDriver(config: DriverConnectionConfig(
-            host: "127.0.0.1",
-            port: server.port,
-            username: "app",
-            password: "app-password",
-            database: "shop",
-            ssl: SSLConfiguration(mode: .disabled)
-        ))
+        let driver = Self.driver(on: server)
         try await driver.connect()
 
         // The three reads SchemaService.runLoad starts together.
@@ -49,14 +42,7 @@ struct MySQLConcurrentReconnectTests {
         let server = try ConnectionDroppingMySQLServer(closesFirstSessionOn: cut.catalogTable, holdsTheCut: true)
         defer { server.close() }
         server.start()
-        let driver = MySQLPluginDriver(config: DriverConnectionConfig(
-            host: "127.0.0.1",
-            port: server.port,
-            username: "app",
-            password: "app-password",
-            database: "shop",
-            ssl: SSLConfiguration(mode: .disabled)
-        ))
+        let driver = Self.driver(on: server)
         try await driver.connect()
 
         let first = cut.start(on: driver)
@@ -71,6 +57,116 @@ struct MySQLConcurrentReconnectTests {
 
         #expect(answers.allSatisfy { answer in (try? answer.get()) != nil })
         #expect(server.sessionCount == 2)
+    }
+
+    // Thread timing decides whether the ping ends before or after the replacement's BEGIN, so one round proves little.
+    @Test("A ping that loses the connection with a read leaves the answer and the new session to it", arguments: 1...20)
+    func pingBehindTheCutRead(round: Int) async throws {
+        let server = try ConnectionDroppingMySQLServer(closesFirstSessionOn: "information_schema", holdsTheCut: true)
+        defer { server.close() }
+        server.start()
+        let driver = Self.driver(on: server)
+        try await driver.connect()
+
+        let read = SchemaLoadRead.tables.start(on: driver)
+        try await waitUntil { server.isHoldingTheCut }
+        let ping = Task.detached { try await driver.ping() }
+        try await waitUntil { driver.operationsInProgress == 2 }
+        server.dropTheCut()
+        let answer = await read.result
+        _ = try await driver.execute(query: "BEGIN")
+        let pinged = await ping.result
+        let release = try await driver.releaseIdleResource()
+        driver.disconnect()
+
+        #expect(throws: Never.self) { try answer.get() }
+        #expect(throws: Never.self) { try pinged.get() }
+        #expect(server.sessionCount == 2)
+        #expect(!release.didRelease)
+        #expect(release.reason != nil)
+    }
+
+    @Test("A ping that loses the connection on its own reports it")
+    func pingAloneOnTheCutConnection() async throws {
+        let server = try ConnectionDroppingMySQLServer(closesFirstSessionOn: "SELECT 1")
+        defer { server.close() }
+        server.start()
+        let driver = Self.driver(on: server)
+        try await driver.connect()
+
+        let ping = await Task.detached { try await driver.ping() }.result
+        driver.disconnect()
+
+        #expect(throws: MariaDBPluginError.self) { try ping.get() }
+        #expect(server.sessionCount == 1)
+    }
+
+    @Test("A ping while the replacement signs in leaves the answer to the read that asked for it")
+    func pingDuringTheReplacement() async throws {
+        let server = try ConnectionDroppingMySQLServer(closesFirstSessionOn: "information_schema", replacements: [.held])
+        defer { server.close() }
+        server.start()
+        let driver = Self.driver(on: server)
+        try await driver.connect()
+
+        let read = SchemaLoadRead.tables.start(on: driver)
+        try await waitUntil { server.sessionCount == 2 }
+        let ping = await Task.detached { try await driver.ping() }.result
+        server.admitTheReplacement()
+        let answer = await read.result
+        driver.disconnect()
+
+        #expect(throws: Never.self) { try ping.get() }
+        #expect(throws: Never.self) { try answer.get() }
+    }
+
+    @Test("A ping after the replacement failed reports the connection lost")
+    func pingAfterTheReplacementFailed() async throws {
+        let server = try ConnectionDroppingMySQLServer(closesFirstSessionOn: "information_schema", replacements: [.refused])
+        defer { server.close() }
+        server.start()
+        let driver = Self.driver(on: server)
+        try await driver.connect()
+
+        let answer = await SchemaLoadRead.tables.start(on: driver).result
+        let ping = await Task.detached { try await driver.ping() }.result
+        driver.disconnect()
+
+        #expect(throws: (any Error).self) { try answer.get() }
+        #expect(throws: MariaDBPluginError.self) { try ping.get() }
+    }
+
+    @Test("A ping while a second replacement signs in, after the first was refused, waits for its answer too")
+    func pingDuringTheSecondReplacement() async throws {
+        let server = try ConnectionDroppingMySQLServer(
+            closesFirstSessionOn: "information_schema", replacements: [.refused, .held]
+        )
+        defer { server.close() }
+        server.start()
+        let driver = Self.driver(on: server)
+        try await driver.connect()
+
+        _ = await SchemaLoadRead.tables.start(on: driver).result
+        let read = SchemaLoadRead.tables.start(on: driver)
+        try await waitUntil { server.sessionCount == 3 }
+        let ping = await Task.detached { try await driver.ping() }.result
+        server.admitTheReplacement()
+        let answer = await read.result
+        driver.disconnect()
+
+        #expect(throws: Never.self) { try ping.get() }
+        #expect(throws: Never.self) { try answer.get() }
+    }
+
+    private static func driver(on server: ConnectionDroppingMySQLServer) -> MySQLPluginDriver {
+        MySQLPluginDriver(config: DriverConnectionConfig(
+            host: "127.0.0.1",
+            port: server.port,
+            username: "app",
+            password: "app-password",
+            database: "shop",
+            ssl: SSLConfiguration(mode: .disabled)
+        ))
     }
 }
 
@@ -98,13 +194,19 @@ enum SchemaLoadRead: CaseIterable, Sendable {
     }
 }
 
-// Signs in any login without TLS and answers OK to every command, a thread per session. Only the first session is cut
+// Signs in any login without TLS and answers OK to every command, in a transaction after BEGIN, a thread per session. Only the first session is cut
 // off, unanswered, at a query whose text contains `word`; with `holdsTheCut` it stays open on that query until
-// `dropTheCut()`.
+// `dropTheCut()`. Each session after it waits for `admitTheReplacement()` or is hung up on, as `replacements` says.
 final class ConnectionDroppingMySQLServer: @unchecked Sendable {
     struct SetupFailure: Error {}
 
+    enum Replacement {
+        case held
+        case refused
+    }
+
     private static let okPacket: [UInt8] = [0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00]
+    private static let inTransactionPacket: [UInt8] = [0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00]
     private static let queryCommand: UInt8 = 0x03
     private static let quitCommand: UInt8 = 0x01
 
@@ -112,7 +214,9 @@ final class ConnectionDroppingMySQLServer: @unchecked Sendable {
     private let listener: Int32
     private let word: String
     private let holdsTheCut: Bool
+    private let replacements: [Replacement]
     private let cutRelease = DispatchSemaphore(value: 0)
+    private let replacementRelease = DispatchSemaphore(value: 0)
     private let lock = NSLock()
     private var sessions = 0
     private var isClosed = false
@@ -122,9 +226,10 @@ final class ConnectionDroppingMySQLServer: @unchecked Sendable {
 
     var isHoldingTheCut: Bool { lock.withLock { holding } }
 
-    init(closesFirstSessionOn word: String, holdsTheCut: Bool = false) throws {
+    init(closesFirstSessionOn word: String, holdsTheCut: Bool = false, replacements: [Replacement] = []) throws {
         self.word = word
         self.holdsTheCut = holdsTheCut
+        self.replacements = replacements
         let socketFD = socket(AF_INET, SOCK_STREAM, 0)
         guard socketFD >= 0 else { throw SetupFailure() }
         var address = sockaddr_in()
@@ -151,10 +256,15 @@ final class ConnectionDroppingMySQLServer: @unchecked Sendable {
     func close() {
         lock.withLock { isClosed = true }
         cutRelease.signal()
+        replacementRelease.signal()
     }
 
     func dropTheCut() {
         cutRelease.signal()
+    }
+
+    func admitTheReplacement() {
+        replacementRelease.signal()
     }
 
     func start() {
@@ -169,15 +279,22 @@ final class ConnectionDroppingMySQLServer: @unchecked Sendable {
                     sessions += 1
                     return sessions
                 }
-                Thread.detachNewThread { [self] in serve(client, dropsOnWord: ordinal == 1) }
+                Thread.detachNewThread { [self] in serve(client, ordinal: ordinal) }
             }
         }
     }
 
-    private func serve(_ client: Int32, dropsOnWord: Bool) {
+    private func serve(_ client: Int32, ordinal: Int) {
+        let dropsOnWord = ordinal == 1
         defer { Darwin.close(client) }
         var noSignal: Int32 = 1
         setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &noSignal, socklen_t(MemoryLayout<Int32>.size))
+        if !dropsOnWord, replacements.indices.contains(ordinal - 2) {
+            switch replacements[ordinal - 2] {
+            case .held: replacementRelease.wait()
+            case .refused: return
+            }
+        }
         guard send(handshake, sequence: 0, to: client), let login = readPacket(client),
               send(Self.okPacket, sequence: login.sequence &+ 1, to: client)
         else { return }
@@ -189,7 +306,8 @@ final class ConnectionDroppingMySQLServer: @unchecked Sendable {
                 cutRelease.wait()
                 return
             }
-            guard send(Self.okPacket, sequence: command.sequence &+ 1, to: client) else { return }
+            let reply = text == "BEGIN" ? Self.inTransactionPacket : Self.okPacket
+            guard send(reply, sequence: command.sequence &+ 1, to: client) else { return }
         }
     }
 

@@ -32,6 +32,8 @@ public sealed partial class WorkspaceView : UserControl
     private TabViewItem? _lastSelectedTab;
     private SessionShare<DatabaseSession>? _share;
     private DatabaseSession? _session;
+    private Control? _focusBeforeHold;
+    private readonly HashSet<object> _editingHolders = [];
     private ObjectCatalog? _everyObject;
 
     // Bumped as the catalog is dropped, so a read started before a refresh or a reconnect is not kept.
@@ -166,6 +168,8 @@ public sealed partial class WorkspaceView : UserControl
 
     public event EventHandler? EditRequested;
 
+    internal event EventHandler? FileAccessRequested;
+
     public event EventHandler<string>? DatabaseRequested;
 
     // Files dropped on an editor; the window opens a .sql file here and a database file as a connection.
@@ -187,7 +191,7 @@ public sealed partial class WorkspaceView : UserControl
     public int TabCount => _tabManager.Count;
 
     // A tab may leave a window that keeps another, or the window with the rail.
-    public bool CanMoveActiveTab => Host is { CanMoveTabs: true } && ActiveTab is not null && (Host is { IsPrimary: true } || TabCount > 1);
+    public bool CanMoveActiveTab => Host is { CanMoveTabs: true } && !EditingHeld && ActiveTab is not null && (Host is { IsPrimary: true } || TabCount > 1);
 
     public ObservableCollection<ObjectNode> Objects { get; } = [];
 
@@ -458,7 +462,8 @@ public sealed partial class WorkspaceView : UserControl
     }
 
     // A held transaction or unsaved changes the close has not been answered about.
-    internal bool HasUnconfirmed(ISet<IWorkspaceTab> confirmed) => _tabManager.HasUnconfirmed(confirmed) || HasPendingChanges;
+    // A save of the pending changes that runs now is not asked about again, or the question would never end.
+    internal bool HasUnconfirmed(ISet<IWorkspaceTab> confirmed) => _tabManager.HasUnconfirmed(confirmed) || CanChangePending;
 
     // Truncate and Drop waiting for Save are unsaved too, so sign-out and restart ask about them.
     internal PendingWork Pending()
@@ -772,6 +777,9 @@ public sealed partial class WorkspaceView : UserControl
             case { Kind: TabKind.Processes }:
                 AddProcesses(index);
                 break;
+            case { Kind: TabKind.Diagram }:
+                AddDiagram(tab.Schema, tab.DiagramPlaces, index);
+                break;
             case { Kind: TabKind.Terminal }:
                 // A terminal's program ended with the tab, so a reconnect does not start another.
                 break;
@@ -1020,6 +1028,7 @@ public sealed partial class WorkspaceView : UserControl
     private void ShowSidePane(UserControl pane)
     {
         SideHost.Child = pane;
+        ApplyHold(pane);
         SideColumn.Width = new GridLength(SidePaneWidth);
         SideHost.Visibility = Visibility.Visible;
         CommandsChanged?.Invoke(this, EventArgs.Empty);
@@ -1504,6 +1513,7 @@ public sealed partial class WorkspaceView : UserControl
 
     private void OnTabAttaching(TabViewItem item)
     {
+        ApplyHold(_tabManager.ContentOf(item) as Control);
         if (_tabManager.ContentOf(item) is { } content)
         {
             content.StateChanged += OnSnapshotInvalidated;
@@ -1538,6 +1548,11 @@ public sealed partial class WorkspaceView : UserControl
         if (_tabManager.ContentOf(item) is IExportSource exports)
         {
             exports.ExportRequested += OnExportRequested;
+        }
+
+        if (_tabManager.ContentOf(item) is IFileAccessSource confined)
+        {
+            confined.FileAccessRequested += OnFileAccessRequested;
         }
 
         if (_tabManager.ContentOf(item) is QueryTabView query)
@@ -1588,6 +1603,11 @@ public sealed partial class WorkspaceView : UserControl
         if (view is IExportSource exports)
         {
             exports.ExportRequested -= OnExportRequested;
+        }
+
+        if (view is IFileAccessSource confined)
+        {
+            confined.FileAccessRequested -= OnFileAccessRequested;
         }
 
         if (view is NewTableTabView newTable)
@@ -1652,8 +1672,56 @@ public sealed partial class WorkspaceView : UserControl
             return;
         }
 
-        _tabManager.UpdateTearOut(Host is { CanMoveTabs: true }, _session is not null);
+        _tabManager.UpdateTearOut(Host is { CanMoveTabs: true } && !EditingHeld, _session is not null);
     }
+
+    internal bool EditingHeld => _editingHolders.Count > 0;
+
+    // An edit to a tab already answered for would be lost unasked; what stops a save that runs stays on.
+    internal void HoldEditing(object holder, bool held)
+    {
+        var wasHeld = EditingHeld;
+        _ = held ? _editingHolders.Add(holder) : _editingHolders.Remove(holder);
+        if (wasHeld == EditingHeld)
+        {
+            return;
+        }
+
+        var focused = !wasHeld && IsLoaded ? FocusManager.GetFocusedElement(XamlRoot) as Control : _focusBeforeHold;
+        foreach (var content in _tabManager.TabItems.Select(_tabManager.ContentOf))
+        {
+            ApplyHold(content as Control);
+        }
+
+        ApplyHold(SideHost.Child as Control);
+        UpdatePendingButtons();
+        UpdateTearOut();
+        _focusBeforeHold = EditingHeld ? focused : null;
+        if (!EditingHeld)
+        {
+            _ = focused?.Focus(FocusState.Programmatic);
+        }
+
+        CommandsChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void ApplyHold(Control? content)
+    {
+        if (content is not null)
+        {
+            content.IsEnabled = !EditingHeld;
+        }
+    }
+
+    // A tab moved back keeps the session it came with, and a closing one stays in the strip after it let go of its own.
+    internal IReadOnlyList<DatabaseSession> Sessions =>
+        [.. _tabManager.TabItems.Select(_tabManager.ContentOf).OfType<IPaneContent>()
+            .Select(content => content.Share)
+            .Where(share => share is { Holders: > 0 })
+            .Select(share => share?.Session)
+            .Append(_session)
+            .OfType<DatabaseSession>()
+            .Distinct()];
 
     private void OnOpenFilesRequested(object? sender, IReadOnlyList<string> paths) =>
         OpenFilesRequested?.Invoke(this, paths);
@@ -1761,6 +1829,15 @@ public sealed partial class WorkspaceView : UserControl
             source.Release(tab);
             Take(tab, content, index++);
         }
+
+        // A tab keeps the session it came with, which can hold its file another way than this window's does.
+        if (!ShowsChangesOnConnect
+            && _session is { } own
+            && FileHold.Of(own) is { } hold
+            && Sessions.Select(FileHold.Of).Any(other => other is not null && !other.IsAs(hold)))
+        {
+            ShowChangesOnConnect(asksBeforeWrites: false);
+        }
     }
 
     private async Task<bool> ConfirmCloseHeldAsync(IWorkspaceTab content)
@@ -1789,6 +1866,8 @@ public sealed partial class WorkspaceView : UserControl
         ChangesBar.IsOpen = false;
         ChangesBar.IsOpen = true;
     }
+
+    internal bool ShowsChangesOnConnect => ChangesBar.IsOpen;
 
     internal void HideChangesOnConnect()
     {
@@ -3000,6 +3079,8 @@ public sealed partial class WorkspaceView : UserControl
         await _connection.ConnectAsync(byPerson: true).ConfigureAwait(true);
 
     private void OnEditConnection(object sender, RoutedEventArgs e) => EditRequested?.Invoke(this, EventArgs.Empty);
+
+    private void OnFileAccessRequested(object? sender, EventArgs e) => FileAccessRequested?.Invoke(this, EventArgs.Empty);
 
     private void OnCopyDetails(object sender, RoutedEventArgs e) => CopyText(_failureDetails);
 }

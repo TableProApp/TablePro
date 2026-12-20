@@ -11,8 +11,8 @@ use tablepro_core::meta::{ObjectInfo, ObjectScope, PagePosition, RowCountEstimat
 use tablepro_core::sql_syntax::completion::CatalogAnswer;
 use tablepro_core::sql_syntax::{SortReference, sort_reference, with_order_by};
 use tablepro_core::{
-    ByteLimit, ByteLimitSink, CallOptions, ColumnInfo, DriverError, EditorSession, EditorSessionOptions, LossPhase,
-    ResultEvent, ResultSink, ServerInfo, SinkFlow,
+    ByteLimit, ByteLimitSink, CallOptions, ColumnInfo, DriverError, EditorSession, EditorSessionOptions, FileEndpoint,
+    LossPhase, ResultEvent, ResultSink, ServerInfo, SinkFlow,
 };
 use tablepro_session::completion::read_catalog;
 use tablepro_session::runtime::{Tasks, catch_panic};
@@ -250,6 +250,16 @@ impl DatabaseSession {
 
     pub fn read_only(&self) -> bool {
         self.session.read_only()
+    }
+
+    // The file the session opened, which a connection edited since may no longer name. None for a server.
+    pub fn file_path(&self) -> Option<String> {
+        self.session.file().map(|file| file.path().display().to_string())
+    }
+
+    // Whether the session opened with access to files outside its database, whatever was saved since.
+    pub fn allows_file_access(&self) -> bool {
+        self.session.file().is_some_and(FileEndpoint::allows_file_access)
     }
 
     pub async fn schemas(&self, cancel: Option<Arc<CancelToken>>) -> Result<Vec<SchemaEntry>, CoreError> {
@@ -674,6 +684,11 @@ impl DatabaseSession {
             ))))
         })
         .await
+    }
+
+    // The level every run goes through now, Read-only for a session that opened so.
+    pub fn safe_mode(&self) -> SafeModeTag {
+        self.session.safe_mode().into()
     }
 
     // A level saved while the session is open applies to it at once. False when `level` is on the other side of

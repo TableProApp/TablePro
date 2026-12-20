@@ -168,7 +168,7 @@ impl SessionWindow {
             self.show_toast(&crate::i18n::gettext("The connection was deleted."));
             return;
         };
-        located.database = path.display().to_string();
+        located.set_database_file(path.display().to_string());
         let writes = StoreConnectionWrites::new(
             state.services.storage.connections().clone(),
             state.services.tasks.clone(),

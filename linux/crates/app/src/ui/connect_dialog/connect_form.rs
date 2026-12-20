@@ -602,7 +602,8 @@ impl ConnectForm {
         if let RequestTarget::File(endpoint) = &valid.target
             && offers_file_access(&self.driver_id)
         {
-            set_file_access_in(&mut details.additional_fields, endpoint.allows_file_access());
+            let file = endpoint.path().display().to_string();
+            set_file_access_in(&mut details.additional_fields, &file, endpoint.allows_file_access());
         }
         details
     }

@@ -24,6 +24,10 @@ public sealed class ConnectionDraftTests
         TlsPorts = [443, 8443],
     };
     private static readonly DatabaseEngine Sqlite = new("sqlite", "SQLite", DataModel.Relational, null, ["sqlite", "db"]);
+    private static readonly DatabaseEngine DuckDb = new("duckdb", "DuckDB", DataModel.Relational, null, ["duckdb"])
+    {
+        OffersFileAccess = true,
+    };
 
     private static string AbsolutePath(string name) =>
         Path.Combine(Path.GetPathRoot(Path.GetTempPath())!, "data", name);
@@ -243,6 +247,92 @@ public sealed class ConnectionDraftTests
         Assert.Equal((30, 5), (saved.QueryTimeoutSeconds, saved.ConnectTimeoutSeconds));
         Assert.Equal([new FieldError(FormField.ConnectTimeout, FieldProblem.OutOfRange)], draft.Validate());
         Assert.True(ConnectionDraft.ChangesConnect(saved, saved with { ConnectTimeoutSeconds = 10 }));
+    }
+
+    [Fact]
+    public void ANewDuckDbConnectionKeepsToItsFileUntilAllowedAndTheChangeReachesAConnect()
+    {
+        var draft = ConnectionDraft.New(DuckDb);
+        draft.Database = AbsolutePath("shop.duckdb");
+
+        var kept = draft.ToConnection();
+        draft.AllowsFileAccess = true;
+        var allowed = draft.ToConnection();
+
+        Assert.False(kept.AllowsFileAccess);
+        Assert.True(allowed.AllowsFileAccess);
+        Assert.True(ConnectionDraft.From(allowed, DuckDb).AllowsFileAccess);
+        Assert.True(ConnectionDraft.ChangesConnect(kept, allowed));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnEditThatLeavesFileAccessAloneSendsNoChoice(bool allowed)
+    {
+        var saved = new SavedConnection(
+            Guid.NewGuid(), "shop", "duckdb", string.Empty, 0, AbsolutePath("shop.duckdb"), string.Empty, TlsSettings.Disabled)
+        {
+            AllowsFileAccess = allowed,
+        };
+        var renaming = ConnectionDraft.From(saved, DuckDb);
+        var changing = ConnectionDraft.From(saved, DuckDb);
+
+        renaming.Name = "store";
+        changing.AllowsFileAccess = !allowed;
+        var moving = ConnectionDraft.From(saved, DuckDb);
+        moving.Database = AbsolutePath("other.duckdb");
+
+        Assert.Null(renaming.ToConnection().AllowsFileAccess);
+        Assert.False(ConnectionDraft.ChangesConnect(saved, renaming.ToConnection()));
+        Assert.Equal(!allowed, changing.ToConnection().AllowsFileAccess);
+        Assert.True(ConnectionDraft.ChangesConnect(saved, changing.ToConnection()));
+        Assert.False(moving.ToConnection().AllowsFileAccess);
+    }
+
+    [Fact]
+    public void FileAccessIsGivenToOneFile()
+    {
+        var allowedFirst = ConnectionDraft.New(DuckDb);
+        allowedFirst.AllowsFileAccess = true;
+        allowedFirst.Database = AbsolutePath("shop.duckdb");
+        var draft = ConnectionDraft.AllowingFileAccess(AbsolutePath("shop.duckdb"), DuckDb, SafeMode.ReadOnly);
+
+        draft.Database = AbsolutePath("shop.duckdb") + " ";
+        var same = draft.AllowsFileAccess;
+        draft.Database = AbsolutePath("other.duckdb");
+        var other = draft.AllowsFileAccess;
+        draft.AllowsFileAccess = true;
+
+        Assert.False(allowedFirst.AllowsFileAccess);
+        Assert.True(same);
+        Assert.False(other);
+        Assert.True(draft.ToConnection().AllowsFileAccess);
+    }
+
+    [Fact]
+    public void AnEngineWithoutTheChoiceSavesNoFileAccess()
+    {
+        var file = ConnectionDraft.AllowingFileAccess(AbsolutePath("app.sqlite"), Sqlite, SafeMode.ReadOnly);
+        var server = ConnectionDraft.New(Postgres);
+        server.AllowsFileAccess = true;
+
+        Assert.False(file.AllowsFileAccess);
+        Assert.Null(file.ToConnection().AllowsFileAccess);
+        Assert.Null(server.ToConnection().AllowsFileAccess);
+    }
+
+    [Fact]
+    public void AFileOpenedOnItsOwnBecomesANewConnectionThatMayReachOtherFiles()
+    {
+        var path = AbsolutePath("shop.duckdb");
+
+        var draft = ConnectionDraft.AllowingFileAccess(path, DuckDb, SafeMode.ReadOnly);
+        var saved = draft.ToConnection();
+
+        Assert.True(draft.IsNew);
+        Assert.Equal((path, "shop", true), (saved.Database, saved.Name, saved.AllowsFileAccess));
+        Assert.Equal(SafeMode.ReadOnly, saved.SafeMode);
     }
 
     [Fact]

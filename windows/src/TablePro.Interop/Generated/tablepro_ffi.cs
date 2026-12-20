@@ -2585,6 +2585,14 @@ static class _UniFFILib {
     
     
     
+    
+    
+    
+    
+    
+    
+    
+    
 
     static _UniFFILib() {
         _UniFFILib.uniffiCheckContractApiVersion();
@@ -5105,6 +5113,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ulong uniffi_tablepro_ffi_fn_method_connectionlibrary_allow_file_access(ulong @ptr,RustBuffer @id,RustBuffer @file
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ulong uniffi_tablepro_ffi_fn_method_connectionlibrary_create_group(ulong @ptr,RustBuffer @name,RustBuffer @parentId,RustBuffer @projectId
     );
 
@@ -7239,6 +7258,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     sbyte uniffi_tablepro_ffi_fn_method_databasesession_allows_file_access(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ulong uniffi_tablepro_ffi_fn_method_databasesession_close(ulong @ptr
     );
 
@@ -7339,6 +7369,17 @@ static class _UniFFILib {
     public static extern
 #endif
      RustBuffer uniffi_tablepro_ffi_fn_method_databasesession_driver_id(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_method_databasesession_file_path(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
     );
 
     #if NET8_0_OR_GREATER
@@ -7526,6 +7567,17 @@ static class _UniFFILib {
     public static extern
 #endif
      ulong uniffi_tablepro_ffi_fn_method_databasesession_result_editor(ulong @ptr,RustBuffer @sql,ulong @rows,RustBuffer @cancel
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_method_databasesession_safe_mode(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
     );
 
     #if NET8_0_OR_GREATER
@@ -14125,6 +14177,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ushort uniffi_tablepro_ffi_checksum_method_connectionlibrary_allow_file_access(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ushort uniffi_tablepro_ffi_checksum_method_connectionlibrary_create_group(
     );
 
@@ -15918,6 +15981,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ushort uniffi_tablepro_ffi_checksum_method_databasesession_allows_file_access(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ushort uniffi_tablepro_ffi_checksum_method_databasesession_close(
     );
 
@@ -16018,6 +16092,17 @@ static class _UniFFILib {
     public static extern
 #endif
      ushort uniffi_tablepro_ffi_checksum_method_databasesession_driver_id(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_databasesession_file_path(
     );
 
     #if NET8_0_OR_GREATER
@@ -16205,6 +16290,17 @@ static class _UniFFILib {
     public static extern
 #endif
      ushort uniffi_tablepro_ffi_checksum_method_databasesession_result_editor(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_databasesession_safe_mode(
     );
 
     #if NET8_0_OR_GREATER
@@ -20239,6 +20335,12 @@ static class _UniFFILib {
             }
         }
         {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_connectionlibrary_allow_file_access();
+            if (checksum != 58273) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_connectionlibrary_allow_file_access` checksum `58273`, library returned `{checksum}`");
+            }
+        }
+        {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_connectionlibrary_create_group();
             if (checksum != 32987) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_connectionlibrary_create_group` checksum `32987`, library returned `{checksum}`");
@@ -21217,6 +21319,12 @@ static class _UniFFILib {
             }
         }
         {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_databasesession_allows_file_access();
+            if (checksum != 6426) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_databasesession_allows_file_access` checksum `6426`, library returned `{checksum}`");
+            }
+        }
+        {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_databasesession_close();
             if (checksum != 35830) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_databasesession_close` checksum `35830`, library returned `{checksum}`");
@@ -21274,6 +21382,12 @@ static class _UniFFILib {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_databasesession_driver_id();
             if (checksum != 42377) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_databasesession_driver_id` checksum `42377`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_databasesession_file_path();
+            if (checksum != 31232) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_databasesession_file_path` checksum `31232`, library returned `{checksum}`");
             }
         }
         {
@@ -21376,6 +21490,12 @@ static class _UniFFILib {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_databasesession_result_editor();
             if (checksum != 60737) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_databasesession_result_editor` checksum `60737`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_databasesession_safe_mode();
+            if (checksum != 8952) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_databasesession_safe_mode` checksum `8952`, library returned `{checksum}`");
             }
         }
         {
@@ -25365,6 +25485,8 @@ internal interface IConnectionLibrary {
     /// <exception cref="CoreException"></exception>
     Task AddFavorites(string[] @ids, string? @before);
     /// <exception cref="CoreException"></exception>
+    Task<ConnectionRecord?> AllowFileAccess(string @id, string @file);
+    /// <exception cref="CoreException"></exception>
     Task<GroupRecord> CreateGroup(string @name, string? @parentId, string? @projectId);
     /// <exception cref="CoreException"></exception>
     Task<ProjectRecord> CreateProject(string @name, string? @color);
@@ -25577,6 +25699,28 @@ internal class ConnectionLibrary : IConnectionLibrary, IDisposable {
         },
         // Free
         (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_void(future),
+        // Error
+        FfiConverterTypeCoreError.INSTANCE
+    );
+    }
+    
+    /// <exception cref="CoreException"></exception>
+    public async Task<ConnectionRecord?> AllowFileAccess(string @id, string @file) {
+    return await _UniFFIAsync.UniffiRustCallAsync(
+        // Get rust future
+        CallWithPointer(thisPtr => {
+            return _UniFFILib.uniffi_tablepro_ffi_fn_method_connectionlibrary_allow_file_access(thisPtr, FfiConverterString.INSTANCE.Lower(@id), FfiConverterString.INSTANCE.Lower(@file));
+        }),
+        // Poll
+        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_rust_buffer(future, continuation, data),
+        // Complete
+        (ulong future, ref UniffiRustCallStatus status) => {
+            return _UniFFILib.ffi_tablepro_ffi_rust_future_complete_rust_buffer(future, ref status);
+        },
+        // Free
+        (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_rust_buffer(future),
+        // Lift
+        (result) => FfiConverterOptionalTypeConnectionRecord.INSTANCE.Lift(result),
         // Error
         FfiConverterTypeCoreError.INSTANCE
     );
@@ -27097,6 +27241,7 @@ internal interface IDatabaseSession {
     Task<ServerSettingInfo[]> ServerStatus(CancelToken? @cancel);
     /// <exception cref="CoreException"></exception>
     Task<ServerSettingInfo[]> ServerVariables(CancelToken? @cancel);
+    bool AllowsFileAccess();
     /// <exception cref="CoreException"></exception>
     Task Close();
     /// <exception cref="CoreException"></exception>
@@ -27114,6 +27259,7 @@ internal interface IDatabaseSession {
     /// <exception cref="CoreException"></exception>
     Task<SchemaEntry[]> Databases(CancelToken? @cancel);
     string DriverId();
+    string? FilePath();
     /// <exception cref="CoreException"></exception>
     Task<FilterChoices> FilterChoices(TableName @table, CancelToken? @cancel);
     RunGate GateExplain(string @statement, string @variantId);
@@ -27139,6 +27285,7 @@ internal interface IDatabaseSession {
     Task<ObjectEntry[]> RefreshObjects(ObjectScopeArg @scope, CancelToken? @cancel);
     /// <exception cref="CoreException"></exception>
     Task<TableEditor> ResultEditor(string @sql, ResultSet @rows, CancelToken? @cancel);
+    SafeModeTag SafeMode();
     /// <exception cref="CoreException"></exception>
     Task<SchemaEntry[]> Schemas(CancelToken? @cancel);
     ServerIdentity? Server();
@@ -27606,6 +27753,14 @@ internal class DatabaseSession : IDatabaseSession, IDisposable {
     );
     }
     
+    public bool AllowsFileAccess() {
+        return CallWithPointer(thisPtr => FfiConverterBoolean.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_databasesession_allows_file_access(thisPtr,  ref _status)
+)));
+    }
+    
+    
     /// <exception cref="CoreException"></exception>
     public async Task Close() {await _UniFFIAsync.UniffiRustCallAsync(
         // Get rust future
@@ -27737,6 +27892,14 @@ internal class DatabaseSession : IDatabaseSession, IDisposable {
         return CallWithPointer(thisPtr => FfiConverterString.INSTANCE.Lift(
     _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
     _UniFFILib.uniffi_tablepro_ffi_fn_method_databasesession_driver_id(thisPtr,  ref _status)
+)));
+    }
+    
+    
+    public string? FilePath() {
+        return CallWithPointer(thisPtr => FfiConverterOptionalString.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_databasesession_file_path(thisPtr,  ref _status)
 )));
     }
     
@@ -27989,6 +28152,14 @@ internal class DatabaseSession : IDatabaseSession, IDisposable {
         FfiConverterTypeCoreError.INSTANCE
     );
     }
+    
+    public SafeModeTag SafeMode() {
+        return CallWithPointer(thisPtr => FfiConverterTypeSafeModeTag.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_databasesession_safe_mode(thisPtr,  ref _status)
+)));
+    }
+    
     
     /// <exception cref="CoreException"></exception>
     public async Task<SchemaEntry[]> Schemas(CancelToken? @cancel) {
@@ -40089,7 +40260,8 @@ internal record ConnectionRecord (
     LibraryIconRecord? Icon = null, 
     uint Order = 0u, 
     bool? LocalOnly = null, 
-    uint? ConnectTimeoutSecs = null
+    uint? ConnectTimeoutSecs = null, 
+    bool? AllowsFileAccess = null
 ) {
 }
 
@@ -40120,7 +40292,8 @@ class FfiConverterTypeConnectionRecord: FfiConverterRustBuffer<ConnectionRecord>
             Icon: FfiConverterOptionalTypeLibraryIconRecord.INSTANCE.Read(stream),
             Order: FfiConverterUInt32.INSTANCE.Read(stream),
             LocalOnly: FfiConverterOptionalBoolean.INSTANCE.Read(stream),
-            ConnectTimeoutSecs: FfiConverterOptionalUInt32.INSTANCE.Read(stream)
+            ConnectTimeoutSecs: FfiConverterOptionalUInt32.INSTANCE.Read(stream),
+            AllowsFileAccess: FfiConverterOptionalBoolean.INSTANCE.Read(stream)
         );
     }
 
@@ -40148,7 +40321,8 @@ class FfiConverterTypeConnectionRecord: FfiConverterRustBuffer<ConnectionRecord>
             + FfiConverterOptionalTypeLibraryIconRecord.INSTANCE.AllocationSize(value.Icon)
             + FfiConverterUInt32.INSTANCE.AllocationSize(value.Order)
             + FfiConverterOptionalBoolean.INSTANCE.AllocationSize(value.LocalOnly)
-            + FfiConverterOptionalUInt32.INSTANCE.AllocationSize(value.ConnectTimeoutSecs);
+            + FfiConverterOptionalUInt32.INSTANCE.AllocationSize(value.ConnectTimeoutSecs)
+            + FfiConverterOptionalBoolean.INSTANCE.AllocationSize(value.AllowsFileAccess);
     }
 
     public override void Write(ConnectionRecord value, BigEndianStream stream) {
@@ -40175,6 +40349,7 @@ class FfiConverterTypeConnectionRecord: FfiConverterRustBuffer<ConnectionRecord>
             FfiConverterUInt32.INSTANCE.Write(value.Order, stream);
             FfiConverterOptionalBoolean.INSTANCE.Write(value.LocalOnly, stream);
             FfiConverterOptionalUInt32.INSTANCE.Write(value.ConnectTimeoutSecs, stream);
+            FfiConverterOptionalBoolean.INSTANCE.Write(value.AllowsFileAccess, stream);
     }
 }
 
@@ -41766,7 +41941,8 @@ internal record DriverInfo (
     ushort[] TlsPorts, 
     ServerNameOverrideTag ServerNameOverride, 
     bool SupportsIntegratedAuth, 
-    bool SupportsClientIdentity
+    bool SupportsClientIdentity, 
+    bool OffersFileAccess
 ) {
 }
 
@@ -41785,7 +41961,8 @@ class FfiConverterTypeDriverInfo: FfiConverterRustBuffer<DriverInfo> {
             TlsPorts: FfiConverterSequenceUInt16.INSTANCE.Read(stream),
             ServerNameOverride: FfiConverterTypeServerNameOverrideTag.INSTANCE.Read(stream),
             SupportsIntegratedAuth: FfiConverterBoolean.INSTANCE.Read(stream),
-            SupportsClientIdentity: FfiConverterBoolean.INSTANCE.Read(stream)
+            SupportsClientIdentity: FfiConverterBoolean.INSTANCE.Read(stream),
+            OffersFileAccess: FfiConverterBoolean.INSTANCE.Read(stream)
         );
     }
 
@@ -41801,7 +41978,8 @@ class FfiConverterTypeDriverInfo: FfiConverterRustBuffer<DriverInfo> {
             + FfiConverterSequenceUInt16.INSTANCE.AllocationSize(value.TlsPorts)
             + FfiConverterTypeServerNameOverrideTag.INSTANCE.AllocationSize(value.ServerNameOverride)
             + FfiConverterBoolean.INSTANCE.AllocationSize(value.SupportsIntegratedAuth)
-            + FfiConverterBoolean.INSTANCE.AllocationSize(value.SupportsClientIdentity);
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.SupportsClientIdentity)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.OffersFileAccess);
     }
 
     public override void Write(DriverInfo value, BigEndianStream stream) {
@@ -41816,6 +41994,7 @@ class FfiConverterTypeDriverInfo: FfiConverterRustBuffer<DriverInfo> {
             FfiConverterTypeServerNameOverrideTag.INSTANCE.Write(value.ServerNameOverride, stream);
             FfiConverterBoolean.INSTANCE.Write(value.SupportsIntegratedAuth, stream);
             FfiConverterBoolean.INSTANCE.Write(value.SupportsClientIdentity, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.OffersFileAccess, stream);
     }
 }
 
