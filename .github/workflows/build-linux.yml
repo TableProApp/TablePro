@@ -232,6 +232,21 @@ jobs:
         run: meson devenv -C _build cargo clippy --locked --workspace --all-targets --no-default-features -- -D warnings
       - name: Build
         run: meson compile -C _build
+      - name: Report cold start and memory
+        if: ${{ !inputs.docs-only && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+        continue-on-error: true
+        run: |
+          xvfb-run -a dbus-run-session -- meson devenv -C _build \
+            bash "$GITHUB_WORKSPACE/linux/build-aux/tests/startup-report.sh" \
+            "$RUNNER_TEMP/startup-report" "$GITHUB_WORKSPACE/linux/_build/crates/app/tablepro"
+      - name: Keep the startup report
+        if: always() && !inputs.docs-only && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: startup-report-linux
+          path: ${{ runner.temp }}/startup-report
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Tests
         # The package builds run the tests under a soft limit of 1024 open files, and the gtk suite is one process.
         run: |
