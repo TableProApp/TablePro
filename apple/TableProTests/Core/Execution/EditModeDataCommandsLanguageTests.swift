@@ -114,10 +114,10 @@ struct EditModeDataCommandsLanguageTests {
         "GRANT ROLE admin TO bob",
         "ALTER USER bob SET PASSWORD 'x'",
         "CREATE DATABASE other",
-        "CREATE OR REPLACE ALIAS a FOR DATABASE neo4j",
         "ALTER DATABASE neo4j SET ACCESS READ ONLY",
         "START DATABASE neo4j",
         "SHOW TRANSACTIONS YIELD transactionId AS id TERMINATE TRANSACTIONS id",
+        "SHOW TRANSACTIONS YIELD transactionId AS id TERMINATE\u{1F}TRANSACTIONS id",
         "ALTER CURRENT GRAPH TYPE SET {(p:Person => {name :: STRING})}",
         "USE system CREATE USER x SET PASSWORD 'y'",
         "CYPHER 25 CREATE INDEX i FOR (n:N) ON (n.x)",
@@ -135,7 +135,7 @@ struct EditModeDataCommandsLanguageTests {
         "CALL db.createLabel('X')",
         "CALL `db`.`createLabel`('X')",
         "CALL db.schema.`visualization`()",
-        "MATCH (n) CALL apoc.periodic.iterate('MATCH (m) RETURN m', 'SET m.x = 1', {})"
+        "MATCH (n) CALL apoc.create.setProperty(n, 'x', 1)"
     ])
     func cypherProcedureRefused(sql: String) {
         #expect(refusal(statement(sql, databaseType: .neo4j)) == .denied(ExternalStatementGate.dataStatementRefusal))
@@ -180,6 +180,8 @@ struct EditModeDataCommandsLanguageTests {
         (DatabaseType.mongodb, #"db.runCommand({createUser: "bob", pwd: "x", roles: []})"#),
         (.mongodb, "db.orders.deleteMany({})"),
         (.neo4j, "DROP INDEX person_name"),
+        (.neo4j, "CREATE OR REPLACE ALIAS a FOR DATABASE neo4j"),
+        (.neo4j, "CREATE OR REPLACE DATABASE other"),
         (.neo4j, "REVOKE ROLE admin FROM bob")
     ])
     func destructiveRefusedFirst(type: DatabaseType, sql: String) {
