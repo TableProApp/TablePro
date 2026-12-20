@@ -16,10 +16,13 @@ pub enum CompletionScope {
     Qualified { qualifier: String, name: String },
     // Keywords, objects, and the columns of the tables the statement already names.
     General { tables_in_statement: Vec<TableRef> },
+    // The type of a column being defined. Types stay off `keywords()` so highlighting and alias detection ignore them.
+    ColumnType,
 }
 
 impl CompletionScope {
-    // After FROM or a dot the place alone asks for a name, so a list is worth showing before anything is typed.
+    // After FROM, a dot, or a column name the place alone asks for a name, so a list is worth showing before anything
+    // is typed.
     pub fn names_a_place(&self) -> bool {
         !matches!(self, Self::General { .. })
     }
@@ -91,7 +94,174 @@ fn scope_after(before: &[Lexeme<'_>], tables: &TableMap, grammar: SqlGrammar) ->
     if relation || (last.is_punct(",") && in_from_list(rest, grammar)) {
         return Some(CompletionScope::Objects { schema: None });
     }
+    if column_type_position(before, grammar) {
+        return Some(CompletionScope::ColumnType);
+    }
     Some(tables.general())
+}
+
+// The caret is where a column's type is written: after its name in a CREATE TABLE column list or an ALTER TABLE
+// column action, or after ALTER's TYPE. The name itself, and the constraints after a type, stay general.
+fn column_type_position(before: &[Lexeme<'_>], grammar: SqlGrammar) -> bool {
+    if alter_type_clause(before) {
+        return true;
+    }
+    let Some((name, rest)) = before.split_last() else {
+        return false;
+    };
+    if !is_column_name(name, grammar) {
+        return false;
+    }
+    create_table_column(rest) || alter_column_introducer(rest)
+}
+
+// `ALTER TABLE t ALTER [COLUMN] col [SET DATA] TYPE` only, so other clauses ending in a column named `type` stay
+// general.
+fn alter_type_clause(before: &[Lexeme<'_>]) -> bool {
+    let Some(rest) = strip_word(before, "TYPE") else {
+        return false;
+    };
+    if !starts_alter_table(rest) {
+        return false;
+    }
+    let rest = strip_words(rest, &["SET", "DATA"]);
+    let Some((column, rest)) = rest.split_last() else {
+        return false;
+    };
+    if column.identifier().is_none() {
+        return false;
+    }
+    let rest = strip_word(rest, "COLUMN").unwrap_or(rest);
+    ends_with_word(rest, "ALTER")
+}
+
+fn is_column_name(lexeme: &Lexeme<'_>, grammar: SqlGrammar) -> bool {
+    lexeme.identifier().is_some() && !lexeme.is_keyword(grammar)
+}
+
+fn create_table_column(rest: &[Lexeme<'_>]) -> bool {
+    let Some(last) = rest.last() else {
+        return false;
+    };
+    if last.opens_group() {
+        return create_table_head(&rest[..rest.len() - 1]);
+    }
+    if last.is_punct(",") {
+        let Some(open) = enclosing_group(rest, rest.len()) else {
+            return false;
+        };
+        return create_table_head(&rest[..open]);
+    }
+    false
+}
+
+// `CREATE [OR REPLACE] [TEMPORARY | UNLOGGED | ...] TABLE [IF NOT EXISTS] name` immediately before the column list.
+fn create_table_head(before_paren: &[Lexeme<'_>]) -> bool {
+    let Some(rest) = strip_qualified_name(before_paren) else {
+        return false;
+    };
+    let rest = strip_words(rest, &["IF", "NOT", "EXISTS"]);
+    let Some(rest) = strip_word(rest, "TABLE") else {
+        return false;
+    };
+    is_create_prefix(strip_table_modifiers(rest))
+}
+
+fn strip_table_modifiers<'a, 'b>(mut rest: &'a [Lexeme<'b>]) -> &'a [Lexeme<'b>] {
+    while rest.last().is_some_and(|last| {
+        last.is_word("TEMPORARY")
+            || last.is_word("TEMP")
+            || last.is_word("UNLOGGED")
+            || last.is_word("GLOBAL")
+            || last.is_word("LOCAL")
+    }) {
+        rest = &rest[..rest.len() - 1];
+    }
+    rest
+}
+
+fn is_create_prefix(rest: &[Lexeme<'_>]) -> bool {
+    match rest {
+        [create] if create.is_word("CREATE") => true,
+        [create, or_word, replace]
+            if create.is_word("CREATE") && or_word.is_word("OR") && replace.is_word("REPLACE") =>
+        {
+            true
+        }
+        _ => false,
+    }
+}
+
+fn alter_column_introducer(rest: &[Lexeme<'_>]) -> bool {
+    if !starts_alter_table(rest) {
+        return false;
+    }
+    let rest = strip_words(rest, &["IF", "NOT", "EXISTS"]);
+    if let Some(rest) = strip_word(rest, "COLUMN") {
+        return ends_with_any(rest, &["ADD", "MODIFY", "ALTER", "CHANGE"]);
+    }
+    if ends_with_any(rest, &["ADD", "MODIFY", "ALTER"]) {
+        return true;
+    }
+    // `CHANGE [COLUMN] old_name new_name`.
+    let Some(rest) = strip_qualified_name(rest) else {
+        return false;
+    };
+    if ends_with_word(rest, "CHANGE") {
+        return true;
+    }
+    strip_word(rest, "COLUMN").is_some_and(|rest| ends_with_word(rest, "CHANGE"))
+}
+
+fn starts_alter_table(lexemes: &[Lexeme<'_>]) -> bool {
+    matches!(lexemes, [alter, table, ..] if alter.is_word("ALTER") && table.is_word("TABLE"))
+}
+
+fn ends_with_word(lexemes: &[Lexeme<'_>], word: &str) -> bool {
+    lexemes.last().is_some_and(|last| last.is_word(word))
+}
+
+fn ends_with_any(lexemes: &[Lexeme<'_>], words: &[&str]) -> bool {
+    lexemes
+        .last()
+        .is_some_and(|last| words.iter().any(|word| last.is_word(word)))
+}
+
+fn strip_word<'a, 'b>(lexemes: &'a [Lexeme<'b>], word: &str) -> Option<&'a [Lexeme<'b>]> {
+    let (last, rest) = lexemes.split_last()?;
+    last.is_word(word).then_some(rest)
+}
+
+fn strip_words<'a, 'b>(lexemes: &'a [Lexeme<'b>], words: &[&str]) -> &'a [Lexeme<'b>] {
+    let Some(start) = lexemes.len().checked_sub(words.len()) else {
+        return lexemes;
+    };
+    if words
+        .iter()
+        .zip(lexemes[start..].iter())
+        .all(|(word, lexeme)| lexeme.is_word(word))
+    {
+        &lexemes[..start]
+    } else {
+        lexemes
+    }
+}
+
+// `name` or `schema.name` off the end. A word the grammar reserves can still be a quoted name.
+fn strip_qualified_name<'a, 'b>(lexemes: &'a [Lexeme<'b>]) -> Option<&'a [Lexeme<'b>]> {
+    let mut rest = lexemes;
+    let (name, before) = rest.split_last()?;
+    name.identifier()?;
+    rest = before;
+    while let Some((dot, before_dot)) = rest.split_last() {
+        if !dot.is_punct(".") {
+            break;
+        }
+        let (part, before_part) = before_dot.split_last()?;
+        part.identifier()?;
+        rest = before_part;
+    }
+    Some(rest)
 }
 
 // `name.` names a table's columns when the statement knows the name and a schema's objects otherwise; `a.b.` may be
@@ -776,5 +946,66 @@ mod tests {
         assert!(scope("SELECT * FROM sales.|").is_some_and(|scope| scope.names_a_place()));
         assert!(!scope("SELECT |").is_some_and(|scope| scope.names_a_place()));
         assert!(!scope("SELECT 1;\n|").is_some_and(|scope| scope.names_a_place()));
+        assert!(scope("CREATE TABLE users (name |").is_some_and(|scope| scope.names_a_place()));
+    }
+
+    #[test]
+    fn a_column_definition_suggests_its_type() {
+        const TYPE: Option<CompletionScope> = Some(CompletionScope::ColumnType);
+
+        assert_eq!(scope("CREATE TABLE users (name |"), TYPE);
+        assert_eq!(scope("CREATE TABLE users (\n    applications TE|"), TYPE);
+        assert_eq!(scope("CREATE TABLE users (name VARCHAR|"), TYPE);
+        assert_eq!(scope("CREATE TABLE users (user_id INT, name |"), TYPE);
+        assert_eq!(scope("CREATE TEMPORARY TABLE IF NOT EXISTS public.users (name |"), TYPE);
+        assert_eq!(scope("CREATE OR REPLACE TABLE users (name |"), TYPE);
+        assert_eq!(scope("CREATE UNLOGGED TABLE users (name |"), TYPE);
+        assert_eq!(scope("ALTER TABLE users ADD COLUMN name |"), TYPE);
+        assert_eq!(scope("ALTER TABLE users ADD COLUMN IF NOT EXISTS name |"), TYPE);
+        assert_eq!(scope("ALTER TABLE users ADD name VARC|"), TYPE);
+        assert_eq!(scope("ALTER TABLE users ALTER COLUMN name TYPE |"), TYPE);
+        assert_eq!(scope("ALTER TABLE users ALTER name TYPE |"), TYPE);
+        assert_eq!(scope("ALTER TABLE users ALTER COLUMN name SET DATA TYPE |"), TYPE);
+        assert_eq!(scope("ALTER TABLE users ALTER COLUMN \"type\" SET DATA TYPE |"), TYPE);
+        assert_eq!(
+            scope_in(SqlGrammar::MySql, "ALTER TABLE users MODIFY COLUMN name |"),
+            TYPE
+        );
+        assert_eq!(
+            scope_in(SqlGrammar::MySql, "ALTER TABLE users CHANGE old_name new_name |"),
+            TYPE
+        );
+        assert_eq!(
+            scope_in(SqlGrammar::MsSql, "ALTER TABLE users ALTER COLUMN name |"),
+            TYPE
+        );
+
+        assert_eq!(scope("CREATE TABLE users (|"), general(vec![table(None, "users")]));
+        assert_eq!(
+            scope("CREATE TABLE users (name TEXT |"),
+            general(vec![table(None, "users")])
+        );
+        assert_eq!(scope("SELECT TE|"), general(Vec::new()));
+        assert_eq!(scope("INSERT INTO users (name |"), general(vec![table(None, "users")]));
+        assert_eq!(
+            scope("ALTER TABLE users DROP COLUMN name |"),
+            general(vec![table(None, "users")])
+        );
+        assert_eq!(
+            scope("ALTER TABLE users DROP COLUMN type |"),
+            general(vec![table(None, "users")])
+        );
+        assert_eq!(
+            scope("ALTER TABLE users RENAME TO type |"),
+            general(vec![table(None, "users")])
+        );
+        assert_eq!(
+            scope("ALTER TABLE users SET SCHEMA type |"),
+            general(vec![table(None, "users")])
+        );
+        assert_eq!(
+            scope("ALTER TABLE users RENAME COLUMN old TO type |"),
+            general(vec![table(None, "users")])
+        );
     }
 }

@@ -3,6 +3,7 @@ mod catalog_change;
 pub mod completion;
 mod created_object;
 mod credential_rules;
+mod data_types;
 mod engine_credentials;
 mod errors;
 pub mod format;

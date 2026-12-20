@@ -53,6 +53,32 @@ public sealed partial class ShellTests
 
     [Theory]
     [MemberData(nameof(Themes))]
+    public void CompletionSuggestsDataTypesInColumnDefinitions(string theme)
+    {
+        using var app = AppSession.Launch(theme);
+        OpenSample(app);
+
+        app.TypeInto("Query 1", "CREATE TABLE notes (body TE");
+        app.FindByNamePrefix("TEXT, ", app.Find("CompletionList"));
+        app.Screenshot("189a-completion-column-types");
+        app.Chord(() => EditorLines(app) == "CREATE TABLE notes (body TEXT", VirtualKeyShort.RETURN);
+        Assert.True(CompletionClosed(app));
+
+        app.TypeInto("Query 1", "CREATE TABLE notes (body VARC");
+        app.FindByNamePrefix("VARCHAR, ", app.Find("CompletionList"));
+        app.Chord(() => EditorLines(app) == "CREATE TABLE notes (body VARCHAR", VirtualKeyShort.TAB);
+        Assert.True(CompletionClosed(app));
+
+        app.TypeInto("Query 1", "SELECT TE");
+        var list = app.Find("CompletionList");
+        app.FindByNamePrefix("ALTER, ", list);
+        Assert.DoesNotContain(
+            list.FindAllChildren(),
+            row => (row.Properties.Name.ValueOrDefault ?? string.Empty).StartsWith("TEXT, ", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [MemberData(nameof(Themes))]
     public void FormatQueryReflowsTheTextAsOneUndoStep(string theme)
     {
         using var app = AppSession.Launch(theme);

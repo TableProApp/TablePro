@@ -102,6 +102,7 @@ impl CompletionList {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum ProposalKind {
     Keyword,
+    DataType { keep_case: bool },
     Schema,
     Table,
     View,
@@ -145,7 +146,7 @@ impl Ranked for Candidate {
             ProposalKind::Schema => 2,
             ProposalKind::Function => 3,
             ProposalKind::Snippet { .. } => 4,
-            ProposalKind::Keyword => 5,
+            ProposalKind::Keyword | ProposalKind::DataType { .. } => 5,
         }
     }
 }
@@ -163,6 +164,10 @@ impl Candidate {
         Self::new(ProposalKind::Keyword, keyword, keyword.to_owned())
     }
 
+    fn data_type(data_type: &str, keep_case: bool) -> Self {
+        Self::new(ProposalKind::DataType { keep_case }, data_type, data_type.to_owned())
+    }
+
     fn snippet(snippet: OfferedSnippet) -> Self {
         let insert_text = snippet.text().to_owned();
         Self {
@@ -176,7 +181,11 @@ impl Candidate {
     // case the catalog has.
     fn cased(&self, text: &str, word: &str) -> String {
         let lowercase = word.chars().any(char::is_lowercase) && !word.chars().any(char::is_uppercase);
-        if self.kind == ProposalKind::Keyword && lowercase {
+        if matches!(
+            self.kind,
+            ProposalKind::Keyword | ProposalKind::DataType { keep_case: false }
+        ) && lowercase
+        {
             text.to_lowercase()
         } else {
             text.to_owned()
@@ -206,7 +215,7 @@ impl Candidate {
                     name: table.name.clone(),
                 }),
             ),
-            ProposalKind::Keyword => (CompletionKindTag::Keyword, None, None),
+            ProposalKind::Keyword | ProposalKind::DataType { .. } => (CompletionKindTag::Keyword, None, None),
             ProposalKind::Schema => (CompletionKindTag::Schema, None, None),
             ProposalKind::Table => (CompletionKindTag::Table, None, None),
             ProposalKind::View => (CompletionKindTag::View, None, None),
@@ -327,39 +336,64 @@ fn candidates(
         _ => name.to_owned(),
     };
     let mut proposals = Vec::new();
-    let mut columns: HashSet<&str> = HashSet::new();
-    for (table, list) in &answer.columns {
-        for column in list.iter() {
-            // The same name in two joined tables is one thing to type.
-            if !columns.insert(&column.name) {
-                continue;
-            }
-            let kind = ProposalKind::Column {
-                data_type: column.column_type.name.clone(),
-                table: table.clone(),
-            };
-            proposals.push(Candidate::new(kind, &column.name, identifier(&column.name)));
-        }
-    }
-    if matches!(scope, CompletionScope::Objects { schema: None }) {
-        for schema in answer.schemas.iter().flat_map(|schemas| schemas.iter()) {
-            if !schema.is_system {
-                proposals.push(Candidate::new(
-                    ProposalKind::Schema,
-                    &schema.name,
-                    identifier(&schema.name),
-                ));
+    let column_type = matches!(scope, CompletionScope::ColumnType);
+    if !column_type {
+        let mut columns: HashSet<&str> = HashSet::new();
+        for (table, list) in &answer.columns {
+            for column in list.iter() {
+                // The same name in two joined tables is one thing to type.
+                if !columns.insert(&column.name) {
+                    continue;
+                }
+                let kind = ProposalKind::Column {
+                    data_type: column.column_type.name.clone(),
+                    table: table.clone(),
+                };
+                proposals.push(Candidate::new(kind, &column.name, identifier(&column.name)));
             }
         }
-    }
-    let general = matches!(scope, CompletionScope::General { .. });
-    for object in answer.objects.iter().flat_map(|objects| objects.iter()) {
-        if let Some(kind) = object_kind(object, general) {
-            proposals.push(Candidate::new(kind, &object.name, identifier(&object.name)));
+        if matches!(scope, CompletionScope::Objects { schema: None }) {
+            for schema in answer.schemas.iter().flat_map(|schemas| schemas.iter()) {
+                if !schema.is_system {
+                    proposals.push(Candidate::new(
+                        ProposalKind::Schema,
+                        &schema.name,
+                        identifier(&schema.name),
+                    ));
+                }
+            }
+        }
+        let general = matches!(scope, CompletionScope::General { .. });
+        for object in answer.objects.iter().flat_map(|objects| objects.iter()) {
+            if let Some(kind) = object_kind(object, general) {
+                proposals.push(Candidate::new(kind, &object.name, identifier(&object.name)));
+            }
         }
     }
-    if general {
-        proposals.extend(grammar.keywords().map(Candidate::keyword));
+    if column_type {
+        let keep_case = grammar.data_types_keep_case();
+        proposals.extend(
+            grammar
+                .data_types()
+                .map(|data_type| Candidate::data_type(data_type, keep_case)),
+        );
+    }
+    if column_type || matches!(scope, CompletionScope::General { .. }) {
+        // A type that is also a keyword, such as CQL's TIMESTAMP or ClickHouse's Array/ARRAY, is offered once.
+        let types: HashSet<String> = if column_type {
+            grammar
+                .data_types()
+                .map(|data_type| data_type.to_ascii_uppercase())
+                .collect()
+        } else {
+            HashSet::new()
+        };
+        proposals.extend(
+            grammar
+                .keywords()
+                .filter(|keyword| !types.contains(*keyword))
+                .map(Candidate::keyword),
+        );
     }
     proposals
 }
@@ -611,8 +645,56 @@ mod tests {
         let labels = labels(&found);
         assert!(labels.contains(&"refresh"));
         assert!(labels.contains(&"SELECT"));
+        assert!(!labels.contains(&"TEXT"), "a type is not a keyword");
         assert!(!labels.contains(&"sales"));
         assert!(!labels.contains(&"ids"));
+    }
+
+    #[test]
+    fn a_column_type_offers_text_and_varchar_ahead_of_keywords() {
+        let found = candidates(&CompletionScope::ColumnType, &answer(), SqlGrammar::PostgreSql, None);
+
+        let labels = labels(&found);
+        assert!(labels.contains(&"TEXT"));
+        assert!(labels.contains(&"VARCHAR"));
+        assert!(!labels.contains(&"users"), "a type position names no table");
+        assert!(!labels.contains(&"id"));
+        assert_eq!(labels.iter().filter(|label| **label == "TEXT").count(), 1);
+
+        let lower = list(found.clone()).rank("te".to_owned(), 5);
+        assert_eq!(lower.items.first().map(|item| item.label.as_str()), Some("text"));
+        assert_eq!(
+            lower.items.first().map(|item| item.kind),
+            Some(CompletionKindTag::Keyword)
+        );
+        let upper = list(found.clone()).rank("TE".to_owned(), 5);
+        assert_eq!(upper.items.first().map(|item| item.label.as_str()), Some("TEXT"));
+        let varchar = list(found.clone()).rank("varc".to_owned(), 5);
+        assert_eq!(
+            varchar.items.first().map(|item| item.insert_text.as_str()),
+            Some("varchar")
+        );
+        let integer = list(found).rank("INT".to_owned(), 5);
+        assert_eq!(integer.items.first().map(|item| item.label.as_str()), Some("INT"));
+    }
+
+    #[test]
+    fn clickhouse_column_types_keep_exact_case_and_dedupe_keywords() {
+        let found = candidates(&CompletionScope::ColumnType, &answer(), SqlGrammar::ClickHouse, None);
+
+        assert_eq!(
+            labels(&found)
+                .iter()
+                .filter(|label| label.eq_ignore_ascii_case("ARRAY"))
+                .count(),
+            1
+        );
+        let lower = list(found).rank("uint6".to_owned(), 5);
+        assert_eq!(lower.items.first().map(|item| item.label.as_str()), Some("UInt64"));
+        assert_eq!(
+            lower.items.first().map(|item| item.insert_text.as_str()),
+            Some("UInt64")
+        );
     }
 
     #[test]

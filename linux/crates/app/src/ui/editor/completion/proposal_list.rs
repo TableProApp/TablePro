@@ -34,6 +34,10 @@ impl Candidate {
         Self::new(ProposalKind::Keyword, keyword, keyword)
     }
 
+    pub fn data_type(data_type: &str, keep_case: bool) -> Self {
+        Self::new(ProposalKind::DataType { keep_case }, data_type, data_type)
+    }
+
     /// Matched by its trigger. It inserts through the view rather than
     /// as text, so it has none.
     pub fn snippet(snippet: OfferedSnippet) -> Self {
