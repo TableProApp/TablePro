@@ -274,6 +274,44 @@ public sealed partial class ShellTests
             AppSession.Wait, throwOnTimeout: false).Success);
     }
 
+    [Theory]
+    [MemberData(nameof(Themes))]
+    public void TheRailFollowsATabFromAnotherConnection(string theme)
+    {
+        var folder = AppSession.NewDataFolder(theme);
+        var first = AppSession.SampleDatabase(folder);
+        var second = Path.Combine(folder, "second.sqlite");
+        File.Copy(first, second);
+        var state = new
+        {
+            connections = new[]
+            {
+                new { filePath = first, name = "First", engineId = "sqlite",
+                    tabs = new[] { new { kind = "Query", title = "FirstQuery", sql = "SELECT 1" } } },
+                new { filePath = second, name = "Second", engineId = "sqlite",
+                    tabs = new[] { new { kind = "Query", title = "SecondQuery", sql = "SELECT 2" } } },
+            },
+            front = 0,
+        };
+        File.WriteAllText(Path.Combine(folder, "session.json"), JsonSerializer.Serialize(state));
+        using var app = AppSession.Relaunch(folder, theme);
+        app.Find("SqlEditor");
+        Assert.True(app.Find("Rail_First").Patterns.SelectionItem.Pattern.IsSelected.Value);
+
+        app.Find("Rail_Second").Patterns.SelectionItem.Pattern.Select();
+        Assert.True(Retry.WhileFalse(
+            () => AppSession.EditorText(app.Find("SqlEditor")) == "SELECT 2",
+            AppSession.Wait,
+            throwOnTimeout: false).Success);
+
+        var firstTab = Retry.WhileNull(
+            () => Tab(app.Find("Tabs"), "FirstQuery"), AppSession.Wait, throwOnTimeout: false).Result;
+        Assert.NotNull(firstTab);
+        app.Click(firstTab, () => AppSession.Holds(
+            () => app.Find("Rail_First").Patterns.SelectionItem.Pattern.IsSelected.Value));
+        Assert.Equal("SELECT 1", AppSession.EditorText(app.Find("SqlEditor")));
+    }
+
     private static void OpenTrack(AppSession app)
     {
         app.OpenSampleFromHelp();

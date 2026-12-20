@@ -130,7 +130,8 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
     }
 
     private MainWindow(
-        Workbench workbench, MainWindow primary, OpenConnection connection, WindowPlacement? placement, bool spare)
+        Workbench workbench, MainWindow primary, OpenConnection connection, WindowPlacement? placement, bool spare,
+        bool createQuery = true)
     {
         _workbench = workbench;
         _primary = primary;
@@ -150,7 +151,7 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         }
 
         Add(connection);
-        Show(connection);
+        Show(connection, createQuery);
     }
 
     private static readonly string[] SqlSuffixes = [".sql", ".psql", ".pgsql"];
@@ -805,7 +806,7 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         }
 
         DropSpare();
-        _spare = new MainWindow(_workbench, this, connection.Adopt(), placement: null, spare: true);
+        _spare = new MainWindow(_workbench, this, connection.Adopt(), placement: null, spare: true, createQuery: false);
         return _spare.AppWindow.Id;
     }
 
@@ -825,8 +826,14 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
             _tabWindows.Add(target);
         }
 
-        WorkspaceView.HolderOf(tab)?.Release(tab);
-        workspace.Take(tab);
+        var source = WorkspaceView.HolderOf(tab);
+        if (source is null || source.ContentOf(tab) is not { } content)
+        {
+            return;
+        }
+
+        source.Release(tab);
+        workspace.Take(tab, content);
         if (promoted)
         {
             workspace.Start();
@@ -847,6 +854,12 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
             return;
         }
 
+        var tabContent = source.ContentOf(tab);
+        if (tabContent is null)
+        {
+            return;
+        }
+
         // Cascaded from the window the tab leaves, at the size that window has when restored.
         var placement = WindowInterop.Placement(from) is { } bounds
             ? bounds with
@@ -856,9 +869,9 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
                 Maximized = false,
             }
             : null;
-        var window = OpenTabWindow(connection.Adopt(), placement);
+        var window = OpenTabWindow(connection.Adopt(), placement, createQuery: false);
         source.Release(tab);
-        window.Workspace?.Take(tab);
+        window.Workspace?.Take(tab, tabContent);
         window.Workspace?.Start();
         window.Activate();
     }
@@ -882,6 +895,11 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         };
         ShowTitleBarEnd();
         TitleBarTabs.Loaded += (_, _) => CollapseTabContent(TitleBarTabs);
+        TitleBarTabs.TabTearOutWindowRequested += OnTitleBarTabTearOutWindowRequested;
+        TitleBarTabs.TabTearOutRequested += OnTitleBarTabTearOutRequested;
+        TitleBarTabs.ExternalTornOutTabsDropping += OnTitleBarExternalTornOutTabsDropping;
+        TitleBarTabs.ExternalTornOutTabsDropped += OnTitleBarExternalTornOutTabsDropped;
+        TitleBarTabs.LayoutUpdated += (_, _) => _front?.View.TabStripLayoutUpdated();
         var tabContextMenu = new WindowContextMenu(
             this,
             point => Workspace?.ShowTabContextMenu(point) == true,
@@ -945,9 +963,9 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         Closed += (_, _) => _primary.NoteActivation(this, active: false);
     }
 
-    private MainWindow OpenTabWindow(OpenConnection connection, WindowPlacement? placement)
+    private MainWindow OpenTabWindow(OpenConnection connection, WindowPlacement? placement, bool createQuery = true)
     {
-        var window = new MainWindow(_workbench, this, connection, placement, spare: false);
+        var window = new MainWindow(_workbench, this, connection, placement, spare: false, createQuery);
         _tabWindows.Add(window);
         return window;
     }
@@ -1314,20 +1332,30 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         }
     }
 
-    private void Show(OpenConnection open)
+    private void Show(OpenConnection open, bool createQuery = true)
     {
+        _front?.View.RememberSelectedTab();
         _front = open;
+        if (!ReferenceEquals(Rail.SelectedItem, open.RailItem))
+        {
+            _choosingRail = true;
+            Rail.SelectedItem = open.RailItem;
+            _choosingRail = false;
+        }
+
         open.View.ApplyPaneWidth();
         SetContent(open.View);
         ShowName(open);
         TitleBarTabs.Visibility = Visibility.Visible;
         TitleBarPlain.Visibility = Visibility.Collapsed;
         TitleBarConnectionName.Text = open.Title;
+        open.View.UpdateTearOut();
+        open.View.RestoreSelectedTab();
         if (open.State == ConnectionState.NotConnected)
         {
             _ = open.ConnectAsync();
         }
-        else if (!open.View.HasTabs)
+        else if (createQuery && !open.View.HasTabs)
         {
             open.View.NewQueryTab();
         }
@@ -1369,7 +1397,7 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
     // A tab window is named for its connection in the taskbar and in Alt+Tab, once it shows.
     private void ShowName(OpenConnection open)
     {
-        Title = IsPrimary || _isSpare ? open.Title : Strings.Format("TabWindowTitle", open.Title);
+        Title = IsPrimary || _isSpare ? Strings.Get("AppDisplayName") : Strings.Format("TabWindowTitle", open.Title);
         ShowCue(open);
     }
 
@@ -1777,6 +1805,12 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
 
     private void OnTitleBarTabSelectionChanged(object sender, SelectionChangedEventArgs args)
     {
+        foreach (var removed in args.RemovedItems.OfType<TabViewItem>()
+            .Select(WorkspaceView.HolderOf).OfType<WorkspaceView>().Distinct())
+        {
+            removed.ShowActiveTabContent();
+        }
+
         if (args.AddedItems.Count == 0)
         {
             Workspace?.ShowActiveTabContent();
@@ -1793,6 +1827,70 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
 
             workspace.ShowActiveTabContent();
         }
+    }
+
+    private void OnTitleBarTabTearOutWindowRequested(TabView sender, TabViewTabTearOutWindowRequestedEventArgs args)
+    {
+        var source = args.Tabs.OfType<TabViewItem>().Select(WorkspaceView.HolderOf).FirstOrDefault();
+        source?.TearOutWindowRequested(args);
+    }
+
+    private void OnTitleBarTabTearOutRequested(TabView sender, TabViewTabTearOutRequestedEventArgs args)
+    {
+        foreach (var tab in args.Tabs.OfType<TabViewItem>())
+        {
+            WorkspaceView.HolderOf(tab)?.TearOutRequested(tab);
+        }
+    }
+
+    private void OnTitleBarExternalTornOutTabsDropping(TabView sender, TabViewExternalTornOutTabsDroppingEventArgs args)
+    {
+        var dragged = args.Tabs.OfType<TabViewItem>().ToList();
+        var (target, _) = DropTarget(sender, args.DropIndex, dragged);
+        args.AllowDrop = target is not null;
+    }
+
+    private void OnTitleBarExternalTornOutTabsDropped(TabView sender, TabViewExternalTornOutTabsDroppedEventArgs args)
+    {
+        var dragged = args.Tabs.OfType<TabViewItem>().ToList();
+        var (target, index) = DropTarget(sender, args.DropIndex, dragged);
+        target?.ReceiveTornTabs(dragged, index);
+    }
+
+    private (WorkspaceView? Target, int Index) DropTarget(
+        TabView strip, int dropIndex, List<TabViewItem> dragged)
+    {
+        var items = strip.TabItems.OfType<TabViewItem>().ToList();
+        if (items.Count == 0 || dragged.Count == 0)
+        {
+            return (null, 0);
+        }
+
+        dropIndex = Math.Clamp(dropIndex, 0, items.Count);
+        foreach (var candidate in _open.Select(open => open.View).Distinct())
+        {
+            if (!candidate.AcceptsTornTabs(dragged))
+            {
+                continue;
+            }
+
+            var own = items.Where(item => ReferenceEquals(TabManager.HolderOf(item), candidate)).ToList();
+            if (own.Count == 0)
+            {
+                continue;
+            }
+
+            var first = items.IndexOf(own[0]);
+            var last = items.IndexOf(own[^1]);
+            if (dropIndex < first || dropIndex > last + 1)
+            {
+                continue;
+            }
+
+            return (candidate, own.Count(item => items.IndexOf(item) < dropIndex));
+        }
+
+        return (null, 0);
     }
 
     private static void CollapseTabContent(TabView tabs)

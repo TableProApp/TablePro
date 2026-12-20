@@ -145,7 +145,9 @@ public sealed partial class ShellTests
         app.FindMenuItem("Move tab to new window").Patterns.Invoke.Pattern.Invoke();
         var torn = app.WaitForWindow(SampleWindow);
         Assert.True(Retry.WhileFalse(() => Count("Query 3") == 0, AppSession.Wait, throwOnTimeout: false).Success);
-        WaitForTab(app.Find("Tabs", torn), "Query 3");
+        var tornTabs = app.Find("Tabs", torn);
+        WaitForTab(tornTabs, "Query 3");
+        Assert.Single(tornTabs.FindAllDescendants(condition => condition.ByControlType(ControlType.TabItem)));
         app.Chord(() => Count("Query 4") == 1, VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_T);
         Assert.Equal(0, Count("Query 3"));
         app.Screenshot("153-tab-numbers-across-windows");

@@ -15,6 +15,21 @@ public sealed partial class ShellTests
 {
     [Theory]
     [MemberData(nameof(Themes))]
+    public void TheMainWindowKeepsTheAppNameOnHomeAndInAWorkspace(string theme)
+    {
+        using var app = AppSession.Launch(theme);
+
+        Assert.Equal("TablePro", app.Window.Title);
+        Assert.Equal("TablePro", AppSession.TextOf(app.Find("TitleBarAppName")));
+
+        app.OpenSampleFromHelp();
+        app.Find("ObjectTree");
+        Assert.Equal("TablePro", app.Window.Title);
+        Assert.Equal("Chinook (Sample)", AppSession.TextOf(app.Find("TitleBarConnectionName")));
+    }
+
+    [Theory]
+    [MemberData(nameof(Themes))]
     public void TheEngineChooserListsEachFamilyAsTheMacAppDoes(string theme)
     {
         using var app = AppSession.Launch(theme);
