@@ -29,6 +29,7 @@ public sealed partial class WorkspaceView : UserControl
     private readonly Workbench _workbench;
     private readonly OpenConnection _connection;
     private TabManager _tabManager = null!;
+    private TabViewItem? _lastSelectedTab;
     private SessionShare<DatabaseSession>? _share;
     private DatabaseSession? _session;
     private ObjectCatalog? _everyObject;
@@ -113,6 +114,7 @@ public sealed partial class WorkspaceView : UserControl
         ApplyPaneWidth();
         Loaded += (_, _) =>
         {
+            UpdateTearOut();
             _workbench.HistoryCleared -= OnHistoryRecorded;
             _workbench.HistoryCleared += OnHistoryRecorded;
             _workbench.ScopeChanged -= OnScopeChanged;
@@ -209,6 +211,30 @@ public sealed partial class WorkspaceView : UserControl
         {
             TabContentHost.Child = null;
         }
+    }
+
+    internal void RememberSelectedTab()
+    {
+        if (_tabManager.SelectedItem is { } item)
+        {
+            _lastSelectedTab = item;
+        }
+    }
+
+    internal void RestoreSelectedTab()
+    {
+        if (_tabManager.SelectedItem is null)
+        {
+            var item = _lastSelectedTab is not null && _tabManager.TabItems.Contains(_lastSelectedTab)
+                ? _lastSelectedTab
+                : _tabManager.TabItems.FirstOrDefault();
+            if (item is not null)
+            {
+                _tabManager.SelectedItem = item;
+            }
+        }
+
+        ShowActiveTabContent();
     }
 
     public bool HistoryVisible => SideHost.Visibility == Visibility.Visible && SideHost.Child is HistoryPane;
@@ -1468,13 +1494,17 @@ public sealed partial class WorkspaceView : UserControl
 
     internal static WorkspaceView? HolderOf(TabViewItem tab) => TabManager.HolderOf(tab);
 
-    internal void Take(TabViewItem item, int? index = null) => _tabManager.Take(item, index);
+    internal void Take(TabViewItem item, ITabContent content, int? index = null) => _tabManager.Take(item, content, index);
+
+    internal ITabContent? ContentOf(TabViewItem item) => _tabManager.ContentOf(item);
+
+    internal int IndexOf(TabViewItem item) => _tabManager.IndexOf(item);
 
     internal void Release(TabViewItem item) => _tabManager.Release(item);
 
     private void OnTabAttaching(TabViewItem item)
     {
-        if (item.Content is ITabContent content)
+        if (_tabManager.ContentOf(item) is { } content)
         {
             content.StateChanged += OnSnapshotInvalidated;
             if (content.Editor is { } editor)
@@ -1485,7 +1515,7 @@ public sealed partial class WorkspaceView : UserControl
             }
         }
 
-        if (item.Content is TableTabView table)
+        if (_tabManager.ContentOf(item) is TableTabView table)
         {
             table.DialogOwner = this;
             table.ReferenceRequested += OnReferenceRequested;
@@ -1493,24 +1523,24 @@ public sealed partial class WorkspaceView : UserControl
             table.SessionWriteRequested += OnSessionWriteRequested;
         }
 
-        if (item.Content is NewTableTabView newTable)
+        if (_tabManager.ContentOf(item) is NewTableTabView newTable)
         {
             newTable.DialogOwner = this;
             newTable.Created += OnTableCreated;
             newTable.CreatedOnClose += OnTableCreatedOnClose;
         }
 
-        if (item.Content is IShareSource source)
+        if (_tabManager.ContentOf(item) is IShareSource source)
         {
             source.ShareRequested += OnShareRequested;
         }
 
-        if (item.Content is IExportSource exports)
+        if (_tabManager.ContentOf(item) is IExportSource exports)
         {
             exports.ExportRequested += OnExportRequested;
         }
 
-        if (item.Content is QueryTabView query)
+        if (_tabManager.ContentOf(item) is QueryTabView query)
         {
             query.DialogOwner = this;
             query.HistoryRecorded += OnHistoryRecorded;
@@ -1523,11 +1553,11 @@ public sealed partial class WorkspaceView : UserControl
             query.TabCommandRequested += OnTabCommandRequested;
             AttachAssistant(query);
         }
-        else if (item.Content is DefinitionTabView definition)
+        else if (_tabManager.ContentOf(item) is DefinitionTabView definition)
         {
             definition.OpenInEditorRequested += OnOpenInEditor;
         }
-        else if (item.Content is TerminalTabView terminal)
+        else if (_tabManager.ContentOf(item) is TerminalTabView terminal)
         {
             terminal.NotificationSent += OnTerminalNotification;
         }
@@ -1535,7 +1565,7 @@ public sealed partial class WorkspaceView : UserControl
 
     private void OnTabDetaching(TabViewItem item, bool closed)
     {
-        if (item.Content is ITabContent content)
+        if (_tabManager.ContentOf(item) is ITabContent content)
         {
             content.StateChanged -= OnSnapshotInvalidated;
             if (content.Editor is { } editor)
@@ -1548,30 +1578,30 @@ public sealed partial class WorkspaceView : UserControl
             _snapshots.Remove(content);
         }
 
-        if (item.Content is IShareSource source)
+        if (_tabManager.ContentOf(item) is IShareSource source)
         {
             source.ShareRequested -= OnShareRequested;
         }
 
-        if (item.Content is IExportSource exports)
+        if (_tabManager.ContentOf(item) is IExportSource exports)
         {
             exports.ExportRequested -= OnExportRequested;
         }
 
-        if (item.Content is NewTableTabView newTable)
+        if (_tabManager.ContentOf(item) is NewTableTabView newTable)
         {
             newTable.Created -= OnTableCreated;
             newTable.CreatedOnClose -= OnTableCreatedOnClose;
         }
 
-        if (item.Content is TableTabView tableTab)
+        if (_tabManager.ContentOf(item) is TableTabView tableTab)
         {
             tableTab.ReferenceRequested -= OnReferenceRequested;
             tableTab.DraftChanged -= OnDraftChanged;
             tableTab.SessionWriteRequested -= OnSessionWriteRequested;
         }
 
-        if (item.Content is QueryTabView query)
+        if (_tabManager.ContentOf(item) is QueryTabView query)
         {
             query.HistoryRecorded -= OnHistoryRecorded;
             query.SaveQueryRequested -= OnSaveQueryRequested;
@@ -1582,11 +1612,11 @@ public sealed partial class WorkspaceView : UserControl
             query.TabCommandRequested -= OnTabCommandRequested;
             DetachAssistant(query);
         }
-        else if (item.Content is DefinitionTabView definition)
+        else if (_tabManager.ContentOf(item) is DefinitionTabView definition)
         {
             definition.OpenInEditorRequested -= OnOpenInEditor;
         }
-        else if (item.Content is TerminalTabView terminal)
+        else if (_tabManager.ContentOf(item) is TerminalTabView terminal)
         {
             terminal.NotificationSent -= OnTerminalNotification;
         }
@@ -1594,7 +1624,7 @@ public sealed partial class WorkspaceView : UserControl
         // TabManager raises this before the tab leaves the strip; native tear-out cannot drop back into an empty primary strip.
         if (!closed && _tabManager.Count == 1 && Host is { IsPrimary: true })
         {
-            var leaving = item.Content as QueryTabView;
+            var leaving = _tabManager.ContentOf(item) as QueryTabView;
             NewQueryTab(title: NextQueryTitle(leaving));
         }
     }
@@ -1612,8 +1642,18 @@ public sealed partial class WorkspaceView : UserControl
     // Before the workspace leaves its window, while TabView can still reach the window to unmark its strip.
     public void Leave() => _tabManager.Leave();
 
-    internal void UpdateTearOut() =>
+    internal void TabStripLayoutUpdated() => _tabManager?.OnLayoutUpdated();
+
+    internal void UpdateTearOut()
+    {
+        // An adopted workspace connects before its new window binds the shared strip.
+        if (_tabManager is null)
+        {
+            return;
+        }
+
         _tabManager.UpdateTearOut(Host is { CanMoveTabs: true }, _session is not null);
+    }
 
     private void OnOpenFilesRequested(object? sender, IReadOnlyList<string> paths) =>
         OpenFilesRequested?.Invoke(this, paths);
@@ -1679,7 +1719,7 @@ public sealed partial class WorkspaceView : UserControl
             tab => _tabManager.CloseAsync(tab));
 
     // Each press on a tab may start a drag out of the strip, so the window is asked for before any drag.
-    private void OnTabTearOutWindowRequested(TabView sender, TabViewTabTearOutWindowRequestedEventArgs args)
+    internal void TearOutWindowRequested(TabViewTabTearOutWindowRequestedEventArgs args)
     {
         if (Host is { } host)
         {
@@ -1688,17 +1728,11 @@ public sealed partial class WorkspaceView : UserControl
         }
     }
 
-    private void OnTabTearOutRequested(TabView sender, TabViewTabTearOutRequestedEventArgs args)
+    internal void TearOutRequested(TabViewItem tab)
     {
-        foreach (var tab in args.Tabs.OfType<TabViewItem>())
-        {
-            // WinUI 2.6.4 leaves this event's NewWindowId empty; retain the window supplied at drag start.
-            Host?.TearOut(tab, _tearOutWindow);
-        }
+        // WinUI 2.6.4 leaves this event's NewWindowId empty; retain the window supplied at drag start.
+        Host?.TearOut(tab, _tearOutWindow);
     }
-
-    private void OnExternalTornOutTabsDropping(TabView sender, TabViewExternalTornOutTabsDroppingEventArgs args) =>
-        args.AllowDrop = Host is { AcceptsTabs: true } && args.Tabs.OfType<TabViewItem>().All(Accepts);
 
     // A tab keeps the connection it was opened on, so it joins only a workspace of that connection.
     private bool Accepts(TabViewItem tab) =>
@@ -1707,19 +1741,28 @@ public sealed partial class WorkspaceView : UserControl
         && !(source.Host is { IsPrimary: true } && source.TabCount == 1)
         && !(source._tabManager.ContentOf(tab) is ProcessesTabView && ProcessesItem is { } open && !ReferenceEquals(open, tab));
 
-    private void OnExternalTornOutTabsDropped(TabView sender, TabViewExternalTornOutTabsDroppedEventArgs args)
+    internal bool AcceptsTornTabs(IEnumerable<TabViewItem> tabs) =>
+        Host is { AcceptsTabs: true } && tabs.All(Accepts);
+
+    internal void ReceiveTornTabs(IEnumerable<TabViewItem> tabs, int index)
     {
-        var index = args.DropIndex;
-        foreach (var tab in args.Tabs.OfType<TabViewItem>())
+        foreach (var tab in tabs)
         {
-            if (HolderOf(tab) is { } source)
+            if (HolderOf(tab) is not { } source)
             {
-                // The drag can leave this strip again before the pointer is released.
-                _tearOutWindow = source.XamlRoot.ContentIslandEnvironment.AppWindowId;
-                source.Release(tab);
+                continue;
             }
 
-            Take(tab, index++);
+            var content = source.ContentOf(tab);
+            if (content is null)
+            {
+                continue;
+            }
+
+            // The drag can leave this strip again before the pointer is released.
+            _tearOutWindow = source.XamlRoot.ContentIslandEnvironment.AppWindowId;
+            source.Release(tab);
+            Take(tab, content, index++);
         }
     }
 

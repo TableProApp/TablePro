@@ -102,24 +102,22 @@ internal sealed class TabManager : IWorkspaceTabsView<TabViewItem>
             IconSource = icon,
         };
         _contents[item] = content;
-        Take(item, index);
+        Take(item, content, index);
         return item;
     }
 
-    internal void Take(TabViewItem item, int? index = null)
+    internal void Take(TabViewItem item, ITabContent content, int? index = null)
     {
+        _contents[item] = content;
         item.Tag = _owner;
         item.ContextRequested += OnTabContextRequested;
         item.KeyDown += OnTabKeyDown;
         item.DoubleTapped += OnTabDoubleTapped;
-        if (ContentOf(item) is { } content)
+        content.StateChanged += OnTabStateChanged;
+        if (content.Editor is { } editor)
         {
-            content.StateChanged += OnTabStateChanged;
-            if (content.Editor is { } editor)
-            {
-                editor.TextChanged += OnEditorTextChanged;
-                editor.FoldsChanged += OnEditorFoldsChanged;
-            }
+            editor.TextChanged += OnEditorTextChanged;
+            editor.FoldsChanged += OnEditorFoldsChanged;
         }
 
         TabAttaching?.Invoke(item);
