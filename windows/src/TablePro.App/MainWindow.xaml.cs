@@ -1337,6 +1337,13 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
     {
         _front?.View.RememberSelectedTab();
         _front = open;
+        if (!ReferenceEquals(Rail.SelectedItem, open.RailItem))
+        {
+            _choosingRail = true;
+            Rail.SelectedItem = open.RailItem;
+            _choosingRail = false;
+        }
+
         open.View.ApplyPaneWidth();
         SetContent(open.View);
         ShowName(open);
