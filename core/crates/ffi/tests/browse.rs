@@ -318,6 +318,19 @@ async fn a_tables_info_has_its_estimate_and_its_size_but_sqlite_keeps_no_comment
 }
 
 #[tokio::test]
+async fn a_session_names_the_file_it_opened_which_reaches_no_other() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_core, session) = fixture(dir.path(), PEOPLE).await;
+
+    let file = session.file_path();
+    let reaches_others = session.allows_file_access();
+    session.close().await.unwrap();
+
+    assert_eq!(file, Some(dir.path().join("browse.sqlite").display().to_string()));
+    assert!(!reaches_others);
+}
+
+#[tokio::test]
 async fn a_file_engine_names_the_library_it_runs_on_in_this_process() {
     let dir = tempfile::tempdir().unwrap();
     let (core, sqlite) = fixture(dir.path(), PEOPLE).await;

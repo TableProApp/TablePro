@@ -31,6 +31,7 @@ public sealed partial class ResultsPane : UserControl, IResultsView
     private GridSort _sort = GridSort.None;
     private CancellationTokenSource? _summing;
     private Action? _goToError;
+    private bool _offersFileAccess;
     private Action? _fix;
     private SelectionSummary? _summary;
     private readonly JsonResultView _jsonView = new() { Visibility = Visibility.Collapsed };
@@ -82,6 +83,8 @@ public sealed partial class ResultsPane : UserControl, IResultsView
     public event EventHandler? ResultPicked;
 
     public event EventHandler? ShownSetChanged;
+
+    internal event EventHandler? FileAccessRequested;
 
     public DataGridView GridView => ResultGrid;
 
@@ -275,7 +278,11 @@ public sealed partial class ResultsPane : UserControl, IResultsView
         return true;
     }
 
-    public void ShowError(CoreError failure) => ShowError(Strings.Error(failure));
+    public void ShowError(CoreError failure)
+    {
+        ShowError(Strings.Error(failure));
+        OfferFileAccess(failure);
+    }
 
     // Fix with AI on the error bar while a refused run's error shows; null takes it away.
     internal void OfferFix(Action? fix)
@@ -301,18 +308,30 @@ public sealed partial class ResultsPane : UserControl, IResultsView
         ShowErrorActions();
     }
 
+    private void OfferFileAccess(CoreError failure)
+    {
+        _offersFileAccess = FileAccessRefusal.Is(failure);
+        ShowErrorActions();
+    }
+
     private void ClearErrorActions()
     {
         _goToError = null;
         _fix = null;
+        _offersFileAccess = false;
         ShowErrorActions();
     }
 
-    // One action is the bar's own button; Go to Error and Fix with AI together sit side by side under the message, as
-    // the Linux app shows them.
+    // One action is the bar's own button; more sit side by side under the message, as the Linux app shows them.
     private void ShowErrorActions()
     {
-        var buttons = new List<Button>(2);
+        var buttons = new List<Button>(3);
+        if (_offersFileAccess)
+        {
+            buttons.Add(ErrorAction(
+                "AllowFileAccess", "AllowFileAccessButton", () => FileAccessRequested?.Invoke(this, EventArgs.Empty)));
+        }
+
         if (_goToError is { } go)
         {
             buttons.Add(ErrorAction("GoToError", "GoToErrorButton", go));
@@ -643,6 +662,11 @@ public sealed partial class ResultsPane : UserControl, IResultsView
                 break;
             case QueryOutcome.Failed or QueryOutcome.TimedOut when failure is not null:
                 ShowError(LineDetail(failure));
+                if (failure.Entry is ScriptEntry.Failed refused)
+                {
+                    OfferFileAccess(refused.Error);
+                }
+
                 break;
             default:
                 Status(Strings.Get("StatusCancelled"));
@@ -1150,7 +1174,7 @@ public sealed partial class ResultsPane : UserControl, IResultsView
 
                 break;
             case QueryOutcome.Failed failed:
-                ShowError(Strings.Error(failed.Error));
+                ShowError(failed.Error);
                 Placeholder.Text = string.Empty;
                 break;
             case QueryOutcome.TimedOut:

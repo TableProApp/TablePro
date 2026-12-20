@@ -7,9 +7,9 @@ use crate::test_support::{
     ButtonFace, button_face, descendants, has_accessible_label, test_backend_records_properties,
 };
 use crate::ui::{
-    PreferencesDialog, SessionWindow, browse_tab, connect_dialog, data_grid, diagram, editor, export, filter_strip,
-    history_dialog, import_dialog, import_from_app, preferences_dialog, saved_queries_dialog, session_window,
-    setup_guide, ssh_section, structure_tab, welcome_view, workspace,
+    PreferencesDialog, SessionWindow, assistant, browse_tab, connect_dialog, data_grid, diagram, editor, export,
+    filter_strip, history_dialog, import_dialog, import_from_app, preferences_dialog, saved_queries_dialog,
+    session_window, setup_guide, ssh_section, structure_tab, welcome_view, workspace,
 };
 
 /// Every class the app's templates build. A template whose class is
@@ -17,6 +17,7 @@ use crate::ui::{
 /// templates nested in another are registered by its class.
 fn template_classes() -> Vec<glib::Type> {
     vec![
+        assistant::AssistantPane::static_type(),
         browse_tab::BrowseTab::static_type(),
         browse_tab::PagerBar::static_type(),
         browse_tab::PendingChangesBar::static_type(),
@@ -50,6 +51,7 @@ fn template_classes() -> Vec<glib::Type> {
         structure_tab::StructureTab::static_type(),
         welcome_view::WelcomeView::static_type(),
         workspace::Workspace::static_type(),
+        workspace::WorkspaceShell::static_type(),
     ]
 }
 

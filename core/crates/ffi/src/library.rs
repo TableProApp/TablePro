@@ -15,7 +15,8 @@ use tablepro_storage::{
     ConnectionColor, ConnectionGroup, ConnectionGroupName, ConnectionIcon, ConnectionList, ConnectionProject,
     ConnectionProjectName, ConnectionStore, ConnectionTag, ConnectionTagName, LibraryIcon, ProjectMembership,
     RemoteFileAccess, SavedConnection, SavedSshAuth, SavedSshConfig, SecretOwner, SshJumpAuth, SshJumpHost,
-    SshRemoteFile, SshTotp, SshTotpAlgorithm, SshTotpMode, StorageError, SymbolName, english_secret_label, shown_name,
+    SshRemoteFile, SshTotp, SshTotpAlgorithm, SshTotpMode, StorageError, SymbolName, english_secret_label,
+    offers_file_access, shown_name,
 };
 use uuid::Uuid;
 
@@ -309,6 +310,10 @@ pub struct ConnectionRecord {
     // How long the whole connect may take, 1 to 600 seconds; None for the core's own bounds. A save writes it as given.
     #[uniffi(default = None)]
     pub connect_timeout_secs: Option<u32>,
+    // Whether SQL on the connection may reach files outside its database. None on a record read back where the engine
+    // has no such choice, and on a save to keep the stored one, off for a new connection.
+    #[uniffi(default = None)]
+    pub allows_file_access: Option<bool>,
 }
 
 // Each secret as the form holds it: None keeps what is stored, an empty string is stored as one.
@@ -885,6 +890,30 @@ impl ConnectionLibrary {
         .await
     }
 
+    // Writes the choice alone, so an edit saved at the same moment keeps its other fields. None once the connection
+    // opens another file than the one the person allowed.
+    pub async fn allow_file_access(&self, id: String, file: String) -> Result<Option<ConnectionRecord>, CoreError> {
+        let id = parse_id(&id)?;
+        let _held = self.hold_writes().await;
+        let opens = move |saved: &SavedConnection| offers_file_access(&saved.driver_id) && saved.database == file;
+        let saved = self
+            .blocking(move |store| {
+                let saved = store
+                    .update_blocking(id, |saved| {
+                        if opens(saved) {
+                            saved.set_allows_file_access(true);
+                        }
+                    })?
+                    .ok_or(StorageError::ConnectionNotFound { id })?;
+                Ok(opens(&saved).then_some(saved))
+            })
+            .await?;
+        match saved {
+            Some(saved) => Ok(Some(self.shown(saved).await)),
+            None => Ok(None),
+        }
+    }
+
     // A top-level group is made in `project_id`; a subgroup follows its top-level group, whatever is passed.
     pub async fn create_group(
         &self,
@@ -1286,6 +1315,7 @@ pub(crate) fn apply(
         true => TlsMode::edited(saved.tls.mode, tls.mode, offered_tls_modes(&record.driver_id)),
         false => tls.mode,
     };
+    let same_database = saved.driver_id == record.driver_id && saved.database == record.database.trim();
     saved.name = shown_name(&name);
     saved.driver_id.clone_from(&record.driver_id);
     saved.host = record.host.trim().to_owned();
@@ -1313,6 +1343,14 @@ pub(crate) fn apply(
     saved.safe_mode = SafeModeLevel::edited(saved.safe_mode, record.safe_mode.into());
     saved.query_timeout_secs = record.query_timeout_secs;
     saved.set_connect_timeout_secs(record.connect_timeout_secs);
+    if offers_file_access(&record.driver_id) {
+        match record.allows_file_access {
+            Some(allowed) => saved.set_allows_file_access(allowed),
+            // The stored choice is for one file, which another device can have changed under an open form.
+            None if !same_database && saved.allows_file_access() => saved.set_allows_file_access(false),
+            None => {}
+        }
+    }
     saved.color = record.color.as_deref().and_then(ConnectionColor::from_id);
     saved.group_id = group_id;
     if let Some(access) = record.external_access {
@@ -1656,6 +1694,7 @@ impl From<&SavedConnection> for ConnectionRecord {
             order: saved.order,
             local_only: None,
             connect_timeout_secs: saved.connect_timeout_secs(),
+            allows_file_access: offers_file_access(&saved.driver_id).then(|| saved.allows_file_access()),
         }
     }
 }

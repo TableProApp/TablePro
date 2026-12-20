@@ -118,6 +118,15 @@ internal sealed class OpenConnection : IConnectionView<DatabaseSession>
         View.Rename(Title);
     }
 
+    public void Become(SavedConnection saved)
+    {
+        if (saved.Id is { } id)
+        {
+            _life.Become(id, saved.Name);
+            Rename(saved.Name);
+        }
+    }
+
     public Task ConnectAsync(bool byPerson = false) => _life.ConnectAsync(byPerson);
 
     // Opened from the list: the connect it starts once shown is the person's.
@@ -140,6 +149,11 @@ internal sealed class OpenConnection : IConnectionView<DatabaseSession>
         adopted.SetTags(Tags);
         adopted.SetAiPolicy(AiPolicy);
         adopted._life.Adopt(_life);
+        if (View.ShowsChangesOnConnect)
+        {
+            adopted.View.ShowChangesOnConnect(asksBeforeWrites: false);
+        }
+
         return adopted;
     }
 

@@ -21,7 +21,8 @@ internal sealed record AssistantRequest(AiAction Action, string Statement, strin
 
 // The editor over the run's results; the run, the close, the transaction and the result's edits are QueryTab's.
 public sealed partial class QueryTabView
-    : UserControl, IPaneContent, IQueryTabView, IQueryFileView, IResultEditView, IShareSource, IExportSource
+    : UserControl, IPaneContent, IQueryTabView, IQueryFileView, IResultEditView, IShareSource, IExportSource,
+        IFileAccessSource
 {
     // In the order macOS lists them, after the editor's own commands.
     private static readonly AiAction[] EditorActions = [AiAction.Review, AiAction.Explain, AiAction.Optimize];
@@ -67,6 +68,7 @@ public sealed partial class QueryTabView
         InitializeComponent();
         DisplaySettings.FollowKeys(this, ShowKeys);
         Results.ShowsEdits = true;
+        Results.FileAccessRequested += (_, _) => FileAccessRequested?.Invoke(this, EventArgs.Empty);
         var grid = Results.GridView;
         SqlText.Text = onDisk?.Text ?? sql ?? string.Empty;
         SqlText.Lexer = new CoreSqlLexer(Grammars.For(engineId));
@@ -177,6 +179,8 @@ public sealed partial class QueryTabView
     public event EventHandler<ShareKind>? ShareRequested;
 
     public event EventHandler? ExportRequested;
+
+    public event EventHandler? FileAccessRequested;
 
     // The history kept a run of this tab, so a history pane reads it again.
     public event EventHandler? HistoryRecorded;

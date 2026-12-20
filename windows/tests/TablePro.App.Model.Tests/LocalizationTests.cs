@@ -154,6 +154,12 @@ public sealed partial class LocalizationTests
     public void EveryCodeForAConnectionThisPcCannotOpenIsWorded(string code) =>
         Assert.Contains("Error_" + code.Replace('.', '_'), s_strings.Value);
 
+    [Theory]
+    [InlineData("Error_driver_file_access_off")]
+    [InlineData("Error_driver_file_access_off_path")]
+    public void AStatementKeptFromAnotherFileSaysWhichOptionLetsIt(string name) =>
+        Assert.Contains(s_strings.Value["FileAccessCard.Header"], s_strings.Value[name], StringComparison.Ordinal);
+
     [Fact]
     public void EveryPluralFormHasTheOtherForm()
     {

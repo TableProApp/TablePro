@@ -2,6 +2,7 @@ use tablepro_core::{
     AuthMode, DataModel, DatabaseDriver, DriverRegistry, EndpointKind, EngineCategory, NetworkOptions,
     ServerNameOverride,
 };
+use tablepro_storage::offers_file_access;
 
 use crate::library::TlsModeTag;
 
@@ -45,6 +46,8 @@ pub struct DriverInfo {
     pub server_name_override: ServerNameOverrideTag,
     pub supports_integrated_auth: bool,
     pub supports_client_identity: bool,
+    // Whether a connection carries the choice to let its SQL reach files outside the database.
+    pub offers_file_access: bool,
 }
 
 /// Where the certificate can be checked against a name other than the host.
@@ -123,6 +126,7 @@ impl DriverInfo {
             },
             supports_integrated_auth: capabilities.supports(AuthMode::Kerberos),
             supports_client_identity: capabilities.tls.is_some_and(|tls| tls.client_identity),
+            offers_file_access: offers_file_access(driver.id()),
             endpoint: match &capabilities.endpoint {
                 EndpointKind::Network { default_port } => EndpointInfo::Network {
                     default_port: *default_port,
@@ -180,6 +184,18 @@ mod tests {
         assert_eq!(category("clickhouse"), Some(EngineCategoryTag::Analytical));
         assert_eq!(category("duckdb"), Some(EngineCategoryTag::Analytical));
         assert_eq!(category("cassandra"), Some(EngineCategoryTag::WideColumn));
+    }
+
+    #[test]
+    fn only_duckdb_offers_the_choice_to_reach_other_files() {
+        let offering: Vec<String> = registry()
+            .iter()
+            .map(|driver| DriverInfo::of(driver.as_ref()))
+            .filter(|info| info.offers_file_access)
+            .map(|info| info.id)
+            .collect();
+
+        assert_eq!(offering, ["duckdb"]);
     }
 
     #[test]

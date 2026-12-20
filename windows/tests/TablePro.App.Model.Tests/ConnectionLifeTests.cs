@@ -362,6 +362,24 @@ public sealed class ConnectionLifeTests
         Assert.False(life.Matches(SavedId, null));
     }
 
+    [Fact]
+    public async Task AFileSavedAsAConnectionReconnectsAsItWithItsTabs()
+    {
+        var life = New(new SessionConnection { FilePath = @"C:\Data\shop.duckdb", Name = "shop.duckdb", EngineId = "duckdb" });
+        await life.ConnectAsync();
+        _view.Strip = [new SessionTab { Kind = TabKind.Table, Title = "orders", Table = "orders" }];
+
+        life.Become(SavedId, "Shop");
+        await life.DisconnectAsync(keepTabs: true);
+        await life.ConnectAsync();
+
+        Assert.Single(_connector.Attempts);
+        Assert.True(life.Matches(SavedId, null));
+        Assert.False(life.Matches(null, @"C:\Data\shop.duckdb"));
+        Assert.Equal("Shop", life.Origin.Name);
+        Assert.Equal(_view.Strip, _view.Restores[^1]?.Tabs);
+    }
+
     private ConnectionLife<FakeDatabase> New(SessionConnection? origin = null) => new(
         origin ?? new SessionConnection { ConnectionId = SavedId, Name = "Chinook", EngineId = "sqlite" },
         _view,

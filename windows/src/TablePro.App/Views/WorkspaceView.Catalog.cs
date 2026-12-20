@@ -11,7 +11,9 @@ public sealed partial class WorkspaceView
     // Read-only, by the connection or its Safe Mode, offers none of them, nor does a window whose bar is busy with an
     // export, an import or another change.
     private CatalogAbilities Abilities =>
-        _session is { IsReadOnly: false } session && _exporting is null ? session.CatalogAbilities : CatalogAbilities.None;
+        _session is { IsReadOnly: false } session && _exporting is null && !EditingHeld
+            ? session.CatalogAbilities
+            : CatalogAbilities.None;
 
     public bool CanCreateDatabase => Abilities.CreateDatabase;
 
