@@ -674,6 +674,7 @@ impl ConnectDialog {
                 .then(|| imp.ssh_section.form_state())
                 .flatten(),
             file: imp.file_row.endpoint(),
+            allows_file_access: imp.file_access_row.is_active(),
             tags: self.picked_tags(),
             icon: self.picked_icon(),
             options: NetworkOptions {
@@ -783,6 +784,7 @@ impl ConnectDialog {
             .set_text(form.options.replica_set.as_deref().unwrap_or_default());
         imp.more_hosts_row.set_text(&form.options.more_hosts.join(", "));
         imp.binding_row.set_active(form.options.channel_binding);
+        imp.file_access_row.set_active(form.allows_file_access);
         imp.auth_database_row
             .set_text(form.options.auth_database.as_deref().unwrap_or_default());
         if imp.password_row.text() != secrecy::ExposeSecret::expose_secret(&form.password) {
@@ -842,6 +844,8 @@ impl ConnectDialog {
         imp.seed_list_row
             .set_visible(!file_based && caps.offers(NetworkOption::DnsSeedList));
         imp.file_row.set_visible(file_based);
+        imp.file_access_row
+            .set_visible(file_based && tablepro_storage::offers_file_access(&entry.id));
         imp.file_row.set_files(DatabaseFiles::of(entry.driver.as_ref()));
         imp.auth_group.set_visible(!file_based && !caps.auth_modes.is_empty());
         imp.ssh_section.set_visible(!file_based);

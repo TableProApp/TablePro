@@ -25897,6 +25897,10 @@
     "A transaction is still open on this connection. Commit or roll it back." : {
 
     },
+    "A transfer is reading this database. Try again once it ends." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "A tunnel forwards one address, and the node Sentinel names is on the server's own network, so Sentinel mode cannot run through one. Connect to a data node directly, or turn the tunnel off." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -33880,6 +33884,10 @@
           }
         }
       }
+    },
+    "Allow File Access" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "Allow NULL" : {
       "extractionState" : "manual",
@@ -80044,6 +80052,9 @@
         }
       }
     },
+    "Couldn't Reconnect" : {
+
+    },
     "Couldn't refresh" : {
       "localizations" : {
         "fr" : {
@@ -99352,6 +99363,10 @@
           }
         }
       }
+    },
+    "DuckDB did not switch to the database %@. A schema of the same name in the current database takes its place." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "DuckDB opened %d catalogs and none of them is current" : {
       "extractionState" : "manual",
@@ -252060,6 +252075,10 @@
     "TablePro relaunches to load them and reopens your connections." : {
 
     },
+    "TablePro reopens this DuckDB database with access to the files you picked, and could not. %@" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "TablePro runs a small query on each open connection so it can notice a dropped one and reconnect before you hit it. Only when I use the connection stops that background traffic, which is what a database that sleeps when idle, or bills per query, needs; TablePro then checks the connection the first time you use it after a pause." : {
       "localizations" : {
         "fr" : {
@@ -260485,6 +260504,10 @@
         }
       }
     },
+    "The database is in memory, and reopening it would empty it. Reconnect, then try again." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "The database isn't allowed to connect to TablePro at %@ (ORA-24247). A DBA can allow it with DBMS_NETWORK_ACL_ADMIN.APPEND_HOST_ACE and the jdwp privilege." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -262262,6 +262285,10 @@
           }
         }
       }
+    },
+    "The folder holds %@, which is not a regular file or folder. A DuckDB export holds only those." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "The folder with the server's socket, or the socket file. SHOW unix_socket_directories in psql lists the folders." : {
 
@@ -274020,6 +274047,14 @@
         }
       }
     },
+    "This connection keeps SQL from reaching files outside the database, so DuckDB did not open %@. Turn on Allow File Access for the connection to let it." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "This connection keeps SQL from reaching files outside the database. Turn on Allow File Access for the connection to let it." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "This connection link could not be read: %@" : {
 
     },
@@ -275719,6 +275754,10 @@
           }
         }
       }
+    },
+    "This DuckDB database defines macros named like DuckDB's own functions: %@. TablePro does not open it, because its own queries would run those macros in their place." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "This element is not valid JSON" : {
       "localizations" : {
@@ -285802,6 +285841,9 @@
         }
       }
     },
+    "Turn it on only for a database you trust. TablePro reconnects to apply it." : {
+
+    },
     "Turn loaded query results into native bar, line, area, and scatter charts." : {
       "localizations" : {
         "fr" : {
@@ -285948,6 +285990,22 @@
           }
         }
       }
+    },
+    "Turn on %@ for “%@”?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Turn on %1$@ for “%2$@”?"
+          }
+        }
+      }
+    },
+    "Turn On %@…" : {
+
+    },
+    "Turn On and Reconnect" : {
+
     },
     "Turn on Apple Intelligence in System Settings > Apple Intelligence & Siri." : {
 
@@ -286128,6 +286186,9 @@
       }
     },
     "Turned off" : {
+
+    },
+    "Turning on %@ for this connection lets the statement run." : {
 
     },
     "Turning this off needs the Pro plan." : {

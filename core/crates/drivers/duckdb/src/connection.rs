@@ -64,7 +64,7 @@ impl DuckDbConnection {
             let version = instance
                 .link()?
                 .connection
-                .query_row("SELECT version()", [], |row| row.get::<_, String>(0))
+                .query_row("SELECT system.main.version()", [], |row| row.get::<_, String>(0))
                 .map_err(crate::errors::map_error)?;
             Ok((instance, version))
         })

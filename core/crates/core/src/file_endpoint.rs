@@ -6,6 +6,9 @@ use crate::{ConfigError, FileOpenMode};
 pub struct FileEndpoint {
     path: PathBuf,
     mode: FileOpenMode,
+    // A view, trigger or default in a file is SQL its author wrote, so an engine inside this process reaches no other
+    // file unless the connection allows it.
+    allows_file_access: bool,
 }
 
 impl FileEndpoint {
@@ -25,7 +28,18 @@ impl FileEndpoint {
         if !path.is_absolute() {
             return Err(ConfigError::RelativePath);
         }
-        Ok(Self { path, mode })
+        Ok(Self {
+            path,
+            mode,
+            allows_file_access: false,
+        })
+    }
+
+    pub fn allowing_file_access(self, allows_file_access: bool) -> Self {
+        Self {
+            allows_file_access,
+            ..self
+        }
     }
 
     pub fn path(&self) -> &Path {
@@ -36,10 +50,15 @@ impl FileEndpoint {
         self.mode
     }
 
+    pub fn allows_file_access(&self) -> bool {
+        self.allows_file_access
+    }
+
     pub fn for_reopen(&self) -> FileEndpoint {
         Self {
             path: self.path.clone(),
             mode: FileOpenMode::OpenExisting,
+            allows_file_access: self.allows_file_access,
         }
     }
 }
@@ -93,5 +112,21 @@ mod tests {
             assert_eq!(reopened.path(), created.path());
             assert_eq!(reopened.mode(), FileOpenMode::OpenExisting);
         }
+    }
+
+    #[test]
+    fn a_file_reaches_no_other_file_until_the_connection_allows_it() {
+        let opened = FileEndpoint::open_existing(absolute("/srv/app.duckdb")).unwrap();
+        assert!(!opened.allows_file_access());
+
+        let allowed = opened.allowing_file_access(true);
+        assert!(allowed.allows_file_access());
+        assert!(allowed.for_reopen().allows_file_access());
+        assert!(
+            !FileEndpoint::create_new(absolute("/srv/new.duckdb"))
+                .unwrap()
+                .for_reopen()
+                .allows_file_access()
+        );
     }
 }

@@ -45,6 +45,13 @@ impl TestFile {
     pub async fn open(&self) -> Arc<dyn Connection> {
         connect(self.endpoint(), writable()).await.unwrap()
     }
+
+    /// Open as a connection whose user allowed SQL to reach other files.
+    pub async fn open_reaching_files(&self) -> Arc<dyn Connection> {
+        connect(self.endpoint().allowing_file_access(true), writable())
+            .await
+            .unwrap()
+    }
 }
 
 pub fn writable() -> WorkspaceSettings {

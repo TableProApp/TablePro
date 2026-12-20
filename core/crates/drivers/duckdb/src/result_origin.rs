@@ -10,21 +10,22 @@ use crate::instance::Link;
 // DuckDB reports no origin, so one query reads what its binder resolves the name against: the session's database,
 // schema and search path, a temporary object or a catalogue the name could mean instead, and each base table of that
 // name with its columns. Names compare case-insensitively, as DuckDB's catalogue does.
-const LOOKUP: &str = "SELECT 'scope', current_database(), current_schema(), current_setting('search_path'), NULL \
+const LOOKUP: &str = "SELECT 'scope', system.main.current_database(), system.main.current_schema(), \
+     system.main.current_setting('search_path'), NULL \
      UNION ALL \
-     SELECT 'catalog', database_name, NULL, NULL, NULL FROM duckdb_databases() \
-     WHERE lower(database_name) = lower(?) \
+     SELECT 'catalog', database_name, NULL, NULL, NULL FROM system.main.duckdb_databases() \
+     WHERE system.main.lower(database_name) = system.main.lower(?) \
      UNION ALL \
-     SELECT 'temporary', database_name, schema_name, table_name, NULL FROM duckdb_tables() \
-     WHERE temporary AND lower(table_name) = lower(?) \
+     SELECT 'temporary', database_name, schema_name, table_name, NULL FROM system.main.duckdb_tables() \
+     WHERE temporary AND system.main.lower(table_name) = system.main.lower(?) \
      UNION ALL \
-     SELECT 'temporary', database_name, schema_name, view_name, NULL FROM duckdb_views() \
-     WHERE temporary AND lower(view_name) = lower(?) \
+     SELECT 'temporary', database_name, schema_name, view_name, NULL FROM system.main.duckdb_views() \
+     WHERE temporary AND system.main.lower(view_name) = system.main.lower(?) \
      UNION ALL \
      SELECT 'column', t.database_name, t.schema_name, t.table_name, c.column_name \
-     FROM duckdb_tables() AS t \
-     JOIN duckdb_columns() AS c ON c.database_oid = t.database_oid AND c.table_oid = t.table_oid \
-     WHERE NOT t.temporary AND lower(t.table_name) = lower(?)";
+     FROM system.main.duckdb_tables() AS t \
+     JOIN system.main.duckdb_columns() AS c ON c.database_oid = t.database_oid AND c.table_oid = t.table_oid \
+     WHERE NOT t.temporary AND system.main.lower(t.table_name) = system.main.lower(?)";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct TracedTable {

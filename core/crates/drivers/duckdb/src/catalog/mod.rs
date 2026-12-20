@@ -70,10 +70,16 @@ enum Constraints {
 
 // A table's constraints: REFERENCES, CHECK, UNIQUE and PRIMARY in its text, and a NOT NULL per column. DOUBLE, since
 // the file chooses the numbers.
-const CONSTRAINT_COUNT: &str = "CAST((strlen(lower(t.sql)) - strlen(replace(lower(t.sql), 'references', ''))) / 10 \
-       + (strlen(lower(t.sql)) - strlen(replace(lower(t.sql), 'check', ''))) / 5 \
-       + (strlen(lower(t.sql)) - strlen(replace(lower(t.sql), 'unique', ''))) / 6 \
-       + (strlen(lower(t.sql)) - strlen(replace(lower(t.sql), 'primary', ''))) / 7 + t.column_count + 1 AS DOUBLE)";
+const CONSTRAINT_COUNT: &str = "CAST(\
+       (system.main.strlen(system.main.lower(t.sql)) \
+         - system.main.strlen(system.main.replace(system.main.lower(t.sql), 'references', ''))) / 10 \
+       + (system.main.strlen(system.main.lower(t.sql)) \
+         - system.main.strlen(system.main.replace(system.main.lower(t.sql), 'check', ''))) / 5 \
+       + (system.main.strlen(system.main.lower(t.sql)) \
+         - system.main.strlen(system.main.replace(system.main.lower(t.sql), 'unique', ''))) / 6 \
+       + (system.main.strlen(system.main.lower(t.sql)) \
+         - system.main.strlen(system.main.replace(system.main.lower(t.sql), 'primary', ''))) / 7 \
+       + t.column_count + 1 AS DOUBLE)";
 
 // Beside its table's name, a constraint row's own words. Not `duckdb_columns()`, which repeats each table's name on
 // every column row it builds, for every table, before a filter.
@@ -85,14 +91,19 @@ const ROW_BYTES: &str = "512";
 fn constraint_bounds(names: &str, tables: &str) -> String {
     format!(
         "SELECT \
-           (SELECT sum({CONSTRAINT_COUNT} * ({names} * strlen(t.table_name) + {ROW_BYTES}) + 4 * strlen(t.sql)) \
-            FROM duckdb_tables() t WHERE {tables}), \
-           (SELECT coalesce(sum(bytes * greatest(0, least(rows, 2048 - (upto - rows)))), 0) FROM \
-             (SELECT rows, bytes, sum(rows) OVER (ORDER BY bytes DESC ROWS UNBOUNDED PRECEDING) AS upto FROM \
-               (SELECT least({CONSTRAINT_COUNT}, 2048) AS rows, 2 * strlen(t.table_name) + {ROW_BYTES} AS bytes \
-                FROM duckdb_tables() t))) \
-           + 3 * coalesce((SELECT sum(b) FROM (SELECT CAST(strlen(sql) AS DOUBLE) AS b FROM duckdb_tables() \
-             ORDER BY b DESC LIMIT 2048)), 0)"
+           (SELECT system.main.sum({CONSTRAINT_COUNT} \
+                * ({names} * system.main.strlen(t.table_name) + {ROW_BYTES}) + 4 * system.main.strlen(t.sql)) \
+            FROM system.main.duckdb_tables() t WHERE {tables}), \
+           (SELECT coalesce(system.main.sum(bytes \
+                * system.main.greatest(0, system.main.least(rows, 2048 - (upto - rows)))), 0) FROM \
+             (SELECT rows, bytes, \
+                     system.main.sum(rows) OVER (ORDER BY bytes DESC ROWS UNBOUNDED PRECEDING) AS upto FROM \
+               (SELECT system.main.least({CONSTRAINT_COUNT}, 2048) AS rows, \
+                       2 * system.main.strlen(t.table_name) + {ROW_BYTES} AS bytes \
+                FROM system.main.duckdb_tables() t))) \
+           + 3 * coalesce((SELECT system.main.sum(b) FROM \
+             (SELECT CAST(system.main.strlen(sql) AS DOUBLE) AS b FROM system.main.duckdb_tables() \
+              ORDER BY b DESC LIMIT 2048)), 0)"
     )
 }
 
@@ -108,8 +119,8 @@ fn constraints_fit(
         Constraints::Own => ("1", "t.database_name = ? AND t.schema_name = ? AND t.table_name = ?"),
         Constraints::Referencing => (
             "2",
-            "t.table_oid IN (SELECT d.refobjid FROM duckdb_dependencies() d \
-             JOIN duckdb_tables() p ON d.objid = p.table_oid \
+            "t.table_oid IN (SELECT d.refobjid FROM system.main.duckdb_dependencies() d \
+             JOIN system.main.duckdb_tables() p ON d.objid = p.table_oid \
              WHERE p.database_name = ? AND p.schema_name = ? AND p.table_name = ?)",
         ),
     };
@@ -146,7 +157,7 @@ fn flag(row: &[Option<String>], index: usize) -> bool {
 pub(crate) fn list_schemas(link: &Link, catalog: &str) -> Result<Vec<SchemaInfo>, DriverError> {
     let rows = text_rows(
         link,
-        "SELECT schema_name FROM duckdb_schemas() WHERE database_name = ? ORDER BY schema_name",
+        "SELECT schema_name FROM system.main.duckdb_schemas() WHERE database_name = ? ORDER BY schema_name",
         &[catalog],
         &mut CatalogBudget::default(),
     )?;
@@ -174,10 +185,10 @@ pub(crate) fn list_objects(
         ObjectScope::Schema(schema) => Some(schema.as_str()),
         ObjectScope::AllSchemas => None,
     };
-    let sql = "SELECT schema_name, table_name, 'table' FROM duckdb_tables() \
+    let sql = "SELECT schema_name, table_name, 'table' FROM system.main.duckdb_tables() \
                WHERE database_name = ? AND NOT temporary AND (? IS NULL OR schema_name = ?) \
                UNION ALL \
-               SELECT schema_name, view_name, 'view' FROM duckdb_views() \
+               SELECT schema_name, view_name, 'view' FROM system.main.duckdb_views() \
                WHERE database_name = ? AND NOT internal AND NOT temporary AND (? IS NULL OR schema_name = ?) \
                ORDER BY 1, 2";
     let mut statement = link.connection.prepare(sql).map_err(map_error)?;
@@ -212,7 +223,7 @@ pub(crate) fn fetch_columns(
     let rows = text_rows(
         link,
         "SELECT column_name, data_type, CAST(is_nullable AS VARCHAR), column_default, comment \
-         FROM duckdb_columns() WHERE database_name = ? AND schema_name = ? AND table_name = ? \
+         FROM system.main.duckdb_columns() WHERE database_name = ? AND schema_name = ? AND table_name = ? \
          ORDER BY column_index",
         &[catalog, schema, &table.name],
         budget,
@@ -295,7 +306,7 @@ fn table_sql(
 ) -> Result<Option<String>, DriverError> {
     let mut rows = text_rows(
         link,
-        "SELECT sql FROM duckdb_tables() WHERE database_name = ? AND schema_name = ? AND table_name = ?",
+        "SELECT sql FROM system.main.duckdb_tables() WHERE database_name = ? AND schema_name = ? AND table_name = ?",
         &[catalog, schema_of(table), &table.name],
         budget,
     )?;
@@ -320,8 +331,9 @@ fn key_constraints(
     constraints_fit(link, catalog, table, Constraints::Own, budget)?;
     let rows = text_rows(
         link,
-        "SELECT constraint_name, constraint_type, array_to_string(constraint_column_names, chr(31)) \
-         FROM duckdb_constraints() \
+        "SELECT constraint_name, constraint_type, \
+                system.main.array_to_string(constraint_column_names, system.main.chr(31)) \
+         FROM system.main.duckdb_constraints() \
          WHERE database_name = ? AND schema_name = ? AND table_name = ? \
            AND constraint_type IN ('PRIMARY KEY', 'UNIQUE') \
          ORDER BY constraint_index",
@@ -383,8 +395,8 @@ pub(crate) fn fetch_indexes(
         link,
         // DuckDB lists an index's keys as the text of a list.
         "SELECT index_name, CAST(is_unique AS VARCHAR), CAST(is_primary AS VARCHAR), \
-                array_to_string(CAST(expressions AS VARCHAR[]), chr(31)), sql \
-         FROM duckdb_indexes() WHERE database_name = ? AND schema_name = ? AND table_name = ? \
+                system.main.array_to_string(CAST(expressions AS VARCHAR[]), system.main.chr(31)), sql \
+         FROM system.main.duckdb_indexes() WHERE database_name = ? AND schema_name = ? AND table_name = ? \
          ORDER BY index_name",
         &[catalog, schema_of(table), &table.name],
         budget,
@@ -483,9 +495,9 @@ pub(crate) fn fetch_foreign_keys(
     let rows = text_rows(
         link,
         "SELECT constraint_name, referenced_table, \
-                array_to_string(constraint_column_names, chr(31)), \
-                array_to_string(referenced_column_names, chr(31)) \
-         FROM duckdb_constraints() \
+                system.main.array_to_string(constraint_column_names, system.main.chr(31)), \
+                system.main.array_to_string(referenced_column_names, system.main.chr(31)) \
+         FROM system.main.duckdb_constraints() \
          WHERE database_name = ? AND schema_name = ? AND table_name = ? AND constraint_type = 'FOREIGN KEY' \
          ORDER BY constraint_index",
         &[catalog, schema_of(table), &table.name],
@@ -596,9 +608,9 @@ pub(crate) fn inbound_foreign_keys(
     let rows = text_rows(
         link,
         "SELECT c.constraint_name, c.schema_name, c.table_name, \
-                array_to_string(c.constraint_column_names, chr(31)), \
-                array_to_string(c.referenced_column_names, chr(31)) \
-         FROM duckdb_constraints() c \
+                system.main.array_to_string(c.constraint_column_names, system.main.chr(31)), \
+                system.main.array_to_string(c.referenced_column_names, system.main.chr(31)) \
+         FROM system.main.duckdb_constraints() c \
          WHERE c.database_name = ? AND c.schema_name = ? AND c.referenced_table = ? \
            AND c.constraint_type = 'FOREIGN KEY' \
          ORDER BY c.table_name, c.constraint_index",
@@ -681,7 +693,7 @@ pub(crate) fn row_identity(
 pub(crate) fn table_estimate(link: &Link, catalog: &str, table: &TableRef) -> Result<TableEstimate, DriverError> {
     let rows = text_rows(
         link,
-        "SELECT CAST(estimated_size AS VARCHAR) FROM duckdb_tables() \
+        "SELECT CAST(estimated_size AS VARCHAR) FROM system.main.duckdb_tables() \
          WHERE database_name = ? AND schema_name = ? AND table_name = ?",
         &[catalog, schema_of(table), &table.name],
         &mut CatalogBudget::default(),
@@ -702,9 +714,9 @@ pub(crate) fn table_info(link: &Link, catalog: &str, table: &TableRef) -> Result
     let schema = schema_of(table);
     let rows = text_rows(
         link,
-        "SELECT comment FROM duckdb_tables() WHERE database_name = ? AND schema_name = ? AND table_name = ? \
+        "SELECT comment FROM system.main.duckdb_tables() WHERE database_name = ? AND schema_name = ? AND table_name = ? \
          UNION ALL \
-         SELECT comment FROM duckdb_views() WHERE database_name = ? AND schema_name = ? AND view_name = ?",
+         SELECT comment FROM system.main.duckdb_views() WHERE database_name = ? AND schema_name = ? AND view_name = ?",
         &[catalog, schema, &table.name, catalog, schema, &table.name],
         &mut CatalogBudget::default(),
     )?;
@@ -785,7 +797,7 @@ pub(crate) fn fetch_table_definition(
 fn generation_expression(link: &Link, catalog: &str, table: &TableRef, column: &str) -> Option<SqlExpression> {
     let rows = text_rows(
         link,
-        "SELECT column_default FROM duckdb_columns() \
+        "SELECT column_default FROM system.main.duckdb_columns() \
          WHERE database_name = ? AND schema_name = ? AND table_name = ? AND column_name = ?",
         &[catalog, schema_of(table), &table.name, column],
         &mut CatalogBudget::default(),
@@ -809,7 +821,8 @@ fn check_constraints(
     constraints_fit(link, catalog, table, Constraints::Own, budget)?;
     let rows = text_rows(
         link,
-        "SELECT array_to_string(constraint_column_names, chr(31)), expression FROM duckdb_constraints() \
+        "SELECT system.main.array_to_string(constraint_column_names, system.main.chr(31)), expression \
+         FROM system.main.duckdb_constraints() \
          WHERE database_name = ? AND schema_name = ? AND table_name = ? AND constraint_type = 'CHECK' \
          ORDER BY constraint_index",
         &[catalog, schema_of(table), &table.name],
@@ -854,7 +867,7 @@ fn dependent_sources(
 ) -> Result<Vec<SchemaObjectSource>, DriverError> {
     let rows = text_rows(
         link,
-        "SELECT index_name, sql FROM duckdb_indexes() \
+        "SELECT index_name, sql FROM system.main.duckdb_indexes() \
          WHERE database_name = ? AND schema_name = ? AND table_name = ? AND sql IS NOT NULL ORDER BY index_name",
         &[catalog, schema_of(table), &table.name],
         budget,

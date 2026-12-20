@@ -546,6 +546,14 @@ impl SavedConnectionEditor {
             .ok_or(SavedConnectionError::NotFound(id))
     }
 
+    /// Let SQL on the DuckDB connection `id` reach files outside its database, or keep it from them.
+    pub async fn set_file_access(&self, id: Uuid, allowed: bool) -> Result<(), SavedConnectionError> {
+        self.write(id, move |entry| entry.set_allows_file_access(allowed))
+            .await?
+            .map(drop)
+            .ok_or(SavedConnectionError::NotFound(id))
+    }
+
     async fn list(&self) -> Result<Arc<[SavedConnection]>, SavedConnectionError> {
         let store = self.store.clone();
         Ok(self.tasks.spawn_blocking_task(move || store.load_blocking()).await??)

@@ -82,13 +82,13 @@ fi
     echo "allTablesMetadata"
     cat <<'SQL'
         SELECT schema_name, table_name AS name, 'BASE TABLE' AS kind
-        FROM duckdb_tables()
+        FROM system.main.duckdb_tables()
         WHERE database_name = 'fixture'
           AND schema_name = 'main'
           AND internal = false
         UNION ALL
         SELECT schema_name, view_name, 'VIEW'
-        FROM duckdb_views()
+        FROM system.main.duckdb_views()
         WHERE database_name = 'fixture'
           AND schema_name = 'main'
           AND internal = false
@@ -97,7 +97,7 @@ SQL
     echo "%%"
 } >> "$WORK/queries.txt"
 
-for fragment in "FROM duckdb_tables()" "FROM duckdb_views()" "ORDER BY 2"; do
+for fragment in "FROM system.main.duckdb_tables()" "FROM system.main.duckdb_views()" "ORDER BY 2"; do
     if ! grep -qF "$fragment" "$SWIFT_FILE"; then
         echo "error: allTablesMetadata in $SWIFT_FILE no longer contains '$fragment'." >&2
         echo "       Update the copy in this script so it keeps testing the real query." >&2

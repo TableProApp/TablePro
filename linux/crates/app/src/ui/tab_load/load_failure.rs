@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use tablepro_core::ErrorCategory;
+use tablepro_core::{DriverError, ErrorCategory};
 use tablepro_session::OperationError;
 
 /// Why a tab's read showed nothing new.
@@ -39,6 +39,17 @@ impl LoadFailure {
             Self::KeyMissing => {
                 crate::i18n::gettext("This key no longer exists. It may have been deleted or renamed, or it expired.")
             }
+        }
+    }
+
+    // The connection kept the read from a file outside the database, which the user can allow.
+    pub(crate) fn keeps_files_out(&self) -> bool {
+        match self {
+            Self::Columns(error) | Self::Page(error) | Self::Definition(error) | Self::Schema(error) => matches!(
+                &**error,
+                OperationError::Driver(driver) if matches!(driver.cause(), DriverError::FileAccessOff { .. })
+            ),
+            Self::NoColumns | Self::ColumnsChanged | Self::KeyMissing => false,
         }
     }
 

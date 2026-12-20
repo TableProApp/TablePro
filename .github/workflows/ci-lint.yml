@@ -185,6 +185,10 @@ jobs:
       - name: Check PostgreSQL SQL calls built-ins through pg_catalog
         run: python3 apple/scripts/ci/check-postgresql-qualified-calls.py
 
+      # A DuckDB file's macro answers for a built-in the drivers' own SQL calls by its bare name.
+      - name: Check the DuckDB drivers call built-ins through system.main
+        run: python3 scripts/ci/check-duckdb-qualified-calls.py
+
       - name: Check the statement classifiers read words through the grammar's tokens
         run: python3 apple/scripts/ci/check-classifier-text-matching.py
 

@@ -140,6 +140,7 @@ impl ConnectionStore {
             credential_profiles: Lenient::from(credential_profiles),
             secrets_to_delete: Lenient::default(),
             store: Some(StoreIdentity::fresh()),
+            file_access_kept: true,
         };
         self.commit_as(&mut state, document, Reported::ToCaller)?;
         Ok(Rebuilt {

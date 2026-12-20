@@ -164,6 +164,9 @@ struct NativeDumpStatementJob: Sendable, Equatable {
     let cleanupStatements: [String]
     let scope: DatabaseScope
     var isolatedImport: NativeDumpIsolatedImport?
+    // The file or folder the user picked, or the file the isolated import builds, which an engine that keeps its SQL
+    // from other files lets these statements reach.
+    var hostChosenPaths: [String] = []
 }
 
 // The driver imports `archive` into `file` in an isolated engine instance before `statements` run. `directory` holds
@@ -747,7 +750,7 @@ final class NativeDumpService: ObservableObject {
         ) else { return nil }
         return try? await DatabaseManager.shared.withMetadataDriver(scope: scope) { driver in
             let reported = (try? await driver.fetchDatabases()) ?? []
-            let current = try? await driver.execute(query: "SELECT current_database()")
+            let current = try? await driver.execute(query: "SELECT system.main.current_database()")
             return catalogName(
                 picked: database,
                 reported: reported,
@@ -782,7 +785,8 @@ final class NativeDumpService: ObservableObject {
             return NativeDumpStatementJob(
                 statements: statements,
                 cleanupStatements: engine.cleanupStatements(alias),
-                scope: scope
+                scope: scope,
+                hostChosenPaths: [request.fileURL.path]
             )
         }
         let directory = FileManager.default.temporaryDirectory
@@ -804,7 +808,8 @@ final class NativeDumpService: ObservableObject {
                 archive: request.fileURL,
                 directory: directory,
                 file: imported.fileURL
-            )
+            ),
+            hostChosenPaths: [imported.fileURL.path]
         )
     }
 

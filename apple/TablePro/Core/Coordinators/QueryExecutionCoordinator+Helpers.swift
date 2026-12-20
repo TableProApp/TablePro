@@ -961,10 +961,12 @@ extension QueryExecutionCoordinator {
         helpersLogger.error(
             "Query failed on tab \(tabId, privacy: .public): \(error.publicLogShape, privacy: .public)"
         )
+        let offer = ConnectionSettingOffer(error)
         presentTabFailure(message, announcing: diagnosis, onTab: tabId) { tab in
             tab.execution.errorQuery = sql
             tab.execution.lastExecutedAt = Date()
             tab.execution.executionTime = nil
+            tab.execution.settingOffer = offer
         }
 
         guard trigger.recordsHistory else { return }

@@ -71,6 +71,8 @@ pub struct BrowseTab {
     #[template_child]
     pub retry_button: TemplateChild<gtk::Button>,
     #[template_child]
+    pub file_access_button: TemplateChild<gtk::Button>,
+    #[template_child]
     pub insert_button: TemplateChild<gtk::Button>,
     #[template_child]
     pub delete_button: TemplateChild<gtk::Button>,

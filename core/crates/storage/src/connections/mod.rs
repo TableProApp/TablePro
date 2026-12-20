@@ -23,6 +23,7 @@ mod cloud;
 mod connect_timeout;
 mod details;
 pub mod field_trust;
+mod file_access;
 mod handover;
 mod library;
 mod placement;
@@ -42,6 +43,7 @@ pub use details::{
     CredentialReference, DeviceOnly, KnownOrigin, LocalPasswordSource, SocksProxy, SshRoute, SshRouteHop,
     SshRouteTarget, TunnelCommand, TunnelCommandMethod, VaultAuth, VaultDatabaseRole,
 };
+pub use file_access::{ALLOW_FILE_ACCESS_FIELD, allows_file_access_in, offers_file_access, set_file_access_in};
 pub use handover::{HandedProfile, ProfileHandoverPlan, PulledProfileDeletion};
 pub use library::{LibraryRead, LibraryWrite, Rebuilt};
 pub use profiles::{CredentialPassword, CredentialProfile, SshProfile};
@@ -265,6 +267,10 @@ struct ConnectionsDocument {
     secrets_to_delete: Lenient<SecretOwner>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     store: Option<StoreIdentity>,
+    // Set once the DuckDB connections saved before the file access choice kept access. A build that does not know it
+    // drops it, and the next read then gives access to every DuckDB connection with no choice recorded.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    file_access_kept: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -1350,10 +1356,18 @@ fn read_bytes(path: &Path) -> std::io::Result<FileBytes> {
 // No file is an empty list, not a problem: a first run has none.
 fn decode(path: &Path, bytes: Option<&[u8]>) -> Result<ConnectionsDocument, DocumentProblem> {
     let Some(bytes) = bytes.filter(|bytes| !bytes.iter().all(u8::is_ascii_whitespace)) else {
-        return Ok(ConnectionsDocument::default());
+        // No connection was saved before the choice, so one imported or synced in later starts without access.
+        return Ok(ConnectionsDocument {
+            file_access_kept: true,
+            ..ConnectionsDocument::default()
+        });
     };
     let mut document = crate::document::decode_document::<ConnectionsDocument>(path, bytes)?;
     document.tidy();
+    if !document.file_access_kept {
+        file_access::keep_file_access_of_earlier_connections(document.connections.iter_mut());
+        document.file_access_kept = true;
+    }
     Ok(document)
 }
 

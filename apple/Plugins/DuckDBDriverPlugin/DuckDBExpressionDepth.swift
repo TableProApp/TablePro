@@ -175,7 +175,8 @@ nonisolated final class DuckDBTaskThreads {
     private static func counts(on connection: duckdb_connection) -> (threads: Int, external: Int)? {
         var result = duckdb_result()
         defer { duckdb_destroy_result(&result) }
-        let sql = "SELECT current_setting('threads')::BIGINT, current_setting('external_threads')::BIGINT"
+        let sql = "SELECT system.main.current_setting('threads')::BIGINT, "
+            + "system.main.current_setting('external_threads')::BIGINT"
         guard duckdb_query(connection, sql, &result) != DuckDBError else { return nil }
         var chunk = duckdb_fetch_chunk(result)
         guard chunk != nil else { return nil }

@@ -10,7 +10,7 @@ use crate::support::{TestFile, apply, call, query, run, session};
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn schemas_and_objects_are_the_files_own() {
     let file = TestFile::new();
-    let connection = file.open().await;
+    let connection = file.open_reaching_files().await;
     apply(
         connection.as_ref(),
         &[
