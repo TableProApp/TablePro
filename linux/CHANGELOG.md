@@ -9,7 +9,7 @@ Unreleased changes are files in `changelog.d/`.
 
 <!-- towncrier release notes start -->
 
-## [0.2.0](https://github.com/TableProApp/TablePro/releases/tag/linux-v0.2.0) - 2026-12-20
+## [0.2.0](https://github.com/TableProApp/TablePro/releases/tag/linux-v0.2.0) - 2026-12-21
 
 The .deb and .rpm packages now have terminal tabs, and Open SSH Shell opens a shell on the server a connection tunnels through.
 SQL in a new DuckDB connection can no longer read other files. Turn on Allow File Access in the connection to read CSV or Parquet files.

@@ -105,7 +105,7 @@
     <binary>tablepro</binary>
   </provides>
   <releases>
-    <release version="0.2.0" date="2026-12-20">
+    <release version="0.2.0" date="2026-12-21">
       <url type="details">https://github.com/TableProApp/TablePro/releases/tag/linux-v0.2.0</url>
       <description>
         <p>Terminal tabs in every package, shells on your SSH servers, and security fixes.</p>

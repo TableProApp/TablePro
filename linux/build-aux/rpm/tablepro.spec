@@ -252,7 +252,7 @@ export CARGO_BUILD_JOBS=%{_smp_build_ncpus}
 %{_metainfodir}/app.tablepro.TablePro.metainfo.xml
 
 %changelog
-* Sun Dec 20 2026 TablePro Authors <hello@tablepro.app> - 0.2.0-1
+* Mon Dec 21 2026 TablePro Authors <hello@tablepro.app> - 0.2.0-1
 - Terminal tabs in the package, SSH shells and security fixes
 
 * Tue Dec 15 2026 TablePro Authors <hello@tablepro.app> - 0.1.0-1
