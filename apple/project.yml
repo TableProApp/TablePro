@@ -848,6 +848,9 @@ targets:
     templates: [PluginTests, MySQLLinkage]
     templateAttributes:
       folder: MySQLDriverPlugin
+    dependencies:
+      - package: TableProCore
+        product: TableProTestSupport
 
   PostgreSQLDriverTests:
     templates: [PluginTests, PostgreSQLLinkage]

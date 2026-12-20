@@ -227,6 +227,131 @@ struct GitIntegrationTests {
         #expect(!FileManager.default.fileExists(atPath: marker.path))
     }
 
+    @Test("Status runs no filter command defined after it listed the repository's filter drivers")
+    func statusRunsNoFilterDefinedAfterListing() async throws {
+        let repo = try ScratchRepository(client: client)
+        defer { repo.remove() }
+        let marker = repo.url("filter-ran")
+        try await repo.git("init", "-q")
+        try repo.write("SELECT 1;\n", to: "a.sql")
+        try await repo.git("add", "-A")
+        try await repo.git("commit", "-qm", "first")
+        try repo.write("*.sql filter=tidy\n", to: ".git/info/attributes")
+        try repo.write("SELECT 1;\n", to: "a.sql")
+        // Another writer with perfect timing: a git that appends the driver once its own `config --list` has answered.
+        let driver = repo.url(".git/driver-to-add")
+        let racingGit = repo.url(".git/git-then-add-driver")
+        try repo.write("[filter \"tidy\"]\n\tclean = \"touch '\(marker.path)'; cat\"\n", to: ".git/driver-to-add")
+        try repo.write(
+            """
+            #!/bin/sh
+            '\(client.runner.executableURL.path)' "$@"
+            status=$?
+            case " $* " in *" config --list "*) /bin/cat '\(driver.path)' >> '\(repo.url(".git/config").path)' ;; esac
+            exit $status
+
+            """,
+            to: ".git/git-then-add-driver"
+        )
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: racingGit.path)
+        let racedClient = GitClient(runner: GitProcessRunner(executableURL: racingGit))
+
+        #expect(try await racedClient.status(in: repo.root).isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: marker.path))
+        #expect(try repo.read(".git/config").contains("[filter \"tidy\"]"))
+    }
+
+    @Test("Status keeps the repository's object format and a configuration it includes by a relative path")
+    func statusKeepsFormatAndRelativeInclude() async throws {
+        let workspace = try ScratchRepository(client: client)
+        defer { workspace.remove() }
+        let repo = ScratchRepository(client: client, root: workspace.url("repo"))
+        try FileManager.default.createDirectory(at: repo.root, withIntermediateDirectories: true)
+        try await repo.git("init", "-q", "--object-format=sha256")
+        try repo.write("SELECT 1;\n", to: "queries/a.sql")
+        try repo.write("SELECT 1;\n", to: "queries/b.sql")
+        try await repo.git("add", "-A")
+        try await repo.git("commit", "-qm", "first")
+        try workspace.write("[core]\n\tfileMode = false\n", to: "team.gitconfig")
+        try await repo.git("config", "include.path", "../../team.gitconfig")
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: repo.url("queries/a.sql").path)
+        try repo.write("SELECT 2;\n", to: "queries/b.sql")
+
+        let records = try await client.status(in: repo.url("queries"))
+
+        #expect(records.map(\.path) == ["queries/b.sql"])
+        #expect(records.first?.status == GitFileStatus(staged: .unmodified, unstaged: .modified))
+    }
+
+    @Test("Status from a folder that holds a file named HEAD still finds the repository above it")
+    func statusFromFolderHoldingHead() async throws {
+        let repo = try ScratchRepository(client: client)
+        defer { repo.remove() }
+        try await repo.git("init", "-q")
+        try repo.write("ref: refs/heads/main\n", to: "queries/HEAD")
+        try repo.write("SELECT 1;\n", to: "queries/a.sql")
+        try await repo.git("add", "-A")
+        try await repo.git("commit", "-qm", "first")
+        try repo.write("SELECT 2;\n", to: "queries/a.sql")
+        try repo.write("SELECT 3;\n", to: "other.sql")
+
+        #expect(try await client.status(in: repo.url("queries")).map(\.path) == ["queries/a.sql"])
+        #expect(try await client.status(in: repo.url("queries"), pathspec: "a.sql").map(\.path) == ["queries/a.sql"])
+    }
+
+    @Test("Status in a linked worktree or through a symbolic link keeps the repository's ignore rules and attributes")
+    func statusFromLinkedWorktree() async throws {
+        let workspace = try ScratchRepository(client: client)
+        defer { workspace.remove() }
+        let marker = workspace.url("filter-ran")
+        let main = ScratchRepository(client: client, root: workspace.url("main"))
+        let side = ScratchRepository(client: client, root: workspace.url("side"))
+        try FileManager.default.createDirectory(at: main.root, withIntermediateDirectories: true)
+        try await main.git("init", "-q")
+        try main.write("SELECT 1;\r\n", to: "queries/a.sql")
+        try main.write("SELECT 1;\r\n", to: "queries/b.sql")
+        try await main.git("add", "-A")
+        try await main.git("commit", "-qm", "first")
+        try await main.git("worktree", "add", "-q", "-b", "side", side.root.path)
+        try main.write("*.log\n", to: ".git/info/exclude")
+        try main.write("a.sql text eol=lf\n* filter=tidy\n", to: ".git/info/attributes")
+        try await main.git("config", "filter.tidy.clean", "touch '\(marker.path)'; cat")
+        for worktree in [main, side] {
+            try worktree.write("SELECT 1;\r\n", to: "queries/a.sql")
+            try worktree.write("SELECT 1;\r\n", to: "queries/b.sql")
+            try worktree.write("noise\n", to: "queries/debug.log")
+            try worktree.write("SELECT 3;\n", to: "queries/c.sql")
+        }
+        try FileManager.default.createSymbolicLink(at: workspace.url("linked"), withDestinationURL: main.url("queries"))
+
+        for folder in [side.url("queries"), main.url("queries"), workspace.url("linked")] {
+            #expect(try await client.status(in: folder).map(\.path) == ["queries/a.sql", "queries/c.sql"])
+        }
+        #expect(!FileManager.default.fileExists(atPath: marker.path))
+    }
+
+    @Test("A read starts no remote helper the repository names, one with an empty name included", arguments: ["", "x"])
+    func readStartsNoRemoteHelper(helper: String) async throws {
+        let repo = try ScratchRepository(client: client)
+        defer { repo.remove() }
+        let marker = repo.url("helper-ran")
+        try await repo.git("init", "-q")
+        try repo.write("SELECT 1;\n", to: "a.sql")
+        try await repo.git("add", "-A")
+        try await repo.git("commit", "-qm", "first")
+        try await repo.git("config", "remote.origin.url", "\(helper)::x")
+        try await repo.git("config", "remote.origin.promisor", "true")
+        try await repo.git("config", "alias.remote-\(helper)", "!touch '\(marker.path)'; :")
+        // A git that ignores GIT_NO_LAZY_FETCH asks the promisor remote for the tree of HEAD once it is gone.
+        let tree = try await repo.output("rev-parse", "HEAD^{tree}")
+        try FileManager.default.removeItem(at: repo.url(".git/objects/\(tree.prefix(2))/\(tree.dropFirst(2))"))
+
+        await #expect(throws: GitCommandFailure.self) { try await client.status(in: repo.root) }
+        _ = try await client.runner.run(GitCommand(arguments: ["fetch", "origin"], workingDirectory: repo.root))
+
+        #expect(!FileManager.default.fileExists(atPath: marker.path))
+    }
+
     @Test("A folder outside any repository is not one")
     func notARepository() async throws {
         let repo = try ScratchRepository(client: client)

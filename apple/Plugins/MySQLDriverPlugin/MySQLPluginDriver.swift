@@ -118,18 +118,20 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         sessionLock.withLock { _catalogColumnPresence[key] = present }
     }
 
-    /// Guards `_flavor`, `footprint`, `appliedQueryTimeoutSeconds`, `isReleased`, `sessionLoss`,
-    /// `_schemaNamesAreCaseSensitive`, `_schemaNameCaseRead`, `_catalogColumnPresence` and `lastActivity`. The driver is
-    /// `@unchecked Sendable` and the idle timer runs on its own task, so the release decision and a
-    /// query arriving would otherwise read and write them at the same time.
-    /// Nothing calls into the connection while holding it: the connection asks the driver back under
-    /// this lock from its deadline queue.
+    // Guards `mariadbConnection`, `_flavor`, `footprint`, `appliedQueryTimeoutSeconds`, `isReleased`, `sessionLoss`,
+    // `_schemaNamesAreCaseSensitive`, `_schemaNameCaseRead`, `_catalogColumnPresence` and `lastActivity`. The idle timer
+    // and the reads of a schema load run beside each other, and a connection swapped out while another task picks it
+    // up is freed under that task. Nothing calls into the connection while holding it: the connection asks the driver
+    // back under this lock from its deadline queue.
     private let sessionLock = NSLock()
 
     private var lastActivity = ContinuousClock.now
 
     /// The re-acquisition in flight, so concurrent callers await one attempt instead of racing.
     private var reacquireTask: Task<Void, Error>?
+
+    // Set around the re-acquisition's own query timeout statement, which must not wait on the attempt it is part of.
+    @TaskLocal private static var isReacquiring = false
 
     /// Set by `disconnect()`. An idle release also leaves `mariadbConnection` nil, so nil alone
     /// cannot say whether the session is waiting to be used again or is over: without this, work
@@ -325,9 +327,9 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
             conn.disconnect()
             throw error
         }
-        mariadbConnection = conn
         let banner = conn.serverVersion()
         sessionLock.withLock {
+            mariadbConnection = conn
             _serverVersion = banner
             _serverReleaseText = releaseText
             _flavor = resolvedFlavor
@@ -342,11 +344,11 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     func disconnect() {
         let timer = idleReleaseTimer
         Task { await timer.stop() }
-        mariadbConnection?.disconnect()
-        mariadbConnection = nil
         catalogVisibility.clear()
         let initialFlavor = Self.initialFlavor(for: config)
-        let inFlight = sessionLock.withLock { () -> Task<Void, Error>? in
+        let ended = sessionLock.withLock { () -> (connection: MariaDBPluginConnection?, inFlight: Task<Void, Error>?) in
+            let connection = mariadbConnection
+            mariadbConnection = nil
             _serverVersion = nil
             _serverReleaseText = nil
             _flavor = initialFlavor
@@ -360,9 +362,10 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
             sessionLoss.reset()
             let task = reacquireTask
             reacquireTask = nil
-            return task
+            return (connection, task)
         }
-        inFlight?.cancel()
+        ended.connection?.disconnect()
+        ended.inFlight?.cancel()
     }
 
     /// A ping is TablePro asking whether the connection still works, not the user using it, so it
@@ -432,10 +435,12 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     /// status flags answers `.unknown`, which leaves the caller deciding as if it had not asked.
     func sessionTransactionState() async -> PluginSessionTransactionState {
         guard flavor.reportsSessionStatusFlags else { return .unknown }
-        let state = sessionLock.withLock { (released: isReleased, disconnected: isDisconnected) }
+        let state = sessionLock.withLock {
+            (released: isReleased, disconnected: isDisconnected, connection: mariadbConnection)
+        }
         guard !state.disconnected else { return .unknown }
         guard !state.released else { return .idle }
-        guard let conn = mariadbConnection else { return .unknown }
+        guard let conn = state.connection else { return .unknown }
         let isInTransaction = conn.isInTransaction
         return sessionLock.withLock { footprint.transactionState(isInTransaction: isInTransaction) }
     }
@@ -603,7 +608,7 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         } catch let error as MariaDBPluginError where !isRetry
             && mysqlConnectionLossMayReplay(code: error.code, outlastedSocketTimeout: error.outlastedSocketTimeout)
             && mayReplay(query) {
-            try await reconnect()
+            retire(conn)
             return try await executeWithReconnect(
                 query: query,
                 isRetry: true,
@@ -648,7 +653,7 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         } catch let error as MariaDBPluginError where !isRetry
             && mysqlConnectionLossMayReplay(code: error.code, outlastedSocketTimeout: error.outlastedSocketTimeout)
             && mayReplay(query) {
-            try await reconnect()
+            retire(conn)
             return try await executeSinkWithReconnect(
                 query: query, isRetry: true, rowCap: rowCap, byteLimit: byteLimit, ticket: ticket, into: sink
             )
@@ -761,20 +766,25 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         sessionLock.withLock { change(&footprint) }
     }
 
-    /// Takes a server connection again if the last one was handed back. A connection that was
-    /// never released costs a few flag reads.
+    // Takes a server connection again if the last one was handed back or retired. Seeing the connection and taking it
+    // are one step: a read that saw it just before another read retired it would fail instead of waiting for the
+    // replacement.
     private func requireConnection() async throws -> MariaDBPluginConnection {
         try settleSessionEndedByKill()
-        let state = sessionLock.withLock { (released: isReleased, disconnected: isDisconnected) }
-        guard !state.disconnected else { throw MariaDBPluginError.notConnected }
-        if state.released || mariadbConnection == nil {
-            try await reacquireOnce()
-        }
-        guard let conn = mariadbConnection, !sessionLock.withLock({ isDisconnected }) else {
-            throw MariaDBPluginError.notConnected
-        }
-        sessionLock.withLock { activeOperations += 1 }
+        if let conn = try takeConnection() { return conn }
+        guard !Self.isReacquiring else { throw MariaDBPluginError.notConnected }
+        try await reacquireOnce()
+        guard let conn = try takeConnection() else { throw MariaDBPluginError.notConnected }
         return conn
+    }
+
+    private func takeConnection() throws -> MariaDBPluginConnection? {
+        try sessionLock.withLock {
+            guard !isDisconnected else { throw MariaDBPluginError.notConnected }
+            guard !isReleased, let conn = mariadbConnection else { return nil }
+            activeOperations += 1
+            return conn
+        }
     }
 
     /// After a `KILL <id>` every statement on the handle fails with 2013, then 2006. A session that
@@ -841,16 +851,18 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         }
     }
 
-    /// Concurrent callers wait on the one attempt rather than each starting their own. A metadata
-    /// read and a user query can arrive together on a released connection, and two `connect()`
-    /// calls would open two server connections and leak whichever lost.
+    // Concurrent callers wait on the one attempt rather than each starting their own: two `connect()` calls would open
+    // two server connections and leak whichever lost. A caller that arrives after the attempt it needed has ended uses
+    // the connection that attempt left.
     private func reacquireOnce() async throws {
-        let attempt = sessionLock.withLock { () -> Task<Void, Error> in
+        let attempt = sessionLock.withLock { () -> Task<Void, Error>? in
             if let inFlight = reacquireTask { return inFlight }
+            guard isReleased || mariadbConnection == nil else { return nil }
             let started = Task { try await self.reacquire() }
             reacquireTask = started
             return started
         }
+        guard let attempt else { return }
         defer {
             sessionLock.withLock {
                 if reacquireTask == attempt { reacquireTask = nil }
@@ -863,7 +875,9 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     private func reacquire() async throws {
         try await open(password: try await config.passwordForNewSignIn())
         if let seconds = sessionLock.withLock({ appliedQueryTimeoutSeconds }) {
-            try await applyQueryTimeout(seconds)
+            try await Self.$isReacquiring.withValue(true) {
+                try await applyQueryTimeout(seconds)
+            }
         }
     }
 
@@ -874,7 +888,7 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     /// 800-1900ms against a server across the internet. So this is off unless a user turns it on
     /// per connection, and the first query after an idle period pays that cost.
     var releasableResourceCommandTitle: String? {
-        guard mariadbConnection != nil, !sessionLock.withLock({ isReleased }) else { return nil }
+        guard sessionLock.withLock({ mariadbConnection != nil && !isReleased }) else { return nil }
         return String(localized: "Release Server Connection")
     }
 
@@ -926,18 +940,14 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         }
     }
 
-    /// The session the reconnect lands on is a new one, so everything the old one held is already
-    /// gone and the footprint starts clean. What the driver put there itself is put back, because
-    /// the server does not remember it: a reconnect that skips the query timeout leaves the session
-    /// with no limit at all, which is only noticed when a runaway query will not stop.
-    private func reconnect() async throws {
-        mariadbConnection?.disconnect()
-        mariadbConnection = nil
-        sessionLock.withLock { footprint.reset() }
-        // A minted IAM token is good for 15 minutes, and this sign-in can come long after the first.
-        try await open(password: try await config.passwordForNewSignIn())
-        if let seconds = sessionLock.withLock({ appliedQueryTimeoutSeconds }) {
-            try await applyQueryTimeout(seconds)
+    // Every read of a schema load that the server's hang-up failed lands here, so only the first clears the connection,
+    // and the replays share the one `reacquireOnce()` opens: with a current IAM token, a clean footprint and the query
+    // timeout put back. The dead handle closes itself once the last statement queued on it lets go.
+    private func retire(_ lost: MariaDBPluginConnection) {
+        sessionLock.withLock {
+            guard mariadbConnection === lost else { return }
+            mariadbConnection = nil
+            footprint.reset()
         }
     }
 
@@ -1343,7 +1353,7 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     }
 
     private func adopt(clientDeadline: MySQLStatementDeadline?) {
-        mariadbConnection?.adopt(statementDeadline: clientDeadline)
+        sessionLock.withLock { mariadbConnection }?.adopt(statementDeadline: clientDeadline)
         guard let clientDeadline else { return }
         Self.logger.info(
             "Server has no statement timeout; a statement past \(clientDeadline.seconds, privacy: .public)s is killed from a second connection"
@@ -1765,7 +1775,7 @@ extension MySQLPluginDriver {
             && parameters == nil
             && mysqlConnectionLossMayReplay(code: error.code, outlastedSocketTimeout: error.outlastedSocketTimeout)
             && mayReplay(query) {
-            try await reconnect()
+            retire(conn)
             return try await executeReadOnly(
                 query: query, parameters: nil, rowCap: rowCap, byteLimit: byteLimit, scope: scope, isRetry: true,
                 ticket: ticket
