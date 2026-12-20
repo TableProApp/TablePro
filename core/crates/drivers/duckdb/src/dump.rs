@@ -42,37 +42,37 @@ impl DumpDialect for DuckDbDialect {
 
 // Each query takes the catalog, then the schema twice, which is NULL for
 // the whole database.
-const SCHEMAS_SQL: &str = "SELECT schema_name FROM duckdb_schemas() \
+const SCHEMAS_SQL: &str = "SELECT schema_name FROM system.main.duckdb_schemas() \
      WHERE database_name = ? AND (? IS NULL OR schema_name = ?) AND NOT internal \
      ORDER BY schema_name";
 
 const SEQUENCES_SQL: &str = "SELECT schema_name, sequence_name, increment_by, min_value, max_value, cycle, sql \
-     FROM duckdb_sequences() \
+     FROM system.main.duckdb_sequences() \
      WHERE database_name = ? AND (? IS NULL OR schema_name = ?) AND NOT temporary \
      ORDER BY schema_name, sequence_name";
 
 /// A type is listed once per constructor, and only its first row has
 /// the oid.
-const ENUMS_SQL: &str = "SELECT schema_name, type_name, labels FROM duckdb_types() \
+const ENUMS_SQL: &str = "SELECT schema_name, type_name, labels FROM system.main.duckdb_types() \
      WHERE database_name = ? AND (? IS NULL OR schema_name = ?) AND NOT internal \
        AND logical_type = 'ENUM' AND type_oid IS NOT NULL \
      ORDER BY schema_name, type_name";
 
-const TABLES_SQL: &str = "SELECT schema_name, table_name, sql FROM duckdb_tables() \
+const TABLES_SQL: &str = "SELECT schema_name, table_name, sql FROM system.main.duckdb_tables() \
      WHERE database_name = ? AND (? IS NULL OR schema_name = ?) AND NOT internal AND NOT temporary \
      ORDER BY schema_name, table_name";
 
 /// DuckDB keeps a foreign key's parent in the child's schema.
 // One row per child: one per key would repeat the child's name.
 const FOREIGN_KEYS_SQL: &str = "SELECT schema_name, table_name, \
-            list(referenced_table ORDER BY constraint_index) \
-     FROM duckdb_constraints() \
+            system.main.list(referenced_table ORDER BY constraint_index) \
+     FROM system.main.duckdb_constraints() \
      WHERE database_name = ? AND (? IS NULL OR schema_name = ?) AND constraint_type = 'FOREIGN KEY' \
      GROUP BY schema_name, table_name ORDER BY schema_name, table_name";
 
 /// The index behind a PRIMARY KEY or UNIQUE has no text: its table's
 /// CREATE makes it.
-const INDEXES_SQL: &str = "SELECT schema_name, index_name, sql FROM duckdb_indexes() \
+const INDEXES_SQL: &str = "SELECT schema_name, index_name, sql FROM system.main.duckdb_indexes() \
      WHERE database_name = ? AND (? IS NULL OR schema_name = ?) AND sql IS NOT NULL \
      ORDER BY schema_name, index_name";
 
@@ -80,15 +80,15 @@ const INDEXES_SQL: &str = "SELECT schema_name, index_name, sql FROM duckdb_index
 /// declared, which an ORDER BY would not keep.
 const MACROS_SQL: &str = "SELECT schema_name, function_name, function_type, parameters, parameter_types, \
             macro_definition \
-     FROM duckdb_functions() \
+     FROM system.main.duckdb_functions() \
      WHERE database_name = ? AND (? IS NULL OR schema_name = ?) AND NOT internal \
        AND function_type IN ('macro', 'table_macro')";
 
-const VIEWS_SQL: &str = "SELECT schema_name, view_name, sql FROM duckdb_views() \
+const VIEWS_SQL: &str = "SELECT schema_name, view_name, sql FROM system.main.duckdb_views() \
      WHERE database_name = ? AND (? IS NULL OR schema_name = ?) AND NOT internal AND NOT temporary \
      ORDER BY schema_name, view_name";
 
-const TRIGGERS_SQL: &str = "SELECT schema_name, trigger_name, sql FROM duckdb_triggers() \
+const TRIGGERS_SQL: &str = "SELECT schema_name, trigger_name, sql FROM system.main.duckdb_triggers() \
      WHERE database_name = ? AND (? IS NULL OR schema_name = ?) AND NOT temporary \
      ORDER BY schema_name, trigger_name";
 

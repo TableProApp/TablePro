@@ -20,13 +20,18 @@ internal enum SurrealRawCondition {
 
     private static let writingFunctionNamespaces: Set<String> = ["api", "file", "fn", "http", "sequence"]
 
+    // A `/` opens a regex where a value may stand and runs to a later `/`, which only SurrealDB's parser tells from a
+    // division. So once a `/` has stood outside quotes, a quoted text holding one may lie inside a regex that ends
+    // there, and what follows runs: `/'/ OR (DELETE person) OR /'/`.
     private static func onlyReads(_ scalars: [Unicode.Scalar]) -> Bool {
+        var followsSlash = false
         var index = 0
         var depth = 0
         while index < scalars.count {
             let scalar = scalars[index]
             if let closing = closingDelimiter(of: scalar) {
                 guard let end = endOfQuoted(scalars, from: index + 1, closing: closing) else { return false }
+                guard !followsSlash || !scalars[index...end].contains("/") else { return false }
                 index = end + 1
                 continue
             }
@@ -42,6 +47,8 @@ internal enum SurrealRawCondition {
             } else if scalar == ")" {
                 depth -= 1
                 guard depth >= 0 else { return false }
+            } else if scalar == "/" {
+                followsSlash = true
             }
             index += 1
         }

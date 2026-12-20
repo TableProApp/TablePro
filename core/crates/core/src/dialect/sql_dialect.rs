@@ -281,6 +281,12 @@ pub trait SqlDialect: Send + Sync + std::fmt::Debug {
         &[]
     }
 
+    /// Statements an import runs on its session before a file's SQL, so
+    /// an engine inside this process keeps the file from the host's files.
+    fn untrusted_script_preamble(&self) -> &'static [&'static str] {
+        &[]
+    }
+
     /// Whether `UPDATE ... SET c = DEFAULT` parses.
     fn update_sets_default(&self) -> bool {
         false

@@ -32,17 +32,25 @@ public enum SQLExecutableCommentReadings {
         public let family: Family
         public let version: Int
 
-        public init(family: Family, version: Int) {
+        // The `/*T![feature]` names a TiDB server lacks, so it reads those comments as plain.
+        public let lackedFeatures: Set<String>
+
+        public init(family: Family, version: Int, lackedFeatures: Set<String> = []) {
             self.family = family
             self.version = version
+            self.lackedFeatures = lackedFeatures
         }
     }
 
     /// More distinct versions than a gate reads one by one: a text that sets them is read as the worst statement.
     public static let maximumVersions = 32
 
-    /// The texts `grammar` reads, or nil when `text` sets more than ``maximumVersions`` versions. Lazy, so a gate that
-    /// has its answer from the first texts never rewrites the rest.
+    // TiDB decides each `/*T![feature]` by the features it has, so a text naming n features has up to 2^n readings.
+    public static let maximumFeatures = 6
+
+    /// The texts `grammar` reads, or nil when `text` sets more than ``maximumVersions`` versions, names more than
+    /// ``maximumFeatures`` TiDB features, or runs a version's digits into an exponent with no digits. Lazy, so a gate
+    /// that has its answer from the first texts never rewrites the rest.
     public static func texts(of text: String, grammar: SQLLexicalGrammar) -> Texts? {
         // By UTF-16 unit: a Prepend scalar such as U+0600 joins the `/` after it into one Character.
         let units = text as NSString
@@ -53,7 +61,9 @@ public enum SQLExecutableCommentReadings {
             return Texts(text: text, source: nil, grammar: grammar)
         }
         let source = Source(text)
-        guard source.distinctVersions.count <= maximumVersions else { return nil }
+        guard source.distinctVersions.count <= maximumVersions, source.distinctFeatures.count <= maximumFeatures,
+              !source.versionRunsIntoEmptyExponent
+        else { return nil }
         return Texts(text: text, source: source, grammar: grammar)
     }
 
@@ -141,12 +151,14 @@ extension SQLExecutableCommentReadings {
         let digits: Int
         let followedByWhitespace: Bool
         let leadingDigits: Int
+        let features: Set<String>
 
         init(_ opener: Opener, in units: [UInt16]) {
             marker = opener.marker
             markerLength = opener.markerLength
             digits = min(opener.digits, 7)
             followedByWhitespace = opener.followedByWhitespace
+            features = opener.features
             let start = opener.offset + opener.markerLength
             leadingDigits = units[start..<(start + min(opener.digits, 6))]
                 .reduce(0) { $0 * 10 + Int($1 - Source.digitZero) }
@@ -159,6 +171,7 @@ extension SQLExecutableCommentReadings {
         let markerLength: Int
         let digits: Int
         let followedByWhitespace: Bool
+        let features: Set<String>
 
         var isMariaDBMarker: Bool {
             marker == .mariaDB
@@ -190,7 +203,7 @@ extension SQLExecutableCommentReadings {
                  (.mariaDB, .mySQL5Galera), (.mariaDB, .mySQL81Galera):
                 return .plain
             case (.tiDB, .tiDB):
-                return .runs(openerLength: markerLength)
+                return server.lackedFeatures.isDisjoint(with: features) ? .runs(openerLength: markerLength) : .plain
             default:
                 break
             }
@@ -232,6 +245,7 @@ extension SQLExecutableCommentReadings {
         let units: [UInt16]
         let openers: [Int: Opener]
         let distinctVersions: Set<Int>
+        let distinctFeatures: Set<String>
 
         init(_ string: String) {
             text = string as NSString
@@ -246,6 +260,20 @@ extension SQLExecutableCommentReadings {
                 }
             }
             distinctVersions = versions
+            distinctFeatures = openers.values.reduce(into: []) { $0.formUnion($1.features) }
+        }
+
+        // MySQL reads five digits of `/*!500000b1.5e-- 1` as the version and `0b1.5e-` after them, MariaDB six and
+        // `b1.5e-`. ``MySQLEmptyExponent`` reads the run from its first digit, which is neither.
+        var versionRunsIntoEmptyExponent: Bool {
+            let versionStarts = Set(
+                openers.values.filter { $0.digits >= 5 && $0.marker != .tiDB }.map { $0.offset + $0.markerLength }
+            )
+            guard !versionStarts.isEmpty else { return false }
+            return units.indices.dropLast().contains { index in
+                units[index] == SqlLexer.dash && units[index + 1] == SqlLexer.dash
+                    && MySQLEmptyExponent.runStart(before: index, in: text).map(versionStarts.contains) == true
+            }
         }
 
         static func openers(in units: [UInt16]) -> [Int: Opener] {
@@ -265,8 +293,10 @@ extension SQLExecutableCommentReadings {
                 guard cursor < units.count, units[cursor] == exclamationMark else { continue }
                 cursor += 1
                 // TiDB reads the features a `/*T![a,b]` names as part of the opener.
+                var features: Set<String> = []
                 if marker == .tiDB, cursor < units.count, units[cursor] == openBracket,
                    let close = featureListEnd(in: units, from: cursor + 1) {
+                    features = featureNames(in: units[(cursor + 1)..<close])
                     cursor = close + 1
                 }
                 let markerLength = cursor - index
@@ -280,7 +310,8 @@ extension SQLExecutableCommentReadings {
                     marker: marker,
                     markerLength: markerLength,
                     digits: digits,
-                    followedByWhitespace: after < units.count && isWhitespace(units[after])
+                    followedByWhitespace: after < units.count && isWhitespace(units[after]),
+                    features: features
                 )
             }
             return found
@@ -292,11 +323,19 @@ extension SQLExecutableCommentReadings {
             while index < units.count {
                 let unit = units[index]
                 if unit == closeBracket { return index }
-                let continues = SqlDollarQuote.isIdentifierPart(unit) || unit == comma || unit == SqlLexer.space
+                let continues = SqlDollarQuote.isIdentifierContinuation(unit) || unit == comma || unit == SqlLexer.space
                 guard continues else { return nil }
                 index += 1
             }
             return nil
+        }
+
+        static func featureNames(in list: ArraySlice<UInt16>) -> Set<String> {
+            Set(list.split(separator: comma).compactMap { name in
+                let units = Array(name.drop { $0 == SqlLexer.space })
+                let trimmed = units.prefix(units.count - units.reversed().prefix { $0 == SqlLexer.space }.count)
+                return trimmed.isEmpty ? nil : String(decoding: trimmed, as: UTF16.self)
+            })
         }
 
         static func isDigit(_ unit: UInt16) -> Bool {
@@ -321,10 +360,11 @@ extension SQLExecutableCommentReadings {
             var signatures: Set<[Decision]> = []
             for family in Family.allCases {
                 for version in thresholds(for: family, openers: representatives) {
-                    let server = Server(family: family, version: version)
-                    let signature = representatives.map { $0.decision(on: server, in: units) }
-                    if signatures.insert(signature).inserted {
-                        servers.append(server)
+                    for server in self.servers(of: family, version: version, openers: representatives) {
+                        let signature = representatives.map { $0.decision(on: server, in: units) }
+                        if signatures.insert(signature).inserted {
+                            servers.append(server)
+                        }
                     }
                 }
             }
@@ -354,6 +394,17 @@ extension SQLExecutableCommentReadings {
             case .oceanBase:
                 return [0]
             }
+        }
+
+        // One TiDB server for each set of the named features it may lack.
+        private func servers(of family: Family, version: Int, openers: [Opener]) -> [Server] {
+            guard family == .tiDB else { return [Server(family: family, version: version)] }
+            let features = openers.reduce(into: Set<String>()) { $0.formUnion($1.features) }.sorted()
+            var subsets: [Set<String>] = [[]]
+            for feature in features {
+                subsets += subsets.map { $0.union([feature]) }
+            }
+            return subsets.map { Server(family: family, version: version, lackedFeatures: $0) }
         }
 
         typealias Decider = (Opener) -> Decision

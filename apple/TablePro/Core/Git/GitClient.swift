@@ -57,11 +57,49 @@ internal struct GitClient: Sendable {
         return (String(bytes: result.standardOutput, encoding: .utf8) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    // The driver listing and status are two processes, and a driver can enter the configuration between them, so
+    // status also runs over a private common directory whose attributes give no path a filter.
     func status(in directory: URL, pathspec: String = ".") async throws -> [GitStatusRecord] {
         let filters = try await filterDrivers(in: directory)
-        let result = try await runner.run(.status(in: directory, pathspec: pathspec, disablingFilters: filters))
+        let layout = try await layout(in: directory)
+        let format = try await repositoryFormat(in: layout.commonDirectory, from: directory)
+        let result = try await status(of: layout, pathspec: pathspec, disablingFilters: filters, format: format)
         guard result.succeeded else { throw failure(result) }
         return GitStatusParser.parse(result.standardOutput)
+    }
+
+    // From the top level: with GIT_COMMON_DIR set, discovery from a subfolder takes any folder holding a file named
+    // HEAD for a bare repository.
+    @concurrent
+    private func status(
+        of layout: GitRepositoryLayout,
+        pathspec: String,
+        disablingFilters filters: [String],
+        format: [GitConfigEntry]
+    ) async throws -> GitProcessResult {
+        let overlay = try GitCommonDirectoryOverlay.make(over: layout.commonDirectory, format: format)
+        defer { overlay.remove() }
+        return try await runner.run(.status(
+            in: layout.topLevel,
+            pathspec: layout.prefix + pathspec,
+            disablingFilters: filters,
+            commonDirectory: overlay.url
+        ))
+    }
+
+    private func layout(in directory: URL) async throws -> GitRepositoryLayout {
+        let result = try await runner.run(.layout(in: directory))
+        guard result.succeeded, let layout = GitRepositoryLayoutParser.parse(result.standardOutput) else {
+            throw failure(result)
+        }
+        return layout
+    }
+
+    private func repositoryFormat(in commonDirectory: URL, from directory: URL) async throws -> [GitConfigEntry] {
+        let result = try await runner.run(.repositoryFormat(in: commonDirectory, from: directory))
+        guard result.succeeded else { throw failure(result) }
+        guard result.isComplete else { throw GitProcessError.timedOut }
+        return GitConfigListParser.parse(result.standardOutput).filter(GitCommonDirectoryOverlay.carriesFormat)
     }
 
     // Every scope: the user's own Git LFS driver runs commands the repository's configuration names.

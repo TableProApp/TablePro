@@ -151,7 +151,11 @@ enum NativeDumpRegistry {
         }
     }
 
-    private static func connectionFlags(_ request: NativeDumpDescriptor.Request) -> [String] {
+    private static func connectionFlags(_ request: NativeDumpDescriptor.Request) throws -> [String] {
+        let ssl = request.connection.transportSSLConfiguration
+        guard !LibPQClientKeyRule.namesEngine(clientKeyPath: ssl.clientKeyPath, sslEnabled: ssl.isEnabled) else {
+            throw NativeDumpError.clientKeyNamesEngine
+        }
         let endpoint = postgresEndpoint(request)
         var flags = ["--no-password", "-h", endpoint.host, "-p", String(endpoint.port)]
         if !request.connection.username.isEmpty {

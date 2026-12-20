@@ -26,6 +26,32 @@ struct SQLReadOnlyFunctionCallsTests {
         #expect(Self.callsUnlisted("SELECT total::numeric(10, 2) FROM orders", "PostgreSQL"))
     }
 
+    @Test("PostgreSQL's field selection from a value may call a function the user wrote", arguments: [
+        "SELECT (42).purge_orders",
+        "SELECT (o).\"purge_orders\" FROM orders o",
+        "SELECT ids[1].purge_orders FROM batches",
+        "EXPLAIN ANALYZE SELECT (42).purge_orders",
+    ])
+    func fieldSelectionIsUnlisted(sql: String) {
+        #expect(Self.callsUnlisted(sql, "PostgreSQL"))
+        #expect(Self.callsUnlisted(sql, "KingbaseES"))
+    }
+
+    @Test("A column named through its table, a plain EXPLAIN and another engine's field selection are listed")
+    func qualifiedColumnIsListed() {
+        #expect(!Self.callsUnlisted("SELECT o.id, shop.orders.note FROM shop.orders o", "PostgreSQL"))
+        #expect(!Self.callsUnlisted("EXPLAIN SELECT (42).purge_orders", "PostgreSQL"))
+        #expect(!Self.callsUnlisted("SELECT c.orders[0].total FROM customers c", "Redshift"))
+        #expect(!Self.callsUnlisted("SELECT (SELECT id FROM orders LIMIT 1).id", "MySQL"))
+    }
+
+    @Test("A call DuckDB's own space pass reveals is seen")
+    func callAfterDuckDBSpacePass() {
+        let sql = "SELECT 'x' LIKE\u{A0}E'\\'' AS r, 1 AS a\u{A0}$$, purge_orders() --$$ -- '"
+        #expect(Self.callsUnlisted(sql, "DuckDB"))
+        #expect(!Self.callsUnlisted("SELECT 'a\u{A0}b', lower(name) FROM t", "DuckDB"))
+    }
+
     @Test("The engines whose functions a query can call to write are the type ids the apps use")
     func writingEnginesAreTypeIds() {
         #expect(SQLReadOnlyFunctionCalls.queryFunctionsCanWrite == [

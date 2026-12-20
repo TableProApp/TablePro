@@ -18,6 +18,7 @@ internal struct GitCommand: Equatable, Sendable {
     var access: Access = .read
     var timeout: TimeInterval?
     var disabledFilters: [String] = []
+    var commonDirectory: URL?
 
     static let writeTimeout: TimeInterval = 300
 
@@ -39,14 +40,16 @@ internal struct GitCommand: Equatable, Sendable {
         "GIT_PAGER": "cat",
     ]
 
-    // Git before 2.44 ignores GIT_NO_LAZY_FETCH; an empty allow list stops the transport a lazy fetch would use.
+    // A git that ignores GIT_NO_LAZY_FETCH leaves the allow list to refuse a lazy fetch's transport. Git reads an empty
+    // list as one transport named "", which a `::address` URL asks for, and `remote.<name>.vcs` can name any fixed word.
     static let readOnlyEnvironment: [String: String] = [
         "GIT_NO_LAZY_FETCH": "1",
-        "GIT_ALLOW_PROTOCOL": "",
+        "GIT_ALLOW_PROTOCOL": UUID().uuidString,
     ]
 
     static let emptyValueVariable = "TABLEPRO_GIT_EMPTY_VALUE"
     static let disabledFilterVariables = ["clean", "process", "required"]
+    static let commonDirectoryVariable = "GIT_COMMON_DIR"
 
     static let inheritedRepositoryVariables: Set<String> = [
         "GIT_DIR",
@@ -93,6 +96,9 @@ internal struct GitCommand: Equatable, Sendable {
         if !disabledFilters.isEmpty {
             environment[Self.emptyValueVariable] = ""
         }
+        if let commonDirectory {
+            environment[Self.commonDirectoryVariable] = commonDirectory.path
+        }
         return environment
     }
 
@@ -111,15 +117,37 @@ internal struct GitCommand: Equatable, Sendable {
         GitCommand(arguments: ["config", "--list", "--name-only", "-z"], workingDirectory: directory)
     }
 
+    // `--path-format` needs git 2.31, as `--config-env` does; an older git prints it back and the answer does not parse.
+    static func layout(in directory: URL) -> GitCommand {
+        GitCommand(
+            arguments: ["rev-parse", "--path-format=absolute", "--git-common-dir", "--show-toplevel", "--show-prefix"],
+            workingDirectory: directory
+        )
+    }
+
+    // The one file git reads the repository format from, without the includes it follows everywhere else.
+    static func repositoryFormat(in commonDirectory: URL, from directory: URL) -> GitCommand {
+        GitCommand(
+            arguments: ["config", "--file", commonDirectory.appendingPathComponent("config").path, "--no-includes", "--list", "-z"],
+            workingDirectory: directory
+        )
+    }
+
     // Status pipes a stale file through its filter driver and runs its own status inside a nested repository.
-    static func status(in directory: URL, pathspec: String = ".", disablingFilters filters: [String] = []) -> GitCommand {
+    static func status(
+        in directory: URL,
+        pathspec: String = ".",
+        disablingFilters filters: [String] = [],
+        commonDirectory: URL? = nil
+    ) -> GitCommand {
         GitCommand(
             arguments: [
                 "status", "--porcelain=v2", "-z", "--untracked-files=all", "--find-renames",
                 "--ignore-submodules=dirty", "--", pathspec,
             ],
             workingDirectory: directory,
-            disabledFilters: filters
+            disabledFilters: filters,
+            commonDirectory: commonDirectory
         )
     }
 

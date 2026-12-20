@@ -4,7 +4,8 @@ import Foundation
 // the statement to the engine's read-only mode. A built-in here reads only: nothing that writes, locks, sleeps, waits or
 // reaches a file (GET_LOCK, SLEEP, LOAD_FILE, NEXTVAL, SETVAL, a DBMS_ package) is listed. A qualified or quoted name, a
 // name the scanner cannot read, and anything else may be a function the user wrote. A call written without parentheses,
-// which Oracle and Dameng accept for a function with no arguments, cannot be told from a column and is not seen.
+// which Oracle and Dameng accept for a function with no arguments, cannot be told from a column and is not seen, and
+// neither is PostgreSQL's `t.f`, its `f(t)` on a row of the table `t`. A name selected from a value, `(x).f`, is seen.
 public enum SQLReadOnlyFunctionCalls {
     // An autonomous-transaction function on Oracle and Dameng, a stored function on MySQL, MariaDB and OceanBase, PL/pgSQL
     // on the PostgreSQL family, a `fn::` body on SurrealDB. TiDB, StarRocks and Databend have no stored function or UDF that writes; SQL Server,
@@ -173,7 +174,7 @@ public enum SQLReadOnlyFunctionCalls {
     private static let closeParenthesis = UInt16(UnicodeScalar(")").value)
     private static let period = UInt16(UnicodeScalar(".").value)
     private static let colon = UInt16(UnicodeScalar(":").value)
-    private static let quoteOpeners: Set<UInt16> = [0x22, 0x60, 0x5B]
+    private static let quoteOpeners: Set<UInt16> = [0x22, 0x60, 0x5B, SqlLexer.openCurlyDoubleQuote]
     private static let comparisons: Set<UInt16> = [0x3D, 0x3C, 0x3E, 0x21]
 
     // Under every way the engine could lex the text, as the classifier reads it. A type with a length, such as
@@ -187,9 +188,17 @@ public enum SQLReadOnlyFunctionCalls {
         let typeNames = Set(typeNames.map { $0.uppercased() })
         let known = builtins(forDatabaseTypeId: databaseTypeId)
         let readsRowPatterns = rowPatternEngines.contains(databaseTypeId)
+        let readsFieldSelections = SQLStatementTiering.postgreSQLFamily.contains(databaseTypeId)
+            && queryFunctionsCanWrite.contains(databaseTypeId)
         let tiering = SQLStatementTiering(databaseTypeId: databaseTypeId, readings: readings, request: nil)
-        return readings.all.contains { grammar in
-            SQLStatementClassifier.statements(of: sql, grammar: grammar).contains { statement in
+        // DuckDB blanks one non-ASCII space and keeps the next, a mix no reading of the text as written covers.
+        let lexings = readings.all.flatMap { grammar in
+            [SQLLexing(grammar: grammar, text: sql)]
+                + DuckDBUnicodeSpaces.lexings(of: sql, grammar: grammar, execution: readings.execution)
+        }
+        return lexings.contains { lexing in
+            let grammar = lexing.grammar
+            return SQLStatementClassifier.statements(of: lexing.text, grammar: grammar).contains { statement in
                 // SurrealQL's built-ins are namespaced, `time::now()`; only a stored body can write.
                 if databaseTypeId == SQLStatementTiering.surrealDB {
                     return tiering.callsSurrealStoredCode(StatementCode(statement, grammar: grammar))
@@ -199,7 +208,8 @@ public enum SQLReadOnlyFunctionCalls {
                     grammar: grammar,
                     builtins: known,
                     typeNames: typeNames,
-                    readsRowPatterns: readsRowPatterns
+                    readsRowPatterns: readsRowPatterns,
+                    readsFieldSelections: readsFieldSelections
                 )
             }
         }
@@ -210,7 +220,8 @@ public enum SQLReadOnlyFunctionCalls {
         grammar: SQLLexicalGrammar,
         builtins: Set<String>,
         typeNames: Set<String>,
-        readsRowPatterns: Bool
+        readsRowPatterns: Bool,
+        readsFieldSelections: Bool
     ) -> Bool {
         // A plain EXPLAIN plans its statement without running it.
         if let explain = SQLExplainStatement.read(statement, grammar: grammar) {
@@ -224,6 +235,14 @@ public enum SQLReadOnlyFunctionCalls {
         let source = statement as NSString
         let code = SQLCodeProjection.code(of: statement, grammar: grammar) as NSString
         let calls = SQLFunctionCallScanner.calls(in: source, code: code)
+        // With no field `f` in `x`, PostgreSQL runs `(x).f` as `f(x)`, and `f` may be any function on the search path.
+        if readsFieldSelections {
+            let tokens = TSQLTokens.read(source, code: code, grammar: grammar)
+            let selections = SQLFunctionCallScanner.fieldSelectionCalls(
+                in: source, code: code, tokens: tokens, grammar: grammar, ofRows: false
+            )
+            if !selections.isEmpty { return true }
+        }
         var quoted: [Range<Int>]?
         func site(of call: SQLFunctionCallScanner.Call, nameStart: Int) -> CallSite {
             let spans = quoted ?? quotedSpans(in: source, grammar: grammar)

@@ -14,25 +14,62 @@ extension QueryClassifier {
     }
 
     static func cypherClassification(_ text: String) -> QueryClassification {
-        cypherReadings(of: text).reduce(.safe) { worst, code in
-            worst.escalated(with: cypherClassification(code: code))
+        cypherReadings(of: text).reduce(.safe) { worst, reading in
+            worst.escalated(with: cypherClassification(code: cypherCode(reading)))
+                .escalated(with: cypherRoutineClassification(names: cypherCode(reading, keepingQuotedNames: true)))
         }
     }
 
     static func cypherDeletesUnfiltered(_ text: String) -> Bool {
-        cypherReadings(of: text).contains { code in
-            code.split(separator: ";").contains { statement in
-                let words = Set(cypherClauseWords(in: Array(statement)).map(\.text))
-                return words.contains("DELETE") && words.isDisjoint(with: ["WHERE", "LIMIT"]) && !statement.contains("{")
+        cypherReadings(of: text).contains { reading in
+            cypherCode(reading).split(separator: ";").contains { cypherDeletesUnfiltered(statement: Array($0)) }
+        }
+    }
+
+    // Only what stands before a DELETE narrows it: a WHERE, a LIMIT, or a `{` inside a pattern's parentheses or
+    // brackets, which is a property map. Outside them a `{` opens a subquery or a map. A UNION branch starts from what
+    // held where its block opened.
+    private static func cypherDeletesUnfiltered(statement code: [Character]) -> Bool {
+        var narrowed = false
+        var depth = 0
+        var blocks: [Bool] = []
+        var index = 0
+        for word in cypherClauseWords(in: code) {
+            for character in code[index ..< word.end] {
+                switch character {
+                case "(", "[":
+                    depth += 1
+                case ")", "]":
+                    depth -= 1
+                case "{":
+                    if depth > 0 { narrowed = true }
+                    blocks.append(narrowed)
+                case "}":
+                    _ = blocks.popLast()
+                default:
+                    continue
+                }
+            }
+            index = word.end
+            switch word.text {
+            case "WHERE", "LIMIT":
+                narrowed = true
+            case "UNION":
+                narrowed = blocks.last ?? false
+            case "DELETE" where !narrowed:
+                return true
+            default:
+                continue
             }
         }
+        return false
     }
 
     // Neo4j's parser decodes `\uXXXX` before it lexes, so `\u0044ELETE` is DELETE and `\u0060` closes a backtick
     // name. A server that does not decode reads the text as written, so both readings are tiered.
-    private static func cypherReadings(of text: String) -> [[Character]] {
+    private static func cypherReadings(of text: String) -> [String] {
         let decoded = cypherDecodingUnicodeEscapes(text)
-        return decoded == text ? [cypherCode(text)] : [cypherCode(text), cypherCode(decoded)]
+        return decoded == text ? [text] : [text, decoded]
     }
 
     private static func cypherClassification(code: [Character]) -> QueryClassification {
@@ -40,6 +77,9 @@ extension QueryClassifier {
         for word in cypherClauseWords(in: code) {
             switch word.text {
             case "DROP", "DENY", "REVOKE":
+                result = result.escalated(to: .destructive)
+            case "CREATE" where cypherReplaces(in: code, after: word.end):
+                // Neo4j drops what it replaces first, as `DROP ... IF EXISTS` would.
                 result = result.escalated(to: .destructive)
             case "CREATE", "INSERT", "MERGE", "SET", "REMOVE", "DELETE", "FOREACH", "GRANT":
                 result = result.escalated(to: .write)
@@ -62,6 +102,83 @@ extension QueryClassifier {
         return result
     }
 
+    private static func cypherReplaces(in code: [Character], after end: Int) -> Bool {
+        var index = end
+        return cypherWord(in: code, from: &index) == "OR" && cypherWord(in: code, from: &index) == "REPLACE"
+    }
+
+    // APOC runs Cypher given as text, reaches files, URLs and other servers, and installs code, in call and in function
+    // position alike. An `apoc.` routine therefore reaches past the data unless its family only computes on values or
+    // works on the graph, which also covers a family a newer APOC adds.
+    private static func cypherRoutineClassification(names code: [Character]) -> QueryClassification {
+        var result = QueryClassification.safe
+        for routine in cypherRoutines(in: code) where routine.hasPrefix("apoc.") {
+            if cypherApocDestructiveRoutines.contains(routine) {
+                result = result.escalated(to: .destructive)
+            }
+            let contained = cypherApocContainedRoutines.contains(routine)
+                || cypherApocContainedFamilies.contains(where: routine.hasPrefix)
+            if !contained || cypherApocTextRoutines.contains(routine) {
+                result = result.markingUnsafeSurface()
+            }
+        }
+        return result
+    }
+
+    // APOC Core 5 families whose routines compute on values or read and change the graph, and nothing more.
+    static let cypherApocContainedFamilies: [String] = [
+        "apoc.agg.", "apoc.algo.", "apoc.any.", "apoc.bitwise.", "apoc.coll.", "apoc.convert.", "apoc.create.",
+        "apoc.data.", "apoc.date.", "apoc.hashing.", "apoc.json.", "apoc.label.", "apoc.lock.", "apoc.map.",
+        "apoc.math.", "apoc.merge.", "apoc.meta.", "apoc.neighbors.", "apoc.node.", "apoc.nodes.", "apoc.number.",
+        "apoc.path.", "apoc.refactor.", "apoc.rel.", "apoc.schema.", "apoc.scoring.", "apoc.stats.", "apoc.temporal.",
+        "apoc.text.", "apoc.util."
+    ]
+
+    static let cypherApocContainedRoutines: Set<String> = ["apoc.help", "apoc.version"]
+
+    // Each takes the graph it describes as a Cypher query.
+    static let cypherApocTextRoutines: Set<String> = ["apoc.meta.data.of", "apoc.meta.graph.of"]
+
+    // `truncate` deletes every node and relationship, and with `dropSchema` every index and constraint. `assert` drops
+    // each index and constraint the call does not list.
+    static let cypherApocDestructiveRoutines: Set<String> = ["apoc.periodic.truncate", "apoc.schema.assert"]
+
+    // Each routine the text invokes: a name before `(`, and the procedure after CALL, which may go without one.
+    private static func cypherRoutines(in code: [Character]) -> [String] {
+        var routines: [String] = []
+        var index = 0
+        var followsCall = false
+        while index < code.count {
+            guard code[index].isLetter || code[index] == "_" else {
+                index += 1
+                continue
+            }
+            let name = cypherQualifiedName(in: code, from: &index)
+            let next = code[index...].first { !$0.isWhitespace }
+            if followsCall || next == "(" { routines.append(name) }
+            followsCall = name == "call"
+        }
+        return routines
+    }
+
+    // Lower case and dotted, read as the server reads a routine name: blanks and comments may stand around each dot.
+    private static func cypherQualifiedName(in code: [Character], from index: inout Int) -> String {
+        var segments: [String] = []
+        while true {
+            let start = index
+            while index < code.count, cypherContinuesName(code[index]) { index += 1 }
+            segments.append(String(code[start ..< index]))
+            var probe = index
+            while probe < code.count, code[probe].isWhitespace { probe += 1 }
+            guard probe < code.count, code[probe] == "." else { break }
+            probe += 1
+            while probe < code.count, code[probe].isWhitespace { probe += 1 }
+            guard probe < code.count, code[probe].isLetter || code[probe] == "_" else { break }
+            index = probe
+        }
+        return segments.joined(separator: ".").lowercased()
+    }
+
     static let cypherAdminObjects: [String: Set<String>] = [
         "ALTER": ["USER", "CURRENT", "DATABASE", "SERVER", "ALIAS"],
         "RENAME": ["USER", "ROLE", "SERVER"],
@@ -76,7 +193,8 @@ extension QueryClassifier {
     static let cypherReadProcedures: [String] = [
         "db.labels", "db.relationshiptypes", "db.propertykeys", "db.schema.", "db.info", "db.ping",
         "db.indexes", "db.constraints", "db.index.fulltext.query", "db.index.vector.query",
-        "dbms.components", "dbms.showcurrentuser", "dbms.procedures", "dbms.functions", "apoc.meta."
+        "dbms.components", "dbms.showcurrentuser", "dbms.procedures", "dbms.functions", "apoc.meta.schema",
+        "apoc.meta.stats", "apoc.meta.nodetypeproperties", "apoc.meta.reltypeproperties"
     ]
 
     // Cypher Manual, clauses index (Cypher 25, Neo4j 2026.04): the clauses a query opens with. Administration opens
@@ -89,7 +207,8 @@ extension QueryClassifier {
     // Clauses upper case, procedures lower case as `cypherReadProcedures` compares them.
     static func cypherDataCommands(_ text: String) -> [DataCommand]? {
         var commands: [DataCommand] = []
-        for code in cypherReadings(of: text) {
+        for reading in cypherReadings(of: text) {
+            let code = cypherCode(reading)
             for statement in code.split(separator: ";") where statement.contains(where: { !$0.isWhitespace }) {
                 guard let named = cypherDataCommands(statement: Array(statement)) else { return [.refused] }
                 commands += named
@@ -158,7 +277,7 @@ extension QueryClassifier {
     private static func cypherWord(in code: [Character], from index: inout Int) -> String? {
         while index < code.count, code[index].isWhitespace { index += 1 }
         let start = index
-        while index < code.count, code[index].isLetter || code[index].isNumber || code[index] == "_" { index += 1 }
+        while index < code.count, cypherContinuesName(code[index]) { index += 1 }
         return start < index ? String(code[start ..< index]).uppercased() : nil
     }
 
@@ -180,9 +299,7 @@ extension QueryClassifier {
     // A graph name, dotted or quoted, or a call such as `graph.byName('x')`.
     private static func cypherSkipGraph(in code: [Character], from index: inout Int) {
         while index < code.count, code[index].isWhitespace { index += 1 }
-        while index < code.count, code[index].isLetter || code[index].isNumber || code[index] == "_" || code[index] == "." {
-            index += 1
-        }
+        while index < code.count, cypherContinuesName(code[index]) || code[index] == "." { index += 1 }
         var probe = index
         while probe < code.count, code[probe].isWhitespace { probe += 1 }
         guard probe < code.count, code[probe] == "(" else { return }
@@ -200,7 +317,7 @@ extension QueryClassifier {
     private static func cypherCreatesPattern(in code: [Character], after end: Int) -> Bool {
         guard let start = code[end...].firstIndex(where: { !$0.isWhitespace }) else { return false }
         if code[start] == "(" { return true }
-        let name = code[start...].prefix { $0.isLetter || $0.isNumber || $0 == "_" }
+        let name = code[start...].prefix { cypherContinuesName($0) }
         guard !name.isEmpty,
               let equals = code[(start + name.count)...].firstIndex(where: { !$0.isWhitespace }),
               code[equals] == "="
@@ -237,49 +354,64 @@ extension QueryClassifier {
         return String(decoding: decoded, as: UTF16.self)
     }
 
-    // Strings and comments blanked, each backtick name replaced by `_q`, which no clause or procedure matches.
-    // Cypher has no `--` comment: `(a)-- (b)` is a pattern.
-    private static func cypherCode(_ text: String) -> [Character] {
-        let characters = Array(text)
+    // Strings and comments blanked, and each backtick name replaced by `_q`, which no clause or procedure matches, or kept
+    // for reading routine names with what cannot stand in a name as `_`. One Character per scalar, the unit Neo4j's lexer
+    // reads: a combining mark joins the quote, backtick or slash before it into one Character, and U+1FEF compares equal
+    // to a backtick. Cypher has no `--` comment, so `(a)-- (b)` is a pattern, and a `//` comment ends only at CR or LF.
+    // The server also skips U+001C to U+001F and U+180E between tokens, which `isWhitespace` does not.
+    private static func cypherCode(_ text: String, keepingQuotedNames: Bool = false) -> [Character] {
+        let scalars = Array(text.unicodeScalars)
         var code: [Character] = []
-        code.reserveCapacity(characters.count)
+        code.reserveCapacity(scalars.count)
         var index = 0
-        while index < characters.count {
-            let character = characters[index]
-            let next = index + 1 < characters.count ? characters[index + 1] : nil
-            switch character {
+        while index < scalars.count {
+            let scalar = scalars[index]
+            let next = index + 1 < scalars.count ? scalars[index + 1] : nil
+            switch scalar {
             case "'", "\"":
                 index += 1
-                while index < characters.count, characters[index] != character {
-                    index += characters[index] == "\\" ? 2 : 1
+                while index < scalars.count, scalars[index] != scalar {
+                    index += scalars[index] == "\\" ? 2 : 1
                 }
                 code.append(" ")
             case "`":
                 index += 1
-                while index < characters.count {
-                    if characters[index] == "`" {
-                        guard index + 1 < characters.count, characters[index + 1] == "`" else { break }
+                var name: [Character] = []
+                while index < scalars.count {
+                    if scalars[index] == "`" {
+                        guard index + 1 < scalars.count, scalars[index + 1] == "`" else { break }
                         index += 1
                     }
+                    let character = Character(scalars[index])
+                    name.append(cypherContinuesName(character) || character == "." ? character : "_")
                     index += 1
                 }
-                code += ["_", "q"]
+                code += keepingQuotedNames && !name.isEmpty ? name : ["_", "q"]
             case "/" where next == "/":
-                while index < characters.count, !characters[index].isNewline { index += 1 }
+                while index < scalars.count, scalars[index] != "\n", scalars[index] != "\r" { index += 1 }
                 code.append("\n")
             case "/" where next == "*":
                 index += 2
-                while index + 1 < characters.count, !(characters[index] == "*" && characters[index + 1] == "/") {
+                while index + 1 < scalars.count, !(scalars[index] == "*" && scalars[index + 1] == "/") {
                     index += 1
                 }
                 index += 1
                 code.append(" ")
+            case "\u{1C}" ... "\u{1F}", "\u{180E}":
+                code.append(" ")
             default:
-                code.append(character)
+                code.append(Character(scalar))
             }
             index += 1
         }
         return code
+    }
+
+    // A mark continues a name, as a Java identifier part does, so `re` U+0301 `set` is one name and not `re` and SET.
+    private static func cypherContinuesName(_ character: Character) -> Bool {
+        character.isLetter || character.isNumber || character == "_" || character.unicodeScalars.allSatisfy {
+            $0.properties.generalCategory == .nonspacingMark || $0.properties.generalCategory == .spacingMark
+        }
     }
 
     // A word after `.`, `:` or `$`, or before `:`, is a property, a label, a parameter or a map key.
@@ -292,9 +424,7 @@ extension QueryClassifier {
                 continue
             }
             let start = index
-            while index < code.count, code[index].isLetter || code[index].isNumber || code[index] == "_" {
-                index += 1
-            }
+            while index < code.count, cypherContinuesName(code[index]) { index += 1 }
             if let before = code[..<start].last(where: { !$0.isWhitespace }), ".:$".contains(before) { continue }
             if code[index...].first(where: { !$0.isWhitespace }) == ":" { continue }
             words.append((String(code[start ..< index]).uppercased(), index))
@@ -304,7 +434,7 @@ extension QueryClassifier {
 
     private static func cypherNextWord(in code: [Character], after end: Int) -> String? {
         guard let start = code[end...].firstIndex(where: { !$0.isWhitespace }) else { return nil }
-        let word = code[start...].prefix { $0.isLetter || $0.isNumber || $0 == "_" }
+        let word = code[start...].prefix { cypherContinuesName($0) }
         return word.isEmpty ? nil : String(word).uppercased()
     }
 
@@ -317,7 +447,7 @@ extension QueryClassifier {
             }
             return afterScope == "{" ? nil : ""
         }
-        let name = code[start...].prefix { $0.isLetter || $0.isNumber || $0 == "_" || $0 == "." }
+        let name = code[start...].prefix { cypherContinuesName($0) || $0 == "." }
         return String(name).lowercased()
     }
 }

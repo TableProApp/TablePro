@@ -22,7 +22,7 @@ nonisolated enum DuckDBSchemaQueries {
     // `internal` marks only `system` and `temp`, which also keeps `information_schema` and `pg_catalog` out.
     static let listDatabases = """
         SELECT database_name
-        FROM duckdb_databases()
+        FROM system.main.duckdb_databases()
         WHERE internal = false
         ORDER BY database_name
         """
@@ -30,7 +30,7 @@ nonisolated enum DuckDBSchemaQueries {
     // The in-memory instance's memory catalog and MotherDuck's md_information_schema hold none of the account's data.
     static let listMotherDuckSessionDatabases = """
         SELECT database_name
-        FROM duckdb_databases()
+        FROM system.main.duckdb_databases()
         WHERE internal = false AND database_name <> 'memory' AND type <> 'motherduck_info'
         ORDER BY database_name
         """
@@ -38,14 +38,14 @@ nonisolated enum DuckDBSchemaQueries {
     // Where `USE` landed, read without `current_database()` or `current_schema()`.
     static let currentPosition = """
         SELECT name, value
-        FROM duckdb_settings()
+        FROM system.main.duckdb_settings()
         WHERE name IN ('search_path', 'schema')
         """
 
     // Never on the schema's `internal` flag: DuckDB marks every catalog's `main` internal.
     static let listSchemas = """
         SELECT schema_name
-        FROM duckdb_schemas()
+        FROM system.main.duckdb_schemas()
         WHERE database_name = $1
         ORDER BY schema_name
         """
@@ -74,13 +74,13 @@ nonisolated enum DuckDBSchemaQueries {
         }
         return """
             SELECT table_name, 'BASE TABLE' AS table_type, comment\(schemaColumn)
-            FROM duckdb_tables()
+            FROM system.main.duckdb_tables()
             WHERE database_name = $1
               AND \(schemaFilter)
               AND internal = false
             UNION ALL
             SELECT view_name, 'VIEW', comment\(schemaColumn)
-            FROM duckdb_views()
+            FROM system.main.duckdb_views()
             WHERE database_name = $1
               AND \(schemaFilter)
               AND internal = false
@@ -90,7 +90,7 @@ nonisolated enum DuckDBSchemaQueries {
 
     static let columnsForTable = """
         SELECT column_name, data_type, is_nullable, column_default, column_index, comment
-        FROM duckdb_columns()
+        FROM system.main.duckdb_columns()
         WHERE database_name = $1
           AND schema_name = $2
           AND table_name = $3
@@ -99,24 +99,24 @@ nonisolated enum DuckDBSchemaQueries {
 
     static let columnsForSchema = """
         SELECT table_name, column_name, data_type, is_nullable, column_default, column_index, comment
-        FROM duckdb_columns()
+        FROM system.main.duckdb_columns()
         WHERE database_name = $1
           AND schema_name = $2
         ORDER BY table_name, column_index
         """
 
-    // `UNNEST` turns a composite key into one row per column.
+    // `unnest` turns a composite key into one row per column.
     static let primaryKeyColumnsForSchema = """
-        SELECT table_name, UNNEST(constraint_column_names) AS column_name
-        FROM duckdb_constraints()
+        SELECT table_name, system.main.unnest(constraint_column_names) AS column_name
+        FROM system.main.duckdb_constraints()
         WHERE database_name = $1
           AND schema_name = $2
           AND constraint_type = 'PRIMARY KEY'
         """
 
     static let primaryKeyColumnsForTable = """
-        SELECT UNNEST(constraint_column_names) AS column_name
-        FROM duckdb_constraints()
+        SELECT system.main.unnest(constraint_column_names) AS column_name
+        FROM system.main.duckdb_constraints()
         WHERE database_name = $1
           AND schema_name = $2
           AND table_name = $3
@@ -125,7 +125,7 @@ nonisolated enum DuckDBSchemaQueries {
 
     static let indexesForTable = """
         SELECT index_name, is_unique, sql, index_oid
-        FROM duckdb_indexes()
+        FROM system.main.duckdb_indexes()
         WHERE database_name = $1
           AND schema_name = $2
           AND table_name = $3
@@ -134,7 +134,7 @@ nonisolated enum DuckDBSchemaQueries {
     // Only the recorded statement reproduces an expression index.
     static let indexDDLForTable = """
         SELECT sql
-        FROM duckdb_indexes()
+        FROM system.main.duckdb_indexes()
         WHERE database_name = $1
           AND schema_name = $2
           AND table_name = $3
@@ -146,12 +146,12 @@ nonisolated enum DuckDBSchemaQueries {
     static let foreignKeysForTable = """
         SELECT
             constraint_name,
-            UNNEST(constraint_column_names) AS column_name,
+            system.main.unnest(constraint_column_names) AS column_name,
             referenced_table,
-            UNNEST(referenced_column_names) AS referenced_column,
+            system.main.unnest(referenced_column_names) AS referenced_column,
             'NO ACTION' AS delete_rule,
             'NO ACTION' AS update_rule
-        FROM duckdb_constraints()
+        FROM system.main.duckdb_constraints()
         WHERE database_name = $1
           AND schema_name = $2
           AND table_name = $3
@@ -160,7 +160,7 @@ nonisolated enum DuckDBSchemaQueries {
 
     static let tableDDL = """
         SELECT sql
-        FROM duckdb_tables()
+        FROM system.main.duckdb_tables()
         WHERE database_name = $1
           AND schema_name = $2
           AND table_name = $3
@@ -168,7 +168,7 @@ nonisolated enum DuckDBSchemaQueries {
 
     static let viewDefinition = """
         SELECT sql
-        FROM duckdb_views()
+        FROM system.main.duckdb_views()
         WHERE database_name = $1
           AND schema_name = $2
           AND view_name = $3
@@ -176,13 +176,13 @@ nonisolated enum DuckDBSchemaQueries {
 
     static let objectComment = """
         SELECT comment
-        FROM duckdb_tables()
+        FROM system.main.duckdb_tables()
         WHERE database_name = $1
           AND schema_name = $2
           AND table_name = $3
         UNION ALL
         SELECT comment
-        FROM duckdb_views()
+        FROM system.main.duckdb_views()
         WHERE database_name = $1
           AND schema_name = $2
           AND view_name = $3
@@ -195,13 +195,13 @@ nonisolated enum DuckDBSchemaQueries {
         let schemaLiteral = "'\(escapedSchema)'"
         return """
             SELECT schema_name, table_name AS name, 'BASE TABLE' AS kind
-            FROM duckdb_tables()
+            FROM system.main.duckdb_tables()
             WHERE database_name = \(catalogLiteral)
               AND schema_name = \(schemaLiteral)
               AND internal = false
             UNION ALL
             SELECT schema_name, view_name, 'VIEW'
-            FROM duckdb_views()
+            FROM system.main.duckdb_views()
             WHERE database_name = \(catalogLiteral)
               AND schema_name = \(schemaLiteral)
               AND internal = false
@@ -211,7 +211,7 @@ nonisolated enum DuckDBSchemaQueries {
 
     static func rowCountProbe(schema: String, table: String, limit: Int) -> String {
         let target = "\(quoteIdentifier(schema)).\(quoteIdentifier(table))"
-        return "SELECT COUNT(*) FROM (SELECT 1 FROM \(target) LIMIT \(limit)) AS _t"
+        return "SELECT system.main.count_star() FROM (SELECT 1 FROM \(target) LIMIT \(limit)) AS _t"
     }
 
     static func objectCommentStatement(objectType: String, schema: String, name: String, comment: String?) -> String? {
@@ -268,6 +268,7 @@ nonisolated enum DuckDBSchemaQueries {
     // Whether closing the handle would destroy anything. Measured on 1.5.2: without `internal = false` an idle
     // connection reports 46 temporary views; a TEMP MACRO, a PREPARE and a SET VARIABLE count nowhere else. A
     // catalog the driver attached itself is left out only while it still holds the same file, name and access.
+    // One count a column, summed by `heldStateCounts`: `+` and `-` bind through the same lookup a macro can take.
     static let sessionHeldState = sessionHeldState(excluding: [])
 
     static func sessionHeldState(excluding attachments: [AttachedDatabase], readOnly: Bool = false) -> String {
@@ -278,17 +279,23 @@ nonisolated enum DuckDBSchemaQueries {
         let excluded = matches.isEmpty ? "" : " AND NOT (\(matches.joined(separator: " OR ")))"
         let present = matches.isEmpty
             ? "0"
-            : "(SELECT count(*) FROM duckdb_databases() WHERE internal = false AND (\(matches.joined(separator: " OR "))))"
+            : "(SELECT system.main.count_star() FROM system.main.duckdb_databases() WHERE internal = false"
+                + " AND (\(matches.joined(separator: " OR "))))"
         return """
         SELECT
-            (SELECT count(*) FROM duckdb_databases() WHERE internal = false\(excluded))
-                + \(attachments.count) - \(present) AS catalog_count,
-            (SELECT count(*) FROM duckdb_tables() WHERE temporary AND internal = false)
-                + (SELECT count(*) FROM duckdb_views() WHERE temporary AND internal = false)
-                + (SELECT count(*) FROM duckdb_functions() WHERE internal = false)
-                + (SELECT count(*) FROM duckdb_prepared_statements())
-                + (SELECT count(*) FROM duckdb_variables()) AS session_object_count
+            (SELECT system.main.count_star() FROM system.main.duckdb_databases() WHERE internal = false\(excluded)),
+            \(present),
+            (SELECT system.main.count_star() FROM system.main.duckdb_tables() WHERE temporary AND internal = false),
+            (SELECT system.main.count_star() FROM system.main.duckdb_views() WHERE temporary AND internal = false),
+            (SELECT system.main.count_star() FROM system.main.duckdb_functions() WHERE internal = false),
+            (SELECT system.main.count_star() FROM system.main.duckdb_prepared_statements()),
+            (SELECT system.main.count_star() FROM system.main.duckdb_variables())
         """
+    }
+
+    static func heldStateCounts(_ row: [Int], configuredAttachments: Int) -> (catalogs: Int, sessionObjects: Int)? {
+        guard row.count == 7 else { return nil }
+        return (catalogs: row[0] + configuredAttachments - row[1], sessionObjects: row[2...].reduce(0, +))
     }
 
     // `ATTACH` takes no bound parameters, so the path goes in as a quoted literal.
@@ -300,9 +307,21 @@ nonisolated enum DuckDBSchemaQueries {
     // `duckdb_settings()` reports no default, so the driver compares this against its snapshot from connect.
     static let allSettings = """
         SELECT name, value
-        FROM duckdb_settings()
+        FROM system.main.duckdb_settings()
         """
 
+    // Literals, not parameters: a bound statement is refused whenever the session's transaction state cannot be read.
+    static func schema(_ schema: String, inCatalog catalog: String) -> String {
+        """
+        SELECT schema_name
+        FROM system.main.duckdb_schemas()
+        WHERE database_name = \(quoteLiteral(catalog))
+          AND schema_name = \(quoteLiteral(schema))
+        """
+    }
+
+    // One-part: no other form finds a catalog's default schema, and a scanner catalog's is not `main`. DuckDB tries the
+    // name as a schema of the current catalog before a catalog, so the caller checks where it landed.
     static func useDatabase(_ database: String) -> String {
         "USE \(quoteIdentifier(database))"
     }

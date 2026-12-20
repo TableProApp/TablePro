@@ -30,6 +30,8 @@ pub enum EntryKind {
         /// Where in the buffer the server says the error is, in
         /// characters, when it says.
         error_char: Option<usize>,
+        // The connection kept the statement from a file outside the database, which the user can allow.
+        file_access_off: bool,
     },
     /// Something the editor noticed before sending, such as a string
     /// that never ends. The text is still sent, so the server has the
@@ -154,6 +156,7 @@ pub(super) fn entry_kind(entry: ScriptEntry, views: &ResultViews, statement: &Us
             lost,
             in_transaction,
         } => EntryKind::Failed {
+            file_access_off: matches!(error.cause(), DriverError::FileAccessOff { .. }),
             message: failed_message(&error, lost, in_transaction),
             error_char,
         },
@@ -471,6 +474,7 @@ mod tests {
                 vec![EntryKind::Failed {
                     message: "boom".to_owned(),
                     error_char: None,
+                    file_access_off: false,
                 }],
                 Verdict::Failed,
             )
@@ -506,6 +510,7 @@ mod tests {
         let failed = vec![EntryKind::Failed {
             message: "boom".to_owned(),
             error_char: None,
+            file_access_off: false,
         }];
         assert!(!continues(Verdict::Failed, BatchErrorPolicy::StopScript));
         let mut log = RunLog::new(

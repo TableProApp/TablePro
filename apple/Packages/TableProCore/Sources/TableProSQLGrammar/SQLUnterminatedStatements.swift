@@ -254,6 +254,9 @@ enum TSQLTokens {
     private static let capitalX = UInt16(UnicodeScalar("X").value)
     private static let digitZero = UInt16(UnicodeScalar("0").value)
     private static let hexLetters = Set("abcdefABCDEF".utf16)
+    private static let capitalI = UInt16(UnicodeScalar("I").value)
+    private static let capitalK = UInt16(UnicodeScalar("K").value)
+    private static let capitalS = UInt16(UnicodeScalar("S").value)
 
     /// Words and numbers are read from the code projection, where every comment and literal is blank, so none runs
     /// into a span ``SQLNonCodeSpan`` found.
@@ -290,6 +293,13 @@ enum TSQLTokens {
                 index = max(span.end, index + 1)
                 continue
             }
+            if SQLNonCodeSpan.continuesNameAsSymbolOrControl(code.character(at: index), grammar: grammar) {
+                let end = endOfWord(code, from: index, length: length, grammar: grammar)
+                let word = code.substring(with: NSRange(location: index, length: end - index))
+                tokens.append(Token(kind: wordKind(word, grammar: grammar), location: index, depth: depth))
+                index = end
+                continue
+            }
             let blank = StatementBlank.blankLength(in: code, at: index)
             if blank > 0 {
                 index += blank
@@ -306,11 +316,11 @@ enum TSQLTokens {
                 index += 1
             } else if startsNumber(code, at: index, length: length) {
                 tokens.append(Token(kind: .other, location: index, depth: depth))
-                index = endOfNumber(code, from: index, length: length)
+                index = endOfNumber(code, from: index, length: length, grammar: grammar)
             } else if startsWord(code, at: index, grammar: grammar) {
                 let end = endOfWord(code, from: index, length: length, grammar: grammar)
                 let word = code.substring(with: NSRange(location: index, length: end - index))
-                tokens.append(Token(kind: wordKind(word), location: index, depth: depth))
+                tokens.append(Token(kind: wordKind(word, grammar: grammar), location: index, depth: depth))
                 index = end
             } else {
                 tokens.append(Token(kind: symbolKind(unit), location: index, depth: depth))
@@ -322,8 +332,28 @@ enum TSQLTokens {
 
     /// A word in capitals when it is spelled in ASCII, which a keyword always is. A word with a letter outside ASCII
     /// is a name and is never compared with one, because Swift reads `CHEC\u{212A}POINT` as equal to `CHECKPOINT`.
-    private static func wordKind(_ text: String) -> Token.Kind {
-        text.utf16.allSatisfy { $0 < 0x80 } ? .word(text.uppercased()) : .name
+    /// A grammar that doubts the engine reads keywords in ASCII alone also folds the letters whose case is ASCII.
+    private static func wordKind(_ text: String, grammar: SQLLexicalGrammar) -> Token.Kind {
+        var units = Array(text.utf16)
+        if grammar.contains(.uppercaseFoldedKeywords) || grammar.contains(.lowercaseFoldedKeywords) {
+            units = units.map { foldedKeywordUnit($0, grammar: grammar) }
+        }
+        guard units.allSatisfy({ $0 < 0x80 }) else { return .name }
+        return .word(String(decoding: units, as: UTF16.self).uppercased())
+    }
+
+    private static func foldedKeywordUnit(_ unit: UInt16, grammar: SQLLexicalGrammar) -> UInt16 {
+        switch unit {
+        case 0x0131 where grammar.contains(.uppercaseFoldedKeywords): return capitalI
+        case 0x017F where grammar.contains(.uppercaseFoldedKeywords): return capitalS
+        case 0x0130 where grammar.contains(.lowercaseFoldedKeywords): return capitalI
+        case 0x212A where grammar.contains(.lowercaseFoldedKeywords): return capitalK
+        default: return unit
+        }
+    }
+
+    static func isCurrencySign(_ unit: UInt16) -> Bool {
+        UnicodeScalar(unit)?.properties.generalCategory == .currencySymbol
     }
 
     private static func symbolKind(_ unit: UInt16) -> Token.Kind {
@@ -350,7 +380,9 @@ enum TSQLTokens {
 
     /// A number runs as T-SQL reads one: `0x` and its hex digits, or digits, a `.` and digits, then an `e` with an
     /// optional sign and digits. The exponent's digits are optional, which is why `1EXEC` is a number and a name.
-    private static func endOfNumber(_ code: NSString, from start: Int, length: Int) -> Int {
+    /// Under ``SQLLexicalGrammar/backslashContinuesBinaryConstants`` the hex digits go on past a backslash and a line
+    /// break, and under ``SQLLexicalGrammar/moneyWithoutExponents`` a number after a currency sign takes no exponent.
+    private static func endOfNumber(_ code: NSString, from start: Int, length: Int, grammar: SQLLexicalGrammar) -> Int {
         var cursor = start
         func advance(while matches: (UInt16) -> Bool) {
             while cursor < length, matches(code.character(at: cursor)) {
@@ -361,6 +393,11 @@ enum TSQLTokens {
            [smallX, capitalX].contains(code.character(at: cursor + 1)) {
             cursor += 2
             advance(while: isHexDigit)
+            while grammar.contains(.backslashContinuesBinaryConstants),
+                  let continued = endOfLineContinuation(code, at: cursor, length: length) {
+                cursor = continued
+                advance(while: isHexDigit)
+            }
             return cursor
         }
         advance(while: isDigit)
@@ -368,7 +405,8 @@ enum TSQLTokens {
             cursor += 1
             advance(while: isDigit)
         }
-        guard cursor < length, [smallE, capitalE].contains(code.character(at: cursor)) else { return cursor }
+        let isMoney = grammar.contains(.moneyWithoutExponents) && followsCurrencySign(code, at: start)
+        guard !isMoney, cursor < length, [smallE, capitalE].contains(code.character(at: cursor)) else { return cursor }
         cursor += 1
         if cursor < length, [plus, SqlLexer.dash].contains(code.character(at: cursor)) {
             cursor += 1
@@ -377,10 +415,34 @@ enum TSQLTokens {
         return cursor
     }
 
+    // A backslash, then a line feed or a carriage return and a line feed, as T-SQL splits a long constant.
+    private static func endOfLineContinuation(_ code: NSString, at index: Int, length: Int) -> Int? {
+        guard index + 1 < length, code.character(at: index) == SqlLexer.backslash else { return nil }
+        let next = code.character(at: index + 1)
+        if next == SqlLexer.newline { return index + 2 }
+        guard next == SqlLexer.carriageReturn, index + 2 < length,
+              code.character(at: index + 2) == SqlLexer.newline
+        else { return nil }
+        return index + 3
+    }
+
+    // Money: a currency sign before the number, with only blanks and signs between, as in `$1`, `$ -1` and `€.5`.
+    private static func followsCurrencySign(_ code: NSString, at start: Int) -> Bool {
+        var cursor = start - 1
+        while cursor >= 0 {
+            let unit = code.character(at: cursor)
+            if isCurrencySign(unit) { return true }
+            let isBlank = UnicodeScalar(unit).map(StatementBlank.isBlank) ?? false
+            guard isBlank || unit == plus || unit == SqlLexer.dash else { return false }
+            cursor -= 1
+        }
+        return false
+    }
+
     /// Whether the `-` at `index` is the sign of a number's exponent. Only reading forward tells that `e` from a name's
     /// or a hex digit: `1E-` takes its sign, and `a1E-`, `0x1E-` and `1E+1E-` leave it. So the words and numbers
     /// written with nothing between them up to `index` are read from the first one.
-    static func signsExponent(at index: Int, in text: NSString) -> Bool {
+    static func signsExponent(at index: Int, in text: NSString, grammar: SQLLexicalGrammar) -> Bool {
         guard index > 0, [smallE, capitalE].contains(text.character(at: index - 1)) else { return false }
         var cursor = index
         while cursor > 0, continuesWordsAndNumbers(text, at: cursor - 1) {
@@ -389,7 +451,7 @@ enum TSQLTokens {
         let length = index + 1
         while cursor < index {
             if startsNumber(text, at: cursor, length: length) {
-                cursor = endOfNumber(text, from: cursor, length: length)
+                cursor = endOfNumber(text, from: cursor, length: length, grammar: grammar)
             } else if startsWord(text, at: cursor, grammar: .hashAndAtInIdentifiers) {
                 cursor = endOfWord(text, from: cursor, length: length, grammar: .hashAndAtInIdentifiers)
             } else {
@@ -426,7 +488,8 @@ enum TSQLTokens {
         var cursor = start
         while cursor < length {
             let unit = code.character(at: cursor)
-            if SqlDollarQuote.isIdentifierPart(unit) || unit == dollar || continuesName(unit, grammar: grammar) {
+            if SqlDollarQuote.isIdentifierPart(unit) || unit == dollar || continuesName(unit, grammar: grammar)
+                || SQLNonCodeSpan.continuesNameAsSymbolOrControl(unit, grammar: grammar) {
                 cursor += 1
                 continue
             }

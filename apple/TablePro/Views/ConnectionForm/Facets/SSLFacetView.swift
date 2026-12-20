@@ -51,16 +51,6 @@ struct SSLFacetView: View {
             SSLModeRow(store: store)
         case .builtIn(.sslNoFallbackNotice):
             SSLNoFallbackNotice(store: store)
-        case .builtIn(.sslCertificateTrustNote):
-            NoticeLabel(
-                String(localized: """
-                    Verify CA and Verify Identity check the server certificate against the system trust \
-                    store. This driver takes no custom CA or client certificate.
-                    """),
-                severity: .info
-            )
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier(BuiltInRow.sslCertificateTrustNote.accessibilityIdentifier)
         case .builtIn(.sslCACertificate):
             certificateRow(
                 String(localized: "Certificate"),

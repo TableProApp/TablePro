@@ -10,6 +10,9 @@ import Testing
 @Suite(.timeLimit(.minutes(1)))
 struct MySQLTLSPolicyTests {
     private static let password = "plain-password"
+    private static var otherName: FakeMySQLServer.Identity {
+        FakeMySQLServer.Identity(certificate: TLSTestFixtures.otherNameServerCertificate, key: TLSTestFixtures.otherNameServerKey)
+    }
 
     @Test("Required refuses a server without TLS before the password, even one that asks for it in cleartext")
     func requiredRefusesPlaintextServer() async throws {
@@ -173,7 +176,7 @@ struct MySQLTLSPolicyTests {
     }
 
     @Test(
-        "Behind a tunnel, a certificate no CA vouches for is refused, which a 127.0.0.1 dial alone would forgive",
+        "Behind a tunnel, a certificate no CA vouches for is refused, which Verify CA on a 127.0.0.1 dial alone would forgive",
         arguments: [TableProModels.SSLConfiguration.SSLMode.verifyCa, .verifyFull]
     )
     func tunnelRefusesUntrustedCertificate(mode: TableProModels.SSLConfiguration.SSLMode) async throws {
@@ -190,6 +193,61 @@ struct MySQLTLSPolicyTests {
         #expect(outcome != nil)
         #expect(!served.loggedIn)
         #expect(served.cleartextPassword == nil)
+    }
+
+    // A 127.0.0.1 dial with no tunnel can be a forward the user opened, which Connector/C takes for a local socket.
+    @Test("Verify Identity on a direct 127.0.0.1 dial refuses a certificate the CA issued for another name")
+    func directLoopbackVerifyIdentityChecksTheName() async throws {
+        let fixtures = try CertificateFiles(authority: TLSTestFixtures.otherNameCACertificate)
+        defer { fixtures.remove() }
+        let server = try FakeMySQLServer(identity: Self.otherName, asksForCleartext: true)
+        defer { server.close() }
+        async let session = server.serveOneSession()
+
+        let outcome = await connectOutcome(
+            port: server.port,
+            ssl: DriverSSLConfiguration(mode: .verifyFull, caCertificatePath: fixtures.authority)
+        )
+
+        let served = await session
+        guard case .hostnameMismatch = outcome as? SSLHandshakeError else {
+            Issue.record("Expected hostnameMismatch, got \(String(describing: outcome))")
+            return
+        }
+        #expect(!served.loggedIn)
+        #expect(served.cleartextPassword == nil)
+    }
+
+    @Test("Verify Identity on a direct 127.0.0.1 dial refuses a certificate no CA vouches for")
+    func directLoopbackVerifyIdentityRefusesUntrustedCertificate() async throws {
+        let server = try FakeMySQLServer(identity: .rogue, asksForCleartext: true)
+        defer { server.close() }
+        async let session = server.serveOneSession()
+
+        let outcome = await connectOutcome(port: server.port, ssl: DriverSSLConfiguration(mode: .verifyFull))
+
+        let served = await session
+        #expect(outcome != nil)
+        #expect(!served.loggedIn)
+        #expect(served.cleartextPassword == nil)
+    }
+
+    @Test("Verify CA on a direct 127.0.0.1 dial still checks the chain only")
+    func directLoopbackVerifyCASkipsTheName() async throws {
+        let fixtures = try CertificateFiles(authority: TLSTestFixtures.otherNameCACertificate)
+        defer { fixtures.remove() }
+        let server = try FakeMySQLServer(identity: Self.otherName)
+        defer { server.close() }
+        async let session = server.serveOneSession()
+
+        let outcome = await connectOutcome(
+            port: server.port,
+            ssl: DriverSSLConfiguration(mode: .verifyCa, caCertificatePath: fixtures.authority)
+        )
+
+        let served = await session
+        #expect(outcome == nil)
+        #expect(served.loggedIn)
     }
 
     @Test("A token session on Preferred is raised to Required, so it never falls back")
@@ -221,12 +279,12 @@ private struct CertificateFiles {
     let directory: URL
     let authority: String
 
-    init() throws {
+    init(authority pem: String = TLSTestFixtures.caCertificate) throws {
         directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("MySQLTLSPolicyTests-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let url = directory.appendingPathComponent("ca.pem")
-        try TLSTestFixtures.data(TLSTestFixtures.caCertificate).write(to: url)
+        try TLSTestFixtures.data(pem).write(to: url)
         authority = url.path
     }
 

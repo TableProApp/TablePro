@@ -47,9 +47,13 @@ struct DatabaseAccessBridgeStatementTests {
         #expect(QueryClassifier.classifyTier(sent, databaseType: .postgresql) == .safe)
     }
 
+    // An anonymous block runs server code and never reaches the driver from outside, but a routine it stores does.
     @Test(
         "An external statement on a KingbaseES Oracle-mode session keeps the ; after its END",
-        arguments: ["BEGIN x := 1; y := 2; END;", "BEGIN x := 1; y := 2; END;\n/\n"]
+        arguments: [
+            "CREATE OR REPLACE PROCEDURE p AS BEGIN x := 1; y := 2; END;",
+            "CREATE OR REPLACE PROCEDURE p AS BEGIN x := 1; y := 2; END;\n/\n",
+        ]
     )
     @MainActor
     func oracleModeBlockKeepsItsTerminator(sql: String) async throws {
@@ -67,7 +71,7 @@ struct DatabaseAccessBridgeStatementTests {
             scope: scope, query: sql, maxRows: 10, timeoutSeconds: 30, cancellation: nil
         )
 
-        #expect(driver.sentStatements == ["BEGIN x := 1; y := 2; END;"])
+        #expect(driver.sentStatements == ["CREATE OR REPLACE PROCEDURE p AS BEGIN x := 1; y := 2; END;"])
     }
 
     @Test("An explain behind an invisible character is not wrapped in a second explain")

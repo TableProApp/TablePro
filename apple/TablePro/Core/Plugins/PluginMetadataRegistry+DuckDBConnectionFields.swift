@@ -117,6 +117,14 @@ extension PluginMetadataRegistry {
                 visibleWhen: FieldVisibilityRule(fieldId: "duckdbMode", values: ["local"])
             ),
             ConnectionField(
+                id: "duckdbAllowFileAccess",
+                label: String(localized: "Allow File Access"),
+                defaultValue: "false",
+                fieldType: .toggle,
+                section: .advanced,
+                visibleWhen: FieldVisibilityRule(fieldId: "duckdbMode", values: ["local"])
+            ),
+            ConnectionField(
                 id: "duckdbIdleReleaseMinutes",
                 label: String(localized: "Release the File Lock After (minutes, 0 to keep it)"),
                 defaultValue: "0",

@@ -70,14 +70,7 @@ internal enum ExternalStatementGate {
         let classification = QueryClassifier.classify(statement.sql, databaseType: statement.databaseType)
 
         guard !classification.reachesFilesystemOrExecutesCode else {
-            throw ExternalStatementGateError.denied(
-                String(
-                    localized: """
-                    Statements that read or write files, or that run server-side code, cannot be sent \
-                    from outside the app. Run this one in TablePro instead.
-                    """
-                )
-            )
+            throw ExternalStatementGateError.denied(filesystemRefusal)
         }
 
         if let refusal = extensionCallRefusal(
@@ -123,6 +116,15 @@ internal enum ExternalStatementGate {
             throw ExternalStatementGateError.invalidArgument(notDestructiveRefusal)
         }
     }
+
+    internal static let filesystemRefusal = String(
+        localized: """
+        Statements that read or write files, or that run server-side code, cannot be sent \
+        from outside the app. Run this one in TablePro instead.
+        """
+    )
+
+    internal static let readRefusal = String(localized: "This request is read only, and the statement is not a read.")
 
     internal static let destructiveRefusal = String(
         localized: "This statement is destructive, like DROP, TRUNCATE or a DELETE with no WHERE."
@@ -205,6 +207,7 @@ internal enum ExternalStatementGate {
     // Safe Mode and the prompt it asks for, on the operation exactly as it will run. The answer is the only way to
     // get an `ApprovedOperation`, which is what `DatabaseAccessBridge` takes from an external caller.
     internal static func approve(_ pending: PendingOperation, gate: any ExecutionGate) async throws -> ApprovedOperation {
+        try refuseWhatTheDriverWouldRun(pending)
         let decision = await gate.authorize(
             OperationRequest(
                 connectionId: pending.scope.connectionId,
@@ -223,6 +226,22 @@ internal enum ExternalStatementGate {
             return ApprovedOperation(pending, receipt: receipt)
         case .denied(let reason, _):
             throw ExternalStatementGateError.denied(reason)
+        }
+    }
+
+    // `classify` read the text the caller sent; the driver gets what planning cut out of it, which can lex apart from
+    // the whole once a comment-only segment, a client line or a `;` is gone. So the text Safe Mode grades is read
+    // again here, alone, and it may neither reach files or server code nor write under a read.
+    internal static func refuseWhatTheDriverWouldRun(_ pending: PendingOperation) throws {
+        let graded = pending.gradedSQL.map { [$0] } ?? pending.statements.map(\.sql)
+        for sql in graded {
+            let classification = QueryClassifier.classify(sql, databaseType: pending.databaseType)
+            if classification.reachesFilesystemOrExecutesCode {
+                throw ExternalStatementGateError.denied(filesystemRefusal)
+            }
+            if !pending.kind.declaresWrite, classification.tier != .safe {
+                throw ExternalStatementGateError.denied(readRefusal)
+            }
         }
     }
 

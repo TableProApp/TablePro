@@ -50,6 +50,10 @@ func buildTLSConfig(config connectionConfig, host string) (*tls.Config, *bridgeE
 	case tlsModePreferred, tlsModeRequired:
 		settings.InsecureSkipVerify = true
 	case tlsModeVerifyCA:
+		// A nil pool means the system roots, and this mode checks no name: any public certificate would pass.
+		if roots == nil {
+			return nil, configurationError("caCertificate")
+		}
 		settings.InsecureSkipVerify = true
 		settings.VerifyConnection = peerChainVerifier(roots, "")
 	case tlsModeVerifyIdentity:

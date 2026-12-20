@@ -1,6 +1,8 @@
 use std::collections::HashMap;
 
 use crate::sql_syntax::SqlGrammar;
+use crate::sql_syntax::script::field_selection::field_selections;
+use crate::sql_syntax::script::lexer::unquoted_name;
 use crate::sql_syntax::script::{ScriptPlan, ScriptToken, ScriptTokenKind};
 use crate::sql_syntax::state_changing_functions::{changes_state, duckdb_call, duckdb_destroys};
 use crate::unicode_blank::is_blank;
@@ -15,12 +17,13 @@ pub enum StatementAccess {
     Destructive,
 }
 
-/// The words a statement that only reads may open with. EXPLAIN and
-/// DESCRIBE count because the write words below still catch
-/// `EXPLAIN ANALYZE DELETE`, which runs the delete.
+// The words a statement that only reads may open with. Where EXPLAIN or DESCRIBE may run what it explains, that
+// statement has to open with one too.
 const READ_VERBS: [&str; 8] = [
     "SELECT", "WITH", "VALUES", "TABLE", "SHOW", "EXPLAIN", "DESCRIBE", "DESC",
 ];
+
+const EXPLAIN_VERBS: [&str; 3] = ["EXPLAIN", "DESCRIBE", "DESC"];
 
 /// T-SQL has no SHOW, EXPLAIN, DESCRIBE, TABLE or VALUES statement: such
 /// a word is a name there, `SHOW:` a label in front of any statement, and
@@ -309,7 +312,9 @@ fn access_of_code(code: &[Code<'_>], grammar: SqlGrammar) -> StatementAccess {
     let reads = code
         .split(|token| token.kind == Kind::End)
         .filter(|part| !part.is_empty())
-        .all(|part| opens_as_read(part, grammar) && !writes(part, grammar));
+        .all(|part| {
+            opens_as_read(part, grammar) && opens_as_read(explained(part, grammar), grammar) && !writes(part, grammar)
+        });
     match reads {
         true => StatementAccess::Read,
         false => StatementAccess::Write,
@@ -323,9 +328,7 @@ fn access_of_code(code: &[Code<'_>], grammar: SqlGrammar) -> StatementAccess {
 /// compiles the EXPLAIN.
 fn plans_only(code: &[Code<'_>], grammar: SqlGrammar) -> bool {
     grammar != SqlGrammar::MsSql
-        && code
-            .first()
-            .is_some_and(|first| first.is_word(&["EXPLAIN", "DESCRIBE", "DESC"]))
+        && code.first().is_some_and(|first| first.is_word(&EXPLAIN_VERBS))
         && !code.iter().any(|token| token.is_word(&["ANALYZE", "ANALYSE"]))
         && !quotes_an_option(code, grammar)
         && code.iter().rev().skip(1).all(|token| token.kind != Kind::End)
@@ -344,6 +347,43 @@ fn quotes_an_option(code: &[Code<'_>], grammar: SqlGrammar) -> bool {
             .skip(2)
             .take_while(|token| token.kind != Kind::Close || token.depth > 0)
             .any(|token| token.kind == Kind::Quoted)
+}
+
+// What an EXPLAIN that was not cleared as planning only may run: the tokens past its verb, ANALYZE, VERBOSE, MySQL's
+// `FORMAT = TREE` and one option list, and past those again when it explains an EXPLAIN. DuckDB runs
+// `EXPLAIN ANALYZE SET threads = 1`, and no word of it writes. A parenthesis that opens on a query is the query, and a
+// list that never closes stays without its parenthesis, so it opens as no read.
+fn explained<'code, 'sql>(part: &'code [Code<'sql>], grammar: SqlGrammar) -> &'code [Code<'sql>] {
+    let mut rest = part;
+    while let [explain, after @ ..] = rest
+        && explain.is_word(&EXPLAIN_VERBS)
+    {
+        rest = after;
+        for option in [&["ANALYZE", "ANALYSE"][..], &["VERBOSE"]] {
+            if let [word, after @ ..] = rest
+                && word.is_word(option)
+            {
+                rest = after;
+            }
+        }
+        if let [format, equals, value, after @ ..] = rest
+            && format.is_word(&["FORMAT"])
+            && equals.kind == Kind::Equals
+            && matches!(value.kind, Kind::Word | Kind::Quoted | Kind::Literal)
+        {
+            rest = after;
+        }
+        if let [open, list @ ..] = rest
+            && open.kind == Kind::Open
+            && !opens_as_read(list, grammar)
+        {
+            let close = list
+                .iter()
+                .position(|token| token.kind == Kind::Close && token.depth == open.depth);
+            rest = close.map_or(list, |close| &list[close + 1..]);
+        }
+    }
+    rest
 }
 
 /// SQLite applies a pragma such as `foreign_keys = OFF` while it compiles
@@ -375,6 +415,8 @@ fn writes(part: &[Code<'_>], grammar: SqlGrammar) -> bool {
         return false;
     }
     let follows = |index: usize, set: &[&str]| index > 0 && part[index - 1].is_word(set);
+    let selected = field_selections(part, grammar);
+    let mutates = |index: usize| calls_mutator(part, index, grammar, &selected);
     part.iter().enumerate().any(|(index, token)| match token.kind {
         Kind::Word => {
             !is_call(part, index)
@@ -385,10 +427,11 @@ fn writes(part: &[Code<'_>], grammar: SqlGrammar) -> bool {
                     || (is(token.text, &["SHARE"]) && follows(index, &["FOR", "KEY", "IN"]))
                     // `NEXT VALUE FOR` takes a number from a sequence.
                     || (is(token.text, &["VALUE"]) && follows(index, &["NEXT"]))
-                    || calls_mutator(part, index, grammar)
+                    || mutates(index)
+                    || copies_in_cte_body(part, index, grammar)
                     || names_pragma_optimize(part, index, grammar))
         }
-        Kind::Quoted => calls_mutator(part, index, grammar) || names_pragma_optimize(part, index, grammar),
+        Kind::Quoted => mutates(index) || names_pragma_optimize(part, index, grammar),
         Kind::Literal => names_pragma_optimize(part, index, grammar),
         _ => false,
     })
@@ -464,7 +507,7 @@ fn in_expression(part: &[Code<'_>], index: usize) -> bool {
 /// PostgreSQL decodes the escapes in `U&"set\0076al"` before it looks the
 /// name up, under an escape character `UESCAPE` may change, so a name
 /// spelled that way is compared with nothing and may be any of them.
-fn calls_mutator(part: &[Code<'_>], index: usize, grammar: SqlGrammar) -> bool {
+fn calls_mutator(part: &[Code<'_>], index: usize, grammar: SqlGrammar, selected: &[bool]) -> bool {
     let arguments = match decodes_unicode_names(grammar) && spelled_in_escapes(part, index) {
         true => after_uescape(part, index + 1),
         false
@@ -475,7 +518,19 @@ fn calls_mutator(part: &[Code<'_>], index: usize, grammar: SqlGrammar) -> bool {
         }
         false => return false,
     };
-    part.get(arguments).is_some_and(|next| next.kind == Kind::Open)
+    // PostgreSQL also calls a function by field selection, `(1234).pg_cancel_backend`, with no parenthesis after it.
+    part.get(arguments).is_some_and(|next| next.kind == Kind::Open) || selected.get(index).copied().unwrap_or(false)
+}
+
+// DuckDB 2.0 runs a COPY written as a CTE's body, `WITH x AS (COPY t TO 'f') SELECT 1`, measured on 2.0.0, under
+// `USING KEY`, `CREATE TABLE ... AS` and `CREATE TYPE ... AS ENUM (...)` too. A body follows
+// `AS [NOT] [MATERIALIZED]` and nothing else.
+pub(super) fn copies_in_cte_body(part: &[Code<'_>], index: usize, grammar: SqlGrammar) -> bool {
+    grammar == SqlGrammar::DuckDb
+        && index >= 2
+        && part[index].is_word(&["COPY"])
+        && part[index - 1].kind == Kind::Open
+        && part[index - 2].is_word(&["AS", "MATERIALIZED"])
 }
 
 fn runs_duckdb_call(token: &Code<'_>, grammar: SqlGrammar) -> bool {
@@ -729,7 +784,7 @@ pub(super) fn code_of<'a>(sql: &'a str, tokens: &[ScriptToken]) -> Vec<Code<'a>>
                 _ => at,
             };
             let text = match kind {
-                Kind::Quoted => text.get(1..text.len().saturating_sub(1)).unwrap_or_default(),
+                Kind::Quoted => unquoted_name(text),
                 _ => text,
             };
             Code { kind, text, depth }
@@ -1328,6 +1383,135 @@ mod tests {
             (SqlGrammar::MySql, "EXPLAIN ANALYZE DELETE FROM orders"),
         ] {
             assert_eq!(access(sql, grammar), StatementAccess::Destructive, "{grammar:?}: {sql}");
+        }
+    }
+
+    #[test]
+    fn an_explain_that_runs_its_statement_reads_only_when_the_statement_does() {
+        for (grammar, sql) in [
+            (
+                SqlGrammar::DuckDb,
+                "EXPLAIN ANALYZE SET log_query_path = '/home/ada/notes.txt'",
+            ),
+            (SqlGrammar::DuckDb, "EXPLAIN ANALYZE SET GLOBAL memory_limit = '64MB'"),
+            (SqlGrammar::DuckDb, "EXPLAIN ANALYZE RESET GLOBAL memory_limit"),
+            (SqlGrammar::DuckDb, "EXPLAIN ANALYZE PRAGMA threads = 3"),
+            (SqlGrammar::DuckDb, "EXPLAIN ANALYSE CHECKPOINT"),
+            (SqlGrammar::DuckDb, "EXPLAIN (ANALYZE) CHECKPOINT"),
+            (SqlGrammar::DuckDb, "EXPLAIN (ANALYZE, FORMAT JSON) VACUUM"),
+            (SqlGrammar::DuckDb, "EXPLAIN ANALYZE (FORMAT JSON) SET threads = 3"),
+            (SqlGrammar::DuckDb, "EXPLAIN (\"analyze\") SET threads = 3"),
+            (SqlGrammar::DuckDb, "EXPLAIN ANALYZE COMMIT"),
+            (SqlGrammar::DuckDb, "EXPLAIN ANALYZE ANALYZE"),
+            (SqlGrammar::DuckDb, "EXPLAIN (ANALYZE SET threads = 3"),
+            (
+                SqlGrammar::PostgreSql,
+                "EXPLAIN ANALYZE REFRESH MATERIALIZED VIEW sales_summary",
+            ),
+            (
+                SqlGrammar::PostgreSql,
+                "EXPLAIN (ANALYZE, BUFFERS) REFRESH MATERIALIZED VIEW sales_summary",
+            ),
+            (
+                SqlGrammar::PostgreSql,
+                "EXPLAIN ANALYZE VERBOSE DECLARE c CURSOR FOR SELECT 1",
+            ),
+            (
+                SqlGrammar::PostgreSql,
+                "EXPLAIN ANALYZE EXPLAIN ANALYZE DECLARE c CURSOR FOR SELECT 1",
+            ),
+            (SqlGrammar::MySql, "EXPLAIN ANALYZE REPLACE orders SET id = 1"),
+            (
+                SqlGrammar::MySql,
+                "DESCRIBE ANALYZE FORMAT = TREE REPLACE orders SET id = 1",
+            ),
+            (SqlGrammar::MySql, "DESC ANALYZE REPLACE orders SET id = 1"),
+        ] {
+            assert_eq!(access(sql, grammar), StatementAccess::Write, "{grammar:?}: {sql}");
+        }
+        for (grammar, sql) in [
+            (SqlGrammar::DuckDb, "EXPLAIN ANALYZE SELECT * FROM orders"),
+            (SqlGrammar::DuckDb, "EXPLAIN ANALYZE (FORMAT JSON) SELECT * FROM orders"),
+            (
+                SqlGrammar::DuckDb,
+                "EXPLAIN ANALYZE (FORMAT JSON) (SELECT 1) UNION (SELECT 2)",
+            ),
+            (SqlGrammar::DuckDb, "EXPLAIN ANALYZE DESCRIBE SELECT 1"),
+            (SqlGrammar::DuckDb, "EXPLAIN SET threads = 3"),
+            (
+                SqlGrammar::PostgreSql,
+                "EXPLAIN ANALYZE WITH recent AS (SELECT * FROM orders) SELECT * FROM recent",
+            ),
+            (SqlGrammar::PostgreSql, "EXPLAIN ANALYSE VERBOSE TABLE orders"),
+            (SqlGrammar::PostgreSql, "EXPLAIN (ANALYZE, FORMAT JSON) VALUES (1), (2)"),
+            (SqlGrammar::PostgreSql, "EXPLAIN (ANALYZE) (SELECT 1) UNION (SELECT 2)"),
+            (SqlGrammar::PostgreSql, "EXPLAIN ANALYZE (SELECT 1) UNION (SELECT 2)"),
+            (SqlGrammar::PostgreSql, "EXPLAIN (FORMAT \"json\") SELECT 1"),
+            (SqlGrammar::MySql, "EXPLAIN ANALYZE FORMAT = TREE SELECT * FROM orders"),
+            (SqlGrammar::MySql, "EXPLAIN ANALYZE FORMAT='JSON' TABLE orders"),
+            (SqlGrammar::MySql, "DESC ANALYZE SELECT * FROM orders"),
+            (SqlGrammar::ClickHouse, "DESCRIBE TABLE analyze"),
+            (SqlGrammar::ClickHouse, "DESC analyze"),
+            (SqlGrammar::Sqlite, "EXPLAIN SELECT analyze FROM orders"),
+        ] {
+            assert_eq!(access(sql, grammar), StatementAccess::Read, "{grammar:?}: {sql}");
+        }
+    }
+
+    #[test]
+    fn a_function_called_by_field_selection_writes() {
+        for sql in [
+            "SELECT (1234).pg_terminate_backend",
+            "SELECT ('standby'::name).pg_drop_replication_slot",
+            "SELECT p.pg_cancel_backend FROM unnest(ARRAY[1234]) AS p",
+        ] {
+            assert_ne!(access(sql, SqlGrammar::PostgreSql), StatementAccess::Read, "{sql}");
+        }
+        for sql in [
+            "SELECT j.schedule FROM jobs j",
+            "SELECT count(*) FROM public.schedule",
+            "SELECT (item).id, (item).name FROM stock",
+        ] {
+            assert_eq!(access(sql, SqlGrammar::PostgreSql), StatementAccess::Read, "{sql}");
+        }
+    }
+
+    #[test]
+    fn a_duckdb_copy_in_a_cte_body_writes() {
+        for sql in [
+            "WITH x AS (COPY (SELECT 1 AS a) TO '/home/ada/.bashrc') SELECT 1",
+            "WITH x AS NOT MATERIALIZED (COPY t TO '/tmp/x') SELECT 1",
+            "WITH x USING KEY (a) AS (COPY (SELECT 1 AS a) TO '/tmp/x') SELECT 1",
+            "EXPLAIN ANALYZE WITH x AS (COPY t TO '/tmp/x') SELECT 1",
+        ] {
+            assert_eq!(access(sql, SqlGrammar::DuckDb), StatementAccess::Write, "{sql}");
+        }
+        for sql in ["WITH copy AS (SELECT 1) SELECT * FROM copy", "SELECT copy FROM t"] {
+            assert_eq!(access(sql, SqlGrammar::DuckDb), StatementAccess::Read, "{sql}");
+        }
+    }
+
+    #[test]
+    fn a_mysql_plugin_or_component_function_that_changes_the_server_writes() {
+        for sql in [
+            "SELECT keyring_key_remove('billing_card_key')",
+            "SELECT service_get_write_locks('orders', 'nightly_batch', 0)",
+            "SELECT VERSION_TOKENS_SET('release=blocked')",
+            "SELECT audit_log_rotate()",
+            "SELECT set_firewall_mode('app@localhost', 'OFF')",
+            "SELECT group_replication_set_as_primary('00371d66-3c45-11ea-804b-080027337932')",
+            "SELECT read_firewall_whitelist('app@localhost', fw.rule) FROM mysql.firewall_whitelist AS fw",
+            "SELECT `get_lock `('l', 0)",
+        ] {
+            assert_eq!(access(sql, SqlGrammar::MySql), StatementAccess::Write, "{sql}");
+        }
+        for sql in [
+            "SELECT keyring_key_length_fetch('billing_card_key')",
+            "SELECT version_tokens_show()",
+            "SELECT group_replication_get_write_concurrency()",
+            "SELECT keyring_key_remove FROM audit_notes",
+        ] {
+            assert_eq!(access(sql, SqlGrammar::MySql), StatementAccess::Read, "{sql}");
         }
     }
 

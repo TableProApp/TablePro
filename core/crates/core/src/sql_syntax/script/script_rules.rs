@@ -99,6 +99,15 @@ pub(crate) struct ScriptSyntax {
     /// DuckDB reads each text it gets afresh, so the reading starts again
     /// there.
     pub blanks_unicode_spaces: bool,
+    // T-SQL ends a constant where its digits end, so `1DELETE` is a number and a keyword.
+    pub numbers_end_before_words: bool,
+    // T-SQL keeps a non-ASCII character that is no letter, digit, blank or control out of every name: `AND£1`.
+    pub non_ascii_signs_end_words: bool,
+    // ClickHouse reads `‘…’` as a string and `“…”` as a name, each to the first closer of its pair, with no escape.
+    pub unicode_quotes: bool,
+    // ClickHouse's word is ASCII letters, digits, `_` and `$`, and a number glues no `$`. Any other character outside
+    // ASCII is a space it skips, its U+2212 minus, or an error that fails the query.
+    pub ascii_words: bool,
     pub word_start_extra: &'static [u8],
     pub word_part_extra: &'static [u8],
 }
@@ -139,6 +148,10 @@ const POSTGRESQL: ScriptRules = ScriptRules {
         tcl_parameters: false,
         byte_order_mark_is_space: false,
         blanks_unicode_spaces: false,
+        numbers_end_before_words: false,
+        non_ascii_signs_end_words: false,
+        unicode_quotes: false,
+        ascii_words: false,
         word_start_extra: b"",
         word_part_extra: b"$",
     },
@@ -167,6 +180,10 @@ const MYSQL: ScriptRules = ScriptRules {
         tcl_parameters: false,
         byte_order_mark_is_space: false,
         blanks_unicode_spaces: false,
+        numbers_end_before_words: false,
+        non_ascii_signs_end_words: false,
+        unicode_quotes: false,
+        ascii_words: false,
         word_start_extra: b"$",
         word_part_extra: b"$",
     },
@@ -195,6 +212,10 @@ const SQLITE: ScriptRules = ScriptRules {
         tcl_parameters: true,
         byte_order_mark_is_space: true,
         blanks_unicode_spaces: false,
+        numbers_end_before_words: false,
+        non_ascii_signs_end_words: false,
+        unicode_quotes: false,
+        ascii_words: false,
         word_start_extra: b"$",
         word_part_extra: b"$",
     },
@@ -223,6 +244,10 @@ const MSSQL: ScriptRules = ScriptRules {
         tcl_parameters: false,
         byte_order_mark_is_space: false,
         blanks_unicode_spaces: false,
+        numbers_end_before_words: true,
+        non_ascii_signs_end_words: true,
+        unicode_quotes: false,
+        ascii_words: false,
         word_start_extra: b"@#",
         word_part_extra: b"@#$",
     },
@@ -251,8 +276,12 @@ const CLICKHOUSE: ScriptRules = ScriptRules {
         tcl_parameters: false,
         byte_order_mark_is_space: false,
         blanks_unicode_spaces: false,
-        word_start_extra: b"",
-        word_part_extra: b"",
+        numbers_end_before_words: false,
+        non_ascii_signs_end_words: false,
+        unicode_quotes: true,
+        ascii_words: true,
+        word_start_extra: b"$",
+        word_part_extra: b"$",
     },
 };
 
@@ -279,10 +308,20 @@ const CQL: ScriptRules = ScriptRules {
         tcl_parameters: false,
         byte_order_mark_is_space: false,
         blanks_unicode_spaces: false,
+        numbers_end_before_words: false,
+        non_ascii_signs_end_words: false,
+        unicode_quotes: false,
+        ascii_words: false,
         word_start_extra: b"",
         word_part_extra: b"",
     },
 };
+
+// DuckDB 2.0 keeps these controls inside a name; U+0000 ends the text it reads as a C string.
+const DUCKDB_NAME_CONTROLS: &[u8] =
+    b"\x01\x02\x03\x04\x05\x06\x07\x08\x0e\x0f\x10\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1a\x1b\x1c\x1d\x1e\x1f\x7f";
+const DUCKDB_NAME_PARTS: &[u8] =
+    b"$\x01\x02\x03\x04\x05\x06\x07\x08\x0e\x0f\x10\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1a\x1b\x1c\x1d\x1e\x1f\x7f";
 
 /// DuckDB 2.0's PEG tokenizer: a string escapes only with an `E` prefix
 /// and ends at its quote, with no continuation on the next line; block
@@ -311,8 +350,12 @@ const DUCKDB: ScriptRules = ScriptRules {
         tcl_parameters: false,
         byte_order_mark_is_space: false,
         blanks_unicode_spaces: true,
-        word_start_extra: b"",
-        word_part_extra: b"$",
+        numbers_end_before_words: false,
+        non_ascii_signs_end_words: false,
+        unicode_quotes: false,
+        ascii_words: false,
+        word_start_extra: DUCKDB_NAME_CONTROLS,
+        word_part_extra: DUCKDB_NAME_PARTS,
     },
 };
 

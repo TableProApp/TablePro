@@ -153,7 +153,13 @@ pub async fn run_sql_import(
         options.one_transaction && dump.transactional_ddl() && options.on_error == SqlImportErrorPolicy::Stop
     });
     let mut run = Run::new(editor, grammar, options.on_error, transaction.is_some());
+    let confined = run.confine(dialect.untrusted_script_preamble(), cancel).await;
     let opening = match transaction {
+        _ if !confined => Opening {
+            opened: false,
+            began: false,
+            first: None,
+        },
         Some(dump) => run.open(dump, &mut file.units, cancel).await,
         None => Opening {
             opened: true,
@@ -281,6 +287,17 @@ impl<'a> Run<'a> {
                 elapsed: Duration::ZERO,
             },
         }
+    }
+
+    // Nothing of the file runs unless every statement took.
+    async fn confine(&mut self, preamble: &[&str], cancel: &CancellationToken) -> bool {
+        for statement in preamble {
+            if let Err(fault) = self.execute(statement, cancel).await {
+                self.fail_on_setup(statement, fault);
+                return false;
+            }
+        }
+        true
     }
 
     /// Open the import's transaction. SQLite takes `foreign_keys` only

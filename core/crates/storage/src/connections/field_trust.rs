@@ -247,6 +247,7 @@ const TRUST_BY_KEY: &[(&str, FieldTrust)] = &[
     ("databaseUrl", FieldTrust::Destination),
     ("driverVariant", FieldTrust::HostInternal),
     ("duckdbAlias", FieldTrust::Setting),
+    ("duckdbAllowFileAccess", FieldTrust::OwnDevices),
     ("duckdbCACertificateFilePath", FieldTrust::LocalFile),
     ("duckdbCertificateFingerprint", FieldTrust::Setting),
     ("duckdbFilePath", FieldTrust::Destination),
