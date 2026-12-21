@@ -5,6 +5,7 @@ namespace TablePro.App.Model.Tests;
 public sealed class ProcessesTabTests
 {
     private static readonly ServerProcessInfo Report = Process(7, "a", "SELECT report", seconds: 90);
+    private static readonly ServerProcessInfo Stopped = Process(7, "a", "SELECT report", seconds: 0, activity: ProcessActivity.Idle);
     private static readonly ServerProcessInfo Idle = Process(8, "b", "COMMIT", seconds: 5, activity: ProcessActivity.Idle);
     private static readonly ServerProcessInfo Backup = Process(30, "c", "COPY orders", seconds: 4_000, user: "backup");
 
@@ -180,11 +181,52 @@ public sealed class ProcessesTabTests
         _server.Gate = SaveGate.Run;
         await _tab.LoadAsync();
         _tab.Select(1);
+        _server.Lists.Enqueue([Backup, Stopped, Idle]);
 
         await _tab.ActAsync(ProcessAction.Cancel, _tab.Selected!);
 
         Assert.Equal<string>(["outcome Cancel 7 Done", "list 30 7 8"], _view.Shown.Skip(2));
         Assert.False(Assert.Single(_server.Plans).Confirmed);
+    }
+
+    [Fact]
+    public async Task ACancelledStatementIsReadUntilItStops()
+    {
+        await _tab.LoadAsync();
+        _tab.Select(1);
+        _server.Lists.Enqueue([Backup, Report, Idle]);
+        _server.Lists.Enqueue([Backup, Stopped, Idle]);
+
+        await _tab.ActAsync(ProcessAction.Cancel, _tab.Selected!);
+
+        Assert.Equal(3, _server.Reads);
+        Assert.False(_tab.CanAct(ProcessAction.Cancel));
+        Assert.True(_tab.CanAct(ProcessAction.Terminate));
+    }
+
+    [Fact]
+    public async Task AStatementSlowToStopIsNotReadForever()
+    {
+        await _tab.LoadAsync();
+        _tab.Select(1);
+
+        await _tab.ActAsync(ProcessAction.Cancel, _tab.Selected!);
+
+        Assert.Equal(5, _server.Reads);
+        Assert.True(_tab.CanAct(ProcessAction.Cancel));
+        Assert.False(_tab.IsRunning);
+    }
+
+    [Fact]
+    public async Task TheNextStatementOfACancelledSessionEndsTheReads()
+    {
+        await _tab.LoadAsync();
+        _tab.Select(1);
+        _server.Lists.Enqueue([Backup, Report with { StatementKey = "the next one" }, Idle]);
+
+        await _tab.ActAsync(ProcessAction.Cancel, _tab.Selected!);
+
+        Assert.Equal(2, _server.Reads);
     }
 
     [Fact]

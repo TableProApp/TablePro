@@ -30,6 +30,7 @@ public sealed partial class WorkspaceView : UserControl
     private readonly OpenConnection _connection;
     private TabManager _tabManager = null!;
     private TabViewItem? _lastSelectedTab;
+    private bool _restoringTab;
     private SessionShare<DatabaseSession>? _share;
     private DatabaseSession? _session;
     private Control? _focusBeforeHold;
@@ -234,7 +235,16 @@ public sealed partial class WorkspaceView : UserControl
                 : _tabManager.TabItems.FirstOrDefault();
             if (item is not null)
             {
-                _tabManager.SelectedItem = item;
+                // Coming back to a connection from the rail leaves the keyboard on the rail.
+                _restoringTab = true;
+                try
+                {
+                    _tabManager.SelectedItem = item;
+                }
+                finally
+                {
+                    _restoringTab = false;
+                }
             }
         }
 
@@ -1697,12 +1707,22 @@ public sealed partial class WorkspaceView : UserControl
         UpdatePendingButtons();
         UpdateTearOut();
         _focusBeforeHold = EditingHeld ? focused : null;
-        if (!EditingHeld)
+        if (!EditingHeld && focused is not null)
         {
-            _ = focused?.Focus(FocusState.Programmatic);
+            _ = RefocusAsync(focused);
         }
 
         CommandsChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    // A cancelled question's dialog gives the focus back as its closing transition ends, so this waits for that.
+    private async Task RefocusAsync(Control focused)
+    {
+        await WindowDialogs.WhenFreeAsync().ConfigureAwait(true);
+        if (!EditingHeld)
+        {
+            _ = focused.Focus(FocusState.Programmatic);
+        }
     }
 
     private void ApplyHold(Control? content)
@@ -3064,13 +3084,59 @@ public sealed partial class WorkspaceView : UserControl
     // The window asks again when it is activated, as another program may have changed the file meanwhile.
     public Task CheckFileAsync() => ActiveTab is QueryTabView query ? query.CheckDiskAsync() : Task.CompletedTask;
 
-    private void OnTabSelectionChanged(object sender, SelectionChangedEventArgs e)
+    // The window's strip selected one of this workspace's tabs.
+    internal void ActiveTabSelected()
     {
-        ActiveTab?.FocusContent();
+        ShowActiveTabContent();
+        if (!_restoringTab)
+        {
+            FocusActiveTab();
+        }
+
         _ = CheckFileAsync();
         UpdateElsewhereBar();
         CommandsChanged?.Invoke(this, EventArgs.Empty);
         SessionChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    // A tab just put in the host that cannot take the focus yet takes it once loaded.
+    private void FocusActiveTab()
+    {
+        if (ActiveTab is not { } tab)
+        {
+            return;
+        }
+
+        tab.FocusContent();
+        if (tab is not FrameworkElement { IsLoaded: false } view || HoldsFocus(view))
+        {
+            return;
+        }
+
+        void OnLoaded(object sender, RoutedEventArgs args)
+        {
+            view.Loaded -= OnLoaded;
+            if (ReferenceEquals(ActiveTab, tab))
+            {
+                tab.FocusContent();
+            }
+        }
+
+        view.Loaded += OnLoaded;
+    }
+
+    private bool HoldsFocus(DependencyObject view)
+    {
+        var element = XamlRoot is { } root ? FocusManager.GetFocusedElement(root) as DependencyObject : null;
+        for (; element is not null; element = VisualTreeHelper.GetParent(element))
+        {
+            if (ReferenceEquals(element, view))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private void OnCancelConnect(object sender, RoutedEventArgs e) => _connection.CancelConnect();
