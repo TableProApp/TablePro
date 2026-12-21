@@ -109,6 +109,18 @@ internal static class WindowDialogs
         }
 
         OpenRoots.Add(root);
+        // A cancel changes nothing, so its caller goes on during the closing transition; an answer that acts waits.
+        TaskCompletionSource<ContentDialogResult> cancelled = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var shown = ShowUntilClosedAsync(dialog, owner, root, cancelled);
+        return await (await Task.WhenAny(shown, cancelled.Task).ConfigureAwait(true)).ConfigureAwait(true);
+    }
+
+    private static async Task<ContentDialogResult> ShowUntilClosedAsync(
+        ContentDialog dialog,
+        FrameworkElement owner,
+        XamlRoot root,
+        TaskCompletionSource<ContentDialogResult> cancelled)
+    {
         var answered = false;
         void OnClosing(ContentDialog sender, ContentDialogClosingEventArgs args)
         {
@@ -118,6 +130,10 @@ internal static class WindowDialogs
                 _closing++;
                 OpenRoots.Remove(root);
                 Changed();
+                if (args.Result == ContentDialogResult.None)
+                {
+                    cancelled.TrySetResult(ContentDialogResult.None);
+                }
             }
         }
 

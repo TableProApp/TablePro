@@ -6,8 +6,8 @@
     xmlns:local="using:TablePro.App.ConnectionForm"
     xmlns:toolkit="using:CommunityToolkit.WinUI.Controls">
 
-    <Grid x:Name="Root">
-        <Grid.Resources>
+    <local:FormRoot x:Name="Root" AutomationProperties.AutomationId="ConnectionForm">
+        <local:FormRoot.Resources>
             <Style x:Key="FormSuccessTextStyle" TargetType="TextBlock">
                 <Setter Property="Foreground" Value="{ThemeResource SystemFillColorSuccessBrush}" />
             </Style>
@@ -18,15 +18,15 @@
                 <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
             </Style>
             <CollectionViewSource x:Name="EngineSource" IsSourceGrouped="True" ItemsPath="Items" />
-        </Grid.Resources>
-        <Grid.RowDefinitions>
+        </local:FormRoot.Resources>
+        <local:FormRoot.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
-        </Grid.RowDefinitions>
-        <Grid.KeyboardAccelerators>
+        </local:FormRoot.RowDefinitions>
+        <local:FormRoot.KeyboardAccelerators>
             <KeyboardAccelerator Key="Escape" Invoked="OnEscape" />
-        </Grid.KeyboardAccelerators>
+        </local:FormRoot.KeyboardAccelerators>
 
         <TitleBar x:Name="FormTitleBar" BackRequested="OnBack" AutomationProperties.AutomationId="FormTitleBar">
             <TitleBar.IconSource>
@@ -299,5 +299,5 @@
                 <Button x:Uid="CancelButton" x:Name="CancelButton" AutomationProperties.AutomationId="CancelButton" Click="OnCancel" />
             </StackPanel>
         </Grid>
-    </Grid>
+    </local:FormRoot>
 </Window>

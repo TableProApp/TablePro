@@ -11,6 +11,22 @@ public sealed partial class ShellTests
 {
     [Theory]
     [MemberData(nameof(Themes))]
+    public void TheShortcutsCardOpensThroughUiAutomation(string theme)
+    {
+        using var app = AppSession.Launch(theme);
+        app.Find("SettingsButton").AsButton().Invoke();
+        app.Find("SettingsPage");
+
+        // Narrator and Voice Access press a card through its Invoke pattern, with no point on screen.
+        app.Find("ShortcutsCard").Patterns.Invoke.Pattern.Invoke();
+        Assert.True(Retry.WhileFalse(
+            () => app.TryFind("KeyboardShortcutsPage") is { IsOffscreen: false },
+            AppSession.Wait,
+            throwOnTimeout: false).Success);
+    }
+
+    [Theory]
+    [MemberData(nameof(Themes))]
     public void RecordRemoveAndReassignWriteTheCustomShortcuts(string theme)
     {
         using var app = AppSession.Launch(theme);
