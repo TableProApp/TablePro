@@ -64,6 +64,15 @@ struct RowWriteOperationBuilderTests {
         let stored = operations(changes: [edit], databaseType: .mssql)
         #expect(stored.first?.refusal == .valueTooLarge)
         #expect(operations(changes: [edit], databaseType: .postgresql).first?.refusal == nil)
+        let unrelated = RowChange(
+            rowID: .existing(0),
+            type: .update,
+            cellChanges: [
+                CellChange(columnIndex: 2, columnName: "updated_at", oldValue: "2026-01-01", newValue: "2026-02-01", newIsExpression: false),
+            ],
+            originalRow: ["7", "Ren\u{FFFD}", "2026-01-01"]
+        )
+        #expect(operations(changes: [unrelated], databaseType: .mssql).first?.refusal == nil)
 
         let record = RewindRecord(
             id: UUID(),

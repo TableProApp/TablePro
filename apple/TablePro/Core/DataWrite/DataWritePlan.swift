@@ -390,9 +390,24 @@ extension RowWriteOperation {
     // SQL Server text read with U+FFFD can name another row and match a row it differs from, and written back it
     // replaces the byte the server could not read.
     func holdsUnreadableText(databaseType: DatabaseType) -> Bool {
-        guard databaseType == .mssql else { return false }
+        guard RowMatchPolicy.readsUnreadableTextAsReplacement(databaseType) else { return false }
+        let used = columnsRewindReads
         return [preImage, postImage].contains { image in
-            image?.contains { RowMatchPolicy.holdsUnreadableText($0, databaseType: databaseType) } == true
+            guard let image else { return false }
+            return image.indices.contains { index in
+                used?.contains(index) != false
+                    && RowMatchPolicy.holdsUnreadableText(image[index], databaseType: databaseType)
+            }
         }
+    }
+
+    // An edit that keeps its key is rewound by that key over the columns it wrote; nil is the whole row.
+    private var columnsRewindReads: Set<Int>? {
+        guard kind == .update, let preImage, let postImage else { return nil }
+        let keys = primaryKeyColumns.compactMap { columns.firstIndex(of: $0) }
+        guard !keys.isEmpty, keys.count == primaryKeyColumns.count, keys.allSatisfy({
+            preImage.indices.contains($0) && postImage.indices.contains($0) && preImage[$0] == postImage[$0]
+        }) else { return nil }
+        return Set(keys + writtenColumns.compactMap { columns.firstIndex(of: $0) })
     }
 }

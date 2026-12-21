@@ -19,13 +19,20 @@ enum ForeignKeyRowFetcher {
         let foreignKeys: [String: JSONForeignKeyRef]
     }
 
-    enum FetchFailure: Error {
+    enum FetchFailure: LocalizedError {
         case noConnection
         // SQL Server text read with U+FFFD can name another row.
         case unreadableKey
 
         static var unreadableKeyMessage: String {
             String(localized: "This key holds text the server sent in a form that could not be read, so its row cannot be found.")
+        }
+
+        var errorDescription: String? {
+            switch self {
+            case .noConnection: return String(localized: "No database connection")
+            case .unreadableKey: return Self.unreadableKeyMessage
+            }
         }
     }
 

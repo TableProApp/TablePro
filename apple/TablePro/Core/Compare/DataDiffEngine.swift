@@ -319,7 +319,7 @@ internal struct DataDiffEngine {
                     stoppedAtRowLimit = true
                     break walk
                 }
-                if shape.defersOneSidedRows {
+                if shape.defersOneSidedRows, !keyIsUnreadable(targetRow.key) {
                     deferredTarget.append(targetRow.key)
                 } else {
                     try recorder.record(deleteEntry(for: targetRow))
@@ -331,7 +331,7 @@ internal struct DataDiffEngine {
                     stoppedAtRowLimit = true
                     break walk
                 }
-                if shape.defersOneSidedRows {
+                if shape.defersOneSidedRows, !keyIsUnreadable(sourceRow.key) {
                     deferredSource.append(sourceRow.key)
                 } else {
                     try recorder.record(insertEntry(for: sourceRow))
@@ -346,7 +346,7 @@ internal struct DataDiffEngine {
                     left = try await sourceReader.next(accumulator)
                     right = try await targetReader.next(accumulator)
                 case .orderedAscending:
-                    if shape.defersOneSidedRows {
+                    if shape.defersOneSidedRows, !keyIsUnreadable(sourceRow.key) {
                         deferredSource.append(sourceRow.key)
                     } else {
                         try recorder.record(insertEntry(for: sourceRow))
@@ -354,7 +354,7 @@ internal struct DataDiffEngine {
                     lastClassifiedKey = sourceRow.key
                     left = try await sourceReader.next(accumulator)
                 case .orderedDescending:
-                    if shape.defersOneSidedRows {
+                    if shape.defersOneSidedRows, !keyIsUnreadable(targetRow.key) {
                         deferredTarget.append(targetRow.key)
                     } else {
                         try recorder.record(deleteEntry(for: targetRow))
@@ -529,6 +529,11 @@ internal struct DataDiffEngine {
             ))
         }
         return differences
+    }
+
+    // A lookup by such a key could find another row, on either side, so its row stays the one-sided row it read as.
+    private func keyIsUnreadable(_ key: [PluginCellValue]) -> Bool {
+        key.contains { unreadable($0, $0) }
     }
 
     // Two SQL Server values that read U+FFFD for different bytes they could not read read alike, so a match proves

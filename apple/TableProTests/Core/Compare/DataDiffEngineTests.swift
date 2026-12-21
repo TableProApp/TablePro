@@ -1148,6 +1148,19 @@ struct DataDiffUnreadableTextTests {
         #expect(summary.entries.first?.cellDifferences.map(\.column) == ["code"])
     }
 
+    @Test("A one-sided SQL Server key read with U+FFFD is not looked up, and stays one-sided")
+    func filteredKeyIsNotResolved() async throws {
+        let source = [DataRow(values: ["code": .text("A\u{FFFD}"), "name": .text("n")])]
+        let resolver = ScriptedKeyResolver(targetRows: [DataRow(values: ["code": .text("A\u{FFFD}"), "name": .text("other")])])
+        let engine = makeDiffEngine(
+            key: ["code"], orders: [.caseSensitiveText], digest: ["code", "name"], defersOneSidedRows: true,
+            sourceDatabaseType: .mssql, targetDatabaseType: .mssql
+        )
+        let summary = try await runDiff(source: source, target: [], engine: engine, resolver: resolver)
+        #expect(resolver.calls.isEmpty)
+        #expect(summary.insertCount == 1)
+    }
+
     @Test("Other engines keep U+FFFD as text that compares equal")
     func otherEngines() async throws {
         let row = [DataRow(values: ["id": .text("1"), "name": .text("A\u{FFFD}B")])]

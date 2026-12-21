@@ -29,3 +29,21 @@ struct ForeignKeyRowFetcherUnreadableTests {
         }
     }
 }
+
+struct ForeignKeyLookupUnreadableTests {
+    @Test("The picker leaves out a SQL Server parent whose key reads U+FFFD")
+    func sqlServerKeyIsLeftOut() {
+        let result = QueryResult(
+            columns: ["code", "name"],
+            columnTypes: [.text(rawType: "varchar"), .text(rawType: "varchar")],
+            rows: [[.text("A\u{FFFD}"), .text("first")], [.text("B"), .text("second")]],
+            rowsAffected: 0,
+            executionTime: 0,
+            error: nil
+        )
+        let key = ForeignKeyLookupColumn(name: "code", type: .text(rawType: "varchar"))
+        let labels = [ForeignKeyLookupColumn(name: "name", type: .text(rawType: "varchar"))]
+        #expect(ForeignKeyLookupService.rows(from: result, key: key, labels: labels, databaseType: .mssql).map { $0.key } == ["B"])
+        #expect(ForeignKeyLookupService.rows(from: result, key: key, labels: labels, databaseType: .postgresql).count == 2)
+    }
+}
