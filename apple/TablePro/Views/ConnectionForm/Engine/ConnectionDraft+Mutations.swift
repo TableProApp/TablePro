@@ -4,6 +4,7 @@
 //
 
 import Foundation
+import TableProConnectionLibrary
 import TableProPluginKit
 import TableProSSHConfig
 
@@ -91,6 +92,10 @@ extension ConnectionDraft {
     }
 
     mutating func setFieldValue(_ value: String, for fieldID: String) {
+        if let grant = fileBoundGrant, grant.fieldId == fieldID {
+            fieldValues = grant.setting(value == "true", for: openedFile(of: grant), in: fieldValues)
+            return
+        }
         fieldValues[fieldID] = value
     }
 

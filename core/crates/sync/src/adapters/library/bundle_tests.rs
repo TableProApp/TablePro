@@ -386,6 +386,17 @@ fn the_core_s_driver_ids_read_and_write_the_mac_s_type_names() {
     assert_eq!(team_bundle(&saved, None, DriverNames::Core), plain());
 }
 
+#[test]
+fn a_team_copy_opens_the_mac_s_duckdb_file_and_goes_back_out_unchanged() {
+    let bundle = json!({"name": "Sales", "host": "localhost", "port": 0, "database": "/var/mobile/sales.duckdb",
+        "username": "", "type": "DuckDB", "additionalFields": {"duckdbFilePath": "/srv/sales.duckdb"}});
+
+    let saved = team_connection(id(), &bundle, DriverNames::Core);
+
+    assert_eq!(saved.database, "/srv/sales.duckdb");
+    assert_eq!(team_bundle(&saved, None, DriverNames::Core), bundle);
+}
+
 // A tunnel switched off and TLS disabled are left out, as `ExportableSSHConfig(portable:)` and
 // `ExportableSSLConfig(portable:)` leave them.
 #[test]

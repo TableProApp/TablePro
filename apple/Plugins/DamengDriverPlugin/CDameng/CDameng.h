@@ -109,9 +109,12 @@ typedef struct TpDmParam {
  * Whether rows come back is the server's answer, not the caller's guess.
  *
  * row_cap stops reading once that many rows are held; the result then reports
- * itself truncated. timeout_seconds is sent to the server; zero means none. A
- * statement the server will not stop is abandoned after the timeout plus a grace
- * period, and that closes the connection.
+ * itself truncated. byte_limit stops reading at the row that takes the decoded
+ * cells past that many bytes; zero means none. That row is kept, the result
+ * reports itself truncated, and no LOB of the next row is requested. Text counts
+ * its UTF-8 length, bytes their length, NULL nothing. timeout_seconds is sent to
+ * the server; zero means none. A statement the server will not stop is abandoned
+ * after the timeout plus a grace period, and that closes the connection.
  */
 TpDmResult *tp_dm_execute(
     TpDmConnection *connection,
@@ -120,17 +123,19 @@ TpDmResult *tp_dm_execute(
     const TpDmParam *params,
     size_t param_count,
     size_t row_cap,
+    size_t byte_limit,
     uint32_t timeout_seconds,
     TpDmError **error_out
 );
 
 /*
- * Runs one statement and hands its rows over in batches of at most batch_rows.
- * Each batch result is borrowed for the duration of the callback only. The
- * callback returns false to stop: the server's cursor is closed and the call
- * returns the final result. The first batch carries the columns, even when it
- * holds no rows. The returned result holds no rows, only the affected count and
- * server output.
+ * Runs one statement and hands its rows over in batches of at most batch_rows,
+ * each ended early by the row that takes it to batch_bytes in memory. No LOB of
+ * the next row is requested before the callback returns. Each batch result is
+ * borrowed for the duration of the callback only. The callback returns false to
+ * stop: the server's cursor is closed and the call returns the final result. The
+ * first batch carries the columns, even when it holds no rows. The returned
+ * result holds no rows, only the affected count and server output.
  */
 typedef bool (*TpDmBatchCallback)(void *context, const TpDmResult *batch);
 
@@ -141,6 +146,7 @@ TpDmResult *tp_dm_stream(
     const TpDmParam *params,
     size_t param_count,
     size_t batch_rows,
+    size_t batch_bytes,
     uint32_t timeout_seconds,
     void *context,
     TpDmBatchCallback on_batch,

@@ -43,6 +43,16 @@ private final class SameNamedRoutinesDriver: PluginDriverStub, @unchecked Sendab
     }
 }
 
+// ClickHouse's user functions belong to the server: every database lists the same ones, with no schema.
+private final class ServerWideRoutineDriver: PluginDriverStub, @unchecked Sendable {
+    func fetchRoutines(schema: String?) async throws -> [PluginRoutineInfo] {
+        [
+            PluginRoutineInfo(name: "plusOne", kind: .function, schema: nil),
+            PluginRoutineInfo(name: "local", kind: .function, schema: schema),
+        ]
+    }
+}
+
 private final class TableRecordingFormat: ExportFormatPlugin, @unchecked Sendable {
     static let pluginName = "Table Recorder"
     static let pluginVersion = "1.0.0"
@@ -94,6 +104,25 @@ struct ExportRoutineKindTests {
         #expect(items.map(\.kind) == [.routine, .routine])
         #expect(items.map(\.routineKind) == [.function, .procedure])
         #expect(items.map(\.identity) == ["()", "()"])
+    }
+
+    @Test("A routine that names no schema is offered only where the request takes server-wide ones")
+    func serverWideRoutineIsOfferedOnce() async {
+        let driver = PluginDriverAdapter(connection: TestFixtures.makeConnection(type: .mysql), pluginDriver: ServerWideRoutineDriver())
+
+        let offering = await ExportObjectLoader.loadObjects(
+            request: .init(containerName: "default", schema: nil, kinds: [.routine], offersServerWideRoutines: true),
+            tables: [],
+            driver: driver
+        )
+        let other = await ExportObjectLoader.loadObjects(
+            request: .init(containerName: "logs", schema: "logs", kinds: [.routine], offersServerWideRoutines: false),
+            tables: [],
+            driver: driver
+        )
+
+        #expect(offering.map(\.name) == ["plusOne", "local"])
+        #expect(other.map(\.name) == ["local"])
     }
 
     @Test("A procedure is dropped as a procedure and a function as a function")

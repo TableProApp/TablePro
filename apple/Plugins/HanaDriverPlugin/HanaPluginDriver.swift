@@ -107,6 +107,20 @@ final class HanaPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         try await run(query, parameters: parameters, rowCap: rowCap)
     }
 
+    func executeUserQuery(
+        query: String,
+        rowCap: Int?,
+        parameters: [PluginCellValue]?,
+        context: PluginStatementContext
+    ) async throws -> PluginQueryResult {
+        if let byteLimit = context.resultByteLimit, parameters?.isEmpty ?? true {
+            return try await boundedRead(query, rowCap: rowCap, byteLimit: byteLimit)
+        }
+        return try await PluginParameterBinder.withHostContext(context) {
+            try await executeUserQuery(query: query, rowCap: rowCap, parameters: parameters)
+        }
+    }
+
     func executeParameterized(query: String, parameters: [PluginCellValue]) async throws -> PluginQueryResult {
         try await run(query, parameters: parameters, rowCap: nil)
     }
@@ -114,10 +128,15 @@ final class HanaPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     // Collected here rather than through boundedQueryFromStream, which would drop the column hints and the
     // large object warning that execute returns.
     func executeBoundedQuery(query: String, rowCap: Int) async throws -> PluginQueryResult? {
+        try await boundedRead(query, rowCap: max(rowCap, 1), byteLimit: nil)
+    }
+
+    private func boundedRead(_ query: String, rowCap: Int?, byteLimit: Int?) async throws -> PluginQueryResult {
         let report = HanaStreamReport()
         let collected = try await PluginBoundedStream.collect(
             stream(query, report: report, refusesCutValues: false),
             rowCap: rowCap,
+            byteLimit: byteLimit,
             startedAt: Date()
         )
         return report.completing(collected)

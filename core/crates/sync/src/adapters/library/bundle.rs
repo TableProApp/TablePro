@@ -377,6 +377,7 @@ pub fn team_connection(id: Uuid, bundle: &Value, names: DriverNames) -> SavedCon
     }
     saved.device = DeviceOnly {
         tunnel_command: team_tunnel(bundle),
+        recorded_database: saved.device.recorded_database.take(),
         ..DeviceOnly::default()
     };
     saved

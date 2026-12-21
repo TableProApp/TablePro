@@ -292,3 +292,71 @@ fn against_a_marker_a_settings_document_merges_whole() {
         Merged::Record(local.clone())
     );
 }
+
+fn duckdb_fields(entries: &[(&str, &str)]) -> Value {
+    let entries: Vec<Value> = entries
+        .iter()
+        .map(|(id, value)| json!({"id": id, "value": value}))
+        .collect();
+    json!({"name": "Sales", "database": "/var/mobile/sales.duckdb", "additional_fields": entries})
+}
+
+// A file moved on one device and access given on another both stand, whichever pushed first.
+#[test]
+fn a_connection_s_duckdb_file_and_its_access_merge_apart() {
+    let base = duckdb_fields(&[("duckdbFilePath", "/srv/a.duckdb"), ("duckdbMode", "local")]);
+    let moved = duckdb_fields(&[("duckdbFilePath", "/srv/b.duckdb"), ("duckdbMode", "local")]);
+    let allowed = duckdb_fields(&[
+        ("duckdbAllowFileAccess", "true"),
+        ("duckdbFileAccessPath", "/srv/a.duckdb"),
+        ("duckdbFilePath", "/srv/a.duckdb"),
+        ("duckdbMode", "local"),
+    ]);
+    let expected = duckdb_fields(&[
+        ("duckdbAllowFileAccess", "true"),
+        ("duckdbFileAccessPath", "/srv/a.duckdb"),
+        ("duckdbFilePath", "/srv/b.duckdb"),
+        ("duckdbMode", "local"),
+    ]);
+
+    for (local, server) in [(&moved, &allowed), (&allowed, &moved)] {
+        let sides = Sides {
+            base: Some(&base),
+            local: Some(local),
+            server: Some(server),
+        };
+
+        assert_eq!(
+            merge(Kind::Connection, Mode::Personal, sides),
+            Merged::Record(expected.clone())
+        );
+    }
+}
+
+// Access given on one device and taken back on another keeps its value and its path together.
+#[test]
+fn the_access_and_the_file_it_was_given_for_merge_as_one() {
+    let base = duckdb_fields(&[
+        ("duckdbAllowFileAccess", "true"),
+        ("duckdbFileAccessPath", "/srv/a.duckdb"),
+    ]);
+    let taken_back = duckdb_fields(&[("duckdbAllowFileAccess", "false")]);
+    let given_again = duckdb_fields(&[
+        ("duckdbAllowFileAccess", "true"),
+        ("duckdbFileAccessPath", "/srv/b.duckdb"),
+    ]);
+    let sides = Sides {
+        base: Some(&base),
+        local: Some(&taken_back),
+        server: Some(&given_again),
+    };
+
+    assert_eq!(
+        merge(Kind::Connection, Mode::Personal, sides),
+        Merged::Record(taken_back.clone())
+    );
+    assert!(matches!(
+        merge(Kind::Connection, Mode::Team, sides),
+        Merged::Contested { fields, .. } if fields == ["additional_fields"]
+    ));
+}

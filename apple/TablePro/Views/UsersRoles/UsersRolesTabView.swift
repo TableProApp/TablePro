@@ -39,8 +39,9 @@ struct UsersRolesTabView: View {
                     Divider()
                     PendingChangesBar(
                         summary: viewModel.changeManager.changeSummary,
+                        isCommitting: viewModel.isPreparingReview,
                         onDiscard: { viewModel.discardChanges() },
-                        onCommit: { viewModel.requestApply() }
+                        onCommit: { requestApply() }
                     )
                 }
             }
@@ -134,6 +135,10 @@ struct UsersRolesTabView: View {
         )
     }
 
+    private func requestApply() {
+        Task { await viewModel.requestApply() }
+    }
+
     private func install() {
         actions.hasChanges = { viewModel.hasChanges }
         actions.canDropSelection = { !viewModel.selectedRefs.isEmpty && !viewModel.isResolvingDrop }
@@ -146,8 +151,8 @@ struct UsersRolesTabView: View {
         actions.addPrincipal = { viewModel.activeSheet = .create }
         actions.dropSelected = { confirmDrop(viewModel.selectedRefs) }
         actions.discard = { viewModel.discardChanges() }
-        actions.reviewAndApply = { viewModel.requestApply() }
-        actions.previewSQL = { viewModel.requestApply() }
+        actions.reviewAndApply = { requestApply() }
+        actions.previewSQL = { requestApply() }
         actions.refresh = {
             Task { await viewModel.load(forceReload: true) }
         }

@@ -6862,6 +6862,9 @@
         }
       }
     },
+    "Choose its Connection Type in TablePro on the device that saved it." : {
+
+    },
     "Choose the client certificate and key in the connection's SSL/TLS settings." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -17093,6 +17096,9 @@
         }
       }
     },
+    "its trigger %@ could not be read, so the table is left out" : {
+
+    },
     "Its uncommitted changes are discarded." : {
 
     },
@@ -23819,6 +23825,9 @@
         }
       }
     },
+    "Reading definitions: %1$lld of %2$lld" : {
+
+    },
     "Reading objects…" : {
 
     },
@@ -26266,6 +26275,9 @@
         }
       }
     },
+    "Select a database before exporting view %@. With none selected, MySQL writes its definition for the source database." : {
+
+    },
     "Select a table…" : {
 
     },
@@ -27750,8 +27762,19 @@
         }
       }
     },
+    "SQL on this connection, including the database's own views and macros, can then read and write files outside “%@”. Turn it on only for a database you trust." : {
+
+    },
     "SQL on this connection, including the database's own views and macros, can then read and write files outside it. Turn it on only for a database you trust." : {
 
+    },
+    "SQL Server cannot add IDENTITY to an existing column or remove it from one." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "SQL Server cannot change the seed or increment of an existing IDENTITY column." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "SQL Server on this device cannot check the server's certificate. Set SSL Mode to Required in the connection's settings, or connect from the Mac app." : {
 
@@ -34813,6 +34836,9 @@
         }
       }
     },
+    "This connection's Connection Type is “%@”, which TablePro can't open." : {
+
+    },
     "This connection's Redis user is not allowed to run this command or reach this key. Ask an administrator to grant it in the user's ACL." : {
 
     },
@@ -35225,6 +35251,9 @@
 
     },
     "This engine has no conflict handling for INSERT, so the rows are written as plain inserts." : {
+
+    },
+    "This export spans %lld databases or schemas. Create them on the target before you restore it." : {
 
     },
     "This export spans %lld databases or schemas. Table references are qualified, but CREATE TABLE comes from the server unqualified, so restore it into the matching database or schema." : {

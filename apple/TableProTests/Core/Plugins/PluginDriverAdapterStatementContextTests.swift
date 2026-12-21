@@ -71,6 +71,16 @@ private final class ContextRecordingDriver: PluginDriverStub, @unchecked Sendabl
         return Self.empty
     }
 
+    func executeBatch(
+        query: String,
+        rowCap: Int?,
+        parameters: [PluginCellValue]?,
+        context: PluginStatementContext
+    ) async throws -> PluginBatchResult? {
+        record(context, rowCap: rowCap)
+        return nil
+    }
+
     func streamRows(query: String, context: PluginStatementContext) -> AsyncThrowingStream<PluginStreamElement, Error> {
         record(context)
         return AsyncThrowingStream { $0.finish() }
@@ -140,6 +150,18 @@ struct PluginDriverAdapterStatementContextTests {
         _ = try await adapter.executeUserQuery(query: "MATCH (n:Person) RETURN n LIMIT 5", rowCap: nil, parameters: nil)
         _ = try await adapter.executeUserQuery(query: "MATCH (n) DETACH DELETE n", rowCap: nil, parameters: nil)
         #expect(driver.contexts.map { $0.readOnly } == [true, false])
+    }
+
+    @Test("A batch sent with a context reaches the driver with its byte limit, as the user's statement")
+    func batchCarriesItsContext() async throws {
+        let driver = ContextRecordingDriver()
+        let batch = try await makeAdapter(.mssql, driver: driver).executeBatch(
+            query: "SELECT 1", rowCap: 10, parameters: nil, context: PluginStatementContext(resultByteLimit: 4_096)
+        )
+        #expect(batch == nil)
+        #expect(driver.contexts.map { $0.resultByteLimit } == [4_096])
+        #expect(driver.contexts.allSatisfy { $0.isUserStatement })
+        #expect(driver.rowCaps == [10])
     }
 
     @Test("Only a catalog read the app writes reaches the driver marked as one")

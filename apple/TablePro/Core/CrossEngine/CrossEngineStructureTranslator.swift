@@ -13,7 +13,7 @@
 //  kind. Translating exactly those is what turns a refusal into a copy.
 //
 //  Same-family pairs return the snapshot they were given, byte for byte, apart
-//  from an index the target cannot write. A MySQL to MariaDB copy runs the
+//  from an index or an identity seed the target cannot write. A MySQL to MariaDB copy runs the
 //  path it always ran, which is the only way a change this wide can be trusted
 //  not to move what already worked.
 //
@@ -45,6 +45,9 @@ internal enum CrossEngineStructureTranslator {
         internal let translated: Bool
     }
 
+    // `IDENTITY(seed, increment)` means the same on both: the first value, then the signed step to each next one.
+    private static let identityOptionEngines: Set<DatabaseType> = [.mssql, .dameng]
+
     // `targetStringEscapes` is the target session's: without it the target's curated grammar answers.
     internal static func translate(
         _ snapshot: TableStructureSnapshot,
@@ -53,6 +56,9 @@ internal enum CrossEngineStructureTranslator {
         targetServerVersion: String? = nil,
         targetStringEscapes: SQLStringEscapes? = nil
     ) -> Result {
+        let snapshot = source == target || identityOptionEngines.contains(target)
+            ? snapshot
+            : snapshot.droppingIdentityOptions()
         let targetFamily = SQLTypeFamily.of(target)
         guard SQLTypeFamily.needsTranslation(from: source, to: target) else {
             let kinds = kinds(of: snapshot, family: targetFamily)

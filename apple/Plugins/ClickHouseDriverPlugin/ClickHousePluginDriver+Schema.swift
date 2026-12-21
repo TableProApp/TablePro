@@ -273,6 +273,14 @@ nonisolated extension ClickHousePluginDriver {
     /// and engine clause. `as_select` is the `SELECT` alone and would describe it as an ordinary
     /// view, so the restore would build one and lose where the rows are actually kept.
     func fetchViewDefinition(view: String, schema: String?) async throws -> String {
+        try await viewDefinition(view: view, schema: schema, header: quoteIdentifier(view))
+    }
+
+    func fetchViewDefinitionForExport(view: String, schema: String?) async throws -> String {
+        try await viewDefinition(view: view, schema: schema, header: qualified(database: schema, name: view))
+    }
+
+    private func viewDefinition(view: String, schema: String?, header: String) async throws -> String {
         /// `system.tables` has no `as_select` on 21.8, and `SHOW CREATE TABLE` answers for a view
         /// with its whole `CREATE VIEW` statement.
         guard serverProfile.hasViewSelectText else {
@@ -299,7 +307,7 @@ nonisolated extension ClickHousePluginDriver {
         }
         /// `as_select` is the view's `SELECT` alone, so it needs the header a dump replays. Written
         /// bare it made the restore run a query and create no view.
-        return "CREATE VIEW \(quoteIdentifier(view)) AS\n\(body)"
+        return "CREATE VIEW \(header) AS\n\(body)"
     }
 
     func fetchTableMetadata(table: String, schema: String?) async throws -> PluginTableMetadata {

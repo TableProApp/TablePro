@@ -162,6 +162,15 @@ public protocol PluginDatabaseDriver: AnyObject, Sendable {
     /// statements after it may still have run and returned results.
     func executeBatch(query: String, rowCap: Int?, parameters: [PluginCellValue]?) async throws -> PluginBatchResult?
 
+    // As above. Past `resultByteLimit`, counted over every result set, the batch keeps no more rows and still runs to
+    // its end.
+    func executeBatch(
+        query: String,
+        rowCap: Int?,
+        parameters: [PluginCellValue]?,
+        context: PluginStatementContext
+    ) async throws -> PluginBatchResult?
+
     // In order, in one exchange, stopping at the first failure: nothing after it reaches the server. One outcome per
     // statement that ran, a failure last. Nil when this batch cannot be held to that, and the host sends each alone.
     func executeStatements(_ statements: [PluginBatchStatement]) async throws -> [PluginBatchStatementOutcome]?
@@ -398,6 +407,12 @@ public protocol PluginDatabaseDriver: AnyObject, Sendable {
     func fetchAllCommentDDL(schema: String?) async throws -> [String: [String]]
     func fetchAllDependentSequences(schema: String?) async throws -> [String: [PluginSequenceInfo]]
     func fetchAllDependentTypes(schema: String?) async throws -> [String: [PluginEnumTypeInfo]]
+    // The plain read of the same name, in text that names the object's own schema wherever the session sits.
+    func fetchDependentSequencesForExport(table: String, schema: String?) async throws -> [PluginSequenceInfo]
+    func fetchDependentTypesForExport(table: String, schema: String?) async throws -> [PluginEnumTypeInfo]
+    func fetchViewDefinitionForExport(view: String, schema: String?) async throws -> String
+    func fetchRoutineDDLForExport(_ routine: PluginRoutineInfo) async throws -> String
+    func fetchTriggerDDLForExport(_ trigger: PluginTriggerInfo) async throws -> String
     // `fetchTableDDL` for the tables of the schema it can answer from one snapshot, keyed by table name, each the text
     // the per-table read gives. A table it leaves out is read alone.
     func fetchAllTableDDL(schema: String?) async throws -> [String: String]
@@ -1714,6 +1729,15 @@ public extension PluginDatabaseDriver {
         nil
     }
 
+    func executeBatch(
+        query: String,
+        rowCap: Int?,
+        parameters: [PluginCellValue]?,
+        context: PluginStatementContext
+    ) async throws -> PluginBatchResult? {
+        try await executeBatch(query: query, rowCap: rowCap, parameters: parameters)
+    }
+
     func executeStatements(_ statements: [PluginBatchStatement]) async throws -> [PluginBatchStatementOutcome]? {
         nil
     }
@@ -1739,6 +1763,20 @@ public extension PluginDatabaseDriver {
         try await PluginBoundedStream.collect(
             streamRows(query: query),
             rowCap: rowCap,
+            startedAt: Date()
+        )
+    }
+
+    // Needs the same of `streamRows(query:context:)`.
+    func boundedQueryFromStream(
+        query: String,
+        rowCap: Int?,
+        context: PluginStatementContext
+    ) async throws -> PluginQueryResult {
+        try await PluginBoundedStream.collect(
+            streamRows(query: query, context: context),
+            rowCap: rowCap,
+            byteLimit: context.resultByteLimit,
             startedAt: Date()
         )
     }

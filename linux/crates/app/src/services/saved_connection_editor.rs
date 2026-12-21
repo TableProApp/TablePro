@@ -9,7 +9,7 @@ use tablepro_session::runtime::Tasks;
 use tablepro_storage::saved_queries::SavedQueries;
 use tablepro_storage::{
     ConnectionColor, ConnectionGroup, ConnectionGroupName, ConnectionIcon, ConnectionProject, ConnectionProjectName,
-    ConnectionStore, ConnectionTag, ConnectionTagName, LibraryIcon, SavedConnection, StorageError, offers_file_access,
+    ConnectionStore, ConnectionTag, ConnectionTagName, FileEdit, LibraryIcon, SavedConnection, StorageError,
 };
 use uuid::Uuid;
 
@@ -71,10 +71,12 @@ impl SavedConnectionEditor {
     /// every secret the edit does not change. Its tags and icon are the
     /// dialog's. Colour, group, project and the last-opened time are
     /// taken from the list as it is at the write, since the connect
-    /// dialog shows none of them.
+    /// dialog shows none of them. `file` is what the form did to a
+    /// database file, which can have moved since the form was filled.
     pub async fn update(
         &self,
         connection: SavedConnection,
+        file: Option<FileEdit>,
         changes: SecretChanges,
     ) -> Result<SavedConnection, SavedConnectionError> {
         let _turn = self.turn.lock().await;
@@ -93,8 +95,8 @@ impl SavedConnectionEditor {
             }
         }
         let written = self
-            .write(id, move |entry| {
-                *entry = SavedConnection {
+            .try_write(id, move |entry| {
+                let form = SavedConnection {
                     last_opened_at: entry.last_opened_at,
                     color: entry.color,
                     group_id: entry.group_id,
@@ -102,6 +104,8 @@ impl SavedConnectionEditor {
                     order: entry.order,
                     ..connection
                 };
+                *entry = entry.with_form(form, file)?;
+                Ok(())
             })
             .await;
         match written {
@@ -546,19 +550,29 @@ impl SavedConnectionEditor {
             .ok_or(SavedConnectionError::NotFound(id))
     }
 
-    /// Let SQL on the DuckDB connection `id` reach files outside `file`.
-    /// Returns `Ok(false)` when the connection no longer opens `file` or no longer offers file access.
-    pub async fn allow_file_access(&self, id: Uuid, file: String) -> Result<bool, SavedConnectionError> {
-        let expected = file.clone();
-        let saved = self
-            .write(id, move |entry| {
-                if opens_file_for_access(entry, &file) {
-                    entry.set_allows_file_access(true);
-                }
+    // None once the connection opens another file than `file`, the one the person was asked about.
+    pub async fn allow_file_access(
+        &self,
+        id: Uuid,
+        file: String,
+    ) -> Result<Option<SavedConnection>, SavedConnectionError> {
+        let store = self.store.clone();
+        Ok(self
+            .tasks
+            .spawn_blocking_task(move || store.allow_file_access_blocking(id, &file))
+            .await??)
+    }
+
+    // None once the connection is deleted. The entry returned is the one to connect with: it names the file just saved.
+    pub async fn locate_file(&self, id: Uuid, file: String) -> Result<Option<SavedConnection>, SavedConnectionError> {
+        self.try_write(id, move |entry| {
+            entry.apply_file_edit(FileEdit {
+                from: None,
+                file,
+                access: None,
             })
-            .await?
-            .ok_or(SavedConnectionError::NotFound(id))?;
-        Ok(opens_file_for_access(&saved, &expected))
+        })
+        .await
     }
 
     async fn list(&self) -> Result<Arc<[SavedConnection]>, SavedConnectionError> {
@@ -580,10 +594,22 @@ impl SavedConnectionEditor {
         id: Uuid,
         change: impl FnOnce(&mut SavedConnection) + Send + 'static,
     ) -> Result<Option<SavedConnection>, SavedConnectionError> {
+        self.try_write(id, move |entry| {
+            change(entry);
+            Ok(())
+        })
+        .await
+    }
+
+    async fn try_write(
+        &self,
+        id: Uuid,
+        change: impl FnOnce(&mut SavedConnection) -> Result<(), StorageError> + Send + 'static,
+    ) -> Result<Option<SavedConnection>, SavedConnectionError> {
         let store = self.store.clone();
         Ok(self
             .tasks
-            .spawn_blocking_task(move || store.update_blocking(id, change))
+            .spawn_blocking_task(move || store.try_update_blocking(id, change))
             .await??)
     }
 
@@ -603,11 +629,6 @@ impl SavedConnectionEditor {
             tracing::warn!(%error, "secrets of a connection that was not saved are still in the keyring");
         }
     }
-}
-
-// Keep an open session from granting file access after the saved entry moved to another file or engine.
-fn opens_file_for_access(entry: &SavedConnection, file: &str) -> bool {
-    offers_file_access(&entry.driver_id) && entry.database == file
 }
 
 impl std::fmt::Debug for SavedConnectionEditor {
@@ -772,10 +793,10 @@ mod tests {
         let (first, first_changes) = edit("first.example.com", "first");
         let (second, second_changes) = edit("second.example.com", "second");
 
-        let held = editor.update(first, first_changes);
+        let held = editor.update(first, None, first_changes);
         let racing = async {
             vault.reached.notified().await;
-            let second = editor.update(second, second_changes);
+            let second = editor.update(second, None, second_changes);
             let letting_go = async {
                 tokio::time::sleep(std::time::Duration::from_millis(100)).await;
                 release.send(()).expect("the held store is waiting");
@@ -872,7 +893,7 @@ mod tests {
 
         fixture
             .editor
-            .update(edited, SecretChanges::default())
+            .update(edited, None, SecretChanges::default())
             .await
             .expect("the edit");
 
@@ -897,7 +918,7 @@ mod tests {
 
         let saved = fixture
             .editor
-            .update(renamed, SecretChanges::default())
+            .update(renamed, None, SecretChanges::default())
             .await
             .expect("the rename");
 
@@ -914,6 +935,61 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_edit_left_on_its_file_keeps_one_that_moved_since_and_refuses_access_for_it() {
+        let fixture = fixture().await;
+        let shown = SavedConnection {
+            id: Uuid::new_v4(),
+            name: "Sales".to_owned(),
+            driver_id: "duckdb".to_owned(),
+            database: "/srv/sales.duckdb".to_owned(),
+            ..fixture.saved.clone()
+        };
+        fixture.store.upsert_blocking(shown.clone()).expect("the save");
+        fixture
+            .store
+            .update_blocking(shown.id, |saved| {
+                saved.set_database_file("/srv/moved.duckdb".to_owned());
+                saved.set_allows_file_access(true);
+            })
+            .expect("a sync's move");
+        let renamed = SavedConnection {
+            name: "Store".to_owned(),
+            ..shown.clone()
+        };
+        let left_alone = |access| {
+            Some(FileEdit {
+                from: Some(shown.database.clone()),
+                file: shown.database.clone(),
+                access,
+            })
+        };
+
+        let saved = fixture
+            .editor
+            .update(renamed.clone(), left_alone(None), SecretChanges::default())
+            .await
+            .expect("the rename");
+        let refused = fixture
+            .editor
+            .update(renamed, left_alone(Some(true)), SecretChanges::default())
+            .await;
+
+        assert_eq!(
+            (saved.name.as_str(), saved.database.as_str()),
+            ("Store", "/srv/moved.duckdb")
+        );
+        assert!(saved.allows_file_access(), "the rename took the access");
+        assert!(
+            matches!(
+                refused,
+                Err(SavedConnectionError::Storage(StorageError::ConnectionFileMoved { id })) if id == shown.id
+            ),
+            "{refused:?}"
+        );
+        assert!(stored(&fixture.store).contains(&saved));
+    }
+
+    #[tokio::test]
     async fn update_keeps_colour_group_and_recency_from_the_list() {
         let fixture = fixture().await;
         let edited = SavedConnection {
@@ -927,7 +1003,7 @@ mod tests {
 
         let saved = fixture
             .editor
-            .update(edited, SecretChanges::default())
+            .update(edited, None, SecretChanges::default())
             .await
             .expect("the edit");
 
@@ -957,7 +1033,7 @@ mod tests {
 
         let saved = fixture
             .editor
-            .update(edited, SecretChanges::default())
+            .update(edited, None, SecretChanges::default())
             .await
             .expect("the edit");
 
@@ -1046,7 +1122,7 @@ mod tests {
 
         fixture
             .editor
-            .update(moved.clone(), SecretChanges::default())
+            .update(moved.clone(), None, SecretChanges::default())
             .await
             .expect("the edit");
 
@@ -1070,7 +1146,7 @@ mod tests {
 
         fixture
             .editor
-            .update(fixture.saved.clone(), changes)
+            .update(fixture.saved.clone(), None, changes)
             .await
             .expect("the edit");
 
@@ -1102,7 +1178,7 @@ mod tests {
             ..SecretChanges::default()
         };
 
-        let refused = fixture.editor.update(edited, changes).await;
+        let refused = fixture.editor.update(edited, None, changes).await;
 
         assert!(matches!(refused, Err(SavedConnectionError::Secret(_))), "{refused:?}");
         assert_eq!(stored(&fixture.store), vec![fixture.saved.clone()]);
@@ -1120,7 +1196,7 @@ mod tests {
             ssh_passphrase: SecretChange::Keep,
         };
 
-        let refused = fixture.editor.update(fixture.saved.clone(), changes).await;
+        let refused = fixture.editor.update(fixture.saved.clone(), None, changes).await;
 
         assert!(
             matches!(refused, Err(SavedConnectionError::Secret(SecretError::Locked))),
@@ -1151,7 +1227,7 @@ mod tests {
             ..SecretChanges::default()
         };
 
-        let refused = fixture.editor.update(edited, changes).await;
+        let refused = fixture.editor.update(edited, None, changes).await;
 
         assert!(matches!(refused, Err(SavedConnectionError::Storage(_))), "{refused:?}");
         assert_eq!(
@@ -1176,7 +1252,7 @@ mod tests {
             ..SecretChanges::default()
         };
 
-        let refused = fixture.editor.update(fixture.saved.clone(), changes).await;
+        let refused = fixture.editor.update(fixture.saved.clone(), None, changes).await;
 
         assert!(matches!(refused, Err(SavedConnectionError::NotFound(gone)) if gone == id));
         assert_eq!(writes(&fixture.vault).len(), before, "the keyring was written");
@@ -1499,7 +1575,7 @@ mod tests {
         };
         let saved = fixture
             .editor
-            .update(edited, SecretChanges::default())
+            .update(edited, None, SecretChanges::default())
             .await
             .expect("the edit");
 
@@ -1825,57 +1901,5 @@ mod tests {
             .await;
         assert!(matches!(result, Err(SavedConnectionError::Storage(_))));
         assert_eq!(queries.list(None).await.expect("queries").len(), 1);
-    }
-
-    #[tokio::test]
-    async fn allow_file_access_only_enables_the_matching_duckdb_file() {
-        let fixture = fixture().await;
-        let duckdb = SavedConnection {
-            id: Uuid::new_v4(),
-            name: "Sales".to_owned(),
-            driver_id: "duckdb".to_owned(),
-            host: String::new(),
-            port: 0,
-            database: "/data/sales.duckdb".to_owned(),
-            ..fixture.saved.clone()
-        };
-        crate::test_support::save_filed(&fixture.store, duckdb.clone());
-        let saved_by_id = |id: Uuid| {
-            stored(&fixture.store)
-                .into_iter()
-                .find(|entry| entry.id == id)
-                .expect("the saved connection")
-        };
-
-        let other = fixture
-            .editor
-            .allow_file_access(duckdb.id, "/data/other.duckdb".to_owned())
-            .await
-            .expect("the write");
-        assert!(!other);
-        assert!(!saved_by_id(duckdb.id).allows_file_access());
-
-        let non_duckdb = fixture
-            .editor
-            .allow_file_access(fixture.saved.id, fixture.saved.database.clone())
-            .await
-            .expect("the write");
-        assert!(!non_duckdb);
-        assert!(!saved_by_id(fixture.saved.id).allows_file_access());
-
-        let missing_id = Uuid::new_v4();
-        let missing = fixture
-            .editor
-            .allow_file_access(missing_id, duckdb.database.clone())
-            .await;
-        assert!(matches!(missing, Err(SavedConnectionError::NotFound(id)) if id == missing_id));
-
-        let allowed = fixture
-            .editor
-            .allow_file_access(duckdb.id, duckdb.database.clone())
-            .await
-            .expect("the write");
-        assert!(allowed);
-        assert!(saved_by_id(duckdb.id).allows_file_access());
     }
 }

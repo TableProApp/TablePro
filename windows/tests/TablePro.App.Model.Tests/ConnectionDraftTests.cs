@@ -298,9 +298,9 @@ public sealed class ConnectionDraftTests
         allowedFirst.Database = AbsolutePath("shop.duckdb");
         var draft = ConnectionDraft.AllowingFileAccess(AbsolutePath("shop.duckdb"), DuckDb, SafeMode.ReadOnly);
 
-        draft.Database = AbsolutePath("shop.duckdb") + " ";
+        draft.Database = AbsolutePath("shop.duckdb");
         var same = draft.AllowsFileAccess;
-        draft.Database = AbsolutePath("other.duckdb");
+        draft.Database = AbsolutePath("shop.duckdb") + "\u00a0";
         var other = draft.AllowsFileAccess;
         draft.AllowsFileAccess = true;
 
@@ -308,6 +308,49 @@ public sealed class ConnectionDraftTests
         Assert.True(same);
         Assert.False(other);
         Assert.True(draft.ToConnection().AllowsFileAccess);
+    }
+
+    [Theory]
+    [InlineData("\u00a0")]
+    [InlineData(" ")]
+    public void AFilePathKeepsTheSpacesAroundIt(string space)
+    {
+        var path = AbsolutePath("shop.duckdb") + space;
+        var draft = ConnectionDraft.AllowingFileAccess(path, DuckDb, SafeMode.ReadOnly);
+        var server = ConnectionDraft.New(Postgres);
+        server.Database = " shop" + space;
+
+        Assert.Empty(draft.Validate());
+        var saved = draft.ToConnection();
+        Assert.Equal(path, saved.Database);
+        Assert.True(saved.AllowsFileAccess);
+        var opened = ConnectionDraft.From(saved, DuckDb);
+        Assert.True(opened.AllowsFileAccess);
+        Assert.Equal(path, opened.ToConnection().Database);
+        Assert.Null(opened.ToConnection().AllowsFileAccess);
+        Assert.Equal("shop", server.ToConnection().Database);
+    }
+
+    [Fact]
+    public void AnEditNamesTheFileItWasFilledWithAndANewConnectionNone()
+    {
+        var path = AbsolutePath("shop.duckdb");
+        var saved = new SavedConnection(
+            Guid.NewGuid(), "shop", "duckdb", string.Empty, 0, path, string.Empty, TlsSettings.Disabled)
+        {
+            AllowsFileAccess = false,
+        };
+        var draft = ConnectionDraft.From(saved, DuckDb);
+        draft.Name = "store";
+        var renamed = draft.ToConnection();
+        draft.Database = AbsolutePath("other.duckdb");
+        var fresh = ConnectionDraft.New(DuckDb);
+        fresh.Database = path;
+
+        Assert.Equal((path, path), (renamed.Database, renamed.EditedFrom));
+        Assert.Equal((draft.Database, path), (draft.ToConnection().Database, draft.ToConnection().EditedFrom));
+        Assert.Null(fresh.ToConnection().EditedFrom);
+        Assert.False(ConnectionDraft.ChangesConnect(saved, renamed));
     }
 
     [Fact]

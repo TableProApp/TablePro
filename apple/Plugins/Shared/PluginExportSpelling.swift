@@ -16,8 +16,12 @@ nonisolated enum PluginExportSpelling {
         let name: [UInt8]
 
         init(_ object: PluginExportTable) {
-            group = PluginExportSpelling.key(object.databaseName)
-            name = PluginExportSpelling.key(object.name)
+            self.init(group: object.databaseName, name: object.name)
+        }
+
+        init(group: String, name: String) {
+            self.group = PluginExportSpelling.key(group)
+            self.name = PluginExportSpelling.key(name)
         }
     }
 

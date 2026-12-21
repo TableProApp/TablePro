@@ -8,12 +8,13 @@ import Foundation
 
 // A loopback Redis server for plaintext sessions, taken one after another. It reads each command as a RESP array,
 // records it, runs `onCommand` and asks `answer` before it answers, and answers INFO as a standalone server does and
-// every other command with +OK. `answer` can hang up instead, which drops the session without a reply.
+// every other command with +OK. `answer` can send a reply of its own, or hang up, which drops the session without one.
 final class RedisScriptedServer: @unchecked Sendable {
     struct SetupFailure: Error {}
 
     enum Answer {
         case reply
+        case send(String)
         case hangUp
     }
 
@@ -98,14 +99,21 @@ final class RedisScriptedServer: @unchecked Sendable {
         while let command = reader.command() {
             lock.withLock { received.append((session, command)) }
             onCommand(command)
-            guard answer(session, command) == .reply else { return }
-            let reply = command.first?.uppercased() == "INFO"
-                ? "$\(Self.serverInfo.utf8.count)\r\n\(Self.serverInfo)\r\n"
-                : "+OK\r\n"
+            let reply: String
+            switch answer(session, command) {
+            case .hangUp: return
+            case .send(let text): reply = text
+            case .reply: reply = Self.standardReply(to: command)
+            }
             let bytes = Array(reply.utf8)
             let sent = bytes.withUnsafeBytes { Darwin.send(client, $0.baseAddress, $0.count, 0) }
             guard sent == bytes.count else { return }
         }
+    }
+
+    private static func standardReply(to command: [String]) -> String {
+        guard command.first?.uppercased() == "INFO" else { return "+OK\r\n" }
+        return "$\(serverInfo.utf8.count)\r\n\(serverInfo)\r\n"
     }
 
     private struct Reader {

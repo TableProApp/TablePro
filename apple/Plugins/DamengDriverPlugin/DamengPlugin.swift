@@ -205,6 +205,17 @@ final class DamengPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         ]
     }
 
+    var hasLostConnection: Bool {
+        let isOpen = connection.isOpen
+        return sessionLock.withLock {
+            DamengConnectionLoss.isLost(
+                isOpen: isOpen,
+                hasConnected: sessionState.hasConnectedBefore,
+                isRebuilding: reconnectInFlight != nil
+            )
+        }
+    }
+
     var supportsSchemas: Bool { true }
     var supportsTransactions: Bool { true }
     var currentSchema: String? { activeSchema }
@@ -242,7 +253,7 @@ final class DamengPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
             if !initialSchema.isEmpty {
                 try await applySchema(initialSchema)
             } else {
-                activeSchema = try await scalarText("SELECT SF_GET_SCHEMA_NAME_BY_ID(CURRENT_SCHID)")
+                try await readActiveSchema()
             }
         } catch {
             disconnect()
@@ -286,8 +297,8 @@ final class DamengPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
 
     // A failed probe keeps the previous mode, because `.unknown` refuses every value holding a backslash. No `FROM DUAL`:
     // a bare `DUAL` resolves to a table a schema the session switched into could plant.
-    func detectTextEscaping() async -> DamengTextEscaping {
-        guard let length = try? await scalarText("SELECT LENGTH('\\\\')") else {
+    func detectTextEscaping(action: UInt64? = nil) async -> DamengTextEscaping {
+        guard let length = try? await scalarText("SELECT LENGTH('\\\\')", action: action) else {
             return textEscaping
         }
         switch length.trimmingCharacters(in: .whitespaces).prefix(1) {
@@ -389,7 +400,12 @@ final class DamengPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
 
     func execute(query: String, context: PluginStatementContext) async throws -> PluginQueryResult {
         try await executeWithReconnect(
-            query: query, parameters: [], rowCap: nil, replay: replayPolicy(for: query), hostSplit: context.hostSplit
+            query: query,
+            parameters: [],
+            rowCap: nil,
+            replay: replayPolicy(for: query),
+            hostSplit: context.hostSplit,
+            byteLimit: context.resultByteLimit
         )
     }
 
@@ -404,7 +420,8 @@ final class DamengPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
             parameters: parameters ?? [],
             rowCap: rowCap,
             replay: replayPolicy(for: query),
-            hostSplit: context.hostSplit
+            hostSplit: context.hostSplit,
+            byteLimit: context.resultByteLimit
         )
     }
 
@@ -418,7 +435,8 @@ final class DamengPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
             parameters: parameters,
             rowCap: nil,
             replay: replayPolicy(for: query),
-            hostSplit: context.hostSplit
+            hostSplit: context.hostSplit,
+            byteLimit: context.resultByteLimit
         )
     }
 
@@ -538,11 +556,24 @@ final class DamengPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
 
     func applySchema(_ schema: String) async throws {
         _ = try await executeOnce(query: "SET SCHEMA \(quoteIdentifier(schema))", parameters: [], rowCap: nil)
-        let selected = try await scalarText("SELECT SF_GET_SCHEMA_NAME_BY_ID(CURRENT_SCHID)")
+        let selected = try await readActiveSchema()
         guard selected.caseInsensitiveCompare(schema) == .orderedSame else {
             throw DamengError(message: String(localized: "Dameng did not switch to the requested schema."))
         }
-        activeSchema = selected
+    }
+
+    // A failed read forgets the schema, so the next switch is sent instead of skipped. A closed connection keeps it for
+    // the rebuild to restore.
+    @discardableResult
+    func readActiveSchema(action: UInt64? = nil) async throws -> String {
+        do {
+            let schema = try await scalarText("SELECT SF_GET_SCHEMA_NAME_BY_ID(CURRENT_SCHID)", action: action)
+            activeSchema = schema
+            return schema
+        } catch {
+            if connection.isOpen { activeSchema = nil }
+            throw error
+        }
     }
 
     func dropSchema(name: String) async throws {
@@ -561,7 +592,8 @@ final class DamengPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
 
     var requiresBackslashEscapingInLiterals: Bool { textEscaping == .backslashEscape }
 
-    // `BACKSLASH_ESCAPE` is a static `dm.ini` parameter, so the connect probe's answer holds for the session.
+    // `BACKSLASH_ESCAPE` is a session parameter, so the mode is probed at connect and again after a statement that may
+    // change it (`DamengSessionChange`).
     var sessionLexicalState: PluginSessionLexicalState? {
         switch textEscaping {
         case .backslashEscape:
@@ -605,6 +637,7 @@ final class DamengPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         parameters: [PluginCellValue],
         rowCap: Int?,
         hostSplit: Bool = false,
+        byteLimit: Int? = nil,
         action: UInt64? = nil
     ) async throws -> PluginQueryResult {
         let backslashEscapes = textEscaping == .backslashEscape
@@ -615,15 +648,20 @@ final class DamengPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         let owned = action == nil
         let action = action ?? connection.beginAction()
         defer { if owned { connection.endAction(action) } }
+        var budget = DamengReadBudget(byteLimit: byteLimit)
 
         guard statements.count > 1 else {
-            return try await runOne(query, binds: binds, rowCap: rowCap, action: action)
+            return try await runOne(query, binds: binds, rowCap: rowCap, budget: budget, action: action)
         }
         let shares = try DamengParameterBinder.distribute(binds, over: statements, backslashEscapes: backslashEscapes)
         var last: PluginQueryResult?
         for (offset, statement) in statements.enumerated() {
             do {
-                last = try await runOne(statement, binds: shares[offset], rowCap: rowCap, action: action)
+                let result = try await runOne(
+                    statement, binds: shares[offset], rowCap: rowCap, budget: budget, action: action
+                )
+                if byteLimit != nil { budget.spend(Self.byteCount(of: result.rows)) }
+                last = result
             } catch let error as DamengError {
                 // The statements before it already ran and cannot be rolled back: DM8 commits DDL as it goes.
                 throw DamengError(
@@ -649,9 +687,12 @@ final class DamengPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         _ statement: String,
         binds: [DamengBind],
         rowCap: Int?,
+        budget: DamengReadBudget,
         action: UInt64
     ) async throws -> PluginQueryResult {
-        let result = try await connection.execute(statement, binds: binds, rowCap: rowCap, action: action)
+        let result = try await connection.execute(
+            statement, binds: binds, rowCap: rowCap, budget: budget, action: action
+        )
         recordServerOutput(result.outputLines)
         try rejectInvalidObject(warningCode: result.warningCode)
         return PluginQueryResult(
@@ -662,6 +703,16 @@ final class DamengPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
             executionTime: result.executionTime,
             isTruncated: result.isTruncated
         )
+    }
+
+    private static func byteCount(of rows: [[PluginCellValue]]) -> Int {
+        rows.joined().reduce(0) { total, cell in
+            switch cell {
+            case .null: total
+            case .text(let text): total + text.utf8.count
+            case .bytes(let data): total + data.count
+            }
+        }
     }
 
     // DM keeps the object, invalid, in place of the one it replaced, so the save has to read as failed.
@@ -678,8 +729,8 @@ final class DamengPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
 
     // Session probes run on the connection they are given: they are what a reconnect is made of, so routing them
     // back through the retry would recurse.
-    private func scalarText(_ query: String) async throws -> String {
-        let result = try await executeOnce(query: query, parameters: [], rowCap: 1)
+    private func scalarText(_ query: String, action: UInt64? = nil) async throws -> String {
+        let result = try await executeOnce(query: query, parameters: [], rowCap: 1, action: action)
         guard let value = result.rows.first?.first?.asText else {
             throw DamengError(message: String(localized: "Dameng returned an empty metadata result."))
         }

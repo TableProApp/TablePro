@@ -160,10 +160,17 @@ public struct PluginSequenceInfo: Sendable {
 public struct PluginEnumTypeInfo: Sendable {
     public let name: String
     public let labels: [String]
+    public let schema: String?
 
-    public init(name: String, labels: [String]) {
+    public init(name: String, labels: [String], schema: String?) {
         self.name = name
         self.labels = labels
+        self.schema = schema
+    }
+
+    @_disfavoredOverload
+    public init(name: String, labels: [String]) {
+        self.init(name: name, labels: labels, schema: nil)
     }
 }
 

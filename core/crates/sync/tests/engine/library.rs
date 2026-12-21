@@ -43,10 +43,14 @@ impl Library {
     }
 
     fn adapters(&self) -> Vec<Arc<dyn RecordAdapter>> {
+        self.adapters_naming(library::DriverNames::Mac)
+    }
+
+    fn adapters_naming(&self, names: library::DriverNames) -> Vec<Arc<dyn RecordAdapter>> {
         library::adapters(
             &self.store,
             Some(&self.history),
-            library::DriverNames::Mac,
+            names,
             library::Provider::TableproSync,
             None,
         )
@@ -55,6 +59,14 @@ impl Library {
     async fn device(&self, server: &Arc<FakeServer>, row: &str) -> Device {
         DeviceBuilder::new(server, row)
             .core_stores(self.adapters())
+            .build()
+            .await
+    }
+
+    // As Linux and Windows build it.
+    async fn core_device(&self, server: &Arc<FakeServer>, row: &str) -> Device {
+        DeviceBuilder::new(server, row)
+            .core_stores(self.adapters_naming(library::DriverNames::Core))
             .build()
             .await
     }
@@ -680,4 +692,214 @@ async fn an_edit_from_a_device_that_never_touches_the_project_leaves_it() {
     let list = mac_library.store.list_blocking().unwrap();
     assert_eq!(list.connections[0].name, "Shop 2");
     assert_eq!(effective(&mac_library.store), Some(acme));
+}
+
+const MAC_FILE: &str = "/Users/ana/sales.duckdb";
+
+fn mac_duckdb(database: &str) -> Value {
+    json!({"name": "Sales", "type": "DuckDB", "host": "localhost", "port": 0, "database": database, "username": "",
+        "additional_fields": [{"id": "duckdbFilePath", "value": MAC_FILE}]})
+}
+
+// An iPhone opens the path in `database`, so a push of the file this device opens there would move the iPhone's too.
+#[tokio::test]
+async fn a_duckdb_connection_a_mac_made_opens_its_file_here_and_nothing_goes_back() {
+    for database in ["/var/mobile/sales.duckdb", ""] {
+        let server = FakeServer::new();
+        let library = Library::new().await;
+        let linux = library.core_device(&server, "dev_linux").await;
+        let mac = Device::new(&server, "dev_mac").await;
+        let id = uuid_id(Uuid::from_u128(CONNECTION));
+        mac.connections.put(&id, mac_duckdb(database));
+        mac.sync().await;
+        let written = stored_personal(&server, "connection", &id).unwrap().fields;
+
+        let first = linux.sync().await.pushed;
+        let again = linux.sync().await.pushed;
+        // A device that moved accounts or lost its state meets the record with no base to compare it with.
+        let without_base = library
+            .core_device(&server, "dev_linux_again")
+            .await
+            .sync()
+            .await
+            .pushed;
+
+        assert_eq!(library.store.list_blocking().unwrap().connections[0].database, MAC_FILE);
+        assert_eq!((first, again, without_base), (0, 0, 0));
+        assert_eq!(stored_personal(&server, "connection", &id).unwrap().fields, written);
+
+        let elsewhere = FakeServer::new();
+        library.core_device(&elsewhere, "dev_linux").await.sync().await;
+
+        let uploaded = stored_personal(&elsewhere, "connection", &id).unwrap().fields.unwrap();
+        assert_eq!(uploaded["database"], json!(database));
+    }
+}
+
+#[tokio::test]
+async fn a_duckdb_file_changed_here_moves_every_device() {
+    let server = FakeServer::new();
+    let library = Library::new().await;
+    let linux = library.core_device(&server, "dev_linux").await;
+    let mac = Device::new(&server, "dev_mac").await;
+    let id = uuid_id(Uuid::from_u128(CONNECTION));
+    mac.connections.put(&id, mac_duckdb("/var/mobile/sales.duckdb"));
+    mac.sync().await;
+    linux.sync().await;
+
+    library
+        .store
+        .update_blocking(Uuid::from_u128(CONNECTION), |saved| {
+            saved.set_database_file("/srv/sales.duckdb".to_owned());
+        })
+        .unwrap();
+    linux.sync().await;
+
+    let fields = stored_personal(&server, "connection", &id).unwrap().fields.unwrap();
+    assert_eq!(fields["database"], json!("/srv/sales.duckdb"));
+    assert_eq!(
+        fields["additional_fields"],
+        json!([{"id": "duckdbFilePath", "value": "/srv/sales.duckdb"}])
+    );
+}
+
+fn duckdb(file: &str) -> SavedConnection {
+    SavedConnection {
+        driver_id: "duckdb".to_owned(),
+        host: String::new(),
+        port: 0,
+        database: file.to_owned(),
+        username: String::new(),
+        ssh: None,
+        ..connection(CONNECTION, "Sales")
+    }
+}
+
+fn held(library: &Library) -> SavedConnection {
+    library.store.list_blocking().unwrap().connections[0].clone()
+}
+
+#[tokio::test]
+async fn file_access_allowed_on_one_device_never_reaches_the_file_another_moved_to() {
+    let id = Uuid::from_u128(CONNECTION);
+    for allowed_first in [true, false] {
+        let server = FakeServer::new();
+        let (linux_library, windows_library) = (Library::new().await, Library::new().await);
+        let linux = linux_library.core_device(&server, "dev_linux").await;
+        let windows = windows_library.core_device(&server, "dev_windows").await;
+        linux_library
+            .store
+            .upsert_blocking(duckdb("/srv/sales.duckdb"))
+            .unwrap();
+        linux.sync().await;
+        windows.sync().await;
+
+        linux_library
+            .store
+            .allow_file_access_blocking(id, "/srv/sales.duckdb")
+            .unwrap()
+            .unwrap();
+        windows_library
+            .store
+            .update_blocking(id, |saved| saved.set_database_file("/srv/other.duckdb".to_owned()))
+            .unwrap();
+        let (first, then) = if allowed_first {
+            (&linux, &windows)
+        } else {
+            (&windows, &linux)
+        };
+        for device in [first, then, first] {
+            device.sync().await;
+        }
+
+        for library in [&linux_library, &windows_library] {
+            let saved = held(library);
+            assert_eq!(saved.database, "/srv/other.duckdb", "allowed first: {allowed_first}");
+            assert!(!saved.allows_file_access(), "allowed first: {allowed_first}");
+        }
+    }
+}
+
+// A Mac-made connection names its file in `duckdbFilePath`, which a move changes and access given elsewhere leaves.
+#[tokio::test]
+async fn a_mac_made_connection_moved_on_one_device_and_allowed_on_another_keeps_the_move() {
+    let raw = Uuid::from_u128(CONNECTION);
+    let id = uuid_id(raw);
+    for allowed_first in [true, false] {
+        let server = FakeServer::new();
+        let mac = Device::new(&server, "dev_mac").await;
+        let (linux_library, windows_library) = (Library::new().await, Library::new().await);
+        let linux = linux_library.core_device(&server, "dev_linux").await;
+        let windows = windows_library.core_device(&server, "dev_windows").await;
+        mac.connections.put(&id, mac_duckdb("/var/mobile/sales.duckdb"));
+        mac.sync().await;
+        linux.sync().await;
+        windows.sync().await;
+
+        linux_library
+            .store
+            .allow_file_access_blocking(raw, MAC_FILE)
+            .unwrap()
+            .unwrap();
+        windows_library
+            .store
+            .update_blocking(raw, |saved| saved.set_database_file("/srv/moved.duckdb".to_owned()))
+            .unwrap();
+        let (first, then) = if allowed_first {
+            (&linux, &windows)
+        } else {
+            (&windows, &linux)
+        };
+        for device in [first, then, first] {
+            device.sync().await;
+        }
+
+        for library in [&linux_library, &windows_library] {
+            let saved = held(library);
+            assert_eq!(saved.database, "/srv/moved.duckdb", "allowed first: {allowed_first}");
+            assert!(!saved.allows_file_access(), "allowed first: {allowed_first}");
+        }
+        let fields = stored_personal(&server, "connection", &id).unwrap().fields.unwrap();
+        let entry = |key: &str| {
+            fields["additional_fields"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|entry| entry["id"] == key)
+                .map(|entry| entry["value"].clone())
+        };
+        assert_eq!(entry("duckdbFilePath"), Some(json!("/srv/moved.duckdb")));
+        assert_eq!(
+            (entry("duckdbAllowFileAccess"), entry("duckdbFileAccessPath")),
+            (Some(json!("true")), Some(json!(MAC_FILE))),
+            "the access stays with the file it was given for"
+        );
+    }
+}
+
+// A released build writes `database` alone and keeps the fields it does not know.
+#[tokio::test]
+async fn file_access_is_shared_for_its_file_and_ends_when_a_released_build_moves_the_connection() {
+    let server = FakeServer::new();
+    let library = Library::new().await;
+    let linux = library.core_device(&server, "dev_linux").await;
+    let released = Device::new(&server, "dev_released").await;
+    let id = uuid_id(Uuid::from_u128(CONNECTION));
+    let mut record = mac_duckdb("/srv/sales.duckdb");
+    record["additional_fields"] = json!([
+        {"id": "duckdbAllowFileAccess", "value": "true"},
+        {"id": "duckdbFileAccessPath", "value": "/srv/sales.duckdb"},
+    ]);
+    released.connections.put(&id, record.clone());
+    released.sync().await;
+    linux.sync().await;
+    assert!(held(&library).allows_file_access(), "for the same file");
+
+    record["database"] = json!("/srv/other.duckdb");
+    released.connections.put(&id, record);
+    released.sync().await;
+    linux.sync().await;
+
+    assert_eq!(held(&library).database, "/srv/other.duckdb");
+    assert!(!held(&library).allows_file_access());
 }

@@ -11,12 +11,11 @@
 //  a blob and a timestamp a timestamp.
 //
 //  The read side is only as incremental as the driver is. `streamRows` has a
-//  protocol default that calls `execute` and yields the whole result at once,
-//  which Dameng still inherits, so there a large table is materialised before
-//  the first batch is written and Stop cannot land until it is. Every other SQL
-//  driver implements it for real. Export has the same property through the same
-//  call; a capability that lets this refuse rather than inherit would have to be
-//  declared by every plugin.
+//  protocol default that calls `execute` and yields the whole result at once, so
+//  under a driver that inherits it a large table is materialised before the first
+//  batch is written and Stop cannot land until it is. Export has the same
+//  property through the same call; a capability that lets this refuse rather than
+//  inherit would have to be declared by every plugin.
 //
 //  This is the write path CSV and JSON import already use, through the same
 //  `SQLStatementGenerator` and its per-engine bind-parameter ceiling. The one
@@ -56,21 +55,42 @@ internal struct ObjectCopyRowCopier: Sendable {
     internal let targetDatabaseType: DatabaseType
 
     // `readContext` is Read-Only's, for a source whose connection runs at it: a view as the source runs its functions.
+    // `identityInsert` is the target lease's own. Without one nobody would settle the setting, so it is never sent.
     internal func copy(
         from sourceDriver: any PluginDatabaseDriver,
         to targetDriver: any PluginDatabaseDriver,
         readContext: PluginStatementContext? = nil,
+        identityInsert: IdentityInsertSession? = nil,
         onProgress: @Sendable (Int) -> Void
     ) async throws -> Outcome {
         let scopes = await openSessionScopes(source: sourceDriver, target: targetDriver)
         do {
-            let outcome = try await transfer(
-                from: sourceDriver, to: targetDriver, readContext: readContext, onProgress: onProgress
-            )
+            let outcome = try await allowingIdentityValues(in: identityInsert) {
+                try await transfer(
+                    from: sourceDriver, to: targetDriver, readContext: readContext, onProgress: onProgress
+                )
+            }
             await scopes?.close()
             return outcome
         } catch {
             await scopes?.close()
+            throw error
+        }
+    }
+
+    // On the driver that writes the rows, so the streamed batches and the server-side INSERT both run under it.
+    private func allowingIdentityValues(
+        in session: IdentityInsertSession?,
+        _ transfer: () async throws -> Outcome
+    ) async throws -> Outcome {
+        guard let session, let statements = step.identityInsert?.sessionStatements else { return try await transfer() }
+        try await session.turnOn(statements)
+        do {
+            let outcome = try await transfer()
+            await session.close()
+            return outcome
+        } catch {
+            await session.close()
             throw error
         }
     }
@@ -181,6 +201,7 @@ internal struct ObjectCopyRowCopier: Sendable {
             databaseType: targetDatabaseType,
             columnTypeNames: step.targetColumnTypeNames,
             parameterStyle: targetDriver.parameterStyle,
+            insertOverridesSystemValue: step.identityInsert == .overridingSystemValue,
             quoteIdentifier: targetDriver.quoteIdentifier
         )
     }

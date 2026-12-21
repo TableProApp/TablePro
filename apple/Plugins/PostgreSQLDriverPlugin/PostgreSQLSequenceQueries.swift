@@ -28,7 +28,7 @@ nonisolated struct PostgreSQLSequenceDefinition: Equatable, Sendable {
 
     // `table`'s own identity sequence, which a default of that table may read too.
     func isIdentitySequence(of table: String) -> Bool {
-        isIdentitySequence && ownedByTable == table
+        isIdentitySequence && ownedByTable?.utf8.elementsEqual(table.utf8) == true
     }
 
     // What an export writes for an identity sequence chosen on its own. Every line is a comment, a name's own line

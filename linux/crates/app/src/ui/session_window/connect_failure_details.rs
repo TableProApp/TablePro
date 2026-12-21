@@ -137,6 +137,7 @@ mod tests {
             request,
             pending_save: pending_save.then(|| PendingSave {
                 connection,
+                file: None,
                 secrets: Vec::new(),
                 forget: Vec::new(),
                 is_new: true,

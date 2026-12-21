@@ -20,11 +20,20 @@ internal enum ExportObjectLoader {
         internal let containerName: String
         internal let schema: String?
         internal let kinds: Set<PluginExportObjectKind>
+        // A routine that names no schema belongs to the server, as ClickHouse's functions do, so like a principal it is
+        // offered under one container only.
+        internal let offersServerWideRoutines: Bool
 
-        internal init(containerName: String, schema: String?, kinds: Set<PluginExportObjectKind>) {
+        internal init(
+            containerName: String,
+            schema: String?,
+            kinds: Set<PluginExportObjectKind>,
+            offersServerWideRoutines: Bool = true
+        ) {
             self.containerName = containerName
             self.schema = schema
             self.kinds = kinds
+            self.offersServerWideRoutines = offersServerWideRoutines
         }
     }
 
@@ -44,7 +53,12 @@ internal enum ExportObjectLoader {
         guard let pluginDriver = driver.plugin else { return items }
 
         if request.kinds.contains(.routine) {
-            items += await loadRoutines(schema: request.schema, container: request.containerName, driver: pluginDriver)
+            items += await loadRoutines(
+                schema: request.schema,
+                container: request.containerName,
+                offersServerWide: request.offersServerWideRoutines,
+                driver: pluginDriver
+            )
         }
         if request.kinds.contains(.trigger) {
             items += await loadTriggers(schema: request.schema, container: request.containerName, driver: pluginDriver)
@@ -55,8 +69,8 @@ internal enum ExportObjectLoader {
         if request.kinds.contains(.sequence) {
             let sequences = await loadSequences(schema: request.schema, container: request.containerName, driver: pluginDriver)
             // The table listing reported these as tables too; one relation, written once as a sequence.
-            let listedAsSequences = Set(sequences.map(\.name))
-            items.removeAll { $0.kind == .table && listedAsSequences.contains($0.name) }
+            let listedAsSequences = Set(sequences.map { CatalogName($0.name) })
+            items.removeAll { $0.kind == .table && listedAsSequences.contains(CatalogName($0.name)) }
             items += sequences
         }
         if request.kinds.contains(.userType) {
@@ -71,10 +85,11 @@ internal enum ExportObjectLoader {
     private static func loadRoutines(
         schema: String?,
         container: String,
+        offersServerWide: Bool,
         driver: any PluginDatabaseDriver
     ) async -> [ExportObjectItem] {
         do {
-            return try await driver.fetchRoutines(schema: schema).map { routine in
+            return try await driver.fetchRoutines(schema: schema).filter { offersServerWide || $0.schema != nil }.map { routine in
                 ExportObjectItem(
                     name: routine.name,
                     databaseName: container,

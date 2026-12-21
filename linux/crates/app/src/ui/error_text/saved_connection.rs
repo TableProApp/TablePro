@@ -50,6 +50,9 @@ pub fn saved_connection_error_message(error: &SavedConnectionError) -> String {
         SavedConnectionError::Storage(StorageError::ConnectionNotFound { .. }) => {
             crate::i18n::gettext("The connection was deleted.")
         }
+        SavedConnectionError::Storage(StorageError::ConnectionFileMoved { .. }) => {
+            crate::i18n::gettext("This connection no longer opens that file, so nothing was changed.")
+        }
         SavedConnectionError::Storage(StorageError::DocumentUnavailable(_)) => {
             crate::i18n::gettext("The saved connections could not be read, so nothing was changed.")
         }
@@ -135,6 +138,10 @@ mod tests {
         assert_eq!(
             storage(StorageError::ConnectionNotFound { id: Uuid::nil() }),
             "The connection was deleted."
+        );
+        assert_eq!(
+            storage(StorageError::ConnectionFileMoved { id: Uuid::nil() }),
+            "This connection no longer opens that file, so nothing was changed."
         );
     }
 

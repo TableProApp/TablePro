@@ -159,7 +159,9 @@ mod tests {
     use tablepro_session::connect::StoreConnectionWrites;
     use tablepro_storage::query_history::{HistoryPageRequest, HistoryQuery, NewEntry, Outcome};
     use tablepro_storage::saved_queries::NewSavedQuery;
-    use tablepro_storage::{ConnectionStore, DraftId, DraftStore, SavedConnection, StorageError, StoragePaths};
+    use tablepro_storage::{
+        ConnectionStore, DraftId, DraftStore, FileEdit, SavedConnection, StorageError, StoragePaths,
+    };
     use tablepro_test_support::{Call, FakeSecretVault};
 
     use super::*;
@@ -179,8 +181,8 @@ mod tests {
     }
 
     impl ConnectionWrites for LoggedWrites {
-        fn upsert(&self, connection: SavedConnection) -> BoxFuture<'_, Result<(), StorageError>> {
-            self.writes.upsert(connection)
+        fn save(&self, connection: SavedConnection, file: Option<FileEdit>) -> BoxFuture<'_, Result<(), StorageError>> {
+            self.writes.save(connection, file)
         }
 
         fn remove(&self, id: Uuid) -> BoxFuture<'_, Result<(), StorageError>> {

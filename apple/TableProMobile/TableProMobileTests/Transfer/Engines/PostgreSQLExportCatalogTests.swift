@@ -202,4 +202,36 @@ struct PostgreSQLExportCatalogTests {
         let statements = try await redshift.importStatements(table: "t", schema: nil, columns: Self.columns)
         #expect(statements.insertStatement(columns: ["a"], values: [.text("1")])?.sql == "INSERT INTO \"t\" (\"a\") VALUES ($1)")
     }
+
+    @Test("A table's sequences and enum types come with the schema they live in")
+    func dependentsNameTheirSchema() async throws {
+        let sequences = PostgreSQLSequenceQueries.sequenceList(schema: "sales", dependentOnTable: "orders", source: .sequencesView)
+        let catalog = Self.catalog(RecordedCatalogReads([
+            sequences: [["counter", "1", "1", "100", "1", "f", nil, "f", "bigint", "1", nil, nil, nil]],
+            PostgreSQLSchemaQueries.dependentEnumTypes(schema: "sales", table: "orders"): [["status", "{new}", "shared"]],
+        ]))
+
+        let counter = try #require(try await catalog.fetchDependentSequences(table: "orders", databaseName: "sales").first)
+        let status = try #require(try await catalog.fetchDependentTypes(table: "orders", databaseName: "sales").first)
+        #expect(counter.schema == "sales")
+        #expect(counter.ddl.hasPrefix("CREATE SEQUENCE \"sales\".\"counter\" "))
+        #expect(status.schema == "shared")
+    }
+
+    @Test("Two sequences whose names differ only in Unicode form each keep their own definition")
+    func twinSequencesAreMatchedByBytes() async throws {
+        let (composed, decomposed) = ("caf\u{E9}", "cafe\u{301}")
+        let listing = PostgreSQLSequenceQueries.sequenceList(schema: "sales", dependentOnTable: nil, source: .sequencesView)
+        let catalog = Self.catalog(RecordedCatalogReads([
+            listing: [
+                [.text(composed), "1", "1", "100", "1", "f", nil, "f", "bigint", "1", nil, nil, nil],
+                [.text(decomposed), "1", "1", "100", "1", "f", nil, "f", "bigint", "1", "orders", "id", "i"],
+            ],
+        ]))
+        let object = PluginExportTable(
+            name: decomposed, databaseName: "sales", tableType: "sequence", schema: "sales", kind: .sequence
+        )
+
+        #expect(try await catalog.fetchObjectDDL(object).hasPrefix("-- "))
+    }
 }

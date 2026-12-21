@@ -344,14 +344,18 @@ internal final class CassandraPluginDriver: PluginDatabaseDriver, @unchecked Sen
         try await runStatement(query, consistency: nil)
     }
 
-    private func runStatement(_ query: String, consistency: CassandraConsistency?) async throws -> PluginQueryResult {
+    private func runStatement(
+        _ query: String,
+        consistency: CassandraConsistency?,
+        byteLimit: Int? = nil
+    ) async throws -> PluginQueryResult {
         if let browse = CassandraBrowseStatement.parse(query) {
-            return try await runBrowse(browse, consistency: consistency)
+            return try await runBrowse(browse, consistency: consistency, byteLimit: byteLimit)
         }
         let cancellation = activeBrowse.begin()
         defer { activeBrowse.end(cancellation) }
         let rawResult = try await connectionActor.executeQuery(
-            query, consistency: consistency, cancellation: cancellation
+            query, consistency: consistency, byteLimit: byteLimit, cancellation: cancellation
         )
         if let refusal = CassandraRowWriter.unappliedWriteRefusal(
             statement: query, columns: rawResult.columns, rows: rawResult.rows
@@ -364,6 +368,7 @@ internal final class CassandraPluginDriver: PluginDatabaseDriver, @unchecked Sen
             rows: rawResult.rows,
             rowsAffected: rawResult.rowsAffected,
             executionTime: rawResult.executionTime,
+            isTruncated: rawResult.isTruncated,
             statusMessage: consistency?.statusMessage(columns: rawResult.columns)
         )
     }
@@ -440,33 +445,55 @@ internal final class CassandraPluginDriver: PluginDatabaseDriver, @unchecked Sen
         return bounded
     }
 
+    func executeUserQuery(
+        query: String,
+        rowCap: Int?,
+        parameters: [PluginCellValue]?,
+        context: PluginStatementContext
+    ) async throws -> PluginQueryResult {
+        if let byteLimit = context.resultByteLimit, parameters?.isEmpty ?? true {
+            let cap = rowCap.flatMap { $0 > 0 ? $0 : nil } ?? PluginRowLimits.emergencyMax
+            return try await boundedRead(query, rowCap: cap, byteLimit: byteLimit)
+        }
+        return try await PluginParameterBinder.withHostContext(context) {
+            try await executeUserQuery(query: query, rowCap: rowCap, parameters: parameters)
+        }
+    }
+
     // MARK: - Streaming
 
     func executeBoundedQuery(query: String, rowCap: Int) async throws -> PluginQueryResult? {
+        try await boundedRead(query, rowCap: rowCap, byteLimit: nil)
+    }
+
+    private func boundedRead(_ query: String, rowCap: Int, byteLimit: Int?) async throws -> PluginQueryResult {
         if let command = try CassandraShellCommand.parse(query) {
             return try run(command)
         }
         let consistency = sessionConsistency
         if let browse = CassandraBrowseStatement.parse(query) {
-            return try await runBrowse(browse.cappedAt(rowCap: rowCap), consistency: consistency, rowCap: rowCap)
+            return try await runBrowse(
+                browse.cappedAt(rowCap: rowCap), consistency: consistency, rowCap: rowCap, byteLimit: byteLimit
+            )
         }
         let bounded: PluginQueryResult
         do {
             bounded = try await PluginBoundedStream.collect(
                 streamRows(query: query, consistency: consistency),
-                rowCap: rowCap,
+                rowCap: max(rowCap, 1),
+                byteLimit: byteLimit,
                 startedAt: Date()
             )
         } catch let error as CassandraPluginError where error.refusesPaging {
-            let whole = try await runStatement(query, consistency: consistency)
-            let isTruncated = whole.rows.count > rowCap
+            let whole = try await runStatement(query, consistency: consistency, byteLimit: byteLimit)
+            let exceedsCap = whole.rows.count > rowCap
             return PluginQueryResult(
                 columns: whole.columns,
                 columnTypeNames: whole.columnTypeNames,
-                rows: isTruncated ? Array(whole.rows.prefix(rowCap)) : whole.rows,
+                rows: exceedsCap ? Array(whole.rows.prefix(rowCap)) : whole.rows,
                 rowsAffected: min(whole.rows.count, rowCap),
                 executionTime: whole.executionTime,
-                isTruncated: isTruncated,
+                isTruncated: exceedsCap || whole.isTruncated,
                 statusMessage: whole.statusMessage
             )
         }

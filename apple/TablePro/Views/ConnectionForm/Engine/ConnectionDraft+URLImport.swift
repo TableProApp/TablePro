@@ -46,6 +46,7 @@ extension ConnectionDraft {
             setEnvironment(environment)
         }
         applyEngineFields(parsed, traits: traits)
+        settleFileBoundGrant()
 
         // Without a name in the URL the name stays empty, so the form suggests one from what it points at
         // (`ConnectionEditorEngine.suggestedName`) and the suggestion follows later edits of the host.
@@ -66,7 +67,8 @@ extension ConnectionDraft {
         }
         host = parsed.host
         portText = String(parsed.resolvedPort)
-        if isNew || !parsed.database.isEmpty {
+        // A saved DuckDB connection's `database` is the file the other platforms open; the Mac keeps its own in a field.
+        if isNew || (!parsed.database.isEmpty && fileBoundGrant?.hasOwnFileField != true) {
             database = parsed.database
         }
         if isNew || !parsed.username.isEmpty {
@@ -250,7 +252,8 @@ extension ConnectionDraft {
         note(String(localized: "Color"), old.appearance.color != new.appearance.color)
         note(String(localized: "Safe Mode"), old.safety.safeModeLevel != new.safety.safeModeLevel)
         let keys = Set(old.fieldValues.keys).union(new.fieldValues.keys)
-        for key in keys.sorted() where old.fieldValues[key] != new.fieldValues[key] {
+        let grantedPathKeys = FileBoundGrant.all.map(\.pathFieldId)
+        for key in keys.sorted() where old.fieldValues[key] != new.fieldValues[key] && !grantedPathKeys.contains(key) {
             note(traits.field(key)?.label ?? key, true)
         }
         return changes

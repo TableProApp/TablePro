@@ -25,10 +25,12 @@ enum KafkaOffsetsRequest {
     /// successful response, and forwards nothing. Sending one request carrying every partition
     /// to the bootstrap broker therefore worked on a single-broker cluster and failed on every
     /// other one, which is #2993.
+    // A partition named in `leaderEpochs` is answered only by a leader at that epoch.
     static func listOffsets(
         topic: String,
         partitions: [Int32],
         timestamp: Int64,
+        leaderEpochs: [Int32: Int32] = [:],
         cluster: KafkaCluster
     ) async throws -> [Int32: Int64] {
         guard !partitions.isEmpty else { return [:] }
@@ -36,7 +38,7 @@ enum KafkaOffsetsRequest {
             topic: topic,
             partitions: partitions
         ) { connection, slice in
-            try await send(topic: topic, partitions: slice, timestamp: timestamp, on: connection)
+            try await send(topic: topic, partitions: slice, timestamp: timestamp, leaderEpochs: leaderEpochs, on: connection)
         }
         return try KafkaPartitionOutcome.requireAll(
             outcomes,
@@ -54,7 +56,12 @@ enum KafkaOffsetsRequest {
     /// every partition or threw; once the request is split per leader, one leader failing would
     /// have turned its partitions into real-looking empty ones, under-counting the sidebar and
     /// sending a tail scan back to the start of the log.
-    static func bounds(topic: String, partitions: [Int32], cluster: KafkaCluster) async throws -> [KafkaPartitionOffsets] {
+    static func bounds(
+        topic: String,
+        partitions: [Int32],
+        leaderEpochs: [Int32: Int32] = [:],
+        cluster: KafkaCluster
+    ) async throws -> [KafkaPartitionOffsets] {
         guard !partitions.isEmpty else { return [] }
         // Sequential, not concurrent. Both calls ask about the same partitions, so they route to
         // the same leaders, and overlapping them would put two requests on each of those
@@ -63,12 +70,14 @@ enum KafkaOffsetsRequest {
             topic: topic,
             partitions: partitions,
             timestamp: earliestTimestamp,
+            leaderEpochs: leaderEpochs,
             cluster: cluster
         )
         let latest = try await listOffsets(
             topic: topic,
             partitions: partitions,
             timestamp: latestTimestamp,
+            leaderEpochs: leaderEpochs,
             cluster: cluster
         )
         let missing = partitions.filter { earliest[$0] == nil || latest[$0] == nil }
@@ -93,37 +102,22 @@ enum KafkaOffsetsRequest {
         topic: String,
         partitions: [Int32],
         timestamp: Int64,
+        leaderEpochs: [Int32: Int32],
         on connection: KafkaConnection
     ) async throws -> [Int32: KafkaPartitionOutcome<Int64>] {
         let version = try await connection.negotiatedVersion(for: .listOffsets)
         let flexible = KafkaApiKey.listOffsets.isFlexible(version: version)
 
         let request = KafkaRequest(api: .listOffsets, version: version) { writer, _ in
-            writer.int32(-1)                                   // replicaId: -1 means "a consumer"
-            // read_committed, matching Fetch. Reading uncommitted here returns the high
-            // watermark while the fetch stops at the last stable offset, so an open
-            // transaction makes every page look permanently short of its own end.
-            if version >= 2 { writer.int8(1) }                 // isolationLevel
-            if flexible {
-                writer.compactArrayCount(1)
-                writer.compactString(topic)
-                writer.compactArrayCount(partitions.count)
-            } else {
-                writer.legacyArrayCount(1)
-                writer.legacyString(topic)
-                writer.legacyArrayCount(partitions.count)
-            }
-            for partition in partitions {
-                writer.int32(partition)
-                if version >= 4 { writer.int32(-1) }           // currentLeaderEpoch
-                writer.int64(timestamp)
-                if version == 0 { writer.int32(1) }            // maxNumOffsets, v0 only
-                if flexible { writer.emptyTaggedFields() }
-            }
-            if flexible {
-                writer.emptyTaggedFields()
-                writer.emptyTaggedFields()
-            }
+            KafkaListOffsetsWire.writeRequest(
+                into: &writer,
+                version: version,
+                flexible: flexible,
+                topic: topic,
+                partitions: partitions,
+                timestamp: timestamp,
+                leaderEpochs: leaderEpochs
+            )
         }
 
         var body = try await connection.send(request)

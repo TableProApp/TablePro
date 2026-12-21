@@ -21,6 +21,8 @@ nonisolated final class ImportRowWriter: @unchecked Sendable {
         let execute: (_ statement: SQLImportStatement, _ purpose: Purpose) async throws -> [[String?]]
         let columnsUpdateCannotSet: () async throws -> Set<String>
         let isCancelled: () -> Bool
+        // Called before each INSERT with the columns it names, none for a row of defaults.
+        var prepareInsert: (_ columns: [String]) async throws -> Void = { _ in }
     }
 
     let rowWriting: ImportRowWriting
@@ -77,8 +79,16 @@ nonisolated final class ImportRowWriter: @unchecked Sendable {
                 String(format: String(localized: "Could not build an INSERT for %@"), target.tableName)
             )
         }
-        _ = try await host.execute(statement, .write(rows: 1))
-        recordTally { $0.inserted += 1 }
+        try await insert(statement, columns: row.columns, rows: 1, host: host)
+    }
+
+    private func insert(_ statement: SQLImportStatement, columns: [String], rows: Int, host: Host) async throws {
+        guard !host.isCancelled() else { throw PluginImportCancellationError() }
+        try await host.prepareInsert(columns)
+        // Again, since the preparation can wait on the server.
+        guard !host.isCancelled() else { throw PluginImportCancellationError() }
+        _ = try await host.execute(statement, .write(rows: rows))
+        recordTally { $0.inserted += rows }
     }
 
     func insertRows(_ rows: [[String: PluginCellValue]], into target: Target, host: Host) async throws {
@@ -156,9 +166,7 @@ nonisolated final class ImportRowWriter: @unchecked Sendable {
             ))
         }
         for _ in 0..<rowCount {
-            guard !host.isCancelled() else { throw PluginImportCancellationError() }
-            _ = try await host.execute(statement, .write(rows: 1))
-            recordTally { $0.inserted += 1 }
+            try await insert(statement, columns: [], rows: 1, host: host)
         }
     }
 
@@ -184,14 +192,12 @@ nonisolated final class ImportRowWriter: @unchecked Sendable {
     }
 
     private func write(_ batch: [[PluginCellValue]], columns: [String], target: Target, host: Host) async throws {
-        guard !host.isCancelled() else { throw PluginImportCancellationError() }
         guard let statement = target.statements.insertStatement(columns: columns, rows: batch) else {
             throw PluginImportError.importFailed(
                 String(localized: "Could not build an INSERT for the mapped columns")
             )
         }
-        _ = try await host.execute(statement, .write(rows: batch.count))
-        recordTally { $0.inserted += batch.count }
+        try await insert(statement, columns: columns, rows: batch.count, host: host)
     }
 
     // MARK: - Matching existing rows

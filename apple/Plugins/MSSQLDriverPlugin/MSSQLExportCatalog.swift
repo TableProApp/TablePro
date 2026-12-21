@@ -103,6 +103,12 @@ nonisolated struct MSSQLExportCatalog: Sendable {
         return definition
     }
 
+    func fetchRoutineDDLForExport(_ routine: PluginRoutineInfo) async throws -> String {
+        MSSQLModuleHeader.qualifyingNames(
+            in: try await fetchRoutineDDL(routine), schema: effectiveSchema(routine.schema), name: routine.name
+        )
+    }
+
     // SQL Server routines do not overload, so the signature only says whether a function is a CLR aggregate.
     func generateDropRoutineSQL(name: String, signature: String?, schema: String?, isFunction: Bool) -> String? {
         MSSQLDropStatements.routine(
@@ -132,6 +138,15 @@ nonisolated struct MSSQLExportCatalog: Sendable {
             throw PluginObjectSourceError.insufficientPrivilege(trigger.name)
         }
         return definition
+    }
+
+    func fetchTriggerDDLForExport(_ trigger: PluginTriggerInfo) async throws -> String {
+        MSSQLModuleHeader.qualifyingNames(
+            in: try await fetchTriggerDDL(trigger),
+            schema: effectiveSchema(trigger.schema),
+            name: trigger.name,
+            triggerTable: trigger.table
+        )
     }
 
     func generateDropTriggerSQL(name: String, table: String, schema: String?) -> String? {
@@ -225,6 +240,12 @@ nonisolated struct MSSQLExportCatalog: Sendable {
         let resolvedSchema = effectiveSchema(schema)
         let module = try await storedModule(schema: resolvedSchema, name: view)
         return try MSSQLObjectQueries.viewSource(row: module, schema: resolvedSchema, name: view)
+    }
+
+    func fetchViewDefinitionForExport(view: String, schema: String?) async throws -> String {
+        MSSQLModuleHeader.qualifyingNames(
+            in: try await fetchViewDefinition(view: view, schema: schema), schema: effectiveSchema(schema), name: view
+        )
     }
 
     // Key and UNIQUE indexes come with `fetchTableDDL`; this also re-enables checks the source enforced unchecked.
@@ -613,8 +634,23 @@ nonisolated extension MSSQLColumnRow {
             extra: isIdentity ? "IDENTITY" : nil,
             collation: collation,
             identityKind: isIdentity ? .always : nil,
-            isGenerated: isGenerated
+            isGenerated: isGenerated,
+            generationExpression: nil,
+            generationKind: nil,
+            ddlSpelling: nil,
+            ddlDefault: nil,
+            ddlGenerationExpression: nil,
+            ddlCollation: nil,
+            classificationTypeName: nil,
+            columnCheck: nil,
+            identity: identityOptions
         )
+    }
+
+    // Empty text where the catalog gave none: the writer refuses it, and nil would copy the column as IDENTITY(1,1).
+    private var identityOptions: PluginIdentityOptions? {
+        guard isIdentity else { return nil }
+        return PluginIdentityOptions(seed: identitySeed ?? "", increment: identityIncrement ?? "")
     }
 }
 

@@ -24,12 +24,13 @@ public static class DestinationText
 
     // A file engine's database: a path stays as typed, even with a # or @ in its name, while MotherDuck's md: and a URL
     // name a server and carry a token in the query.
+    // Trimmed only to tell a remote value: a file is named exactly as the engine opens it.
     public static string ShownFile(string value)
     {
         ArgumentNullException.ThrowIfNull(value);
         var trimmed = value.Trim();
         var remote = trimmed.Contains("://", StringComparison.Ordinal) || trimmed.StartsWith("md:", StringComparison.OrdinalIgnoreCase);
-        return remote ? Shown(trimmed) : trimmed;
+        return remote ? Shown(trimmed) : value;
     }
 
     // The server and database a team row's question names, with no user name: the file a file engine opens, else

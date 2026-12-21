@@ -130,8 +130,9 @@ nonisolated enum MSSQLTableDefinitionSQL {
     static func columnDefinition(_ column: PluginColumnDefinition, inlinePrimaryKey: String?) -> String? {
         guard MSSQLDefinitionText.isColumnType(column.dataType) else { return nil }
         var definition = "\(quoteIdentifier(column.name)) \(column.dataType)"
-        if column.autoIncrement {
-            definition += " IDENTITY(1,1)"
+        if let identity = identity(of: column) {
+            guard let clause = identity.clause else { return nil }
+            definition += " \(clause)"
         }
         definition += column.isNullable ? " NULL" : " NOT NULL"
         if let defaultValue = column.defaultValue {
@@ -144,10 +145,17 @@ nonisolated enum MSSQLTableDefinitionSQL {
         return definition
     }
 
+    // A column the user just added states no seed or increment.
+    static func identity(of column: PluginColumnDefinition) -> MSSQLIdentity? {
+        guard column.autoIncrement else { return nil }
+        return column.identity.map { MSSQLIdentity(seed: $0.seed, increment: $0.increment) } ?? .serverDefault
+    }
+
     static func refusal(
         for column: PluginColumnDefinition,
         writesType: Bool = true,
         writesDefault: Bool = true,
+        writesIdentity: Bool = true,
         collation: String? = nil
     ) -> String? {
         if writesType, !MSSQLDefinitionText.isColumnType(column.dataType) {
@@ -155,6 +163,9 @@ nonisolated enum MSSQLTableDefinitionSQL {
         }
         if let collation, !MSSQLDefinitionText.isCollationName(collation) {
             return MSSQLDefinitionRefusal.collation(column.name, collation).reason
+        }
+        if writesIdentity, let identity = identity(of: column), identity.clause == nil {
+            return MSSQLDefinitionRefusal.identity(column.name, identity.specification).reason
         }
         if writesDefault, let value = column.defaultValue, MSSQLDefinitionText.expression(value) == nil {
             return MSSQLDefinitionRefusal.columnDefault(column.name).reason

@@ -12,6 +12,10 @@ extension PostgreSQLPluginDriver {
         try await exportCatalog.fetchDependentSequences(table: table, schema: schema)
     }
 
+    func fetchDependentSequencesForExport(table: String, schema: String?) async throws -> [PluginSequenceInfo] {
+        try await exportCatalog.fetchDependentSequencesForExport(table: table, schema: schema)
+    }
+
     func fetchSequences(schema: String?) async throws -> [PluginSequenceInfo] {
         try await exportCatalog.fetchSequences(schema: schema)
     }

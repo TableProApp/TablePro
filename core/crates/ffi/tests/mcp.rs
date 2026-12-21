@@ -273,6 +273,7 @@ fn record(name: &str, path: &Path, access: Option<ExternalAccessTag>) -> Connect
         local_only: None,
         connect_timeout_secs: None,
         allows_file_access: None,
+        edited_from: None,
     }
 }
 

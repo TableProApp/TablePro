@@ -325,6 +325,7 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
                 bannerRelease: connection.serverReleaseNumber
             )
             shownServer.withLock { $0 = shown }
+            connection.observeSchema { [sessionSchema] schema in sessionSchema.withLock { $0 = schema } }
         } catch let error as OracleCoreError {
             if !connection.isConnected {
                 coreState.withLock { $0 = nil }
@@ -463,8 +464,15 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
         parameters: [PluginCellValue]?,
         context: PluginStatementContext
     ) async throws -> PluginQueryResult {
-        if let cap = rowCap, cap > 0, Self.returnsRows(query) {
-            return try await boundedRead(query: query, rowCap: cap, parameters: parameters ?? [], context: context)
+        let cap = rowCap.flatMap { $0 > 0 ? $0 : nil }
+        // The host sets a byte limit on reads only, so nothing after the rows is left undone.
+        if context.resultByteLimit != nil || (cap != nil && Self.returnsRows(query)) {
+            return try await boundedRead(
+                query: query,
+                rowCap: cap ?? OracleRowLimits.emergencyMax,
+                parameters: parameters ?? [],
+                context: context
+            )
         }
         let raw: PluginQueryResult
         if let parameters {
@@ -472,7 +480,7 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
         } else {
             raw = try await execute(query: query, context: context)
         }
-        guard let cap = rowCap, cap > 0, raw.rows.count > cap else { return raw }
+        guard let cap, raw.rows.count > cap else { return raw }
         return PluginQueryResult(
             columns: raw.columns,
             columnTypeNames: raw.columnTypeNames,
@@ -503,7 +511,9 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
         context: PluginStatementContext
     ) async throws -> PluginQueryResult {
         guard !parameters.isEmpty else {
-            return try await boundedResult(sending: Self.sentText(of: query), binds: [], of: query, rowCap: rowCap)
+            return try await boundedResult(
+                sending: Self.sentText(of: query), binds: [], of: query, rowCap: rowCap, byteLimit: context.resultByteLimit
+            )
         }
         let statement = try OracleBindPlaceholders.substituting(
             query,
@@ -514,11 +524,13 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
         )
         guard !statement.binds.isEmpty else {
             return try await boundedResult(
-                sending: Self.sentText(of: statement.sql), binds: [], of: statement.sql, rowCap: rowCap
+                sending: Self.sentText(of: statement.sql), binds: [], of: statement.sql, rowCap: rowCap,
+                byteLimit: context.resultByteLimit
             )
         }
         return try await boundedResult(
-            sending: statement.sql, binds: statement.binds.map(\.oracleBindValue), of: query, rowCap: rowCap
+            sending: statement.sql, binds: statement.binds.map(\.oracleBindValue), of: query, rowCap: rowCap,
+            byteLimit: context.resultByteLimit
         )
     }
 
@@ -575,7 +587,8 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
         sending sql: String,
         binds: [OracleBindValue],
         of query: String,
-        rowCap: Int
+        rowCap: Int,
+        byteLimit: Int? = nil
     ) async throws -> PluginQueryResult {
         // The collector needs one row past the cap to tell a full result from a truncated one.
         let cap = max(rowCap, 1)
@@ -584,9 +597,11 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
                 query: sql,
                 binds: binds,
                 rowsPerBatch: OracleRowBatcher.batchRows,
-                rowBudget: cap < Int.max ? cap + 1 : nil
+                rowBudget: cap < Int.max ? cap + 1 : nil,
+                byteLimit: byteLimit
             ),
             rowCap: cap,
+            byteLimit: byteLimit,
             startedAt: Date()
         )
         try await reportCompilationErrors(of: query)
@@ -607,12 +622,13 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
         query: String,
         binds: [OracleBindValue] = [],
         rowsPerBatch: Int,
-        rowBudget: Int?
+        rowBudget: Int?,
+        byteLimit: Int? = nil
     ) -> AsyncThrowingStream<PluginStreamElement, Error> {
         guard let core else {
             return AsyncThrowingStream { $0.finish(throwing: OraclePluginError(core: .notConnected)) }
         }
-        let batching = OracleRowBatcher(rowsPerBatch: rowsPerBatch, rowBudget: rowBudget)
+        let batching = OracleRowBatcher(rowsPerBatch: rowsPerBatch, rowBudget: rowBudget, byteLimit: byteLimit)
 
         return PluginRowStream.makeBounded { continuation, abort in
             // A plain `Task {}` is not a child of this one, so only the explicit cancel on abort stops oracle-nio.
@@ -1131,12 +1147,10 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
     func switchSchema(to schema: String) async throws {
         guard let core else { throw OraclePluginError(core: .notConnected) }
         do {
-            _ = try await core.executeSessionSetup(OracleSchemaQueries.setCurrentSchema(schema))
+            _ = try await core.executeSessionSetup(OracleSchemaQueries.setCurrentSchema(schema), movingSchemaTo: schema)
         } catch let error as OracleCoreError {
             throw error.asPluginError
         }
-        sessionSchema.withLock { $0 = schema }
-        core.noteSessionSchema(schema)
     }
 
     // Oracle has no database apart from its schemas, so tab restore's database switch is a schema switch.

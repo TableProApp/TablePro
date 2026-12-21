@@ -21,6 +21,24 @@ public struct KafkaRecord: Sendable {
     public let value: Data?
     public let headers: [KafkaRecordHeader]
     public let partition: Int32
+
+    public init(
+        offset: Int64,
+        timestamp: Int64,
+        timestampIsLogAppendTime: Bool = false,
+        key: Data? = nil,
+        value: Data? = nil,
+        headers: [KafkaRecordHeader] = [],
+        partition: Int32
+    ) {
+        self.offset = offset
+        self.timestamp = timestamp
+        self.timestampIsLogAppendTime = timestampIsLogAppendTime
+        self.key = key
+        self.value = value
+        self.headers = headers
+        self.partition = partition
+    }
 }
 
 public enum KafkaCompressionCodec: Int16, Sendable {
@@ -91,17 +109,8 @@ public enum KafkaRecordBatchDecoder {
         // producer. Keying this on the offset alone let one producer's commit marker end
         // another's aborted run, and its rolled-back records then reached the grid.
         var abortedProducers = Set<Int64>()
-        // The lowest first offset per producer answers the abort check in one lookup per batch,
-        // where scanning the whole list per batch grew with both counts.
-        var firstAbortedOffset: [Int64: Int64] = [:]
-        if skipAborted {
-            for transaction in abortedTransactions {
-                firstAbortedOffset[transaction.producerId] = min(
-                    transaction.firstOffset,
-                    firstAbortedOffset[transaction.producerId] ?? .max
-                )
-            }
-        }
+        // Taken in offset order, each at most once, so a transaction the producer commits after an aborted one is kept.
+        var pendingAborted = skipAborted ? abortedTransactions.sorted { $0.firstOffset < $1.firstOffset }[...] : []
 
         while cursor + headerLength <= bytes.count {
             // Read the header in place. Re-slicing the remaining blob per batch made decoding
@@ -135,9 +144,9 @@ public enum KafkaRecordBatchDecoder {
                 throw KafkaError.unsupportedCompression("codec \(attributes & compressionMask)")
             }
 
-            if skipAborted, isTransactional,
-               let firstOffset = firstAbortedOffset[producerId], firstOffset <= baseOffset {
-                abortedProducers.insert(producerId)
+            while let next = pendingAborted.first, next.firstOffset <= baseOffset {
+                abortedProducers.insert(next.producerId)
+                pendingAborted.removeFirst()
             }
 
             if isControl {
@@ -149,10 +158,10 @@ public enum KafkaRecordBatchDecoder {
                 continue
             }
 
-            let payload = Data(bytes[(cursor + headerLength) ..< end])
-            let decoded = try KafkaCompression.decompress(payload, codec: codec, budget: &budget)
-            let shouldSkip = skipAborted && abortedProducers.contains(producerId)
-            if !shouldSkip {
+            // An aborted batch is passed over from its header, so a payload nobody reads cannot spend the budget.
+            if !(isTransactional && abortedProducers.contains(producerId)) {
+                let payload = Data(bytes[(cursor + headerLength) ..< end])
+                let decoded = try KafkaCompression.decompress(payload, codec: codec, budget: &budget)
                 records.append(contentsOf: try decodeRecords(
                     decoded,
                     count: count,

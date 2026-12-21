@@ -7,6 +7,8 @@ import Foundation
 import TableProPluginKit
 
 extension MySQLReadOnlyTransaction {
+    static let endWithoutChain = "ROLLBACK AND NO CHAIN NO RELEASE"
+
     // The session state is read on the statement's own queue, so nothing queued behind it can open a transaction first.
     struct Scope: Sendable {
         let reason: Reason
@@ -43,26 +45,30 @@ extension MySQLReadOnlyTransaction {
         reason: Reason,
         runsInOpenTransaction: Bool = false,
         send: (String) throws -> Void,
+        finish: (() throws -> Void)? = nil,
         statement: () throws -> Result
     ) throws -> Result {
         guard state == .idle else {
             guard runsInOpenTransaction else { throw notIdle(reason) }
             return try statement()
         }
+        func close() throws {
+            if let finish { try finish() } else { try send(end) }
+        }
         do {
             try send(begin)
         } catch {
-            try? send(end)
+            try? close()
             throw error
         }
         let result: Result
         do {
             result = try statement()
         } catch {
-            try? send(end)
+            try? close()
             throw refusal(from: error, reason: reason)
         }
-        try send(end)
+        try close()
         return result
     }
 
@@ -71,6 +77,12 @@ extension MySQLReadOnlyTransaction {
         case .externalClients: sessionNotIdle
         case .safeMode: safeModeSessionNotIdle
         }
+    }
+
+    // A replay the server refused as a write, or that never went out, says nothing about the statement: it stays lost.
+    static func failure(ofReplay error: Error, wasSent: Bool, lost: MariaDBPluginError) -> Error {
+        guard let failure = error as? MariaDBPluginError else { return error }
+        return wasSent && failure.code != refusalCode ? failure : lost
     }
 
     static func refusal(from error: Error, reason: Reason) -> Error {

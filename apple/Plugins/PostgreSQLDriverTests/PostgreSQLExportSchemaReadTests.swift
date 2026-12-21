@@ -118,8 +118,8 @@ struct PostgreSQLExportSchemaReadTests {
 
     @Test("The schema-wide enum read gives each table its own types and labels")
     func enumTypesMatchTheTableRead() async throws {
-        let orders: [[String?]] = [["mood", "{happy,sad}"], ["status", "{new,\"it's done\"}"]]
-        let events: [[String?]] = [["mood", "{happy,sad}"]]
+        let orders: [[String?]] = [["mood", "{happy,sad}", "shared"], ["status", "{new,\"it's done\"}", "app"]]
+        let events: [[String?]] = [["mood", "{happy,sad}", "shared"]]
         let schemaRead = PostgreSQLSchemaQueries.schemaDependentEnumTypes(schema: "app")
         let recorder = CatalogReadRecorder { statement in
             switch statement {
@@ -131,10 +131,12 @@ struct PostgreSQLExportSchemaReadTests {
         let catalog = Self.catalog(recorder)
 
         let grouped = try await catalog.fetchAllDependentTypes(schema: nil)
-        let ordersAlone = try await catalog.fetchDependentTypes(table: "orders", schema: nil)
+        let ordersAlone = try await catalog.fetchDependentTypesForExport(table: "orders", schema: nil)
 
         #expect(grouped["orders"]?.map { $0.name } == ordersAlone.map { $0.name })
         #expect(grouped["orders"]?.map { $0.labels } == ordersAlone.map { $0.labels })
+        #expect(grouped["orders"]?.map { $0.schema } == ["shared", "app"])
+        #expect(ordersAlone.map { $0.schema } == ["shared", "app"])
         #expect(grouped["orders"]?.last?.labels == ["new", "it's done"])
         #expect(grouped["events"]?.map { $0.name } == ["mood"])
     }
@@ -155,13 +157,19 @@ struct PostgreSQLExportSchemaReadTests {
         let catalog = Self.catalog(recorder)
 
         let grouped = try await catalog.fetchAllDependentSequences(schema: nil)
-        let ordersAlone = try await catalog.fetchDependentSequences(table: "orders", schema: nil)
+        let ordersAlone = try await catalog.fetchDependentSequencesForExport(table: "orders", schema: nil)
+        let copied = try await catalog.fetchDependentSequences(table: "orders", schema: nil)
 
         #expect(catalog.schemaDDLReads.contains(.dependentSequences))
         #expect(grouped["orders"]?.map { $0.name } == ordersAlone.map { $0.name })
         #expect(grouped["orders"]?.map { $0.ddl } == ordersAlone.map { $0.ddl })
         #expect(grouped["customers"]?.map { $0.ddl } == ordersAlone.filter { $0.name == "shared" }.map { $0.ddl })
-        #expect(grouped["customers"]?.first?.ddl.contains("setval('\"shared\"', 140, true)") == true)
+        #expect(grouped["customers"]?.first?.ddl.hasPrefix("CREATE SEQUENCE \"app\".\"shared\" ") == true)
+        #expect(grouped["customers"]?.first?.ddl.contains("setval('\"app\".\"shared\"', 140, true)") == true)
+        #expect(grouped["customers"]?.first?.schema == "app")
+        // Object Copy creates it in the target's schema, so its read names none.
+        #expect(copied.last?.ddl.hasPrefix("CREATE SEQUENCE \"shared\" ") == true)
+        #expect(copied.last?.ddl.contains("setval('\"shared\"', 140, true)") == true)
     }
 
     // Each last value is a statement of its own there, so a schema-wide read would make one per sequence in the schema.

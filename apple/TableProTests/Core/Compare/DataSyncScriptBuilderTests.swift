@@ -1065,3 +1065,27 @@ struct DataSyncCrossEngineCoercionTests {
         #expect(sql?.contains("NULL") == false)
     }
 }
+
+struct CompareDataColumnMatchTests {
+    private func column(_ name: String, identity: IdentityKind? = nil) -> PluginColumnInfo {
+        PluginColumnInfo(name: name, dataType: "integer", identityKind: identity)
+    }
+
+    @Test("A source column takes the target column spelled the same, even when another differs only in case")
+    func exactSpellingWins() {
+        let matched = CompareRunner.targetColumns(
+            matching: [column("ID")], in: [column("id"), column("ID", identity: .always)]
+        )
+        #expect(matched["ID"]?.name == "ID")
+        #expect(matched["ID"]?.identityKind == .always)
+    }
+
+    @Test("A case-folded match counts only when it is the only one")
+    func foldedMatchMustBeUnique() {
+        let matched = CompareRunner.targetColumns(
+            matching: [column("Id"), column("Name")], in: [column("id"), column("ID"), column("name")]
+        )
+        #expect(matched["Id"] == nil)
+        #expect(matched["Name"]?.name == "name")
+    }
+}

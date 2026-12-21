@@ -93,7 +93,7 @@ struct PrincipalOpenInEditorTests {
         return manager
     }
 
-    private func withViewModel(_ body: (UsersRolesViewModel) throws -> Void) rethrows {
+    private func withViewModel(_ body: (UsersRolesViewModel) async throws -> Void) async rethrows {
         let connection = TestFixtures.makeConnection(type: .mysql)
         let session = ConnectionSession(
             connection: connection,
@@ -102,7 +102,7 @@ struct PrincipalOpenInEditorTests {
         DatabaseManager.shared.injectSession(session, for: connection.id)
         defer { DatabaseManager.shared.removeSession(for: connection.id) }
 
-        try body(UsersRolesViewModel(connectionId: connection.id, databaseType: .mysql))
+        try await body(UsersRolesViewModel(connectionId: connection.id, databaseType: .mysql))
     }
 
     @Test("A staged create with a password opens in the editor without the password")
@@ -169,24 +169,24 @@ struct PrincipalOpenInEditorTests {
         """)
     }
 
-    @Test("Review hands Open in Query Editor the create without its password and Execute the create with it")
-    func reviewSplitsEditorScriptFromExecutedStatements() {
-        withViewModel { viewModel in
+    @Test("Review and Open in Query Editor both leave the password out")
+    func reviewSplitsEditorScriptFromExecutedStatements() async {
+        await withViewModel { viewModel in
             viewModel.changeManager.stageCreate(PluginPrincipalDefinition(ref: alice, password: "s3cret"))
 
-            viewModel.requestApply()
+            await viewModel.requestApply()
 
             #expect(viewModel.editorScript.text == "CREATE USER 'alice'@'%' IDENTIFIED BY '<password>';")
-            #expect(viewModel.previewSQL == ["CREATE USER 'alice'@'%' IDENTIFIED BY 's3cret'"])
+            #expect(viewModel.previewSQL == ["CREATE USER 'alice'@'%' IDENTIFIED BY '<password>'"])
         }
     }
 
     @Test("Review says the editor script holds a placeholder when a password was replaced")
-    func reviewNamesThePlaceholder() {
-        withViewModel { viewModel in
+    func reviewNamesThePlaceholder() async {
+        await withViewModel { viewModel in
             viewModel.changeManager.stageCreate(PluginPrincipalDefinition(ref: alice, password: "s3cret"))
 
-            viewModel.requestApply()
+            await viewModel.requestApply()
 
             let notice = viewModel.openInEditorPasswordNotice
             #expect(notice?.contains(PrincipalStatementGenerator.passwordPlaceholder) == true)
@@ -194,11 +194,11 @@ struct PrincipalOpenInEditorTests {
     }
 
     @Test("Review says nothing about a placeholder when no password was staged")
-    func reviewIsSilentWithoutPassword() {
-        withViewModel { viewModel in
+    func reviewIsSilentWithoutPassword() async {
+        await withViewModel { viewModel in
             viewModel.changeManager.stageCreate(PluginPrincipalDefinition(ref: alice, connectionLimit: 5))
 
-            viewModel.requestApply()
+            await viewModel.requestApply()
 
             #expect(viewModel.editorScript.text == "CREATE USER 'alice'@'%' WITH MAX_USER_CONNECTIONS 5;")
             #expect(viewModel.openInEditorPasswordNotice == nil)
@@ -206,10 +206,10 @@ struct PrincipalOpenInEditorTests {
     }
 
     @Test("Discarding the staged changes clears the editor script and its notice")
-    func discardClearsEditorScript() {
-        withViewModel { viewModel in
+    func discardClearsEditorScript() async {
+        await withViewModel { viewModel in
             viewModel.changeManager.stageCreate(PluginPrincipalDefinition(ref: alice, password: "s3cret"))
-            viewModel.requestApply()
+            await viewModel.requestApply()
 
             viewModel.discardChanges()
 

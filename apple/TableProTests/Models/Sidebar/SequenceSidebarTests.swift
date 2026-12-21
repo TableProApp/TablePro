@@ -134,6 +134,18 @@ struct SequenceListingConsumerTests {
         #expect(items.contains { $0.name == "orders" && $0.kind == .table })
     }
 
+    @Test("A table whose name differs from a sequence's only in Unicode form is still exported")
+    func exportKeepsATableNamedLikeASequence() async {
+        let driver = SequenceListingDriver()
+        driver.sequences = [PluginSequenceInfo(name: "caf\u{E9}", ddl: "")]
+        let items = await ExportObjectLoader.loadObjects(
+            request: .init(containerName: "public", schema: "public", kinds: [.table, .sequence]),
+            tables: [TableInfo(name: "cafe\u{301}", type: .table, rowCount: nil)],
+            driver: adapter(driver)
+        )
+        #expect(items.map(\.kind) == [.table, .sequence])
+    }
+
     @Test("A format that writes no sequences leaves them out instead of exporting their state row")
     func rowFormatsSkipSequences() async {
         let driver = SequenceListingDriver()
@@ -178,5 +190,18 @@ struct SequenceExportMergeTests {
         #expect(merged.objects.filter { $0.name == "orders_id_seq" }.map(\.kind) == [.sequence])
         #expect(merged.objects.first { $0.name == "orders_id_seq" }?.isSelected == true)
         #expect(merged.objects.contains { $0.name == "orders" && $0.kind == .table })
+    }
+
+    @Test("A table whose name differs from an arriving sequence's only in Unicode form stays in the tree")
+    func mergeKeepsATableNamedLikeASequence() {
+        let collapsed = ExportDatabaseItem(
+            name: "public",
+            objects: [ExportObjectItem(name: "cafe\u{301}", databaseName: "public", kind: .table, isSelected: true)],
+            unloadedKinds: [.sequence]
+        )
+        let merged = collapsed.mergingLoadedObjects([
+            ExportObjectItem(name: "caf\u{E9}", databaseName: "public", kind: .sequence)
+        ])
+        #expect(merged.objects.map(\.kind) == [.table, .sequence])
     }
 }

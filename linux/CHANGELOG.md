@@ -9,6 +9,44 @@ Unreleased changes are files in `changelog.d/`.
 
 <!-- towncrier release notes start -->
 
+## [0.2.0](https://github.com/TableProApp/TablePro/releases/tag/linux-v0.2.0) - 2026-12-21
+
+The .deb and .rpm packages now have terminal tabs, and Open SSH Shell opens a shell on the server a connection tunnels through.
+SQL in a new DuckDB connection can no longer read other files. Turn on Allow File Access in the connection to read CSV or Parquet files.
+This release closes ways for MCP clients, DuckDB files, imported SQL files and imported SSH jump hosts to do more than they should.
+
+### Added
+
+- Open in client now opens MongoDB, ClickHouse and SQL Server connections in their own command-line clients. ([#5049](https://github.com/TableProApp/TablePro/pull/5049))
+- Dragging a terminal selection past the top or bottom edge now scrolls, and the selection keeps its first line. ([#5062](https://github.com/TableProApp/TablePro/pull/5062))
+- Open in client now opens a connection that goes through an SSH tunnel in its own command-line client. ([#5062](https://github.com/TableProApp/TablePro/pull/5062))
+- Session > Open SSH Shell opens a shell on the SSH server of the connection's tunnel, in a terminal tab. ([#5069](https://github.com/TableProApp/TablePro/pull/5069))
+- In a terminal tab: jump between prompts, copy from remote programs, get their notifications and keep the folder. ([#5070](https://github.com/TableProApp/TablePro/pull/5070))
+- Run File in Client runs a query tab's whole text through the connection's own client in a terminal tab. ([#5071](https://github.com/TableProApp/TablePro/pull/5071))
+- Terminal tabs in the .deb and .rpm packages, from the PPA, COPR and GitHub Releases. ([#5075](https://github.com/TableProApp/TablePro/pull/5075))
+
+### Changed
+
+- New DuckDB connections keep SQL from files outside the database until Allow File Access is turned on. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
+
+### Fixed
+
+- A terminal client refused at Verify full on a local host said the server name differed from the host. ([#5045](https://github.com/TableProApp/TablePro/pull/5045))
+- Open in client opened the test database for a MongoDB connection that names no database. ([#5061](https://github.com/TableProApp/TablePro/pull/5061))
+- Open in client logged in to ClickHouse as the username with its surrounding spaces removed. ([#5061](https://github.com/TableProApp/TablePro/pull/5061))
+- In a terminal tab, Reopen no longer leaves the keyboard on a hidden button when the shell cannot start again. ([#5070](https://github.com/TableProApp/TablePro/pull/5070))
+
+### Security
+
+- MCP clients could reach files or change DuckDB settings through statements the safety check read as harmless. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
+- Redis Safe Mode did not confirm search index drops, REPLICAOF, CLUSTER RESET or command names holding a NUL byte. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
+- Opening a DuckDB file could run its macros in place of built-in functions, and its views could log to any file. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
+- A DuckDB file's views and triggers could read and write other files when its tables were browsed or saved. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
+- Importing a SQL file into a DuckDB database could write other files on the computer. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
+- MCP clients could run writes or reach files on SQL Server, MySQL, DuckDB or ClickHouse with SQL the check misread. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
+- An imported SSH jump host could make ssh sign in to another server and run a command there. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
+
+
 ## [0.1.0](https://github.com/TableProApp/TablePro/releases/tag/linux-v0.1.0) - 2026-12-15
 
 The first release of TablePro for Linux: 11 engines, the SQL editor, the table grid, export and import, AI chat and MCP, on Ubuntu 26.04, Fedora 44 and the Flatpak repository.

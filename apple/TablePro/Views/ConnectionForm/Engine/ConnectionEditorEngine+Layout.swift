@@ -4,6 +4,7 @@
 //
 
 import Foundation
+import TableProConnectionLibrary
 import TableProPluginKit
 import TableProSSHConfig
 import TableProSSHTransport
@@ -40,6 +41,10 @@ extension ConnectionEditorEngine {
             } else {
                 rows.insert(.builtIn(.databaseFile))
             }
+        }
+        // Turned on for one file, so there has to be one first.
+        if let grant = draft.fileBoundGrant, draft.openedFile(of: grant) == nil {
+            rows.insert(.plugin(fieldID: grant.fieldId))
         }
         return rows
     }
