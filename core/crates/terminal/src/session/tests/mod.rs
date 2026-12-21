@@ -80,6 +80,22 @@ impl Probe {
         }
     }
 
+    // A line is read once the cursor leaves it, which can be a frame after its text shows on a loaded machine.
+    #[cfg(unix)]
+    fn announces(&mut self, expected: &str) -> String {
+        let deadline = Instant::now() + WAIT;
+        let mut said = Vec::new();
+        loop {
+            self.screen();
+            said.extend(self.view.announcement());
+            let joined = said.join("\n");
+            if joined == expected || Instant::now() >= deadline {
+                return joined;
+            }
+            self.pump(deadline);
+        }
+    }
+
     #[cfg(unix)]
     fn receives(&mut self, event: &SessionEvent) -> bool {
         let deadline = Instant::now() + WAIT;

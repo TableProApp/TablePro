@@ -558,7 +558,7 @@ fn a_prompt_the_user_answers_is_not_read_but_the_reply_is() {
     assert!(probe.session.key(&enter()));
 
     assert!(probe.shows("tp-answer"), "{}", probe.screen());
-    assert_eq!(probe.view.announcement().as_deref(), Some("tp-answer"));
+    assert_eq!(probe.announces("tp-answer"), "tp-answer");
 }
 
 #[test]
@@ -574,7 +574,7 @@ fn a_result_seen_before_its_line_end_is_read_once_the_line_ends() {
     std::fs::write(&go, b"").unwrap();
 
     assert!(probe.shows("tp-next"), "{}", probe.screen());
-    assert_eq!(probe.view.announcement().as_deref(), Some("tp-result\ntp-next"));
+    assert_eq!(probe.announces("tp-result\ntp-next"), "tp-result\ntp-next");
 }
 
 #[test]
