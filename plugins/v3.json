@@ -1,6 +1,6 @@
 {
   "schemaVersion": 3,
-  "serial": 1797797083,
+  "serial": 1797867796,
   "retainFromPluginKit": 39,
   "plugins": [
     {
@@ -12,22 +12,13 @@
       "exportFormatIds": [],
       "releases": [
         {
-          "version": "0.92.0-beta.2",
-          "build": 920002,
-          "channel": "beta",
+          "version": "0.92.0",
+          "build": 920099,
+          "channel": "stable",
           "pluginKit": 51,
           "minimumSystemVersion": "13.0",
-          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0-beta.2/BeancountDriver-0.92.0-beta.2.zip",
-          "sha256": "702750441bcfe717a9275975105aee4ea13796df7d24ab963ae75d46857ddded"
-        },
-        {
-          "version": "0.92.0-beta.1",
-          "build": 920001,
-          "channel": "beta",
-          "pluginKit": 51,
-          "minimumSystemVersion": "13.0",
-          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0-beta.1/BeancountDriver-0.92.0-beta.1.zip",
-          "sha256": "55c8db545b1e785f24d21ec68fa29d73f5ffa5bb1c2c39b8418358f09c04b37e"
+          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0/BeancountDriver-0.92.0.zip",
+          "sha256": "526894833b0a7ee8f2ac79912d0ee57050e4b86e5792d634463517704d9a39d3"
         },
         {
           "version": "0.91.1",
@@ -211,22 +202,13 @@
       "exportFormatIds": [],
       "releases": [
         {
-          "version": "0.92.0-beta.2",
-          "build": 920002,
-          "channel": "beta",
+          "version": "0.92.0",
+          "build": 920099,
+          "channel": "stable",
           "pluginKit": 51,
           "minimumSystemVersion": "13.0",
-          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0-beta.2/BigQueryDriverPlugin-0.92.0-beta.2.zip",
-          "sha256": "a8af3f180935c157c05b1528a1bff47054bc088b875b62592b6e83ffa113abca"
-        },
-        {
-          "version": "0.92.0-beta.1",
-          "build": 920001,
-          "channel": "beta",
-          "pluginKit": 51,
-          "minimumSystemVersion": "13.0",
-          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0-beta.1/BigQueryDriverPlugin-0.92.0-beta.1.zip",
-          "sha256": "28f749ca3529f81d0551636de5bca33ddd05dfbe020a78e8dc86441da6d82ba4"
+          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0/BigQueryDriverPlugin-0.92.0.zip",
+          "sha256": "02d3348e865d21e7ced299a320b819ac61d8bc215194a8ea48aae29f92606708"
         },
         {
           "version": "0.91.1",
@@ -410,22 +392,13 @@
       "exportFormatIds": [],
       "releases": [
         {
-          "version": "0.92.0-beta.2",
-          "build": 920002,
-          "channel": "beta",
+          "version": "0.92.0",
+          "build": 920099,
+          "channel": "stable",
           "pluginKit": 51,
           "minimumSystemVersion": "13.0",
-          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0-beta.2/BigtableDriverPlugin-0.92.0-beta.2.zip",
-          "sha256": "81ccc8438a17a218d04e076711f3ce62651a2029f3111ab6209a2e8c69772338"
-        },
-        {
-          "version": "0.92.0-beta.1",
-          "build": 920001,
-          "channel": "beta",
-          "pluginKit": 51,
-          "minimumSystemVersion": "13.0",
-          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0-beta.1/BigtableDriverPlugin-0.92.0-beta.1.zip",
-          "sha256": "bda4cbe0b8a293eb07ed131184e0d734d8ccaaedef93b0c83ba0696e9fdb6627"
+          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0/BigtableDriverPlugin-0.92.0.zip",
+          "sha256": "4791d8f7d5688ceef237b1e94e4312c226a388896dcde2a3b63ac60544100baf"
         },
         {
           "version": "0.91.1",
@@ -610,22 +583,13 @@
       "exportFormatIds": [],
       "releases": [
         {
-          "version": "0.92.0-beta.2",
-          "build": 920002,
-          "channel": "beta",
+          "version": "0.92.0",
+          "build": 920099,
+          "channel": "stable",
           "pluginKit": 51,
           "minimumSystemVersion": "13.0",
-          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0-beta.2/CassandraDriver-0.92.0-beta.2.zip",
-          "sha256": "dd2ccdf6f44898ab6e5a1d9bd308eaf54dc87b1828b723aa2e90f5682773567f"
-        },
-        {
-          "version": "0.92.0-beta.1",
-          "build": 920001,
-          "channel": "beta",
-          "pluginKit": 51,
-          "minimumSystemVersion": "13.0",
-          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0-beta.1/CassandraDriver-0.92.0-beta.1.zip",
-          "sha256": "34effa5cbcd8fbbaabb787266b91a0b12869c5e465a2745e60cfe2747482f005"
+          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0/CassandraDriver-0.92.0.zip",
+          "sha256": "633ffa18220e8902378bed0c7176ed6eba5235473568ece75bb31b597e64e862"
         },
         {
           "version": "0.91.1",
@@ -809,22 +773,13 @@
       "exportFormatIds": [],
       "releases": [
         {
-          "version": "0.92.0-beta.2",
-          "build": 920002,
-          "channel": "beta",
+          "version": "0.92.0",
+          "build": 920099,
+          "channel": "stable",
           "pluginKit": 51,
           "minimumSystemVersion": "13.0",
-          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0-beta.2/CloudflareD1DriverPlugin-0.92.0-beta.2.zip",
-          "sha256": "cec6360c82efb401bce5790c4ffb35bad3effa8a4dce617877dfc9a373f12d13"
-        },
-        {
-          "version": "0.92.0-beta.1",
-          "build": 920001,
-          "channel": "beta",
-          "pluginKit": 51,
-          "minimumSystemVersion": "13.0",
-          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0-beta.1/CloudflareD1DriverPlugin-0.92.0-beta.1.zip",
-          "sha256": "f00202f8e53401ebfbad9e4eab22a60871f07fd3bc9d8ced8081d7158be6976d"
+          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0/CloudflareD1DriverPlugin-0.92.0.zip",
+          "sha256": "d64565d18d94d07d008fc0dc33c4d92f826f534dce57f7ab3e55d42b00580634"
         },
         {
           "version": "0.91.1",
@@ -1008,22 +963,13 @@
       "exportFormatIds": [],
       "releases": [
         {
-          "version": "0.92.0-beta.2",
-          "build": 920002,
-          "channel": "beta",
+          "version": "0.92.0",
+          "build": 920099,
+          "channel": "stable",
           "pluginKit": 51,
           "minimumSystemVersion": "13.0",
-          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0-beta.2/CloudflareR2SQLDriverPlugin-0.92.0-beta.2.zip",
-          "sha256": "e386771c56392df035f832eb1301f04f1f77cabdaf631021ee005679a3dc430c"
-        },
-        {
-          "version": "0.92.0-beta.1",
-          "build": 920001,
-          "channel": "beta",
-          "pluginKit": 51,
-          "minimumSystemVersion": "13.0",
-          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0-beta.1/CloudflareR2SQLDriverPlugin-0.92.0-beta.1.zip",
-          "sha256": "9e2e78e1c101432263535dfbbbaaed36784602039fb183d702023b4cd7ed03bd"
+          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0/CloudflareR2SQLDriverPlugin-0.92.0.zip",
+          "sha256": "d18feaedef31692cfe47786bedcd7c7d5fcca1882ca71f0f381cc9384cfe64bb"
         },
         {
           "version": "0.91.1",
@@ -1207,22 +1153,13 @@
       "exportFormatIds": [],
       "releases": [
         {
-          "version": "0.92.0-beta.2",
-          "build": 920002,
-          "channel": "beta",
+          "version": "0.92.0",
+          "build": 920099,
+          "channel": "stable",
           "pluginKit": 51,
           "minimumSystemVersion": "13.0",
-          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0-beta.2/DamengDriver-0.92.0-beta.2.zip",
-          "sha256": "ccc859d73bbd8140a994b70de5c380a341bbf34afabf1f367f372473fb5dbc6d"
-        },
-        {
-          "version": "0.92.0-beta.1",
-          "build": 920001,
-          "channel": "beta",
-          "pluginKit": 51,
-          "minimumSystemVersion": "13.0",
-          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0-beta.1/DamengDriver-0.92.0-beta.1.zip",
-          "sha256": "74d184648af1e50f9d2eb56495383592e4450746f163deb03ba666d70567c366"
+          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0/DamengDriver-0.92.0.zip",
+          "sha256": "7b286fd35a42bf6a5435a0ff86a04bf98dddfac9964913b37801f2f4a980e0cd"
         },
         {
           "version": "0.91.1",
@@ -1406,22 +1343,13 @@
       "exportFormatIds": [],
       "releases": [
         {
-          "version": "0.92.0-beta.2",
-          "build": 920002,
-          "channel": "beta",
+          "version": "0.92.0",
+          "build": 920099,
+          "channel": "stable",
           "pluginKit": 51,
           "minimumSystemVersion": "13.0",
-          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0-beta.2/DuckDBDriver-0.92.0-beta.2.zip",
-          "sha256": "4ea4cc2c9aa4f6a3427d76c8f714bba12e9cd90a251e5147c4e1e24ef40e35e6"
-        },
-        {
-          "version": "0.92.0-beta.1",
-          "build": 920001,
-          "channel": "beta",
-          "pluginKit": 51,
-          "minimumSystemVersion": "13.0",
-          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0-beta.1/DuckDBDriver-0.92.0-beta.1.zip",
-          "sha256": "d1ee99e928fe809c43ca85eb03fa71d823c58ca6f953cf7afea8142c87f54247"
+          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0/DuckDBDriver-0.92.0.zip",
+          "sha256": "497ebddd455746996a948fd7b26fdfa104c774cdf30075938a520b522753a575"
         },
         {
           "version": "0.91.1",
@@ -1605,22 +1533,13 @@
       "exportFormatIds": [],
       "releases": [
         {
-          "version": "0.92.0-beta.2",
-          "build": 920002,
-          "channel": "beta",
+          "version": "0.92.0",
+          "build": 920099,
+          "channel": "stable",
           "pluginKit": 51,
           "minimumSystemVersion": "13.0",
-          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0-beta.2/DynamoDBDriverPlugin-0.92.0-beta.2.zip",
-          "sha256": "ff7c6255b1a2099c46b79990007b75489efac117a83e01342bcfa9e1a4cf7e41"
-        },
-        {
-          "version": "0.92.0-beta.1",
-          "build": 920001,
-          "channel": "beta",
-          "pluginKit": 51,
-          "minimumSystemVersion": "13.0",
-          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0-beta.1/DynamoDBDriverPlugin-0.92.0-beta.1.zip",
-          "sha256": "d52b474b4485da2e83836cb2c285b82ed3d0add63a674c2667718242c739f291"
+          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0/DynamoDBDriverPlugin-0.92.0.zip",
+          "sha256": "f7c11efc7df9c887c8b17de468a59909a6bf6dad90429801ba3886c03f79de5e"
         },
         {
           "version": "0.91.1",
@@ -1804,22 +1723,13 @@
       "exportFormatIds": [],
       "releases": [
         {
-          "version": "0.92.0-beta.2",
-          "build": 920002,
-          "channel": "beta",
+          "version": "0.92.0",
+          "build": 920099,
+          "channel": "stable",
           "pluginKit": 51,
           "minimumSystemVersion": "13.0",
-          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0-beta.2/ElasticsearchDriverPlugin-0.92.0-beta.2.zip",
-          "sha256": "a6996103486cf66ebc3d67b028d9cc821cdc020b1f99d1383fd3ea09cffc7857"
-        },
-        {
-          "version": "0.92.0-beta.1",
-          "build": 920001,
-          "channel": "beta",
-          "pluginKit": 51,
-          "minimumSystemVersion": "13.0",
-          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0-beta.1/ElasticsearchDriverPlugin-0.92.0-beta.1.zip",
-          "sha256": "46e99a40afe16f0f4ebcf6cae0be9096189d9350cdbf3dd12ed6fee312061d2a"
+          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0/ElasticsearchDriverPlugin-0.92.0.zip",
+          "sha256": "c95f4078332f6c8cdf9f6beef7e78e20dbfccabea64834a082c2e7161ba93ee3"
         },
         {
           "version": "0.91.1",
@@ -2003,22 +1913,13 @@
       "exportFormatIds": [],
       "releases": [
         {
-          "version": "0.92.0-beta.2",
-          "build": 920002,
-          "channel": "beta",
+          "version": "0.92.0",
+          "build": 920099,
+          "channel": "stable",
           "pluginKit": 51,
           "minimumSystemVersion": "13.0",
-          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0-beta.2/EtcdDriverPlugin-0.92.0-beta.2.zip",
-          "sha256": "9c4720fdeaafc06afa0575c8fd13c5752e0c55dc117259c57e67097fc1286005"
-        },
-        {
-          "version": "0.92.0-beta.1",
-          "build": 920001,
-          "channel": "beta",
-          "pluginKit": 51,
-          "minimumSystemVersion": "13.0",
-          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0-beta.1/EtcdDriverPlugin-0.92.0-beta.1.zip",
-          "sha256": "03daf0c3afe4101d37ae6899138da30612aaff61e9b1590e7da495785d7a0e94"
+          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0/EtcdDriverPlugin-0.92.0.zip",
+          "sha256": "660d7065aef47fc30024f5e11c97578737fc245232bd641483a37925fed7b687"
         },
         {
           "version": "0.91.1",
@@ -2203,22 +2104,13 @@
       "exportFormatIds": [],
       "releases": [
         {
-          "version": "0.92.0-beta.2",
-          "build": 920002,
-          "channel": "beta",
+          "version": "0.92.0",
+          "build": 920099,
+          "channel": "stable",
           "pluginKit": 51,
           "minimumSystemVersion": "13.0",
-          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0-beta.2/FirebaseDriverPlugin-0.92.0-beta.2.zip",
-          "sha256": "9c408bb9443060425a5df2469613a9396073d4ec377e9de88489229829cd974e"
-        },
-        {
-          "version": "0.92.0-beta.1",
-          "build": 920001,
-          "channel": "beta",
-          "pluginKit": 51,
-          "minimumSystemVersion": "13.0",
-          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0-beta.1/FirebaseDriverPlugin-0.92.0-beta.1.zip",
-          "sha256": "67f0c1737874777b679176d026a72bc7b7b58233ac753bc7bd26e91eae824475"
+          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0/FirebaseDriverPlugin-0.92.0.zip",
+          "sha256": "3952bab66052067f3a9e4f0694adb2d4985182b60579cdb1478bac79e3dd6d6b"
         },
         {
           "version": "0.91.1",
@@ -2402,22 +2294,13 @@
       "exportFormatIds": [],
       "releases": [
         {
-          "version": "0.92.0-beta.2",
-          "build": 920002,
-          "channel": "beta",
+          "version": "0.92.0",
+          "build": 920099,
+          "channel": "stable",
           "pluginKit": 51,
           "minimumSystemVersion": "13.0",
-          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0-beta.2/HanaDriver-0.92.0-beta.2.zip",
-          "sha256": "465ec9eff085158410b114cc02742e5f7300b5432a25055e7fa89c7878b3d71c"
-        },
-        {
-          "version": "0.92.0-beta.1",
-          "build": 920001,
-          "channel": "beta",
-          "pluginKit": 51,
-          "minimumSystemVersion": "13.0",
-          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0-beta.1/HanaDriver-0.92.0-beta.1.zip",
-          "sha256": "8423aab0b0b73fbde4522f44b36f237827d3cbd23e21dfa37e1966b8dffc4f45"
+          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0/HanaDriver-0.92.0.zip",
+          "sha256": "f36ad4e37cc4cee7f816e79d79ec91b13894e2b7b5f750c030e202aca3ee7dc5"
         },
         {
           "version": "0.91.1",
@@ -2601,22 +2484,13 @@
       "exportFormatIds": [],
       "releases": [
         {
-          "version": "0.92.0-beta.2",
-          "build": 920002,
-          "channel": "beta",
+          "version": "0.92.0",
+          "build": 920099,
+          "channel": "stable",
           "pluginKit": 51,
           "minimumSystemVersion": "13.0",
-          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0-beta.2/InfluxDBDriverPlugin-0.92.0-beta.2.zip",
-          "sha256": "1380dc78be1c445347e33499ffc9c3e1f6f6a2aaefab55e66759f82fca204202"
-        },
-        {
-          "version": "0.92.0-beta.1",
-          "build": 920001,
-          "channel": "beta",
-          "pluginKit": 51,
-          "minimumSystemVersion": "13.0",
-          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0-beta.1/InfluxDBDriverPlugin-0.92.0-beta.1.zip",
-          "sha256": "50cedf4b9b89e6f79b5b85ee1d6f6f2356fea7113bb59f439c5286006b308558"
+          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0/InfluxDBDriverPlugin-0.92.0.zip",
+          "sha256": "45a6a8af7dbc2fa2e0fa26d33949b08116e6cce641d606ca61d811ad271e325d"
         },
         {
           "version": "0.91.1",
@@ -2755,22 +2629,13 @@
       "exportFormatIds": [],
       "releases": [
         {
-          "version": "0.92.0-beta.2",
-          "build": 920002,
-          "channel": "beta",
+          "version": "0.92.0",
+          "build": 920099,
+          "channel": "stable",
           "pluginKit": 51,
           "minimumSystemVersion": "13.0",
-          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0-beta.2/KafkaDriverPlugin-0.92.0-beta.2.zip",
-          "sha256": "345c262ffda43f19f929a781e53c8226171885aa5446c6fa002debd0c0b966e8"
-        },
-        {
-          "version": "0.92.0-beta.1",
-          "build": 920001,
-          "channel": "beta",
-          "pluginKit": 51,
-          "minimumSystemVersion": "13.0",
-          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0-beta.1/KafkaDriverPlugin-0.92.0-beta.1.zip",
-          "sha256": "529e43b894a0c1cf315f17dedeaaca64b8a23a1be50d58b585f59590d077a6f2"
+          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0/KafkaDriverPlugin-0.92.0.zip",
+          "sha256": "a2742160495e4a4809da153e9ed12eb2250f3ab56b70f51ce3acfac35a5cc98f"
         },
         {
           "version": "0.91.1",
@@ -2954,22 +2819,13 @@
       "exportFormatIds": [],
       "releases": [
         {
-          "version": "0.92.0-beta.2",
-          "build": 920002,
-          "channel": "beta",
+          "version": "0.92.0",
+          "build": 920099,
+          "channel": "stable",
           "pluginKit": 51,
           "minimumSystemVersion": "13.0",
-          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0-beta.2/KingbaseESDriverPlugin-0.92.0-beta.2.zip",
-          "sha256": "bb8bf948a61af64daf1c896010802c1e07782d23b6d24f7506fdcc50498ab8e8"
-        },
-        {
-          "version": "0.92.0-beta.1",
-          "build": 920001,
-          "channel": "beta",
-          "pluginKit": 51,
-          "minimumSystemVersion": "13.0",
-          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0-beta.1/KingbaseESDriverPlugin-0.92.0-beta.1.zip",
-          "sha256": "d8c97e576bc79f45d026aa07c97e9d72c482c9ecf1ea04b99da0a67089476f81"
+          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0/KingbaseESDriverPlugin-0.92.0.zip",
+          "sha256": "be21215c1094e92b5a9ff78352248688e715bf5a1e45450bba0099e0195ed1aa"
         },
         {
           "version": "0.91.1",
@@ -3109,22 +2965,13 @@
       "exportFormatIds": [],
       "releases": [
         {
-          "version": "0.92.0-beta.2",
-          "build": 920002,
-          "channel": "beta",
+          "version": "0.92.0",
+          "build": 920099,
+          "channel": "stable",
           "pluginKit": 51,
           "minimumSystemVersion": "13.0",
-          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0-beta.2/LibSQLDriverPlugin-0.92.0-beta.2.zip",
-          "sha256": "461aa0734323cfa152ea92515778234a7eac98f4f9485648473f691d20bb6e11"
-        },
-        {
-          "version": "0.92.0-beta.1",
-          "build": 920001,
-          "channel": "beta",
-          "pluginKit": 51,
-          "minimumSystemVersion": "13.0",
-          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0-beta.1/LibSQLDriverPlugin-0.92.0-beta.1.zip",
-          "sha256": "2252222306c45590dd4c786f0165306bb669d82a7764e0eb8e73174363035fa9"
+          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0/LibSQLDriverPlugin-0.92.0.zip",
+          "sha256": "2192d529521971134491f2b779335abb68b71f28f4676662f6fce8471e0ffa2b"
         },
         {
           "version": "0.91.1",
@@ -3308,22 +3155,13 @@
       "exportFormatIds": [],
       "releases": [
         {
-          "version": "0.92.0-beta.2",
-          "build": 920002,
-          "channel": "beta",
+          "version": "0.92.0",
+          "build": 920099,
+          "channel": "stable",
           "pluginKit": 51,
           "minimumSystemVersion": "13.0",
-          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0-beta.2/MSSQLDriver-0.92.0-beta.2.zip",
-          "sha256": "42b21861759e3ec3d073c13d5c1f33aa3c0fe451747b7ac939115cb6848e2e10"
-        },
-        {
-          "version": "0.92.0-beta.1",
-          "build": 920001,
-          "channel": "beta",
-          "pluginKit": 51,
-          "minimumSystemVersion": "13.0",
-          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0-beta.1/MSSQLDriver-0.92.0-beta.1.zip",
-          "sha256": "446cb9d34e49c87708bff63c3e0081923aac62a8045c91f33854f3393a5efa54"
+          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0/MSSQLDriver-0.92.0.zip",
+          "sha256": "68102eca82f3af3aea3501a3344eef622a81b419a3cc6211eb20fae7218f7e67"
         },
         {
           "version": "0.91.1",
@@ -3507,22 +3345,13 @@
       "exportFormatIds": [],
       "releases": [
         {
-          "version": "0.92.0-beta.2",
-          "build": 920002,
-          "channel": "beta",
+          "version": "0.92.0",
+          "build": 920099,
+          "channel": "stable",
           "pluginKit": 51,
           "minimumSystemVersion": "13.0",
-          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0-beta.2/MemcachedDriverPlugin-0.92.0-beta.2.zip",
-          "sha256": "8cc2b097216c429a440adcab4d2651434ca8d8348b1db4540e4a174252a700df"
-        },
-        {
-          "version": "0.92.0-beta.1",
-          "build": 920001,
-          "channel": "beta",
-          "pluginKit": 51,
-          "minimumSystemVersion": "13.0",
-          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0-beta.1/MemcachedDriverPlugin-0.92.0-beta.1.zip",
-          "sha256": "55dd349ffe13faaa776d43440b0ed0e48b9f394d74a2a46fe444dfc877ede300"
+          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0/MemcachedDriverPlugin-0.92.0.zip",
+          "sha256": "399545d06d7b95dabd8856bd2696d1e7c55d1a6f659bdcbf540fd9f610dd5164"
         },
         {
           "version": "0.91.1",
@@ -3661,22 +3490,13 @@
       "exportFormatIds": [],
       "releases": [
         {
-          "version": "0.92.0-beta.2",
-          "build": 920002,
-          "channel": "beta",
+          "version": "0.92.0",
+          "build": 920099,
+          "channel": "stable",
           "pluginKit": 51,
           "minimumSystemVersion": "13.0",
-          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0-beta.2/MongoDBDriver-0.92.0-beta.2.zip",
-          "sha256": "33370d2c776b520a72d51e7662712d25c2f8df642631bec18b6035db6adc3b21"
-        },
-        {
-          "version": "0.92.0-beta.1",
-          "build": 920001,
-          "channel": "beta",
-          "pluginKit": 51,
-          "minimumSystemVersion": "13.0",
-          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0-beta.1/MongoDBDriver-0.92.0-beta.1.zip",
-          "sha256": "aeacc2ec1efcf268ea32b3411fb35b505dffdee0d48f9df53cee9bba72a24d87"
+          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0/MongoDBDriver-0.92.0.zip",
+          "sha256": "9c34f045a583dade897aa82a762b30f0424df9a51fd9e02c26217088756af417"
         },
         {
           "version": "0.91.1",
@@ -3860,22 +3680,13 @@
       "exportFormatIds": [],
       "releases": [
         {
-          "version": "0.92.0-beta.2",
-          "build": 920002,
-          "channel": "beta",
+          "version": "0.92.0",
+          "build": 920099,
+          "channel": "stable",
           "pluginKit": 51,
           "minimumSystemVersion": "13.0",
-          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0-beta.2/Neo4jDriverPlugin-0.92.0-beta.2.zip",
-          "sha256": "c2165b9b2c7775aa8fca4f176b131171764f299173064fc4f11134c5086b8f96"
-        },
-        {
-          "version": "0.92.0-beta.1",
-          "build": 920001,
-          "channel": "beta",
-          "pluginKit": 51,
-          "minimumSystemVersion": "13.0",
-          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0-beta.1/Neo4jDriverPlugin-0.92.0-beta.1.zip",
-          "sha256": "958cf8fd5ca19064277486ea769d63fa1c31d9a694bba8342f765d979c3aed7c"
+          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0/Neo4jDriverPlugin-0.92.0.zip",
+          "sha256": "912babf85eca2660a0051b7717fb23648bf1aab8e68191457184114132a6c9fe"
         },
         {
           "version": "0.91.1",
@@ -4014,22 +3825,13 @@
       "exportFormatIds": [],
       "releases": [
         {
-          "version": "0.92.0-beta.2",
-          "build": 920002,
-          "channel": "beta",
+          "version": "0.92.0",
+          "build": 920099,
+          "channel": "stable",
           "pluginKit": 51,
           "minimumSystemVersion": "13.0",
-          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0-beta.2/OracleDriver-0.92.0-beta.2.zip",
-          "sha256": "def67fbbc3d6d7dc2ca4f93ab6cad4f32f5ad72912d928ab2e67dbbc9f756f1d"
-        },
-        {
-          "version": "0.92.0-beta.1",
-          "build": 920001,
-          "channel": "beta",
-          "pluginKit": 51,
-          "minimumSystemVersion": "13.0",
-          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0-beta.1/OracleDriver-0.92.0-beta.1.zip",
-          "sha256": "b054253f910129212573b3f82075857cfcd0869e5ebec80b2eef59863c3b3e90"
+          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0/OracleDriver-0.92.0.zip",
+          "sha256": "91e86bb7bd7d0389cdba2a856e3a8099750c748fb37c9c36ba82e5cff86c8357"
         },
         {
           "version": "0.91.1",
@@ -4213,22 +4015,13 @@
       ],
       "releases": [
         {
-          "version": "0.92.0-beta.2",
-          "build": 920002,
-          "channel": "beta",
+          "version": "0.92.0",
+          "build": 920099,
+          "channel": "stable",
           "pluginKit": 51,
           "minimumSystemVersion": "13.0",
-          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0-beta.2/ParquetExport-0.92.0-beta.2.zip",
-          "sha256": "936612ae746948aae4539bd855fea4e204c8e44fb3746e6b2e54aca16a49a521"
-        },
-        {
-          "version": "0.92.0-beta.1",
-          "build": 920001,
-          "channel": "beta",
-          "pluginKit": 51,
-          "minimumSystemVersion": "13.0",
-          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0-beta.1/ParquetExport-0.92.0-beta.1.zip",
-          "sha256": "887a0dccf6693e05a3cbd92bc9ee83bfc71e9ce862ee32638bc48036c5f73708"
+          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0/ParquetExport-0.92.0.zip",
+          "sha256": "7e69de8973f0f080b9719b654169bdccfe0aa3c825d718299c9e80c9d4076dbe"
         },
         {
           "version": "0.91.1",
@@ -4412,22 +4205,13 @@
       "exportFormatIds": [],
       "releases": [
         {
-          "version": "0.92.0-beta.2",
-          "build": 920002,
-          "channel": "beta",
+          "version": "0.92.0",
+          "build": 920099,
+          "channel": "stable",
           "pluginKit": 51,
           "minimumSystemVersion": "13.0",
-          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0-beta.2/QdrantDriverPlugin-0.92.0-beta.2.zip",
-          "sha256": "5a9f6237012d2ed7e8a19bbb39cddd145be8fb10c1cd6f02699de8c0b1fb628b"
-        },
-        {
-          "version": "0.92.0-beta.1",
-          "build": 920001,
-          "channel": "beta",
-          "pluginKit": 51,
-          "minimumSystemVersion": "13.0",
-          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0-beta.1/QdrantDriverPlugin-0.92.0-beta.1.zip",
-          "sha256": "c24d52e3a2ee7a7cf1d09be916db9441d04e41ab9833f36ddb056844000a953f"
+          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0/QdrantDriverPlugin-0.92.0.zip",
+          "sha256": "1bd1cf27f335a816aee7981da9d2177ecd362f01c9f6b83241a561790b96d37c"
         },
         {
           "version": "0.91.1",
@@ -4566,22 +4350,13 @@
       "exportFormatIds": [],
       "releases": [
         {
-          "version": "0.92.0-beta.2",
-          "build": 920002,
-          "channel": "beta",
+          "version": "0.92.0",
+          "build": 920099,
+          "channel": "stable",
           "pluginKit": 51,
           "minimumSystemVersion": "13.0",
-          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0-beta.2/SnowflakeDriverPlugin-0.92.0-beta.2.zip",
-          "sha256": "9525218085169e8558b48b21b2d28ac59ee3fb90094ca49feb8cb667f5a9cadf"
-        },
-        {
-          "version": "0.92.0-beta.1",
-          "build": 920001,
-          "channel": "beta",
-          "pluginKit": 51,
-          "minimumSystemVersion": "13.0",
-          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0-beta.1/SnowflakeDriverPlugin-0.92.0-beta.1.zip",
-          "sha256": "a68f2a36a6be4926e59b7514fb62354382ab82798d511f1014b34ee117e21a3b"
+          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0/SnowflakeDriverPlugin-0.92.0.zip",
+          "sha256": "9377afa5f6770b81ed9a804f8543c50d9162f3f257bd86fd2b8f8da478ec73f9"
         },
         {
           "version": "0.91.1",
@@ -4765,22 +4540,13 @@
       "exportFormatIds": [],
       "releases": [
         {
-          "version": "0.92.0-beta.2",
-          "build": 920002,
-          "channel": "beta",
+          "version": "0.92.0",
+          "build": 920099,
+          "channel": "stable",
           "pluginKit": 51,
           "minimumSystemVersion": "13.0",
-          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0-beta.2/SpannerDriverPlugin-0.92.0-beta.2.zip",
-          "sha256": "10513b30a852cb610f6a04058cd0d2e48167876bca7fb3fd97dc64def885bf20"
-        },
-        {
-          "version": "0.92.0-beta.1",
-          "build": 920001,
-          "channel": "beta",
-          "pluginKit": 51,
-          "minimumSystemVersion": "13.0",
-          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0-beta.1/SpannerDriverPlugin-0.92.0-beta.1.zip",
-          "sha256": "7f28fdb93ceb1fca6f1b77358ce3847d3e386bce48faa8e4a40edd90e71bad94"
+          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0/SpannerDriverPlugin-0.92.0.zip",
+          "sha256": "ee0ccfaf40cdf8b12fb7e83f6645723919be14b2272609cad05d0f50f25ade82"
         },
         {
           "version": "0.91.1",
@@ -4964,22 +4730,13 @@
       "exportFormatIds": [],
       "releases": [
         {
-          "version": "0.92.0-beta.2",
-          "build": 920002,
-          "channel": "beta",
+          "version": "0.92.0",
+          "build": 920099,
+          "channel": "stable",
           "pluginKit": 51,
           "minimumSystemVersion": "13.0",
-          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0-beta.2/StarRocksDriverPlugin-0.92.0-beta.2.zip",
-          "sha256": "1c72cceec4baf918afcc1b98873d6309c5b71329a1aff0e9767654866d338b2a"
-        },
-        {
-          "version": "0.92.0-beta.1",
-          "build": 920001,
-          "channel": "beta",
-          "pluginKit": 51,
-          "minimumSystemVersion": "13.0",
-          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0-beta.1/StarRocksDriverPlugin-0.92.0-beta.1.zip",
-          "sha256": "ff81cca78a223e4299f3a9e2972d3c3c8bd1414b16902ee368699c1c2b8274b5"
+          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0/StarRocksDriverPlugin-0.92.0.zip",
+          "sha256": "d54201cde769e27e568a274dda7636d0a7e2cc25780f9f2a9eac7271d88bc3a7"
         },
         {
           "version": "0.91.1",
@@ -5118,22 +4875,13 @@
       "exportFormatIds": [],
       "releases": [
         {
-          "version": "0.92.0-beta.2",
-          "build": 920002,
-          "channel": "beta",
+          "version": "0.92.0",
+          "build": 920099,
+          "channel": "stable",
           "pluginKit": 51,
           "minimumSystemVersion": "13.0",
-          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0-beta.2/SurrealDBDriverPlugin-0.92.0-beta.2.zip",
-          "sha256": "f1144da1011333059059047cbef79f18478f8c4f1ca95ee1c4ef83166f483e31"
-        },
-        {
-          "version": "0.92.0-beta.1",
-          "build": 920001,
-          "channel": "beta",
-          "pluginKit": 51,
-          "minimumSystemVersion": "13.0",
-          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0-beta.1/SurrealDBDriverPlugin-0.92.0-beta.1.zip",
-          "sha256": "7abd79c13b57a844d722de1b5438a540b3184d7cf278f5c2f31ca9c58cb9fd91"
+          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0/SurrealDBDriverPlugin-0.92.0.zip",
+          "sha256": "baeb2907dc5af541b8a5e5513967bb1fcde203dd9d8493fdcdc99dea509046e7"
         },
         {
           "version": "0.91.1",
@@ -5317,22 +5065,13 @@
       "exportFormatIds": [],
       "releases": [
         {
-          "version": "0.92.0-beta.2",
-          "build": 920002,
-          "channel": "beta",
+          "version": "0.92.0",
+          "build": 920099,
+          "channel": "stable",
           "pluginKit": 51,
           "minimumSystemVersion": "13.0",
-          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0-beta.2/TeradataDriver-0.92.0-beta.2.zip",
-          "sha256": "35c7f2ccc07d21ab2f668278dfa234383341ba7ab1411fe38db607cae5e74bb3"
-        },
-        {
-          "version": "0.92.0-beta.1",
-          "build": 920001,
-          "channel": "beta",
-          "pluginKit": 51,
-          "minimumSystemVersion": "13.0",
-          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0-beta.1/TeradataDriver-0.92.0-beta.1.zip",
-          "sha256": "277c2af6aeb27492eccd6e2b3bf21180599cdfe64191f158e30972de78400dc8"
+          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0/TeradataDriver-0.92.0.zip",
+          "sha256": "20ecad9b715d11406d34c04a760af449ed4778260bcb14d422bc589a16f5ce0d"
         },
         {
           "version": "0.91.1",
@@ -5517,22 +5256,13 @@
       "exportFormatIds": [],
       "releases": [
         {
-          "version": "0.92.0-beta.2",
-          "build": 920002,
-          "channel": "beta",
+          "version": "0.92.0",
+          "build": 920099,
+          "channel": "stable",
           "pluginKit": 51,
           "minimumSystemVersion": "13.0",
-          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0-beta.2/TrinoDriverPlugin-0.92.0-beta.2.zip",
-          "sha256": "570ae4ca0b92858e1d8a542e7d07a330fcd76ba0ec333fbc2dd0b232acf95927"
-        },
-        {
-          "version": "0.92.0-beta.1",
-          "build": 920001,
-          "channel": "beta",
-          "pluginKit": 51,
-          "minimumSystemVersion": "13.0",
-          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0-beta.1/TrinoDriverPlugin-0.92.0-beta.1.zip",
-          "sha256": "740bfff3cbeed4afdea86278f2e7c8b1ddbde12150626c69e1336bf7fe0797b0"
+          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0/TrinoDriverPlugin-0.92.0.zip",
+          "sha256": "68fc34838c09d3a86f8f5a8bf7d57f0add03aa188e7989aa3f03a999ba5b483a"
         },
         {
           "version": "0.91.1",
@@ -5716,22 +5446,13 @@
       "exportFormatIds": [],
       "releases": [
         {
-          "version": "0.92.0-beta.2",
-          "build": 920002,
-          "channel": "beta",
+          "version": "0.92.0",
+          "build": 920099,
+          "channel": "stable",
           "pluginKit": 51,
           "minimumSystemVersion": "13.0",
-          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0-beta.2/TypesenseDriverPlugin-0.92.0-beta.2.zip",
-          "sha256": "f6dae363767d85f3beac8687eea8af598486b30a43213cc917daa7b1c435f026"
-        },
-        {
-          "version": "0.92.0-beta.1",
-          "build": 920001,
-          "channel": "beta",
-          "pluginKit": 51,
-          "minimumSystemVersion": "13.0",
-          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0-beta.1/TypesenseDriverPlugin-0.92.0-beta.1.zip",
-          "sha256": "a106e0c7cec0ff365bccd222f9ac6fcdfb5a0829e60fc04f654648b8fc63c46b"
+          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0/TypesenseDriverPlugin-0.92.0.zip",
+          "sha256": "a8a201b2ec72cfa013909350574c73538d2802068a543b7e30d0f33642a63545"
         },
         {
           "version": "0.91.1",
@@ -5915,22 +5636,13 @@
       "exportFormatIds": [],
       "releases": [
         {
-          "version": "0.92.0-beta.2",
-          "build": 920002,
-          "channel": "beta",
+          "version": "0.92.0",
+          "build": 920099,
+          "channel": "stable",
           "pluginKit": 51,
           "minimumSystemVersion": "13.0",
-          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0-beta.2/WeaviateDriverPlugin-0.92.0-beta.2.zip",
-          "sha256": "fbbca7274a2d0a735fbffa50804c53c036c5329a1601a694c6137806cd0414da"
-        },
-        {
-          "version": "0.92.0-beta.1",
-          "build": 920001,
-          "channel": "beta",
-          "pluginKit": 51,
-          "minimumSystemVersion": "13.0",
-          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0-beta.1/WeaviateDriverPlugin-0.92.0-beta.1.zip",
-          "sha256": "4e01324113907bade9ac0ebfa36005b8bdcc0b9b3633384d0cc0b7fb39c40bdc"
+          "url": "https://github.com/TableProApp/TablePro/releases/download/v0.92.0/WeaviateDriverPlugin-0.92.0.zip",
+          "sha256": "f66e9dc2031085e6fa99e77cc6be7a326de78bd3cdeefab89ecdc99e9975da7a"
         },
         {
           "version": "0.91.1",
