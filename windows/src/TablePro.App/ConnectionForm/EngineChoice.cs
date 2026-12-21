@@ -25,4 +25,7 @@ public sealed partial class EngineGroup(string title, IList<EngineChoice> items)
     public string Title { get; } = title;
 
     public IList<EngineChoice> Items { get; } = items;
+
+    // What a group header reads when its container has no name of its own.
+    public override string ToString() => Title;
 }

@@ -2126,7 +2126,7 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
                 Show(open);
             }
 
-            workspace.ShowActiveTabContent();
+            workspace.ActiveTabSelected();
         }
     }
 

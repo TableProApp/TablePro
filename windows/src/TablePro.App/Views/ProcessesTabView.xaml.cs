@@ -66,7 +66,14 @@ public sealed partial class ProcessesTabView : UserControl, IPaneContent, IProce
         DisplaySettings.Follow(ProcessesGrid);
         AddIntervals();
         Loaded += OnShown;
-        Unloaded += (_, _) => _timer.Stop();
+        // A tab put in another host can hear the old host's Unloaded after the new one's Loaded.
+        Unloaded += (_, _) =>
+        {
+            if (!IsLoaded)
+            {
+                _timer.Stop();
+            }
+        };
     }
 
     // A session that ended takes the pick with it, and the focus coming back picks no other in its place.
