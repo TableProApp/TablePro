@@ -446,6 +446,71 @@ async fn stream_read_sends_every_row_and_refuses_writes() {
     connection.close().await.unwrap();
 }
 
+/// A stopped streamed read returns only once its own connection has shut the file, also when the read is dropped past
+/// its grace for a sink that never answers, so a session closed next holds none of it (#5158).
+#[cfg(unix)]
+#[tokio::test]
+async fn a_stopped_stream_read_has_shut_its_own_connection_when_it_returns() {
+    let file = TestFile::new().await;
+    let connection = file.open().await;
+    apply(
+        connection.as_ref(),
+        &["CREATE VIEW endless AS WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c) SELECT x FROM c"],
+    )
+    .await
+    .unwrap();
+    let endless = ReadStatement::User(UserSql::new("SELECT x FROM endless"));
+    let before = crate::support::descriptors_on(&file.path);
+
+    for _ in 0..5 {
+        let cancel = CancellationToken::new();
+        let collected = Collected::default();
+        let stopped = connection
+            .stream_read(&endless, collected.cancelling(cancel.clone()), CallOptions::new(None, cancel))
+            .await;
+        assert!(stopped.is_err(), "{stopped:?}");
+        assert_eq!(
+            crate::support::descriptors_on(&file.path),
+            before,
+            "a cancelled read still holds its file"
+        );
+    }
+    let cancel = CancellationToken::new();
+    let stalled = connection
+        .stream_read(
+            &endless,
+            Box::new(Stalling(Some(cancel.clone()))),
+            CallOptions::new(None, cancel),
+        )
+        .await;
+
+    assert!(matches!(stalled, Err(DriverError::ConnectionLost { .. })), "{stalled:?}");
+    assert_eq!(
+        crate::support::descriptors_on(&file.path),
+        before,
+        "a read dropped past its grace still holds its file"
+    );
+    connection.close().await.unwrap();
+}
+
+// Cancels the read at its first rows and then never answers, so the call gives the read up after its grace.
+#[cfg(unix)]
+struct Stalling(Option<CancellationToken>);
+
+#[cfg(unix)]
+#[async_trait::async_trait]
+impl tablepro_core::ResultSink for Stalling {
+    async fn accept(&mut self, event: ResultEvent) -> tablepro_core::SinkFlow {
+        if matches!(event, ResultEvent::Rows(_))
+            && let Some(cancel) = self.0.take()
+        {
+            cancel.cancel();
+            std::future::pending::<()>().await;
+        }
+        tablepro_core::SinkFlow::Continue
+    }
+}
+
 /// A read-only open still lets SQLite attach another file, write a copy
 /// of the database with `VACUUM INTO`, and set pragmas, and sqlx runs
 /// every statement a text holds.

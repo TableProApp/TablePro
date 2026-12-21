@@ -303,7 +303,9 @@ impl Browsed {
         match mode {
             // It reads every row before it, so it may take longer than a page and is not read again.
             PagingMode::ServerPaging => timed(read).await,
-            PagingMode::Offset | PagingMode::Keyset | PagingMode::CtidWindow => in_time(read, number, stalled).await,
+            PagingMode::Offset | PagingMode::Keyset | PagingMode::CtidWindow => {
+                in_time(read, same_rows, number, stalled).await
+            }
         }
     }
 }
@@ -338,17 +340,22 @@ async fn timed<T, F: Future<Output = Result<T, ConformanceFailure>>>(
 /// `PAGE_LIMIT`. The pool's recycle ping waits 5 s on a server that
 /// stopped answering before it logs in again, so one stall of a CI
 /// container reads as a 7 s page; read again, a slow page stays slow
-/// and still fails. Only the read that is kept is checked and timed.
+/// and still fails. The second read has to hold the rows of the first,
+/// so it is the one kept and checked.
 async fn in_time<T, F: Future<Output = Result<T, ConformanceFailure>>>(
     mut read: impl FnMut() -> F,
+    same: impl Fn(&T, &T) -> bool,
     number: u64,
     stalled: &mut Option<Stall>,
 ) -> Result<(T, Duration), ConformanceFailure> {
-    let (value, took) = timed(&mut read).await?;
+    let (first, took) = timed(&mut read).await?;
     if took <= PAGE_LIMIT || stalled.is_some() {
-        return Ok((value, took));
+        return Ok((first, took));
     }
     let (value, again) = timed(read).await?;
+    expect(CASE, same(&first, &value), || {
+        format!("page {number} took {took:.1?}, and read again it held other rows")
+    })?;
     if again <= PAGE_LIMIT {
         *stalled = Some(Stall {
             page: number,
@@ -357,6 +364,17 @@ async fn in_time<T, F: Future<Output = Result<T, ConformanceFailure>>>(
         });
     }
     Ok((value, again))
+}
+
+/// In the engine's own order a page read again may list its rows in
+/// another order, so the ids are compared as a set.
+fn same_rows(first: &PageRead, again: &PageRead) -> bool {
+    let ids = |read: &PageRead| {
+        let mut ids: Vec<Option<u64>> = read.result.rows.iter().map(|row| row.first().and_then(id_of)).collect();
+        ids.sort_unstable();
+        ids
+    };
+    ids(first) == ids(again)
 }
 
 #[derive(Debug)]
@@ -433,7 +451,7 @@ async fn walk_to_the_end(
     let mut last_ids = Vec::new();
     loop {
         pages += 1;
-        let (read, took) = in_time(|| browsed.page(connection, &position, PAGE), pages, stalled).await?;
+        let (read, took) = in_time(|| browsed.page(connection, &position, PAGE), same_rows, pages, stalled).await?;
         check_rows(&read, start, order, seen)?;
         let rows = read.result.rows.len() as u64;
         start += rows;
@@ -700,14 +718,22 @@ mod tests {
         }
     }
 
+    // Each read answers its own number, so only a page read once is the same.
+    fn same(first: &u64, again: &u64) -> bool {
+        first == again
+    }
+
     #[tokio::test(start_paused = true)]
     async fn one_stalled_page_is_read_again_and_a_second_stall_or_a_slow_page_stays_slow() {
+        let any = |_: &u64, _: &u64| true;
         let mut stalled = None;
-        let in_time_page = in_time(reads(&[5]), 1, &mut stalled).await.unwrap();
-        let stall = in_time(reads(&[7_350, 6]), 2, &mut stalled).await.unwrap();
-        let second = in_time(reads(&[3_000, 6]), 3, &mut stalled).await.unwrap();
+        let in_time_page = in_time(reads(&[5]), same, 1, &mut stalled).await.unwrap();
+        let stall = in_time(reads(&[7_350, 6]), any, 2, &mut stalled).await.unwrap();
+        let second = in_time(reads(&[3_000, 6]), any, 3, &mut stalled).await.unwrap();
         let mut fresh = None;
-        let slow = in_time(reads(&[3_000, 2_500]), 4, &mut fresh).await.unwrap();
+        let slow = in_time(reads(&[3_000, 2_500]), any, 4, &mut fresh).await.unwrap();
+        let mut other = None;
+        let other_rows = in_time(reads(&[7_350, 6]), same, 5, &mut other).await;
 
         assert_eq!(in_time_page, (1, Duration::from_millis(5)));
         assert_eq!(stall, (2, Duration::from_millis(6)));
@@ -722,5 +748,7 @@ mod tests {
         assert_eq!(second, (1, Duration::from_millis(3_000)), "read again after the case's one stall");
         assert_eq!(slow, (2, Duration::from_millis(2_500)));
         assert_eq!(fresh, None, "a page slow both times is no stall");
+        assert!(other_rows.is_err(), "a page read again held other rows");
+        assert_eq!(other, None);
     }
 }

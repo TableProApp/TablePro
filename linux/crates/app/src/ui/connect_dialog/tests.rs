@@ -573,7 +573,8 @@ fn duckdb_in_motherduck_is_never_tested_as_its_old_file() {
     assert!(!imp.testing.get());
 }
 
-// The path names a file on the SSH host, and the local file of the same name is another database.
+// The path names a file on the SSH host, and the local file of the same name is another database. The tunnel came by
+// sync after the form was filled, so only the list knows it.
 #[gtk4::test]
 fn duckdb_on_the_ssh_host_is_never_tested_as_a_local_file() {
     let mut saved = SavedConnection {
@@ -581,16 +582,22 @@ fn duckdb_on_the_ssh_host_is_never_tested_as_a_local_file() {
         database: "/srv/sales.duckdb".to_owned(),
         ..shop()
     };
-    let mut ssh = tablepro_storage::SavedSshConfig::new("db.example.com", tablepro_storage::SavedSshAuth::Agent);
-    ssh.remote_file.path = Some(saved.database.clone());
-    saved.ssh = Some(ssh);
     saved.set_allows_file_access(true);
     let harness = open(Options {
         saved: vec![saved.clone()],
-        mode: ConnectDialogMode::Edit(Box::new(saved)),
+        mode: ConnectDialogMode::Edit(Box::new(saved.clone())),
         ..Options::default()
     });
     let imp = harness.dialog.imp();
+    harness
+        .store
+        .update_blocking(saved.id, |stored| {
+            let mut ssh =
+                tablepro_storage::SavedSshConfig::new("db.example.com", tablepro_storage::SavedSshAuth::Agent);
+            ssh.remote_file.path = Some(stored.database.clone());
+            stored.ssh = Some(ssh);
+        })
+        .expect("a sync");
 
     imp.test_button.emit_clicked();
 

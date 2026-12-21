@@ -36,6 +36,19 @@ public sealed class ActivationRequestTests
         Assert.Equal([path], request.Files);
     }
 
+    // Uri would read the lone surrogate as U+FFFD, a name for another file, which OpenFile could no longer refuse.
+    [Fact]
+    public void AFileUriWithALoneSurrogateKeepsItAndAPairedOneIsRead()
+    {
+        var lone = ActivationRequest.FromArguments(
+            ["file:///C:/data/shop\uD83D.duckdb", "file:///C:/data/cart\uDE00.duckdb"]);
+        var paired = ActivationRequest.FromArguments([new Uri(Path.GetFullPath("shop\uD83D\uDE00.duckdb")).AbsoluteUri]);
+
+        Assert.Equal(2, lone.Files.Count);
+        Assert.All(lone.Files, file => Assert.False(Utf8Text.CanEncode(file)));
+        Assert.Equal([Path.GetFullPath("shop\uD83D\uDE00.duckdb")], paired.Files);
+    }
+
     [Fact]
     public void ALaunchLineDropsTheProgramAndKeepsQuotedPathsWhole()
     {

@@ -180,12 +180,28 @@ public sealed partial record ActivationRequest(IReadOnlyList<string> Links, IRea
         return words;
     }
 
-    private static string? FileUriPath(string text) =>
-        text.StartsWith("file:", StringComparison.OrdinalIgnoreCase)
-        && Uri.TryCreate(text, UriKind.Absolute, out var uri)
-        && uri.IsFile
-            ? uri.LocalPath
-            : null;
+    private static string? FileUriPath(string text)
+    {
+        if (!text.StartsWith("file:", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        // Uri reads a lone surrogate as U+FFFD, which names another file, so the path keeps it for OpenFile to refuse.
+        if (!Utf8Text.CanEncode(text))
+        {
+            return KeptPath(text["file:".Length..]);
+        }
+
+        return Uri.TryCreate(text, UriKind.Absolute, out var uri) && uri.IsFile ? uri.LocalPath : null;
+    }
+
+    // file:///C:/data/x as C:/data/x, file:///home/x as /home/x and file://server/share/x as //server/share/x.
+    private static string KeptPath(string rest)
+    {
+        var path = rest.StartsWith("///", StringComparison.Ordinal) ? rest[2..] : rest;
+        return path.Length > 2 && path[0] == '/' && char.IsAsciiLetter(path[1]) && path[2] == ':' ? path[1..] : path;
+    }
 
     private static string? FullPath(string path, string directory)
     {

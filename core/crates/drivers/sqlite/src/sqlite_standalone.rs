@@ -5,32 +5,40 @@ use std::time::Duration;
 use sqlx::Connection as _;
 use sqlx::sqlite::SqliteConnection as SqlxConnection;
 use tablepro_core::CallResource;
+use tokio::sync::{Mutex, MutexGuard};
 
 /// A connection opened for one call and closed after it, as a streamed
-/// read uses.
-#[derive(Debug)]
+/// read uses. The call keeps a handle of its own, so it still closes the
+/// connection when the supervisor drops a read that outlasted its grace.
+#[derive(Debug, Clone)]
 pub(crate) struct SqliteStandalone {
-    connection: Option<SqlxConnection>,
+    connection: Arc<Mutex<Option<SqlxConnection>>>,
     abandon: Arc<AtomicBool>,
 }
 
 impl SqliteStandalone {
     pub(crate) fn new(connection: SqlxConnection) -> Self {
         Self {
-            connection: Some(connection),
+            connection: Arc::new(Mutex::new(Some(connection))),
             abandon: Arc::new(AtomicBool::new(false)),
         }
     }
 
     /// None once closed.
-    pub(crate) fn connection(&mut self) -> Option<&mut SqlxConnection> {
-        self.connection.as_mut()
+    pub(crate) async fn lock(&self) -> MutexGuard<'_, Option<SqlxConnection>> {
+        self.connection.lock().await
     }
 
-    pub(crate) async fn close(&mut self, within: Duration) {
-        if let Some(connection) = self.connection.take() {
-            close(connection, within).await;
-        }
+    pub(crate) async fn close(&self, within: Duration) {
+        let closed = tokio::time::timeout(within, async {
+            if let Some(connection) = self.connection.lock().await.take() {
+                connection.close().await
+            } else {
+                Ok(())
+            }
+        })
+        .await;
+        log_close(closed);
     }
 }
 
@@ -39,7 +47,11 @@ impl SqliteStandalone {
 /// it open, which Windows refuses. Closed here, the file is shut before
 /// the call returns.
 pub(crate) async fn close(connection: SqlxConnection, within: Duration) {
-    match tokio::time::timeout(within, connection.close()).await {
+    log_close(tokio::time::timeout(within, connection.close()).await);
+}
+
+fn log_close(closed: Result<Result<(), sqlx::Error>, tokio::time::error::Elapsed>) {
+    match closed {
         Ok(Ok(())) => {}
         Ok(Err(error)) => tracing::debug!(%error, "a read's own connection did not close cleanly"),
         Err(_) => tracing::debug!("a read's own connection is still closing"),
@@ -51,7 +63,6 @@ impl CallResource for SqliteStandalone {
         self.abandon.clone()
     }
 
-    /// Dropping a connection still open ends its worker thread, which
-    /// closes the file once the statement it is running has stopped.
+    /// The call closes the connection itself once the read is over.
     fn discard(self) {}
 }

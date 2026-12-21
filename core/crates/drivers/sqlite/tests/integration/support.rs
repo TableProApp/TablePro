@@ -76,6 +76,24 @@ pub async fn assert_refused_as_malformed(file: &TestFile) {
     );
 }
 
+/// How many of this process's descriptors have `path` open. A macOS descriptor reads as its file only once opened again
+/// through `/dev/fd`; a Linux one's link names the file.
+#[cfg(unix)]
+pub fn descriptors_on(path: &Path) -> usize {
+    use std::os::unix::fs::MetadataExt;
+    let file = std::fs::metadata(path).unwrap();
+    let listed = if cfg!(target_os = "macos") { "/dev/fd" } else { "/proc/self/fd" };
+    let of = |fd: &str| match cfg!(target_os = "macos") {
+        true => std::fs::File::open(format!("/dev/fd/{fd}")).and_then(|copy| copy.metadata()),
+        false => std::fs::metadata(format!("/proc/self/fd/{fd}")),
+    };
+    std::fs::read_dir(listed)
+        .unwrap()
+        .filter_map(|entry| of(&entry.ok()?.file_name().to_string_lossy()).ok())
+        .filter(|held| (held.dev(), held.ino()) == (file.dev(), file.ino()))
+        .count()
+}
+
 /// A call bound loose enough for a loaded machine.
 pub fn call() -> CallOptions {
     CallOptions::new(Some(Instant::now() + Duration::from_secs(30)), CancellationToken::new())
