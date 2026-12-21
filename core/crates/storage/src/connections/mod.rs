@@ -1017,6 +1017,8 @@ impl ConnectionStore {
         let opens = |saved: &SavedConnection| {
             offers_file_access(&saved.driver_id)
                 && !saved.opens_elsewhere()
+                // The path names a file on the SSH host, which no app on the core opens.
+                && !saved.ssh.as_ref().is_some_and(SavedSshConfig::opens_remote_file)
                 && !file.is_empty()
                 && saved.database == file
         };

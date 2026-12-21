@@ -590,6 +590,58 @@ mod tests {
         }
     }
 
+    // Read through the store, as an app reads it: the record's own `database` stays beside the Mac's file it opens.
+    #[test]
+    fn a_local_duckdb_connection_from_the_mac_opens_the_mac_s_file() {
+        let mut drivers = DriverRegistry::new();
+        drivers.register(Arc::new(
+            FakeDriver::connecting(&FakeDriver::FILE_CAPABILITIES, ConnectionScript::default()).with_id("duckdb"),
+        ));
+        let root = tempfile::tempdir().unwrap();
+        let store = tablepro_storage::ConnectionStore::new(&tablepro_storage::StoragePaths::under(
+            root.path(),
+            "tablepro-test",
+            "app.tablepro.Test",
+        ));
+        let recorded = root.path().join("old.duckdb").display().to_string();
+        let mac_file = root.path().join("sales.duckdb").display().to_string();
+
+        for (database, mode) in [
+            ("", None),
+            (recorded.as_str(), Some("")),
+            (recorded.as_str(), Some("local")),
+        ] {
+            let mut duckdb = saved(None);
+            duckdb.driver_id = "duckdb".to_owned();
+            duckdb.database = database.to_owned();
+            let fields = &mut duckdb.details.additional_fields;
+            fields.insert("duckdbFilePath".to_owned(), mac_file.clone());
+            if let Some(mode) = mode {
+                fields.insert("duckdbMode".to_owned(), mode.to_owned());
+            }
+            store.upsert_blocking(duckdb.clone()).unwrap();
+            let loaded = store
+                .load_blocking()
+                .unwrap()
+                .iter()
+                .find(|held| held.id == duckdb.id)
+                .cloned()
+                .unwrap();
+
+            let request = saved_request(&loaded, &drivers).unwrap();
+
+            let RequestTarget::File(endpoint) = request.target else {
+                panic!("a file driver resolved to a network target");
+            };
+            assert_eq!(
+                endpoint.path().to_str(),
+                Some(mac_file.as_str()),
+                "{database:?} {mode:?}"
+            );
+            assert_eq!(loaded.recorded_database(), database, "{mode:?}");
+        }
+    }
+
     #[test]
     fn kerberos_logs_in_as_the_desktop_user() {
         let mut kerberos = saved(None);
