@@ -53,10 +53,10 @@ impl Candidate {
     }
 }
 
-/// The candidates in the order the list shows them for one word: the
-/// closest match first, then what the statement names before keywords,
-/// ties in the catalog's order, which lists a table's columns as the
-/// table defines them. Worked out away from the GTK thread.
+/// The candidates in the order the list shows them for one word: what
+/// leads first, then the closest match, then what the statement names
+/// before keywords, ties in the catalog's order, which lists a table's
+/// columns as the table defines them. Worked out away from the GTK thread.
 #[derive(Debug)]
 pub struct Ranking {
     candidates: Arc<[Candidate]>,
@@ -69,7 +69,7 @@ impl Ranking {
     /// every candidate matches equally, since the matcher would rank by
     /// length alone and put every short keyword above the columns.
     pub fn new(candidates: Arc<[Candidate]>, needle: &str) -> Self {
-        let mut scored: Vec<(u32, u8, u32)> = candidates
+        let mut scored: Vec<(bool, u32, u8, u32)> = candidates
             .iter()
             .enumerate()
             .filter_map(|(at, candidate)| {
@@ -78,12 +78,17 @@ impl Ranking {
                 } else {
                     fuzzy::fuzzy_match(&candidate.label, needle)?
                 };
-                Some((score, candidate.kind.rank(), u32::try_from(at).ok()?))
+                Some((
+                    !candidate.kind.leads(),
+                    score,
+                    candidate.kind.rank(),
+                    u32::try_from(at).ok()?,
+                ))
             })
             .collect();
         scored.sort_unstable();
         Self {
-            ranked: scored.into_iter().map(|(_, _, at)| at).collect(),
+            ranked: scored.into_iter().map(|(_, _, _, at)| at).collect(),
             candidates,
             needle: needle.to_owned(),
         }
@@ -215,6 +220,20 @@ mod tests {
             "nothing typed ranks by kind, then catalog order"
         );
         assert_eq!(order("zz"), Vec::<u32>::new());
+    }
+
+    #[test]
+    fn a_type_leads_a_closer_keyword() {
+        let candidates: Arc<[Candidate]> = vec![
+            Candidate::keyword("VALUES"),
+            Candidate::data_type("VARCHAR", false),
+            Candidate::keyword("VACUUM"),
+        ]
+        .into();
+
+        let order = Ranking::new(candidates, &fuzzy::casefold("va")).ranked;
+
+        assert_eq!(order, [1, 0, 2]);
     }
 
     #[gtk4::test]

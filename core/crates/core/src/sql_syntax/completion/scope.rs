@@ -16,8 +16,8 @@ pub enum CompletionScope {
     Qualified { qualifier: String, name: String },
     // Keywords, objects, and the columns of the tables the statement already names.
     General { tables_in_statement: Vec<TableRef> },
-    // The type of a column being defined. Types stay off `keywords()` so highlighting and alias detection ignore them.
-    ColumnType,
+    // A column's type, a changed one's where `new_column` is false. Types stay off `keywords()` for highlighting.
+    ColumnType { new_column: bool },
 }
 
 impl CompletionScope {
@@ -94,65 +94,85 @@ fn scope_after(before: &[Lexeme<'_>], tables: &TableMap, grammar: SqlGrammar) ->
     if relation || (last.is_punct(",") && in_from_list(rest, grammar)) {
         return Some(CompletionScope::Objects { schema: None });
     }
-    if column_type_position(before, grammar) {
-        return Some(CompletionScope::ColumnType);
+    if let Some(new_column) = column_type_position(before, grammar) {
+        return Some(CompletionScope::ColumnType { new_column });
     }
     Some(tables.general())
 }
 
-// The caret is where a column's type is written: after its name in a CREATE TABLE column list or an ALTER TABLE
-// column action, or after ALTER's TYPE. The name itself, and the constraints after a type, stay general.
-fn column_type_position(before: &[Lexeme<'_>], grammar: SqlGrammar) -> bool {
-    if alter_type_clause(before) {
-        return true;
+// Whether the column is new, where its type goes; the name itself and the constraints after a type stay general.
+fn column_type_position(before: &[Lexeme<'_>], grammar: SqlGrammar) -> Option<bool> {
+    // SQL Server keeps a batch's statements together until GO.
+    let before = after_last_semicolon(before);
+    if alter_type_clause(before, grammar) {
+        return Some(false);
     }
-    let Some((name, rest)) = before.split_last() else {
-        return false;
-    };
+    let (name, rest) = before.split_last()?;
     if !is_column_name(name, grammar) {
-        return false;
+        return None;
     }
-    create_table_column(rest) || alter_column_introducer(rest)
+    column_list_entry(rest, grammar)
+        .or_else(|| column_action(rest, grammar))
+        .or_else(|| changed_column(rest, grammar))
 }
 
-// `ALTER TABLE t ALTER [COLUMN] col [SET DATA] TYPE` only, so other clauses ending in a column named `type` stay
-// general.
-fn alter_type_clause(before: &[Lexeme<'_>]) -> bool {
-    let Some(rest) = strip_word(before, "TYPE") else {
+fn after_last_semicolon<'a, 'b>(lexemes: &'a [Lexeme<'b>]) -> &'a [Lexeme<'b>] {
+    let start = lexemes
+        .iter()
+        .rposition(|lexeme| lexeme.kind == ScriptTokenKind::Semicolon)
+        .map_or(0, |at| at + 1);
+    lexemes.get(start..).unwrap_or_default()
+}
+
+// Only after ALTER [COLUMN] name, so another clause ending in a column named `type` stays general.
+fn alter_type_clause(before: &[Lexeme<'_>], grammar: SqlGrammar) -> bool {
+    let Some(actions) = strip_word(before, "TYPE").and_then(alter_table_actions) else {
         return false;
     };
-    if !starts_alter_table(rest) {
-        return false;
-    }
-    let rest = strip_words(rest, &["SET", "DATA"]);
-    let Some((column, rest)) = rest.split_last() else {
+    let actions = strip_words(actions, &["SET", "DATA"]);
+    let Some((column, rest)) = actions.split_last() else {
         return false;
     };
-    if column.identifier().is_none() {
+    if !is_column_name(column, grammar) {
         return false;
     }
     let rest = strip_word(rest, "COLUMN").unwrap_or(rest);
-    ends_with_word(rest, "ALTER")
+    rest.len() > 1 && ends_with_word(rest, "ALTER")
 }
 
+// A table constraint or index is no column, though the grammar may not reserve its word.
 fn is_column_name(lexeme: &Lexeme<'_>, grammar: SqlGrammar) -> bool {
-    lexeme.identifier().is_some() && !lexeme.is_keyword(grammar)
+    const ALL: [&str; 6] = ["CHECK", "CONSTRAINT", "FOREIGN", "LIKE", "PRIMARY", "UNIQUE"];
+    let own: &[&str] = match grammar {
+        SqlGrammar::PostgreSql => &["EXCLUDE"],
+        SqlGrammar::MySql => &["FULLTEXT", "INDEX", "KEY", "SPATIAL"],
+        SqlGrammar::MsSql => &["INDEX", "PERIOD"],
+        SqlGrammar::ClickHouse => &["INDEX", "PROJECTION"],
+        _ => &[],
+    };
+    lexeme.identifier().is_some()
+        && !lexeme.is_reserved(grammar)
+        && !ALL.iter().chain(own).any(|word| lexeme.is_word(word))
 }
 
-fn create_table_column(rest: &[Lexeme<'_>]) -> bool {
-    let Some(last) = rest.last() else {
-        return false;
-    };
-    if last.opens_group() {
-        return create_table_head(&rest[..rest.len() - 1]);
-    }
-    if last.is_punct(",") {
+// True in CREATE TABLE's list and ADD's, false in SAP HANA's ALTER (...).
+fn column_list_entry(rest: &[Lexeme<'_>], grammar: SqlGrammar) -> Option<bool> {
+    let last = rest.last()?;
+    let open = if last.opens_group() {
+        rest.len() - 1
+    } else if last.is_punct(",") {
         let Some(open) = enclosing_group(rest, rest.len()) else {
-            return false;
+            return added_after_comma(rest, grammar).then_some(true);
         };
-        return create_table_head(&rest[..open]);
+        open
+    } else {
+        return None;
+    };
+    let head = rest.get(..open)?;
+    if create_table_head(head) {
+        return Some(true);
     }
-    false
+    column_action(head, grammar)
 }
 
 // `CREATE [OR REPLACE] [TEMPORARY | UNLOGGED | ...] TABLE [IF NOT EXISTS] name` immediately before the column list.
@@ -164,67 +184,88 @@ fn create_table_head(before_paren: &[Lexeme<'_>]) -> bool {
     let Some(rest) = strip_word(rest, "TABLE") else {
         return false;
     };
-    is_create_prefix(strip_table_modifiers(rest))
+    let rest = strip_words(strip_table_modifiers(rest), &["OR", "REPLACE"]);
+    ends_with_word(rest, "CREATE")
 }
 
+// SAP HANA's COLUMN and ROW among them.
 fn strip_table_modifiers<'a, 'b>(mut rest: &'a [Lexeme<'b>]) -> &'a [Lexeme<'b>] {
-    while rest.last().is_some_and(|last| {
-        last.is_word("TEMPORARY")
-            || last.is_word("TEMP")
-            || last.is_word("UNLOGGED")
-            || last.is_word("GLOBAL")
-            || last.is_word("LOCAL")
-    }) {
-        rest = &rest[..rest.len() - 1];
+    const MODIFIERS: [&str; 7] = ["COLUMN", "GLOBAL", "LOCAL", "ROW", "TEMP", "TEMPORARY", "UNLOGGED"];
+    while let Some((last, before)) = rest.split_last() {
+        if !MODIFIERS.iter().any(|word| last.is_word(word)) {
+            break;
+        }
+        rest = before;
     }
     rest
 }
 
-fn is_create_prefix(rest: &[Lexeme<'_>]) -> bool {
-    match rest {
-        [create] if create.is_word("CREATE") => true,
-        [create, or_word, replace]
-            if create.is_word("CREATE") && or_word.is_word("OR") && replace.is_word("REPLACE") =>
-        {
-            true
-        }
-        _ => false,
+// ADD's new column, or a changed one where the engine writes the type after the name: MODIFY, SQL Server's ALTER.
+fn column_action(head: &[Lexeme<'_>], grammar: SqlGrammar) -> Option<bool> {
+    let actions = alter_table_actions(head)?;
+    let actions = strip_words(actions, &["IF", "NOT", "EXISTS"]);
+    let actions = strip_words(actions, &["IF", "EXISTS"]);
+    let actions = strip_word(actions, "COLUMN").unwrap_or(actions);
+    let (verb, table) = actions.split_last()?;
+    if table.is_empty() {
+        return None;
     }
+    if verb.is_word("ADD") {
+        return Some(true);
+    }
+    let changes = (verb.is_word("MODIFY") && matches!(grammar, SqlGrammar::MySql | SqlGrammar::ClickHouse))
+        || (verb.is_word("ALTER") && grammar == SqlGrammar::MsSql);
+    changes.then_some(false)
 }
 
-fn alter_column_introducer(rest: &[Lexeme<'_>]) -> bool {
-    if !starts_alter_table(rest) {
+// MySQL's `CHANGE [COLUMN] old new`: the type follows the new name, never the old one.
+fn changed_column(rest: &[Lexeme<'_>], grammar: SqlGrammar) -> Option<bool> {
+    if grammar != SqlGrammar::MySql {
+        return None;
+    }
+    let (old, head) = rest.split_last()?;
+    if !is_column_name(old, grammar) {
+        return None;
+    }
+    let head = strip_word(head, "COLUMN").unwrap_or(head);
+    let (verb, table) = alter_table_actions(head)?.split_last()?;
+    (verb.is_word("CHANGE") && !table.is_empty()).then_some(false)
+}
+
+// SQL Server and CQL add more columns after one ADD, each after a comma and none in parentheses.
+fn added_after_comma(rest: &[Lexeme<'_>], grammar: SqlGrammar) -> bool {
+    // Words that start another statement or action, which a batch may hold with no `;` before it.
+    const ENDS_THE_ADD: [&str; 7] = ["ALTER", "CREATE", "DROP", "EXEC", "EXECUTE", "INSERT", "SELECT"];
+    if !matches!(grammar, SqlGrammar::MsSql | SqlGrammar::Cql) {
         return false;
     }
-    let rest = strip_words(rest, &["IF", "NOT", "EXISTS"]);
-    if let Some(rest) = strip_word(rest, "COLUMN") {
-        return ends_with_any(rest, &["ADD", "MODIFY", "ALTER", "CHANGE"]);
-    }
-    if ends_with_any(rest, &["ADD", "MODIFY", "ALTER"]) {
-        return true;
-    }
-    // `CHANGE [COLUMN] old_name new_name`.
-    let Some(rest) = strip_qualified_name(rest) else {
+    let Some(actions) = alter_table_actions(rest) else {
         return false;
     };
-    if ends_with_word(rest, "CHANGE") {
-        return true;
+    let mut depth = 0_usize;
+    for lexeme in actions.iter().rev() {
+        match lexeme.kind {
+            ScriptTokenKind::CloseParen => depth += 1,
+            ScriptTokenKind::OpenParen => depth = depth.saturating_sub(1),
+            _ if depth > 0 => {}
+            _ if lexeme.is_word("ADD") => return true,
+            _ if ENDS_THE_ADD.iter().any(|word| lexeme.is_word(word)) => return false,
+            _ => {}
+        }
     }
-    strip_word(rest, "COLUMN").is_some_and(|rest| ends_with_word(rest, "CHANGE"))
+    false
 }
 
-fn starts_alter_table(lexemes: &[Lexeme<'_>]) -> bool {
-    matches!(lexemes, [alter, table, ..] if alter.is_word("ALTER") && table.is_word("TABLE"))
+// What follows the last `ALTER TABLE`, which a SQL Server batch may hold with no `;` before it.
+fn alter_table_actions<'a, 'b>(lexemes: &'a [Lexeme<'b>]) -> Option<&'a [Lexeme<'b>]> {
+    let at = lexemes
+        .windows(2)
+        .rposition(|pair| matches!(pair, [alter, table] if alter.is_word("ALTER") && table.is_word("TABLE")))?;
+    lexemes.get(at + 2..)
 }
 
 fn ends_with_word(lexemes: &[Lexeme<'_>], word: &str) -> bool {
     lexemes.last().is_some_and(|last| last.is_word(word))
-}
-
-fn ends_with_any(lexemes: &[Lexeme<'_>], words: &[&str]) -> bool {
-    lexemes
-        .last()
-        .is_some_and(|last| words.iter().any(|word| last.is_word(word)))
 }
 
 fn strip_word<'a, 'b>(lexemes: &'a [Lexeme<'b>], word: &str) -> Option<&'a [Lexeme<'b>]> {
@@ -951,34 +992,41 @@ mod tests {
 
     #[test]
     fn a_column_definition_suggests_its_type() {
-        const TYPE: Option<CompletionScope> = Some(CompletionScope::ColumnType);
+        const NEW: Option<CompletionScope> = Some(CompletionScope::ColumnType { new_column: true });
+        const CHANGED: Option<CompletionScope> = Some(CompletionScope::ColumnType { new_column: false });
 
-        assert_eq!(scope("CREATE TABLE users (name |"), TYPE);
-        assert_eq!(scope("CREATE TABLE users (\n    applications TE|"), TYPE);
-        assert_eq!(scope("CREATE TABLE users (name VARCHAR|"), TYPE);
-        assert_eq!(scope("CREATE TABLE users (user_id INT, name |"), TYPE);
-        assert_eq!(scope("CREATE TEMPORARY TABLE IF NOT EXISTS public.users (name |"), TYPE);
-        assert_eq!(scope("CREATE OR REPLACE TABLE users (name |"), TYPE);
-        assert_eq!(scope("CREATE UNLOGGED TABLE users (name |"), TYPE);
-        assert_eq!(scope("ALTER TABLE users ADD COLUMN name |"), TYPE);
-        assert_eq!(scope("ALTER TABLE users ADD COLUMN IF NOT EXISTS name |"), TYPE);
-        assert_eq!(scope("ALTER TABLE users ADD name VARC|"), TYPE);
-        assert_eq!(scope("ALTER TABLE users ALTER COLUMN name TYPE |"), TYPE);
-        assert_eq!(scope("ALTER TABLE users ALTER name TYPE |"), TYPE);
-        assert_eq!(scope("ALTER TABLE users ALTER COLUMN name SET DATA TYPE |"), TYPE);
-        assert_eq!(scope("ALTER TABLE users ALTER COLUMN \"type\" SET DATA TYPE |"), TYPE);
+        assert_eq!(scope("CREATE TABLE users (name |"), NEW);
+        assert_eq!(scope("CREATE TABLE users (\n    applications TE|"), NEW);
+        assert_eq!(scope("CREATE TABLE users (name VARCHAR|"), NEW);
+        assert_eq!(scope("CREATE TABLE users (user_id INT, name |"), NEW);
+        assert_eq!(scope("CREATE TEMPORARY TABLE IF NOT EXISTS public.users (name |"), NEW);
+        assert_eq!(scope("CREATE OR REPLACE TABLE users (name |"), NEW);
+        assert_eq!(scope("CREATE UNLOGGED TABLE users (name |"), NEW);
+        assert_eq!(scope_in(SqlGrammar::MsSql, "CREATE COLUMN TABLE users (name |"), NEW);
+        assert_eq!(scope("ALTER TABLE users ADD COLUMN name |"), NEW);
+        assert_eq!(scope("ALTER TABLE users ADD COLUMN IF NOT EXISTS name |"), NEW);
+        assert_eq!(scope("ALTER TABLE users ADD name VARC|"), NEW);
+        assert_eq!(scope("ALTER TABLE users ALTER COLUMN name TYPE |"), CHANGED);
+        assert_eq!(scope("ALTER TABLE users ALTER name TYPE |"), CHANGED);
+        assert_eq!(scope("ALTER TABLE users ALTER COLUMN name SET DATA TYPE |"), CHANGED);
+        assert_eq!(
+            scope("ALTER TABLE users ALTER COLUMN \"type\" SET DATA TYPE |"),
+            CHANGED
+        );
         assert_eq!(
             scope_in(SqlGrammar::MySql, "ALTER TABLE users MODIFY COLUMN name |"),
-            TYPE
+            CHANGED
         );
         assert_eq!(
             scope_in(SqlGrammar::MySql, "ALTER TABLE users CHANGE old_name new_name |"),
-            TYPE
+            CHANGED
         );
         assert_eq!(
             scope_in(SqlGrammar::MsSql, "ALTER TABLE users ALTER COLUMN name |"),
-            TYPE
+            CHANGED
         );
+        assert_eq!(scope_in(SqlGrammar::MsSql, "ALTER TABLE users ALTER (name |"), CHANGED);
+        assert_eq!(scope_in(SqlGrammar::MsSql, "ALTER TABLE users ADD (name |"), NEW);
 
         assert_eq!(scope("CREATE TABLE users (|"), general(vec![table(None, "users")]));
         assert_eq!(
@@ -1007,5 +1055,138 @@ mod tests {
             scope("ALTER TABLE users RENAME COLUMN old TO type |"),
             general(vec![table(None, "users")])
         );
+    }
+
+    fn takes_type(grammar: SqlGrammar, marked: &str) -> bool {
+        matches!(scope_in(grammar, marked), Some(CompletionScope::ColumnType { .. }))
+    }
+
+    #[test]
+    fn a_column_may_take_a_completed_keyword_as_its_name() {
+        assert!(takes_type(SqlGrammar::PostgreSql, "CREATE TABLE metrics (count IN|"));
+        assert!(takes_type(
+            SqlGrammar::PostgreSql,
+            "CREATE TABLE metrics (id INT, count |"
+        ));
+        assert!(takes_type(SqlGrammar::PostgreSql, "CREATE TABLE settings (key |"));
+        assert!(takes_type(
+            SqlGrammar::PostgreSql,
+            "ALTER TABLE metrics ADD COLUMN count |"
+        ));
+        assert!(takes_type(
+            SqlGrammar::PostgreSql,
+            "ALTER TABLE metrics ALTER COLUMN count TYPE |"
+        ));
+
+        assert!(!takes_type(SqlGrammar::PostgreSql, "CREATE TABLE t (CONSTRAINT |"));
+        assert!(!takes_type(SqlGrammar::PostgreSql, "CREATE TABLE t (id INT, PRIMARY |"));
+        assert!(!takes_type(SqlGrammar::PostgreSql, "CREATE TABLE t (id INT, EXCLUDE |"));
+        assert!(!takes_type(SqlGrammar::MySql, "CREATE TABLE t (id INT, KEY |"));
+        assert!(!takes_type(SqlGrammar::MySql, "CREATE TABLE t (id INT, INDEX |"));
+        assert!(!takes_type(SqlGrammar::ClickHouse, "CREATE TABLE t (id Int32, INDEX |"));
+        assert!(!takes_type(SqlGrammar::PostgreSql, "ALTER TABLE t ADD CONSTRAINT |"));
+    }
+
+    #[test]
+    fn a_sql_server_batch_finds_the_column_after_an_earlier_statement() {
+        assert!(takes_type(SqlGrammar::MsSql, "SELECT 1; CREATE TABLE notes (body NV|"));
+        assert!(takes_type(
+            SqlGrammar::MsSql,
+            "SELECT 1; ALTER TABLE notes ADD body NV|"
+        ));
+        assert!(takes_type(
+            SqlGrammar::MsSql,
+            "DROP TABLE IF EXISTS notes\nCREATE TABLE notes (body NV|"
+        ));
+        assert!(takes_type(
+            SqlGrammar::MsSql,
+            "UPDATE notes SET body = 1\nALTER TABLE notes ALTER COLUMN body NV|"
+        ));
+        assert!(!takes_type(
+            SqlGrammar::MsSql,
+            "CREATE TABLE notes (body INT); SELECT a, b |"
+        ));
+    }
+
+    #[test]
+    fn a_type_goes_only_where_the_engine_writes_one() {
+        assert!(!takes_type(
+            SqlGrammar::PostgreSql,
+            "ALTER TABLE users ALTER COLUMN name |"
+        ));
+        assert!(!takes_type(SqlGrammar::PostgreSql, "ALTER TABLE users ALTER name |"));
+        assert!(!takes_type(
+            SqlGrammar::PostgreSql,
+            "ALTER TABLE users ALTER COLUMN type |"
+        ));
+        assert!(!takes_type(SqlGrammar::PostgreSql, "ALTER TABLE type |"));
+        assert!(!takes_type(SqlGrammar::MySql, "ALTER TABLE users ALTER COLUMN name |"));
+        assert!(!takes_type(
+            SqlGrammar::MySql,
+            "ALTER TABLE users CHANGE COLUMN old_name |"
+        ));
+        assert!(!takes_type(SqlGrammar::MySql, "ALTER TABLE users CHANGE old_name |"));
+        assert!(!takes_type(SqlGrammar::PostgreSql, "ALTER TABLE users MODIFY name |"));
+
+        assert!(takes_type(
+            SqlGrammar::MySql,
+            "ALTER TABLE users CHANGE COLUMN old_name new_name |"
+        ));
+        assert!(takes_type(SqlGrammar::MySql, "ALTER TABLE users MODIFY name |"));
+        assert!(takes_type(
+            SqlGrammar::ClickHouse,
+            "ALTER TABLE users MODIFY COLUMN IF EXISTS name |"
+        ));
+        assert!(takes_type(SqlGrammar::MsSql, "ALTER TABLE users ALTER COLUMN type |"));
+    }
+
+    #[test]
+    fn each_column_an_add_lists_takes_a_type() {
+        assert!(takes_type(
+            SqlGrammar::MsSql,
+            "ALTER TABLE users ADD age INT, nickname NV|"
+        ));
+        assert!(takes_type(
+            SqlGrammar::MsSql,
+            "ALTER TABLE users ADD age INT CHECK (age > 0), nickname NV|"
+        ));
+        assert!(takes_type(
+            SqlGrammar::Cql,
+            "ALTER TABLE users ADD age int, nickname te|"
+        ));
+        assert!(takes_type(
+            SqlGrammar::MySql,
+            "ALTER TABLE users ADD COLUMN (age INT, nickname VARC|)"
+        ));
+        assert!(takes_type(SqlGrammar::MySql, "ALTER TABLE users ADD (age |"));
+        assert!(takes_type(
+            SqlGrammar::Cql,
+            "ALTER TABLE users ADD (age int, nickname |"
+        ));
+
+        assert!(!takes_type(
+            SqlGrammar::PostgreSql,
+            "ALTER TABLE users ADD age INT, nickname |"
+        ));
+        assert!(!takes_type(
+            SqlGrammar::PostgreSql,
+            "ALTER TABLE users ADD age INT, ADD |"
+        ));
+        assert!(!takes_type(
+            SqlGrammar::MsSql,
+            "ALTER TABLE users DROP COLUMN age, nickname |"
+        ));
+        assert!(!takes_type(
+            SqlGrammar::MsSql,
+            "ALTER TABLE users ADD age INT, CONSTRAINT |"
+        ));
+        assert!(!takes_type(
+            SqlGrammar::MySql,
+            "ALTER TABLE users ADD INDEX idx (age, nickname |)"
+        ));
+        assert!(!takes_type(
+            SqlGrammar::MsSql,
+            "ALTER TABLE users ADD age INT\nSELECT a, b |"
+        ));
     }
 }

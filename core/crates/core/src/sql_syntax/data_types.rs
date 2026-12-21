@@ -108,8 +108,7 @@ const MSSQL: &[&str] = &[
     "XML",
 ];
 
-// ClickHouse native type families are case-sensitive (`String`, `UInt64`, `IPv4`), so this list keeps the engine's
-// canonical spelling instead of upper case.
+// ClickHouse reads its type names by case, so these keep the engine's spelling.
 const CLICKHOUSE: &[&str] = &[
     "Array",
     "Bool",
@@ -199,12 +198,13 @@ const CQL: &[&str] = &[
     "VARINT",
 ];
 
+// PostgreSQL's serial types make a sequence, so they name a new column's type and never a changed one's.
+const POSTGRESQL_NEW_COLUMN_ONLY: &[&str] = &["BIGSERIAL", "SERIAL", "SMALLSERIAL"];
+
 impl SqlGrammar {
-    /// The data types a column definition completes. Upper case except where the engine requires exact casing
-    /// (see `data_types_keep_case`). One token each: a length or precision stays for the writer to fill in. Redis and
-    /// MongoDB have none.
-    pub fn data_types(self) -> impl Iterator<Item = &'static str> {
-        let types: &[&str] = match self {
+    // One token each; an engine with types of its own, as SAP HANA, gives them through `SqlDialect::data_types`.
+    pub fn data_types(self) -> &'static [&'static str] {
+        match self {
             Self::PostgreSql => POSTGRESQL,
             Self::MySql => MYSQL,
             Self::Sqlite => SQLITE,
@@ -213,13 +213,18 @@ impl SqlGrammar {
             Self::DuckDb => DUCKDB,
             Self::Cql => CQL,
             Self::Redis | Self::Mongo => &[],
-        };
-        types.iter().copied()
+        }
     }
 
-    /// Whether completion must keep the exact case returned by `data_types` instead of lowercasing for lowercase input.
     pub fn data_types_keep_case(self) -> bool {
         matches!(self, Self::ClickHouse)
+    }
+
+    pub fn names_only_a_new_column(self, data_type: &str) -> bool {
+        self == Self::PostgreSql
+            && POSTGRESQL_NEW_COLUMN_ONLY
+                .iter()
+                .any(|serial| serial.eq_ignore_ascii_case(data_type))
     }
 }
 
@@ -232,7 +237,7 @@ mod tests {
         for grammar in SqlGrammar::SQL {
             let mut seen = std::collections::HashSet::new();
             let mut count = 0;
-            for data_type in grammar.data_types() {
+            for &data_type in grammar.data_types() {
                 if !grammar.data_types_keep_case() {
                     assert_eq!(data_type, data_type.to_ascii_uppercase(), "{grammar:?} {data_type}");
                 }
@@ -244,13 +249,13 @@ mod tests {
             }
             assert!(count > 0, "{grammar:?} has no types");
         }
-        assert_eq!(SqlGrammar::Redis.data_types().count(), 0);
-        assert_eq!(SqlGrammar::Mongo.data_types().count(), 0);
+        assert!(SqlGrammar::Redis.data_types().is_empty());
+        assert!(SqlGrammar::Mongo.data_types().is_empty());
     }
 
     #[test]
     fn clickhouse_keeps_case_sensitive_native_spellings() {
-        let types: Vec<&str> = SqlGrammar::ClickHouse.data_types().collect();
+        let types = SqlGrammar::ClickHouse.data_types();
         assert!(SqlGrammar::ClickHouse.data_types_keep_case());
         for expected in [
             "String",
@@ -267,13 +272,18 @@ mod tests {
 
     #[test]
     fn postgresql_offers_text_and_varchar_without_calling_them_keywords() {
-        assert!(SqlGrammar::PostgreSql.data_types().any(|data_type| data_type == "TEXT"));
-        assert!(
-            SqlGrammar::PostgreSql
-                .data_types()
-                .any(|data_type| data_type == "VARCHAR")
-        );
+        assert!(SqlGrammar::PostgreSql.data_types().contains(&"TEXT"));
+        assert!(SqlGrammar::PostgreSql.data_types().contains(&"VARCHAR"));
         assert!(!SqlGrammar::PostgreSql.keywords().any(|keyword| keyword == "TEXT"));
         assert!(!SqlGrammar::PostgreSql.keywords().any(|keyword| keyword == "VARCHAR"));
+    }
+
+    #[test]
+    fn only_a_new_postgresql_column_takes_a_serial_type() {
+        for serial in ["SERIAL", "bigserial", "SmallSerial"] {
+            assert!(SqlGrammar::PostgreSql.names_only_a_new_column(serial), "{serial}");
+            assert!(!SqlGrammar::MySql.names_only_a_new_column(serial), "{serial}");
+        }
+        assert!(!SqlGrammar::PostgreSql.names_only_a_new_column("INTEGER"));
     }
 }

@@ -65,6 +65,11 @@ impl ProposalKind {
         }
     }
 
+    // A type where a column's type goes ranks ahead of any closer match, a keyword such as VALUES for `va` included.
+    pub fn leads(&self) -> bool {
+        matches!(self, Self::DataType { .. })
+    }
+
     pub fn follows_typed_case(&self) -> bool {
         matches!(self, Self::Keyword | Self::DataType { keep_case: false })
     }

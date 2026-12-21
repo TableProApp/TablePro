@@ -57,16 +57,30 @@ public sealed partial class ShellTests
     {
         using var app = AppSession.Launch(theme);
         OpenSample(app);
+        var editor = app.FindEditor("Query 1");
 
-        app.TypeInto("Query 1", "CREATE TABLE notes (body TE");
+        // The editor closes the `(` as it is typed, and typing the `)` steps over it.
+        const string TypedText = "CREATE TABLE notes (body TE)";
+        app.TypeInto("Query 1", TypedText);
+        app.Chord(() => CaretOffset(editor) == TypedText.Length - 1, VirtualKeyShort.LEFT);
+        app.Chord(
+            () => app.TryFind("CompletionList") is { IsOffscreen: false },
+            VirtualKeyShort.CONTROL,
+            VirtualKeyShort.SPACE);
         app.FindByNamePrefix("TEXT, ", app.Find("CompletionList"));
         app.Screenshot("189a-completion-column-types");
-        app.Chord(() => EditorLines(app) == "CREATE TABLE notes (body TEXT", VirtualKeyShort.RETURN);
+        app.Chord(() => EditorLines(app) == "CREATE TABLE notes (body TEXT)", VirtualKeyShort.RETURN);
         Assert.True(CompletionClosed(app));
 
-        app.TypeInto("Query 1", "CREATE TABLE notes (body VARC");
+        const string TypedVarchar = "CREATE TABLE notes (body VARC)";
+        app.TypeInto("Query 1", TypedVarchar);
+        app.Chord(() => CaretOffset(editor) == TypedVarchar.Length - 1, VirtualKeyShort.LEFT);
+        app.Chord(
+            () => app.TryFind("CompletionList") is { IsOffscreen: false },
+            VirtualKeyShort.CONTROL,
+            VirtualKeyShort.SPACE);
         app.FindByNamePrefix("VARCHAR, ", app.Find("CompletionList"));
-        app.Chord(() => EditorLines(app) == "CREATE TABLE notes (body VARCHAR", VirtualKeyShort.TAB);
+        app.Chord(() => EditorLines(app) == "CREATE TABLE notes (body VARCHAR)", VirtualKeyShort.TAB);
         Assert.True(CompletionClosed(app));
 
         app.TypeInto("Query 1", "SELECT TE");

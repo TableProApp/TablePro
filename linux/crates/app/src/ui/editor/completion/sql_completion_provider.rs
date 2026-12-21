@@ -170,67 +170,68 @@ struct Request {
 
 impl Request {
     fn candidates(&self, answer: &CatalogAnswer) -> Vec<Candidate> {
+        if let CompletionScope::ColumnType { new_column } = self.scope {
+            return self.column_types(new_column);
+        }
         let mut proposals = Vec::new();
         let mut columns: HashSet<&str> = HashSet::new();
-        let column_type = matches!(self.scope, CompletionScope::ColumnType);
-        if !column_type {
-            for (table, list) in &answer.columns {
-                for column in list.iter() {
-                    // The same name in two joined tables is one thing to type.
-                    if !columns.insert(&column.name) {
-                        continue;
-                    }
-                    let kind = ProposalKind::Column {
-                        data_type: column.column_type.name.clone(),
-                        table: table.clone(),
-                    };
-                    proposals.push(Candidate::new(kind, &column.name, &self.identifier(&column.name)));
+        for (table, list) in &answer.columns {
+            for column in list.iter() {
+                // The same name in two joined tables is one thing to type.
+                if !columns.insert(&column.name) {
+                    continue;
+                }
+                let kind = ProposalKind::Column {
+                    data_type: column.column_type.name.clone(),
+                    table: table.clone(),
+                };
+                proposals.push(Candidate::new(kind, &column.name, &self.identifier(&column.name)));
+            }
+        }
+        if matches!(self.scope, CompletionScope::Objects { schema: None }) {
+            for schema in answer.schemas.iter().flat_map(|schemas| schemas.iter()) {
+                if !schema.is_system {
+                    proposals.push(Candidate::new(
+                        ProposalKind::Schema,
+                        &schema.name,
+                        &self.identifier(&schema.name),
+                    ));
                 }
             }
-            if matches!(self.scope, CompletionScope::Objects { schema: None }) {
-                for schema in answer.schemas.iter().flat_map(|schemas| schemas.iter()) {
-                    if !schema.is_system {
-                        proposals.push(Candidate::new(
-                            ProposalKind::Schema,
-                            &schema.name,
-                            &self.identifier(&schema.name),
-                        ));
-                    }
-                }
+        }
+        let general = matches!(self.scope, CompletionScope::General { .. });
+        for object in answer.objects.iter().flat_map(|objects| objects.iter()) {
+            if let Some(proposal) = self.object(object, general) {
+                proposals.push(proposal);
             }
-            let general = matches!(self.scope, CompletionScope::General { .. });
-            for object in answer.objects.iter().flat_map(|objects| objects.iter()) {
-                if let Some(proposal) = self.object(object, general) {
-                    proposals.push(proposal);
-                }
-            }
-            proposals.extend(self.snippets.iter().cloned());
         }
-        if column_type {
-            let keep_case = self.grammar.data_types_keep_case();
-            proposals.extend(
-                self.grammar
-                    .data_types()
-                    .map(|data_type| Candidate::data_type(data_type, keep_case)),
-            );
+        proposals.extend(self.snippets.iter().cloned());
+        if general {
+            proposals.extend(self.grammar.keywords().map(Candidate::keyword));
         }
-        if column_type || matches!(self.scope, CompletionScope::General { .. }) {
-            // A type that is also a keyword, such as CQL's TIMESTAMP or ClickHouse's Array/ARRAY, is offered once.
-            let types: HashSet<String> = if column_type {
-                self.grammar
-                    .data_types()
-                    .map(|data_type| data_type.to_ascii_uppercase())
-                    .collect()
-            } else {
-                HashSet::new()
-            };
-            proposals.extend(
-                self.grammar
-                    .keywords()
-                    .filter(|keyword| !types.contains(*keyword))
-                    .map(Candidate::keyword),
-            );
-        }
+        proposals
+    }
+
+    // The engine's types, as SAP HANA reads SQL Server's grammar with types of its own, then the keywords.
+    fn column_types(&self, new_column: bool) -> Vec<Candidate> {
+        let types = self
+            .dialect
+            .as_ref()
+            .map_or_else(|| self.grammar.data_types(), |dialect| dialect.data_types());
+        let keep_case = self.grammar.data_types_keep_case();
+        let mut proposals: Vec<Candidate> = types
+            .iter()
+            .filter(|data_type| new_column || !self.grammar.names_only_a_new_column(data_type))
+            .map(|data_type| Candidate::data_type(data_type, keep_case))
+            .collect();
+        // A type that is also a keyword, such as CQL's TIMESTAMP or ClickHouse's Array/ARRAY, is offered once.
+        let types: HashSet<String> = types.iter().map(|data_type| data_type.to_ascii_uppercase()).collect();
+        proposals.extend(
+            self.grammar
+                .keywords()
+                .filter(|keyword| !types.contains(*keyword))
+                .map(Candidate::keyword),
+        );
         proposals
     }
 
@@ -360,7 +361,7 @@ mod tests {
 
     #[test]
     fn a_column_type_offers_text_and_varchar() {
-        let labels = labels_for(CompletionScope::ColumnType);
+        let labels = labels_for(CompletionScope::ColumnType { new_column: true });
 
         assert!(labels.contains(&"TEXT".to_owned()));
         assert!(labels.contains(&"VARCHAR".to_owned()));
@@ -377,7 +378,7 @@ mod tests {
     #[test]
     fn clickhouse_column_types_keep_case_and_dedupe_keywords() {
         let request = Request {
-            scope: CompletionScope::ColumnType,
+            scope: CompletionScope::ColumnType { new_column: true },
             grammar: SqlGrammar::ClickHouse,
             session: None,
             dialect: None,
@@ -395,5 +396,17 @@ mod tests {
                 .count(),
             1
         );
+    }
+
+    #[test]
+    fn a_changed_column_is_not_offered_a_serial_type() {
+        let changed = labels_for(CompletionScope::ColumnType { new_column: false });
+        let added = labels_for(CompletionScope::ColumnType { new_column: true });
+
+        for serial in ["SERIAL", "BIGSERIAL", "SMALLSERIAL"] {
+            assert!(!changed.iter().any(|label| label == serial), "{serial}");
+            assert!(added.iter().any(|label| label == serial), "{serial}");
+        }
+        assert!(changed.iter().any(|label| label == "INTEGER"));
     }
 }

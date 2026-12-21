@@ -149,6 +149,10 @@ impl Ranked for Candidate {
             ProposalKind::Keyword | ProposalKind::DataType { .. } => 5,
         }
     }
+
+    fn leads(&self) -> bool {
+        matches!(self.kind, ProposalKind::DataType { .. })
+    }
 }
 
 impl Candidate {
@@ -336,64 +340,59 @@ fn candidates(
         _ => name.to_owned(),
     };
     let mut proposals = Vec::new();
-    let column_type = matches!(scope, CompletionScope::ColumnType);
-    if !column_type {
-        let mut columns: HashSet<&str> = HashSet::new();
-        for (table, list) in &answer.columns {
-            for column in list.iter() {
-                // The same name in two joined tables is one thing to type.
-                if !columns.insert(&column.name) {
-                    continue;
-                }
-                let kind = ProposalKind::Column {
-                    data_type: column.column_type.name.clone(),
-                    table: table.clone(),
-                };
-                proposals.push(Candidate::new(kind, &column.name, identifier(&column.name)));
-            }
-        }
-        if matches!(scope, CompletionScope::Objects { schema: None }) {
-            for schema in answer.schemas.iter().flat_map(|schemas| schemas.iter()) {
-                if !schema.is_system {
-                    proposals.push(Candidate::new(
-                        ProposalKind::Schema,
-                        &schema.name,
-                        identifier(&schema.name),
-                    ));
-                }
-            }
-        }
-        let general = matches!(scope, CompletionScope::General { .. });
-        for object in answer.objects.iter().flat_map(|objects| objects.iter()) {
-            if let Some(kind) = object_kind(object, general) {
-                proposals.push(Candidate::new(kind, &object.name, identifier(&object.name)));
-            }
-        }
-    }
-    if column_type {
+    if let CompletionScope::ColumnType { new_column } = scope {
+        // The engine's types, as SAP HANA reads SQL Server's grammar with types of its own.
+        let types = dialect.map_or_else(|| grammar.data_types(), |dialect| dialect.data_types());
         let keep_case = grammar.data_types_keep_case();
         proposals.extend(
-            grammar
-                .data_types()
+            types
+                .iter()
+                .filter(|data_type| *new_column || !grammar.names_only_a_new_column(data_type))
                 .map(|data_type| Candidate::data_type(data_type, keep_case)),
         );
-    }
-    if column_type || matches!(scope, CompletionScope::General { .. }) {
         // A type that is also a keyword, such as CQL's TIMESTAMP or ClickHouse's Array/ARRAY, is offered once.
-        let types: HashSet<String> = if column_type {
-            grammar
-                .data_types()
-                .map(|data_type| data_type.to_ascii_uppercase())
-                .collect()
-        } else {
-            HashSet::new()
-        };
+        let types: HashSet<String> = types.iter().map(|data_type| data_type.to_ascii_uppercase()).collect();
         proposals.extend(
             grammar
                 .keywords()
                 .filter(|keyword| !types.contains(*keyword))
                 .map(Candidate::keyword),
         );
+        return proposals;
+    }
+    let mut columns: HashSet<&str> = HashSet::new();
+    for (table, list) in &answer.columns {
+        for column in list.iter() {
+            // The same name in two joined tables is one thing to type.
+            if !columns.insert(&column.name) {
+                continue;
+            }
+            let kind = ProposalKind::Column {
+                data_type: column.column_type.name.clone(),
+                table: table.clone(),
+            };
+            proposals.push(Candidate::new(kind, &column.name, identifier(&column.name)));
+        }
+    }
+    if matches!(scope, CompletionScope::Objects { schema: None }) {
+        for schema in answer.schemas.iter().flat_map(|schemas| schemas.iter()) {
+            if !schema.is_system {
+                proposals.push(Candidate::new(
+                    ProposalKind::Schema,
+                    &schema.name,
+                    identifier(&schema.name),
+                ));
+            }
+        }
+    }
+    let general = matches!(scope, CompletionScope::General { .. });
+    for object in answer.objects.iter().flat_map(|objects| objects.iter()) {
+        if let Some(kind) = object_kind(object, general) {
+            proposals.push(Candidate::new(kind, &object.name, identifier(&object.name)));
+        }
+    }
+    if general {
+        proposals.extend(grammar.keywords().map(Candidate::keyword));
     }
     proposals
 }
@@ -650,9 +649,11 @@ mod tests {
         assert!(!labels.contains(&"ids"));
     }
 
+    const NEW_COLUMN_TYPE: CompletionScope = CompletionScope::ColumnType { new_column: true };
+
     #[test]
     fn a_column_type_offers_text_and_varchar_ahead_of_keywords() {
-        let found = candidates(&CompletionScope::ColumnType, &answer(), SqlGrammar::PostgreSql, None);
+        let found = candidates(&NEW_COLUMN_TYPE, &answer(), SqlGrammar::PostgreSql, None);
 
         let labels = labels(&found);
         assert!(labels.contains(&"TEXT"));
@@ -680,7 +681,7 @@ mod tests {
 
     #[test]
     fn clickhouse_column_types_keep_exact_case_and_dedupe_keywords() {
-        let found = candidates(&CompletionScope::ColumnType, &answer(), SqlGrammar::ClickHouse, None);
+        let found = candidates(&NEW_COLUMN_TYPE, &answer(), SqlGrammar::ClickHouse, None);
 
         assert_eq!(
             labels(&found)
@@ -695,6 +696,66 @@ mod tests {
             lower.items.first().map(|item| item.insert_text.as_str()),
             Some("UInt64")
         );
+    }
+
+    fn ranked_at(marked: &str, grammar: SqlGrammar) -> Vec<String> {
+        let caret = marked.find('|').expect("a caret mark");
+        let text = marked.replacen('|', "", 1);
+        let units = u32::try_from(text[..caret].encode_utf16().count()).expect("a short text");
+        let request = CompletionRequest::new(&text, units, grammar, true).expect("a request");
+        let word = request.word.clone();
+        request
+            .list(&CatalogAnswer::default(), grammar, None, Vec::new())
+            .rank(word, 100)
+            .items
+            .into_iter()
+            .map(|item| item.label)
+            .collect()
+    }
+
+    #[test]
+    fn a_type_ranks_ahead_of_a_closer_keyword_where_a_type_goes() {
+        let found = ranked_at("CREATE TABLE notes (body VA|", SqlGrammar::PostgreSql);
+
+        assert_eq!(found.first().map(String::as_str), Some("VARCHAR"));
+        assert!(
+            found.iter().any(|label| label == "VALUES"),
+            "the keywords are still offered"
+        );
+        let lower = ranked_at("CREATE TABLE notes (body va|", SqlGrammar::PostgreSql);
+        assert_eq!(lower.first().map(String::as_str), Some("varchar"));
+    }
+
+    #[test]
+    fn a_changed_column_is_not_offered_a_serial_type() {
+        let changed = ranked_at("ALTER TABLE users ALTER COLUMN id TYPE SER|", SqlGrammar::PostgreSql);
+        let added = ranked_at("ALTER TABLE users ADD COLUMN id SER|", SqlGrammar::PostgreSql);
+        let created = ranked_at("CREATE TABLE users (id SER|", SqlGrammar::PostgreSql);
+
+        for serial in ["SERIAL", "BIGSERIAL", "SMALLSERIAL"] {
+            assert!(!changed.iter().any(|label| label == serial), "{serial} in {changed:?}");
+            assert!(added.iter().any(|label| label == serial), "{serial} in {added:?}");
+            assert!(created.iter().any(|label| label == serial), "{serial} in {created:?}");
+        }
+    }
+
+    #[cfg(feature = "engines")]
+    #[test]
+    fn sap_hana_is_offered_its_own_types_though_it_reads_sql_servers_grammar() {
+        let ranked = |word: &str| -> Vec<String> {
+            let dialect = tablepro_driver_hana::HanaDialect;
+            let found = candidates(&NEW_COLUMN_TYPE, &answer(), SqlGrammar::MsSql, Some(&dialect));
+            list(found)
+                .rank(word.to_owned(), 5)
+                .items
+                .into_iter()
+                .map(|item| item.label)
+                .collect()
+        };
+
+        assert!(!ranked("DATET").iter().any(|label| label == "DATETIME2"));
+        assert_eq!(ranked("SECOND").first().map(String::as_str), Some("SECONDDATE"));
+        assert_eq!(ranked("NVAR").first().map(String::as_str), Some("NVARCHAR"));
     }
 
     #[test]

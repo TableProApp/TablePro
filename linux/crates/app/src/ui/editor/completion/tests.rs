@@ -645,6 +645,47 @@ fn typing_a_dot_after_an_alias_lists_its_columns_with_types() {
     screen.wait_for("integer").expect("the column's type beside it");
 }
 
+#[gtk4::test]
+fn a_column_definition_shows_its_type_and_takes_it() {
+    let screen = OnScreen::new(ConnectionScript::default(), Vec::new(), "CREATE TABLE notes (body TE)");
+    let view = screen.view();
+    let buffer = view.buffer();
+    // Inside a closed column list, where an editor that pairs brackets leaves the caret.
+    let caret = buffer.end_iter().offset() - 1;
+    buffer.place_cursor(&buffer.iter_at_offset(caret));
+
+    view.completion().show();
+    screen.wait_for("TEXT").expect("TEXT in the list");
+
+    let provider = screen
+        .editor
+        .imp()
+        .completion_providers
+        .borrow()
+        .iter()
+        .find_map(|provider| provider.clone().downcast::<SqlCompletionProvider>().ok())
+        .expect("the editor's completion");
+    let start = caret - 2;
+    let model = finish_on_main(WAIT, {
+        let buffer = buffer.clone();
+        async move { provider.proposals(&buffer, start, "TE").await }
+    })
+    .expect("the proposals");
+    let first = model.item(0).and_downcast::<SqlProposal>().expect("a proposal");
+    assert_eq!(first.label(), "TEXT", "a keyword ranked ahead of the type");
+    replace_word(
+        &buffer,
+        buffer.iter_at_offset(start),
+        buffer.iter_at_offset(caret),
+        &first.insert_text("TE"),
+    );
+
+    assert_eq!(
+        buffer.text(&buffer.start_iter(), &buffer.end_iter(), false),
+        "CREATE TABLE notes (body TEXT)"
+    );
+}
+
 /// The app starts GtkSourceView, whose stylesheet gives the list its
 /// width while its rows are hidden. Without it GDK refused the list after
 /// a word with no match, and it never came back.

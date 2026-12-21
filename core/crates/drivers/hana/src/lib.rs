@@ -16,6 +16,8 @@ use tablepro_core::{
 };
 use tokio_util::sync::CancellationToken;
 
+pub use dialect::HanaDialect;
+
 use connection::HanaConnection;
 use protocol::{ConnectConfig, HanaClient};
 
