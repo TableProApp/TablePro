@@ -1,6 +1,7 @@
 import Foundation
 import TableProDatabase
 import TableProModels
+import TableProMSSQLCore
 
 // A SQLite column with no type can hold the number 5 and the text '5' as two keys that both read as 5.
 nonisolated enum SharedRowKey {
@@ -25,6 +26,22 @@ nonisolated enum SharedRowKey {
         if count == 0, isUpdate { return error(for: .rowNotFound) }
         guard count > 1 else { return nil }
         return error(for: .identicalRows)
+    }
+
+    // Invalid bytes in a SQL Server *_UTF8 column read as U+FFFD, the text a real U+FFFD reads as, so the key can
+    // match a second row.
+    static func unreadableKeyError(key: [(column: String, value: String)], type: DatabaseType) -> AppError? {
+        guard type == .mssql, let pair = key.first(where: { !MSSQLRowMatch.identifiesRow($0.value) }) else { return nil }
+        return AppError(
+            category: .query,
+            title: String(localized: "Unreadable Key"),
+            message: String(
+                format: String(localized: "%@ holds text the server sent in a form that could not be read, so the row cannot be found."),
+                pair.column
+            ),
+            recovery: nil,
+            underlying: nil
+        )
     }
 
     static func error(for refusal: RowChangeRefusal) -> AppError {

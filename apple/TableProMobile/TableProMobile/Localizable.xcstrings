@@ -885,6 +885,9 @@
     "%@ holds text in some rows and documents or arrays in others, so this value could be either. Change it with a query." : {
 
     },
+    "%@ holds text the server sent in a form that could not be read, so the row cannot be found." : {
+
+    },
     "%@ holds values that cannot be compared, so the row cannot be found again." : {
 
     },
@@ -36902,6 +36905,9 @@
     "Unlocked" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
+    },
+    "Unreadable Key" : {
+
     },
     "Unsupported encryption version %d" : {
       "extractionState" : "manual",

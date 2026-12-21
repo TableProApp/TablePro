@@ -34,6 +34,23 @@ struct MSSQLNativeCellTextTests {
         #expect(read == "305419896")
     }
 
+    @Test("A char or nchar cell reads as the UTF-8 db-lib converted it to")
+    func strings() {
+        let bytes = Array("清水（太郎） Привет".utf8)
+        for type: MSSQLColumnType in [.char, .varchar, .text, .nchar, .nvarchar, .ntext] {
+            #expect(bytes.withUnsafeBytes { MSSQLNativeCellText.text($0, type: type) } == "清水（太郎） Привет")
+        }
+        #expect(MSSQLNativeCellText.text(UnsafeRawBufferPointer(start: nil, count: 0), type: .varchar) == "")
+    }
+
+    // What SQL Server 2022 sends for CAST(0x6162FF6364E697A5 AS varchar(20)) in a *_UTF8 database; its own
+    // nvarchar cast reads ab\u{FFFD}cd日.
+    @Test("Bytes a *_UTF8 column holds unvalidated keep their valid text")
+    func invalidUTF8() {
+        let bytes: [UInt8] = [0x61, 0x62, 0xFF, 0x63, 0x64, 0xE6, 0x97, 0xA5]
+        #expect(bytes.withUnsafeBytes { MSSQLNativeCellText.text($0, type: .varchar) } == "ab\u{FFFD}cd日")
+    }
+
     @Test("A length that is not the type's, and any other type, go to dbconvert")
     func othersAnswerNil() {
         #expect(text(Int32(1), as: .bigInt) == nil)

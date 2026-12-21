@@ -96,6 +96,75 @@
       "edit": {"text": "t", "cell": "t"}
     },
     {
+      "type": "VARCHAR(40) COLLATE Japanese_CI_AS",
+      "values": [{"sql": "N'清水（太郎）'", "cell": "清水（太郎）"}, {"sql": "N'ｶﾀｶﾅ①～'", "cell": "ｶﾀｶﾅ①～"}],
+      "edit": {"text": "日本語ﾃｽﾄ", "cell": "日本語ﾃｽﾄ"}
+    },
+    {
+      "type": "CHAR(10) COLLATE Japanese_CI_AS",
+      "values": [{"sql": "N'清水'", "cell": "清水      "}, {"sql": "N'清水太郎漢'", "cell": "清水太郎漢"}],
+      "edit": {"text": "太郎", "cell": "太郎      "}
+    },
+    {
+      "type": "TEXT COLLATE Japanese_CI_AS",
+      "covers": ["TEXT"],
+      "values": [{"sql": "N'日本語のテキスト'", "cell": "日本語のテキスト"}],
+      "edit": {"text": "テキスト", "cell": "テキスト"}
+    },
+    {
+      "type": "VARCHAR(40) COLLATE Chinese_PRC_CI_AS",
+      "values": [{"sql": "N'简体中文'", "cell": "简体中文"}],
+      "edit": {"text": "中文", "cell": "中文"}
+    },
+    {
+      "type": "VARCHAR(40) COLLATE Chinese_Taiwan_Stroke_CI_AS",
+      "values": [{"sql": "N'繁體中文'", "cell": "繁體中文"}],
+      "edit": {"text": "體", "cell": "體"}
+    },
+    {
+      "type": "VARCHAR(40) COLLATE Korean_Wansung_CI_AS",
+      "values": [{"sql": "N'한국어'", "cell": "한국어"}],
+      "edit": {"text": "한글", "cell": "한글"}
+    },
+    {
+      "type": "VARCHAR(40) COLLATE Thai_CI_AS",
+      "values": [{"sql": "N'ภาษาไทย'", "cell": "ภาษาไทย"}],
+      "edit": {"text": "ไทย", "cell": "ไทย"}
+    },
+    {
+      "type": "VARCHAR(40) COLLATE Vietnamese_CI_AS",
+      "values": [
+        {"sql": "N'Đàn ơi'", "cell": "Đàn ơi"},
+        {"sql": "N'Đơ' + NCHAR(0x0300) + N'ng'", "cell": "Đờng"}
+      ],
+      "edit": {"text": "Đơn", "cell": "Đơn"}
+    },
+    {
+      "type": "VARCHAR(40) COLLATE Cyrillic_General_CI_AS",
+      "values": [{"sql": "N'Привет'", "cell": "Привет"}],
+      "edit": {"text": "Мир", "cell": "Мир"}
+    },
+    {
+      "type": "VARCHAR(40) COLLATE Greek_CI_AS",
+      "values": [{"sql": "N'Ελληνικά'", "cell": "Ελληνικά"}],
+      "edit": {"text": "Αθήνα", "cell": "Αθήνα"}
+    },
+    {
+      "type": "VARCHAR(40) COLLATE Arabic_CI_AS",
+      "values": [{"sql": "N'مرحبا'", "cell": "مرحبا"}],
+      "edit": {"text": "سلام", "cell": "سلام"}
+    },
+    {
+      "type": "VARCHAR(40) COLLATE SQL_Latin1_General_CP850_CI_AS",
+      "values": [{"sql": "N'Ñandú ½ø'", "cell": "Ñandú ½ø"}],
+      "edit": {"text": "Ç½", "cell": "Ç½"}
+    },
+    {
+      "type": "VARCHAR(40) COLLATE Latin1_General_100_CI_AS_SC_UTF8",
+      "values": [{"sql": "N'日本語 😀'", "cell": "日本語 😀"}],
+      "edit": {"text": "ñ 日本", "cell": "ñ 日本"}
+    },
+    {
       "type": "NCHAR(3)",
       "covers": ["NCHAR"],
       "values": [{"sql": "N'é'", "cell": "é  "}],

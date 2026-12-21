@@ -847,14 +847,6 @@ nonisolated final class FreeTDSConnection: @unchecked Sendable {
         type: MSSQLColumnType,
         buffer: UnsafeMutableBufferPointer<BYTE>
     ) -> String? {
-        if type.isNarrowString {
-            return String(bytes: UnsafeBufferPointer(start: ptr, count: Int(srcLen)), encoding: .utf8)
-                ?? String(bytes: UnsafeBufferPointer(start: ptr, count: Int(srcLen)), encoding: .isoLatin1)
-        }
-        if type.isUnicodeString {
-            return String(bytes: UnsafeBufferPointer(start: ptr, count: Int(srcLen)), encoding: .utf8)
-                ?? String(data: Data(bytes: ptr, count: Int(srcLen)), encoding: .utf16LittleEndian)
-        }
         if let native = MSSQLNativeCellText.text(UnsafeRawBufferPointer(start: ptr, count: Int(srcLen)), type: type) {
             return native
         }

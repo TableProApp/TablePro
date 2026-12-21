@@ -260,6 +260,11 @@ postgres-protocol = { git = "https://github.com/TableProApp/rust-postgres", rev 
 # sqlx crate must build on one sqlx-core. Remove this once a sqlx release has the fix (core ADR 0042).
 sqlx-core = { git = "https://github.com/TableProApp/sqlx", rev = "642b5cec1deb0f3d801c27b4221ad9e40a4f6712" }
 sqlx-mysql = { git = "https://github.com/TableProApp/sqlx", rev = "642b5cec1deb0f3d801c27b4221ad9e40a4f6712" }
+# tiberius pinned to an upstream revision: the v0.13.0 tag plus four commits. They read char and
+# varchar under the SQL collations on code pages 437 and 850, which 0.13.0 refuses with an error
+# that drops the connection, and add Config::lossy_codepage_decoding. Remove this once a tiberius
+# release has both.
+tiberius = { git = "https://github.com/tiberius-rs/tiberius", rev = "35605c90adb38cc107d35c3432fd2643d9d6e1e6" }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

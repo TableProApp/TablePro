@@ -69,6 +69,7 @@ internal enum ComparisonRule: String, Codable, Hashable, Sendable {
     case timestampPrecision
     case binaryContent
     case typeMismatch
+    case unreadableText
 
     internal var displayName: String {
         switch self {
@@ -84,6 +85,8 @@ internal enum ComparisonRule: String, Codable, Hashable, Sendable {
             return String(localized: "Binary content")
         case .typeMismatch:
             return String(localized: "Value kind differs")
+        case .unreadableText:
+            return String(localized: "Unreadable text")
         }
     }
 }

@@ -24,6 +24,14 @@ struct MSSQLRowMatchTests {
         #expect(!MSSQLRowMatch.comparesText(typeName: nil))
     }
 
+    @Test("Text holding U+FFFD names no row, since an unreadable byte reads the same")
+    func replacementCharacter() {
+        #expect(!MSSQLRowMatch.identifiesRow("ab\u{FFFD}cd"))
+        #expect(!MSSQLRowMatch.identifiesRow("ab\u{FFFD}\u{0301}cd"))
+        #expect(MSSQLRowMatch.identifiesRow("清水（太郎）"))
+        #expect(MSSQLRowMatch.identifiesRow("?"))
+    }
+
     @Test("The exact comparison reads the stored text by code point")
     func exactText() {
         #expect(MSSQLRowMatch.exactText("[k]", equals: "?")

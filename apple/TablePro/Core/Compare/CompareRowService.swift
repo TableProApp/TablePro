@@ -107,6 +107,7 @@ internal struct CompareRowService {
                 builder: DataSyncScriptBuilder(
                     targetDriver: sides.targetDriver,
                     targetDatabaseType: targetType,
+                    sourceDatabaseType: source.databaseType,
                     options: options,
                     plan: plan,
                     immutableColumns: immutableColumns
@@ -192,7 +193,12 @@ internal struct CompareRowService {
         let sourceIsReadOnly = ExecutionGateProvider.runsAtReadOnly(source.connectionId, in: manager)
         let targetIsReadOnly = ExecutionGateProvider.runsAtReadOnly(target.connectionId, in: manager)
 
-        let engine = DataDiffEngine(options: options, shape: plan.comparisonShape)
+        let engine = DataDiffEngine(
+            options: options,
+            shape: plan.comparisonShape,
+            sourceDatabaseType: source.databaseType,
+            targetDatabaseType: target.databaseType
+        )
         let sourceRead = SideRead(
             endpoint: source,
             table: plan.table,

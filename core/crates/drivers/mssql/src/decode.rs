@@ -27,7 +27,7 @@ pub(crate) fn decode_row(row: &Row) -> Vec<Value> {
 // Returns whether the batch is full.
 pub(crate) fn push_row(row: &Row, batch: &mut ResultBatch) -> bool {
     for (index, (column, data)) in row.cells().enumerate() {
-        match borrowed(data) {
+        match borrowed(data, column.column_type()) {
             Some(value) => batch.push(index, value),
             None => batch.push_value(index, decode_cell(data, column.column_type())),
         }
@@ -38,7 +38,7 @@ pub(crate) fn push_row(row: &Row, batch: &mut ResultBatch) -> bool {
 // The emitter takes cells by reference only, so a kind the batch keeps whole is copied there.
 pub(crate) fn push_cells(row: &Row, emitter: &mut ReadEmitter<'_>) {
     for (index, (column, data)) in row.cells().enumerate() {
-        match borrowed(data) {
+        match borrowed(data, column.column_type()) {
             Some(value) => emitter.push(index, value),
             None => emitter.push_value(index, decode_cell(data, column.column_type())),
         }
@@ -46,9 +46,9 @@ pub(crate) fn push_cells(row: &Row, emitter: &mut ReadEmitter<'_>) {
 }
 
 // Text and bytes go into a batch from the row, as `decode_cell` would give them.
-fn borrowed<'a>(data: &'a ColumnData<'static>) -> Option<ValueRef<'a>> {
+fn borrowed<'a>(data: &'a ColumnData<'static>, wire_type: TdsType) -> Option<ValueRef<'a>> {
     match data {
-        ColumnData::String(Some(text)) => Some(ValueRef::Text(text)),
+        ColumnData::String(Some(text)) if !replaced(text, wire_type) => Some(ValueRef::Text(text)),
         ColumnData::Binary(Some(bytes)) => Some(ValueRef::Bytes(bytes)),
         _ => None,
     }
@@ -69,7 +69,16 @@ pub(crate) fn decode_cell(data: &ColumnData<'static>, wire_type: TdsType) -> Val
             TdsType::Money | TdsType::Money4 => money(real, type_name),
             _ => Value::Float64(real),
         }),
-        ColumnData::String(value) => value.as_ref().map(|text| Value::Text(text.to_string())),
+        ColumnData::String(value) => value.as_ref().map(|text| {
+            if replaced(text, wire_type) {
+                Value::Undecodable(Box::new(UndecodedValue {
+                    type_name: type_name.to_owned(),
+                    reason: UndecodableReason::InvalidEncoding,
+                }))
+            } else {
+                Value::Text(text.to_string())
+            }
+        }),
         ColumnData::Guid(value) => value.map(Value::Uuid),
         // CLR types such as geography and hierarchyid arrive as their
         // serialised bytes.
@@ -119,6 +128,16 @@ pub(crate) fn decode_cell(data: &ColumnData<'static>, wire_type: TdsType) -> Val
         }),
     };
     decoded.unwrap_or(Value::Null)
+}
+
+// No code page holds U+FFFD, so one in a char, varchar or text value stands for a byte the code page
+// rejects, which the login decodes lossily (login.rs). A `*_UTF8` column arrives as nvarchar. A
+// sql_variant does not say which it holds, so one with U+FFFD counts as replaced.
+fn replaced(text: &str, wire_type: TdsType) -> bool {
+    matches!(
+        wire_type,
+        TdsType::BigChar | TdsType::BigVarChar | TdsType::Text | TdsType::SSVariant
+    ) && text.contains(char::REPLACEMENT_CHARACTER)
 }
 
 /// tiberius reads MONEY into a float, dividing the scaled integer on the
@@ -242,6 +261,27 @@ mod tests {
             .signed_duration_since(NaiveDate::from_ymd_opt(1, 1, 1).unwrap())
             .num_days();
         Date::new(u32::try_from(days).unwrap())
+    }
+
+    #[test]
+    fn a_replaced_code_page_byte_is_undecodable_and_nvarchar_text_is_not() {
+        let text = || ColumnData::String(Some(Cow::Borrowed("A\u{FFFD}B")));
+
+        for wire_type in [TdsType::BigChar, TdsType::BigVarChar, TdsType::Text, TdsType::SSVariant] {
+            assert!(matches!(
+                decode_cell(&text(), wire_type),
+                Value::Undecodable(undecoded) if undecoded.reason == UndecodableReason::InvalidEncoding
+            ));
+            assert!(borrowed(&text(), wire_type).is_none());
+        }
+        assert_eq!(
+            decode_cell(&text(), TdsType::NVarchar),
+            Value::Text("A\u{FFFD}B".to_owned())
+        );
+        assert_eq!(
+            decode_cell(&ColumnData::String(Some(Cow::Borrowed("清水"))), TdsType::BigVarChar),
+            Value::Text("清水".to_owned())
+        );
     }
 
     #[test]

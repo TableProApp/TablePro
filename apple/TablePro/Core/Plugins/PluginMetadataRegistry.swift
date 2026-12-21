@@ -246,6 +246,9 @@ struct PluginMetadataSnapshot: Sendable {
         // wraps only the keyless comparison, and only for the types measured to need it: `CONCAT`
         // over a `BIT` column returns its raw bytes and breaks a match that works today.
         let rowMatchTextTypePrefixes: [String]
+        // The driver reads text it cannot convert with U+FFFD, the same text a stored U+FFFD reads as, so text holding
+        // U+FFFD names no row and is never written back as read. SQL Server, through FreeTDS's replacement character.
+        let readsUnreadableTextAsReplacement: Bool
         // Teradata and Snowflake compare database names without regard to case, so `dbc` is the
         // system database `DBC`. Every other engine keeps case: MySQL can hold a user database `MySQL`.
         let systemDatabaseNamesIgnoreCase: Bool
@@ -269,6 +272,7 @@ struct PluginMetadataSnapshot: Sendable {
             implicitSchemaName: String? = nil,
             rowMatchExcludedTypePrefixes: [String] = [],
             rowMatchTextTypePrefixes: [String] = [],
+            readsUnreadableTextAsReplacement: Bool = false,
             systemDatabaseNamesIgnoreCase: Bool = false,
             identifierRules: SQLIdentifierRules? = nil
         ) {
@@ -288,6 +292,7 @@ struct PluginMetadataSnapshot: Sendable {
             self.implicitSchemaName = implicitSchemaName
             self.rowMatchExcludedTypePrefixes = rowMatchExcludedTypePrefixes
             self.rowMatchTextTypePrefixes = rowMatchTextTypePrefixes
+            self.readsUnreadableTextAsReplacement = readsUnreadableTextAsReplacement
             self.systemDatabaseNamesIgnoreCase = systemDatabaseNamesIgnoreCase
             self.identifierRules = identifierRules
         }
@@ -430,6 +435,7 @@ struct PluginMetadataSnapshot: Sendable {
                 implicitSchemaName: schema.implicitSchemaName,
                 rowMatchExcludedTypePrefixes: schema.rowMatchExcludedTypePrefixes,
                 rowMatchTextTypePrefixes: schema.rowMatchTextTypePrefixes,
+                readsUnreadableTextAsReplacement: schema.readsUnreadableTextAsReplacement,
                 systemDatabaseNamesIgnoreCase: schema.systemDatabaseNamesIgnoreCase,
                 identifierRules: schema.identifierRules
             ),
@@ -503,6 +509,7 @@ struct PluginMetadataSnapshot: Sendable {
                 implicitSchemaName: source.schema.implicitSchemaName,
                 rowMatchExcludedTypePrefixes: schema.rowMatchExcludedTypePrefixes,
                 rowMatchTextTypePrefixes: schema.rowMatchTextTypePrefixes,
+                readsUnreadableTextAsReplacement: schema.readsUnreadableTextAsReplacement,
                 systemDatabaseNamesIgnoreCase: schema.systemDatabaseNamesIgnoreCase,
                 identifierRules: schema.identifierRules
             ),
@@ -893,6 +900,7 @@ final class PluginMetadataRegistry: @unchecked Sendable {
                 implicitSchemaName: existingSnapshot?.schema.implicitSchemaName,
                 rowMatchExcludedTypePrefixes: existingSnapshot?.schema.rowMatchExcludedTypePrefixes ?? [],
                 rowMatchTextTypePrefixes: existingSnapshot?.schema.rowMatchTextTypePrefixes ?? [],
+                readsUnreadableTextAsReplacement: existingSnapshot?.schema.readsUnreadableTextAsReplacement ?? false,
                 systemDatabaseNamesIgnoreCase: existingSnapshot?.schema.systemDatabaseNamesIgnoreCase ?? false,
                 identifierRules: existingSnapshot?.schema.identifierRules
             ),
