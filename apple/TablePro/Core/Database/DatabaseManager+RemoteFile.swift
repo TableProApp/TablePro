@@ -130,11 +130,7 @@ extension DatabaseManager {
 }
 
 extension DatabaseConnection {
-    /// Returns a copy whose driver will open `path`, written into whichever field this driver reads.
-    ///
-    /// SQLite and Beancount take the built-in `database`; DuckDB and libSQL keep their path in a
-    /// plugin-declared additional field and leave `database` empty, which is why the field cannot
-    /// be assumed.
+    // SQLite and Beancount open `database`; DuckDB and libSQL keep their path in a plugin field instead.
     func substitutingLocalFilePath(_ path: String, in field: LocalFilePathField) -> DatabaseConnection {
         var copy = self
         switch field {
@@ -152,7 +148,7 @@ extension DatabaseConnection {
             return database
         case .additionalField(let id):
             // DuckDB opens `database` when its own field is empty, which is where the other platforms keep the file.
-            if type == .duckdb { return openedFile(of: .duckDBFileAccess) ?? "" }
+            if let grant = fileBoundGrant, grant.hasOwnFileField { return openedFile(of: grant) ?? "" }
             return additionalFields[id] ?? ""
         }
     }

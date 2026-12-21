@@ -102,27 +102,20 @@ final class UsersRolesViewModel: ObservableObject {
     @Published private(set) var loader: PrincipalListLoader?
 
     let expansionStore: PrivilegeExpansionStore
+    let databaseManager: DatabaseManager
 
     @Published var scopeSearchTask: Task<Void, Never>?
 
     private var changeManagerForwarding: AnyCancellable?
     private var privilegeTreeForwarding: AnyCancellable?
 
-    /// The tab's view loads again on every tab or connection switch, and a non-forced load resets
-    /// the change manager, so once a snapshot is in only a forced load may replace it.
+    // A non-forced load resets the change manager, so once a snapshot is in only a forced load may replace it.
     private var hasLoadedSnapshot = false
 
-    /// Every view on this tab observes the view model, not `changeManager`, and reads the staged
-    /// grants, the change count and each principal's stage through it. A change the manager
-    /// published reached none of them: a ticked privilege stayed unticked, and Review & Apply and
-    /// "Modified" stayed stale until the view model happened to publish something of its own.
-    ///
-    /// The scope outline reads the tree's structure version through the view model the same way,
-    /// so a search result or a switch to Granted reached it only when something else published.
-    /// The tree publishes only when its roots are replaced, so a lazy expand does not reload the
-    /// whole outline through this.
-    init(connectionId: UUID, databaseType: DatabaseType) {
+    // Views observe this object, not the change manager or the tree, so their changes are forwarded through it.
+    init(connectionId: UUID, databaseType: DatabaseType, databaseManager: DatabaseManager = .shared) {
         self.connectionId = connectionId
+        self.databaseManager = databaseManager
         self.databaseType = databaseType
         expansionStore = PrivilegeExpansionStore(connectionId: connectionId)
         changeManagerForwarding = changeManager.objectWillChange
@@ -206,7 +199,7 @@ final class UsersRolesViewModel: ObservableObject {
 
     func load(forceReload: Bool = false) async {
         guard forceReload || !hasLoadedSnapshot else { return }
-        guard let driver = DatabaseManager.shared.principalDriver(for: connectionId) else {
+        guard let driver = databaseManager.principalDriver(for: connectionId) else {
             loadError = String(
                 localized: "This connection does not support user and role management."
             )
@@ -236,7 +229,7 @@ final class UsersRolesViewModel: ObservableObject {
             let snapshot = try await loader.load(forceReload: forceReload)
             let databases = try await loader.databases()
             let connectedPrincipal = try await loader.currentPrincipal()
-            /// Another load put its snapshot in while this one waited, and work may be staged on it.
+            // Another load put its snapshot in while this one waited, and work may be staged on it.
             guard forceReload || !hasLoadedSnapshot else { return }
 
             self.databases = databases
@@ -254,7 +247,7 @@ final class UsersRolesViewModel: ObservableObject {
                 databases: databases,
                 catalog: snapshot.catalog,
                 restrictsBrowsing: capabilities.restrictsBrowsing,
-                currentDatabase: DatabaseManager.shared.activeSessions[connectionId]?.resolvedBrowseDatabase,
+                currentDatabase: databaseManager.activeSessions[connectionId]?.resolvedBrowseDatabase,
                 loader: loader
             )
 
@@ -309,8 +302,7 @@ final class UsersRolesViewModel: ObservableObject {
         }
     }
 
-    /// A reload rebuilds the tree in hierarchy mode. Put back whatever the user was actually
-    /// looking at, so the mode picker and the search field do not lie about what is on screen.
+    // A reload rebuilds the tree in hierarchy mode, so the mode picker and search field would not match the screen.
     private func restoreScopePresentation() {
         guard scopeFilter.isEmpty else {
             searchScopes()

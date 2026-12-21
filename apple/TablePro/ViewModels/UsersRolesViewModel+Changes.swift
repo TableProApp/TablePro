@@ -41,7 +41,7 @@ extension UsersRolesViewModel {
         setGranted(isGranted, privileges: section.rows.compactMap(\.descriptor).map(\.name))
     }
 
-    /// One manager call, so a bulk action is a single undo group.
+    // One manager call, so a bulk action is a single undo group.
     func setGranted(_ isGranted: Bool, privileges: [String]) {
         guard let principal = selection,
               !selectedScopes.isEmpty,
@@ -226,7 +226,7 @@ extension UsersRolesViewModel {
 
     func requestApply() async {
         guard hasChanges, !isPreparingReview else { return }
-        guard DatabaseManager.shared.principalDriver(for: connectionId) != nil else {
+        guard databaseManager.principalDriver(for: connectionId) != nil else {
             actionError = String(
                 localized: "This connection does not support user and role management."
             )
@@ -259,7 +259,7 @@ extension UsersRolesViewModel {
         while true {
             let expected = changeManager.loadedBaseline
             let unloaded = changeManager.unloadedGrantees
-            let read = try await DatabaseManager.shared.checkPrincipalState(
+            let read = try await databaseManager.checkPrincipalState(
                 expected,
                 readingGrantsOf: unloaded,
                 connectionId: connectionId
@@ -310,7 +310,7 @@ extension UsersRolesViewModel {
 
         applyFailure = nil
         do {
-            try await DatabaseManager.shared.executePrincipalChanges(
+            try await databaseManager.executePrincipalChanges(
                 review,
                 databaseType: databaseType,
                 connectionId: connectionId,

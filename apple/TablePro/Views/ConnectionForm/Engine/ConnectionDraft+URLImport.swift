@@ -68,7 +68,7 @@ extension ConnectionDraft {
         host = parsed.host
         portText = String(parsed.resolvedPort)
         // A saved DuckDB connection's `database` is the file the other platforms open; the Mac keeps its own in a field.
-        if isNew || (!parsed.database.isEmpty && type != .duckdb) {
+        if isNew || (!parsed.database.isEmpty && fileBoundGrant?.hasOwnFileField != true) {
             database = parsed.database
         }
         if isNew || !parsed.username.isEmpty {

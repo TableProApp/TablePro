@@ -38,6 +38,9 @@ public struct FileBoundGrant: Sendable, Equatable {
         all.first { $0.typeId == typeId }
     }
 
+    // Its file is in a field of its own on the Mac, while `database` holds the one the other platforms open.
+    public var hasOwnFileField: Bool { fileFieldId != nil }
+
     // The file the Mac, Linux and Windows open: the engine's own field, else `database`.
     public func openedFile(database: String, fields: [String: String]) -> String? {
         guard let fileFieldId, let file = fields[fileFieldId], !file.isEmpty else {

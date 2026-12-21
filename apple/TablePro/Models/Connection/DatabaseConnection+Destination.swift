@@ -77,7 +77,7 @@ extension DatabaseConnection {
             paths.append(path)
         }
         // Only the engine that reads a file field: another engine's row never names one in place of its server.
-        if type == .duckdb, let path = Self.localPath(openedFile(of: .duckDBFileAccess)) {
+        if let grant = fileBoundGrant, grant.hasOwnFileField, let path = Self.localPath(openedFile(of: grant)) {
             paths.append(path)
         }
         if [.libsql, .turso].contains(type), (additionalFields["libsqlMode"] ?? "local") == "local",
