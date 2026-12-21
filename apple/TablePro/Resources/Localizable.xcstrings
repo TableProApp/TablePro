@@ -6245,6 +6245,10 @@
         }
       }
     },
+    "%@ holds text the server sent in a form that could not be read, so the row cannot be found." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "%@ holds values that cannot be compared, so the row cannot be found again." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -26016,6 +26020,9 @@
     "A value holds a NUL character, which a command line cannot carry." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
+    },
+    "A value holds text the server sent in a form that could not be read, so the row cannot be restored exactly." : {
+
     },
     "A value in the file that means no value (NULL), for example \\N." : {
       "extractionState" : "manual",
@@ -78758,6 +78765,9 @@
 
     },
     "Couldn't Open redis-cli" : {
+
+    },
+    "Couldn't Open Referenced Row" : {
 
     },
     "Couldn't Open sqlcmd" : {
@@ -211456,6 +211466,26 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "Row %@ in %@ holds text the server sent in a form that could not be read, so the target would get other text." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Row %1$@ in %2$@ holds text the server sent in a form that could not be read, so the target would get other text."
+          }
+        }
+      }
+    },
+    "Row %@ in %@ holds text the target server sent in a form that could not be read, so the update replaces it with the source's text." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Row %1$@ in %2$@ holds text the target server sent in a form that could not be read, so the update replaces it with the source's text."
+          }
+        }
+      }
+    },
     "Row %@ is not an object." : {
       "localizations" : {
         "fr" : {
@@ -263115,6 +263145,16 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "The key of row %@ in %@ holds text the server sent in a form that could not be read, so the statement could change another row." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The key of row %1$@ in %2$@ holds text the server sent in a form that could not be read, so the statement could change another row."
+          }
+        }
+      }
+    },
     "The key reset ended without changing your keys." : {
 
     },
@@ -277065,6 +277105,9 @@
     "This key change was already settled on this Mac." : {
 
     },
+    "This key holds text the server sent in a form that could not be read, so its row cannot be found." : {
+
+    },
     "This key is a %@, not binary data" : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -289170,6 +289213,9 @@
       }
     },
     "Unpin Tab" : {
+
+    },
+    "Unreadable text" : {
 
     },
     "unsaved changes" : {

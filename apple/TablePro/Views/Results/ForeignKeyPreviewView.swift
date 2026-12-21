@@ -155,6 +155,8 @@ struct ForeignKeyPreviewView: View {
         } catch ForeignKeyRowFetcher.FetchFailure.noConnection {
             Self.logger.error("No active driver for FK preview")
             errorMessage = String(localized: "No database connection")
+        } catch ForeignKeyRowFetcher.FetchFailure.unreadableKey {
+            errorMessage = ForeignKeyRowFetcher.FetchFailure.unreadableKeyMessage
         } catch {
             Self.logger.error("FK preview query failed: \(error.localizedDescription)")
             errorMessage = String(localized: "Failed to load referenced row")

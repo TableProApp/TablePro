@@ -612,6 +612,10 @@ final class DataBrowserViewModel {
         guard let session, let table else { return (false, false) }
         let schema = schema
         let database = database
+        if let keys = locator.keyValues, let unreadable = SharedRowKey.unreadableKeyError(key: keys, type: databaseType) {
+            operationError = unreadable
+            return (false, false)
+        }
         if let keys = locator.keyValues, let shared = await SharedRowKey.error(
             table: table.name, schema: schema, key: keys,
             columns: columnDetails, type: databaseType, driver: session.driver
@@ -718,7 +722,8 @@ final class DataBrowserViewModel {
         if readsAgain, let table, let driver = session?.driver, databaseType.speaksSQL, !(driver is any DriverQueryBuilding),
            let locators = rowLocators(at: indices) {
             let keys = locators.compactMap(\.keyValues).filter { !$0.isEmpty }
-            if !keys.isEmpty, keys.count == locators.count {
+            if !keys.isEmpty, keys.count == locators.count,
+               keys.allSatisfy({ SharedRowKey.unreadableKeyError(key: $0, type: databaseType) == nil }) {
                 return .query(Self.rowsSelect(
                     table: table.name, schema: schema, database: database, type: databaseType,
                     keys: keys, columns: columnDetails
@@ -795,18 +800,22 @@ final class DataBrowserViewModel {
         driver: DatabaseDriver, ref: CellRef, databaseType: DatabaseType, schema: String?, database: String?,
         ofOneRow: Bool
     ) async throws -> String? {
+        let key = ref.primaryKey.map { (column: $0.column, value: $0.value) }
+        if let unreadable = SharedRowKey.unreadableKeyError(key: key, type: databaseType) {
+            throw unreadable
+        }
         if let builder = driver as? any DriverQueryBuilding {
             return try await builder.storedValue(
                 table: ref.table,
                 schema: schema,
                 column: ref.column,
-                key: ref.primaryKey.map { (column: $0.column, value: $0.value) },
+                key: key,
                 locator: ref.locator
             )
         }
         let table = SQLBuilder.qualifiedIdentifier(table: ref.table, schema: schema, database: database, for: databaseType)
         let predicate = SQLBuilder.keyPredicate(
-            ref.primaryKey.map { (column: $0.column, value: $0.value) },
+            key,
             columns: columnDetails,
             type: databaseType,
             driver: driver,

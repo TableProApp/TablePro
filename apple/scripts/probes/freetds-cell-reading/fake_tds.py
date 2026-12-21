@@ -59,11 +59,17 @@ def short_len(data):
     return b"\xff\xff" if data is None else struct.pack("<H", len(data)) + data
 
 
-def plp(data):
+def plp(data, chunk_size=None):
     if data is None:
         return b"\xff" * 8
-    chunk = struct.pack("<I", len(data)) + data if data else b""
-    return struct.pack("<Q", len(data)) + chunk + struct.pack("<I", 0)
+    size = chunk_size or max(len(data), 1)
+    pieces = [data[start:start + size] for start in range(0, len(data), size)]
+    chunks = b"".join(struct.pack("<I", len(piece)) + piece for piece in pieces)
+    return struct.pack("<Q", len(data)) + chunks + struct.pack("<I", 0)
+
+
+def plp_odd_chunks(data):
+    return plp(data, chunk_size=1001)
 
 
 def text_ptr(data):
@@ -89,6 +95,61 @@ def null_vs_empty():
     for name, type_info, encode in CELL_TYPES:
         specs += [(name + " empty", type_info), (name + " NULL", type_info)]
         values += encode(b"") + encode(None)
+    return columns(*specs) + b"\xd1" + values + done(DONE, DONE_COUNT, count=1)
+
+
+# A Windows collation names its code page through the LCID, a SQL collation through its sort id. Bit 26 is fUTF8.
+def collation(lcid, sort_id=0, utf8=False):
+    return struct.pack("<I", lcid | (1 << 26 if utf8 else 0)) + bytes([sort_id])
+
+
+CODE_PAGES = [
+    ("Japanese_CI_AS", collation(0x0411), "cp932", "日本語ﾃｽﾄ①～"),
+    ("Chinese_PRC_CI_AS", collation(0x0804), "gb18030", "简体中文"),
+    ("Chinese_Taiwan_Stroke_CI_AS", collation(0x0404), "cp950", "繁體中文"),
+    ("Korean_Wansung_CI_AS", collation(0x0412), "cp949", "한국어"),
+    ("Thai_CI_AS", collation(0x041E), "cp874", "ภาษาไทย"),
+    ("Vietnamese_CI_AS", collation(0x042A), "cp1258", "Đàn ơi"),
+    ("Polish_CI_AS", collation(0x0415), "cp1250", "Zażółć"),
+    ("Cyrillic_General_CI_AS", collation(0x0419), "cp1251", "Привет"),
+    ("Latin1_General_CI_AS", collation(0x0409), "cp1252", "Café €"),
+    ("Greek_CI_AS", collation(0x0408), "cp1253", "Ελληνικά"),
+    ("Turkish_CI_AS", collation(0x041F), "cp1254", "ığş"),
+    ("Hebrew_CI_AS", collation(0x040D), "cp1255", "שלום"),
+    ("Arabic_CI_AS", collation(0x0401), "cp1256", "مرحبا"),
+    ("Lithuanian_CI_AS", collation(0x0427), "cp1257", "Ąžuolas"),
+    ("SQL_Latin1_General_CP437_CI_AS", collation(0x0409, 32), "cp437", "Ñandú ½¢"),
+    ("SQL_Latin1_General_CP850_CI_AS", collation(0x0409, 42), "cp850", "Ñandú ½ø"),
+    ("Latin1_General_100_CI_AS_SC_UTF8", collation(0x0409, utf8=True), "utf-8", "日本語 😀"),
+]
+
+
+def code_pages():
+    specs, values = [], b""
+    for name, collation_bytes, codec, text in CODE_PAGES:
+        specs.append(("varchar " + name, b"\xa7" + struct.pack("<H", 40) + collation_bytes))
+        values += short_len(text.encode(codec))
+    # Shift-JIS takes 2 bytes a kanji and UTF-8 3, so a full char(n) outgrows n once converted.
+    specs.append(("char(8) Japanese_CI_AS", b"\xaf" + struct.pack("<H", 8) + collation(0x0411)))
+    values += short_len("清水".encode("cp932").ljust(8))
+    # A byte the code page leaves undefined, or a lead byte the value ends on, becomes U+FFFD (patches/freetds), with
+    # message 2403, and the row still reads.
+    cases = [
+        ("varchar Japanese_CI_AS 0xA0", short_len, b"A\xa0B"),
+        ("varchar Japanese_CI_AS 0x81 at the end", short_len, b"A\x81"),
+        ("varchar(max) Japanese_CI_AS 0x81 at the end", plp, b"A\x81"),
+        ("varchar Japanese_CI_AS 0x81 alone", short_len, b"\x81"),
+        ("varchar(max) Japanese_CI_AS 0x81 alone", plp, b"\x81"),
+        # A varchar(max) buffer starts at the value's length, so U+FFFD meets a full buffer near the end.
+        ("varchar(max) Japanese_CI_AS 0xA0 last of 1024", plp, b"x" * 1023 + b"\xa0"),
+        ("varchar(max) Japanese_CI_AS 0xA0 next to last of 1024", plp, b"x" * 1022 + b"\xa0y"),
+        # A kanji split across a read or a PLP chunk is still one kanji.
+        ("varchar(max) Japanese_CI_AS kanji across chunks", plp_odd_chunks, b"A" + "日".encode("cp932") * 3000),
+    ]
+    for name, encode, data in cases:
+        size = b"\xff\xff" if encode is not short_len else struct.pack("<H", 40)
+        specs.append((name, b"\xa7" + size + collation(0x0411)))
+        values += encode(data)
     return columns(*specs) + b"\xd1" + values + done(DONE, DONE_COUNT, count=1)
 
 
@@ -123,6 +184,7 @@ def write_under_nocount():
 
 BATCHES = {
     "null-vs-empty": null_vs_empty,
+    "code pages": code_pages,
     "datetimeoffset": datetimeoffsets,
     "count set-prefix": write_with_set_prefix,
     "count nocount-on": write_under_nocount,

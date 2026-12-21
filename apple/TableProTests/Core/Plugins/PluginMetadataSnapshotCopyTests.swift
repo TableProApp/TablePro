@@ -68,6 +68,26 @@ struct PluginMetadataSnapshotCopyTests {
         }
     }
 
+    @Test("SQL Server is curated as reading unreadable text with U+FFFD, and every copying helper keeps it")
+    func copyingHelpersPreserveUnreadableTextMarker() throws {
+        let original = try #require(PluginMetadataRegistry.shared.snapshot(for: .mssql))
+        #expect(original.schema.readsUnreadableTextAsReplacement)
+        #expect(PluginMetadataRegistry.shared.snapshot(for: .postgresql)?.schema.readsUnreadableTextAsReplacement == false)
+
+        let copies: [(String, PluginMetadataSnapshot)] = [
+            ("withIconName", original.withIconName("other-icon")),
+            ("withExplainVariants", original.withExplainVariants([])),
+            ("withBranding", original.withBranding(from: original)),
+            ("withIsDownloadable", original.withIsDownloadable(!original.isDownloadable)),
+            ("withSwitchRouting", original.withSwitchRouting(from: original)),
+            ("withSystemNames", original.withSystemNames(databases: [], schemas: []))
+        ]
+
+        for (name, copy) in copies {
+            #expect(copy.schema.readsUnreadableTextAsReplacement, "\(name) reset the unreadable-text marker")
+        }
+    }
+
     @Test("withSystemNames replaces only the two system name lists")
     func withSystemNamesKeepsEveryOtherSchemaField() throws {
         let original = try #require(PluginMetadataRegistry.shared.snapshot(for: .mysql))

@@ -96,6 +96,10 @@ impl LoginPlan {
         // Ends a Kerberos login still running on a blocking thread after
         // the caller has given up on it.
         config.handshake_timeout(Some(self.login_timeout));
+        // A varchar byte its code page leaves undefined reads as U+FFFD, which
+        // decode.rs turns into an undecodable cell. Strict decoding failed the
+        // whole read, and the error dropped the connection.
+        config.lossy_codepage_decoding(true);
         self.tls.apply(&mut config);
         config
     }
@@ -427,6 +431,14 @@ mod tests {
             config.get_handshake_timeout(),
             Some(LivenessPolicy::DESKTOP.login_timeout)
         );
+    }
+
+    #[test]
+    fn a_byte_the_code_page_rejects_still_reads() {
+        let (plan, _, _) = plan("db.example");
+        let config = plan.config("db.example", 1433);
+
+        assert!(config.get_lossy_codepage_decoding());
     }
 
     #[test]

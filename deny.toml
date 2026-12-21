@@ -67,6 +67,6 @@ deny = [
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"
-# tokio-postgres with the copy_in fix, and sqlx-mysql reading more than 4096 columns, until a
-# release has each (Cargo.toml, patch.crates-io).
-allow-git = ["https://github.com/TableProApp/rust-postgres", "https://github.com/TableProApp/sqlx"]
+# tokio-postgres with the copy_in fix, sqlx-mysql reading more than 4096 columns, and tiberius
+# reading code pages 437 and 850, until a release has each (Cargo.toml, patch.crates-io).
+allow-git = ["https://github.com/TableProApp/rust-postgres", "https://github.com/TableProApp/sqlx", "https://github.com/tiberius-rs/tiberius"]

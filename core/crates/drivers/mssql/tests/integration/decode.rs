@@ -2,7 +2,7 @@
 //! editor use.
 
 use chrono::DateTime;
-use tablepro_core::value::{OffsetTimestamp, SqlDecimal, Temporal};
+use tablepro_core::value::{OffsetTimestamp, SqlDecimal, Temporal, UndecodableReason};
 use tablepro_core::{Connection, Value};
 
 use crate::support::{browse, columns, connect, dbo, insert_one, rows, run_ok, scalar, session, setup, start, write};
@@ -186,4 +186,63 @@ async fn varbinary_typed_null_insert() {
     .expect("a NULL typed as varbinary converts");
 
     assert_eq!(browse(connection.as_ref(), &table).await, vec![vec![Value::Null]]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn char_and_varchar_read_in_their_collation_code_page() {
+    let fixture = start().await;
+    let connection = connect(&fixture, false).await;
+    setup(
+        connection.as_ref(),
+        &[
+            "CREATE TABLE dbo.names (id int PRIMARY KEY, \
+             jp varchar(20) COLLATE Japanese_CI_AS, jp_fixed char(10) COLLATE Japanese_CI_AS, \
+             zh varchar(20) COLLATE Chinese_PRC_CI_AS, ru varchar(20) COLLATE Cyrillic_General_CI_AS, \
+             cp850 varchar(20) COLLATE SQL_Latin1_General_CP850_CI_AS, \
+             cp437 varchar(20) COLLATE SQL_Latin1_General_CP437_CI_AS)",
+            // One byte string in both: 0x9B is ø in code page 850 and ¢ in 437.
+            "INSERT INTO dbo.names VALUES (1, N'清水（太郎）', N'清水太郎漢', N'简体中文', N'Привет', 0xA5616E64A320AB9B, 0xA5616E64A320AB9B)",
+        ],
+    )
+    .await;
+
+    let row = browse(connection.as_ref(), &dbo("names")).await.remove(0);
+
+    let texts: Vec<String> = row[1..].iter().map(text).collect();
+    assert_eq!(
+        texts,
+        [
+            "清水（太郎）",
+            "清水太郎漢",
+            "简体中文",
+            "Привет",
+            "Ñandú ½ø",
+            "Ñandú ½¢"
+        ]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn a_byte_the_code_page_rejects_reads_as_undecodable() {
+    let fixture = start().await;
+    let connection = connect(&fixture, false).await;
+    setup(
+        connection.as_ref(),
+        &[
+            "CREATE TABLE dbo.legacy (v varchar(10) COLLATE Japanese_CI_AS)",
+            // A varbinary keeps its bytes: 0xA0 is no character in code page 932.
+            "INSERT INTO dbo.legacy VALUES (0x41A042)",
+        ],
+    )
+    .await;
+
+    let stored = browse(connection.as_ref(), &dbo("legacy")).await.remove(0);
+
+    assert!(
+        matches!(&stored[0], Value::Undecodable(undecoded) if undecoded.reason == UndecodableReason::InvalidEncoding),
+        "{stored:?}"
+    );
+    assert_eq!(scalar(connection.as_ref(), "SELECT 1").await, Value::Int(1));
 }
