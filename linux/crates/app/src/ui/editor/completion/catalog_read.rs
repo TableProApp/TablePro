@@ -32,6 +32,10 @@ pub enum CatalogHome {
 /// other view and keeps what it read, so typing does not reach the
 /// server again; a list that cannot be read is left out.
 pub async fn read(session: Arc<Session>, scope: CompletionScope, home: CatalogHome) -> CatalogAnswer {
+    // A type is not in the catalog, so the default schema's objects are not read either.
+    if matches!(scope, CompletionScope::ColumnType(_)) {
+        return CatalogAnswer::default();
+    }
     let defaults = match &home {
         CatalogHome::Connection => listed(session.objects(ObjectScope::DefaultSchema).await),
         CatalogHome::Schema(name) => listed(session.objects(ObjectScope::Schema(name.clone())).await),
@@ -75,6 +79,7 @@ pub async fn read(session: Arc<Session>, scope: CompletionScope, home: CatalogHo
             columns: columns_of(&session, known_tables(&session, &home, &tables_in_statement).await).await,
             objects: Some(home.defaults),
         },
+        CompletionScope::ColumnType(_) => CatalogAnswer::default(),
     }
 }
 

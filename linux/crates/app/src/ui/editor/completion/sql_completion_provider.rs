@@ -9,8 +9,8 @@ use sourceview5::CompletionColumn;
 use sourceview5::prelude::*;
 use tablepro_core::dialect::SqlDialect;
 use tablepro_core::meta::ObjectInfo;
-use tablepro_core::sql_syntax::SqlGrammar;
 use tablepro_core::sql_syntax::script::{LexicalSettings, text_offsets};
+use tablepro_core::sql_syntax::{ColumnSlot, SqlGrammar};
 use tablepro_session::Session;
 use tablepro_session::runtime::Tasks;
 
@@ -170,6 +170,9 @@ struct Request {
 
 impl Request {
     fn candidates(&self, answer: &CatalogAnswer) -> Vec<Candidate> {
+        if let CompletionScope::ColumnType(slot) = self.scope {
+            return self.column_types(slot);
+        }
         let mut proposals = Vec::new();
         let mut columns: HashSet<&str> = HashSet::new();
         for (table, list) in &answer.columns {
@@ -206,6 +209,33 @@ impl Request {
         if general {
             proposals.extend(self.grammar.keywords().map(Candidate::keyword));
         }
+        proposals
+    }
+
+    // The engine's types, as SAP HANA reads SQL Server's grammar with types of its own, then the keywords.
+    fn column_types(&self, slot: ColumnSlot) -> Vec<Candidate> {
+        let types = self
+            .dialect
+            .as_ref()
+            .map_or_else(|| self.grammar.data_types(), |dialect| dialect.data_types());
+        let keep_case = self.grammar.data_types_keep_case();
+        let offered: Vec<&str> = slot.types(self.grammar, types).collect();
+        let mut proposals: Vec<Candidate> = offered
+            .iter()
+            .map(|data_type| Candidate::data_type(data_type, keep_case))
+            .collect();
+        // A type that is also a keyword, such as CQL's TIMESTAMP or ClickHouse's Array/ARRAY, is offered once.
+        let types: HashSet<String> = types
+            .iter()
+            .chain(&offered)
+            .map(|data_type| data_type.to_ascii_uppercase())
+            .collect();
+        proposals.extend(
+            self.grammar
+                .keywords()
+                .filter(|keyword| !types.contains(*keyword))
+                .map(Candidate::keyword),
+        );
         proposals
     }
 
@@ -311,5 +341,98 @@ fn extend_over_word(end: &mut gtk4::TextIter) {
         if !end.forward_char() {
             break;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn labels_for(scope: CompletionScope) -> Vec<String> {
+        let request = Request {
+            scope,
+            grammar: SqlGrammar::PostgreSql,
+            session: None,
+            dialect: None,
+            snippets: Vec::new(),
+        };
+        request
+            .candidates(&CatalogAnswer::default())
+            .into_iter()
+            .map(|candidate| candidate.label)
+            .collect()
+    }
+
+    #[test]
+    fn a_column_type_offers_text_and_varchar() {
+        let labels = labels_for(CompletionScope::ColumnType(ColumnSlot::NEW));
+
+        assert!(labels.contains(&"TEXT".to_owned()));
+        assert!(labels.contains(&"VARCHAR".to_owned()));
+        assert_eq!(labels.iter().filter(|label| *label == "TEXT").count(), 1);
+        assert!(
+            !labels_for(CompletionScope::General {
+                tables_in_statement: Vec::new(),
+            })
+            .iter()
+            .any(|label| label == "TEXT")
+        );
+    }
+
+    #[test]
+    fn clickhouse_column_types_keep_case_and_dedupe_keywords() {
+        let request = Request {
+            scope: CompletionScope::ColumnType(ColumnSlot::NEW),
+            grammar: SqlGrammar::ClickHouse,
+            session: None,
+            dialect: None,
+            snippets: Vec::new(),
+        };
+        let candidates = request.candidates(&CatalogAnswer::default());
+
+        assert!(candidates.iter().any(|candidate| {
+            candidate.label == "UInt64" && candidate.kind == ProposalKind::DataType { keep_case: true }
+        }));
+        assert_eq!(
+            candidates
+                .iter()
+                .filter(|candidate| candidate.label.eq_ignore_ascii_case("ARRAY"))
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn a_changed_column_is_not_offered_a_serial_type() {
+        let changed = labels_for(CompletionScope::ColumnType(ColumnSlot::CHANGED));
+        let added = labels_for(CompletionScope::ColumnType(ColumnSlot::NEW));
+
+        for serial in ["SERIAL", "BIGSERIAL", "SMALLSERIAL"] {
+            assert!(!changed.iter().any(|label| label == serial), "{serial}");
+            assert!(added.iter().any(|label| label == serial), "{serial}");
+        }
+        assert!(changed.iter().any(|label| label == "INTEGER"));
+    }
+
+    #[test]
+    fn a_strict_sqlite_column_is_offered_only_the_types_it_takes() {
+        let request = Request {
+            scope: CompletionScope::ColumnType(ColumnSlot {
+                strict: true,
+                ..ColumnSlot::NEW
+            }),
+            grammar: SqlGrammar::Sqlite,
+            session: None,
+            dialect: None,
+            snippets: Vec::new(),
+        };
+        let types: Vec<String> = request
+            .candidates(&CatalogAnswer::default())
+            .into_iter()
+            .filter(|candidate| matches!(candidate.kind, ProposalKind::DataType { .. }))
+            .map(|candidate| candidate.label)
+            .collect();
+
+        assert_eq!(types, ["ANY", "BLOB", "INT", "INTEGER", "REAL", "TEXT"]);
     }
 }

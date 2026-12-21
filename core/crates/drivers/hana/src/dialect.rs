@@ -8,8 +8,34 @@ use tablepro_core::sql_syntax::{
 };
 use tablepro_core::value::Value;
 
+// SAP HANA Cloud's column types that an on-premise HANA 2.0 also takes.
+const DATA_TYPES: &[&str] = &[
+    "BIGINT",
+    "BLOB",
+    "BOOLEAN",
+    "CLOB",
+    "DATE",
+    "DECIMAL",
+    "DOUBLE",
+    "FLOAT",
+    "INTEGER",
+    "NCLOB",
+    "NVARCHAR",
+    "REAL",
+    "SECONDDATE",
+    "SMALLDECIMAL",
+    "SMALLINT",
+    "ST_GEOMETRY",
+    "ST_POINT",
+    "TIME",
+    "TIMESTAMP",
+    "TINYINT",
+    "VARBINARY",
+    "VARCHAR",
+];
+
 #[derive(Debug)]
-pub(crate) struct HanaDialect;
+pub struct HanaDialect;
 
 impl SqlDialect for HanaDialect {
     fn capabilities(&self) -> DialectCapabilities {
@@ -20,6 +46,9 @@ impl SqlDialect for HanaDialect {
     }
     fn grammar(&self) -> SqlGrammar {
         SqlGrammar::MsSql
+    }
+    fn data_types(&self) -> &'static [&'static str] {
+        DATA_TYPES
     }
     fn quote_identifier(&self, name: &str) -> String {
         format!("\"{}\"", name.replace('"', "\"\""))
@@ -100,6 +129,8 @@ pub(crate) fn quote_text(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use tablepro_core::sql_syntax::ColumnSlot;
+
     use super::*;
 
     #[test]
@@ -110,6 +141,34 @@ mod tests {
         assert_eq!(literal(&Value::Text("O'Brien".to_owned())).unwrap(), "'O''Brien'");
         assert_eq!(literal(&Value::Bytes(vec![0, 15, 255])).unwrap(), "X'000fff'");
         assert_eq!(dialect.escape_like_text("50%_!"), "50!%!_!!");
+    }
+
+    #[test]
+    fn a_column_is_offered_hana_types_and_not_sql_servers() {
+        let types = HanaDialect.data_types();
+
+        for hana in ["SECONDDATE", "NVARCHAR", "SMALLDECIMAL", "TIMESTAMP"] {
+            assert!(types.contains(&hana), "{hana}");
+        }
+        for sql_server in ["DATETIME2", "DATETIMEOFFSET", "UNIQUEIDENTIFIER", "NTEXT", "MONEY"] {
+            assert!(!types.contains(&sql_server), "{sql_server}");
+        }
+    }
+
+    #[test]
+    fn a_row_table_column_is_offered_no_spatial_type() {
+        let row_store = ColumnSlot {
+            row_store: true,
+            ..ColumnSlot::NEW
+        };
+
+        let types: Vec<&str> = row_store
+            .types(HanaDialect.grammar(), HanaDialect.data_types())
+            .collect();
+
+        assert!(types.contains(&"NVARCHAR"));
+        assert!(!types.iter().any(|data_type| data_type.starts_with("ST_")), "{types:?}");
+        assert!(HanaDialect.data_types().contains(&"ST_POINT"));
     }
 
     #[test]

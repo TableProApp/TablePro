@@ -43,7 +43,7 @@ impl SqlProposal {
 
     fn cased(&self, text: &str, word: &str) -> String {
         let lowercase = word.chars().any(char::is_lowercase) && !word.chars().any(char::is_uppercase);
-        if self.kind().is_keyword() && lowercase {
+        if self.kind().follows_typed_case() && lowercase {
             text.to_lowercase()
         } else {
             text.to_owned()
@@ -72,5 +72,15 @@ mod tests {
 
         assert_eq!(table.insert_text("us"), "\"Users\"");
         assert_eq!(table.shown_text("us"), "Users");
+    }
+
+    #[test]
+    fn a_case_sensitive_data_type_keeps_its_case() {
+        let uint = SqlProposal::new(ProposalKind::DataType { keep_case: true }, "UInt64", "UInt64");
+        let text = SqlProposal::new(ProposalKind::DataType { keep_case: false }, "TEXT", "TEXT");
+
+        assert_eq!(uint.insert_text("ui"), "UInt64");
+        assert_eq!(uint.shown_text("ui"), "UInt64");
+        assert_eq!(text.insert_text("te"), "text");
     }
 }

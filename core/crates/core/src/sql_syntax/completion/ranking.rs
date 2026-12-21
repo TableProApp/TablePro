@@ -8,9 +8,15 @@ pub trait Ranked {
 
     // Lower comes first among equally close matches: what the statement already names before what it might.
     fn kind_rank(&self) -> u8;
+
+    // What the place asks for above all, as a type where a column's type goes, ranks ahead of any closer match.
+    fn leads(&self) -> bool {
+        false
+    }
 }
 
-// The closest match first, then by kind, ties in the catalog's order, which lists a table's columns as it defines them.
+// What leads first, then the closest match, then by kind, ties in the catalog's order, which lists a table's columns as
+// it defines them.
 #[derive(Debug)]
 pub struct Ranking<C> {
     candidates: Arc<[C]>,
@@ -22,7 +28,7 @@ impl<C: Ranked> Ranking<C> {
     // `needle` is casefolded. With nothing typed every candidate matches equally: the matcher would rank by length
     // alone and put every short keyword above the columns.
     pub fn new(candidates: Arc<[C]>, needle: &str) -> Self {
-        let mut scored: Vec<(u32, u8, u32)> = candidates
+        let mut scored: Vec<(bool, u32, u8, u32)> = candidates
             .iter()
             .enumerate()
             .filter_map(|(at, candidate)| {
@@ -31,12 +37,17 @@ impl<C: Ranked> Ranking<C> {
                 } else {
                     fuzzy::fuzzy_match(candidate.label(), needle)?
                 };
-                Some((score, candidate.kind_rank(), u32::try_from(at).ok()?))
+                Some((
+                    !candidate.leads(),
+                    score,
+                    candidate.kind_rank(),
+                    u32::try_from(at).ok()?,
+                ))
             })
             .collect();
         scored.sort_unstable();
         Self {
-            ranked: scored.into_iter().map(|(_, _, at)| at).collect(),
+            ranked: scored.into_iter().map(|(_, _, _, at)| at).collect(),
             candidates,
             needle: needle.to_owned(),
         }
@@ -74,6 +85,22 @@ mod tests {
         }
     }
 
+    struct Typed(&'static str, bool);
+
+    impl Ranked for Typed {
+        fn label(&self) -> &str {
+            self.0
+        }
+
+        fn kind_rank(&self) -> u8 {
+            KEYWORD
+        }
+
+        fn leads(&self) -> bool {
+            self.1
+        }
+    }
+
     const COLUMN: u8 = 0;
     const TABLE: u8 = 1;
     const KEYWORD: u8 = 5;
@@ -98,5 +125,15 @@ mod tests {
             "nothing typed ranks by kind, then catalog order"
         );
         assert_eq!(order("zz"), Vec::<u32>::new());
+    }
+
+    #[test]
+    fn a_candidate_the_place_asks_for_leads_a_closer_match() {
+        let candidates: Arc<[Typed]> =
+            vec![Typed("VALUES", false), Typed("VARCHAR", true), Typed("VACUUM", false)].into();
+
+        let order = Ranking::new(candidates, &fuzzy::casefold("va")).ranked;
+
+        assert_eq!(order, [1, 0, 2]);
     }
 }

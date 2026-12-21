@@ -35,6 +35,11 @@ pub trait SqlDialect: Send + Sync + std::fmt::Debug {
     /// whatever it contains.
     fn quote_identifier(&self, name: &str) -> String;
 
+    // SAP HANA reads SQL Server's grammar but names its own types.
+    fn data_types(&self) -> &'static [&'static str] {
+        self.grammar().data_types()
+    }
+
     fn database_layout(&self) -> DatabaseLayout {
         DatabaseLayout::Single
     }

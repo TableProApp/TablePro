@@ -7,6 +7,9 @@ use crate::services::snippet_library::OfferedSnippet;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ProposalKind {
     Keyword,
+    DataType {
+        keep_case: bool,
+    },
     Schema,
     Table,
     View,
@@ -45,7 +48,7 @@ impl ProposalKind {
             Self::View | Self::MaterializedView => Some(crate::ui::icons::VIEW_REVEAL),
             Self::Function => Some(crate::ui::icons::SYSTEM_RUN),
             Self::Snippet(_) => Some(crate::ui::icons::SNIPPET),
-            Self::Keyword | Self::Column { .. } => None,
+            Self::Keyword | Self::DataType { .. } | Self::Column { .. } => None,
         }
     }
 
@@ -58,12 +61,17 @@ impl ProposalKind {
             Self::Schema => 2,
             Self::Function => 3,
             Self::Snippet(_) => 4,
-            Self::Keyword => 5,
+            Self::Keyword | Self::DataType { .. } => 5,
         }
     }
 
-    pub fn is_keyword(&self) -> bool {
-        matches!(self, Self::Keyword)
+    // A type where a column's type goes ranks ahead of any closer match, a keyword such as VALUES for `va` included.
+    pub fn leads(&self) -> bool {
+        matches!(self, Self::DataType { .. })
+    }
+
+    pub fn follows_typed_case(&self) -> bool {
+        matches!(self, Self::Keyword | Self::DataType { keep_case: false })
     }
 }
 

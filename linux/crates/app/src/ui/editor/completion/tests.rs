@@ -884,4 +884,28 @@ mod real_keys {
         .expect("the last Tab to leave the cursor after the statement");
         assert_eq!(text(&buffer), "INSERT INTO table_name (columns)\nVALUES (values);");
     }
+
+    #[gtk4::test]
+    fn a_column_type_chosen_in_the_list_goes_into_the_definition() {
+        let screen = OnScreen::new(ConnectionScript::default(), Vec::new(), "CREATE TABLE notes (body TE)");
+        crate::test_support::KeyInjector::focus_only(&screen.window);
+        let view = screen.view();
+        view.grab_focus();
+        wait_until(WAIT, || view.has_focus()).expect("the view with the focus");
+        let buffer = view.buffer();
+        // Inside a closed column list, where an editor that pairs brackets leaves the caret.
+        buffer.place_cursor(&buffer.iter_at_offset(buffer.end_iter().offset() - 1));
+        let keys = crate::test_support::KeyInjector::connect().expect("an X11 display");
+        let press = |key: gdk::Key| keys.press(key, gdk::ModifierType::empty()).expect("the key press");
+        let text = |buffer: &gtk4::TextBuffer| buffer.text(&buffer.start_iter(), &buffer.end_iter(), false).to_string();
+
+        view.completion().show();
+        screen.wait_for("TEXT").expect("TEXT in the list");
+        // GtkSourceView shows the list with no row chosen.
+        press(gdk::Key::Down);
+        press(gdk::Key::Return);
+
+        wait_until(WAIT, || text(&buffer) == "CREATE TABLE notes (body TEXT)")
+            .unwrap_or_else(|_| panic!("the type was not taken: {:?}", text(&buffer)));
+    }
 }
