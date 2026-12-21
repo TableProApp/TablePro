@@ -9,6 +9,116 @@ Unreleased changes are files in `changelog.d/`.
 
 <!-- towncrier release notes start -->
 
+## [0.92.0](https://github.com/TableProApp/TablePro/releases/tag/v0.92.0) - 2026-12-21
+
+Cell editors, value windows, the inspector and object sheets use standard macOS controls, with dates in the system date field.
+Structure shows a PostgreSQL table's owner and privileges, and its DDL keeps grants, policies, inheritance and constraint names.
+Triggers edited on the Structure view now wait for Save Changes with the table's other changes.
+Failure alerts name what failed and offer a fix, and connect questions are asked in the connection window.
+The SQL editor uses the macOS find bar; typed regular expressions are gone, and Insert Pattern covers common ones.
+The Assistant is a transcript in standard macOS controls and suggests questions built from your tables.
+
+### Added
+
+- A new Assistant conversation suggests three questions, built from the connection's tables once they load. ([#4963](https://github.com/TableProApp/TablePro/pull/4963))
+- The Assistant can remember your answer on sending data to the provider, as the connection's synced AI Policy. ([#4963](https://github.com/TableProApp/TablePro/pull/4963))
+- Sync settings show each sync choice with what it does while sync is off. ([#4971](https://github.com/TableProApp/TablePro/pull/4971))
+- Data files with rows of a different field count show a notice over the grid with Show These Rows. ([#4971](https://github.com/TableProApp/TablePro/pull/4971))
+- Acknowledgements has a search field, and license texts wrap to the window. ([#4971](https://github.com/TableProApp/TablePro/pull/4971))
+- The Keyboard pane can list only customized shortcuts, and Manage Themes previews each theme's editor colors. ([#4971](https://github.com/TableProApp/TablePro/pull/4971))
+- Structure shows a PostgreSQL table's privileges and owner, and opens a grantee in Users & Roles. ([#4976](https://github.com/TableProApp/TablePro/pull/4976))
+- A PostgreSQL table's DDL includes its owner and grants; View > Include Owner and Privileges leaves them out. ([#4976](https://github.com/TableProApp/TablePro/pull/4976))
+
+### Changed
+
+- Link, host key and consent prompts show what they approve in a text box, and Return approves nothing. ([#4961](https://github.com/TableProApp/TablePro/pull/4961))
+- A failed query shows its kind and the server's message in the results, and Fix with AI only for errors in the SQL. ([#4961](https://github.com/TableProApp/TablePro/pull/4961))
+- Quit and Disconnect with unsaved edits ask Save, Don't Save or Cancel, as closing a window does. ([#4961](https://github.com/TableProApp/TablePro/pull/4961))
+- Reconnecting and open transaction notices sit at the top of the content, and errors and warnings use different symbols. ([#4961](https://github.com/TableProApp/TablePro/pull/4961))
+- Result Charts and Query Insights on Free show a plain unavailable page with Buy a License. ([#4961](https://github.com/TableProApp/TablePro/pull/4961))
+- A damaged query history shows a notice in the Welcome window instead of an alert at launch. ([#4961](https://github.com/TableProApp/TablePro/pull/4961))
+- Failure alerts name what failed, offer a fix as a button when there is one, and keep codes and SQLSTATE in Show Details. ([#4961](https://github.com/TableProApp/TablePro/pull/4961))
+- A linked SQL file changed on disk reloads by itself when the tab has no edits, and a renamed one is followed. ([#4961](https://github.com/TableProApp/TablePro/pull/4961))
+- The connect password prompt is a sheet with Remember in Keychain, and a wrong password asks again in place. ([#4961](https://github.com/TableProApp/TablePro/pull/4961))
+- SSH passphrase and verification code prompts open as sheets and no longer block other windows. ([#4961](https://github.com/TableProApp/TablePro/pull/4961))
+- Confirming a command you chose, such as Roll Back or Delete All Rows, takes Return; Don't Save still does not. ([#4961](https://github.com/TableProApp/TablePro/pull/4961))
+- Export Connections uses the save panel, and the connection editor edits tags and attached files in place. ([#4962](https://github.com/TableProApp/TablePro/pull/4962))
+- A missing driver or an expired sign-in is now asked about in the connection window, not an alert. ([#4962](https://github.com/TableProApp/TablePro/pull/4962))
+- Typing @ in the Assistant lists names that start with what you typed first, and attaches the pick as a token. ([#4963](https://github.com/TableProApp/TablePro/pull/4963))
+- The Assistant's messages, tool cards, code blocks and message field now use the standard macOS controls. ([#4963](https://github.com/TableProApp/TablePro/pull/4963))
+- Apply to Editor in an Assistant walkthrough applies at once; Undo takes it back. ([#4963](https://github.com/TableProApp/TablePro/pull/4963))
+- Array values edit as a list you reorder by dragging, with NULL per element on its right-click menu. ([#4964](https://github.com/TableProApp/TablePro/pull/4964))
+- Value popovers name the column and its type, and JSON and SVG ones open their window by drag or Open in Window. ([#4964](https://github.com/TableProApp/TablePro/pull/4964))
+- Inspector fields show the database's type name, size to their value, and keep Expand and Open in Window in one menu. ([#4964](https://github.com/TableProApp/TablePro/pull/4964))
+- Date and time cells edit in the system date field with seconds, in the value's own time zone. ([#4964](https://github.com/TableProApp/TablePro/pull/4964))
+- Set Cells to Value and Fill Column open one Set Value sheet with the column's own editor, and NULL where it applies. ([#4964](https://github.com/TableProApp/TablePro/pull/4964))
+- Value windows are titled by their column, show the table and row, and switch views from the toolbar. ([#4964](https://github.com/TableProApp/TablePro/pull/4964))
+- Grid and tab context menus show only the commands that apply, and no longer list keyboard shortcuts. ([#4966](https://github.com/TableProApp/TablePro/pull/4966))
+- The query parameters panel has a Run button and starts each parameter with the type of the column it is compared with. ([#4966](https://github.com/TableProApp/TablePro/pull/4966))
+- In Filter Schemas and Filter Databases a check means shown, as in Filter by Value; Select All checks every name. ([#4966](https://github.com/TableProApp/TablePro/pull/4966))
+- Open Quickly, Jump to Column and the recent tab switcher show results in a system list. ([#4966](https://github.com/TableProApp/TablePro/pull/4966))
+- The SQL editor uses the macOS find bar, which counts matches and replaces all matches as one undo step. ([#4966](https://github.com/TableProApp/TablePro/pull/4966))
+- The inspector shows an object's details on object, function, type and diagram tabs, and Edit Comment focuses it. ([#4967](https://github.com/TableProApp/TablePro/pull/4967))
+- Object source, DDL, trigger and type definitions have no toolbar; File > Save As and Open in New Query Tab take them. ([#4967](https://github.com/TableProApp/TablePro/pull/4967))
+- Database object sheets share one layout, size to their content, and can be resized. ([#4967](https://github.com/TableProApp/TablePro/pull/4967))
+- Table Maintenance runs in its sheet with progress and a result, and its button names the run, as Run VACUUM. ([#4967](https://github.com/TableProApp/TablePro/pull/4967))
+- Save Query shows the statement it saves and always offers a folder; sequence and role choices are large buttons. ([#4967](https://github.com/TableProApp/TablePro/pull/4967))
+- Triggers created, edited or dropped on the Structure view now wait for Save Changes with the table's other changes. ([#4968](https://github.com/TableProApp/TablePro/pull/4968))
+- Column types are typed in one field with the engine's and the database's types suggested, User-Defined first. ([#4968](https://github.com/TableProApp/TablePro/pull/4968))
+- Version History shows each version's time under its day, with Split and Unified in View > Changes. ([#4968](https://github.com/TableProApp/TablePro/pull/4968))
+- Show All Tables lists Name, Kind, Rows and Size, and Indexes and Comment where the database has them. ([#4968](https://github.com/TableProApp/TablePro/pull/4968))
+- Chart options, Live Messages payloads and staged ER edits now sit in the inspector. ([#4968](https://github.com/TableProApp/TablePro/pull/4968))
+- Adding a column or foreign key in the ER diagram now edits it in the inspector, and views can be hidden. ([#4968](https://github.com/TableProApp/TablePro/pull/4968))
+- Copy To and Remove Duplicate Rows pick from one searchable checklist, and export object symbols are no longer colored. ([#4971](https://github.com/TableProApp/TablePro/pull/4971))
+- Data files, Compare & Sync, the theme editor, MCP Activity and Acknowledgements fill their windows to the top edge. ([#4971](https://github.com/TableProApp/TablePro/pull/4971))
+- Split, Merge, Rename and Import into Table in a data file ask in small sheets, and Split and Merge preview the result. ([#4971](https://github.com/TableProApp/TablePro/pull/4971))
+- Comparison options and Save Comparison open as sheets, and MCP Activity switches views from its toolbar. ([#4971](https://github.com/TableProApp/TablePro/pull/4971))
+- Compare & Sync's toolbar holds the pair, the mode, the filter and Compare or Apply; the rest is in Database > Compare. ([#4971](https://github.com/TableProApp/TablePro/pull/4971))
+- Account and key sheets size to their content, and a reset is stopped with Stop Reset. ([#4971](https://github.com/TableProApp/TablePro/pull/4971))
+- Team Library notes after a publish show in the Welcome window and over saved queries, not in an alert. ([#4971](https://github.com/TableProApp/TablePro/pull/4971))
+- Deleting a data file column no longer asks first; Edit > Undo brings it back. ([#4971](https://github.com/TableProApp/TablePro/pull/4971))
+- The iPhone and iPad app is smaller to download and install. ([#5003](https://github.com/TableProApp/TablePro/pull/5003))
+
+### Removed
+
+- The SQL editor's find takes no typed regular expression; Insert Pattern in the find field covers common patterns. ([#4966](https://github.com/TableProApp/TablePro/pull/4966))
+- The Edit Comment sheet is gone; a comment is edited in the inspector. ([#4967](https://github.com/TableProApp/TablePro/pull/4967))
+
+### Fixed
+
+- The Assistant cut off a long statement it asked you to approve, and Return ran a destructive one. ([#4960](https://github.com/TableProApp/TablePro/pull/4960))
+- Column commands in a data file's header menu were unavailable until you selected a cell. ([#4960](https://github.com/TableProApp/TablePro/pull/4960))
+- The row inspector staged JSON that did not parse, and a PHP value had no room for its tree. ([#4960](https://github.com/TableProApp/TablePro/pull/4960))
+- Return took the risky choice in team key word checks, a data file reload and a Sign Out that loses data. ([#4960](https://github.com/TableProApp/TablePro/pull/4960))
+- Clicking outside a JSON, date, binary or SVG cell editor threw away what you typed. ([#4960](https://github.com/TableProApp/TablePro/pull/4960))
+- A query error left by a lost connection stayed after the connection came back. ([#4960](https://github.com/TableProApp/TablePro/pull/4960))
+- The Assistant stopped following a long reply as it streamed in, and its model menu did not mark the model in use. ([#4960](https://github.com/TableProApp/TablePro/pull/4960))
+- The Assistant did not say when a tool call failed or was rejected, or show the database's error. ([#4960](https://github.com/TableProApp/TablePro/pull/4960))
+- Users & Roles did not fit a 900 by 640 window. ([#4960](https://github.com/TableProApp/TablePro/pull/4960))
+- PostgreSQL errors printed the caret under the wrong word and could repeat DETAIL. ([#4961](https://github.com/TableProApp/TablePro/pull/4961))
+- An Assistant walkthrough showed raw JSON above the suggested change. ([#4963](https://github.com/TableProApp/TablePro/pull/4963))
+- A provider error in the Assistant showed more than once, and a stopped reply did not say it was stopped. ([#4963](https://github.com/TableProApp/TablePro/pull/4963))
+- The foreign key preview showed empty space above and below the referenced row. ([#4964](https://github.com/TableProApp/TablePro/pull/4964))
+- A new value picked for a timestamptz cell was saved in the server's session time zone, not the one it was picked in. ([#4964](https://github.com/TableProApp/TablePro/pull/4964))
+- Autocomplete showed sequences and materialized views as tables, and Open Quickly showed sequences as tables. ([#4966](https://github.com/TableProApp/TablePro/pull/4966))
+- A failed Git pull or push hid Git's message under Show Details and offered no way to try again. ([#4967](https://github.com/TableProApp/TablePro/pull/4967))
+- The file conflict sheet drew your own changes in red as if they were deleted. ([#4967](https://github.com/TableProApp/TablePro/pull/4967))
+- A materialized view in Show All Tables was listed as a table. ([#4968](https://github.com/TableProApp/TablePro/pull/4968))
+- The Support window's title did not match the menu item that opened it. ([#4971](https://github.com/TableProApp/TablePro/pull/4971))
+- Column Statistics showed 0% for a value found in under half a percent of the rows. ([#4971](https://github.com/TableProApp/TablePro/pull/4971))
+- Users & Roles could not show or edit the MAINTAIN privilege on PostgreSQL 17 and later. ([#4976](https://github.com/TableProApp/TablePro/pull/4976))
+- A PostgreSQL table's DDL lost constraint names and foreign keys, and its NOT VALID checks broke a restore. ([#4976](https://github.com/TableProApp/TablePro/pull/4976))
+- Deleting or editing a trigger could act on one the Filter field hid. ([#4976](https://github.com/TableProApp/TablePro/pull/4976))
+- A PostgreSQL table's DDL left out row-level security, policies, rules, the replica identity and storage settings. ([#4976](https://github.com/TableProApp/TablePro/pull/4976))
+- Filtering a Structure list or results by value, or sorting Structure columns, renumbered the rows. ([#4976](https://github.com/TableProApp/TablePro/pull/4976))
+- Copied PostgreSQL table DDL created its sequences and enum types in the current schema, not the table's. ([#4976](https://github.com/TableProApp/TablePro/pull/4976))
+- PostgreSQL table DDL left out the grants on an identity column's sequence and reset its start, step and bounds. ([#4978](https://github.com/TableProApp/TablePro/pull/4978))
+- A PostgreSQL table that inherits from another was written as a table of its own, in its DDL and in SQL exports. ([#4978](https://github.com/TableProApp/TablePro/pull/4978))
+- Backups, Claude Agent, tunnels and connect scripts missed tools a Terminal finds, such as keg-only clients. ([#5002](https://github.com/TableProApp/TablePro/pull/5002))
+- Oracle accounts on a 10G password verifier could not log in, as on 11g with case-sensitive logons turned off. ([#5006](https://github.com/TableProApp/TablePro/pull/5006))
+- Logins to Oracle 11.2.0.1 failed with ORA-01017 even with the right password. ([#5006](https://github.com/TableProApp/TablePro/pull/5006))
+
+
 ## [0.91.1](https://github.com/TableProApp/TablePro/releases/tag/v0.91.1) - 2026-12-15
 
 ### Added
