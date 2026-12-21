@@ -1707,12 +1707,22 @@ public sealed partial class WorkspaceView : UserControl
         UpdatePendingButtons();
         UpdateTearOut();
         _focusBeforeHold = EditingHeld ? focused : null;
-        if (!EditingHeld)
+        if (!EditingHeld && focused is not null)
         {
-            _ = focused?.Focus(FocusState.Programmatic);
+            _ = RefocusAsync(focused);
         }
 
         CommandsChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    // A cancelled question's dialog gives the focus back as its closing transition ends, so this waits for that.
+    private async Task RefocusAsync(Control focused)
+    {
+        await WindowDialogs.WhenFreeAsync().ConfigureAwait(true);
+        if (!EditingHeld)
+        {
+            _ = focused.Focus(FocusState.Programmatic);
+        }
     }
 
     private void ApplyHold(Control? content)
