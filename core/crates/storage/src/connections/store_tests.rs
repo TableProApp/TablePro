@@ -2355,6 +2355,37 @@ fn file_access_is_given_only_while_the_connection_still_opens_the_file_asked_abo
 }
 
 #[test]
+fn file_access_is_not_given_while_the_connection_opens_its_file_on_the_ssh_host() {
+    let root = TempDir::new().expect("tempdir");
+    let store = store(&root);
+    let mut sales = duckdb("sales");
+    let mut ssh = SavedSshConfig::new("db.example.com", SavedSshAuth::Agent);
+    ssh.remote_file.path = Some(sales.database.clone());
+    sales.ssh = Some(ssh);
+    store.upsert_blocking(sales.clone()).expect("upsert");
+    let before = store.load_blocking().expect("load");
+
+    let on_the_host = store.allow_file_access_blocking(sales.id, &sales.database);
+
+    assert_eq!(on_the_host.expect("a file on the SSH host"), None);
+    assert_eq!(store.load_blocking().expect("load"), before);
+
+    store
+        .update_blocking(sales.id, |saved| {
+            if let Some(ssh) = saved.ssh.as_mut() {
+                ssh.enabled = false;
+            }
+        })
+        .expect("the edit");
+    let tunnel_off = store
+        .allow_file_access_blocking(sales.id, &sales.database)
+        .expect("allow")
+        .expect("the local file");
+
+    assert!(tunnel_off.allows_file_access());
+}
+
+#[test]
 fn a_duckdb_connection_imported_into_a_new_list_starts_without_file_access() {
     let root = TempDir::new().expect("tempdir");
     let mut shared = duckdb("shared");
