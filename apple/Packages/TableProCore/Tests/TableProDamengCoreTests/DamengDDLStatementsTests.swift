@@ -42,6 +42,78 @@ struct DamengDDLStatementsTests {
         )
     }
 
+    // MARK: - Identity
+
+    @Test("The initializer that predates identity still resolves by its full name and writes IDENTITY(1,1)")
+    func initializerWithoutIdentity() {
+        let make: (String, String, String?, Bool, Bool, Bool, String?) -> DamengDDLColumn =
+            DamengDDLColumn.init(name:dataType:defaultValue:isNullable:autoIncrement:isPrimaryKey:comment:)
+        let column = make("Id", "BIGINT", nil, false, true, false, nil)
+        #expect(column.identity == nil)
+        #expect(
+            DamengDDLStatements.columnDefinition(column, inlinePrimaryKey: false, quote: quote)
+                == "\"Id\" BIGINT IDENTITY(1,1) NOT NULL"
+        )
+    }
+
+    private func identityColumn(seed: String, increment: String) -> DamengDDLColumn {
+        DamengDDLColumn(
+            name: "Id", dataType: "BIGINT", isNullable: false, autoIncrement: true,
+            identity: DamengIdentity(seed: seed, increment: increment)
+        )
+    }
+
+    @Test("A column keeps the seed and increment it was read with", arguments: [
+        ("1000", "5"), ("-10", "-3"), ("99999999999999999999999999999999999999", "1")
+    ])
+    func identityIsWrittenAsRead(seed: String, increment: String) {
+        let column = identityColumn(seed: seed, increment: increment)
+        #expect(DamengDDLStatements.hasWritableIdentity(column))
+        #expect(
+            DamengDDLStatements.columnDefinition(column, inlinePrimaryKey: false, quote: quote)
+                == "\"Id\" BIGINT IDENTITY(\(seed),\(increment)) NOT NULL"
+        )
+        #expect(
+            DamengDDLStatements.addColumn(column, table: table, quote: quote, literal: literal)
+                == ["ALTER TABLE \"S\".\"T\" ADD \"Id\" BIGINT IDENTITY(\(seed),\(increment)) NOT NULL"]
+        )
+    }
+
+    @Test("A seed or increment that is not a whole number writes no column", arguments: [
+        ("", ""), ("1", ""), ("1.5", "1"), ("1,1) NOT NULL, \"x\" INT --", "1"), ("1", "1); DROP TABLE T; --"), ("\u{0661}", "1")
+    ])
+    func unwritableIdentityIsRefused(seed: String, increment: String) {
+        let column = identityColumn(seed: seed, increment: increment)
+        #expect(!DamengDDLStatements.hasWritableIdentity(column))
+        #expect(DamengDDLStatements.columnDefinition(column, inlinePrimaryKey: false, quote: quote) == nil)
+        #expect(DamengDDLStatements.addColumn(column, table: table, quote: quote, literal: literal).isEmpty)
+    }
+
+    @Test func aPlainColumnWritesNoIdentity() {
+        var column = identityColumn(seed: "1000", increment: "5")
+        column.autoIncrement = false
+        #expect(
+            DamengDDLStatements.columnDefinition(column, inlinePrimaryKey: false, quote: quote) == "\"Id\" BIGINT NOT NULL"
+        )
+    }
+
+    @Test func anIdentityChangeIsToldApartFromTheRestOfAnEdit() {
+        let loaded = identityColumn(seed: "1", increment: "1")
+        var plain = loaded
+        plain.autoIncrement = false
+        var retyped = loaded
+        retyped.dataType = "INT"
+        #expect(DamengDDLStatements.identityChange(from: loaded, to: plain) == .addedOrRemoved)
+        #expect(DamengDDLStatements.identityChange(from: plain, to: loaded) == .addedOrRemoved)
+        #expect(
+            DamengDDLStatements.identityChange(from: loaded, to: identityColumn(seed: "1000", increment: "1")) == .seedOrIncrement
+        )
+        #expect(
+            DamengDDLStatements.identityChange(from: loaded, to: identityColumn(seed: "1", increment: "5")) == .seedOrIncrement
+        )
+        #expect(DamengDDLStatements.identityChange(from: loaded, to: retyped) == nil)
+    }
+
     // MARK: - Add column
 
     @Test func addColumnCarriesItsComment() {

@@ -178,6 +178,7 @@ internal struct CompareRunner {
                         settings: settings,
                         target: target,
                         driver: plugin,
+                        host: driver,
                         progress: runProgress,
                         nonTransactionalObjects: nonTransactionalObjects
                     )

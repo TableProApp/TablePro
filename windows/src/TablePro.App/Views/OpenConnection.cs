@@ -147,7 +147,8 @@ internal sealed class OpenConnection : IConnectionView<DatabaseSession>
         var adopted = new OpenConnection(_workbench, Origin with { Tabs = [], SelectedTab = 0 });
         adopted.Mark(Origin.EngineId, Color);
         adopted.SetTags(Tags);
-        adopted.SetAiPolicy(AiPolicy);
+        // The property alone: telling the view would reach its tabs, which a tab press has not bound yet.
+        adopted.AiPolicy = AiPolicy;
         adopted._life.Adopt(_life);
         if (View.ShowsChangesOnConnect)
         {

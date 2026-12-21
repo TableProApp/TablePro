@@ -15010,3 +15010,175 @@ msgstr "Chương trình chưa đọc những gì đã gửi trước đó. Hãy 
 #: crates/app/src/services/terminal/launch.rs
 msgid "{first} or {second}"
 msgstr "{first} hoặc {second}"
+
+#: crates/app/src/application/keymap.rs
+msgid "Jump to Previous Prompt"
+msgstr "Nhảy tới dấu nhắc trước"
+
+#: crates/app/src/application/keymap.rs
+msgid "Jump to Next Prompt"
+msgstr "Nhảy tới dấu nhắc sau"
+
+#: crates/app/src/services/terminal/launch.rs
+#, rust-format
+msgid "{client} runs on your computer, outside the sandbox, and this installation does not share the network with it, so {client} cannot reach the connection's SSH tunnel."
+msgstr "{client} chạy trên máy tính của bạn, bên ngoài sandbox, và bản cài đặt này không dùng chung mạng với máy, nên {client} không thể đến đường hầm SSH của kết nối."
+
+#: crates/app/src/services/terminal/launch.rs
+msgid "The terminal could not open a port for the client to reach the SSH tunnel."
+msgstr "Terminal không mở được cổng để client đến đường hầm SSH."
+
+#: crates/app/src/services/terminal/launch.rs
+#, rust-format
+msgid "{client} cannot run a file."
+msgstr "{client} không chạy được tệp."
+
+#: crates/app/src/services/terminal/ssh_shell.rs
+msgid "The connection is read-only, and a shell on its SSH server can change data. Change its Safe Mode level to open one."
+msgstr "Kết nối chỉ đọc, mà shell trên máy chủ SSH của nó có thể thay đổi dữ liệu. Đổi mức Safe Mode của kết nối để mở shell."
+
+#: crates/app/src/services/terminal/ssh_shell.rs
+msgid "The connection does not go through an SSH tunnel."
+msgstr "Kết nối không đi qua đường hầm SSH."
+
+#: crates/app/src/services/terminal/ssh_shell.rs
+msgid "The connection was closed, or its Safe Mode level changed, before the shell opened."
+msgstr "Kết nối đã đóng, hoặc mức Safe Mode đã đổi, trước khi shell mở."
+
+#: crates/app/src/services/terminal/ssh_shell.rs
+msgid "The SSH server does not let this account open a shell."
+msgstr "Máy chủ SSH không cho tài khoản này mở shell."
+
+#: crates/app/src/services/terminal/ssh_shell.rs
+msgid "The SSH tunnel is not connected or did not answer. Open the shell again once the connection is back."
+msgstr "Đường hầm SSH chưa kết nối hoặc không trả lời. Hãy mở lại shell khi kết nối đã trở lại."
+
+#: crates/app/src/services/terminal/ssh_shell.rs
+#, rust-format
+msgid "The shell did not start ({code})."
+msgstr "Shell không khởi động ({code})."
+
+#: crates/app/src/services/terminal/ssh_shell.rs
+msgid "Cannot Open the SSH Shell"
+msgstr "Không mở được shell SSH"
+
+#: crates/app/src/ui/editor/result_widgets.rs data/resources/ui/browse-tab.ui
+msgid "Allow File Access…"
+msgstr "Cho phép truy cập tệp…"
+
+#: crates/app/src/ui/error_text/driver.rs
+#, rust-format
+msgid "This connection keeps SQL from files outside its database, so {path} was not opened. Turn on Allow File Access for the connection to let it."
+msgstr "Kết nối này không cho SQL truy cập tệp bên ngoài cơ sở dữ liệu, nên {path} không được mở. Bật Cho phép truy cập tệp trong kết nối để cho phép."
+
+#: crates/app/src/ui/error_text/driver.rs
+msgid "This connection keeps SQL from files outside its database. Turn on Allow File Access for the connection to let it."
+msgstr "Kết nối này không cho SQL truy cập tệp bên ngoài cơ sở dữ liệu. Bật Cho phép truy cập tệp trong kết nối để cho phép."
+
+#: crates/app/src/ui/session_window/connections.rs
+msgid "Save this connection to allow file access, then turn it on in Edit Connection."
+msgstr "Lưu kết nối này để cho phép truy cập tệp, rồi bật trong Sửa kết nối."
+
+#: crates/app/src/ui/session_window/connections.rs
+msgid "Allow File Access?"
+msgstr "Cho phép truy cập tệp?"
+
+#: crates/app/src/ui/session_window/connections.rs
+#, rust-format
+msgid "SQL on {name} will be able to read and write files outside the database, and so will the views and triggers stored in it. Allow this only for a database you trust. The connection reconnects."
+msgstr "SQL trên {name} sẽ đọc và ghi được các tệp bên ngoài cơ sở dữ liệu, và các view cùng trigger lưu trong đó cũng vậy. Chỉ cho phép với cơ sở dữ liệu bạn tin cậy. Kết nối sẽ được kết nối lại."
+
+#: crates/app/src/ui/session_window/connections.rs
+msgid "Allow and Reconnect"
+msgstr "Cho phép và kết nối lại"
+
+#: crates/app/src/ui/session_window/connections.rs
+#, rust-format
+msgid "File access could not be saved. {reason}"
+msgstr "Không lưu được quyền truy cập tệp. {reason}"
+
+#: crates/app/src/ui/terminal/tab.rs
+msgid "_Run Again"
+msgstr "_Chạy lại"
+
+#: crates/app/src/ui/terminal/tab.rs
+msgid "_Run File"
+msgstr "_Chạy tệp"
+
+#: crates/app/src/ui/terminal/tab.rs
+msgid "Select Last Command Outp_ut"
+msgstr "Chọn kết _quả của lệnh cuối"
+
+#: crates/app/src/ui/terminal/tab.rs
+msgid "Jump to Pre_vious Prompt"
+msgstr "Nhảy tới dấu nhắc t_rước"
+
+#: crates/app/src/ui/terminal/tab.rs
+msgid "Jump to _Next Prompt"
+msgstr "Nhảy tới dấu nhắc _sau"
+
+#. Translators: an SSH shell's tab, the server it runs on and the title the shell set.
+#: crates/app/src/ui/workspace/tab_title.rs
+#, rust-format
+msgid "{server}: {title}"
+msgstr "{server}: {title}"
+
+#: crates/app/src/ui/workspace/tab_title.rs
+msgid "SSH Shell"
+msgstr "Shell SSH"
+
+#: crates/app/src/ui/workspace/terminal.rs
+#, rust-format
+msgid "Run File in {client}?"
+msgstr "Chạy tệp trong {client}?"
+
+#: crates/app/src/ui/workspace/terminal.rs
+#, rust-format
+msgid "Safe Mode asks before changes to {connection}, and {client} runs the whole file without asking about each statement."
+msgstr "Safe Mode hỏi trước khi thay đổi {connection}, còn {client} chạy cả tệp mà không hỏi từng câu lệnh."
+
+#: crates/app/src/ui/workspace/terminal_ssh.rs
+#, rust-format
+msgid "Open a shell on {host}?"
+msgstr "Mở shell trên {host}?"
+
+#: crates/app/src/ui/workspace/terminal_ssh.rs
+#, rust-format
+msgid "Safe Mode asks before changes to {connection}, and a shell on its SSH server can change anything there."
+msgstr "Safe Mode hỏi trước khi thay đổi {connection}, còn shell trên máy chủ SSH của nó có thể thay đổi mọi thứ ở đó."
+
+#: data/resources/gtk/menus.ui
+msgid "Open SSH She_ll"
+msgstr "Mở she_ll SSH"
+
+#: data/resources/ui/connect-dialog.ui
+msgid "Allow File Access"
+msgstr "Cho phép truy cập tệp"
+
+#: data/resources/ui/connect-dialog.ui
+msgid "Let SQL read and write files outside this database"
+msgstr "Cho SQL đọc và ghi tệp bên ngoài cơ sở dữ liệu này"
+
+#: data/resources/ui/sql-editor.ui
+msgid "Run File in _Client"
+msgstr "Chạy tệp trong _client"
+
+#: data/app.tablepro.TablePro.metainfo.xml.in.in
+msgid "Terminal tabs in every package, shells on your SSH servers, and security fixes."
+msgstr "Tab terminal trong mọi gói, shell trên các máy chủ SSH của bạn, và các bản vá bảo mật."
+
+#: data/app.tablepro.TablePro.metainfo.xml.in.in
+msgid "Terminal tabs in the .deb and .rpm packages"
+msgstr "Tab terminal trong các gói .deb và .rpm"
+
+#: data/app.tablepro.TablePro.metainfo.xml.in.in
+msgid "Open a shell on the SSH server of a connection's tunnel"
+msgstr "Mở shell trên máy chủ SSH của đường hầm mà kết nối dùng"
+
+#: data/app.tablepro.TablePro.metainfo.xml.in.in
+msgid "DuckDB connections keep SQL from other files until you turn on Allow File Access"
+msgstr "Kết nối DuckDB không cho SQL truy cập tệp khác cho tới khi bạn bật Cho phép truy cập tệp"
+
+#: data/app.tablepro.TablePro.metainfo.xml.in.in
+msgid "Stricter safety checks on SQL from MCP clients"
+msgstr "Kiểm tra an toàn chặt hơn với SQL từ các client MCP"

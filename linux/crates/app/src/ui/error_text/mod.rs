@@ -33,7 +33,7 @@ pub use connection_url::connection_url_message;
 pub use ddl::{build_error_text, refusal_text, save_blocker_text};
 pub use driver::{config_message, driver_message};
 pub use edit::{edit_parse_message, row_error_message};
-pub use files::storage_io_message;
+pub use files::{path_not_text_message, storage_io_message};
 pub use operation::{connect_error_message, operation_error_message, task_failure_message};
 pub use reference::reference_message;
 pub use saved_connection::saved_connection_error_message;

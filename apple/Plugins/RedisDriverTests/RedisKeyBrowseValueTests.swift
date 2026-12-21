@@ -98,6 +98,48 @@ struct RedisKeyBrowseValueTests {
         #expect(channel.pipelineSizes == [RedisPluginDriver.keySummaryBatchSize * 2, 100])
     }
 
+    @Test("A read at its byte limit keeps the key that crossed it and asks for no more keys")
+    func byteLimitStopsTheSummaries() async throws {
+        let keys = (0 ..< 250).map { "k\($0)" }
+        let result = try await Self.summaries(of: keys, rowCap: nil, byteLimit: 10)
+        #expect(result.rows.map { $0[0] } == keys.prefix(6).map(PluginCellValue.text))
+        #expect(result.isTruncated)
+        #expect(result.pipelineSizes == [RedisPluginDriver.keySummaryBatchSize * 2])
+    }
+
+    @Test("A read inside its byte limit takes every batch")
+    func byteLimitNotReached() async throws {
+        let keys = (0 ..< 250).map { "k\($0)" }
+        let result = try await Self.summaries(of: keys, rowCap: nil, byteLimit: 10_000)
+        #expect(result.rows.count == 250)
+        #expect(!result.isTruncated)
+        #expect(result.pipelineSizes == [RedisPluginDriver.keySummaryBatchSize * 2, 100])
+    }
+
+    @Test("A capped read with a byte limit summarizes only the keys it may show")
+    func rowCapBoundsTheSummaries() async throws {
+        let keys = (0 ..< 250).map { "k\($0)" }
+        let result = try await Self.summaries(of: keys, rowCap: 5, byteLimit: 10_000)
+        #expect(result.rows.count == 5)
+        #expect(result.isTruncated)
+        #expect(result.pipelineSizes == [10])
+    }
+
+    // The stub answers nil past its script, so a key's name is all its row holds.
+    private static func summaries(
+        of keys: [String], rowCap: Int?, byteLimit: Int
+    ) async throws -> (rows: [[PluginCellValue]], isTruncated: Bool, pipelineSizes: [Int]) {
+        let channel = StubRedisChannel([.array(keys.map(RedisReply.string))])
+        let operation = try RedisCommandParser.parse("KEYS *")
+        let bounds = RedisReadBounds(rowCap: rowCap, byteLimit: byteLimit)
+        let result = try await RedisReadBounds.$current.withValue(bounds) {
+            try await RedisPluginDriver(config: DriverConnectionConfig(
+                host: "127.0.0.1", port: 6_379, username: "", password: "", database: "0"
+            )).executeOperation(operation, connection: channel, startTime: Date())
+        }
+        return (result.rows, result.isTruncated, channel.pipelineSizes)
+    }
+
     @Test("A key that starts with a byte order mark is deleted by its own name")
     func byteOrderMarkKeyDeletesItself() throws {
         let markedKey = "\u{FEFF}user:1"
@@ -113,5 +155,88 @@ struct RedisKeyBrowseValueTests {
             return
         }
         #expect(deleted.map { Data($0.utf8) } == [Data([0xEF, 0xBB, 0xBF] + Array("user:1".utf8))])
+    }
+}
+
+@Suite(.timeLimit(.minutes(1)))
+struct RedisReadLimitTests {
+    private static func bulkArray(_ items: [String]) -> String {
+        "*\(items.count)\r\n" + items.map { "$\($0.utf8.count)\r\n\($0)\r\n" }.joined()
+    }
+
+    private static func context(byteLimit: Int) -> PluginStatementContext {
+        PluginStatementContext(resultByteLimit: byteLimit)
+    }
+
+    private static func connected(
+        answering replies: [String: String]
+    ) async throws -> (server: RedisScriptedServer, driver: RedisPluginDriver) {
+        let server = try RedisScriptedServer(answer: { _, command in
+            command.first.flatMap { replies[$0] }.map(RedisScriptedServer.Answer.send) ?? .reply
+        })
+        server.start()
+        let driver = RedisPluginDriver(config: DriverConnectionConfig(
+            host: "127.0.0.1",
+            port: server.port,
+            username: "",
+            password: "",
+            database: "0",
+            ssl: SSLConfiguration(mode: .disabled)
+        ))
+        do {
+            try await driver.connect()
+        } catch {
+            server.close()
+            throw error
+        }
+        return (server, driver)
+    }
+
+    @Test("A key listing stopped at its limit asks for one batch and leaves the connection for the next command")
+    func stoppedListingLeavesTheConnection() async throws {
+        let keys = (0 ..< 250).map { "k\($0)" }
+        let (server, driver) = try await Self.connected(answering: [
+            "KEYS": Self.bulkArray(keys),
+            "GET": "$5\r\nafter\r\n"
+        ])
+        defer {
+            driver.disconnect()
+            server.close()
+        }
+
+        let listing = try await driver.executeUserQuery(
+            query: "KEYS *", rowCap: 100, parameters: nil, context: Self.context(byteLimit: 1)
+        )
+        #expect(listing.rows.count == 1)
+        #expect(listing.isTruncated)
+        #expect(server.commands.filter { $0.first == "TYPE" }.count == 100)
+
+        let next = try await driver.executeUserQuery(
+            query: "GET key", rowCap: nil, parameters: nil, context: PluginStatementContext()
+        )
+        #expect(next.rows == [[.text("key"), .text("after")]])
+    }
+
+    @Test("A reply that arrives whole is cut at the byte limit")
+    func singleReplyIsCut() async throws {
+        let (server, driver) = try await Self.connected(answering: [
+            "HGETALL": Self.bulkArray(["a", "1111", "b", "2222", "c", "3333"])
+        ])
+        defer {
+            driver.disconnect()
+            server.close()
+        }
+
+        let limited = try await driver.executeUserQuery(
+            query: "HGETALL h", rowCap: nil, parameters: nil, context: Self.context(byteLimit: 5)
+        )
+        #expect(limited.rows.map { $0[0] } == [.text("a"), .text("b")])
+        #expect(limited.isTruncated)
+
+        let whole = try await driver.executeUserQuery(
+            query: "HGETALL h", rowCap: nil, parameters: nil, context: PluginStatementContext()
+        )
+        #expect(whole.rows.count == 3)
+        #expect(!whole.isTruncated)
     }
 }

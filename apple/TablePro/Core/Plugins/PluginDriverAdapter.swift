@@ -534,20 +534,7 @@ final class PluginDriverAdapter: DatabaseDriver, SchemaSwitchable, DatabaseRepor
     private func executeBatch(query: String, rowCap: Int?, cellValues: [PluginCellValue]?) async throws -> QueryBatchResult? {
         try admit(query)
         try Task.checkCancellation()
-        guard let batch = try await pluginDriver.executeBatch(
-            query: query,
-            rowCap: rowCap,
-            parameters: cellValues
-        ) else {
-            return nil
-        }
-        return QueryBatchResult(
-            resultSets: batch.resultSets.map(mapQueryResult),
-            rowsAffected: batch.rowsAffected,
-            errors: batch.errors,
-            discardedResultSetCount: batch.discardedResultSetCount,
-            executionTime: batch.executionTime
-        )
+        return try await pluginDriver.executeBatch(query: query, rowCap: rowCap, parameters: cellValues).map(mapBatchResult)
     }
 
     var supportsStatementBatches: Bool {

@@ -298,6 +298,38 @@ struct PostgreSQLCatalogExportTests {
         #expect(sequences[0].ddl.hasPrefix("CREATE SEQUENCE") && sequences[2].ddl.hasPrefix("CREATE SEQUENCE"))
     }
 
+    @Test("A sequence exported on its own names its schema, so two schemas' sequences of one name both restore")
+    func exportedSequencesNameTheirSchema() async throws {
+        let recorder = CatalogReadRecorder { statement in
+            for schema in ["sales", "audit"]
+            where statement == PostgreSQLSequenceQueries.sequenceList(schema: schema, dependentOnTable: nil, source: .sequencesView) {
+                return [["counter", "1", "1", "100", "1", "f", "7", "f", "bigint", "1", nil, nil, nil].cells]
+            }
+            return []
+        }
+        let catalog = Self.catalog(recorder)
+        for schema in ["sales", "audit"] {
+            let ddl = try #require(try await catalog.fetchSequences(schema: schema).first?.ddl)
+            #expect(ddl.hasPrefix(#"CREATE SEQUENCE "\#(schema)"."counter" "#))
+            #expect(ddl.hasSuffix(#"SELECT pg_catalog.setval('"\#(schema)"."counter"', 7, true);"#))
+        }
+    }
+
+    @Test("A trigger is found under its own spelling, not one Swift's String equates with it")
+    func objectsAreMatchedByBytes() async throws {
+        let (composed, decomposed) = ("caf\u{E9}", "cafe\u{301}")
+        let triggers = PostgreSQLObjectQueries.triggerList(schema: "app", table: "orders")
+        let recorder = CatalogReadRecorder { statement in
+            guard statement == triggers else { return [] }
+            return [composed, decomposed].map { (name: String) in
+                [name, "orders", "app", "AFTER", "INSERT", "ROW", "O", "CREATE TRIGGER \(name)"].cells
+            }
+        }
+        let trigger = PluginTriggerInfo(name: decomposed, table: "orders", schema: "app", timing: "", event: "", statement: "")
+        let ddl = try await Self.catalog(recorder).fetchTriggerDDL(trigger)
+        #expect(Array(ddl.unicodeScalars) == Array("CREATE TRIGGER \(decomposed)".unicodeScalars))
+    }
+
     @Test("A table's own identity sequence is never created ahead of it; another table's, which a default reads, still is")
     func ownIdentitySequenceIsNotADependentSequence() async throws {
         let dependent = PostgreSQLSequenceQueries.sequenceList(schema: "app", dependentOnTable: "idref", source: .sequencesView)

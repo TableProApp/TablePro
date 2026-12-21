@@ -3,7 +3,6 @@ import GameController
 import SwiftUI
 import TableProDatabase
 import TableProModels
-import TableProPluginKit
 import TableProQuery
 import TableProSQLGrammar
 import TableProUIModels
@@ -24,8 +23,7 @@ struct QueryEditorView: View {
     private static let logger = Logger(subsystem: "com.TablePro", category: "QueryEditorView")
 
     @State private var query = ""
-    // The connection field a failure says would have let the run through, while the person decides.
-    @State private var settingOffer: String?
+    @State private var fileAccessOffer: FileAccessOffer?
     @State private var editorFocused = false
     @State private var editorHandle = SQLEditorHandle()
     @State private var completion = QueryCompletionController()
@@ -293,15 +291,17 @@ struct QueryEditorView: View {
         content
             .alert(
                 String(localized: "Turn On File Access?"),
-                isPresented: gate(Binding(get: { settingOffer != nil }, set: { if !$0 { settingOffer = nil } }), inResultsSheet),
-                presenting: settingOffer
-            ) { fieldId in
+                isPresented: gate(
+                    Binding(get: { fileAccessOffer != nil }, set: { if !$0 { fileAccessOffer = nil } }), inResultsSheet
+                ),
+                presenting: fileAccessOffer
+            ) { offer in
                 Button("Turn On and Reconnect") {
-                    appState.mutateConnection(connectionId) { $0.additionalFields[fieldId] = "true" }
+                    appState.mutateConnection(connectionId) { offer.turnOn(in: &$0) }
                 }
                 Button("Cancel", role: .cancel) {}
-            } message: { _ in
-                Text("SQL on this connection, including the database's own views and macros, can then read and write files outside it. Turn it on only for a database you trust.")
+            } message: { offer in
+                Text("SQL on this connection, including the database's own views and macros, can then read and write files outside “\(offer.fileName)”. Turn it on only for a database you trust.")
             }
             .alert(String(localized: "Write Query Blocked"), isPresented: gate($showWriteBlockedAlert, inResultsSheet)) {
                 Button("OK", role: .cancel) {}
@@ -752,9 +752,9 @@ struct QueryEditorView: View {
                         .foregroundStyle(.secondary)
                         .padding(.leading, 28)
                 }
-                if let fieldId = (appError.underlying as? any PluginDriverError)?.enablingConnectionFieldId {
+                if let offer = FileAccessOffer(appError.underlying, openedBy: coordinator.connection) {
                     Button("Allow File Access…") {
-                        settingOffer = fieldId
+                        fileAccessOffer = offer
                     }
                     .buttonStyle(.bordered)
                     .padding(.leading, 28)

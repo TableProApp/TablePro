@@ -13,10 +13,15 @@ private func walk(
     log: [Int64],
     end: Int64,
     floor: Int64,
-    wanted: Int
+    wanted: Int,
+    knownEmpty: [(Int64, Int64)] = []
 ) -> WalkOutcome {
     let firstStart = KafkaOffsetMath.stepBack(from: end, by: Int64(wanted), floor: floor)
-    var tail = KafkaTailWalk<Int64>(wanted: wanted, end: end, firstStart: firstStart, floor: floor)
+    var known = KafkaEmptyRanges()
+    for (start, end) in knownEmpty {
+        known.insert(KafkaEmptyRange(start: start, end: end, bytes: 1))
+    }
+    var tail = KafkaTailWalk<Int64>(wanted: wanted, end: end, firstStart: firstStart, floor: floor, knownEmpty: known)
     var reads: [[Int64]] = []
     while let range = tail.nextRange {
         reads.append([range.start, range.end])
@@ -113,5 +118,70 @@ struct KafkaTailWalkTests {
         #expect(outcome.reads.map { $0[1] - $0[0] } == [1_000, 2, 8, 32, 128, 512, 2_048, 8_192, 32_768, 55_310])
         #expect(outcome.records.count == 1_000)
         #expect(outcome.records.first == 0)
+    }
+
+    @Test("A known empty stretch at the end is stepped over, and the first range keeps its width")
+    func knownTailIsSkipped() {
+        let log = (0 ..< 1_000).map { Int64($0) }
+        let outcome = walk(log: log, end: 5_000, floor: 0, wanted: 100, knownEmpty: [(1_000, 5_000)])
+        #expect(outcome.reads == [[900, 1_000]])
+        #expect(outcome.records == Array(900 ..< 1_000).map { Int64($0) })
+    }
+
+    @Test("A range stops at a known stretch and reads the rest of its width below it, then widens by what it found")
+    func knownMiddleIsSkipped() {
+        let log = (0 ..< 1_000).map { Int64($0) } + [4_990]
+        let outcome = walk(log: log, end: 5_000, floor: 0, wanted: 100, knownEmpty: [(1_000, 4_980)])
+        #expect(outcome.reads == [[4_980, 5_000], [920, 1_000], [890, 920]])
+        #expect(outcome.records == Array(901 ..< 1_000).map { Int64($0) } + [4_990])
+    }
+
+    // The stretch below the known one holds the records the page still needs; older ones further down are never read.
+    @Test("A known stretch that cuts the page's own range short sends only the rest of its width below it")
+    func knownStretchDoesNotWidenTheRange() {
+        let log = (0 ..< 1_000).map { Int64($0) } + (1_300 ..< 2_000).map { Int64($0) }
+        let outcome = walk(log: log, end: 2_000, floor: 0, wanted: 1_000, knownEmpty: [(1_000, 1_300)])
+        #expect(outcome.reads == [[1_300, 2_000], [700, 1_000]])
+        #expect(outcome.records == (700 ..< 1_000).map { Int64($0) } + (1_300 ..< 2_000).map { Int64($0) })
+    }
+
+    @Test("A read the limit stopped goes on from where it stopped, keeping what it had already found")
+    func interruptedReadGoesOn() {
+        let log = stride(from: Int64(1), to: 2_000, by: 2).map { $0 }
+        var tail = KafkaTailWalk<Int64>(wanted: 1_000, end: 2_000, firstStart: 1_000, floor: 0)
+        tail.absorb(log.filter { $0 >= 1_000 })
+        #expect(tail.nextRange?.start == 0)
+        #expect(tail.nextRange?.end == 1_000)
+
+        tail.interrupt(continuingAt: 600, holding: log.filter { $0 < 600 })
+        #expect(tail.nextRange?.start == 600)
+        #expect(tail.nextRange?.end == 1_000)
+        #expect(tail.records.count == 500)
+
+        tail.absorb(log.filter { $0 >= 600 && $0 < 1_000 })
+        let isDone = tail.nextRange == nil
+        #expect(isDone)
+        #expect(tail.records == log)
+        #expect(tail.start == 0)
+    }
+
+    @Test("A read the limit stopped at the end of its range is taken in whole")
+    func interruptedAtTheEnd() {
+        var tail = KafkaTailWalk<Int64>(wanted: 10, end: 100, firstStart: 90, floor: 0)
+        tail.interrupt(continuingAt: 100, holding: Array(90 ..< 100))
+        let isDone = tail.nextRange == nil
+        #expect(isDone)
+        #expect(tail.records == Array(90 ..< 100))
+    }
+
+    @Test("A stretch known down to the floor ends the walk with nothing left to read")
+    func knownToTheFloor() {
+        let whole = walk(log: [], end: 5_000, floor: 200, wanted: 100, knownEmpty: [(0, 5_000)])
+        #expect(whole.reads.isEmpty)
+        #expect(whole.start == 200)
+
+        let part = walk(log: [], end: 5_000, floor: 200, wanted: 100, knownEmpty: [(200, 4_950)])
+        #expect(part.reads == [[4_950, 5_000]])
+        #expect(part.start == 200)
     }
 }

@@ -146,12 +146,15 @@ internal actor CompareSyncExecutor {
         self.gate = gate
     }
 
+    // `host` is the leased driver `driver` came from. The pool reads its status, so a session that keeps a setting is
+    // closed through it.
     internal func apply(
         statements: [SyncStatement],
         mode: CompareSyncMode,
         settings: CompareSyncExecutionSettings,
         target: DatabaseEndpoint,
         driver: any PluginDatabaseDriver,
+        host: DatabaseDriver,
         progress: Progress,
         nonTransactionalObjects: Set<String> = []
     ) async throws -> CompareSyncRunResult {
@@ -202,6 +205,7 @@ internal actor CompareSyncExecutor {
                 mode: mode,
                 settings: settings,
                 driver: driver,
+                host: host,
                 progress: progress,
                 nonTransactionalObjects: nonTransactionalObjects
             )
@@ -214,6 +218,7 @@ internal actor CompareSyncExecutor {
         mode: CompareSyncMode,
         settings: CompareSyncExecutionSettings,
         driver: any PluginDatabaseDriver,
+        host: DatabaseDriver,
         progress: Progress,
         nonTransactionalObjects: Set<String>
     ) async throws -> CompareSyncRunResult {
@@ -239,7 +244,7 @@ internal actor CompareSyncExecutor {
             }
             var didExecute = false
             do {
-                let result = try await driver.execute(query: statement.sql)
+                let result = try await Self.execute(statement, on: driver)
                 didExecute = true
                 try Self.verify(statement, rowsAffected: result.rowsAffected)
                 // A scope is only closed once its closing statement has actually run. Dropping it
@@ -274,7 +279,7 @@ internal actor CompareSyncExecutor {
         }
         progress.completedUnitCount = completed
 
-        await closeSessionScopes(openScopes, on: driver)
+        let stillOpen = await closeSessionScopes(openScopes, on: driver)
 
         var shouldRollback = usesTransaction
             && (cancelled || (stopped && settings.errorHandling == .stopAndRollback))
@@ -308,9 +313,15 @@ internal actor CompareSyncExecutor {
                 }
             }
         }
-        let joined: PluginSessionTransactionState? = owner == .session
+        var joined: PluginSessionTransactionState? = owner == .session
             ? await driver.sessionTransactionState()
             : nil
+        if case .closed(let loss) = await settleSessionScopes(stillOpen, on: driver, host: host) {
+            joined = nil
+            if let loss, commitFailure == nil, rollbackFailure == nil {
+                commitFailure = IdentityInsertSessionClosedError(loss: loss).localizedDescription
+            }
+        }
 
         // Named from what ran, not from what the script mentioned: a table whose statements never
         // reached the target has nothing left in it to warn about.
@@ -342,18 +353,43 @@ internal actor CompareSyncExecutor {
 
     // `IDENTITY_INSERT` is not transactional and outlives the run on a pooled connection, so a scope a stopped run
     // opened is closed whatever stopped it. Shielded: a Stop cancels this task, and Dameng drops a statement a
-    // cancelled task issues before sending it.
+    // cancelled task issues before sending it. Returns the ones that would not close, in the order they opened.
     private func closeSessionScopes(
         _ scopes: [(scope: String, closingSQL: String)],
         on driver: any PluginDatabaseDriver
-    ) async {
+    ) async -> [(scope: String, closingSQL: String)] {
+        var stillOpen: [(scope: String, closingSQL: String)] = []
         for scope in scopes.reversed() {
             do {
                 _ = try await TaskCancellationShield.run { try await driver.execute(query: scope.closingSQL) }
             } catch {
                 Self.logger.error("Closing a sync session scope failed: \(error.publicLogShape, privacy: .public)")
+                stillOpen.append(scope)
             }
         }
+        return stillOpen.reversed()
+    }
+
+    // Tried once more after the run's transaction, since a failed one can refuse a SET that then goes through. A
+    // session that keeps the setting is closed before another lease takes it.
+    private func settleSessionScopes(
+        _ scopes: [(scope: String, closingSQL: String)],
+        on driver: any PluginDatabaseDriver,
+        host: DatabaseDriver
+    ) async -> IdentityInsertSession.Settlement {
+        guard await !closeSessionScopes(scopes, on: driver).isEmpty else { return .open }
+        Self.logger.error("A sync session keeps a setting its script opened, so the session is closed")
+        return .closed(await host.closingUnsettledSession())
+    }
+
+    // A Stop can land after the server took an opening SET and before its answer is read. Unshielded, the scope was
+    // never recorded and nothing closed it.
+    private static func execute(
+        _ statement: SyncStatement,
+        on driver: any PluginDatabaseDriver
+    ) async throws -> PluginQueryResult {
+        guard case .opens = statement.sessionEffect else { return try await driver.execute(query: statement.sql) }
+        return try await TaskCancellationShield.run { try await driver.execute(query: statement.sql) }
     }
 
     private static func verify(_ statement: SyncStatement, rowsAffected: Int) throws {

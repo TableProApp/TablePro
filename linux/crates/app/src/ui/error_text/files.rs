@@ -22,6 +22,14 @@ pub(super) fn file_io_message(path: &Path, kind: ErrorKind) -> String {
     }
 }
 
+// A connection names its file in text, and a lossy conversion can name another file.
+pub fn path_not_text_message(path: &Path) -> String {
+    gettext_f(
+        "{path} is not valid UTF-8, so a connection cannot name it. Rename the file or its folder, then choose it again.",
+        &[("path", &path.display().to_string())],
+    )
+}
+
 /// Why one of the app's own files could not be written, or `None` when
 /// the failure was not the file system's.
 pub fn storage_io_message(error: &StorageError) -> Option<String> {

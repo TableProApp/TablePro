@@ -78,6 +78,9 @@ struct CompareSyncExecutorTransactionOwnerTests {
             settings: settings,
             target: target,
             driver: driver,
+            host: PluginDriverAdapter(
+                connection: TestFixtures.makeConnection(type: target.databaseType), pluginDriver: driver
+            ),
             progress: Progress()
         )
     }

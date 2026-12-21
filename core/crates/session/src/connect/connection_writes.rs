@@ -1,12 +1,13 @@
 use futures::future::BoxFuture;
-use tablepro_storage::{ConnectionStore, SavedConnection, StorageError};
+use tablepro_storage::{ConnectionStore, FileEdit, SavedConnection, StorageError};
 use uuid::Uuid;
 
 use crate::runtime::Tasks;
 
 /// Where a saved connection entry is written.
 pub trait ConnectionWrites: Send + Sync {
-    fn upsert(&self, connection: SavedConnection) -> BoxFuture<'_, Result<(), StorageError>>;
+    // `file` is what the form did to a database file, None for a server.
+    fn save(&self, connection: SavedConnection, file: Option<FileEdit>) -> BoxFuture<'_, Result<(), StorageError>>;
     fn remove(&self, id: Uuid) -> BoxFuture<'_, Result<(), StorageError>>;
 }
 
@@ -25,11 +26,11 @@ impl StoreConnectionWrites {
 }
 
 impl ConnectionWrites for StoreConnectionWrites {
-    fn upsert(&self, connection: SavedConnection) -> BoxFuture<'_, Result<(), StorageError>> {
+    fn save(&self, connection: SavedConnection, file: Option<FileEdit>) -> BoxFuture<'_, Result<(), StorageError>> {
         let store = self.store.clone();
         let written = self
             .tasks
-            .spawn_blocking_task(move || store.upsert_blocking(connection));
+            .spawn_blocking_task(move || store.save_form_blocking(connection, file));
         Box::pin(async move {
             written
                 .await

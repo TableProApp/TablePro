@@ -105,6 +105,18 @@
     <binary>tablepro</binary>
   </provides>
   <releases>
+    <release version="0.2.0" date="2026-12-21">
+      <url type="details">https://github.com/TableProApp/TablePro/releases/tag/linux-v0.2.0</url>
+      <description>
+        <p>Terminal tabs in every package, shells on your SSH servers, and security fixes.</p>
+        <ul>
+          <li>Terminal tabs in the .deb and .rpm packages</li>
+          <li>Open a shell on the SSH server of a connection's tunnel</li>
+          <li>DuckDB connections keep SQL from other files until you turn on Allow File Access</li>
+          <li>Stricter safety checks on SQL from MCP clients</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.1.0" date="2026-12-15">
       <url type="details">https://github.com/TableProApp/TablePro/releases/tag/linux-v0.1.0</url>
       <description>

@@ -160,6 +160,13 @@ protocol DatabaseDriver: AnyObject, Sendable {
     /// text statement by statement instead. A server error inside the batch is part of the answer, not a throw.
     func executeBatch(query: String, rowCap: Int?, parameters: [Any?]?) async throws -> QueryBatchResult?
 
+    func executeBatch(
+        query: String,
+        rowCap: Int?,
+        parameters: [Any?]?,
+        context: PluginStatementContext
+    ) async throws -> QueryBatchResult?
+
     var supportsStatementBatches: Bool { get }
 
     // In order, stopping at the first failure. Nil when the driver sends these one at a time.
@@ -1280,11 +1287,16 @@ enum DatabaseDriverFactory {
         guard let plugin = PluginManager.shared.driverPlugin(for: connection.type) else {
             throw PluginManager.shared.driverUnavailableError(for: connection.type)
         }
-        var additionalFields = mergeEffectiveAdditionalFields(
+        var additionalFields = driverFields(
             prepared: preparedConfiguration.additionalFields,
             source: preparedConfiguration.sourceAdditionalFields,
-            effective: connection.additionalFields
+            for: connection
         )
+        if let refusal = DriverSettingNotSupportedError.refusal(
+            for: connection, driverFields: additionalFields, pluginType: type(of: plugin)
+        ) {
+            throw refusal
+        }
         let credentialFields = additionalFields
         let passwordMinter = ConnectionCredentialResolver.iamPasswordMinter(for: connection, fields: credentialFields)
         let signIn: ResolvedSignIn
@@ -1360,6 +1372,23 @@ enum DatabaseDriverFactory {
             requiresHostDeadline: requiresHostDeadline,
             credentialLease: signIn.lease
         )
+    }
+
+    // After the merge, which can bring a stored value back. An installed plugin reads the setting alone, so the host
+    // decides whether it holds for the file this connection opens.
+    static func driverFields(
+        prepared: [String: String],
+        source: [String: String],
+        for connection: DatabaseConnection
+    ) -> [String: String] {
+        var opened = connection
+        opened.additionalFields = mergeEffectiveAdditionalFields(
+            prepared: prepared,
+            source: source,
+            effective: connection.additionalFields
+        )
+        guard let grant = opened.fileBoundGrant else { return opened.additionalFields }
+        return grant.driverFields(opened.additionalFields, for: opened.openedFile(of: grant))
     }
 
     static func mergeEffectiveAdditionalFields(

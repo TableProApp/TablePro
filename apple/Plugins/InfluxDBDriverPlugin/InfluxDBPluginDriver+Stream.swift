@@ -20,18 +20,73 @@ extension InfluxDBPluginDriver {
         }
     }
 
-    // A stream carries no column metadata, so the classification `execute` gives each column is added back.
+    // Flux and InfluxQL on 2.x name their columns by the union of every table or series, so those come whole.
+    func executeUserQuery(
+        query: String,
+        rowCap: Int?,
+        parameters: [PluginCellValue]?,
+        context: PluginStatementContext
+    ) async throws -> PluginQueryResult {
+        guard let byteLimit = context.resultByteLimit, parameters?.isEmpty ?? true else {
+            return try await PluginParameterBinder.withHostContext(context) {
+                try await executeUserQuery(query: query, rowCap: rowCap, parameters: parameters)
+            }
+        }
+        if streamedGrid(query) != nil {
+            return Self.classified(try await boundedQueryFromStream(query: query, rowCap: rowCap, context: context))
+        }
+        let (_, server) = try requireConnection()
+        guard server.generation == .v3, rememberedGrid(query) == nil else {
+            return PluginBoundedStream.trimmed(try await execute(query: query), rowCap: rowCap, byteLimit: byteLimit)
+        }
+        return try await boundedCSVRead(
+            InfluxStatement.route(query, generation: server.generation),
+            rowLimit: rowCap.flatMap { $0 > 0 ? $0 : nil } ?? PluginRowLimits.emergencyMax,
+            byteLimit: byteLimit
+        )
+    }
+
+    private func boundedCSVRead(
+        _ statement: InfluxStatement,
+        rowLimit: Int,
+        byteLimit: Int
+    ) async throws -> PluginQueryResult {
+        let started = Date()
+        let (connection, _, request) = try await queryRequest(statement, streamed: true)
+        var reader = InfluxBoundedCSV(rowLimit: rowLimit, byteLimit: byteLimit)
+        do {
+            try await connection.stream(request) { chunk in
+                try reader.consume(chunk)
+                if reader.isFull { throw InfluxReadIsFull() }
+            }
+        } catch is InfluxReadIsFull {}
+        let table = try reader.finish()
+        return PluginQueryResult(
+            columns: table.columns,
+            columnTypeNames: table.typeNames,
+            rows: Self.cells(table.rows),
+            rowsAffected: 0,
+            timing: PluginQueryTiming(total: Date().timeIntervalSince(started)),
+            isTruncated: reader.isFull,
+            columnMeta: Self.columnMeta(columns: table.columns, typeNames: table.typeNames)
+        )
+    }
+
     func executeBoundedQuery(query: String, rowCap: Int) async throws -> PluginQueryResult? {
         guard streamedGrid(query) != nil else { return nil }
-        let result = try await boundedQueryFromStream(query: query, rowCap: rowCap)
-        return PluginQueryResult(
+        return Self.classified(try await boundedQueryFromStream(query: query, rowCap: rowCap))
+    }
+
+    // A stream carries no column metadata, so the classification `execute` gives each column is added back.
+    private static func classified(_ result: PluginQueryResult) -> PluginQueryResult {
+        PluginQueryResult(
             columns: result.columns,
             columnTypeNames: result.columnTypeNames,
             rows: result.rows,
             rowsAffected: 0,
             timing: result.timing,
             isTruncated: result.isTruncated,
-            columnMeta: Self.columnMeta(columns: result.columns, typeNames: result.columnTypeNames)
+            columnMeta: columnMeta(columns: result.columns, typeNames: result.columnTypeNames)
         )
     }
 
@@ -104,3 +159,6 @@ extension InfluxDBPluginDriver {
         }
     }
 }
+
+// Ends the body early once the reader holds all it may keep.
+private struct InfluxReadIsFull: Error {}

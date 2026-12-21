@@ -178,7 +178,7 @@ struct ExportStopAndStatusTests {
         #expect(!FileManager.default.fileExists(atPath: destination.path(percentEncoded: false)))
     }
 
-    @Test("A SQL dump moves its status once for each object it fetches after the rows")
+    @Test("A SQL dump moves its status once for each definition it reads before the drops and each object after the rows")
     func sqlDefinitionsMoveTheStatus() async throws {
         let nsProgress = Progress(totalUnitCount: 1)
         let progress = PluginExportProgress(progress: nsProgress)
@@ -198,9 +198,13 @@ struct ExportStopAndStatusTests {
 
         _ = try await SQLExportHarness.shared.dump(tables: objects, dataSource: DefinitionSource(), progress: progress)
 
-        // The table's index read, then the view's and the routine's definitions.
-        let statuses = log.all.filter { !$0.isEmpty }
-        #expect(Set(statuses).count == 3)
-        #expect(statuses.last?.hasSuffix("3 of 3") == true)
+        var statuses: [String] = []
+        for status in log.all where !status.isEmpty && status != statuses.last {
+            statuses.append(status)
+        }
+        #expect(statuses == [
+            "Reading definitions: 1 of 3", "Reading definitions: 2 of 3", "Reading definitions: 3 of 3",
+            "Writing definitions: 1 of 3", "Writing definitions: 2 of 3", "Writing definitions: 3 of 3"
+        ])
     }
 }

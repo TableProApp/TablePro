@@ -5,6 +5,7 @@
 
 import Foundation
 import TableProAutocomplete
+import TableProConnectionLibrary
 import TableProSSHConfig
 
 struct ConnectionFormEdits: Equatable {
@@ -44,7 +45,7 @@ struct ConnectionFormEdits: Equatable {
     var maskingRules: [MaskingRule] = []
     var revokedAIAlwaysAllowedTools: Set<String> = []
 
-    static let appManagedAdditionalFieldIDs: Set<String> = [
+    static let appManagedAdditionalFieldIDs: Set<String> = Set(FileBoundGrant.all.map(\.pathFieldId)).union([
         "preConnectScript",
         DatabaseConnection.postDisconnectScriptKey,
         DatabaseConnection.scriptTimeoutSecondsKey,
@@ -58,7 +59,7 @@ struct ConnectionFormEdits: Equatable {
         DatabaseConnection.sshForwardUnixSocketPathKey,
         MySQLLocalSocket.fieldKey,
         ConnectionEnvironment.fieldKey
-    ]
+    ])
 
     func applied(to base: DatabaseConnection) -> DatabaseConnection {
         var result = base
@@ -115,7 +116,9 @@ struct ConnectionFormEdits: Equatable {
         merge(\.name)
         merge(\.host)
         merge(\.port)
-        merge(\.database)
+        if !Self.sameBytes(mine.database, theirs.database) {
+            result.database = mine.database
+        }
         merge(\.username)
         merge(\.type)
         merge(\.sslConfig)
@@ -154,13 +157,53 @@ struct ConnectionFormEdits: Equatable {
         // So Save and Test use the transport the editor shows, never two at once, which would connect directly.
         result.keepOnlyFirstTransport()
 
+        // By bytes: two spellings of é can be two files, and a path field holding the other one would be dropped.
         for key in Set(mine.additionalFields.keys).union(theirs.additionalFields.keys)
-            where mine.additionalFields[key] != theirs.additionalFields[key] {
+            where !Self.grantFieldIds.contains(key)
+            && !Self.sameBytes(mine.additionalFields[key], theirs.additionalFields[key]) {
             result.additionalFields[key] = mine.additionalFields[key]
+        }
+        for grant in FileBoundGrant.all {
+            mergeFileBoundGrant(grant, into: &result, mine: mine, theirs: theirs)
         }
 
         result.aiAlwaysAllowedTools.subtract(revokedAIAlwaysAllowedTools)
         return result
+    }
+
+    private static let grantFieldIds = Set(FileBoundGrant.all.flatMap { [$0.fieldId, $0.pathFieldId] })
+
+    private static func sameBytes(_ lhs: String?, _ rhs: String?) -> Bool {
+        guard let lhs, let rhs else { return lhs == nil && rhs == nil }
+        return lhs.utf8.elementsEqual(rhs.utf8)
+    }
+
+    // One setting in two fields, merged as a pair. The form's pair is for the file the form opens, so it is taken only
+    // where the merged record opens that file too; a file another device chose meanwhile keeps that device's pair.
+    private func mergeFileBoundGrant(
+        _ grant: FileBoundGrant,
+        into result: inout DatabaseConnection,
+        mine: DatabaseConnection,
+        theirs: DatabaseConnection
+    ) {
+        let keys = [grant.fieldId, grant.pathFieldId]
+        let isSwitchEdited = keys.contains { !Self.sameBytes(mine.additionalFields[$0], theirs.additionalFields[$0]) }
+        func takeMine() {
+            for key in keys {
+                result.additionalFields[key] = mine.additionalFields[key]
+            }
+        }
+        guard result.type.rawValue == grant.typeId else {
+            if isSwitchEdited { takeMine() }
+            return
+        }
+        let isFileEdited = mine.type != theirs.type
+            || !Self.sameBytes(mine.openedFile(of: grant), theirs.openedFile(of: grant))
+        guard isFileEdited || isSwitchEdited,
+              Self.sameBytes(result.openedFile(of: grant), mine.openedFile(of: grant))
+        else { return }
+        takeMine()
+        result.settleFileBoundGrant()
     }
 
     private func mergedAdditionalFields(onto existing: [String: String]) -> [String: String] {

@@ -7,6 +7,7 @@
 //
 
 import Foundation
+import TableProSnowflakeCore
 
 /// Snowflake has procedures and functions and no triggers.
 public enum SnowflakeObjectQueries {
@@ -46,9 +47,17 @@ public enum SnowflakeObjectQueries {
 
     /// GET_DDL needs the argument types inside the name, so a routine cannot be addressed without
     /// the signature the listing captured.
-    public static func routineDefinition(kind: String, schema: String?, name: String, signature: String?) -> String {
-        let arguments = argumentTypes(fromSignature: signature)
-        let qualified = [schema, name].compactMap { $0?.isEmpty == false ? $0 : nil }.joined(separator: ".")
-        return "SELECT GET_DDL('\(SnowflakeSQL.escapeLiteral(kind))', '\(SnowflakeSQL.escapeLiteral(qualified + arguments))')"
+    public static func routineDefinition(
+        kind: String,
+        schema: String?,
+        name: String,
+        signature: String?,
+        qualifiesNames: Bool
+    ) -> String {
+        let routine = SnowflakeRoutineReference.text(
+            schema: schema, name: name, argumentTypes: argumentTypes(fromSignature: signature)
+        )
+        let target = "'\(SnowflakeSQL.escapeLiteral(kind))', '\(SnowflakeSQL.escapeLiteral(routine))'"
+        return "SELECT GET_DDL(\(target)\(qualifiesNames ? ", true" : ""))"
     }
 }

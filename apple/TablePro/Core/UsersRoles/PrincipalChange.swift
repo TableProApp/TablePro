@@ -44,6 +44,15 @@ enum PrincipalChange {
         }
     }
 
+    var typedPassword: String? {
+        switch self {
+        case let .create(definition): definition.password
+        case let .alter(_, new): new.password
+        case let .setPassword(_, password): password
+        case .modifyGrants, .drop: nil
+        }
+    }
+
     func maskingPassword(with placeholder: String) -> PrincipalChange {
         switch self {
         case let .create(definition):

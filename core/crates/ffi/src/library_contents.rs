@@ -147,7 +147,10 @@ fn library_write(library: LibraryWriteRecord, stored: Option<&ConnectionList>) -
             .into_iter()
             .map(|record| {
                 let id = parse_id(&record.connection.id)?;
-                stored_connection(id, record, connections.get(&id).copied())
+                match connections.get(&id).copied() {
+                    Some(before) => stored_connection(id, record, Some(before)),
+                    None => new_connection(id, record),
+                }
             })
             .collect::<Result<_, CoreError>>()?,
         groups: library
@@ -211,11 +214,7 @@ pub fn library_icon_symbol(icon: LibraryIconRecord) -> Result<Option<String>, Co
 impl From<&SavedConnection> for LibraryConnectionRecord {
     fn from(saved: &SavedConnection) -> Self {
         Self {
-            connection: ConnectionRecord {
-                // Keep the stored `database` intact for library round-trips and sync.
-                database: saved.database.clone(),
-                ..ConnectionRecord::from(saved)
-            },
+            connection: ConnectionRecord::from(saved),
             details: ConnectionDetailsRecord::from(&saved.details),
             device: DeviceSettingsRecord::from(&saved.device),
         }
@@ -227,6 +226,24 @@ pub(crate) fn stored_connection(
     record: LibraryConnectionRecord,
     before: Option<&SavedConnection>,
 ) -> Result<SavedConnection, CoreError> {
+    let (mut saved, file) = connection_from(id, record, before)?;
+    // From the stored file, so moving to another takes its access back, and the Mac's file in the details follows.
+    saved.set_database_file(file);
+    Ok(saved)
+}
+
+// A new entry or a rebuild has no stored file to edit from: it is read as the store reads a record.
+fn new_connection(id: Uuid, record: LibraryConnectionRecord) -> Result<SavedConnection, CoreError> {
+    let (mut saved, _) = connection_from(id, record, None)?;
+    saved.open_mac_file();
+    Ok(saved)
+}
+
+fn connection_from(
+    id: Uuid,
+    record: LibraryConnectionRecord,
+    before: Option<&SavedConnection>,
+) -> Result<(SavedConnection, String), CoreError> {
     let LibraryConnectionRecord {
         connection,
         details,
@@ -251,13 +268,13 @@ pub(crate) fn stored_connection(
         .and_then(|before| before.ssh.as_ref())
         .map(|ssh| ssh.unknown.clone())
         .unwrap_or_default();
-    Ok(SavedConnection {
+    let saved = SavedConnection {
         id,
         name: connection.name,
         driver_id: connection.driver_id,
         host: connection.host,
         port: connection.port,
-        database: connection.database,
+        database: before.map_or_else(|| connection.database.clone(), |before| before.database.clone()),
         username: connection.username,
         tls: stored_tls(&connection.tls, tls_unknown),
         safe_mode: connection.safe_mode.into(),
@@ -297,7 +314,8 @@ pub(crate) fn stored_connection(
         details,
         device,
         unknown: before.map(|before| before.unknown.clone()).unwrap_or_default(),
-    })
+    };
+    Ok((saved, connection.database))
 }
 
 fn stored_ssh_profile(

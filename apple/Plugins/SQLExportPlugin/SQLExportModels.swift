@@ -81,9 +81,17 @@ nonisolated public struct SQLExportOptions: Equatable, Codable {
 /// `failed to fetch DDL for table orders: emptyDefinition`, the case name.
 nonisolated internal enum SQLExportObjectError: LocalizedError, CustomStringConvertible {
     case emptyDefinition
+    case unreadableTrigger(String)
 
     internal var errorDescription: String? {
-        String(localized: "the server returned no definition", bundle: .main)
+        switch self {
+        case .emptyDefinition:
+            String(localized: "the server returned no definition", bundle: .main)
+        case .unreadableTrigger(let trigger):
+            String(
+                format: String(localized: "its trigger %@ could not be read, so the table is left out", bundle: .main),
+                trigger)
+        }
     }
 
     internal var description: String {

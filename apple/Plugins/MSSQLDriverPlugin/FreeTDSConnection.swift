@@ -558,16 +558,21 @@ nonisolated final class FreeTDSConnection: @unchecked Sendable {
 
     /// A read the host has classified as a query, capped at `rowCap`. Reaching the cap ends the request on the server
     /// the way ``MSSQLRequestEnding`` allows, so the statement does not stay behind holding its locks.
-    func executeQuery(_ query: String, rowCap: Int) async throws -> MSSQLRawResult {
-        try await read(query, plan: .boundedQuery(rowCap: rowCap)).singleResult()
+    func executeQuery(_ query: String, rowCap: Int, byteLimit: Int? = nil) async throws -> MSSQLRawResult {
+        try await read(query, plan: .boundedQuery(rowCap: rowCap, byteLimit: byteLimit)).singleResult()
     }
 
     /// Sends `batch` in one request and reads it to the end. A server error inside it is part of the answer, because
     /// the server carries on past most of them.
     ///
     /// `countsToSkip` is how many statements the caller put in front of the batch, whose row counts are not the batch's.
-    func executeBatch(_ batch: String, rowCap: Int?, countsToSkip: Int = 0) async throws -> MSSQLBatchReadout {
-        try await read(batch, plan: .batch(rowCap: rowCap, countsToSkip: countsToSkip))
+    func executeBatch(
+        _ batch: String,
+        rowCap: Int?,
+        countsToSkip: Int = 0,
+        byteLimit: Int? = nil
+    ) async throws -> MSSQLBatchReadout {
+        try await read(batch, plan: .batch(rowCap: rowCap, countsToSkip: countsToSkip, byteLimit: byteLimit))
     }
 
     // One queue turn, so no other call runs while the setting is on.
@@ -654,7 +659,7 @@ nonisolated final class FreeTDSConnection: @unchecked Sendable {
         try requestGate.beginRequest(call)
         defer { requestGate.endRequest() }
 
-        let mayStopEarly = plan.endsRequestAtRowCap || isAborted != nil
+        let mayStopEarly = plan.endsRequestAtLimit || isAborted != nil
         let ending = try mayStopEarly ? sessionRequestEnding(proc, call: call) : MSSQLRequestEnding.readRest
 
         freetdsClearError(for: proc)
@@ -716,7 +721,7 @@ nonisolated final class FreeTDSConnection: @unchecked Sendable {
         try requestGate.beginRequest(call)
         defer { requestGate.endRequest() }
 
-        let mayStopEarly = plan.endsRequestAtRowCap
+        let mayStopEarly = plan.endsRequestAtLimit
         let ending = try mayStopEarly ? sessionRequestEnding(proc, call: call) : MSSQLRequestEnding.readRest
 
         freetdsClearError(for: proc)
@@ -900,49 +905,53 @@ nonisolated private extension MSSQLLoginField {
 
 /// How much of a request one call keeps.
 ///
-/// A bounded read's row cap ends the whole request (`endsRequestAtRowCap`), the way ``MSSQLRequestEnding`` allows.
+/// A bounded read's row cap or byte limit ends the whole request (`endsRequestAtLimit`), the way
+/// ``MSSQLRequestEnding`` allows.
 /// Every other limit is one the request goes on past: the rest of that result set is read and dropped, and the read
 /// carries on with the next, because a batch's later statements still have to run.
 nonisolated private struct FreeTDSReadPlan: Sendable {
     let keptResultSetLimit: Int
     let rowCap: Int?
-    let endsRequestAtRowCap: Bool
+    let endsRequestAtLimit: Bool
     let rowBudget: Int
 
     /// Results without columns at the head of the request whose counts are not the request's own: a statement the
     /// caller put in front of the batch, such as the declaration that binds its parameters.
     var leadingCountsToSkip = 0
+    var byteLimit: Int?
 
     static let singleResult = FreeTDSReadPlan(
         keptResultSetLimit: 1,
         rowCap: nil,
-        endsRequestAtRowCap: false,
+        endsRequestAtLimit: false,
         rowBudget: MSSQLRowLimits.emergencyMax
     )
 
     static let stream = FreeTDSReadPlan(
         keptResultSetLimit: 1,
         rowCap: nil,
-        endsRequestAtRowCap: false,
+        endsRequestAtLimit: false,
         rowBudget: .max
     )
 
-    static func boundedQuery(rowCap: Int) -> FreeTDSReadPlan {
+    static func boundedQuery(rowCap: Int, byteLimit: Int? = nil) -> FreeTDSReadPlan {
         FreeTDSReadPlan(
             keptResultSetLimit: 1,
             rowCap: max(rowCap, 1),
-            endsRequestAtRowCap: true,
-            rowBudget: MSSQLRowLimits.emergencyMax
+            endsRequestAtLimit: true,
+            rowBudget: MSSQLRowLimits.emergencyMax,
+            byteLimit: byteLimit
         )
     }
 
-    static func batch(rowCap: Int?, countsToSkip: Int) -> FreeTDSReadPlan {
+    static func batch(rowCap: Int?, countsToSkip: Int, byteLimit: Int? = nil) -> FreeTDSReadPlan {
         FreeTDSReadPlan(
             keptResultSetLimit: MSSQLRowLimits.batchResultSetLimit,
             rowCap: rowCap.map { max($0, 1) },
-            endsRequestAtRowCap: false,
+            endsRequestAtLimit: false,
             rowBudget: MSSQLRowLimits.emergencyMax,
-            leadingCountsToSkip: countsToSkip
+            leadingCountsToSkip: countsToSkip,
+            byteLimit: byteLimit
         )
     }
 }
@@ -1002,6 +1011,8 @@ nonisolated private struct FreeTDSBatchReader {
     private var readPastCount = 0
     private var rowsAffected = 0
     private var rowsKept = 0
+    private var budget: MSSQLReadBudget
+    private var streamBatch = MSSQLStreamBatchSize()
     private var errors: [MSSQLPlacedError] = []
     private var droppedErrorCount = 0
     private var absorbedMessageCount = 0
@@ -1041,6 +1052,7 @@ nonisolated private struct FreeTDSBatchReader {
         self.ending = ending
         self.userCancelled = userCancelled
         self.consumerStopped = consumerStopped
+        budget = MSSQLReadBudget(byteLimit: plan.byteLimit)
     }
 
     mutating func read() throws -> MSSQLBatchReadout {
@@ -1153,14 +1165,14 @@ nonisolated private struct FreeTDSBatchReader {
             }
             if let cap = plan.rowCap, rowCount >= cap {
                 isTruncated = true
-                guard plan.endsRequestAtRowCap else {
+                guard plan.endsRequestAtLimit else {
                     try skipRows()
                     break
                 }
                 end = .stoppedEarly
                 break
             }
-            if rowsKept >= plan.rowBudget {
+            if rowsKept >= plan.rowBudget || budget.isSpent {
                 isTruncated = true
                 try skipRows()
                 break
@@ -1175,11 +1187,22 @@ nonisolated private struct FreeTDSBatchReader {
                     sinkRowsWritten += 1
                 }
             case .buffer, .stream:
-                rows.append(readRow(descriptors, tokens: tokens, buffer: buffer))
+                let row = readRow(descriptors, tokens: tokens, buffer: buffer)
+                budget.keep(row)
+                rows.append(row)
             }
             rowCount += 1
             rowsKept += 1
             streamIfFull(&rows)
+            if budget.isSpent {
+                isTruncated = true
+                guard plan.endsRequestAtLimit else {
+                    try skipRows()
+                    break
+                }
+                end = .stoppedEarly
+                break
+            }
         }
         streamRemaining(&rows)
 
@@ -1343,10 +1366,14 @@ nonisolated private struct FreeTDSBatchReader {
     }
 
     // A reader that left or a Stop is handled at the top of the row loop.
-    private func streamIfFull(_ rows: inout [[MSSQLRawCell]]) {
-        guard case .stream(let continuation) = sink, rows.count >= MSSQLRowLimits.streamBatchSize else { return }
-        guard PluginRowStream.deliverBlocking(.rows(rows), to: continuation, stops: readerStopped) else { return }
+    private mutating func streamIfFull(_ rows: inout [[MSSQLRawCell]]) {
+        guard case .stream(let continuation) = sink, let last = rows.last else { return }
+        streamBatch.add(last)
+        guard streamBatch.isFull,
+              PluginRowStream.deliverBlocking(.rows(rows), to: continuation, stops: readerStopped)
+        else { return }
         rows.removeAll(keepingCapacity: true)
+        streamBatch.reset()
     }
 
     private func streamRemaining(_ rows: inout [[MSSQLRawCell]]) {

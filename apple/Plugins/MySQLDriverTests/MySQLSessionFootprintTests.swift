@@ -147,6 +147,53 @@ struct MySQLSessionFootprintTests {
         #expect(footprint(after: "SELECT count(*) INTO @n FROM users").hasUserVariables)
     }
 
+    @Test("A variable is tracked however the server lets its assignment be spelled", arguments: [
+        "SELECT 42 INTO@probe",
+        "SELECT 42 INTO/**/@probe",
+        "SELECT 42 INTO -- note\n@probe",
+        "SELECT 42 INTO @`probe`",
+        "SELECT 42 /*!80000 INTO @probe */",
+        "SELECT 42 /*!99999 ' */ INTO @probe -- '",
+        "SELECT 'it\\'s' INTO@probe",
+        "SELECT 'a\\' INTO@probe",
+        "SELECT '/*' INTO@probe -- */",
+        "SELECT @probe/**/:=1",
+        "SELECT @'probe':=1",
+        "SET@probe=42",
+        "SET/**/@probe=42",
+        "LOAD DATA INFILE '/tmp/t' INTO TABLE t (a, @probe) SET b = @probe",
+        "GET DIAGNOSTICS @probe = ROW_COUNT",
+    ])
+    func everySpellingOfAnAssignmentIsTracked(_ statement: String) {
+        #expect(footprint(after: statement).hasUserVariables)
+    }
+
+    @Test("A statement that only names one, or holds its spelling as text, leaves the session clean", arguments: [
+        "SELECT @probe",
+        "SELECT @@version",
+        "INSERT INTO t VALUES ('INTO @probe', \"@probe := 1\")",
+        "SELECT 1 /* INTO @probe */",
+        "GRANT SELECT ON shop.* TO 'app'@'%'",
+        "DROP USER app@localhost",
+    ])
+    func unassignedVariableLeavesTheSessionClean(_ statement: String) {
+        #expect(footprint(after: statement).isClean)
+    }
+
+    @Test("A setting spelled without a space after SET is still a session setting", arguments: [
+        "SET@@sql_mode='ANSI'", "SET/**/sql_mode='ANSI'",
+    ])
+    func unspacedSetIsTracked(_ statement: String) {
+        #expect(footprint(after: statement).hasSessionSettings)
+    }
+
+    @Test("An advisory lock is tracked with a space, a comment or a backtick before its parenthesis", arguments: [
+        "SELECT GET_LOCK ('job', 10)", "SELECT GET_LOCK/**/('job', 10)", "SELECT `GET_LOCK`('job', 10)",
+    ])
+    func everySpellingOfGetLockIsTracked(_ statement: String) {
+        #expect(footprint(after: statement).hasAdvisoryLocks)
+    }
+
     /// A routine's body never reaches this driver, and it is free to create a temporary table,
     /// take a lock or open a transaction. Opaque is the only honest reading, and it errs toward
     /// keeping the connection.

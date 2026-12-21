@@ -45,6 +45,8 @@ private let hostOwnedKeys: [String] = [
     "oracleServiceName",
     "sslClientKeyPassphrase",
     "beancountRunLedgerPlugins",
+    FileBoundGrant.beancountLedgerPlugins.pathFieldId,
+    FileBoundGrant.duckDBFileAccess.pathFieldId,
     "snowflakeDatabase",
     "trinoSchema",
     "driverVariant",

@@ -40,6 +40,7 @@ enum ConnectionRecordInvariants {
         removeTransportLeftovers(from: &record, traits)
         alignHostAndPortWithHostList(&record, traits)
         alignSignIn(&record, traits, context, use: use)
+        record.removeOtherTypesGrantedFiles()
         return Outcome(record: record, plaintextSecrets: plaintext)
     }
 

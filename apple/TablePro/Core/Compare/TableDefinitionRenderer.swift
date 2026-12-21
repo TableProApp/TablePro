@@ -8,6 +8,7 @@
 //
 
 import Foundation
+import TableProPluginKit
 
 internal enum TableDefinitionRenderer {
     internal static func lines(for snapshot: TableStructureSnapshot) -> [String] {
@@ -68,7 +69,9 @@ internal enum TableDefinitionRenderer {
         if let defaultValue = column.defaultValue, !defaultValue.isEmpty {
             parts.append("DEFAULT \(defaultValue)")
         }
-        if column.autoIncrement { parts.append("AUTO_INCREMENT") }
+        if column.autoIncrement {
+            parts.append(column.identity.map { "AUTO_INCREMENT(\($0.seed),\($0.increment))" } ?? "AUTO_INCREMENT")
+        }
         if let onUpdate = column.onUpdate, !onUpdate.isEmpty { parts.append("ON UPDATE \(onUpdate)") }
         if let charset = column.charset, !charset.isEmpty { parts.append("CHARACTER SET \(charset)") }
         if let collation = column.collation, !collation.isEmpty { parts.append("COLLATE \(collation)") }

@@ -102,6 +102,7 @@ async fn save(
     let writes = StoreConnectionWrites::new(store.clone(), tasks());
     let pending = PendingSave {
         connection: saved,
+        file: None,
         secrets: vec![passphrase()],
         forget: Vec::new(),
         is_new,

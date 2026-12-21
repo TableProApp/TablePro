@@ -48,6 +48,8 @@ struct KafkaBroker: Sendable {
 struct KafkaPartition: Sendable {
     let index: Int32
     let leader: Int32
+    // Nil before Metadata v7. A topic id needs v10.
+    let leaderEpoch: Int32?
     let replicas: [Int32]
     let inSyncReplicas: [Int32]
     let errorCode: Int16

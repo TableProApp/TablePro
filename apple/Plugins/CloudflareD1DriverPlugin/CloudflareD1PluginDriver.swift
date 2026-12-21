@@ -203,6 +203,25 @@ nonisolated final class CloudflareD1PluginDriver: PluginDatabaseDriver, @uncheck
         return mapRawResult(payload, executionTime: executionTime)
     }
 
+    // One HTTP response carries the whole result, so a byte limit can only cut what is kept of it.
+    func executeUserQuery(
+        query: String,
+        rowCap: Int?,
+        parameters: [PluginCellValue]?,
+        context: PluginStatementContext
+    ) async throws -> PluginQueryResult {
+        guard let byteLimit = context.resultByteLimit, parameters?.isEmpty ?? true else {
+            return try await PluginParameterBinder.withHostContext(context) {
+                try await executeUserQuery(query: query, rowCap: rowCap, parameters: parameters)
+            }
+        }
+        let sent = rowCap.flatMap {
+            SQLStatementRowLimit.boundedRead(query, rowCap: $0, grammar: Self.lexicalGrammar)
+        }
+        let result = try await execute(query: sent ?? query)
+        return PluginBoundedStream.trimmed(result, rowCap: rowCap, byteLimit: byteLimit)
+    }
+
     /// D1 fails a result over 50 MB from 2026-11-04 and answers each request with the whole result, so a read that
     /// names no limit is sent with one: one row past the cap, which tells a trimmed result from a complete one.
     func executeBoundedQuery(query: String, rowCap: Int) async throws -> PluginQueryResult? {

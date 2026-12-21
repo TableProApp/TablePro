@@ -107,7 +107,7 @@ final class MetadataConnectionPool {
 
     private enum LeaseOutcome<T: Sendable>: Sendable {
         case ran(T)
-        // The entry was left in a transaction and is closing, so the lease takes another.
+        // The entry was left in a transaction or lost its connection, so the lease takes another.
         case retired
     }
 
@@ -566,6 +566,13 @@ final class MetadataConnectionPool {
 
     // Runs on the entry's queue before the lease's work, so the switch lands where the work reads.
     private func moveEntry(_ entry: Entry, inKey key: Key, to schema: String?) async throws -> Bool {
+        // The lease ahead can have closed the connection. A fresh entry still runs its lease, which reports why it is
+        // down: every replacement could arrive the same way.
+        if !Self.isConnected(entry.driver), entry.hasServedALease || !isListed(entry, inKey: key) {
+            Self.logger.info("Leaving a pooled connection that closed while a lease waited for it")
+            removeEntry(entry, fromKey: key)
+            return false
+        }
         guard key.slot == .followsSchema, let schema, let switchable = entry.driver as? SchemaSwitchable else {
             return true
         }

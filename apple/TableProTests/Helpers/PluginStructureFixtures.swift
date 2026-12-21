@@ -64,7 +64,8 @@ enum PluginStructureFixtures {
             ddlGenerationExpression: "ddlGenerationExpression-\(suffix)",
             ddlCollation: "ddlCollation-\(suffix)",
             classificationTypeName: "classificationTypeName-\(suffix)",
-            columnCheck: "columnCheck-\(suffix)"
+            columnCheck: "columnCheck-\(suffix)",
+            identity: PluginIdentityOptions(seed: "seed-\(suffix)", increment: "increment-\(suffix)")
         )
     }
 

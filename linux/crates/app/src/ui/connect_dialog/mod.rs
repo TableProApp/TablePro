@@ -1036,7 +1036,9 @@ impl ConnectDialog {
         let imp = self.imp();
         let file = imp.file_row.endpoint().map(|endpoint| endpoint.path().to_path_buf());
         imp.file_access_row.set_sensitive(file.is_some());
-        let is_another = *imp.access_file.borrow() != file;
+        // By the bytes, as the save compares them: `Path` equality reads `/srv/./a.duckdb` as `/srv/a.duckdb`.
+        let bytes = |path: Option<&std::path::Path>| path.map(std::path::Path::as_os_str).map(ToOwned::to_owned);
+        let is_another = bytes(imp.access_file.borrow().as_deref()) != bytes(file.as_deref());
         imp.access_file.replace(file);
         if is_another && !imp.updating.get() {
             imp.file_access_row.set_active(false);
@@ -1127,10 +1129,11 @@ impl ConnectDialog {
         if existing.is_none() {
             connection.project_id = self.services().and_then(|services| services.new_project);
         }
-        let request = connect_request(&entry, &form, &valid, &connection);
+        let request = connect_request(&entry, &form, &valid, &connection)?;
         let pending_save = PendingSave {
             secrets: form.secrets_to_store(&valid, &connection),
             forget: form.secrets_to_forget(&valid),
+            file: form.file_edit(&valid, existing),
             connection,
             is_new: existing.is_none(),
         };
@@ -1190,6 +1193,7 @@ impl ConnectDialog {
             return;
         };
         let (connection, changes) = self.edited(original, &checked);
+        let file = checked.form.file_edit(&checked.valid, Some(original));
         self.stop_test();
         imp.saving.set(true);
         self.refresh();
@@ -1198,7 +1202,7 @@ impl ConnectDialog {
         let weak = self.downgrade();
         crate::runtime::spawn_and_deliver(
             &services.tasks,
-            async move { editor.update(connection, changes).await },
+            async move { editor.update(connection, file, changes).await },
             move |outcome| {
                 drop(hold);
                 let Some(dialog) = weak.upgrade() else {
@@ -1231,7 +1235,7 @@ impl ConnectDialog {
         };
         let checked = self.checked_form()?;
         let (connection, _) = self.edited(&original, &checked);
-        let request = connect_request(&checked.entry, &checked.form, &checked.valid, &connection);
+        let request = connect_request(&checked.entry, &checked.form, &checked.valid, &connection)?;
         let typed = checked.form.typed_secrets(&checked.valid);
         let kept = self
             .services()
@@ -1358,8 +1362,11 @@ fn connect_request(
     form: &ConnectForm,
     valid: &ValidatedForm,
     connection: &SavedConnection,
-) -> ConnectRequest {
-    ConnectRequest {
+) -> Result<ConnectRequest, String> {
+    if connection.opens_elsewhere() {
+        return Err(crate::ui::error_text::config_message(&ConfigError::DuckDbNotAFile));
+    }
+    Ok(ConnectRequest {
         connect_timeout: connection.connect_timeout(),
         metadata: ConnectionMetadata {
             id: connection.id,
@@ -1371,7 +1378,7 @@ fn connect_request(
         workspace_settings: WorkspaceSettings::workspace(form.safe_mode.blocks_writes())
             .with_editor_timeout(QueryTimeout::from_seconds(form.query_timeout_secs)),
         safe_mode: form.safe_mode,
-    }
+    })
 }
 
 /// The row that fixes a TLS failure.

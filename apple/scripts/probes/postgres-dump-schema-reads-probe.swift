@@ -38,14 +38,17 @@ final class ProbeExportSource: PluginExportDataSource, @unchecked Sendable {
         case .view, .materializedView:
             return try await driver.fetchViewDefinition(view: object.name, schema: object.databaseName)
         case .sequence:
-            let sequences = try await driver.fetchSequences(schema: object.databaseName)
-            guard let sequence = sequences.first(where: { $0.name == object.name }) else {
+            guard let sequence = try await fetchSequence(object) else {
                 throw PluginObjectSourceError.unsupported(object.name)
             }
             return sequence.ddl
         default:
             return try await driver.fetchTableDDL(table: object.name, schema: object.databaseName)
         }
+    }
+
+    func fetchSequence(_ object: PluginExportTable) async throws -> PluginSequenceInfo? {
+        try await driver.fetchSequences(schema: object.databaseName).first { $0.name.utf8.elementsEqual(object.name.utf8) }
     }
 
     func dropStatement(for object: PluginExportTable) -> String? {
@@ -78,13 +81,11 @@ final class ProbeExportSource: PluginExportDataSource, @unchecked Sendable {
     }
 
     func fetchDependentSequences(table: String, databaseName: String) async throws -> [PluginSequenceInfo] {
-        try await driver.fetchDependentSequences(table: table, schema: databaseName)
-            .map { PluginSequenceInfo(name: $0.name, ddl: $0.ddl) }
+        try await driver.fetchDependentSequencesForExport(table: table, schema: databaseName)
     }
 
     func fetchDependentTypes(table: String, databaseName: String) async throws -> [PluginEnumTypeInfo] {
-        try await driver.fetchDependentTypes(table: table, schema: databaseName)
-            .map { PluginEnumTypeInfo(name: $0.name, labels: $0.labels) }
+        try await driver.fetchDependentTypesForExport(table: table, schema: databaseName)
     }
 
     func fetchAllIndexDDL(databaseName: String) async throws -> [String: [String]] {

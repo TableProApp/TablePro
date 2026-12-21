@@ -613,6 +613,16 @@ internal struct ObjectCopyRunner {
         return try await runInOneTransaction(plan, request: request, progress: progress)
     }
 
+    // One driver for the whole lease: the pool takes it back only once the transaction and `IDENTITY_INSERT` have ended.
+    private func withRowTarget<T: Sendable>(
+        _ scope: DatabaseScope,
+        _ body: @Sendable @escaping (DatabaseDriver, IdentityInsertSession) async throws -> T
+    ) async throws -> T {
+        try await manager.withMetadataDriver(scope: scope, workload: .bulk) { driver in
+            try await IdentityInsertSession.withSession(on: driver) { try await body(driver, $0) }
+        }
+    }
+
     /// Every clear and every row, in one transaction on the target.
     ///
     /// Emptying a table is reversible only while the transaction that emptied it is still open, so
@@ -641,9 +651,7 @@ internal struct ObjectCopyRunner {
         /// A lease this phase cannot take is a run-level failure with no object to pin it on, and
         /// it is thrown for the same reason the DDL phases throw it: swallowed into a stopped
         /// result it left the sheet reporting a copy that did nothing and saying nothing about why.
-        return try await manager.withMetadataDriver(
-            scope: request.target.scope, workload: .bulk
-        ) { targetDriver in
+        return try await withRowTarget(request.target.scope) { targetDriver, identityInsert in
             guard let targetPlugin = CompareMetadataService.pluginDriver(from: targetDriver) else {
                 throw ObjectCopyError.refused(Self.noTargetDriver)
             }
@@ -678,6 +686,7 @@ internal struct ObjectCopyRunner {
                         sourceType: sourceType,
                         targetType: targetType,
                         sourceIsReadOnly: sourceIsReadOnly,
+                        identityInsert: identityInsert,
                         errorHandling: errorHandling,
                         progress: progress
                     )
@@ -731,6 +740,7 @@ internal struct ObjectCopyRunner {
         sourceType: DatabaseType,
         targetType: DatabaseType,
         sourceIsReadOnly: Bool,
+        identityInsert: IdentityInsertSession,
         errorHandling: ImportErrorHandling,
         progress: ObjectCopyProgress
     ) async -> DataResult {
@@ -755,7 +765,9 @@ internal struct ObjectCopyRunner {
                     }
                     let readContext = sourceDriver.readOnlyRunContext(safeModeIsReadOnly: sourceIsReadOnly)
                     return try await BulkReadTimeout.lifted(on: [sourceDriver]) {
-                        try await copier.copy(from: sourcePlugin, to: targetPlugin, readContext: readContext) { rows in
+                        try await copier.copy(
+                            from: sourcePlugin, to: targetPlugin, readContext: readContext, identityInsert: identityInsert
+                        ) { rows in
                             progress.setRowsForCurrentObject(rows, completedBefore: completedBefore)
                         }
                     }
@@ -849,7 +861,7 @@ internal struct ObjectCopyRunner {
         let manager = self.manager
         // Target first, as `runInOneTransaction` takes them: two copies taking the two leases in
         // opposite orders could each hold the one the other waits for.
-        return try await manager.withMetadataDriver(scope: targetScope, workload: .bulk) { targetDriver in
+        return try await withRowTarget(targetScope) { targetDriver, identityInsert in
             guard let targetPlugin = CompareMetadataService.pluginDriver(from: targetDriver) else {
                 throw ObjectCopyError.refused(Self.noTargetDriver)
             }
@@ -865,7 +877,9 @@ internal struct ObjectCopyRunner {
                     }
                     let readContext = sourceDriver.readOnlyRunContext(safeModeIsReadOnly: sourceIsReadOnly)
                     let outcome = try await BulkReadTimeout.lifted(on: [sourceDriver]) {
-                        try await copier.copy(from: sourcePlugin, to: targetPlugin, readContext: readContext) { rows in
+                        try await copier.copy(
+                            from: sourcePlugin, to: targetPlugin, readContext: readContext, identityInsert: identityInsert
+                        ) { rows in
                             progress.setRowsForCurrentObject(rows, completedBefore: completedBefore)
                         }
                     }
