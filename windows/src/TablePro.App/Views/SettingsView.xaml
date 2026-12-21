@@ -3,6 +3,7 @@
     x:Class="TablePro.App.Views.SettingsView"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:TablePro.App.Views"
     xmlns:toolkit="using:CommunityToolkit.WinUI.Controls">
 
     <ScrollViewer x:Name="Scroller" AutomationProperties.AutomationId="SettingsPage">
@@ -44,12 +45,12 @@
                 <toolkit:SettingsExpander.HeaderIcon><SymbolIcon Symbol="Refresh" /></toolkit:SettingsExpander.HeaderIcon>
                 <Button x:Uid="AccountRefreshButton" x:Name="AccountRefreshButton" AutomationProperties.AutomationId="AccountRefreshButton" Click="OnAccountRefresh" />
                 <toolkit:SettingsExpander.Items>
-                    <toolkit:SettingsCard x:Uid="ManageAccountCard" IsClickEnabled="True" Click="OnManageAccount">
-                        <toolkit:SettingsCard.ActionIcon><SymbolIcon Symbol="Globe" /></toolkit:SettingsCard.ActionIcon>
-                    </toolkit:SettingsCard>
-                    <toolkit:SettingsCard x:Uid="ManageSharedLinksCard" IsClickEnabled="True" Click="OnManageSharedLinks">
-                        <toolkit:SettingsCard.ActionIcon><SymbolIcon Symbol="Globe" /></toolkit:SettingsCard.ActionIcon>
-                    </toolkit:SettingsCard>
+                    <local:ClickableSettingsCard x:Uid="ManageAccountCard" Invoked="OnManageAccount">
+                        <local:ClickableSettingsCard.ActionIcon><SymbolIcon Symbol="Globe" /></local:ClickableSettingsCard.ActionIcon>
+                    </local:ClickableSettingsCard>
+                    <local:ClickableSettingsCard x:Uid="ManageSharedLinksCard" Invoked="OnManageSharedLinks">
+                        <local:ClickableSettingsCard.ActionIcon><SymbolIcon Symbol="Globe" /></local:ClickableSettingsCard.ActionIcon>
+                    </local:ClickableSettingsCard>
                 </toolkit:SettingsExpander.Items>
             </toolkit:SettingsExpander>
             <toolkit:SettingsExpander x:Uid="DevicesExpander" x:Name="DevicesExpander" AutomationProperties.AutomationId="DevicesExpander" Visibility="Collapsed" Expanded="OnDevicesExpanded">
@@ -97,12 +98,12 @@
                     <Button x:Uid="SyncResolveButton" x:Name="SyncWaitingResolveButton" AutomationProperties.AutomationId="SyncWaitingResolveButton" Click="OnSyncResolve" />
                 </StackPanel>
             </toolkit:SettingsCard>
-            <toolkit:SettingsCard x:Uid="SyncKeysCard" x:Name="SyncKeysCard" AutomationProperties.AutomationId="SyncKeysCard" IsClickEnabled="True" Click="OnSyncKeysCard" Visibility="Collapsed">
-                <toolkit:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE72E;" /></toolkit:SettingsCard.HeaderIcon>
-            </toolkit:SettingsCard>
-            <toolkit:SettingsCard x:Uid="SyncTeamKeysCard" x:Name="SyncTeamKeysCard" AutomationProperties.AutomationId="SyncTeamKeysCard" IsClickEnabled="True" Click="OnSyncTeamKeysCard" Visibility="Collapsed">
-                <toolkit:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE716;" /></toolkit:SettingsCard.HeaderIcon>
-            </toolkit:SettingsCard>
+            <local:ClickableSettingsCard x:Uid="SyncKeysCard" x:Name="SyncKeysCard" AutomationProperties.AutomationId="SyncKeysCard" Invoked="OnSyncKeysCard" Visibility="Collapsed">
+                <local:ClickableSettingsCard.HeaderIcon><FontIcon Glyph="&#xE72E;" /></local:ClickableSettingsCard.HeaderIcon>
+            </local:ClickableSettingsCard>
+            <local:ClickableSettingsCard x:Uid="SyncTeamKeysCard" x:Name="SyncTeamKeysCard" AutomationProperties.AutomationId="SyncTeamKeysCard" Invoked="OnSyncTeamKeysCard" Visibility="Collapsed">
+                <local:ClickableSettingsCard.HeaderIcon><FontIcon Glyph="&#xE716;" /></local:ClickableSettingsCard.HeaderIcon>
+            </local:ClickableSettingsCard>
             <toolkit:SettingsExpander x:Uid="SyncCategoriesExpander" x:Name="SyncCategoriesExpander" AutomationProperties.AutomationId="SyncCategoriesExpander" Visibility="Collapsed">
                 <toolkit:SettingsExpander.HeaderIcon><FontIcon Glyph="&#xE71D;" /></toolkit:SettingsExpander.HeaderIcon>
                 <toolkit:SettingsExpander.Items>
@@ -179,9 +180,9 @@
                 <toolkit:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE765;" /></toolkit:SettingsCard.HeaderIcon>
                 <ToggleSwitch x:Name="VimSwitch" x:Uid="VimSwitch" AutomationProperties.AutomationId="VimSwitch" Toggled="OnVimToggled" />
             </toolkit:SettingsCard>
-            <toolkit:SettingsCard x:Uid="ShortcutsCard" x:Name="ShortcutsCard" AutomationProperties.AutomationId="ShortcutsCard" IsClickEnabled="True" Click="OnShortcutsCard">
-                <toolkit:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE765;" /></toolkit:SettingsCard.HeaderIcon>
-            </toolkit:SettingsCard>
+            <local:ClickableSettingsCard x:Uid="ShortcutsCard" x:Name="ShortcutsCard" AutomationProperties.AutomationId="ShortcutsCard" Invoked="OnShortcutsCard">
+                <local:ClickableSettingsCard.HeaderIcon><FontIcon Glyph="&#xE765;" /></local:ClickableSettingsCard.HeaderIcon>
+            </local:ClickableSettingsCard>
             <toolkit:SettingsCard x:Uid="LightSchemeCard" x:Name="LightSchemeCard">
                 <toolkit:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE706;" /></toolkit:SettingsCard.HeaderIcon>
                 <ComboBox x:Name="LightSchemeBox" x:Uid="LightSchemeBox" AutomationProperties.AutomationId="LightSchemeBox" MinWidth="200" SelectionChanged="OnLightSchemeChanged" />
@@ -429,15 +430,15 @@
                 </toolkit:SettingsExpander.HeaderIcon>
                 <TextBlock x:Name="VersionText" AutomationProperties.AutomationId="VersionText" Foreground="{ThemeResource TextFillColorSecondaryBrush}" IsTextSelectionEnabled="True" />
                 <toolkit:SettingsExpander.Items>
-                    <toolkit:SettingsCard x:Uid="DocumentationCard" IsClickEnabled="True" Click="OnDocumentation">
-                        <toolkit:SettingsCard.ActionIcon><SymbolIcon Symbol="Globe" /></toolkit:SettingsCard.ActionIcon>
-                    </toolkit:SettingsCard>
-                    <toolkit:SettingsCard x:Uid="ReportIssueCard" IsClickEnabled="True" Click="OnReportIssue">
-                        <toolkit:SettingsCard.ActionIcon><SymbolIcon Symbol="Globe" /></toolkit:SettingsCard.ActionIcon>
-                    </toolkit:SettingsCard>
-                    <toolkit:SettingsCard x:Uid="DataFolderCard" x:Name="DataFolderCard" IsClickEnabled="True" Click="OnOpenDataFolder">
-                        <toolkit:SettingsCard.ActionIcon><SymbolIcon Symbol="OpenLocal" /></toolkit:SettingsCard.ActionIcon>
-                    </toolkit:SettingsCard>
+                    <local:ClickableSettingsCard x:Uid="DocumentationCard" Invoked="OnDocumentation">
+                        <local:ClickableSettingsCard.ActionIcon><SymbolIcon Symbol="Globe" /></local:ClickableSettingsCard.ActionIcon>
+                    </local:ClickableSettingsCard>
+                    <local:ClickableSettingsCard x:Uid="ReportIssueCard" Invoked="OnReportIssue">
+                        <local:ClickableSettingsCard.ActionIcon><SymbolIcon Symbol="Globe" /></local:ClickableSettingsCard.ActionIcon>
+                    </local:ClickableSettingsCard>
+                    <local:ClickableSettingsCard x:Uid="DataFolderCard" x:Name="DataFolderCard" Invoked="OnOpenDataFolder">
+                        <local:ClickableSettingsCard.ActionIcon><SymbolIcon Symbol="OpenLocal" /></local:ClickableSettingsCard.ActionIcon>
+                    </local:ClickableSettingsCard>
                 </toolkit:SettingsExpander.Items>
             </toolkit:SettingsExpander>
         </StackPanel>
