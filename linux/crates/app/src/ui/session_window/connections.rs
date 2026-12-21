@@ -1574,6 +1574,33 @@ mod tests {
         assert_eq!(test.connector.calls().len(), 1);
     }
 
+    // Another device moved the connection to a path this system cannot open, so a reconnect would fail on it.
+    #[gtk4::test]
+    fn file_access_is_not_asked_for_a_path_this_system_cannot_open() {
+        let (test, sales) = connected_to_duckdb("AllowFileAccessForeignPath");
+
+        test.window.send(SessionWindowInput::AllowFileAccess);
+        question_about(&test, "/srv/sales.duckdb");
+        store_of(&test)
+            .update_blocking(sales.id, |saved| {
+                saved.set_database_file("C:\\data\\sales.duckdb".to_owned());
+            })
+            .expect("a sync's move");
+        assert!(answer(&test.window, "allow"));
+        wait_until(WAIT, || {
+            test.window
+                .toast_titles()
+                .iter()
+                .any(|title| title == "This connection no longer opens that file, so nothing was changed.")
+        })
+        .expect("the refusal");
+        drain_main_context();
+
+        assert!(visible_alert(&test.window).is_none(), "asked about a path it cannot open");
+        assert!(!held(&test, sales.id).allows_file_access());
+        assert_eq!(test.connector.calls().len(), 1);
+    }
+
     #[gtk4::test]
     fn an_import_from_a_pipe_is_refused_without_waiting_for_a_writer() {
         let root = tempfile::tempdir().expect("tempdir");

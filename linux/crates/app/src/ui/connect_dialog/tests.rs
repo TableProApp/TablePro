@@ -573,6 +573,34 @@ fn duckdb_in_motherduck_is_never_tested_as_its_old_file() {
     assert!(!imp.testing.get());
 }
 
+// The path names a file on the SSH host, and the local file of the same name is another database.
+#[gtk4::test]
+fn duckdb_on_the_ssh_host_is_never_tested_as_a_local_file() {
+    let mut saved = SavedConnection {
+        driver_id: "duckdb".to_owned(),
+        database: "/srv/sales.duckdb".to_owned(),
+        ..shop()
+    };
+    let mut ssh = tablepro_storage::SavedSshConfig::new("db.example.com", tablepro_storage::SavedSshAuth::Agent);
+    ssh.remote_file.path = Some(saved.database.clone());
+    saved.ssh = Some(ssh);
+    saved.set_allows_file_access(true);
+    let harness = open(Options {
+        saved: vec![saved.clone()],
+        mode: ConnectDialogMode::Edit(Box::new(saved)),
+        ..Options::default()
+    });
+    let imp = harness.dialog.imp();
+
+    imp.test_button.emit_clicked();
+
+    assert_eq!(
+        imp.toasts.borrow().as_slice(),
+        [crate::ui::error_text::config_message(&ConfigError::RemoteFileOverSsh)]
+    );
+    assert!(!imp.testing.get());
+}
+
 // The save chooser asked only about a file there when it closed; a free name must not replace one made later.
 #[gtk4::test]
 fn a_new_name_replaces_only_a_file_the_chooser_asked_about() {

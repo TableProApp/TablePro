@@ -35,7 +35,7 @@ use crate::metadata;
 use crate::open::connect_options;
 use crate::result_stream::{StreamOutcome, collect, count, run_bound, run_script, stream_bound as stream_bound_rows};
 use crate::sqlite_pooled::SqlitePooled;
-use crate::sqlite_standalone::SqliteStandalone;
+use crate::sqlite_standalone::{SqliteStandalone, close};
 use crate::write_batch;
 
 /// The workspace's link to one database file.
@@ -242,20 +242,33 @@ impl SqliteConnection {
 
     async fn open_standalone(&self, options: &CallOptions) -> Result<SqlxConnection, DriverError> {
         let read_only = self.options(true);
-        tokio::select! {
+        let opening = SqlxConnection::connect_with(&read_only);
+        let mut opening = std::pin::pin!(opening);
+        let stopped = tokio::select! {
             biased;
-            () = options.cancel().cancelled() => Err(DriverError::Cancelled),
-            () = deadline_elapsed(options.deadline()) => Err(DriverError::Timeout {
+            () = options.cancel().cancelled() => DriverError::Cancelled,
+            () = deadline_elapsed(options.deadline()) => DriverError::Timeout {
                 phase: TimeoutPhase::Statement,
                 server_cancelled: false,
-            }),
-            opened = SqlxConnection::connect_with(&read_only) => {
+            },
+            opened = &mut opening => {
                 let mut connection = opened.map_err(|error| map_open_error(error, &self.path))?;
-                crate::statement_limit::install(&mut connection).await?;
-                crate::read_guard::install(&mut connection).await?;
-                Ok(connection)
+                let installed = match crate::statement_limit::install(&mut connection).await {
+                    Ok(()) => crate::read_guard::install(&mut connection).await,
+                    Err(error) => Err(error),
+                };
+                if let Err(error) = installed {
+                    close(connection, self.liveness.close_timeout).await;
+                    return Err(error);
+                }
+                return Ok(connection);
             }
+        };
+        // An open dropped halfway would shut the file only after the call returned.
+        if let Ok(Ok(connection)) = tokio::time::timeout(self.liveness.close_timeout, opening).await {
+            close(connection, self.liveness.close_timeout).await;
         }
+        Err(stopped)
     }
 }
 
@@ -559,6 +572,7 @@ impl Connection for SqliteConnection {
         let flag = InterruptFlag::new();
         let stop = Arc::new(SqliteStop::new(flag.clone()));
         let lock_timeout = self.settings.lock_timeout;
+        let close_timeout = self.liveness.close_timeout;
         let read = read.clone();
         let streamed = self
             .calls
@@ -585,7 +599,9 @@ impl Connection for SqliteConnection {
                         }),
                     };
                     // A stopped read returns only once the file is shut, so a session closed next holds none of it.
-                    held.close().await;
+                    // The flag stops a statement still stepping for a sink that went away, which the close would wait on.
+                    flag.raise();
+                    held.close(close_timeout).await;
                     (held, result)
                 },
             )

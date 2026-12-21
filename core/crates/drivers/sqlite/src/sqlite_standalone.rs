@@ -1,5 +1,6 @@
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
+use std::time::Duration;
 
 use sqlx::Connection as _;
 use sqlx::sqlite::SqliteConnection as SqlxConnection;
@@ -26,16 +27,22 @@ impl SqliteStandalone {
         self.connection.as_mut()
     }
 
-    /// Dropped, the connection's worker thread closes the file some time
-    /// after the call returns, so a caller that removes the file next can
-    /// still find it open, which Windows refuses. Closed here, the file is
-    /// shut before the call returns.
-    pub(crate) async fn close(&mut self) {
-        if let Some(connection) = self.connection.take()
-            && let Err(error) = connection.close().await
-        {
-            tracing::debug!(%error, "the read's own connection did not close cleanly");
+    pub(crate) async fn close(&mut self, within: Duration) {
+        if let Some(connection) = self.connection.take() {
+            close(connection, within).await;
         }
+    }
+}
+
+/// Dropped, a connection's worker thread closes the file some time after
+/// the call returns, so a caller that removes the file next can still find
+/// it open, which Windows refuses. Closed here, the file is shut before
+/// the call returns.
+pub(crate) async fn close(connection: SqlxConnection, within: Duration) {
+    match tokio::time::timeout(within, connection.close()).await {
+        Ok(Ok(())) => {}
+        Ok(Err(error)) => tracing::debug!(%error, "a read's own connection did not close cleanly"),
+        Err(_) => tracing::debug!("a read's own connection is still closing"),
     }
 }
 
