@@ -430,6 +430,10 @@ final class RowDetailViewModel {
             return false
         }
 
+        if let keys = locator.keyValues, let unreadable = SharedRowKey.unreadableKeyError(key: keys, type: databaseType) {
+            operationError = unreadable
+            return false
+        }
         if let keys = locator.keyValues, let shared = await SharedRowKey.error(
             table: table.name, schema: schema, key: keys,
             columns: columnDetails, type: databaseType, driver: session.driver

@@ -6245,6 +6245,10 @@
         }
       }
     },
+    "%@ holds text the server sent in a form that could not be read, so the row cannot be found." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "%@ holds values that cannot be compared, so the row cannot be found again." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -211456,6 +211460,16 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "Row %@ in %@ holds text the server sent in a form that could not be read, so the target would get other text." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Row %1$@ in %2$@ holds text the server sent in a form that could not be read, so the target would get other text."
+          }
+        }
+      }
+    },
     "Row %@ is not an object." : {
       "localizations" : {
         "fr" : {
@@ -263114,6 +263128,16 @@
     "The key changed on the server after it was read. Refresh and try again." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
+    },
+    "The key of row %@ in %@ holds text the server sent in a form that could not be read, so the statement could change another row." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The key of row %1$@ in %2$@ holds text the server sent in a form that could not be read, so the statement could change another row."
+          }
+        }
+      }
     },
     "The key reset ended without changing your keys." : {
 

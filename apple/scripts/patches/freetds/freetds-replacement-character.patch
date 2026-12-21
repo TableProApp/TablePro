@@ -1,0 +1,167 @@
+--- a/src/tds/iconv.c
++++ b/src/tds/iconv.c
+@@ -599,12 +599,17 @@
+ 
+ 	iconv_t error_cd = invalid;
+ 
+-	char quest_mark[] = "?";	/* best to leave non-const; implementations vary */
++	char quest_mark[] = "\xef\xbf\xbd?";	/* U+FFFD, then '?' for a charset without it; non-const, implementations vary */
+ 	ICONV_CONST char *pquest_mark;
+ 	size_t lquest_mark;
++	char replacement[8];
++	char *preplacement;
++	size_t lreplacement;
+ 	size_t irreversible;
+ 	size_t one_character;
+ 	bool eilseq_raised = false;
++	bool incomplete;
++	bool deferred = false;
+ 	int conv_errno;
+ 	/* cast away const-ness */
+ 	TDS_ERRNO_MESSAGE_FLAGS *suppress = (TDS_ERRNO_MESSAGE_FLAGS*) &conv->suppress;
+@@ -672,18 +677,15 @@
+ 		/* save errno, other function could change its value */
+ 		conv_errno = errno;
+ 
++		/* The caller clears einval for the input's last chunk, where an incomplete sequence is invalid input. */
++		incomplete = conv_errno == EINVAL && io == to_client && inbuf && !suppress->einval;
++		if (incomplete)
++			conv_errno = EILSEQ;
++
+ 		if (conv_errno == EILSEQ)
+ 			eilseq_raised = true;
+ 
+ 		if (conv_errno != EILSEQ || io != to_client || !inbuf)
+-			break;
+-		/* 
+-		 * Invalid input sequence encountered reading from server. 
+-		 * Skip one input sequence, adjusting pointers. 
+-		 */
+-		one_character = skip_one_input_sequence(to->cd, &from->charset, inbuf, inbytesleft);
+-
+-		if (!one_character)
+ 			break;
+ 
+ 		/* 
+@@ -699,19 +701,55 @@
+ 			}
+ 		}
+ 
+-		lquest_mark = 1;
++		lquest_mark = 3;
+ 		pquest_mark = quest_mark;
+-
+-		irreversible = tds_sys_iconv(error_cd, &pquest_mark, &lquest_mark, outbuf, outbytesleft);
++		preplacement = replacement;
++		lreplacement = sizeof(replacement);
++		irreversible = tds_sys_iconv(error_cd, &pquest_mark, &lquest_mark, &preplacement, &lreplacement);
++		if (irreversible == (size_t) - 1 && errno == EILSEQ) {
++			lquest_mark = 1;
++			pquest_mark = quest_mark + 3;
++			irreversible = tds_sys_iconv(error_cd, &pquest_mark, &lquest_mark, &preplacement, &lreplacement);
++		}
+ 
+ 		if (irreversible == (size_t) - 1)
+ 			break;
++
++		/* Without room for the replacement the input stays, so the caller can call again with more room. */
++		lreplacement = preplacement - replacement;
++		if (lreplacement > *outbytesleft) {
++			conv_errno = E2BIG;
++			irreversible = (size_t) - 1;
++			deferred = true;
++			break;
++		}
++
++		/* 
++		 * Invalid input sequence encountered reading from server. 
++		 * Skip one input sequence, adjusting pointers. 
++		 * An incomplete sequence the input ends on is all that is left of it.
++		 */
++		if (incomplete) {
++			*inbuf += *inbytesleft;
++			*inbytesleft = 0;
++		} else {
++			one_character = skip_one_input_sequence(to->cd, &from->charset, inbuf, inbytesleft);
++			if (!one_character) {
++				irreversible = (size_t) - 1;
++				break;
++			}
++		}
+ 
++		memcpy(*outbuf, replacement, lreplacement);
++		*outbuf += lreplacement;
++		*outbytesleft -= lreplacement;
++
+ 		if (!*inbytesleft)
+ 			break;
+ 	}
+ 
+-	if (eilseq_raised && !suppress->eilseq) {
++	/* A deferred replacement is reported by the call that writes it. */
++	if (eilseq_raised && !suppress->eilseq && !deferred) {
+ 		/* invalid multibyte input sequence encountered */
+ 		if (io == to_client) {
+ 			if (irreversible == (size_t) - 1) {
+--- a/src/tds/stream.c
++++ b/src/tds/stream.c
+@@ -91,6 +91,7 @@
+ 		char *ob;
+ 		int len, conv_errno;
+ 		size_t ol;
++		bool last;
+ 
+ 		assert(ib >= temp);
+ 
+@@ -103,6 +104,7 @@
+ 			break;
+ 		}
+ 		bufleft += len;
++		last = len == 0;
+ 
+ 		/* Convert chunk */
+ 		ib = temp; /* always convert from start of buffer */
+@@ -110,8 +112,8 @@
+ convert_more:
+ 		ob = ostream->buffer;
+ 		ol = ostream->buf_len;
+-		/* FIXME not for last */
+-		suppress->einval = 1; /* EINVAL matters only on the last chunk. */
++		/* An incomplete sequence the last chunk ends on reads as a replacement character (tds_iconv). */
++		suppress->einval = !last;
+ 		suppress->e2big = 1;
+ 		ol = tds_iconv(tds, char_conv, direction, (const char **) &ib, &bufleft, &ob, &ol);
+ 		conv_errno = errno;
+@@ -131,6 +133,10 @@
+ 							     (unsigned int) bufleft, errno);
+ 				tdsdump_dump_buf(TDS_DBG_NETWORK, "Troublesome bytes:", ib, bufleft);
+ 			}
++
++			/* A value can begin with an incomplete sequence: it waits for the next read, or the end of the input. */
++			if (ib == temp && conv_errno == EINVAL && !last && bufleft < TEMP_SIZE)
++				continue;
+ 
+ 			if (TDS_UNLIKELY(ib == temp)) {	/* tds_iconv did not convert anything, avoid infinite loop */
+ 				tdsdump_log(TDS_DBG_NETWORK, "No conversion possible: some bytes left.\n");
+--- a/src/tds/util.c
++++ b/src/tds/util.c
+@@ -247,7 +247,7 @@
+ 	, { TDSEICONVO,      EXCONVERSION,	"Error converting characters into server's character set. Some character(s) could "
+ 						"not be converted" }
+ 	, { TDSEICONVI,      EXCONVERSION,	"Some character(s) could not be converted into client's character set.  "
+-						"Unconverted bytes were changed to question marks ('?')" }
++						"Unconverted bytes were changed to U+FFFD, or to question marks ('?')" }
+ 	, { TDSEICONV2BIG,   EXCONVERSION,	"Some character(s) could not be converted into client's character set" }
+ 	, { TDSEPORTINSTANCE,      EXUSER,      "Both port and instance specified" }
+ 	, { TDSERPND,           EXPROGRAM,	"Attempt to initiate a new Adaptive Server operation with results pending" }
+--- a/src/dblib/dblib.c
++++ b/src/dblib/dblib.c
+@@ -7781,7 +7781,7 @@
+ 	, { SYBEICONVO,      EXCONVERSION,	"Error converting characters into server's character set. Some character(s) could "
+ 						"not be converted\0" }
+ 	, { SYBEICONVI,      EXCONVERSION,	"Some character(s) could not be converted into client's character set.  Unconverted "
+-						"bytes were changed to question marks ('?')\0" }
++						"bytes were changed to U+FFFD, or to question marks ('?')\0" }
+ 	, { SYBEICONV2BIG,   EXCONVERSION,	"Buffer overflow converting characters from client into server's character set\0" }
+ 	
+ 	

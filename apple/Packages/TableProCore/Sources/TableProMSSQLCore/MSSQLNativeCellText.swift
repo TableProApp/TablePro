@@ -1,10 +1,14 @@
 import Foundation
 
-/// The text of a value read from the bytes db-lib holds for it, for the types whose spelling is fixed: an integer is
-/// its decimal digits and a bit is 1 or 0, exactly what `dbconvert` writes for them. Every other type, and a length
-/// that is not the type's own, answers nil and goes through `dbconvert`.
+// db-lib converts every char and nchar cell to the login's charset, UTF-8, except one under a *_UTF8 collation,
+// whose bytes arrive as the server stored them, unvalidated. A byte that is not UTF-8 reads as U+FFFD, as the
+// server's own nvarchar cast reads it. Integers and bits are spelled as dbconvert spells them; any other type, or a
+// length that is not the type's own, answers nil and goes to dbconvert.
 public enum MSSQLNativeCellText {
     public static func text(_ bytes: UnsafeRawBufferPointer, type: MSSQLColumnType) -> String? {
+        if type.isNarrowString || type.isUnicodeString {
+            return String(decoding: bytes, as: UTF8.self) // swiftlint:disable:this optional_data_string_conversion
+        }
         guard let base = bytes.baseAddress else { return nil }
         switch type {
         case .tinyInt where bytes.count == 1:

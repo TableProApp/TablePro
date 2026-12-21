@@ -87,11 +87,13 @@ private enum PlanSyncFixture {
     static func makeBuilder(
         plan: DataComparePlan = PlanSyncFixture.makePlan(),
         databaseType: DatabaseType = .mysql,
+        sourceDatabaseType: DatabaseType? = nil,
         options: DataCompareOptions = PlanSyncFixture.makeOptions()
     ) -> DataSyncScriptBuilder {
         DataSyncScriptBuilder(
             targetDriver: driver(for: databaseType),
             targetDatabaseType: databaseType,
+            sourceDatabaseType: sourceDatabaseType,
             options: options,
             plan: plan
         )
@@ -1087,5 +1089,67 @@ struct CompareDataColumnMatchTests {
         )
         #expect(matched["Id"] == nil)
         #expect(matched["Name"]?.name == "name")
+    }
+}
+
+struct DataSyncUnreadableTextTests {
+    private let key: PluginCellValue = .text("A\u{FFFD}B")
+
+    private var plan: DataComparePlan {
+        PlanSyncFixture.makePlan(
+            columns: [
+                CompareColumn(name: "code", targetType: "VARCHAR(10)"),
+                CompareColumn(name: "name", targetType: "VARCHAR(100)")
+            ],
+            keys: ["code"]
+        )
+    }
+
+    private var update: RowDiffEntry {
+        PlanSyncFixture.updateEntry(
+            source: ["code": key, "name": .text("new")],
+            target: ["code": key, "name": .text("old")],
+            changed: ["name"],
+            key: "A\u{FFFD}B"
+        )
+    }
+
+    private func refused(_ statements: [SyncStatement], as kind: SyncHazardKind = .notSupportedByTarget) -> Bool {
+        !statements.isEmpty && statements.allSatisfy { statement in
+            statement.isRefusedByDefault && statement.hazards.contains { $0.kind == kind }
+        }
+    }
+
+    @Test("A SQL Server target refuses an update or delete by a key holding U+FFFD")
+    func sqlServerTarget() {
+        let delete = PlanSyncFixture.deleteEntry(["code": key, "name": .text("old")], key: "A\u{FFFD}B")
+        let statements = PlanSyncFixture.makeBuilder(plan: plan, databaseType: .mssql).build(entries: [update, delete])
+        #expect(statements.count == 2)
+        #expect(refused(statements))
+    }
+
+    @Test("A key a SQL Server source read with U+FFFD refuses the update it pairs on another engine")
+    func sqlServerSource() {
+        let builder = PlanSyncFixture.makeBuilder(plan: plan, databaseType: .postgresql, sourceDatabaseType: .mssql)
+        #expect(refused(builder.build(entries: [update])))
+    }
+
+    @Test("A value a SQL Server source read with U+FFFD is not written to the target")
+    func sqlServerSourceValue() {
+        let builder = PlanSyncFixture.makeBuilder(plan: plan, databaseType: .postgresql, sourceDatabaseType: .mssql)
+        let insert = PlanSyncFixture.insertEntry(["code": .text("A"), "name": .text("Ren\u{FFFD}")], key: "A")
+        let update = PlanSyncFixture.updateEntry(
+            source: ["code": .text("A"), "name": .text("Ren\u{FFFD}")],
+            target: ["code": .text("A"), "name": .text("old")],
+            changed: ["name"],
+            key: "A"
+        )
+        #expect(refused(builder.build(entries: [insert, update]), as: .dataLoss))
+    }
+
+    @Test("Other engines keep U+FFFD as text that names its row")
+    func otherEngines() {
+        let builder = PlanSyncFixture.makeBuilder(plan: plan, databaseType: .postgresql, sourceDatabaseType: .mysql)
+        #expect(builder.build(entries: [update]).first?.hazards == [])
     }
 }

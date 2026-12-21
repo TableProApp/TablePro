@@ -53,6 +53,21 @@ static void null_vs_empty(DBPROCESS *proc)
     finish(proc);
 }
 
+static void code_pages(DBPROCESS *proc)
+{
+    if (first_row(proc, "code pages")) {
+        for (int c = 1; c <= dbnumcols(proc); c++) {
+            int length = (int) dbdatlen(proc, c);
+            const char *data = (const char *) dbdata(proc, c);
+            if (length > 80)
+                printf("cell %s: %d bytes, ends '%.*s'\n", dbcolname(proc, c), length, 6, data + length - 6);
+            else
+                printf("cell %s: '%.*s'\n", dbcolname(proc, c), length, data);
+        }
+    }
+    finish(proc);
+}
+
 static void datetimeoffsets(DBPROCESS *proc)
 {
     if (first_row(proc, "datetimeoffset")) {
@@ -109,6 +124,7 @@ int main(int argc, char **argv)
         return 2;
     }
     null_vs_empty(proc);
+    code_pages(proc);
     datetimeoffsets(proc);
     row_count(proc, "count set-prefix");
     row_count(proc, "count nocount-on");

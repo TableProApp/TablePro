@@ -273,6 +273,17 @@ struct SQLRowToStatementConverterTests {
         #expect(updates.contains("WHERE [id] = N'1'"))
     }
 
+    @Test("MSSQL: no UPDATE matches on, or writes back, a value holding U+FFFD")
+    func mssqlReplacementCharacterNamesNoRow() throws {
+        let keyed = try makeConverter(databaseType: .mssql, dialect: Self.mssqlDialect)
+        #expect(keyed.generateUpdates(rows: plain([["A\u{FFFD}\u{0301}B", "Alice", "a@b.c"]])) == "")
+        let keyless = try makeConverter(primaryKeyColumn: nil, databaseType: .mssql, dialect: Self.mssqlDialect)
+        #expect(keyless.generateUpdates(rows: plain([["1", "A\u{FFFD}", "a@b.c"]])) == "")
+        #expect(keyed.generateUpdates(rows: plain([["1", "Alice\u{FFFD}", "a@b.c"]])) == "")
+        let postgres = try makeConverter(databaseType: .postgresql, dialect: nil)
+        #expect(postgres.generateUpdates(rows: plain([["A\u{FFFD}", "Alice", "a@b.c"]])).contains("WHERE"))
+    }
+
     @Test("PostgreSQL uses double-quote quoting")
     func postgresqlUsesDoubleQuoteQuoting() throws {
         let converter = try makeConverter(databaseType: .postgresql, dialect: Self.postgresDialect)

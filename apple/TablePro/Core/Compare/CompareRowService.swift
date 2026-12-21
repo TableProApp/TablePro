@@ -107,6 +107,7 @@ internal struct CompareRowService {
                 builder: DataSyncScriptBuilder(
                     targetDriver: sides.targetDriver,
                     targetDatabaseType: targetType,
+                    sourceDatabaseType: source.databaseType,
                     options: options,
                     plan: plan,
                     immutableColumns: immutableColumns

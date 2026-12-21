@@ -30,6 +30,14 @@ struct RowMatchPolicy: Equatable, Sendable {
 
     var isEmpty: Bool { excludedColumns.isEmpty && textColumns.isEmpty }
 
+    // SQL Server text reads U+FFFD for a byte its code page cannot convert, as a stored U+FFFD reads, so such text could
+    // match another row, and written back it replaces the byte. The plugin's save refuses the same
+    // (MSSQLRowMatch.identifiesRow).
+    static func holdsUnreadableText(_ value: PluginCellValue, databaseType: DatabaseType) -> Bool {
+        guard databaseType == .mssql, let text = value.asText else { return false }
+        return text.unicodeScalars.contains("\u{FFFD}")
+    }
+
     /// What a keyless row match compares against for one column, already quoted.
     ///
     /// A keyed match never reaches here: it compares the primary key, which is the one thing the engine guarantees

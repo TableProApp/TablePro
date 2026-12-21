@@ -147,10 +147,15 @@ internal struct SQLRowToStatementConverter {
         rows.prefix(Self.maxRows).compactMap(updateStatement).joined(separator: "\n")
     }
 
-    // Nothing for a row the table does not hold yet, a NULL key, a row with nothing to assign, or a keyless table with a
-    // column no match can compare: leaving it out would change rows that differ only in it.
+    // Nothing for a row the table does not hold yet, a NULL key, a row with nothing to assign, text the server sent
+    // unreadable in the match or in SET, or a keyless table with a column no match can compare: leaving it out would
+    // change rows that differ only in it.
     private func updateStatement(row: SourceRow) -> String? {
         guard !row.isPendingInsert, let whereClause = rowMatch(storedValues: row.storedValues) else { return nil }
+        let assigned = (settableColumns ?? columns).compactMap { columns.firstIndex(of: $0) }
+        guard !assigned.contains(where: { index in
+            row.values.indices.contains(index) && RowMatchPolicy.holdsUnreadableText(row.values[index], databaseType: databaseType)
+        }) else { return nil }
         let assignments = assignments(for: row).joined(separator: ", ")
         guard !assignments.isEmpty else { return nil }
         let statement = rowUpdateFn?(qualifiedTable, assignments, whereClause)
@@ -182,13 +187,17 @@ internal struct SQLRowToStatementConverter {
         if keyColumnsPresent, !matchesEveryColumn {
             let conditions = primaryKeyColumns.compactMap { key -> String? in
                 guard let index = columns.firstIndex(of: key), storedValues.indices.contains(index),
-                      !storedValues[index].isNull else { return nil }
+                      !storedValues[index].isNull,
+                      !RowMatchPolicy.holdsUnreadableText(storedValues[index], databaseType: databaseType) else { return nil }
                 return "\(quoteIdentifierFn(key)) = \(formatValue(storedValues[index]))"
             }
             return conditions.count == primaryKeyColumns.count ? conditions.joined(separator: " AND ") : nil
         }
 
-        guard columns.allSatisfy({ !rowMatchPolicy.excludedColumns.contains($0) }) else { return nil }
+        guard columns.allSatisfy({ !rowMatchPolicy.excludedColumns.contains($0) }),
+              !storedValues.contains(where: { RowMatchPolicy.holdsUnreadableText($0, databaseType: databaseType) }) else {
+            return nil
+        }
         let conditions = columns.enumerated().map { index, column -> String in
             let value = storedValues.indices.contains(index) ? storedValues[index] : .null
             let compared = rowMatchPolicy.matchExpression(

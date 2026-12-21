@@ -27,6 +27,7 @@ internal struct DataSyncStatements {
 internal struct DataSyncScriptBuilder {
     private let targetDriver: any PluginDatabaseDriver
     private let targetDatabaseType: DatabaseType
+    private let sourceDatabaseType: DatabaseType?
     private let options: DataCompareOptions
     private let plan: DataComparePlan
     private let targetTypes: [String: ColumnType]
@@ -39,12 +40,14 @@ internal struct DataSyncScriptBuilder {
     internal init(
         targetDriver: any PluginDatabaseDriver,
         targetDatabaseType: DatabaseType,
+        sourceDatabaseType: DatabaseType? = nil,
         options: DataCompareOptions,
         plan: DataComparePlan,
         immutableColumns: Set<String> = []
     ) {
         self.targetDriver = targetDriver
         self.targetDatabaseType = targetDatabaseType
+        self.sourceDatabaseType = sourceDatabaseType
         self.options = options
         self.plan = plan
         self.immutableColumns = Set(immutableColumns.map { $0.lowercased() })
@@ -171,6 +174,7 @@ internal struct DataSyncScriptBuilder {
             sql: "INSERT INTO \(qualifiedTable) (\(columnList))\(override) VALUES (\(valueList))",
             objectName: plan.id,
             summary: String(format: String(localized: "Insert row %@ into %@"), entry.keyDescription, plan.table),
+            hazards: unreadableValueHazards(row, columns: columns, entry: entry),
             expectedRowCount: 1
         )
     }
@@ -192,6 +196,7 @@ internal struct DataSyncScriptBuilder {
                 ?? "UPDATE \(table) SET \(assignments) WHERE \(predicate)",
             objectName: plan.id,
             summary: String(format: String(localized: "Update row %@ in %@"), entry.keyDescription, plan.table),
+            hazards: unreadableKeyHazards(entry) + unreadableValueHazards(source, columns: assignable, entry: entry),
             expectedRowCount: 1
         )
     }
@@ -211,9 +216,44 @@ internal struct DataSyncScriptBuilder {
                     format: String(localized: "Deleting row %@ from %@ permanently removes it."),
                     entry.keyDescription, plan.table
                 )
-            )],
+            )] + unreadableKeyHazards(entry),
             expectedRowCount: 1
         )
+    }
+
+    // A key either side read with U+FFFD can pair the row with another, or name another on the target.
+    private func unreadableKeyHazards(_ entry: RowDiffEntry) -> [SyncHazard] {
+        let sides: [(row: DataRow?, type: DatabaseType?)] = [
+            (entry.targetRow, targetDatabaseType), (entry.sourceRow, sourceDatabaseType)
+        ]
+        let readable = sides.allSatisfy { side in
+            guard let row = side.row, let type = side.type else { return true }
+            return !plan.keyColumns.contains { RowMatchPolicy.holdsUnreadableText(row.value(for: $0), databaseType: type) }
+        }
+        guard !readable else { return [] }
+        return [SyncHazard(
+            kind: .notSupportedByTarget,
+            severity: .refusedByDefault,
+            explanation: String(
+                format: String(localized: "The key of row %@ in %@ holds text the server sent in a form that could not be read, so the statement could change another row."),
+                entry.keyDescription, plan.table
+            )
+        )]
+    }
+
+    // Written to the target, a value a SQL Server source read with U+FFFD replaces the byte it could not read.
+    private func unreadableValueHazards(_ row: DataRow, columns: [String], entry: RowDiffEntry) -> [SyncHazard] {
+        guard let sourceDatabaseType, columns.contains(where: {
+            RowMatchPolicy.holdsUnreadableText(row.value(for: $0), databaseType: sourceDatabaseType)
+        }) else { return [] }
+        return [SyncHazard(
+            kind: .dataLoss,
+            severity: .refusedByDefault,
+            explanation: String(
+                format: String(localized: "Row %@ in %@ holds text the server sent in a form that could not be read, so the target would get other text."),
+                entry.keyDescription, plan.table
+            )
+        )]
     }
 
     private func keyPredicate(row: DataRow) -> String? {

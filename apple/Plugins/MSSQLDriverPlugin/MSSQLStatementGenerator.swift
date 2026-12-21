@@ -173,6 +173,9 @@ struct MSSQLStatementGenerator {
                 throw PluginRowWriteRefusal(rowIndex: rowIndex, reason: Self.unmatchableReason(column))
             }
             let value = originalRow[index]
+            if let text = value.asText, !MSSQLRowMatch.identifiesRow(text) {
+                throw PluginRowWriteRefusal(rowIndex: rowIndex, reason: Self.unreadableTextReason(column))
+            }
             let compared = isKeyless ? keylessExpression(for: column, value: value) : Self.quote(column)
             if value.isNull {
                 conditions.append("\(compared) IS NULL")
@@ -213,6 +216,13 @@ struct MSSQLStatementGenerator {
     private static let rowNotLoadedReason = String(
         localized: "The table has no primary key, so this row cannot be identified."
     )
+
+    private static func unreadableTextReason(_ column: String) -> String {
+        String(
+            format: String(localized: "%@ holds text the server sent in a form that could not be read, so the row cannot be found."),
+            column
+        )
+    }
 
     private static func unmatchableReason(_ column: String) -> String {
         String(
