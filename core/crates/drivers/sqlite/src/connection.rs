@@ -35,7 +35,7 @@ use crate::metadata;
 use crate::open::connect_options;
 use crate::result_stream::{StreamOutcome, collect, count, run_bound, run_script, stream_bound as stream_bound_rows};
 use crate::sqlite_pooled::SqlitePooled;
-use crate::sqlite_standalone::{SqliteStandalone, close};
+use crate::sqlite_standalone::SqliteStandalone;
 use crate::write_batch;
 
 /// The workspace's link to one database file.
@@ -241,42 +241,21 @@ impl SqliteConnection {
     }
 
     async fn open_standalone(&self, options: &CallOptions) -> Result<SqlxConnection, DriverError> {
-        let timed_out = DriverError::Timeout {
-            phase: TimeoutPhase::Statement,
-            server_cancelled: false,
-        };
-        if options.cancel().is_cancelled() {
-            return Err(DriverError::Cancelled);
-        }
-        if options.deadline().is_some_and(|at| at <= tokio::time::Instant::now()) {
-            return Err(timed_out);
-        }
         let read_only = self.options(true);
-        let opening = SqlxConnection::connect_with(&read_only);
-        let mut opening = std::pin::pin!(opening);
-        // The open goes first, so one a stop wins over has begun and is closed below rather than left to its thread.
-        let stopped = tokio::select! {
+        tokio::select! {
             biased;
-            opened = &mut opening => {
+            () = options.cancel().cancelled() => Err(DriverError::Cancelled),
+            () = deadline_elapsed(options.deadline()) => Err(DriverError::Timeout {
+                phase: TimeoutPhase::Statement,
+                server_cancelled: false,
+            }),
+            opened = SqlxConnection::connect_with(&read_only) => {
                 let mut connection = opened.map_err(|error| map_open_error(error, &self.path))?;
-                let installed = match crate::statement_limit::install(&mut connection).await {
-                    Ok(()) => crate::read_guard::install(&mut connection).await,
-                    Err(error) => Err(error),
-                };
-                if let Err(error) = installed {
-                    close(connection, self.liveness.close_timeout).await;
-                    return Err(error);
-                }
-                return Ok(connection);
+                crate::statement_limit::install(&mut connection).await?;
+                crate::read_guard::install(&mut connection).await?;
+                Ok(connection)
             }
-            () = options.cancel().cancelled() => DriverError::Cancelled,
-            () = deadline_elapsed(options.deadline()) => timed_out,
-        };
-        // An open dropped halfway would shut the file only after the call returned.
-        if let Ok(Ok(connection)) = tokio::time::timeout(self.liveness.close_timeout, opening).await {
-            close(connection, self.liveness.close_timeout).await;
         }
-        Err(stopped)
     }
 }
 
@@ -580,38 +559,41 @@ impl Connection for SqliteConnection {
         let flag = InterruptFlag::new();
         let stop = Arc::new(SqliteStop::new(flag.clone()));
         let lock_timeout = self.settings.lock_timeout;
+        let close_timeout = self.liveness.close_timeout;
         let read = read.clone();
-        let standalone = SqliteStandalone::new(connection);
-        let own = standalone.clone();
-        let interrupt = flag.clone();
         let streamed = self
             .calls
-            .run_read(options, standalone, stop, move |held, _request| async move {
-                let mut sink = sink;
-                let result = match held.lock().await.as_mut() {
-                    Some(connection) => match flag.install(connection, lock_timeout).await {
-                        Ok(()) => match &read {
-                            ReadStatement::Generated(statement) => {
-                                run_bound(connection, statement, sink.as_mut()).await
-                            }
-                            ReadStatement::User(sql) => {
-                                read_user_sql(connection, &flag, lock_timeout, sql.as_str(), sink.as_mut()).await
-                            }
+            .run_read(
+                options,
+                SqliteStandalone::new(connection),
+                stop,
+                move |mut held, _request| async move {
+                    let mut sink = sink;
+                    let result = match held.connection() {
+                        Some(connection) => match flag.install(connection, lock_timeout).await {
+                            Ok(()) => match &read {
+                                ReadStatement::Generated(statement) => {
+                                    run_bound(connection, statement, sink.as_mut()).await
+                                }
+                                ReadStatement::User(sql) => {
+                                    read_user_sql(connection, &flag, lock_timeout, sql.as_str(), sink.as_mut()).await
+                                }
+                            },
+                            Err(error) => Err(error),
                         },
-                        Err(error) => Err(error),
-                    },
-                    None => Err(DriverError::ConnectionLost {
-                        during: LossPhase::Statement,
-                    }),
-                };
-                (held, result)
-            })
-            .await;
-        // Finished or dropped past its grace, the read returns only once the file is shut, so a session closed next
-        // holds none of it. The flag stops a statement still stepping for a sink that went away.
-        interrupt.raise();
-        own.close(self.liveness.close_timeout).await;
-        let streamed = streamed?;
+                        None => Err(DriverError::ConnectionLost {
+                            during: LossPhase::Statement,
+                        }),
+                    };
+                    // A stopped read returns only once the file is shut, so a session closed next holds none of it.
+                    // The flag stops a statement still stepping for a sink that went away, which the close would wait
+                    // on.
+                    flag.raise();
+                    held.close(close_timeout).await;
+                    (held, result)
+                },
+            )
+            .await?;
         // The sink stopped reading, so the read did not run to its end.
         if streamed.consumer_gone {
             return Err(DriverError::Cancelled);

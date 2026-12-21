@@ -577,25 +577,10 @@ fn held_open(path: &Path) -> bool {
     }
 }
 
-// Elsewhere an open file can be removed, so each descriptor of the process is compared with the file by its inode.
+// Elsewhere an open file can be removed, so the process's descriptors are read for it.
 #[cfg(unix)]
 fn held_open(path: &Path) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    let file = std::fs::metadata(path).unwrap();
-    // A Linux descriptor's link names the file itself; a macOS one only opens as a copy of the descriptor.
-    let of = |fd: &str| match cfg!(target_os = "macos") {
-        true => std::fs::File::open(format!("/dev/fd/{fd}")).and_then(|copy| copy.metadata()),
-        false => std::fs::metadata(format!("/proc/self/fd/{fd}")),
-    };
-    let listed = if cfg!(target_os = "macos") {
-        "/dev/fd"
-    } else {
-        "/proc/self/fd"
-    };
-    std::fs::read_dir(listed)
-        .unwrap()
-        .filter_map(|entry| of(&entry.ok()?.file_name().to_string_lossy()).ok())
-        .any(|held| (held.dev(), held.ino()) == (file.dev(), file.ino()))
+    tablepro_core::held_by_this_process(path)
 }
 
 // A cancelled export lets go of the database before it returns, so a session closed right after holds the file no

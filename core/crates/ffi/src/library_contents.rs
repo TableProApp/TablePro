@@ -235,9 +235,15 @@ pub(crate) fn stored_connection(
         saved.set_database_file(file);
         return Ok(saved);
     };
-    // Against the stored entry and the file the host was given, so a mode change alone opens the Mac's file again.
     let details = std::mem::replace(&mut saved.details, before.details.clone());
-    saved.set_details(details, Some(file))?;
+    if saved.driver_id == before.driver_id {
+        // Against the stored entry and the file the host was given, so a mode change alone opens the Mac's file again.
+        saved.set_details(details, Some(file))?;
+    } else {
+        // Another engine's entry opened its `database` alone, so that is the file, over any DuckDB fields it kept.
+        saved.details = details;
+        saved.set_database_file(file);
+    }
     refuse_access_on_ssh_host(&saved, Some(before))?;
     Ok(saved)
 }

@@ -2018,6 +2018,36 @@ mod tests {
         assert_eq!(*held, before);
     }
 
+    // A SQLite entry opened its `database`; DuckDB fields it kept from before name another file and its access.
+    #[test]
+    fn a_whole_library_write_back_to_duckdb_opens_the_file_the_entry_names() {
+        let (runtime, _dir, store) = runtime_and_store();
+        let mut seed = mac_duckdb("/data/old", None, "/data/old");
+        seed.set_allows_file_access(true);
+        seed.driver_id = "sqlite".to_owned();
+        seed.database = "/data/new".to_owned();
+
+        let written = write_each(
+            &runtime,
+            &store,
+            &seed,
+            &[|record| {
+                record.connection.driver_id = "duckdb".to_owned();
+            }],
+        );
+
+        let (outcome, held) = &written[0];
+        assert_eq!(*outcome, Ok(()));
+        assert_eq!(
+            (
+                held.database.as_str(),
+                held.details.additional_fields.get("duckdbFilePath").map(String::as_str),
+            ),
+            ("/data/new", Some("/data/new"))
+        );
+        assert!(!held.allows_file_access(), "given for the file before");
+    }
+
     // The access goes only to the file the connection opens, never to one on the SSH host, and a move takes it back.
     #[test]
     fn a_whole_library_write_gives_access_only_through_the_store_s_setters() {

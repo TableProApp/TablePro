@@ -97,9 +97,11 @@ impl MoveMarker {
             .iter()
             .map(|(name, digest)| Some((name.clone(), digest.as_str()?.to_owned())))
             .collect::<Option<BTreeMap<_, _>>>()?;
-        let units = value
-            .get("units")
-            .and_then(Value::as_object)
+        let units = match value.get("units") {
+            Some(Value::Object(units)) => Some(units),
+            _ => None,
+        };
+        let units = units
             .into_iter()
             .flatten()
             .filter_map(|(name, digests)| {
@@ -200,7 +202,7 @@ mod tests {
         assert_eq!(units[2], held(&json!([entry("duckdbMode", "local")])));
         assert_eq!(MoveMarker::parse(&marker.to_value()), Some(marker.clone()));
         assert!(other_kind.units.is_empty() && not_a_list.units.is_empty());
-        assert_eq!(other_kind.to_value().as_object().map(|marker| marker.len()), Some(2));
+        assert!(matches!(other_kind.to_value(), Value::Object(marker) if marker.len() == 2));
         let mut odd = marker.to_value();
         odd["units"] = json!({"additional_fields": "not a list", "name": [1]});
         assert_eq!(MoveMarker::parse(&odd).map(|read| read.units.is_empty()), Some(true));
