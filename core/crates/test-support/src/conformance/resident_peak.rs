@@ -63,6 +63,26 @@ mod tests {
 
     #[test]
     fn a_reset_peak_counts_only_what_came_after() {
+        let module = module_path!().split_once("::").map_or("", |(_, path)| path);
+        let name = format!("{module}::measure_the_growth_after_a_reset");
+
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", name.as_str(), "--ignored", "--test-threads=1"])
+            .output()
+            .unwrap();
+
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success(),
+            "{stdout}{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(stdout.contains("1 passed"), "{stdout}");
+    }
+
+    #[test]
+    #[ignore = "a_reset_peak_counts_only_what_came_after runs it in a process of its own"]
+    fn measure_the_growth_after_a_reset() {
         drop(touched(96 * MIB));
 
         let peak = ResidentPeak::start().unwrap();
@@ -71,9 +91,7 @@ mod tests {
         drop(held);
 
         // A reset that did not take leaves the 96 MiB peak above the
-        // 24 MiB, which then reads as no growth at all. Half is the bar
-        // because the other tests in this process can free pages while
-        // it runs.
+        // 24 MiB, which then reads as no growth at all.
         assert!(growth >= (12 * MIB) as u64, "{growth} bytes for 24 MiB held");
     }
 }
