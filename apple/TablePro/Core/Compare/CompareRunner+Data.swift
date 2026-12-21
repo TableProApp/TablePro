@@ -227,17 +227,34 @@ internal extension CompareRunner {
         )
     }
 
+    // Keyed by the source's name. Exact spellings first, then a case-folded match only when it is the only one:
+    // PostgreSQL allows quoted `ID` and `id` in one table, and folding took whichever the catalog listed first.
+    nonisolated static func targetColumns(
+        matching sourceColumns: [PluginColumnInfo],
+        in targetColumns: [PluginColumnInfo]
+    ) -> [String: PluginColumnInfo] {
+        let exact = Dictionary(targetColumns.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
+        let folded = Dictionary(grouping: targetColumns) { $0.name.lowercased() }
+        var matched: [String: PluginColumnInfo] = [:]
+        for column in sourceColumns {
+            if let target = exact[column.name] {
+                matched[column.name] = target
+            } else if let candidates = folded[column.name.lowercased()], candidates.count == 1 {
+                matched[column.name] = candidates[0]
+            }
+        }
+        return matched
+    }
+
     private func makePlan(
         read: TableStructureRead,
         counterpart: TableStructureRead,
         context: Context,
         previous: [String: DataComparePlan]
     ) -> DataComparePlan {
-        let targetColumns = Dictionary(
-            counterpart.columns.map { ($0.name.lowercased(), $0) }, uniquingKeysWith: { first, _ in first }
-        )
+        let targetColumns = Self.targetColumns(matching: read.columns, in: counterpart.columns)
         let shared = read.columns.compactMap { column -> CompareColumn? in
-            guard let targetColumn = targetColumns[column.name.lowercased()] else { return nil }
+            guard let targetColumn = targetColumns[column.name] else { return nil }
             return CompareColumn(
                 name: column.name,
                 sourceType: column.typeNameForClassification,
@@ -250,7 +267,7 @@ internal extension CompareRunner {
             )
         }
         let primaryKey = read.columns
-            .filter { $0.isPrimaryKey && targetColumns[$0.name.lowercased()] != nil }
+            .filter { $0.isPrimaryKey && targetColumns[$0.name] != nil }
             .map(\.name)
         let schema = read.table.schema ?? context.source.schema
         let identifier = schema.map { "\($0).\(read.table.name)" } ?? read.table.name

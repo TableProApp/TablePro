@@ -5,6 +5,7 @@
 
 import Foundation
 @testable import TablePro
+import TableProConnectionLibrary
 import Testing
 import TableProSyncTransport
 
@@ -25,28 +26,24 @@ struct ConnectionStorageDuckDBFileAccessTests {
         ConnectionStorage(fileURL: fileURL, userDefaults: try pool.make().defaults, syncJournal: SyncJournalRecorder().journal)
     }
 
-    @Test("A DuckDB connection saved before the setting keeps file access, and one added after starts without")
-    func savedConnectionsKeepFileAccessOnce() throws {
-        let saved = DatabaseConnection(name: "Sales", type: .duckdb)
+    @Test("A DuckDB connection or a ledger saved without the setting bound to its file loads with it off")
+    func unsetIsOff() throws {
+        let sales = DatabaseConnection(
+            name: "Sales", type: .duckdb, additionalFields: ["duckdbFilePath": "/data/sales.duckdb"]
+        )
+        let books = DatabaseConnection(
+            name: "Books", database: "/books/a.beancount", type: .beancount,
+            additionalFields: ["beancountRunLedgerPlugins": "true"]
+        )
         let earlier = try storage()
-        earlier.addConnection(saved)
+        earlier.addConnection(sales)
+        earlier.addConnection(books)
 
-        let upgraded = try storage()
-        let kept = upgraded.loadConnections().first { $0.id == saved.id }
-        let added = DatabaseConnection(name: "Downloaded", type: .duckdb)
-        upgraded.addConnection(added)
-        let fresh = upgraded.loadConnections().first { $0.id == added.id }
+        let loaded = try storage().loadConnections()
+        let duckDB = try #require(loaded.first { $0.id == sales.id })
+        let ledger = try #require(loaded.first { $0.id == books.id })
 
-        #expect(kept?.additionalFields["duckdbAllowFileAccess"] == "true")
-        #expect(fresh?.additionalFields["duckdbAllowFileAccess"] == nil)
-    }
-
-    @Test("A connection that already says what it allows is left as it is")
-    func choiceIsKept() {
-        var connection = DatabaseConnection(name: "Sales", type: .duckdb)
-        connection.additionalFields["duckdbAllowFileAccess"] = "false"
-
-        #expect(ConnectionStorage.keepingDuckDBFileAccess(connection) == connection)
-        #expect(ConnectionStorage.keepingDuckDBFileAccess(DatabaseConnection(name: "Pg", type: .postgresql)).additionalFields.isEmpty)
+        #expect(!FileBoundGrant.duckDBFileAccess.isGranted(in: duckDB.additionalFields, for: "/data/sales.duckdb"))
+        #expect(!FileBoundGrant.beancountLedgerPlugins.isGranted(in: ledger.additionalFields, for: "/books/a.beancount"))
     }
 }

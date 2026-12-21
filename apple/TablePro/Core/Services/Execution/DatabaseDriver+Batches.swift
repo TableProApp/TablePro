@@ -7,6 +7,15 @@ import Foundation
 import TableProPluginKit
 
 extension DatabaseDriver {
+    func executeBatch(
+        query: String,
+        rowCap: Int?,
+        parameters: [Any?]?,
+        context: PluginStatementContext
+    ) async throws -> QueryBatchResult? {
+        try await executeBatch(query: query, rowCap: rowCap, parameters: parameters)
+    }
+
     /// `query` sent as one batch and read to its end.
     ///
     /// A driver that declared batches and then declines one gets the text as a single statement, which is what it
@@ -17,9 +26,13 @@ extension DatabaseDriver {
         parameters: [Any?]?,
         context: PluginStatementContext? = nil
     ) async throws -> QueryBatchResult {
-        if let answer = try await executeBatch(query: query, rowCap: rowCap, parameters: parameters) {
-            return answer
+        let batch: QueryBatchResult?
+        if let context {
+            batch = try await executeBatch(query: query, rowCap: rowCap, parameters: parameters, context: context)
+        } else {
+            batch = try await executeBatch(query: query, rowCap: rowCap, parameters: parameters)
         }
+        if let batch { return batch }
         let single: QueryResult
         if let context {
             single = try await executeUserQuery(query: query, rowCap: rowCap, parameters: parameters, context: context)

@@ -127,7 +127,7 @@ nonisolated struct PostgreSQLCatalogExport: Sendable {
         let query = PostgreSQLObjectQueries.triggerList(schema: resolvedSchema, table: trigger.table)
         let match = try await rows(query)
             .compactMap { Self.trigger(from: $0, fallbackSchema: resolvedSchema) }
-            .first { $0.name == trigger.name }
+            .first { $0.name.utf8.elementsEqual(trigger.name.utf8) }
         guard let definition = match?.definition, !definition.isEmpty else {
             throw PluginObjectSourceError.notFound(trigger.name)
         }
@@ -219,16 +219,18 @@ nonisolated struct PostgreSQLCatalogExport: Sendable {
         )
         let match = try await rows(query)
             .compactMap(PostgreSQLTypeDefinition.record(from:))
-            .first { $0.name == type.name }
+            .first { $0.name.utf8.elementsEqual(type.name.utf8) }
         guard let match else { throw PluginObjectSourceError.notFound(type.name) }
         return PostgreSQLTypeDefinition.info(from: match)
     }
 
     func fetchDependentTypes(table: String, schema: String?) async throws -> [(name: String, labels: [String])] {
+        try await fetchDependentTypesForExport(table: table, schema: schema).map { (name: $0.name, labels: $0.labels) }
+    }
+
+    func fetchDependentTypesForExport(table: String, schema: String?) async throws -> [PluginEnumTypeInfo] {
         let query = PostgreSQLSchemaQueries.dependentEnumTypes(schema: schema ?? currentSchema, table: table)
-        return try await rows(query).compactMap { row in
-            Self.enumType(row).map { (name: $0.name, labels: $0.labels) }
-        }
+        return try await rows(query).compactMap(Self.enumType)
     }
 
     func fetchAllDependentTypes(schema: String?) async throws -> [String: [PluginEnumTypeInfo]] {
@@ -238,7 +240,8 @@ nonisolated struct PostgreSQLCatalogExport: Sendable {
 
     private static func enumType(_ row: [PluginCellValue]) -> PluginEnumTypeInfo? {
         guard let typeName = row[safe: 0]?.asText, let labels = row[safe: 1]?.asText else { return nil }
-        return PluginEnumTypeInfo(name: typeName, labels: PostgreSQLTextArray.values(labels))
+        return PluginEnumTypeInfo(
+            name: typeName, labels: PostgreSQLTextArray.values(labels), schema: row[safe: 2]?.asText)
     }
 
     // MARK: - Schema-wide export reads
@@ -395,16 +398,20 @@ nonisolated struct PostgreSQLCatalogExport: Sendable {
         guard includesSequencesCatalog else {
             throw PostgreSQLCatalogReadError(message: "This server has no pg_sequences to read every table's sequences from")
         }
-        let grouped = try await rowsByRelation(
-            PostgreSQLSequenceQueries.schemaDependentSequenceList(schema: schema ?? currentSchema)
-        )
+        let schemaName = schema ?? currentSchema
+        let grouped = try await rowsByRelation(PostgreSQLSequenceQueries.schemaDependentSequenceList(schema: schemaName))
         var sequences: [String: [PluginSequenceInfo]] = [:]
         for (relation, rows) in grouped {
             sequences[relation] = PostgreSQLSequenceQueries.definitions(from: rows)
                 .filter { !$0.isIdentitySequence(of: relation) }
-                .map { PluginSequenceInfo(name: $0.name, ddl: $0.ddl) }
+                .map { Self.exportedSequence($0, schema: schemaName) }
         }
         return sequences
+    }
+
+    // Qualified, since a dump of two schemas holds a sequence of one name in each.
+    private static func exportedSequence(_ definition: PostgreSQLSequenceDefinition, schema: String) -> PluginSequenceInfo {
+        PluginSequenceInfo(name: definition.name, ddl: definition.standaloneDDL(schema: schema), schema: schema)
     }
 
     // MARK: - Sequences
@@ -412,6 +419,13 @@ nonisolated struct PostgreSQLCatalogExport: Sendable {
     func fetchDependentSequences(table: String, schema: String?) async throws -> [(name: String, ddl: String)] {
         let definitions = try await sequenceDefinitions(schema: schema ?? currentSchema, dependentOnTable: table)
         return definitions.filter { !$0.isIdentitySequence(of: table) }.map { (name: $0.name, ddl: $0.ddl) }
+    }
+
+    func fetchDependentSequencesForExport(table: String, schema: String?) async throws -> [PluginSequenceInfo] {
+        let schemaName = schema ?? currentSchema
+        return try await sequenceDefinitions(schema: schemaName, dependentOnTable: table)
+            .filter { !$0.isIdentitySequence(of: table) }
+            .map { Self.exportedSequence($0, schema: schemaName) }
     }
 
     // The sequences an export lists as objects of their own. An identity column's sequence is its table's, as pg_dump
@@ -423,7 +437,7 @@ nonisolated struct PostgreSQLCatalogExport: Sendable {
         return definitions.map { definition in
             PluginSequenceInfo(
                 name: definition.name,
-                ddl: definition.identityNote(schema: schemaName) ?? definition.ddl,
+                ddl: definition.identityNote(schema: schemaName) ?? definition.standaloneDDL(schema: schemaName),
                 schema: schemaName
             )
         }

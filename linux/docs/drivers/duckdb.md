@@ -19,6 +19,18 @@ DuckDB keeps one database instance per open file, and every connection is a new 
 
 The connect reads `version()`, which also proves the file opened. The app names a table with the file's catalogue as well, `"sales"."main"."t"`: a schema may share a name with the catalogue, and DuckDB refuses `"sales"."t"` as ambiguous then. An export and a foreign key's `REFERENCES` leave the catalogue out (`portable_name`), since the file may be replayed under another name and DuckDB refuses a catalogue there; a foreign key inside a schema named like the file cannot be written at all. A database DuckDB could not replay fails the connect.
 
+### Which file a connection opens
+
+A synced connection made on a Mac names its file in the additional field `duckdbFilePath`, and `database` can hold another path, the one iOS opens. `SavedConnection::database` is the Mac's file then, so the app opens the file the Mac does, and the record's own value is kept beside it for the list on disk and for sync ([core ADR 0146](../../../core/docs/decisions/0146-a-duckdb-connection-opens-one-file-on-every-device.md)). A new file, from the form or Locate, goes through `SavedConnection::set_database_file`, which writes both, so Locate here moves the other devices. iOS writes `database` alone, which moves this app only when the record has no `duckdbFilePath`.
+
+A connection the Mac opens on a DuckDB server or in MotherDuck (`duckdbMode`) is refused as `ConfigError::DuckDbNotAFile`, whatever `database` still holds.
+
+### Files outside the database
+
+An instance opens with `enable_external_access` off unless the connection allows file access, so SQL, and the views and triggers stored in the file, reach no other file. DuckDB's refusal is `FileAccessOff`, which the app answers with Allow File Access.
+
+The choice is for one path: `duckdbAllowFileAccess` is `true` and `duckdbFileAccessPath` equals the path the connection opens. A connection moved to another file has it off. An edit that touches neither the file nor the switch leaves access given for another device's file. Allow File Access asks about the file the open session holds and writes with `ConnectionStore::allow_file_access_blocking`, which does nothing once the connection opens another one; the app then asks about that one. A different file put at the same path keeps the access.
+
 ### New databases
 
 Both modes build an empty database next to the target, checkpoint and close it, set mode 0600, put it at the path and sync the folder.

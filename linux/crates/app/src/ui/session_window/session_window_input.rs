@@ -189,8 +189,6 @@ pub(crate) enum SessionWindowInput {
         id: Uuid,
         path: std::path::PathBuf,
     },
-    /// The located file's path is saved; connect to it.
-    LocatedSaved(Box<SavedConnection>),
     /// Read the connection list, which every picker follows from then on.
     LoadConnections,
     ResetConnectionList,

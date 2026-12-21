@@ -140,13 +140,11 @@ nonisolated struct PostgreSQLMobileExportCatalog: MobileExportCatalog {
     }
 
     func fetchDependentSequences(table: String, databaseName: String) async throws -> [PluginSequenceInfo] {
-        try await catalog.fetchDependentSequences(table: table, schema: schema(databaseName))
-            .map { PluginSequenceInfo(name: $0.name, ddl: $0.ddl) }
+        try await catalog.fetchDependentSequencesForExport(table: table, schema: schema(databaseName))
     }
 
     func fetchDependentTypes(table: String, databaseName: String) async throws -> [PluginEnumTypeInfo] {
-        try await catalog.fetchDependentTypes(table: table, schema: schema(databaseName))
-            .map { PluginEnumTypeInfo(name: $0.name, labels: $0.labels) }
+        try await catalog.fetchDependentTypesForExport(table: table, schema: schema(databaseName))
     }
 
     func fetchColumns(table: String, databaseName: String) async throws -> [PluginColumnInfo] {
@@ -188,15 +186,10 @@ nonisolated struct PostgreSQLMobileExportCatalog: MobileExportCatalog {
             let trigger = try ExportCatalogItems.trigger(matching: object, in: try await cachedTriggers(schema))
             return try await catalog.fetchTriggerDDL(trigger)
         case .sequence:
-            guard let sequence = try await cachedSequences(schema).first(where: { $0.name == object.name }) else {
-                throw PluginObjectSourceError.unsupported(object.name)
-            }
-            return sequence.ddl
+            return try ExportCatalogItems.listed(object, in: try await cachedSequences(schema), name: \.name).ddl
         case .userType:
-            guard let type = try await cachedUserTypes(schema).first(where: { $0.name == object.name }),
-                  let definition = try await catalog.fetchUserDefinedType(type).definition,
-                  !definition.isEmpty
-            else {
+            let type = try ExportCatalogItems.listed(object, in: try await cachedUserTypes(schema), name: \.name)
+            guard let definition = try await catalog.fetchUserDefinedType(type).definition, !definition.isEmpty else {
                 throw PluginObjectSourceError.unsupported(object.name)
             }
             return definition

@@ -35,6 +35,21 @@ struct SQLImportStatementsTests {
         #expect(dollar.parameterTypeNames == nil)
     }
 
+    @Test("Overriding the system value goes between the columns and the values, in both INSERT forms")
+    func overridingSystemValue() throws {
+        let overriding = SQLImportStatements(
+            databaseTypeId: "PostgreSQL",
+            qualifiedTableName: "\"t\"",
+            parameterStyle: .dollar,
+            quoteIdentifier: { "\"\($0)\"" },
+            overridesSystemValue: true
+        )
+        let one = try #require(overriding.insertStatement(columns: ["id"], values: ["1"]))
+        let many = try #require(overriding.insertStatement(columns: ["id"], rows: [["1"], ["2"]]))
+        #expect(one.sql == "INSERT INTO \"t\" (\"id\") OVERRIDING SYSTEM VALUE VALUES ($1)")
+        #expect(many.sql == "INSERT INTO \"t\" (\"id\") OVERRIDING SYSTEM VALUE VALUES ($1), ($2)")
+    }
+
     @Test("A keyed update numbers its SET and WHERE placeholders as one list")
     func keyedUpdateNumbersAcrossClauses() throws {
         let update = try #require(statements("PostgreSQL", style: .dollar).keyedUpdateStatement(

@@ -244,24 +244,20 @@ final class ExportDataSourceAdapter: PluginExportDataSource, @unchecked Sendable
 
     func fetchDependentSequences(table: String, databaseName: String) async throws -> [PluginSequenceInfo] {
         let schema = exportSchema(for: databaseName)
-        let sequences: [(name: String, ddl: String)]
-        if let pluginDriver {
-            sequences = try await pluginDriver.fetchDependentSequences(table: table, schema: schema)
-        } else {
-            sequences = try await driver.fetchDependentSequences(forTable: table, schema: schema)
+        guard let pluginDriver else {
+            return try await driver.fetchDependentSequences(forTable: table, schema: schema)
+                .map { PluginSequenceInfo(name: $0.name, ddl: $0.ddl) }
         }
-        return sequences.map { PluginSequenceInfo(name: $0.name, ddl: $0.ddl) }
+        return try await pluginDriver.fetchDependentSequencesForExport(table: table, schema: schema)
     }
 
     func fetchDependentTypes(table: String, databaseName: String) async throws -> [PluginEnumTypeInfo] {
         let schema = exportSchema(for: databaseName)
-        let types: [(name: String, labels: [String])]
-        if let pluginDriver {
-            types = try await pluginDriver.fetchDependentTypes(table: table, schema: schema)
-        } else {
-            types = try await driver.fetchDependentTypes(forTable: table, schema: schema)
+        guard let pluginDriver else {
+            return try await driver.fetchDependentTypes(forTable: table, schema: schema)
+                .map { PluginEnumTypeInfo(name: $0.name, labels: $0.labels) }
         }
-        return types.map { PluginEnumTypeInfo(name: $0.name, labels: $0.labels) }
+        return try await pluginDriver.fetchDependentTypesForExport(table: table, schema: schema)
     }
 
     func fetchColumns(table: String, databaseName: String) async throws -> [PluginColumnInfo] {
@@ -366,30 +362,25 @@ final class ExportDataSourceAdapter: PluginExportDataSource, @unchecked Sendable
         case .table, .foreignTable:
             return try await pluginDriver.fetchTableDDL(table: object.name, schema: schema)
         case .view:
-            return try await pluginDriver.fetchViewDefinition(view: object.name, schema: schema)
+            return try await pluginDriver.fetchViewDefinitionForExport(view: object.name, schema: schema)
         case .materializedView:
             // No fallback to `fetchTableDDL`: on several engines it answers a materialized view with a `CREATE TABLE`,
             // and the dump restored an empty table where the view had been.
-            return try await pluginDriver.fetchViewDefinition(view: object.name, schema: schema)
+            return try await pluginDriver.fetchViewDefinitionForExport(view: object.name, schema: schema)
         case .routine:
             let routine = try await matchedRoutine(object, schema: schema)
-            return try await pluginDriver.fetchRoutineDDL(routine)
+            return try await pluginDriver.fetchRoutineDDLForExport(routine)
         case .trigger:
             let trigger = try await matchedTrigger(object, schema: schema)
-            return try await pluginDriver.fetchTriggerDDL(trigger)
+            return try await pluginDriver.fetchTriggerDDLForExport(trigger)
         case .event:
             let event = try await matchedEvent(object, schema: schema)
             return try await pluginDriver.fetchEventDDL(event)
         case .sequence:
-            guard let sequence = try await cachedSequences(schema: schema, databaseName: object.databaseName)
-                .first(where: { $0.name == object.name })
-            else {
-                throw PluginObjectSourceError.unsupported(object.name)
-            }
-            return sequence.ddl
+            return try await matchedSequence(object, schema: schema).ddl
         case .userType:
             guard let type = try await cachedUserTypes(schema: schema, databaseName: object.databaseName)
-                .first(where: { $0.name == object.name })
+                .first(where: { CatalogName.same($0.name, object.name) })
             else {
                 throw PluginObjectSourceError.unsupported(object.name)
             }
@@ -427,8 +418,8 @@ final class ExportDataSourceAdapter: PluginExportDataSource, @unchecked Sendable
         let kind = Self.routineKind(of: object)
         guard let routine = try await cachedRoutines(schema: schema, databaseName: object.databaseName)
             .first(where: { candidate in
-                candidate.name == object.name
-                    && (candidate.argumentSignature ?? "") == (object.identity ?? "")
+                CatalogName.same(candidate.name, object.name)
+                    && CatalogName.same(candidate.argumentSignature ?? "", object.identity ?? "")
                     && (kind == nil || candidate.kind == kind)
             })
         else {
@@ -439,7 +430,9 @@ final class ExportDataSourceAdapter: PluginExportDataSource, @unchecked Sendable
 
     private func matchedTrigger(_ object: PluginExportTable, schema: String?) async throws -> PluginTriggerInfo {
         guard let trigger = try await cachedTriggers(schema: schema, databaseName: object.databaseName)
-            .first(where: { $0.name == object.name && $0.table == object.parentTable })
+            .first(where: {
+                CatalogName.same($0.name, object.name) && CatalogName.same($0.table, object.parentTable)
+            })
         else {
             throw PluginObjectSourceError.unsupported(object.name)
         }
@@ -448,11 +441,20 @@ final class ExportDataSourceAdapter: PluginExportDataSource, @unchecked Sendable
 
     private func matchedEvent(_ object: PluginExportTable, schema: String?) async throws -> PluginEventInfo {
         guard let event = try await cachedEvents(schema: schema, databaseName: object.databaseName)
-            .first(where: { $0.name == object.name })
+            .first(where: { CatalogName.same($0.name, object.name) })
         else {
             throw PluginObjectSourceError.unsupported(object.name)
         }
         return event
+    }
+
+    private func matchedSequence(_ object: PluginExportTable, schema: String?) async throws -> PluginSequenceInfo {
+        guard let sequence = try await cachedSequences(schema: schema, databaseName: object.databaseName)
+            .first(where: { CatalogName.same($0.name, object.name) })
+        else {
+            throw PluginObjectSourceError.unsupported(object.name)
+        }
+        return sequence
     }
 
     // MARK: - Session Scope

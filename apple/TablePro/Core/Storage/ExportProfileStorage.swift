@@ -14,23 +14,37 @@ struct ExportProfile: Codable, Identifiable, Equatable {
         let kind: String
         let optionValues: [Bool]
         let rowScope: PluginExportRowScope
+        // Nil in a profile saved before they were kept, whose entry then matches every object of its name and kind.
+        let routineKind: String?
+        let identity: String?
+        let parentTable: String?
 
         init(
             container: String,
             name: String,
             kind: PluginExportObjectKind,
             optionValues: [Bool],
-            rowScope: PluginExportRowScope
+            rowScope: PluginExportRowScope,
+            routineKind: PluginRoutineKind? = nil,
+            identity: String? = nil,
+            parentTable: String? = nil
         ) {
             self.container = container
             self.name = name
             self.kind = kind.rawValue
             self.optionValues = optionValues
             self.rowScope = rowScope
+            self.routineKind = routineKind?.rawValue
+            self.identity = identity
+            self.parentTable = parentTable
         }
 
-        // Keyed by kind as well as name, because a routine and a table can share one.
-        var key: String { "\(container).\(kind).\(name)" }
+        var key: ExportObjectKey {
+            ExportObjectKey(
+                container: container, kind: kind, name: name,
+                routineKind: routineKind, identity: identity, parentTable: parentTable
+            )
+        }
     }
 
     let id: UUID
@@ -45,8 +59,14 @@ struct ExportProfile: Codable, Identifiable, Equatable {
         self.entries = entries
     }
 
-    var entriesByKey: [String: Entry] {
-        Dictionary(entries.map { ($0.key, $0) }, uniquingKeysWith: { _, last in last })
+    // The entry for an object: the one naming it exactly, or one saved without the parts that tell its twins apart.
+    func entry(for key: ExportObjectKey, among grouped: [ExportObjectKey: [Entry]]) -> Entry? {
+        guard let candidates = grouped[key.named] else { return nil }
+        return candidates.last { $0.key == key } ?? candidates.last { $0.key.admits(key) }
+    }
+
+    var entriesByName: [ExportObjectKey: [Entry]] {
+        Dictionary(grouping: entries) { $0.key.named }
     }
 }
 
@@ -109,7 +129,10 @@ final class ExportProfileStorage {
                     name: object.name,
                     kind: object.kind,
                     optionValues: object.optionValues,
-                    rowScope: object.rowScope
+                    rowScope: object.rowScope,
+                    routineKind: object.routineKind,
+                    identity: object.identity,
+                    parentTable: object.parentTable
                 )
             }
         }
@@ -118,19 +141,13 @@ final class ExportProfileStorage {
 
     // A gone object stays gone and an unnamed one is deselected, so applying a profile twice gives the same selection.
     nonisolated static func apply(_ profile: ExportProfile, to databases: [ExportDatabaseItem]) -> [ExportDatabaseItem] {
-        let entries = profile.entriesByKey
+        let entries = profile.entriesByName
         return databases.map { database in
             var updated = database
             updated.objects = database.objects.map { object in
                 var applied = object
-                let key = ExportProfile.Entry(
-                    container: database.name,
-                    name: object.name,
-                    kind: object.kind,
-                    optionValues: [],
-                    rowScope: .unrestricted
-                ).key
-                guard let entry = entries[key] else {
+                let key = ExportObjectKey(container: database.name, object: object)
+                guard let entry = profile.entry(for: key, among: entries) else {
                     applied.isSelected = false
                     return applied
                 }
@@ -145,18 +162,12 @@ final class ExportProfileStorage {
 
     // Lets the picker say a profile has gone stale instead of silently selecting fewer rows than it names.
     nonisolated static func matchCount(_ profile: ExportProfile, in databases: [ExportDatabaseItem]) -> Int {
-        let present = Set(databases.flatMap { database in
-            database.objects.map { object in
-                ExportProfile.Entry(
-                    container: database.name,
-                    name: object.name,
-                    kind: object.kind,
-                    optionValues: [],
-                    rowScope: .unrestricted
-                ).key
-            }
-        })
-        return profile.entries.count { present.contains($0.key) }
+        let present = Dictionary(grouping: databases.flatMap { database in
+            database.objects.map { ExportObjectKey(container: database.name, object: $0) }
+        }) { $0.named }
+        return profile.entries.count { entry in
+            present[entry.key.named]?.contains { entry.key.admits($0) } == true
+        }
     }
 
     // MARK: - Persistence

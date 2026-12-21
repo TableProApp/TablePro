@@ -106,6 +106,79 @@ private final class ExportReadStubDriver: PluginDriverStub, @unchecked Sendable 
     }
 }
 
+// The plain reads serve Compare and Object Copy, whose text names no schema.
+private final class ExportDefinitionStubDriver: PluginDriverStub, @unchecked Sendable {
+    func fetchDependentSequencesForExport(table: String, schema: String?) async throws -> [PluginSequenceInfo] {
+        [PluginSequenceInfo(name: "counter", ddl: "CREATE SEQUENCE sales.counter;", schema: schema)]
+    }
+
+    func fetchDependentTypesForExport(table: String, schema: String?) async throws -> [PluginEnumTypeInfo] {
+        [PluginEnumTypeInfo(name: "status", labels: ["new"], schema: schema)]
+    }
+
+    func fetchViewDefinition(view: String, schema: String?) async throws -> String { "bare \(view)" }
+
+    func fetchViewDefinitionForExport(view: String, schema: String?) async throws -> String {
+        "\(schema ?? "").\(view)"
+    }
+
+    func fetchAllTriggers(schema: String?) async throws -> [PluginTriggerInfo] {
+        [PluginTriggerInfo(
+            name: "audit", table: "orders", schema: schema, timing: "AFTER", event: "INSERT", statement: "",
+            definition: "bare audit"
+        )]
+    }
+
+    func fetchTriggerDDLForExport(_ trigger: PluginTriggerInfo) async throws -> String {
+        "\(trigger.schema ?? "").\(trigger.name)"
+    }
+}
+
+private final class PlainDependentsStubDriver: PluginDriverStub, @unchecked Sendable {
+    func fetchDependentSequences(table: String, schema: String?) async throws -> [(name: String, ddl: String)] {
+        [(name: "counter", ddl: "CREATE SEQUENCE counter;")]
+    }
+
+    func fetchDependentTypes(table: String, schema: String?) async throws -> [(name: String, labels: [String])] {
+        [(name: "status", labels: ["new"])]
+    }
+}
+
+// Every listing holds each name in both Unicode forms, composed first, as a server that keeps them apart answers.
+private final class TwinNamesStubDriver: PluginDriverStub, @unchecked Sendable {
+    static let composed = "caf\u{E9}"
+    static let decomposed = "cafe\u{301}"
+    private static let names = [composed, decomposed]
+
+    func fetchSequences(schema: String?) async throws -> [PluginSequenceInfo] {
+        Self.names.map { PluginSequenceInfo(name: $0, ddl: "\(schema ?? "").\($0)", schema: schema) }
+    }
+
+    func fetchUserDefinedTypes(schema: String?) async throws -> [PluginUserDefinedTypeInfo] {
+        Self.names.map { PluginUserDefinedTypeInfo(name: $0, kind: .enumeration, schema: schema, definition: "\(schema ?? "").\($0)") }
+    }
+
+    func fetchUserDefinedType(_ type: PluginUserDefinedTypeInfo) async throws -> PluginUserDefinedTypeInfo { type }
+
+    func fetchRoutines(schema: String?) async throws -> [PluginRoutineInfo] {
+        Self.names.map { PluginRoutineInfo(name: $0, kind: .function, schema: schema) }
+    }
+
+    func fetchRoutineDDLForExport(_ routine: PluginRoutineInfo) async throws -> String {
+        "\(routine.schema ?? "").\(routine.name)"
+    }
+
+    func fetchAllTriggers(schema: String?) async throws -> [PluginTriggerInfo] {
+        Self.names.map {
+            PluginTriggerInfo(name: "audit", table: $0, schema: schema, timing: "AFTER", event: "INSERT", statement: "")
+        }
+    }
+
+    func fetchTriggerDDLForExport(_ trigger: PluginTriggerInfo) async throws -> String {
+        "\(trigger.schema ?? "").\(trigger.table ?? "")"
+    }
+}
+
 struct ExportDataSourceAdapterCatalogTests {
     private func adapter(_ stub: CommentingStubDriver) -> ExportDataSourceAdapter {
         let driver = PluginDriverAdapter(connection: TestFixtures.makeConnection(type: .postgresql), pluginDriver: stub)
@@ -189,5 +262,63 @@ struct ExportDataSourceAdapterCatalogTests {
         #expect(foreignKeys["orders"]?.map { $0.name } == ["fk"])
         #expect(indexes["orders"]?.map { $0.name } == ["orders_pkey"])
         #expect(stub.reads == ["export columns sales", "export foreign keys sales", "export indexes sales"])
+    }
+
+    @Test("A dump takes the definitions that name their own schema, not the ones the sidebar and Compare read")
+    func definitionsComeFromTheExportReads() async throws {
+        let driver = PluginDriverAdapter(
+            connection: TestFixtures.makeConnection(type: .postgresql), pluginDriver: ExportDefinitionStubDriver()
+        )
+        let source = ExportDataSourceAdapter(driver: driver, databaseType: .postgresql)
+        let trigger = PluginExportTable(
+            name: "audit", databaseName: "sales", tableType: "trigger", schema: "sales", kind: .trigger, parentTable: "orders"
+        )
+
+        #expect(try await source.fetchObjectDDL(object("recent", kind: .view)) == "sales.recent")
+        #expect(try await source.fetchObjectDDL(object("totals", kind: .materializedView)) == "sales.totals")
+        #expect(try await source.fetchObjectDDL(trigger) == "sales.audit")
+        let sequences = try await source.fetchDependentSequences(table: "orders", databaseName: "sales")
+        let types = try await source.fetchDependentTypes(table: "orders", databaseName: "sales")
+        #expect(sequences.map { $0.schema } == ["sales"])
+        #expect(sequences.map { $0.ddl } == ["CREATE SEQUENCE sales.counter;"])
+        #expect(types.map { $0.schema } == ["sales"])
+    }
+
+    @Test("Two objects, and two schemas, whose names differ only in Unicode form each keep their own definition")
+    func twinNamesAreMatchedByBytes() async throws {
+        let driver = PluginDriverAdapter(
+            connection: TestFixtures.makeConnection(type: .postgresql), pluginDriver: TwinNamesStubDriver()
+        )
+        let source = ExportDataSourceAdapter(driver: driver, databaseType: .postgresql)
+        let names = [TwinNamesStubDriver.composed, TwinNamesStubDriver.decomposed]
+
+        for schema in names {
+            for name in names {
+                for kind in [PluginExportObjectKind.sequence, .userType, .routine, .trigger] {
+                    let object = PluginExportTable(
+                        name: kind == .trigger ? "audit" : name, databaseName: schema,
+                        tableType: kind == .routine ? "function" : kind.rawValue, schema: schema, kind: kind,
+                        parentTable: kind == .trigger ? name : nil
+                    )
+                    let ddl = try await source.fetchObjectDDL(object)
+                    #expect(ddl.utf8.elementsEqual("\(schema).\(name)".utf8), "\(kind.rawValue)")
+                }
+            }
+        }
+    }
+
+    @Test("A driver with only the plain dependent reads still gives a dump its sequences and types, with no schema")
+    func plainDependentReadsStillAnswer() async throws {
+        let driver = PluginDriverAdapter(
+            connection: TestFixtures.makeConnection(type: .postgresql), pluginDriver: PlainDependentsStubDriver()
+        )
+        let source = ExportDataSourceAdapter(driver: driver, databaseType: .postgresql)
+
+        let sequences = try await source.fetchDependentSequences(table: "orders", databaseName: "sales")
+        let types = try await source.fetchDependentTypes(table: "orders", databaseName: "sales")
+        #expect(sequences.map { $0.ddl } == ["CREATE SEQUENCE counter;"])
+        #expect(sequences.map { $0.schema } == [nil])
+        #expect(types.map { $0.labels } == [["new"]])
+        #expect(types.map { $0.schema } == [nil])
     }
 }

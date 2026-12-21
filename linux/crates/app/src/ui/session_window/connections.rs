@@ -7,13 +7,13 @@ use gtk4::{gio, glib};
 use libadwaita as adw;
 use libadwaita::prelude::*;
 
-use tablepro_core::SafeModeLevel;
 use tablepro_core::connection_url::ConnectionUrl;
+use tablepro_core::{FileEndpoint, SafeModeLevel};
 use tablepro_session::connect::StoreConnectionWrites;
 use tablepro_session::{ConnectSource, PendingSave, RequestTarget, SessionKey};
 use tablepro_storage::{
     ConnectionColor, ConnectionGroupName, ConnectionListState, ConnectionProjectName, ConnectionTag, ConnectionTagName,
-    CredentialDemand, SavedConnection,
+    CredentialDemand, SavedConnection, offers_file_access,
 };
 use uuid::Uuid;
 
@@ -771,7 +771,7 @@ impl SessionWindow {
     /// Ask before letting SQL on the saved connection in front reach other files, then save that and connect again
     /// as Safe Mode's change does. A file opened without a saved connection is saved first.
     pub(super) fn on_allow_file_access(&self) {
-        let Some((key, _)) = self.front_session() else {
+        let Some((key, session)) = self.front_session() else {
             return;
         };
         let id = match key {
@@ -783,14 +783,25 @@ impl SessionWindow {
                 return;
             }
         };
+        // The refused SQL ran on the file the session holds, and the saved connection can name another by now.
+        let Some(path) = session.file().map(FileEndpoint::path) else {
+            return;
+        };
+        match path.to_str() {
+            Some(file) => self.ask_to_allow_file_access(id, file.to_owned()),
+            None => self.show_toast(&crate::ui::error_text::path_not_text_message(path)),
+        }
+    }
+
+    fn ask_to_allow_file_access(&self, id: Uuid, file: String) {
         let Some(saved) = self.stored_connection(id) else {
             return;
         };
         let dialog = adw::AlertDialog::new(
             Some(&crate::i18n::gettext("Allow File Access?")),
             Some(&crate::i18n::gettext_f(
-                "SQL on {name} will be able to read and write files outside the database, and so will the views and triggers stored in it. Allow this only for a database you trust. The connection reconnects.",
-                &[("name", &saved.name)],
+                "SQL on {name} will be able to read and write files outside {file}, and so will the views and triggers stored in that database. Allow this only for a database you trust. The connection reconnects.",
+                &[("name", &saved.name), ("file", &file)],
             )),
         );
         dialog.set_heading_use_markup(false);
@@ -805,33 +816,47 @@ impl SessionWindow {
             if response == "allow"
                 && let Some(window) = window.upgrade()
             {
-                window.save_file_access(id);
+                window.save_file_access(id, file.clone());
             }
         });
         dialog.present(Some(self));
     }
 
-    fn save_file_access(&self, id: Uuid) {
+    fn save_file_access(&self, id: Uuid, file: String) {
         let Some(state) = self.state() else {
             return;
         };
         let editor = state.services.saved_connection_editor.clone();
         let hold = state.services.hold().acquire();
         let window = self.downgrade();
-        let saving = async move { editor.set_file_access(id, true).await };
+        let saving = async move { editor.allow_file_access(id, file).await };
         crate::runtime::spawn_and_deliver(&state.services.tasks, saving, move |outcome| {
             drop(hold);
             let Some(window) = window.upgrade() else {
                 return;
             };
             match flatten(outcome) {
-                Ok(()) => window.reopen_after_teardown(id),
+                Ok(Some(_)) => window.reopen_after_teardown(id),
+                Ok(None) => window.ask_about_the_file_it_opens_now(id),
                 Err(error) => window.show_saved_connection_error(
                     |reason| crate::i18n::gettext_f("File access could not be saved. {reason}", &[("reason", reason)]),
                     &error,
                 ),
             }
         });
+    }
+
+    fn ask_about_the_file_it_opens_now(&self, id: Uuid) {
+        let Some(saved) = self.stored_connection(id) else {
+            return;
+        };
+        if !offers_file_access(&saved.driver_id) || saved.opens_elsewhere() || saved.database.is_empty() {
+            self.show_toast(&crate::i18n::gettext(
+                "This connection no longer opens that file, so nothing was changed.",
+            ));
+            return;
+        }
+        self.ask_to_allow_file_access(id, saved.database);
     }
 
     /// The saved connection `id` as the list on disk holds it now.
@@ -1379,6 +1404,7 @@ mod tests {
     use super::*;
     use crate::test_support::{drain_main_context, finish_on_main, respond, wait_until};
     use crate::ui::session_window::tests::{TestWindow, WAIT};
+    use crate::workspace::{answer, visible_alert};
 
     fn read(path: &std::path::Path) -> Result<Vec<u8>, String> {
         let file = gio::File::for_path(path);
@@ -1387,6 +1413,76 @@ mod tests {
             async move { read_connections_file(&file).await },
         )
         .expect("the read to end")
+    }
+
+    fn connected_to_duckdb(name: &str) -> (TestWindow, SavedConnection) {
+        let test = TestWindow::picker(name);
+        let sales = SavedConnection {
+            id: Uuid::new_v4(),
+            name: "Sales".to_owned(),
+            driver_id: "duckdb".to_owned(),
+            database: "/srv/sales.duckdb".to_owned(),
+            ..test.saved.clone()
+        };
+        store_of(&test).upsert_blocking(sales.clone()).expect("save it");
+        test.window.send(SessionWindowInput::OpenSaved(Box::new(sales.clone())));
+        test.wait_for_page("workspace");
+        (test, sales)
+    }
+
+    fn store_of(test: &TestWindow) -> tablepro_storage::ConnectionStore {
+        test.services.storage.connections().clone()
+    }
+
+    fn held(test: &TestWindow, id: Uuid) -> SavedConnection {
+        let list = store_of(test).load_blocking().expect("the list");
+        list.iter().find(|saved| saved.id == id).expect("the entry").clone()
+    }
+
+    fn question_about(test: &TestWindow, file: &str) -> String {
+        let mut body = String::new();
+        wait_until(WAIT, || {
+            body = visible_alert(&test.window)
+                .map(|alert| alert.body().to_string())
+                .unwrap_or_default();
+            body.contains(file)
+        })
+        .unwrap_or_else(|_| panic!("no question about {file}: {body}"));
+        body
+    }
+
+    #[gtk4::test]
+    fn file_access_is_asked_for_by_connection_and_file_and_given_to_that_file() {
+        let (test, sales) = connected_to_duckdb("AllowFileAccess");
+
+        test.window.send(SessionWindowInput::AllowFileAccess);
+        let question = question_about(&test, "/srv/sales.duckdb");
+        assert!(question.contains("Sales"), "{question}");
+        assert!(answer(&test.window, "allow"));
+
+        wait_until(WAIT, || test.connector.calls().len() == 2).expect("the reconnect");
+        assert!(held(&test, sales.id).allows_file_access());
+    }
+
+    #[gtk4::test]
+    fn file_access_is_asked_for_again_once_the_connection_names_another_file() {
+        let (test, sales) = connected_to_duckdb("AllowFileAccessMoved");
+        store_of(&test)
+            .update_blocking(sales.id, |saved| {
+                saved.set_database_file("/srv/other.duckdb".to_owned())
+            })
+            .expect("the edit");
+
+        test.window.send(SessionWindowInput::AllowFileAccess);
+        question_about(&test, "/srv/sales.duckdb");
+        assert!(answer(&test.window, "allow"));
+        question_about(&test, "/srv/other.duckdb");
+
+        assert!(!held(&test, sales.id).allows_file_access(), "given without an answer");
+        assert!(answer(&test.window, "cancel"));
+        drain_main_context();
+        assert!(!held(&test, sales.id).allows_file_access());
+        assert_eq!(test.connector.calls().len(), 1);
     }
 
     #[gtk4::test]

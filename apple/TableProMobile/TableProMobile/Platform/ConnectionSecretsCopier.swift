@@ -47,9 +47,7 @@ nonisolated struct ConnectionSecrets: Sendable {
                 copiedEverything = false
             }
         }
-        if let bookmark = bookmarkStore.bookmark(for: sourceId) {
-            bookmarkStore.save(bookmark, for: targetId)
-        }
+        bookmarkStore.copy(from: sourceId, to: targetId)
         return copiedEverything
     }
 

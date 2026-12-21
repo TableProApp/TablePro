@@ -24,9 +24,13 @@ final class ImportDataSinkAdapter: PluginImportDataSink, @unchecked Sendable {
     private let rowGenerator: SQLStatementGenerator?
     private let typedRowGenerator = OSAllocatedUnfairLock<SQLStatementGenerator?>(uncheckedState: nil)
     private let targetValues = OSAllocatedUnfairLock<ImportTargetValues?>(initialState: nil)
+    private let knownTargetColumns: [ColumnInfo]?
     private let binaryText: ImportBinaryText?
     private let rowWriter: ImportRowWriter
     private let immutableColumns = OSAllocatedUnfairLock<Set<String>?>(initialState: nil)
+    private let mappedColumns: Set<String>
+    private let identityColumns = OSAllocatedUnfairLock<Set<String>>(initialState: [])
+    private let identityInsert: IdentityInsertSession?
 
     private let isCancelled: @Sendable () -> Bool
 
@@ -72,6 +76,8 @@ final class ImportDataSinkAdapter: PluginImportDataSink, @unchecked Sendable {
         commitMode: ConnectionCommitMode = .automatic,
         importRun: ImportRun? = nil,
         fileIndex: Int? = 0,
+        identityInsert: IdentityInsertSession? = nil,
+        targetColumns: [ColumnInfo]? = nil,
         isCancelled: @escaping @Sendable () -> Bool = { false }
     ) {
         self.importControl = importRun.map {
@@ -82,6 +88,9 @@ final class ImportDataSinkAdapter: PluginImportDataSink, @unchecked Sendable {
         self.commitMode = commitMode
         self.isCancelled = isCancelled
         self.binaryText = binaryText
+        self.mappedColumns = Set(columnMapping.values)
+        self.identityInsert = identityInsert
+        self.knownTargetColumns = targetColumns
         self.rowWriter = ImportRowWriter(
             databaseTypeId: databaseType.rawValue,
             columnMapping: columnMapping,
@@ -110,7 +119,8 @@ final class ImportDataSinkAdapter: PluginImportDataSink, @unchecked Sendable {
         schema: String?,
         databaseType: DatabaseType,
         driver: DatabaseDriver,
-        columnTypeNames: [String: String] = [:]
+        columnTypeNames: [String: String] = [:],
+        insertOverridesSystemValue: Bool = false
     ) -> SQLStatementGenerator? {
         try? SQLStatementGenerator(
             tableName: table,
@@ -119,6 +129,7 @@ final class ImportDataSinkAdapter: PluginImportDataSink, @unchecked Sendable {
             primaryKeyColumns: [],
             databaseType: databaseType,
             columnTypeNames: columnTypeNames,
+            insertOverridesSystemValue: insertOverridesSystemValue,
             quoteIdentifier: driver.quoteIdentifier,
             rowUpdateStatement: driver.rowUpdateStatement,
             rowDeleteStatement: driver.rowDeleteStatement
@@ -130,9 +141,13 @@ final class ImportDataSinkAdapter: PluginImportDataSink, @unchecked Sendable {
     private func writingGenerator() async throws -> SQLStatementGenerator? {
         guard let rowGenerator, let targetTable else { return rowGenerator }
         if let typed = typedRowGenerator.withLockUnchecked({ $0 }) { return typed }
+        let typeNames = try await targetColumnValues().typeNames
+        let writesIdentity = !identityColumns.withLock { $0.isEmpty }
         let typed = Self.makeRowGenerator(
             table: targetTable, schema: targetSchema, databaseType: databaseType, driver: driver,
-            columnTypeNames: try await targetColumnValues().typeNames
+            columnTypeNames: typeNames,
+            insertOverridesSystemValue: writesIdentity
+                && ExplicitIdentityInsert.style(for: databaseType) == .overridingSystemValue
         ) ?? rowGenerator
         typedRowGenerator.withLockUnchecked { $0 = typed }
         return typed
@@ -147,15 +162,21 @@ final class ImportDataSinkAdapter: PluginImportDataSink, @unchecked Sendable {
         // A BIT family and Oracle write wrong values without the types; elsewhere the import goes on as it did before
         // the types were read, and the error stays out of the run's list.
         let family = SQLTypeFamily.of(databaseType)
-        let needsTypes = family.readsBitsAsDecimal || family == .oracle
-        let read: [ColumnInfo]? = try await importedData {
-            do {
-                return try await self.driver.fetchColumns(table: targetTable, schema: self.targetSchema)
-            } catch where !needsTypes && !(error is CancellationError) {
-                Self.logger.warning(
-                    "Import writes untyped values: the target's columns could not be read: \(error.localizedDescription, privacy: .private)"
-                )
-                return nil
+        // Without the identity columns a transfer sends INSERTs the target refuses.
+        let needsColumns = family.readsBitsAsDecimal || family == .oracle
+            || (identityInsert != nil && ExplicitIdentityInsert.style(for: databaseType) != nil)
+        let read: [ColumnInfo]? = if let knownTargetColumns {
+            knownTargetColumns
+        } else {
+            try await importedData {
+                do {
+                    return try await self.driver.fetchColumns(table: targetTable, schema: self.targetSchema)
+                } catch where !needsColumns && !(error is CancellationError) {
+                    Self.logger.warning(
+                        "Import writes untyped values: the target's columns could not be read: \(error.localizedDescription, privacy: .private)"
+                    )
+                    return nil
+                }
             }
         }
         let values = ImportTargetValues(
@@ -165,6 +186,8 @@ final class ImportDataSinkAdapter: PluginImportDataSink, @unchecked Sendable {
             databaseType: databaseType,
             binaryText: binaryText
         )
+        let alwaysGenerated = Set((read ?? []).filter { $0.identityKind == .always }.map(\.name))
+        identityColumns.withLock { $0 = alwaysGenerated.intersection(mappedColumns) }
         targetValues.withLock { $0 = values }
         return values
     }
@@ -180,8 +203,41 @@ final class ImportDataSinkAdapter: PluginImportDataSink, @unchecked Sendable {
         ImportRowWriter.Host(
             execute: { statement, purpose in try await self.runWriterStatement(statement, purpose) },
             columnsUpdateCannotSet: { try await self.columnsUpdateCannotSet() },
-            isCancelled: isCancelled
+            isCancelled: isCancelled,
+            prepareInsert: { try await self.setIdentityInsert(forInserting: $0) }
         )
+    }
+
+    // Follows the columns of each INSERT: with the setting on, SQL Server refuses one that leaves the identity column
+    // out, which a JSON row may.
+    private func setIdentityInsert(forInserting columns: [String]) async throws {
+        guard let identityInsert, let rowGenerator,
+              ExplicitIdentityInsert.style(for: databaseType) == .identityInsertSession else { return }
+        guard identityColumns.withLock({ !$0.isDisjoint(with: columns) }) else {
+            guard !identityInsert.isOff else { return }
+            return try await importedData { try await identityInsert.turnOff() }
+        }
+        let statements = ExplicitIdentityInsert.sessionStatements(for: rowGenerator.qualifiedTableName)
+        guard !identityInsert.isOn(for: statements) else { return }
+        try await importedData { try await identityInsert.turnOn(statements) }
+    }
+
+    // Before anything is deleted, so a read that fails stops the transfer while the target still has its rows.
+    func readTargetColumns() async throws {
+        _ = try await targetColumnValues()
+    }
+
+    // On every exit of one table's rows, after the transaction this sink opened for them has ended.
+    func closeIdentityInsert() async {
+        guard let identityInsert, !identityInsert.isOff else { return }
+        try? await withImportSession { await identityInsert.close() }
+    }
+
+    // After a table that succeeded: an OFF refused twice stops the transfer before the next table is touched.
+    func finishIdentityInsert() async throws {
+        await closeIdentityInsert()
+        guard let identityInsert, !identityInsert.isOff else { return }
+        try await withImportSession { try await identityInsert.turnOff() }
     }
 
     private func runWriterStatement(

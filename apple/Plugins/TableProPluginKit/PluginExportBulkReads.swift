@@ -18,3 +18,29 @@ public struct PluginExportBulkReads: OptionSet, Sendable {
     public static let dependentTypes = PluginExportBulkReads(rawValue: 1 << 6)
     public static let tableDDL = PluginExportBulkReads(rawValue: 1 << 7)
 }
+
+public extension PluginDatabaseDriver {
+    func fetchDependentSequencesForExport(table: String, schema: String?) async throws -> [PluginSequenceInfo] {
+        try await fetchDependentSequences(table: table, schema: schema).map {
+            PluginSequenceInfo(name: $0.name, ddl: $0.ddl)
+        }
+    }
+
+    func fetchDependentTypesForExport(table: String, schema: String?) async throws -> [PluginEnumTypeInfo] {
+        try await fetchDependentTypes(table: table, schema: schema).map {
+            PluginEnumTypeInfo(name: $0.name, labels: $0.labels, schema: nil)
+        }
+    }
+
+    func fetchViewDefinitionForExport(view: String, schema: String?) async throws -> String {
+        try await fetchViewDefinition(view: view, schema: schema)
+    }
+
+    func fetchRoutineDDLForExport(_ routine: PluginRoutineInfo) async throws -> String {
+        try await fetchRoutineDDL(routine)
+    }
+
+    func fetchTriggerDDLForExport(_ trigger: PluginTriggerInfo) async throws -> String {
+        try await fetchTriggerDDL(trigger)
+    }
+}

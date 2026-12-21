@@ -1050,7 +1050,7 @@ public sealed partial class ConnectionFormWindow : Window
 
     private async Task CreateFileAsync(ConnectionDraft draft)
     {
-        var path = draft.Database.Trim();
+        var path = draft.Database;
         try
         {
             var session = await _workbench.Core.OpenFileAsync(new FileOpenOptions(path, draft.EngineId, Create: true)).ConfigureAwait(true);

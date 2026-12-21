@@ -96,6 +96,10 @@ private enum ScopeFixture {
         )
     }
 
+    static func host(_ driver: ScopeRecordingDriver) -> PluginDriverAdapter {
+        PluginDriverAdapter(connection: TestFixtures.makeConnection(type: .mssql), pluginDriver: driver)
+    }
+
     static func statement(
         _ sql: String,
         objectName: String = "dbo.orders",
@@ -146,6 +150,7 @@ final class CompareSyncExecutorScopeTests: XCTestCase {
             settings: settings,
             target: ScopeFixture.endpoint(),
             driver: driver,
+            host: ScopeFixture.host(driver),
             progress: progress,
             nonTransactionalObjects: nonTransactionalObjects
         )
@@ -410,6 +415,7 @@ final class CompareSyncExecutorScopeTests: XCTestCase {
                 settings: CompareSyncExecutionSettings(),
                 target: target,
                 driver: driver,
+                host: ScopeFixture.host(driver),
                 progress: Progress()
             )
             return (result.cancelled, result.rolledBack)
@@ -440,6 +446,7 @@ final class CompareSyncExecutorScopeTests: XCTestCase {
                 settings: CompareSyncExecutionSettings(),
                 target: target,
                 driver: driver,
+                host: ScopeFixture.host(driver),
                 progress: Progress()
             )
             return result.rolledBack

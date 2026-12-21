@@ -92,6 +92,9 @@ pub enum StorageError {
     #[error("no saved connection has the id {id}")]
     ConnectionNotFound { id: uuid::Uuid },
 
+    #[error("the saved connection {id} no longer opens the file its access was chosen for")]
+    ConnectionFileMoved { id: uuid::Uuid },
+
     #[error("no group has the id {id}")]
     GroupNotFound { id: uuid::Uuid },
 
@@ -167,6 +170,7 @@ impl StorageError {
             Self::DraftNotUtf8 { .. } => "storage.draft_not_utf8",
             Self::ImportOutdated => "storage.import_outdated",
             Self::ConnectionNotFound { .. } => "storage.connection_not_found",
+            Self::ConnectionFileMoved { .. } => "storage.connection_file_moved",
             Self::GroupNotFound { .. } => "storage.group_not_found",
             Self::GroupExists { .. } => "storage.group_exists",
             Self::GroupNameTaken { .. } => "storage.group_name_taken",
@@ -204,6 +208,7 @@ mod tests {
         let id = uuid::Uuid::nil();
         let codes = [
             StorageError::ConnectionNotFound { id }.code(),
+            StorageError::ConnectionFileMoved { id }.code(),
             StorageError::GroupNotFound { id }.code(),
             StorageError::GroupExists { id }.code(),
             StorageError::GroupNameTaken {
@@ -228,6 +233,7 @@ mod tests {
             codes,
             [
                 "storage.connection_not_found",
+                "storage.connection_file_moved",
                 "storage.group_not_found",
                 "storage.group_exists",
                 "storage.group_name_taken",

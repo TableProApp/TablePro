@@ -69,6 +69,7 @@ struct CompareSyncExecutorTests {
             settings: settings,
             target: endpoint(databaseType: databaseType),
             driver: driver,
+            host: PluginDriverAdapter(connection: TestFixtures.makeConnection(type: databaseType), pluginDriver: driver),
             progress: Progress()
         )
     }
@@ -250,6 +251,7 @@ struct CompareSyncExecutorTests {
             settings: CompareSyncExecutionSettings(),
             target: endpoint(),
             driver: driver,
+            host: PluginDriverAdapter(connection: TestFixtures.makeConnection(type: .mysql), pluginDriver: driver),
             progress: progress
         )
 

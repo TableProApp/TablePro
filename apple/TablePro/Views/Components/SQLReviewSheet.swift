@@ -123,7 +123,8 @@ struct SQLReviewSheet: View {
     @ViewBuilder
     private var content: some View {
         if statements.isEmpty {
-            emptyState
+            // A review refused for a reason has nothing to list, but the work it was made from is still staged.
+            if failure == nil { emptyState } else { Color.clear }
         } else if let prepared {
             editor(for: prepared)
                 .padding(Self.contentPadding)
@@ -287,6 +288,8 @@ struct SQLReviewSheet: View {
                 .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("sql-review-empty")
     }
 
     private func editor(for prepared: Prepared) -> some View {

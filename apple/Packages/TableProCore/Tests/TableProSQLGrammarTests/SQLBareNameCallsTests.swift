@@ -42,6 +42,7 @@ struct SQLBareNameCallsTests {
         "SELECT 1 FROM dual\nWITH c AS (SELECT purge FROM dual) SELECT * FROM c",
         "EXPLAIN PLAN FOR SELECT 1 FROM dual\nSELECT purge FROM dual",
         "SELECT wipe",
+        "SELECT wipe FROM (SELECT o.* FROM orders o) x",
     ])
     func bareCalls(sql: String) {
         #expect(Self.calls(sql))
@@ -59,6 +60,7 @@ struct SQLBareNameCallsTests {
         "WITH c AS (SELECT 1 wipe FROM dual) SELECT wipe FROM c",
         "WITH c (wipe) AS (SELECT 1 FROM dual) SELECT wipe FROM c",
         "SELECT purge FROM (SELECT * FROM orders)",
+        "SELECT purge FROM (SELECT o.* FROM orders o) x",
         "SELECT * FROM (SELECT purge FROM orders) WHERE purge > 0",
         "SELECT probe.orders.purge FROM probe.orders",
         "SELECT \"wipe\" FROM dual",

@@ -301,12 +301,12 @@ extension SQLBareNameCalls {
         private mutating func selectItem(_ item: Range<Int>, block: Int, _ commonTables: [String: CommonTable]) {
             let last = item.upperBound - 1
             if isSymbol(Self.star, at: last) {
-                let qualifiers = chainNames(item.lowerBound..<last)
                 if item.count == 1 {
                     blocks[block].outputs.append(.all)
                     return
                 }
-                if let qualifier = qualifiers?.last {
+                if item.count > 2, isSymbol(Self.period, at: last - 1),
+                   let qualifier = chainNames(item.lowerBound..<(last - 1))?.last {
                     blocks[block].outputs.append(.allOf(qualifier))
                     return
                 }

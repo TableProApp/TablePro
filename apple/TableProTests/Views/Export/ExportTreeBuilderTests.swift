@@ -19,7 +19,7 @@ struct ExportTreeBuilderTests {
         var databases: [String] = []
         var tablesBySchema: [String: [TableInfo]] = [:]
         var flatTables: [TableInfo] = []
-        var groupedTables: [String: [TableInfo]] = [:]
+        var groupedTables: [CatalogName: [TableInfo]] = [:]
         var databasesFailing: Set<String> = []
         var failsDatabaseList = false
         var listsSchemaSets = true
@@ -36,7 +36,7 @@ struct ExportTreeBuilderTests {
             databases: [String] = [],
             tablesBySchema: [String: [TableInfo]] = [:],
             flatTables: [TableInfo] = [],
-            groupedTables: [String: [TableInfo]] = [:],
+            groupedTables: [CatalogName: [TableInfo]] = [:],
             databasesFailing: Set<String> = [],
             failsDatabaseList: Bool = false,
             listsSchemaSets: Bool = true,
@@ -84,7 +84,7 @@ struct ExportTreeBuilderTests {
             return rows + extraListingRows
         }
 
-        func fetchTablesGroupedByDatabase() async -> [String: [TableInfo]] { groupedTables }
+        func fetchTablesGroupedByDatabase() async -> [CatalogName: [TableInfo]] { groupedTables }
 
         func loadObjects(request: ExportObjectLoader.Request, tables: [TableInfo]) async -> [ExportObjectItem] {
             loadedContainers.append(request.containerName)
@@ -520,12 +520,130 @@ struct ExportTreeBuilderTests {
         #expect(objects.first { $0.name == "orders" }?.isSelected == true)
     }
 
+    private static let composedSchema = "caf\u{E9}"
+    private static let decomposedSchema = "cafe\u{301}"
+
+    private static func section(_ name: String, in items: [ExportDatabaseItem]) throws -> ExportDatabaseItem {
+        try #require(items.first { $0.name.utf8.elementsEqual(name.utf8) })
+    }
+
+    private static func twinSchemaReader(composed: String, decomposed: String) -> FakeReader {
+        let reader = FakeReader(schemas: [composedSchema, decomposedSchema])
+        reader.extraListingRows = [
+            TableInfo(name: composed, type: .view, rowCount: nil, schema: composedSchema),
+            TableInfo(name: decomposed, type: .view, rowCount: nil, schema: decomposedSchema),
+        ]
+        return reader
+    }
+
+    @Test("Two schemas whose names differ only in Unicode form each list their own objects")
+    func twinSchemasKeepTheirOwnObjects() async throws {
+        let builder = Self.builder(
+            typeId: Self.schemaTypeId,
+            preselection: .tables(names: [], scope: nil),
+            reader: Self.twinSchemaReader(composed: "v", decomposed: "w")
+        )
+
+        let items = try await builder.build(priorRows: [:])
+
+        #expect(try Self.section(Self.composedSchema, in: items).objects.map(\.name) == ["v"])
+        #expect(try Self.section(Self.decomposedSchema, in: items).objects.map(\.name) == ["w"])
+    }
+
+    @Test("A reload keeps the checkboxes of one twin schema apart from the other's")
+    func twinSchemasKeepTheirOwnCheckboxes() async throws {
+        let builder = Self.builder(
+            typeId: Self.schemaTypeId,
+            preselection: .tables(names: [], scope: nil),
+            reader: Self.twinSchemaReader(composed: "v", decomposed: "v")
+        )
+        var first = try await builder.build(priorRows: [:])
+        let composedIndex = try #require(first.firstIndex { $0.name.utf8.elementsEqual(Self.composedSchema.utf8) })
+        first[composedIndex].objects[0].isSelected = true
+
+        let second = try await builder.build(priorRows: ExportTreeBuilder.snapshots(of: first))
+
+        #expect(try Self.section(Self.composedSchema, in: second).objects.map(\.isSelected) == [true])
+        #expect(try Self.section(Self.decomposedSchema, in: second).objects.map(\.isSelected) == [false])
+    }
+
+    @Test("A database-grouped catalog read keeps twin databases apart")
+    func twinDatabasesKeepTheirOwnTables() async throws {
+        let reader = FakeReader(
+            databases: [Self.composedSchema, Self.decomposedSchema],
+            groupedTables: [
+                CatalogName(Self.composedSchema): [Self.makeTable("v")],
+                CatalogName(Self.decomposedSchema): [Self.makeTable("w")],
+            ]
+        )
+        let builder = Self.builder(typeId: Self.databaseTypeId, preselection: .tables(names: [], scope: nil), reader: reader)
+
+        let items = try await builder.build(priorRows: [:])
+
+        #expect(try Self.section(Self.composedSchema, in: items).objects.map(\.name) == ["v"])
+        #expect(try Self.section(Self.decomposedSchema, in: items).objects.map(\.name) == ["w"])
+    }
+
+    @Test("A preselected schema ticks only itself, not its twin in another Unicode form")
+    func preselectedSchemaSkipsItsTwin() async throws {
+        let builder = Self.builder(
+            typeId: Self.schemaTypeId,
+            preselection: .containers([.schema(database: "app", schema: Self.composedSchema)]),
+            reader: Self.twinSchemaReader(composed: "v", decomposed: "w")
+        )
+
+        let items = try await builder.build(priorRows: [:])
+
+        #expect(try Self.section(Self.composedSchema, in: items).objects.map(\.isSelected) == [true])
+        #expect(try Self.section(Self.decomposedSchema, in: items).objects.map(\.isSelected) == [false])
+    }
+
+    @Test("Only the connection's own database takes server-wide routines, as it takes principals")
+    func serverWideRoutinesListUnderOneDatabase() async throws {
+        let reader = FakeReader(
+            databases: ["app", "logs"],
+            groupedTables: ["app": [Self.makeTable("users")], "logs": [Self.makeTable("events")]]
+        )
+        let builder = Self.builder(
+            typeId: Self.databaseTypeId,
+            preselection: .tables(names: [], scope: nil),
+            reader: reader,
+            supportedObjectKinds: Self.sqlKinds
+        )
+
+        _ = try await builder.build(priorRows: [:])
+
+        #expect(reader.loadRequest(for: "app")?.offersServerWideRoutines == true)
+        #expect(reader.loadRequest(for: "logs")?.offersServerWideRoutines == false)
+    }
+
     @Test("A routine and a table sharing one name keep their own checkboxes")
     func snapshotKeyIsPerKind() {
         let table = ExportTreeBuilder.snapshotKey(container: "public", object: "audit", kind: .table)
         let routine = ExportTreeBuilder.snapshotKey(container: "public", object: "audit", kind: .routine)
 
         #expect(table != routine)
+    }
+
+    @Test("A reload keeps apart rows a joined key would merge: dotted names, overloads, two tables' triggers")
+    func snapshotsKeepTwinRowsApart() {
+        let items = [
+            ExportDatabaseItem(name: "a.table.b", objects: [
+                ExportObjectItem(name: "c", kind: .table, isSelected: true),
+            ]),
+            ExportDatabaseItem(name: "a", objects: [
+                ExportObjectItem(name: "b.table.c", kind: .table),
+                ExportObjectItem(name: "f", kind: .routine, identity: "(integer)", routineKind: .function, isSelected: true),
+                ExportObjectItem(name: "f", kind: .routine, identity: "(text)", routineKind: .function),
+                ExportObjectItem(name: "audit", kind: .trigger, parentTable: "orders", isSelected: true),
+                ExportObjectItem(name: "audit", kind: .trigger, parentTable: "users"),
+            ]),
+        ]
+
+        let snapshots = ExportTreeBuilder.snapshots(of: items)
+
+        #expect(snapshots.count == 6)
+        #expect(snapshots.values.filter(\.isSelected).count == 3)
     }
 
     @Test("The connection's own database sorts first on a database-grouped engine")

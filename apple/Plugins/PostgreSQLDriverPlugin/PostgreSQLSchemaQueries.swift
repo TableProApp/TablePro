@@ -218,10 +218,11 @@ nonisolated enum PostgreSQLSchemaQueries {
         let tablePredicate = table.map { "c.relname = \(PostgreSQLObjectQueries.quoteLiteral($0))\n      AND " } ?? ""
         let relation = table == nil ? ",\n       used.relname" : ""
         let usedRelation = table == nil ? "c.relname, " : ""
-        let group = table == nil ? "used.relname, t.typname" : "t.typname"
+        let group = (table == nil ? "used.relname, " : "") + "t.typname, tn.nspname"
         return """
         SELECT t.typname,
-               pg_catalog.array_agg(e.enumlabel ORDER BY e.enumsortorder)::text\(relation)
+               pg_catalog.array_agg(e.enumlabel ORDER BY e.enumsortorder)::text,
+               tn.nspname\(relation)
         FROM (
             SELECT DISTINCT \(usedRelation)a.atttypid
             FROM pg_catalog.pg_attribute a
@@ -233,6 +234,7 @@ nonisolated enum PostgreSQLSchemaQueries {
               AND NOT a.attisdropped
         ) used
         JOIN pg_catalog.pg_type t ON t.oid = used.atttypid
+        JOIN pg_catalog.pg_namespace tn ON tn.oid = t.typnamespace
         JOIN pg_catalog.pg_enum e ON e.enumtypid = t.oid
         GROUP BY \(group)
         ORDER BY \(group)

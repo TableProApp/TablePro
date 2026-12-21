@@ -29,7 +29,7 @@ internal final class BigQueryPluginDriver: PluginDatabaseDriver, @unchecked Send
     // By bytes: a dataset can hold two tables whose names differ only in Unicode form.
     private var _tableSchemaCache: [[UInt8]: CachedResource] = [:]
     private var _queryTimeoutSeconds: Int?
-    private var _lastJobElapsed: TimeInterval?
+    private var _lastJobStatistics: BQJobResponse.BQJobStatistics?
 
     init(
         config: DriverConnectionConfig,
@@ -83,9 +83,9 @@ internal final class BigQueryPluginDriver: PluginDatabaseDriver, @unchecked Send
         ]
     }
 
-    var lastJobElapsed: TimeInterval? {
-        get { lock.withLock { _lastJobElapsed } }
-        set { lock.withLock { _lastJobElapsed = newValue } }
+    var lastJobStatistics: BQJobResponse.BQJobStatistics? {
+        get { lock.withLock { _lastJobStatistics } }
+        set { lock.withLock { _lastJobStatistics = newValue } }
     }
 
     func beginTransaction() async throws {}
@@ -398,6 +398,11 @@ internal final class BigQueryPluginDriver: PluginDatabaseDriver, @unchecked Send
             throw BigQueryError.viewDefinitionNotFound(view)
         }
         return ddl
+    }
+
+    // VIEWS.view_definition is the query alone, which creates nothing when a dump runs it.
+    func fetchViewDefinitionForExport(view: String, schema: String?) async throws -> String {
+        try await fetchTableDDL(table: view, schema: schema)
     }
 
     /// Read past the table cache: the comment editor loads the description from here right after

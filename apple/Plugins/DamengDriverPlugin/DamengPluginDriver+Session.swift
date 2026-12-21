@@ -1,10 +1,11 @@
 import Foundation
+import TableProDamengCore
 import TableProPluginKit
 
 // Whether a statement may run again on a rebuilt connection: only when running it twice equals running it once, since
 // the server may have applied the first attempt before the connection died.
 enum DamengReplayPolicy {
-    // Reads and the driver's own session statements. The test is the leading keyword, the bound MySQL works to too.
+    // Reads that call nothing beyond DM8's read-only built-ins, and the driver's own session statements.
     case replayable
     // Anything that can change data: the lost attempt may have committed.
     case reportFailure
@@ -24,6 +25,7 @@ extension DamengPluginDriver {
         rowCap: Int?,
         replay: DamengReplayPolicy,
         hostSplit: Bool = false,
+        byteLimit: Int? = nil,
         action: UInt64? = nil,
         isRetry: Bool = false
     ) async throws -> PluginQueryResult {
@@ -32,13 +34,16 @@ extension DamengPluginDriver {
         let started = connection.statementsStarted
         defer { if connection.statementsStarted != started { noteStatementRan(replay: replay) } }
         do {
-            return try await executeOnce(
-                query: query,
-                parameters: parameters,
-                rowCap: rowCap,
-                hostSplit: hostSplit,
-                action: action
-            )
+            return try await followingSession(query, replay: replay, action: action) {
+                try await executeOnce(
+                    query: query,
+                    parameters: parameters,
+                    rowCap: rowCap,
+                    hostSplit: hostSplit,
+                    byteLimit: byteLimit,
+                    action: action
+                )
+            }
         } catch let error as DamengError where error.closedConnection && held == .open {
             throw transactionLost()
         } catch let error as DamengError where !isRetry && mayReplay(error, policy: replay) {
@@ -49,10 +54,47 @@ extension DamengPluginDriver {
                 rowCap: rowCap,
                 replay: replay,
                 hostSplit: hostSplit,
+                byteLimit: byteLimit,
                 action: action,
                 isRetry: true
             )
         }
+    }
+
+    // Reads back what the statement may have changed in its session. A failure reads it back too: a block that fails
+    // after its SET SCHEMA leaves the schema moved (measured).
+    func followingSession<T>(
+        _ query: String,
+        replay: DamengReplayPolicy,
+        action: UInt64?,
+        _ run: () async throws -> T
+    ) async throws -> T {
+        let change = replay == .replayable ? [] : DamengSessionChange.possible(
+            after: query, backslashEscapes: backslashEscapes, typeNames: DamengPlugin.sqlDialect?.dataTypes ?? []
+        )
+        do {
+            let value = try await run()
+            await readSession(change, action: action)
+            return value
+        } catch {
+            await readSession(change, action: action)
+            throw error
+        }
+    }
+
+    private func readSession(_ change: DamengSessionChange, action: UInt64?) async {
+        guard !change.isEmpty, connection.isOpen else { return }
+        // A stopped action runs nothing more, and its schema still has to be read.
+        let action = action.flatMap { connection.isStopped($0) ? nil : $0 }
+        // Apart from the caller's task, as a rollback is: the statement's own cancellation would stop these reads too.
+        await Task {
+            if change.contains(.textEscaping) {
+                textEscaping = await detectTextEscaping(action: action)
+            }
+            if change.contains(.schema) {
+                _ = try? await readActiveSchema(action: action)
+            }
+        }.value
     }
 
     // The write would land on a session outside the transaction its caller still counts it in.

@@ -2,7 +2,7 @@
 #
 # Check the Dameng bridge's statement path against live DM8 servers, through the C ABI DamengConnection calls:
 # binds of each kind, LOB reads and writes, server output, cancel, timeouts, streaming, statement handles, time
-# zones, row caps, errors and TLS.
+# zones, row and byte caps, errors and TLS.
 #
 # Usage:
 #   scripts/probes/check-dameng-driver.sh host:port [host:port...]
@@ -152,12 +152,17 @@ static TpDmParam text_param(const char *value) {
     return (TpDmParam){ TP_DM_PARAM_TEXT, (const uint8_t *)value, strlen(value) };
 }
 
-static TpDmResult *run_params(TpDmConnection *c, const char *sql, const TpDmParam *params, size_t count,
-                              size_t cap, uint32_t timeout, TpDmError **error) {
+static TpDmResult *run_limited(TpDmConnection *c, const char *sql, const TpDmParam *params, size_t count,
+                               size_t cap, size_t byte_limit, uint32_t timeout, TpDmError **error) {
     *error = NULL;
     // As DamengConnection does when a statement starts: a cancel stays set until it is reset.
     tp_dm_cancel_reset(c);
-    return tp_dm_execute(c, (const uint8_t *)sql, strlen(sql), params, count, cap, timeout, error);
+    return tp_dm_execute(c, (const uint8_t *)sql, strlen(sql), params, count, cap, byte_limit, timeout, error);
+}
+
+static TpDmResult *run_params(TpDmConnection *c, const char *sql, const TpDmParam *params, size_t count,
+                              size_t cap, uint32_t timeout, TpDmError **error) {
+    return run_limited(c, sql, params, count, cap, 0, timeout, error);
 }
 
 // Text as is, bytes as 0x-hex, NULL as NULL; a long value as its length.
@@ -227,6 +232,7 @@ typedef struct {
     size_t calls;
     size_t rows;
     size_t first_columns;
+    size_t largest;
     size_t stop_after;
 } StreamState;
 
@@ -234,8 +240,17 @@ static bool on_batch(void *context, const TpDmResult *batch) {
     StreamState *state = context;
     if (state->calls == 0) state->first_columns = tp_dm_result_column_count(batch);
     state->calls++;
-    state->rows += tp_dm_result_row_count(batch);
+    size_t rows = tp_dm_result_row_count(batch);
+    state->rows += rows;
+    if (rows > state->largest) state->largest = rows;
     return state->stop_after == 0 || state->calls < state->stop_after;
+}
+
+static TpDmResult *run_stream(TpDmConnection *c, const char *sql, size_t batch_rows, StreamState *state,
+                              TpDmError **error) {
+    *error = NULL;
+    tp_dm_cancel_reset(c);
+    return tp_dm_stream(c, (const uint8_t *)sql, strlen(sql), NULL, 0, batch_rows, 1 << 20, 60, state, on_batch, error);
 }
 
 // An integer loop: one on CURRENT_TIMESTAMP grows dmserver by about 1.3 GB in 10 s (measured), which gets a
@@ -248,6 +263,77 @@ static char *repeat(const char *unit, size_t count) {
     for (size_t i = 0; i < count; i++) memcpy(text + i * length, unit, length);
     text[length * count] = 0;
     return text;
+}
+
+// Reading a LOB past 64 MiB fails, so a read that gets past the row before one never asked for it.
+static void byte_bounds(TpDmConnection *c) {
+    must(c, "CREATE TABLE TABLEPRO_PROBE_L (ID INT PRIMARY KEY, C CLOB, L BLOB)");
+    char *text = repeat("中a한", 100000);
+    size_t text_length = strlen(text), refused_length = ((size_t)64 << 20) + 1, wide_length = (size_t)600 << 10;
+    unsigned char *bytes = malloc(refused_length);
+    memset(bytes, 0xA5, refused_length);
+    TpDmParam wide[] = { text_param(text), { TP_DM_PARAM_BYTES, bytes, wide_length } };
+    TpDmParam refused = { TP_DM_PARAM_BYTES, bytes, refused_length };
+    must(c, "INSERT INTO TABLEPRO_PROBE_L VALUES (1, 'short', NULL)");
+    char *first = scalar_params(c, "INSERT INTO TABLEPRO_PROBE_L VALUES (2, ?, ?)", wide, 2);
+    char *second = scalar_params(c, "INSERT INTO TABLEPRO_PROBE_L VALUES (3, NULL, ?)", &refused, 1);
+
+    TpDmError *error = NULL;
+    const char *query = "SELECT ID, C, L FROM TABLEPRO_PROBE_L ORDER BY ID";
+    double started = now();
+    TpDmResult *r = run_limited(c, query, NULL, 0, 0, 1000, 60, &error);
+    double bounded = now() - started;
+    size_t rows = r ? tp_dm_result_row_count(r) : 0, clob = 0, blob = 0;
+    bool truncated = r && tp_dm_result_is_truncated(r);
+    if (rows == 2) {
+        tp_dm_result_cell_bytes(r, 1, 1, &clob);
+        tp_dm_result_cell_bytes(r, 1, 2, &blob);
+    }
+    char *failure = r ? strdup("") : error_text(error);
+    if (r) tp_dm_result_free(r);
+    if (error) tp_dm_error_free(error);
+    char *next = scalar(c, "SELECT 1 FROM DUAL");
+    check("a byte limit keeps the whole row that crosses it, skips the next row's LOB and keeps the session",
+          same(first, "OK") && same(second, "OK") && rows == 2 && truncated && clob == text_length && blob == wide_length
+              && same(next, "1"),
+          "%zu rows in %.2f s, %zu and %zu bytes, truncated %d, next %s %s", rows, bounded, clob, blob, truncated, next,
+          failure);
+
+    r = run_params(c, query, NULL, 0, 0, 60, &error);
+    next = scalar(c, "SELECT 1 FROM DUAL");
+    check("without a limit the same read reaches that LOB and fails there, and the session stays usable",
+          !r && error && !tp_dm_error_is_connection_lost(error) && same(next, "1"), "%s",
+          r ? "read whole" : error_text(error));
+    if (r) tp_dm_result_free(r);
+    if (error) tp_dm_error_free(error);
+
+    size_t exact = 1 + 5 + 1 + text_length + wide_length;
+    bool cut[2] = { false, false };
+    size_t held[2] = { 0, 0 };
+    for (size_t i = 0; i < 2; i++) {
+        r = run_limited(c, "SELECT ID, C, L FROM TABLEPRO_PROBE_L WHERE ID < 3 ORDER BY ID", NULL, 0, 0, exact - i, 60, &error);
+        held[i] = r ? tp_dm_result_row_count(r) : 0;
+        cut[i] = r && tp_dm_result_is_truncated(r);
+        if (r) tp_dm_result_free(r);
+        if (error) tp_dm_error_free(error);
+    }
+    check("a result of exactly the limit is whole, and one byte over it is truncated",
+          held[0] == 2 && !cut[0] && held[1] == 2 && cut[1], "%zu bytes", exact);
+
+    must(c, "DELETE FROM TABLEPRO_PROBE_L WHERE ID = 3");
+    must(c, "INSERT INTO TABLEPRO_PROBE_L SELECT 10 + LEVEL, NULL, (SELECT L FROM TABLEPRO_PROBE_L WHERE ID = 2) FROM DUAL "
+            "CONNECT BY LEVEL <= 5");
+    StreamState wide_rows = { 0 };
+    r = run_stream(c, "SELECT ID, L FROM TABLEPRO_PROBE_L WHERE ID > 10", 2000, &wide_rows, &error);
+    check("a stream of 600 KiB rows is cut at 1 MiB, not at its row count",
+          r && wide_rows.calls == 3 && wide_rows.rows == 5 && wide_rows.largest == 2,
+          "%zu rows in %zu calls, at most %zu a call %s", wide_rows.rows, wide_rows.calls, wide_rows.largest,
+          r ? "" : error_text(error));
+    if (r) tp_dm_result_free(r);
+    if (error) tp_dm_error_free(error);
+    quietly(c, "DROP TABLE TABLEPRO_PROBE_L");
+    free(bytes);
+    free(text);
 }
 
 static void core(void) {
@@ -535,8 +621,7 @@ static void core(void) {
     // Streaming.
     StreamState state = { .stop_after = 3 };
     const char *query = "SELECT LEVEL FROM DUAL CONNECT BY LEVEL <= 30000";
-    tp_dm_cancel_reset(c);
-    r = tp_dm_stream(c, (const uint8_t *)query, strlen(query), NULL, 0, 1000, 60, &state, on_batch, &error);
+    r = run_stream(c, query, 1000, &state, &error);
     uint64_t streamed = r ? tp_dm_result_rows_affected(r) : 0;
     if (r) tp_dm_result_free(r);
     ping = scalar(c, "SELECT 2 FROM DUAL");
@@ -545,15 +630,13 @@ static void core(void) {
           "%zu calls, %zu rows, %llu affected, next %s", state.calls, state.rows, (unsigned long long)streamed, ping);
     StreamState empty = { 0 };
     query = "SELECT ID FROM TABLEPRO_PROBE_T WHERE 1 = 0";
-    tp_dm_cancel_reset(c);
-    r = tp_dm_stream(c, (const uint8_t *)query, strlen(query), NULL, 0, 1000, 60, &empty, on_batch, &error);
+    r = run_stream(c, query, 1000, &empty, &error);
     if (r) tp_dm_result_free(r);
     check("an empty result streams one batch carrying its columns", empty.calls == 1 && empty.first_columns == 1 && empty.rows == 0,
           "%zu calls, %zu columns", empty.calls, empty.first_columns);
     StreamState whole = { 0 };
     query = "SELECT LEVEL FROM DUAL CONNECT BY LEVEL <= 30000";
-    tp_dm_cancel_reset(c);
-    r = tp_dm_stream(c, (const uint8_t *)query, strlen(query), NULL, 0, 2000, 60, &whole, on_batch, &error);
+    r = run_stream(c, query, 2000, &whole, &error);
     if (r) tp_dm_result_free(r);
     check("a whole stream delivers every row in full batches", whole.rows == 30000 && whole.calls == 15, "%zu rows in %zu calls",
           whole.rows, whole.calls);
@@ -598,6 +681,7 @@ static void core(void) {
     if (r) tp_dm_result_free(r);
     check("row_cap 10 on a three-way SYSOBJECTS cross join returns 10 rows at once, marked truncated", rows == 10 && truncated && capped < 2,
           "%zu rows in %.2f s", rows, capped);
+    byte_bounds(c);
 
     // A user without the DBA role cannot cancel from a second session; the connection closes instead.
     char sql[256];
@@ -633,7 +717,7 @@ static void core(void) {
     tp_dm_cancel(c);
     const char *insert_one = "INSERT INTO TABLEPRO_PROBE_CX VALUES (1)";
     error = NULL;
-    r = tp_dm_execute(c, (const uint8_t *)insert_one, strlen(insert_one), NULL, 0, 0, 60, &error);
+    r = tp_dm_execute(c, (const uint8_t *)insert_one, strlen(insert_one), NULL, 0, 0, 0, 60, &error);
     bool stopped_before = !r && error && tp_dm_error_is_cancellation(error) && !tp_dm_error_is_connection_lost(error);
     if (r) tp_dm_result_free(r);
     if (error) tp_dm_error_free(error);
@@ -796,7 +880,7 @@ static void drop_probe_objects(void) {
     const char *drops[] = {
         "DROP SCHEMA TABLEPRO_PROBE_S CASCADE", "DROP TABLE TABLEPRO_PROBE_T", "DROP TABLE TABLEPRO_PROBE_O",
         "DROP TYPE TABLEPRO_PROBE_OT", "DROP TABLE TABLEPRO_PROBE_Z", "DROP TABLE TABLEPRO_PROBE_CX",
-        "DROP PROCEDURE TABLEPRO_PROBE_P", "DROP PROCEDURE TABLEPRO_PROBE_BAD",
+        "DROP TABLE TABLEPRO_PROBE_L", "DROP PROCEDURE TABLEPRO_PROBE_P", "DROP PROCEDURE TABLEPRO_PROBE_BAD",
     };
     for (size_t i = 0; i < sizeof drops / sizeof *drops; i++) quietly(c, drops[i]);
     tp_dm_disconnect(c);

@@ -17,8 +17,8 @@ nonisolated internal struct SQLExportSessionDeclaration: Equatable {
     ]
 
     // Declares what the rows were read and written with: a MySQL dump the zone they were read in and ANSI_QUOTES
-    // when the server spelled the DDL with it, a PostgreSQL dump the `standard_conforming_strings` its literals need,
-    // as pg_dump does, because a server set the other way reads `\'` as a quote.
+    // when the server spelled the DDL with it, a PostgreSQL or Dameng dump the backslash rule its literals need, because
+    // a server set the other way reads `\'` as a quote.
     static func forDatabaseType(
         _ databaseTypeId: String,
         readTimeZone: String? = nil,
@@ -31,9 +31,12 @@ nonisolated internal struct SQLExportSessionDeclaration: Equatable {
                 readTimeZone: readTimeZone.flatMap(plainTimeZone),
                 sqlMode: readsWithANSIQuotes ? "NO_AUTO_VALUE_ON_ZERO,ANSI_QUOTES" : "NO_AUTO_VALUE_ON_ZERO")
         case .postgres where typesAcceptingSetClientEncoding.contains(databaseTypeId):
-            return postgres(literalsEscapeBackslash: literalsEscapeBackslash)
+            return postgres(
+                literalsEscapeBackslash: literalsEscapeBackslash,
+                checksFunctionBodies: databaseTypeId == "CockroachDB"
+            )
         default:
-            return .empty
+            return databaseTypeId == "Dameng" ? dameng(literalsEscapeBackslash: literalsEscapeBackslash) : .empty
         }
     }
 
@@ -78,15 +81,23 @@ nonisolated internal struct SQLExportSessionDeclaration: Equatable {
         return isPlain ? value : nil
     }
 
-    private static func postgres(literalsEscapeBackslash: Bool) -> SQLExportSessionDeclaration {
+    // The check resolves a SQL function's bare table names on the restoring session's path; pg_dump turns it off too.
+    private static func postgres(
+        literalsEscapeBackslash: Bool,
+        checksFunctionBodies: Bool
+    ) -> SQLExportSessionDeclaration {
+        var settings = [
+            "SET client_encoding = 'UTF8';",
+            "SET standard_conforming_strings = \(literalsEscapeBackslash ? "off" : "on");"
+        ]
+        if !checksFunctionBodies {
+            settings.append("SET check_function_bodies = false;")
+        }
+        return SQLExportSessionDeclaration(prologue: settings.joined(separator: "\n") + "\n\n", epilogue: "")
+    }
+
+    private static func dameng(literalsEscapeBackslash: Bool) -> SQLExportSessionDeclaration {
         SQLExportSessionDeclaration(
-            prologue: """
-            SET client_encoding = 'UTF8';
-            SET standard_conforming_strings = \(literalsEscapeBackslash ? "off" : "on");
-
-
-            """,
-            epilogue: ""
-        )
+            prologue: "ALTER SESSION SET 'BACKSLASH_ESCAPE' = \(literalsEscapeBackslash ? 1 : 0);\n\n", epilogue: "")
     }
 }

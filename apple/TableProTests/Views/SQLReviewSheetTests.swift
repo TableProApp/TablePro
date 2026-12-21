@@ -229,4 +229,23 @@ struct SQLReviewSheetTests {
         #expect(result.full.isEmpty)
         #expect(result.mode == .rich)
     }
+
+    // A Users & Roles review refused as outdated has no statements while the changes stay staged.
+    @Test("An empty review that carries a failure does not say nothing is pending", arguments: [
+        (nil as String?, true),
+        ("Changed on the server", false)
+    ])
+    func emptyStateFollowsTheFailure(failure: String?, showsEmptyState: Bool) async throws {
+        let sheet = SQLReviewSheet(
+            isPresented: .constant(true),
+            statements: [],
+            databaseType: .mysql,
+            failure: failure,
+            primaryAction: SQLReviewSheet.PrimaryAction(title: "Save Changes", isDestructive: false) {}
+        )
+        let window = try await HostedAccessibility.host(sheet, showing: "sql-review-execute")
+        defer { window.orderOut(nil) }
+
+        #expect((HostedAccessibility.element("sql-review-empty", in: window) != nil) == showsEmptyState)
+    }
 }

@@ -4,65 +4,100 @@ import os
 import TableProPluginKit
 
 extension DatabaseManager {
+    typealias PrincipalSession = (
+        driver: any DatabaseDriver,
+        principals: any PluginDatabaseDriver & PluginPrincipalManagement
+    )
+
     func principalDriver(
         for connectionId: UUID
     ) -> (any PluginDatabaseDriver & PluginPrincipalManagement)? {
         driver(for: connectionId)?.plugin as? any PluginDatabaseDriver & PluginPrincipalManagement
     }
 
+    // Server scoped, so the turn leaves the session on the database it is on.
+    private func withPrincipalTurn<T: Sendable>(
+        connectionId: UUID,
+        writes: Bool = false,
+        _ body: @MainActor @Sendable @escaping (PrincipalSession) async throws -> T
+    ) async throws -> T {
+        try await withScopedDriver(
+            scope: DatabaseScope(connectionId: connectionId, database: "", schema: nil),
+            route: .sessionDriver,
+            cancellation: writes ? .protectedWrite : .untracked,
+            sessionWork: writes ? .app : .independent,
+            readsOnly: !writes
+        ) { driver in
+            guard let principals = driver.plugin as? any PluginDatabaseDriver & PluginPrincipalManagement else {
+                throw DatabaseError.unsupportedOperation
+            }
+            return try await body((driver, principals))
+        }
+    }
+
+    // `fetchPrincipals` and `fetchGrants` also fill what a driver keeps for its `generate` methods, so the review is
+    // generated from what was checked.
+    func checkPrincipalState(
+        _ expected: PrincipalBaseline,
+        readingGrantsOf unloaded: Set<PluginPrincipalRef>,
+        connectionId: UUID
+    ) async throws -> (
+        driver: any PluginDatabaseDriver & PluginPrincipalManagement,
+        grants: [PluginPrincipalRef: [PluginGrantInfo]]
+    ) {
+        try await withPrincipalTurn(connectionId: connectionId) { session in
+            (session.principals, try await expected.check(on: session.principals, readingGrantsOf: unloaded))
+        }
+    }
+
     func executePrincipalChanges(
-        changes: [PrincipalChange],
+        _ review: PrincipalStatementGenerator.Review,
         databaseType: DatabaseType,
         connectionId: UUID,
         gate: any ExecutionGate = ExecutionGateProvider.shared
     ) async throws {
-        guard let driver = driver(for: connectionId) else {
-            throw DatabaseError.notConnected
-        }
-        guard let principalDriver = principalDriver(for: connectionId) else {
-            throw DatabaseError.unsupportedOperation
-        }
-
-        try await trackOperation(sessionId: connectionId) {
-            let generator = PrincipalStatementGenerator(driver: principalDriver)
-            let statements = try generator.generate(changes: changes)
-            guard !statements.isEmpty else { return }
-
-            // An engine that cannot roll these back commits the session's open transaction before the first one runs.
-            if !principalDriver.rollsBackPrincipalStatements,
-               let notice = await driver.heldSessionTransactionState().openTransactionNotice {
+        guard !review.statements.isEmpty else { return }
+        // An engine that cannot roll these back commits the session's open transaction before the first one runs.
+        try await withPrincipalTurn(connectionId: connectionId) { session in
+            if !session.principals.rollsBackPrincipalStatements,
+               let notice = await session.driver.heldSessionTransactionState().openTransactionNotice {
                 throw DatabaseError.queryFailed(notice)
             }
+        }
 
-            let combinedSQL = statements.map(\.sql).joined(separator: "\n")
-            let kind: OperationKind = statements.contains(where: \.isDestructive)
-                ? .destructiveQuery
-                : .schemaMutation
-
-            let authorization = await gate.authorize(
-                OperationRequest(
-                    connectionId: connectionId,
-                    databaseType: databaseType,
-                    sql: combinedSQL,
-                    kind: kind,
-                    caller: .userInterface,
-                    capabilities: .interactiveUser,
-                    operationDescription: String(localized: "Apply User and Role Changes")
-                )
+        let kind: OperationKind = review.statements.contains(where: \.isDestructive)
+            ? .destructiveQuery
+            : .schemaMutation
+        let authorization = await gate.authorize(
+            OperationRequest(
+                connectionId: connectionId,
+                databaseType: databaseType,
+                sql: review.statements.map(\.sql).joined(separator: "\n"),
+                kind: kind,
+                caller: .userInterface,
+                capabilities: .interactiveUser,
+                operationDescription: String(localized: "Apply User and Role Changes")
             )
-            if let denial = authorization.denialError { throw denial }
+        )
+        if let denial = authorization.denialError { throw denial }
 
-            /// Reported whether or not every statement ran: an engine that cannot roll principal
-            /// statements back keeps the ones before a failure, and `DROP OWNED` among them drops objects.
+        try await withPrincipalTurn(connectionId: connectionId, writes: true) { session in
+            // The wait for a person has no limit, so the server must still hold what the review was generated from.
+            do {
+                _ = try await review.baseline.check(on: session.principals)
+            } catch let error as PrincipalReviewOutdatedError {
+                throw error
+            } catch {
+                throw PrincipalReviewUncheckedError(reason: error.localizedDescription)
+            }
+
+            // Posted on a failure too: without a rollback the statements before it stand, `DROP OWNED` among them.
             let ranStatements = CatalogEvent.statementsRan(
-                connectionId: connectionId, statements: statements.map(\.sql), databaseType: databaseType
+                connectionId: connectionId, statements: review.statements.map(\.sql), databaseType: databaseType
             )
             do {
-                try await runPrincipalStatements(
-                    statements,
-                    driver: driver,
-                    rollsBack: principalDriver.rollsBackPrincipalStatements,
-                    connectionId: connectionId
+                try await self.runPrincipalSteps(
+                    review.steps, masked: review.statements, on: session, connectionId: connectionId
                 )
             } catch {
                 CatalogChangeService.post(ranStatements)
@@ -72,20 +107,21 @@ extension DatabaseManager {
         }
     }
 
-    private func runPrincipalStatements(
-        _ statements: [SchemaStatement],
-        driver: any DatabaseDriver,
-        rollsBack: Bool,
+    private func runPrincipalSteps(
+        _ steps: [PrincipalStatementGenerator.Step],
+        masked: [SchemaStatement],
+        on session: PrincipalSession,
         connectionId: UUID
     ) async throws {
+        let driver = session.driver
+        let statements = steps.flatMap(\.statements)
         // Joins a transaction the session holds: an app COMMIT, or MySQL's START TRANSACTION, would commit the user's work.
-        // `.automatic`: this runs outside a session turn, so a hold it opened would never reach the bar.
         let owner = WriteTransactionOwner.resolve(
             supportsTransactions: driver.supportsTransactions,
             sessionState: await driver.heldSessionTransactionState(),
             commitMode: .automatic
         )
-        let useTransaction = owner.sendsBegin && owner.commitsAtEnd && rollsBack
+        let useTransaction = owner.sendsBegin && owner.commitsAtEnd && session.principals.rollsBackPrincipalStatements
         if useTransaction {
             try await driver.beginTransaction(mode: .readWrite)
         }
@@ -113,12 +149,13 @@ extension DatabaseManager {
                     )
                 }
             }
+            let carriesPassword = statements[safe: appliedCount]?.carriesCredentials == true
+            let mask = PrincipalPasswordMask(changes: steps.map(\.change), statements: statements, masked: masked)
             throw PrincipalApplyError(
-                failedStatement: statements[min(appliedCount, statements.count - 1)],
                 appliedCount: appliedCount,
                 totalCount: statements.count,
                 disposition: disposition,
-                underlying: error
+                reason: mask.reason(of: error, refusing: carriesPassword ? Self.change(at: appliedCount, in: steps)?.principal : nil)
             )
         }
 
@@ -144,5 +181,14 @@ extension DatabaseManager {
         await MainActor.run {
             AppCommands.shared.refreshPrincipals.send(connectionId)
         }
+    }
+
+    private static func change(at index: Int, in steps: [PrincipalStatementGenerator.Step]) -> PrincipalChange? {
+        var remaining = index
+        for step in steps {
+            if remaining < step.statements.count { return step.change }
+            remaining -= step.statements.count
+        }
+        return nil
     }
 }

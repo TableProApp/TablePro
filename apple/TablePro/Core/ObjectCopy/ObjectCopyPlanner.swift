@@ -476,6 +476,7 @@ internal struct ObjectCopyPlanner {
                 read: read,
                 snapshot: snapshot,
                 targetSnapshot: targetRead?.snapshot,
+                targetColumns: targetRead?.columns ?? [],
                 existsInTarget: existsInTarget,
                 sourceSchema: sourceEndpoint.schema ?? read.table.schema,
                 targetSchema: targetEndpoint.schema,
@@ -507,6 +508,7 @@ internal struct ObjectCopyPlanner {
         let serverSide = try await buildServerSideInserts(
             drafts, request: request, sourceEndpoint: sourceEndpoint, targetEndpoint: targetEndpoint
         )
+        let identityInserts = try await buildIdentityInserts(drafts, request: request, targetEndpoint: targetEndpoint)
         return drafts.map { draft in
             let parts = sourceParts[draft.selection.id]
             let statements = ddl[draft.selection.id] ?? ObjectCopyTableDDL()
@@ -534,7 +536,8 @@ internal struct ObjectCopyPlanner {
                 note: draft.note,
                 keyChecks: statements.keyChecks,
                 rollsBack: draft.rollsBack,
-                columnChoices: draft.columnChoices
+                columnChoices: draft.columnChoices,
+                identityInsert: identityInserts[draft.selection.id]
             )
         }
     }
@@ -568,7 +571,8 @@ internal struct ObjectCopyPlanner {
                     targetSchema: draft.targetSchema,
                     sourceColumns: draft.sourceColumns,
                     targetColumns: draft.targetColumns,
-                    scope: draft.rowScope
+                    scope: draft.rowScope,
+                    overridesSystemValue: draft.identityInsert == .overridingSystemValue
                 )
             )
         }
@@ -595,6 +599,43 @@ internal struct ObjectCopyPlanner {
             }
             return statements
         }
+    }
+
+    // The target's driver quotes the table as it does in the INSERT, so it is leased only for an engine that names it.
+    internal func buildIdentityInserts(
+        _ drafts: [ObjectCopyTableDraft],
+        request: ObjectCopyRequest,
+        targetEndpoint: DatabaseEndpoint
+    ) async throws -> [String: ObjectCopyIdentityInsert] {
+        var inserts: [String: ObjectCopyIdentityInsert] = [:]
+        var sessionTables: [(id: String, table: String, schema: String?)] = []
+        for draft in drafts {
+            switch draft.identityInsert {
+            case .overridingSystemValue:
+                inserts[draft.selection.id] = .overridingSystemValue
+            case .identityInsertSession:
+                sessionTables.append((draft.selection.id, draft.targetTable, draft.targetSchema))
+            case nil:
+                break
+            }
+        }
+        guard !sessionTables.isEmpty else { return inserts }
+        let tables = sessionTables
+        let databaseType = targetEndpoint.databaseType
+        let statements = try await manager.withMetadataDriver(
+            scope: targetScope(request, endpoint: targetEndpoint)
+        ) { driver in
+            guard let plugin = CompareMetadataService.pluginDriver(from: driver) else {
+                throw ObjectCopyError.refused(Self.noTargetDriver)
+            }
+            return tables.map { entry in
+                ExplicitIdentityInsert.sessionStatements(for: SchemaQualifiedName.render(
+                    name: entry.table, schema: entry.schema, databaseType: databaseType, quote: plugin.quoteIdentifier
+                ))
+            }
+        }
+        for (entry, statement) in zip(tables, statements) { inserts[entry.id] = .session(statement) }
+        return inserts
     }
 
     // One scoped call for every table, because each `withMetadataDriver` either leases a pooled

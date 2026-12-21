@@ -143,6 +143,7 @@ impl ConnectionStore {
                 .filter(|held| held.id == project)
                 .cloned()
                 .collect(),
+            file_access_kept: true,
             ..ConnectionsDocument::default()
         };
         Ok((crate::document::encode_document(&part)?, part.connections.len()))

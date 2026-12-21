@@ -171,6 +171,42 @@ final class SnowflakePluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         )
     }
 
+    // A read held to a byte limit downloads one result chunk at a time and stops at the one that crosses it.
+    func executeUserQuery(
+        query: String,
+        rowCap: Int?,
+        parameters: [PluginCellValue]?,
+        context: PluginStatementContext
+    ) async throws -> PluginQueryResult {
+        guard let byteLimit = context.resultByteLimit else {
+            return try await PluginParameterBinder.withHostContext(context) {
+                try await executeUserQuery(query: query, rowCap: rowCap, parameters: parameters)
+            }
+        }
+        let result = try await PluginBoundedStream.collect(
+            rowStream(query, parameters: parameters ?? [], singleStatement: true, chunkWorkers: 1),
+            rowCap: rowCap,
+            byteLimit: byteLimit,
+            startedAt: Date()
+        )
+        return result.columns.isEmpty ? Self.executedStatement(executionTime: result.executionTime) : result
+    }
+
+    private static func executedStatement(
+        rowsAffected: Int = 0,
+        executionTime: TimeInterval,
+        statusMessage: String? = nil
+    ) -> PluginQueryResult {
+        PluginQueryResult(
+            columns: ["status"],
+            columnTypeNames: ["TEXT"],
+            rows: [[.text("Statement executed")]],
+            rowsAffected: rowsAffected,
+            executionTime: executionTime,
+            statusMessage: statusMessage
+        )
+    }
+
     private func run(
         _ query: String,
         singleStatement: Bool,
@@ -182,13 +218,8 @@ final class SnowflakePluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         let executionTime = Date().timeIntervalSince(startTime)
 
         if result.columns.isEmpty {
-            return PluginQueryResult(
-                columns: ["status"],
-                columnTypeNames: ["TEXT"],
-                rows: [[.text("Statement executed")]],
-                rowsAffected: result.affectedRows,
-                executionTime: executionTime,
-                statusMessage: result.statusMessage
+            return Self.executedStatement(
+                rowsAffected: result.affectedRows, executionTime: executionTime, statusMessage: result.statusMessage
             )
         }
 
@@ -722,12 +753,22 @@ final class SnowflakePluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     }
 
     func streamRows(query: String) -> AsyncThrowingStream<PluginStreamElement, Error> {
+        rowStream(query.replacingOccurrences(of: ";\\s*\\z", with: "", options: .regularExpression))
+    }
+
+    private func rowStream(
+        _ query: String,
+        parameters: [PluginCellValue] = [],
+        singleStatement: Bool = false,
+        chunkWorkers: Int = SnowflakeConnection.chunkDownloadWorkers
+    ) -> AsyncThrowingStream<PluginStreamElement, Error> {
         PluginRowStream.makeBounded { continuation, abort in
             let task = Task {
                 do {
                     guard let conn = self.connection else { throw SnowflakeError.notConnected }
-                    let trimmed = query.replacingOccurrences(of: ";\\s*\\z", with: "", options: .regularExpression)
-                    let streamed = try await conn.queryStreamed(trimmed, owner: self.queryOwner)
+                    let streamed = try await conn.queryStreamed(
+                        query, parameters: parameters, owner: self.queryOwner, singleStatement: singleStatement
+                    )
                     continuation.yield(.header(PluginStreamHeader(
                         columns: streamed.columns.map(\.name),
                         columnTypeNames: streamed.columns.map(SnowflakeTypeMapper.displayType),
@@ -736,7 +777,7 @@ final class SnowflakePluginDriver: PluginDatabaseDriver, @unchecked Sendable {
                     if !streamed.inlineRows.isEmpty {
                         _ = await PluginRowStream.deliver(.rows(streamed.inlineRows.map { row in row.map(Self.cellValue) }), to: continuation)
                     }
-                    try await conn.forEachChunk(of: streamed) { batch in
+                    try await conn.forEachChunk(of: streamed, workers: chunkWorkers) { batch in
                         _ = await PluginRowStream.deliver(.rows(batch.map { row in row.map(Self.cellValue) }), to: continuation)
                     }
                     continuation.finish()

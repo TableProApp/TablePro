@@ -222,6 +222,54 @@ struct DatabaseAccessBridgeScriptBudgetTests {
         #expect((answered.budget?.spentBytes ?? .max) <= 10_000)
     }
 
+    @Test("Each batch of a read is told what is left of the byte limit")
+    func batchesShareTheByteLimit() async throws {
+        let driver = makeDriver { _ in ScriptAnsweringDriver.batch([Self.rows("a", count: 2, bytes: 1_000)]) }
+
+        _ = try await run(Self.threeBatches, on: driver, budget: ExternalAnswerBudget(bytes: 10_000))
+
+        let limits = driver.batchByteLimits.compactMap { $0 }
+        try #require(limits.count == 3)
+        #expect(limits[0] == 10_000)
+        #expect(limits[1] <= 8_000)
+        #expect(limits[2] <= limits[1] - 2_000)
+        #expect(limits[2] > 0)
+    }
+
+    @Test("A script that writes gets no byte limit, since stopping a write cancels it")
+    func writeScriptHasNoByteLimit() async throws {
+        let driver = makeDriver { _ in ScriptAnsweringDriver.batch([Self.rows("a", count: 2, bytes: 10)]) }
+
+        _ = try await run(
+            "UPDATE orders SET paid = 1 WHERE id = 2\nGO\nSELECT 2 AS b", on: driver,
+            budget: ExternalAnswerBudget(bytes: 10_000)
+        )
+
+        #expect(driver.batchByteLimits == [nil, nil])
+    }
+
+    @Test("A set the driver stopped at the byte limit marks the answer size limited")
+    func driverStopMarksTheAnswer() async throws {
+        let stopped = makeDriver { _ in
+            ScriptAnsweringDriver.batch([
+                ScriptAnsweringDriver.resultSet(columns: ["a"], rows: [["1"], ["2"]], isTruncated: true)
+            ])
+        }
+        let capped = makeDriver { _ in
+            ScriptAnsweringDriver.batch([
+                ScriptAnsweringDriver.resultSet(
+                    columns: ["a"], rows: Array(repeating: ["1"], count: 500), isTruncated: true
+                )
+            ])
+        }
+
+        let atLimit = try await run(Self.threeBatches, on: stopped, budget: ExternalAnswerBudget(bytes: 10_000))
+        let atRowCap = try await run(Self.threeBatches, on: capped, budget: ExternalAnswerBudget(bytes: 100_000))
+
+        #expect(atLimit.budget?.sizeLimited == true)
+        #expect(atRowCap.budget?.sizeLimited == false)
+    }
+
     // If a value were cut before the mask, the last four characters shown would be the end of the cut mark.
     @Test("A script's partial mask reads the whole value before any cut")
     func scriptMaskRunsBeforeTheCut() async throws {

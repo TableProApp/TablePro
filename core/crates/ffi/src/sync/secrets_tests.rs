@@ -209,6 +209,7 @@ fn record(name: &str, host: &str) -> ConnectionRecord {
         local_only: None,
         connect_timeout_secs: None,
         allows_file_access: None,
+        edited_from: None,
     }
 }
 

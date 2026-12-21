@@ -532,6 +532,7 @@ public sealed partial class WorkspaceView : UserControl
         HideChangesOnConnect();
         await _tabManager.CloseAllAsync(keepClosed).ConfigureAwait(true);
         _tabManager.ClearAll();
+        UpdateTearOut();
         _snapshots.Clear();
         Objects.Clear();
         ObjectList.ItemsSource = null;
@@ -1675,15 +1676,9 @@ public sealed partial class WorkspaceView : UserControl
 
     internal void TabStripLayoutUpdated() => _tabManager?.OnLayoutUpdated();
 
-    internal void UpdateTearOut()
-    {
-        if (_tabManager is null)
-        {
-            return;
-        }
+    internal void UpdateTearOut() => _tabManager?.UpdateTearOut();
 
-        _tabManager.UpdateTearOut(Host is { CanMoveTabs: true } && !EditingHeld, _session is not null);
-    }
+    internal bool GivesUpTabs => _session is not null && !EditingHeld && !_tabManager.IsRenaming;
 
     internal bool EditingHeld => _editingHolders.Count > 0;
 

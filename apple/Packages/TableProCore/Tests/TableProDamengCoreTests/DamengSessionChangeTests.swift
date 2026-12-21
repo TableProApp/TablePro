@@ -1,0 +1,75 @@
+import TableProDamengCore
+import Testing
+
+struct DamengSessionChangeTests {
+    private static func possible(_ script: String, backslashEscapes: Bool? = false) -> DamengSessionChange {
+        DamengSessionChange.possible(
+            after: script, backslashEscapes: backslashEscapes, typeNames: ["VARCHAR", "DECIMAL", "INT"]
+        )
+    }
+
+    @Test("A statement that names the schema, the session or a user may move the schema", arguments: [
+        "SET SCHEMA \"AUD\"",
+        "/* a note */ set schema aud",
+        "ALTER SESSION SET CURRENT_SCHEMA = AUD",
+        "CREATE SCHEMA AUD",
+        "DROP SCHEMA AUD CASCADE",
+        "DROP USER AUD CASCADE",
+        "SELECT 1 FROM DUAL; SET SCHEMA AUD; SELECT 2 FROM DUAL",
+    ])
+    func namedChangeMovesTheSchema(sql: String) {
+        #expect(Self.possible(sql) == .schema)
+    }
+
+    // Each of these moved the schema on DM8 V8 with EXECUTE IMMEDIATE 'SET SCHEMA AUD' in the code it runs.
+    @Test("Code the text only starts may change anything in the session", arguments: [
+        "BEGIN EXECUTE IMMEDIATE 'SET SCHEMA AUD'; END;",
+        "DECLARE V INT; BEGIN P(V); END;",
+        "CALL P",
+        "EXEC P",
+        "P",
+        "P()",
+        "\"AUD\".\"P\"",
+        "SELECT F() FROM DUAL",
+        "SELECT PKG.F(A) FROM T",
+        "INSERT INTO T VALUES (F())",
+        "INSERT INTO T (A) SELECT F(A) FROM U",
+        "UPDATE T SET A = F(A)",
+        "DELETE FROM T WHERE A = F(1)",
+        "CREATE TABLE T AS SELECT F(A) A FROM U",
+        "WITH FUNCTION F RETURN INT AS BEGIN EXECUTE IMMEDIATE 'SET SCHEMA AUD'; RETURN 1; END; SELECT F FROM DUAL",
+        "SELECT 1 FROM DUAL; CALL P",
+    ])
+    func unseenCodeMayChangeAnything(sql: String) {
+        #expect(Self.possible(sql) == [.schema, .textEscaping])
+    }
+
+    @Test("A read, a row write and a table definition leave the session alone", arguments: [
+        "SELECT UPPER(A), COUNT(*) FROM T WHERE B IN (1, 2) GROUP BY UPPER(A)",
+        "INSERT INTO \"S\".\"T\" (\"A\", \"USER\") VALUES (1, 'SET SCHEMA AUD')",
+        "INSERT INTO T (A, B) VALUES (TO_DATE('2024-01-01', 'YYYY-MM-DD'), HEXTORAW('AB')), (NULL, NULL)",
+        "UPDATE T SET A = 'CALL P()' WHERE B = 2",
+        "DELETE FROM T WHERE A = 1",
+        "CREATE TABLE T (A VARCHAR(10), B DECIMAL(10, 2), C INT)",
+        "CREATE INDEX I ON T (A)",
+        "ALTER TABLE T ADD (C INT)",
+        "COMMENT ON TABLE T IS 'the SCHEMA of the SESSION'",
+        "SET IDENTITY_INSERT T ON",
+        "COMMIT",
+    ], [true, false, nil])
+    func plainStatementsChangeNothing(sql: String, backslashEscapes: Bool?) {
+        #expect(Self.possible(sql, backslashEscapes: backslashEscapes).isEmpty)
+    }
+
+    @Test("A statement naming BACKSLASH_ESCAPE may change how literals read")
+    func namedSettingChangesEscaping() {
+        #expect(Self.possible("ALTER SESSION SET 'backslash_escape' = 1") == [.schema, .textEscaping])
+        #expect(Self.possible("SELECT SF_SET_SESSION_PARA_VALUE('BACKSLASH_ESCAPE', 1)").contains(.textEscaping))
+        #expect(Self.possible("SELECT PARA_VALUE FROM V$DM_INI WHERE PARA_NAME = 'BACKSLASH_ESCAPE'") == .textEscaping)
+    }
+
+    @Test("A call hidden from one reading of the backslash is still found")
+    func everyReadingCounts() {
+        #expect(Self.possible("SELECT '\\' || F() || '' FROM DUAL", backslashEscapes: nil) == [.schema, .textEscaping])
+    }
+}

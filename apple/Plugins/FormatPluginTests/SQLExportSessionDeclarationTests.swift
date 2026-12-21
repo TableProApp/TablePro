@@ -148,13 +148,29 @@ struct SQLExportSessionDeclarationTests {
     func postgresDeclaresUTF8() {
         for typeId in ["PostgreSQL", "Greenplum", "AlloyDB", "Citus", "CockroachDB", "PGlite"] {
             let declaration = SQLExportSessionDeclaration.forDatabaseType(typeId)
-            #expect(
-                declaration.prologue == "SET client_encoding = 'UTF8';\nSET standard_conforming_strings = on;\n\n",
-                "\(typeId)"
-            )
+            #expect(declaration.prologue.hasPrefix(
+                "SET client_encoding = 'UTF8';\nSET standard_conforming_strings = on;\n"), "\(typeId)")
+            #expect(declaration.prologue.hasSuffix(";\n\n"), "\(typeId)")
             #expect(declaration.epilogue.isEmpty, "\(typeId)")
             #expect(SQLExportSessionDeclaration.forDatabaseType(typeId, readTimeZone: "+00:00") == declaration, "\(typeId)")
         }
+    }
+
+    // A SQL function's body names its tables bare, so the check would refuse it on a session whose path lacks the schema.
+    @Test("A PostgreSQL dump turns function body checks off, as pg_dump does, where the server has the setting")
+    func postgresTurnsFunctionBodyChecksOff() {
+        for typeId in ["PostgreSQL", "Greenplum", "AlloyDB", "Citus", "PGlite", "KingbaseES"] {
+            let prologue = SQLExportSessionDeclaration.forDatabaseType(typeId).prologue
+            #expect(prologue.contains("\nSET check_function_bodies = false;\n"), "\(typeId)")
+        }
+        #expect(!SQLExportSessionDeclaration.forDatabaseType("CockroachDB").prologue.contains("check_function_bodies"))
+    }
+
+    @Test("A Dameng dump declares the backslash rule its literals were written under", arguments: [(false, 0), (true, 1)])
+    func damengDeclaresTheBackslashRule(escapes: Bool, mode: Int) {
+        let declaration = SQLExportSessionDeclaration.forDatabaseType("Dameng", literalsEscapeBackslash: escapes)
+        #expect(declaration.prologue == "ALTER SESSION SET 'BACKSLASH_ESCAPE' = \(mode);\n\n")
+        #expect(declaration.epilogue.isEmpty)
     }
 
     @Test("A PostgreSQL dump whose literals escape a backslash declares it, so a restore reads `\\'` the same way")
@@ -192,7 +208,14 @@ struct SQLExportSessionDeclarationTests {
         try writer.commit()
 
         let dump = try String(contentsOf: destination, encoding: .utf8)
-        #expect(dump == "SET client_encoding = 'UTF8';\nSET standard_conforming_strings = on;\n\nINSERT INTO \"t\" VALUES ('メール');\n")
+        #expect(dump == """
+            SET client_encoding = 'UTF8';
+            SET standard_conforming_strings = on;
+            SET check_function_bodies = false;
+
+            INSERT INTO "t" VALUES ('メール');
+
+            """)
     }
 
     @Test("An unsplit dump opens with the declaration and closes by restoring the session")

@@ -135,6 +135,34 @@ struct CrossEngineStructureTranslatorTests {
         #expect(result.snapshot.columns.map(\.ddlGenerationExpression) == [nil, nil])
     }
 
+    // MARK: - Identity
+
+    private func identitySnapshot() -> TableStructureSnapshot {
+        let id = ColumnInfo(
+            name: "id", dataType: "bigint", isNullable: false, isPrimaryKey: true, extra: "IDENTITY",
+            identityKind: .always, identity: PluginIdentityOptions(seed: "1000", increment: "5")
+        )
+        return snapshot(columns: [.from(id)])
+    }
+
+    @Test("IDENTITY(seed, increment) means the same on SQL Server and Dameng, so a copy keeps it", arguments: [
+        (DatabaseType.mssql, DatabaseType.dameng), (.dameng, .mssql), (.mssql, .mssql), (.dameng, .dameng)
+    ])
+    func identityOptionsAreKept(source: DatabaseType, target: DatabaseType) {
+        let column = CrossEngineStructureTranslator.translate(identitySnapshot(), from: source, to: target).snapshot.columns[0]
+        #expect(column.toPlugin().autoIncrement)
+        #expect(column.toPlugin().identity == PluginIdentityOptions(seed: "1000", increment: "5"))
+    }
+
+    @Test("No other engine is handed a seed and increment, only the generated key", arguments: [
+        (DatabaseType.mssql, DatabaseType.mysql), (.mssql, .postgresql), (.mssql, .oracle), (.dameng, .oracle), (.dameng, .mysql)
+    ])
+    func identityOptionsAreDropped(source: DatabaseType, target: DatabaseType) {
+        let column = CrossEngineStructureTranslator.translate(identitySnapshot(), from: source, to: target).snapshot.columns[0]
+        #expect(column.toPlugin().autoIncrement)
+        #expect(column.toPlugin().identity == nil)
+    }
+
     // MARK: - Types
 
     @Test

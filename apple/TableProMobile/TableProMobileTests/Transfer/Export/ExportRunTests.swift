@@ -135,6 +135,56 @@ struct ExportRunTests {
         TransferFiles.remove(root)
     }
 
+    @Test("Rows read from a table name its schema on an engine with schemas, never the database")
+    func tableQueryNamesTheSchema() async throws {
+        let root = try TransferTestFolders.make("export-relation-schema")
+        let driver = RecordingTransferDriver()
+        driver.supportsSchemas = true
+        driver.exportCatalog = StubExportCatalog()
+        driver.scriptedRows["SELECT id FROM sales.orders"] = (
+            PluginStreamHeader(columns: ["id"], columnTypeNames: ["int4"]), [[.text("2")]]
+        )
+        let select = ExportSelect(relation: ExportRelation(table: "orders", schema: "sales")) { _ in
+            "SELECT id FROM sales.orders"
+        }
+        let run = ExportRun(
+            request: request(.query(select)), plugin: MobileExportFormats.sql,
+            drivers: FixedDriverProvider(driver: driver), exportsRoot: root
+        )
+
+        let outcome = try await run.run { _ in }
+
+        let text = try String(contentsOf: try #require(outcome.files.first), encoding: .utf8)
+        #expect(text.contains("INSERT INTO \"sales\".\"orders\" "))
+        #expect(!text.contains("\"shop\""))
+        outcome.discard()
+        TransferFiles.remove(root)
+    }
+
+    @Test("Rows read from a table that names no schema take the one the session stands on")
+    func tableQueryFallsBackToTheCurrentSchema() async throws {
+        let root = try TransferTestFolders.make("export-relation-current-schema")
+        let driver = RecordingTransferDriver()
+        driver.supportsSchemas = true
+        driver.currentSchema = "sales"
+        driver.exportCatalog = StubExportCatalog()
+        driver.scriptedRows["SELECT id FROM orders"] = (
+            PluginStreamHeader(columns: ["id"], columnTypeNames: ["int4"]), [[.text("2")]]
+        )
+        let select = ExportSelect(relation: ExportRelation(table: "orders", schema: nil)) { _ in "SELECT id FROM orders" }
+        let run = ExportRun(
+            request: request(.query(select), schema: nil), plugin: MobileExportFormats.sql,
+            drivers: FixedDriverProvider(driver: driver), exportsRoot: root
+        )
+
+        let outcome = try await run.run { _ in }
+
+        let text = try String(contentsOf: try #require(outcome.files.first), encoding: .utf8)
+        #expect(text.contains("INSERT INTO \"sales\".\"orders\" "))
+        outcome.discard()
+        TransferFiles.remove(root)
+    }
+
     @Test("The session's own connection is never closed by the export")
     func sessionLeaseStaysOpen() async throws {
         let root = try TransferTestFolders.make("export-session")

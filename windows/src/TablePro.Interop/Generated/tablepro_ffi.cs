@@ -40261,7 +40261,8 @@ internal record ConnectionRecord (
     uint Order = 0u, 
     bool? LocalOnly = null, 
     uint? ConnectTimeoutSecs = null, 
-    bool? AllowsFileAccess = null
+    bool? AllowsFileAccess = null, 
+    string? EditedFrom = null
 ) {
 }
 
@@ -40293,7 +40294,8 @@ class FfiConverterTypeConnectionRecord: FfiConverterRustBuffer<ConnectionRecord>
             Order: FfiConverterUInt32.INSTANCE.Read(stream),
             LocalOnly: FfiConverterOptionalBoolean.INSTANCE.Read(stream),
             ConnectTimeoutSecs: FfiConverterOptionalUInt32.INSTANCE.Read(stream),
-            AllowsFileAccess: FfiConverterOptionalBoolean.INSTANCE.Read(stream)
+            AllowsFileAccess: FfiConverterOptionalBoolean.INSTANCE.Read(stream),
+            EditedFrom: FfiConverterOptionalString.INSTANCE.Read(stream)
         );
     }
 
@@ -40322,7 +40324,8 @@ class FfiConverterTypeConnectionRecord: FfiConverterRustBuffer<ConnectionRecord>
             + FfiConverterUInt32.INSTANCE.AllocationSize(value.Order)
             + FfiConverterOptionalBoolean.INSTANCE.AllocationSize(value.LocalOnly)
             + FfiConverterOptionalUInt32.INSTANCE.AllocationSize(value.ConnectTimeoutSecs)
-            + FfiConverterOptionalBoolean.INSTANCE.AllocationSize(value.AllowsFileAccess);
+            + FfiConverterOptionalBoolean.INSTANCE.AllocationSize(value.AllowsFileAccess)
+            + FfiConverterOptionalString.INSTANCE.AllocationSize(value.EditedFrom);
     }
 
     public override void Write(ConnectionRecord value, BigEndianStream stream) {
@@ -40350,6 +40353,7 @@ class FfiConverterTypeConnectionRecord: FfiConverterRustBuffer<ConnectionRecord>
             FfiConverterOptionalBoolean.INSTANCE.Write(value.LocalOnly, stream);
             FfiConverterOptionalUInt32.INSTANCE.Write(value.ConnectTimeoutSecs, stream);
             FfiConverterOptionalBoolean.INSTANCE.Write(value.AllowsFileAccess, stream);
+            FfiConverterOptionalString.INSTANCE.Write(value.EditedFrom, stream);
     }
 }
 
@@ -41165,7 +41169,8 @@ internal record DeviceSettingsRecord (
     SocksProxyRecord? SocksProxy, 
     TunnelCommandRecord? TunnelCommand, 
     bool TlsModeUnsettled = false, 
-    bool SshProfileUnlinked = false
+    bool SshProfileUnlinked = false, 
+    string? RecordedDatabase = null
 ) {
 }
 
@@ -41183,7 +41188,8 @@ class FfiConverterTypeDeviceSettingsRecord: FfiConverterRustBuffer<DeviceSetting
             SocksProxy: FfiConverterOptionalTypeSocksProxyRecord.INSTANCE.Read(stream),
             TunnelCommand: FfiConverterOptionalTypeTunnelCommandRecord.INSTANCE.Read(stream),
             TlsModeUnsettled: FfiConverterBoolean.INSTANCE.Read(stream),
-            SshProfileUnlinked: FfiConverterBoolean.INSTANCE.Read(stream)
+            SshProfileUnlinked: FfiConverterBoolean.INSTANCE.Read(stream),
+            RecordedDatabase: FfiConverterOptionalString.INSTANCE.Read(stream)
         );
     }
 
@@ -41198,7 +41204,8 @@ class FfiConverterTypeDeviceSettingsRecord: FfiConverterRustBuffer<DeviceSetting
             + FfiConverterOptionalTypeSocksProxyRecord.INSTANCE.AllocationSize(value.SocksProxy)
             + FfiConverterOptionalTypeTunnelCommandRecord.INSTANCE.AllocationSize(value.TunnelCommand)
             + FfiConverterBoolean.INSTANCE.AllocationSize(value.TlsModeUnsettled)
-            + FfiConverterBoolean.INSTANCE.AllocationSize(value.SshProfileUnlinked);
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.SshProfileUnlinked)
+            + FfiConverterOptionalString.INSTANCE.AllocationSize(value.RecordedDatabase);
     }
 
     public override void Write(DeviceSettingsRecord value, BigEndianStream stream) {
@@ -41212,6 +41219,7 @@ class FfiConverterTypeDeviceSettingsRecord: FfiConverterRustBuffer<DeviceSetting
             FfiConverterOptionalTypeTunnelCommandRecord.INSTANCE.Write(value.TunnelCommand, stream);
             FfiConverterBoolean.INSTANCE.Write(value.TlsModeUnsettled, stream);
             FfiConverterBoolean.INSTANCE.Write(value.SshProfileUnlinked, stream);
+            FfiConverterOptionalString.INSTANCE.Write(value.RecordedDatabase, stream);
     }
 }
 

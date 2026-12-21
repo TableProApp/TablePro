@@ -35415,6 +35415,10 @@
     "An earlier change from this Mac just reached the server, so nothing new started. Check your keys, then try again if you still need to." : {
 
     },
+    "An earlier page stopped at the read limit before it was complete. Refresh that page until it completes, then move past it." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "An empty list was started. Nothing was deleted: the old file was kept as “%@”." : {
       "localizations" : {
         "fr" : {
@@ -84949,6 +84953,10 @@
 
     },
     "Dameng cannot add IDENTITY to an existing column or remove it from one." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Dameng cannot change the seed or increment of an existing IDENTITY column." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
@@ -136000,6 +136008,9 @@
         }
       }
     },
+    "It applies to “%@” only, not to another file this connection opens later. Turn it on only for a database you trust. TablePro reconnects to apply it." : {
+
+    },
     "It asked for your keys at %@. Approve it only if you're signing in to it right now." : {
 
     },
@@ -136887,6 +136898,10 @@
           }
         }
       }
+    },
+    "its trigger %@ could not be read, so the table is left out" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "Its uncommitted changes are discarded." : {
 
@@ -184459,6 +184474,9 @@
         }
       }
     },
+    "Passwords are shown as %@. Save Changes sends the ones you typed. Fill them in if you copy the SQL or open it in the editor." : {
+
+    },
     "Passwords go to the team once an owner or admin confirms your keys. Publish again after that." : {
 
     },
@@ -198284,6 +198302,10 @@
         }
       }
     },
+    "Reading definitions: %1$lld of %2$lld" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "Reading Privileges…" : {
       "localizations" : {
         "fr" : {
@@ -198403,6 +198425,14 @@
           }
         }
       }
+    },
+    "Reading stopped at the read limit before every partition was read, so the result is incomplete. Run the query again to read further." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Reading stopped at the read limit, so messages can be missing. Refresh to read further." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "Reading Tables" : {
       "localizations" : {
@@ -222638,6 +222668,10 @@
     "Select a column" : {
 
     },
+    "Select a database before exporting view %@. With none selected, MySQL writes its definition for the source database." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "Select a database in the sidebar to check its tables." : {
 
     },
@@ -239223,6 +239257,14 @@
           }
         }
       }
+    },
+    "SQL Server cannot add IDENTITY to an existing column or remove it from one." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "SQL Server cannot change the seed or increment of an existing IDENTITY column." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "SQL Server counts most emoji as two characters toward an NVARCHAR length, so a value that fills its length with them is refused." : {
       "localizations" : {
@@ -267987,6 +268029,9 @@
     "The server computes this column, so it is left out." : {
 
     },
+    "The server could not be read to check this review, so nothing was applied. %@" : {
+
+    },
     "The server couldn't start the debugger." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -268039,6 +268084,12 @@
     "The server did not say which InfluxDB version it runs." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
+    },
+    "The server did not turn IDENTITY_INSERT off, so TablePro closed the session. It could not confirm whether the rows it wrote were kept. Check the target before you run this again." : {
+
+    },
+    "The server did not turn IDENTITY_INSERT off, so TablePro closed the session. The rows written in its open transaction were rolled back." : {
+
     },
     "The server does not accept encrypted connections but TablePro is configured to require TLS." : {
       "extractionState" : "manual",
@@ -276162,6 +276213,10 @@
           }
         }
       }
+    },
+    "This export spans %lld databases or schemas. Create them on the target before you restore it." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "This export spans %lld databases or schemas. Table references are qualified, but CREATE TABLE comes from the server unqualified, so restore it into the matching database or schema." : {
       "extractionState" : "manual",
@@ -293371,6 +293426,9 @@
           }
         }
       }
+    },
+    "Users, roles or their privileges changed on the server since the list was read. Nothing was applied. Refresh, then review the changes again." : {
+
     },
     "Uses another copy" : {
 

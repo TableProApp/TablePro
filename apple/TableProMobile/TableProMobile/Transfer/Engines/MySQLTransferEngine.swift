@@ -147,14 +147,14 @@ nonisolated struct MySQLTransferCatalog: MobileExportCatalog {
         case .table, .foreignTable:
             return try await fetchTableDDL(table: object.name, databaseName: object.databaseName)
         case .view, .materializedView:
-            guard let ddl = try await reader.viewDefinition(view: object.name, schema: container) else {
+            guard let ddl = try await reader.viewDefinitionForExport(view: object.name, schema: container, hooks: hooks) else {
                 throw MySQLStatementFailure(code: 0, message: "Failed to fetch definition for view '\(object.name)'")
             }
             return ddl
         case .routine:
             return try await reader.routineDDL(try await matchedRoutine(object))
         case .trigger:
-            return try await reader.triggerDDL(try await matchedTrigger(object))
+            return try await reader.triggerDDLForExport(try await matchedTrigger(object))
         case .event:
             return try await reader.eventDDL(try await matchedEvent(object))
         default:
@@ -184,10 +184,7 @@ nonisolated struct MySQLTransferCatalog: MobileExportCatalog {
     }
 
     private func matchedEvent(_ object: PluginExportTable) async throws -> PluginEventInfo {
-        guard let event = try await listedEvents(object.databaseName).first(where: { $0.name == object.name }) else {
-            throw PluginObjectSourceError.unsupported(object.name)
-        }
-        return event
+        try ExportCatalogItems.listed(object, in: try await listedEvents(object.databaseName), name: \.name)
     }
 
     func dropStatement(for object: PluginExportTable) -> String? {

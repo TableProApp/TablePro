@@ -75,7 +75,7 @@ struct SQLExportCraftedNameTests {
         )
         let dump = try await SQLExportHarness.shared.dump(tables: [table("orders")], dataSource: source).text
         let sequenceDrop = Array("DROP SEQUENCE IF EXISTS \"s\"\"\u{301}; DROP TABLE victims; --\"".unicodeScalars)
-        let typeDrop = Array("DROP TYPE IF EXISTS \"e\"\"\u{301}; DROP TABLE victims; --\"".unicodeScalars)
+        let typeDrop = Array("DO $tablepro$ BEGIN DROP TYPE IF EXISTS \"e\"\"\u{301}; DROP TABLE victims; --\"; ".unicodeScalars)
 
         #expect(lines(of: dump).contains { $0.starts(with: sequenceDrop) })
         #expect(lines(of: dump).contains { $0.starts(with: typeDrop) })

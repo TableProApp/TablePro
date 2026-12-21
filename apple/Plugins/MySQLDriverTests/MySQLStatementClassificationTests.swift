@@ -3,6 +3,7 @@
 //  TableProTests
 //
 
+import TableProMySQLCore
 import TableProPluginKit
 import Testing
 
@@ -42,6 +43,52 @@ struct MySQLStatementClassificationTests {
     func emptyIsNotReadOnly() {
         #expect(!mysqlStatementIsReadOnly(""))
         #expect(!mysqlStatementIsReadOnly("   "))
+    }
+}
+
+struct MySQLOpenSessionFailureTests {
+    @Test("A socket lost under TLS is the loss it is without TLS")
+    func tlsLoss() {
+        let failure = MySQLStatementFailure(code: 2_026, message: "TLS/SSL error: unexpected eof while reading")
+        for flavor in [MySQLServerFlavor.mysql, .mariadb] {
+            let read = mysqlFailureOnOpenSession(failure, flavor: flavor)
+            #expect(read.code == 2_013)
+            #expect(read.message == "Lost connection to server during query (TLS/SSL error: unexpected eof while reading)")
+            #expect(mysqlConnectionLossMayReplay(code: read.code, outlastedSocketTimeout: false))
+        }
+    }
+
+    @Test("MySQL's answer on a session it closed for being idle is a lost connection")
+    func idleClose() {
+        let failure = MySQLStatementFailure(code: 4_031, message: "The client was disconnected by the server")
+        let read = mysqlFailureOnOpenSession(failure, flavor: .mysql)
+        #expect(read == MySQLStatementFailure(code: 2_006, message: "The client was disconnected by the server"))
+        #expect(mysqlConnectionLossMayReplay(code: read.code, outlastedSocketTimeout: false))
+    }
+
+    @Test(
+        "Another server's 4031 is its own error",
+        arguments: [.mariadb, .oceanbase(version: nil), .tidb(version: nil), .starrocks, .databend] as [MySQLServerFlavor]
+    )
+    func otherServersKeep4031(flavor: MySQLServerFlavor) {
+        let failure = MySQLStatementFailure(code: 4_031, message: "refused")
+        #expect(mysqlFailureOnOpenSession(failure, flavor: flavor) == failure)
+    }
+
+    @Test("A TLS read past the socket timeout is the client's own, so nothing runs it again")
+    func tlsTimeout() {
+        let failure = MySQLStatementFailure(code: 2_026, message: "TLS/SSL error: Operation timed out (60)")
+        let read = mysqlFailureOnOpenSession(failure, flavor: .mysql)
+        #expect(mysqlStatementFailureCause(
+            errno: read.code, message: read.message, flavor: .mysql,
+            deadlineExpired: false, waited: .seconds(31), socketTimeoutSeconds: 31
+        ) == .outlastedSocketTimeout)
+    }
+
+    @Test("Any other failure is left as the server sent it", arguments: [1_064, 1_317, 2_013, 2_055] as [UInt32])
+    func others(code: UInt32) {
+        let failure = MySQLStatementFailure(code: code, message: "refused")
+        #expect(mysqlFailureOnOpenSession(failure, flavor: .mysql) == failure)
     }
 }
 
@@ -109,6 +156,130 @@ struct MySQLReplaySafetyTests {
         #expect(mysqlStatementIsSafeToReplay("SELECT NEXT\n VALUE\tFOR order_seq") == false)
     }
 
+    private static let withStoredFunctions: [MySQLServerFlavor] = [.mysql, .mariadb, .oceanbase(version: nil)]
+    private static let withoutStoredFunctions: [MySQLServerFlavor] = [.tidb(version: nil), .starrocks, .databend]
+
+    @Test("A read that may have run is not sent again when it calls a function that can write", arguments: [
+        "SELECT audit_log('x')",
+        "SELECT app.COUNT(1)",
+        "SELECT `audit_log`('x')",
+        "SELECT 1 /*! , audit_log('x') */",
+        "SELECT 1 /*!80000 , audit_log('x') */",
+        "SELECT * FROM users WHERE id = audit_log('x')",
+        "SHOW TABLES WHERE audit_log('x')",
+        "DESC ANALYZE SELECT audit_log('x')",
+        "DESC SELECT * FROM (SELECT audit_log('x')) AS logged",
+    ])
+    func functionCallIsNotReplayed(_ statement: String) {
+        for flavor in Self.withStoredFunctions {
+            #expect(!mysqlStatementIsSafeToReplay(statement, after: .unknown, flavor: flavor), "\(flavor)")
+            #expect(mysqlStatementIsSafeToReplay(statement, after: .neverSent, flavor: flavor), "\(flavor)")
+        }
+    }
+
+    @Test("TiDB, StarRocks and Databend have no stored function that writes, so their functions are sent again")
+    func functionsOfServersWithoutStoredOnes() {
+        for flavor in Self.withoutStoredFunctions {
+            #expect(mysqlStatementIsSafeToReplay("SELECT tidb_version()", after: .unknown, flavor: flavor), "\(flavor)")
+            #expect(!mysqlStatementIsSafeToReplay("SELECT id FROM t FOR/**/UPDATE", after: .unknown, flavor: flavor), "\(flavor)")
+        }
+    }
+
+    @Test("A clause or call split by a comment, or held in an executable one, is seen", arguments: [
+        "SELECT id FROM t INTO/**/OUTFILE '/tmp/u'",
+        "SELECT id FROM t INTO/**/@last",
+        "SELECT id INTO@last FROM t",
+        "SELECT id FROM t FOR/**/UPDATE",
+        "SELECT id FROM t FOR -- lock\nUPDATE",
+        "SELECT id FROM t /*! FOR UPDATE */",
+        "SELECT id FROM t FOR /*!80000 UPDATE */",
+        "SELECT NEXT/**/VALUE FOR s",
+        "SELECT LAST_INSERT_ID/**/()",
+        "SELECT `LAST_INSERT_ID`()",
+        "SELECT \"GET_LOCK\" ('job', 10)",
+        "SELECT 1 /*! ; DELETE FROM t */",
+    ])
+    func hiddenMarkerIsSeen(_ statement: String) {
+        for outcome in [MySQLStatementOutcome.unknown, .neverSent] {
+            #expect(!mysqlStatementIsSafeToReplay(statement, after: outcome), "\(outcome)")
+            #expect(!mysqlStatementIsSafeToReplay(statement, after: outcome, flavor: .mariadb), "\(outcome)")
+        }
+    }
+
+    @Test("A string literal that spells a marker does not keep a read from being sent again", arguments: [
+        "SELECT CONCAT(a, 'for update') FROM t",
+        "SELECT * FROM notes WHERE body = 'into outfile' AND title = \"sleep\"",
+        "SELECT * FROM notes WHERE body LIKE '%:=%' -- last_insert_id",
+        "SELECT * FROM notes WHERE body = 'audit_log(1) /*! , audit_log(2) */'",
+    ])
+    func literalIsNotAMarker(_ statement: String) {
+        #expect(mysqlStatementIsSafeToReplay(statement, after: .unknown))
+        #expect(mysqlStatementIsSafeToReplay(statement, after: .neverSent))
+    }
+
+    @Test("A text that closes its string under one backslash rule is judged under both")
+    func backslashReadings() {
+        #expect(!mysqlStatementIsSafeToReplay("SELECT '\\' , audit_log(1) -- '", after: .unknown))
+        #expect(!mysqlStatementIsSafeToReplay("SELECT 'a\\'', audit_log(1), '", after: .unknown))
+    }
+
+    @Test("DESC of a statement that may have run is sent again only when it ran a read", arguments: [
+        ("DESC ANALYZE DELETE FROM t", false),
+        ("DESC ANALYZE INSERT INTO t VALUES (1)", false),
+        ("DESC ANALYZE SELECT COUNT(*) FROM t", true),
+        ("DESC SELECT COUNT(*) FROM t", true),
+        ("DESC DELETE FROM t", true),
+        ("DESC shop.orders", true),
+    ])
+    func describedStatement(_ statement: String, isReplayed: Bool) {
+        for flavor in Self.withStoredFunctions + Self.withoutStoredFunctions {
+            #expect(mysqlStatementIsSafeToReplay(statement, after: .unknown, flavor: flavor) == isReplayed, "\(flavor)")
+        }
+    }
+
+    @Test("The driver's own catalog reads are sent again even when they may have run")
+    func catalogReadsAreReplayed() {
+        let reads = [
+            MySQLObjectQueries.tableList(schema: "sleep", includePartitions: true),
+            MySQLObjectQueries.tableList(schema: "shop", includePartitions: false),
+            MySQLObjectQueries.showFullTables(schema: "shop"),
+            MySQLObjectQueries.tableStatus(schema: "shop", table: "orders", acceptsWhere: true),
+            MySQLObjectQueries.catalogTableCount(schema: "shop"),
+            MySQLObjectQueries.foreignKeyColumns(schema: "shop", table: "orders"),
+            MySQLObjectQueries.referentialActions(schema: "shop", table: nil),
+            MySQLObjectQueries.partitionList(schema: "shop", table: "orders"),
+            MySQLObjectQueries.lowerCaseTableNames,
+            MySQLObjectQueries.routineList(schema: "shop", exactSchema: true),
+            MySQLObjectQueries.routineParameters(schema: "shop", exactSchema: true),
+            MySQLObjectQueries.eventList(schema: "shop", exactSchema: true),
+            MySQLObjectQueries.eventDetails(schema: "shop", exactSchema: true),
+            MySQLObjectQueries.eventScheduler,
+            MySQLObjectQueries.routineDefinition(kind: "FUNCTION", schema: "shop", name: "total"),
+            MySQLObjectQueries.triggerList(schema: "shop", table: nil),
+            MySQLObjectQueries.columnCatalog(schema: "shop", table: nil, projectsGenerationExpression: true),
+            MySQLObjectQueries.approximateRowCount(schema: "shop", table: "orders"),
+        ]
+        for read in reads {
+            #expect(mysqlStatementIsSafeToReplay(read, after: .unknown), "\(read)")
+        }
+    }
+
+    @Test("A statement reached the server unless it never went out or libmariadb could not write it")
+    func deliveryDecidesTheOutcome() {
+        let held = MySQLStatementProgress()
+        #expect(held.outcome == .neverSent)
+
+        let dropped = MySQLStatementProgress()
+        dropped.noteSent()
+        #expect(dropped.outcome == .unknown)
+
+        let undelivered = MySQLStatementProgress()
+        undelivered.noteSent()
+        undelivered.noteUndelivered()
+        #expect(undelivered.outcome == .neverSent)
+        #expect(undelivered.wasSent)
+    }
+
     private func footprint(after statements: String...) -> MySQLSessionFootprint {
         var footprint = MySQLSessionFootprint()
         for statement in statements {
@@ -158,9 +329,87 @@ struct MySQLReplaySafetyTests {
             "SELECT FOUND_ROWS()",
             "SELECT CONNECTION_ID()",
             "select last_insert_id()",
+            "SELECT @@identity",
+            "SELECT @@session.identity",
+            "SELECT @@`identity`",
+            "SHOW WARNINGS",
+            "SHOW  ERRORS LIMIT 1",
+            "SHOW COUNT(*) WARNINGS",
+            "SELECT @@warning_count, @@error_count",
         ] {
             #expect(!mysqlMayReplay(query, on: MySQLSessionFootprint()), "\(query)")
         }
+        #expect(mysqlMayReplay("SELECT identity, error_count FROM users", on: MySQLSessionFootprint()))
+    }
+
+    @Test("A status read of the lost session is never replayed, and a server-wide one is")
+    func sessionStatusIsNotReplayed() {
+        for outcome in [MySQLStatementOutcome.unknown, .neverSent] {
+            for query in [
+                "SHOW STATUS",
+                "SHOW STATUS LIKE 'Com_insert'",
+                "show session\n status LIKE 'Com_insert'",
+                "SHOW/**/LOCAL STATUS",
+                "SELECT * FROM performance_schema.session_status",
+            ] {
+                #expect(!mysqlMayReplay(query, on: MySQLSessionFootprint(), after: outcome), "\(query)")
+            }
+            for query in ["SHOW GLOBAL STATUS LIKE 'Uptime'", "SHOW TABLE STATUS", "SHOW REPLICA STATUS"] {
+                #expect(mysqlMayReplay(query, on: MySQLSessionFootprint(), after: outcome), "\(query)")
+            }
+        }
+    }
+
+    @Test("A read of a user variable is never replayed", arguments: [
+        "SELECT @probe",
+        "SELECT@probe",
+        "SELECT @'probe'",
+        "SELECT @`probe` + 1",
+        "SELECT id FROM t WHERE a = @probe",
+        "SHOW TABLES WHERE Tables_in_shop = @probe",
+        "SELECT 1 /*! , @probe */",
+        "SELECT 'it\\'s', @probe",
+        "SELECT 'a\\', @probe, '",
+        "SELECT id INTO/**/@last FROM t",
+        "SELECT @counter/**/:= 1",
+    ])
+    func userVariableIsNotReplayed(_ query: String) {
+        for outcome in [MySQLStatementOutcome.unknown, .neverSent] {
+            #expect(!mysqlMayReplay(query, on: MySQLSessionFootprint(), after: outcome), "\(outcome)")
+        }
+    }
+
+    @Test("An @ that names no user variable does not keep a read from being replayed", arguments: [
+        "SELECT @@version",
+        "SELECT @@session.time_zone",
+        "SELECT id FROM users WHERE email = 'a@example.com' -- @probe",
+        "SHOW GRANTS FOR 'app'@'%'",
+        "SHOW CREATE USER app@localhost",
+    ])
+    func otherAtSignsAreReplayed(_ query: String) {
+        #expect(mysqlMayReplay(query, on: MySQLSessionFootprint()))
+    }
+
+    @Test("A Databend stage is not a user variable")
+    func databendStageIsReplayed() {
+        #expect(mysqlMayReplay("SELECT $1 FROM @orders_stage", on: MySQLSessionFootprint(), flavor: .databend))
+    }
+
+    @Test("Where a function can write and no read-only transaction exists, only a read that never went out is sent again", arguments: [
+        ("5.5.62", MySQLServerFlavor.mysql, false),
+        ("8.4.13", .mysql, true),
+        ("5.5.64-MariaDB-1~trusty", .mariadb, false),
+        ("11.4.14-MariaDB", .mariadb, true),
+        ("5.7.25-OceanBase-v4.3.5.0", .oceanbase(version: nil), false),
+        ("8.0.11-TiDB-v8.5.1", .tidb(version: nil), true),
+        ("8.0.33", .starrocks, true),
+        ("8.0.90-v1.2.700", .databend, true),
+    ])
+    func replayNeedsAServerThatRefusesWrites(banner: String, flavor: MySQLServerFlavor, replaysUnknown: Bool) {
+        let read = "SELECT * FROM orders_view"
+        let clean = MySQLSessionFootprint()
+        #expect(mysqlMayReplay(read, on: clean, after: .unknown, flavor: flavor, banner: banner) == replaysUnknown)
+        #expect(mysqlMayReplay(read, on: clean, after: .neverSent, flavor: flavor, banner: banner))
     }
 
     @Test("A statement that is unsafe on its own is not replayed on a clean session either")

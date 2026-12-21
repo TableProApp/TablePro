@@ -74,6 +74,29 @@ public sealed class FileAccessTests : IDisposable
     }
 
     [Fact]
+    public async Task AnEditLeftOnItsFileKeepsOneThatMovedAndIsRefusedAccessForIt()
+    {
+        var shown = await _core.Library.SaveAsync(
+            new SavedConnection(
+                null, "Shop", "duckdb", string.Empty, 0, Path.Combine(_directory, "shop.duckdb"), string.Empty,
+                TlsSettings.Disabled),
+            ConnectionSecrets.None);
+        var moved = await _core.Library.SaveAsync(
+            shown with { Database = Path.Combine(_directory, "moved.duckdb"), AllowsFileAccess = true },
+            ConnectionSecrets.None);
+        var form = shown with { Name = "Store", AllowsFileAccess = null, EditedFrom = shown.Database };
+
+        var renamed = await _core.Library.SaveAsync(form, ConnectionSecrets.None);
+        var refused = await Assert.ThrowsAsync<TableProException>(
+            () => _core.Library.SaveAsync(form with { AllowsFileAccess = true }, ConnectionSecrets.None));
+
+        Assert.Equal(("Store", moved.Database), (renamed.Name, renamed.Database));
+        Assert.True(renamed.AllowsFileAccess);
+        Assert.Null(renamed.EditedFrom);
+        Assert.Equal("storage.connection_file_moved", refused.Code);
+    }
+
+    [Fact]
     public async Task OnlyDuckDbOffersTheChoice()
     {
         var sqlite = await _core.Library.SaveAsync(

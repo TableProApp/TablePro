@@ -133,6 +133,21 @@ struct ObjectCopyServerSideInsertTests {
         #expect(sql == "INSERT INTO `new`.`orders` (`id`, `name`) SELECT `id`, `name` FROM `old`.`orders`")
     }
 
+    @Test("A GENERATED ALWAYS column takes the source's values through OVERRIDING SYSTEM VALUE")
+    func overridingSystemValueLeadsTheSelect() {
+        var overriding = input(
+            source: endpoint("shop", schema: "old", type: .postgresql),
+            target: endpoint("shop", schema: "new", type: .postgresql),
+            sourceSchema: "old",
+            targetSchema: "new"
+        )
+        overriding.overridesSystemValue = true
+
+        #expect(ObjectCopyServerSideInsert.statement(overriding, driver: ServerSideInsertDriver()) == """
+            INSERT INTO `new`.`orders` (`id`, `name`) OVERRIDING SYSTEM VALUE SELECT `id`, `name` FROM `old`.`orders`
+            """)
+    }
+
     /// The statement runs in the target's database, so an unqualified source name would resolve
     /// there: the copy would read the table it was about to write.
     @Test

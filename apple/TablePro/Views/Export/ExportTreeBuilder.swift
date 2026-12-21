@@ -18,7 +18,7 @@ protocol ExportMetadataReading {
     func fetchDatabases() async throws -> [String]
     func fetchTables(schema: String?) async throws -> [TableInfo]
     func fetchTables(inSchemas schemas: [String]) async throws -> [TableInfo]?
-    func fetchTablesGroupedByDatabase() async -> [String: [TableInfo]]
+    func fetchTablesGroupedByDatabase() async -> [CatalogName: [TableInfo]]
     func loadObjects(request: ExportObjectLoader.Request, tables: [TableInfo]) async -> [ExportObjectItem]
     func columnNames(table: String, schema: String?) async -> [String]
 }
@@ -83,7 +83,7 @@ struct ExportDriverMetadataReader: ExportMetadataReading {
     /// backend rather than from the databases it publishes: measured, DBLE returns no rows at all,
     /// MyCat refuses it with 3000, and ShardingSphere-Proxy answers one data source's physical
     /// catalog, whose names are not the logical ones. All of those come back as nothing described.
-    func fetchTablesGroupedByDatabase() async -> [String: [TableInfo]] {
+    func fetchTablesGroupedByDatabase() async -> [CatalogName: [TableInfo]] {
         do {
             return try await withDriver { driver in
                 let query = """
@@ -93,7 +93,7 @@ struct ExportDriverMetadataReader: ExportMetadataReading {
                     """
                 let result = try await driver.execute(query: query)
 
-                var grouped: [String: [TableInfo]] = [:]
+                var grouped: [CatalogName: [TableInfo]] = [:]
                 for row in result.rows {
                     guard row.count >= 2,
                           let rowSchema = row[0].asText,
@@ -101,7 +101,7 @@ struct ExportDriverMetadataReader: ExportMetadataReading {
                         continue
                     }
                     let declaredType = row.count > 2 ? (row[2].asText ?? "BASE TABLE") : "BASE TABLE"
-                    grouped[rowSchema, default: []].append(
+                    grouped[CatalogName(rowSchema), default: []].append(
                         TableInfo(name: name, type: ExportCatalogTableType.decode(declaredType), rowCount: nil)
                     )
                 }
@@ -172,17 +172,18 @@ struct ExportTreeBuilder {
     /// is expanded or ticked.
     static let listedKinds: Set<PluginExportObjectKind> = [.table, .view, .materializedView, .foreignTable]
 
-    /// Keyed by kind too, so a routine and a table that share a name do not inherit each other's
-    /// checkboxes when the format changes and the tree reloads.
-    static func snapshotKey(container: String, object: String, kind: PluginExportObjectKind) -> String {
-        "\(container).\(kind.rawValue).\(object)"
+    // Keyed by kind, signature and parent too, so a routine and a table that share a name, two overloads or two
+    // tables' triggers do not inherit each other's checkboxes when the format changes and the tree reloads.
+    static func snapshotKey(container: String, object: String, kind: PluginExportObjectKind) -> ExportObjectKey {
+        ExportObjectKey(
+            container: container, kind: kind.rawValue, name: object, routineKind: nil, identity: nil, parentTable: nil)
     }
 
-    static func snapshots(of items: [ExportDatabaseItem]) -> [String: ExportRowSnapshot] {
-        var snapshots: [String: ExportRowSnapshot] = [:]
+    static func snapshots(of items: [ExportDatabaseItem]) -> [ExportObjectKey: ExportRowSnapshot] {
+        var snapshots: [ExportObjectKey: ExportRowSnapshot] = [:]
         for database in items {
             for object in database.objects {
-                snapshots[snapshotKey(container: database.name, object: object.name, kind: object.kind)] =
+                snapshots[ExportObjectKey(container: database.name, object: object)] =
                     ExportRowSnapshot(
                         container: database.name,
                         kind: object.kind,
@@ -195,7 +196,7 @@ struct ExportTreeBuilder {
         return snapshots
     }
 
-    func build(priorRows: [String: ExportRowSnapshot]) async throws -> [ExportDatabaseItem] {
+    func build(priorRows: [ExportObjectKey: ExportRowSnapshot]) async throws -> [ExportDatabaseItem] {
         let dbType = connection.type
         switch PluginManager.shared.databaseGroupingStrategy(for: dbType) {
         case .bySchema, .hierarchicalSchema:
@@ -212,7 +213,7 @@ struct ExportTreeBuilder {
 
     private func buildBySchema(
         dbType: DatabaseType,
-        priorRows: [String: ExportRowSnapshot]
+        priorRows: [ExportObjectKey: ExportRowSnapshot]
     ) async throws -> [ExportDatabaseItem] {
         let defaultSchema = PluginManager.shared.defaultSchemaName(for: dbType)
         let shown = try await reader.fetchSchemas().filter { isShown($0, defaultSchema: defaultSchema) }
@@ -220,7 +221,7 @@ struct ExportTreeBuilder {
         let selectedSideKindContainers = Set(
             priorRows.values
                 .filter { $0.isSelected && !Self.listedKinds.contains($0.kind) }
-                .map(\.container)
+                .map { CatalogName($0.container) }
         )
         var items: [ExportDatabaseItem] = []
         for schema in shown {
@@ -229,18 +230,17 @@ struct ExportTreeBuilder {
             /// that: it is "" on the five engines that hang tables off schemas, so every
             /// section stayed shut and a correctly ticked row read as nothing selected.
             let opensExpanded = isDefaultSchema
-                || preselection.containerNames.contains(schema)
-                || preselection.scopedSchema == schema
+                || preselectionNames(schema)
             let readsEveryKind = opensExpanded
                 || selectsWholeSchema(schema)
-                || selectedSideKindContainers.contains(schema)
+                || selectedSideKindContainers.contains(CatalogName(schema))
             let unloadedKinds: Set<PluginExportObjectKind> = readsEveryKind
                 ? []
                 : supportedObjectKinds.subtracting(Self.listedKinds).subtracting([.grant])
             let loaded = await loadObjects(
                 containerName: schema,
                 schema: schema,
-                tables: tablesBySchema[schema] ?? [],
+                tables: tablesBySchema[CatalogName(schema)] ?? [],
                 includesPrincipals: isDefaultSchema,
                 excluding: unloadedKinds
             )
@@ -269,13 +269,13 @@ struct ExportTreeBuilder {
         return items
     }
 
-    private func buildByDatabase(priorRows: [String: ExportRowSnapshot]) async throws -> [ExportDatabaseItem] {
+    private func buildByDatabase(priorRows: [ExportObjectKey: ExportRowSnapshot]) async throws -> [ExportDatabaseItem] {
         let databases = try await reader.fetchDatabases()
         let tablesByDatabase = await reader.fetchTablesGroupedByDatabase()
         var items: [ExportDatabaseItem] = []
         for dbName in databases {
-            let isCurrentDB = dbName == connection.database
-            let tables = if let described = tablesByDatabase[dbName] {
+            let isCurrentDB = CatalogName.same(dbName, connection.database)
+            let tables = if let described = tablesByDatabase[CatalogName(dbName)] {
                 described
             } else {
                 await tables(in: dbName, isCurrentDatabase: isCurrentDB)
@@ -299,12 +299,12 @@ struct ExportTreeBuilder {
             items.append(ExportDatabaseItem(
                 name: dbName,
                 objects: objectItems,
-                isExpanded: isCurrentDB || preselection.containerNames.contains(dbName)
+                isExpanded: isCurrentDB || preselection.containerNames.contains { CatalogName.same($0, dbName) }
             ))
         }
         items.sort { item1, item2 in
-            if item1.name == connection.database { return true }
-            if item2.name == connection.database { return false }
+            if CatalogName.same(item1.name, connection.database) { return true }
+            if CatalogName.same(item2.name, connection.database) { return false }
             return item1.name < item2.name
         }
         return items
@@ -314,8 +314,13 @@ struct ExportTreeBuilder {
     func loadUnloadedObjects(of item: ExportDatabaseItem) async -> [ExportObjectItem] {
         let kinds = item.unloadedKinds.intersection(supportedObjectKinds)
         guard !kinds.isEmpty else { return [] }
-        let request = ExportObjectLoader.Request(containerName: item.name, schema: item.name, kinds: kinds)
         let defaultSchema = PluginManager.shared.defaultSchemaName(for: connection.type)
+        let request = ExportObjectLoader.Request(
+            containerName: item.name,
+            schema: item.name,
+            kinds: kinds,
+            offersServerWideRoutines: item.name.caseInsensitiveCompare(defaultSchema) == .orderedSame
+        )
         return await reader.loadObjects(request: request, tables: []).map { object in
             restoring(
                 object,
@@ -331,12 +336,16 @@ struct ExportTreeBuilder {
     /// must not make a preselection or a saved selection export less than it names.
     private func isShown(_ schema: String, defaultSchema: String) -> Bool {
         schemaFilter.isEmpty
-            || schemaFilter.contains(schema)
-            || pinnedSchemas.contains(schema)
+            || schemaFilter.contains { CatalogName.same($0, schema) }
+            || pinnedSchemas.contains { CatalogName.same($0, schema) }
             || schema.caseInsensitiveCompare(defaultSchema) == .orderedSame
-            || preselection.containerNames.contains(schema)
-            || preselection.scopedSchema == schema
+            || preselectionNames(schema)
             || selectsWholeSchema(schema)
+    }
+
+    private func preselectionNames(_ schema: String) -> Bool {
+        preselection.containerNames.contains { CatalogName.same($0, schema) }
+            || CatalogName.same(preselection.scopedSchema, schema)
     }
 
     /// Exporting a whole database or schema selects every kind in it, so none of it can wait for
@@ -346,18 +355,18 @@ struct ExportTreeBuilder {
     }
 
     /// One listing for every shown schema where the engine has one, else one read per schema.
-    private func tables(inSchemas schemas: [String]) async throws -> [String: [TableInfo]] {
+    private func tables(inSchemas schemas: [String]) async throws -> [CatalogName: [TableInfo]] {
         guard !schemas.isEmpty else { return [:] }
-        var grouped: [String: [TableInfo]] = [:]
+        var grouped: [CatalogName: [TableInfo]] = [:]
         guard let listed = try await reader.fetchTables(inSchemas: schemas) else {
             for schema in schemas {
-                grouped[schema] = try await reader.fetchTables(schema: schema)
+                grouped[CatalogName(schema)] = try await reader.fetchTables(schema: schema)
             }
             return grouped
         }
-        let requested = Set(schemas)
+        let requested = Set(schemas.map { CatalogName($0) })
         for table in listed {
-            guard let schema = table.schema, requested.contains(schema) else { continue }
+            guard let schema = table.schema.map({ CatalogName($0) }), requested.contains(schema) else { continue }
             grouped[schema, default: []].append(table)
         }
         return grouped
@@ -382,7 +391,7 @@ struct ExportTreeBuilder {
 
     private func buildFlatDatabaseItem(
         name: String,
-        priorRows: [String: ExportRowSnapshot]
+        priorRows: [ExportObjectKey: ExportRowSnapshot]
     ) async throws -> ExportDatabaseItem? {
         let tables = try await reader.fetchTables(schema: nil)
         let loaded = await loadObjects(
@@ -405,9 +414,7 @@ struct ExportTreeBuilder {
         )
     }
 
-    /// Reads one container's objects for the kinds the chosen format can write. Principals are
-    /// server-wide, so only the container the dialog opened on offers them: listing them under
-    /// every schema would offer the same GRANT statements several times over.
+    // Principals and schema-less routines are server-wide: under every container they would be written once per container.
     private func loadObjects(
         containerName: String,
         schema: String?,
@@ -419,20 +426,19 @@ struct ExportTreeBuilder {
         if !includesPrincipals { kinds.remove(.grant) }
         guard !kinds.isEmpty else { return [] }
         let request = ExportObjectLoader.Request(
-            containerName: containerName, schema: schema, kinds: kinds)
+            containerName: containerName, schema: schema, kinds: kinds, offersServerWideRoutines: includesPrincipals)
         return await reader.loadObjects(request: request, tables: tables)
     }
 
     // Carries a row's checkboxes across a reload, falling back to what the preselection asked for.
     private func restoring(
         _ object: ExportObjectItem,
-        priorRows: [String: ExportRowSnapshot],
+        priorRows: [ExportObjectKey: ExportRowSnapshot],
         container: String,
         containerRef: DatabaseContainerRef,
         isCurrentContainer: Bool
     ) -> ExportObjectItem {
-        let priorRow = priorRows[
-            Self.snapshotKey(container: container, object: object.name, kind: object.kind)]
+        let priorRow = priorRows[ExportObjectKey(container: container, object: object)]
         return ExportObjectItem(
             name: object.name,
             databaseName: object.databaseName,

@@ -55,6 +55,22 @@ struct DuckDBTransferEngineTests {
         #expect(result.rows == [[.text("x"), .bytes(Data([1, 2]))]])
     }
 
+    @Test("Objects of the schema the export reads carry that schema, so the dump's DROP and INSERT name it too")
+    func objectsCarryTheirSchema() async throws {
+        let driver = try await session()
+        _ = try await driver.execute(query: "CREATE SCHEMA sales")
+        _ = try await driver.execute(query: "CREATE TABLE sales.orders (id INTEGER)")
+        try await driver.switchSchema(to: "sales")
+        let catalog = try await driver.makeExportCatalog(context: Self.context)
+
+        let requested = try await catalog.exportObjects(database: "", schema: "sales")
+        let current = try await catalog.exportObjects(database: "", schema: nil)
+        try await driver.disconnect()
+
+        #expect(requested.map(\.databaseName) == ["sales"])
+        #expect(current.map(\.databaseName) == ["sales"])
+    }
+
     @Test("The catalog lists tables, views and both macro kinds, and drops a table macro as one")
     func catalogListsMacros() async throws {
         let driver = try await session()

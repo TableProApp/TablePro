@@ -27,6 +27,7 @@ final class ScriptAnsweringDriver: DatabaseDriver, @unchecked Sendable {
     private let statementAnswer: @Sendable (String) -> QueryResult
     private let lock = NSLock()
     private var batches: [SentBatch] = []
+    private var byteLimits: [Int?] = []
     private var statements: [String] = []
     private var plans: [ExplainedPlan] = []
 
@@ -59,6 +60,11 @@ final class ScriptAnsweringDriver: DatabaseDriver, @unchecked Sendable {
         lock.withLock { batches }
     }
 
+    /// The byte limit each batch sent with a context was told, in order.
+    var batchByteLimits: [Int?] {
+        lock.withLock { byteLimits }
+    }
+
     var sentStatements: [String] {
         lock.withLock { statements }
     }
@@ -73,6 +79,16 @@ final class ScriptAnsweringDriver: DatabaseDriver, @unchecked Sendable {
         guard sendsBatchesWhole else { return nil }
         lock.withLock { batches.append(SentBatch(sql: query, rowCap: rowCap)) }
         return answer(query)
+    }
+
+    func executeBatch(
+        query: String,
+        rowCap: Int?,
+        parameters: [Any?]?,
+        context: PluginStatementContext
+    ) async throws -> QueryBatchResult? {
+        lock.withLock { byteLimits.append(context.resultByteLimit) }
+        return try await executeBatch(query: query, rowCap: rowCap, parameters: parameters)
     }
 
     /// What the session holds, and once a batch has reached it, what it holds after one when a test

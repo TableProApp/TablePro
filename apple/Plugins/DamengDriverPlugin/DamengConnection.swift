@@ -315,7 +315,13 @@ final class DamengConnection: @unchecked Sendable {
         }
     }
 
-    func execute(_ statement: String, binds: [DamengBind], rowCap: Int?, action: UInt64) async throws -> DamengRawResult {
+    func execute(
+        _ statement: String,
+        binds: [DamengBind],
+        rowCap: Int?,
+        budget: DamengReadBudget,
+        action: UInt64
+    ) async throws -> DamengRawResult {
         let timeout = timeoutSeconds()
         return try await run(action: action) {
             let connection = try self.connectedPointer()
@@ -328,6 +334,7 @@ final class DamengConnection: @unchecked Sendable {
                     params.baseAddress,
                     params.count,
                     Self.fetchLimit(rowCap),
+                    budget.bridgeByteLimit,
                     timeout,
                     &rawError
                 )
@@ -345,6 +352,7 @@ final class DamengConnection: @unchecked Sendable {
         _ statement: String,
         binds: [DamengBind],
         batchRows: Int,
+        batchBytes: Int,
         action: UInt64,
         onBatch: @escaping @Sendable (DamengRawResult) -> Bool
     ) async throws -> DamengRawResult {
@@ -362,6 +370,7 @@ final class DamengConnection: @unchecked Sendable {
                         params.baseAddress,
                         params.count,
                         max(1, batchRows),
+                        max(1, batchBytes),
                         timeout,
                         Unmanaged.passUnretained(sink).toOpaque(),
                         { context, batch in

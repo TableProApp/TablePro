@@ -515,6 +515,14 @@ fn file_access_is_for_the_file_it_was_given_to() {
 
     choose("other.duckdb");
     assert!(!harness.dialog.form().allows_file_access, "another file");
+
+    choose("sales.duckdb");
+    imp.file_access_row.set_active(true);
+    choose("./sales.duckdb");
+    assert!(
+        !harness.dialog.form().allows_file_access,
+        "another path, which the save reads as another file"
+    );
 }
 
 #[gtk4::test]
@@ -536,6 +544,33 @@ fn an_edit_keeps_the_saved_file_access_until_the_file_changes() {
     imp.file_row
         .adopt_choice("/srv/other.duckdb".into(), FileOpenMode::OpenExisting);
     assert!(!harness.dialog.form().allows_file_access);
+}
+
+#[gtk4::test]
+fn duckdb_in_motherduck_is_never_tested_as_its_old_file() {
+    let mut saved = SavedConnection {
+        driver_id: "duckdb".to_owned(),
+        database: "/srv/sales.duckdb".to_owned(),
+        ..shop()
+    };
+    saved
+        .details
+        .additional_fields
+        .insert("duckdbMode".to_owned(), "motherduck".to_owned());
+    let harness = open(Options {
+        saved: vec![saved.clone()],
+        mode: ConnectDialogMode::Edit(Box::new(saved)),
+        ..Options::default()
+    });
+    let imp = harness.dialog.imp();
+
+    imp.test_button.emit_clicked();
+
+    assert_eq!(
+        imp.toasts.borrow().as_slice(),
+        [crate::ui::error_text::config_message(&ConfigError::DuckDbNotAFile)]
+    );
+    assert!(!imp.testing.get());
 }
 
 // The save chooser asked only about a file there when it closed; a free name must not replace one made later.

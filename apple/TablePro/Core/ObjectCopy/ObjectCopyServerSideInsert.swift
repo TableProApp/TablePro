@@ -72,7 +72,8 @@ internal enum ObjectCopyServerSideInsert {
             databaseType: input.target.databaseType,
             windowedColumns: SQLRowLimitClause.distinctlyNamedList(input.sourceColumns, quote: driver.quoteIdentifier)
         )
-        return "INSERT INTO \(into) (\(targetList)) \(select)"
+        let overriding = input.overridesSystemValue ? "OVERRIDING SYSTEM VALUE " : ""
+        return "INSERT INTO \(into) (\(targetList)) \(overriding)\(select)"
     }
 
     internal struct Input: Sendable {
@@ -85,6 +86,7 @@ internal enum ObjectCopyServerSideInsert {
         internal let sourceColumns: [String]
         internal let targetColumns: [String]
         internal let scope: PluginExportRowScope?
+        internal var overridesSystemValue = false
     }
 
     // MARK: - Naming the other side

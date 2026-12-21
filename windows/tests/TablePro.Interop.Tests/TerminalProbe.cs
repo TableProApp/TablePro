@@ -6,6 +6,9 @@ internal sealed class TerminalProbe : IDisposable
 {
     public static readonly TimeSpan Wait = TimeSpan.FromSeconds(30);
 
+    // On a busy runner PowerShell can take longer to start than a test waits for what it typed.
+    private static readonly TimeSpan StartWait = TimeSpan.FromMinutes(2);
+
     private readonly SemaphoreSlim _pending = new(0);
 
     private TerminalProbe()
@@ -26,6 +29,14 @@ internal sealed class TerminalProbe : IDisposable
     {
         var probe = new TerminalProbe();
         probe.Attach(await TerminalSession.OpenShellAsync(Options(columns, rows), probe.Wake));
+        if (OperatingSystem.IsWindows()
+            && !await probe.ShowsAsync(text => Lines(text).Any(line => line.EndsWith('>')), StartWait))
+        {
+            var screen = probe.Screen();
+            probe.Dispose();
+            Assert.Fail("The shell drew no prompt: " + screen);
+        }
+
         return probe;
     }
 

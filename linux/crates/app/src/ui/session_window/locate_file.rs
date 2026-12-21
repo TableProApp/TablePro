@@ -12,13 +12,12 @@ use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
-use tablepro_session::connect::{ConnectionWrites, StoreConnectionWrites};
 use tablepro_session::{ConnectSource, SessionKey};
 use tablepro_storage::{CredentialDemand, SavedConnection};
 use uuid::Uuid;
 
 use super::{SessionWindow, SessionWindowInput};
-use crate::runtime::DeliverInput;
+use crate::services::saved_connection_error::SavedConnectionError;
 use crate::ui::connect_dialog::DatabaseFiles;
 
 const CANCEL: &str = "cancel";
@@ -151,54 +150,49 @@ impl SessionWindow {
     }
 
     /// Save the file's new path on the connection that failed, then
-    /// connect to it once the write lands, so the entry and the open
-    /// session name the same file.
+    /// connect to the entry the write returned, so the entry and the
+    /// open session name the same file.
     pub(super) fn on_file_located(&self, id: Uuid, path: PathBuf) {
-        let Some(saved) = self.failed_saved(id) else {
+        if self.failed_saved(id).is_none() {
+            return;
+        }
+        let Some(file) = path.to_str().map(str::to_owned) else {
+            self.show_toast(&crate::ui::error_text::path_not_text_message(&path));
             return;
         };
-        let (Some(state), Some(input)) = (self.state(), self.input()) else {
+        let Some(state) = self.state() else {
             return;
         };
-        // Deleted in another window while the question was open: writing
-        // the failure's copy back would bring it back without its secrets.
-        let Some(mut located) = self.saved_as_stored(&saved) else {
-            drop(self.take_failure(&SessionKey::Saved(id)));
-            self.render();
-            self.show_toast(&crate::i18n::gettext("The connection was deleted."));
-            return;
-        };
-        located.set_database_file(path.display().to_string());
-        let writes = StoreConnectionWrites::new(
-            state.services.storage.connections().clone(),
-            state.services.tasks.clone(),
-        );
-        let update = located.clone();
+        let editor = state.services.saved_connection_editor.clone();
         let held = state.services.hold().acquire();
+        let window = self.downgrade();
         crate::runtime::spawn_and_deliver(
             &state.services.tasks,
-            async move { writes.upsert(update).await },
+            async move { editor.locate_file(id, file).await },
             move |written| {
                 drop(held);
-                let error = match written {
-                    Ok(Ok(())) => None,
-                    Ok(Err(error)) => Some(error.to_string()),
-                    Err(failure) => Some(failure.to_string()),
+                let Some(window) = window.upgrade() else {
+                    return;
                 };
-                if let Some(error) = error {
-                    tracing::warn!(%error, "could not save the database file's new location");
-                    input.deliver(SessionWindowInput::ShowToast(crate::i18n::gettext(
-                        "The new location could not be saved.",
-                    )));
+                match written.map_err(SavedConnectionError::from).and_then(|result| result) {
+                    Ok(Some(located)) => window.on_located_saved(located),
+                    Ok(None) => {
+                        drop(window.take_failure(&SessionKey::Saved(id)));
+                        window.render();
+                        window.show_toast(&crate::i18n::gettext("The connection was deleted."));
+                    }
+                    Err(error) => {
+                        tracing::warn!(%error, "could not save the database file's new location");
+                        window.show_toast(&crate::i18n::gettext("The new location could not be saved."));
+                    }
                 }
-                input.deliver(SessionWindowInput::LocatedSaved(Box::new(located)));
             },
         );
     }
 
     /// Connect to the located file, unless its failure went while its
     /// path was saved: the user left it, or it connected again.
-    pub(super) fn on_located_saved(&self, located: SavedConnection) {
+    fn on_located_saved(&self, located: SavedConnection) {
         if self.failed_saved(located.id).is_none() {
             return;
         }
@@ -295,6 +289,80 @@ mod tests {
             .expect("the entry");
         assert_eq!(entry.database, found.display().to_string());
         assert_eq!(entry.name, test.saved.name);
+    }
+
+    #[gtk4::test]
+    fn a_located_file_whose_path_is_not_text_is_refused_and_saves_nothing() {
+        use std::os::unix::ffi::OsStrExt as _;
+
+        let test = TestWindow::with_script("LocateNotText", not_found());
+        let found = PathBuf::from(std::ffi::OsStr::from_bytes(b"/srv/a\xff.db"));
+        test.window
+            .imp()
+            .locate_chooser
+            .replace(Some(Rc::new(ChosenFile(found.clone()))));
+
+        test.window
+            .send(SessionWindowInput::OpenSaved(Box::new(test.saved.clone())));
+        test.wait_for_page("connect-failed");
+        wait_until(WAIT, || visible_alert(&test.window).is_some()).expect("the not found question");
+        assert!(answer(&test.window, LOCATE));
+        let said = crate::ui::error_text::path_not_text_message(&found);
+        wait_until(WAIT, || {
+            test.window
+                .imp()
+                .toasts
+                .borrow()
+                .iter()
+                .any(|toast| toast.title().as_deref() == Some(said.as_str()))
+        })
+        .expect("the refusal");
+
+        assert_eq!(test.connector.calls().len(), 1);
+        let stored = test
+            .services
+            .storage
+            .connections()
+            .load_blocking()
+            .expect("the connection list");
+        assert!(stored.iter().any(|entry| entry.database == test.saved.database));
+    }
+
+    #[gtk4::test]
+    fn a_location_that_could_not_be_saved_is_not_connected_to() {
+        let test = TestWindow::with_script("LocateUnsaved", not_found());
+        let moved = tempfile::tempdir().expect("tempdir");
+        let found = moved.path().join("moved.db");
+        std::fs::write(&found, b"").expect("seed");
+        test.window
+            .imp()
+            .locate_chooser
+            .replace(Some(Rc::new(ChosenFile(found))));
+
+        test.window
+            .send(SessionWindowInput::OpenSaved(Box::new(test.saved.clone())));
+        test.wait_for_page("connect-failed");
+        wait_until(WAIT, || visible_alert(&test.window).is_some()).expect("the not found question");
+        // Another build's write this one cannot read, which refuses the save.
+        let list = test.services.storage.paths().connections_file();
+        std::fs::write(&list, b"{ not json").expect("the unreadable list");
+        assert!(answer(&test.window, LOCATE));
+        wait_until(WAIT, || {
+            test.window
+                .imp()
+                .toasts
+                .borrow()
+                .iter()
+                .any(|toast| toast.title().as_deref() == Some("The new location could not be saved."))
+        })
+        .expect("the failed save");
+        crate::test_support::drain_main_context();
+
+        assert_eq!(
+            test.connector.calls().len(),
+            1,
+            "connected to a file the entry does not name"
+        );
     }
 
     #[gtk4::test]

@@ -94,7 +94,8 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
         let options = settings
         let run = ExportRun(
             options: options,
-            groupReads: groupReads(for: tables, dataSource: dataSource, progress: progress))
+            groupReads: groupReads(for: tables, dataSource: dataSource, progress: progress),
+            containers: .forDatabaseType(dataSource.databaseTypeId))
         var statementTally = SQLExportStatementTally()
 
         var readScope = await SQLExportReadScope.open(on: dataSource, for: tables)
@@ -107,7 +108,7 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
                     dataSource.databaseTypeId,
                     readTimeZone: readScope.readTimeZone,
                     readsWithANSIQuotes: readScope.readsWithANSIQuotes,
-                    literalsEscapeBackslash: dataSource.lexicalFeatures.contains(.backslashEscapesInSingleQuotes)),
+                    literalsEscapeBackslash: Self.literalsEscapeBackslash(of: dataSource)),
                 compressesWithGzip: options.compressWithGzip
             )
         } catch {
@@ -138,6 +139,12 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
             let sortedTables = topologicallySort(rowObjects, fkMap: fkMap, parents: parents, run: run)
             noteContainerSpan(of: tables, run: run)
             try writeDependencyCycleNote(to: writer, run: run)
+            try await prefetchDefinitions(
+                sortedTables: sortedTables, definitionObjects: definitionObjects,
+                dataSource: dataSource, progress: progress, run: run)
+            // A table the dump does not create gets none of its rows, indexes, keys or sequences either.
+            let createdRowObjects = rowObjects.filter { !isSkipped($0, run: run) }
+            let writtenTables = sortedTables.filter { !isSkipped($0, run: run) }
 
             try writeDropPhase(
                 sortedTables: sortedTables, definitionObjects: definitionObjects,
@@ -146,15 +153,15 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
                 objects: definitionObjects, kinds: [.userType, .sequence],
                 dataSource: dataSource, to: writer, progress: progress, run: run)
             try await writeDependentTypesAndSequences(
-                tables: rowObjects, dataSource: dataSource, to: writer, run: run)
+                tables: createdRowObjects, dataSource: dataSource, to: writer, run: run)
             try await writeCreatePhase(
                 sortedTables: sortedTables, dataSource: dataSource, to: writer, progress: progress, run: run)
             statementTally = try await writeDataPhase(
-                sortedTables: sortedTables, columnsByTable: columnsByTable,
+                sortedTables: writtenTables, columnsByTable: columnsByTable,
                 dataSource: dataSource, to: writer, progress: progress, run: run)
             let finishing = FinishingSteps(
                 progress: progress,
-                total: finishingStepCount(sortedTables: sortedTables, definitionObjects: definitionObjects))
+                total: finishingStepCount(sortedTables: writtenTables, definitionObjects: definitionObjects))
             // Routines before the indexes and triggers after them, as Oracle Data Pump and pg_dump order them: an
             // expression index can call a routine, and a schema DDL trigger would fire on every CREATE INDEX.
             try await writeObjectCreatePhase(
@@ -162,7 +169,7 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
                 kinds: Self.definitionKindsBeforeIndexes,
                 dataSource: dataSource, to: writer, progress: progress, run: run, finishing: finishing)
             try await writeFinalizationPhase(
-                sortedTables: sortedTables, fkMap: fkMap, columnsByTable: columnsByTable,
+                sortedTables: writtenTables, fkMap: fkMap, columnsByTable: columnsByTable,
                 dataSource: dataSource, to: writer, progress: progress, run: run, finishing: finishing)
             try await writeObjectCreatePhase(
                 objects: definitionObjects,
@@ -239,6 +246,14 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
         return ExportFormatResult(warnings: warnings, notes: Self.statementSizeNotes(tally: statementTally))
     }
 
+    // Dameng's driver doubles a backslash while it does not know its session's rule, so its own literals are asked.
+    private static func literalsEscapeBackslash(of dataSource: any PluginExportDataSource) -> Bool {
+        guard dataSource.databaseTypeId == "Dameng" else {
+            return dataSource.lexicalFeatures.contains(.backslashEscapesInSingleQuotes)
+        }
+        return dataSource.escapeStringLiteral("\\") != "\\"
+    }
+
     private static let definitionKindsBeforeIndexes: [PluginExportObjectKind] = [.view, .materializedView, .routine]
     private static let definitionKindsAfterIndexes: [PluginExportObjectKind] = [.trigger, .event]
 
@@ -251,6 +266,7 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
     private final class ExportRun {
         let options: SQLExportOptions
         let groupReads: SQLExportGroupReads
+        let containers: SQLExportContainerPolicy
         var ddlFailures: [String] = []
         // Apart from ddlFailures, whose summary says "table structure": these tables lost only their indexes.
         var indexFailures: [String] = []
@@ -262,18 +278,39 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
         var metadataWarnings: [String] = []
         // Kept in the export tree's order, the only one left once no parent-first order exists.
         var tablesUnorderedByCycle: [String] = []
-        // A sequence ticked and also a table's default is reached twice, and a second CREATE SEQUENCE fails the restore.
-        var emittedSequenceNames: Set<[UInt8]> = []
-        // Unqualified names across two containers send one schema's rows into the other's table.
-        var exportSpansContainers = false
+        // One ticked and also used by a table's column is reached twice, and a second CREATE fails the restore.
+        var emittedSequences: Set<PluginExportSpelling.ObjectKey> = []
+        var emittedTypes: Set<PluginExportSpelling.ObjectKey> = []
+        var exportedContainers: Set<[UInt8]> = []
+        var exportSpansContainers: Bool { exportedContainers.count > 1 }
         // By node identifier, the descendants whose rows a table's read leaves out, since their own INSERTs carry them.
         var excludedDescendants: [String: DescendantRows] = [:]
+        // Read before any DROP is written, so an object whose definition cannot be read is neither dropped nor created.
+        var definitions: [DefinitionKey: Result<String, any Error>] = [:]
+        var skippedTables: [PluginExportTable] = []
         private let containerNames = SortNames()
         private var tableNames: [[UInt8]: SortNames] = [:]
 
-        init(options: SQLExportOptions, groupReads: SQLExportGroupReads) {
+        init(options: SQLExportOptions, groupReads: SQLExportGroupReads, containers: SQLExportContainerPolicy) {
             self.options = options
             self.groupReads = groupReads
+            self.containers = containers
+        }
+
+        func hasEmitted(_ key: PluginExportSpelling.ObjectKey, kind: PluginExportObjectKind) -> Bool {
+            switch kind {
+            case .sequence: return emittedSequences.contains(key)
+            case .userType: return emittedTypes.contains(key)
+            default: return false
+            }
+        }
+
+        func noteEmitted(_ key: PluginExportSpelling.ObjectKey, kind: PluginExportObjectKind) {
+            switch kind {
+            case .sequence: emittedSequences.insert(key)
+            case .userType: emittedTypes.insert(key)
+            default: break
+            }
         }
 
         func noteDependentObjectFailure(_ sanitizedTableName: String) {
@@ -313,8 +350,27 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
         }
     }
 
+    private struct DefinitionKey: Hashable {
+        let kind: PluginExportObjectKind
+        let tableType: String
+        let group: [UInt8]
+        let name: [UInt8]
+        let identity: [UInt8]?
+        let parent: [UInt8]?
+
+        init(_ object: PluginExportTable) {
+            kind = object.kind
+            tableType = object.tableType
+            group = PluginExportSpelling.key(object.databaseName)
+            name = PluginExportSpelling.key(object.name)
+            identity = object.identity.map(PluginExportSpelling.key)
+            parent = object.parentTable.map(PluginExportSpelling.key)
+        }
+    }
+
     // ForeignKeyTopologicalSort keys a table by a String, which equates names the server keeps apart (NFC and NFD
-    // spellings), so a later spelling of a name already seen gets a name of its own.
+    // spellings), so a later spelling of a name already seen gets a name of its own. It also joins schema and table
+    // with a period, so a period inside either is replaced: `"a.b".c` and `a."b.c"` would be one node.
     private final class SortNames {
         private var spellings: [String: [[UInt8]]] = [:]
 
@@ -326,7 +382,9 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
                 known.append(bytes)
                 spellings[name] = known
             }
-            return index == 0 ? name : "\(name)\u{0}\(index)"
+            let periodFree = name.replacingOccurrences(of: "\u{1}", with: "\u{1}\u{1}", options: .literal)
+                .replacingOccurrences(of: ".", with: "\u{1}p", options: .literal)
+            return index == 0 ? periodFree : "\(periodFree)\u{0}\(index)"
         }
     }
 
@@ -636,6 +694,87 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
         try writer.write(note)
     }
 
+    private static let createdKinds: Set<PluginExportObjectKind> =
+        [.userType, .sequence, .view, .materializedView, .routine, .trigger, .event]
+
+    private func prefetchDefinitions(
+        sortedTables: [PluginExportTable],
+        definitionObjects: [PluginExportTable],
+        dataSource: any PluginExportDataSource,
+        progress: PluginExportProgress,
+        run: ExportRun
+    ) async throws {
+        let rewriter = ddlRewriter(for: dataSource, options: run.options)
+        let tables = sortedTables.filter { optionValue($0, at: 0) }
+        let objects = definitionObjects.filter { Self.createdKinds.contains($0.kind) && optionValue($0, at: 0) }
+        let total = Int64(tables.count + objects.count)
+        var done: Int64 = 0
+        // A read per object can run long, and iOS expires a background task whose status stands still.
+        func step() {
+            done += 1
+            progress.setStatus(String(format: String(localized: "Reading definitions: %1$lld of %2$lld"), done, total))
+        }
+        for table in tables {
+            run.definitions[DefinitionKey(table)] = try await readDefinition(progress: progress) {
+                scoped(rewriter.rewrite(try await run.groupReads.tableDDL(for: table)), of: table, dataSource: dataSource, run: run)
+            }
+            step()
+        }
+        for object in objects {
+            run.definitions[DefinitionKey(object)] = try await readDefinition(progress: progress) {
+                scoped(rewriter.rewrite(try await dataSource.fetchObjectDDL(object)), of: object, dataSource: dataSource, run: run)
+            }
+            step()
+        }
+        // A table's DROP takes its triggers with it, so a table whose chosen trigger cannot be read is left out whole,
+        // whatever its options.
+        let unreadableTriggers = objects.filter { $0.kind == .trigger && definitionFailed($0, run: run) }
+        for table in sortedTables {
+            guard let trigger = unreadableTriggers.first(where: { Self.owns(table, trigger: $0) }) else { continue }
+            run.definitions[DefinitionKey(table)] = .failure(SQLExportObjectError.unreadableTrigger(trigger.name))
+        }
+        run.skippedTables = sortedTables.filter { definitionFailed($0, run: run) }
+        try progress.checkCancellation()
+        if total > 0 { progress.setStatus("") }
+    }
+
+    private func readDefinition(
+        progress: PluginExportProgress,
+        _ read: () async throws -> String
+    ) async throws -> Result<String, any Error> {
+        try progress.checkCancellation()
+        do {
+            let ddl = try await read()
+            guard !ddl.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                return .failure(SQLExportObjectError.emptyDefinition)
+            }
+            return .success(ddl)
+        } catch {
+            try Self.rethrowIfCancelled(error, progress: progress)
+            return .failure(error)
+        }
+    }
+
+    private func definitionFailed(_ object: PluginExportTable, run: ExportRun) -> Bool {
+        guard case .failure? = run.definitions[DefinitionKey(object)] else { return false }
+        return true
+    }
+
+    private func ownerIsSkipped(_ object: PluginExportTable, run: ExportRun) -> Bool {
+        object.kind == .trigger && run.skippedTables.contains { Self.owns($0, trigger: object) }
+    }
+
+    // Neither dropped nor written: an object whose definition could not be read, a table left out, and its triggers.
+    private func isSkipped(_ object: PluginExportTable, run: ExportRun) -> Bool {
+        definitionFailed(object, run: run) || ownerIsSkipped(object, run: run)
+    }
+
+    private static func owns(_ table: PluginExportTable, trigger: PluginExportTable) -> Bool {
+        guard let parent = trigger.parentTable else { return false }
+        return PluginExportSpelling.key(parent) == PluginExportSpelling.key(table.name)
+            && PluginExportSpelling.key(trigger.databaseName) == PluginExportSpelling.key(table.databaseName)
+    }
+
     // Reverse creation order, so a dependent drops before what it depends on.
     private func writeDropPhase(
         sortedTables: [PluginExportTable],
@@ -651,10 +790,11 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
             .filter { $0.kind.dumpOrder < PluginExportObjectKind.table.dumpOrder }
             .sorted { $0.kind.dumpOrder > $1.kind.dumpOrder }
         let dropTargets = (afterTables + Array(sortedTables.reversed()) + beforeTables)
-            .filter { optionValue($0, at: 1) && $0.kind != .grant }
+            .filter { optionValue($0, at: 1) && $0.kind != .grant && !isSkipped($0, run: run) }
         guard !dropTargets.isEmpty else { return }
         for object in dropTargets {
             guard let statement = dropStatement(for: object, dataSource: dataSource, run: run) else { continue }
+            enterContainer(of: object, dataSource: dataSource, in: writer, run: run)
             try writer.write(statement + dataSource.dumpStatementEnd)
         }
         try writer.write("\n")
@@ -672,6 +812,15 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
         dataSource: any PluginExportDataSource,
         run: ExportRun
     ) -> String? {
+        let ref = qualifiedRef(
+            schema: object.databaseName, table: object.name, dataSource: dataSource, run: run)
+        if let statement = Self.guardedDropStatement(for: object, ref: ref, databaseTypeId: dataSource.databaseTypeId) {
+            return statement
+        }
+        // A table the dump leaves out may hold a column of this type, which CASCADE would take with its rows.
+        if object.kind == .userType, guardsTypes(dataSource, run: run) {
+            return Self.dropIfUnused("TYPE", ref, databaseTypeId: dataSource.databaseTypeId)
+        }
         if let driverStatement = dataSource.dropStatement(for: object) {
             return dataSource.scriptText(for: driverStatement)
         }
@@ -679,37 +828,55 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
         guard object.kind != .routine else { return nil }
         let keyword = object.kind.dropKeyword
         guard !keyword.isEmpty else { return nil }
-        let ref = qualifiedRef(
-            schema: object.databaseName, table: object.name, dataSource: dataSource, run: run)
         switch object.kind {
-        case .trigger, .event:
+        case .event:
+            return "\(keyword) IF EXISTS \(ref);"
+        case .trigger:
             return "\(keyword) IF EXISTS \(dataSource.quoteIdentifier(object.name));"
         default:
             return "\(keyword) IF EXISTS \(ref)\(cascadeClause(dataSource));"
         }
     }
 
-    // The DROP follows the table's Drop column: an unconditional DROP TYPE ... CASCADE took the enum column out of every
-    // other table using that type when the dump was appended to a live database.
+    // MySQL's driver names the source database in its DROP, where the CREATE that follows names none; its trigger DROP and
+    // SQL Server's stop a first restore for want of IF EXISTS.
+    private static func guardedDropStatement(
+        for object: PluginExportTable,
+        ref: String,
+        databaseTypeId: String
+    ) -> String? {
+        let isMySQL = SqlDialect.from(databaseTypeId: databaseTypeId) == .mysql
+        switch object.kind {
+        case .trigger where isMySQL || databaseTypeId == "SQL Server":
+            return "DROP TRIGGER IF EXISTS \(ref);"
+        case .routine where isMySQL:
+            guard let kind = PluginRoutineKind(rawValue: object.tableType.lowercased()) else { return nil }
+            return "DROP \(kind == .function ? "FUNCTION" : "PROCEDURE") IF EXISTS \(ref);"
+        default:
+            return nil
+        }
+    }
+
+    // A type nobody ticked may be used by a table left out of the export, whose column CASCADE would take. So after the
+    // exported tables are gone it is replaced only where nothing else holds it, and kept otherwise.
     private func writeDependentTypesAndSequences(
         tables: [PluginExportTable],
         dataSource: any PluginExportDataSource,
         to writer: SQLExportFileWriter,
         run: ExportRun
     ) async throws {
-        var emittedTypeNames: Set<[UInt8]> = []
-        let structureTables = tables.filter { optionValue($0, at: 0) }
         let statementEnd = dataSource.dumpStatementEnd
+        let databaseTypeId = dataSource.databaseTypeId
 
-        for table in structureTables {
+        for table in tables where optionValue(table, at: 0) {
             do {
                 let sequences = try await run.groupReads.dependentSequences(for: table)
-                for seq in sequences where !run.emittedSequenceNames.contains(PluginExportSpelling.key(seq.name)) {
-                    run.emittedSequenceNames.insert(PluginExportSpelling.key(seq.name))
-                    let quotedName = dataSource.quoteIdentifier(seq.name)
+                for seq in sequences {
+                    let key = dependentKey(named: seq.name, schema: seq.schema, of: table)
+                    guard run.emittedSequences.insert(key).inserted else { continue }
                     if optionValue(table, at: 1) {
-                        try writer.write(
-                            "DROP SEQUENCE IF EXISTS \(quotedName)\(cascadeClause(dataSource));\(statementEnd)")
+                        let ref = dependentRef(named: seq.name, schema: seq.schema, dataSource: dataSource)
+                        try writer.write("DROP SEQUENCE IF EXISTS \(ref)\(cascadeClause(dataSource));\(statementEnd)")
                     }
                     try writer.write("\(seq.ddl)\(statementEnd)\n")
                 }
@@ -723,16 +890,18 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
 
             do {
                 let enumTypes = try await run.groupReads.dependentTypes(for: table)
-                for enumType in enumTypes where !emittedTypeNames.contains(PluginExportSpelling.key(enumType.name)) {
-                    emittedTypeNames.insert(PluginExportSpelling.key(enumType.name))
-                    let quotedName = dataSource.quoteIdentifier(enumType.name)
-                    if optionValue(table, at: 1) {
-                        try writer.write(
-                            "DROP TYPE IF EXISTS \(quotedName)\(cascadeClause(dataSource));\(statementEnd)")
+                for enumType in enumTypes {
+                    let key = dependentKey(named: enumType.name, schema: enumType.schema, of: table)
+                    guard run.emittedTypes.insert(key).inserted else { continue }
+                    let ref = dependentRef(named: enumType.name, schema: enumType.schema, dataSource: dataSource)
+                    if optionValue(table, at: 1),
+                       let drop = Self.dropIfUnused("TYPE", ref, databaseTypeId: databaseTypeId) {
+                        try writer.write(drop + statementEnd)
                     }
                     let quotedLabels = enumType.labels.map { "'\(dataSource.escapeStringLiteral($0))'" }
-                    let labels = quotedLabels.joined(separator: ", ")
-                    try writer.write("CREATE TYPE \(quotedName) AS ENUM (\(labels));\(statementEnd)\n")
+                    let definition = "\(ref) AS ENUM (\(quotedLabels.joined(separator: ", ")))"
+                    let create = Self.createTypeIfMissing(definition, databaseTypeId: databaseTypeId)
+                    try writer.write("\(create)\(statementEnd)\n")
                 }
             } catch {
                 let sanitizedName = PluginExportUtilities.sanitizeForSQLComment(table.name)
@@ -744,6 +913,64 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
         }
     }
 
+    // A chosen type is then replaced only where nothing holds it, as an unticked one always is.
+    private func guardsTypes(_ dataSource: any PluginExportDataSource, run: ExportRun) -> Bool {
+        dataSource.supportsCascadeDrop && !run.skippedTables.isEmpty
+    }
+
+    private static func terminated(_ statement: String) -> String {
+        let trimmed = statement.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.hasSuffix(";") ? trimmed : trimmed + ";"
+    }
+
+    private static func dropIfUnused(_ kind: String, _ ref: String, databaseTypeId: String) -> String? {
+        guard hasAnonymousBlocks(databaseTypeId) else { return nil }
+        return anonymousBlock("DROP \(kind) IF EXISTS \(ref);", ignoring: "dependent_objects_still_exist")
+    }
+
+    // PostgreSQL has no CREATE TYPE IF NOT EXISTS.
+    private static func createTypeIfMissing(_ definition: String, databaseTypeId: String) -> String {
+        if hasAnonymousBlocks(databaseTypeId) {
+            return anonymousBlock("CREATE TYPE \(definition);", ignoring: "duplicate_object")
+        }
+        return databaseTypeId == "CockroachDB" ? "CREATE TYPE IF NOT EXISTS \(definition);" : "CREATE TYPE \(definition);"
+    }
+
+    // Redshift has no DO, and CockroachDB only since 24.1.
+    private static func hasAnonymousBlocks(_ databaseTypeId: String) -> Bool {
+        SqlDialect.from(databaseTypeId: databaseTypeId) == .postgres
+            && databaseTypeId != "CockroachDB" && databaseTypeId != "Redshift"
+    }
+
+    private static func anonymousBlock(_ statement: String, ignoring condition: String) -> String {
+        var tag = "$tablepro$"
+        var suffix = 0
+        while statement.range(of: tag, options: .literal) != nil {
+            suffix += 1
+            tag = "$tablepro\(suffix)$"
+        }
+        return "DO \(tag) BEGIN \(statement) EXCEPTION WHEN \(condition) THEN NULL; END \(tag);"
+    }
+
+    private func dependentKey(
+        named name: String,
+        schema: String?,
+        of table: PluginExportTable
+    ) -> PluginExportSpelling.ObjectKey {
+        PluginExportSpelling.ObjectKey(group: schema ?? table.containerName ?? "", name: name)
+    }
+
+    // A source that names no schema wrote a definition that names none either.
+    private func dependentRef(
+        named name: String,
+        schema: String?,
+        dataSource: any PluginExportDataSource
+    ) -> String {
+        let quotedName = dataSource.quoteIdentifier(name)
+        guard let schema, !schema.isEmpty else { return quotedName }
+        return "\(dataSource.quoteIdentifier(schema)).\(quotedName)"
+    }
+
     private func writeCreatePhase(
         sortedTables: [PluginExportTable],
         dataSource: any PluginExportDataSource,
@@ -751,8 +978,7 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
         progress: PluginExportProgress,
         run: ExportRun
     ) async throws {
-        let rewriter = ddlRewriter(for: dataSource, options: run.options)
-        for (index, table) in sortedTables.enumerated() where optionValue(table, at: 0) {
+        for (index, table) in sortedTables.enumerated() where optionValue(table, at: 0) || isSkipped(table, run: run) {
             try progress.checkCancellation()
             progress.setCurrentTable(table.qualifiedName, index: index + 1)
             let sanitizedName = PluginExportUtilities.sanitizeForSQLComment(table.name)
@@ -760,10 +986,8 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
             try writer.write("-- Table: \(sanitizedName)\n")
             try writer.write("-- --------------------------------------------------------\n\n")
             do {
-                let ddl = rewriter.rewrite(try await run.groupReads.tableDDL(for: table))
-                guard !ddl.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                    throw SQLExportObjectError.emptyDefinition
-                }
+                let ddl = try (run.definitions[DefinitionKey(table)] ?? .failure(SQLExportObjectError.emptyDefinition)).get()
+                enterContainer(of: table, dataSource: dataSource, in: writer, run: run)
                 try writer.write(dataSource.scriptText(for: ddl) + dataSource.dumpStatementEnd)
                 try writer.write("\n")
             } catch {
@@ -832,22 +1056,25 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
         for object in targets {
             try progress.checkCancellation()
             finishing?.advance()
+            let key = PluginExportSpelling.ObjectKey(group: object.containerName ?? "", name: object.name)
+            guard !run.hasEmitted(key, kind: object.kind) else { continue }
+            // A readable trigger of a table left out goes with it; an unreadable one still gets its warning.
+            if ownerIsSkipped(object, run: run), !definitionFailed(object, run: run) { continue }
             let sanitizedName = PluginExportUtilities.sanitizeForSQLComment(object.name)
             let label = objectCommentLabel(for: object.kind)
             try writer.write("-- --------------------------------------------------------\n")
             try writer.write("-- \(label): \(sanitizedName)\n")
             try writer.write("-- --------------------------------------------------------\n\n")
-            if object.kind == .sequence {
-                guard run.emittedSequenceNames.insert(PluginExportSpelling.key(object.name)).inserted else { continue }
-            }
             do {
-                let ddl = ddlRewriter(for: dataSource, options: run.options)
-                    .rewrite(try await dataSource.fetchObjectDDL(object))
-                guard !ddl.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                    throw SQLExportObjectError.emptyDefinition
+                var ddl = try (run.definitions[DefinitionKey(object)] ?? .failure(SQLExportObjectError.emptyDefinition)).get()
+                if object.kind == .userType, guardsTypes(dataSource, run: run),
+                   Self.hasAnonymousBlocks(dataSource.databaseTypeId) {
+                    ddl = Self.anonymousBlock(Self.terminated(ddl), ignoring: "duplicate_object")
                 }
+                enterContainer(of: object, dataSource: dataSource, in: writer, run: run)
                 let scope = try await creationScope(for: object, dataSource: dataSource, to: writer, run: run)
                 try writer.write(creationScript(ddl: ddl, scope: scope, dataSource: dataSource))
+                run.noteEmitted(key, kind: object.kind)
                 try writer.write("\n")
             } catch {
                 run.ddlFailures.append(sanitizedName)
@@ -858,6 +1085,19 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
             }
             try await writeComments(for: object, dataSource: dataSource, to: writer, run: run)
         }
+    }
+
+    private func scoped(
+        _ definition: String,
+        of object: PluginExportTable,
+        dataSource: any PluginExportDataSource,
+        run: ExportRun
+    ) -> String {
+        run.containers.definition(
+            definition,
+            of: object,
+            spansContainers: run.exportSpansContainers,
+            quoteIdentifier: dataSource.quoteIdentifier)
     }
 
     // The kinds a server stores the creating session's settings with, such as MySQL's `sql_mode`.
@@ -1036,8 +1276,11 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
             let sanitizedName = PluginExportUtilities.sanitizeForSQLComment(object.name)
             do {
                 let statements = try await run.groupReads.indexDDL(for: object)
+                guard !statements.isEmpty else { continue }
+                enterContainer(of: object, dataSource: dataSource, in: writer, run: run)
                 for statement in statements {
-                    try writer.write(dataSource.scriptText(for: statement) + dataSource.dumpStatementEnd)
+                    let scopedStatement = scoped(statement, of: object, dataSource: dataSource, run: run)
+                    try writer.write(dataSource.scriptText(for: scopedStatement) + dataSource.dumpStatementEnd)
                     emittedAnything = true
                 }
             } catch {
@@ -1097,18 +1340,33 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
         return orderedNames.compactMap { groups[$0] }
     }
 
-    // CREATE TABLE comes back from the driver verbatim, so a spanning export says it cannot qualify that statement.
     private func noteContainerSpan(of tables: [PluginExportTable], run: ExportRun) {
-        let containers = Set(tables.map { PluginExportSpelling.key($0.containerName ?? "") })
-        run.exportSpansContainers = containers.count > 1
+        run.exportedContainers = Set(tables.map { PluginExportSpelling.key($0.containerName ?? "") })
         guard run.exportSpansContainers else { return }
-        run.metadataWarnings.append(String(
-            format: String(localized: """
+        let template = run.containers.restoresEveryContainer
+            ? String(localized: """
+                This export spans %lld databases or schemas. Create them on the target before you restore it.
+                """)
+            : String(localized: """
                 This export spans %lld databases or schemas. Table references are qualified, but \
                 CREATE TABLE comes from the server unqualified, so restore it into the matching \
                 database or schema.
-                """),
-            Int64(containers.count)))
+                """)
+        run.metadataWarnings.append(String(format: template, Int64(run.exportedContainers.count)))
+    }
+
+    private func enterContainer(
+        of object: PluginExportTable,
+        dataSource: any PluginExportDataSource,
+        in writer: SQLExportFileWriter,
+        run: ExportRun
+    ) {
+        guard let statement = run.containers.entryStatement(
+            for: object.databaseName,
+            spansContainers: run.exportSpansContainers,
+            quoteIdentifier: dataSource.quoteIdentifier
+        ) else { return }
+        writer.enterContainer("\(statement);\(dataSource.dumpStatementEnd)\n")
     }
 
     private func qualifiedRef(
@@ -1118,7 +1376,8 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
         run: ExportRun
     ) -> String {
         let quotedTable = dataSource.quoteIdentifier(table)
-        guard run.exportSpansContainers, !schema.isEmpty else { return quotedTable }
+        let names = run.containers.namesContainer(schema, spansContainers: run.exportSpansContainers)
+        guard names else { return quotedTable }
         return "\(dataSource.quoteIdentifier(schema)).\(quotedTable)"
     }
 
