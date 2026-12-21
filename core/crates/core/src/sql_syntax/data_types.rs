@@ -201,6 +201,40 @@ const CQL: &[&str] = &[
 // PostgreSQL's serial types make a sequence, so they name a new column's type and never a changed one's.
 const POSTGRESQL_NEW_COLUMN_ONLY: &[&str] = &["BIGSERIAL", "SERIAL", "SMALLSERIAL"];
 
+const SQLITE_STRICT: &[&str] = &["ANY", "BLOB", "INT", "INTEGER", "REAL", "TEXT"];
+
+// Where a column's type goes, and what the statement around it lets the type be.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ColumnSlot {
+    pub new_column: bool,
+    // A SQLite STRICT table's column.
+    pub strict: bool,
+    // A SAP HANA row table's column, which can hold no spatial type.
+    pub row_store: bool,
+}
+
+impl ColumnSlot {
+    pub const NEW: Self = Self {
+        new_column: true,
+        strict: false,
+        row_store: false,
+    };
+
+    pub const CHANGED: Self = Self {
+        new_column: false,
+        ..Self::NEW
+    };
+
+    // Of `types`, the grammar's or the dialect's own, those this column can take.
+    pub fn types(self, grammar: SqlGrammar, types: &'static [&'static str]) -> impl Iterator<Item = &'static str> {
+        let types = if self.strict { SQLITE_STRICT } else { types };
+        types.iter().copied().filter(move |data_type| {
+            (self.new_column || !grammar.names_only_a_new_column(data_type))
+                && !(self.row_store && data_type.starts_with("ST_"))
+        })
+    }
+}
+
 impl SqlGrammar {
     // One token each; an engine with types of its own, as SAP HANA, gives them through `SqlDialect::data_types`.
     pub fn data_types(self) -> &'static [&'static str] {
@@ -276,6 +310,45 @@ mod tests {
         assert!(SqlGrammar::PostgreSql.data_types().contains(&"VARCHAR"));
         assert!(!SqlGrammar::PostgreSql.keywords().any(|keyword| keyword == "TEXT"));
         assert!(!SqlGrammar::PostgreSql.keywords().any(|keyword| keyword == "VARCHAR"));
+    }
+
+    #[test]
+    fn a_strict_sqlite_column_takes_only_strict_types() {
+        let strict = ColumnSlot {
+            strict: true,
+            ..ColumnSlot::NEW
+        };
+
+        let types: Vec<&str> = strict
+            .types(SqlGrammar::Sqlite, SqlGrammar::Sqlite.data_types())
+            .collect();
+
+        assert_eq!(types, ["ANY", "BLOB", "INT", "INTEGER", "REAL", "TEXT"]);
+    }
+
+    #[test]
+    fn a_row_table_column_takes_no_spatial_type() {
+        const HANA_LIKE: &[&str] = &["NVARCHAR", "ST_GEOMETRY", "ST_POINT"];
+        let row = ColumnSlot {
+            row_store: true,
+            ..ColumnSlot::NEW
+        };
+
+        assert_eq!(
+            row.types(SqlGrammar::MsSql, HANA_LIKE).collect::<Vec<_>>(),
+            ["NVARCHAR"]
+        );
+        assert_eq!(ColumnSlot::NEW.types(SqlGrammar::MsSql, HANA_LIKE).count(), 3);
+    }
+
+    #[test]
+    fn a_changed_postgresql_column_is_offered_no_serial_type() {
+        let types: Vec<&str> = ColumnSlot::CHANGED
+            .types(SqlGrammar::PostgreSql, SqlGrammar::PostgreSql.data_types())
+            .collect();
+
+        assert!(types.contains(&"INTEGER"));
+        assert!(!types.contains(&"SERIAL"));
     }
 
     #[test]

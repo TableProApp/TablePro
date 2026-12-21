@@ -105,6 +105,17 @@ const CQL: &str = "
     UNLOGGED UPDATE USE USING VIEW WHERE WITH
 ";
 
+// Of SQLite's keywords, those its parser reads as a column's name: the ones that fall back to an identifier, INDEXED
+// and the join words.
+const SQLITE_COLUMN_NAMES: &str = "
+    ABORT ACTION AFTER ALWAYS ANALYZE ASC ATTACH BEFORE BEGIN BY CASCADE CAST COLUMN CONFLICT CROSS CURRENT
+    CURRENT_DATE CURRENT_TIME CURRENT_TIMESTAMP DATABASE DEFERRED DESC DETACH DO EACH END EXCLUDE EXCLUSIVE EXPLAIN
+    FAIL FIRST FOLLOWING FOR FULL GENERATED GLOB GROUPS IF IGNORE IMMEDIATE INDEXED INITIALLY INNER INSTEAD KEY LAST
+    LEFT LIKE MATCH MATERIALIZED NATURAL NO NULLS OF OFFSET OTHERS OUTER PARTITION PLAN PRAGMA PRECEDING QUERY RAISE
+    RANGE RECURSIVE REGEXP REINDEX RELEASE RENAME REPLACE RESTRICT RIGHT ROLLBACK ROW ROWS SAVEPOINT TEMP TEMPORARY
+    TIES TRIGGER UNBOUNDED VACUUM VIEW VIRTUAL WITH WITHOUT
+";
+
 impl SqlGrammar {
     /// Whether `name` reads as the same identifier written without
     /// quotes.
@@ -143,10 +154,19 @@ impl SqlGrammar {
         start && chars.all(part) && !folds && !self.is_reserved(name)
     }
 
-    pub fn is_reserved(self, word: &str) -> bool {
+    pub(crate) fn is_reserved(self, word: &str) -> bool {
         self.reserved_words()
             .split_ascii_whitespace()
             .any(|reserved| reserved.eq_ignore_ascii_case(word))
+    }
+
+    // Whether `word`, written bare, can name a column in a column definition.
+    pub fn can_name_column(self, word: &str) -> bool {
+        !self.is_reserved(word)
+            || (self == Self::Sqlite
+                && SQLITE_COLUMN_NAMES
+                    .split_ascii_whitespace()
+                    .any(|name| name.eq_ignore_ascii_case(word)))
     }
 
     pub(crate) fn reserved_words(self) -> &'static str {
@@ -178,6 +198,31 @@ mod tests {
                 assert_eq!(word, word.to_ascii_uppercase(), "{grammar:?}");
             }
         }
+    }
+
+    #[test]
+    fn sqlites_column_names_are_its_own_keywords_sorted_once() {
+        let names: Vec<&str> = SQLITE_COLUMN_NAMES.split_ascii_whitespace().collect();
+        for pair in names.windows(2) {
+            assert!(pair[0] < pair[1], "{} before {}", pair[0], pair[1]);
+        }
+        for name in names {
+            assert!(SqlGrammar::Sqlite.is_reserved(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_column_may_take_a_keyword_its_engine_reads_as_a_name() {
+        assert!(SqlGrammar::Sqlite.can_name_column("key"));
+        assert!(SqlGrammar::Sqlite.can_name_column("left"));
+        assert!(SqlGrammar::PostgreSql.can_name_column("final"));
+        assert!(SqlGrammar::PostgreSql.can_name_column("update"));
+        assert!(SqlGrammar::PostgreSql.can_name_column("key"));
+
+        assert!(!SqlGrammar::Sqlite.can_name_column("table"));
+        assert!(!SqlGrammar::Sqlite.can_name_column("primary"));
+        assert!(!SqlGrammar::PostgreSql.can_name_column("select"));
+        assert!(!SqlGrammar::MySql.can_name_column("key"));
     }
 
     #[test]

@@ -340,18 +340,22 @@ fn candidates(
         _ => name.to_owned(),
     };
     let mut proposals = Vec::new();
-    if let CompletionScope::ColumnType { new_column } = scope {
+    if let CompletionScope::ColumnType(slot) = scope {
         // The engine's types, as SAP HANA reads SQL Server's grammar with types of its own.
         let types = dialect.map_or_else(|| grammar.data_types(), |dialect| dialect.data_types());
         let keep_case = grammar.data_types_keep_case();
+        let offered: Vec<&str> = slot.types(grammar, types).collect();
         proposals.extend(
-            types
+            offered
                 .iter()
-                .filter(|data_type| *new_column || !grammar.names_only_a_new_column(data_type))
                 .map(|data_type| Candidate::data_type(data_type, keep_case)),
         );
         // A type that is also a keyword, such as CQL's TIMESTAMP or ClickHouse's Array/ARRAY, is offered once.
-        let types: HashSet<String> = types.iter().map(|data_type| data_type.to_ascii_uppercase()).collect();
+        let types: HashSet<String> = types
+            .iter()
+            .chain(&offered)
+            .map(|data_type| data_type.to_ascii_uppercase())
+            .collect();
         proposals.extend(
             grammar
                 .keywords()
@@ -439,6 +443,7 @@ mod tests {
     use tablepro_core::ColumnInfo;
     use tablepro_core::column::{ColumnDefault, ColumnType};
     use tablepro_core::meta::SchemaInfo;
+    use tablepro_core::sql_syntax::ColumnSlot;
     use tablepro_storage::saved_queries::SnippetOrigin;
 
     use super::*;
@@ -649,7 +654,7 @@ mod tests {
         assert!(!labels.contains(&"ids"));
     }
 
-    const NEW_COLUMN_TYPE: CompletionScope = CompletionScope::ColumnType { new_column: true };
+    const NEW_COLUMN_TYPE: CompletionScope = CompletionScope::ColumnType(ColumnSlot::NEW);
 
     #[test]
     fn a_column_type_offers_text_and_varchar_ahead_of_keywords() {
@@ -699,13 +704,17 @@ mod tests {
     }
 
     fn ranked_at(marked: &str, grammar: SqlGrammar) -> Vec<String> {
+        ranked_in(marked, grammar, None)
+    }
+
+    fn ranked_in(marked: &str, grammar: SqlGrammar, dialect: Option<&dyn SqlDialect>) -> Vec<String> {
         let caret = marked.find('|').expect("a caret mark");
         let text = marked.replacen('|', "", 1);
         let units = u32::try_from(text[..caret].encode_utf16().count()).expect("a short text");
         let request = CompletionRequest::new(&text, units, grammar, true).expect("a request");
         let word = request.word.clone();
         request
-            .list(&CatalogAnswer::default(), grammar, None, Vec::new())
+            .list(&CatalogAnswer::default(), grammar, dialect, Vec::new())
             .rank(word, 100)
             .items
             .into_iter()
@@ -737,6 +746,49 @@ mod tests {
             assert!(added.iter().any(|label| label == serial), "{serial} in {added:?}");
             assert!(created.iter().any(|label| label == serial), "{serial} in {created:?}");
         }
+    }
+
+    #[test]
+    fn a_strict_sqlite_table_is_offered_only_the_types_it_takes() {
+        let strict = ranked_at("CREATE TABLE notes (body VARC|) STRICT", SqlGrammar::Sqlite);
+        let any = ranked_at("CREATE TABLE notes (body AN|) STRICT", SqlGrammar::Sqlite);
+        let plain = ranked_at("CREATE TABLE notes (body VARC|)", SqlGrammar::Sqlite);
+
+        assert!(!strict.iter().any(|label| label == "VARCHAR"), "{strict:?}");
+        assert_eq!(any.first().map(String::as_str), Some("ANY"));
+        assert_eq!(plain.first().map(String::as_str), Some("VARCHAR"));
+    }
+
+    #[test]
+    fn a_postgresql_create_table_as_names_its_columns_without_types() {
+        let named = ranked_at(
+            "CREATE TABLE report (label TE|) AS SELECT 'example'",
+            SqlGrammar::PostgreSql,
+        );
+        let defined = ranked_at("CREATE TABLE report (label TE|)", SqlGrammar::PostgreSql);
+
+        assert!(!named.iter().any(|label| label == "TEXT"), "{named:?}");
+        assert_eq!(defined.first().map(String::as_str), Some("TEXT"));
+    }
+
+    #[cfg(feature = "engines")]
+    #[test]
+    fn a_sap_hana_row_table_is_offered_no_spatial_type() {
+        let dialect = tablepro_driver_hana::HanaDialect;
+        let spatial = |marked: &str| -> Vec<String> {
+            let mut found: Vec<String> = ranked_in(marked, SqlGrammar::MsSql, Some(&dialect))
+                .into_iter()
+                .filter(|label| label.starts_with("ST_"))
+                .collect();
+            found.sort();
+            found
+        };
+
+        assert!(spatial("CREATE ROW TABLE places (location ST_|").is_empty());
+        assert_eq!(
+            spatial("CREATE COLUMN TABLE places (location ST_|"),
+            ["ST_GEOMETRY", "ST_POINT"]
+        );
     }
 
     #[cfg(feature = "engines")]

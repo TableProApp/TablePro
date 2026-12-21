@@ -129,6 +129,8 @@ pub(crate) fn quote_text(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use tablepro_core::sql_syntax::ColumnSlot;
+
     use super::*;
 
     #[test]
@@ -151,6 +153,22 @@ mod tests {
         for sql_server in ["DATETIME2", "DATETIMEOFFSET", "UNIQUEIDENTIFIER", "NTEXT", "MONEY"] {
             assert!(!types.contains(&sql_server), "{sql_server}");
         }
+    }
+
+    #[test]
+    fn a_row_table_column_is_offered_no_spatial_type() {
+        let row_store = ColumnSlot {
+            row_store: true,
+            ..ColumnSlot::NEW
+        };
+
+        let types: Vec<&str> = row_store
+            .types(HanaDialect.grammar(), HanaDialect.data_types())
+            .collect();
+
+        assert!(types.contains(&"NVARCHAR"));
+        assert!(!types.iter().any(|data_type| data_type.starts_with("ST_")), "{types:?}");
+        assert!(HanaDialect.data_types().contains(&"ST_POINT"));
     }
 
     #[test]
