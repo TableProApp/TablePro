@@ -71,7 +71,7 @@ public readonly record struct ProcessOrder(ProcessColumn Column, bool Ascending)
 // The server's sessions, read again on a timer, with the action on the one picked (docs/decisions/0051).
 public sealed class ProcessesTab : IWorkspaceTab
 {
-    // A server ends a session a moment after it answers, so the list is read a few times until it is gone, then on the timer.
+    // A server acts a moment after it answers, so the list is read a few times until it shows that, then on the timer.
     private const int EndingReads = 4;
 
     private readonly ITabSession _session;
@@ -333,7 +333,8 @@ public sealed class ProcessesTab : IWorkspaceTab
 
             if (outcome is not ProcessOutcome.Failed)
             {
-                await ReadAfterAsync(ending, stop.Token).ConfigureAwait(true);
+                var cancelled = action == ProcessAction.Cancel && outcome is ProcessOutcome.Done ? process : null;
+                await ReadAfterAsync(ending, cancelled, stop.Token).ConfigureAwait(true);
             }
         }
         catch (TableProException exception)
@@ -381,7 +382,10 @@ public sealed class ProcessesTab : IWorkspaceTab
     }
 
     // A read already under way began before the action, so its list says nothing about it.
-    private async Task ReadAfterAsync(ServerProcessInfo? ending, CancellationToken cancellationToken)
+    private async Task ReadAfterAsync(
+        ServerProcessInfo? ending,
+        ServerProcessInfo? cancelled,
+        CancellationToken cancellationToken)
     {
         while (_reading is { } earlier)
         {
@@ -394,12 +398,17 @@ public sealed class ProcessesTab : IWorkspaceTab
 
         _ending = ending;
         Take(await _server.ListAsync(cancellationToken).ConfigureAwait(true), automatic: true);
-        for (var read = 1; read < EndingReads && _ending is not null; read++)
+        for (var read = 1; read < EndingReads && (_ending is not null || StillRuns(cancelled)); read++)
         {
             await Task.Delay(_endingPause, cancellationToken).ConfigureAwait(true);
             Take(await _server.ListAsync(cancellationToken).ConfigureAwait(true), automatic: true);
         }
     }
+
+    private bool StillRuns(ServerProcessInfo? cancelled) =>
+        cancelled is not null && _listed.Any(process => process.IsSameSession(cancelled)
+            && string.Equals(process.StatementKey, cancelled.StatementKey, StringComparison.Ordinal)
+            && process.Actions.Contains(ProcessAction.Cancel));
 
     private IReadOnlyList<ServerProcessInfo> InOrder(IReadOnlyList<ServerProcessInfo> listed)
     {
