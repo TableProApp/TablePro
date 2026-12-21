@@ -35,6 +35,9 @@ final class AppState {
     private(set) var sampleResetRevision = 0
     // Bumped when a connection's SSH tunnel stops on its own, so its screen redials.
     private(set) var tunnelDeaths: [UUID: Int] = [:]
+    // Bumped by a save that leaves the record dialing the same way but changes what it dials with, a secret or the
+    // bookmark of its file, so every window holding the connection reconnects.
+    private(set) var redialRequests: [UUID: Int] = [:]
     private var sessionRevisions: [UUID: Int] = [:]
     private var editorHolders: [UUID: Set<ObjectIdentifier>] = [:]
     let onboarding: OnboardingPreferences
@@ -209,6 +212,10 @@ final class AppState {
         sessionRevisions[connectionId, default: 0]
     }
 
+    func redialConnection(_ connectionId: UUID) {
+        redialRequests[connectionId, default: 0] += 1
+    }
+
     func bumpSessionRevision(_ connectionId: UUID) {
         sessionRevisions[connectionId, default: 0] += 1
     }
@@ -284,7 +291,7 @@ final class AppState {
     func applySyncedConnections(_ pulled: [DatabaseConnection]) -> Bool {
         guard !refuseWriteIfNotReady() else { return false }
         let merged = pulled.map { MongoURISecretMigration.keepingSecretsInKeychain($0, in: secureStore) }
-        guard merged != connections || unsavedLibraryParts.contains(.connections) else { return true }
+        guard !merged.isSameRecords(as: connections) || unsavedLibraryParts.contains(.connections) else { return true }
         let removedIds = Set(connections.map(\.id)).subtracting(merged.map(\.id))
         guard persist(connections: merged, onlyIfSaved: true) else { return false }
         localState.purge(removedIds)
@@ -701,9 +708,17 @@ final class AppState {
         return addConnection(placed)
     }
 
+    // `movesFileAway` reads the record as stored now, which another window or device can have moved to another file.
     @discardableResult
-    func mutateConnection(_ id: UUID, _ mutate: (inout DatabaseConnection) -> Void) -> LibraryWriteOutcome {
+    func mutateConnection(
+        _ id: UUID,
+        refusingIf movesFileAway: (DatabaseConnection) -> Bool = { _ in false },
+        _ mutate: (inout DatabaseConnection) -> Void
+    ) -> LibraryWriteOutcome {
         guard !refuseWriteIfNotReady() else { return .refused }
+        if let current = connections.first(where: { $0.id == id }), movesFileAway(current) {
+            return .fileMoved
+        }
         guard let change = ConnectionLibraryEditing.mutatingConnection(
             id,
             in: connections,

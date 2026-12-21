@@ -9,7 +9,6 @@ import UniformTypeIdentifiers
 struct ConnectionFormView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(AppState.self) private var appState
-    @Environment(ConnectionCoordinatorStore.self) private var coordinatorStore
 
     @State private var viewModel: ConnectionFormViewModel
     @State private var activeFilePicker: ActiveFilePicker?
@@ -429,6 +428,20 @@ struct ConnectionFormView: View {
 
     @ViewBuilder
     private func duckDBSection(viewModel: ConnectionFormViewModel) -> some View {
+        @Bindable var viewModel = viewModel
+        if let refusal = viewModel.duckDBConnectionTypeRefusal {
+            Section {
+                Label(MacOnlyConnection.status, systemImage: "laptopcomputer")
+            } footer: {
+                Text(verbatim: refusal.localizedDescription)
+            }
+        } else {
+            duckDBFileSections(viewModel: viewModel)
+        }
+    }
+
+    @ViewBuilder
+    private func duckDBFileSections(viewModel: ConnectionFormViewModel) -> some View {
         @Bindable var viewModel = viewModel
         Section("Mode") {
             Toggle("In-Memory Database", isOn: $viewModel.duckDBInMemory)
@@ -881,13 +894,9 @@ struct ConnectionFormView: View {
     }
 
     private func save() {
-        let reconnects = viewModel.reconnectsAfterSave
         Task {
             guard let savedId = await viewModel.save(appState: appState, secureStore: appState.secureStore) else {
                 return
-            }
-            if reconnects {
-                coordinatorStore.invalidate(savedId)
             }
             onSaved(savedId)
         }

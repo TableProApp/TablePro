@@ -4,6 +4,7 @@
 //
 
 import Foundation
+import TableProConnectionLibrary
 import TableProPluginKit
 
 internal enum DatabaseURLConnectionMatch {
@@ -11,7 +12,7 @@ internal enum DatabaseURLConnectionMatch {
     internal static func matches(saved: DatabaseConnection, parsed: ParsedConnectionURL) -> Bool {
         guard saved.type == parsed.type else { return false }
         if parsed.namesDatabaseFile {
-            return localFilePath(of: saved) == parsed.database
+            return localFilePath(of: saved).map { StoredFilePath.namesSameFile($0, parsed.database) } ?? false
         }
         let snapshot = PluginMetadataRegistry.shared.snapshot(for: saved.type)
         if let endpoint = snapshot?.capabilities.serverEndpointFields, parsed.additionalFields[endpoint.hostFieldId] != nil {

@@ -99,8 +99,8 @@ nonisolated enum ExportCatalogItems {
     static func routine(matching object: PluginExportTable, in routines: [PluginRoutineInfo]) throws -> PluginRoutineInfo {
         let kind = PluginRoutineKind(rawValue: object.tableType.lowercased())
         guard let routine = routines.first(where: { candidate in
-            isSame(candidate.name, object.name)
-                && isSame(candidate.argumentSignature ?? "", object.identity ?? "")
+            CatalogName.same(candidate.name, object.name)
+                && CatalogName.same(candidate.argumentSignature ?? "", object.identity ?? "")
                 && (kind == nil || candidate.kind == kind)
         }) else {
             throw PluginObjectSourceError.unsupported(object.name)
@@ -110,7 +110,7 @@ nonisolated enum ExportCatalogItems {
 
     static func trigger(matching object: PluginExportTable, in triggers: [PluginTriggerInfo]) throws -> PluginTriggerInfo {
         guard let trigger = triggers.first(where: {
-            isSame($0.name, object.name) && isSame($0.table, object.parentTable)
+            CatalogName.same($0.name, object.name) && CatalogName.same($0.table, object.parentTable)
         }) else {
             throw PluginObjectSourceError.unsupported(object.name)
         }
@@ -122,16 +122,10 @@ nonisolated enum ExportCatalogItems {
         in values: [Value],
         name: KeyPath<Value, String>
     ) throws -> Value {
-        guard let value = values.first(where: { isSame($0[keyPath: name], object.name) }) else {
+        guard let value = values.first(where: { CatalogName.same($0[keyPath: name], object.name) }) else {
             throw PluginObjectSourceError.unsupported(object.name)
         }
         return value
-    }
-
-    // A server keeps apart names Swift's String equates (NFC and NFD spellings).
-    private static func isSame(_ lhs: String?, _ rhs: String?) -> Bool {
-        guard let lhs, let rhs else { return lhs == nil && rhs == nil }
-        return lhs.utf8.elementsEqual(rhs.utf8)
     }
 
     // The engine renders its own GRANT text: only it knows how it spells a grantee and a privilege target.

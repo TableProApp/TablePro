@@ -16,14 +16,17 @@ extension ConnectionSettingOffer {
         return connection.openedFile(of: boundGrant)
     }
 
-    // A connection that no longer opens the file the person agreed to stays as it is.
+    // A connection that no longer opens the file the person agreed to stays as it is. The access is given in the
+    // connection's own spelling of that file, which is the one it is checked against.
     func turnOn(in connection: inout DatabaseConnection, for file: String?) {
         guard let boundGrant else {
             connection.additionalFields[fieldId] = "true"
             return
         }
-        guard let file, self.file(openedBy: connection) == file else { return }
-        connection.additionalFields = boundGrant.setting(true, for: file, in: connection.additionalFields)
+        guard let file, let opened = self.file(openedBy: connection), StoredFilePath.namesSameFile(opened, file) else {
+            return
+        }
+        connection.additionalFields = boundGrant.setting(true, for: opened, in: connection.additionalFields)
     }
 }
 
@@ -34,7 +37,8 @@ extension MainContentCoordinator {
     }
 
     // The setting is the connection's, so it is saved and the session reconnects with it. A connection opened from a
-    // file and never saved, or one that names another file by now, keeps it for this session only.
+    // file and never saved, or one that names another file by now, keeps it for this session only. A failed save leaves
+    // the session as it was: on there, the setting would be gone at the next open without a word.
     func turnOnConnectionSetting(_ offer: ConnectionSettingOffer) {
         let label = settingLabel(for: offer)
         let connectionId = connection.id
@@ -49,8 +53,15 @@ extension MainContentCoordinator {
                 confirmButton: String(localized: "Turn On and Reconnect"),
                 window: window
             ) else { return }
-            services.connectionStorage.mutateConnections(ids: [connectionId]) {
+            guard services.connectionStorage.mutateConnections(ids: [connectionId], {
                 offer.turnOn(in: &$0, for: file)
+            }) else {
+                AlertHelper.showError(
+                    title: String(localized: "Couldn't Save"),
+                    message: String(format: String(localized: "The connection could not be saved, so %@ is still off."), label),
+                    window: window
+                )
+                return
             }
             services.databaseManager.updateSession(connectionId) {
                 offer.turnOn(in: &$0.connection, for: file)

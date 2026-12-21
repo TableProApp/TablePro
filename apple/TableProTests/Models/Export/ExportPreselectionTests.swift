@@ -270,4 +270,64 @@ struct ExportPreselectionTests {
         #expect(preselection.containerNames == ["sales", "analytics"])
         #expect(ExportPreselection.tables(names: ["users"], scope: nil).containerNames.isEmpty)
     }
+
+    // MARK: - Spellings
+
+    @Test("A table preselection selects only the spelling it names")
+    func tablePreselectionKeepsItsSpelling() {
+        let container = DatabaseContainerRef.schema(database: "app", schema: "public")
+        let preselection = ExportPreselection.tables(names: ["caf\u{E9}"], scope: container)
+
+        #expect(preselection.selects(object: "caf\u{E9}", kind: .table, inContainer: container, isCurrentContainer: false))
+        #expect(!preselection.selects(object: "cafe\u{301}", kind: .table, inContainer: container, isCurrentContainer: false))
+    }
+
+    @Test("A sidebar selection of both spellings keeps both tables")
+    func sidebarSelectionKeepsBothSpellings() {
+        let container = DatabaseContainerRef.schema(database: "app", schema: "public")
+        let preselection = ExportPreselection.tables(fromSidebarSelection: [
+            Self.ref("caf\u{E9}", schema: "public"),
+            Self.ref("cafe\u{301}", schema: "public"),
+        ], grouping: .bySchema)
+
+        #expect(preselection.selects(object: "caf\u{E9}", kind: .table, inContainer: container, isCurrentContainer: false))
+        #expect(preselection.selects(object: "cafe\u{301}", kind: .table, inContainer: container, isCurrentContainer: false))
+        #expect(preselection.singleTableName == nil)
+    }
+
+    @Test("Rows in two spellings of a schema carry no single scope")
+    func sidebarSelectionAcrossSchemaSpellingsHasNoScope() {
+        #expect(ExportPreselection.tables(fromSidebarSelection: [
+            Self.ref("orders", schema: "caf\u{E9}"),
+            Self.ref("orders", schema: "cafe\u{301}"),
+        ], grouping: .bySchema).scopedSchema == nil)
+    }
+
+    @Test("Two spellings of a name are two containers")
+    func containerSpellingsStayApart() {
+        let composed = DatabaseContainerRef.schema(database: "app", schema: "caf\u{E9}")
+        let decomposed = DatabaseContainerRef.schema(database: "app", schema: "cafe\u{301}")
+
+        #expect(composed != decomposed)
+        #expect(composed.id != decomposed.id)
+        #expect(Set([composed, decomposed]).count == 2)
+        #expect(DatabaseContainerRef.database("caf\u{E9}") != .database("cafe\u{301}"))
+        #expect(composed == .schema(database: "app", schema: "caf\u{E9}", isSystem: true))
+    }
+
+    @Test("Containers in two spellings of a database are not one database")
+    func databaseSpellingsAreTwoDatabases() {
+        let containers: [DatabaseContainerRef] = [
+            .schema(database: "caf\u{E9}", schema: "public"),
+            .schema(database: "cafe\u{301}", schema: "public"),
+        ]
+
+        #expect(ExportPreselection.containers(containers).scopedDatabase == nil)
+        #expect(!ExportPreselection.canPreselect(
+            containers: containers, activeDatabase: "caf\u{E9}", canReachOtherDatabases: true
+        ))
+        #expect(!ExportPreselection.canPreselect(
+            containers: [.database("cafe\u{301}")], activeDatabase: "caf\u{E9}", canReachOtherDatabases: false
+        ))
+    }
 }

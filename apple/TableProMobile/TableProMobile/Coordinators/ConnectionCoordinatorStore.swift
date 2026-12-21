@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import TableProConnectionLibrary
 import TableProDatabase
 import TableProModels
 import TableProSSHTransport
@@ -127,7 +128,7 @@ nonisolated enum ConnectionRecordChange: Equatable, Sendable {
         return old.compactMap { previous in
             guard seen.insert(previous.id).inserted else { return nil }
             guard let record = current[previous.id] else { return .removed(previous.id) }
-            guard record != previous else { return nil }
+            guard !record.isSameRecord(as: previous) else { return nil }
             return record.dialsTheSameWay(as: previous) ? .edited(record) : .redialed(record)
         }
     }
@@ -139,12 +140,12 @@ nonisolated extension DatabaseConnection {
             && host == other.host
             && port == other.port
             && username == other.username
-            && database == other.database
+            && StoredFilePath.sameText(database, other.database)
             && sshEnabled == other.sshEnabled
             && sshConfiguration == other.sshConfiguration
             && (!sshEnabled || tunnelSignsInTheSameWay(as: other))
             && sslDialed == other.sslDialed
-            && dialedFields == other.dialedFields
+            && StoredFilePath.sameText(dialedFields, other.dialedFields)
             && isSample == other.isSample
     }
 

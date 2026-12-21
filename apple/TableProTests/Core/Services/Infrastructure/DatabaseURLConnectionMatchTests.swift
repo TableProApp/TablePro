@@ -129,6 +129,20 @@ struct DatabaseURLConnectionMatchTests {
         #expect(!DatabaseURLConnectionMatch.matches(saved: remote, parsed: link))
     }
 
+    @Test("A file link opens only the saved connection to that spelling of its path, past the /private alias")
+    func fileLinkMatchesByBytes() throws {
+        let composed = DatabaseConnection(
+            name: "Composed", database: "", type: .duckdb,
+            additionalFields: ["duckdbMode": "local", "duckdbFilePath": "/tmp/caf\u{E9}.duckdb"]
+        )
+
+        #expect(DatabaseURLConnectionMatch.matches(saved: composed, parsed: try parsed("duckdb:///tmp/caf%C3%A9.duckdb")))
+        #expect(DatabaseURLConnectionMatch.matches(
+            saved: composed, parsed: try parsed("duckdb:///private/tmp/caf%C3%A9.duckdb")
+        ))
+        #expect(!DatabaseURLConnectionMatch.matches(saved: composed, parsed: try parsed("duckdb:///tmp/cafe%CC%81.duckdb")))
+    }
+
     @Test("A DuckDB file link never opens a MotherDuck row through the file path it kept from Local File")
     func duckDBFileLinkSkipsAHiddenFileField() throws {
         let motherDuck = DatabaseConnection(

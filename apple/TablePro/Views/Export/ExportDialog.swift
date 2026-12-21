@@ -861,13 +861,14 @@ struct ExportDialog: View {
     private func treeBuilder(for connection: DatabaseConnection) -> ExportTreeBuilder {
         let savedContainers = ExportProfileStorage.shared.profiles(for: connection.id)
             .flatMap { $0.entries.map(\.container) }
+        let kept = SidebarSchemaFilter().keptSchemas(connectionId: connection.id, database: exportDatabaseName) ?? []
         return ExportTreeBuilder(
             connection: connection,
             exportDatabaseName: exportDatabaseName,
             preselection: preselection,
             supportedObjectKinds: supportedObjectKinds,
-            schemaFilter: SidebarSchemaFilter().keptSchemas(connectionId: connection.id, database: exportDatabaseName) ?? [],
-            pinnedSchemas: Set(savedContainers + [exportScope?.schema].compactMap { $0 }),
+            schemaFilter: Set(kept.map { CatalogName($0) }),
+            pinnedSchemas: Set((savedContainers + [exportScope?.schema].compactMap { $0 }).map { CatalogName($0) }),
             reader: metadataReader
         )
     }
