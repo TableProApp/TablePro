@@ -7,6 +7,8 @@ public struct DamengDDLColumn: Sendable, Equatable {
     public var defaultValue: String?
     public var isNullable: Bool
     public var autoIncrement: Bool
+    // Nil on a column the user just added, which is written as IDENTITY(1,1).
+    public var identity: DamengIdentity?
     public var isPrimaryKey: Bool
     public var comment: String?
 
@@ -19,14 +21,46 @@ public struct DamengDDLColumn: Sendable, Equatable {
         isPrimaryKey: Bool = false,
         comment: String? = nil
     ) {
+        self.init(
+            name: name,
+            dataType: dataType,
+            defaultValue: defaultValue,
+            isNullable: isNullable,
+            autoIncrement: autoIncrement,
+            identity: nil,
+            isPrimaryKey: isPrimaryKey,
+            comment: comment
+        )
+    }
+
+    public init(
+        name: String,
+        dataType: String,
+        defaultValue: String? = nil,
+        isNullable: Bool = true,
+        autoIncrement: Bool = false,
+        identity: DamengIdentity?,
+        isPrimaryKey: Bool = false,
+        comment: String? = nil
+    ) {
         self.name = name
         self.dataType = dataType
         self.defaultValue = defaultValue
         self.isNullable = isNullable
         self.autoIncrement = autoIncrement
+        self.identity = identity
         self.isPrimaryKey = isPrimaryKey
         self.comment = comment
     }
+
+    var effectiveIdentity: DamengIdentity? {
+        autoIncrement ? identity ?? DamengIdentity(seed: "1", increment: "1") : nil
+    }
+}
+
+public enum DamengIdentityChange: Sendable, Equatable {
+    case addedOrRemoved
+    case seedOrIncrement
 }
 
 // `table` arrives qualified and quoted. `quote` and `literal` are the driver's own, so a literal follows the session's
@@ -49,14 +83,26 @@ public enum DamengDDLStatements {
         return SQLExpressionFragment.isSingleExpression(defaultValue, databaseTypeId: databaseTypeId)
     }
 
+    // Digits rather than `Int64`: SQL Server has a `decimal(38,0)` identity, and a copy carries its seed here.
+    public static func hasWritableIdentity(_ column: DamengDDLColumn) -> Bool {
+        guard let identity = column.effectiveIdentity else { return true }
+        return [identity.seed, identity.increment].allSatisfy { text in
+            let scalars = text.unicodeScalars
+            let digits = scalars.first == "-" || scalars.first == "+" ? scalars.dropFirst() : scalars[...]
+            return !digits.isEmpty && digits.allSatisfy { ("0"..."9").contains($0) }
+        }
+    }
+
+    // Nil when `hasWritableIdentity` is false.
     public static func columnDefinition(
         _ column: DamengDDLColumn,
         inlinePrimaryKey: Bool,
         quote: (String) -> String
-    ) -> String {
+    ) -> String? {
+        guard hasWritableIdentity(column) else { return nil }
         var definition = "\(quote(column.name)) \(column.dataType.uppercased())"
-        if column.autoIncrement {
-            definition += " IDENTITY(1,1)"
+        if let identity = column.effectiveIdentity {
+            definition += " IDENTITY(\(identity.seed),\(identity.increment))"
         }
         if let defaultValue = nonEmpty(column.defaultValue) {
             definition += " DEFAULT \(defaultValue)"
@@ -76,11 +122,18 @@ public enum DamengDDLStatements {
         quote: (String) -> String,
         literal: (String) -> String
     ) -> [String] {
-        var statements = ["ALTER TABLE \(table) ADD \(columnDefinition(column, inlinePrimaryKey: false, quote: quote))"]
+        guard let definition = columnDefinition(column, inlinePrimaryKey: false, quote: quote) else { return [] }
+        var statements = ["ALTER TABLE \(table) ADD \(definition)"]
         if let comment = nonEmpty(column.comment) {
             statements.append(columnComment(comment, column: column.name, table: table, quote: quote, literal: literal))
         }
         return statements
+    }
+
+    // Nothing an ALTER can make, so the rest of the edit would save without it: `modifyColumn` says why.
+    public static func identityChange(from old: DamengDDLColumn, to new: DamengDDLColumn) -> DamengIdentityChange? {
+        guard old.autoIncrement == new.autoIncrement else { return .addedOrRemoved }
+        return old.effectiveIdentity == new.effectiveIdentity ? nil : .seedOrIncrement
     }
 
     // Measured on DM8 8.1: MODIFY keeps a NOT NULL or a default it is not told to drop, so dropping one is spelled out,

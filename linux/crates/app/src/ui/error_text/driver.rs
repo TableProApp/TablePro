@@ -125,6 +125,9 @@ pub fn config_message(error: &ConfigError) -> String {
         ConfigError::RemoteFileOverSsh => crate::i18n::gettext(
             "This connection opens a database file on the SSH host, which only TablePro for macOS can do.",
         ),
+        ConfigError::DuckDbNotAFile => crate::i18n::gettext(
+            "This connection opens DuckDB on a server or in MotherDuck, which only TablePro for macOS can do.",
+        ),
     }
 }
 

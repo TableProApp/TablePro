@@ -84,8 +84,8 @@ final class UsersRolesViewModel: ObservableObject {
     @Published var isLoading = false
     @Published private(set) var lastLoadedAt: Date?
     @Published var isResolvingDrop = false
-    @Published var previewStatements: [SchemaStatement] = []
-    @Published var editorScript = PrincipalStatementGenerator.EditorScript.empty
+    @Published var isPreparingReview = false
+    @Published var review = PrincipalStatementGenerator.Review.empty
     @Published var applyFailure: String?
 
     @Published var selection: PluginPrincipalRef?

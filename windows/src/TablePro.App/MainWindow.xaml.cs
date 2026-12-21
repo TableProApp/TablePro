@@ -1535,6 +1535,7 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         }
 
         SavedConnection saved;
+        string? refused = null;
         try
         {
             while (true)
@@ -1542,6 +1543,14 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
                 var snapshot = await _workbench.Library.GetSnapshotAsync();
                 if (snapshot.Connections.FirstOrDefault(connection => connection.Id == id) is not { } stored)
                 {
+                    return;
+                }
+
+                // Turned down for the file it still names, so it opens no DuckDB file here and asking again would not end.
+                if (stored.Database == refused)
+                {
+                    await AppLinkDialogs.TellAsync(
+                        Root, Strings.Get("AllowFileAccessFailedTitle"), Strings.Get("Error_storage_connection_file_moved"));
                     return;
                 }
 
@@ -1556,6 +1565,8 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
                     saved = allowed;
                     break;
                 }
+
+                refused = stored.Database;
             }
         }
         catch (TableProException exception)

@@ -30,8 +30,8 @@ public enum DamengStatementClassifier {
 
     // Whether a read the server dropped the connection under may run again on the session a reconnect builds. A call
     // to anything off DM8's read-only built-ins may be an autonomous-transaction function that already committed. A
-    // function written without parentheses cannot be told from a column and still passes. Unknown backslash handling
-    // reads the text both ways.
+    // function written without parentheses still passes beside a table that could hold the name as a column. Unknown
+    // backslash handling reads the text both ways.
     public static func isSafeToReplay(_ query: String, backslashEscapes: Bool?, typeNames: Set<String>) -> Bool {
         guard isReadOnly(query) else { return false }
         let readings = lexicalReadings(backslashEscapes: backslashEscapes)
@@ -42,10 +42,10 @@ public enum DamengStatementClassifier {
         ) {
             return false
         }
-        return !SQLBareNameCalls.read(query, databaseTypeId: "Dameng", readings: readings).callsOutright
+        return !readings.distinct(for: query).contains { DamengBareNameCalls.mayCall(query, grammar: $0) }
     }
 
-    private static func lexicalReadings(backslashEscapes: Bool?) -> SQLLexicalReadings {
+    static func lexicalReadings(backslashEscapes: Bool?) -> SQLLexicalReadings {
         let session = backslashEscapes.map {
             SQLSessionLexicalFacts(
                 determined: .backslashEscapesInSingleQuotes,
@@ -55,7 +55,7 @@ public enum DamengStatementClassifier {
         return SQLLexicalReadings.resolve(databaseTypeId: "Dameng", declared: nil, session: session)
     }
 
-    private static func firstKeyword(_ query: String) -> String? {
+    static func firstKeyword(_ query: String) -> String? {
         let text = query as NSString
         let grammar = DamengGrammar.execution(backslashEscapes: false)
         var index = 0

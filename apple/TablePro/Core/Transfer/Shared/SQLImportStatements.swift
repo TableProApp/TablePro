@@ -17,6 +17,7 @@ nonisolated struct SQLImportStatements {
     let maxBindParameters: Int
     let maxRowsPerInsert: Int
     let rendersValuesAsLiterals: Bool
+    private let insertedValues: String
     private let columnTypeNames: [String: String]
     // BIT columns of a family that reads them as a number. Text bound to one is stored and compared as its bytes.
     private let numberBitColumns: Set<String>
@@ -35,7 +36,8 @@ nonisolated struct SQLImportStatements {
         rowDeleteStatement: ((_ table: String, _ predicate: String?) -> String?)? = nil,
         maxBindParameters: Int? = nil,
         maxRowsPerInsert: Int? = nil,
-        rendersValuesAsLiterals: Bool? = nil
+        rendersValuesAsLiterals: Bool? = nil,
+        overridesSystemValue: Bool = false
     ) {
         self.databaseTypeId = databaseTypeId
         self.qualifiedTableName = qualifiedTableName
@@ -50,6 +52,8 @@ nonisolated struct SQLImportStatements {
             ?? SQLMultiRowInsert.maximumRowsPerStatement(forDatabaseTypeId: databaseTypeId)
         self.rendersValuesAsLiterals = rendersValuesAsLiterals
             ?? SQLWriteBatchBudget.rendersValuesAsLiterals(databaseTypeId: databaseTypeId)
+        // PostgreSQL refuses a value for a `GENERATED ALWAYS` column without it, and ignores it where none is written.
+        self.insertedValues = overridesSystemValue ? "OVERRIDING SYSTEM VALUE VALUES" : "VALUES"
     }
 
     static func maxBindParameters(forDatabaseTypeId databaseTypeId: String) -> Int {
@@ -79,7 +83,7 @@ nonisolated struct SQLImportStatements {
             bind(value, toColumn: column, into: &bindParameters)
         }.joined(separator: ", ")
 
-        return statement("INSERT INTO \(qualifiedTableName) (\(columnList)) VALUES (\(placeholders))", bindParameters)
+        return statement("INSERT INTO \(qualifiedTableName) (\(columnList)) \(insertedValues) (\(placeholders))", bindParameters)
     }
 
     func insertStatement(columns insertColumns: [String], rows: [[PluginCellValue]]) -> SQLImportStatement? {
@@ -95,7 +99,7 @@ nonisolated struct SQLImportStatements {
             return "(\(placeholders))"
         }.joined(separator: ", ")
 
-        return statement("INSERT INTO \(qualifiedTableName) (\(columnList)) VALUES \(rowTuples)", bindParameters)
+        return statement("INSERT INTO \(qualifiedTableName) (\(columnList)) \(insertedValues) \(rowTuples)", bindParameters)
     }
 
     // The server compares, so its casting and collation decide a match, as they do for the UPDATE that follows.

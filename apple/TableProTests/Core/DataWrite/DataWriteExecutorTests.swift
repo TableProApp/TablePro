@@ -18,9 +18,14 @@ private final class CountingDriver: PluginDriverStub, @unchecked Sendable {
     let transactional: Bool
     /// One-based index of the statement that should throw, counting only the ones the plan runs.
     let failOnStatement: Int?
+    /// The same index for a server that refuses every statement from there on.
+    let failFrom: Int?
     let rollbackFails: Bool
     /// What the session answers when the executor asks what it is already holding.
     let sessionState: PluginSessionTransactionState
+    // From the COMMIT on every call fails and the state reads unknown, as SQL Server answers once the connection is gone.
+    let losesConnectionOnCommit: Bool
+    private var isConnectionLost = false
 
     /// Every call in the order it arrived: statement text, plus "BEGIN", "COMMIT", "ROLLBACK" and
     /// "open" or "close" with a session scope's purpose.
@@ -36,12 +41,16 @@ private final class CountingDriver: PluginDriverStub, @unchecked Sendable {
         affectedRows: Int,
         transactional: Bool = true,
         failOnStatement: Int? = nil,
+        failFrom: Int? = nil,
         rollbackFails: Bool = false,
-        sessionState: PluginSessionTransactionState = .idle
+        sessionState: PluginSessionTransactionState = .idle,
+        losesConnectionOnCommit: Bool = false
     ) {
+        self.losesConnectionOnCommit = losesConnectionOnCommit
         self.affectedRows = affectedRows
         self.transactional = transactional
         self.failOnStatement = failOnStatement
+        self.failFrom = failFrom
         self.rollbackFails = rollbackFails
         self.sessionState = sessionState
     }
@@ -52,11 +61,14 @@ private final class CountingDriver: PluginDriverStub, @unchecked Sendable {
     var serverVersion: String? { nil }
 
     func ping() async throws {}
+    func disconnect() { trace.append("disconnect") }
 
     func execute(query: String) async throws -> PluginQueryResult {
         trace.append(query)
         statementCount += 1
+        if isConnectionLost { throw Failure() }
         if let failOnStatement, statementCount == failOnStatement { throw Failure() }
+        if let failFrom, statementCount >= failFrom { throw Failure() }
         return PluginQueryResult(
             columns: [], columnTypeNames: [], rows: [], rowsAffected: affectedRows, executionTime: 0
         )
@@ -67,7 +79,9 @@ private final class CountingDriver: PluginDriverStub, @unchecked Sendable {
         return try await execute(query: query)
     }
 
-    func sessionTransactionState() async -> PluginSessionTransactionState { sessionState }
+    func sessionTransactionState() async -> PluginSessionTransactionState {
+        isConnectionLost ? .unknown : sessionState
+    }
 
     func openSessionScope(for purpose: PluginSessionPurpose) async throws -> PluginSessionScope? {
         trace.append("open \(purpose)")
@@ -79,10 +93,16 @@ private final class CountingDriver: PluginDriverStub, @unchecked Sendable {
     }
 
     func beginTransaction(mode: PluginTransactionAccessMode) async throws { trace.append("BEGIN") }
-    func commitTransaction() async throws { trace.append("COMMIT") }
+
+    func commitTransaction() async throws {
+        trace.append("COMMIT")
+        if losesConnectionOnCommit { isConnectionLost = true }
+        if isConnectionLost { throw Failure() }
+    }
+
     func rollbackTransaction() async throws {
         trace.append("ROLLBACK")
-        if rollbackFails { throw Failure() }
+        if rollbackFails || isConnectionLost { throw Failure() }
     }
 }
 
@@ -115,6 +135,17 @@ struct DataWriteExecutorTests {
             },
             prologue: prologue,
             epilogue: epilogue
+        )
+    }
+
+    private var identityPlan: DataWritePlan {
+        DataWritePlan(
+            scope: DatabaseScope(connectionId: UUID(), database: "shop", schema: nil),
+            databaseType: .mssql,
+            steps: plan(expectedRowCount: 1).steps,
+            prologue: ["SET IDENTITY_INSERT [dbo].[t] ON"],
+            epilogue: ["SET IDENTITY_INSERT [dbo].[t] OFF"],
+            prologueIsRequired: true
         )
     }
 
@@ -408,16 +439,8 @@ struct DataWriteExecutorTests {
     @Test
     func aRequiredPrologueThatFailsStopsTheRunBeforeAnyStep() async throws {
         let counting = CountingDriver(affectedRows: 1, failOnStatement: 1)
-        let required = DataWritePlan(
-            scope: DatabaseScope(connectionId: UUID(), database: "shop", schema: nil),
-            databaseType: .mssql,
-            steps: plan(expectedRowCount: 1).steps,
-            prologue: ["SET IDENTITY_INSERT [dbo].[t] ON"],
-            epilogue: ["SET IDENTITY_INSERT [dbo].[t] OFF"],
-            prologueIsRequired: true
-        )
         await #expect(throws: (any Error).self) {
-            try await DataWriteExecutor.run(required, commitMode: .automatic, on: driver(counting))
+            try await DataWriteExecutor.run(identityPlan, commitMode: .automatic, on: driver(counting))
         }
 
         #expect(counting.trace == [
@@ -427,6 +450,69 @@ struct DataWriteExecutorTests {
             "close preserve",
         ])
         #expect(!counting.didCommit)
+    }
+
+    @Test("A session that keeps IDENTITY_INSERT on is closed, and a save that only lost the setting still reports its rows")
+    func aRequiredEpilogueThatFailsClosesTheSession() async throws {
+        let counting = CountingDriver(affectedRows: 1, failOnStatement: 3)
+        let host = driver(counting)
+        try await host.connect()
+        let run = try await DataWriteExecutor.run(identityPlan, commitMode: .automatic, on: host)
+
+        #expect(run.results.count == 1)
+        #expect(counting.didCommit)
+        #expect(counting.trace.last == "disconnect")
+    }
+
+    @Test("Closing the session inside the user's transaction is reported, since the rows went with it")
+    func aRequiredEpilogueThatFailsInsideTheUsersTransactionThrows() async throws {
+        let counting = CountingDriver(affectedRows: 1, failOnStatement: 3, sessionState: .inTransaction)
+        let host = driver(counting)
+        try await host.connect()
+        await #expect(throws: IdentityInsertSessionClosedError.self) {
+            try await DataWriteExecutor.run(identityPlan, commitMode: .automatic, on: host)
+        }
+
+        #expect(counting.trace.last == "disconnect")
+    }
+
+    @Test("A save whose COMMIT went unanswered says it cannot confirm the rows, not that they were written")
+    func lostCommitIsUnconfirmed() async throws {
+        let counting = CountingDriver(affectedRows: 1, losesConnectionOnCommit: true)
+        let host = driver(counting)
+        try await host.connect()
+
+        let error = await #expect(throws: IdentityInsertSessionClosedError.self) {
+            try await DataWriteExecutor.run(identityPlan, commitMode: .automatic, on: host)
+        }
+
+        #expect(error?.loss == .unconfirmed)
+        #expect(counting.trace.last == "disconnect")
+    }
+
+    @Test("A session that never took IDENTITY_INSERT stays open, with the user's transaction in it")
+    func aRefusedPrologueKeepsTheSession() async throws {
+        let counting = CountingDriver(affectedRows: 1, failFrom: 1, sessionState: .inTransaction)
+        let host = driver(counting)
+        try await host.connect()
+        await #expect(throws: CountingDriver.Failure.self) {
+            try await DataWriteExecutor.run(identityPlan, commitMode: .automatic, on: host)
+        }
+
+        #expect(counting.trace.last == "SET IDENTITY_INSERT [dbo].[t] OFF")
+        #expect(!counting.trace.contains("disconnect"))
+    }
+
+    @Test("An optional epilogue that fails leaves the session open")
+    func anOptionalEpilogueThatFailsKeepsTheSession() async throws {
+        let counting = CountingDriver(affectedRows: 1, failOnStatement: 3)
+        let host = driver(counting)
+        try await host.connect()
+        _ = try await DataWriteExecutor.run(
+            plan(expectedRowCount: 1, prologue: ["A"], epilogue: ["B"]), commitMode: .automatic, on: host
+        )
+
+        #expect(!counting.trace.contains("disconnect"))
     }
 
     @Test

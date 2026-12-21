@@ -301,19 +301,17 @@ nonisolated struct MySQLSessionFootprint: Equatable {
         if head.hasPrefix("HANDLER ") {
             hasOpenHandlers = true
         }
-        if normalized.contains("GET_LOCK(") {
+        // Not `GET_LOCK(`: the server takes a space, a comment or a backtick before the parenthesis.
+        if normalized.contains("GET_LOCK") {
             hasAdvisoryLocks = true
         }
         if normalized.contains("RELEASE_ALL_LOCKS(") {
             hasAdvisoryLocks = false
         }
-        if head.hasPrefix("SET ") {
-            observeSet(head)
+        if let assignments = Self.assignments(ofSet: head) {
+            observeSet(assignments)
         }
-        /// `SELECT ... INTO @x` and `EXECUTE ... INTO @x` write a user variable without a leading
-        /// `SET`, and `SELECT @x := 1` writes one without either. Both spellings lose the variable
-        /// on a reconnect just as `SET @x` does.
-        if normalized.contains("INTO @") || normalized.contains("@") && normalized.contains(":=") {
+        if MySQLUserVariables(in: statement).isAssigned {
             hasUserVariables = true
         }
     }
@@ -399,8 +397,7 @@ nonisolated struct MySQLSessionFootprint: Equatable {
     /// (`SET SESSION sql_mode = ...`, the bare `SET sql_mode = ...` that means the same, and
     /// `SET NAMES` and `SET CHARACTER SET` under another spelling), and a global one, which
     /// outlives the connection and so is not the session's to lose.
-    private mutating func observeSet(_ normalized: String) {
-        let body = normalized.dropFirst("SET ".count).trimmingCharacters(in: .whitespaces)
+    private mutating func observeSet(_ body: String) {
         guard !body.hasPrefix("@@GLOBAL."), !body.hasPrefix("GLOBAL ") else { return }
         /// `SET PASSWORD` writes the grant tables, not the session, so it survives a reconnect. It
         /// read as a session setting, which held the connection with the wrong reason and turned
@@ -416,6 +413,14 @@ nonisolated struct MySQLSessionFootprint: Equatable {
         }
     }
 
+    // `SET@@sql_mode = ''` and `SET/**/sql_mode = ''` are the same statement as the one with a space.
+    private static func assignments(ofSet head: String) -> String? {
+        guard head.hasPrefix("SET"), let next = head.dropFirst(3).first,
+              !next.isLetter, !next.isNumber, next != "_", next != "$"
+        else { return nil }
+        return head.dropFirst(3).trimmingCharacters(in: .whitespaces)
+    }
+
     /// `SET PASSWORD` and `SET PASSWORD FOR ...`, and not `SET password_history = 3`, which is an
     /// ordinary session setting whose name starts the same way.
     private static func assignsAccountPassword(_ body: String) -> Bool {
@@ -423,5 +428,201 @@ nonisolated struct MySQLSessionFootprint: Equatable {
         let rest = body.dropFirst("PASSWORD".count)
         guard let next = rest.first else { return false }
         return next.isWhitespace || next == "="
+    }
+}
+
+// The `@name` a statement reads or sets, for what the session holds and for what a replay would read back as NULL.
+// On bytes, because a dump's `INSERT` can be megabytes long.
+nonisolated struct MySQLUserVariables: Equatable {
+    private(set) var isNamed = false
+    private(set) var isAssigned = false
+
+    init(in statement: String) {
+        var text = statement
+        self = text.withUTF8 { bytes in
+            guard bytes.contains(UInt8(ascii: "@")) else { return Self() }
+            var found = MySQLUserVariableScan(bytes: bytes, escapesInSingle: true, escapesInDouble: true).variables()
+            guard bytes.contains(UInt8(ascii: "\\")) else { return found }
+            // NO_BACKSLASH_ESCAPES, then ANSI_QUOTES, which MySQL reports nowhere.
+            for escapesInSingle in [false, true] {
+                let other = MySQLUserVariableScan(bytes: bytes, escapesInSingle: escapesInSingle, escapesInDouble: false)
+                    .variables()
+                found.isNamed = found.isNamed || other.isNamed
+                found.isAssigned = found.isAssigned || other.isAssigned
+            }
+            return found
+        }
+    }
+
+    fileprivate static let unreadable = Self(isNamed: true, isAssigned: true)
+
+    fileprivate init(isNamed: Bool = false, isAssigned: Bool = false) {
+        self.isNamed = isNamed
+        self.isAssigned = isAssigned
+    }
+}
+
+nonisolated private struct MySQLUserVariableScan {
+    let bytes: UnsafeBufferPointer<UInt8>
+    let escapesInSingle: Bool
+    let escapesInDouble: Bool
+
+    private enum Token {
+        case keywordBeforeTarget
+        case variable
+        case other
+    }
+
+    func variables() -> MySQLUserVariables {
+        var isNamed = false
+        var isAssigned = false
+        var previous = Token.other
+        var headAssigns: Bool?
+        var gateDepth = 0
+        var index = 0
+
+        while index < bytes.count {
+            let byte = bytes[index]
+            if Self.isBlank(byte) {
+                index += 1
+            } else if let body = gateBody(at: index) {
+                gateDepth += 1
+                index = body
+            } else if gateDepth > 0, closesComment(at: index) {
+                gateDepth -= 1
+                index += 2
+            } else if let end = commentEnd(at: index) {
+                guard gateDepth == 0 || !closesGate(within: index..<end) else { return .unreadable }
+                index = end
+            } else if let end = quotedEnd(at: index) {
+                guard gateDepth == 0 || !closesGate(within: index..<end) else { return .unreadable }
+                previous = .other
+                index = end
+            } else if byte == UInt8(ascii: "@") {
+                if self[index + 1] == UInt8(ascii: "@") {
+                    previous = .other
+                    index += 2
+                } else {
+                    isNamed = true
+                    isAssigned = isAssigned || previous == .keywordBeforeTarget || headAssigns == true
+                    previous = .variable
+                    index = nameEnd(from: index + 1)
+                }
+            } else if byte == UInt8(ascii: ":"), self[index + 1] == UInt8(ascii: "=") {
+                isAssigned = isAssigned || previous == .variable
+                previous = .other
+                index += 2
+            } else if Self.isWordByte(byte) {
+                let word = index..<wordEnd(from: index)
+                previous = spells("INTO", word) || spells("SET", word) ? .keywordBeforeTarget : .other
+                // `LOAD DATA ... (@a)` and `GET DIAGNOSTICS @a = ROW_COUNT` set one with no keyword beside it.
+                headAssigns = headAssigns ?? (spells("LOAD", word) || spells("GET", word))
+                index = word.upperBound
+            } else {
+                previous = .other
+                index += 1
+            }
+        }
+        // The server refuses a statement whose version-gated comment never closes.
+        return gateDepth == 0 ? MySQLUserVariables(isNamed: isNamed, isAssigned: isAssigned) : MySQLUserVariables()
+    }
+
+    private subscript(_ index: Int) -> UInt8? {
+        index < bytes.count ? bytes[index] : nil
+    }
+
+    private static func isBlank(_ byte: UInt8) -> Bool {
+        byte == 0x20 || (0x09...0x0D).contains(byte)
+    }
+
+    private static func isDigit(_ byte: UInt8) -> Bool {
+        (0x30...0x39).contains(byte)
+    }
+
+    private static func isWordByte(_ byte: UInt8) -> Bool {
+        isDigit(byte) || (0x41...0x5A).contains(byte) || (0x61...0x7A).contains(byte)
+            || byte == UInt8(ascii: "_") || byte == UInt8(ascii: "$") || byte >= 0x80
+    }
+
+    private func wordEnd(from start: Int) -> Int {
+        var index = start
+        while let byte = self[index], Self.isWordByte(byte) { index += 1 }
+        return index
+    }
+
+    private func spells(_ keyword: StaticString, _ word: Range<Int>) -> Bool {
+        guard word.count == keyword.utf8CodeUnitCount else { return false }
+        return zip(word, UnsafeBufferPointer(start: keyword.utf8Start, count: word.count)).allSatisfy { index, letter in
+            bytes[index] & 0xDF == letter
+        }
+    }
+
+    // A server that skips the gated comment closes it at the first `*/`, quoted or not, and reads on from there.
+    private func closesGate(within range: Range<Int>) -> Bool {
+        range.contains(where: closesComment)
+    }
+
+    private func opensComment(at index: Int) -> Bool {
+        bytes[index] == UInt8(ascii: "/") && self[index + 1] == UInt8(ascii: "*")
+    }
+
+    private func closesComment(at index: Int) -> Bool {
+        bytes[index] == UInt8(ascii: "*") && self[index + 1] == UInt8(ascii: "/")
+    }
+
+    // Past `/*!80000` on both servers and `/*M!100100` on MariaDB.
+    private func gateBody(at index: Int) -> Int? {
+        guard opensComment(at: index) else { return nil }
+        var end = self[index + 2] == UInt8(ascii: "M") ? index + 3 : index + 2
+        guard self[end] == UInt8(ascii: "!") else { return nil }
+        end += 1
+        while let byte = self[end], Self.isDigit(byte) { end += 1 }
+        return end
+    }
+
+    private func commentEnd(at start: Int) -> Int? {
+        if opensComment(at: start) {
+            var index = start + 2
+            while index < bytes.count, !closesComment(at: index) { index += 1 }
+            return min(index + 2, bytes.count)
+        }
+        // `--` opens a comment only before whitespace or a control character.
+        guard bytes[start] == UInt8(ascii: "#")
+            || bytes[start] == UInt8(ascii: "-") && self[start + 1] == UInt8(ascii: "-") && (self[start + 2] ?? 0) <= 0x20
+        else { return nil }
+        var index = start
+        while let byte = self[index], byte != UInt8(ascii: "\n") { index += 1 }
+        return index
+    }
+
+    private func quotedEnd(at start: Int) -> Int? {
+        guard let quote = self[start] else { return nil }
+        let escapes: Bool
+        switch quote {
+        case UInt8(ascii: "'"): escapes = escapesInSingle
+        case UInt8(ascii: "\""): escapes = escapesInDouble
+        case UInt8(ascii: "`"): escapes = false
+        default: return nil
+        }
+        var index = start + 1
+        while index < bytes.count {
+            if escapes, bytes[index] == UInt8(ascii: "\\") {
+                index += 2
+            } else if bytes[index] != quote {
+                index += 1
+            } else if self[index + 1] == quote {
+                index += 2
+            } else {
+                return index + 1
+            }
+        }
+        return bytes.count
+    }
+
+    private func nameEnd(from start: Int) -> Int {
+        if let end = quotedEnd(at: start) { return end }
+        var index = start
+        while let byte = self[index], Self.isWordByte(byte) || byte == UInt8(ascii: ".") { index += 1 }
+        return index
     }
 }

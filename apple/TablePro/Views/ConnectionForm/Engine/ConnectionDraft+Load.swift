@@ -94,7 +94,8 @@ extension ConnectionDraft {
         return ConnectionEditorEngine.normalized(draft, traits, EditorContext())
     }
 
-    // Declared fields only: undeclared keys stay in the record and the merge keeps them.
+    // Declared fields, and the file a setting was given for: other undeclared keys stay in the record and the merge keeps
+    // them.
     private static func loadedFieldValues(
         from connection: DatabaseConnection,
         secrets: DraftSecrets,
@@ -106,7 +107,7 @@ extension ConnectionDraft {
             if field.isSecure {
                 values[field.id] = secrets.pluginSecureFields[field.id] ?? ""
             } else if let value = stored[field.id] {
-                values[field.id] = value
+                values[field.id] = FileBoundGrant.modeAsRead(value, of: field.id)
             } else if let defaultValue = field.defaultValue {
                 values[field.id] = defaultValue
             }
@@ -122,6 +123,9 @@ extension ConnectionDraft {
            (values[pathFieldId] ?? "").isEmpty,
            !connection.database.isEmpty {
             values[pathFieldId] = connection.database
+        }
+        if let grant = connection.fileBoundGrant {
+            values[grant.pathFieldId] = stored[grant.pathFieldId]
         }
         if let hostList = traits.fields.endpointHostList {
             values[hostList.id] = ConnectionEditorEngine.endpointList(

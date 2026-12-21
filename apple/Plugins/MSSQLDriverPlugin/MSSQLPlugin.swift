@@ -691,14 +691,23 @@ final class MSSQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         try await boundedRead(query: query, rowCap: rowCap)
     }
 
-    // An external read with a cap ends the request one row past it, as the bounded read does, instead of reading up to
-    // the emergency ceiling and cutting here. Parameters ride in `sp_executesql`, which only the default path writes.
+    // An external read ends the request where its cap or byte limit is reached, as the bounded read does, instead of
+    // reading up to the emergency ceiling and cutting here.
     func executeUserQuery(
         query: String,
         rowCap: Int?,
         parameters: [PluginCellValue]?,
         context: PluginStatementContext
     ) async throws -> PluginQueryResult {
+        if let byteLimit = context.resultByteLimit {
+            return try await PluginParameterBinder.withHostContext(context) {
+                try await boundedRead(
+                    query: Self.userStatementText(query: query, parameters: parameters),
+                    rowCap: rowCap.flatMap { $0 > 0 ? $0 : nil } ?? PluginRowLimits.emergencyMax,
+                    byteLimit: byteLimit
+                )
+            }
+        }
         guard context.readOnly, context.origin == .external, parameters?.isEmpty ?? true, let cap = rowCap, cap > 0 else {
             return try await PluginParameterBinder.withHostContext(context) {
                 try await executeUserQuery(query: query, rowCap: rowCap, parameters: parameters)
@@ -707,13 +716,13 @@ final class MSSQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         return try await boundedRead(query: query, rowCap: cap)
     }
 
-    private func boundedRead(query: String, rowCap: Int) async throws -> PluginQueryResult {
+    private func boundedRead(query: String, rowCap: Int, byteLimit: Int? = nil) async throws -> PluginQueryResult {
         guard let conn = freeTDSConn else {
             throw MSSQLPluginError.notConnected
         }
         let startTime = Date()
         do {
-            return try await conn.executeQuery(query, rowCap: rowCap)
+            return try await conn.executeQuery(query, rowCap: rowCap, byteLimit: byteLimit)
                 .toPluginResult(executionTime: Date().timeIntervalSince(startTime))
         } catch let error as MSSQLCoreError {
             throw MSSQLPluginError(coreError: error)
@@ -775,6 +784,24 @@ final class MSSQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     }
 
     func executeBatch(query: String, rowCap: Int?, parameters: [PluginCellValue]?) async throws -> PluginBatchResult? {
+        try await runBatch(query: query, rowCap: rowCap, parameters: parameters, byteLimit: nil)
+    }
+
+    func executeBatch(
+        query: String,
+        rowCap: Int?,
+        parameters: [PluginCellValue]?,
+        context: PluginStatementContext
+    ) async throws -> PluginBatchResult? {
+        try await runBatch(query: query, rowCap: rowCap, parameters: parameters, byteLimit: context.resultByteLimit)
+    }
+
+    private func runBatch(
+        query: String,
+        rowCap: Int?,
+        parameters: [PluginCellValue]?,
+        byteLimit: Int?
+    ) async throws -> PluginBatchResult? {
         guard let conn = freeTDSConn else {
             throw MSSQLPluginError.notConnected
         }
@@ -786,7 +813,8 @@ final class MSSQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
             return try await conn.executeBatch(
                 binding?.text ?? query,
                 rowCap: rowCap,
-                countsToSkip: binding?.prependedStatementCount ?? 0
+                countsToSkip: binding?.prependedStatementCount ?? 0,
+                byteLimit: byteLimit
             )
             .toPluginBatchResult(executionTime: Date().timeIntervalSince(startTime), binding: binding)
         } catch let error as MSSQLCoreError {

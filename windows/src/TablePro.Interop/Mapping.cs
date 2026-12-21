@@ -490,7 +490,8 @@ internal static partial class Mapping
         connection.ProjectId?.ToString(),
         LocalOnly: connection.LocalOnly,
         ConnectTimeoutSecs: connection.ConnectTimeoutSeconds is { } connect ? checked((uint)connect) : null,
-        AllowsFileAccess: connection.AllowsFileAccess);
+        AllowsFileAccess: connection.AllowsFileAccess,
+        EditedFrom: connection.EditedFrom);
 
     public static SavedConnection Connection(Native.ConnectionRecord record) => new(
         Guid.Parse(record.Id),

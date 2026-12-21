@@ -302,6 +302,28 @@ final class LibSQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
 
     // MARK: - Streaming
 
+    // A server's answer arrives whole, so a byte limit only cuts what is kept of it. A local read stops stepping.
+    func executeUserQuery(
+        query: String,
+        rowCap: Int?,
+        parameters: [PluginCellValue]?,
+        context: PluginStatementContext
+    ) async throws -> PluginQueryResult {
+        guard let byteLimit = context.resultByteLimit, parameters?.isEmpty ?? true else {
+            return try await PluginParameterBinder.withHostContext(context) {
+                try await executeUserQuery(query: query, rowCap: rowCap, parameters: parameters)
+            }
+        }
+        guard case .remote = getBackend() else {
+            return try await boundedQueryFromStream(query: query, rowCap: rowCap, context: context)
+        }
+        let sent = rowCap.flatMap {
+            SQLStatementRowLimit.boundedRead(query, rowCap: $0, grammar: Self.lexicalGrammar)
+        }
+        let result = try await execute(query: sent ?? query)
+        return PluginBoundedStream.trimmed(result, rowCap: rowCap, byteLimit: byteLimit)
+    }
+
     // A server answers a pipeline request with the whole result, so a remote read carries its own limit. A local
     // read stops stepping once the reader has its rows.
     func executeBoundedQuery(query: String, rowCap: Int) async throws -> PluginQueryResult? {

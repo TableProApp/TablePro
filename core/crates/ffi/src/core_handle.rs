@@ -36,7 +36,7 @@ use crate::history::QueryHistoryStore;
 use crate::host::{HostConfig, HostRefreshTokens, HostSecretStore, HostSecrets, SecretDeleter};
 use crate::library::{
     ConnectionLibrary, ConnectionRecord, ConnectionSecrets, LibraryWrites, apply, blank, keep_proved_secrets,
-    library_icon, parse_id, tls_config,
+    library_icon, parse_id, refuse_moved_file, tls_config,
 };
 use crate::library_contents::{LibraryConnectionRecord, stored_connection};
 use crate::mcp::open_sessions::OpenSessions;
@@ -432,8 +432,11 @@ impl Core {
                     .cloned(),
                 _ => None,
             };
+            if let Some(stored) = &stored {
+                refuse_moved_file(&record, stored)?;
+            }
             let mut saved = stored.unwrap_or_else(|| blank(id.unwrap_or_else(Uuid::new_v4)));
-            apply(&record, &tls, icon, name, saved.group_id, &mut saved);
+            apply(&record, &tls, icon, name, saved.group_id, &mut saved)?;
             refuse_tunnel_command(&saved)?;
             let credentials = Prefilled::new(&saved, vault, secrets);
             let refreshed = resolve_saved(

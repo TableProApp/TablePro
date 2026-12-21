@@ -100,6 +100,24 @@ struct MSSQLModuleHeaderTests {
         }
     }
 
+    // `sp_rename` from the composed to the decomposed spelling, which a binary collation keeps as two names.
+    @Test("A module renamed to another Unicode form of its name is recreated under the new one")
+    func renamedToAnotherUnicodeForm() {
+        let qualified = MSSQLModuleHeader.namingObject(
+            in: "CREATE VIEW dbo.[caf\u{E9}] AS SELECT 1", objectKeyword: "VIEW", schema: "dbo", name: "cafe\u{301}"
+        )
+        let bare = MSSQLModuleHeader.namingObject(
+            in: "CREATE VIEW [caf\u{E9}] AS SELECT 1", objectKeyword: "VIEW", schema: "dbo", name: "cafe\u{301}"
+        )
+        let schema = MSSQLModuleHeader.namingObject(
+            in: "CREATE VIEW [caf\u{E9}].v AS SELECT 1", objectKeyword: "VIEW", schema: "cafe\u{301}", name: "v"
+        )
+
+        #expect(qualified.utf16.elementsEqual("CREATE VIEW dbo.[cafe\u{301}] AS SELECT 1".utf16))
+        #expect(bare.utf16.elementsEqual("CREATE VIEW [dbo].[cafe\u{301}] AS SELECT 1".utf16))
+        #expect(schema.utf16.elementsEqual("CREATE VIEW [cafe\u{301}].v AS SELECT 1".utf16))
+    }
+
     @Test func testEscapesAClosingBracketInTheNewName() {
         let renamed = MSSQLModuleHeader.namingObject(
             in: "CREATE VIEW dbo.v AS SELECT 1", objectKeyword: "VIEW", schema: "dbo", name: "a]b"
@@ -117,5 +135,52 @@ struct MSSQLModuleHeaderTests {
     @Test func testLeavesUnreadableTextAlone() {
         let text = "SELECT 1"
         #expect(MSSQLModuleHeader.namingObject(in: text, objectKeyword: "VIEW", schema: "dbo", name: "v") == text)
+    }
+
+    @Test("A dump names every module's schema, which SQL Server otherwise takes from the user restoring it", arguments: [
+        ("CREATE VIEW v AS SELECT 1", "CREATE VIEW [sales].[v] AS SELECT 1"),
+        ("CREATE PROC v AS SELECT 1", "CREATE PROC [sales].[v] AS SELECT 1"),
+        ("create or alter procedure [v] @a int AS SELECT 1", "create or alter procedure [sales].[v] @a int AS SELECT 1"),
+        ("CREATE FUNCTION v() RETURNS int AS BEGIN RETURN 1 END", "CREATE FUNCTION [sales].[v]() RETURNS int AS BEGIN RETURN 1 END"),
+        ("-- VIEW v\nCREATE VIEW /* x */ v AS SELECT 1", "-- VIEW v\nCREATE VIEW /* x */ [sales].[v] AS SELECT 1"),
+    ])
+    func qualifiesABareName(definition: String, expected: String) {
+        #expect(MSSQLModuleHeader.qualifyingNames(in: definition, schema: "sales", name: "v") == expected)
+    }
+
+    @Test("A name that already reads as the catalog's is left as it was written")
+    func leavesAQualifiedNameAlone() {
+        let definition = "CREATE VIEW sales . [v] AS SELECT 1"
+        #expect(MSSQLModuleHeader.qualifyingNames(in: definition, schema: "sales", name: "v") == definition)
+    }
+
+    @Test("A trigger's table is named with its schema too", arguments: [
+        ("CREATE TRIGGER trg ON orders AFTER INSERT AS SELECT 1",
+         "CREATE TRIGGER [sales].[trg] ON [sales].[orders] AFTER INSERT AS SELECT 1"),
+        ("CREATE TRIGGER [sales].trg\nON [orders]\nFOR UPDATE AS SELECT 1",
+         "CREATE TRIGGER [sales].trg\nON [sales].[orders]\nFOR UPDATE AS SELECT 1"),
+        ("CREATE TRIGGER sales.trg ON sales.old_orders AFTER INSERT AS SELECT 1",
+         "CREATE TRIGGER sales.trg ON sales.[orders] AFTER INSERT AS SELECT 1"),
+        ("CREATE TRIGGER trg ON [DATABASE] AFTER INSERT AS SELECT 1",
+         "CREATE TRIGGER [sales].[trg] ON [sales].[orders] AFTER INSERT AS SELECT 1"),
+    ])
+    func qualifiesATriggersTable(definition: String, expected: String) {
+        let text = MSSQLModuleHeader.qualifyingNames(in: definition, schema: "sales", name: "trg", triggerTable: "orders")
+        #expect(text == expected)
+    }
+
+    @Test("A trigger target that is no two-part table name stays as written", arguments: [
+        "ON DATABASE FOR DROP_TABLE", "ON ALL SERVER FOR LOGON", "ON shop.sales.orders AFTER INSERT",
+    ])
+    func leavesOtherTriggerTargets(clause: String) {
+        let text = MSSQLModuleHeader.qualifyingNames(
+            in: "CREATE TRIGGER sales.trg \(clause) AS SELECT 1", schema: "sales", name: "trg", triggerTable: "orders"
+        )
+        #expect(text == "CREATE TRIGGER sales.trg \(clause) AS SELECT 1")
+    }
+
+    @Test("Text that opens with no module header is left alone", arguments: ["SELECT 1", "CREATE TABLE v (a int)", ""])
+    func leavesOtherTextAlone(definition: String) {
+        #expect(MSSQLModuleHeader.qualifyingNames(in: definition, schema: "sales", name: "v") == definition)
     }
 }

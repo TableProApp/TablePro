@@ -27,6 +27,10 @@ public struct MSSQLModuleHeader: Sendable, Equatable {
     /// `ALTER <objectKeyword>`, or nil when it does not or names its object with more than two parts.
     public static func parse(_ definition: String, objectKeyword: String) -> MSSQLModuleHeader? {
         var cursor = Cursor(text: definition as NSString)
+        return parse(&cursor, objectKeywords: [objectKeyword])
+    }
+
+    private static func parse(_ cursor: inout Cursor, objectKeywords: [String]) -> MSSQLModuleHeader? {
         cursor.skipTrivia()
         if cursor.keyword("CREATE") {
             cursor.skipTrivia()
@@ -40,9 +44,12 @@ public struct MSSQLModuleHeader: Sendable, Equatable {
         } else {
             return nil
         }
-        guard cursor.keyword(objectKeyword) else { return nil }
+        guard objectKeywords.contains(where: { cursor.keyword($0) }) else { return nil }
         cursor.skipTrivia()
+        return name(at: &cursor)
+    }
 
+    private static func name(at cursor: inout Cursor) -> MSSQLModuleHeader? {
         var parts: [String] = []
         var ranges: [NSRange] = []
         while true {
@@ -66,24 +73,67 @@ public struct MSSQLModuleHeader: Sendable, Equatable {
         name: String
     ) -> String {
         guard let header = parse(definition, objectKeyword: objectKeyword),
-              let nameRange = header.partRanges.last
-        else { return definition }
-        let text = definition as NSString
+              !(header.nameParts.count == 1 && sameSpelling(header.nameParts[0], name))
+        else {
+            return definition
+        }
+        return applying(header.replacements(schema: schema, name: name), to: definition)
+    }
+
+    private static let moduleKeywords = ["VIEW", "PROCEDURE", "PROC", "FUNCTION", "TRIGGER"]
+
+    // SQL Server resolves a bare name in a header, and a trigger's bare `ON` target, in the running user's schema.
+    public static func qualifyingNames(
+        in definition: String,
+        schema: String,
+        name: String,
+        triggerTable: String? = nil
+    ) -> String {
+        var cursor = Cursor(text: definition as NSString)
+        guard let header = parse(&cursor, objectKeywords: moduleKeywords) else { return definition }
+        var replacements = header.replacements(schema: schema, name: name)
+        if let triggerTable, let target = triggerTarget(at: &cursor) {
+            replacements += target.replacements(schema: schema, name: triggerTable)
+        }
+        return applying(replacements, to: definition)
+    }
+
+    // Nil for `ON DATABASE` and `ON ALL SERVER`: both words are reserved, so a table of that name is written quoted.
+    private static func triggerTarget(at cursor: inout Cursor) -> MSSQLModuleHeader? {
+        guard cursor.keyword("ON") else { return nil }
+        cursor.skipTrivia()
+        let start = cursor.index
+        if cursor.keyword("DATABASE") || cursor.keyword("ALL") { return nil }
+        cursor.index = start
+        return name(at: &cursor)
+    }
+
+    private struct Replacement {
+        let range: NSRange
+        let text: String
+    }
+
+    private func replacements(schema: String, name: String) -> [Replacement] {
         let bracketedName = SQLQuoting.identifier(name, quote: .bracket)
         let bracketedSchema = SQLQuoting.identifier(schema, quote: .bracket)
+        guard nameParts.count == 2 else {
+            return partRanges.prefix(1).map { Replacement(range: $0, text: "\(bracketedSchema).\(bracketedName)") }
+        }
+        var stale: [Replacement] = []
+        if !Self.sameSpelling(nameParts[0], schema) { stale.append(Replacement(range: partRanges[0], text: bracketedSchema)) }
+        if !Self.sameSpelling(nameParts[1], name) { stale.append(Replacement(range: partRanges[1], text: bracketedName)) }
+        return stale
+    }
 
-        guard header.nameParts.count == 2, let schemaRange = header.partRanges.first else {
-            guard header.nameParts.last != name else { return definition }
-            return text.replacingCharacters(in: nameRange, with: "\(bracketedSchema).\(bracketedName)")
+    // String's == takes a composed and a decomposed name for one, and a binary collation keeps them apart.
+    private static func sameSpelling(_ lhs: String, _ rhs: String) -> Bool {
+        lhs.utf16.elementsEqual(rhs.utf16)
+    }
+
+    private static func applying(_ replacements: [Replacement], to definition: String) -> String {
+        replacements.sorted { $0.range.location > $1.range.location }.reduce(definition) { text, replacement in
+            (text as NSString).replacingCharacters(in: replacement.range, with: replacement.text)
         }
-        var renamed = definition
-        if header.nameParts[1] != name {
-            renamed = (renamed as NSString).replacingCharacters(in: nameRange, with: bracketedName)
-        }
-        if header.nameParts[0] != schema {
-            renamed = (renamed as NSString).replacingCharacters(in: schemaRange, with: bracketedSchema)
-        }
-        return renamed
     }
 }
 

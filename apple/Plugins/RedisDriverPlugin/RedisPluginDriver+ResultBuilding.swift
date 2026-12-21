@@ -7,6 +7,19 @@ import Foundation
 import TableProPluginKit
 import TableProRedisCore
 
+// What an external read may keep of its rows. Nil for the app's own reads, which send a grid page in one pipeline.
+struct RedisReadBounds: Sendable {
+    @TaskLocal static var current: RedisReadBounds?
+
+    let rowCap: Int?
+    let byteLimit: Int
+
+    init(rowCap: Int?, byteLimit: Int) {
+        self.rowCap = rowCap.flatMap { $0 > 0 ? $0 : nil }
+        self.byteLimit = byteLimit
+    }
+}
+
 extension RedisPluginDriver {
     static let keyBrowseColumns = ["Key", "Type", "TTL", "Length", "Value"]
     static let keyBrowseColumnTypeNames = ["String", "RedisType", "RedisInt", "Int64", "RedisRaw"]
@@ -49,18 +62,49 @@ extension RedisPluginDriver {
             return buildEmptyKeyResult(startTime: startTime, statusMessage: statusMessage)
         }
 
-        let rows = try await buildKeySummaryRows(
-            keys: keys, connection: conn, stringByteLimit: RedisStringPreview.byteLimit, batchSize: batchSize
-        )
+        var leavesKeysOut = false
+        let rows: [PluginRow]
+        if let bounds = RedisReadBounds.current {
+            rows = try await readKeySummaries(of: keys, within: bounds, connection: conn)
+            leavesKeysOut = rows.count < keys.count
+        } else {
+            rows = try await buildKeySummaryRows(
+                keys: keys, connection: conn, stringByteLimit: RedisStringPreview.byteLimit, batchSize: batchSize
+            )
+        }
         return PluginQueryResult(
             columns: Self.keyBrowseColumns,
             columnTypeNames: Self.keyBrowseColumnTypeNames,
             rows: rows,
             rowsAffected: 0,
             executionTime: Date().timeIntervalSince(startTime),
-            isTruncated: isTruncated,
+            isTruncated: isTruncated || leavesKeysOut,
             statusMessage: statusMessage
         )
+    }
+
+    // Stops between pipelines, so no reply is left on the connection unread.
+    private func readKeySummaries(
+        of keys: [String],
+        within bounds: RedisReadBounds,
+        connection conn: any RedisCommandChannel
+    ) async throws -> [PluginRow] {
+        let wanted = bounds.rowCap.map { Array(keys.prefix($0)) } ?? keys
+        var rows: [PluginRow] = []
+        var budget = PluginReadBudget(byteLimit: bounds.byteLimit)
+        for start in stride(from: 0, to: wanted.count, by: Self.keySummaryBatchSize) {
+            try Task.checkCancellation()
+            let batch = Array(wanted[start ..< min(start + Self.keySummaryBatchSize, wanted.count)])
+            let summaries = try await summarizeKeys(
+                batch, connection: conn, stringByteLimit: RedisStringPreview.byteLimit
+            )
+            for row in summaries {
+                rows.append(row)
+                budget.keep(row)
+                if budget.isSpent { return rows }
+            }
+        }
+        return rows
     }
 
     // A nil byte limit reads every string whole, which only an export wants.

@@ -52,7 +52,7 @@ struct SQLStatementGenerator {
     let rowMatchPolicy: RowMatchPolicy
     let databaseType: DatabaseType
     let parameterStyle: ParameterStyle
-    // Set only by a restore that writes a row back with the identity it had: PostgreSQL refuses an explicit value for a
+    // Set by a restore or a copy that writes the identity a row already had: PostgreSQL refuses an explicit value for a
     // `GENERATED ALWAYS` column unless the INSERT says so.
     let insertOverridesSystemValue: Bool
     // The import statements, and the binding every statement here goes through.
@@ -104,7 +104,8 @@ struct SQLStatementGenerator {
             columnTypeNames: columnTypeNames,
             numberBitColumns: Self.numberBitColumns(in: columnTypeNames, databaseType: databaseType),
             rowUpdateStatement: rowUpdateStatement,
-            rowDeleteStatement: rowDeleteStatement
+            rowDeleteStatement: rowDeleteStatement,
+            overridesSystemValue: insertOverridesSystemValue
         )
     }
 

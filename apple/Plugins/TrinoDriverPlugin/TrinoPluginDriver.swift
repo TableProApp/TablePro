@@ -150,7 +150,12 @@ final class TrinoPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         parameters: [PluginCellValue]?,
         context: PluginStatementContext
     ) async throws -> PluginQueryResult {
-        try await PluginParameterBinder.withHostContext(context) {
+        if context.resultByteLimit != nil, context.hostSplit, parameters?.isEmpty ?? true {
+            let result = try await boundedQueryFromStream(query: query, rowCap: rowCap, context: context)
+            guard result.columns.isEmpty else { return result }
+            return pluginResult(TrinoResultSet(columns: [], rows: []), executionTime: result.executionTime)
+        }
+        return try await PluginParameterBinder.withHostContext(context) {
             try await Self.$hostSplit.withValue(context.hostSplit) {
                 try await executeUserQuery(query: query, rowCap: rowCap, parameters: parameters)
             }

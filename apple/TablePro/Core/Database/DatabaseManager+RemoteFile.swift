@@ -5,6 +5,7 @@
 
 import Foundation
 import os
+import TableProConnectionLibrary
 import TableProPluginKit
 import TableProSSHConfig
 
@@ -145,12 +146,13 @@ extension DatabaseConnection {
         return copy
     }
 
-    /// The path the driver will open, read from wherever this driver keeps it.
     func localFilePath(in field: LocalFilePathField) -> String {
         switch field {
         case .database:
             return database
         case .additionalField(let id):
+            // DuckDB opens `database` when its own field is empty, which is where the other platforms keep the file.
+            if type == .duckdb { return openedFile(of: .duckDBFileAccess) ?? "" }
             return additionalFields[id] ?? ""
         }
     }

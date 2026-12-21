@@ -26,6 +26,40 @@ struct SQLReadOnlyFunctionCallsTests {
         #expect(Self.callsUnlisted("SELECT total::numeric(10, 2) FROM orders", "PostgreSQL"))
     }
 
+    @Test("A call inside an executable comment is seen", arguments: [
+        ("SELECT 1 /*! , audit_log('x') */", "MySQL"),
+        ("SELECT 1 /*!80000 , audit_log('x') */ FROM orders", "MySQL"),
+        ("SELECT 1 /*! , audit_log('x') */", "MariaDB"),
+        ("SELECT 1 /*M! , audit_log('x') */", "MariaDB"),
+        ("SELECT 1 /*! , audit_log('x') */", "OceanBase"),
+        ("SELECT audit_log/*! (*/'x')", "MySQL"),
+    ])
+    func callInExecutableCommentIsUnlisted(sql: String, engine: String) {
+        #expect(Self.callsUnlisted(sql, engine))
+    }
+
+    @Test("More versions than a gate reads one by one count as a call")
+    func tooManyVersionsAreUnlisted() {
+        let comments = (0...SQLExecutableCommentReadings.maximumVersions)
+            .map { "/*!\(50_000 + $0) , 1 */" }
+            .joined(separator: " ")
+        #expect(Self.callsUnlisted("SELECT 1 \(comments)", "MySQL"))
+    }
+
+    @Test("An executable comment with no call of the user's, and an opener that is data, hold no call", arguments: [
+        ("SELECT /*!40001 SQL_NO_CACHE */ id FROM orders", "MySQL"),
+        ("SELECT 1 /*! , COUNT(*) */ FROM orders", "MySQL"),
+        ("SELECT '/*! , audit_log(1) */' AS note", "MySQL"),
+        ("SELECT 1 /* audit_log('x') */", "MySQL"),
+        ("SELECT 1 /*M! , audit_log('x') */", "PostgreSQL"),
+        ("SELECT 1 /*! , audit_log('x') */", "PostgreSQL"),
+        ("SELECT 1 /*! , audit_log('x') */ FROM dual", "Dameng"),
+        ("SELECT 1 /*! , audit_log('x') */ FROM dual", "Oracle"),
+    ])
+    func executableCommentWithoutCall(sql: String, engine: String) {
+        #expect(!Self.callsUnlisted(sql, engine))
+    }
+
     @Test("PostgreSQL's field selection from a value may call a function the user wrote", arguments: [
         "SELECT (42).purge_orders",
         "SELECT (o).\"purge_orders\" FROM orders o",

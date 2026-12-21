@@ -600,22 +600,20 @@ final class SnowflakeConnection: @unchecked Sendable {
         requestStops.register(requestID, owner: owner, kind: kind)
         defer { requestStops.finish(requestID) }
 
-        var body: [String: Any] = [
-            "sqlText": sql,
-            "asyncExec": false,
-            "sequenceId": sequence,
-            "querySubmissionTime": Int(Date().timeIntervalSince1970 * 1_000)
-        ]
-        if !parameters.isEmpty {
-            body["bindings"] = SnowflakeBindingEncoder.encode(parameters)
-        } else if singleStatement {
-            // Explicit, so an account or user default of 0 cannot let a second statement run.
-            body["parameters"] = ["MULTI_STATEMENT_COUNT": 1]
-        } else if SnowflakeSchemaQueries.isLikelyMultiStatement(sql) {
-            body["parameters"] = ["MULTI_STATEMENT_COUNT": 0]
+        let statements: SnowflakeQueryRequest.StatementCount
+        if singleStatement {
+            statements = .one
+        } else {
+            let mayHoldSeveral = parameters.isEmpty && SnowflakeSchemaQueries.isLikelyMultiStatement(sql)
+            statements = mayHoldSeveral ? .any : .accountDefault
         }
-
-        let requestBody = body
+        let requestBody = SnowflakeQueryRequest.body(
+            sql: sql,
+            sequence: sequence,
+            submittedAt: Date(),
+            bindings: SnowflakeBindingEncoder.encode(parameters),
+            statements: statements
+        )
         let submitted = try await sendWithSession { token in
             try self.refuseIfStopped(requestID, kind: kind)
             return try await self.postJSON(
@@ -754,10 +752,14 @@ final class SnowflakeConnection: @unchecked Sendable {
 
     func queryStreamed(
         _ sql: String,
-        owner: String = SnowflakeConnection.sessionOwner
+        parameters: [PluginCellValue] = [],
+        owner: String = SnowflakeConnection.sessionOwner,
+        singleStatement: Bool = false
     ) async throws -> StreamedResult {
         // A streamed read is the user's capped read or an export, and neither has anything to clean up after a Stop.
-        let (data, _) = try await submitQuery(sql, parameters: [], owner: owner, kind: .user)
+        let (data, _) = try await submitQuery(
+            sql, parameters: parameters, owner: owner, singleStatement: singleStatement, kind: .user
+        )
         applyFinalSessionInfo(data)
 
         let columns = Self.parseColumns(data["rowtype"] as? [[String: Any]] ?? [])
@@ -777,9 +779,10 @@ final class SnowflakeConnection: @unchecked Sendable {
     }
 
     // Chunks reach `body` in order. A download starts only as a chunk is handed on, so the chunks downloading or
-    // waiting for one that lags never number more than `chunkDownloadWorkers`.
+    // waiting for one that lags never number more than `workers`.
     func forEachChunk(
         of result: StreamedResult,
+        workers: Int = SnowflakeConnection.chunkDownloadWorkers,
         _ body: ([[PluginCellValueBox]]) async throws -> Void
     ) async throws {
         let urls = result.chunkURLs
@@ -789,7 +792,7 @@ final class SnowflakeConnection: @unchecked Sendable {
         let session = self.session
         try await withThrowingTaskGroup(of: (Int, [[PluginCellValueBox]]).self) { group in
             var nextIndex = 0
-            while nextIndex < min(Self.chunkDownloadWorkers, urls.count) {
+            while nextIndex < min(workers, urls.count) {
                 let index = nextIndex
                 group.addTask {
                     (index, try await Self.downloadChunk(
@@ -819,7 +822,7 @@ final class SnowflakeConnection: @unchecked Sendable {
         }
     }
 
-    private static let chunkDownloadWorkers = 4
+    static let chunkDownloadWorkers = 4
 
     private func downloadChunks(
         _ chunks: [[String: Any]],

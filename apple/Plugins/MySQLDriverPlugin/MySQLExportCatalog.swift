@@ -96,6 +96,53 @@ nonisolated struct MySQLExportCatalog: Sendable {
         return result.rows.first?[safe: 1]?.asText
     }
 
+    // SHOW CREATE VIEW leaves the database out of the name and of its tables only on a session that is on the view's
+    // own (measured on MySQL 8.4 and MariaDB 11.4), so a dump that restores elsewhere reads it there. With no database
+    // selected the session could not be put back.
+    func viewDefinitionForExport(view: String, schema: String?, hooks: SessionHooks) async throws -> String? {
+        let database = effectiveSchema(schema)
+        guard flavor.hasMySQLObjectCatalogs, !database.isEmpty, !database.utf8.elementsEqual(activeDatabase.utf8) else {
+            return try await viewDefinition(view: view, schema: schema)
+        }
+        guard !activeDatabase.isEmpty else { throw MySQLViewExportRefusal(view: view) }
+        // Held so no statement in between is replayed on a reconnect, which lands on the active database.
+        hooks.adjustFootprint({ $0.holdSessionScope() })
+        let read: Result<String?, any Error>
+        do {
+            _ = try await hooks.runSetup("USE \(quote(database))")
+            read = .success(try await viewDefinition(view: view, schema: database))
+        } catch {
+            read = .failure(error)
+        }
+        let returned = await Self.enter(activeDatabase, quote: quote, hooks: hooks)
+        hooks.adjustFootprint({ $0.releaseSessionScope(isRestored: returned == nil) })
+        let definition = try read.get()
+        if let returned { throw returned }
+        return definition
+    }
+
+    // Its own task, so a Stop that cancels the export still puts the session back; tried twice, as that Stop's kill
+    // can end the first try.
+    private static func enter(
+        _ database: String,
+        quote: @escaping @Sendable (String) -> String,
+        hooks: SessionHooks
+    ) async -> (any Error)? {
+        await Task {
+            var failure: (any Error)?
+            for _ in 0..<2 {
+                do {
+                    _ = try await hooks.runSetup("USE \(quote(database))")
+                    return nil
+                } catch {
+                    failure = error
+                }
+            }
+            Self.logger.error("An export could not put its session back on its database after reading a view")
+            return failure
+        }.value
+    }
+
     func approximateRowCount(table: String, schema: String?) async throws -> Int? {
         let result = try await run(MySQLObjectQueries.approximateRowCount(schema: effectiveSchema(schema), table: table))
         guard let value = result.rows.first?[safe: 0]?.asText, let count = Int(value) else { return nil }
@@ -204,7 +251,20 @@ nonisolated struct MySQLExportCatalog: Sendable {
 
     func triggerDDL(_ trigger: PluginTriggerInfo) async throws -> String {
         if let definition = trigger.definition, !definition.isEmpty { return definition }
-        let listed = try await triggerList(schema: effectiveSchema(trigger.schema), table: trigger.table)
+        return try definition(
+            of: trigger, in: try await triggerList(schema: effectiveSchema(trigger.schema), table: trigger.table)
+        )
+    }
+
+    // Bare, as the server writes its other definitions, so a dump restored into a copy does not reach the source.
+    func triggerDDLForExport(_ trigger: PluginTriggerInfo) async throws -> String {
+        let schema = effectiveSchema(trigger.schema)
+        return try definition(
+            of: trigger, in: try await triggerList(schema: schema, table: trigger.table, qualifiesNames: false)
+        )
+    }
+
+    private func definition(of trigger: PluginTriggerInfo, in listed: [PluginTriggerInfo]) throws -> String {
         guard let match = listed.first(where: { $0.name == trigger.name }) else {
             throw PluginObjectSourceError.notFound(trigger.name)
         }
@@ -215,7 +275,11 @@ nonisolated struct MySQLExportCatalog: Sendable {
     }
 
     // The sidebar list, the per-table read and the DDL lookup all come through here. 5.0.10 added `TRIGGERS`.
-    func triggerList(schema: String, table: String?) async throws -> [PluginTriggerInfo] {
+    func triggerList(
+        schema: String,
+        table: String?,
+        qualifiesNames: Bool = true
+    ) async throws -> [PluginTriggerInfo] {
         guard holds(MySQLServerVersion.hasTriggerCatalog(banner:flavor:)) else { return [] }
         let result = try await run(MySQLObjectQueries.triggerList(schema: schema, table: table))
         let flavor = self.flavor
@@ -235,7 +299,7 @@ nonisolated struct MySQLExportCatalog: Sendable {
             let header = MySQLObjectQueries.triggerStatement(
                 name: name,
                 table: owningTable,
-                schema: resolvedSchema,
+                schema: qualifiesNames ? resolvedSchema : nil,
                 timing: timing,
                 event: event,
                 orientation: orientation,
@@ -862,5 +926,16 @@ nonisolated struct MySQLExportCatalog: Sendable {
                 isGrantable: parsed.isGrantable
             )
         }
+    }
+}
+
+nonisolated struct MySQLViewExportRefusal: Error, LocalizedError, Equatable {
+    let view: String
+
+    var errorDescription: String? {
+        String(
+            format: String(localized: "Select a database before exporting view %@. With none selected, MySQL writes its definition for the source database."),
+            view
+        )
     }
 }

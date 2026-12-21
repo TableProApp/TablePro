@@ -72,6 +72,7 @@ struct AdvancedFacetView: View {
             .editorRowFocus(row, store: store)
         case .plugin(let fieldID):
             PluginFieldRow(fieldID: fieldID, store: store)
+                .disabled(store.isDisabled(row))
         default:
             EmptyView()
         }

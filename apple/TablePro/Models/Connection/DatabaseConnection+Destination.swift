@@ -77,14 +77,12 @@ extension DatabaseConnection {
             paths.append(path)
         }
         // Only the engine that reads a file field: another engine's row never names one in place of its server.
-        let fileFields: [(engines: [DatabaseType], file: String, mode: String)] = [
-            ([.duckdb], "duckdbFilePath", "duckdbMode"),
-            ([.libsql, .turso], "libsqlFilePath", "libsqlMode"),
-        ]
-        for field in fileFields where field.engines.contains(type) && (additionalFields[field.mode] ?? "local") == "local" {
-            if let path = Self.localPath(additionalFields[field.file]) {
-                paths.append(path)
-            }
+        if type == .duckdb, let path = Self.localPath(openedFile(of: .duckDBFileAccess)) {
+            paths.append(path)
+        }
+        if [.libsql, .turso].contains(type), (additionalFields["libsqlMode"] ?? "local") == "local",
+           let path = Self.localPath(additionalFields["libsqlFilePath"]) {
+            paths.append(path)
         }
         var seen: Set<String> = []
         return paths.filter { seen.insert($0).inserted }

@@ -91,16 +91,26 @@ extension DamengPluginDriver {
         let identities = try await identityColumns(schema: schema, table: table)
         var columns: [String: [PluginColumnInfo]] = [:]
         for row in rows {
-            let isIdentity = identities[row.table]?[row.name] != nil
+            let identity = identities[row.table]?[row.name]
             columns[row.table, default: []].append(PluginColumnInfo(
                 name: row.name,
                 dataType: row.dataType,
                 isNullable: row.isNullable,
                 isPrimaryKey: row.isPrimaryKey,
                 defaultValue: row.defaultValue,
-                extra: isIdentity ? "IDENTITY" : nil,
+                extra: identity == nil ? nil : "IDENTITY",
                 comment: row.comment,
-                identityKind: isIdentity ? .always : nil
+                identityKind: identity == nil ? nil : .always,
+                generationExpression: nil,
+                generationKind: nil,
+                ddlSpelling: nil,
+                ddlDefault: nil,
+                ddlGenerationExpression: nil,
+                ddlCollation: nil,
+                classificationTypeName: nil,
+                columnCheck: nil,
+                // Empty text for one that did not read as a number: the writer refuses it, and nil would write (1,1).
+                identity: identity.map { PluginIdentityOptions(seed: $0?.seed ?? "", increment: $0?.increment ?? "") }
             ))
         }
         return columns

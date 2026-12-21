@@ -71,6 +71,9 @@ pub struct DeviceOnly {
     /// This device removed the SSH profile link, and no pull has shown the record without it yet.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub ssh_profile_unlinked: bool,
+    // The record's own `database`, where the Mac's field names another file for a DuckDB connection to open.
+    #[serde(skip)]
+    pub recorded_database: Option<String>,
 }
 
 impl DeviceOnly {

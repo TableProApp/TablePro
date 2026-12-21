@@ -769,6 +769,36 @@ mod tests {
         assert_eq!(refused.unwrap_err().code(), "sync.team_library.malformed");
     }
 
+    // A shared DuckDB row names the database an iPhone opens and, beside it, the file a Mac and this app open.
+    #[test]
+    fn a_shared_duckdb_row_keeps_both_its_files_through_a_rename_and_moves_both_to_another() {
+        let id = Uuid::from_u128(1);
+        let settings = |name: &str, recorded: &str, file: &str| {
+            json!({"name": name, "host": "localhost", "port": 0, "database": recorded, "username": "", "type": "DuckDB",
+                "additionalFields": {"duckdbFilePath": file}})
+        };
+        let shared = team_connection(
+            id,
+            &settings("Sales", "/var/mobile/sales.duckdb", "/srv/sales.duckdb"),
+            DriverNames::Core,
+        );
+        let edited = |change: fn(&mut crate::library::ConnectionRecord)| {
+            let mut record = LibraryConnectionRecord::from(&shared);
+            change(&mut record.connection);
+            published(&saved(record).unwrap(), DriverNames::Core, &[]).settings
+        };
+
+        assert_eq!(shared.database, "/srv/sales.duckdb");
+        assert_eq!(
+            edited(|record| "Store".clone_into(&mut record.name)),
+            settings("Store", "/var/mobile/sales.duckdb", "/srv/sales.duckdb")
+        );
+        assert_eq!(
+            edited(|record| "/srv/other.duckdb".clone_into(&mut record.database)),
+            settings("Sales", "/srv/other.duckdb", "/srv/other.duckdb")
+        );
+    }
+
     // The app gets the core's one list for a shared row: a key-less tunnel's agent and default keys, and a SQLite file.
     #[cfg(feature = "engines")]
     #[test]

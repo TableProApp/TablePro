@@ -164,4 +164,17 @@ struct ClickHouseMetadataScopeTests {
         await #expect(throws: PluginObjectSourceError.self) { try await driver.fetchRoutineDDL(routine) }
         #expect(server.requests.map(\.body) == ["SELECT create_query FROM system.functions WHERE name = 'exec_fn'"])
     }
+
+    // The client that replays a dump stays on one database, so a bare header built the view there.
+    @Test("A dump's CREATE VIEW names the view's database, and the sidebar's read keeps the bare name")
+    func exportedViewNamesItsDatabase() async throws {
+        let server = ClickHouseStubServer { _ in
+            ClickHouseStubReply(statusCode: 200, body: "engine\tas_select\nString\tString\nView\tSELECT 1 AS a\n")
+        }
+        let driver = server.connectedDriver()
+
+        #expect(try await driver.fetchViewDefinitionForExport(view: "v", schema: "vb")
+            == "CREATE VIEW `vb`.`v` AS\nSELECT 1 AS a")
+        #expect(try await driver.fetchViewDefinition(view: "v", schema: "vb") == "CREATE VIEW `v` AS\nSELECT 1 AS a")
+    }
 }

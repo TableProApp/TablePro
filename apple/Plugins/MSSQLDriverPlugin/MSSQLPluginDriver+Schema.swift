@@ -284,6 +284,10 @@ extension MSSQLPluginDriver {
         try await exportCatalog.fetchViewDefinition(view: view, schema: schema)
     }
 
+    func fetchViewDefinitionForExport(view: String, schema: String?) async throws -> String {
+        try await exportCatalog.fetchViewDefinitionForExport(view: view, schema: schema)
+    }
+
     func fetchTableMetadata(table: String, schema: String?) async throws -> PluginTableMetadata {
         let resolvedSchema = effectiveSchema(schema)
         let result = try await execute(query: MSSQLTableInfoQueries.rowsAndComment(schema: resolvedSchema, table: table))

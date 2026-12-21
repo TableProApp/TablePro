@@ -63,7 +63,6 @@ final class AppState {
     private let sampleInstaller: SampleDatabaseInstaller
     private let libraryPublisher: ConnectionLibraryPublisher
     private let library: CoreLibraryStore
-    private let migrationDefaults: UserDefaults
 
     init(
         libraryDirectory: URL = LibraryStorage.defaultDirectory,
@@ -78,7 +77,6 @@ final class AppState {
         account injectedAccount: AccountModel? = nil
     ) {
         self.sampleInstaller = sampleInstaller
-        migrationDefaults = defaults
         self.libraryPublisher = libraryPublisher ?? .live(defaults: defaults)
         self.localDatabaseFiles = localDatabaseFiles
         localDatabaseFiles.container.recordCurrentContainer()
@@ -315,7 +313,6 @@ final class AppState {
             recordConnectionStanding()
             movePastedSSHKeysToKeychain()
             moveMongoURISecretsToKeychain(from: loaded.connections)
-            keepFileAccessOfSavedDuckDBConnections()
         } catch {
             connectionsState = .failed(error)
             groupsState = .failed(error)
@@ -323,21 +320,6 @@ final class AppState {
             projectsState = .failed(error)
             Self.logger.error("Library load failed: \(LogRedaction.publicDescription(of: error), privacy: .public) \(error.localizedDescription, privacy: .private)")
         }
-    }
-
-    // Once, on the first load of a build with the setting: a DuckDB connection saved before keeps the file access it
-    // had, and one made, imported or synced in after starts without.
-    private func keepFileAccessOfSavedDuckDBConnections() {
-        guard !migrationDefaults.bool(forKey: DuckDBFileAccessGrant.grantedKey) else { return }
-        let granted = connections.map { connection in
-            var kept = connection
-            kept.additionalFields = DuckDBFileAccessGrant.grantingSaved(
-                typeId: connection.type.rawValue, fields: connection.additionalFields
-            )
-            return kept
-        }
-        guard granted == connections || persist(connections: granted) else { return }
-        migrationDefaults.set(true, forKey: DuckDBFileAccessGrant.grantedKey)
     }
 
     private func moveMongoURISecretsToKeychain(from loaded: [DatabaseConnection]) {

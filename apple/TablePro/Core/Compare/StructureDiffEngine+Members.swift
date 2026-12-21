@@ -32,7 +32,9 @@ internal extension StructureDiffEngine {
                 changes.append(.addColumn(column))
                 continue
             }
-            guard columnSignature(column) != columnSignature(existing) else { continue }
+            guard columnSignature(column) != columnSignature(existing) || incrementDiffers(column, existing) else {
+                continue
+            }
             changes.append(.modifyColumn(old: existing, new: modifiedColumn(column, replacing: existing)))
         }
         for column in target.columns where !sourceKeys.contains(options.matchKey(column.name)) {
@@ -126,9 +128,11 @@ private extension StructureDiffEngine {
     /// Only while the column keeps the target's type, because a collation is read on its type: MySQL
     /// refuses `INT CHARACTER SET utf8mb4`, and PostgreSQL `integer COLLATE "C"`.
     func modifiedColumn(
-        _ column: EditableColumnDefinition,
+        _ source: EditableColumnDefinition,
         replacing existing: EditableColumnDefinition
     ) -> EditableColumnDefinition {
+        // Before the type check: an engine that can retype an identity column still cannot change its seed.
+        let column = options.ignoreAutoIncrementSeed ? source.keepingIdentitySeed(of: existing) : source
         guard options.normalizedType(column.dataType) == options.normalizedType(existing.dataType) else {
             return column
         }
@@ -141,6 +145,16 @@ private extension StructureDiffEngine {
     func collationKey(_ column: EditableColumnDefinition) -> String {
         [options.matchKey(column.charset ?? ""), options.matchKey(column.collation ?? "")]
             .joined(separator: "\u{1F}")
+    }
+
+    func identityKey(_ column: EditableColumnDefinition) -> String {
+        [column.identity?.seed ?? "", column.identity?.increment ?? ""].joined(separator: "\u{1F}")
+    }
+
+    // Compared even when the seed is ignored, since the step decides every later key; one side's nil says nothing.
+    func incrementDiffers(_ column: EditableColumnDefinition, _ existing: EditableColumnDefinition) -> Bool {
+        guard let increment = column.identity?.increment, let other = existing.identity?.increment else { return false }
+        return increment != other
     }
 
     /// A nullable column behaves the same with a NULL default and with none, and engines report the
@@ -166,6 +180,9 @@ private extension StructureDiffEngine {
         ]
         if !options.ignoreCollationAndCharset {
             parts.append(collationKey(column))
+        }
+        if !options.ignoreAutoIncrementSeed {
+            parts.append(identityKey(column))
         }
         if !options.ignoreCommentsAndOwners {
             parts.append(options.normalizedText(column.comment) ?? "")

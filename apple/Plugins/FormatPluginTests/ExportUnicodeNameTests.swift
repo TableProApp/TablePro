@@ -152,6 +152,10 @@ private func count(_ line: String, in text: String) -> Int {
     lines(text).filter { $0 == Array(line.utf8) }.count
 }
 
+private func createTypeIfMissing(_ definition: String) -> String {
+    "DO $tablepro$ BEGIN CREATE TYPE \(definition); EXCEPTION WHEN duplicate_object THEN NULL; END $tablepro$;"
+}
+
 private func firstLine(of line: String, in text: String) -> Int? {
     lines(text).firstIndex(of: Array(line.utf8))
 }
@@ -229,12 +233,14 @@ struct ExportUnicodeNameTests {
         let parent = try #require(firstLine(of: "-- Table: \(composed)", in: output.text))
         let child = try #require(firstLine(of: "-- Table: \(decomposed)", in: output.text))
         #expect(parent < child)
-        #expect(count("INSERT INTO \"\(composed)\" (\"id\", \"a\") OVERRIDING SYSTEM VALUE VALUES", in: output.text) == 1)
-        #expect(count("INSERT INTO \"\(decomposed)\" (\"id\", \"b\") VALUES", in: output.text) == 1)
-        #expect(count(identitySetval(table: "\"\(composed)\"", column: "id"), in: output.text) == 1)
+        #expect(count(
+            "INSERT INTO \"uni\".\"\(composed)\" (\"id\", \"a\") OVERRIDING SYSTEM VALUE VALUES", in: output.text) == 1)
+        #expect(count("INSERT INTO \"uni\".\"\(decomposed)\" (\"id\", \"b\") VALUES", in: output.text) == 1)
+        #expect(count(identitySetval(table: "\"uni\".\"\(composed)\"", column: "id"), in: output.text) == 1)
         #expect(lines(output.text).filter { $0.starts(with: Array("SELECT pg_catalog.setval".utf8)) }.count == 1)
         #expect(count(
-            "ALTER TABLE \"\(decomposed)\" ADD CONSTRAINT \"child_fk\" FOREIGN KEY (\"b\") REFERENCES \"\(composed)\" (\"id\");",
+            "ALTER TABLE \"uni\".\"\(decomposed)\" ADD CONSTRAINT \"child_fk\" FOREIGN KEY (\"b\") "
+                + "REFERENCES \"uni\".\"\(composed)\" (\"id\");",
             in: output.text) == 1)
         #expect(lines(output.text).filter { $0.starts(with: Array("ALTER TABLE".utf8)) }.count == 1)
     }
@@ -281,8 +287,8 @@ struct ExportUnicodeNameTests {
 
         #expect(count("CREATE SEQUENCE \"\(composed)\";", in: output.text) == 1)
         #expect(count("CREATE SEQUENCE \"\(decomposed)\";", in: output.text) == 1)
-        #expect(count("CREATE TYPE \"\(composed)\" AS ENUM ('x');", in: output.text) == 1)
-        #expect(count("CREATE TYPE \"\(decomposed)\" AS ENUM ('y');", in: output.text) == 1)
+        #expect(count(createTypeIfMissing("\"\(composed)\" AS ENUM ('x')"), in: output.text) == 1)
+        #expect(count(createTypeIfMissing("\"\(decomposed)\" AS ENUM ('y')"), in: output.text) == 1)
     }
 
     @Test("A column group read that fails reads each table's columns alone instead of dropping them")
@@ -296,8 +302,8 @@ struct ExportUnicodeNameTests {
 
         #expect(output.warnings.isEmpty)
         #expect(source.calls == ["all columns app", "columns orders", "columns lines"])
-        #expect(output.text.contains("INSERT INTO \"orders\" (\"id\") OVERRIDING SYSTEM VALUE VALUES"))
-        #expect(output.text.contains("pg_get_serial_sequence('\"orders\"', 'id')"))
+        #expect(output.text.contains("INSERT INTO \"app\".\"orders\" (\"id\") OVERRIDING SYSTEM VALUE VALUES"))
+        #expect(output.text.contains("pg_get_serial_sequence('\"app\".\"orders\"', 'id')"))
     }
 
     @Test("A column group answer holding a name in another Unicode form reads that table alone")
@@ -311,7 +317,7 @@ struct ExportUnicodeNameTests {
 
         #expect(source.calls.contains { same($0, "columns \(decomposed)") })
         #expect(!source.calls.contains("columns plain"))
-        #expect(count("INSERT INTO \"\(decomposed)\" (\"b\") VALUES", in: output.text) == 1)
+        #expect(count("INSERT INTO \"uni\".\"\(decomposed)\" (\"b\") VALUES", in: output.text) == 1)
         #expect(!output.text.contains("OVERRIDING SYSTEM VALUE"))
     }
 
@@ -402,7 +408,7 @@ struct ExportUnicodeNameTests {
         ])
         let output = try await dump([table("t", in: "uni")], from: source)
 
-        #expect(count("INSERT INTO \"t\" (\"id\", \"\(composedAcute)\") VALUES", in: output.text) == 1)
+        #expect(count("INSERT INTO \"uni\".\"t\" (\"id\", \"\(composedAcute)\") VALUES", in: output.text) == 1)
     }
 
     @Test("Two keys of one table whose names differ only in Unicode form are each added")
@@ -417,10 +423,12 @@ struct ExportUnicodeNameTests {
         let output = try await dump([table("p", in: "uni"), table("t", in: "uni")], from: source)
 
         #expect(count(
-            "ALTER TABLE \"t\" ADD CONSTRAINT \"fk_\(composedAcute)\" FOREIGN KEY (\"a\") REFERENCES \"p\" (\"id\");",
+            "ALTER TABLE \"uni\".\"t\" ADD CONSTRAINT \"fk_\(composedAcute)\" FOREIGN KEY (\"a\") "
+                + "REFERENCES \"uni\".\"p\" (\"id\");",
             in: output.text) == 1)
         #expect(count(
-            "ALTER TABLE \"t\" ADD CONSTRAINT \"fk_\(decomposedAcute)\" FOREIGN KEY (\"b\") REFERENCES \"p\" (\"id\");",
+            "ALTER TABLE \"uni\".\"t\" ADD CONSTRAINT \"fk_\(decomposedAcute)\" FOREIGN KEY (\"b\") "
+                + "REFERENCES \"uni\".\"p\" (\"id\");",
             in: output.text) == 1)
     }
 

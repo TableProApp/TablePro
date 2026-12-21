@@ -113,12 +113,9 @@ final class ConnectionStorage {
         revisionSeen = library.revision
 
         let connections = image.connections
-        let grantsFileAccess = !defaults.bool(forKey: DuckDBFileAccessGrant.grantedKey)
-        let numbered = Self.numberingUnrankedGroups(connections)
-        let migrated = grantsFileAccess ? numbered.map(Self.keepingDuckDBFileAccess) : numbered
-        let settled = migrated == connections || (storeIsTrusted && persist(migrated, byUser: false))
-        if settled, grantsFileAccess { defaults.set(true, forKey: DuckDBFileAccessGrant.grantedKey) }
-        return settled ? migrated : connections
+        let migrated = Self.numberingUnrankedGroups(connections)
+        guard migrated != connections, storeIsTrusted, persist(migrated, byUser: false) else { return connections }
+        return migrated
     }
 
     func loadConnection(id: UUID) -> DatabaseConnection? {
@@ -1352,17 +1349,6 @@ final class ConnectionStorage {
                 kept.additionalFields[key] = nil
             }
         }
-        return kept
-    }
-}
-
-extension ConnectionStorage {
-    // Once, on the first load of a build with the setting, so a connection made after starts with it off.
-    static func keepingDuckDBFileAccess(_ connection: DatabaseConnection) -> DatabaseConnection {
-        var kept = connection
-        kept.additionalFields = DuckDBFileAccessGrant.grantingSaved(
-            typeId: connection.type.rawValue, fields: connection.additionalFields
-        )
         return kept
     }
 }

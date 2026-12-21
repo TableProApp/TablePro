@@ -25,6 +25,7 @@ pub async fn persist_pending_save(
 ) -> Result<PersistReport, StorageError> {
     let PendingSave {
         connection: mut saved,
+        file,
         secrets: to_store,
         forget,
         is_new,
@@ -50,7 +51,7 @@ pub async fn persist_pending_save(
         }
     }
 
-    if let Err(error) = connections.upsert(saved.clone()).await {
+    if let Err(error) = connections.save(saved.clone(), file).await {
         // The list write is what makes the connection real. Without it a
         // new entry's secrets belong to nothing, so they go again.
         if is_new && let Err(cleanup) = secrets.delete_connection(saved.id).await {
@@ -77,7 +78,7 @@ mod tests {
     use secrecy::SecretString;
     use tablepro_core::credentials::SecretSave;
     use tablepro_core::{AuthMode, TlsConfig};
-    use tablepro_storage::{ConnectionStore, SavedSshConfig, StoragePaths};
+    use tablepro_storage::{ConnectionStore, FileEdit, SavedSshConfig, StoragePaths};
     use tablepro_test_support::{Call, FakeSecretVault};
     use uuid::Uuid;
 
@@ -108,7 +109,7 @@ mod tests {
     }
 
     impl ConnectionWrites for RecordingWrites {
-        fn upsert(&self, connection: SavedConnection) -> BoxFuture<'_, Result<(), StorageError>> {
+        fn save(&self, connection: SavedConnection, _: Option<FileEdit>) -> BoxFuture<'_, Result<(), StorageError>> {
             let calls_before = self.vault.calls().len();
             self.writes.lock().unwrap().push((calls_before, connection));
             let fail = self.fail;
@@ -183,6 +184,7 @@ mod tests {
     fn save(id: Uuid, is_new: bool) -> PendingSave {
         PendingSave {
             connection: connection(id),
+            file: None,
             secrets: vec![secret(SecretKind::DatabasePassword), secret(SecretKind::SshPassphrase)],
             forget: Vec::new(),
             is_new,

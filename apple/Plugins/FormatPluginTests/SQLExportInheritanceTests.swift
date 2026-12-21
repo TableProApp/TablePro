@@ -153,8 +153,8 @@ struct SQLExportInheritanceTests {
         let output = try await SQLExportHarness.shared.dump(
             tables: [table("z_parent", structure: false), table("a_child", structure: false)], dataSource: source
         )
-        let child = try #require(line(startingWith: "INSERT INTO \"a_child\"", in: output.text))
-        let parent = try #require(line(startingWith: "INSERT INTO \"z_parent\"", in: output.text))
+        let child = try #require(line(startingWith: "INSERT INTO \"app\".\"a_child\"", in: output.text))
+        let parent = try #require(line(startingWith: "INSERT INTO \"app\".\"z_parent\"", in: output.text))
         #expect(child < parent)
     }
 

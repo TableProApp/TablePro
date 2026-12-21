@@ -31,7 +31,8 @@ extension ColumnInfo {
             ddlGenerationExpression: column.ddlGenerationExpression,
             ddlCollation: column.ddlCollation,
             classificationTypeName: column.classificationTypeName,
-            columnCheck: column.columnCheck
+            columnCheck: column.columnCheck,
+            identity: column.identity
         )
     }
 }

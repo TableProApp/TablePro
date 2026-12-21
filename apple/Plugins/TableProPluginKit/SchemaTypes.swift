@@ -47,6 +47,8 @@ public struct PluginColumnDefinition: Sendable {
     /// The column's own `CHECK` expression, restated by a driver whose server drops it on `MODIFY`.
     /// `PluginColumnInfo.columnCheck` says where it comes from.
     public let columnCheck: String?
+    // Nil on an identity column leaves the seed and increment to the driver.
+    public let identity: PluginIdentityOptions?
 
     /// The signature published before generated-column detail existed. Kept byte-identical and
     /// disfavoured so already-built plugins keep resolving their own mangled symbol.
@@ -82,6 +84,7 @@ public struct PluginColumnDefinition: Sendable {
         self.ddlGenerationExpression = nil
         self.ddlCollation = nil
         self.columnCheck = nil
+        self.identity = nil
     }
 
     /// The signature published before the DDL spellings existed, kept byte-identical and disfavoured
@@ -120,6 +123,7 @@ public struct PluginColumnDefinition: Sendable {
         self.ddlGenerationExpression = nil
         self.ddlCollation = nil
         self.columnCheck = nil
+        self.identity = nil
     }
 
     /// The signature published before `ddlCollation` existed, kept byte-identical and disfavoured for
@@ -161,6 +165,7 @@ public struct PluginColumnDefinition: Sendable {
         self.ddlGenerationExpression = ddlGenerationExpression
         self.ddlCollation = nil
         self.columnCheck = nil
+        self.identity = nil
     }
 
     /// The signature published before `columnCheck` existed, kept byte-identical and disfavoured for
@@ -203,8 +208,11 @@ public struct PluginColumnDefinition: Sendable {
         self.ddlGenerationExpression = ddlGenerationExpression
         self.ddlCollation = ddlCollation
         self.columnCheck = nil
+        self.identity = nil
     }
 
+    // The signature published before `identity` existed, kept so a built plugin still finds its symbol.
+    @_disfavoredOverload
     public init(
         name: String,
         dataType: String,
@@ -243,6 +251,49 @@ public struct PluginColumnDefinition: Sendable {
         self.ddlGenerationExpression = ddlGenerationExpression
         self.ddlCollation = ddlCollation
         self.columnCheck = columnCheck
+        self.identity = nil
+    }
+
+    public init(
+        name: String,
+        dataType: String,
+        isNullable: Bool = true,
+        defaultValue: String? = nil,
+        isPrimaryKey: Bool = false,
+        autoIncrement: Bool = false,
+        comment: String? = nil,
+        unsigned: Bool = false,
+        onUpdate: String? = nil,
+        charset: String? = nil,
+        collation: String? = nil,
+        generationExpression: String?,
+        generationKind: GenerationKind?,
+        ddlSpelling: String?,
+        ddlDefault: String?,
+        ddlGenerationExpression: String?,
+        ddlCollation: String?,
+        columnCheck: String?,
+        identity: PluginIdentityOptions?
+    ) {
+        self.name = name
+        self.dataType = dataType
+        self.isNullable = isNullable
+        self.defaultValue = defaultValue
+        self.isPrimaryKey = isPrimaryKey
+        self.autoIncrement = autoIncrement
+        self.comment = comment
+        self.unsigned = unsigned
+        self.onUpdate = onUpdate
+        self.charset = charset
+        self.collation = collation
+        self.generationExpression = generationExpression
+        self.generationKind = generationKind
+        self.ddlSpelling = ddlSpelling
+        self.ddlDefault = ddlDefault
+        self.ddlGenerationExpression = ddlGenerationExpression
+        self.ddlCollation = ddlCollation
+        self.columnCheck = columnCheck
+        self.identity = identity
     }
 
     public var isGenerated: Bool { generationExpression?.isEmpty == false }

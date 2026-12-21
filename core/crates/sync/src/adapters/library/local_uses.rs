@@ -48,11 +48,14 @@ fn remote(path: &str) -> bool {
             .any(|scheme| path.to_ascii_lowercase().starts_with(scheme))
 }
 
+// Trimmed only to tell a remote value: a file is named exactly as the driver opens it.
 fn local_path(value: Option<&String>) -> Option<String> {
     value
-        .map(|value| value.trim())
-        .filter(|value| !value.is_empty() && !remote(value))
-        .map(str::to_owned)
+        .filter(|value| {
+            let trimmed = value.trim();
+            !trimmed.is_empty() && !remote(trimmed)
+        })
+        .cloned()
 }
 
 // `file_based` is whether the connection's driver opens `database` as a file on this device. The SSH uses are this core's

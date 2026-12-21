@@ -12,7 +12,8 @@ import TableProPluginKit
 final class KafkaPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     private let cluster: KafkaCluster
     private let state = KafkaDriverState()
-    private let anchors = KafkaAnchorStore()
+    private let paging = KafkaBrowsePaging()
+    private let memory = KafkaEmptyRangeMemory()
 
     var liveCluster: KafkaCluster { cluster }
 
@@ -61,6 +62,8 @@ final class KafkaPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
 
     func disconnect() {
         state.disconnected()
+        memory.clear()
+        paging.clear()
         let cluster = cluster
         Task { await cluster.disconnect() }
     }
@@ -179,7 +182,7 @@ final class KafkaPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     }
 
     func execute(query: String, context: PluginStatementContext) async throws -> PluginQueryResult {
-        try await run(Self.parse(query), context: context)
+        try await run(Self.parse(query), text: query, context: context)
     }
 
     func executeUserQuery(query: String, rowCap: Int?, parameters: [PluginCellValue]?) async throws -> PluginQueryResult {
@@ -193,11 +196,13 @@ final class KafkaPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         context: PluginStatementContext
     ) async throws -> PluginQueryResult {
         var statement = try Self.parse(query)
-        if let rowCap, case .consume(var consume) = statement {
-            consume.limit = min(consume.limit, rowCap)
+        var text: String? = query
+        if let rowCap, case .consume(var consume) = statement, rowCap < consume.limit {
+            consume.limit = rowCap
             statement = .consume(consume)
+            text = nil
         }
-        return try await run(statement, context: context)
+        return try await run(statement, text: text, context: context)
     }
 
     func executeParameterized(query: String, parameters: [PluginCellValue]) async throws -> PluginQueryResult {
@@ -216,12 +221,13 @@ final class KafkaPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         try await executeUserQuery(query: query, rowCap: rowCap, parameters: nil)
     }
 
-    // The default stream runs the context-free `execute`, which would drop a read-only context.
+    // The default stream runs the context-free `execute`, which would drop a read-only context. An export or a copy reads
+    // here: it leaves the grid's window alone and takes no page the read limit cut short.
     func streamRows(query: String, context: PluginStatementContext) -> AsyncThrowingStream<PluginStreamElement, Error> {
         AsyncThrowingStream { continuation in
             let task = Task {
                 do {
-                    let result = try await self.execute(query: query, context: context)
+                    let result = try await self.run(Self.parse(query), text: nil, context: context, refusesIncomplete: true)
                     continuation.yield(.header(PluginStreamHeader(
                         columns: result.columns,
                         columnTypeNames: result.columnTypeNames
@@ -289,13 +295,6 @@ final class KafkaPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
 
     // MARK: - Browse
 
-    /// The host asks for a page as an integer limit and offset. Kafka cannot skip N messages
-    /// server-side, so the driver does the skipping after the merge, and every page after the
-    /// first reads the anchor the first one resolved.
-    ///
-    /// That anchor is what keeps paging honest. Re-deriving `NEWEST` on page two measures it
-    /// against a tail that has moved, so rows from page one reappear and older ones are never
-    /// shown. Page one records where it started and later pages name it explicitly.
     func buildBrowseQuery(
         table: String,
         schema: String?,
@@ -304,24 +303,7 @@ final class KafkaPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         limit: Int,
         offset: Int
     ) -> String? {
-        let page = max(1, limit)
-        guard offset > 0 else {
-            anchors.clear(table)
-            return "CONSUME \(KafkaQL.quote(table)) FROM NEWEST LIMIT \(page)"
-        }
-        guard let anchor = anchors.anchor(for: table), !anchor.offsets.isEmpty else {
-            // Nothing was recorded, so there is no window to continue. Re-deriving is worse
-            // than nothing here, but it is what the host asked for.
-            return "CONSUME \(KafkaQL.quote(table)) FROM NEWEST LIMIT \(page) SKIP \(offset)"
-        }
-        let pairs = anchor.offsets.sorted { $0.key < $1.key }
-            .map { "\($0.key):\($0.value)" }
-            .joined(separator: ",")
-        // A tail scan continues by stepping further back from the same end, not by reading
-        // forward from the same start. Page one of a NEWEST browse recorded its start, so page
-        // two asked to skip a page inside a window exactly one page long and came back empty.
-        let clause = anchor.readsBackward ? "TAIL" : "ANCHOR"
-        return "CONSUME \(KafkaQL.quote(table)) FROM \(clause) (\(pairs)) LIMIT \(page) SKIP \(offset)"
+        paging.statement(topic: table, limit: limit, offset: offset)
     }
 
     /// Kafka has no server-side WHERE over a log. Returning nil rather than a filtered query
@@ -358,14 +340,13 @@ final class KafkaPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
 
     // MARK: - Result building
 
-    /// Every result this driver returns is built from `PluginColumnInfo`, because the column
-    /// type is what decides how the host formats a cell. Passing the same columns as
-    /// `columnMeta` keeps the type the flattener chose attached to the column it belongs to.
+    // The column type decides how the host formats a cell, so the columns go along as `columnMeta` too.
     private static func makeResult(
         columns: [PluginColumnInfo],
         rows: [[PluginCellValue]],
         rowsAffected: Int,
-        isTruncated: Bool = false
+        isTruncated: Bool = false,
+        statusMessage: String? = nil
     ) -> PluginQueryResult {
         PluginQueryResult(
             columns: columns.map(\.name),
@@ -374,19 +355,26 @@ final class KafkaPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
             rowsAffected: rowsAffected,
             executionTime: 0,
             isTruncated: isTruncated,
+            statusMessage: statusMessage,
             columnMeta: columns
         )
     }
 
     // MARK: - Statement dispatch
 
-    private func run(_ statement: KafkaStatement, context: PluginStatementContext) async throws -> PluginQueryResult {
+    // `text` is the statement as the host sent it, nil when the driver changed what runs.
+    private func run(
+        _ statement: KafkaStatement,
+        text: String?,
+        context: PluginStatementContext,
+        refusesIncomplete: Bool = false
+    ) async throws -> PluginQueryResult {
         if let refusal = statement.refusal(readOnly: context.readOnly, allowsDestructive: context.allowsDestructive) {
             throw KafkaError.refused(refusal.message)
         }
         switch statement {
         case .consume(let query):
-            return try await runConsume(query)
+            return try await runConsume(query, text: text, refusesIncomplete: refusesIncomplete)
         case .produce(let query):
             return try await runProduce(query)
         case .showTopics:
@@ -406,22 +394,20 @@ final class KafkaPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         }
     }
 
-    private func runConsume(_ query: KafkaConsumeQuery) async throws -> PluginQueryResult {
-        let page = try await KafkaBrowseEngine.consume(query, cluster: cluster)
-        // Only a fresh scan sets the anchor. A continuation page was handed one already, and
-        // overwriting it with its own window would walk that window a page at a time.
-        switch query.start {
-        case .resolved, .tail:
-            break
-        default:
-            anchors.record(page.window, for: query.topic)
+    private func runConsume(_ query: KafkaConsumeQuery, text: String?, refusesIncomplete: Bool) async throws -> PluginQueryResult {
+        try paging.requireReachable(query)
+        let page = try await KafkaBrowseEngine.consume(query, cluster: cluster, memory: memory)
+        if let text {
+            paging.record(text, query, ends: page.window.tail, isIncomplete: page.isIncomplete)
         }
+        if refusesIncomplete { try KafkaReadLimit.requireWhole(isIncomplete: page.isIncomplete) }
         let kinds = KafkaMessageFlattener.payloadKinds(for: page.records)
         return Self.makeResult(
             columns: KafkaMessageFlattener.columns(kinds: kinds),
             rows: KafkaMessageFlattener.rows(for: page.records, kinds: kinds),
             rowsAffected: 0,
-            isTruncated: page.truncated
+            isTruncated: page.truncated,
+            statusMessage: KafkaReadLimit.statusMessage(isIncomplete: page.isIncomplete)
         )
     }
 
@@ -601,6 +587,8 @@ final class KafkaPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     private func runDropTopic(_ topic: String) async throws -> PluginQueryResult {
         let started = Date()
         try await KafkaDeleteTopicsRequest.deleteTopic(topic, cluster: cluster)
+        memory.forget(topic: topic)
+        paging.forget(topic: topic)
         return PluginQueryResult(
             columns: ["topic", "result"],
             columnTypeNames: ["string", "string"],
@@ -663,44 +651,6 @@ final class KafkaPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
             rows: rows,
             rowsAffected: 0
         )
-    }
-}
-
-/// Where each topic's current browse window sits, so page two continues page one.
-///
-/// A plain lock rather than an actor: `buildBrowseQuery` is a synchronous protocol requirement
-/// and cannot await.
-private final class KafkaAnchorStore: @unchecked Sendable {
-    /// One partition offset per partition, plus which end of the window it is. A forward scan
-    /// pins its start and reads on from there; a tail scan pins its end and later pages step
-    /// back from it.
-    struct Anchor {
-        let offsets: [Int32: Int64]
-        let readsBackward: Bool
-    }
-
-    private var anchors: [String: Anchor] = [:]
-    private let lock = NSLock()
-
-    func record(_ window: KafkaScanWindow, for table: String) {
-        lock.lock()
-        defer { lock.unlock() }
-        anchors[table] = Anchor(
-            offsets: window.readsBackward ? window.tail : window.start,
-            readsBackward: window.readsBackward
-        )
-    }
-
-    func anchor(for table: String) -> Anchor? {
-        lock.lock()
-        defer { lock.unlock() }
-        return anchors[table]
-    }
-
-    func clear(_ table: String) {
-        lock.lock()
-        defer { lock.unlock() }
-        anchors[table] = nil
     }
 }
 

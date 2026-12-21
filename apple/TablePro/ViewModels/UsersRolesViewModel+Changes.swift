@@ -224,66 +224,107 @@ extension UsersRolesViewModel {
 
     // MARK: - Apply
 
-    func requestApply() {
-        guard hasChanges else { return }
-        guard let driver = DatabaseManager.shared.principalDriver(for: connectionId) else {
+    func requestApply() async {
+        guard hasChanges, !isPreparingReview else { return }
+        guard DatabaseManager.shared.principalDriver(for: connectionId) != nil else {
             actionError = String(
                 localized: "This connection does not support user and role management."
             )
             return
         }
 
+        isPreparingReview = true
+        defer { isPreparingReview = false }
+        let failure: String?
         do {
-            let generator = PrincipalStatementGenerator(driver: driver)
-            let changes = changeManager.pendingChanges()
-            previewStatements = try generator.generate(changes: changes)
-            editorScript = try generator.editorScript(changes: changes)
+            try await prepareReview()
+            failure = nil
+        } catch let error as PrincipalReviewOutdatedError {
+            review = .empty
+            failure = error.localizedDescription
         } catch {
             report(error, context: "generate SQL")
             return
         }
+        // Reading the server takes a moment, and the changes can be discarded or another sheet opened in it.
+        guard hasChanges, activeSheet == nil else { return }
 
-        applyFailure = nil
+        applyFailure = failure
         activeSheet = .review
+    }
+
+    // Repeats for a change staged, or a list or baseline reloaded, while the server was read. A missing baseline is
+    // loaded only once the rest matched, since loading one rebases the work staged on it.
+    private func prepareReview() async throws {
+        while true {
+            let expected = changeManager.loadedBaseline
+            let unloaded = changeManager.unloadedGrantees
+            let read = try await DatabaseManager.shared.checkPrincipalState(
+                expected,
+                readingGrantsOf: unloaded,
+                connectionId: connectionId
+            )
+            guard changeManager.loadedBaseline == expected, changeManager.unloadedGrantees == unloaded else { continue }
+
+            for (ref, grants) in read.grants {
+                changeManager.loadGrants(grants, for: ref)
+            }
+            let changes = changeManager.pendingChanges()
+            review = try PrincipalStatementGenerator(driver: read.driver)
+                .review(changes: changes, baseline: changeManager.baseline(for: changes))
+            return
+        }
     }
 
     var lockoutWarning: String? {
         changeManager.selfImpact(connected: connectedPrincipal)
     }
 
+    var editorScript: PrincipalStatementGenerator.EditorScript {
+        review.editorScript
+    }
+
     var openInEditorPasswordNotice: String? {
         guard editorScript.hidesPasswords else { return nil }
         return String(
             format: String(
-                localized: "Open in Query Editor puts %@ where each password goes. Replace it before running the script."
+                localized: """
+                    Passwords are shown as %@. Save Changes sends the ones you typed. \
+                    Fill them in if you copy the SQL or open it in the editor.
+                    """
             ),
             PrincipalStatementGenerator.passwordPlaceholder
         )
     }
 
     var previewSQL: [String] {
-        previewStatements.map(\.sql)
+        review.statements.map(\.sql)
     }
 
     var hasDestructiveStatements: Bool {
-        previewStatements.contains(where: \.isDestructive)
+        review.statements.contains(where: \.isDestructive)
     }
 
-    func executePendingChanges() async {
-        let changes = changeManager.pendingChanges()
-        guard !changes.isEmpty else { return }
+    func executePendingChanges(gate: any ExecutionGate = ExecutionGateProvider.shared) async {
+        guard !review.steps.isEmpty else { return }
 
         applyFailure = nil
         do {
             try await DatabaseManager.shared.executePrincipalChanges(
-                changes: changes,
+                review,
                 databaseType: databaseType,
-                connectionId: connectionId
+                connectionId: connectionId,
+                gate: gate
             )
             activeSheet = nil
+            review.steps = []
             changeManager.discardChanges()
             // The reload is driven by AppCommands.refreshPrincipals, which executePrincipalChanges
             // posts on success. Reloading here as well would run the whole fetch twice.
+        } catch let error where error is PrincipalReviewOutdatedError || error is PrincipalReviewUncheckedError {
+            // The staged work stays for a Refresh; nothing of this review can be copied or saved.
+            review = .empty
+            applyFailure = error.localizedDescription
         } catch let error as PrincipalApplyError {
             applyFailure = [error.localizedDescription, error.partialApplicationMessage]
                 .compactMap { $0 }
@@ -296,8 +337,7 @@ extension UsersRolesViewModel {
 
     func discardChanges() {
         changeManager.discardChanges()
-        previewStatements = []
-        editorScript = .empty
+        review = .empty
         applyFailure = nil
     }
 }

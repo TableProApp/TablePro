@@ -7,10 +7,14 @@ import Testing
 private final class RecordingExecutor: @unchecked Sendable {
     private(set) var statements: [SQLImportStatement] = []
     private(set) var purposes: [ImportRowWriter.Purpose] = []
+    private(set) var preparedInserts: [[String]] = []
     private let rowsPerKey: [String: Int]
+    private let stopsWhilePreparing: Bool
+    private var isStopped = false
 
-    init(rowsPerKey: [String: Int] = [:]) {
+    init(rowsPerKey: [String: Int] = [:], stopsWhilePreparing: Bool = false) {
         self.rowsPerKey = rowsPerKey
+        self.stopsWhilePreparing = stopsWhilePreparing
     }
 
     var host: ImportRowWriter.Host {
@@ -24,7 +28,11 @@ private final class RecordingExecutor: @unchecked Sendable {
                 }
             },
             columnsUpdateCannotSet: { [] },
-            isCancelled: { false }
+            isCancelled: { self.isStopped },
+            prepareInsert: {
+                self.preparedInserts.append($0)
+                self.isStopped = self.stopsWhilePreparing
+            }
         )
     }
 
@@ -77,6 +85,38 @@ struct ImportRowWriterTests {
         #expect(executor.purposes == [.write(rows: 2)])
         #expect(executor.statements.first?.parameters == ["1", "Ada", "2", "Grace"])
         #expect(writer.tally.inserted == 2)
+    }
+
+    @Test("Every INSERT is announced with the columns it names, and an UPDATE is not")
+    func insertsAreAnnounced() async throws {
+        let executor = RecordingExecutor(rowsPerKey: ["1": 1])
+        try await makeWriter(.insert).insertRows(rows + [["name": "Lin"]], into: target, host: executor.host)
+        try await makeWriter(.insert).insertRow(["id": "3"], into: target, host: executor.host)
+        #expect(executor.preparedInserts == [["id", "name"], ["name"], ["id"]])
+
+        let updating = RecordingExecutor(rowsPerKey: ["1": 1, "2": 1])
+        try await makeWriter(.update).insertRows(rows, into: target, host: updating.host)
+        #expect(updating.preparedInserts.isEmpty)
+    }
+
+    @Test("A Stop that lands while an INSERT is prepared writes nothing", arguments: [
+        [["id": "1", "name": "Ada"], ["id": "2", "name": "Grace"]], [["id": "1"]], [[:]]
+    ] as [[[String: PluginCellValue]]])
+    func stopDuringPreparationWritesNothing(rows: [[String: PluginCellValue]]) async throws {
+        let executor = RecordingExecutor(stopsWhilePreparing: true)
+        let writer = makeWriter(.insert)
+
+        await #expect(throws: PluginImportCancellationError.self) {
+            if rows.count == 1 {
+                try await writer.insertRow(rows[0], into: target, host: executor.host)
+            } else {
+                try await writer.insertRows(rows, into: target, host: executor.host)
+            }
+        }
+
+        #expect(executor.preparedInserts.count == 1)
+        #expect(executor.sql.isEmpty)
+        #expect(writer.tally.inserted == 0)
     }
 
     @Test("Update writes the matched row and leaves out the one that matches nothing")

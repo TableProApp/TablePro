@@ -34,7 +34,10 @@ internal struct ObjectCopyTableDraft {
     let dropsFirst: Bool
     let emptiesFirst: Bool
     let copiesData: Bool
+    // True when a written column is one the target always generates and has no form to take a value for.
     let copiesIdentityColumn: Bool
+    // The form that lets the target take the value of a written column it always generates. Nil when none is written.
+    let identityInsert: ExplicitIdentityInsert?
     // True when the two engines do not share a type family, so the structure was rewritten and
     // the values need reshaping on the way in.
     let isCrossEngine: Bool
@@ -54,6 +57,7 @@ internal struct ObjectCopyTableDraft {
         read: TableStructureRead,
         snapshot: TableStructureSnapshot,
         targetSnapshot: TableStructureSnapshot?,
+        targetColumns: [PluginColumnInfo] = [],
         existsInTarget: Bool,
         sourceSchema: String?,
         targetSchema: String?,
@@ -130,10 +134,15 @@ internal struct ObjectCopyTableDraft {
             && (request.existingPolicy == .replace
                 || (request.existingPolicy == .appendData && request.emptiesExistingTables))
 
-        let written = Set(pairs.map { $0.source.lowercased() })
-        self.copiesIdentityColumn = request.content.includesData && read.columns.contains {
-            written.contains($0.name.lowercased()) && ($0.isIdentity || $0.extra?.lowercased().contains("auto_increment") == true)
-        }
+        let alwaysGenerated = writesStructure
+            ? ExplicitIdentityInsert.alwaysGenerated(
+                creating: translation.snapshot.columns, on: request.target.databaseType
+            )
+            : ExplicitIdentityInsert.alwaysGenerated(in: targetColumns)
+        let writesIdentity = copiesData && pairs.contains { alwaysGenerated.contains($0.target) }
+        let identityInsert = writesIdentity ? ExplicitIdentityInsert.style(for: request.target.databaseType) : nil
+        self.identityInsert = identityInsert
+        self.copiesIdentityColumn = writesIdentity && identityInsert == nil
 
         // From whichever side decides the target's types: the translation for a new table, the target's own for an existing one.
         self.coercer = Self.coercer(

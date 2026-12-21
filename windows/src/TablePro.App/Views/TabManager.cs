@@ -321,10 +321,13 @@ internal sealed class TabManager : IWorkspaceTabsView<TabViewItem>
         _strip.CanTearOutTabs = false;
     }
 
-    internal void UpdateTearOut(bool canMove, bool isConnected)
+    // One switch for every connection's tabs: WinUI ends the app when a pressed tab's workspace gives it no window.
+    internal void UpdateTearOut()
     {
         _strip.CanTearOutTabs = false;
-        if (_renaming is null && _strip.IsLoaded && isConnected && canMove)
+        if (_strip.IsLoaded
+            && _owner.Host is { CanMoveTabs: true }
+            && _strip.TabItems.OfType<TabViewItem>().All(item => HolderOf(item) is { GivesUpTabs: true }))
         {
             _strip.CanTearOutTabs = true;
             _stripOrigin = _strip.TransformToVisual(null).TransformPoint(default);
@@ -488,7 +491,7 @@ internal sealed class TabManager : IWorkspaceTabsView<TabViewItem>
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(box, "TabRenameBox");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(box, Strings.Get("TabRenameBoxName"));
         _renaming = new TabRename(item, tab, box, item.HorizontalContentAlignment, _strip.CanReorderTabs);
-        UpdateTearOut(false, false);
+        UpdateTearOut();
         _strip.CanReorderTabs = false;
         item.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         item.Header = box;

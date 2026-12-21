@@ -81,7 +81,7 @@ int main(int argc, char **argv) {
         if (line[read - 1] == '\n') line[--read] = '\0';
         if (read == 0) continue;
         error = NULL;
-        TpDmResult *result = tp_dm_execute(connection, (const uint8_t *)line, (size_t)read, NULL, 0, 0, 30, &error);
+        TpDmResult *result = tp_dm_execute(connection, (const uint8_t *)line, (size_t)read, NULL, 0, 0, 0, 30, &error);
         if (!result) {
             print_error(error);
             continue;

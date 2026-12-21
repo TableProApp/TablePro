@@ -75,6 +75,44 @@ private final class DuckDBDriverBeforeMotherDuck: NSObject, TableProPlugin, Driv
     }
 }
 
+// A Beancount driver from before Run Ledger Plugins, which ran every ledger's plugins.
+private final class BeancountDriverBeforeLedgerPlugins: NSObject, TableProPlugin, DriverPlugin {
+    static let pluginName = "Beancount Driver"
+    static let pluginVersion = "1.0.0"
+    static let pluginDescription = "Beancount as it shipped before Run Ledger Plugins"
+    static let capabilities: [PluginCapability] = [.databaseDriver]
+
+    static let databaseTypeId = "Beancount"
+    static let databaseDisplayName = "Beancount"
+    static let iconName = "beancount-icon"
+    static let defaultPort = 0
+    static let connectionMode: ConnectionMode = .fileBased
+    static let additionalConnectionFields: [ConnectionField] = []
+
+    func createDriver(config: DriverConnectionConfig) -> any PluginDatabaseDriver {
+        fatalError("Not used in tests")
+    }
+}
+
+private final class BeancountDriverWithLedgerPlugins: NSObject, TableProPlugin, DriverPlugin {
+    static let pluginName = "Beancount Driver"
+    static let pluginVersion = "1.1.0"
+    static let pluginDescription = "Beancount with Run Ledger Plugins"
+    static let capabilities: [PluginCapability] = [.databaseDriver]
+
+    static let databaseTypeId = "Beancount"
+    static let databaseDisplayName = "Beancount"
+    static let iconName = "beancount-icon"
+    static let defaultPort = 0
+    static let connectionMode: ConnectionMode = .fileBased
+    static let additionalConnectionFields: [ConnectionField] = PluginMetadataRegistry.shared
+        .curatedSnapshot(for: .beancount)?.connection.additionalConnectionFields ?? []
+
+    func createDriver(config: DriverConnectionConfig) -> any PluginDatabaseDriver {
+        fatalError("Not used in tests")
+    }
+}
+
 struct DriverSettingNotSupportedErrorTests {
     private func remote(sslMode: String?, mode: String = "remote", ssh: SSHConfiguration = SSHConfiguration()) -> DatabaseConnection {
         var fields = ["duckdbMode": mode, "duckdbHost": "quack.internal", "duckdbPort": "9494"]
@@ -170,6 +208,83 @@ struct DriverSettingNotSupportedErrorTests {
                 "\(mode ?? "nil")"
             )
         }
+    }
+
+    private func confining(
+        _ connection: DatabaseConnection,
+        fields: [String: String],
+        pluginType: any DriverPlugin.Type
+    ) -> DriverSettingNotSupportedError? {
+        DriverSettingNotSupportedError.refusal(
+            for: connection,
+            driverFields: connection.additionalFields.merging(fields) { $1 },
+            pluginType: pluginType
+        )
+    }
+
+    @Test("A driver from before Allow File Access is refused a file it would open with access, whatever is stored")
+    func olderDriverRefusesAConfinedFile() throws {
+        for fields in [[:], ["duckdbAllowFileAccess": "false"], ["duckdbAllowFileAccess": ""]] {
+            for mode in [nil, "", "local"] {
+                let refusal = try #require(
+                    confining(duckdb(mode: mode), fields: fields, pluginType: DuckDBDriverBeforeMotherDuck.self),
+                    "\(fields) \(mode ?? "nil")"
+                )
+                #expect(refusal.setting == .option(label: String(localized: "Allow File Access"), option: String(localized: "Off")))
+                #expect(refusal.errorDescription?.contains("DuckDB") == true)
+            }
+        }
+    }
+
+    @Test("A driver from before Allow File Access still opens a file with access, a server, MotherDuck and memory")
+    func olderDriverOpensWhatIsNotConfined() {
+        let memory = DatabaseConnection(name: "scratch", database: ":memory:", type: .duckdb)
+        let off = ["duckdbAllowFileAccess": "false"]
+        let old = DuckDBDriverBeforeMotherDuck.self
+
+        #expect(confining(duckdb(mode: "local"), fields: ["duckdbAllowFileAccess": "true"], pluginType: old) == nil)
+        #expect(confining(duckdb(mode: "remote"), fields: off, pluginType: old) == nil)
+        #expect(confining(duckdb(mode: "motherduck"), fields: off, pluginType: old) == nil)
+        #expect(confining(memory, fields: off, pluginType: old) == nil)
+    }
+
+    @Test("A driver that declares Allow File Access opens a file with it off")
+    func currentDriverConfinesTheFile() {
+        let fields = ["duckdbAllowFileAccess": "false"]
+        #expect(confining(duckdb(mode: "local"), fields: fields, pluginType: DuckDBDriverWithSSLMode.self) == nil)
+    }
+
+    @Test("A mode the plugin does not know is refused as stored, before any driver reads it as a file", arguments: ["local ", "Local", "lakehouse"])
+    func unknownModeIsRefused(mode: String) throws {
+        for pluginType in [DuckDBDriverBeforeMotherDuck.self, DuckDBDriverWithSSLMode.self] as [any DriverPlugin.Type] {
+            let refusal = try #require(
+                confining(duckdb(mode: mode), fields: [:], pluginType: pluginType), "\(pluginType)"
+            )
+            #expect(refusal.setting == .option(label: String(localized: "Connection Type"), option: mode))
+        }
+    }
+
+    private func ledger(_ fields: [String: String]) -> DatabaseConnection {
+        DatabaseConnection(name: "Books", database: "/books/b.beancount", type: .beancount, additionalFields: fields)
+    }
+
+    @Test("A Beancount driver from before Run Ledger Plugins is refused a ledger whose plugins are off, whatever is stored")
+    func olderBeancountDriverIsRefused() throws {
+        let label = String(localized: "Run Ledger Plugins")
+        for fields in [[:], ["beancountRunLedgerPlugins": "false"]] {
+            let refusal = try #require(
+                confining(ledger([:]), fields: fields, pluginType: BeancountDriverBeforeLedgerPlugins.self), "\(fields)"
+            )
+            #expect(refusal.setting == .option(label: label, option: String(localized: "Off")))
+        }
+        let on = ["beancountRunLedgerPlugins": "true"]
+        #expect(confining(ledger([:]), fields: on, pluginType: BeancountDriverBeforeLedgerPlugins.self) == nil)
+    }
+
+    @Test("A Beancount driver that declares Run Ledger Plugins opens a ledger with them off")
+    func currentBeancountDriverOpensTheLedger() {
+        let off = ["beancountRunLedgerPlugins": "false"]
+        #expect(confining(ledger([:]), fields: off, pluginType: BeancountDriverWithLedgerPlugins.self) == nil)
     }
 
     @Test("A type whose curated entry names no such field is never refused")

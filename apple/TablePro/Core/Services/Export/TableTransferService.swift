@@ -200,16 +200,19 @@ final class TableTransferService: ObservableObject {
             safeModeIsReadOnly: ExecutionGateProvider.runsAtReadOnly(sourceDriver.connection.id)
         )
         // The destination can be the user's own editor session, so the scopes close on every exit.
-        let scopes = await openSessionScopes(
-            for: request, objects: rowObjects, sourceDriver: sourceDriver, destinationDriver: destinationDriver)
-        do {
-            try await transferEach(
-                rowObjects, from: source, request: request, destinationDriver: destinationDriver)
-        } catch {
+        try await IdentityInsertSession.withSession(on: destinationDriver) { identityInsert in
+            let scopes = await openSessionScopes(
+                for: request, objects: rowObjects, sourceDriver: sourceDriver, destinationDriver: destinationDriver)
+            do {
+                try await transferEach(
+                    rowObjects, from: source, request: request, destinationDriver: destinationDriver,
+                    identityInsert: identityInsert)
+            } catch {
+                await scopes?.close()
+                throw error
+            }
             await scopes?.close()
-            throw error
         }
-        await scopes?.close()
         state.warnings.append(contentsOf: source.cappedTableWarnings)
     }
 
@@ -229,7 +232,8 @@ final class TableTransferService: ObservableObject {
         _ rowObjects: [ExportObjectItem],
         from source: ExportDataSourceAdapter,
         request: Request,
-        destinationDriver: DatabaseDriver
+        destinationDriver: DatabaseDriver,
+        identityInsert: IdentityInsertSession
     ) async throws {
         for (index, object) in rowObjects.enumerated() {
             try checkCancellation()
@@ -238,6 +242,8 @@ final class TableTransferService: ObservableObject {
 
             let mapping = try await resolveMapping(
                 for: object, request: request, destinationDriver: destinationDriver)
+            let columnKinds = try await Self.crossEngineColumnKinds(
+                for: object, source: source, request: request, destinationDriver: destinationDriver)
             let sink = ImportDataSinkAdapter(
                 driver: destinationDriver,
                 databaseType: request.destinationType,
@@ -245,24 +251,32 @@ final class TableTransferService: ObservableObject {
                 targetSchema: request.destinationSchema,
                 columnMapping: mapping,
                 sourceFields: Set(request.sourceColumns[object.name] ?? []),
+                identityInsert: identityInsert,
+                targetColumns: columnKinds?.targetColumns,
                 isCancelled: { [flag = cancellationFlag] in flag.isCancelled }
             )
-            let columnKinds = try await Self.crossEngineColumnKinds(
-                for: object, source: source, request: request, destinationDriver: destinationDriver)
+            try await sink.readTargetColumns()
             // A Stop during those reads must land before "Delete existing rows first" empties the target.
             try checkCancellation()
-            try await transferOne(
-                object: object, from: source, into: sink, request: request,
-                coercerFor: { @MainActor header in
-                    Self.crossEngineCoercer(for: header, mapping: mapping, request: request, kinds: columnKinds)
-                }
-            )
+            do {
+                try await transferOne(
+                    object: object, from: source, into: sink, request: request,
+                    coercerFor: { @MainActor header in
+                        Self.crossEngineCoercer(for: header, mapping: mapping, request: request, kinds: columnKinds)
+                    }
+                )
+            } catch {
+                await sink.closeIdentityInsert()
+                throw error
+            }
+            try await sink.finishIdentityInsert()
         }
     }
 
     struct CrossEngineColumnKinds {
         let source: [String: CanonicalTypeKind]
         let target: [String: CanonicalTypeKind]
+        let targetColumns: [ColumnInfo]
     }
 
     // Read from the catalog before the row stream opens, since a read queued behind the stream can wait for the
@@ -282,7 +296,7 @@ final class TableTransferService: ObservableObject {
         let targetColumns = try await destinationDriver.fetchColumns(table: object.name, schema: request.destinationSchema)
         let targetKinds = Self.kinds(of: targetColumns.map { ($0.name, $0.typeNameForClassification, $0.ddlSpelling) },
                                      family: targetFamily)
-        return CrossEngineColumnKinds(source: sourceKinds, target: targetKinds)
+        return CrossEngineColumnKinds(source: sourceKinds, target: targetKinds, targetColumns: targetColumns)
     }
 
     // A column the catalog did not list keeps the header's type.

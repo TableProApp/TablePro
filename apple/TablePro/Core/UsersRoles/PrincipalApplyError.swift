@@ -1,24 +1,21 @@
 import Foundation
 
 struct PrincipalApplyError: LocalizedError {
-    /// What became of the statements that ran before the failure.
     enum Disposition: Equatable {
-        /// The app rolled its own transaction back, so nothing stands.
         case rolledBack
-        /// Applied as they ran, on a connection that does not roll principal statements back.
         case applied
-        /// Pending inside a transaction the session already held, which the app must not end.
+        // Inside a transaction the session already held, which the app must not end.
         case pendingInSessionTransaction
     }
 
-    let failedStatement: SchemaStatement
     let appliedCount: Int
     let totalCount: Int
     let disposition: Disposition
-    let underlying: Error
+    // Already masked: a server quotes the SQL it refuses, password included.
+    let reason: String
 
     var errorDescription: String? {
-        underlying.localizedDescription
+        reason
     }
 
     var partialApplicationMessage: String? {

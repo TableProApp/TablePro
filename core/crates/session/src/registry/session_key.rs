@@ -37,6 +37,7 @@ impl SessionKey {
             let matched = saved.iter().find(|connection| {
                 is_file_driver(&connection.driver_id)
                     && !connection.ssh.as_ref().is_some_and(|ssh| ssh.opens_remote_file())
+                    && !connection.opens_elsewhere()
                     && resolves_to(&connection.database, canonical)
             });
             if let Some(connection) = matched {
@@ -160,6 +161,29 @@ mod tests {
         let key = SessionKey::for_file(&identity, &[network], file_driver);
 
         assert!(matches!(key, SessionKey::File(_)), "{key:?}");
+    }
+
+    #[test]
+    fn duckdb_moved_to_a_server_never_matches_its_old_file() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let database = std::fs::canonicalize(root.path())
+            .expect("canonical")
+            .join("sales.duckdb");
+        std::fs::write(&database, b"").expect("seed");
+        let mut moved = saved_file(&database.to_string_lossy());
+        moved.driver_id = "duckdb".to_owned();
+        let identity = FileIdentity::new(Some(database.clone()), format!("file://{}", database.display()));
+        let is_file_driver = |id: &str| id == "duckdb";
+
+        let local = SessionKey::for_file(&identity, std::slice::from_ref(&moved), is_file_driver);
+        moved
+            .details
+            .additional_fields
+            .insert("duckdbMode".to_owned(), "remote".to_owned());
+        let remote = SessionKey::for_file(&identity, std::slice::from_ref(&moved), is_file_driver);
+
+        assert_eq!(local, SessionKey::Saved(moved.id));
+        assert!(matches!(remote, SessionKey::File(_)), "{remote:?}");
     }
 
     /// A relative name resolves against whatever directory TablePro was

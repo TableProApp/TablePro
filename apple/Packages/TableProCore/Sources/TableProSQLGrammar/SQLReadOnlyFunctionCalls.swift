@@ -191,12 +191,7 @@ public enum SQLReadOnlyFunctionCalls {
         let readsFieldSelections = SQLStatementTiering.postgreSQLFamily.contains(databaseTypeId)
             && queryFunctionsCanWrite.contains(databaseTypeId)
         let tiering = SQLStatementTiering(databaseTypeId: databaseTypeId, readings: readings, request: nil)
-        // DuckDB blanks one non-ASCII space and keeps the next, a mix no reading of the text as written covers.
-        let lexings = readings.all.flatMap { grammar in
-            [SQLLexing(grammar: grammar, text: sql)]
-                + DuckDBUnicodeSpaces.lexings(of: sql, grammar: grammar, execution: readings.execution)
-        }
-        return lexings.contains { lexing in
+        func holdsCall(_ lexing: SQLLexing) -> Bool {
             let grammar = lexing.grammar
             return SQLStatementClassifier.statements(of: lexing.text, grammar: grammar).contains { statement in
                 // SurrealQL's built-ins are namespaced, `time::now()`; only a stored body can write.
@@ -212,6 +207,16 @@ public enum SQLReadOnlyFunctionCalls {
                     readsFieldSelections: readsFieldSelections
                 )
             }
+        }
+        // DuckDB blanks one non-ASCII space and keeps the next, a mix no reading of the text as written covers.
+        let asWritten = readings.all.flatMap { grammar in
+            [SQLLexing(grammar: grammar, text: sql)]
+                + DuckDBUnicodeSpaces.lexings(of: sql, grammar: grammar, execution: readings.execution)
+        }
+        if asWritten.contains(where: holdsCall) { return true }
+        return readings.distinct(for: sql).contains { grammar in
+            guard let texts = SQLExecutableCommentReadings.texts(of: sql, grammar: grammar) else { return true }
+            return texts.dropFirst().contains { holdsCall(SQLLexing(grammar: grammar, text: $0)) }
         }
     }
 
