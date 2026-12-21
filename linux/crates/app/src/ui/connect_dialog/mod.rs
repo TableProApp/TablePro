@@ -1363,6 +1363,10 @@ fn connect_request(
     valid: &ValidatedForm,
     connection: &SavedConnection,
 ) -> Result<ConnectRequest, String> {
+    // As a saved connect refuses it: the local path of the same name would open another database, with its access.
+    if connection.opens_file_on_ssh_host() {
+        return Err(crate::ui::error_text::config_message(&ConfigError::RemoteFileOverSsh));
+    }
     if connection.opens_elsewhere() {
         return Err(crate::ui::error_text::config_message(&ConfigError::DuckDbNotAFile));
     }

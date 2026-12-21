@@ -229,11 +229,12 @@ impl ConnectionLibrary {
         let mut details = ConnectionDetails::try_from(details)?;
         let _held = self.hold_writes().await;
         self.blocking(move |store| {
-            let updated = store.update_blocking(id, |saved| {
+            // The file and the access in them change only through the store's setters (core ADR 0146).
+            let updated = store.try_update_blocking(id, |saved| {
                 if let (Some(next), Some(before)) = (details.ssh_route.as_mut(), saved.details.ssh_route.as_ref()) {
                     next.unknown.clone_from(&before.unknown);
                 }
-                saved.details = details;
+                saved.set_details(details, None)
             })?;
             updated
                 .map(|_| ())

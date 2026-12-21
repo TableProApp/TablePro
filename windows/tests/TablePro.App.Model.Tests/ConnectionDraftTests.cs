@@ -208,6 +208,22 @@ public sealed class ConnectionDraftTests
         Assert.Equal("app", draft.ToConnection().Name);
     }
 
+    // The core would read the surrogate as U+FFFD, a name for another file.
+    [Fact]
+    public void AFileWhoseNameHoldsALoneSurrogateIsRefused()
+    {
+        var draft = ConnectionDraft.New(DuckDb);
+        draft.Database = AbsolutePath("shop\uD83D.duckdb");
+        var lone = draft.Validate();
+        draft.Database = "shop\uDE00.duckdb";
+        var relative = draft.Validate();
+        draft.Database = AbsolutePath("shop\uD83D\uDE00.duckdb");
+
+        Assert.Equal([new FieldError(FormField.File, FieldProblem.NotText)], lone);
+        Assert.Equal([new FieldError(FormField.File, FieldProblem.NotText)], relative);
+        Assert.Empty(draft.Validate());
+    }
+
     [Fact]
     public void AConnectTimeoutTakesOneToSixHundredSecondsAndEmptyLeavesTheCoresBounds()
     {

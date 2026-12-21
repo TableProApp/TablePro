@@ -1576,6 +1576,12 @@ public sealed partial class HomeView : UserControl
                 return Strings.Get("Error_url_unknown_scheme");
             }
 
+            // The core parsed the lone surrogate as U+FFFD, so the path it gave back names another file.
+            if (engine.DefaultPort is null && !Utf8Text.CanEncode(text))
+            {
+                return Strings.Format("PathNotText", text);
+            }
+
             _shell.NewConnection(ConnectionDraft.FromUrl(parsed, engine));
             return null;
         }

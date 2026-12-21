@@ -7,6 +7,7 @@ use tablepro_records::cloudkit::library::{icon_for_symbol, symbol_for_icon};
 use tablepro_storage::{
     ConnectionDetails, ConnectionGroup, ConnectionGroupName, ConnectionList, ConnectionProject, ConnectionTag,
     ConnectionTagName, CredentialPassword, CredentialProfile, DeviceOnly, LibraryWrite, SavedConnection, SshProfile,
+    StorageError,
 };
 use uuid::Uuid;
 
@@ -221,14 +222,23 @@ impl From<&SavedConnection> for LibraryConnectionRecord {
     }
 }
 
+// Over the stored entry, as a form's save is: the file and the access change only through the store's setters, so
+// moving to another file takes the access back, the Mac's file follows, and neither changes for a connection the Mac
+// opens elsewhere (core ADR 0146).
 pub(crate) fn stored_connection(
     id: Uuid,
     record: LibraryConnectionRecord,
     before: Option<&SavedConnection>,
 ) -> Result<SavedConnection, CoreError> {
     let (mut saved, file) = connection_from(id, record, before)?;
-    // From the stored file, so moving to another takes its access back, and the Mac's file in the details follows.
-    saved.set_database_file(file);
+    let Some(before) = before else {
+        saved.set_database_file(file);
+        return Ok(saved);
+    };
+    // Against the stored entry and the file the host was given, so a mode change alone opens the Mac's file again.
+    let details = std::mem::replace(&mut saved.details, before.details.clone());
+    saved.set_details(details, Some(file))?;
+    refuse_access_on_ssh_host(&saved, Some(before))?;
     Ok(saved)
 }
 
@@ -236,7 +246,17 @@ pub(crate) fn stored_connection(
 fn new_connection(id: Uuid, record: LibraryConnectionRecord) -> Result<SavedConnection, CoreError> {
     let (mut saved, _) = connection_from(id, record, None)?;
     saved.open_mac_file();
+    refuse_access_on_ssh_host(&saved, None)?;
     Ok(saved)
+}
+
+// Access for a file on the SSH host would reach the Mac, which opens that file; one the entry already held stays.
+fn refuse_access_on_ssh_host(saved: &SavedConnection, before: Option<&SavedConnection>) -> Result<(), CoreError> {
+    let gives = |saved: &SavedConnection| saved.allows_file_access() && saved.opens_file_on_ssh_host();
+    if gives(saved) && !before.is_some_and(gives) {
+        return Err(StorageError::ConnectionFileMoved { id: saved.id }.into());
+    }
+    Ok(())
 }
 
 fn connection_from(
@@ -262,6 +282,10 @@ fn connection_from(
         before.and_then(|before| before.device.tunnel_command.as_ref()),
     ) {
         tunnel.unknown.clone_from(&held.unknown);
+    }
+    // The store names the record's own `database` from it, so a write keeps the stored one, as set_device_settings does.
+    if let Some(before) = before {
+        device.recorded_database.clone_from(&before.device.recorded_database);
     }
     let tls_unknown = before.map(|before| before.tls.unknown.clone()).unwrap_or_default();
     let ssh_unknown = before

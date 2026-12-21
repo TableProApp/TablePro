@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
-use super::SavedConnection;
+use super::{ConnectionDetails, SavedConnection, SavedSshConfig};
+use crate::error::StorageError;
 
 /// The field the Mac keeps a DuckDB connection's choice to let SQL reach files outside the database in. It moves
 /// between the person's own devices and never arrives in a file, a link or a shared library.
@@ -52,6 +53,65 @@ impl SavedConnection {
     // `database` still names the file from before the Mac moved the connection to a server or to MotherDuck.
     pub fn opens_elsewhere(&self) -> bool {
         offers_file_access(&self.driver_id) && !is_local(&self.details.additional_fields)
+    }
+
+    // The path names a file on the SSH host, which no app on the core opens, so access to it is never given here.
+    pub fn opens_file_on_ssh_host(&self) -> bool {
+        self.ssh.as_ref().is_some_and(SavedSshConfig::opens_remote_file)
+    }
+
+    // A write of every detail, as a whole-library or details write makes it, with the file a whole-library write names.
+    // The file and the access in them change only through `set_database_file` and `set_allows_file_access`, so access
+    // stays with the file it was given for, and neither changes for a connection the Mac opens elsewhere (core ADR
+    // 0146).
+    pub fn set_details(&mut self, details: ConnectionDetails, file: Option<String>) -> Result<(), StorageError> {
+        if !offers_file_access(&self.driver_id) {
+            self.details = details;
+            if let Some(file) = file {
+                self.set_database_file(file);
+            }
+            return Ok(());
+        }
+        let held = &self.details.additional_fields;
+        let next = &details.additional_fields;
+        let file = file.filter(|file| *file != self.database);
+        let moves_mac_file = held.get(MAC_FILE_FIELD) != next.get(MAC_FILE_FIELD);
+        let changes_access = [ALLOW_FILE_ACCESS_FIELD, FILE_ACCESS_PATH_FIELD]
+            .iter()
+            .any(|key| held.get(*key) != next.get(*key));
+        if (file.is_some() || moves_mac_file || changes_access) && !(is_local(held) && is_local(next)) {
+            return Err(StorageError::ConnectionFileMoved { id: self.id });
+        }
+        let gives_access = changes_access && is_on(next);
+        let access_path = next.get(FILE_ACCESS_PATH_FIELD).cloned();
+        let mac_file = mac_file(next).cloned();
+        let mut details = details;
+        for key in [ALLOW_FILE_ACCESS_FIELD, FILE_ACCESS_PATH_FIELD] {
+            match held.get(key) {
+                Some(value) => details.additional_fields.insert(key.to_owned(), value.clone()),
+                None => details.additional_fields.remove(key),
+            };
+        }
+        self.details = details;
+        let moved_to = match (file, moves_mac_file) {
+            (Some(file), _) => Some(file),
+            (None, true) => Some(mac_file.unwrap_or_else(|| self.recorded_database().to_owned())),
+            (None, false) => None,
+        };
+        match moved_to {
+            Some(file) => self.set_database_file(file),
+            // The mode can have changed, and with it the file the record opens.
+            None => self.open_mac_file(),
+        }
+        if !changes_access {
+            return Ok(());
+        }
+        // Given for another file than the one it opens now, or for one on the SSH host.
+        if gives_access && (access_path.as_ref() != Some(&self.database) || self.opens_file_on_ssh_host()) {
+            return Err(StorageError::ConnectionFileMoved { id: self.id });
+        }
+        self.set_allows_file_access(gives_access);
+        Ok(())
     }
 
     /// Point the connection at another file. The access was given to the one before.

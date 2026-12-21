@@ -850,10 +850,11 @@ impl SessionWindow {
         let Some(saved) = self.stored_connection(id) else {
             return;
         };
-        // A file on the SSH host is one this app never opens, so access to it would be given for nothing.
+        // A file on the SSH host, or a path another system names, such as a synced `C:\data\sales.duckdb`, is one this
+        // app never opens, so access to it would be given for nothing.
         if !offers_file_access(&saved.driver_id)
             || saved.opens_elsewhere()
-            || saved.database.is_empty()
+            || !std::path::Path::new(&saved.database).is_absolute()
             || saved.ssh.as_ref().is_some_and(SavedSshConfig::opens_remote_file)
         {
             self.show_toast(&crate::i18n::gettext(
