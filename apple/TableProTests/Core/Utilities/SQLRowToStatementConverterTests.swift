@@ -506,6 +506,15 @@ struct SQLRowToStatementConverterTests {
     }
 
     @Test
+    func serverOwnedTextHoldingReplacementCharacterKeepsTheUpdate() throws {
+        let converter = try mssqlConverter(
+            columns: ["code", "ID", "Name"], primaryKeyColumns: ["code"], unwritableColumns: ["ID"]
+        )
+        let result = converter.generateUpdates(rows: plain([["a", "7\u{FFFD}", "Alice"]]))
+        #expect(result == "UPDATE [Enterprise_App_Approved] SET [Name] = N'Alice' WHERE [code] = N'a';")
+    }
+
+    @Test
     func keyedUpdateLeavesAServerOwnedColumnOutOfSet() throws {
         let converter = try mssqlConverter(
             columns: ["code", "ID", "Name"], primaryKeyColumns: ["code"], unwritableColumns: ["ID"]

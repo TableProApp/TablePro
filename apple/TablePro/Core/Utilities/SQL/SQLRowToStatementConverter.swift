@@ -152,11 +152,15 @@ internal struct SQLRowToStatementConverter {
     // change rows that differ only in it.
     private func updateStatement(row: SourceRow) -> String? {
         guard !row.isPendingInsert, let whereClause = rowMatch(storedValues: row.storedValues) else { return nil }
-        let assigned = (settableColumns ?? columns).compactMap { columns.firstIndex(of: $0) }
-        guard !assigned.contains(where: { index in
-            row.values.indices.contains(index) && RowMatchPolicy.holdsUnreadableText(row.values[index], databaseType: databaseType)
+        let assigned = assignedColumns(for: row)
+        guard !assigned.contains(where: { _, index in
+            !row.defaultedColumns.contains(index) && !row.expressionColumns.contains(index)
+                && RowMatchPolicy.holdsUnreadableText(value(at: index, in: row), databaseType: databaseType)
         }) else { return nil }
-        let assignments = assignments(for: row).joined(separator: ", ")
+        let assignments = assigned.map { column, index in
+            guard !row.defaultedColumns.contains(index) else { return "\(quoteIdentifierFn(column)) = DEFAULT" }
+            return "\(quoteIdentifierFn(column)) = \(formatValue(value(at: index, in: row), isExpression: row.expressionColumns.contains(index)))"
+        }.joined(separator: ", ")
         guard !assignments.isEmpty else { return nil }
         let statement = rowUpdateFn?(qualifiedTable, assignments, whereClause)
             ?? "UPDATE \(qualifiedTable) SET \(assignments) WHERE \(whereClause)"
@@ -168,18 +172,21 @@ internal struct SQLRowToStatementConverter {
     }
 
     // A key column is assigned only when its value was edited, so an unchanged natural key is not restated.
-    private func assignments(for row: SourceRow) -> [String] {
+    // A key is set only when it changed.
+    private func assignedColumns(for row: SourceRow) -> [(column: String, index: Int)] {
         let keys = keyColumnsPresent ? Set(primaryKeyColumns) : []
-        return (settableColumns ?? columns).compactMap { column -> String? in
+        return (settableColumns ?? columns).compactMap { column -> (column: String, index: Int)? in
             guard !unwritableColumns.contains(column), let index = columns.firstIndex(of: column) else { return nil }
-            let value = row.values.indices.contains(index) ? row.values[index] : .null
             if keys.contains(column), !row.expressionColumns.contains(index) {
                 let stored = row.storedValues.indices.contains(index) ? row.storedValues[index] : .null
-                guard value != stored else { return nil }
+                guard value(at: index, in: row) != stored else { return nil }
             }
-            guard !row.defaultedColumns.contains(index) else { return "\(quoteIdentifierFn(column)) = DEFAULT" }
-            return "\(quoteIdentifierFn(column)) = \(formatValue(value, isExpression: row.expressionColumns.contains(index)))"
+            return (column, index)
         }
+    }
+
+    private func value(at index: Int, in row: SourceRow) -> PluginCellValue {
+        row.values.indices.contains(index) ? row.values[index] : .null
     }
 
     private func rowMatch(storedValues: [PluginCellValue]) -> String? {

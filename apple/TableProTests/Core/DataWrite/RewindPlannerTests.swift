@@ -38,12 +38,16 @@ struct RewindPlannerTests {
         )
     }
 
-    private func planner(operations: [RowWriteOperation], writtenThroughView: Bool? = nil) -> RewindPlanner {
+    private func planner(
+        operations: [RowWriteOperation],
+        writtenThroughView: Bool? = nil,
+        databaseType: DatabaseType = .sqlite
+    ) -> RewindPlanner {
         let record = RewindRecord(
             id: UUID(),
             historyId: nil,
             connectionId: UUID(),
-            databaseType: .sqlite,
+            databaseType: databaseType,
             target: target,
             capturedAt: Date(timeIntervalSince1970: 0),
             generatedColumns: [],
@@ -76,6 +80,20 @@ struct RewindPlannerTests {
 
         #expect(plan.rows.map { $0.outcome } == [.notReversible(.deletedThroughView), .willRestore])
         #expect(plan.record.reversibleOperations.map { $0.kind } == [.update])
+    }
+
+    @Test("A row SQL Server read with U+FFFD is not restored, while other engines restore U+FFFD as text")
+    func unreadableTextIsRefused() throws {
+        let update = operation(
+            kind: .update, preImage: ["8", "Ren\u{FFFD}"], postImage: ["8", "Grace"], writtenColumns: ["name"]
+        )
+        let delete = operation(kind: .delete, preImage: ["7", "Ada\u{FFFD}"], postImage: nil, writtenColumns: columns)
+        let current = [RewindCurrentRow(values: ["8", "Grace"])]
+
+        let refused = try planner(operations: [update, delete], databaseType: .mssql).plan(currentRows: current)
+        #expect(refused.rows.map { $0.outcome } == [.notReversible(.unreadableText), .notReversible(.unreadableText)])
+        let kept = try planner(operations: [update, delete]).plan(currentRows: current)
+        #expect(kept.rows.map { $0.outcome } == [.willRestore, .willRestore])
     }
 
     @Test("A record written through a view stores no refusal an older build cannot read")

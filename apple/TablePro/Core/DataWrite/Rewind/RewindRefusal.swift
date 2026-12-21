@@ -33,6 +33,7 @@ enum RewindRefusal: String, Codable, Sendable, Equatable, CaseIterable {
     // Never stored: RewindRecord.refusal(of:) and the planner derive these, so older builds still decode the record.
     case deletedThroughView
     case rowLeftView
+    case unreadableText
 
     var explanation: String {
         switch self {
@@ -56,6 +57,8 @@ enum RewindRefusal: String, Codable, Sendable, Equatable, CaseIterable {
             return String(localized: "The row was deleted through a view, which may not show every column of its table.")
         case .rowLeftView:
             return String(localized: "The row no longer shows through the view, so it cannot be checked before writing.")
+        case .unreadableText:
+            return String(localized: "A value holds text the server sent in a form that could not be read, so the row cannot be restored exactly.")
         }
     }
 }

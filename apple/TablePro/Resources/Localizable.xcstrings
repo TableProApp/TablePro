@@ -26021,6 +26021,9 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "A value holds text the server sent in a form that could not be read, so the row cannot be restored exactly." : {
+
+    },
     "A value in the file that means no value (NULL), for example \\N." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -289194,6 +289197,9 @@
       }
     },
     "Unpin Tab" : {
+
+    },
+    "Unreadable text" : {
 
     },
     "unsaved changes" : {

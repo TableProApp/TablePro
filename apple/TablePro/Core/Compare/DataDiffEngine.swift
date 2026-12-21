@@ -242,12 +242,21 @@ internal struct DataDiffEngine {
     private let shape: DataComparisonShape
     private let comparator: CellValueComparator
     private let ordering: KeyOrdering
+    private let sourceDatabaseType: DatabaseType?
+    private let targetDatabaseType: DatabaseType?
 
-    internal init(options: DataCompareOptions, shape: DataComparisonShape) {
+    internal init(
+        options: DataCompareOptions,
+        shape: DataComparisonShape,
+        sourceDatabaseType: DatabaseType? = nil,
+        targetDatabaseType: DatabaseType? = nil
+    ) {
         self.options = options
         self.shape = shape
         self.comparator = CellValueComparator(options: options)
         self.ordering = KeyOrdering(orders: shape.keyOrders)
+        self.sourceDatabaseType = sourceDatabaseType
+        self.targetDatabaseType = targetDatabaseType
     }
 
     /// `onEntry` sees every entry the walk produces, before the accumulator's retention cap.
@@ -486,11 +495,14 @@ internal struct DataDiffEngine {
 
     private func cellDifferences(source: KeyedRow, target: KeyedRow) -> [CellDifference] {
         var differences: [CellDifference] = []
-        for (index, column) in shape.keyColumns.enumerated()
-            where !KeyOrdering.isIdentical(source.key[index], target.key[index], order: ordering.order(at: index)) {
+        for (index, column) in shape.keyColumns.enumerated() {
+            let unreadable = unreadable(source.key[index], target.key[index])
+            guard unreadable
+                || !KeyOrdering.isIdentical(source.key[index], target.key[index], order: ordering.order(at: index))
+            else { continue }
             differences.append(CellDifference(
                 column: column,
-                rule: .exactValue,
+                rule: unreadable ? .unreadableText : .exactValue,
                 sourceValue: source.key[index],
                 targetValue: target.key[index]
             ))
@@ -498,6 +510,15 @@ internal struct DataDiffEngine {
         for column in shape.comparedColumns {
             let sourceValue = source.row.value(for: column)
             let targetValue = target.row.value(for: column)
+            if unreadable(sourceValue, targetValue) {
+                differences.append(CellDifference(
+                    column: column,
+                    rule: .unreadableText,
+                    sourceValue: sourceValue,
+                    targetValue: targetValue
+                ))
+                continue
+            }
             let outcome = comparator.compare(sourceValue, targetValue, as: shape.valueKind(of: column))
             guard !outcome.isEqual else { continue }
             differences.append(CellDifference(
@@ -508,6 +529,13 @@ internal struct DataDiffEngine {
             ))
         }
         return differences
+    }
+
+    // Two SQL Server values that read U+FFFD for different bytes they could not read read alike, so a match proves
+    // nothing about them.
+    private func unreadable(_ sourceValue: PluginCellValue, _ targetValue: PluginCellValue) -> Bool {
+        sourceDatabaseType.map { RowMatchPolicy.holdsUnreadableText(sourceValue, databaseType: $0) } == true
+            || targetDatabaseType.map { RowMatchPolicy.holdsUnreadableText(targetValue, databaseType: $0) } == true
     }
 }
 
