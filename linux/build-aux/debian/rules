@@ -86,8 +86,10 @@ override_dh_auto_configure:
 	cp vendor/cargo-config.toml .cargo/config.toml
 	dh_auto_configure -- -Dprofile=default -Dkerberos=true -Dterminal=$(terminal) -Dposthog_key=$(shell cat vendor/posthog-key 2>/dev/null)
 
-# The gtk suite opens windows on a display and owns D-Bus names.
+# The gtk suite opens windows on a display and owns D-Bus names. debhelper puts HOME inside the
+# build tree, wider on Launchpad than a terminal test's 80 columns, and 0.2.0's tests print it on
+# one line, so each test gets a short HOME.
 override_dh_auto_test:
 ifeq (,$(filter nocheck,$(DEB_BUILD_OPTIONS) $(DEB_BUILD_PROFILES)))
-	xvfb-run -a dbus-run-session -- dh_auto_test
+	home=$$(mktemp -d) && xvfb-run -a dbus-run-session -- dh_auto_test -- --wrapper="env HOME=$$home"
 endif

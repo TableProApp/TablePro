@@ -465,12 +465,15 @@ fn the_terminal_variables_and_working_folder_reach_the_program() {
     assert!(probe.shows(&format!("cwd={}|", real.display())), "{}", probe.screen());
 }
 
+// A package build's HOME can be wider than the terminal, so the shell compares and prints a short answer.
 #[test]
 fn the_working_folder_defaults_to_home() {
     let home = std::env::home_dir().unwrap().canonicalize().unwrap();
-    let mut probe = Probe::start(sh("printf 'cwd=%s|\\n' \"$(pwd -P)\""));
+    let mut config = sh("if [ \"$(pwd -P)\" = \"$TP_HOME\" ]; then echo tp-home-yes; else echo tp-home-no; fi");
+    config.env = vec![("TP_HOME".into(), home.into_os_string())];
+    let mut probe = Probe::start(config);
 
-    assert!(probe.shows(&format!("cwd={}|", home.display())), "{}", probe.screen());
+    assert!(probe.shows("tp-home-yes"), "{}", probe.screen());
 }
 
 #[test]
