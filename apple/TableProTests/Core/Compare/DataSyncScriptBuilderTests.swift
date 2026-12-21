@@ -1147,6 +1147,21 @@ struct DataSyncUnreadableTextTests {
         #expect(refused(builder.build(entries: [insert, update]), as: .dataLoss))
     }
 
+    @Test("An update over SQL Server target text read with U+FFFD carries a warning, not a refusal")
+    func sqlServerTargetValue() {
+        let builder = PlanSyncFixture.makeBuilder(plan: plan, databaseType: .mssql, sourceDatabaseType: .postgresql)
+        let update = PlanSyncFixture.updateEntry(
+            source: ["code": .text("A"), "name": .text("Ren")],
+            target: ["code": .text("A"), "name": .text("Ren\u{FFFD}")],
+            changed: ["name"],
+            key: "A"
+        )
+        let statements = builder.build(entries: [update])
+        #expect(statements.count == 1)
+        #expect(statements.allSatisfy { !$0.isRefusedByDefault })
+        #expect(statements.first?.hazards.contains { $0.kind == .dataLoss && $0.severity == .warning } == true)
+    }
+
     @Test("Other engines keep U+FFFD as text that names its row")
     func otherEngines() {
         let builder = PlanSyncFixture.makeBuilder(plan: plan, databaseType: .postgresql, sourceDatabaseType: .mysql)

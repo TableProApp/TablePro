@@ -21,6 +21,12 @@ enum ForeignKeyRowFetcher {
 
     enum FetchFailure: Error {
         case noConnection
+        // SQL Server text read with U+FFFD can name another row.
+        case unreadableKey
+
+        static var unreadableKeyMessage: String {
+            String(localized: "This key holds text the server sent in a form that could not be read, so its row cannot be found.")
+        }
     }
 
     private static let logger = Logger(subsystem: "com.TablePro", category: "ForeignKeyRowFetcher")
@@ -42,6 +48,9 @@ enum ForeignKeyRowFetcher {
         value: String,
         includeForeignKeys: Bool = false
     ) async throws -> FetchedRow? {
+        guard !RowMatchPolicy.holdsUnreadableText(.text(value), databaseType: databaseType) else {
+            throw FetchFailure.unreadableKey
+        }
         guard DatabaseManager.shared.driver(for: origin.connectionId) != nil else {
             throw FetchFailure.noConnection
         }

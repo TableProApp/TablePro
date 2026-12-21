@@ -211473,6 +211473,16 @@
         }
       }
     },
+    "Row %@ in %@ holds text the target server sent in a form that could not be read, so the update replaces it with the source's text." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Row %1$@ in %2$@ holds text the target server sent in a form that could not be read, so the update replaces it with the source's text."
+          }
+        }
+      }
+    },
     "Row %@ is not an object." : {
       "localizations" : {
         "fr" : {
@@ -277090,6 +277100,9 @@
       }
     },
     "This key change was already settled on this Mac." : {
+
+    },
+    "This key holds text the server sent in a form that could not be read, so its row cannot be found." : {
 
     },
     "This key is a %@, not binary data" : {

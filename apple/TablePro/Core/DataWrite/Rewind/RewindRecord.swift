@@ -36,10 +36,14 @@ struct RewindRecord: Codable, Sendable, Identifiable, Equatable {
         operations.filter { refusal(of: $0) == nil }
     }
 
-    // A deleted row comes back through the view with only the columns it shows. The refusal is
+    // A deleted row comes back through the view with only the columns it shows. These refusals are
     // decided here, not stored in the operation, so builds that predate the case still read the record.
     func refusal(of operation: RowWriteOperation) -> RewindRefusal? {
         if writtenThroughView == true, operation.kind == .delete { return .deletedThroughView }
+        if operation.refusal == nil || operation.refusal == .valueTooLarge,
+           operation.holdsUnreadableText(databaseType: databaseType) {
+            return .unreadableText
+        }
         return operation.refusal
     }
 

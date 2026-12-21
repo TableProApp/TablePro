@@ -63,9 +63,6 @@ struct RewindPlanner {
             guard keyIsComparable(operation) else {
                 return FoundRow(outcome: .notReversible(.keyNotComparable), current: nil)
             }
-            guard !usesUnreadableText(operation) else {
-                return FoundRow(outcome: .notReversible(.unreadableText), current: nil)
-            }
             let currentRow: RewindCurrentRow?
             if let locator = operation.rowLocator, matchesByLocator {
                 currentRow = byLocator[Array(locator.utf8)]
@@ -480,22 +477,6 @@ struct RewindPlanner {
             && operation.primaryKeyColumns.allSatisfy {
                 keyValue(in: savedImage(of: operation), of: operation, column: $0) != nil
             }
-    }
-
-    // Text SQL Server sent unreadable reads as U+FFFD, so it can name another row, match a row it differs from, and
-    // written back it replaces the byte. A deleted row is put back whole.
-    private func usesUnreadableText(_ operation: RowWriteOperation) -> Bool {
-        let used = operation.kind == .delete
-            ? operation.columns
-            : comparedColumns(of: operation) + operation.writtenColumns + operation.primaryKeyColumns
-        let indices = Set(used.compactMap { operation.columns.firstIndex(of: $0) })
-        return [operation.preImage, operation.postImage].contains { image in
-            guard let image else { return false }
-            return indices.contains { index in
-                image.indices.contains(index)
-                    && RowMatchPolicy.holdsUnreadableText(image[index], databaseType: record.databaseType)
-            }
-        }
     }
 
     private func keyValue(in image: [PluginCellValue]?, of operation: RowWriteOperation, column: String) -> String? {

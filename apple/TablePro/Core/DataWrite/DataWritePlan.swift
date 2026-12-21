@@ -57,7 +57,7 @@ struct RowWriteOperation: Codable, Sendable, Equatable {
     /// some other column does not read as a conflict.
     let writtenColumns: [String]
     /// Why this row cannot be rewound, or nil when it can.
-    let refusal: RewindRefusal?
+    var refusal: RewindRefusal?
     /// The columns the row had no field for before the write, on an engine that tells a missing
     /// field from NULL. Nil in a record saved before that was captured.
     var preImageAbsentColumns: Set<Int>?
@@ -383,5 +383,16 @@ extension DataWritePlan {
             database: scope.database,
             schema: base.schema ?? scope.schema
         )
+    }
+}
+
+extension RowWriteOperation {
+    // SQL Server text read with U+FFFD can name another row and match a row it differs from, and written back it
+    // replaces the byte the server could not read.
+    func holdsUnreadableText(databaseType: DatabaseType) -> Bool {
+        guard databaseType == .mssql else { return false }
+        return [preImage, postImage].contains { image in
+            image?.contains { RowMatchPolicy.holdsUnreadableText($0, databaseType: databaseType) } == true
+        }
     }
 }

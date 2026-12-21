@@ -196,7 +196,8 @@ internal struct DataSyncScriptBuilder {
                 ?? "UPDATE \(table) SET \(assignments) WHERE \(predicate)",
             objectName: plan.id,
             summary: String(format: String(localized: "Update row %@ in %@"), entry.keyDescription, plan.table),
-            hazards: unreadableKeyHazards(entry) + unreadableValueHazards(source, columns: assignable, entry: entry),
+            hazards: unreadableKeyHazards(entry) + unreadableValueHazards(source, columns: assignable, entry: entry)
+                + unreadableTargetHazards(target, columns: assignable, entry: entry),
             expectedRowCount: 1
         )
     }
@@ -251,6 +252,21 @@ internal struct DataSyncScriptBuilder {
             severity: .refusedByDefault,
             explanation: String(
                 format: String(localized: "Row %@ in %@ holds text the server sent in a form that could not be read, so the target would get other text."),
+                entry.keyDescription, plan.table
+            )
+        )]
+    }
+
+    // The compare cannot tell such target text from the source's, so the update may write what the target holds.
+    private func unreadableTargetHazards(_ row: DataRow, columns: [String], entry: RowDiffEntry) -> [SyncHazard] {
+        guard columns.contains(where: {
+            RowMatchPolicy.holdsUnreadableText(row.value(for: $0), databaseType: targetDatabaseType)
+        }) else { return [] }
+        return [SyncHazard(
+            kind: .dataLoss,
+            severity: .warning,
+            explanation: String(
+                format: String(localized: "Row %@ in %@ holds text the target server sent in a form that could not be read, so the update replaces it with the source's text."),
                 entry.keyDescription, plan.table
             )
         )]
