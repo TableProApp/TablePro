@@ -13,7 +13,7 @@ use tablepro_session::connect::StoreConnectionWrites;
 use tablepro_session::{ConnectSource, PendingSave, RequestTarget, SessionKey};
 use tablepro_storage::{
     ConnectionColor, ConnectionGroupName, ConnectionListState, ConnectionProjectName, ConnectionTag, ConnectionTagName,
-    CredentialDemand, SavedConnection, offers_file_access,
+    CredentialDemand, SavedConnection, SavedSshConfig, offers_file_access,
 };
 use uuid::Uuid;
 
@@ -850,7 +850,12 @@ impl SessionWindow {
         let Some(saved) = self.stored_connection(id) else {
             return;
         };
-        if !offers_file_access(&saved.driver_id) || saved.opens_elsewhere() || saved.database.is_empty() {
+        // A file on the SSH host is one this app never opens, so access to it would be given for nothing.
+        if !offers_file_access(&saved.driver_id)
+            || saved.opens_elsewhere()
+            || saved.database.is_empty()
+            || saved.ssh.as_ref().is_some_and(SavedSshConfig::opens_remote_file)
+        {
             self.show_toast(&crate::i18n::gettext(
                 "This connection no longer opens that file, so nothing was changed.",
             ));
@@ -1481,6 +1486,89 @@ mod tests {
         assert!(!held(&test, sales.id).allows_file_access(), "given without an answer");
         assert!(answer(&test.window, "cancel"));
         drain_main_context();
+        assert!(!held(&test, sales.id).allows_file_access());
+        assert_eq!(test.connector.calls().len(), 1);
+    }
+
+    // The old workspace can stay in front while it reconnects, so this waits for a different session.
+    fn reopened_file(test: &TestWindow, was_open: &std::sync::Arc<tablepro_session::Session>) -> (String, bool) {
+        wait_until(WAIT, || {
+            test.window
+                .front_session()
+                .is_some_and(|(_, session)| !std::sync::Arc::ptr_eq(&session, was_open))
+        })
+        .expect("the reconnected session in front");
+        test.wait_for_page("workspace");
+        let (_, session) = test.window.front_session().expect("the session in front");
+        let file = session.file().expect("a file session");
+        let path = file.path().to_str().expect("a path as text").to_owned();
+        (path, file.allows_file_access())
+    }
+
+    #[gtk4::test]
+    fn the_reconnect_after_file_access_opens_the_file_asked_about_with_access() {
+        let (test, _) = connected_to_duckdb("AllowFileAccessReconnect");
+        let (_, was_open) = test.window.front_session().expect("the session in front");
+
+        test.window.send(SessionWindowInput::AllowFileAccess);
+        question_about(&test, "/srv/sales.duckdb");
+        assert!(answer(&test.window, "allow"));
+
+        assert_eq!(reopened_file(&test, &was_open), ("/srv/sales.duckdb".to_owned(), true));
+        assert_eq!(test.connector.calls().len(), 2);
+    }
+
+    #[gtk4::test]
+    fn a_file_moved_while_the_question_is_open_is_asked_about_before_any_access() {
+        let (test, sales) = connected_to_duckdb("AllowFileAccessMovedWhileAsked");
+        let (_, was_open) = test.window.front_session().expect("the session in front");
+
+        test.window.send(SessionWindowInput::AllowFileAccess);
+        question_about(&test, "/srv/sales.duckdb");
+        store_of(&test)
+            .update_blocking(sales.id, |saved| {
+                saved.set_database_file("/srv/other.duckdb".to_owned())
+            })
+            .expect("the edit");
+        assert!(answer(&test.window, "allow"));
+        question_about(&test, "/srv/other.duckdb");
+
+        assert!(!held(&test, sales.id).allows_file_access(), "given without an answer");
+        assert_eq!(test.connector.calls().len(), 1, "reconnected without an answer");
+        assert!(answer(&test.window, "allow"));
+        assert_eq!(reopened_file(&test, &was_open), ("/srv/other.duckdb".to_owned(), true));
+        assert!(held(&test, sales.id).allows_file_access());
+        assert_eq!(test.connector.calls().len(), 2);
+    }
+
+    #[gtk4::test]
+    fn file_access_is_not_asked_for_a_file_on_the_ssh_host() {
+        let (test, sales) = connected_to_duckdb("AllowFileAccessRemoteFile");
+
+        test.window.send(SessionWindowInput::AllowFileAccess);
+        question_about(&test, "/srv/sales.duckdb");
+        store_of(&test)
+            .update_blocking(sales.id, |saved| {
+                saved.set_database_file("/srv/other.duckdb".to_owned());
+                let mut ssh = SavedSshConfig::new("db.example.com", tablepro_storage::SavedSshAuth::Agent);
+                ssh.remote_file.path = Some("/srv/other.duckdb".to_owned());
+                saved.ssh = Some(ssh);
+            })
+            .expect("the edit");
+        assert!(answer(&test.window, "allow"));
+        wait_until(WAIT, || {
+            test.window
+                .toast_titles()
+                .iter()
+                .any(|title| title == "This connection no longer opens that file, so nothing was changed.")
+        })
+        .expect("the refusal");
+        drain_main_context();
+
+        assert!(
+            visible_alert(&test.window).is_none(),
+            "asked about a file on the SSH host"
+        );
         assert!(!held(&test, sales.id).allows_file_access());
         assert_eq!(test.connector.calls().len(), 1);
     }
