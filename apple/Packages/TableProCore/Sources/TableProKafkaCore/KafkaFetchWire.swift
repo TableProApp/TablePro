@@ -3,10 +3,13 @@ import Foundation
 public struct KafkaFetchTarget: Equatable, Sendable {
     public let partition: Int32
     public let startOffset: Int64
+    // From v9 the broker refuses the read when the partition's leader is at another epoch. Nil sends none.
+    public let leaderEpoch: Int32?
 
-    public init(partition: Int32, startOffset: Int64) {
+    public init(partition: Int32, startOffset: Int64, leaderEpoch: Int32? = nil) {
         self.partition = partition
         self.startOffset = startOffset
+        self.leaderEpoch = leaderEpoch
     }
 }
 
@@ -14,6 +17,8 @@ public struct KafkaFetchedPartition: Sendable {
     public let partition: Int32
     public let errorCode: Int16
     public let highWatermark: Int64
+    // Nil when the broker did not say, as before v4.
+    public let lastStableOffset: Int64?
     public let abortedTransactions: [KafkaAbortedTransaction]
     public let recordBatches: Data?
 }
@@ -79,16 +84,21 @@ public enum KafkaFetchWire {
         start: [Int32: Int64],
         tail: [Int32: Int64],
         wanted: Int,
-        partitionBytes: Int32
+        partitionBytes: Int32,
+        leaderEpochs: [Int32: Int32] = [:]
     ) -> [KafkaFetchTarget] {
         let each = reservedBytes(partitionBytes: partitionBytes)
         guard wanted > 0, each > 0 else { return [] }
         let open = start
             .filter { partition, offset in tail[partition].map { offset < $0 } ?? true }
-            .map { KafkaFetchTarget(partition: $0.key, startOffset: $0.value) }
+            .map { KafkaFetchTarget(partition: $0.key, startOffset: $0.value, leaderEpoch: leaderEpochs[$0.key]) }
             .sorted { $0.partition < $1.partition }
             .prefix(firstPagesByteBudget / each)
         return open.count > 1 ? Array(open) : []
+    }
+
+    public static func pinsLeaderEpoch(version: Int16) -> Bool {
+        version >= 9
     }
 
     public static func writeRequest(
@@ -120,7 +130,7 @@ public enum KafkaFetchWire {
         }
         for target in targets {
             writer.int32(target.partition)
-            if version >= 9 { writer.int32(-1) }              // currentLeaderEpoch
+            if pinsLeaderEpoch(version: version) { writer.int32(target.leaderEpoch ?? -1) }
             writer.int64(target.startOffset)
             if version >= 12 { writer.int32(-1) }             // lastFetchedEpoch
             if version >= 5 { writer.int64(-1) }              // logStartOffset
@@ -175,7 +185,7 @@ public enum KafkaFetchWire {
         let index = try reader.int32()
         let errorCode = try reader.int16()
         let highWatermark = try reader.int64()
-        if version >= 4 { _ = try reader.int64() }            // lastStableOffset
+        let lastStableOffset = version >= 4 ? try reader.int64() : -1
         if version >= 5 { _ = try reader.int64() }            // logStartOffset
 
         var aborted: [KafkaAbortedTransaction] = []
@@ -195,6 +205,7 @@ public enum KafkaFetchWire {
             partition: index,
             errorCode: errorCode,
             highWatermark: highWatermark,
+            lastStableOffset: lastStableOffset >= 0 ? lastStableOffset : nil,
             abortedTransactions: aborted,
             recordBatches: batches
         )

@@ -321,7 +321,14 @@ final class RedisPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     ) async throws -> PluginQueryResult {
         try await asUserCommand {
             try await PluginParameterBinder.withHostContext(context) {
-                try await executeUserQuery(query: query, rowCap: rowCap, parameters: parameters)
+                guard let byteLimit = context.resultByteLimit else {
+                    return try await executeUserQuery(query: query, rowCap: rowCap, parameters: parameters)
+                }
+                let bounds = RedisReadBounds(rowCap: rowCap, byteLimit: byteLimit)
+                let result = try await RedisReadBounds.$current.withValue(bounds) {
+                    try await executeUserQuery(query: query, rowCap: rowCap, parameters: parameters)
+                }
+                return PluginBoundedStream.trimmed(result, rowCap: rowCap, byteLimit: byteLimit)
             }
         }
     }

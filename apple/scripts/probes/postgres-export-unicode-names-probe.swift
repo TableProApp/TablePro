@@ -97,13 +97,11 @@ final class ProbeExportSource: PluginExportDataSource, @unchecked Sendable {
     }
 
     func fetchDependentSequences(table: String, databaseName: String) async throws -> [PluginSequenceInfo] {
-        try await driver.fetchDependentSequences(table: table, schema: databaseName)
-            .map { PluginSequenceInfo(name: $0.name, ddl: $0.ddl) }
+        try await driver.fetchDependentSequencesForExport(table: table, schema: databaseName)
     }
 
     func fetchDependentTypes(table: String, databaseName: String) async throws -> [PluginEnumTypeInfo] {
-        try await driver.fetchDependentTypes(table: table, schema: databaseName)
-            .map { PluginEnumTypeInfo(name: $0.name, labels: $0.labels) }
+        try await driver.fetchDependentTypesForExport(table: table, schema: databaseName)
     }
 
     func fetchAllIndexDDL(databaseName: String) async throws -> [String: [String]] {

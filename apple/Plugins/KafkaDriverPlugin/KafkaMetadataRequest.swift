@@ -76,7 +76,7 @@ enum KafkaMetadataRequest {
                 let partitionError = try partitionReader.int16()
                 let index = try partitionReader.int32()
                 let leader = try partitionReader.int32()
-                if version >= 7 { _ = try partitionReader.int32() }   // leaderEpoch
+                let leaderEpoch = version >= 7 ? try partitionReader.int32() : nil
                 let replicas = try partitionReader.array(compact: flexible) { try $0.int32() }
                 let isr = try partitionReader.array(compact: flexible) { try $0.int32() }
                 if version >= 5 {
@@ -86,6 +86,7 @@ enum KafkaMetadataRequest {
                 return KafkaPartition(
                     index: index,
                     leader: leader,
+                    leaderEpoch: leaderEpoch,
                     replicas: replicas,
                     inSyncReplicas: isr,
                     errorCode: partitionError

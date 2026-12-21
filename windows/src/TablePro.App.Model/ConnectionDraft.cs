@@ -65,6 +65,7 @@ public sealed class ConnectionDraft
 
     public string Port { get; set; } = string.Empty;
 
+    // A file engine's is a path, whose name can start or end with a space, so only a server's database is trimmed.
     public string Database
     {
         get;
@@ -72,7 +73,7 @@ public sealed class ConnectionDraft
         {
             field = value;
             // Access is given to one file, so another starts without it.
-            if (_fileWithAccess is { } file && value.Trim() != file)
+            if (_fileWithAccess is { } file && value != file)
             {
                 AllowsFileAccess = false;
             }
@@ -136,7 +137,7 @@ public sealed class ConnectionDraft
         set
         {
             field = value;
-            _fileWithAccess = value ? Database.Trim() : null;
+            _fileWithAccess = value ? Database : null;
         }
     }
 
@@ -310,7 +311,7 @@ public sealed class ConnectionDraft
             {
                 errors.Add(new FieldError(FormField.File, FieldProblem.Required));
             }
-            else if (!System.IO.Path.IsPathFullyQualified(Database.Trim()))
+            else if (!System.IO.Path.IsPathFullyQualified(Database))
             {
                 errors.Add(new FieldError(FormField.File, FieldProblem.NotAbsolute));
             }
@@ -368,7 +369,7 @@ public sealed class ConnectionDraft
         if (IsFileEngine)
         {
             return new SavedConnection(
-                Id, name, EngineId, string.Empty, 0, Database.Trim(), string.Empty, TlsSettings.Disabled,
+                Id, name, EngineId, string.Empty, 0, Database, string.Empty, TlsSettings.Disabled,
                 SafeMode, QueryTimeoutSeconds: Seconds(Timeout), Color: Color, GroupId: GroupId, LastOpened: LastOpened)
             {
                 AiPolicy = ChosenAiPolicy(),
@@ -377,6 +378,7 @@ public sealed class ConnectionDraft
                 LocalOnly = ChosenLocalOnly(),
                 ConnectTimeoutSeconds = Seconds(ConnectTimeout),
                 AllowsFileAccess = ChosenFileAccess(),
+                EditedFrom = _savedDatabase,
             };
         }
 
@@ -434,7 +436,7 @@ public sealed class ConnectionDraft
 
     // Unchanged for the same file, access allowed or taken back elsewhere while the form was open stands.
     private bool? ChosenFileAccess() =>
-        OffersFileAccess && (AllowsFileAccess != _savedFileAccess || Database.Trim() != _savedDatabase)
+        OffersFileAccess && (AllowsFileAccess != _savedFileAccess || Database != _savedDatabase)
             ? AllowsFileAccess
             : null;
 
@@ -458,6 +460,7 @@ public sealed class ConnectionDraft
             ExternalAccess = before.ExternalAccess,
             LocalOnly = before.LocalOnly,
             AllowsFileAccess = after.AllowsFileAccess ?? before.AllowsFileAccess,
+            EditedFrom = before.EditedFrom,
             Ssh = ssh,
         } != before;
     }

@@ -60,9 +60,15 @@ struct EditableColumnDefinition: Hashable, Codable, Identifiable {
     private var catalogCollation: CatalogSpelling<String?>?
     private var catalogClassification: CatalogSpelling<String>?
 
+    var identity: PluginIdentityOptions? { autoIncrement ? catalogIdentity : nil }
+    // Kept while auto increment is off, so turning it back on leaves the column equal to the one loaded.
+    private var catalogIdentity: PluginIdentityOptions?
+
     private enum CodingKeys: String, CodingKey {
         case id, name, dataType, isNullable, defaultValue, autoIncrement, unsigned, comment, collation
         case onUpdate, charset, extra, generationExpression, generationKind, isPrimaryKey
+        // Two numbers name nothing on the server they were read from, so unlike a spelling they travel with a paste.
+        case catalogIdentity = "identity"
     }
 
     static let currentTimestampExpression = "CURRENT_TIMESTAMP"
@@ -86,6 +92,7 @@ struct EditableColumnDefinition: Hashable, Codable, Identifiable {
         generationExpression: String? = nil,
         generationKind: GenerationKind? = nil,
         columnCheck: String? = nil,
+        identity: PluginIdentityOptions? = nil,
         isPrimaryKey: Bool,
         ddlSpelling: String? = nil,
         ddlDefault: String? = nil,
@@ -108,6 +115,7 @@ struct EditableColumnDefinition: Hashable, Codable, Identifiable {
         self.generationExpression = generationExpression
         self.generationKind = generationKind
         self.columnCheck = columnCheck
+        self.catalogIdentity = identity
         self.isPrimaryKey = isPrimaryKey
         self.catalogType = ddlSpelling.map { CatalogSpelling(value: dataType, spelling: $0) }
         self.catalogDefault = Self.catalogSpelling(value: defaultValue, spelling: ddlDefault)
@@ -167,6 +175,19 @@ struct EditableColumnDefinition: Hashable, Codable, Identifiable {
         copy.collation = other.collation
         copy.catalogCollation = other.catalogCollation
         return copy
+    }
+
+    // When the seed is ignored: `other`'s seed with this column's increment, or `other`'s when this one has none.
+    func keepingIdentitySeed(of other: EditableColumnDefinition) -> EditableColumnDefinition {
+        var copy = self
+        copy.catalogIdentity = other.catalogIdentity.map {
+            PluginIdentityOptions(seed: $0.seed, increment: catalogIdentity?.increment ?? $0.increment)
+        }
+        return copy
+    }
+
+    mutating func dropIdentityOptions() {
+        catalogIdentity = nil
     }
 
     /// Create a placeholder column for adding new columns
@@ -264,6 +285,7 @@ struct EditableColumnDefinition: Hashable, Codable, Identifiable {
             generationExpression: columnInfo.generationExpression,
             generationKind: columnInfo.generationKind,
             columnCheck: columnInfo.columnCheck,
+            identity: columnInfo.identity,
             isPrimaryKey: columnInfo.isPrimaryKey,
             ddlSpelling: columnInfo.ddlSpelling,
             ddlDefault: columnInfo.ddlDefault,
@@ -290,7 +312,8 @@ struct EditableColumnDefinition: Hashable, Codable, Identifiable {
             ddlDefault: ddlDefault,
             ddlGenerationExpression: ddlGenerationExpression,
             ddlCollation: ddlCollation,
-            columnCheck: columnCheck
+            columnCheck: columnCheck,
+            identity: identity
         )
     }
 
@@ -314,7 +337,8 @@ struct EditableColumnDefinition: Hashable, Codable, Identifiable {
             ddlGenerationExpression: ddlGenerationExpression,
             ddlCollation: ddlCollation,
             classificationTypeName: classificationTypeName,
-            columnCheck: columnCheck
+            columnCheck: columnCheck,
+            identity: identity
         )
     }
 

@@ -429,7 +429,7 @@ nonisolated final class ExportRun: ExportRunning, @unchecked Sendable {
                 skipsSnapshotStatements: lease.isSessionDriver,
                 columnCatalog: columnCatalog
             )
-            return (source, [select.relation.map(relationTable) ?? queryTable], nil)
+            return (source, [select.relation.map { relationTable($0, on: lease.driver) } ?? queryTable], nil)
         case .rerun(let query):
             guard let lease else { throw CancellationError() }
             guard lease.driver.enforcesReadOnlyMode else {
@@ -454,16 +454,20 @@ nonisolated final class ExportRun: ExportRunning, @unchecked Sendable {
     }
 
     // A result has no structure behind it, so a query export asks only for data, as macOS `QueryExportOptions` does.
-    private func relationTable(_ relation: ExportRelation) -> PluginExportTable {
-        PluginExportTable(
+    private func relationTable(_ relation: ExportRelation, on driver: any DatabaseDriver) -> PluginExportTable {
+        // An empty container leaves the INSERT bare, and a restore under another schema then fills the wrong table.
+        let schema = driver.supportsSchemas
+            ? relation.schema?.nilIfEmpty ?? request.schema?.nilIfEmpty ?? driver.currentSchema?.nilIfEmpty
+            : relation.schema
+        return PluginExportTable(
             name: relation.table,
-            databaseName: request.database ?? "",
+            databaseName: (driver.supportsSchemas ? schema : request.database) ?? "",
             tableType: "table",
             optionValues: QueryExportOptions.dataOnly(
                 columns: type(of: plugin).perTableOptionColumns,
                 defaults: plugin.defaultTableOptionValues()
             ),
-            schema: relation.schema,
+            schema: schema,
             kind: .table
         )
     }

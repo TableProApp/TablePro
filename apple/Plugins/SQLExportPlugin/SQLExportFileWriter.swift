@@ -57,6 +57,10 @@ nonisolated internal final class SQLExportFileWriter {
     /// restored on its own has to re-establish the session state its statements were written under.
     private var openScopes: [SQLExportSessionScope] = []
 
+    // Apart from `openScopes`, since the next container replaces it rather than closing it.
+    private var containerEntry = ""
+    private var containerEntryIsPending = false
+
     internal init(
         destination: URL,
         splitSizeMegabytes: Int,
@@ -95,10 +99,15 @@ nonisolated internal final class SQLExportFileWriter {
     /// the part above, closed there again and re-opened below it.
     internal func write(_ text: String, opening scope: SQLExportSessionScope? = nil) throws {
         let data = try text.toUTF8Data()
-        let scopeBytes = (scope?.opener.utf8.count ?? 0) + (scope?.closer.utf8.count ?? 0)
+        let entryBytes = containerEntryIsPending ? containerEntry.utf8.count : 0
+        let scopeBytes = entryBytes + (scope?.opener.utf8.count ?? 0) + (scope?.closer.utf8.count ?? 0)
         if splitSizeBytes > 0, currentPartHasStatements,
            try output.wouldExceed(splitSizeBytes, adding: data.count + scopeBytes + partTailBytes) {
             try rotate()
+        }
+        if containerEntryIsPending {
+            containerEntryIsPending = false
+            try writeRaw(containerEntry)
         }
         if let scope {
             openScopes.append(scope)
@@ -106,6 +115,13 @@ nonisolated internal final class SQLExportFileWriter {
         }
         try output.write(data)
         currentPartHasStatements = true
+    }
+
+    // Compared by bytes: a server keeps two schemas apart whose names Swift equates.
+    internal func enterContainer(_ entry: String) {
+        guard !entry.utf8.elementsEqual(containerEntry.utf8) else { return }
+        containerEntry = entry
+        containerEntryIsPending = true
     }
 
     /// Closes the innermost open scope. It never rotates: the closer belongs in the part its own
@@ -198,6 +214,8 @@ nonisolated internal final class SQLExportFileWriter {
     /// the session state its own statements were written under.
     private func beginPart() throws {
         try writeRaw(sessionDeclaration.prologue)
+        containerEntryIsPending = false
+        try writeRaw(containerEntry)
         for scope in openScopes {
             try writeRaw(scope.opener)
         }

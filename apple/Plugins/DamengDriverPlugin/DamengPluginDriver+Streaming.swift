@@ -48,7 +48,9 @@ extension DamengPluginDriver {
         defer { if connection.statementsStarted != started { noteStatementRan(replay: replay) } }
         let header = DamengStreamHeaderGate()
         do {
-            try await streamStatement(source, action: action, continuation: continuation, abort: abort, header: header)
+            try await followingSession(source, replay: replay, action: action) {
+                try await streamStatement(source, action: action, continuation: continuation, abort: abort, header: header)
+            }
         } catch let error as DamengError where error.closedConnection && held == .open {
             throw transactionLost()
         } catch let error as DamengError where !header.wasDelivered && mayReplay(error, policy: replay) {
@@ -76,7 +78,11 @@ extension DamengPluginDriver {
             return abort.isAborted || stopped.withLock { $0 } || connection.isClosed(since: opened)
         }
         let final = try await connection.stream(
-            statement, binds: [], batchRows: Self.streamBatchRows, action: action
+            statement,
+            binds: [],
+            batchRows: Self.streamBatchRows,
+            batchBytes: PluginRowBatcher.defaultByteLimit,
+            action: action
         ) { batch in
             guard !stops() else { return false }
             if header.claim() {

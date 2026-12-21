@@ -15,6 +15,10 @@ extension MSSQLPluginDriver {
         try await exportCatalog.fetchRoutineDDL(routine)
     }
 
+    func fetchRoutineDDLForExport(_ routine: PluginRoutineInfo) async throws -> String {
+        try await exportCatalog.fetchRoutineDDLForExport(routine)
+    }
+
     func generateDropRoutineSQL(name: String, signature: String?, schema: String?, isFunction: Bool) -> String? {
         exportCatalog.generateDropRoutineSQL(name: name, signature: signature, schema: schema, isFunction: isFunction)
     }
@@ -27,5 +31,9 @@ extension MSSQLPluginDriver {
 
     func fetchTriggerDDL(_ trigger: PluginTriggerInfo) async throws -> String {
         try await exportCatalog.fetchTriggerDDL(trigger)
+    }
+
+    func fetchTriggerDDLForExport(_ trigger: PluginTriggerInfo) async throws -> String {
+        try await exportCatalog.fetchTriggerDDLForExport(trigger)
     }
 }

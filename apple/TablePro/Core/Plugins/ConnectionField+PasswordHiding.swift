@@ -3,6 +3,7 @@
 //  TablePro
 //
 
+import TableProConnectionLibrary
 import TableProPluginKit
 
 extension Sequence where Element == ConnectionField {
@@ -48,7 +49,8 @@ extension Sequence where Element == ConnectionField {
     ) -> Bool {
         guard let rule = field.visibleWhen else { return true }
         let controller = first { $0.id == rule.fieldId }
-        let currentValue = values[rule.fieldId] ?? controller?.defaultValue ?? ""
+        let currentValue = FileBoundGrant.modeAsRead(values[rule.fieldId], of: rule.fieldId)
+            ?? controller?.defaultValue ?? ""
         guard rule.values.contains(currentValue) else { return false }
         let path = visited.union([field.id])
         guard let controller, !path.contains(controller.id) else { return true }

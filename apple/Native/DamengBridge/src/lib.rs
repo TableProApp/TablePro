@@ -362,6 +362,7 @@ pub unsafe extern "C" fn tp_dm_execute(
     params_pointer: *const TpDmParam,
     param_count: usize,
     row_cap: usize,
+    byte_limit: usize,
     timeout_seconds: u32,
     error_out: *mut *mut TpDmError,
 ) -> *mut TpDmResult {
@@ -371,7 +372,13 @@ pub unsafe extern "C" fn tp_dm_execute(
         let sql = statement_sql(sql, sql_length).map_err(Failure::Input)?;
         let params = params(params_pointer, param_count).map_err(Failure::Input)?;
         client
-            .execute(&sql, &params, row_cap, timeout_seconds)
+            .execute(
+                &sql,
+                &params,
+                row_cap,
+                (byte_limit > 0).then_some(byte_limit),
+                timeout_seconds,
+            )
             .map(TpDmResult::from_outcome)
             .map_err(Failure::Driver)
     }));
@@ -386,6 +393,7 @@ pub unsafe extern "C" fn tp_dm_stream(
     params_pointer: *const TpDmParam,
     param_count: usize,
     batch_rows: usize,
+    batch_bytes: usize,
     timeout_seconds: u32,
     context: *mut c_void,
     on_batch: TpDmBatchCallback,
@@ -410,7 +418,7 @@ pub unsafe extern "C" fn tp_dm_stream(
             on_batch(context, &batch)
         };
         let mut outcome = client
-            .stream(&sql, &params, batch_rows, timeout_seconds, &mut deliver)
+            .stream(&sql, &params, batch_rows, batch_bytes, timeout_seconds, &mut deliver)
             .map_err(Failure::Driver)?;
         outcome.columns.clear();
         Ok(TpDmResult::from_outcome(outcome))

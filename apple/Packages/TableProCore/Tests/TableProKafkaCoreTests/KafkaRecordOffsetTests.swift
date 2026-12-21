@@ -88,6 +88,31 @@ private func decodeOne(baseOffset: Int64, baseTimestamp: Int64, offsetDelta: Int
     #expect(decoded.nextOffset == 14)
 }
 
+@Test func aTransactionCommittedAfterAnAbortedOneOfItsProducerIsKept() throws {
+    func batch(at offset: Int64, producerId: Int64 = 7) -> Data {
+        KafkaBatchFixture.batch(
+            baseOffset: offset, flags: KafkaBatchFixture.transactional, producerId: producerId,
+            payload: KafkaBatchFixture.record(value: Data("\(producerId)@\(offset)".utf8))
+        )
+    }
+    let blob = batch(at: 0) + marker(at: 1)
+        + batch(at: 2) + marker(at: 3)
+        + batch(at: 4) + batch(at: 5, producerId: 8) + marker(at: 6) + marker(at: 7, producerId: 8)
+        + batch(at: 8) + marker(at: 9)
+    var budget = DecompressionBudget.standard
+    let decoded = try KafkaRecordBatchDecoder.decode(
+        blob: blob,
+        partition: 0,
+        abortedTransactions: [
+            KafkaAbortedTransaction(producerId: 7, firstOffset: 4),
+            KafkaAbortedTransaction(producerId: 7, firstOffset: 0),
+        ],
+        skipAborted: true,
+        budget: &budget
+    )
+    #expect(decoded.records.map { $0.offset } == [2, 5, 8])
+}
+
 @Test func offsetAfterABatchComesFromItsHeader() {
     #expect(KafkaOffsetMath.offset(afterBatchAt: 100, lastOffsetDelta: 4) == 105)
     #expect(KafkaOffsetMath.offset(afterBatchAt: 100, lastOffsetDelta: 0) == 101)
@@ -162,4 +187,39 @@ private func marker(at offset: Int64, producerId: Int64 = 7) -> Data {
     let nothingWhole = try decodeBlob(whole.prefix(whole.count - 1))
     #expect(nothingWhole.records.isEmpty)
     #expect(nothingWhole.nextOffset == nil)
+}
+
+// Rolled-back data is never shown, so it must not count against what a reply may decompress.
+@Test func anAbortedBatchIsPassedOverWithoutDecompressingIt() throws {
+    let record = KafkaBatchFixture.zeroValueRecord(valueLength: 16 << 20)
+    let heavy = KafkaBatchFixture.gzip(record.head, zeros: 16 << 20, record.tail)
+    let aborted = KafkaBatchFixture.batch(
+        baseOffset: 10, codec: .gzip, flags: KafkaBatchFixture.transactional, producerId: 7, payload: heavy
+    )
+    let committed = KafkaBatchFixture.batch(baseOffset: 12, payload: KafkaBatchFixture.record(value: Data("kept".utf8)))
+    var budget = DecompressionBudget(limit: 1 << 20, ratioLimit: 250, grace: .max)
+    let decoded = try KafkaRecordBatchDecoder.decode(
+        blob: aborted + marker(at: 11) + committed,
+        partition: 0,
+        abortedTransactions: [KafkaAbortedTransaction(producerId: 7, firstOffset: 10)],
+        skipAborted: true,
+        budget: &budget
+    )
+    #expect(decoded.records.map { $0.offset } == [12])
+    #expect(decoded.nextOffset == 13)
+
+    let visible = KafkaBatchFixture.batch(
+        baseOffset: 10, codec: .gzip, flags: KafkaBatchFixture.transactional, producerId: 8, payload: heavy
+    )
+    var visibleBudget = DecompressionBudget(limit: 1 << 20, ratioLimit: 250, grace: .max)
+    let error = #expect(throws: KafkaError.self) {
+        try KafkaRecordBatchDecoder.decode(
+            blob: visible + marker(at: 11, producerId: 8),
+            partition: 0,
+            abortedTransactions: [KafkaAbortedTransaction(producerId: 7, firstOffset: 10)],
+            skipAborted: true,
+            budget: &visibleBudget
+        )
+    }
+    #expect(refusedCodec(error) == "gzip")
 }

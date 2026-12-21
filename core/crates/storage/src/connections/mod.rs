@@ -24,6 +24,7 @@ mod connect_timeout;
 mod details;
 pub mod field_trust;
 mod file_access;
+mod file_edit;
 mod handover;
 mod library;
 mod placement;
@@ -43,7 +44,8 @@ pub use details::{
     CredentialReference, DeviceOnly, KnownOrigin, LocalPasswordSource, SocksProxy, SshRoute, SshRouteHop,
     SshRouteTarget, TunnelCommand, TunnelCommandMethod, VaultAuth, VaultDatabaseRole,
 };
-pub use file_access::{ALLOW_FILE_ACCESS_FIELD, allows_file_access_in, offers_file_access, set_file_access_in};
+pub use file_access::{ALLOW_FILE_ACCESS_FIELD, FILE_ACCESS_PATH_FIELD, offers_file_access};
+pub use file_edit::FileEdit;
 pub use handover::{HandedProfile, ProfileHandoverPlan, PulledProfileDeletion};
 pub use library::{LibraryRead, LibraryWrite, Rebuilt};
 pub use profiles::{CredentialPassword, CredentialProfile, SshProfile};
@@ -165,16 +167,21 @@ impl SavedConnection {
     /// Whether the two differ at most in how the list shows them and in what a file never carries.
     /// A field added later counts as part of the connection until it is listed here.
     pub fn connects_like(&self, other: &Self) -> bool {
-        let shown_alike = |saved: &Self| Self {
-            name: String::new(),
-            last_opened_at: None,
-            color: None,
-            group_id: None,
-            project_id: None,
-            order: 0,
-            tags: Vec::new(),
-            icon: None,
-            ..saved.portable(false)
+        // With the database the record names, which a file carries beside the Mac's file and `portable` would drop.
+        let shown_alike = |saved: &Self| {
+            let mut recorded = saved.clone();
+            recorded.name_recorded_database();
+            Self {
+                name: String::new(),
+                last_opened_at: None,
+                color: None,
+                group_id: None,
+                project_id: None,
+                order: 0,
+                tags: Vec::new(),
+                icon: None,
+                ..recorded.portable(false)
+            }
         };
         shown_alike(self) == shown_alike(other)
     }
@@ -267,8 +274,8 @@ struct ConnectionsDocument {
     secrets_to_delete: Lenient<SecretOwner>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     store: Option<StoreIdentity>,
-    // Set once the DuckDB connections saved before the file access choice kept access. A build that does not know it
-    // drops it, and the next read then gives access to every DuckDB connection with no choice recorded.
+    // Linux 0.2.0 turns file access on for each DuckDB connection without a choice in a list that lacks this mark, so
+    // every list written here carries it (core ADR 0146, Upgrades).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     file_access_kept: bool,
 }
@@ -323,8 +330,17 @@ impl ConnectionsDocument {
         for connection in self.connections.iter_mut() {
             let mut named = HashSet::with_capacity(connection.tags.len());
             connection.tags.retain(|id| named.insert(*id));
+            connection.open_mac_file();
         }
         self.tidy_library();
+    }
+
+    fn as_recorded(&self) -> Self {
+        let mut document = self.clone();
+        for connection in document.connections.iter_mut() {
+            connection.name_recorded_database();
+        }
+        document
     }
 
     fn list(&self) -> ConnectionList {
@@ -393,6 +409,7 @@ impl ConnectionsDocument {
     fn exported(&self) -> Self {
         let mut connections = self.connections.without_held();
         for connection in connections.iter_mut() {
+            connection.name_recorded_database();
             *connection = connection.portable(true);
         }
         Self {
@@ -401,6 +418,8 @@ impl ConnectionsDocument {
             tags: self.tags.clone(),
             favorites: self.favorites.clone(),
             projects: self.projects.clone(),
+            // An export can be put back as a connection list.
+            file_access_kept: true,
             ..Self::default()
         }
     }
@@ -810,19 +829,30 @@ impl ConnectionStore {
 
     /// A new entry, or one that changed group, goes last in its group.
     pub fn upsert_blocking(&self, connection: SavedConnection) -> Result<(), StorageError> {
+        self.put(connection.id, |_| Ok(connection))
+    }
+
+    // What a form saves, over the entry as it is at the write or as a new one.
+    pub fn save_form_blocking(&self, form: SavedConnection, file: Option<FileEdit>) -> Result<(), StorageError> {
+        self.put(form.id, |stored| match stored {
+            Some(stored) => stored.with_form(form, file),
+            None => Ok(form),
+        })
+    }
+
+    fn put(
+        &self,
+        id: Uuid,
+        entry: impl FnOnce(Option<&SavedConnection>) -> Result<SavedConnection, StorageError>,
+    ) -> Result<(), StorageError> {
         let mut state = self.lock_to_write();
         let before = self.ensure_current(&mut state)?;
         let mut document = before.clone();
-        let mut connection = connection;
-        let stored = document
-            .connections
-            .iter()
-            .find(|saved| saved.id == connection.id)
-            .map(|saved| (saved.group_id, saved.order));
-        document.settle_place(&mut connection, stored);
-        document.connections.release(connection.id);
+        let stored = before.connections.iter().find(|saved| saved.id == id);
+        let mut connection = entry(stored)?;
+        document.settle_place(&mut connection, stored.map(|saved| (saved.group_id, saved.order)));
+        document.connections.release(id);
         // In place: entries of one order sort by where the list keeps them, as a Mac library's often do.
-        let id = connection.id;
         match document.connections.iter_mut().find(|saved| saved.id == id) {
             Some(slot) => *slot = connection,
             None => document.connections.push(connection),
@@ -946,6 +976,18 @@ impl ConnectionStore {
         id: Uuid,
         change: impl FnOnce(&mut SavedConnection),
     ) -> Result<Option<SavedConnection>, StorageError> {
+        self.try_update_blocking(id, |saved| {
+            change(saved);
+            Ok(())
+        })
+    }
+
+    // A change that refuses the entry as it is now writes nothing.
+    pub fn try_update_blocking(
+        &self,
+        id: Uuid,
+        change: impl FnOnce(&mut SavedConnection) -> Result<(), StorageError>,
+    ) -> Result<Option<SavedConnection>, StorageError> {
         let mut state = self.lock_to_write();
         let held = self.ensure_current(&mut state)?;
         let mut document = held.clone();
@@ -954,7 +996,7 @@ impl ConnectionStore {
         };
         let before = document.connections[index].clone();
         let mut changed = before.clone();
-        change(&mut changed);
+        change(&mut changed)?;
         // The keyring files the entry's secrets under its id.
         changed.id = id;
         let kept = Some((before.group_id, changed.order));
@@ -967,6 +1009,25 @@ impl ConnectionStore {
             self.commit(&mut state, document)?;
         }
         Ok(Some(updated))
+    }
+
+    // Writes the choice alone, so an edit saved at the same moment keeps its other fields. None once the connection
+    // opens another file than the one the person allowed.
+    pub fn allow_file_access_blocking(&self, id: Uuid, file: &str) -> Result<Option<SavedConnection>, StorageError> {
+        let opens = |saved: &SavedConnection| {
+            offers_file_access(&saved.driver_id)
+                && !saved.opens_elsewhere()
+                && !file.is_empty()
+                && saved.database == file
+        };
+        let saved = self
+            .update_blocking(id, |saved| {
+                if opens(saved) {
+                    saved.set_allows_file_access(true);
+                }
+            })?
+            .ok_or(StorageError::ConnectionNotFound { id })?;
+        Ok(opens(&saved).then_some(saved))
     }
 
     // For the picker's Recent section. A connection opened without saving has no entry, so nothing is written.
@@ -1300,7 +1361,8 @@ impl ConnectionStore {
             StoreState::Unloaded | StoreState::Unavailable(..) => document.changes(&ConnectionsDocument::default()),
         };
         document.store = Some(StoreIdentity::after_write(document.store));
-        let bytes = crate::document::encode_document(&document)?;
+        document.file_access_kept = true;
+        let bytes = crate::document::encode_document(&document.as_recorded())?;
         crate::upgrade_copies::keep_before_write_blocking::<ConnectionsDocument>(&self.inner.path)?;
         // Before the list itself, so a deleted connection is never gone from the list but kept in a
         // copy, and a failed trim leaves both as they were for the next write to try again.
@@ -1356,18 +1418,10 @@ fn read_bytes(path: &Path) -> std::io::Result<FileBytes> {
 // No file is an empty list, not a problem: a first run has none.
 fn decode(path: &Path, bytes: Option<&[u8]>) -> Result<ConnectionsDocument, DocumentProblem> {
     let Some(bytes) = bytes.filter(|bytes| !bytes.iter().all(u8::is_ascii_whitespace)) else {
-        // No connection was saved before the choice, so one imported or synced in later starts without access.
-        return Ok(ConnectionsDocument {
-            file_access_kept: true,
-            ..ConnectionsDocument::default()
-        });
+        return Ok(ConnectionsDocument::default());
     };
     let mut document = crate::document::decode_document::<ConnectionsDocument>(path, bytes)?;
     document.tidy();
-    if !document.file_access_kept {
-        file_access::keep_file_access_of_earlier_connections(document.connections.iter_mut());
-        document.file_access_kept = true;
-    }
     Ok(document)
 }
 

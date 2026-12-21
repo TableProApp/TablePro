@@ -4,6 +4,8 @@
 //
 
 import Foundation
+import TableProSQLGrammar
+import TableProSQLVocabulary
 
 internal func mysqlStatementIsReadOnly(_ query: String) -> Bool {
     let keyword = query
@@ -18,45 +20,66 @@ internal func mysqlStatementIsReadOnly(_ query: String) -> Bool {
     }
 }
 
-/// A `SELECT` can still change the server, and the only caller that asks this is deciding whether a
-/// statement may be run a second time after the connection dropped under it. `SELECT NEXTVAL(seq)`
-/// re-run burns a second sequence value while the grid shows one, and `SELECT GET_LOCK(...)` takes
-/// the lock again. Neither reports anything: the retry looks like a connection that healed itself.
-///
-/// The last four change nothing and are here for the other half of the same problem: their answer
-/// belongs to the session that ran the statement before them, and the replay runs on a new one.
-/// Measured on MySQL 8.4.11, a fresh connection answers `SELECT LAST_INSERT_ID()` with `0`, so an
-/// `INSERT` followed by a dropped connection and a replayed `SELECT LAST_INSERT_ID()` showed `0`
-/// for a row that had an id. The footprint cannot cover these: an `INSERT` leaves it clean.
-///
-/// The scan is deliberately crude and only ever errs toward "do not replay", which costs the user a
-/// connection error where they would have got a transparent retry. It cannot see inside a stored
-/// function, so a `SELECT my_function()` that writes is still replayable.
+// What the driver knows of a statement whose connection was lost under it.
+internal enum MySQLStatementOutcome: Equatable, Sendable {
+    case neverSent
+    case unknown
+}
+
+// Reads that write, wait or lock on their own, then reads whose answer belongs to the session that was lost. A fresh
+// connection answers `SELECT LAST_INSERT_ID()` with 0 (MySQL 8.4.11), and the `INSERT` before it left the footprint clean.
 private let mysqlSideEffectingMarkers: [String] = [
     "NEXTVAL", "SETVAL", "NEXT VALUE FOR", "PREVIOUS VALUE FOR",
     "GET_LOCK", "RELEASE_LOCK", "RELEASE_ALL_LOCKS",
-    "INTO OUTFILE", "INTO DUMPFILE", "INTO @",
+    "INTO OUTFILE", "INTO DUMPFILE",
     "FOR UPDATE", "FOR SHARE", "LOCK IN SHARE MODE",
     "UUID_SHORT", "MASTER_POS_WAIT", "SOURCE_POS_WAIT",
-    "BENCHMARK", "SLEEP", ":=",
+    "BENCHMARK", "SLEEP",
     "LAST_INSERT_ID", "ROW_COUNT", "FOUND_ROWS", "CONNECTION_ID",
+    "@IDENTITY", "SESSION.IDENTITY", "LOCAL.IDENTITY",
+    "SHOW WARNINGS", "SHOW ERRORS", "SHOW COUNT", "WARNING_COUNT", "@ERROR_COUNT", "SESSION.ERROR_COUNT", "LOCAL.ERROR_COUNT",
+    "SHOW STATUS", "SHOW SESSION STATUS", "SHOW LOCAL STATUS", "SESSION_STATUS",
 ]
 
-/// Whether a statement the server dropped the connection under can be run again on the session
-/// that replaces it. It takes both halves: the statement has to be one that means the same thing
-/// twice, and the new session has to be able to answer it the same way.
-///
-/// Only a session holding nothing can. Measured against MySQL 8.4.11 by killing the connection
-/// and replaying: `SELECT @probe` answered `NULL` where it had answered 42, `SELECT DATABASE()`
-/// answered the driver's own database over the one a `USE` had selected, and `@@SESSION.sql_mode`
-/// came back as the server default over the session's `ANSI_QUOTES`. All three answered, none
-/// raised, and the grid showed a value that was never true.
-internal func mysqlMayReplay(_ query: String, on footprint: MySQLSessionFootprint) -> Bool {
-    footprint.isClean && mysqlStatementIsSafeToReplay(query)
+// `'app'@'%'` in these names an account, and neither takes a user variable.
+private let mysqlAccountReads = ["SHOW GRANTS", "SHOW CREATE USER"]
+
+// The replacement session has lost every variable, `USE` and `sql_mode` the first one held, and answers without raising
+// (measured on MySQL 8.4.11: `SELECT @probe` came back NULL over 42), so only a session holding nothing may replay.
+internal func mysqlMayReplay(
+    _ query: String,
+    on footprint: MySQLSessionFootprint,
+    after outcome: MySQLStatementOutcome = .unknown,
+    flavor: MySQLServerFlavor = .mysql,
+    banner: String? = nil
+) -> Bool {
+    footprint.isClean
+        && (outcome == .neverSent || mysqlReplayCannotWrite(banner: banner, flavor: flavor))
+        && mysqlStatementIsSafeToReplay(query, after: outcome, flavor: flavor)
 }
 
-/// The codes libmariadb reports when the connection under a statement is gone.
+// A view can call a function its statement does not show, and only a read-only transaction keeps that one from writing.
+internal func mysqlReplayCannotWrite(banner: String?, flavor: MySQLServerFlavor) -> Bool {
+    !SQLReadOnlyFunctionCalls.queryFunctionsCanWrite.contains(flavor.databaseTypeId)
+        || MySQLReadOnlyTransaction.isAvailable(banner: banner, flavor: flavor)
+}
+
 internal let mysqlConnectionLossCodes: Set<UInt32> = [2_006, 2_013, 2_055]
+
+// Two losses that reach an open session under another code. Over TLS a closed or silent socket reads as
+// CR_SSL_CONNECTION_ERROR, and MySQL 8.0.24 answers one statement on a session it closed for being idle with
+// ER_CLIENT_INTERACTION_TIMEOUT, having run nothing (measured on MySQL 8.4 and MariaDB 11.4).
+internal func mysqlFailureOnOpenSession(_ failure: MySQLStatementFailure, flavor: MySQLServerFlavor) -> MySQLStatementFailure {
+    switch failure.code {
+    case 2_026:
+        MySQLStatementFailure(code: 2_013, message: "Lost connection to server during query (\(failure.message))")
+    // MariaDB numbers its own errors from 4000, and OceanBase sends its internal codes there.
+    case 4_031 where flavor == .mysql:
+        MySQLStatementFailure(code: 2_006, message: failure.message)
+    default:
+        failure
+    }
+}
 
 /// libmariadb's own errors, `CR_MIN_ERROR` to `CR_MAX_ERROR`. The server never sends one.
 internal let mysqlClientErrorCodes: ClosedRange<UInt32> = 2_000...2_999
@@ -84,12 +107,86 @@ internal func mysqlConnectionLossMayReplay(code: UInt32, outlastedSocketTimeout:
     !outlastedSocketTimeout && mysqlConnectionLossCodes.contains(code)
 }
 
-internal func mysqlStatementIsSafeToReplay(_ query: String) -> Bool {
+internal func mysqlStatementIsSafeToReplay(
+    _ query: String,
+    after outcome: MySQLStatementOutcome = .unknown,
+    flavor: MySQLServerFlavor = .mysql
+) -> Bool {
     guard mysqlStatementIsReadOnly(query) else { return false }
-    let collapsed = query
+    let engine = flavor.databaseTypeId
+    let readings = SQLLexicalReadings.resolve(databaseTypeId: engine, declared: nil, session: nil)
+    guard let lexings = readings.lexings(of: query) else { return false }
+    let statements = lexings.lazy.flatMap { lexing in
+        SQLStatementClassifier.statements(of: lexing.text, grammar: lexing.grammar)
+            .map { SQLLexing(grammar: lexing.grammar, text: $0) }
+    }
+    guard statements.allSatisfy({ mysqlReadsWithoutMarker($0, flavor: flavor) }) else { return false }
+    guard outcome == .unknown else { return true }
+
+    let functionsCanWrite = SQLReadOnlyFunctionCalls.queryFunctionsCanWrite.contains(engine)
+    func callsUnlistedFunction(_ sql: String) -> Bool {
+        functionsCanWrite && SQLReadOnlyFunctionCalls.callsUnlistedFunction(
+            sql, databaseTypeId: engine, readings: readings, typeNames: SQLEngineVocabulary.mySQL.dataTypes
+        )
+    }
+    guard !callsUnlistedFunction(query) else { return false }
+    return statements.allSatisfy { statement in
+        switch SQLExplainStatement.read(statement.text, grammar: statement.grammar)?.reading {
+        case .describesObject, nil:
+            return true
+        case .unreadable:
+            return false
+        // MySQL can call a function in a derived table while it plans, so a plain DESC is held to the same calls.
+        case .explains(let start, let runs):
+            let explained = (statement.text as NSString).substring(from: start)
+            let isRead = mysqlStatementIsReadOnly(mysqlCodeAndNames(of: explained, grammar: statement.grammar))
+            return (isRead || !runs) && !callsUnlistedFunction(explained)
+        }
+    }
+}
+
+private func mysqlReadsWithoutMarker(_ statement: SQLLexing, flavor: MySQLServerFlavor) -> Bool {
+    let code = mysqlCodeAndNames(of: statement.text, grammar: statement.grammar)
+    guard mysqlStatementIsReadOnly(code) else { return false }
+    let collapsed = code
         .uppercased()
+        .replacingOccurrences(of: "`", with: "", options: .literal)
         .components(separatedBy: .whitespacesAndNewlines)
         .filter { !$0.isEmpty }
         .joined(separator: " ")
-    return !mysqlSideEffectingMarkers.contains { collapsed.contains($0) }
+    guard !mysqlSideEffectingMarkers.contains(where: { collapsed.contains($0) }) else { return false }
+    // Databend spells a stage `@name` and has no user variable.
+    return flavor.isDatabend
+        || mysqlAccountReads.contains { collapsed.hasPrefix($0) }
+        || !MySQLUserVariables(in: statement.text).isNamed
+}
+
+// Comments and string literals are blanked. A quoted name stays: `LAST_INSERT_ID`() calls the function, and so does
+// "LAST_INSERT_ID"() under ANSI_QUOTES.
+private func mysqlCodeAndNames(of statement: String, grammar: SQLLexicalGrammar) -> String {
+    let source = statement as NSString
+    let code = SQLCodeProjection.code(of: statement, grammar: grammar) as NSString
+    let kept = NSMutableString(string: code)
+    var index = 0
+    while index < source.length {
+        guard let span = SQLNonCodeSpan.span(at: index, in: source, grammar: grammar) else {
+            index += 1
+            continue
+        }
+        if span.kind == .quoted,
+           source.character(at: span.start) == SqlLexer.backtick || mysqlOpensCall(after: span.end, in: code) {
+            let range = NSRange(location: span.start, length: span.end - span.start)
+            kept.replaceCharacters(in: range, with: source.substring(with: range))
+        }
+        index = max(span.end, index + 1)
+    }
+    return kept as String
+}
+
+private func mysqlOpensCall(after end: Int, in code: NSString) -> Bool {
+    var index = end
+    while index < code.length, SQLFunctionCallScanner.isBlank(code.character(at: index)) {
+        index += 1
+    }
+    return index < code.length && code.character(at: index) == SQLFunctionCallScanner.openParenthesis
 }

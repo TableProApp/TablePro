@@ -828,8 +828,10 @@ private actor MySQLActor {
     private static let connectSeconds = 15
     // Bounds the sign-in and the setup statements after it; `completeConnect` gives the session its own.
     private static let signInSocketSeconds: UInt32 = 30
+    // Over TLS a closed or silent socket reads as CR_SSL_CONNECTION_ERROR.
     private static let connectionLossCodes: Set<UInt32> = [
-        UInt32(CR_SERVER_GONE_ERROR), UInt32(CR_SERVER_LOST), UInt32(CR_SERVER_LOST_EXTENDED)
+        UInt32(CR_SERVER_GONE_ERROR), UInt32(CR_SERVER_LOST), UInt32(CR_SERVER_LOST_EXTENDED),
+        UInt32(CR_SSL_CONNECTION_ERROR)
     ]
 
     private var encoding: MySQLConnectionEncoding = .utf8

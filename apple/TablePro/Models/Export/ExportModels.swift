@@ -215,6 +215,52 @@ struct ExportConfiguration {
 
 // MARK: - Tree View Models
 
+// One export row as profiles and reloads find it again. Each part is compared by its bytes on its own, so no spelling of
+// one part can read as another's, and two overloads or two tables' triggers stay apart.
+struct ExportObjectKey: Hashable, Sendable {
+    let container: CatalogName
+    let kind: String
+    let name: CatalogName
+    let routineKind: String?
+    let identity: CatalogName?
+    let parentTable: CatalogName?
+
+    init(container: String, kind: String, name: String, routineKind: String?, identity: String?, parentTable: String?) {
+        self.container = CatalogName(container)
+        self.kind = kind
+        self.name = CatalogName(name)
+        self.routineKind = routineKind
+        self.identity = identity.map { CatalogName($0) }
+        self.parentTable = parentTable.map { CatalogName($0) }
+    }
+
+    init(container: String, object: ExportObjectItem) {
+        self.init(
+            container: container,
+            kind: object.kind.rawValue,
+            name: object.name,
+            routineKind: object.routineKind?.rawValue,
+            identity: object.identity,
+            parentTable: object.parentTable
+        )
+    }
+
+    var named: ExportObjectKey {
+        ExportObjectKey(
+            container: container.description, kind: kind, name: name.description,
+            routineKind: nil, identity: nil, parentTable: nil
+        )
+    }
+
+    // A part this key leaves out matches any: a profile saved before those parts were kept names its object by name.
+    func admits(_ other: ExportObjectKey) -> Bool {
+        guard named == other.named else { return false }
+        return (routineKind == nil || routineKind == other.routineKind)
+            && (identity == nil || identity == other.identity)
+            && (parentTable == nil || parentTable == other.parentTable)
+    }
+}
+
 /// One selectable thing in the export tree: a table, a view, a routine, a trigger, a type or a
 /// principal whose grants are being exported. `optionValues` stays positionally aligned with the
 /// format's full `perTableOptionColumns` for every kind, so a column a kind does not support is a
@@ -343,17 +389,17 @@ struct ExportDatabaseItem: Identifiable {
         let selectsArrivals = selectsLoadedObjects && objects.filter(writes).allSatisfy(\.isSelected)
         let incoming = loaded.filter { unloadedKinds.contains($0.kind) }
         // The table listing reported these sequences as tables; one relation, so the sequence replaces it.
-        let sequenceNames = Set(incoming.filter { $0.kind == .sequence }.map(\.name))
-        let replaced = objects.filter { $0.kind == .table && sequenceNames.contains($0.name) }
-        let selectedReplacements = Set(replaced.filter(\.isSelected).map(\.name))
+        let sequenceNames = Set(incoming.filter { $0.kind == .sequence }.map { CatalogName($0.name) })
+        let replaced = objects.filter { $0.kind == .table && sequenceNames.contains(CatalogName($0.name)) }
+        let selectedReplacements = Set(replaced.filter(\.isSelected).map { CatalogName($0.name) })
         let arrivals = incoming.map { object -> ExportObjectItem in
             var arrival = object
             arrival.isSelected = object.isSelected || selectsArrivals
-                || (object.kind == .sequence && selectedReplacements.contains(object.name))
+                || (object.kind == .sequence && selectedReplacements.contains(CatalogName(object.name)))
             return arrival
         }
         var merged = self
-        merged.objects = objects.filter { !($0.kind == .table && sequenceNames.contains($0.name)) } + arrivals
+        merged.objects = objects.filter { !($0.kind == .table && sequenceNames.contains(CatalogName($0.name))) } + arrivals
         merged.unloadedKinds = []
         merged.isLoadingObjects = false
         merged.selectsLoadedObjects = false
@@ -530,12 +576,12 @@ extension [ExportDatabaseItem] {
     /// A reload keeps each container's identity by name, so the tree keeps what the user expanded
     /// and collapsed instead of meeting every row as new.
     func adoptingIdentities(of prior: [ExportDatabaseItem]) -> [ExportDatabaseItem] {
-        var priorIDs: [String: UUID] = [:]
-        for item in prior where priorIDs[item.name] == nil {
-            priorIDs[item.name] = item.id
+        var priorIDs: [CatalogName: UUID] = [:]
+        for item in prior where priorIDs[CatalogName(item.name)] == nil {
+            priorIDs[CatalogName(item.name)] = item.id
         }
         return map { item in
-            guard let id = priorIDs[item.name] else { return item }
+            guard let id = priorIDs[CatalogName(item.name)] else { return item }
             return item.withID(id)
         }
     }
@@ -543,13 +589,13 @@ extension [ExportDatabaseItem] {
     /// An entry whose container has not read its kind yet still counts as present: it is unread,
     /// not gone.
     func presentEntryCount(of profile: ExportProfile) -> Int {
-        var unloadedKinds: [String: Set<PluginExportObjectKind>] = [:]
+        var unloadedKinds: [CatalogName: Set<PluginExportObjectKind>] = [:]
         for item in self where item.hasUnloadedObjects {
-            unloadedKinds[item.name, default: []].formUnion(item.unloadedKinds)
+            unloadedKinds[CatalogName(item.name), default: []].formUnion(item.unloadedKinds)
         }
         let unread = profile.entries.count { entry in
             guard let kind = PluginExportObjectKind(rawValue: entry.kind) else { return false }
-            return unloadedKinds[entry.container]?.contains(kind) == true
+            return unloadedKinds[CatalogName(entry.container)]?.contains(kind) == true
         }
         return ExportProfileStorage.matchCount(profile, in: self) + unread
     }

@@ -1309,6 +1309,9 @@
   <data name="Error_config_relative_path" xml:space="preserve">
     <value>Enter the full path of the file.</value>
   </data>
+  <data name="Error_config_duckdb_not_a_file" xml:space="preserve">
+    <value>This connection opens DuckDB on a server or in MotherDuck, which TablePro for Windows can't do yet. Open it in TablePro on a Mac.</value>
+  </data>
   <data name="Error_config_empty_host" xml:space="preserve">
     <value>Enter a host.</value>
   </data>
@@ -1416,6 +1419,9 @@
   </data>
   <data name="Error_storage_connection_not_found" xml:space="preserve">
     <value>The connection is gone. It may have been deleted.</value>
+  </data>
+  <data name="Error_storage_connection_file_moved" xml:space="preserve">
+    <value>This connection no longer opens that file, so nothing was changed.</value>
   </data>
   <data name="Error_group_name_empty" xml:space="preserve">
     <value>Enter a name.</value>

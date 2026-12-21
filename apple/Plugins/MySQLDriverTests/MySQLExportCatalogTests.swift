@@ -29,6 +29,33 @@ private final class FootprintBox: @unchecked Sendable {
     var heldSessionScopes: Int {
         lock.withLock { footprint.heldSessionScopes }
     }
+
+    var isClean: Bool {
+        lock.withLock { footprint.isClean }
+    }
+}
+
+private struct RefusedStatement: Error {}
+
+// Answers each statement from `replies`, and refuses one listed in `refusals` that many times.
+private actor ScriptedServer {
+    private(set) var sent: [String] = []
+    private let replies: [String: [[PluginCellValue]]]
+    private var refusals: [String: Int]
+
+    init(replies: [String: [[PluginCellValue]]] = [:], refusals: [String: Int] = [:]) {
+        self.replies = replies
+        self.refusals = refusals
+    }
+
+    func answer(_ sql: String) throws -> PluginQueryResult {
+        sent.append(sql)
+        if let left = refusals[sql], left > 0 {
+            refusals[sql] = left - 1
+            throw RefusedStatement()
+        }
+        return PluginQueryResult(columns: [], columnTypeNames: [], rows: replies[sql] ?? [], rowsAffected: 0, executionTime: 0)
+    }
 }
 
 private func makeCatalog(
@@ -140,6 +167,113 @@ struct MySQLExportCatalogTests {
         #expect(await server.sent == ["SHOW CREATE VIEW `shop`.`v`", "SHOW CREATE TABLE `shop`.`v`"])
     }
 
+    private static let showView = "SHOW CREATE VIEW `app`.`v`"
+    private static let viewRow: [[PluginCellValue]] = [["v", "CREATE VIEW `v` AS select `x`.`id` AS `id` from `x`"]]
+
+    private static func viewCatalog(_ server: ScriptedServer, activeDatabase: String = "shop") -> MySQLExportCatalog {
+        MySQLExportCatalog(
+            banner: "8.4.0",
+            flavor: .mysql,
+            activeDatabase: activeDatabase,
+            quote: { mysqlQuoteIdentifier($0) },
+            run: { try await server.answer($0) },
+            schemaNamesAreCaseSensitive: { false },
+            settlesBlindness: { _ in false }
+        )
+    }
+
+    // A Stop cancels the export's task, and the driver then refuses whatever that task sends next.
+    private static func viewHooks(_ server: ScriptedServer, footprint: FootprintBox) -> MySQLExportCatalog.SessionHooks {
+        MySQLExportCatalog.SessionHooks(
+            runSetup: { sql in
+                if Task.isCancelled { throw CancellationError() }
+                return try await server.answer(sql)
+            },
+            transactionState: { .idle },
+            adjustFootprint: { change in footprint.adjust(change) }
+        )
+    }
+
+    @Test("A dump reads another database's view on that database, then puts the session back")
+    func exportedViewIsReadOnItsOwnDatabase() async throws {
+        let server = ScriptedServer(replies: [Self.showView: Self.viewRow])
+        let footprint = FootprintBox()
+
+        let ddl = try await Self.viewCatalog(server)
+            .viewDefinitionForExport(view: "v", schema: "app", hooks: Self.viewHooks(server, footprint: footprint))
+
+        #expect(ddl == "CREATE VIEW `v` AS select `x`.`id` AS `id` from `x`")
+        #expect(await server.sent == ["USE `app`", Self.showView, "USE `shop`"])
+        #expect(footprint.isClean)
+    }
+
+    @Test("A view of the session's own database is read as it is")
+    func exportedViewOfTheActiveDatabase() async throws {
+        let server = ScriptedServer(replies: ["SHOW CREATE VIEW `shop`.`v`": Self.viewRow])
+        let footprint = FootprintBox()
+
+        _ = try await Self.viewCatalog(server)
+            .viewDefinitionForExport(view: "v", schema: "shop", hooks: Self.viewHooks(server, footprint: footprint))
+
+        #expect(await server.sent == ["SHOW CREATE VIEW `shop`.`v`"])
+    }
+
+    @Test("A failed view read still puts the session back")
+    func failedViewReadReturns() async throws {
+        let server = ScriptedServer(refusals: [Self.showView: 1])
+        let footprint = FootprintBox()
+        let catalog = Self.viewCatalog(server)
+
+        await #expect(throws: RefusedStatement.self) {
+            try await catalog.viewDefinitionForExport(view: "v", schema: "app", hooks: Self.viewHooks(server, footprint: footprint))
+        }
+        #expect(await server.sent == ["USE `app`", Self.showView, "USE `shop`"])
+        #expect(footprint.isClean)
+    }
+
+    @Test("A Stop during a view read still puts the session back")
+    func stoppedViewReadReturns() async throws {
+        let server = ScriptedServer(replies: [Self.showView: Self.viewRow])
+        let footprint = FootprintBox()
+        let catalog = Self.viewCatalog(server)
+        let hooks = Self.viewHooks(server, footprint: footprint)
+
+        let read = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await catalog.viewDefinitionForExport(view: "v", schema: "app", hooks: hooks)
+        }
+
+        await #expect(throws: CancellationError.self) { try await read.value }
+        #expect(await server.sent == ["USE `shop`"])
+        #expect(footprint.isClean)
+    }
+
+    @Test("A session that could not go back is reported and stays marked")
+    func viewReadThatCannotReturn() async throws {
+        let server = ScriptedServer(replies: [Self.showView: Self.viewRow], refusals: ["USE `shop`": 2])
+        let footprint = FootprintBox()
+        let catalog = Self.viewCatalog(server)
+
+        await #expect(throws: RefusedStatement.self) {
+            try await catalog.viewDefinitionForExport(view: "v", schema: "app", hooks: Self.viewHooks(server, footprint: footprint))
+        }
+        #expect(await server.sent == ["USE `app`", Self.showView, "USE `shop`", "USE `shop`"])
+        #expect(footprint.heldSessionScopes == 0)
+        #expect(!footprint.isClean)
+    }
+
+    @Test("With no database selected a view of another database is refused, and nothing is sent")
+    func viewReadWithoutADatabase() async throws {
+        let server = ScriptedServer()
+        let footprint = FootprintBox()
+        let catalog = Self.viewCatalog(server, activeDatabase: "")
+
+        await #expect(throws: MySQLViewExportRefusal(view: "v")) {
+            try await catalog.viewDefinitionForExport(view: "v", schema: "app", hooks: Self.viewHooks(server, footprint: footprint))
+        }
+        #expect(await server.sent.isEmpty)
+    }
+
     @Test("A trigger row becomes a runnable CREATE TRIGGER with its definer and order")
     func triggerList() async throws {
         let server = CatalogServer(answers: [[
@@ -168,6 +302,27 @@ struct MySQLExportCatalogTests {
         )
         #expect(try await makeCatalog(server).triggerDDL(trigger).hasPrefix("CREATE TRIGGER audit"))
         #expect(await server.sent.isEmpty)
+    }
+
+    // Naming the source database, the trigger of a dump restored into a copy landed back on the source.
+    @Test("A dump's trigger names no database, like the tables beside it")
+    func exportedTriggerStaysBare() async throws {
+        let row: [PluginCellValue] = [
+            "audit", "orders", "app", "BEFORE", "INSERT", "ROW", "SET NEW.at = NOW()", nil, "root@%", "0",
+        ]
+        let server = CatalogServer(answers: [[row], [row]])
+        let catalog = makeCatalog(server)
+        let trigger = try #require(try await catalog.allTriggers(schema: "app").first)
+
+        #expect(try await catalog.triggerDDL(trigger).contains(" TRIGGER `app`.`audit` BEFORE INSERT ON `app`.`orders` "))
+        #expect(try await catalog.triggerDDLForExport(trigger) == """
+            CREATE DEFINER = `root`@`%` TRIGGER `audit` BEFORE INSERT ON `orders` FOR EACH ROW
+            SET NEW.at = NOW()
+            """)
+        #expect(await server.sent == [
+            MySQLObjectQueries.triggerList(schema: "app", table: nil),
+            MySQLObjectQueries.triggerList(schema: "app", table: "orders"),
+        ])
     }
 
     @Test("Events are listed with their state, and their DDL is the fourth column of SHOW CREATE EVENT")

@@ -39,6 +39,7 @@ internal struct ObjectCopyTableStep: Identifiable, Sendable {
     internal let copiesData: Bool
     // True when a column this step writes is one the server may insist on generating itself.
     internal let copiesIdentityColumn: Bool
+    internal let identityInsert: ObjectCopyIdentityInsert?
     // What the crossing changed about this table's structure, listed before anything runs. Empty
     // within one type family, and empty for a step that writes no structure.
     internal let conversionNotes: [CrossEngineConversionNote]
@@ -84,9 +85,11 @@ internal struct ObjectCopyTableStep: Identifiable, Sendable {
         note: String?,
         keyChecks: [ObjectCopyKeyCheck]? = [],
         rollsBack: Bool = true,
-        columnChoices: ObjectCopyColumnChoices? = nil
+        columnChoices: ObjectCopyColumnChoices? = nil,
+        identityInsert: ObjectCopyIdentityInsert? = nil
     ) {
         self.columnChoices = columnChoices
+        self.identityInsert = identityInsert
         self.keyChecks = keyChecks
         self.rollsBack = rollsBack
         self.selection = selection
@@ -119,6 +122,17 @@ internal struct ObjectCopyTableStep: Identifiable, Sendable {
     internal var qualifiedTargetName: String {
         guard let targetSchema, !targetSchema.isEmpty else { return targetTable }
         return "\(targetSchema).\(targetTable)"
+    }
+}
+
+// How this step's INSERTs give a value to a column the target always generates, in the target's own spelling.
+internal enum ObjectCopyIdentityInsert: Sendable, Equatable {
+    case overridingSystemValue
+    case session(ExplicitIdentityInsert.SessionStatements)
+
+    internal var sessionStatements: ExplicitIdentityInsert.SessionStatements? {
+        guard case .session(let statements) = self else { return nil }
+        return statements
     }
 }
 
@@ -396,12 +410,11 @@ internal struct ObjectCopyPlan: Sendable {
         for step in dataSteps {
             lines.append("")
             lines.append(String(format: String(localized: "-- Copy rows into %@"), step.qualifiedTargetName))
+            let identityInsert = step.identityInsert?.sessionStatements
+            if let identityInsert { lines.append(script.script([identityInsert.open])) }
             // A server-side copy is real SQL to approve; the streamed path shows the query it walks.
-            guard let insert = step.serverSideInsert else {
-                lines.append(step.sourceQuery + ";")
-                continue
-            }
-            lines.append(script.script([insert.sql]))
+            lines.append(step.serverSideInsert.map { script.script([$0.sql]) } ?? step.sourceQuery + ";")
+            if let identityInsert { lines.append(script.script([identityInsert.close])) }
         }
         guard !afterDataStatements.isEmpty else { return lines.joined(separator: "\n") }
         lines.append("")

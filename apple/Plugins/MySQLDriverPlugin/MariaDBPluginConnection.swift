@@ -104,13 +104,23 @@ struct MariaDBSinkedQueryResult {
 final class MySQLStatementProgress: @unchecked Sendable {
     private let lock = NSLock()
     private var sent = false
+    private var undelivered = false
 
     var wasSent: Bool {
         lock.withLock { sent }
     }
 
+    var outcome: MySQLStatementOutcome {
+        lock.withLock { sent && !undelivered ? .unknown : .neverSent }
+    }
+
     func noteSent() {
         lock.withLock { sent = true }
+    }
+
+    // libmariadb could not write the command, so the server has no whole statement to run.
+    func noteUndelivered() {
+        lock.withLock { undelivered = true }
     }
 }
 
@@ -278,6 +288,13 @@ final class MariaDBPluginConnection: @unchecked Sendable {
             _sessionEndedByKill = true
             _sessionEndedByApprovedKill = _sessionEndedByApprovedKill || approved
         }
+    }
+
+    private var _isAbandoned = false
+
+    // Its read-only transaction could not be ended, and nothing more runs on it.
+    var isAbandoned: Bool {
+        stateLock.withLock { _isAbandoned }
     }
 
     // The flight whose replies are still being read, which a Stop keeps killing until they are in.
@@ -560,7 +577,7 @@ final class MariaDBPluginConnection: @unchecked Sendable {
         }
 
         guard result != nil else {
-            let error = readError(from: mysql)
+            let error = readConnectError(from: mysql)
             mysql_close(mysql)
             try checkConnectDeadline(deadline)
             throw error
@@ -577,7 +594,7 @@ final class MariaDBPluginConnection: @unchecked Sendable {
                 return succeeded
             }
             guard established else {
-                throw readError(from: mysql)
+                throw readConnectError(from: mysql)
             }
             try checkConnectDeadline(deadline)
             return EstablishedSession(handle: mysql, errorLanguage: learnErrorLanguage(on: mysql, deadline: deadline))
@@ -650,12 +667,23 @@ final class MariaDBPluginConnection: @unchecked Sendable {
         }
     }
 
-    private func readError(from mysql: UnsafeMutablePointer<MYSQL>) -> MariaDBPluginError {
+    private func readConnectError(from mysql: UnsafeMutablePointer<MYSQL>) -> MariaDBPluginError {
         MariaDBPluginError(
             code: mysql_errno(mysql),
             message: mysql_error(mysql).map(decodedMessage) ?? "Unknown error",
             sqlState: sqlState(mysql_sqlstate(mysql))
         )
+    }
+
+    private func readError(from mysql: UnsafeMutablePointer<MYSQL>) -> MariaDBPluginError {
+        onOpenSession(readConnectError(from: mysql))
+    }
+
+    private func onOpenSession(_ error: MariaDBPluginError) -> MariaDBPluginError {
+        let failure = mysqlFailureOnOpenSession(
+            MySQLStatementFailure(code: error.code, message: error.message), flavor: flavor
+        )
+        return MariaDBPluginError(code: failure.code, message: failure.message, sqlState: error.sqlState)
     }
 
     // A Kerberos sign-in can wait behind another one, so its socket timeouts are measured once it
@@ -1011,22 +1039,50 @@ final class MariaDBPluginConnection: @unchecked Sendable {
         return nil
     }
 
+    private func send(
+        _ query: String,
+        flightRows: UInt64?,
+        on mysql: UnsafeMutablePointer<MYSQL>,
+        generation: Int,
+        progress: MySQLStatementProgress?
+    ) throws {
+        guard let flightRows else {
+            try sendCommand(query, on: mysql, generation: generation, progress: progress)
+            guard mysql_read_query_result(mysql) == 0 else { throw noting(getError(), generation: generation) }
+            return
+        }
+        guard try sendWithSelectLimit(query, rows: flightRows, on: mysql, generation: generation, progress: progress) == 0
+        else { throw noting(getError(), generation: generation) }
+    }
+
+    // Only what fails here is undelivered: an error read from a reply can follow a write the statement made.
+    private func sendCommand(
+        _ query: String,
+        on mysql: UnsafeMutablePointer<MYSQL>,
+        generation: Int,
+        progress: MySQLStatementProgress?
+    ) throws {
+        guard query.withCString({ mysql_send_query(mysql, $0, UInt(query.utf8.count)) }) == 0 else {
+            progress?.noteUndelivered()
+            throw noting(getError(), generation: generation)
+        }
+    }
+
     // Both go out before either reply is read, so no statement of the driver's own lands between the cap and the read.
     // Answers what `mysql_real_query` would for the statement, whose reply is always read: it has run by then.
     private func sendWithSelectLimit(
         _ query: String,
         rows: UInt64,
         on mysql: UnsafeMutablePointer<MYSQL>,
-        generation: Int
+        generation: Int,
+        progress: MySQLStatementProgress?
     ) throws -> Int32 {
-        let limit = flavor.selectLimitStatement(rows: rows)
-        guard limit.withCString({ mysql_send_query(mysql, $0, UInt(limit.utf8.count)) }) == 0 else {
-            throw noting(getError(), generation: generation)
-        }
-        guard query.withCString({ mysql_send_query(mysql, $0, UInt(query.utf8.count)) }) == 0 else {
-            let failure = getError()
+        try sendCommand(flavor.selectLimitStatement(rows: rows), on: mysql, generation: generation, progress: progress)
+        do {
+            try sendCommand(query, on: mysql, generation: generation, progress: progress)
+        } catch {
             _ = mysql_read_query_result(mysql)
-            throw failure
+            throw error
         }
         guard mysql_read_query_result(mysql) == 0 else {
             let failure = noting(getError(), generation: generation)
@@ -1190,6 +1246,7 @@ final class MariaDBPluginConnection: @unchecked Sendable {
                 reason: scope.reason,
                 runsInOpenTransaction: scope.runsInOpenTransaction,
                 send: { _ = try executeQuerySync($0) },
+                finish: { self.finishReadOnlyTransaction(with: MySQLReadOnlyTransaction.end) },
                 statement: {
                     guard let params else {
                         return try executeQuerySync(
@@ -1202,6 +1259,69 @@ final class MariaDBPluginConnection: @unchecked Sendable {
                     )
                 }
             )
+        }
+    }
+
+    // The second attempt of a read that may have run, in a transaction the server refuses a write in. It ends without a
+    // chain: under a global `completion_type`, a bare ROLLBACK would open the next read-only transaction or drop the session.
+    func replayReadOnly(
+        _ query: String,
+        rowCap: Int?,
+        byteLimit: Int?,
+        scope: MySQLReadOnlyTransaction.Scope,
+        ticket: PluginStatementTickets.Ticket?,
+        progress: MySQLStatementProgress
+    ) async throws -> MariaDBPluginQueryResult {
+        let queryToRun = String(query)
+        return try await replayingReadOnly(scope: scope) { [self] in
+            try executeQuerySync(
+                queryToRun, rowCap: rowCap, byteLimit: byteLimit, ticket: ticket, progress: progress
+            )
+        }
+    }
+
+    func replayReadOnly(
+        _ query: String,
+        rowCap: Int?,
+        byteLimit: Int?,
+        scope: MySQLReadOnlyTransaction.Scope,
+        ticket: PluginStatementTickets.Ticket?,
+        progress: MySQLStatementProgress,
+        into sink: PluginColumnBatchSink
+    ) async throws -> MariaDBSinkedQueryResult {
+        let queryToRun = String(query)
+        return try await replayingReadOnly(scope: scope) { [self] in
+            try executeQuerySink(
+                queryToRun, rowCap: rowCap, byteLimit: byteLimit, ticket: ticket, progress: progress, into: sink
+            )
+        }
+    }
+
+    private func replayingReadOnly<T: Sendable>(
+        scope: MySQLReadOnlyTransaction.Scope,
+        _ statement: @escaping @Sendable () throws -> T
+    ) async throws -> T {
+        try await pluginDispatchAsync(on: queue) { [self] in
+            guard !isShuttingDown else { throw MariaDBPluginError.notConnected }
+            return try MySQLReadOnlyTransaction.run(
+                state: scope.sessionState(isInTransaction),
+                reason: scope.reason,
+                send: { _ = try executeQuerySync($0) },
+                finish: { self.finishReadOnlyTransaction(with: MySQLReadOnlyTransaction.endWithoutChain) },
+                statement: statement
+            )
+        }
+    }
+
+    // The host's cleanup, so no Stop skips it. A session it cannot end the transaction on refuses every later write, so
+    // that session is ended instead, which rolls back too.
+    private func finishReadOnlyTransaction(with end: String) {
+        do {
+            _ = try executeQuerySync(end, isHostCleanup: true)
+        } catch {
+            logger.warning("A read-only transaction was not ended, so its session is dropped")
+            mariadb_cancel(mysql)
+            stateLock.withLock { _isAbandoned = true }
         }
     }
 
@@ -1329,18 +1449,7 @@ final class MariaDBPluginConnection: @unchecked Sendable {
         defer {
             if flightRows != nil { endFlight() }
         }
-        let queryStatus: Int32
-        if let flightRows {
-            queryStatus = try sendWithSelectLimit(query, rows: flightRows, on: mysql, generation: generation)
-        } else {
-            queryStatus = query.withCString { queryPtr in
-                mysql_real_query(mysql, queryPtr, UInt(query.utf8.count))
-            }
-        }
-
-        if queryStatus != 0 {
-            throw noting(self.getError(), generation: generation)
-        }
+        try send(query, flightRows: flightRows, on: mysql, generation: generation, progress: progress)
 
         let resultPtr = mysql_use_result(mysql)
 
@@ -1511,18 +1620,7 @@ final class MariaDBPluginConnection: @unchecked Sendable {
         defer {
             if flightRows != nil { endFlight() }
         }
-        let queryStatus: Int32
-        if let flightRows {
-            queryStatus = try sendWithSelectLimit(query, rows: flightRows, on: mysql, generation: generation)
-        } else {
-            queryStatus = query.withCString { queryPtr in
-                mysql_real_query(mysql, queryPtr, UInt(query.utf8.count))
-            }
-        }
-
-        if queryStatus != 0 {
-            throw noting(self.getError(), generation: generation)
-        }
+        try send(query, flightRows: flightRows, on: mysql, generation: generation, progress: progress)
 
         let resultPtr = mysql_use_result(mysql)
 
@@ -2131,6 +2229,7 @@ final class MariaDBPluginConnection: @unchecked Sendable {
                             reason: readOnly.reason,
                             runsInOpenTransaction: readOnly.runsInOpenTransaction,
                             send: { _ = try executeQuerySync($0) },
+                            finish: { self.finishReadOnlyTransaction(with: MySQLReadOnlyTransaction.end) },
                             statement: stream
                         )
                     } else {
@@ -2295,11 +2394,11 @@ final class MariaDBPluginConnection: @unchecked Sendable {
     private func getStmtError(_ stmt: UnsafeMutablePointer<MYSQL_STMT>) -> MariaDBPluginError {
         let code = mysql_stmt_errno(stmt)
         guard code == 0, let mysql = self.mysql, mysql_errno(mysql) != 0 else {
-            return MariaDBPluginError(
+            return onOpenSession(MariaDBPluginError(
                 code: code,
                 message: mysql_stmt_error(stmt).map(decodedMessage) ?? "Unknown statement error",
                 sqlState: sqlState(mysql_stmt_sqlstate(stmt))
-            )
+            ))
         }
         return readError(from: mysql)
     }

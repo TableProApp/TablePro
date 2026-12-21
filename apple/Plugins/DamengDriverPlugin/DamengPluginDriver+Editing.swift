@@ -122,8 +122,12 @@ extension DamengPluginDriver {
         let table = qualifiedName(schema: schema, object: definition.tableName)
         let primaryKeys = definition.columns.filter(\.isPrimaryKey)
         let inlinePrimaryKey = primaryKeys.count == 1
-        var definitions = definition.columns.map {
-            DamengDDLStatements.columnDefinition(ddlColumn($0), inlinePrimaryKey: inlinePrimaryKey, quote: quoteIdentifier)
+        var definitions: [String] = []
+        for column in definition.columns {
+            guard let sql = DamengDDLStatements.columnDefinition(
+                ddlColumn(column), inlinePrimaryKey: inlinePrimaryKey, quote: quoteIdentifier
+            ) else { return nil }
+            definitions.append(sql)
         }
         if primaryKeys.count > 1 {
             definitions.append("PRIMARY KEY (\(primaryKeys.map { quoteIdentifier($0.name) }.joined(separator: ", ")))")
@@ -154,28 +158,38 @@ extension DamengPluginDriver {
 
     // A comment rides on the same save, after the column it describes.
     func generateAddColumnSQL(table: String, schema: String?, column: PluginColumnDefinition) -> String? {
-        DamengDDLStatements.addColumn(
+        let statements = DamengDDLStatements.addColumn(
             ddlColumn(column),
             table: qualifiedName(schema: schema, object: table),
             quote: quoteIdentifier,
             literal: stringLiteral
-        ).joined(separator: ";\n")
+        )
+        return statements.isEmpty ? nil : statements.joined(separator: ";\n")
     }
 
     func schemaOperationRefusal(_ operation: PluginSchemaOperation) -> String? {
         switch operation {
         case .addColumn(let column):
-            return columnTextRefusal(column)
+            return columnTextRefusal(column) ?? identityRefusal(column)
         case .modifyColumn(let old, let new):
-            // MODIFY refuses IDENTITY on every column (`DamengDDLStatements.modifyColumn`), so the rest of the edit
-            // would save without it.
-            guard old.autoIncrement == new.autoIncrement else {
+            switch DamengDDLStatements.identityChange(from: ddlColumn(old), to: ddlColumn(new)) {
+            case .addedOrRemoved:
                 return String(localized: "Dameng cannot add IDENTITY to an existing column or remove it from one.")
+            case .seedOrIncrement:
+                return String(localized: "Dameng cannot change the seed or increment of an existing IDENTITY column.")
+            case nil:
+                return columnTextRefusal(new)
             }
-            return columnTextRefusal(new)
         default:
             return nil
         }
+    }
+
+    private func identityRefusal(_ column: PluginColumnDefinition) -> String? {
+        guard !DamengDDLStatements.hasWritableIdentity(ddlColumn(column)) else { return nil }
+        return String(
+            format: String(localized: "The identity seed and increment of column %@ could not be read."), column.name
+        )
     }
 
     private func columnTextRefusal(_ column: PluginColumnDefinition) -> String? {
@@ -454,6 +468,7 @@ extension DamengPluginDriver {
             defaultValue: column.defaultValue,
             isNullable: column.isNullable,
             autoIncrement: column.autoIncrement,
+            identity: column.identity.map { DamengIdentity(seed: $0.seed, increment: $0.increment) },
             isPrimaryKey: column.isPrimaryKey,
             comment: column.comment
         )

@@ -42,7 +42,7 @@ private final class TransactionHoldingPrincipalDriver: PluginDriverStub, PluginP
 @MainActor
 struct PrincipalApplyOpenTransactionTests {
     @Test("An apply that would commit the open transaction runs nothing")
-    func refusedWhileTransactionIsOpen() async {
+    func refusedWhileTransactionIsOpen() async throws {
         let driver = TransactionHoldingPrincipalDriver(rollsBack: false)
         let connection = TestFixtures.makeConnection(type: .oracle)
         DatabaseManager.shared.injectSession(
@@ -52,9 +52,10 @@ struct PrincipalApplyOpenTransactionTests {
         defer { DatabaseManager.shared.removeSession(for: connection.id) }
 
         let change = PrincipalChange.create(PluginPrincipalDefinition(ref: PluginPrincipalRef(name: "X"), password: "p"))
+        let review = try PrincipalStatementGenerator(driver: driver).review(changes: [change], baseline: .empty)
         await #expect(throws: DatabaseError.self) {
             try await DatabaseManager.shared.executePrincipalChanges(
-                changes: [change],
+                review,
                 databaseType: .oracle,
                 connectionId: connection.id
             )
@@ -66,7 +67,7 @@ struct PrincipalApplyOpenTransactionTests {
 // The review sheet showed a Cancel at the gate as a failed apply.
 @MainActor
 struct PrincipalApplyGateDenialTests {
-    private func apply(gate: any ExecutionGate) async -> (failure: GatedOperationFailure?, executed: [String]) {
+    private func apply(gate: any ExecutionGate) async throws -> (failure: GatedOperationFailure?, executed: [String]) {
         let driver = TransactionHoldingPrincipalDriver(rollsBack: true)
         let connection = TestFixtures.makeConnection(type: .postgresql)
         DatabaseManager.shared.injectSession(
@@ -76,9 +77,10 @@ struct PrincipalApplyGateDenialTests {
         defer { DatabaseManager.shared.removeSession(for: connection.id) }
 
         let change = PrincipalChange.create(PluginPrincipalDefinition(ref: PluginPrincipalRef(name: "X"), password: "p"))
+        let review = try PrincipalStatementGenerator(driver: driver).review(changes: [change], baseline: .empty)
         do {
             try await DatabaseManager.shared.executePrincipalChanges(
-                changes: [change],
+                review,
                 databaseType: .postgresql,
                 connectionId: connection.id,
                 gate: gate
@@ -90,8 +92,8 @@ struct PrincipalApplyGateDenialTests {
     }
 
     @Test("A Cancel at the gate ends the apply quietly, with nothing run")
-    func cancelIsQuiet() async {
-        let result = await apply(gate: AlwaysDenyGate.cancelling)
+    func cancelIsQuiet() async throws {
+        let result = try await apply(gate: AlwaysDenyGate.cancelling)
 
         #expect(result.failure == .cancelledByUser)
         #expect(result.failure?.message == nil)
@@ -99,8 +101,8 @@ struct PrincipalApplyGateDenialTests {
     }
 
     @Test("A refused apply says why and is not a failed statement")
-    func refusalExplainsItself() async {
-        let result = await apply(gate: AlwaysDenyGate(reason: "Safe Mode is read-only"))
+    func refusalExplainsItself() async throws {
+        let result = try await apply(gate: AlwaysDenyGate(reason: "Safe Mode is read-only"))
 
         #expect(result.failure == .refused("Safe Mode is read-only"))
         #expect(result.executed.isEmpty)

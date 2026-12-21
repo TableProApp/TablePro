@@ -32,6 +32,7 @@ nonisolated enum LocalDatabaseFileError: LocalizedError, Equatable, Sendable {
         case missing
         case notOnThisDevice
         case accessLost
+        case chosenForAnotherFile
     }
 
     case unavailable(fileName: String, reason: UnavailableReason)
@@ -40,6 +41,8 @@ nonisolated enum LocalDatabaseFileError: LocalizedError, Equatable, Sendable {
     case creationFailed(fileName: String, message: String)
     case alreadyExists(fileName: String)
     case invalidName
+    // As stored, untrimmed: another device saved a Connection Type this app does not know.
+    case unknownConnectionMode(String)
 
     var errorDescription: String? {
         switch self {
@@ -55,11 +58,19 @@ nonisolated enum LocalDatabaseFileError: LocalizedError, Equatable, Sendable {
             return String(format: String(localized: "A database named “%@” already exists."), fileName)
         case .invalidName:
             return String(localized: "Database names can't be blank, contain a slash, or start with a period.")
+        case .unknownConnectionMode(let mode):
+            return String(format: String(localized: "This connection's Connection Type is “%@”, which TablePro can't open."), mode)
         }
     }
 
     var recoverySuggestion: String? {
-        guard case .unavailable = self else { return nil }
-        return String(localized: "Edit the connection and choose the database file again.")
+        switch self {
+        case .unavailable:
+            return String(localized: "Edit the connection and choose the database file again.")
+        case .unknownConnectionMode:
+            return String(localized: "Choose its Connection Type in TablePro on the device that saved it.")
+        default:
+            return nil
+        }
     }
 }

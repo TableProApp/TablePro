@@ -57,15 +57,49 @@ extension BigQueryPluginDriver {
         storeQueryTimeout(seconds)?.setQueryTimeout(seconds)
     }
 
+    // The health check and `EXPLAIN` answer with one row the driver builds, so only the rest reads page by page.
+    func executeUserQuery(
+        query: String,
+        rowCap: Int?,
+        parameters: [PluginCellValue]?,
+        context: PluginStatementContext
+    ) async throws -> PluginQueryResult {
+        guard let byteLimit = context.resultByteLimit, parameters?.isEmpty ?? true, Self.isSentAsWritten(query) else {
+            return try await PluginParameterBinder.withHostContext(context) {
+                try await executeUserQuery(query: query, rowCap: rowCap, parameters: parameters)
+            }
+        }
+        let read = try await boundedRead(query, rowCap: rowCap, byteLimit: byteLimit)
+        return PluginQueryResult(
+            columns: read.columns,
+            columnTypeNames: read.columnTypeNames,
+            rows: read.rows,
+            rowsAffected: read.rowsAffected,
+            timing: read.timing,
+            isTruncated: read.isTruncated,
+            statusMessage: lastJobStatistics.flatMap { costMessage(for: $0) }
+        )
+    }
+
+    private static func isSentAsWritten(_ query: String) -> Bool {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.lowercased() != healthCheckQuery && !trimmed.uppercased().hasPrefix(explainPrefix)
+    }
+
     func executeBoundedQuery(query: String, rowCap: Int) async throws -> PluginQueryResult? {
+        try await boundedRead(query, rowCap: max(rowCap, 1), byteLimit: nil)
+    }
+
+    private func boundedRead(_ query: String, rowCap: Int?, byteLimit: Int?) async throws -> PluginQueryResult {
         let started = Date()
-        lastJobElapsed = nil
+        lastJobStatistics = nil
         let collected = try await PluginBoundedStream.collect(
             streamRows(query: query),
             rowCap: rowCap,
+            byteLimit: byteLimit,
             startedAt: started
         )
-        guard let serverElapsed = lastJobElapsed else { return collected }
+        guard let serverElapsed = lastJobStatistics?.elapsed else { return collected }
         return PluginQueryResult(
             columns: collected.columns,
             columnTypeNames: collected.columnTypeNames,
@@ -237,7 +271,7 @@ extension BigQueryPluginDriver {
         }
 
         let run = try await conn.runStatement(sql, defaultDataset: currentSchema)
-        lastJobElapsed = run.statistics?.elapsed
+        lastJobStatistics = run.statistics
 
         let firstPage = run.firstPage
         guard let schema = firstPage.schema, let fields = schema.fields, !fields.isEmpty else {
@@ -283,13 +317,27 @@ extension BigQueryPluginDriver {
     }
 
     private func costMessage(for result: BQExecuteResult) -> String? {
-        guard let processed = result.totalBytesProcessed, processed != "0" else { return nil }
+        costMessage(
+            processed: result.totalBytesProcessed, billed: result.totalBytesBilled, cacheHit: result.cacheHit
+        )
+    }
+
+    private func costMessage(for statistics: BQJobResponse.BQJobStatistics) -> String? {
+        costMessage(
+            processed: statistics.totalBytesProcessed ?? statistics.query?.totalBytesProcessed,
+            billed: statistics.query?.totalBytesBilled,
+            cacheHit: statistics.query?.cacheHit
+        )
+    }
+
+    private func costMessage(processed: String?, billed: String?, cacheHit: Bool?) -> String? {
+        guard let processed, processed != "0" else { return nil }
         var parts = ["Processed: \(Self.formattedBytes(processed))"]
-        if let billed = result.totalBytesBilled, billed != "0" {
+        if let billed, billed != "0" {
             parts.append("Billed: \(Self.formattedBytes(billed))")
             parts.append(Self.estimatedCost(billed))
         }
-        if result.cacheHit == true {
+        if cacheHit == true {
             parts.append("(cached)")
         }
         return parts.joined(separator: " | ")

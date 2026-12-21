@@ -11,8 +11,9 @@ use std::sync::{Arc, Mutex};
 
 use secrecy::{ExposeSecret, SecretString};
 use tablepro_ffi::{
-    ConnectionRecord, ConnectionSecrets, Core, HostConfig, HostSecretError, HostSecrets, ProfileKindTag, SafeModeTag,
-    SecretDeletionTag, SecretItemTag, SecretKindTag, SshAuthTag, SshSettings, TlsModeTag, TlsSettings,
+    ConnectionRecord, ConnectionSecrets, Core, HostConfig, HostSecretError, HostSecrets, LibraryWriteRecord,
+    ProfileKindTag, SafeModeTag, SecretDeletionTag, SecretItemTag, SecretKindTag, SshAuthTag, SshSettings, TlsModeTag,
+    TlsSettings,
 };
 
 type Stored = Arc<Mutex<HashMap<(String, SecretKindTag), SecretString>>>;
@@ -142,6 +143,7 @@ fn record(name: &str) -> ConnectionRecord {
         local_only: None,
         connect_timeout_secs: None,
         allows_file_access: None,
+        edited_from: None,
     }
 }
 
@@ -356,6 +358,318 @@ async fn allowing_file_access_writes_it_alone_and_only_for_the_file_allowed() {
     assert_eq!(another_engine.await.unwrap(), None);
     let gone = library.allow_file_access(uuid::Uuid::new_v4().to_string(), seen.database.clone());
     assert!(gone.await.is_err());
+}
+
+#[tokio::test]
+async fn an_edit_to_another_file_moves_the_path_the_mac_opens_and_a_rename_moves_neither() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("connections.json");
+    let id = uuid::Uuid::new_v4().to_string();
+    let from_the_mac = r#"{"version": 1, "connections": [{
+        "id": "ID", "name": "Sales", "driver_id": "duckdb", "host": "", "port": 0, "username": "",
+        "database": "/var/mobile/sales.duckdb", "tls": {"mode": "disable"}, "ssh": null,
+        "safe_mode": "off", "external_access": "read_only", "ai_policy": "ask",
+        "additional_fields": {"duckdbFilePath": "/data/sales.duckdb", "duckdbAllowFileAccess": "true",
+            "duckdbFileAccessPath": "/var/mobile/sales.duckdb"}
+    }]}"#;
+    std::fs::write(&path, from_the_mac.replace("ID", &id)).unwrap();
+    let library = core(dir.path(), MemorySecrets::default()).library().unwrap();
+    let on_disk = || {
+        let file: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        [
+            "/database",
+            "/additional_fields/duckdbFilePath",
+            "/additional_fields/duckdbFileAccessPath",
+        ]
+        .map(|member| file["connections"][0].pointer(member)?.as_str().map(str::to_owned))
+    };
+
+    let held = library.snapshot().await.unwrap().connections[0].clone();
+    let renamed = library
+        .save(
+            ConnectionRecord {
+                name: "Store".to_owned(),
+                allows_file_access: None,
+                ..held.clone()
+            },
+            ConnectionSecrets::default(),
+        )
+        .await
+        .unwrap();
+    let after_rename = on_disk();
+    library
+        .save(
+            ConnectionRecord {
+                database: "/data/other.duckdb".to_owned(),
+                allows_file_access: None,
+                ..renamed
+            },
+            ConnectionSecrets::default(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(held.database, "/data/sales.duckdb");
+    assert_eq!(
+        held.allows_file_access,
+        Some(false),
+        "it was given for another device's file"
+    );
+    assert_eq!(
+        after_rename.each_ref().map(Option::as_deref),
+        [
+            Some("/var/mobile/sales.duckdb"),
+            Some("/data/sales.duckdb"),
+            Some("/var/mobile/sales.duckdb")
+        ]
+    );
+    assert_eq!(
+        on_disk().each_ref().map(Option::as_deref),
+        [Some("/data/other.duckdb"), Some("/data/other.duckdb"), None]
+    );
+}
+
+#[tokio::test]
+async fn a_form_left_on_its_file_keeps_one_that_moved_since_and_refuses_access_for_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let library = core(dir.path(), MemorySecrets::default()).library().unwrap();
+    let save = |record| library.save(record, ConnectionSecrets::default());
+    let shown = save(duckdb("Shop", None)).await.unwrap();
+    let moved = save(ConnectionRecord {
+        database: "/data/moved.duckdb".to_owned(),
+        allows_file_access: Some(true),
+        ..shown.clone()
+    })
+    .await
+    .unwrap();
+    let form = ConnectionRecord {
+        name: "Store".to_owned(),
+        allows_file_access: None,
+        edited_from: Some(shown.database.clone()),
+        ..shown.clone()
+    };
+
+    let renamed = save(form.clone()).await.unwrap();
+    let refused = save(ConnectionRecord {
+        name: "Depot".to_owned(),
+        allows_file_access: Some(true),
+        ..form.clone()
+    })
+    .await
+    .unwrap_err();
+    let after_refusal = library.snapshot().await.unwrap().connections;
+    let chosen = save(ConnectionRecord {
+        database: "/data/chosen.duckdb".to_owned(),
+        allows_file_access: Some(true),
+        ..form
+    })
+    .await
+    .unwrap();
+
+    assert_eq!(
+        renamed,
+        ConnectionRecord {
+            name: "Store".to_owned(),
+            ..moved
+        }
+    );
+    assert_eq!(refused.code(), "storage.connection_file_moved");
+    assert_eq!(after_refusal, [renamed]);
+    assert_eq!(
+        (chosen.database.as_str(), chosen.allows_file_access, chosen.edited_from),
+        ("/data/chosen.duckdb", Some(true), None)
+    );
+}
+
+// Access given to a file goes once a whole-library write moves the connection off it, and stays gone on the way back.
+#[tokio::test]
+async fn a_whole_library_write_that_moves_a_connection_off_its_file_takes_its_access_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let library = core(dir.path(), MemorySecrets::default()).library().unwrap();
+    let shown = library
+        .save(duckdb("Shop", Some(true)), ConnectionSecrets::default())
+        .await
+        .unwrap();
+    let write_on = |database: &'static str| {
+        let library = library.clone();
+        async move {
+            let read = library.library_contents().await.unwrap();
+            let mut connections = read.connections;
+            connections[0].connection.database = database.to_owned();
+            library
+                .replace_library(
+                    LibraryWriteRecord {
+                        connections,
+                        groups: Vec::new(),
+                        tags: Vec::new(),
+                        favorites: Vec::new(),
+                        projects: Vec::new(),
+                        ssh_profiles: Vec::new(),
+                        credential_profiles: Vec::new(),
+                        removing: Vec::new(),
+                    },
+                    read.digest,
+                )
+                .await
+                .unwrap();
+            library.snapshot().await.unwrap().connections[0].clone()
+        }
+    };
+
+    let moved = write_on("/data/other.duckdb").await;
+    let back = write_on("/data/shop.duckdb").await;
+
+    assert_eq!(shown.allows_file_access, Some(true));
+    assert_eq!(moved.allows_file_access, Some(false));
+    assert_eq!(
+        (back.database.as_str(), back.allows_file_access),
+        ("/data/shop.duckdb", Some(false))
+    );
+}
+
+// A new entry is read as a stored one: the Mac's file is the one it opens, and nothing it carries is a file edit.
+#[tokio::test]
+async fn a_new_whole_library_entry_opens_the_mac_s_file_and_keeps_its_own_database() {
+    let dir = tempfile::tempdir().unwrap();
+    let library = core(dir.path(), MemorySecrets::default()).library().unwrap();
+    library
+        .save(duckdb("Shop", None), ConnectionSecrets::default())
+        .await
+        .unwrap();
+    let read = library.library_contents().await.unwrap();
+    let mut entry = read.connections[0].clone();
+    entry.connection.id = uuid::Uuid::new_v4().to_string();
+    entry.connection.database = String::new();
+    entry.device.recorded_database = None;
+    entry
+        .details
+        .additional_fields
+        .insert("duckdbFilePath".to_owned(), "/srv/sales.duckdb".to_owned());
+
+    library
+        .replace_library(
+            LibraryWriteRecord {
+                connections: vec![entry],
+                groups: Vec::new(),
+                tags: Vec::new(),
+                favorites: Vec::new(),
+                projects: Vec::new(),
+                ssh_profiles: Vec::new(),
+                credential_profiles: Vec::new(),
+                removing: Vec::new(),
+            },
+            read.digest,
+        )
+        .await
+        .unwrap();
+
+    let opened = library.snapshot().await.unwrap().connections[0].clone();
+    let file: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(dir.path().join("connections.json")).unwrap()).unwrap();
+    assert_eq!(opened.database, "/srv/sales.duckdb");
+    assert_eq!(file["connections"][0]["database"], "");
+    assert_eq!(
+        file["connections"][0]["additional_fields"]["duckdbFilePath"],
+        "/srv/sales.duckdb"
+    );
+}
+
+// A test answers for the file the form shows, never for one a sync moved the connection to since.
+#[tokio::test]
+async fn a_test_of_a_form_left_on_its_file_refuses_one_that_moved_since() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = core(dir.path(), MemorySecrets::default());
+    let library = core.library().unwrap();
+    let save = |record| library.save(record, ConnectionSecrets::default());
+    let shown = save(duckdb("Shop", Some(false))).await.unwrap();
+    save(ConnectionRecord {
+        database: dir.path().join("moved.duckdb").display().to_string(),
+        allows_file_access: Some(true),
+        ..shown.clone()
+    })
+    .await
+    .unwrap();
+    let form = ConnectionRecord {
+        allows_file_access: None,
+        edited_from: Some(shown.database.clone()),
+        ..shown.clone()
+    };
+    let test = |record| core.test_connection(record, ConnectionSecrets::default(), None, None);
+
+    let left_alone = test(form.clone()).await.unwrap_err();
+    let chosen = test(ConnectionRecord {
+        database: dir.path().join("chosen.duckdb").display().to_string(),
+        ..form
+    })
+    .await
+    .unwrap_err();
+
+    assert_eq!(left_alone.code(), "storage.connection_file_moved");
+    assert_ne!(chosen.code(), "storage.connection_file_moved", "{chosen:?}");
+}
+
+#[tokio::test]
+async fn a_file_keeps_the_spaces_around_its_name_and_a_server_s_database_loses_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let library = core(dir.path(), MemorySecrets::default()).library().unwrap();
+    let save = |record| library.save(record, ConnectionSecrets::default());
+
+    for (driver_id, path) in [
+        ("duckdb", "/data/sales.duckdb\u{a0}"),
+        ("sqlite", " sales.db "),
+        ("duckdb", "/data/sales.duckdb\u{3000}"),
+    ] {
+        let saved = save(ConnectionRecord {
+            driver_id: driver_id.to_owned(),
+            database: path.to_owned(),
+            ..duckdb("Sales", Some(true))
+        })
+        .await
+        .unwrap();
+
+        assert_eq!(saved.database, path);
+        assert_eq!(saved.allows_file_access, (driver_id == "duckdb").then_some(true));
+    }
+    let shop = save(ConnectionRecord {
+        database: " shop ".to_owned(),
+        ..record("Shop")
+    })
+    .await
+    .unwrap();
+    assert_eq!(shop.database, "shop");
+}
+
+#[tokio::test]
+async fn details_without_the_mac_s_file_open_the_recorded_one_at_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let id = uuid::Uuid::new_v4().to_string();
+    let from_the_mac = r#"{"version": 1, "connections": [{
+        "id": "ID", "name": "Sales", "driver_id": "duckdb", "host": "", "port": 0, "username": "",
+        "database": "/home/me/sales.duckdb", "tls": {"mode": "disable"}, "ssh": null,
+        "safe_mode": "off", "external_access": "read_only", "ai_policy": "ask",
+        "additional_fields": {"duckdbFilePath": "/srv/sales.duckdb", "duckdbAllowFileAccess": "true",
+            "duckdbFileAccessPath": "/srv/sales.duckdb"}
+    }]}"#;
+    std::fs::write(dir.path().join("connections.json"), from_the_mac.replace("ID", &id)).unwrap();
+    let library = core(dir.path(), MemorySecrets::default()).library().unwrap();
+    let before = library.snapshot().await.unwrap().connections[0].clone();
+
+    let mut details = library.connection_details(id.clone()).await.unwrap();
+    details.additional_fields.remove("duckdbFilePath");
+    library.set_connection_details(id, details).await.unwrap();
+    let after = library.snapshot().await.unwrap().connections[0].clone();
+    let reread = core(dir.path(), MemorySecrets::default()).library().unwrap();
+    let reread = reread.snapshot().await.unwrap().connections[0].clone();
+
+    assert_eq!(
+        (before.database.as_str(), before.allows_file_access),
+        ("/srv/sales.duckdb", Some(true))
+    );
+    assert_eq!(
+        (after.database.as_str(), after.allows_file_access),
+        ("/home/me/sales.duckdb", Some(false))
+    );
+    assert_eq!(after, reread);
 }
 
 #[tokio::test]

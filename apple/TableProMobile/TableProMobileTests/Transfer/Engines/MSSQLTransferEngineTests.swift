@@ -75,6 +75,21 @@ struct MSSQLTransferEngineTests {
         #expect(catalog.tableDDLIncludesForeignKeys)
     }
 
+    // Restored by another user, a bare name created the procedure in that user's own schema.
+    @Test("A dump's routine names its schema where the stored text left it out")
+    func routineDDLNamesTheSchema() async throws {
+        let replies = Self.salesReplies.merging([
+            MSSQLObjectQueries.moduleDefinition(schema: "sales", name: "archive"): [
+                ["CREATE PROCEDURE archive @before date AS SELECT 1", "0", "P "],
+            ],
+        ]) { _, new in new }
+        let catalog = Self.catalog(RecordedCatalogReads(replies))
+        let objects = try await catalog.exportObjects(database: "shop", schema: "sales")
+
+        #expect(try await catalog.fetchObjectDDL(objects[2])
+            == "CREATE PROCEDURE [sales].[archive] @before date AS SELECT 1")
+    }
+
     // MARK: - Write dialect
 
     private static let dialect = MSSQLMobileWriteDialect(databaseTypeId: DatabaseType.mssql.rawValue, currentSchema: "dbo")
@@ -116,6 +131,43 @@ struct MSSQLTransferEngineTests {
         let statements = try Self.dialect.createTableStatements(definition: definition, schema: "")
 
         #expect(statements.first?.hasPrefix("CREATE TABLE [dbo].[t] (") == true)
+    }
+
+    private static func identityColumn(_ identity: PluginIdentityOptions?) -> PluginColumnDefinition {
+        PluginColumnDefinition(
+            name: "id", dataType: "bigint", isNullable: false, autoIncrement: true, generationExpression: nil,
+            generationKind: nil, ddlSpelling: nil, ddlDefault: nil, ddlGenerationExpression: nil, ddlCollation: nil,
+            columnCheck: nil, identity: identity
+        )
+    }
+
+    @Test("An identity column is written with the seed and increment it was read with, and a new one with (1,1)")
+    func identityColumnKeepsItsSeedAndIncrement() {
+        let row = MSSQLColumnRow(
+            name: "id", dataType: "bigint", characterMaxLength: nil, numericPrecision: nil, numericScale: nil,
+            isNullable: false, defaultValue: nil, isIdentity: true, isPrimaryKey: false,
+            identitySeed: "1000", identityIncrement: "5"
+        )
+        let read = Self.identityColumn(row.pluginColumnInfo.identity)
+
+        #expect(MSSQLTableDefinitionSQL.refusal(for: read) == nil)
+        #expect(MSSQLTableDefinitionSQL.columnDefinition(read, inlinePrimaryKey: nil) == "[id] bigint IDENTITY(1000,5) NOT NULL")
+        #expect(MSSQLTableDefinitionSQL.columnDefinition(Self.identityColumn(nil), inlinePrimaryKey: nil)
+            == "[id] bigint IDENTITY(1,1) NOT NULL")
+    }
+
+    @Test("A seed that is not a whole number, or that the catalog did not give, refuses the column with its reason")
+    func unwritableIdentityIsRefused() {
+        let unread = MSSQLColumnRow(
+            name: "id", dataType: "bigint", characterMaxLength: nil, numericPrecision: nil, numericScale: nil,
+            isNullable: false, defaultValue: nil, isIdentity: true, isPrimaryKey: false
+        )
+        for identity in [unread.pluginColumnInfo.identity, PluginIdentityOptions(seed: "1); DROP TABLE t; --", increment: "1")] {
+            let column = Self.identityColumn(identity)
+            let text = "\(identity?.seed ?? ""),\(identity?.increment ?? "")"
+            #expect(MSSQLTableDefinitionSQL.refusal(for: column) == MSSQLDefinitionRefusal.identity("id", text).reason)
+            #expect(MSSQLTableDefinitionSQL.columnDefinition(column, inlinePrimaryKey: nil) == nil)
+        }
     }
 
     @Test("A column type the writer cannot spell refuses the table with its reason")

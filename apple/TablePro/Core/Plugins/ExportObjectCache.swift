@@ -13,19 +13,19 @@ import TableProPluginKit
 /// to match its item back onto the driver's own object, and without this each read would re-list
 /// the whole database.
 actor ExportObjectCache {
-    private var routinesByDatabase: [String: [PluginRoutineInfo]] = [:]
-    private var triggersByDatabase: [String: [PluginTriggerInfo]] = [:]
-    private var userTypesByDatabase: [String: [PluginUserDefinedTypeInfo]] = [:]
-    private var eventsByDatabase: [String: [PluginEventInfo]] = [:]
-    private var sequencesByDatabase: [String: [PluginSequenceInfo]] = [:]
+    private var routinesByDatabase: [CatalogName: [PluginRoutineInfo]] = [:]
+    private var triggersByDatabase: [CatalogName: [PluginTriggerInfo]] = [:]
+    private var userTypesByDatabase: [CatalogName: [PluginUserDefinedTypeInfo]] = [:]
+    private var eventsByDatabase: [CatalogName: [PluginEventInfo]] = [:]
+    private var sequencesByDatabase: [CatalogName: [PluginSequenceInfo]] = [:]
 
     func routines(
         forDatabase database: String,
         load: () async throws -> [PluginRoutineInfo]
     ) async throws -> [PluginRoutineInfo] {
-        if let cached = routinesByDatabase[database] { return cached }
+        if let cached = routinesByDatabase[CatalogName(database)] { return cached }
         let loaded = try await load()
-        routinesByDatabase[database] = loaded
+        routinesByDatabase[CatalogName(database)] = loaded
         return loaded
     }
 
@@ -33,9 +33,9 @@ actor ExportObjectCache {
         forDatabase database: String,
         load: () async throws -> [PluginTriggerInfo]
     ) async throws -> [PluginTriggerInfo] {
-        if let cached = triggersByDatabase[database] { return cached }
+        if let cached = triggersByDatabase[CatalogName(database)] { return cached }
         let loaded = try await load()
-        triggersByDatabase[database] = loaded
+        triggersByDatabase[CatalogName(database)] = loaded
         return loaded
     }
 
@@ -43,9 +43,9 @@ actor ExportObjectCache {
         forDatabase database: String,
         load: () async throws -> [PluginEventInfo]
     ) async throws -> [PluginEventInfo] {
-        if let cached = eventsByDatabase[database] { return cached }
+        if let cached = eventsByDatabase[CatalogName(database)] { return cached }
         let loaded = try await load()
-        eventsByDatabase[database] = loaded
+        eventsByDatabase[CatalogName(database)] = loaded
         return loaded
     }
 
@@ -53,9 +53,9 @@ actor ExportObjectCache {
         forDatabase database: String,
         load: () async throws -> [PluginSequenceInfo]
     ) async throws -> [PluginSequenceInfo] {
-        if let cached = sequencesByDatabase[database] { return cached }
+        if let cached = sequencesByDatabase[CatalogName(database)] { return cached }
         let loaded = try await load()
-        sequencesByDatabase[database] = loaded
+        sequencesByDatabase[CatalogName(database)] = loaded
         return loaded
     }
 
@@ -63,9 +63,9 @@ actor ExportObjectCache {
         forDatabase database: String,
         load: () async throws -> [PluginUserDefinedTypeInfo]
     ) async throws -> [PluginUserDefinedTypeInfo] {
-        if let cached = userTypesByDatabase[database] { return cached }
+        if let cached = userTypesByDatabase[CatalogName(database)] { return cached }
         let loaded = try await load()
-        userTypesByDatabase[database] = loaded
+        userTypesByDatabase[CatalogName(database)] = loaded
         return loaded
     }
 }

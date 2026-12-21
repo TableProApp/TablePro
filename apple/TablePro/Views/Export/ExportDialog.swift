@@ -513,8 +513,8 @@ struct ExportDialog: View {
             : formatReconciliation
         let formatId = config.formatId
         await reconcile?.value
-        let named = Set(profile.entries.map(\.container))
-        for item in databaseItems where item.hasUnloadedObjects && named.contains(item.name) {
+        let named = Set(profile.entries.map { CatalogName($0.container) })
+        for item in databaseItems where item.hasUnloadedObjects && named.contains(CatalogName(item.name)) {
             guard application == profileApplication else { return }
             await loadUnloadedObjects(databaseID: item.id)
         }

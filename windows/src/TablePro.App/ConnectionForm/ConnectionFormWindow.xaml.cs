@@ -56,6 +56,7 @@ public sealed partial class ConnectionFormWindow : Window
         Key = Keys(existing?.Id);
         InitializeComponent();
         EngineGrid.ContainerContentChanging += OnEngineContainerChanging;
+        EngineGrid.ChoosingGroupHeaderContainer += OnEngineHeaderChoosing;
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(FormTitleBar);
         Title = Strings.Get(_isNew ? "NewConnectionTitle" : "EditConnectionTitle");
@@ -746,6 +747,22 @@ public sealed partial class ConnectionFormWindow : Window
         }
     }
 
+    // A header otherwise reads its group's type name, the same for every group.
+    private static void OnEngineHeaderChoosing(ListViewBase sender, ChoosingGroupHeaderContainerEventArgs args)
+    {
+        var group = args.Group switch
+        {
+            EngineGroup own => own,
+            Microsoft.UI.Xaml.Data.ICollectionViewGroup { Group: EngineGroup inner } => inner,
+            _ => null,
+        };
+        if (group is not null)
+        {
+            args.GroupHeaderContainer ??= new GridViewHeaderItem();
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(args.GroupHeaderContainer, group.Title);
+        }
+    }
+
     private void OnEngineClick(object sender, ItemClickEventArgs e)
     {
         if (e.ClickedItem is EngineChoice choice)
@@ -1033,7 +1050,7 @@ public sealed partial class ConnectionFormWindow : Window
 
     private async Task CreateFileAsync(ConnectionDraft draft)
     {
-        var path = draft.Database.Trim();
+        var path = draft.Database;
         try
         {
             var session = await _workbench.Core.OpenFileAsync(new FileOpenOptions(path, draft.EngineId, Create: true)).ConfigureAwait(true);

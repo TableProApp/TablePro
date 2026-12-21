@@ -575,7 +575,6 @@ impl SessionWindow {
             },
             SessionWindowInput::LocationChosen { id, choice } => self.on_location_chosen(id, choice),
             SessionWindowInput::FileLocated { id, path } => self.on_file_located(id, path),
-            SessionWindowInput::LocatedSaved(located) => self.on_located_saved(*located),
             SessionWindowInput::LoadConnections => self.on_load_connections(),
             SessionWindowInput::ResetConnectionList => self.on_reset_connection_list(),
             SessionWindowInput::SecretDeleteFailed(id, options) => self.on_secret_delete_failed(id, options),

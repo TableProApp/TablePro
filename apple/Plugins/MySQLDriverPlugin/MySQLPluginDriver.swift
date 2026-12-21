@@ -613,13 +613,12 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         }
     }
 
-    /// The reconnect this does is not the idle release: it is recovery from a connection the
-    /// server dropped, where the session state is already gone. `mysqlMayReplay` owns the
-    /// decision, and takes both halves of it: whether the statement means the same thing run
-    /// twice, and whether the session that replaces this one can answer it the same way.
+    // Recovery from a connection the server dropped, so the session state is already gone and `mysqlMayReplay` decides.
+    // `lost` is the first attempt's error when that attempt may have run.
     private func executeWithReconnect(
         query: String,
         isRetry: Bool,
+        replaying lost: MariaDBPluginError? = nil,
         rowCap: Int? = nil,
         byteLimit: Int? = nil,
         countsAsActivity: Bool = true,
@@ -634,18 +633,25 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         let progress = MySQLStatementProgress()
 
         do {
-            let result = try await conn.executeQuery(
-                query, rowCap: rowCap, byteLimit: byteLimit, ticket: ticket, progress: progress,
-                isHostCleanup: isHostCleanup
-            )
+            let result = if lost != nil, let scope = replayScope {
+                try await conn.replayReadOnly(
+                    query, rowCap: rowCap, byteLimit: byteLimit, scope: scope, ticket: ticket, progress: progress
+                )
+            } else {
+                try await conn.executeQuery(
+                    query, rowCap: rowCap, byteLimit: byteLimit, ticket: ticket, progress: progress,
+                    isHostCleanup: isHostCleanup
+                )
+            }
             return Self.pluginResult(result, startedAt: startTime)
         } catch let error as MariaDBPluginError where !isRetry
             && mysqlConnectionLossMayReplay(code: error.code, outlastedSocketTimeout: error.outlastedSocketTimeout)
-            && mayReplay(query) {
+            && mayReplay(query, after: progress.outcome) {
             retire(conn)
             return try await executeWithReconnect(
                 query: query,
                 isRetry: true,
+                replaying: progress.outcome == .unknown ? error : nil,
                 rowCap: rowCap,
                 byteLimit: byteLimit,
                 countsAsActivity: countsAsActivity,
@@ -658,7 +664,7 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
             }
             if error is PluginStatementTickets.HeldBack { throw CancellationError() }
             await refreshTransactionFlag(after: error, on: conn)
-            throw error
+            throw Self.failure(error, wasSent: progress.wasSent, replaying: lost)
         }
     }
 
@@ -667,6 +673,7 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     private func executeSinkWithReconnect(
         query: String,
         isRetry: Bool,
+        replaying lost: MariaDBPluginError? = nil,
         rowCap: Int?,
         byteLimit: Int?,
         ticket: PluginStatementTickets.Ticket?,
@@ -680,23 +687,42 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         let progress = MySQLStatementProgress()
 
         do {
-            let result = try await conn.executeQuery(
-                query, rowCap: rowCap, byteLimit: byteLimit, ticket: ticket, progress: progress, into: sink
-            )
+            let result = if lost != nil, let scope = replayScope {
+                try await conn.replayReadOnly(
+                    query, rowCap: rowCap, byteLimit: byteLimit, scope: scope, ticket: ticket, progress: progress,
+                    into: sink
+                )
+            } else {
+                try await conn.executeQuery(
+                    query, rowCap: rowCap, byteLimit: byteLimit, ticket: ticket, progress: progress, into: sink
+                )
+            }
             return Self.sinkedResult(result, startedAt: startTime)
         } catch let error as MariaDBPluginError where !isRetry
             && mysqlConnectionLossMayReplay(code: error.code, outlastedSocketTimeout: error.outlastedSocketTimeout)
-            && mayReplay(query) {
+            && mayReplay(query, after: progress.outcome) {
             retire(conn)
             return try await executeSinkWithReconnect(
-                query: query, isRetry: true, rowCap: rowCap, byteLimit: byteLimit, ticket: ticket, into: sink
+                query: query, isRetry: true, replaying: progress.outcome == .unknown ? error : nil,
+                rowCap: rowCap, byteLimit: byteLimit, ticket: ticket, into: sink
             )
         } catch {
             noteFailure(query, noted: noted, wasSent: progress.wasSent)
             if error is PluginStatementTickets.HeldBack { throw CancellationError() }
             await refreshTransactionFlag(after: error, on: conn)
-            throw error
+            throw Self.failure(error, wasSent: progress.wasSent, replaying: lost)
         }
+    }
+
+    // Nil on a server with no read-only transaction, where `mysqlMayReplay` admits only an engine whose functions cannot write.
+    private var replayScope: MySQLReadOnlyTransaction.Scope? {
+        guard holdsForServer(MySQLReadOnlyTransaction.isAvailable(banner:flavor:)) else { return nil }
+        return readOnlyScope(reason: .safeMode, runsInOpenTransaction: false)
+    }
+
+    private static func failure(_ error: Error, wasSent: Bool, replaying lost: MariaDBPluginError?) -> Error {
+        guard let lost else { return error }
+        return MySQLReadOnlyTransaction.failure(ofReplay: error, wasSent: wasSent, lost: lost)
     }
 
     private static func sinkedResult(_ result: MariaDBSinkedQueryResult, startedAt startTime: Date) -> PluginSinkedResult {
@@ -780,10 +806,10 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         sessionLock.withLock { ledger.takeBack(reading) }
     }
 
-    private func mayReplay(_ query: String) -> Bool {
-        sessionLock.withLock { mysqlMayReplay(query, on: footprint) }
+    private func mayReplay(_ query: String, after outcome: MySQLStatementOutcome) -> Bool {
+        let (held, server, banner) = sessionLock.withLock { (footprint, _flavor, _serverVersion) }
+        return mysqlMayReplay(query, on: held, after: outcome, flavor: server, banner: banner)
     }
-
 
     /// A statement the driver runs on its own behalf, like the query timeout's `SET`: spelled for this session, and
     /// left out of the footprint and the idle clock.
@@ -865,11 +891,17 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     /// is taken where the statement is handed back rather than guessed from the text.
     private func endOperation(on conn: MariaDBPluginConnection) {
         let reply = conn.transactionReply
+        let isAbandoned = conn.isAbandoned
         sessionLock.withLock {
             // A retired connection says nothing about the session that took its place, nor an older reply about a newer.
             if mariadbConnection === conn, reply.number >= transactionReplyTaken {
                 transactionReplyTaken = reply.number
-                footprint.observeServerTransaction(isOpen: reply.isOpen)
+                footprint.observeServerTransaction(isOpen: reply.isOpen && !isAbandoned)
+            }
+            // One that held something stays, and its next statement reports the loss.
+            if isAbandoned, mariadbConnection === conn, footprint.isClean {
+                mariadbConnection = nil
+                isReleased = true
             }
             activeOperations = max(0, activeOperations - 1)
         }
@@ -1751,10 +1783,20 @@ extension MySQLPluginDriver {
         let identity = bannerAndFlavor
         guard let reason = MySQLReadOnlyTransaction.reason(for: context, flavor: identity.flavor, banner: identity.banner)
         else { return nil }
-        // The lock comes from the footprint, because the status flags never show it.
-        return MySQLReadOnlyTransaction.Scope(
+        return readOnlyScope(
             reason: reason,
-            runsInOpenTransaction: context.enforcesReadOnly && !context.callsUnlistedFunction,
+            runsInOpenTransaction: context.enforcesReadOnly && !context.callsUnlistedFunction
+        )
+    }
+
+    private func readOnlyScope(
+        reason: MySQLReadOnlyTransaction.Reason,
+        runsInOpenTransaction: Bool
+    ) -> MySQLReadOnlyTransaction.Scope {
+        // The lock comes from the footprint, because the status flags never show it.
+        MySQLReadOnlyTransaction.Scope(
+            reason: reason,
+            runsInOpenTransaction: runsInOpenTransaction,
             sessionState: { isInTransaction in
                 self.sessionLock.withLock { self.footprint.transactionState(isInTransaction: isInTransaction) }
             }
@@ -1806,7 +1848,7 @@ extension MySQLPluginDriver {
         } catch let error as MariaDBPluginError where !isRetry
             && parameters == nil
             && mysqlConnectionLossMayReplay(code: error.code, outlastedSocketTimeout: error.outlastedSocketTimeout)
-            && mayReplay(query) {
+            && mayReplay(query, after: progress.outcome) {
             retire(conn)
             return try await executeReadOnly(
                 query: query, parameters: nil, rowCap: rowCap, byteLimit: byteLimit, scope: scope, isRetry: true,

@@ -1,4 +1,5 @@
 import Foundation
+import TableProConnectionLibrary
 import TableProDatabase
 @testable import TableProMobile
 import TableProModels
@@ -137,5 +138,124 @@ struct IOSDriverFactoryLocalFileTests {
         let driver = try factory.createDriver(for: connection, password: nil)
         try await driver.connect()
         try await driver.disconnect()
+    }
+
+    // MARK: - DuckDB file access
+
+    private func createDuckDBFile(_ url: URL) async throws {
+        let creator = DuckDBBackedDriver(source: .file(url), openMode: .createNew)
+        try await creator.connect()
+        try await creator.disconnect()
+    }
+
+    private func readsAnotherFile(_ connection: DatabaseConnection) async throws -> Bool {
+        let csv = root.appendingPathComponent("data.csv")
+        try "a\n1\n".write(to: csv, atomically: true, encoding: .utf8)
+        let driver = try factory.createDriver(for: connection, password: nil)
+        try await driver.connect()
+        let rows = try? await driver.execute(query: "SELECT a FROM read_csv('\(csv.path)')").rows
+        try await driver.disconnect()
+        return rows == [["1"]]
+    }
+
+    @Test("A DuckDB connection in a mode the plugin does not know opens no file", arguments: ["local ", "Local", "lakehouse"])
+    func unknownModeOpensNoFile(mode: String) async throws {
+        let file = documentsDirectory.appendingPathComponent("cube.duckdb")
+        try await createDuckDBFile(file)
+        let connection = DatabaseConnection(
+            type: .duckdb, port: 0, database: file.path, additionalFields: ["duckdbMode": mode]
+        )
+
+        #expect(throws: LocalDatabaseFileError.unknownConnectionMode(mode)) {
+            try factory.createDriver(for: connection, password: nil)
+        }
+    }
+
+    @Test("SQL reaches another file only on the file access was given for")
+    func accessIsForOneFile() async throws {
+        let file = documentsDirectory.appendingPathComponent("cube.duckdb")
+        try await createDuckDBFile(file)
+        let grant = FileBoundGrant.duckDBFileAccess
+        func connection(_ fields: [String: String]) -> DatabaseConnection {
+            DatabaseConnection(type: .duckdb, port: 0, database: file.path, additionalFields: fields)
+        }
+
+        #expect(try await readsAnotherFile(connection(grant.setting(true, for: file.path, in: [:]))))
+        #expect(try await !readsAnotherFile(connection(grant.setting(true, for: "/data/other.duckdb", in: [:]))))
+        #expect(try await !readsAnotherFile(connection([grant.fieldId: "true"])))
+    }
+
+    // MARK: - DuckDB bookmarks
+
+    private func allowing(_ url: URL) -> DatabaseConnection {
+        DatabaseConnection(
+            type: .duckdb, port: 0, database: url.path,
+            additionalFields: FileBoundGrant.duckDBFileAccess.setting(true, for: url.path, in: [:])
+        )
+    }
+
+    @Test("A connection moved to another file asks for that one and never opens the file picked before")
+    func movedConnectionDoesNotOpenTheOldFile() async throws {
+        let picked = root.appendingPathComponent("picked.duckdb")
+        try await createDuckDBFile(picked)
+        let bound = allowing(root.appendingPathComponent("named.duckdb"))
+        let earlier = allowing(root.appendingPathComponent("named.duckdb"))
+        bookmarkStore.save(try picked.bookmarkData(), for: bound.id, chosenAs: picked.path)
+        bookmarkStore.save(try picked.bookmarkData(), for: earlier.id)
+
+        for connection in [bound, earlier] {
+            #expect(throws: LocalDatabaseFileError.unavailable(fileName: "named.duckdb", reason: .chosenForAnotherFile)) {
+                try factory.createDriver(for: connection, password: nil)
+            }
+            #expect(bookmarkStore.bookmark(for: connection.id) != nil)
+        }
+    }
+
+    @Test("A connection moved to a file the app can open by itself still asks for it, and never opens it with the access")
+    func movedConnectionDoesNotOpenAnOpenableFile() async throws {
+        let picked = root.appendingPathComponent("picked.duckdb")
+        let named = root.appendingPathComponent("named.duckdb")
+        try await createDuckDBFile(picked)
+        try await createDuckDBFile(named)
+        let moved = allowing(named)
+        bookmarkStore.save(try picked.bookmarkData(), for: moved.id, chosenAs: picked.path)
+
+        #expect(throws: LocalDatabaseFileError.unavailable(fileName: "named.duckdb", reason: .chosenForAnotherFile)) {
+            try factory.createDriver(for: moved, password: nil)
+        }
+    }
+
+    @Test("A relative path, or one spelled with other characters, is not the file a bookmark was chosen for")
+    func bookmarkPathComparesBytes() async throws {
+        let directory = root.appendingPathComponent("caf\u{E9}", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let picked = directory.appendingPathComponent("cube.duckdb")
+        try await createDuckDBFile(picked)
+        let relative = String(picked.path.dropFirst())
+        let composed = picked.path.precomposedStringWithCanonicalMapping
+        let respelled = composed.utf8.elementsEqual(picked.path.utf8)
+            ? picked.path.decomposedStringWithCanonicalMapping : composed
+        for storedPath in [relative, respelled] {
+            let connection = DatabaseConnection(type: .duckdb, port: 0, database: storedPath)
+            bookmarkStore.save(try picked.bookmarkData(), for: connection.id, chosenAs: picked.path)
+            #expect(throws: LocalDatabaseFileError.self, "\(storedPath)") {
+                try factory.createDriver(for: connection, password: nil)
+            }
+        }
+    }
+
+    @Test("A picked file renamed on this device still opens, with its access, each time")
+    func renamedFileKeepsOpening() async throws {
+        let picked = root.appendingPathComponent("picked.duckdb")
+        try await createDuckDBFile(picked)
+        let connection = allowing(picked)
+        let earlier = allowing(picked)
+        bookmarkStore.save(try picked.bookmarkData(), for: connection.id, chosenAs: picked.path)
+        bookmarkStore.save(try picked.bookmarkData(), for: earlier.id)
+        try FileManager.default.moveItem(at: picked, to: root.appendingPathComponent("renamed.duckdb"))
+
+        for opened in [connection, earlier, connection, earlier] {
+            #expect(try await readsAnotherFile(opened))
+        }
     }
 }

@@ -52,6 +52,75 @@ struct ExportProfileStorageTests {
         #expect(table.key != routine.key)
     }
 
+    @Test("A profile ticks the schema it names, not its twin in another Unicode form")
+    func profileKeepsTwinSchemasApart() {
+        let composed = ExportDatabaseItem(name: "caf\u{E9}", objects: [
+            ExportObjectItem(name: "v", kind: .view, isSelected: true, optionValues: [true]),
+        ])
+        let decomposed = ExportDatabaseItem(name: "cafe\u{301}", objects: [
+            ExportObjectItem(name: "v", kind: .view, isSelected: false, optionValues: [true]),
+        ])
+        let profile = ExportProfileStorage.makeProfile(name: "N", formatId: "sql", databases: [composed, decomposed])
+
+        let applied = ExportProfileStorage.apply(profile, to: [composed, decomposed])
+
+        #expect(applied.map { $0.objects.map(\.isSelected) } == [[true], [false]])
+        #expect(ExportProfileStorage.matchCount(profile, in: [decomposed]) == 0)
+    }
+
+    @Test("Periods in names do not let a profile entry read as another table")
+    func profileKeepsDottedNamesApart() {
+        let left = ExportDatabaseItem(name: "a.table.b", objects: [
+            ExportObjectItem(name: "c", kind: .table, isSelected: true, optionValues: [true]),
+        ])
+        let right = ExportDatabaseItem(name: "a", objects: [
+            ExportObjectItem(name: "b.table.c", kind: .table, isSelected: false, optionValues: [true]),
+        ])
+        let profile = ExportProfileStorage.makeProfile(name: "N", formatId: "sql", databases: [left, right])
+
+        let applied = ExportProfileStorage.apply(profile, to: [left, right])
+
+        #expect(applied.map { $0.objects.map(\.isSelected) } == [[true], [false]])
+        #expect(ExportProfileStorage.matchCount(profile, in: [right]) == 0)
+    }
+
+    @Test("A profile ticks the overload and the trigger it names, not their twins")
+    func profileKeepsOverloadsAndTriggersApart() {
+        let database = ExportDatabaseItem(name: "app", objects: [
+            ExportObjectItem(name: "f", kind: .routine, identity: "(integer)", routineKind: .function, isSelected: true),
+            ExportObjectItem(name: "f", kind: .routine, identity: "(text)", routineKind: .function),
+            ExportObjectItem(name: "audit", kind: .trigger, parentTable: "orders", isSelected: true),
+            ExportObjectItem(name: "audit", kind: .trigger, parentTable: "users"),
+        ])
+        let profile = ExportProfileStorage.makeProfile(name: "N", formatId: "sql", databases: [database])
+
+        let applied = ExportProfileStorage.apply(profile, to: [database])
+
+        #expect(applied[0].objects.map(\.isSelected) == [true, false, true, false])
+        #expect(ExportProfileStorage.matchCount(profile, in: [database]) == 2)
+    }
+
+    @Test("A profile saved before signatures and parents were kept still selects by name")
+    func oldProfileMatchesByName() throws {
+        let json = """
+            {"id": "6F1D8B9E-3C2A-4B5D-9E8F-1A2B3C4D5E6F", "name": "Old", "formatId": "sql", "entries": [
+              {"container": "app", "name": "f", "kind": "routine", "optionValues": [true],
+               "rowScope": {"filter": "", "columns": []}}
+            ]}
+            """
+        let profile = try JSONDecoder().decode(ExportProfile.self, from: Data(json.utf8))
+        let database = ExportDatabaseItem(name: "app", objects: [
+            ExportObjectItem(name: "f", kind: .routine, identity: "(integer)", routineKind: .function),
+            ExportObjectItem(name: "f", kind: .routine, identity: "(text)", routineKind: .function),
+        ])
+
+        let applied = ExportProfileStorage.apply(profile, to: [database])
+
+        #expect(profile.entries.first?.identity == nil)
+        #expect(applied[0].objects.map(\.isSelected) == [true, true])
+        #expect(ExportProfileStorage.matchCount(profile, in: [database]) == 1)
+    }
+
     @Test("Applying a profile restores its selection and clears everything else")
     func applyRestoresSelection() {
         let profile = ExportProfileStorage.makeProfile(

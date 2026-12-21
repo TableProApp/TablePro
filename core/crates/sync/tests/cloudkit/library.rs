@@ -239,6 +239,33 @@ async fn a_copy_an_ios_build_wrote_reads_in_and_sends_nothing_back() {
     );
 }
 
+// The Apple apps read the two paths themselves: the Mac opens one and iOS the other.
+#[tokio::test]
+async fn an_apple_store_keeps_a_duckdb_record_s_two_paths_apart() {
+    let shelf = Shelf::new().await;
+    let sales = json!({
+        "name": "Sales", "type": "DuckDB", "host": "localhost", "port": 0, "database": "/var/mobile/sales.duckdb",
+        "username": "", "safe_mode_level": "silent", "sort_order": 0, "is_favorite": false, "schema_version": 1,
+        "additional_fields": [{"id": "duckdbFilePath", "value": "/Users/ana/sales.duckdb"}],
+    });
+    shelf.rig.save_elsewhere(Kind::Connection, A, &sales);
+
+    shelf.fetch().await;
+    let pushed = shelf.push().await;
+
+    let saved = shelf.store.list_blocking().unwrap().connections[0].clone();
+    assert_eq!(saved.database, "/var/mobile/sales.duckdb");
+    assert_eq!(
+        saved
+            .details
+            .additional_fields
+            .get("duckdbFilePath")
+            .map(String::as_str),
+        Some("/Users/ana/sales.duckdb")
+    );
+    assert_eq!(pushed.queued, 0, "{pushed:?}");
+}
+
 #[tokio::test]
 async fn a_rename_goes_up_as_the_one_member_it_changed() {
     let shelf = Shelf::new().await;

@@ -52,6 +52,10 @@ public sealed partial class ShellTests
             () => app.TryFind("ProcessesCancelButton") is { IsEnabled: true });
         Assert.Contains("pg_sleep(120)", app.Find("ProcessesQueryText").AsTextBox().Text, StringComparison.Ordinal);
         app.Screenshot("390-server-processes");
+        var listed = RowText(grid, row);
+        Assert.True(
+            Retry.WhileTrue(() => RowText(grid, row) == listed, AppSession.Wait, throwOnTimeout: false).Success,
+            "The timer read no list.");
 
         app.Find("ProcessesTerminateButton").AsButton().Invoke();
         Assert.Contains(
@@ -83,6 +87,10 @@ public sealed partial class ShellTests
         app.Find("ProcessesGrid").Focus();
         Assert.True(AppSession.Holds(() => !app.Find("ProcessesTerminateButton").IsEnabled));
     }
+
+    private static string RowText(AutomationElement grid, int row) => string.Join(
+        '\t',
+        Enumerable.Range(0, grid.Patterns.Grid.Pattern.ColumnCount.Value).Select(column => AppSession.Cell(grid, row, column)));
 
     private static int RowHolding(AutomationElement grid, string text)
     {

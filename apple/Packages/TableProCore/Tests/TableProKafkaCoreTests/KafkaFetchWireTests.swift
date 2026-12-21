@@ -242,6 +242,34 @@ struct KafkaFetchWireResponseTests {
         return KafkaProtocolReader(writer.bytes)
     }
 
+    @Test("The last stable offset is the broker's, and unknown before v4 or when the broker says -1", arguments: [
+        (Int16(4), Int64(25), Int64?(25)),
+        (4, 0, 0),
+        (4, -1, nil),
+        (3, 25, nil),
+    ])
+    func lastStableOffset(version: Int16, onTheWire: Int64, expected: Int64?) throws {
+        var writer = KafkaProtocolWriter()
+        writer.int32(0)                                       // throttleTimeMs
+        writer.legacyArrayCount(1)
+        writer.legacyString("orders")
+        writer.legacyArrayCount(1)
+        writer.int32(0)
+        writer.int16(0)
+        writer.int64(40)
+        if version >= 4 {
+            writer.int64(onTheWire)
+            writer.legacyArrayCount(0)
+        }
+        writer.nullableLegacyBytes(Data([1, 2, 3]))
+        var body = KafkaProtocolReader(writer.bytes)
+        let partitions = try KafkaFetchWire.readResponse(&body, version: version, flexible: false)
+
+        #expect(partitions.map(\.lastStableOffset) == [expected])
+        #expect(partitions.map(\.highWatermark) == [40])
+        #expect(body.isAtEnd)
+    }
+
     @Test("Each partition of a reply keeps its own answer")
     func partitionsKeepTheirOwnAnswers() throws {
         var body = legacyResponse()

@@ -480,6 +480,7 @@ pub(crate) fn dialog_submission(endpoint: tablepro_core::FileEndpoint) -> Connec
         request,
         pending_save: tablepro_session::PendingSave {
             connection,
+            file: None,
             secrets: Vec::new(),
             forget: Vec::new(),
             is_new: true,
@@ -1436,6 +1437,7 @@ fn an_edit_kept_for_its_next_connect_is_written_under_a_hold() {
 
     test.window.persist_pending_save(tablepro_session::PendingSave {
         connection: edited,
+        file: None,
         secrets: Vec::new(),
         forget: Vec::new(),
         is_new: false,

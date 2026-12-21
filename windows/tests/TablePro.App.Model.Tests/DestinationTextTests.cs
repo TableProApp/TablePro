@@ -65,6 +65,13 @@ public sealed class DestinationTextTests
         Assert.Equal(shown, DestinationText.ShownFile(value));
 
     [Theory]
+    [InlineData(" /data/app.duckdb", " /data/app.duckdb")]
+    [InlineData("C:\\data\\app.duckdb\u00a0", "C:\\data\\app.duckdb\u00a0")]
+    [InlineData(" md:analytics?motherduck_token=abc ", "md:analytics")]
+    public void AFileIsNamedWithTheSpacesAroundItsName(string value, string shown) =>
+        Assert.Equal(shown, DestinationText.ShownFile(value));
+
+    [Theory]
     [InlineData("admin:pw@db.internal:5432", "db.internal:5432")]
     [InlineData("deploy@bastion.example.com", "bastion.example.com")]
     [InlineData("//u:p@db.example.com/orders", "//db.example.com/orders")]

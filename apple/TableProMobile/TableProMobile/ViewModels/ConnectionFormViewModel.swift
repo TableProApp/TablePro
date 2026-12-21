@@ -48,7 +48,12 @@ final class ConnectionFormViewModel {
     var port = "3306"
     var username = ""
     var password = ""
-    var database = ""
+    var database = "" {
+        didSet {
+            // Access is given to one file, and two spellings of é can be two.
+            if !database.utf8.elementsEqual(oldValue.utf8) { duckDBAllowsFileAccess = false }
+        }
+    }
     var sslEnabled = false
     var sslMode: SSLModeChoice = .disable
     var mssqlSSLMode: SSLModeChoice = .disable
@@ -134,6 +139,7 @@ final class ConnectionFormViewModel {
 
     @ObservationIgnored let existingConnection: DatabaseConnection?
     @ObservationIgnored let connectionId: UUID
+    @ObservationIgnored private var bookmarkIsForAnotherFile = false
     @ObservationIgnored private var createdFileURL: URL?
     @ObservationIgnored private var addedNewConnection = false
     @ObservationIgnored private var loadedStoredCredentials = false
@@ -187,7 +193,6 @@ final class ConnectionFormViewModel {
         mongoReplicaSet = conn.additionalFields[MongoDBDialPlan.replicaSetField] ?? ""
         mongoUsesSRV = conn.additionalFields[MongoDBDialPlan.srvField] == "true"
         cloudflareAccountId = conn.additionalFields[CloudflareD1Plugin.accountIdFieldId] ?? ""
-        duckDBAllowsFileAccess = DuckDBFileAccess.isAllowed(fields: conn.additionalFields)
         iam = ConnectionIAMFormState(connection: conn)
         // The SSH section is hidden for an engine dialed some other way, where a synced tunnel could not be turned off.
         sshEnabled = conn.sshEnabled && hasNetworkTransport
@@ -229,6 +234,14 @@ final class ConnectionFormViewModel {
         }
         guard !connection.database.isEmpty else { return }
         selectedFileURL = location.fileURL ?? URL(fileURLWithPath: connection.database)
+        guard connection.type == .duckdb else { return }
+        switch location {
+        case .inMemory, .appFile:
+            break
+        case .externalFile, .notOnThisDevice:
+            bookmarkIsForAnotherFile = bookmarkStore.isForAnotherFile(than: connection.database, for: connection.id)
+        }
+        duckDBAllowsFileAccess = connection.allowsDuckDBFileAccess && !bookmarkIsForAnotherFile
     }
 
     // MARK: - Computed
@@ -291,6 +304,15 @@ final class ConnectionFormViewModel {
         type.isLocalFile
     }
 
+    // Access is given to the file the connection names, so there has to be one, and the bookmark has to be for it.
+    var canAllowDuckDBFileAccess: Bool {
+        let fields = existingConnection?.additionalFields ?? [:]
+        guard !duckDBInMemory, FileBoundGrant.duckDBFileAccess.databaseFile(database, fields: fields) != nil else {
+            return false
+        }
+        return pendingFile != nil || !bookmarkIsForAnotherFile
+    }
+
     // Host, port, SSL and SSH exist only for an engine the app dials over the network.
     var hasNetworkTransport: Bool {
         type.dialsServer
@@ -342,7 +364,7 @@ final class ConnectionFormViewModel {
             mongo: mongoOptions,
             iam: iamOptions,
             cloudflareD1: cloudflareD1Options,
-            duckDBAllowsFileAccess: type == .duckdb && !duckDBInMemory ? duckDBAllowsFileAccess : nil
+            duckDBAllowsFileAccess: type == .duckdb && canAllowDuckDBFileAccess ? duckDBAllowsFileAccess : nil
         )
     }
 
@@ -749,9 +771,7 @@ final class ConnectionFormViewModel {
             secureStore: secrets,
             sshProvider: IOSSSHProvider(secureStore: secrets, container: localFiles.container)
         )
-        if let bookmark = bookmarkForTest {
-            bookmarkStore.save(bookmark, for: tempId)
-        }
+        saveBookmarkForTest(as: tempId)
         defer {
             bookmarkStore.delete(for: tempId)
             removeScratchDirectory(scratchDirectory)
@@ -788,15 +808,17 @@ final class ConnectionFormViewModel {
         }
     }
 
-    private var bookmarkForTest: Data? {
-        guard type == .duckdb, !duckDBInMemory else { return nil }
+    private func saveBookmarkForTest(as testId: UUID) {
+        guard type == .duckdb, !duckDBInMemory else { return }
         switch pendingFile {
         case .bookmarked(let bookmark):
-            return bookmark
+            bookmarkStore.save(bookmark, for: testId, chosenAs: database)
         case .documentsFile, .newDocumentsFile:
-            return nil
+            break
         case nil:
-            return existingConnection.flatMap { bookmarkStore.bookmark(for: $0.id) }
+            if let existingConnection {
+                bookmarkStore.copy(from: existingConnection.id, to: testId)
+            }
         }
     }
 
@@ -833,7 +855,7 @@ final class ConnectionFormViewModel {
             return nil
         }
         createdFileURL = nil
-        settleBookmark()
+        settleBookmark(in: appState.connections.first { $0.id == connectionId })
         let storedEverySecret = storeSecrets(appState: appState, secureStore: secureStore)
         advanceBaselineToSavedState()
         guard storedEverySecret else { return nil }
@@ -876,16 +898,20 @@ final class ConnectionFormViewModel {
         return true
     }
 
-    private func settleBookmark() {
-        guard type == .duckdb else {
-            if existingConnection?.type == .duckdb {
-                bookmarkStore.delete(for: connectionId)
-            }
+    // Against the record as saved, which keeps a file another window or device chose since this form opened.
+    private func settleBookmark(in saved: DatabaseConnection?) {
+        let isFileEdited = pendingFile != nil || openingEdits.map {
+            $0.type != type || !$0.database.utf8.elementsEqual(database.utf8)
+        } ?? true
+        guard isFileEdited, let saved else { return }
+        guard saved.type == .duckdb else {
+            bookmarkStore.delete(for: connectionId)
             return
         }
+        guard saved.database.utf8.elementsEqual(database.utf8) else { return }
         switch pendingFile {
         case .bookmarked(let bookmark):
-            bookmarkStore.save(bookmark, for: connectionId)
+            bookmarkStore.save(bookmark, for: connectionId, chosenAs: database)
         case .documentsFile, .newDocumentsFile:
             bookmarkStore.delete(for: connectionId)
         case nil:

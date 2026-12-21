@@ -142,18 +142,16 @@ nonisolated struct MSSQLMobileExportCatalog: MobileExportCatalog {
         case .table:
             return try await catalog.fetchTableDDL(table: object.name, schema: schema)
         case .view:
-            return try await catalog.fetchViewDefinition(view: object.name, schema: schema)
+            return try await catalog.fetchViewDefinitionForExport(view: object.name, schema: schema)
         case .routine:
             let routine = try ExportCatalogItems.routine(matching: object, in: try await cachedRoutines(schema))
-            return try await catalog.fetchRoutineDDL(routine)
+            return try await catalog.fetchRoutineDDLForExport(routine)
         case .trigger:
             let trigger = try ExportCatalogItems.trigger(matching: object, in: try await cachedTriggers(schema))
-            return try await catalog.fetchTriggerDDL(trigger)
+            return try await catalog.fetchTriggerDDLForExport(trigger)
         case .userType:
-            guard let type = try await cachedUserTypes(schema).first(where: { $0.name == object.name }),
-                  let definition = try await catalog.fetchUserDefinedType(type).definition,
-                  !definition.isEmpty
-            else {
+            let type = try ExportCatalogItems.listed(object, in: try await cachedUserTypes(schema), name: \.name)
+            guard let definition = try await catalog.fetchUserDefinedType(type).definition, !definition.isEmpty else {
                 throw PluginObjectSourceError.unsupported(object.name)
             }
             return definition

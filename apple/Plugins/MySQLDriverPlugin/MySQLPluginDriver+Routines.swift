@@ -28,4 +28,8 @@ extension MySQLPluginDriver {
     func fetchTriggerDDL(_ trigger: PluginTriggerInfo) async throws -> String {
         try await exportCatalog.triggerDDL(trigger)
     }
+
+    func fetchTriggerDDLForExport(_ trigger: PluginTriggerInfo) async throws -> String {
+        try await exportCatalog.triggerDDLForExport(trigger)
+    }
 }

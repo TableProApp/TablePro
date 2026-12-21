@@ -65,7 +65,12 @@ nonisolated struct PluginTransferCatalog: MobileExportCatalog {
             container = database.nilIfEmpty ?? openedDatabase ?? ""
         } else {
             try await moveIfNeeded(to: self.database(of: database))
-            container = database == openedDatabase ? "" : database
+            // A schema-listing engine's CREATE names the schema, so an empty container would leave the DROP and INSERT bare.
+            if listsBySchema {
+                container = schema?.nilIfEmpty ?? self.plugin.currentSchema?.nilIfEmpty ?? database
+            } else {
+                container = database == openedDatabase ? "" : database
+            }
         }
         let readSchema = listSchema(container)
         let plugin = plugin
@@ -73,8 +78,12 @@ nonisolated struct PluginTransferCatalog: MobileExportCatalog {
         var objects = tables.map { table in
             ExportCatalogItems.item(table.name, container: container, kind: PluginExportObjectKind.from(tableType: table.type))
         }
+        // Principals and schema-less routines (ClickHouse's functions) are server-wide, so only the container the export
+        // opened on lists them.
+        let listsServerWide = container.isEmpty || container == openedDatabase
         objects += await ExportCatalogItems.listing("routines") {
-            ExportCatalogItems.routines(try await listedRoutines(container), container: container)
+            let routines = try await listedRoutines(container).filter { listsServerWide || $0.schema != nil }
+            return ExportCatalogItems.routines(routines, container: container)
         }
         objects += await ExportCatalogItems.listing("triggers") {
             ExportCatalogItems.triggers(try await listedTriggers(container), container: container)
@@ -88,17 +97,15 @@ nonisolated struct PluginTransferCatalog: MobileExportCatalog {
                 ExportCatalogItems.item($0.name, container: container, kind: .sequence)
             }
         }
-        let sequenceNames = Set(sequences.map(\.name))
-        objects.removeAll { $0.kind == .table && sequenceNames.contains($0.name) }
+        let sequenceNames = Set(sequences.map { PluginExportSpelling.key($0.name) })
+        objects.removeAll { $0.kind == .table && sequenceNames.contains(PluginExportSpelling.key($0.name)) }
         objects += sequences
         objects += await ExportCatalogItems.listing("user types") {
             try await listedUserTypes(container).map {
                 ExportCatalogItems.item($0.name, container: container, kind: .userType)
             }
         }
-        // Principals are server-wide, so only the container the export opened on lists them.
-        guard container.isEmpty || container == openedDatabase,
-              let management = plugin as? any PluginPrincipalManagement else { return objects }
+        guard listsServerWide, let management = plugin as? any PluginPrincipalManagement else { return objects }
         objects += await ExportCatalogItems.listing("principals") {
             ExportCatalogItems.principals(try await management.fetchPrincipals(), container: container)
         }
@@ -148,13 +155,11 @@ nonisolated struct PluginTransferCatalog: MobileExportCatalog {
     }
 
     func fetchDependentSequences(table: String, databaseName: String) async throws -> [PluginSequenceInfo] {
-        try await plugin.fetchDependentSequences(table: table, schema: exportSchema(for: databaseName))
-            .map { PluginSequenceInfo(name: $0.name, ddl: $0.ddl) }
+        try await plugin.fetchDependentSequencesForExport(table: table, schema: exportSchema(for: databaseName))
     }
 
     func fetchDependentTypes(table: String, databaseName: String) async throws -> [PluginEnumTypeInfo] {
-        try await plugin.fetchDependentTypes(table: table, schema: exportSchema(for: databaseName))
-            .map { PluginEnumTypeInfo(name: $0.name, labels: $0.labels) }
+        try await plugin.fetchDependentTypesForExport(table: table, schema: exportSchema(for: databaseName))
     }
 
     func fetchColumns(table: String, databaseName: String) async throws -> [PluginColumnInfo] {
@@ -193,22 +198,19 @@ nonisolated struct PluginTransferCatalog: MobileExportCatalog {
         case .table, .foreignTable:
             return try await fetchTableDDL(table: object.name, databaseName: object.databaseName)
         case .view, .materializedView:
-            return try await plugin.fetchViewDefinition(view: object.name, schema: schema)
+            return try await plugin.fetchViewDefinitionForExport(view: object.name, schema: schema)
         case .routine:
-            return try await plugin.fetchRoutineDDL(try await matchedRoutine(object))
+            return try await plugin.fetchRoutineDDLForExport(try await matchedRoutine(object))
         case .trigger:
-            return try await plugin.fetchTriggerDDL(try await matchedTrigger(object))
+            return try await plugin.fetchTriggerDDLForExport(try await matchedTrigger(object))
         case .event:
             return try await plugin.fetchEventDDL(try await matchedEvent(object))
         case .sequence:
-            guard let sequence = try await listedSequences(object.databaseName).first(where: { $0.name == object.name }) else {
-                throw PluginObjectSourceError.unsupported(object.name)
-            }
-            return sequence.ddl
+            return try await matchedSequence(object).ddl
         case .userType:
-            guard let type = try await listedUserTypes(object.databaseName).first(where: { $0.name == object.name }) else {
-                throw PluginObjectSourceError.unsupported(object.name)
-            }
+            let type = try ExportCatalogItems.listed(
+                object, in: try await listedUserTypes(object.databaseName), name: \.name
+            )
             let resolved = try await plugin.fetchUserDefinedType(type)
             guard let definition = resolved.definition, !definition.isEmpty else {
                 throw PluginObjectSourceError.unsupported(object.name)
@@ -272,10 +274,11 @@ nonisolated struct PluginTransferCatalog: MobileExportCatalog {
     }
 
     private func matchedEvent(_ object: PluginExportTable) async throws -> PluginEventInfo {
-        guard let event = try await listedEvents(object.databaseName).first(where: { $0.name == object.name }) else {
-            throw PluginObjectSourceError.unsupported(object.name)
-        }
-        return event
+        try ExportCatalogItems.listed(object, in: try await listedEvents(object.databaseName), name: \.name)
+    }
+
+    private func matchedSequence(_ object: PluginExportTable) async throws -> PluginSequenceInfo {
+        try ExportCatalogItems.listed(object, in: try await listedSequences(object.databaseName), name: \.name)
     }
 
     func dropStatement(for object: PluginExportTable) -> String? {
@@ -370,5 +373,4 @@ nonisolated struct PluginWriteDialect: MobileWriteDialect {
         }
         return statements
     }
-
 }

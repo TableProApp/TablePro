@@ -248,6 +248,7 @@ actor CassandraConnectionActor {
     func executeQuery(
         _ cql: String,
         consistency: CassandraConsistency?,
+        byteLimit: Int? = nil,
         cancellation: CassandraCancellation? = nil
     ) throws -> CassandraRawResult {
         guard let session else {
@@ -257,11 +258,11 @@ actor CassandraConnectionActor {
 
         let startTime = Date()
         do {
-            return try executePaged(cql, pageSize: Self.queryPageSize, consistency: consistency, session: session,
-                                    cancellation: cancellation, startTime: startTime)
+            return try executePaged(cql, pageSize: Self.queryPageSize, consistency: consistency, byteLimit: byteLimit,
+                                    session: session, cancellation: cancellation, startTime: startTime)
         } catch let error as CassandraPluginError where error.refusesPaging {
-            return try executePaged(cql, pageSize: nil, consistency: consistency, session: session,
-                                    cancellation: cancellation, startTime: startTime)
+            return try executePaged(cql, pageSize: nil, consistency: consistency, byteLimit: byteLimit,
+                                    session: session, cancellation: cancellation, startTime: startTime)
         }
     }
 
@@ -269,6 +270,7 @@ actor CassandraConnectionActor {
         _ cql: String,
         pageSize: Int32?,
         consistency: CassandraConsistency?,
+        byteLimit: Int? = nil,
         session: OpaquePointer,
         cancellation: CassandraCancellation?,
         startTime: Date
@@ -284,6 +286,7 @@ actor CassandraConnectionActor {
 
         var header: (columns: [String], typeNames: [String])?
         var rows: [[PluginCellValue]] = []
+        var budget = PluginReadBudget(byteLimit: byteLimit)
         while true {
             try cancellation?.check()
             guard let result = try executePage(statement, on: session, cancellation: cancellation) else { break }
@@ -292,8 +295,8 @@ actor CassandraConnectionActor {
             if header == nil {
                 header = Self.columnHeader(of: result)
             }
-            rows += Self.decodeRows(of: result, skipping: 0, taking: Int.max)
-            guard pageSize != nil, cass_result_has_more_pages(result) == cass_true else { break }
+            rows += Self.decodeRows(of: result, skipping: 0, taking: Int.max, within: &budget)
+            guard !budget.isSpent, pageSize != nil, cass_result_has_more_pages(result) == cass_true else { break }
             guard cass_statement_set_paging_state(statement, result) == CASS_OK else {
                 throw CassandraPluginError.queryFailed("Failed to read the next page")
             }
@@ -304,7 +307,8 @@ actor CassandraConnectionActor {
             columnTypeNames: header?.typeNames ?? [],
             rows: rows,
             rowsAffected: rows.count,
-            executionTime: Date().timeIntervalSince(startTime)
+            executionTime: Date().timeIntervalSince(startTime),
+            isTruncated: budget.isSpent
         )
     }
 
@@ -356,6 +360,7 @@ actor CassandraConnectionActor {
         _ browse: CassandraBrowseStatement,
         fallback: CassandraBrowseStatement? = nil,
         consistency: CassandraConsistency?,
+        byteLimit: Int? = nil,
         cancellation: CassandraCancellation
     ) throws -> (result: CassandraRawResult, ranFallback: Bool) {
         if let refusal = browse.window.refusal {
@@ -391,17 +396,19 @@ actor CassandraConnectionActor {
         let walk = CassandraBrowseWalk(browse: browse, pageSize: pageSize, key: key, consistency: consistency)
         let resume = resumePoints.nearest(atOrBefore: browse.window.offset, for: key)
 
-        let read: (header: (columns: [String], typeNames: [String])?, rows: [[PluginCellValue]])
+        let read: (header: (columns: [String], typeNames: [String])?, rows: [[PluginCellValue]], isCut: Bool)
         do {
             do {
                 read = try self.walk(
-                    walk, from: resume, prepared: prepared.statement, session: session, cancellation: cancellation
+                    walk, from: resume, byteLimit: byteLimit, prepared: prepared.statement, session: session,
+                    cancellation: cancellation
                 )
             } catch let error where resume != nil && !(error is CancellationError) {
                 Self.logger.info("Browse resume point refused, walking from the first row: \(error.localizedDescription)")
                 resumePoints.remove(key)
                 read = try self.walk(
-                    walk, from: nil, prepared: prepared.statement, session: session, cancellation: cancellation
+                    walk, from: nil, byteLimit: byteLimit, prepared: prepared.statement, session: session,
+                    cancellation: cancellation
                 )
             }
         } catch {
@@ -414,7 +421,8 @@ actor CassandraConnectionActor {
             columnTypeNames: read.header?.typeNames ?? [],
             rows: read.rows,
             rowsAffected: read.rows.count,
-            executionTime: Date().timeIntervalSince(startTime)
+            executionTime: Date().timeIntervalSince(startTime),
+            isTruncated: read.isCut
         )
         return (result, ranFallback)
     }
@@ -422,10 +430,11 @@ actor CassandraConnectionActor {
     private func walk(
         _ walk: CassandraBrowseWalk,
         from resume: (position: Int, token: Data)?,
+        byteLimit: Int?,
         prepared: OpaquePointer,
         session: OpaquePointer,
         cancellation: CassandraCancellation
-    ) throws -> (header: (columns: [String], typeNames: [String])?, rows: [[PluginCellValue]]) {
+    ) throws -> (header: (columns: [String], typeNames: [String])?, rows: [[PluginCellValue]], isCut: Bool) {
         guard let statement = cass_prepared_bind(prepared) else {
             throw CassandraPluginError.queryFailed("Failed to bind prepared statement")
         }
@@ -445,6 +454,7 @@ actor CassandraConnectionActor {
 
         var header: (columns: [String], typeNames: [String])?
         var rows: [[PluginCellValue]] = []
+        var budget = PluginReadBudget(byteLimit: byteLimit)
 
         while true {
             try cancellation.check()
@@ -459,7 +469,8 @@ actor CassandraConnectionActor {
                 rows += Self.decodeRows(
                     of: result,
                     skipping: max(offset - position, 0),
-                    taking: limit - rows.count
+                    taking: limit - rows.count,
+                    within: &budget
                 )
             }
             position += pageRowCount
@@ -467,10 +478,10 @@ actor CassandraConnectionActor {
             guard cass_result_has_more_pages(result) == cass_true else { break }
             let token = Self.pagingToken(of: result)
             resumePoints.record(token, at: position, for: walk.key)
-            guard rows.count < limit else { break }
+            guard rows.count < limit, !budget.isSpent else { break }
             try setPagingToken(token, on: statement)
         }
-        return (header, rows)
+        return (header, rows, budget.isSpent)
     }
 
     // A statement that is not a read can change the rows a walk counted, so the points it left no longer mark the
@@ -606,20 +617,27 @@ actor CassandraConnectionActor {
         return (columns, typeNames)
     }
 
-    private static func decodeRows(of result: OpaquePointer, skipping skip: Int, taking take: Int) -> [[PluginCellValue]] {
+    private static func decodeRows(
+        of result: OpaquePointer,
+        skipping skip: Int,
+        taking take: Int,
+        within budget: inout PluginReadBudget
+    ) -> [[PluginCellValue]] {
         guard take > 0, let iterator = cass_iterator_from_result(result) else { return [] }
         defer { cass_iterator_free(iterator) }
 
         let columnCount = cass_result_column_count(result)
         var skipped = 0
         var rows: [[PluginCellValue]] = []
-        while rows.count < take, cass_iterator_next(iterator) == cass_true {
+        while rows.count < take, !budget.isSpent, cass_iterator_next(iterator) == cass_true {
             guard skipped >= skip else {
                 skipped += 1
                 continue
             }
             guard let row = cass_iterator_get_row(iterator) else { continue }
-            rows.append(decodeRow(row, columnCount: columnCount))
+            let decoded = decodeRow(row, columnCount: columnCount)
+            budget.keep(decoded)
+            rows.append(decoded)
         }
         return rows
     }
@@ -665,7 +683,8 @@ actor CassandraConnectionActor {
         }
         guard let result = try executePage(statement, on: session) else { return nil }
         defer { cass_result_free(result) }
-        return Self.decodeRows(of: result, skipping: 0, taking: 1).first?.first?.asText
+        var budget = PluginReadBudget(byteLimit: nil)
+        return Self.decodeRows(of: result, skipping: 0, taking: 1, within: &budget).first?.first?.asText
     }
 
     // MARK: - Private Helpers
@@ -674,58 +693,14 @@ actor CassandraConnectionActor {
         from result: OpaquePointer,
         startTime: Date
     ) -> CassandraRawResult {
-        let colCount = cass_result_column_count(result)
-        let rowCount = cass_result_row_count(result)
-
-        var columns: [String] = []
-        var columnTypeNames: [String] = []
-
-        for i in 0..<colCount {
-            var namePtr: UnsafePointer<CChar>?
-            var nameLength: Int = 0
-            cass_result_column_name(result, i, &namePtr, &nameLength)
-            if let namePtr {
-                columns.append(String(cString: namePtr))
-            } else {
-                columns.append("column_\(i)")
-            }
-
-            let colType = cass_result_column_type(result, i)
-            columnTypeNames.append(Self.cassTypeName(colType))
-        }
-
-        var rows: [[PluginCellValue]] = []
-        let iterator = cass_iterator_from_result(result)
-        defer {
-            if let iterator { cass_iterator_free(iterator) }
-        }
-
-        guard let iterator else {
-            let executionTime = Date().timeIntervalSince(startTime)
-            return CassandraRawResult(
-                columns: columns,
-                columnTypeNames: columnTypeNames,
-                rows: [],
-                rowsAffected: Int(rowCount),
-                executionTime: executionTime
-            )
-        }
-
-        while cass_iterator_next(iterator) == cass_true {
-            let row = cass_iterator_get_row(iterator)
-            guard let row else { continue }
-
-            rows.append(Self.decodeRow(row, columnCount: colCount))
-        }
-
-        let executionTime = Date().timeIntervalSince(startTime)
-
+        let header = Self.columnHeader(of: result)
+        var budget = PluginReadBudget(byteLimit: nil)
         return CassandraRawResult(
-            columns: columns,
-            columnTypeNames: columnTypeNames,
-            rows: rows,
-            rowsAffected: Int(rowCount),
-            executionTime: executionTime
+            columns: header.columns,
+            columnTypeNames: header.typeNames,
+            rows: Self.decodeRows(of: result, skipping: 0, taking: Int.max, within: &budget),
+            rowsAffected: Int(cass_result_row_count(result)),
+            executionTime: Date().timeIntervalSince(startTime)
         )
     }
 
@@ -1193,6 +1168,7 @@ struct CassandraRawResult: Sendable {
     let rows: [[PluginCellValue]]
     let rowsAffected: Int
     let executionTime: TimeInterval
+    var isTruncated = false
 }
 
 extension CassandraConsistencyLevel {

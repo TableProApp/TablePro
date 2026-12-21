@@ -132,6 +132,7 @@ enum DataWriteExecutor {
         }
 
         var sideStatements: [String] = []
+        var settingWasTaken = false
         // An epilogue sets a fixed value, so the scope is what gives SQLite back the foreign_keys it had.
         // Inside the user's transaction the pragma does nothing, and PostgreSQL would put a SET LOCAL value
         // back session-wide, past the transaction: there the toggles run as they always did.
@@ -140,30 +141,47 @@ enum DataWriteExecutor {
             preserved = await openPreservingScope(on: driver)
         }
 
-        func drainEpilogue() async {
+        // What closing the session did to its transaction, when a setting the plan depends on would not go back.
+        func drainEpilogue() async -> SessionCloseLoss? {
+            var isSettled = true
             for statement in plan.epilogue {
                 do {
-                    _ = try await driver.execute(query: statement, context: .hostCleanup)
+                    // A Stop cancels this task, and Dameng drops a statement a cancelled task sends.
+                    _ = try await TaskCancellationShield.run {
+                        try await driver.execute(query: statement, context: .hostCleanup)
+                    }
                     sideStatements.append(statement)
                 } catch {
+                    isSettled = false
                     logger.warning(
                         "Epilogue statement failed '\(statement, privacy: .private)': \(error.publicLogShape, privacy: .public)"
                     )
                 }
             }
             await closePreservingScope(preserved, on: driver)
+            // A server that took no setting has none to keep, and closing would roll the user's own work back.
+            guard !isSettled, plan.prologueIsRequired, settingWasTaken else { return nil }
+            return await driver.closingUnsettledSession()
         }
 
         for statement in plan.prologue {
             do {
-                _ = try await driver.execute(query: statement)
+                if plan.prologueIsRequired {
+                    // Shielded, so a Stop cannot leave it unknown whether the server took the setting.
+                    _ = try await TaskCancellationShield.run { try await driver.execute(query: statement) }
+                } else {
+                    _ = try await driver.execute(query: statement)
+                }
                 sideStatements.append(statement)
+                settingWasTaken = true
             } catch {
                 logger.warning(
                     "Prologue statement failed '\(statement, privacy: .private)': \(error.publicLogShape, privacy: .public)"
                 )
                 guard !plan.prologueIsRequired else {
-                    await drainEpilogue()
+                    if let loss = await drainEpilogue() {
+                        throw IdentityInsertSessionClosedError(loss: loss, firstFailure: error)
+                    }
                     throw error
                 }
             }
@@ -201,24 +219,7 @@ enum DataWriteExecutor {
                         )
                     }
                 }
-                let result: QueryResult
-                switch (statement.parameters.isEmpty, context) {
-                case (true, nil):
-                    result = try await driver.execute(query: statement.sql)
-                case (true, let context?):
-                    result = try await driver.execute(query: statement.sql, context: context)
-                case (false, nil):
-                    result = try await driver.executeParameterized(
-                        query: statement.sql,
-                        parameters: statement.parameters
-                    )
-                case (false, let context?):
-                    result = try await driver.executeParameterized(
-                        query: statement.sql,
-                        parameters: statement.parameters,
-                        context: context
-                    )
-                }
+                let result = try await execute(statement, context: context, on: driver)
 
                 let countsMatchedRows = engineCountsMatchedRows || step.countsMatchedRows
                 try verify(
@@ -267,7 +268,7 @@ enum DataWriteExecutor {
                     logger.error("Rollback failed: \(error.publicLogShape, privacy: .public)")
                 }
             }
-            await drainEpilogue()
+            if let loss = await drainEpilogue() { throw IdentityInsertSessionClosedError(loss: loss, firstFailure: error) }
 
             if committedCount > 0 {
                 throw DataWritePartialCommitError(
@@ -291,8 +292,29 @@ enum DataWriteExecutor {
             throw error
         }
 
-        await drainEpilogue()
+        if let loss = await drainEpilogue() { throw IdentityInsertSessionClosedError(loss: loss) }
         return DataWriteRun(results: results, sideStatements: sideStatements)
+    }
+
+    private static func execute(
+        _ statement: ParameterizedStatement,
+        context: PluginStatementContext?,
+        on driver: DatabaseDriver
+    ) async throws -> QueryResult {
+        switch (statement.parameters.isEmpty, context) {
+        case (true, nil):
+            return try await driver.execute(query: statement.sql)
+        case (true, let context?):
+            return try await driver.execute(query: statement.sql, context: context)
+        case (false, nil):
+            return try await driver.executeParameterized(query: statement.sql, parameters: statement.parameters)
+        case (false, let context?):
+            return try await driver.executeParameterized(
+                query: statement.sql,
+                parameters: statement.parameters,
+                context: context
+            )
+        }
     }
 
     // Teradata takes only COMMIT or ROLLBACK after a definition statement; its truncate is a DELETE, which joins as DML.

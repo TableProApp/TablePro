@@ -312,6 +312,27 @@ public sealed partial class ShellTests
         Assert.Equal("SELECT 1", AppSession.EditorText(app.Find("SqlEditor")));
     }
 
+    [Theory]
+    [MemberData(nameof(Themes))]
+    public void PickingATabInTheStripPutsTheKeyboardInItsEditor(string theme)
+    {
+        using var app = AppSession.Launch(theme);
+        app.OpenSampleFromHelp();
+        app.FindByName("Track", app.Find("ObjectTree"));
+        var tabs = app.Find("Tabs");
+        app.Chord(() => Tab(tabs, "Query 2") is not null, VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_T);
+        app.FindEditor("Query 2");
+
+        var first = Retry.WhileNull(() => Tab(tabs, "Query 1"), AppSession.Wait, throwOnTimeout: false).Result;
+        Assert.NotNull(first);
+        first.Patterns.SelectionItem.Pattern.Select();
+        var editor = app.FindEditor("Query 1");
+        Assert.True(Retry.WhileFalse(
+            () => editor.Properties.HasKeyboardFocus.ValueOrDefault,
+            AppSession.Wait,
+            throwOnTimeout: false).Success);
+    }
+
     private static void OpenTrack(AppSession app)
     {
         app.OpenSampleFromHelp();

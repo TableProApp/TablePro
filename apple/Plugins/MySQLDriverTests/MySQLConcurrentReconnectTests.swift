@@ -170,6 +170,236 @@ struct MySQLConcurrentReconnectTests {
     }
 }
 
+// The server takes a statement and hangs up without an answer, so the driver cannot know whether it ran.
+@Suite(.timeLimit(.minutes(1)))
+struct MySQLLostStatementTests {
+    private static let replayEnd = "ROLLBACK AND NO CHAIN NO RELEASE"
+    private static let viewRead = "SELECT * FROM orders_view"
+
+    private final class CountingSink: PluginColumnBatchSink, @unchecked Sendable {
+        private let lock = NSLock()
+        private var begun = 0
+
+        var beginCount: Int { lock.withLock { begun } }
+
+        func begin(columns: [String], columnTypeNames: [String], columnKinds: [PluginColumnValueKind]?) {
+            lock.withLock { begun += 1 }
+        }
+
+        func appendNull(column: Int) {}
+        func appendText(column: Int, _ bytes: UnsafeRawBufferPointer) {}
+        func appendBytes(column: Int, _ bytes: UnsafeRawBufferPointer) {}
+        func appendDecimal(column: Int, _ bytes: UnsafeRawBufferPointer) {}
+        func appendWideInt(column: Int, _ bytes: UnsafeRawBufferPointer) {}
+        func appendBool(column: Int, _ value: Bool) {}
+        func appendInt(column: Int, _ value: Int64) {}
+        func appendInt32(column: Int, _ value: Int32) {}
+        func appendUInt(column: Int, _ value: UInt64) {}
+        func appendDouble(column: Int, _ value: Double) {}
+        func appendDate(column: Int, days: Int64) {}
+        func appendTimestamp(column: Int, micros: Int64) {}
+        func endRow() -> Bool { true }
+        func endBatch() -> Bool { true }
+    }
+
+    enum ReadPath: CaseIterable, Sendable {
+        case rows
+        case sink
+        case readOnly
+
+        func run(_ query: String, rowCap: Int?, on driver: MySQLPluginDriver) async throws {
+            var context = PluginStatementContext()
+            switch self {
+            case .rows:
+                _ = try await driver.executeUserQuery(query: query, rowCap: rowCap, parameters: nil, context: context)
+            case .sink:
+                let sink = CountingSink()
+                _ = try await driver.executeUserQuery(
+                    query: query, rowCap: rowCap, parameters: nil, context: context, into: sink
+                )
+                #expect(sink.beginCount == 1)
+            case .readOnly:
+                context.enforcesReadOnly = true
+                _ = try await driver.executeUserQuery(query: query, rowCap: rowCap, parameters: nil, context: context)
+            }
+        }
+    }
+
+    @Test("A call to a stored function is sent once, and its lost connection reported", arguments: ReadPath.allCases)
+    func storedFunctionIsSentOnce(path: ReadPath) async throws {
+        let statement = "SELECT audit_log('x')"
+        let server = try ConnectionDroppingMySQLServer(closesFirstSessionOn: "audit_log")
+        defer { server.close() }
+        let failure = try await Self.failure(on: server) { try await path.run(statement, rowCap: nil, on: $0) }
+
+        #expect(failure?.code == 2_013)
+        #expect(server.sessionCount == 1)
+        #expect(server.queries.filter { $0.text == statement }.count == 1)
+    }
+
+    @Test("A connection lost before the statement went out still sends it", arguments: ReadPath.allCases)
+    func undeliveredStatementIsSent(path: ReadPath) async throws {
+        let statement = "SELECT audit_log(id) FROM orders"
+        let server = try ConnectionDroppingMySQLServer(closesFirstSessionOn: "SQL_SELECT_LIMIT")
+        defer { server.close() }
+        let failure = try await Self.failure(on: server) { try await path.run(statement, rowCap: 100, on: $0) }
+
+        #expect(failure == nil)
+        #expect(server.sessionCount == 2)
+        #expect(server.queries.filter { $0.text == statement }.map { $0.session } == [2])
+        #expect(!server.queries.contains { $0.text == Self.replayEnd })
+    }
+
+    @Test("A read that may have run is sent again inside a read-only transaction", arguments: [ReadPath.rows, .sink])
+    func unknownOutcomeIsReplayedReadOnly(path: ReadPath) async throws {
+        let server = try ConnectionDroppingMySQLServer(closesFirstSessionOn: "orders_view")
+        defer { server.close() }
+        let failure = try await Self.failure(on: server) { try await path.run(Self.viewRead, rowCap: nil, on: $0) }
+
+        #expect(failure == nil)
+        #expect(server.sessionCount == 2)
+        #expect(server.queries.filter { $0.session == 2 }.suffix(3).map { $0.text } == [
+            MySQLReadOnlyTransaction.begin, Self.viewRead, Self.replayEnd,
+        ])
+    }
+
+    @Test("A write the replay was refused reports the lost connection, not the refusal", arguments: [ReadPath.rows, .sink])
+    func refusedReplayReportsTheLoss(path: ReadPath) async throws {
+        let server = try ConnectionDroppingMySQLServer(closesFirstSessionOn: "orders_view", refusesAsWrite: "orders_view")
+        defer { server.close() }
+        let failure = try await Self.failure(on: server) { try await path.run(Self.viewRead, rowCap: nil, on: $0) }
+
+        #expect(failure?.code == 2_013)
+        #expect(server.sessionCount == 2)
+        #expect(server.queries.last?.text == Self.replayEnd)
+    }
+
+    @Test("A server too old for a read-only transaction is not sent a read that may have run", arguments: [ReadPath.rows, .sink])
+    func oldServerIsNotSentTheReadAgain(path: ReadPath) async throws {
+        let server = try ConnectionDroppingMySQLServer(closesFirstSessionOn: "orders_view", banner: "5.5.62")
+        defer { server.close() }
+        let failure = try await Self.failure(on: server) { try await path.run(Self.viewRead, rowCap: nil, on: $0) }
+
+        #expect(failure?.code == 2_013)
+        #expect(server.sessionCount == 1)
+        #expect(server.queries.filter { $0.text == Self.viewRead }.count == 1)
+    }
+
+    @Test("A server too old for a read-only transaction is still sent a read that never went out", arguments: [ReadPath.rows, .sink])
+    func oldServerIsSentAnUndeliveredRead(path: ReadPath) async throws {
+        let server = try ConnectionDroppingMySQLServer(closesFirstSessionOn: "SQL_SELECT_LIMIT", banner: "5.5.62")
+        defer { server.close() }
+        let failure = try await Self.failure(on: server) { try await path.run(Self.viewRead, rowCap: 100, on: $0) }
+
+        #expect(failure == nil)
+        #expect(server.queries.filter { $0.text == Self.viewRead }.map { $0.session } == [2])
+        #expect(!server.queries.contains { $0.text == MySQLReadOnlyTransaction.begin })
+    }
+
+    // The write it lost closed libmariadb's socket, so the read after it fails before a byte goes out.
+    @Test("A read a closed connection could not carry is sent, whatever it calls", arguments: [ReadPath.rows, .sink])
+    func readAfterTheLossIsSent(path: ReadPath) async throws {
+        let statement = "SELECT audit_log('x')"
+        let server = try ConnectionDroppingMySQLServer(closesFirstSessionOn: "UPDATE")
+        defer { server.close() }
+        let failure = try await Self.failure(on: server) { driver in
+            await #expect(throws: MariaDBPluginError.self) {
+                try await path.run("UPDATE orders SET note = 'x'", rowCap: nil, on: driver)
+            }
+            try await path.run(statement, rowCap: nil, on: driver)
+        }
+
+        #expect(failure == nil)
+        #expect(server.queries.filter { $0.text == statement }.map { $0.session } == [2])
+    }
+
+    // A stored function can write, then SIGNAL any number it likes.
+    @Test("An error the server numbers like a failed send does not send the statement again", arguments: [ReadPath.rows, .sink])
+    func replyNumberedAsASendFailureIsNotUndelivered(path: ReadPath) async throws {
+        let statement = "SELECT audit_log('x')"
+        let server = try ConnectionDroppingMySQLServer(
+            closesFirstSessionOn: "nothing", refusesAsWrite: "audit_log", refusalCode: 2_006
+        )
+        defer { server.close() }
+        let failure = try await Self.failure(on: server) { try await path.run(statement, rowCap: nil, on: $0) }
+
+        #expect(failure != nil)
+        #expect(server.sessionCount == 1)
+        #expect(server.queries.filter { $0.text == statement }.count == 1)
+    }
+
+    @Test("A Stop while the replay's row cap is reset still ends its transaction", arguments: [ReadPath.rows, .sink])
+    func stopDuringReplayCleanupStillRollsBack(path: ReadPath) async throws {
+        let server = try ConnectionDroppingMySQLServer(closesFirstSessionOn: "orders_view")
+        defer { server.close() }
+        let failure = try await Self.failure(on: server) { driver in
+            server.onQuery { session, text in
+                guard session == 2, text.hasPrefix("SET"), text.hasSuffix("DEFAULT") else { return }
+                try? driver.cancelQuery()
+            }
+            try await path.run(Self.viewRead, rowCap: 100, on: driver)
+        }
+
+        #expect(failure == nil)
+        #expect(server.queries.contains { $0.session == 2 && $0.text.hasSuffix("DEFAULT") })
+        #expect(server.queries.last { $0.session == 2 }?.text == Self.replayEnd)
+    }
+
+    @Test("A session whose read-only transaction could not be ended runs nothing more", arguments: ReadPath.allCases)
+    func unendedTransactionDropsItsSession(path: ReadPath) async throws {
+        let isReplay = path != .readOnly
+        let server = try ConnectionDroppingMySQLServer(
+            closesFirstSessionOn: isReplay ? "orders_view" : "nothing", refusesAsWrite: "ROLLBACK"
+        )
+        defer { server.close() }
+        let failure = try await Self.failure(on: server) { driver in
+            try await path.run(Self.viewRead, rowCap: nil, on: driver)
+            try await ReadPath.rows.run("UPDATE orders SET note = 'x'", rowCap: nil, on: driver)
+        }
+
+        #expect(failure == nil)
+        #expect(server.queries.last?.text == "UPDATE orders SET note = 'x'")
+        #expect(server.queries.last?.session == (isReplay ? 3 : 2))
+    }
+
+    @Test("A session that held something is not replaced in silence when its transaction could not be ended")
+    func unendedTransactionReportsWhatWasHeld() async throws {
+        let server = try ConnectionDroppingMySQLServer(closesFirstSessionOn: "nothing", refusesAsWrite: "ROLLBACK")
+        defer { server.close() }
+        let failure = try await Self.failure(on: server) { driver in
+            try await ReadPath.rows.run("SET @tenant = 42", rowCap: nil, on: driver)
+            try await ReadPath.readOnly.run(Self.viewRead, rowCap: nil, on: driver)
+            try await ReadPath.rows.run("SELECT id FROM orders", rowCap: nil, on: driver)
+        }
+
+        #expect(failure?.code == 2_006)
+        #expect(server.sessionCount == 1)
+    }
+
+    private static func failure(
+        on server: ConnectionDroppingMySQLServer,
+        _ body: (MySQLPluginDriver) async throws -> Void
+    ) async throws -> MariaDBPluginError? {
+        server.start()
+        let driver = MySQLPluginDriver(config: DriverConnectionConfig(
+            host: "127.0.0.1",
+            port: server.port,
+            username: "app",
+            password: "app-password",
+            database: "shop",
+            ssl: SSLConfiguration(mode: .disabled)
+        ))
+        try await driver.connect()
+        defer { driver.disconnect() }
+        do {
+            try await body(driver)
+            return nil
+        } catch let error as MariaDBPluginError {
+            return error
+        }
+    }
+}
+
 // The three reads SchemaService.runLoad starts together.
 enum SchemaLoadRead: CaseIterable, Sendable {
     case tables
@@ -196,7 +426,8 @@ enum SchemaLoadRead: CaseIterable, Sendable {
 
 // Signs in any login without TLS and answers OK to every command, in a transaction after BEGIN, a thread per session. Only the first session is cut
 // off, unanswered, at a query whose text contains `word`; with `holdsTheCut` it stays open on that query until
-// `dropTheCut()`. Each session after it waits for `admitTheReplacement()` or is hung up on, as `replacements` says.
+// `dropTheCut()`. Each session after it waits for `admitTheReplacement()` or is hung up on, as `replacements` says, and
+// refuses a query whose text contains `refusesAsWrite` with `refusalCode`, a write in a read-only transaction unless told.
 final class ConnectionDroppingMySQLServer: @unchecked Sendable {
     struct SetupFailure: Error {}
 
@@ -215,21 +446,38 @@ final class ConnectionDroppingMySQLServer: @unchecked Sendable {
     private let word: String
     private let holdsTheCut: Bool
     private let replacements: [Replacement]
+    private let refusedWord: String?
+    private let refusalCode: UInt16
+    private let banner: String
     private let cutRelease = DispatchSemaphore(value: 0)
     private let replacementRelease = DispatchSemaphore(value: 0)
     private let lock = NSLock()
     private var sessions = 0
     private var isClosed = false
     private var holding = false
+    private var received: [(session: Int, text: String)] = []
+    private var queryHook: (@Sendable (Int, String) -> Void)?
 
     var sessionCount: Int { lock.withLock { sessions } }
 
+    var queries: [(session: Int, text: String)] { lock.withLock { received } }
+
     var isHoldingTheCut: Bool { lock.withLock { holding } }
 
-    init(closesFirstSessionOn word: String, holdsTheCut: Bool = false, replacements: [Replacement] = []) throws {
+    init(
+        closesFirstSessionOn word: String,
+        holdsTheCut: Bool = false,
+        replacements: [Replacement] = [],
+        refusesAsWrite refusedWord: String? = nil,
+        refusalCode: UInt16 = 1_792,
+        banner: String = "8.0.36"
+    ) throws {
         self.word = word
         self.holdsTheCut = holdsTheCut
         self.replacements = replacements
+        self.refusedWord = refusedWord
+        self.refusalCode = refusalCode
+        self.banner = banner
         let socketFD = socket(AF_INET, SOCK_STREAM, 0)
         guard socketFD >= 0 else { throw SetupFailure() }
         var address = sockaddr_in()
@@ -251,6 +499,11 @@ final class ConnectionDroppingMySQLServer: @unchecked Sendable {
         }
         listener = socketFD
         port = Int(boundAddress.sin_port.bigEndian)
+    }
+
+    // Called before the query is answered.
+    func onQuery(_ hook: @escaping @Sendable (_ session: Int, _ text: String) -> Void) {
+        lock.withLock { queryHook = hook }
     }
 
     func close() {
@@ -300,21 +553,36 @@ final class ConnectionDroppingMySQLServer: @unchecked Sendable {
         else { return }
         while let command = readPacket(client), command.payload.first != Self.quitCommand {
             let text = String(decoding: command.payload.dropFirst(), as: UTF8.self)
+            if command.payload.first == Self.queryCommand {
+                let hook = lock.withLock {
+                    received.append((ordinal, text))
+                    return queryHook
+                }
+                hook?(ordinal, text)
+            }
             if dropsOnWord, command.payload.first == Self.queryCommand, text.contains(word) {
                 guard holdsTheCut else { return }
                 lock.withLock { holding = true }
                 cutRelease.wait()
                 return
             }
-            let reply = text == "BEGIN" ? Self.inTransactionPacket : Self.okPacket
+            let reply = if let refusedWord, text.contains(refusedWord) {
+                refusalPacket
+            } else {
+                text == "BEGIN" ? Self.inTransactionPacket : Self.okPacket
+            }
             guard send(reply, sequence: command.sequence &+ 1, to: client) else { return }
         }
+    }
+
+    private var refusalPacket: [UInt8] {
+        [0xFF, UInt8(refusalCode & 0xFF), UInt8(refusalCode >> 8)] + Array("#25006READ ONLY".utf8)
     }
 
     private var handshake: [UInt8] {
         // protocol 4.1, secure connection, plugin auth; no CLIENT_SSL
         let capabilities: UInt32 = 0x1 | 0x8 | 0x200 | 0x2000 | 0x8000 | 0x2_0000 | 0x8_0000
-        var payload: [UInt8] = [10] + Array("8.0.36".utf8) + [0] + [1, 0, 0, 0] + Array("abcdefgh".utf8) + [0]
+        var payload: [UInt8] = [10] + Array(banner.utf8) + [0] + [1, 0, 0, 0] + Array("abcdefgh".utf8) + [0]
         payload += [UInt8(capabilities & 0xFF), UInt8((capabilities >> 8) & 0xFF), 45, 0x02, 0x00]
         payload += [UInt8((capabilities >> 16) & 0xFF), UInt8((capabilities >> 24) & 0xFF), 21]
         payload += [UInt8](repeating: 0, count: 10) + Array("ijklmnopqrst".utf8) + [0]

@@ -163,7 +163,7 @@ mod tests {
     use tablepro_core::{AuthMode, TlsConfig};
     use tablepro_session::connect::StoreConnectionWrites;
     use tablepro_session::fakes::{FakeConnector, FakeEstablish};
-    use tablepro_storage::{ConnectionStore, KeyringCredentials, StoragePaths};
+    use tablepro_storage::{ConnectionStore, FileEdit, KeyringCredentials, StoragePaths};
     use tablepro_test_support::{ConnectionScript, FakeDriver, FakeSecretVault};
 
     use super::*;
@@ -204,6 +204,7 @@ mod tests {
     fn save(id: Uuid) -> PendingSave {
         PendingSave {
             connection: connection(id),
+            file: None,
             secrets: vec![SecretSave {
                 kind: SecretKind::DatabasePassword,
                 secret: SecretString::from("s3cret"),
@@ -227,9 +228,9 @@ mod tests {
     }
 
     impl ConnectionWrites for CancelledWhileSaving {
-        fn upsert(&self, connection: SavedConnection) -> BoxFuture<'_, Result<(), StorageError>> {
+        fn save(&self, connection: SavedConnection, file: Option<FileEdit>) -> BoxFuture<'_, Result<(), StorageError>> {
             self.cancel.cancel();
-            self.writes.upsert(connection)
+            self.writes.save(connection, file)
         }
 
         fn remove(&self, id: Uuid) -> BoxFuture<'_, Result<(), StorageError>> {

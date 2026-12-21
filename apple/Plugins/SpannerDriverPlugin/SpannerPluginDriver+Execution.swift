@@ -11,6 +11,20 @@ extension SpannerPluginDriver {
         try await runUserOperation { try await self.executeStatement(query, parameters: parameters) }
     }
 
+    func executeUserQuery(
+        query: String,
+        rowCap: Int?,
+        parameters: [PluginCellValue]?,
+        context: PluginStatementContext
+    ) async throws -> PluginQueryResult {
+        if context.resultByteLimit != nil, parameters?.isEmpty ?? true {
+            return try await boundedQueryFromStream(query: query, rowCap: rowCap, context: context)
+        }
+        return try await PluginParameterBinder.withHostContext(context) {
+            try await executeUserQuery(query: query, rowCap: rowCap, parameters: parameters)
+        }
+    }
+
     func executeBoundedQuery(query: String, rowCap: Int) async throws -> PluginQueryResult? {
         try await boundedQueryFromStream(query: query, rowCap: rowCap)
     }

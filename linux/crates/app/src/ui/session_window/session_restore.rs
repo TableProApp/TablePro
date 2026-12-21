@@ -239,6 +239,7 @@ mod tests {
             request: FakeConnector::request().expect("a request"),
             pending_save: PendingSave {
                 connection,
+                file: None,
                 secrets: Vec::new(),
                 forget: Vec::new(),
                 is_new: true,

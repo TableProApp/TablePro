@@ -83,6 +83,41 @@ struct OracleRowBatcherTests {
         #expect(result.sizes == [1, 1, 1, 1])
     }
 
+    @Test("A read with a byte limit is spent by the row that crosses it, which goes out at once")
+    func byteLimitEndsOnTheCrossingRow() {
+        var batcher = OracleRowBatcher(rowsPerBatch: OracleRowBatcher.batchRows, byteLimit: 10)
+        _ = batcher.append([.string("12345"), .null])
+        let reaching = batcher.append([.bytes(Data(count: 5))])
+        let spentAtTheLimit = batcher.isSpent
+        let crossing = batcher.append([.string("é")])
+
+        #expect(reaching == nil)
+        #expect(!spentAtTheLimit)
+        #expect(batcher.isSpent)
+        #expect(crossing?.count == 2)
+        #expect(crossing?.last == [.string("é")])
+    }
+
+    @Test("A read without a byte limit is never spent")
+    func noByteLimitIsNeverSpent() {
+        var batcher = OracleRowBatcher(rowsPerBatch: OracleRowBatcher.batchRows)
+        _ = batcher.append([.bytes(Data(count: 8 << 20))])
+
+        #expect(!batcher.isSpent)
+    }
+
+    @Test("Rows of large values are cut into batches of 1 MiB")
+    func largeValuesCutTheBatch() {
+        var batcher = OracleRowBatcher(rowsPerBatch: OracleRowBatcher.batchRows)
+        let row = [OracleRawCell.bytes(Data(count: 1 << 18))]
+        var sizes: [Int] = []
+        for _ in 0..<9 {
+            if let batch = batcher.append(row) { sizes.append(batch.count) }
+        }
+
+        #expect(sizes == [1, 4, 4])
+    }
+
     @Test("An empty result sends no row batch")
     func emptyResultSendsNothing() {
         var batcher = OracleRowBatcher(rowsPerBatch: OracleRowBatcher.batchRows, rowBudget: 101)

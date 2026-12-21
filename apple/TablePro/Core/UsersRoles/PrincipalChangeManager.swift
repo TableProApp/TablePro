@@ -432,6 +432,44 @@ final class PrincipalChangeManager: ObservableObject {
 
     // MARK: - Output
 
+    // A reload drops every baseline, and `pendingChanges` leaves out a revoke it has no baseline for.
+    var principalsMissingGrants: [PluginPrincipalRef] {
+        grantDeltas.keys.filter { pendingDrops[$0] == nil && !hasLoadedGrants(for: $0) }
+    }
+
+    // SQL Server turns a login on or off with GRANT or REVOKE CONNECT. An account being created has no grants on the
+    // server; the list says that it is not there yet.
+    func grantees(of changes: [PrincipalChange]) -> Set<PluginPrincipalRef> {
+        let created = Set(pendingCreates.map(\.ref))
+        return Set(changes.compactMap { change -> PluginPrincipalRef? in
+            switch change {
+            case let .modifyGrants(changeSet): changeSet.principal
+            case let .alter(old, new) where old.canLogin != new.canLogin: old.ref
+            case .create, .alter, .setPassword, .drop: nil
+            }
+        }).subtracting(created)
+    }
+
+    func baseline(for changes: [PrincipalChange]) -> PrincipalBaseline {
+        baseline(grantsOf: grantees(of: changes))
+    }
+
+    // What a review is checked against before any grants are read for it.
+    var loadedBaseline: PrincipalBaseline {
+        baseline(grantsOf: grantees(of: pendingChanges()).filter { hasLoadedGrants(for: $0) })
+    }
+
+    var unloadedGrantees: Set<PluginPrincipalRef> {
+        grantees(of: pendingChanges()).union(principalsMissingGrants).filter { !hasLoadedGrants(for: $0) }
+    }
+
+    private func baseline(grantsOf grantees: Set<PluginPrincipalRef>) -> PrincipalBaseline {
+        PrincipalBaseline(
+            principals: principals,
+            grants: Dictionary(uniqueKeysWithValues: grantees.map { ($0, baselineGrants[$0] ?? []) })
+        )
+    }
+
     // A staged drop keeps the principal's other edits so undoing the drop brings them back, but only the DROP runs.
     func pendingChanges() -> [PrincipalChange] {
         var changes: [PrincipalChange] = pendingCreates.map { .create($0) }

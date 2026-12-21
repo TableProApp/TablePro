@@ -125,33 +125,36 @@ extension CassandraPluginDriver {
         _ browse: CassandraBrowseStatement,
         consistency: CassandraConsistency?,
         rowCap: Int? = nil,
+        byteLimit: Int? = nil,
         consumerLeft: @escaping @Sendable () -> Bool = { false }
     ) async throws -> PluginQueryResult {
         let cancellation = activeBrowse.begin(consumerLeft: consumerLeft)
         defer { activeBrowse.end(cancellation) }
         let browse = browse.qualified(in: currentSchema)
-        let capture = try await lifetimeCapture(for: browse, cancellation: cancellation)
+        // Only a grid's row writes use the lifetimes, and their columns would spend the byte limit.
+        let capture = byteLimit == nil ? try await lifetimeCapture(for: browse, cancellation: cancellation) : nil
         // Taken before the request, so the time a kept TTL has run counts the whole request.
         let readAt = ContinuousClock.now
         let run = try await connectionActor.executeBrowse(
             capture.map { browse.sending($0.plan.cql) } ?? browse,
             fallback: capture == nil ? nil : browse,
             consistency: consistency,
+            byteLimit: byteLimit,
             cancellation: cancellation
         )
         var raw = run.result
         if let capture, !run.ranFallback {
             raw = keepLifetimes(of: raw, capture: capture, readAt: readAt)
         }
-        let isTruncated = rowCap.map { raw.rows.count > $0 } ?? false
-        let rows = isTruncated ? Array(raw.rows.prefix(rowCap ?? raw.rows.count)) : raw.rows
+        let exceedsCap = rowCap.map { raw.rows.count > $0 } ?? false
+        let rows = exceedsCap ? Array(raw.rows.prefix(rowCap ?? raw.rows.count)) : raw.rows
         return PluginQueryResult(
             columns: raw.columns,
             columnTypeNames: raw.columnTypeNames,
             rows: rows,
             rowsAffected: rows.count,
             executionTime: raw.executionTime,
-            isTruncated: isTruncated,
+            isTruncated: exceedsCap || raw.isTruncated,
             statusMessage: consistency?.statusMessage(columns: raw.columns)
         )
     }
@@ -282,7 +285,8 @@ extension CassandraPluginDriver {
             columnTypeNames: Array(raw.columnTypeNames.prefix(shownCount)),
             rows: rows,
             rowsAffected: raw.rowsAffected,
-            executionTime: raw.executionTime
+            executionTime: raw.executionTime,
+            isTruncated: raw.isTruncated
         )
     }
 

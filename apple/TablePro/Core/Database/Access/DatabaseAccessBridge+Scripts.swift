@@ -356,16 +356,26 @@ struct ScriptBatchRun: Sendable {
         held: inout ExternalAnswerBudget?,
         masking: MaskingPolicy
     ) async throws -> QueryBatchResult {
+        let readsToLimit = context?.resultByteLimit != nil
+        var context = context
         var combined = QueryBatchResult.empty
         for _ in 0..<max(batch.repeatCount, 1) {
             try Task.checkCancellation()
             let spent = held?.sizeLimited == true
+            if readsToLimit, let held {
+                context?.resultByteLimit = held.remainingBytes
+            }
             var repetition = try await driver.answerBatch(
                 query: batch.sql, rowCap: spent ? 1 : rowCap, parameters: nil, context: context
             )
             if var budget = held {
                 let room = max(QueryBatchResult.keptResultSetLimit - combined.resultSets.count, 0)
+                // Short of the row cap and truncated anyway: the driver stopped at the byte limit.
+                let stoppedAtLimit = readsToLimit && repetition.resultSets.prefix(room).contains {
+                    $0.isTruncated && $0.rows.count < rowCap
+                }
                 repetition = holding(repetition, to: &budget, room: room, masking: masking)
+                if stoppedAtLimit { budget.markSizeLimited() }
                 held = budget
             }
             combined = combined.followed(by: repetition)

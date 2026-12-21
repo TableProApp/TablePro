@@ -202,6 +202,8 @@ fn fields(schema: &Schema, mode: Mode, base: Option<&Value>, local: &Value, serv
             theirs.cloned()
         } else if theirs == held {
             mine.cloned()
+        } else if let Some(merged) = by_unit(schema, mode, &key, held, mine, theirs) {
+            merged
         } else if by_option(schema, &key, [Some(local), Some(server), base])
             && !(mode == Mode::Team && contests_document(held, mine, theirs))
         {
@@ -225,6 +227,63 @@ fn fields(schema: &Schema, mode: Mode, base: Option<&Value>, local: &Value, serv
             fields: contested,
         }
     }
+}
+
+// The file a Mac opens and the access given to one file with that file's path each merge whole, apart from the other
+// driver fields, so a file moved on one device and access given on another both stand (core ADR 0146).
+const FIELD_UNITS: [&[&str]; 2] = [&["duckdbFilePath"], &["duckdbAllowFileAccess", "duckdbFileAccessPath"]];
+
+// None leaves the member to the rules for a whole member: it is not a connection's driver fields, or in Team mode a unit
+// both sides changed opens the question.
+fn by_unit(
+    schema: &Schema,
+    mode: Mode,
+    key: &str,
+    held: Option<&Value>,
+    mine: Option<&Value>,
+    theirs: Option<&Value>,
+) -> Option<Option<Value>> {
+    let copies = [held, mine, theirs];
+    if schema.kind != Kind::Connection
+        || key != "additional_fields"
+        || copies.iter().flatten().any(|copy| !copy.is_array())
+    {
+        return None;
+    }
+    let present = mine.is_some() || theirs.is_some();
+    let [held, mine, theirs] = copies.map(units);
+    let mut merged = Vec::new();
+    for ((held, mine), theirs) in held.iter().zip(&mine).zip(&theirs) {
+        let unit = if mine == held || mine == theirs {
+            theirs
+        } else if theirs == held {
+            mine
+        } else if mode == Mode::Team {
+            return None;
+        } else {
+            mine
+        };
+        merged.extend(unit.iter().map(|entry| (*entry).clone()));
+    }
+    merged.sort_by(|left, right| entry_id(left).cmp(&entry_id(right)));
+    Some(present.then_some(Value::Array(merged)))
+}
+
+fn units(entries: Option<&Value>) -> [Vec<&Value>; 3] {
+    let mut units: [Vec<&Value>; 3] = Default::default();
+    for entry in entries.and_then(Value::as_array).into_iter().flatten() {
+        let id = entry_id(entry);
+        let unit = FIELD_UNITS
+            .iter()
+            .position(|unit| id.is_some_and(|id| unit.contains(&id)))
+            .unwrap_or(FIELD_UNITS.len());
+        units[unit].push(entry);
+    }
+    units
+}
+
+fn entry_id(entry: &Value) -> Option<&str> {
+    entry.get("id").and_then(Value::as_str)
 }
 
 // A settings record's options merge one by one unless its category goes whole; a category this build does not know

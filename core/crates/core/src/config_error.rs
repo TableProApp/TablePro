@@ -84,6 +84,10 @@ pub enum ConfigError {
     // The macOS app opens a database file on the SSH host through an agent it runs there; no other app has one.
     #[error("a database file on the SSH host cannot be opened from this app")]
     RemoteFileOverSsh,
+
+    // Only the macOS app opens DuckDB on a server or in MotherDuck.
+    #[error("a DuckDB connection to a server or to MotherDuck cannot be opened from this app")]
+    DuckDbNotAFile,
 }
 
 impl ConfigError {
@@ -114,6 +118,7 @@ impl ConfigError {
             Self::LocalSocketOverSsh => "config.local_socket_over_ssh",
             Self::TlsOverLocalSocket => "config.tls_over_local_socket",
             Self::RemoteFileOverSsh => "config.remote_file_over_ssh",
+            Self::DuckDbNotAFile => "config.duckdb_not_a_file",
         }
     }
 }

@@ -502,6 +502,10 @@ class PostgreSQLPluginDriver: LibPQBackedDriver, @unchecked Sendable {
         try await exportCatalog.fetchDependentTypes(table: table, schema: schema)
     }
 
+    func fetchDependentTypesForExport(table: String, schema: String?) async throws -> [PluginEnumTypeInfo] {
+        try await exportCatalog.fetchDependentTypesForExport(table: table, schema: schema)
+    }
+
     private static let supportedEncodings: [String] = [
         "UTF8", "LATIN1", "SQL_ASCII", "WIN1252", "EUC_JP",
         "EUC_KR", "ISO_8859_5", "KOI8R", "SJIS", "BIG5", "GBK"

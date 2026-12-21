@@ -32,11 +32,17 @@ extension MSSQLPluginDriver {
         case .addColumn(let column):
             return MSSQLTableDefinitionSQL.refusal(for: column)
         case .modifyColumn(let old, let new):
+            if let refusal = MSSQLIdentity.changeRefusal(
+                from: MSSQLTableDefinitionSQL.identity(of: old), to: MSSQLTableDefinitionSQL.identity(of: new)
+            ) {
+                return refusal.reason
+            }
             let alteration = Self.columnAlteration(from: old, to: new)
             return MSSQLTableDefinitionSQL.refusal(
                 for: new,
                 writesType: alteration.writesType,
                 writesDefault: alteration.writesType || old.defaultValue != new.defaultValue,
+                writesIdentity: false,
                 collation: alteration.writesType ? alteration.collation : nil
             )
         default:

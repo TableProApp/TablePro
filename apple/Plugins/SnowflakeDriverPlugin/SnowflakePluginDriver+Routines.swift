@@ -27,11 +27,20 @@ extension SnowflakePluginDriver {
     }
 
     func fetchRoutineDDL(_ routine: PluginRoutineInfo) async throws -> String {
+        try await routineDDL(routine, qualifiesNames: false)
+    }
+
+    func fetchRoutineDDLForExport(_ routine: PluginRoutineInfo) async throws -> String {
+        try await routineDDL(routine, qualifiesNames: true)
+    }
+
+    private func routineDDL(_ routine: PluginRoutineInfo, qualifiesNames: Bool) async throws -> String {
         let query = SnowflakeObjectQueries.routineDefinition(
             kind: routine.kind == .procedure ? "PROCEDURE" : "FUNCTION",
             schema: routine.schema ?? currentSchema,
             name: routine.name,
-            signature: routine.identity ?? routine.argumentSignature
+            signature: routine.identity ?? routine.argumentSignature,
+            qualifiesNames: qualifiesNames
         )
         let result = try await execute(query: query)
         guard let ddl = result.rows.first?[safe: 0]?.asText, !ddl.isEmpty else {

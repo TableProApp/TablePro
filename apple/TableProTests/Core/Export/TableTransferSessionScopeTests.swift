@@ -10,6 +10,7 @@ import Testing
 @testable import TablePro
 
 private struct InsertFailure: Error {}
+private struct ColumnReadFailure: Error {}
 
 private final class ScopedTransferDriver: PluginDriverStub, @unchecked Sendable {
     private let lock = NSLock()
@@ -19,19 +20,38 @@ private final class ScopedTransferDriver: PluginDriverStub, @unchecked Sendable 
     private let rows: [PluginRow]
     private let opensScope: Bool
     private let failsInserts: Bool
+    private let alwaysGenerated: String?
     private let onInsert: (@Sendable () async -> Void)?
+    // From the first OFF on, the server is gone: every OFF fails and the state cannot be read.
+    private let losesConnectionAtOff: Bool
+    private var isConnectionLost = false
+    // The server refuses every OFF and stays connected.
+    private let refusesOff: Bool
+    // Reads of the columns that succeed before every later one fails.
+    private let columnReadsThatSucceed: Int?
+    private var columnReads = 0
 
     init(
         header: [String] = [],
         rows: [PluginRow] = [],
         opensScope: Bool = true,
         failsInserts: Bool = false,
-        onInsert: (@Sendable () async -> Void)? = nil
+        alwaysGenerated: String? = nil,
+        onInsert: (@Sendable () async -> Void)? = nil,
+        inUserTransaction: Bool = false,
+        losesConnectionAtOff: Bool = false,
+        refusesOff: Bool = false,
+        columnReadsThatSucceed: Int? = nil
     ) {
+        self.isInTransaction = inUserTransaction
+        self.losesConnectionAtOff = losesConnectionAtOff
+        self.refusesOff = refusesOff
+        self.columnReadsThatSucceed = columnReadsThatSucceed
         self.header = header
         self.rows = rows
         self.opensScope = opensScope
         self.failsInserts = failsInserts
+        self.alwaysGenerated = alwaysGenerated
         self.onInsert = onInsert
     }
 
@@ -55,9 +75,12 @@ private final class ScopedTransferDriver: PluginDriverStub, @unchecked Sendable 
     }
 
     func sessionTransactionState() async -> PluginSessionTransactionState {
-        let isOpen = lock.withLock { isInTransaction }
+        let (isOpen, isLost) = lock.withLock { (isInTransaction, isConnectionLost) }
+        if isLost { return .unknown }
         return isOpen ? .inTransaction : .idle
     }
+
+    func disconnect() { record("disconnect") }
 
     func beginTransaction() async throws { recordTransaction("begin", isOpen: true) }
     func commitTransaction() async throws { recordTransaction("commit", isOpen: false) }
@@ -83,6 +106,26 @@ private final class ScopedTransferDriver: PluginDriverStub, @unchecked Sendable 
             continuation.yield(.rows(batch))
             continuation.finish()
         }
+    }
+
+    func fetchColumns(table: String, schema: String?) async throws -> [PluginColumnInfo] {
+        let read = lock.withLock {
+            columnReads += 1
+            return columnReads
+        }
+        if let columnReadsThatSucceed, read > columnReadsThatSucceed { throw ColumnReadFailure() }
+        return alwaysGenerated.map { [PluginColumnInfo(name: $0, dataType: "int", identityKind: .always)] } ?? []
+    }
+
+    func execute(query: String) async throws -> PluginQueryResult {
+        if query.hasPrefix("SET IDENTITY_INSERT") { record(query) }
+        if query.hasPrefix("DELETE") { record("delete") }
+        if refusesOff, query.hasSuffix(" OFF") { throw InsertFailure() }
+        if losesConnectionAtOff, query.hasSuffix(" OFF") {
+            lock.withLock { isConnectionLost = true }
+            throw InsertFailure()
+        }
+        return .empty
     }
 
     func executeParameterized(query: String, parameters: [PluginCellValue]) async throws -> PluginQueryResult {
@@ -201,6 +244,176 @@ struct TableTransferSessionScopeTests {
         #expect(!source.events.contains { $0.hasPrefix("open") })
         #expect(!destination.events.contains { $0.hasPrefix("open") })
         #expect(destination.events.filter { $0 == "insert" }.count == 2)
+    }
+
+    private static func identityInsert(_ table: String, _ value: String) -> String {
+        "SET IDENTITY_INSERT \"\(table)\" \(value)"
+    }
+
+    @Test("Each table's rows run inside its own IDENTITY_INSERT", arguments: [DatabaseType.mssql, .dameng])
+    func identityColumnsTakeTheSourceValues(destinationType: DatabaseType) async throws {
+        let destination = ScopedTransferDriver(alwaysGenerated: "id")
+
+        try await TableTransferService().transfer(
+            request: makeRequest(from: .mysql, to: destinationType),
+            sourceDriver: adapter(makeSource(), type: .mysql),
+            destinationDriver: adapter(destination, type: destinationType)
+        )
+
+        #expect(destination.events == [
+            "begin", Self.identityInsert("people", "ON"), "insert", "commit", Self.identityInsert("people", "OFF"),
+            "begin", Self.identityInsert("pets", "ON"), "insert", "commit", Self.identityInsert("pets", "OFF")
+        ])
+    }
+
+    // The session cannot answer once the connection is gone, and that is no sign the rows are safe.
+    @Test("Rows that joined the user's transaction are not reported kept when the session closes on a failed OFF")
+    func lostConnectionAtOffReportsTheJoinedRows() async throws {
+        let destination = ScopedTransferDriver(alwaysGenerated: "id", inUserTransaction: true, losesConnectionAtOff: true)
+        let request = TableTransferService.Request(
+            objects: [ExportObjectItem(name: "people", kind: .table, isSelected: true)],
+            sourceType: .mysql,
+            destinationType: .mssql,
+            columnMapping: ["people": ["id": "id", "born": "born"]],
+            deleteExistingRows: false
+        )
+        let destinationDriver = adapter(destination, type: .mssql)
+        try await destinationDriver.connect()
+
+        let error = await #expect(throws: IdentityInsertSessionClosedError.self) {
+            try await TableTransferService().transfer(
+                request: request,
+                sourceDriver: adapter(makeSource(), type: .mysql),
+                destinationDriver: destinationDriver
+            )
+        }
+
+        #expect(error?.loss == .unconfirmed)
+        #expect(!destination.events.contains("commit"))
+        #expect(destination.events.last == "disconnect")
+    }
+
+    private func unwrappedEmptyingRequest(
+        from sourceType: DatabaseType, to destinationType: DatabaseType
+    ) -> TableTransferService.Request {
+        TableTransferService.Request(
+            objects: [
+                ExportObjectItem(name: "people", kind: .table, isSelected: true),
+                ExportObjectItem(name: "pets", kind: .table, isSelected: true)
+            ],
+            sourceType: sourceType,
+            destinationType: destinationType,
+            columnMapping: [
+                "people": ["id": "id", "born": "born"],
+                "pets": ["id": "id", "born": "born"]
+            ],
+            deleteExistingRows: true,
+            wrapInTransaction: false
+        )
+    }
+
+    @Test("A twice-refused OFF stops the transfer and closes the session before the next table is emptied")
+    func refusedOffStopsBeforeTheNextTable() async throws {
+        let destination = ScopedTransferDriver(alwaysGenerated: "id", refusesOff: true)
+        let destinationDriver = adapter(destination, type: .mssql)
+        try await destinationDriver.connect()
+
+        await #expect(throws: InsertFailure.self) {
+            try await TableTransferService().transfer(
+                request: unwrappedEmptyingRequest(from: .mysql, to: .mssql),
+                sourceDriver: adapter(makeSource(), type: .mysql),
+                destinationDriver: destinationDriver
+            )
+        }
+
+        let off = Self.identityInsert("people", "OFF")
+        #expect(destination.events == [
+            "delete", Self.identityInsert("people", "ON"), "insert", off, off, off, "disconnect"
+        ])
+    }
+
+    @Test("A transfer between engines takes the identity columns from the read it already made")
+    func identityComesFromTheFirstColumnRead() async throws {
+        let destination = ScopedTransferDriver(alwaysGenerated: "id", columnReadsThatSucceed: 1)
+        let request = TableTransferService.Request(
+            objects: [ExportObjectItem(name: "people", kind: .table, isSelected: true)],
+            sourceType: .mysql,
+            destinationType: .mssql,
+            columnMapping: ["people": ["id": "id", "born": "born"]]
+        )
+
+        try await TableTransferService().transfer(
+            request: request,
+            sourceDriver: adapter(makeSource(), type: .mysql),
+            destinationDriver: adapter(destination, type: .mssql)
+        )
+
+        #expect(destination.events == [
+            "begin", Self.identityInsert("people", "ON"), "insert", "commit", Self.identityInsert("people", "OFF")
+        ])
+    }
+
+    @Test("A destination whose identity columns cannot be read stops the transfer before anything is deleted")
+    func unreadIdentityStopsBeforeTheDelete() async {
+        let destination = ScopedTransferDriver(alwaysGenerated: "id", columnReadsThatSucceed: 0)
+
+        // One engine on both sides, so nothing read the destination's columns before the sink.
+        await #expect(throws: ColumnReadFailure.self) {
+            try await TableTransferService().transfer(
+                request: unwrappedEmptyingRequest(from: .mssql, to: .mssql),
+                sourceDriver: adapter(makeSource(), type: .mssql),
+                destinationDriver: adapter(destination, type: .mssql)
+            )
+        }
+
+        #expect(!destination.events.contains("delete"))
+        #expect(!destination.events.contains("insert"))
+    }
+
+    @Test("A column the transfer leaves out opens no IDENTITY_INSERT")
+    func unwrittenIdentityColumnOpensNothing() async throws {
+        let destination = ScopedTransferDriver(alwaysGenerated: "row_no")
+
+        try await TableTransferService().transfer(
+            request: makeRequest(from: .mysql, to: .mssql),
+            sourceDriver: adapter(makeSource(), type: .mysql),
+            destinationDriver: adapter(destination, type: .mssql)
+        )
+
+        #expect(destination.events == ["begin", "insert", "commit", "begin", "insert", "commit"])
+    }
+
+    @Test("A failed transfer turns IDENTITY_INSERT off")
+    func failedTransferTurnsIdentityInsertOff() async {
+        let destination = ScopedTransferDriver(failsInserts: true, alwaysGenerated: "id")
+
+        await #expect(throws: TableTransferError.self) {
+            try await TableTransferService().transfer(
+                request: makeRequest(from: .mysql, to: .mssql),
+                sourceDriver: adapter(makeSource(), type: .mysql),
+                destinationDriver: adapter(destination, type: .mssql)
+            )
+        }
+
+        #expect(destination.events == [
+            "begin", Self.identityInsert("people", "ON"), "insert", "rollback", Self.identityInsert("people", "OFF")
+        ])
+    }
+
+    @Test("A stopped transfer turns IDENTITY_INSERT off")
+    func stoppedTransferTurnsIdentityInsertOff() async {
+        let service = TableTransferService()
+        let destination = ScopedTransferDriver(alwaysGenerated: "id", onInsert: { await service.cancel() })
+
+        await #expect(throws: PluginImportCancellationError.self) {
+            try await service.transfer(
+                request: makeRequest(from: .mysql, to: .mssql),
+                sourceDriver: adapter(makeSource(), type: .mysql),
+                destinationDriver: adapter(destination, type: .mssql)
+            )
+        }
+
+        #expect(destination.events.last == Self.identityInsert("people", "OFF"))
     }
 
     /// One filtered table is enough: the scopes span every table of the transfer.
