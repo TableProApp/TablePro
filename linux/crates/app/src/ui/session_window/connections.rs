@@ -1485,6 +1485,49 @@ mod tests {
         assert_eq!(test.connector.calls().len(), 1);
     }
 
+    fn reconnected_file(test: &TestWindow) -> Option<(String, bool)> {
+        match test.connector.calls().pop()?.request.target {
+            RequestTarget::File(endpoint) => {
+                Some((endpoint.path().to_str()?.to_owned(), endpoint.allows_file_access()))
+            }
+            RequestTarget::Network { .. } => None,
+        }
+    }
+
+    #[gtk4::test]
+    fn the_reconnect_after_file_access_opens_the_file_asked_about_with_access() {
+        let (test, _) = connected_to_duckdb("AllowFileAccessReconnect");
+
+        test.window.send(SessionWindowInput::AllowFileAccess);
+        question_about(&test, "/srv/sales.duckdb");
+        assert!(answer(&test.window, "allow"));
+        wait_until(WAIT, || test.connector.calls().len() == 2).expect("the reconnect");
+
+        assert_eq!(reconnected_file(&test), Some(("/srv/sales.duckdb".to_owned(), true)));
+    }
+
+    #[gtk4::test]
+    fn a_file_moved_while_the_question_is_open_is_asked_about_before_any_access() {
+        let (test, sales) = connected_to_duckdb("AllowFileAccessMovedWhileAsked");
+
+        test.window.send(SessionWindowInput::AllowFileAccess);
+        question_about(&test, "/srv/sales.duckdb");
+        store_of(&test)
+            .update_blocking(sales.id, |saved| {
+                saved.set_database_file("/srv/other.duckdb".to_owned())
+            })
+            .expect("the edit");
+        assert!(answer(&test.window, "allow"));
+        question_about(&test, "/srv/other.duckdb");
+
+        assert!(!held(&test, sales.id).allows_file_access(), "given without an answer");
+        assert_eq!(test.connector.calls().len(), 1, "reconnected without an answer");
+        assert!(answer(&test.window, "allow"));
+        wait_until(WAIT, || test.connector.calls().len() == 2).expect("the reconnect");
+        assert!(held(&test, sales.id).allows_file_access());
+        assert_eq!(reconnected_file(&test), Some(("/srv/other.duckdb".to_owned(), true)));
+    }
+
     #[gtk4::test]
     fn an_import_from_a_pipe_is_refused_without_waiting_for_a_writer() {
         let root = tempfile::tempdir().expect("tempdir");
