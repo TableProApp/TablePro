@@ -196,7 +196,10 @@ impl Arrival {
                 continue;
             };
             if let Value::Object(members) = patch {
-                members.insert(MEMBER.to_owned(), MoveMarker::of(kind, fields, system_fields).to_value());
+                members.insert(
+                    MEMBER.to_owned(),
+                    MoveMarker::of(kind, fields, system_fields).to_value(),
+                );
             }
         }
     }

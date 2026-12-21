@@ -587,7 +587,11 @@ fn held_open(path: &Path) -> bool {
         true => std::fs::File::open(format!("/dev/fd/{fd}")).and_then(|copy| copy.metadata()),
         false => std::fs::metadata(format!("/proc/self/fd/{fd}")),
     };
-    let listed = if cfg!(target_os = "macos") { "/dev/fd" } else { "/proc/self/fd" };
+    let listed = if cfg!(target_os = "macos") {
+        "/dev/fd"
+    } else {
+        "/proc/self/fd"
+    };
     std::fs::read_dir(listed)
         .unwrap()
         .filter_map(|entry| of(&entry.ok()?.file_name().to_string_lossy()).ok())

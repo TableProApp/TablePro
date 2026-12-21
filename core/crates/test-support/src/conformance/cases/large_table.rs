@@ -7,7 +7,6 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 // Tokio's, so a test with the clock paused can stall a page.
-use tokio::time::Instant;
 use tablepro_core::browse::{ExportFields, ExportRequest, PageRead, PageRequest, PagingMode, build_export, read_page};
 use tablepro_core::export::{CsvEncoder, CsvOptions, CsvQuote, RowEncoder};
 use tablepro_core::meta::{PagePosition, RowIdentity, TableRef};
@@ -15,6 +14,7 @@ use tablepro_core::{
     ColumnInfo, Connection, FilterSet, ReadStatement, ResultBatch, ResultEvent, ResultSink, SinkFlow, UserSql, Value,
     WriteKind,
 };
+use tokio::time::Instant;
 
 use crate::conformance::support::{
     CALL_DEADLINE, apply_within, connect, count, create_scratch_table, expect, no_deadline, unexpected, within,
@@ -704,7 +704,9 @@ mod tests {
     use super::*;
 
     // Each read takes the next of `times` on the paused clock.
-    fn reads(times: &[u64]) -> impl FnMut() -> std::pin::Pin<Box<dyn Future<Output = Result<u64, ConformanceFailure>>>> {
+    fn reads(
+        times: &[u64],
+    ) -> impl FnMut() -> std::pin::Pin<Box<dyn Future<Output = Result<u64, ConformanceFailure>>>> {
         let times: Vec<Duration> = times.iter().map(|ms| Duration::from_millis(*ms)).collect();
         let mut next = 0;
         move || {
@@ -745,7 +747,11 @@ mod tests {
                 again: Duration::from_millis(6),
             })
         );
-        assert_eq!(second, (1, Duration::from_millis(3_000)), "read again after the case's one stall");
+        assert_eq!(
+            second,
+            (1, Duration::from_millis(3_000)),
+            "read again after the case's one stall"
+        );
         assert_eq!(slow, (2, Duration::from_millis(2_500)));
         assert_eq!(fresh, None, "a page slow both times is no stall");
         assert!(other_rows.is_err(), "a page read again held other rows");

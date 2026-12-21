@@ -591,7 +591,9 @@ impl Connection for SqliteConnection {
                 let result = match held.lock().await.as_mut() {
                     Some(connection) => match flag.install(connection, lock_timeout).await {
                         Ok(()) => match &read {
-                            ReadStatement::Generated(statement) => run_bound(connection, statement, sink.as_mut()).await,
+                            ReadStatement::Generated(statement) => {
+                                run_bound(connection, statement, sink.as_mut()).await
+                            }
                             ReadStatement::User(sql) => {
                                 read_user_sql(connection, &flag, lock_timeout, sql.as_str(), sink.as_mut()).await
                             }

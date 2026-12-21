@@ -1379,7 +1379,10 @@ fn connect_request(
 ) -> Result<ConnectRequest, String> {
     // As a saved connect refuses them, also when a sync since the form was filled moved the file to the SSH host or
     // off the Mac: the local path of the same name would open another database, with its access.
-    let now = [Some(connection), stored.filter(|stored| stored.driver_id == connection.driver_id)];
+    let now = [
+        Some(connection),
+        stored.filter(|stored| stored.driver_id == connection.driver_id),
+    ];
     if now.iter().flatten().any(|entry| entry.opens_file_on_ssh_host()) {
         return Err(crate::ui::error_text::config_message(&ConfigError::RemoteFileOverSsh));
     }

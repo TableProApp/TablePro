@@ -53,7 +53,12 @@ impl MoveMarker {
         };
         let units = match kind {
             Kind::Connection => field_units(members.get(DRIVER_FIELDS))
-                .map(|units| (DRIVER_FIELDS.to_owned(), units.iter().map(|unit| unit_digest(unit)).collect()))
+                .map(|units| {
+                    (
+                        DRIVER_FIELDS.to_owned(),
+                        units.iter().map(|unit| unit_digest(unit)).collect(),
+                    )
+                })
                 .into_iter()
                 .collect(),
             _ => BTreeMap::new(),

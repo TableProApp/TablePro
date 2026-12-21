@@ -1596,7 +1596,10 @@ mod tests {
         .expect("the refusal");
         drain_main_context();
 
-        assert!(visible_alert(&test.window).is_none(), "asked about a path it cannot open");
+        assert!(
+            visible_alert(&test.window).is_none(),
+            "asked about a path it cannot open"
+        );
         assert!(!held(&test, sales.id).allows_file_access());
         assert_eq!(test.connector.calls().len(), 1);
     }

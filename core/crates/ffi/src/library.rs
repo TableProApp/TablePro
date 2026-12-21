@@ -1971,7 +1971,12 @@ mod tests {
         let (runtime, _dir, store) = runtime_and_store();
         let seed = mac_duckdb("/home/me/old.duckdb", Some("motherduck"), "/Users/me/sales.duckdb");
 
-        let written = write_each(&runtime, &store, &seed, &[|record| set_field(record, "duckdbMode", "local")]);
+        let written = write_each(
+            &runtime,
+            &store,
+            &seed,
+            &[|record| set_field(record, "duckdbMode", "local")],
+        );
 
         let (outcome, held) = &written[0];
         assert_eq!(*outcome, Ok(()));
@@ -2054,7 +2059,9 @@ mod tests {
             assert_eq!(held.database, "/srv/other.duckdb");
             assert!(!held.allows_file_access(), "given for the file before");
             assert_eq!(
-                held.details.additional_fields.get(tablepro_storage::FILE_ACCESS_PATH_FIELD),
+                held.details
+                    .additional_fields
+                    .get(tablepro_storage::FILE_ACCESS_PATH_FIELD),
                 None
             );
         }
@@ -2092,9 +2099,15 @@ mod tests {
                 (tablepro_storage::FILE_ACCESS_PATH_FIELD, "/home/me/sales.duckdb"),
             ]);
 
-            let refused = library.set_connection_details(id.clone(), for_another).await.unwrap_err();
+            let refused = library
+                .set_connection_details(id.clone(), for_another)
+                .await
+                .unwrap_err();
             assert_eq!(refused.code(), "storage.connection_file_moved");
-            library.set_connection_details(id.clone(), for_its_file.clone()).await.unwrap();
+            library
+                .set_connection_details(id.clone(), for_its_file.clone())
+                .await
+                .unwrap();
             assert!(store.load_blocking().unwrap()[0].allows_file_access());
 
             let mut moved = for_its_file.clone();
@@ -2112,7 +2125,10 @@ mod tests {
             library.set_connection_details(id, back).await.unwrap();
             let held = store.load_blocking().unwrap()[0].clone();
             assert_eq!(held.database, "/home/me/sales.duckdb");
-            assert!(!held.allows_file_access(), "the grant for the file before does not come back");
+            assert!(
+                !held.allows_file_access(),
+                "the grant for the file before does not come back"
+            );
         });
     }
 

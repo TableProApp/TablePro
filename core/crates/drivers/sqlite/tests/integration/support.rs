@@ -82,7 +82,11 @@ pub async fn assert_refused_as_malformed(file: &TestFile) {
 pub fn descriptors_on(path: &Path) -> usize {
     use std::os::unix::fs::MetadataExt;
     let file = std::fs::metadata(path).unwrap();
-    let listed = if cfg!(target_os = "macos") { "/dev/fd" } else { "/proc/self/fd" };
+    let listed = if cfg!(target_os = "macos") {
+        "/dev/fd"
+    } else {
+        "/proc/self/fd"
+    };
     let of = |fd: &str| match cfg!(target_os = "macos") {
         true => std::fs::File::open(format!("/dev/fd/{fd}")).and_then(|copy| copy.metadata()),
         false => std::fs::metadata(format!("/proc/self/fd/{fd}")),

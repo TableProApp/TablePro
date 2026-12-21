@@ -466,7 +466,11 @@ async fn a_stopped_stream_read_has_shut_its_own_connection_when_it_returns() {
         let cancel = CancellationToken::new();
         let collected = Collected::default();
         let stopped = connection
-            .stream_read(&endless, collected.cancelling(cancel.clone()), CallOptions::new(None, cancel))
+            .stream_read(
+                &endless,
+                collected.cancelling(cancel.clone()),
+                CallOptions::new(None, cancel),
+            )
             .await;
         assert!(stopped.is_err(), "{stopped:?}");
         assert_eq!(
@@ -484,7 +488,10 @@ async fn a_stopped_stream_read_has_shut_its_own_connection_when_it_returns() {
         )
         .await;
 
-    assert!(matches!(stalled, Err(DriverError::ConnectionLost { .. })), "{stalled:?}");
+    assert!(
+        matches!(stalled, Err(DriverError::ConnectionLost { .. })),
+        "{stalled:?}"
+    );
     assert_eq!(
         crate::support::descriptors_on(&file.path),
         before,
