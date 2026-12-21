@@ -3099,7 +3099,7 @@ public sealed partial class WorkspaceView : UserControl
         SessionChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    // A tab just put in the host has no template yet, so it takes the focus once loaded.
+    // A tab just put in the host that cannot take the focus yet takes it once loaded.
     private void FocusActiveTab()
     {
         if (ActiveTab is not { } tab)
@@ -3107,9 +3107,9 @@ public sealed partial class WorkspaceView : UserControl
             return;
         }
 
-        if (tab is not FrameworkElement { IsLoaded: false } view)
+        tab.FocusContent();
+        if (tab is not FrameworkElement { IsLoaded: false } view || HoldsFocus(view))
         {
-            tab.FocusContent();
             return;
         }
 
@@ -3123,6 +3123,20 @@ public sealed partial class WorkspaceView : UserControl
         }
 
         view.Loaded += OnLoaded;
+    }
+
+    private bool HoldsFocus(DependencyObject view)
+    {
+        var element = XamlRoot is { } root ? FocusManager.GetFocusedElement(root) as DependencyObject : null;
+        for (; element is not null; element = VisualTreeHelper.GetParent(element))
+        {
+            if (ReferenceEquals(element, view))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private void OnCancelConnect(object sender, RoutedEventArgs e) => _connection.CancelConnect();
