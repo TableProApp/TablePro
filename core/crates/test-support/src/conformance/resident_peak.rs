@@ -54,13 +54,17 @@ mod tests {
         assert_eq!(peak_in("VmHWM:\t10240 pages\n"), None);
     }
 
+    #[cfg(target_os = "linux")]
     const MIB: usize = 1024 * 1024;
 
-    /// Pages that are resident, not only reserved.
+    // Pages that are resident, not only reserved.
+    #[cfg(target_os = "linux")]
     fn touched(bytes: usize) -> Vec<u8> {
         std::hint::black_box(vec![1; bytes])
     }
 
+    // The reset and the peak are /proc's, which only Linux has.
+    #[cfg(target_os = "linux")]
     #[test]
     fn a_reset_peak_counts_only_what_came_after() {
         let module = module_path!().split_once("::").map_or("", |(_, path)| path);
@@ -80,6 +84,7 @@ mod tests {
         assert!(stdout.contains("1 passed"), "{stdout}");
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     #[ignore = "a_reset_peak_counts_only_what_came_after runs it in a process of its own"]
     fn measure_the_growth_after_a_reset() {
