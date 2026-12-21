@@ -1804,4 +1804,71 @@ mod tests {
             ]
         );
     }
+
+    struct NoDeletes;
+
+    impl SecretDeleter for NoDeletes {
+        fn delete_secrets(&self, _: SecretOwner) -> Result<SecretDeletionTag, tablepro_core::credentials::SecretError> {
+            Ok(SecretDeletionTag::Deleted)
+        }
+    }
+
+    fn library_over(store: ConnectionStore, runtime: &tokio::runtime::Runtime) -> ConnectionLibrary {
+        ConnectionLibrary::new(
+            store,
+            Arc::new(tablepro_test_support::FakeSecretVault::new()),
+            Arc::new(NoDeletes),
+            Tasks::new(runtime.handle().clone()),
+            Arc::default(),
+        )
+    }
+
+    fn mac_duckdb(database: &str, mode: Option<&str>, mac_file: &str) -> SavedConnection {
+        let mut saved = blank(Uuid::new_v4());
+        saved.name = "sales".to_owned();
+        saved.driver_id = "duckdb".to_owned();
+        saved.database = database.to_owned();
+        let fields = &mut saved.details.additional_fields;
+        fields.insert("duckdbFilePath".to_owned(), mac_file.to_owned());
+        if let Some(mode) = mode {
+            fields.insert("duckdbMode".to_owned(), mode.to_owned());
+        }
+        saved
+    }
+
+    fn runtime_and_store() -> (tokio::runtime::Runtime, tempfile::TempDir, ConnectionStore) {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let paths = tablepro_storage::StoragePaths::under(dir.path(), "tablepro", "app.tablepro.TablePro");
+        let store = ConnectionStore::new(&paths);
+        (runtime, dir, store)
+    }
+
+    #[test]
+    fn allow_file_access_matches_effective_duckdb_file_path() {
+        let (runtime, _dir, store) = runtime_and_store();
+        let saved = mac_duckdb("/home/me/old.duckdb", Some("local"), "/Users/me/sales.duckdb");
+        let id = saved.id.to_string();
+        store.upsert_blocking(saved).unwrap();
+        let library = library_over(store, &runtime);
+
+        runtime.block_on(async move {
+            let wrong = library
+                .allow_file_access(id.clone(), "/home/me/old.duckdb".to_owned())
+                .await
+                .unwrap();
+            assert_eq!(wrong, None);
+
+            let allowed = library
+                .allow_file_access(id, "/Users/me/sales.duckdb".to_owned())
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(allowed.database, "/Users/me/sales.duckdb");
+            assert_eq!(allowed.allows_file_access, Some(true));
+        });
+    }
 }
