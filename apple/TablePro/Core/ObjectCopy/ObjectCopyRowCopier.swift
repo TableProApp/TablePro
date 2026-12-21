@@ -39,6 +39,7 @@ internal struct ObjectCopyRowCopier: Sendable {
         internal let cancelled: Bool
         // The limit the source's stream stopped at, so the table holds only its leading rows.
         internal var rowCut: Int?
+        internal var unreadableValues = 0
     }
 
     /// A table that failed after some of its batches were written. Outside a transaction those stay
@@ -132,34 +133,39 @@ internal struct ObjectCopyRowCopier: Sendable {
             cut.withLock { $0 = limit }
         }.makeAsyncIterator()
 
+        let unreadableText = UnreadableTextTally(databaseType: sourceDatabaseType)
         var inserted = 0
+        var unreadable = 0
+        func outcome(cancelled: Bool, rowCut: Int? = nil) -> Outcome {
+            Outcome(inserted: inserted, cancelled: cancelled, rowCut: rowCut, unreadableValues: unreadable)
+        }
+        func written(_ batch: [[PluginCellValue]]) async throws {
+            inserted += try await write(batch, generator: generator, driver: targetDriver)
+            unreadable += unreadableText.count(in: batch)
+            onProgress(inserted)
+        }
 
         do {
             while let element = try await stream.next() {
-                if Task.isCancelled { return Outcome(inserted: inserted, cancelled: true) }
+                if Task.isCancelled { return outcome(cancelled: true) }
                 guard case .rows(let rows) = element else { continue }
                 for row in rows {
                     let values = try aligned(row)
                     let rowBytes = budget.byteCount(of: values)
                     guard let batch = filler.append(values, bytes: rowBytes) else { continue }
-                    inserted += try await write(batch, generator: generator, driver: targetDriver)
-                    onProgress(inserted)
-                    if Task.isCancelled { return Outcome(inserted: inserted, cancelled: true) }
+                    try await written(batch)
+                    if Task.isCancelled { return outcome(cancelled: true) }
                 }
             }
 
-            /// Checked again here. Cancellation can reach an `AsyncThrowingStream` as an ordinary end
-            /// of stream, or land after its last element, and the loop then falls out with rows still
-            /// pending: writing them committed a batch the user had already stopped and reported the
-            /// table as copied.
-            if Task.isCancelled { return Outcome(inserted: inserted, cancelled: true) }
+            // A cancelled stream can end like a finished one, and writing the rows still pending would commit a stopped batch.
+            if Task.isCancelled { return outcome(cancelled: true) }
             if let batch = filler.take() {
-                inserted += try await write(batch, generator: generator, driver: targetDriver)
-                onProgress(inserted)
+                try await written(batch)
             }
-            return Outcome(inserted: inserted, cancelled: Task.isCancelled, rowCut: cut.withLock { $0 })
+            return outcome(cancelled: Task.isCancelled, rowCut: cut.withLock { $0 })
         } catch is CancellationError {
-            return Outcome(inserted: inserted, cancelled: true)
+            return outcome(cancelled: true)
         } catch where inserted > 0 {
             throw PartialFailure(written: inserted, underlying: error)
         }

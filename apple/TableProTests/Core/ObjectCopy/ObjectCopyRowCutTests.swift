@@ -29,6 +29,36 @@ private final class CappedSourceDriver: PluginDriverStub, @unchecked Sendable {
     }
 }
 
+private final class UnreadableTextSourceDriver: PluginDriverStub, @unchecked Sendable {
+    func streamRows(query: String) -> AsyncThrowingStream<PluginStreamElement, Error> {
+        AsyncThrowingStream { continuation in
+            continuation.yield(.header(PluginStreamHeader(columns: ["id", "name"], columnTypeNames: [])))
+            continuation.yield(.rows([[.text("1"), .text("a\u{FFFD}b")], [.text("2"), .text("plain")], [.text("3"), .text("\u{FFFD}")]]))
+            continuation.finish()
+        }
+    }
+}
+
+@MainActor
+private final class StubCopyProvider: ScopedMetadataProviding {
+    private let drivers: [UUID: DatabaseDriver]
+
+    init(drivers: [UUID: DatabaseDriver]) {
+        self.drivers = drivers
+    }
+
+    func withMetadataDriver<T: Sendable>(
+        scope: DatabaseScope,
+        workload: MetadataConnectionPool.Workload,
+        _ body: @Sendable @escaping (DatabaseDriver) async throws -> T
+    ) async throws -> T {
+        guard let driver = drivers[scope.connectionId] else { throw DatabaseError.notConnected }
+        return try await body(driver)
+    }
+
+    func browseScope(for connectionId: UUID) -> DatabaseScope? { nil }
+}
+
 private final class WritingTargetDriver: PluginDriverStub, @unchecked Sendable {
     var parameterStyle: ParameterStyle { .questionMark }
 
@@ -93,7 +123,7 @@ struct ObjectCopyRowCutTests {
                     selection: selection,
                     rowsCopied: 3,
                     error: nil,
-                    warning: StreamRowCutWarning.text(table: selection.qualifiedName, limit: 3)
+                    warnings: [StreamRowCutWarning.text(table: selection.qualifiedName, limit: 3)]
                 )
             ],
             rowsCopied: 3,
@@ -103,5 +133,51 @@ struct ObjectCopyRowCutTests {
 
         #expect(result.warnings == [StreamRowCutWarning.text(table: selection.qualifiedName, limit: 3)])
         #expect(result.failedCount == 0)
+    }
+
+    @MainActor
+    @Test("A table copied from SQL Server says how many values hold unreadable text", arguments: [DatabaseType.mssql, .mysql])
+    func unreadableTextIsWarned(sourceType: DatabaseType) async throws {
+        let source = Self.endpoint(sourceType, database: "shop")
+        let target = Self.endpoint(.mysql, database: "staging")
+        let provider = StubCopyProvider(drivers: [
+            source.connectionId: PluginDriverAdapter(
+                connection: TestFixtures.makeConnection(type: sourceType), pluginDriver: UnreadableTextSourceDriver()
+            ),
+            target.connectionId: PluginDriverAdapter(
+                connection: TestFixtures.makeConnection(type: .mysql), pluginDriver: WritingTargetDriver()
+            )
+        ])
+        let table = step()
+        let plan = ObjectCopyPlan(
+            request: ObjectCopyRequest(
+                source: source,
+                destination: .existing(target),
+                objects: [table.selection],
+                content: .data,
+                existingPolicy: .appendData,
+                errorHandling: .stopAndRollback
+            ),
+            createsDatabase: false,
+            tableSteps: [table],
+            definitionSteps: []
+        )
+
+        let result = try await ObjectCopyRunner(manager: provider, gate: AlwaysAllowGate())
+            .run(plan, progress: ObjectCopyProgress(progress: Progress()))
+
+        #expect(result.rowsCopied == 3)
+        let expected = sourceType == .mssql ? [UnreadableTextTally.warning(count: 2, table: table.selection.qualifiedName)] : []
+        #expect(result.warnings == expected)
+    }
+
+    private static func endpoint(_ type: DatabaseType, database: String) -> DatabaseEndpoint {
+        DatabaseEndpoint(
+            scope: DatabaseScope(connectionId: UUID(), database: database, schema: nil),
+            connectionName: database,
+            databaseType: type,
+            safeModeLevel: .silent,
+            color: .blue
+        )
     }
 }

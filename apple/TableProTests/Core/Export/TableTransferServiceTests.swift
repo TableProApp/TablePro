@@ -253,6 +253,29 @@ struct TableTransferServiceTests {
         #expect(service.state.warnings.contains { $0.contains("Name") })
     }
 
+    @MainActor @Test("Text SQL Server sent unreadable crosses as read, and the transfer says how many values held it")
+    func unreadableTextIsCountedPerTable() async throws {
+        let source = TransferStubDriver(header: ["id", "name"], rows: [[.text("1"), .text("a\u{FFFD}b")]])
+        let destination = TransferStubDriver(columns: ["id", "name"])
+        let request = TableTransferService.Request(
+            objects: [ExportObjectItem(name: "people", kind: .table, isSelected: true)],
+            sourceType: .mssql,
+            destinationType: .mysql,
+            sourceColumns: ["people": ["id", "name"]],
+            wrapInTransaction: false
+        )
+
+        let service = TableTransferService()
+        try await service.transfer(
+            request: request,
+            sourceDriver: adapter(source, type: .mssql),
+            destinationDriver: adapter(destination, type: .mysql)
+        )
+
+        #expect(destination.executedParameters.last?.contains(.text("a\u{FFFD}b")) == true)
+        #expect(service.state.warnings.contains(UnreadableTextTally.warning(count: 1, table: "people")))
+    }
+
     // PostgreSQL reads a bit string as its digits; bound to a MySQL BIT as a number, 00000101 would store 101. A fresh
     // session's stream header names the bit column `unknown`, so only the catalog says what it is.
     @MainActor @Test("A PostgreSQL bit string transferred to a MySQL BIT arrives as its number")

@@ -88,6 +88,39 @@ static void datetimeoffsets(DBPROCESS *proc)
     finish(proc);
 }
 
+// dbvarianttype names the type of the value each row's sql_variant holds, and dbdata gives that value as a column
+// of that type holds it, so it reads the way such a column does.
+static void variants(DBPROCESS *proc)
+{
+    if (dbcmd(proc, "sql_variant") != SUCCEED || dbsqlexec(proc) != SUCCEED || dbresults(proc) != SUCCEED) {
+        printf("sql_variant: no result\n");
+        return;
+    }
+    while (1) {
+        RETCODE row = dbnextrow(proc);
+        if (row == NO_MORE_ROWS || row == FAIL)
+            break;
+        int type = dbvarianttype(proc, 2);
+        BYTE *data = dbdata(proc, 2);
+        DBINT length = dbdatlen(proc, 2);
+        printf("variant %.*s: type=%d dbdatlen=%d dbdata=%s", (int) dbdatlen(proc, 1), (const char *) dbdata(proc, 1),
+               type, (int) length, data ? "set" : "NULL");
+        if (type == SYBCHAR && data) {
+            printf(" '%.*s'", (int) length, (const char *) data);
+        } else if (type == SYBBINARY && data) {
+            printf(" 0x");
+            for (DBINT i = 0; i < length; i++)
+                printf("%02X", data[i]);
+        } else if (type >= 0 && data) {
+            BYTE text[256] = {0};
+            DBINT converted = dbconvert(proc, type, data, length, SYBCHAR, text, sizeof text);
+            printf(" dbconvert='%.*s'", converted > 0 ? (int) converted : 0, text);
+        }
+        putchar('\n');
+    }
+    finish(proc);
+}
+
 static void row_count(DBPROCESS *proc, const char *batch)
 {
     printf("%s: dbcount", batch);
@@ -126,6 +159,7 @@ int main(int argc, char **argv)
     null_vs_empty(proc);
     code_pages(proc);
     datetimeoffsets(proc);
+    variants(proc);
     row_count(proc, "count set-prefix");
     row_count(proc, "count nocount-on");
     dbclose(proc);

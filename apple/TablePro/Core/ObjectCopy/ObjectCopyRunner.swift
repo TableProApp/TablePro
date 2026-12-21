@@ -22,7 +22,7 @@ internal struct ObjectCopyObjectOutcome: Identifiable, Sendable {
     internal let selection: ObjectCopySelection
     internal let rowsCopied: Int
     internal let error: String?
-    internal var warning: String?
+    internal var warnings: [String] = []
 
     internal var id: String { selection.id }
     internal var succeeded: Bool { error == nil }
@@ -68,7 +68,7 @@ internal struct ObjectCopyRunResult: Sendable {
 
     internal var firstError: String? { outcomes.compactMap(\.error).first }
 
-    internal var warnings: [String] { outcomes.compactMap(\.warning) }
+    internal var warnings: [String] { outcomes.flatMap(\.warnings) }
 
     /// Every failure, each with an identity of its own.
     ///
@@ -557,22 +557,33 @@ internal struct ObjectCopyRunner {
         /// would send a retry over them.
         var rowsCopied = 0
 
-        mutating func recordCopy(of step: ObjectCopyTableStep, inserted: Int, rowCut: Int? = nil) {
+        mutating func recordCopy(
+            of step: ObjectCopyTableStep,
+            inserted: Int,
+            rowCut: Int? = nil,
+            unreadableValues: Int = 0
+        ) {
             rowsCopied += inserted
+            let table = step.selection.qualifiedName
+            var warnings = rowCut.map { [StreamRowCutWarning.text(table: table, limit: $0)] } ?? []
+            if unreadableValues > 0 {
+                warnings.append(UnreadableTextTally.warning(count: unreadableValues, table: table))
+            }
             outcomes.append(ObjectCopyObjectOutcome(
-                selection: step.selection,
-                rowsCopied: inserted,
-                error: nil,
-                warning: rowCut.map { StreamRowCutWarning.text(table: step.selection.qualifiedName, limit: $0) }
+                selection: step.selection, rowsCopied: inserted, error: nil, warnings: warnings
             ))
         }
 
-        /// Stop reaching the driver mid-stream is the user stopping, not the copy failing, and the
-        /// two produce different notifications.
-        mutating func recordStop(of step: ObjectCopyTableStep, inserted: Int, progress: ObjectCopyProgress) {
+        // A stop mid-stream is the user stopping, not the copy failing, and the two produce different notifications.
+        mutating func recordStop(
+            of step: ObjectCopyTableStep,
+            inserted: Int,
+            unreadableValues: Int = 0,
+            progress: ObjectCopyProgress
+        ) {
             cancelled = true
             stopped = true
-            if inserted > 0 { recordCopy(of: step, inserted: inserted) }
+            if inserted > 0 { recordCopy(of: step, inserted: inserted, unreadableValues: unreadableValues) }
             progress.setRowsForCurrentObject(0, completedBefore: rowsCopied)
         }
 
@@ -773,10 +784,14 @@ internal struct ObjectCopyRunner {
                     }
                 }
                 guard !outcome.cancelled else {
-                    result.recordStop(of: step, inserted: outcome.inserted, progress: progress)
+                    result.recordStop(
+                        of: step, inserted: outcome.inserted, unreadableValues: outcome.unreadableValues, progress: progress
+                    )
                     break
                 }
-                result.recordCopy(of: step, inserted: outcome.inserted, rowCut: outcome.rowCut)
+                result.recordCopy(
+                    of: step, inserted: outcome.inserted, rowCut: outcome.rowCut, unreadableValues: outcome.unreadableValues
+                )
             } catch is CancellationError {
                 result.recordStop(of: step, inserted: 0, progress: progress)
                 break
@@ -819,10 +834,14 @@ internal struct ObjectCopyRunner {
                 result.joinedSessionTransaction =
                     result.joinedSessionTransaction || copied.joinedSessionTransaction
                 guard !outcome.cancelled else {
-                    result.recordStop(of: step, inserted: outcome.inserted, progress: progress)
+                    result.recordStop(
+                        of: step, inserted: outcome.inserted, unreadableValues: outcome.unreadableValues, progress: progress
+                    )
                     break
                 }
-                result.recordCopy(of: step, inserted: outcome.inserted, rowCut: outcome.rowCut)
+                result.recordCopy(
+                    of: step, inserted: outcome.inserted, rowCut: outcome.rowCut, unreadableValues: outcome.unreadableValues
+                )
             } catch is CancellationError {
                 result.recordStop(of: step, inserted: 0, progress: progress)
                 break

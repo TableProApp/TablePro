@@ -113,8 +113,8 @@
     },
     {
       "type": "VARCHAR(40) COLLATE Chinese_PRC_CI_AS",
-      "values": [{"sql": "N'简体中文'", "cell": "简体中文"}],
-      "edit": {"text": "中文", "cell": "中文"}
+      "values": [{"sql": "N'简体中文'", "cell": "简体中文"}, {"sql": "N'价格 €5'", "cell": "价格 €5"}],
+      "edit": {"text": "€", "cell": "€"}
     },
     {
       "type": "VARCHAR(40) COLLATE Chinese_Taiwan_Stroke_CI_AS",
@@ -285,12 +285,26 @@
     },
     {
       "type": "SQL_VARIANT",
-      "values": [{"sql": "CAST(1 AS INT)", "cell": "1"}, {"sql": "CAST(N'text' AS NVARCHAR(10))", "cell": "text"}],
-      "edit": {"text": "x", "cell": "x"},
-      "known": {
-        "browse": {"defect": "a sql_variant reads as NULL", "matches": "reads NULL"},
-        "edit": {"defect": "the grid binds the value as nvarchar(max), which a sql_variant column refuses (206)", "matches": "Operand type clash"}
-      }
+      "values": [
+        {"sql": "NULL", "cell": null},
+        {"sql": "CAST(1 AS INT)", "cell": "1"},
+        {"sql": "CAST(N'text' AS NVARCHAR(10))", "cell": "text"},
+        {"sql": "CAST(7 AS INT)", "cell": "7"},
+        {"sql": "CAST(N'' AS NVARCHAR(10))", "cell": ""},
+        {"sql": "CAST(N'价格 €' COLLATE Chinese_PRC_CI_AS AS VARCHAR(20))", "cell": "价格 €"},
+        {"sql": "CAST(-0.5 AS DECIMAL(10,4))", "cell": "-0.5000"},
+        {"sql": "CAST(0.1 AS FLOAT)", "cell": "0.1"},
+        {"sql": "CAST(1 AS BIT)", "cell": "1"},
+        {"sql": "CAST(-1 AS MONEY)", "cell": "-1.0000"},
+        {"sql": "CAST('2026-10-20 15:22:20.123' AS DATETIME)", "cell": "2026-10-20 15:22:20.123"},
+        {"sql": "CAST('9999-12-31' AS DATE)", "cell": "9999-12-31"},
+        {"sql": "CAST('2026-10-20 15:22:20.1234567' AS DATETIME2(7))", "cell": "2026-10-20 15:22:20.1234567"},
+        {"sql": "CAST('2026-10-20 15:22:20.1234567 +05:30' AS DATETIMEOFFSET(7))", "cell": "2026-10-20T15:22:20.1234567+05:30"},
+        {"sql": "CAST('a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11' AS UNIQUEIDENTIFIER)", "cell": "A0EEBC99-9C0B-4EF8-BB6D-6BB9BD380A11"},
+        {"sql": "CAST(0x00FF7F80 AS VARBINARY(10))", "cell": "0x00FF7F80"},
+        {"sql": "CAST(0x AS VARBINARY(10))", "cell": "0x"}
+      ],
+      "edit": {"text": "x", "cell": "x"}
     },
     {
       "type": "ROWVERSION",

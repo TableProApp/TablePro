@@ -49,6 +49,9 @@ struct ExportCommand: ParsableCommand, CLIRunnable {
             let shown = count == 1 ? "row" : "\(count) rows"
             session.writeError("tablepro: \(label): exported the first \(shown). Pass --limit to change it.")
         }
+        for warning in (result["warnings"]?.arrayValue ?? []).compactMap(\.stringValue) {
+            session.writeError("tablepro: \(warning)")
+        }
     }
 
     // Several JSON exports become one array of arrays, so the output stays one document, as on Linux.

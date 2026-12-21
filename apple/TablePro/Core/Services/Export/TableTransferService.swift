@@ -214,6 +214,7 @@ final class TableTransferService: ObservableObject {
             await scopes?.close()
         }
         state.warnings.append(contentsOf: source.cappedTableWarnings)
+        state.warnings.append(contentsOf: source.unreadableTextWarnings)
     }
 
     private func openSessionScopes(

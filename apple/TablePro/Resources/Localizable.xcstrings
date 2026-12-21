@@ -6429,6 +6429,10 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "%@ is a sql_variant, which holds at most 4,000 characters or 8,000 bytes." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "%@ is a system collection. Its fields cannot be renamed or removed." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,

@@ -1,0 +1,153 @@
+--- a/src/tds/iconv.c
++++ b/src/tds/iconv.c
+@@ -65,6 +65,75 @@ static void tds_iconv_info_close(TDSICONV * char_conv);
+ #define TDS_ICONV_ENCODING_TABLES
+ #include <freetds/encodings.h>
+ 
++/*
++ * Sequences the system converter reads differently from SQL Server's code page, measured on SQL Server 2022 against
++ * the macOS iconv. Code page 936 maps 0x80 to the euro sign, which no system 936 converter holds. The rest the server
++ * reads as a private use character or as '?', and the converter as another character, so they read as unreadable.
++ */
++static const struct {
++	unsigned char charset;
++	unsigned short sequence;	/* one byte, or a lead byte and its trail */
++	const char *reading;		/* UTF-8 */
++} server_readings[] = {
++	{ TDS_CHARSET_CP936, 0x80, "\xe2\x82\xac" },
++	{ TDS_CHARSET_CP936, 0xa2e3, "\xef\xbf\xbd" },
++	{ TDS_CHARSET_CP936, 0xa8bf, "\xef\xbf\xbd" },
++	{ TDS_CHARSET_CP949, 0xa2e8, "\xef\xbf\xbd" },
++	{ TDS_CHARSET_CP874, 0xdb, "\xef\xbf\xbd" },
++	{ TDS_CHARSET_CP874, 0xdc, "\xef\xbf\xbd" },
++	{ TDS_CHARSET_CP874, 0xdd, "\xef\xbf\xbd" },
++	{ TDS_CHARSET_CP874, 0xde, "\xef\xbf\xbd" },
++	{ TDS_CHARSET_CP874, 0xfc, "\xef\xbf\xbd" },
++	{ TDS_CHARSET_CP874, 0xfd, "\xef\xbf\xbd" },
++	{ TDS_CHARSET_CP874, 0xfe, "\xef\xbf\xbd" },
++	{ TDS_CHARSET_CP874, 0xff, "\xef\xbf\xbd" },
++};
++
++static bool
++has_server_readings(int charset)
++{
++	size_t i;
++
++	for (i = 0; i < TDS_VECTOR_SIZE(server_readings); ++i)
++		if (server_readings[i].charset == charset)
++			return true;
++	return false;
++}
++
++/*
++ * The bytes ahead of the first sequence in server_readings, which a lead byte of 0x81 to 0xFE starts in 936 and 949,
++ * and that entry. A lead byte the input ends on waits for the rest, so nothing is found past it.
++ */
++static size_t
++server_reading_ahead(int charset, const unsigned char *input, size_t length, const char **reading, size_t *sequence_length)
++{
++	const bool double_byte = charset == TDS_CHARSET_CP936 || charset == TDS_CHARSET_CP949;
++	size_t at = 0, i, n;
++	unsigned int sequence;
++
++	while (at < length) {
++		sequence = input[at];
++		n = 1;
++		if (double_byte && sequence >= 0x81 && sequence <= 0xfe) {
++			if (at + 1 >= length)
++				break;
++			sequence = sequence << 8 | input[at + 1];
++			n = 2;
++		}
++		for (i = 0; i < TDS_VECTOR_SIZE(server_readings); ++i) {
++			if (server_readings[i].charset == charset && server_readings[i].sequence == sequence) {
++				*reading = server_readings[i].reading;
++				*sequence_length = n;
++				return at;
++			}
++		}
++		at += n;
++	}
++	*reading = NULL;
++	*sequence_length = 0;
++	return length;
++}
++
+ /* this will contain real iconv names */
+ static const char *iconv_names[TDS_VECTOR_SIZE(canonic_charsets)];
+ static bool iconv_initialized = false;
+@@ -610,6 +679,9 @@ tds_iconv(TDSSOCKET * tds, TDSICONV * conv, TDS_ICONV_DIRECTION io,
+ 	bool eilseq_raised = false;
+ 	bool incomplete;
+ 	bool deferred = false;
++	const bool reads_server = io == to_client && has_server_readings(conv->to.charset.canonic);
++	const char *reading = NULL, *reading_at = NULL;
++	size_t reading_length = 0, held;
+ 	int conv_errno;
+ 	/* cast away const-ness */
+ 	TDS_ERRNO_MESSAGE_FLAGS *suppress = (TDS_ERRNO_MESSAGE_FLAGS*) &conv->suppress;
+@@ -658,7 +730,54 @@ tds_iconv(TDSSOCKET * tds, TDSICONV * conv, TDS_ICONV_DIRECTION io,
+ 	 */
+ 	for (;;) {
+ 		conv_errno = 0;
++		held = 0;
++		/* Scanned once up to the next such sequence, not again for each replacement before it. */
++		if (reads_server && inbuf) {
++			if (!reading_at || *inbuf > reading_at)
++				reading_at = *inbuf + server_reading_ahead(from->charset.canonic, (const unsigned char *) *inbuf,
++									   *inbytesleft, &reading, &reading_length);
++			held = *inbytesleft - (size_t) (reading_at - *inbuf);
++			*inbytesleft -= held;
++		}
+ 		irreversible = tds_sys_iconv(to->cd, (ICONV_CONST char **) inbuf, inbytesleft, outbuf, outbytesleft);
++		*inbytesleft += held;
++
++		/* The converter stopped before a sequence it reads differently from the server: write the server's reading. */
++		if (irreversible != (size_t) - 1 && reading && inbuf && *inbuf == reading_at) {
++			if (error_cd == invalid) {
++				error_cd = tds_sys_iconv_open(to->charset.name, iconv_names[POS_UTF8]);
++				if (error_cd == invalid)
++					break;
++			}
++			pquest_mark = (ICONV_CONST char *) reading;
++			lquest_mark = strlen(reading);
++			preplacement = replacement;
++			lreplacement = sizeof(replacement);
++			if (tds_sys_iconv(error_cd, &pquest_mark, &lquest_mark, &preplacement, &lreplacement) == (size_t) - 1) {
++				pquest_mark = quest_mark + 3;
++				lquest_mark = 1;
++				preplacement = replacement;
++				lreplacement = sizeof(replacement);
++				if (tds_sys_iconv(error_cd, &pquest_mark, &lquest_mark, &preplacement, &lreplacement) == (size_t) - 1)
++					break;
++			}
++			lreplacement = preplacement - replacement;
++			if (lreplacement > *outbytesleft) {
++				conv_errno = E2BIG;
++				irreversible = (size_t) - 1;
++				break;
++			}
++			memcpy(*outbuf, replacement, lreplacement);
++			*outbuf += lreplacement;
++			*outbytesleft -= lreplacement;
++			*inbuf += reading_length;
++			*inbytesleft -= reading_length;
++			if (strcmp(reading, "\xef\xbf\xbd") == 0)
++				eilseq_raised = true;
++			reading = NULL;
++			reading_at = NULL;
++			continue;
++		}
+ 
+ 		/* iconv success, return */
+ 		if (irreversible != (size_t) - 1) {
+@@ -1260,7 +1379,8 @@ collate2charset(TDSCONNECTION * conn, TDS_UCHAR collate[5])
+ 		break;
+ 	case 0x1004:
+ 	case 0x804:		/* 0x20804 */
+-		cp = TDS_CHARSET_GB18030;
++		/* Code page 936: GB18030 reads four-byte sequences and 81 others as characters the server does not. */
++		cp = TDS_CHARSET_CP936;
+ 		break;
+ 	case 0x412:		/* 0x10412 */
+ 		cp = TDS_CHARSET_CP949;

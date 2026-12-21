@@ -25,11 +25,21 @@ final class ExportDataSourceAdapter: PluginExportDataSource, @unchecked Sendable
     private let appliesRowScope: Bool
     private let commentableKinds: Set<PluginExportObjectKind>
     private let cappedTables = OSAllocatedUnfairLock<[(table: String, limit: Int)]>(initialState: [])
+    private let unreadableText: UnreadableTextTally
+    // The rules a masking layer applies to these rows after they leave here.
+    private let maskingPolicy: MaskingPolicy
     // The caller reads the connection's level on the main actor, where the gate reads it.
     private let safeModeIsReadOnly: Bool
 
-    init(driver: DatabaseDriver, databaseType: DatabaseType, safeModeIsReadOnly: Bool = false) {
+    init(
+        driver: DatabaseDriver,
+        databaseType: DatabaseType,
+        safeModeIsReadOnly: Bool = false,
+        maskingPolicy: MaskingPolicy = .none
+    ) {
         self.safeModeIsReadOnly = safeModeIsReadOnly
+        self.maskingPolicy = maskingPolicy
+        self.unreadableText = UnreadableTextTally(databaseType: databaseType)
         let snapshot = PluginMetadataRegistry.shared.snapshot(for: databaseType)
         self.supportsCascadeDrop = snapshot?.capabilities.supportsCascadeDrop ?? false
         self.lexicalFeatures = SQLLexicalResolver.executionFeatures(for: databaseType, session: driver.sessionLexicalState)
@@ -65,6 +75,11 @@ final class ExportDataSourceAdapter: PluginExportDataSource, @unchecked Sendable
         cappedTables.withLock { $0 }.map { StreamRowCutWarning.text(table: $0.table, limit: $0.limit) }
     }
 
+    // One line per table whose rows held text the server sent unreadable, so the U+FFFD in their place is never silent.
+    var unreadableTextWarnings: [String] {
+        unreadableText.warnings()
+    }
+
     func streamRows(table: String, databaseName: String) -> AsyncThrowingStream<PluginStreamElement, Error> {
         PluginExportStreamElement.cells(streamExportRows(table: table, databaseName: databaseName))
     }
@@ -74,6 +89,17 @@ final class ExportDataSourceAdapter: PluginExportDataSource, @unchecked Sendable
     }
 
     func streamExportRows(table: String, databaseName: String) -> AsyncThrowingStream<PluginExportStreamElement, Error> {
+        countingUnreadableText(in: wholeTableRows(table: table, databaseName: databaseName), table: table)
+    }
+
+    private func countingUnreadableText(
+        in rows: AsyncThrowingStream<PluginExportStreamElement, Error>,
+        table: String
+    ) -> AsyncThrowingStream<PluginExportStreamElement, Error> {
+        unreadableText.counting(rows, table: table, rewriteFor: UnreadableTextTally.masked(by: maskingPolicy, table: table))
+    }
+
+    private func wholeTableRows(table: String, databaseName: String) -> AsyncThrowingStream<PluginExportStreamElement, Error> {
         guard let pluginDriver else {
             return AsyncThrowingStream { $0.finish(throwing: PluginExportError.exportFailed("No plugin driver available")) }
         }
@@ -160,14 +186,21 @@ final class ExportDataSourceAdapter: PluginExportDataSource, @unchecked Sendable
         return PluginExportStreamElement.cells(streamExportRows(for: object, from: source))
     }
 
-    // `source` replaces the table's name after FROM, and with it the driver's own export query.
     private func streamExportRows(
+        for object: PluginExportTable,
+        from source: PluginRowSource?
+    ) -> AsyncThrowingStream<PluginExportStreamElement, Error> {
+        countingUnreadableText(in: scopedRows(for: object, from: source), table: object.name)
+    }
+
+    // `source` replaces the table's name after FROM, and with it the driver's own export query.
+    private func scopedRows(
         for object: PluginExportTable,
         from source: PluginRowSource?
     ) -> AsyncThrowingStream<PluginExportStreamElement, Error> {
         let scope = object.rowScope
         if scope.isUnrestricted, source == nil {
-            return streamExportRows(table: object.name, databaseName: object.databaseName)
+            return wholeTableRows(table: object.name, databaseName: object.databaseName)
         }
         guard scope.isUnrestricted || appliesRowScope else {
             let reason = String(
@@ -232,8 +265,7 @@ final class ExportDataSourceAdapter: PluginExportDataSource, @unchecked Sendable
         return try await pluginDriver.fetchApproximateRowCount(table: table, schema: schema)
     }
 
-    /// Every table's row estimate in one schema, from the driver's schema-wide catalog read, keyed by table name.
-    /// Nil when the driver has no such read; a table the catalog holds no estimate for is absent.
+    // Nil when the driver has no schema-wide read; a table the catalog holds no estimate for is absent.
     func fetchBulkApproximateRowCounts(databaseName: String) async throws -> [String: Int]? {
         guard let pluginDriver, pluginDriver.providesBulkTableMetadataFetch else { return nil }
         let metadata = try await pluginDriver.fetchAllTableMetadata(schema: exportSchema(for: databaseName))

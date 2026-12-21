@@ -1,0 +1,67 @@
+--- a/include/sybdb.h
++++ b/include/sybdb.h
+@@ -739,6 +739,7 @@ char *dbcolsource(DBPROCESS * dbproc, int colnum);
+ int dbcoltype(DBPROCESS * dbproc, int column);
+ DBTYPEINFO *dbcoltypeinfo(DBPROCESS * dbproc, int column);
+ DBINT dbcolutype(DBPROCESS * dbprocess, int column);
++int dbvarianttype(DBPROCESS * dbproc, int column);
+ DBINT dbconvert(DBPROCESS * dbproc, int srctype, const BYTE * src, DBINT srclen, int desttype, BYTE * dest, DBINT destlen);
+ DBINT dbconvert_ps(DBPROCESS * dbprocess, int srctype, const BYTE * src, DBINT srclen, int desttype, BYTE * dest, DBINT destlen,
+ 		   DBTYPEINFO * typeinfo);
+--- a/src/dblib/dblib.c
++++ b/src/dblib/dblib.c
+@@ -3027,6 +3027,43 @@ dbcoltype(DBPROCESS * dbproc, int column)
+ 	return dblib_coltype(colinfo);
+ }
+ 
++/**
++ * \ingroup dblib_core
++ * \brief Get the datatype of the value a sql_variant column holds in the current row.
++ *
++ * dbdata() and dbdatlen() give that value as a column of this type would hold it, text already in the client's
++ * character set. dbconvert() takes it with this type as the source, not SYBVARIANT.
++ * \param dbproc contains all information needed by db-lib to manage communications with the server.
++ * \param column Nth in the result set, starting from 1.
++ * \returns \c SYB* datatype token value, or -1 for a NULL, a column that is not a sql_variant, or one out of range.
++ * \sa dbcoltype(), dbdata(), dbdatlen().
++ */
++int
++dbvarianttype(DBPROCESS * dbproc, int column)
++{
++	TDSCOLUMN *colinfo;
++	const TDSVARIANT *variant;
++	TDS_SERVER_TYPE type;
++
++	tdsdump_log(TDS_DBG_FUNC, "dbvarianttype(%p, %d)\n", dbproc, column);
++
++	colinfo = dbcolptr(dbproc, column);
++	if (!colinfo || colinfo->column_type != SYBVARIANT || colinfo->column_cur_size < 0 || !colinfo->column_data)
++		return -1;
++
++	variant = (const TDSVARIANT *) colinfo->column_data;
++	type = tds_get_cardinal_type(variant->type, 0);
++	switch (type) {
++	case SYBVARCHAR:
++		return SYBCHAR;
++	case SYBVARBINARY:
++		return SYBBINARY;
++	default:
++		break;
++	}
++	return tds_get_conversion_type(type, variant->size);
++}
++
+ /**
+  * \ingroup dblib_core
+  * \brief Get user-defined datatype of a regular result column.
+--- a/src/tds/data.c
++++ b/src/tds/data.c
+@@ -587,6 +587,8 @@ tds_variant_get(TDSSOCKET * tds, TDSCOLUMN * curcol)
+ 	colsize -= 2;
+ 	if (info_len > colsize)
+ 		goto error_type;
++	/* The column's converter is the previous row's: a value with no collation is not text, so nothing converts it. */
++	curcol->char_conv = NULL;
+ 	if (is_collate_type(type)) {
+ 		if (sizeof(v->collation) > info_len)
+ 			goto error_type;

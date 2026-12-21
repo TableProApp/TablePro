@@ -67,6 +67,12 @@ tar xz -C "$BUILD_DIR" -f "$TARBALL"
 # tell it from a real '?' and refuse to find a row by it. Upstream lists it as a todo in tds_iconv.
 # So does a lead byte a value ends on, which failed a varchar(max) read and the whole row.
 #
+# Code page 936 reads through CP936, not GB18030, and the few sequences the system converter reads
+# differently from SQL Server read as the server does: 936's 0x80 as the euro sign, the rest as U+FFFD.
+#
+# db-lib has no call that names the type of the value a sql_variant holds, which dbconvert needs, and
+# read a value after a text one through the text's converter. Upstream has neither.
+#
 # Patches live in scripts/patches/<library>/ so each build applies only its own. Every slice
 # builds from this one source tree, so patching once here covers macOS and iOS.
 apply_patches() {
@@ -251,6 +257,11 @@ cp "$STUB_HEADERS/sybfront.h" "$HEADERS_STAGE/"
 if ! grep -q 'dbsetlfedauthtoken' "$HEADERS_STAGE/sybdb.h"; then
     echo "ERROR: $STUB_HEADERS/sybdb.h does not declare dbsetlfedauthtoken." >&2
     echo "       The FEDAUTH patch is applied to the library but the stub header is stale." >&2
+    exit 1
+fi
+if ! grep -q 'dbvarianttype' "$HEADERS_STAGE/sybdb.h"; then
+    echo "ERROR: $STUB_HEADERS/sybdb.h does not declare dbvarianttype." >&2
+    echo "       The variant type patch is applied to the library but the stub header is stale." >&2
     exit 1
 fi
 

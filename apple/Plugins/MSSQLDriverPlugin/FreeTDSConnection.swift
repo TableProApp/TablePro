@@ -1272,33 +1272,54 @@ nonisolated private struct FreeTDSBatchReader {
         return row
     }
 
+    nonisolated private struct Cell {
+        let reading: MSSQLCellReading
+        let pointer: UnsafeMutablePointer<BYTE>?
+        let length: DBINT
+        let type: MSSQLColumnType
+        let token: Int32
+    }
+
+    // A sql_variant cell is read as a cell of the type its value has in this row.
+    private func locateCell(_ offset: Int, type: MSSQLColumnType, token: Int32) -> Cell {
+        let column = Int32(offset + 1)
+        let pointer = dbdata(proc, column)
+        let length = dbdatlen(proc, column)
+        guard type == .sqlVariant else {
+            let reading = MSSQLCellReading(type: type, hasData: pointer != nil, length: Int(length))
+            return Cell(reading: reading, pointer: pointer, length: length, type: type, token: token)
+        }
+        let heldToken = dbvarianttype(proc, column)
+        let held = heldToken < 0 ? nil : FreeTDSConnection.columnType(fromFreeTDSToken: heldToken)
+        let reading = MSSQLCellReading(variantHolding: held, length: Int(length))
+        return Cell(reading: reading, pointer: pointer, length: length, type: held ?? type, token: heldToken)
+    }
+
     private func readCell(
         _ offset: Int,
         type: MSSQLColumnType,
         token: Int32,
         buffer: UnsafeMutableBufferPointer<BYTE>
     ) -> MSSQLRawCell {
-        let column = Int32(offset + 1)
-        let pointer = dbdata(proc, column)
-        let length = dbdatlen(proc, column)
-        let reading = MSSQLCellReading(type: type, hasData: pointer != nil, length: Int(length))
-        guard let pointer else { return .null }
-        switch reading {
-        case .null, .unreadable:
+        let cell = locateCell(offset, type: type, token: token)
+        switch cell.reading {
+        case .null:
             return .null
         case .emptyText:
             return .string("")
         case .bytes:
-            return .bytes(Data(bytes: pointer, count: Int(length)))
+            guard let pointer = cell.pointer else { return .bytes(Data()) }
+            return .bytes(Data(bytes: pointer, count: Int(cell.length)))
         case .text:
-            guard let text = FreeTDSConnection.columnValueAsString(
-                proc: proc,
-                ptr: pointer,
-                srcToken: token,
-                srcLen: length,
-                type: type,
-                buffer: buffer
-            ) else { return .null }
+            guard let pointer = cell.pointer,
+                  let text = FreeTDSConnection.columnValueAsString(
+                      proc: proc,
+                      ptr: pointer,
+                      srcToken: cell.token,
+                      srcLen: cell.length,
+                      type: cell.type,
+                      buffer: buffer
+                  ) else { return .null }
             return .string(text)
         }
     }
@@ -1323,32 +1344,27 @@ nonisolated private struct FreeTDSBatchReader {
         buffer: UnsafeMutableBufferPointer<BYTE>,
         into sink: PluginColumnBatchSink
     ) {
-        let column = Int32(offset + 1)
-        let pointer = dbdata(proc, column)
-        let length = dbdatlen(proc, column)
-        let reading = MSSQLCellReading(type: type, hasData: pointer != nil, length: Int(length))
-        guard let pointer else {
-            sink.appendNull(column: offset)
-            return
-        }
-        switch reading {
-        case .null, .unreadable:
+        let cell = locateCell(offset, type: type, token: token)
+        switch cell.reading {
+        case .null:
             sink.appendNull(column: offset)
         case .emptyText:
             // `.string("")` -> `.text("")`.
             sink.appendText(column: offset, utf8: "")
         case .bytes:
             // `.bytes(Data(ptr, len))`; the same bytes, copied once from db-lib's buffer.
-            sink.appendBytes(column: offset, UnsafeRawBufferPointer(start: pointer, count: Int(length)))
+            let count = cell.pointer == nil ? 0 : Int(cell.length)
+            sink.appendBytes(column: offset, UnsafeRawBufferPointer(start: cell.pointer, count: count))
         case .text:
-            guard let text = FreeTDSConnection.columnValueAsString(
-                proc: proc,
-                ptr: pointer,
-                srcToken: token,
-                srcLen: length,
-                type: type,
-                buffer: buffer
-            ) else {
+            guard let pointer = cell.pointer,
+                  let text = FreeTDSConnection.columnValueAsString(
+                      proc: proc,
+                      ptr: pointer,
+                      srcToken: cell.token,
+                      srcLen: cell.length,
+                      type: cell.type,
+                      buffer: buffer
+                  ) else {
                 sink.appendNull(column: offset)
                 return
             }

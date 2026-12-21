@@ -101,14 +101,30 @@ internal struct SQLRowToStatementConverter {
     // MARK: - INSERT
 
     internal func generateInserts(rows: [SourceRow]) -> String {
-        rows.prefix(Self.maxRows).compactMap(insertStatement).joined(separator: "\n")
+        let copied = rows.prefix(Self.maxRows)
+        let unreadable = copied.reduce(0) { $0 + unreadableValueCount(in: $1) }
+        return UnreadableTextTally.leadingComment(
+            count: unreadable,
+            before: copied.compactMap(insertStatement).joined(separator: "\n")
+        )
     }
 
     // A column the server owns, or one the row leaves to its default, stays out, so the copy inserts what a save would.
-    private func insertStatement(row: SourceRow) -> String? {
-        let written = zip(columns.indices, zip(columns, row.values)).filter { index, cell in
+    private func insertedCells(of row: SourceRow) -> [(Int, (String, PluginCellValue))] {
+        zip(columns.indices, zip(columns, row.values)).filter { index, cell in
             !unwritableColumns.contains(cell.0) && !row.defaultedColumns.contains(index)
         }
+    }
+
+    // A staged expression is the user's SQL, not text the server sent.
+    private func unreadableValueCount(in row: SourceRow) -> Int {
+        insertedCells(of: row).filter { index, cell in
+            !row.expressionColumns.contains(index) && RowMatchPolicy.holdsUnreadableText(cell.1, databaseType: databaseType)
+        }.count
+    }
+
+    private func insertStatement(row: SourceRow) -> String? {
+        let written = insertedCells(of: row)
         guard !written.isEmpty else {
             let firstWritable = columns.first { !unwritableColumns.contains($0) || identityColumns.contains($0) }
                 .map(quoteIdentifierFn)

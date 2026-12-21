@@ -10,9 +10,10 @@ import TableProSQLQuoting
 
 /// The INSERT, UPDATE and DELETE statements a grid save sends to SQL Server, with `?` placeholders.
 ///
-/// A table with no primary key is matched on every column and bounded with `TOP (1)`, so a save never touches a
-/// second row that happens to look the same. That bound is only safe when every column takes part in the match: a
-/// match with one left out can pick a different row, so such a change is refused instead.
+/// A table with no primary key is matched on every column and bounded with `TOP (1)`. Two rows can match the same
+/// text and still differ, as code page 932's 0xEEEF and 0xFA40 both read as U+2170, so the host counts the rows the
+/// match finds first and refuses the change unless it finds one. A match with a column left out can pick a different
+/// row, so such a change is refused too.
 struct MSSQLStatementGenerator {
     let qualifiedTable: String
     let columns: [String]
@@ -45,6 +46,7 @@ struct MSSQLStatementGenerator {
                     statement: statement.statement,
                     parameters: statement.parameters,
                     rowIndices: [change.rowIndex],
+                    lookup: try keylessLookup(for: change),
                     expectedRowCount: 1
                 ))
             case .delete:
@@ -54,6 +56,7 @@ struct MSSQLStatementGenerator {
                     statement: statement.statement,
                     parameters: statement.parameters,
                     rowIndices: [change.rowIndex],
+                    lookup: try keylessLookup(for: change),
                     expectedRowCount: 1
                 ))
             }
@@ -93,10 +96,10 @@ struct MSSQLStatementGenerator {
             return (statement: "INSERT INTO \(qualifiedTable) DEFAULT VALUES", parameters: [])
         }
         var parameters: [PluginCellValue] = []
-        let valueList = written.map { cell -> String in
+        let valueList = try written.map { cell -> String in
             if let sql = Self.expression(cell.value, isMarked: expressionColumns.contains(cell.index)) { return sql }
             parameters.append(cell.value)
-            return "?"
+            return try placeholder(for: cell.column, value: cell.value, rowIndex: rowIndex)
         }
         let columnList = written.map { Self.quote($0.column) }.joined(separator: ", ")
         return (
@@ -113,7 +116,7 @@ struct MSSQLStatementGenerator {
 
         let expressionColumns = change.expressionColumns ?? []
         var parameters: [PluginCellValue] = []
-        let assignments = change.cellChanges.map { cellChange -> String in
+        let assignments = try change.cellChanges.map { cellChange -> String in
             let column = Self.quote(cellChange.columnName)
             guard !change.isColumnDefault(cellChange.columnIndex) else { return "\(column) = DEFAULT" }
             if let sql = Self.expression(
@@ -123,7 +126,8 @@ struct MSSQLStatementGenerator {
                 return "\(column) = \(sql)"
             }
             parameters.append(cellChange.newValue)
-            return "\(column) = ?"
+            let value = try placeholder(for: cellChange.columnName, value: cellChange.newValue, rowIndex: change.rowIndex)
+            return "\(column) = \(value)"
         }
 
         guard let match = try rowMatch(originalRow: originalRow, rowIndex: change.rowIndex) else { return nil }
@@ -141,6 +145,27 @@ struct MSSQLStatementGenerator {
 
     private var topClause: String {
         primaryKeyColumns.isEmpty ? "TOP (1) " : ""
+    }
+
+    private func keylessLookup(for change: PluginRowChange) throws -> PluginRowLookup? {
+        guard primaryKeyColumns.isEmpty, let originalRow = change.originalRow,
+              let match = try rowMatch(originalRow: originalRow, rowIndex: change.rowIndex) else { return nil }
+        return PluginRowLookup(
+            query: "SELECT TOP (2) 1 FROM \(qualifiedTable) WHERE \(match.sql)",
+            parameters: match.parameters,
+            rowCount: 1,
+            pinsRows: false
+        )
+    }
+
+    private func placeholder(for column: String, value: PluginCellValue, rowIndex: Int) throws -> String {
+        guard let typeName = typeName(of: column), MSSQLVariantValue.isVariant(typeName: typeName) else { return "?" }
+        let placeholder = value.asBytes.map { MSSQLVariantValue.placeholder(isBinary: true, length: $0.count) }
+            ?? MSSQLVariantValue.placeholder(isBinary: false, length: value.asText?.utf16.count ?? 0)
+        guard let placeholder else {
+            throw PluginRowWriteRefusal(rowIndex: rowIndex, reason: Self.variantTooLongReason(column))
+        }
+        return placeholder
     }
 
     /// The app holds every update and delete to the row it matched, and under `SET NOCOUNT ON` the server reports no
@@ -220,6 +245,13 @@ struct MSSQLStatementGenerator {
     private static func unreadableTextReason(_ column: String) -> String {
         String(
             format: String(localized: "%@ holds text the server sent in a form that could not be read, so the row cannot be found."),
+            column
+        )
+    }
+
+    private static func variantTooLongReason(_ column: String) -> String {
+        String(
+            format: String(localized: "%@ is a sql_variant, which holds at most 4,000 characters or 8,000 bytes."),
             column
         )
     }

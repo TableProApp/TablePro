@@ -121,6 +121,20 @@ struct ObjectCopyRowCopierTests {
         #expect(target.executedParameters.flatMap { $0 }.count == 10)
     }
 
+    @Test("A copy writes U+FFFD as read and counts it only for a SQL Server source", arguments: [DatabaseType.mssql, .mysql])
+    func unreadableTextIsCounted(sourceType: DatabaseType) async throws {
+        let source = CopyDriver()
+        source.streamed = [[.text("1"), .text("a\u{FFFD}b")], [.text("2"), .text("plain")], [.text("3"), .text("\u{FFFD}")]]
+        let target = CopyDriver()
+
+        let outcome = try await ObjectCopyRowCopier(step: step(), sourceDatabaseType: sourceType, targetDatabaseType: .mysql)
+            .copy(from: source, to: target) { _ in }
+
+        #expect(outcome.inserted == 3)
+        #expect(target.executedParameters.flatMap { $0 }.contains(.text("a\u{FFFD}b")))
+        #expect(outcome.unreadableValues == (sourceType == .mssql ? 2 : 0))
+    }
+
     // A source session holding a transaction runs the copy's SELECT in it at Read-Only, which needs the call check.
     @Test
     func aReadOnlySourceReadSaysItCallsNoUnlistedFunction() async throws {
