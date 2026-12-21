@@ -1490,7 +1490,7 @@ mod tests {
         assert_eq!(test.connector.calls().len(), 1);
     }
 
-    // The file the session in front opened, once a reconnect has replaced the session that was open.
+    // The old workspace can stay in front while it reconnects, so this waits for a different session.
     fn reopened_file(test: &TestWindow, was_open: &std::sync::Arc<tablepro_session::Session>) -> (String, bool) {
         wait_until(WAIT, || {
             test.window
