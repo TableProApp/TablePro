@@ -37,7 +37,7 @@ impl SessionKey {
             let matched = saved.iter().find(|connection| {
                 is_file_driver(&connection.driver_id)
                     && !connection.ssh.as_ref().is_some_and(|ssh| ssh.opens_remote_file())
-                    && resolves_to(&connection.database, canonical)
+                    && resolves_to(connection.database_file(), canonical)
             });
             if let Some(connection) = matched {
                 return Self::Saved(connection.id);

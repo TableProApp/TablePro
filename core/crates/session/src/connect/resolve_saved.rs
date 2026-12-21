@@ -37,7 +37,7 @@ fn saved_request(saved: &SavedConnection, drivers: &DriverRegistry) -> Result<Co
         return Err(DriverError::from(ConfigError::RemoteFileOverSsh).into());
     }
     let target = if driver.capabilities().is_file_based() {
-        let endpoint = FileEndpoint::open_existing(PathBuf::from(&saved.database))
+        let endpoint = FileEndpoint::open_existing(PathBuf::from(saved.database_file()))
             .map_err(DriverError::from)?
             .allowing_file_access(saved.allows_file_access());
         RequestTarget::File(endpoint)
@@ -495,6 +495,62 @@ mod tests {
             panic!("a file driver resolved to a network target");
         };
         assert_eq!(endpoint.path(), std::path::Path::new("/srv/app.db"));
+    }
+
+    #[tokio::test]
+    async fn a_local_duckdb_connection_opens_the_mac_file_path() {
+        let mut drivers = DriverRegistry::new();
+        drivers.register(Arc::new(
+            FakeDriver::connecting(&FakeDriver::FILE_CAPABILITIES, ConnectionScript::default()).with_id("duckdb"),
+        ));
+        let duckdb = |database: &str, mode: Option<&str>, mac_path: &str| {
+            let mut file = saved(None);
+            file.driver_id = "duckdb".to_owned();
+            file.database = database.to_owned();
+            file.details
+                .additional_fields
+                .insert("duckdbFilePath".to_owned(), mac_path.to_owned());
+            if let Some(mode) = mode {
+                file.details
+                    .additional_fields
+                    .insert("duckdbMode".to_owned(), mode.to_owned());
+            }
+            file
+        };
+        let resolved_path = |file: SavedConnection| {
+            let drivers = &drivers;
+            async move {
+                let refreshed = resolve_saved(
+                    &file,
+                    drivers,
+                    &NoStoredCredentials,
+                    CredentialInteraction::Unattended,
+                    CredentialDemand::default(),
+                )
+                .await
+                .unwrap();
+                let RequestTarget::File(endpoint) = refreshed.request.target else {
+                    panic!("a file driver resolved to a network target");
+                };
+                endpoint.path().to_path_buf()
+            }
+        };
+
+        assert_eq!(
+            resolved_path(duckdb("", None, "/Users/me/sales.duckdb")).await,
+            std::path::Path::new("/Users/me/sales.duckdb")
+        );
+        assert_eq!(
+            resolved_path(duckdb("/home/me/old.duckdb", Some("local"), "/Users/me/sales.duckdb")).await,
+            std::path::Path::new("/Users/me/sales.duckdb")
+        );
+        for mode in ["remote", "motherduck"] {
+            assert_eq!(
+                resolved_path(duckdb("/home/me/old.duckdb", Some(mode), "/Users/me/sales.duckdb")).await,
+                std::path::Path::new("/home/me/old.duckdb"),
+                "{mode}"
+            );
+        }
     }
 
     #[tokio::test]

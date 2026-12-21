@@ -895,7 +895,8 @@ impl ConnectionLibrary {
     pub async fn allow_file_access(&self, id: String, file: String) -> Result<Option<ConnectionRecord>, CoreError> {
         let id = parse_id(&id)?;
         let _held = self.hold_writes().await;
-        let opens = move |saved: &SavedConnection| offers_file_access(&saved.driver_id) && saved.database == file;
+        let opens =
+            move |saved: &SavedConnection| offers_file_access(&saved.driver_id) && saved.database_file() == file;
         let saved = self
             .blocking(move |store| {
                 let saved = store
@@ -1315,12 +1316,15 @@ pub(crate) fn apply(
         true => TlsMode::edited(saved.tls.mode, tls.mode, offered_tls_modes(&record.driver_id)),
         false => tls.mode,
     };
-    let same_database = saved.driver_id == record.driver_id && saved.database == record.database.trim();
+    let database = record.database.trim();
+    let same_database = saved.driver_id == record.driver_id && saved.database_file() == database;
     saved.name = shown_name(&name);
     saved.driver_id.clone_from(&record.driver_id);
     saved.host = record.host.trim().to_owned();
     saved.port = record.port;
-    saved.database = record.database.trim().to_owned();
+    if !same_database {
+        saved.set_database_file(database.to_owned());
+    }
     saved.username = record.username.trim().to_owned();
     saved.auth_mode = match record.integrated_auth {
         true => AuthMode::Kerberos,
@@ -1659,7 +1663,7 @@ impl From<&SavedConnection> for ConnectionRecord {
             driver_id: saved.driver_id.clone(),
             host: saved.host.clone(),
             port: saved.port,
-            database: saved.database.clone(),
+            database: saved.database_file().to_owned(),
             username: saved.username.clone(),
             integrated_auth: saved.auth_mode == AuthMode::Kerberos,
             tls: TlsSettings {
@@ -1785,5 +1789,122 @@ mod tests {
                 (SecretKind::SshPassphrase, "")
             ]
         );
+    }
+
+    struct NoDeletes;
+
+    impl SecretDeleter for NoDeletes {
+        fn delete_secrets(&self, _: SecretOwner) -> Result<SecretDeletionTag, tablepro_core::credentials::SecretError> {
+            Ok(SecretDeletionTag::Deleted)
+        }
+    }
+
+    fn mac_duckdb(database: &str, mode: Option<&str>, mac_file: &str, allowed: Option<&str>) -> SavedConnection {
+        let mut saved = blank(Uuid::new_v4());
+        saved.name = "sales".to_owned();
+        saved.driver_id = "duckdb".to_owned();
+        saved.database = database.to_owned();
+        saved
+            .details
+            .additional_fields
+            .insert("duckdbFilePath".to_owned(), mac_file.to_owned());
+        if let Some(mode) = mode {
+            saved
+                .details
+                .additional_fields
+                .insert("duckdbMode".to_owned(), mode.to_owned());
+        }
+        if let Some(allowed) = allowed {
+            saved
+                .details
+                .additional_fields
+                .insert(tablepro_storage::ALLOW_FILE_ACCESS_FIELD.to_owned(), allowed.to_owned());
+        }
+        saved
+    }
+
+    #[test]
+    fn connection_record_exposes_mac_duckdb_file_path() {
+        let empty_db = mac_duckdb("", None, "/Users/me/sales.duckdb", None);
+        assert_eq!(ConnectionRecord::from(&empty_db).database, "/Users/me/sales.duckdb");
+
+        let both = mac_duckdb("/home/me/old.duckdb", Some("local"), "/Users/me/sales.duckdb", None);
+        assert_eq!(ConnectionRecord::from(&both).database, "/Users/me/sales.duckdb");
+
+        for mode in ["remote", "motherduck"] {
+            let non_local = mac_duckdb("md:analytics", Some(mode), "/Users/me/sales.duckdb", None);
+            assert_eq!(ConnectionRecord::from(&non_local).database, "md:analytics", "{mode}");
+        }
+    }
+
+    #[test]
+    fn apply_updates_mac_duckdb_file_path_and_resets_file_access() {
+        let mut saved = mac_duckdb("", Some("local"), "/Users/me/sales.duckdb", Some("true"));
+        let mut record = ConnectionRecord::from(&saved);
+        let tls = TlsConfig::verify_full();
+
+        record.name = "renamed".to_owned();
+        record.allows_file_access = None;
+        apply(&record, &tls, None, record.name.clone(), None, &mut saved);
+        assert!(saved.allows_file_access());
+        assert_eq!(saved.database, "");
+        assert_eq!(
+            saved
+                .details
+                .additional_fields
+                .get("duckdbFilePath")
+                .map(String::as_str),
+            Some("/Users/me/sales.duckdb")
+        );
+
+        record.database = "/home/me/other.duckdb".to_owned();
+        apply(&record, &tls, None, record.name.clone(), None, &mut saved);
+        assert!(!saved.allows_file_access());
+        assert_eq!(saved.database, "/home/me/other.duckdb");
+        assert_eq!(
+            saved
+                .details
+                .additional_fields
+                .get("duckdbFilePath")
+                .map(String::as_str),
+            Some("/home/me/other.duckdb")
+        );
+    }
+
+    #[test]
+    fn allow_file_access_matches_effective_duckdb_file_path() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let paths = tablepro_storage::StoragePaths::under(dir.path(), "tablepro", "app.tablepro.TablePro");
+        let store = ConnectionStore::new(&paths);
+        let saved = mac_duckdb("/home/me/old.duckdb", Some("local"), "/Users/me/sales.duckdb", None);
+        let id = saved.id.to_string();
+        store.upsert_blocking(saved).unwrap();
+        let library = ConnectionLibrary::new(
+            store,
+            Arc::new(tablepro_test_support::FakeSecretVault::new()),
+            Arc::new(NoDeletes),
+            Tasks::new(runtime.handle().clone()),
+            Arc::default(),
+        );
+
+        runtime.block_on(async move {
+            let wrong = library
+                .allow_file_access(id.clone(), "/home/me/old.duckdb".to_owned())
+                .await
+                .unwrap();
+            assert_eq!(wrong, None);
+
+            let allowed = library
+                .allow_file_access(id, "/Users/me/sales.duckdb".to_owned())
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(allowed.database, "/Users/me/sales.duckdb");
+            assert_eq!(allowed.allows_file_access, Some(true));
+        });
     }
 }

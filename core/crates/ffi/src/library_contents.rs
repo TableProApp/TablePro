@@ -211,7 +211,11 @@ pub fn library_icon_symbol(icon: LibraryIconRecord) -> Result<Option<String>, Co
 impl From<&SavedConnection> for LibraryConnectionRecord {
     fn from(saved: &SavedConnection) -> Self {
         Self {
-            connection: ConnectionRecord::from(saved),
+            connection: ConnectionRecord {
+                // Keep the stored `database` intact for library round-trips and sync.
+                database: saved.database.clone(),
+                ..ConnectionRecord::from(saved)
+            },
             details: ConnectionDetailsRecord::from(&saved.details),
             device: DeviceSettingsRecord::from(&saved.device),
         }

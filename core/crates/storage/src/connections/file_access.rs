@@ -18,20 +18,50 @@ pub fn offers_file_access(driver_id: &str) -> bool {
     driver_id == DUCKDB
 }
 
+fn is_local_duckdb(fields: &BTreeMap<String, String>) -> bool {
+    fields.get(MAC_MODE_FIELD).is_none_or(|mode| mode == "local")
+}
+
 impl SavedConnection {
+    /// The file a local DuckDB connection opens: the Mac's `duckdbFilePath` when non-blank, else `database`.
+    pub fn database_file(&self) -> &str {
+        if offers_file_access(&self.driver_id)
+            && is_local_duckdb(&self.details.additional_fields)
+            && let Some(mac_file) = self
+                .details
+                .additional_fields
+                .get(MAC_FILE_FIELD)
+                .filter(|file| !file.trim().is_empty())
+        {
+            return mac_file;
+        }
+        &self.database
+    }
+
     /// Anything but `true`, missing included, keeps the engine to the database file.
     pub fn allows_file_access(&self) -> bool {
         allows_file_access_in(&self.details.additional_fields)
     }
 
     pub fn set_allows_file_access(&mut self, allowed: bool) {
-        set_file_access_in(&mut self.details.additional_fields, &self.database, allowed);
+        let file = self.database_file().to_owned();
+        set_file_access_in(&mut self.details.additional_fields, &file, allowed);
     }
 
     /// Point the connection at another file. The access was given to the one before.
     pub fn set_database_file(&mut self, file: String) {
-        if self.database != file && self.allows_file_access() {
+        if self.database_file() != file && self.allows_file_access() {
             self.set_allows_file_access(false);
+        }
+        if offers_file_access(&self.driver_id)
+            && is_local_duckdb(&self.details.additional_fields)
+            && let Some(mac_file) = self
+                .details
+                .additional_fields
+                .get_mut(MAC_FILE_FIELD)
+                .filter(|mac_file| !mac_file.trim().is_empty())
+        {
+            mac_file.clone_from(&file);
         }
         self.database = file;
     }
@@ -43,11 +73,12 @@ pub fn allows_file_access_in(fields: &BTreeMap<String, String>) -> bool {
 
 /// Allowed for `file`, the one the connection names here, so the Mac, which the choice syncs to, opens that one too.
 pub fn set_file_access_in(fields: &mut BTreeMap<String, String>, file: &str, allowed: bool) {
-    let is_local = fields.get(MAC_MODE_FIELD).is_none_or(|mode| mode == "local");
     if allowed
-        && is_local
-        && !file.is_empty()
-        && let Some(mac_file) = fields.get_mut(MAC_FILE_FIELD).filter(|mac_file| !mac_file.is_empty())
+        && is_local_duckdb(fields)
+        && !file.trim().is_empty()
+        && let Some(mac_file) = fields
+            .get_mut(MAC_FILE_FIELD)
+            .filter(|mac_file| !mac_file.trim().is_empty())
     {
         file.clone_into(mac_file);
     }
@@ -156,7 +187,7 @@ mod tests {
     }
 
     #[test]
-    fn allowing_it_names_the_same_file_to_the_mac() {
+    fn allowing_it_keeps_the_effective_file_and_direct_grant_syncs_the_mac_field() {
         let field = |saved: &SavedConnection| saved.details.additional_fields.get(MAC_FILE_FIELD).cloned();
         let from_the_mac = |mode: &str| {
             let mut saved = connection("duckdb", None);
@@ -168,7 +199,11 @@ mod tests {
 
         let mut allowed = from_the_mac("local");
         allowed.set_allows_file_access(true);
-        assert_eq!(field(&allowed), Some(allowed.database.clone()));
+        assert_eq!(field(&allowed).as_deref(), Some("/Users/me/other.duckdb"));
+
+        let mut synced = from_the_mac("local");
+        set_file_access_in(&mut synced.details.additional_fields, "/home/me/sales.duckdb", true);
+        assert_eq!(field(&synced).as_deref(), Some("/home/me/sales.duckdb"));
 
         let mut refused = from_the_mac("local");
         refused.set_allows_file_access(false);
@@ -181,6 +216,115 @@ mod tests {
         let mut made_here = connection("duckdb", None);
         made_here.set_allows_file_access(true);
         assert_eq!(field(&made_here), None);
+    }
+
+    #[test]
+    fn database_file_prefers_mac_path_for_local_duckdb() {
+        let mut empty_database = connection("duckdb", None);
+        empty_database.database.clear();
+        empty_database
+            .details
+            .additional_fields
+            .insert(MAC_FILE_FIELD.to_owned(), "/Users/me/sales.duckdb".to_owned());
+        assert_eq!(empty_database.database_file(), "/Users/me/sales.duckdb");
+
+        let mut both = connection("duckdb", None);
+        both.details
+            .additional_fields
+            .insert(MAC_FILE_FIELD.to_owned(), "/Users/me/mac.duckdb".to_owned());
+        both.details
+            .additional_fields
+            .insert(MAC_MODE_FIELD.to_owned(), "local".to_owned());
+        assert_eq!(both.database_file(), "/Users/me/mac.duckdb");
+
+        let mut blank_mac = connection("duckdb", None);
+        blank_mac
+            .details
+            .additional_fields
+            .insert(MAC_FILE_FIELD.to_owned(), "   ".to_owned());
+        assert_eq!(blank_mac.database_file(), "/home/me/sales.duckdb");
+
+        for mode in ["remote", "motherduck"] {
+            let mut non_local = connection("duckdb", None);
+            non_local
+                .details
+                .additional_fields
+                .insert(MAC_FILE_FIELD.to_owned(), "/Users/me/mac.duckdb".to_owned());
+            non_local
+                .details
+                .additional_fields
+                .insert(MAC_MODE_FIELD.to_owned(), mode.to_owned());
+            assert_eq!(non_local.database_file(), "/home/me/sales.duckdb", "{mode}");
+        }
+
+        let mut sqlite = connection("sqlite", None);
+        sqlite
+            .details
+            .additional_fields
+            .insert(MAC_FILE_FIELD.to_owned(), "/Users/me/mac.duckdb".to_owned());
+        assert_eq!(sqlite.database_file(), "/home/me/sales.duckdb");
+    }
+
+    #[test]
+    fn set_database_file_syncs_mac_path_and_clears_access_for_effective_file() {
+        let mut from_mac = connection("duckdb", Some("true"));
+        from_mac.database.clear();
+        from_mac
+            .details
+            .additional_fields
+            .insert(MAC_FILE_FIELD.to_owned(), "/Users/me/sales.duckdb".to_owned());
+
+        from_mac.set_database_file("/Users/me/sales.duckdb".to_owned());
+        assert!(from_mac.allows_file_access());
+        assert_eq!(from_mac.database, "/Users/me/sales.duckdb");
+        assert_eq!(
+            from_mac
+                .details
+                .additional_fields
+                .get(MAC_FILE_FIELD)
+                .map(String::as_str),
+            Some("/Users/me/sales.duckdb")
+        );
+
+        from_mac.set_database_file("/home/me/other.duckdb".to_owned());
+        assert!(!from_mac.allows_file_access());
+        assert_eq!(from_mac.database, "/home/me/other.duckdb");
+        assert_eq!(
+            from_mac
+                .details
+                .additional_fields
+                .get(MAC_FILE_FIELD)
+                .map(String::as_str),
+            Some("/home/me/other.duckdb")
+        );
+
+        for mode in ["remote", "motherduck"] {
+            let mut non_local = connection("duckdb", Some("true"));
+            non_local
+                .details
+                .additional_fields
+                .insert(MAC_FILE_FIELD.to_owned(), "/Users/me/mac.duckdb".to_owned());
+            non_local
+                .details
+                .additional_fields
+                .insert(MAC_MODE_FIELD.to_owned(), mode.to_owned());
+            non_local.set_database_file("/home/me/other.duckdb".to_owned());
+            assert_eq!(non_local.database, "/home/me/other.duckdb", "{mode}");
+            assert_eq!(
+                non_local
+                    .details
+                    .additional_fields
+                    .get(MAC_FILE_FIELD)
+                    .map(String::as_str),
+                Some("/Users/me/mac.duckdb"),
+                "{mode}"
+            );
+            assert!(!non_local.allows_file_access(), "{mode}");
+        }
+
+        let mut made_here = connection("duckdb", None);
+        made_here.set_database_file("/home/me/other.duckdb".to_owned());
+        assert!(!made_here.details.additional_fields.contains_key(MAC_FILE_FIELD));
     }
 
     #[test]
