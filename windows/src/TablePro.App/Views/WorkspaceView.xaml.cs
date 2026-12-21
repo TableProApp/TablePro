@@ -30,6 +30,7 @@ public sealed partial class WorkspaceView : UserControl
     private readonly OpenConnection _connection;
     private TabManager _tabManager = null!;
     private TabViewItem? _lastSelectedTab;
+    private bool _restoringTab;
     private SessionShare<DatabaseSession>? _share;
     private DatabaseSession? _session;
     private Control? _focusBeforeHold;
@@ -234,7 +235,16 @@ public sealed partial class WorkspaceView : UserControl
                 : _tabManager.TabItems.FirstOrDefault();
             if (item is not null)
             {
-                _tabManager.SelectedItem = item;
+                // Coming back to a connection from the rail leaves the keyboard on the rail.
+                _restoringTab = true;
+                try
+                {
+                    _tabManager.SelectedItem = item;
+                }
+                finally
+                {
+                    _restoringTab = false;
+                }
             }
         }
 
@@ -3064,13 +3074,45 @@ public sealed partial class WorkspaceView : UserControl
     // The window asks again when it is activated, as another program may have changed the file meanwhile.
     public Task CheckFileAsync() => ActiveTab is QueryTabView query ? query.CheckDiskAsync() : Task.CompletedTask;
 
-    private void OnTabSelectionChanged(object sender, SelectionChangedEventArgs e)
+    // The window's strip selected one of this workspace's tabs.
+    internal void ActiveTabSelected()
     {
-        ActiveTab?.FocusContent();
+        ShowActiveTabContent();
+        if (!_restoringTab)
+        {
+            FocusActiveTab();
+        }
+
         _ = CheckFileAsync();
         UpdateElsewhereBar();
         CommandsChanged?.Invoke(this, EventArgs.Empty);
         SessionChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    // A tab just put in the host has no template yet, so it takes the focus once loaded.
+    private void FocusActiveTab()
+    {
+        if (ActiveTab is not { } tab)
+        {
+            return;
+        }
+
+        if (tab is not FrameworkElement { IsLoaded: false } view)
+        {
+            tab.FocusContent();
+            return;
+        }
+
+        void OnLoaded(object sender, RoutedEventArgs args)
+        {
+            view.Loaded -= OnLoaded;
+            if (ReferenceEquals(ActiveTab, tab))
+            {
+                tab.FocusContent();
+            }
+        }
+
+        view.Loaded += OnLoaded;
     }
 
     private void OnCancelConnect(object sender, RoutedEventArgs e) => _connection.CancelConnect();
