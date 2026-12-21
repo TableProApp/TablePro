@@ -237,7 +237,7 @@ struct ConnectionFormView: View {
             pagesSection(viewModel: viewModel)
             organizationSection(viewModel: viewModel)
 
-            if !MacOnlyConnection.isMacOnly(type: viewModel.type) {
+            if !MacOnlyConnection.isMacOnly(type: viewModel.type), viewModel.duckDBConnectionTypeRefusal == nil {
                 testSection
             }
         }
@@ -428,7 +428,6 @@ struct ConnectionFormView: View {
 
     @ViewBuilder
     private func duckDBSection(viewModel: ConnectionFormViewModel) -> some View {
-        @Bindable var viewModel = viewModel
         if let refusal = viewModel.duckDBConnectionTypeRefusal {
             Section {
                 Label(MacOnlyConnection.status, systemImage: "laptopcomputer")

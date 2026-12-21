@@ -39,9 +39,7 @@ struct SceneRootView: View {
                 coordinatorStore.reconcile(from: previous.records, to: current.records)
             }
             .onChange(of: appState.redialRequests) { previous, current in
-                for (id, count) in current where previous[id] != count {
-                    coordinatorStore.invalidate(id)
-                }
+                coordinatorStore.redial(from: previous, to: current)
             }
             .onChange(of: presenter.isHeldByEditor, initial: true) { _, isHeld in
                 coordinatorStore.holdRebuilds(isHeld)

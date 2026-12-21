@@ -67,6 +67,13 @@ final class ConnectionCoordinatorStore {
         }
     }
 
+    // `AppState.redialRequests`, which every window's store follows, so a session the save replaced reconnects in each.
+    func redial(from old: [UUID: Int], to new: [UUID: Int]) {
+        for (id, count) in new where old[id] != count {
+            invalidate(id)
+        }
+    }
+
     func reconcile(from old: [DatabaseConnection], to new: [DatabaseConnection]) {
         for change in ConnectionRecordChange.changes(from: old, to: new) {
             switch change {

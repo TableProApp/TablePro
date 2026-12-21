@@ -258,7 +258,7 @@ nonisolated enum ConnectionLibraryEditing {
                 after: groups.filter { $0.parentId == updated.parentId && $0.id != id }.map(\.sortOrder)
             )
         }
-        guard !updated.isSameRecord(as: stored) else { return (groups, false) }
+        guard updated != stored else { return (groups, false) }
         updated.projectId = LibraryProjectNormalizer.groupProjectId(
             updated.projectId,
             parentId: updated.parentId,
@@ -279,7 +279,7 @@ nonisolated enum ConnectionLibraryEditing {
         var updated = stored
         mutate(&updated)
         updated.id = id
-        guard !updated.isSameRecord(as: stored) else { return (tags, false) }
+        guard updated != stored else { return (tags, false) }
         var result = tags
         result[index] = updated
         return (result, true)

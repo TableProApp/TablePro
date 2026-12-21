@@ -276,4 +276,168 @@ struct ConnectionFormViewModelDuckDBTests {
         #expect(vm.canAllowDuckDBFileAccess)
         #expect(vm.applyingEdits(to: moved).additionalFields == [grant.fieldId: "false"])
     }
+
+    // MARK: - Connection Type and moved files
+
+    @Test("A Remote or MotherDuck connection creates no file on Test or Save", arguments: ["remote", "motherduck"])
+    func serverModeCreatesNoFile(mode: String) async throws {
+        let fixture = try AppStateFixture()
+        let file = fixture.documentsFile("cube.duckdb")
+        let remote = DatabaseConnection(
+            name: "Cube", type: .duckdb, port: 0, database: file.path, additionalFields: ["duckdbMode": mode]
+        )
+        let state = fixture.makeState(syncEnabled: false)
+        #expect(state.addConnection(remote))
+        let creator = RecordingFileCreator()
+        let vm = ConnectionFormViewModel(
+            editing: remote, localFiles: fixture.localFiles, fileCreator: creator, bookmarkStore: fixture.bookmarkStore
+        )
+        #expect(vm.duckDBConnectionTypeRefusal != nil)
+        vm.newDatabaseName = "new"
+        vm.createNewDatabase()
+        let before = state.connections.first { $0.id == remote.id }
+
+        await vm.testConnection()
+        let saved = await vm.save(appState: state, secureStore: MockSecureStore())
+
+        #expect(vm.testResult?.success == false)
+        #expect(saved == nil)
+        #expect(vm.saveFailure == .fileMoved)
+        #expect(creator.createdFiles.isEmpty)
+        #expect(state.connections.first { $0.id == remote.id } == before)
+    }
+
+    @Test("A Remote connection saves its other edits and keeps its mode and file")
+    func serverModeKeepsItsFile() async throws {
+        let fixture = try AppStateFixture()
+        let file = fixture.documentsFile("cube.duckdb")
+        let remote = DatabaseConnection(
+            name: "Cube", type: .duckdb, port: 0, database: file.path, additionalFields: ["duckdbMode": "remote"]
+        )
+        let state = fixture.makeState(syncEnabled: false)
+        #expect(state.addConnection(remote))
+        let vm = fixture.makeFormViewModel(editing: remote)
+        #expect(vm.canSave)
+        vm.name = "Renamed"
+
+        _ = try #require(await vm.save(appState: state, secureStore: MockSecureStore()))
+
+        let saved = try #require(state.connections.first { $0.id == remote.id })
+        #expect(saved.name == "Renamed")
+        #expect(saved.database == file.path)
+        #expect(saved.additionalFields["duckdbMode"] == "remote")
+    }
+
+    @Test("A switch flipped for a file the connection no longer opens is refused, and the record stays as stored", arguments: [
+        "moved", "remote"
+    ])
+    func switchForAMovedFileIsRefused(change: String) async throws {
+        let fixture = try AppStateFixture()
+        let file = fixture.documentsFile("cube.duckdb")
+        let opened = stored(file, allowing: nil)
+        let state = fixture.makeState(syncEnabled: false)
+        #expect(state.addConnection(opened))
+        let vm = fixture.makeFormViewModel(editing: opened)
+        vm.duckDBAllowsFileAccess = true
+        state.mutateConnection(opened.id) { record in
+            if change == "moved" {
+                record.database = "/data/other.duckdb"
+                record.additionalFields = grant.setting(true, for: "/data/other.duckdb", in: [:])
+            } else {
+                record.additionalFields["duckdbMode"] = "remote"
+            }
+        }
+        let before = state.connections.first { $0.id == opened.id }
+
+        let saved = await vm.save(appState: state, secureStore: MockSecureStore())
+
+        #expect(saved == nil)
+        #expect(vm.saveFailure == .fileMoved)
+        #expect(state.connections.first { $0.id == opened.id } == before)
+    }
+
+    @Test("A file picked again at the same path is a change that Cancel asks about")
+    func samePathPickIsAChange() throws {
+        let fixture = try AppStateFixture()
+        let picked = fixture.root.appendingPathComponent("picked.duckdb")
+        try Data().write(to: picked)
+        let vm = fixture.makeFormViewModel(
+            editing: DatabaseConnection(name: "Cube", type: .duckdb, port: 0, database: picked.path)
+        )
+        #expect(!vm.hasChanges)
+
+        vm.handleDuckDBFilePicker(.success([picked]))
+
+        #expect(vm.hasChanges)
+    }
+
+    @Test("Another file picked at the same path redials every window, a rename does not")
+    func replacedBookmarkRedials() async throws {
+        let fixture = try AppStateFixture()
+        let picked = fixture.root.appendingPathComponent("picked.duckdb")
+        try Data().write(to: picked)
+        let state = fixture.makeState(syncEnabled: false)
+        let adding = fixture.makeFormViewModel()
+        adding.type = .duckdb
+        adding.handleDuckDBFilePicker(.success([picked]))
+        let id = try #require(await adding.save(appState: state, secureStore: MockSecureStore()))
+
+        let renaming = fixture.makeFormViewModel(editing: try #require(state.connections.first { $0.id == id }))
+        renaming.name = "Renamed"
+        _ = try #require(await renaming.save(appState: state, secureStore: MockSecureStore()))
+        #expect(state.redialRequests[id] == nil)
+
+        try FileManager.default.removeItem(at: picked)
+        try Data("other".utf8).write(to: picked)
+        let current = try #require(state.connections.first { $0.id == id })
+        let repicking = fixture.makeFormViewModel(editing: current)
+        repicking.handleDuckDBFilePicker(.success([picked]))
+        #expect(repicking.redialsAfterSave(over: current))
+        _ = try #require(await repicking.save(appState: state, secureStore: MockSecureStore()))
+
+        #expect(state.redialRequests[id] == 1)
+    }
+
+    @Test("A pick at the old path, saved after another window moved the connection, keeps that window's session")
+    func stalePickKeepsTheMovedSession() async throws {
+        let fixture = try AppStateFixture()
+        let picked = fixture.root.appendingPathComponent("picked.duckdb")
+        let moved = fixture.root.appendingPathComponent("moved.duckdb")
+        try Data().write(to: picked)
+        try Data().write(to: moved)
+        let state = fixture.makeState(syncEnabled: false)
+        let adding = fixture.makeFormViewModel()
+        adding.type = .duckdb
+        adding.handleDuckDBFilePicker(.success([picked]))
+        let id = try #require(await adding.save(appState: state, secureStore: MockSecureStore()))
+        let stale = fixture.makeFormViewModel(editing: try #require(state.connections.first { $0.id == id }))
+        let moving = fixture.makeFormViewModel(editing: try #require(state.connections.first { $0.id == id }))
+        moving.handleDuckDBFilePicker(.success([moved]))
+        _ = try #require(await moving.save(appState: state, secureStore: MockSecureStore()))
+        let choice = fixture.bookmarkStore.choice(for: id)
+
+        try FileManager.default.removeItem(at: picked)
+        try Data("other".utf8).write(to: picked)
+        stale.handleDuckDBFilePicker(.success([picked]))
+        let current = try #require(state.connections.first { $0.id == id })
+        #expect(!stale.redialsAfterSave(over: current))
+        _ = try #require(await stale.save(appState: state, secureStore: MockSecureStore()))
+
+        #expect(state.connections.first { $0.id == id }?.database == moved.path)
+        #expect(fixture.bookmarkStore.choice(for: id) == choice)
+        #expect(state.redialRequests[id] == nil)
+    }
+}
+
+nonisolated private final class RecordingFileCreator: LocalDatabaseFileCreating, @unchecked Sendable {
+    private let lock = NSLock()
+    private var created: [URL] = []
+
+    var createdFiles: [URL] { lock.withLock { created } }
+
+    func createDatabase(at url: URL, type: DatabaseType) async throws {
+        lock.withLock { created.append(url) }
+    }
+
+    func removeDatabase(at url: URL) {}
 }

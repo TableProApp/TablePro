@@ -453,6 +453,49 @@ struct ConnectionEditorStoreTests {
         #expect(store.isRecordMissing)
     }
 
+    // MARK: - Files
+
+    private func duckDB(_ file: String) -> DatabaseConnection {
+        DatabaseConnection(name: "Sales", type: .duckdb, additionalFields: ["duckdbFilePath": file, "duckdbMode": "local"])
+    }
+
+    @Test("Turning file access on after another device moved the connection to another file saves nothing and says so")
+    func switchOnForAMovedFileIsRefused() throws {
+        let fixture = try ConnectionEditorStoreFixture()
+        let connection = duckDB("/data/a.duckdb")
+        fixture.seed([connection])
+        let store = fixture.makeStore(.edit(connectionId: connection.id))
+        store.update { $0.setFieldValue("true", for: "duckdbAllowFileAccess") }
+        #expect(store.draft.fieldValues["duckdbAllowFileAccess"] == "true")
+
+        var elsewhere = try #require(fixture.storage.loadConnection(id: connection.id))
+        elsewhere.additionalFields["duckdbFilePath"] = "/data/b.duckdb"
+        fixture.seed([elsewhere])
+        let moved = try #require(fixture.storage.loadConnection(id: connection.id))
+        let writes = fixture.storage.fileWriteCount
+
+        #expect(store.save() == .failure(.fileMoved))
+        #expect(fixture.storage.fileWriteCount == writes)
+        #expect(fixture.storage.loadConnection(id: connection.id) == moved)
+    }
+
+    @Test("Picking the other spelling of the file changes the draft, and Save stores that spelling")
+    func otherSpellingOfTheFileIsSaved() throws {
+        let decomposed = "/data/cafe\u{301}.duckdb"
+        let fixture = try ConnectionEditorStoreFixture()
+        let connection = duckDB("/data/caf\u{E9}.duckdb")
+        fixture.seed([connection])
+        let store = fixture.makeStore(.edit(connectionId: connection.id))
+
+        store.update { $0.setFieldValue(decomposed, for: "duckdbFilePath") }
+
+        #expect(store.draft.fieldValues["duckdbFilePath"].map { Array($0.utf8) } == Array(decomposed.utf8))
+        #expect(store.hasUnsavedChanges)
+        _ = try store.save().get()
+        let saved = try #require(fixture.storage.loadConnection(id: connection.id))
+        #expect(saved.additionalFields["duckdbFilePath"].map { Array($0.utf8) } == Array(decomposed.utf8))
+    }
+
     // MARK: - Profiles
 
     @Test("An SSH profile this Mac lacks stays linked through a Save, and no SSH secret is deleted")

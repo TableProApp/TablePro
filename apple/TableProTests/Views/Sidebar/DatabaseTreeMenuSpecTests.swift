@@ -887,6 +887,26 @@ struct DatabaseTreeMenuSpecTests {
         })
     }
 
+    @Test("Export keeps both spellings of a table name, and only the clicked spelling of its schema")
+    func exportKeepsNamesByBytes() {
+        func ref(_ schema: String, _ table: String) -> DatabaseTreeTableRef {
+            DatabaseTreeTableRef(
+                database: "app", schema: schema,
+                table: TableInfo(name: table, type: .table, rowCount: nil, schema: schema)
+            )
+        }
+        let clicked = ref("caf\u{E9}", "caf\u{E9}")
+        let twin = ref("caf\u{E9}", "cafe\u{301}")
+        let otherSchema = ref("cafe\u{301}", "orders")
+        let issued = commands(DatabaseTreeMenuSpec.sections(
+            for: context(clicked: .table(clicked), selectedTables: [clicked, twin, otherSchema], canCopyObjects: false)
+        ))
+
+        #expect(issued.contains(.exportTables(
+            names: [CatalogName("caf\u{E9}"), CatalogName("cafe\u{301}")], ref: clicked
+        )))
+    }
+
     @Test("Truncate is withheld when the selection also holds a view")
     func truncateWithheldForMixedSelection() {
         let table = tableRef("orders")

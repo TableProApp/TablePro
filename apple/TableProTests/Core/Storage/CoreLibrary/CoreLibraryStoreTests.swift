@@ -160,6 +160,19 @@ struct CoreLibraryStoreTests {
         #expect(fixture.defaults.data(forKey: LegacyLibraryMirror.groupsKey) == junk)
     }
 
+    @Test("A mutation while the library cannot be read is refused")
+    func aMutationOverAnUnreadableLibraryIsRefused() throws {
+        let storage = fixture.launch()
+        let alpha = connection("alpha")
+        #expect(storage.addConnection(alpha))
+        fixture.defaults.set(Data("not a list".utf8), forKey: LegacyLibraryMirror.groupsKey)
+
+        let relaunched = fixture.launch()
+
+        #expect(relaunched.isLibraryUnreadable)
+        #expect(!relaunched.mutateConnections(ids: [alpha.id]) { $0.name = "renamed" })
+    }
+
     @Test("A core store that no longer parses is set aside and the library comes back from the mirror")
     func aDamagedCoreStoreComesBackFromTheMirror() throws {
         let storage = fixture.launch()
@@ -250,6 +263,37 @@ struct CoreLibraryStoreTests {
 
         #expect(relaunched.saveConnections(relaunched.loadConnections(), byUser: false, removingUnreadable: [heldId]))
         #expect(!fixture.launch().unreadableConnectionIds.contains(heldId))
+    }
+
+    @Test("A mutation that names a connection the core cannot read is refused and changes none of the others")
+    func aMutationOverAHeldConnectionIsRefused() throws {
+        let storage = fixture.launch()
+        let readable = connection("alpha")
+        #expect(storage.addConnection(readable))
+        let heldId = UUID()
+        try appendUnreadableCoreEntry(id: heldId, taggedByTablePro: true)
+        let relaunched = fixture.launch()
+        #expect(relaunched.unreadableConnectionIds.contains(heldId))
+        let before = try Data(contentsOf: fixture.coreURL)
+
+        #expect(!relaunched.mutateConnections(ids: [readable.id, heldId]) { $0.name = "renamed" })
+
+        #expect(relaunched.loadConnection(id: readable.id)?.name == "alpha")
+        #expect(try Data(contentsOf: fixture.coreURL) == before)
+    }
+
+    @Test("A mutation for an id the library never held, as a connection opened from a file, still succeeds beside a held one")
+    func aMutationForAnIdNeverHeldSucceeds() throws {
+        let storage = fixture.launch()
+        #expect(storage.addConnection(connection("alpha")))
+        try appendUnreadableCoreEntry(id: UUID(), taggedByTablePro: true)
+        let relaunched = fixture.launch()
+        #expect(!relaunched.unreadableConnectionIds.isEmpty)
+        let before = try Data(contentsOf: fixture.coreURL)
+
+        #expect(relaunched.mutateConnections(ids: [UUID()]) { $0.name = "renamed" })
+
+        #expect(try Data(contentsOf: fixture.coreURL) == before)
     }
 
     @Test("A connection a pull leaves unreadable here keeps its copy in the previous stable's file")
