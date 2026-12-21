@@ -1490,30 +1490,38 @@ mod tests {
         assert_eq!(test.connector.calls().len(), 1);
     }
 
-    fn reconnected_file(test: &TestWindow) -> Option<(String, bool)> {
-        match test.connector.calls().pop()?.request.target {
-            RequestTarget::File(endpoint) => {
-                Some((endpoint.path().to_str()?.to_owned(), endpoint.allows_file_access()))
-            }
-            RequestTarget::Network { .. } => None,
-        }
+    // The file the session in front opened, once a reconnect has replaced the session that was open.
+    fn reopened_file(test: &TestWindow, was_open: &std::sync::Arc<tablepro_session::Session>) -> (String, bool) {
+        wait_until(WAIT, || {
+            test.window
+                .front_session()
+                .is_some_and(|(_, session)| !std::sync::Arc::ptr_eq(&session, was_open))
+        })
+        .expect("the reconnected session in front");
+        test.wait_for_page("workspace");
+        let (_, session) = test.window.front_session().expect("the session in front");
+        let file = session.file().expect("a file session");
+        let path = file.path().to_str().expect("a path as text").to_owned();
+        (path, file.allows_file_access())
     }
 
     #[gtk4::test]
     fn the_reconnect_after_file_access_opens_the_file_asked_about_with_access() {
         let (test, _) = connected_to_duckdb("AllowFileAccessReconnect");
+        let (_, was_open) = test.window.front_session().expect("the session in front");
 
         test.window.send(SessionWindowInput::AllowFileAccess);
         question_about(&test, "/srv/sales.duckdb");
         assert!(answer(&test.window, "allow"));
-        wait_until(WAIT, || test.connector.calls().len() == 2).expect("the reconnect");
 
-        assert_eq!(reconnected_file(&test), Some(("/srv/sales.duckdb".to_owned(), true)));
+        assert_eq!(reopened_file(&test, &was_open), ("/srv/sales.duckdb".to_owned(), true));
+        assert_eq!(test.connector.calls().len(), 2);
     }
 
     #[gtk4::test]
     fn a_file_moved_while_the_question_is_open_is_asked_about_before_any_access() {
         let (test, sales) = connected_to_duckdb("AllowFileAccessMovedWhileAsked");
+        let (_, was_open) = test.window.front_session().expect("the session in front");
 
         test.window.send(SessionWindowInput::AllowFileAccess);
         question_about(&test, "/srv/sales.duckdb");
@@ -1528,9 +1536,9 @@ mod tests {
         assert!(!held(&test, sales.id).allows_file_access(), "given without an answer");
         assert_eq!(test.connector.calls().len(), 1, "reconnected without an answer");
         assert!(answer(&test.window, "allow"));
-        wait_until(WAIT, || test.connector.calls().len() == 2).expect("the reconnect");
+        assert_eq!(reopened_file(&test, &was_open), ("/srv/other.duckdb".to_owned(), true));
         assert!(held(&test, sales.id).allows_file_access());
-        assert_eq!(reconnected_file(&test), Some(("/srv/other.duckdb".to_owned(), true)));
+        assert_eq!(test.connector.calls().len(), 2);
     }
 
     #[gtk4::test]
