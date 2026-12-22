@@ -883,6 +883,9 @@ public final class SQLContextAnalyzer: Sendable {
     private static func startsClauseAfterTable(_ word: String, next: String?, grammar: SQLLexicalGrammar) -> Bool {
         let next = next?.uppercased()
         let goesOn = next.map { !aliasFollowers.contains($0) } ?? false
+        if next == "(" && grammar.takesAliasColumnList && word.uppercased() != "WITH" {
+            return false
+        }
         switch word.uppercased() {
         case "USING", "WHERE", "ON":
             return true

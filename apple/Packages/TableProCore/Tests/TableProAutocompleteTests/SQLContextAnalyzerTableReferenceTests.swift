@@ -115,5 +115,11 @@ struct SQLContextAnalyzerTableReferenceTests {
             in: "SELECT * FROM orders partition (id, total)", grammar: .engine("PostgreSQL")
         )
         #expect(postgres.contains { $0.tableName == "orders" && $0.alias == "partition" })
+        for word in ["qualify", "minus"] {
+            let listed = analyzer.tableReferences(
+                in: "SELECT \(word).id FROM orders \(word) (id, total)", grammar: .engine("PostgreSQL")
+            )
+            #expect(listed.contains { $0.tableName == "orders" && $0.alias == word }, "\(word)")
+        }
     }
 }

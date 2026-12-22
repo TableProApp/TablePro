@@ -729,12 +729,14 @@ fn depth_of(entry: &TableEntry, open: &[usize]) -> Option<usize> {
 struct QuerySpan {
     statement: Range<usize>,
     branch: Range<usize>,
+    // The parenthesis that opens the caret's own query, None at the statement's top.
+    query: Option<usize>,
 }
 
 impl QuerySpan {
     // An entry of the caret's own query in its branch, or of a query around it in the statement.
     fn reaches(&self, entry: &TableEntry, open: &[usize]) -> bool {
-        match entry.group == open.last().copied() {
+        match entry.group == self.query {
             true => self.branch.contains(&entry.at),
             false => self.statement.contains(&entry.at) && entry.group.is_none_or(|group| open.contains(&group)),
         }
@@ -746,19 +748,30 @@ fn statement_span(before: &[Lexeme<'_>], after: &[Lexeme<'_>]) -> QuerySpan {
     let semicolon = |lexeme: &Lexeme<'_>| lexeme.kind == ScriptTokenKind::Semicolon;
     let start = before.iter().rposition(semicolon).map_or(0, |at| at + 1);
     let end = before.len() + after.iter().position(semicolon).unwrap_or(after.len());
-    let set_operator = |lexeme: &Lexeme<'_>| SET_OPERATORS.iter().any(|word| lexeme.is_word(word));
+    let all: Vec<&Lexeme<'_>> = before.iter().chain(after).collect();
+    // `c.minus` is a column, not a set operator.
+    let set_operator = |at: usize| {
+        let after_dot = at.checked_sub(1).is_some_and(|before| all[before].is_punct("."));
+        !after_dot && SET_OPERATORS.iter().any(|word| all[at].is_word(word))
+    };
+    // A call's or an expression's parenthesis, as in `coalesce(a.|, 0)`, sits inside the branch.
+    let opens_query = |at: usize| {
+        all.get(at + 1)
+            .is_some_and(|next| next.is_word("SELECT") || next.is_word("WITH"))
+    };
     let mut depth = 0_usize;
+    let mut inside_expressions = 0_usize;
     let mut branch_start = start;
     for at in (start..before.len()).rev() {
-        let lexeme = &before[at];
-        match lexeme.kind {
+        match all[at].kind {
             ScriptTokenKind::CloseParen => depth += 1,
+            ScriptTokenKind::OpenParen if depth == 0 && !opens_query(at) => inside_expressions += 1,
             ScriptTokenKind::OpenParen if depth == 0 => {
                 branch_start = at + 1;
                 break;
             }
             ScriptTokenKind::OpenParen => depth -= 1,
-            _ if depth == 0 && set_operator(lexeme) => {
+            _ if depth == 0 && set_operator(at) => {
                 branch_start = at + 1;
                 break;
             }
@@ -767,24 +780,27 @@ fn statement_span(before: &[Lexeme<'_>], after: &[Lexeme<'_>]) -> QuerySpan {
     }
     let mut depth = 0_usize;
     let mut branch_end = end;
-    for (offset, lexeme) in after.iter().enumerate().take(end - before.len()) {
-        match lexeme.kind {
+    for at in before.len()..end {
+        match all[at].kind {
             ScriptTokenKind::OpenParen => depth += 1,
+            ScriptTokenKind::CloseParen if depth == 0 && inside_expressions > 0 => inside_expressions -= 1,
             ScriptTokenKind::CloseParen if depth == 0 => {
-                branch_end = before.len() + offset;
+                branch_end = at;
                 break;
             }
             ScriptTokenKind::CloseParen => depth -= 1,
-            _ if depth == 0 && set_operator(lexeme) => {
-                branch_end = before.len() + offset;
+            _ if depth == 0 && set_operator(at) => {
+                branch_end = at;
                 break;
             }
             _ => {}
         }
     }
+    let query = open_groups(before).into_iter().rev().find(|&at| opens_query(at));
     QuerySpan {
         statement: start..end,
         branch: branch_start..branch_end,
+        query,
     }
 }
 
@@ -1345,9 +1361,13 @@ impl<'a> Lexeme<'a> {
 
     // SQLite's `FROM window w` names a table, where WINDOW elsewhere starts a clause.
     fn names_a_table(&self, grammar: SqlGrammar) -> bool {
+        // MySQL's `INTO @saved` writes a user variable, which the lexer reads as one word.
+        let user_variable = grammar == SqlGrammar::MySql && self.text.starts_with('@');
         self.kind != ScriptTokenKind::Word
-            || grammar.takes_keyword_as_name(self.text)
-            || (!grammar.is_reserved(self.text) && !CLAUSE_WORDS.iter().any(|keyword| self.is_word(keyword)))
+            || (!user_variable && grammar.takes_keyword_as_name(self.text))
+            || (!user_variable
+                && !grammar.is_reserved(self.text)
+                && !CLAUSE_WORDS.iter().any(|keyword| self.is_word(keyword)))
     }
 
     fn identifier(&self) -> Option<String> {
@@ -2447,6 +2467,16 @@ mod tests {
             "an alias in another branch of a UNION"
         );
         assert_eq!(
+            scope("SELECT a.id FROM customers AS a UNION ALL SELECT coalesce(a.|, 0) FROM orders AS a"),
+            columns(vec![table(None, "orders")]),
+            "a call's parenthesis inside a branch"
+        );
+        assert_eq!(
+            scope("SELECT * FROM customers c WHERE EXISTS (SELECT 1 FROM orders c WHERE c.minus > 0 AND c.|)"),
+            columns(vec![table(None, "orders")]),
+            "a column named like a set operator"
+        );
+        assert_eq!(
             scope("SELECT orders.| FROM archive.orders AS o UNION ALL SELECT id FROM live.orders"),
             columns(Vec::new()),
             "nor a table of another branch"
@@ -2707,6 +2737,14 @@ mod tests {
         assert_eq!(
             mysql("SELECT u.| FROM users u WHERE @u.2 = 1"),
             columns(vec![table(None, "users")])
+        );
+        assert_eq!(
+            tables_named(
+                "SELECT id INTO @saved FROM users",
+                SqlGrammar::MySql,
+                LexicalSettings::default_for(SqlGrammar::MySql)
+            ),
+            [table(None, "users")]
         );
     }
 }

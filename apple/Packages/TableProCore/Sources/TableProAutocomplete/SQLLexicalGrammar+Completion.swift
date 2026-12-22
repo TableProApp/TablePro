@@ -15,6 +15,12 @@ extension SQLLexicalGrammar {
         contains(.executableComments) || contains(.escapeStringPrefix)
     }
 
+    // `E'...'` marks PostgreSQL, whose alias_clause takes a column list, so `FROM orders qualify (id, total)` names
+    // `qualify` as an alias for a table that has no QUALIFY clause there.
+    var takesAliasColumnList: Bool {
+        contains(.escapeStringPrefix)
+    }
+
     // MySQL's `orders PARTITION (p0)` picks partitions where an alias could stand.
     var readsPartitionSelection: Bool {
         contains(.executableComments)
