@@ -659,12 +659,10 @@ actor SQLSchemaProvider {
             }
         }
 
-        // A table with no alias first, since an engine reads a table that has one by its alias only. One with an alias
-        // still answers: the analyzer may take a clause it does not know for an alias.
-        let named = references.first { $0.alias == nil && $0.tableName.lowercased() == lowerName }
-            ?? references.first { $0.tableName.lowercased() == lowerName }
-        if let named {
-            return named.tableName
+        for ref in references {
+            if ref.tableName.lowercased() == lowerName {
+                return ref.tableName
+            }
         }
 
         for table in tablesResolvableUnqualified {

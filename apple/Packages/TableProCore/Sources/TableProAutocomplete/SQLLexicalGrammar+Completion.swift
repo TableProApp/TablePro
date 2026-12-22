@@ -14,4 +14,9 @@ extension SQLLexicalGrammar {
     var takesKeywordAfterQualifier: Bool {
         contains(.executableComments) || contains(.escapeStringPrefix)
     }
+
+    // MySQL's `orders PARTITION (p0)` picks partitions where an alias could stand.
+    var readsPartitionSelection: Bool {
+        contains(.executableComments)
+    }
 }

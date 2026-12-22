@@ -21,8 +21,6 @@ struct StubCatalog: SQLCompletionCatalog {
     // Runs where the provider reads the table list, which is where the request runs.
     var onTableRead: (@Sendable () -> Void)?
     let keyReads = KeyReads()
-    // Each table whose columns were asked for, as `schema.table`.
-    let columnReads = KeyReads()
 
     final class KeyReads: @unchecked Sendable {
         private let lock = NSLock()
@@ -57,16 +55,14 @@ struct StubCatalog: SQLCompletionCatalog {
         if let match = references.first(where: { $0.alias?.lowercased() == name }) {
             return match.tableName
         }
-        if let match = references.first(where: { $0.alias == nil && $0.tableName.lowercased() == name })
-            ?? references.first(where: { $0.tableName.lowercased() == name }) {
+        if let match = references.first(where: { $0.tableName.lowercased() == name }) {
             return match.tableName
         }
         return tables.first { $0.lowercased() == name }
     }
 
     func columnCompletionItems(for tableName: String, schema: String?) -> [SQLCompletionItem] {
-        columnReads.record("\(schema ?? "").\(tableName)")
-        return (columns[tableName.lowercased()] ?? []).map { SQLCompletionItem.column($0, dataType: nil, tableName: tableName) }
+        (columns[tableName.lowercased()] ?? []).map { SQLCompletionItem.column($0, dataType: nil, tableName: tableName) }
     }
 
     func tableCompletionItems() -> [SQLCompletionItem] {
@@ -163,28 +159,6 @@ struct SQLCompletionProviderCatalogTests {
         #expect(Set(column.items.map(\.label)) == ["id", "name"])
         let system = await provider.completionSession(text: "SELECT @@session.", cursorPosition: 17)
         #expect(system.context.isInsideUserVariable == false)
-    }
-
-    @Test("A table's own name picks the table of that name with no alias first")
-    func aliasHidesItsTablesName() async {
-        let catalog = StubCatalog(tables: ["order"], columns: ["order": ["id"]])
-        let provider = SQLCompletionProvider(catalog: catalog, grammar: .engine("PostgreSQL"), vocabulary: .generic)
-        let text = "SELECT \"order\". FROM archive.order AS old_order JOIN public.\"order\" ON true"
-        let session = await provider.completionSession(text: text, cursorPosition: 15)
-        #expect(Set(session.items.map(\.label)) == ["id"])
-        #expect(catalog.columnReads.all == ["public.order"])
-
-        let aliased = StubCatalog(tables: ["orders"], columns: ["orders": ["id"]])
-        let reads = SQLCompletionProvider(catalog: aliased, grammar: .engine("PostgreSQL"), vocabulary: .generic)
-        for (text, schema) in [
-            ("SELECT o. FROM archive.orders o JOIN public.orders ON true", "archive"),
-            ("SELECT orders. FROM archive.orders o JOIN public.orders ON true", "public"),
-            ("SELECT orders. FROM public.orders WHERE EXISTS (SELECT 1 FROM archive.orders AS orders)", "public"),
-        ] {
-            let dot = (text as NSString).range(of: ". FROM").location + 1
-            _ = await reads.completionSession(text: text, cursorPosition: dot)
-            #expect(aliased.columnReads.all.last == "\(schema).orders", "\(text)")
-        }
     }
 
     @Test("A database and a dot offer its schemas")

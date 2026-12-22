@@ -154,18 +154,9 @@ public final class SQLCompletionProvider: Sendable {
                     }
                 }
                 if let tableName = await catalog.resolveAlias(dotPrefix, in: context.tableReferences) {
-                    // The reference the prefix names: a table of that name with no alias, then an alias, then the table
-                    // the catalog resolved, so `FROM archive.orders o JOIN public.orders` reads `o.` from archive and
-                    // `orders.` from public.
-                    let references = context.tableReferences
-                    let named = references.first {
-                        $0.alias == nil && $0.tableName.caseInsensitiveCompare(dotPrefix) == .orderedSame
-                    } ?? references.first {
-                        $0.alias?.caseInsensitiveCompare(dotPrefix) == .orderedSame
-                    } ?? references.first {
+                    let schema = context.tableReferences.first {
                         $0.tableName.caseInsensitiveCompare(tableName) == .orderedSame
-                    }
-                    let schema = named?.schema
+                    }?.schema
                     items = await catalog.columnCompletionItems(for: tableName, schema: schema)
                 }
             }

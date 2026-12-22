@@ -109,5 +109,9 @@ struct SQLContextAnalyzerTableReferenceTests {
             let references = analyzer.tableReferences(in: statement, grammar: .engine("SQLite"))
             #expect(references.contains { $0.tableName == "orders" && $0.alias != nil }, "\(statement)")
         }
+        let postgres = analyzer.tableReferences(
+            in: "SELECT * FROM orders partition (id, total)", grammar: .engine("PostgreSQL")
+        )
+        #expect(postgres.contains { $0.tableName == "orders" && $0.alias == "partition" })
     }
 }

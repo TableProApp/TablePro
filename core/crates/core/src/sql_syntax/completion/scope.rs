@@ -676,14 +676,21 @@ fn after_dot(rest: &[Lexeme<'_>], tables: &TableMap, returning: Returning) -> Op
         },
         Some((qualifier, _)) => CompletionScope::Qualified { qualifier, name },
         // Only the subquery's own tables, then the changed table by its own name, reach a name in SQLite's RETURNING.
-        None if returning == Returning::Subquery => CompletionScope::Columns {
-            tables: tables
-                .lookup_inside(&name, &open_groups(rest))
+        None if returning == Returning::Subquery => {
+            let open = open_groups(rest);
+            match tables
+                .lookup_inside(&name, &open)
                 .cloned()
                 .or_else(|| tables.written_as(&name))
-                .into_iter()
-                .collect(),
-        },
+            {
+                Some(table) => CompletionScope::Columns { tables: vec![table] },
+                // A table of the outer statement, which RETURNING does not reach but under its own name.
+                None if tables.lookup(&name, &open).is_some() || tables.hides(&name) => {
+                    CompletionScope::Columns { tables: Vec::new() }
+                }
+                None => CompletionScope::Objects { schema: Some(name) },
+            }
+        }
         None => match tables.lookup(&name, &open_groups(rest)) {
             Some(table) => CompletionScope::Columns {
                 tables: vec![table.clone()],
@@ -910,8 +917,10 @@ impl TableMap {
                         Some(table)
                     }
                 };
-                // MySQL's `orders PARTITION (p0) o` names partitions before the alias.
-                if lexemes.get(at).is_some_and(|word| word.is_word("PARTITION"))
+                // MySQL's `orders PARTITION (p0) o` names partitions before the alias. PostgreSQL takes
+                // `orders partition (id, total)`, an alias with its column names.
+                if grammar == SqlGrammar::MySql
+                    && lexemes.get(at).is_some_and(|word| word.is_word("PARTITION"))
                     && lexemes.get(at + 1).is_some_and(Lexeme::opens_group)
                 {
                     at = after_group(lexemes, at + 1);
@@ -2391,6 +2400,12 @@ mod tests {
             columns(Vec::new())
         );
         assert_eq!(
+            sqlite("UPDATE orders SET total = 3 RETURNING (SELECT count(*) FROM main.|)"),
+            Some(CompletionScope::Objects {
+                schema: Some("main".to_owned())
+            })
+        );
+        assert_eq!(
             sqlite("UPDATE orders AS o SET total = ? RETURNING orders.|"),
             columns(vec![table(None, "orders")]),
             "after a positional parameter"
@@ -2404,6 +2419,11 @@ mod tests {
 
     #[test]
     fn a_mysql_partition_list_comes_before_the_alias() {
+        assert_eq!(
+            scope("SELECT partition.| FROM orders partition (id, total)"),
+            columns(vec![table(None, "orders")]),
+            "PostgreSQL reads an alias with its column names"
+        );
         let mysql = |marked: &str| scope_in(SqlGrammar::MySql, marked);
         assert_eq!(
             mysql("SELECT orders.| FROM orders PARTITION (p0)"),
