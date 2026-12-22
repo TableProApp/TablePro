@@ -236,7 +236,9 @@ struct PostgreSQLColumnClausesTests {
             #"ALTER TABLE "app"."orders" ALTER COLUMN "id" DROP DEFAULT"#,
             #"ALTER TABLE "app"."orders" ALTER COLUMN "id" ADD GENERATED ALWAYS AS IDENTITY"#
                 + " (START WITH 1000 INCREMENT BY 5)",
-            PostgreSQLColumnClauses.serialSequenceRelease(qualifiedTable: #""app"."orders""#, column: "id"),
+            PostgreSQLColumnClauses.serialSequenceRelease(
+                qualifiedTable: #""app"."orders""#, column: "id", readSequence: "orders_id_seq"
+            ),
             PostgreSQLColumnClauses.identityRestart(qualifiedTable: #""app"."orders""#, column: "id"),
         ].joined(separator: ";\n"))
         let reseeded = try #require(driver.generateModifyColumnSQL(
@@ -298,16 +300,31 @@ struct PostgreSQLColumnClausesTests {
         #expect(sql.contains("INTO tp_key USING tp_min::pg_catalog.int8, tp_max::pg_catalog.int8;"))
         #expect(sql.contains("AND ((tp_increment > 0 AND tp_key >= tp_last) OR (tp_increment < 0 AND tp_key <= tp_last)) THEN"))
         #expect(sql.contains("EXECUTE pg_catalog.format('SELECT last_value, is_called FROM %s', tp_seq) INTO tp_last, tp_called;"))
+        #expect(sql.contains("PERFORM pg_catalog.set_config('row_security', 'off', true);"))
+        #expect(sql.contains("PERFORM pg_catalog.set_config('row_security', tp_rls, true);"))
     }
 
     @Test("The serial a new identity replaces is dropped, or only disowned while something still reads it")
     func serialSequenceRelease() {
-        let sql = PostgreSQLColumnClauses.serialSequenceRelease(qualifiedTable: #""app"."orders""#, column: "id")
+        let sql = PostgreSQLColumnClauses.serialSequenceRelease(
+            qualifiedTable: #""app"."orders""#, column: "id", readSequence: "app.o'id_seq"
+        )
 
         #expect(sql.hasPrefix("DO $tablepro$\nDECLARE\n"))
+        #expect(sql.contains("tp_read pg_catalog.regclass := pg_catalog.to_regclass('app.o''id_seq');"))
+        #expect(sql.contains("IF tp_seq IS NOT NULL AND tp_seq = tp_read THEN"))
         #expect(sql.contains("AND d.refobjid = tp_table AND a.attname = 'id' AND s.relkind = 'S' AND d.deptype IN ('a')"))
         #expect(sql.contains("EXECUTE pg_catalog.format('ALTER SEQUENCE %s OWNED BY NONE', tp_seq);"))
         #expect(sql.contains("EXECUTE pg_catalog.format('DROP SEQUENCE %s', tp_seq);"))
+    }
+
+    @Test("The sequence a serial default reads comes out of its nextval literal")
+    func nextvalSequenceName() {
+        #expect(PostgreSQLColumnClauses.nextvalSequenceName("nextval('orders_id_seq'::regclass)") == "orders_id_seq")
+        #expect(PostgreSQLColumnClauses.nextvalSequenceName(#"nextval('app."O''s seq"'::regclass)"#) == #"app."O's seq""#)
+        #expect(PostgreSQLColumnClauses.nextvalSequenceName("NEXTVAL(('old_seq'::text)::regclass)") == "old_seq")
+        #expect(PostgreSQLColumnClauses.nextvalSequenceName("nextval(pick_sequence())") == nil)
+        #expect(PostgreSQLColumnClauses.nextvalSequenceName("0") == nil)
     }
 
     @Test("A name that holds the block's quote gets another")

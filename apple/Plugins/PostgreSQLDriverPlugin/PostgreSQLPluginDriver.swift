@@ -870,12 +870,15 @@ class PostgreSQLPluginDriver: LibPQBackedDriver, @unchecked Sendable {
             old: oldColumn, new: newColumn, hasIdentityColumns: hasIdentityColumns
         ) {
             stmts.append("ALTER TABLE \(qt) ALTER COLUMN \(colName) \(identity)")
-            // A new identity starts at its seed, below the keys the column holds. Only a default that called nextval
-            // shows the sequence the column owns was its serial's; another one may still be read by code.
+            // A new identity starts at its seed, below the keys the column holds. Only the sequence the old default
+            // read was the serial's; another one the column owns may still be read by code.
             if PostgreSQLColumnClauses.identityKind(of: oldColumn) == nil {
                 if let oldDefault = PostgreSQLColumnClauses.defaultExpression(for: oldColumn),
-                   PostgreSQLVersionedStatements.callsNextval(oldDefault) {
-                    stmts.append(PostgreSQLColumnClauses.serialSequenceRelease(qualifiedTable: qt, column: newColumn.name))
+                   PostgreSQLVersionedStatements.callsNextval(oldDefault),
+                   let readSequence = PostgreSQLColumnClauses.nextvalSequenceName(oldDefault) {
+                    stmts.append(PostgreSQLColumnClauses.serialSequenceRelease(
+                        qualifiedTable: qt, column: newColumn.name, readSequence: readSequence
+                    ))
                 }
                 stmts.append(PostgreSQLColumnClauses.identityRestart(qualifiedTable: qt, column: newColumn.name))
             }

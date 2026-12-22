@@ -110,8 +110,11 @@ nonisolated enum PostgreSQLColumnClauses {
             "  tp_last pg_catalog.numeric;",
             "  tp_called pg_catalog.bool;",
             "  tp_key pg_catalog.numeric;",
+            "  tp_rls pg_catalog.text := pg_catalog.current_setting('row_security');",
             "BEGIN",
             "  PERFORM pg_catalog.set_config('search_path', 'pg_catalog', true);",
+            // A policy that would hide keys from the owner fails the read instead of seeding below them.
+            "  PERFORM pg_catalog.set_config('row_security', 'off', true);",
             ownedSequenceLookup(column: columnLiteral, kinds: "'i', 'a'", into: "tp_seq"),
             "  IF tp_seq IS NOT NULL THEN",
             "    SELECT relkind INTO tp_kind FROM pg_class WHERE oid = tp_table;",
@@ -137,26 +140,56 @@ nonisolated enum PostgreSQLColumnClauses {
             "      END IF;",
             "    END IF;",
             "  END IF;",
+            "  PERFORM pg_catalog.set_config('row_security', tp_rls, true);",
             "  PERFORM pg_catalog.set_config('search_path', tp_saved, true);",
             "END"
         ].joined(separator: "\n")
         return doBlock(body)
     }
 
+    /// The sequence name a `nextval('name'::regclass)` default reads, as the server printed it, or nil when the
+    /// expression names none in a literal.
+    static func nextvalSequenceName(_ expression: String) -> String? {
+        guard let call = expression.range(of: "nextval(", options: .caseInsensitive) else { return nil }
+        var index = call.upperBound
+        while index < expression.endIndex, expression[index] == "(" || expression[index].isWhitespace {
+            index = expression.index(after: index)
+        }
+        guard index < expression.endIndex, expression[index] == "'" else { return nil }
+        index = expression.index(after: index)
+        var name = ""
+        while index < expression.endIndex {
+            let character = expression[index]
+            index = expression.index(after: index)
+            guard character == "'" else {
+                name.append(character)
+                continue
+            }
+            guard index < expression.endIndex, expression[index] == "'" else { return name.isEmpty ? nil : name }
+            name.append("'")
+            index = expression.index(after: index)
+        }
+        return nil
+    }
+
     // After ADD GENERATED over a serial: the sequence the column still owns would outlive it unused, so it is dropped,
-    // or only disowned while a default or a view still reads it.
-    static func serialSequenceRelease(qualifiedTable: String, column: String) -> String {
+    // or only disowned while a default or a view still reads it. Only the sequence the old default read is touched: a
+    // column can own one sequence while its default reads another. `readSequence` resolves on the session's path, the
+    // one the default was read on, and a name that no longer resolves leaves the sequence where it is.
+    static func serialSequenceRelease(qualifiedTable: String, column: String, readSequence: String) -> String {
         let tableLiteral = PostgreSQLObjectQueries.quoteLiteral(qualifiedTable)
         let columnLiteral = PostgreSQLObjectQueries.quoteLiteral(column)
+        let readLiteral = PostgreSQLObjectQueries.quoteLiteral(readSequence)
         let body = [
             "DECLARE",
             "  tp_saved pg_catalog.text := pg_catalog.current_setting('search_path');",
             "  tp_table pg_catalog.oid := \(tableLiteral)::pg_catalog.regclass;",
+            "  tp_read pg_catalog.regclass := pg_catalog.to_regclass(\(readLiteral));",
             "  tp_seq pg_catalog.regclass;",
             "BEGIN",
             "  PERFORM pg_catalog.set_config('search_path', 'pg_catalog', true);",
             ownedSequenceLookup(column: columnLiteral, kinds: "'a'", into: "tp_seq"),
-            "  IF tp_seq IS NOT NULL THEN",
+            "  IF tp_seq IS NOT NULL AND tp_seq = tp_read THEN",
             "    IF EXISTS (SELECT 1 FROM pg_depend WHERE refclassid = 'pg_class'::regclass AND refobjid = tp_seq",
             "        AND deptype = 'n') THEN",
             "      EXECUTE pg_catalog.format('ALTER SEQUENCE %s OWNED BY NONE', tp_seq);",
