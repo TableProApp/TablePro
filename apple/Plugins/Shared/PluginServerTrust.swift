@@ -1,11 +1,12 @@
 import Foundation
 import Security
+import TableProPluginKit
 
-public enum PluginServerTrustError: Error, LocalizedError, Equatable, Sendable {
+nonisolated enum PluginServerTrustError: Error, LocalizedError, Equatable, Sendable {
     case verifyCANeedsCertificate
     case unreadableCACertificate(path: String)
 
-    public var errorDescription: String? {
+    var errorDescription: String? {
         switch self {
         case .verifyCANeedsCertificate:
             return String(localized: """
@@ -22,20 +23,20 @@ public enum PluginServerTrustError: Error, LocalizedError, Equatable, Sendable {
 }
 
 // Verify CA checks no name, so the CA file the user chose is all that ties a certificate to their server. It is the
-// only anchor, and without one the mode is refused: this Mac's roots would pass a public certificate for any domain.
-public struct PluginServerTrust: Sendable, Equatable {
-    public let anchorCertificate: Data?
-    public let checksHostname: Bool
+// only anchor, and without one the mode is refused: this Mac's roots would pass a certificate for any domain.
+nonisolated struct PluginServerTrust: Sendable, Equatable {
+    let anchorCertificate: Data?
+    let checksHostname: Bool
     // Behind a tunnel the URL names its loopback forward, so the certificate is checked against this name instead.
-    public let serverName: String?
+    let serverName: String?
 
-    public static func requireAuthority(for ssl: SSLConfiguration) throws {
+    static func requireAuthority(for ssl: SSLConfiguration) throws {
         guard ssl.mode == .verifyCa, ssl.caCertificatePath.trimmingCharacters(in: .whitespaces).isEmpty else { return }
         throw PluginServerTrustError.verifyCANeedsCertificate
     }
 
     // Nil for a mode that checks no certificate.
-    public static func make(for ssl: SSLConfiguration, serverName: String?) throws -> PluginServerTrust? {
+    static func make(for ssl: SSLConfiguration, serverName: String?) throws -> PluginServerTrust? {
         guard ssl.verifiesCertificate else { return nil }
         try requireAuthority(for: ssl)
         let path = ssl.caCertificatePath.trimmingCharacters(in: .whitespaces)
@@ -47,7 +48,7 @@ public struct PluginServerTrust: Sendable, Equatable {
     }
 
     // `host` is the one the request dialed. Nil when the certificate passes.
-    public func refusal(of trust: SecTrust, host: String) -> SSLHandshakeError? {
+    func refusal(of trust: SecTrust, host: String) -> SSLHandshakeError? {
         if let anchorCertificate {
             guard let anchor = SecCertificateCreateWithData(nil, anchorCertificate as CFData) else {
                 return .untrustedCertificate(serverMessage: "")

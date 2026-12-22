@@ -613,7 +613,7 @@ let package = Package(
         ),
         .testTarget(
             name: "TableProPluginKitTests",
-            dependencies: ["TableProPluginKit", "TableProSQLQuoting", "TableProTLSTestFixtures"],
+            dependencies: ["TableProPluginKit", "TableProSQLQuoting"],
             path: "Tests/TableProPluginKitTests"
         ),
         .testTarget(

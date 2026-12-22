@@ -38,6 +38,18 @@ public struct FileBoundGrant: Sendable, Equatable {
         all.first { $0.typeId == typeId }
     }
 
+    // The setting a driver's failure says would have let the statement run, read from the engine's own text the driver
+    // keeps as the failure's detail.
+    public static func offered(byFailureDetail detail: String?) -> FileBoundGrant? {
+        DuckDBFileAccessRefusal.matches(detail) ? duckDBFileAccess : nil
+    }
+
+    // The session context a host-run backup or restore sends before its statements, so a session kept from other
+    // files reaches the ones it picked.
+    public static func hostChosenPathsContext(_ paths: [String]) -> (id: String, value: String) {
+        (DuckDBHostChosenPaths.sessionContextId, DuckDBHostChosenPaths.value(for: paths))
+    }
+
     // Its file is in a field of its own on the Mac, while `database` holds the one the other platforms open.
     public var hasOwnFileField: Bool { fileFieldId != nil }
 

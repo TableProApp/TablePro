@@ -5,6 +5,7 @@
 
 import Foundation
 import os
+import TableProConnectionLibrary
 import TableProPluginKit
 
 /// Runs a dump the engine performs for itself, over the connection the app already holds.
@@ -97,9 +98,12 @@ final class InProcessDumpRunner: NativeDumpRunner, @unchecked Sendable {
                         throw IsolatedImportFailure(underlying: error)
                     }
                 }
-                var context = PluginStatementContext()
-                context.hostChosenPaths = job.hostChosenPaths
+                let context = PluginStatementContext()
                 do {
+                    if !job.hostChosenPaths.isEmpty {
+                        let chosen = FileBoundGrant.hostChosenPathsContext(job.hostChosenPaths)
+                        try await driver.switchSessionContext(id: chosen.id, to: chosen.value)
+                    }
                     for statement in job.statements {
                         try Task.checkCancellation()
                         _ = try await driver.execute(query: statement, context: context)

@@ -6,12 +6,12 @@ import TableProPluginKit
 import Testing
 
 nonisolated private struct Refusal: PluginDriverError {
-    let pluginErrorMessage = "Permission Error: file system operations are disabled by configuration"
-    let enablingConnectionFieldId: String?
+    let pluginErrorMessage = "This connection keeps SQL from reaching files outside the database."
+    let pluginErrorDetail: String?
 }
 
 struct FileAccessOfferTests {
-    private let refusal = Refusal(enablingConnectionFieldId: "duckdbAllowFileAccess")
+    private let refusal = Refusal(pluginErrorDetail: "Permission Error: file system operations are disabled by configuration")
 
     private func duckDB(_ path: String, type: DatabaseType = .duckdb, fields: [String: String] = [:]) -> DatabaseConnection {
         DatabaseConnection(name: "Cube", type: type, database: path, additionalFields: fields)
@@ -41,8 +41,8 @@ struct FileAccessOfferTests {
     @Test("No other failure, and no connection without a file, gets an offer")
     func onlyARefusalOnAFileOffers() {
         let cube = duckDB("/data/cube.duckdb")
-        #expect(FileAccessOffer(Refusal(enablingConnectionFieldId: nil), openedBy: cube) == nil)
-        #expect(FileAccessOffer(Refusal(enablingConnectionFieldId: "otherSetting"), openedBy: cube) == nil)
+        #expect(FileAccessOffer(Refusal(pluginErrorDetail: nil), openedBy: cube) == nil)
+        #expect(FileAccessOffer(Refusal(pluginErrorDetail: "Catalog Error: Table with name t does not exist!"), openedBy: cube) == nil)
         #expect(FileAccessOffer(CancellationError(), openedBy: cube) == nil)
         #expect(FileAccessOffer(nil, openedBy: cube) == nil)
         #expect(FileAccessOffer(refusal, openedBy: duckDB("")) == nil)

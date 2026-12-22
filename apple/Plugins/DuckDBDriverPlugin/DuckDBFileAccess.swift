@@ -4,6 +4,7 @@
 //
 
 import Foundation
+import TableProDuckDBCore
 
 // A view, macro, default or trigger in a file the user opens runs as its author wrote it, so SQL on a local database
 // reaches no other file unless the connection allows it ("Securing DuckDB" in DuckDB's operations manual).
@@ -54,11 +55,8 @@ nonisolated enum DuckDBFileAccess {
         values.map { DuckDBSchemaQueries.quoteLiteral($0) }.joined(separator: ", ")
     }
 
-    // DuckDB's PermissionException for a path outside the allowed lists.
-    static let refusalText = "file system operations are disabled by configuration"
-
     static func isRefusal(_ message: String) -> Bool {
-        message.contains(refusalText)
+        DuckDBFileAccessRefusal.matches(message)
     }
 
     static func refusedPath(in message: String) -> String? {

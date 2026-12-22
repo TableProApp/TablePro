@@ -5,6 +5,7 @@
 
 import Combine
 import Foundation
+import TableProConnectionLibrary
 import TableProPluginKit
 import TableProUtilities
 
@@ -605,8 +606,9 @@ struct ConnectionSettingOffer: Equatable {
     }
 
     init?(_ error: Error) {
-        guard let fieldId = (error as? any PluginDriverError)?.enablingConnectionFieldId else { return nil }
-        self.fieldId = fieldId
+        guard let grant = FileBoundGrant.offered(byFailureDetail: (error as? any PluginDriverError)?.pluginErrorDetail)
+        else { return nil }
+        self.fieldId = grant.fieldId
     }
 }
 

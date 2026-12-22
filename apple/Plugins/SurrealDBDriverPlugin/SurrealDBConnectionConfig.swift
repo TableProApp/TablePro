@@ -59,7 +59,7 @@ public struct SurrealDBConnectionConfig: Sendable {
     }
 
     // Nil when the session skips the check.
-    public func serverTrust() throws -> PluginServerTrust? {
+    func serverTrust() throws -> PluginServerTrust? {
         guard useTLS, !skipTLSVerify else { return nil }
         return try PluginServerTrust.make(for: ssl, serverName: tunneledServerName)
     }

@@ -1,3 +1,4 @@
+import Foundation
 import TableProConnectionLibrary
 import Testing
 
@@ -146,5 +147,20 @@ struct FileBoundGrantTests {
         #expect(FileBoundGrant.of(typeId: "DuckDB") == duckDB)
         #expect(FileBoundGrant.of(typeId: "Beancount") == beancount)
         #expect(FileBoundGrant.of(typeId: "SQLite") == nil)
+    }
+
+    @Test("Only DuckDB's refusal of a file outside the database offers DuckDB's file access")
+    func offerComesFromTheRefusal() {
+        let refusal = #"Permission Error: Cannot access file "/data/orders.csv" - file system operations are disabled by configuration"#
+        #expect(FileBoundGrant.offered(byFailureDetail: refusal) == .duckDBFileAccess)
+        #expect(FileBoundGrant.offered(byFailureDetail: "Catalog Error: Table with name t does not exist!") == nil)
+        #expect(FileBoundGrant.offered(byFailureDetail: nil) == nil)
+    }
+
+    @Test("A backup's picked paths go out under the session context DuckDB reads them from")
+    func hostChosenPathsContext() throws {
+        let context = FileBoundGrant.hostChosenPathsContext(["/tmp/backup.duckdb"])
+        #expect(context.id == "tablepro.duckdb.hostChosenPaths")
+        #expect(try JSONDecoder().decode([String].self, from: Data(context.value.utf8)) == ["/tmp/backup.duckdb"])
     }
 }

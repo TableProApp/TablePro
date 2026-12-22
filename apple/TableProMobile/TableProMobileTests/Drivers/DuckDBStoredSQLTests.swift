@@ -1,5 +1,6 @@
 import CDuckDB
 import Foundation
+import TableProConnectionLibrary
 import TableProDatabase
 @testable import TableProMobile
 import TableProModels
@@ -408,7 +409,7 @@ struct DuckDBFileAccessTests {
         }
         await duck.close()
 
-        #expect(refusal?.enablingConnectionFieldId == "duckdbAllowFileAccess")
+        #expect(FileBoundGrant.offered(byFailureDetail: refusal?.pluginErrorDetail) == .duckDBFileAccess)
         #expect(message(refusal).contains("Allow File Access"))
         #expect(message(refusal).contains(csv))
     }
@@ -441,21 +442,23 @@ struct DuckDBFileAccessTests {
         try await duck.connect()
         _ = try await duck.execute(query: "CREATE TABLE facts AS SELECT 1 AS id")
 
-        var dump = PluginStatementContext()
-        dump.hostChosenPaths = [backup.path]
+        let chosen = FileBoundGrant.hostChosenPathsContext([backup.path])
+        let dump = PluginStatementContext()
+        try await duck.switchSessionContext(id: chosen.id, to: chosen.value)
         _ = try await duck.execute(query: "EXPORT DATABASE '\(backup.path)' (FORMAT PARQUET)", context: dump)
         var user = PluginStatementContext()
         user.isUserStatement = true
         let afterward = await #expect(throws: DuckDBPluginError.self) {
             try await duck.execute(query: "EXPORT DATABASE '\(backup.path)' (FORMAT PARQUET)", context: user)
         }
+        try await duck.switchSessionContext(id: chosen.id, to: chosen.value)
         let elsewhere = await #expect(throws: DuckDBPluginError.self) {
             try await duck.execute(query: "EXPORT DATABASE '\(other.path)' (FORMAT PARQUET)", context: dump)
         }
         await duck.close()
 
         #expect(FileManager.default.fileExists(atPath: backup.appendingPathComponent("schema.sql").path))
-        #expect(afterward?.enablingConnectionFieldId == "duckdbAllowFileAccess")
-        #expect(elsewhere?.enablingConnectionFieldId == "duckdbAllowFileAccess")
+        #expect(FileBoundGrant.offered(byFailureDetail: afterward?.pluginErrorDetail) == .duckDBFileAccess)
+        #expect(FileBoundGrant.offered(byFailureDetail: elsewhere?.pluginErrorDetail) == .duckDBFileAccess)
     }
 }

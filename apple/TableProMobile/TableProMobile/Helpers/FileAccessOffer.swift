@@ -10,8 +10,8 @@ nonisolated struct FileAccessOffer: Equatable, Sendable {
     var fileName: String { (file as NSString).lastPathComponent }
 
     init?(_ error: (any Error)?, openedBy connection: DatabaseConnection) {
-        guard let fieldId = (error as? any PluginDriverError)?.enablingConnectionFieldId,
-              fieldId == FileBoundGrant.duckDBFileAccess.fieldId,
+        guard FileBoundGrant.offered(byFailureDetail: (error as? any PluginDriverError)?.pluginErrorDetail)
+                == .duckDBFileAccess,
               connection.type == .duckdb,
               let file = connection.duckDBFile
         else { return nil }

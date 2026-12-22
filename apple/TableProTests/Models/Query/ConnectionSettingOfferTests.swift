@@ -10,11 +10,14 @@ import Testing
 
 private struct RefusedByASetting: PluginDriverError {
     let pluginErrorMessage = "This connection keeps SQL from reaching files outside the database."
-    let enablingConnectionFieldId: String? = "duckdbAllowFileAccess"
+    let pluginErrorDetail: String? = """
+        Permission Error: Cannot access file "/data/orders.csv" - file system operations are disabled by configuration
+        """
 }
 
 private struct OtherFailure: PluginDriverError {
     let pluginErrorMessage = "Catalog Error: Table with name t does not exist!"
+    let pluginErrorDetail: String? = "Catalog Error: Table with name t does not exist!"
 }
 
 @MainActor

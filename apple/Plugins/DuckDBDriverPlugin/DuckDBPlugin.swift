@@ -926,9 +926,6 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
     // An app statement that may not reach files, as Import SQL sends a file's statements, runs with the instance's
     // external access off; an external client's statement is its gate's to decide.
     func execute(query: String, context: PluginStatementContext) async throws -> PluginQueryResult {
-        if mode == .local, !context.hostChosenPaths.isEmpty {
-            try await connectionActor.reachHostChosenPaths(context.hostChosenPaths)
-        }
         if !context.allowsServerCode, context.origin == .app, mode == .local {
             try await connectionActor.closeExternalAccess()
         }
@@ -941,6 +938,15 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
             query, parameters: [], byteLimit: context.resultByteLimit, reason: reason,
             isUserStatement: context.isUserStatement
         ))
+    }
+
+    // Only the host's own backup and restore send it, before their statements: DuckDB lists no session context, so no
+    // menu or outside client can name it. A confined session reaches the files they picked.
+    func switchSessionContext(id: String, to value: String) async throws {
+        guard id == DuckDBHostChosenPaths.sessionContextId, mode == .local,
+              let paths = DuckDBHostChosenPaths.paths(in: value), !paths.isEmpty
+        else { return }
+        try await connectionActor.reachHostChosenPaths(paths)
     }
 
     func executeParameterized(

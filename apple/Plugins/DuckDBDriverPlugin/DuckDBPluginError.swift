@@ -69,12 +69,7 @@ nonisolated extension DuckDBPluginError: PluginDriverError {
         }
     }
 
-    var enablingConnectionFieldId: String? {
-        guard case .queryFailed(let msg) = self, DuckDBFileAccess.isRefusal(msg) else { return nil }
-        return DuckDBFileAccess.fieldId
-    }
-
-    // DuckDB's own text, kept under Details.
+    // DuckDB's own text, kept under Details. The host reads a refusal from it to offer Allow File Access.
     var pluginErrorDetail: String? {
         guard case .queryFailed(let msg) = self, DuckDBFileAccess.isRefusal(msg) else { return nil }
         return msg
