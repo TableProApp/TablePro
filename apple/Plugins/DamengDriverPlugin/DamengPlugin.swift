@@ -204,6 +204,11 @@ final class DamengPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         sessionLock.withLock { sessionState.holdsSessionRows ? .temporaryTableRows : [] }
     }
 
+    // `ranBeyondReads` stays: the driver's own rebuild runs no startup command.
+    func startupCommandsFinished() {
+        sessionLock.withLock { sessionState.holdsSessionRows = false }
+    }
+
     // A session rebuilt under the user without a word must not have held anything the new one lacks.
     var mayRebuildUnnoticed: Bool {
         hasConnectedBefore && transactionHold != .open

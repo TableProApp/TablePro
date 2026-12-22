@@ -1,10 +1,11 @@
 import Foundation
 
 // Measured on DuckDB 1.5.4: `USE`, `SET schema`, `SET search_path`, `PRAGMA schema` and `RESET schema`, `RESET
-// search_path` or `RESET ALL` each move where unqualified names resolve, and a ROLLBACK does not move it back. A word
-// inside a literal or a comment counts too: reading the position again costs one local query.
+// search_path` or `RESET ALL` each move where unqualified names resolve, and a ROLLBACK does not move it back. Dropping
+// the schema or detaching the catalog the session is on moves it to `main`. A word inside a literal or a comment
+// counts too: reading the position again costs one local query.
 public enum DuckDBPositionMove {
-    private static let movingWords: Set<String> = ["DETACH", "PRAGMA", "RESET", "SET", "USE"]
+    private static let movingWords: Set<String> = ["DETACH", "DROP", "PRAGMA", "RESET", "SET", "USE"]
     private static let longestWord = movingWords.map(\.utf16.count).max() ?? 0
 
     public static func mayMove(after query: String) -> Bool {

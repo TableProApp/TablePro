@@ -323,6 +323,10 @@ public protocol PluginDatabaseDriver: AnyObject, Sendable {
     /// What the session holds beyond what the host reads from the statements it sent. Empty by default.
     var sessionHeldState: PluginSessionHeldState { get }
 
+    /// The host ran the connection's startup commands, which it runs again on every session that replaces this one, so
+    /// what they left is no loss. Does nothing by default.
+    func startupCommandsFinished()
+
     /// Reads and consumes what the session printed since the last read, which the app asks for after each statement
     /// the editor runs, on the same session. A driver whose engine prints nothing keeps the empty default.
     func fetchServerOutput() async throws -> PluginServerOutput
@@ -1130,8 +1134,6 @@ public extension PluginDatabaseDriver {
     func rollbackTransaction() async throws {
         _ = try await execute(query: "ROLLBACK")
     }
-
-    func fetchServerOutput() async throws -> PluginServerOutput { .none }
 
     func cancelQuery() throws {}
 

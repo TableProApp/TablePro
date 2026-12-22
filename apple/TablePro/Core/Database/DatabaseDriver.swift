@@ -505,6 +505,9 @@ protocol DatabaseDriver: AnyObject, Sendable {
     // What the session holds that its statements' text does not show, which a reconnect reports as lost.
     var sessionHeldState: PluginSessionHeldState { get }
 
+    // What the startup commands left, which every new session gets again, is no loss.
+    func startupCommandsFinished()
+
     /// Reads and consumes what the session printed on the server since the last read.
     func fetchServerOutput() async throws -> PluginServerOutput
 
@@ -786,6 +789,8 @@ extension DatabaseDriver {
     func sessionTransactionState() async -> PluginSessionTransactionState { .unknown }
 
     var sessionHeldState: PluginSessionHeldState { [] }
+
+    func startupCommandsFinished() {}
 
     func fetchServerOutput() async throws -> PluginServerOutput { .none }
 

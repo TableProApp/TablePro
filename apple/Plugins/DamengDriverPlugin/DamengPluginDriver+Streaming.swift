@@ -65,7 +65,7 @@ extension DamengPluginDriver {
             // The rebuilt session reads its own catalog: the first attempt may have died before it could.
             try await streamFollowingCode(
                 source, replay: replay, policy: &policy, action: action, continuation: continuation, abort: abort,
-                header: header
+                header: header, retrying: error
             )
         }
     }
@@ -78,11 +78,14 @@ extension DamengPluginDriver {
         action: UInt64,
         continuation: AsyncThrowingStream<PluginStreamElement, Error>.Continuation,
         abort: PluginStreamAbort,
-        header: DamengStreamHeaderGate
+        header: DamengStreamHeaderGate,
+        retrying lostAttempt: DamengError? = nil
     ) async throws {
         policy = replay
         let reach = try await codeReach(of: source, action: action)
         if reach.runsCode { policy = .reportFailure }
+        // The first attempt may have run code a catalog cached before it was created did not show.
+        if let lostAttempt, policy != .replayable { throw lostAttempt }
         let effective = policy
         try refuseWriteOutsideLostTransaction(effective)
         let started = connection.statementsStarted

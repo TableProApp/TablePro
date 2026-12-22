@@ -39,4 +39,8 @@ extension PluginDriverAdapter {
     var sessionHeldState: PluginSessionHeldState {
         pluginDriver.sessionHeldState
     }
+
+    func startupCommandsFinished() {
+        pluginDriver.startupCommandsFinished()
+    }
 }

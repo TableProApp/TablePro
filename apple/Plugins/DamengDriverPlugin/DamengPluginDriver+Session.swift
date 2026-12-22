@@ -31,7 +31,7 @@ extension DamengPluginDriver {
         hostSplit: Bool = false,
         byteLimit: Int? = nil,
         action: UInt64? = nil,
-        isRetry: Bool = false
+        retrying lostAttempt: DamengError? = nil
     ) async throws -> PluginQueryResult {
         let owned = action == nil && followsCode
         // One action for the catalog read and the statement, so a Stop during the read refuses the statement too.
@@ -47,6 +47,8 @@ extension DamengPluginDriver {
                 reach = try await codeReach(of: query, action: action)
                 if reach.runsCode { policy = .reportFailure }
             }
+            // The first attempt may have run code a catalog cached before it was created did not show.
+            if let lostAttempt, policy != .replayable { throw lostAttempt }
             try refuseWriteOutsideLostTransaction(policy)
             let started = connection.statementsStarted
             defer { if connection.statementsStarted != started { noteStatementRan(replay: policy, reach: reach) } }
@@ -62,7 +64,7 @@ extension DamengPluginDriver {
             }
         } catch let error as DamengError where error.closedConnection && held == .open {
             throw transactionLost()
-        } catch let error as DamengError where !isRetry && mayReplay(error, policy: policy) {
+        } catch let error as DamengError where lostAttempt == nil && mayReplay(error, policy: policy) {
             try await reconnect()
             return try await executeWithReconnect(
                 query: query,
@@ -73,7 +75,7 @@ extension DamengPluginDriver {
                 hostSplit: hostSplit,
                 byteLimit: byteLimit,
                 action: action,
-                isRetry: true
+                retrying: error
             )
         }
     }

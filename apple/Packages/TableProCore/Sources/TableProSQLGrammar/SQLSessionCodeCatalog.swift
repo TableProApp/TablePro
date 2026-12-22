@@ -9,12 +9,13 @@ public struct SQLSessionCodeCatalog: Sendable, Equatable {
     public let schema: String?
     // Functions, packages and DM8 classes in the schema, and synonyms there or public that reach one.
     let code: Set<String>
-    // Tables and views a trigger fires on, and synonyms in the schema or public that reach one.
+    // Tables and views a trigger fires on, views a write through reaches one, and synonyms in the schema or public
+    // that reach one.
     let triggered: Set<String>
     // Views over a function, a package, a type or another view, and synonyms in the schema or public that reach a view.
     let views: Set<String>
-    // Global temporary tables whose rows last for the session, in any schema the session can write to, and synonyms
-    // that reach one.
+    // Global temporary tables whose rows last for the session, in any schema the session can write to, and the views
+    // and synonyms that reach one.
     let sessionTemporary: Set<String>
     // Users and DM8 schemas outside the system ones: a name qualified by one reaches objects nobody read.
     let schemas: Set<String>
@@ -83,6 +84,10 @@ public struct SQLSessionCodeCatalog: Sendable, Equatable {
                AND EXISTS (SELECT 1 FROM SYS.ALL_TRIGGERS g
                     WHERE g.TABLE_OWNER = s.TABLE_OWNER AND g.TABLE_NAME = s.TABLE_NAME)
             UNION ALL
+            SELECT 'T', d.NAME FROM SYS.ALL_DEPENDENCIES d
+             WHERE d.OWNER = \(current) AND d.TYPE = 'VIEW' AND EXISTS (SELECT 1 FROM SYS.ALL_TRIGGERS g
+                    WHERE g.TABLE_OWNER = d.REFERENCED_OWNER AND g.TABLE_NAME = d.REFERENCED_NAME)
+            UNION ALL
             SELECT 'D', g.TRIGGER_NAME FROM SYS.ALL_TRIGGERS g
              WHERE g.BASE_OBJECT_TYPE NOT IN ('TABLE', 'VIEW')
             UNION ALL
@@ -97,6 +102,10 @@ public struct SQLSessionCodeCatalog: Sendable, Equatable {
             UNION ALL
             SELECT 'G', t.TABLE_NAME FROM SYS.ALL_TABLES t
              WHERE \(sessionTable)\(userOwned("t.OWNER"))
+            UNION ALL
+            SELECT 'G', d.NAME FROM SYS.ALL_DEPENDENCIES d
+             WHERE d.OWNER = \(current) AND d.TYPE = 'VIEW' AND EXISTS (SELECT 1 FROM SYS.ALL_TABLES t
+                    WHERE t.OWNER = d.REFERENCED_OWNER AND t.TABLE_NAME = d.REFERENCED_NAME AND \(sessionTable))
             UNION ALL
             SELECT 'G', s.SYNONYM_NAME FROM SYS.ALL_SYNONYMS s
              WHERE s.OWNER IN (\(current), 'PUBLIC')\(userOwned("s.TABLE_OWNER"))
@@ -116,13 +125,14 @@ public struct SQLSessionCodeCatalog: Sendable, Equatable {
             || !scan.names.isDisjoint(with: code)
             || !scan.names.isDisjoint(with: views)
             || !scan.names.isDisjoint(with: others)
-            || (!scan.headsRead && (hasStatementTriggers || !scan.names.isDisjoint(with: triggered)))
+            || (!scan.headsRead && !scan.headsRowless
+                && (hasStatementTriggers || !scan.names.isDisjoint(with: triggered)))
         return SQLCodeReach(runsCode: runsCode, writesSessionRows: writesSessionRows(scan, runsCode: runsCode))
     }
 
     // A procedure or block may fill a temporary table its text never names, as may code a write sets off.
     private func writesSessionRows(_ scan: SQLSessionCodeScan, runsCode: Bool) -> Bool {
-        guard !sessionTemporary.isEmpty, !scan.headsRead else { return false }
+        guard !sessionTemporary.isEmpty, !scan.headsRead, !scan.headsRowless else { return false }
         return runsCode || !scan.headsKnownWrite || !scan.names.isDisjoint(with: sessionTemporary)
     }
 
@@ -132,10 +142,9 @@ public struct SQLSessionCodeCatalog: Sendable, Equatable {
         grammar: SQLLexicalGrammar,
         createdSessionTable: Bool
     ) -> SQLCodeReach {
-        let reads = SQLSessionCodeScan(statement, grammar: grammar).headsRead
-        return SQLCodeReach(
-            runsCode: true, writesSessionRows: !reads && (createdSessionTable || !sessionTemporary.isEmpty)
-        )
+        let scan = SQLSessionCodeScan(statement, grammar: grammar)
+        let writes = !scan.headsRead && !scan.headsRowless
+        return SQLCodeReach(runsCode: true, writesSessionRows: writes && (createdSessionTable || !sessionTemporary.isEmpty))
     }
 
     // A temporary table only ON COMMIT PRESERVE ROWS keeps rows past the transaction.
@@ -146,7 +155,8 @@ public struct SQLSessionCodeCatalog: Sendable, Equatable {
 
     // Without a catalog the statement is taken to run code, and a write to fill a temporary table.
     public static func unreadReach(of statement: String, grammar: SQLLexicalGrammar) -> SQLCodeReach {
-        SQLCodeReach(runsCode: true, writesSessionRows: !SQLSessionCodeScan(statement, grammar: grammar).headsRead)
+        let scan = SQLSessionCodeScan(statement, grammar: grammar)
+        return SQLCodeReach(runsCode: true, writesSessionRows: !scan.headsRead && !scan.headsRowless)
     }
 
     // Statements that cannot create, replace or drop a function, trigger, view, synonym or table. A block or a call can.
@@ -186,8 +196,10 @@ public struct SQLCodeReach: Sendable, Equatable {
 // The names a statement holds, unquoted in capitals and quoted in capitals too, since DM8 set up with CASE_SENSITIVE=N
 // matches either way and a wrong match only costs a read.
 struct SQLSessionCodeScan {
-    // WITH opens only a query on both engines; a function it declares is the text classifiers' to see.
-    private static let readHeads: Set<String> = ["DESC", "DESCRIBE", "EXPLAIN", "SELECT", "SHOW", "WITH"]
+    // A WITH list counts by the statement it belongs to, which on DM8 can be an INSERT or an UPDATE.
+    private static let readHeads: Set<String> = ["DESC", "DESCRIBE", "EXPLAIN", "SELECT", "SHOW"]
+    // Session commands and transaction control, which neither fire a trigger nor call code.
+    private static let rowlessHeads: Set<String> = ["COMMIT", "LOCK", "ROLLBACK", "SAVEPOINT", "SET"]
     // Writes that touch only what they name, unless a trigger runs.
     private static let namedWriteHeads: Set<String> = [
         "ALTER", "COMMENT", "COMMIT", "CREATE", "DELETE", "DROP", "GRANT", "INSERT", "LOCK", "MERGE", "RENAME", "REVOKE",
@@ -205,9 +217,11 @@ struct SQLSessionCodeScan {
 
     var headsRead: Bool { head.map(Self.readHeads.contains) ?? false }
     var headsKnownWrite: Bool { head.map(Self.namedWriteHeads.contains) ?? false }
+    var headsRowless: Bool { head.map(Self.rowlessHeads.contains) ?? false }
 
     init(_ statement: String, grammar: SQLLexicalGrammar) {
         let text = statement as NSString
+        var words: [(start: Int, word: String)] = []
         var index = 0
         while index < text.length {
             if let span = SQLNonCodeSpan.span(at: index, in: text, grammar: grammar) {
@@ -231,7 +245,13 @@ struct SQLSessionCodeScan {
             guard !Self.isDigit(text.character(at: start)) else { continue }
             let word = text.substring(with: NSRange(location: start, length: index - start)).uppercased()
             if head == nil { head = word }
+            words.append((start, word))
             names.insert(word)
+        }
+        if head == "WITH" {
+            // A list this reader cannot follow leaves the statement neither a read nor a known write.
+            let main = SQLCommonTableExpressions.read(statement, grammar: grammar)?.mainStatement
+            head = main.flatMap { location in words.first { $0.start >= location }?.word }
         }
     }
 

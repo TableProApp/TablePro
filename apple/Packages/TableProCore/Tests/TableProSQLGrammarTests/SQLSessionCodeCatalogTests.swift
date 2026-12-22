@@ -80,6 +80,26 @@ struct SQLSessionCodeCatalogTests {
         #expect(reach(sql).writesSessionRows == writes)
     }
 
+    @Test("A WITH list counts as the statement it belongs to", arguments: [
+        ("WITH src AS (SELECT 1 AS id FROM dual) INSERT INTO gp SELECT id FROM src", true, true),
+        ("WITH src AS (SELECT 1 AS id FROM dual) INSERT INTO t SELECT id FROM src", true, true),
+        ("WITH src AS (SELECT * FROM t) SELECT * FROM src", false, false),
+    ])
+    func commonTableExpressions(sql: String, runs: Bool, writes: Bool) {
+        #expect(reach(sql) == SQLCodeReach(runsCode: runs, writesSessionRows: writes))
+    }
+
+    @Test("A session command or transaction control fills no table, even when it names another schema", arguments: [
+        "SET SCHEMA l3b",
+        "COMMIT",
+        "ROLLBACK TO SAVEPOINT before_load",
+        "LOCK TABLE t IN EXCLUSIVE MODE",
+    ])
+    func rowlessStatements(sql: String) {
+        #expect(!reach(sql).writesSessionRows)
+        #expect(!SQLSessionCodeCatalog.unreadReach(of: sql, grammar: Self.grammar).writesSessionRows)
+    }
+
     @Test("A schema with no session temporary table never holds rows, whatever runs")
     func noSessionTables() {
         let catalog = SQLSessionCodeCatalog(rows: [["F", "MOVEB"], ["S", "L3APP"]])
@@ -124,12 +144,13 @@ struct SQLSessionCodeCatalogTests {
         #expect(!oracle.contains("'CLASS'"))
     }
 
-    @Test("Views, triggered tables and temporary tables are listed through public synonyms and in other schemas")
+    @Test("Views, triggered tables and temporary tables are listed through public synonyms, views and other schemas")
     func queryReachesPublicSynonyms() {
         let query = SQLSessionCodeCatalog.query(forDatabaseTypeId: "Oracle", systemSchemas: ["SYS"])
         let publicOwners = "s.OWNER IN (SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA'), 'PUBLIC')"
 
         #expect(query.components(separatedBy: publicOwners).count - 1 == 4)
+        #expect(query.components(separatedBy: "FROM SYS.ALL_DEPENDENCIES d").count - 1 == 3)
         #expect(query.contains("WHERE t.TEMPORARY = 'Y' AND t.DURATION = 'SYS$SESSION' AND t.TABLE_NAME NOT LIKE '##%'"
             + " AND t.OWNER NOT IN ('SYS')"))
     }

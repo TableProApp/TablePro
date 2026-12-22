@@ -896,11 +896,12 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
         var statements = DuckDBExtensionPolicy.sessionStatements
         let (database, schema, attachSetup) = stateLock.withLock { (_currentDatabase, _currentSchema, _attachSetup) }
         statements += attachSetup
-        if let database, !database.isEmpty {
-            statements.append(DuckDBSchemaQueries.useSchema(schema, in: database))
-        }
+        // A saved path is set where the session first resolved it: a `USE` before it would read its unqualified
+        // entries in another catalog.
         if let searchPath = stateLock.withLock({ _searchPath }) {
             statements.append(DuckDBSchemaQueries.setSearchPath(searchPath))
+        } else if let database, !database.isEmpty {
+            statements.append(DuckDBSchemaQueries.useSchema(schema, in: database))
         }
         await connectionActor.setSessionSetup(statements)
     }

@@ -16,4 +16,6 @@ public struct PluginSessionHeldState: OptionSet, Sendable, Hashable {
 
 public extension PluginDatabaseDriver {
     var sessionHeldState: PluginSessionHeldState { [] }
+
+    func startupCommandsFinished() {}
 }
