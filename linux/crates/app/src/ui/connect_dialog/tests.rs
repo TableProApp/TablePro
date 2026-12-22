@@ -608,6 +608,36 @@ fn duckdb_on_the_ssh_host_is_never_tested_as_a_local_file() {
     assert!(!imp.testing.get());
 }
 
+// A save keeps the file a sync moved the entry to, so a test of the file the form shows would answer for another one.
+#[gtk4::test]
+fn a_form_left_on_a_file_a_sync_moved_the_entry_off_is_not_tested() {
+    let saved = SavedConnection {
+        driver_id: "sqlite".to_owned(),
+        database: "/srv/sales.sqlite3".to_owned(),
+        ..shop()
+    };
+    let harness = open(Options {
+        saved: vec![saved.clone()],
+        mode: ConnectDialogMode::Edit(Box::new(saved.clone())),
+        ..Options::default()
+    });
+    let imp = harness.dialog.imp();
+    harness
+        .store
+        .update_blocking(saved.id, |stored| {
+            stored.set_database_file("/srv/moved.sqlite3".to_owned())
+        })
+        .expect("a sync");
+
+    imp.test_button.emit_clicked();
+
+    assert_eq!(
+        imp.toasts.borrow().as_slice(),
+        ["This connection no longer opens that file, so nothing was changed."]
+    );
+    assert!(!imp.testing.get());
+}
+
 // The save chooser asked only about a file there when it closed; a free name must not replace one made later.
 #[gtk4::test]
 fn a_new_name_replaces_only_a_file_the_chooser_asked_about() {
