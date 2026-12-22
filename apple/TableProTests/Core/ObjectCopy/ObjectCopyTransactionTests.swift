@@ -729,7 +729,7 @@ struct ObjectCopyTransactionTests {
 
     /// A CREATE can fail on a table the target holds under a name its collation equates with the new
     /// one, and the rows would then land in that table.
-    @Test("Under Skip and continue a table whose CREATE failed gets no rows")
+    @Test("Under Skip and continue a table whose CREATE failed gets no rows and no identity restart")
     func failedCreateGetsNoRows() async throws {
         let log = CopyEventLog()
         let target = RecordingCopyDriver("target", log: log, failing: ["CREATE TABLE buildings (id INTEGER);"])
@@ -752,7 +752,10 @@ struct ObjectCopyTransactionTests {
                 copiesIdentityColumn: false,
                 note: nil,
                 keyChecks: [],
-                rollsBack: false
+                rollsBack: false,
+                identityRestartStatements: [
+                    SyncStatement(sql: "RESTART \(table)", objectName: table, summary: "restart"),
+                ]
             )
         }
         let plan = ObjectCopyPlan(
@@ -767,7 +770,9 @@ struct ObjectCopyTransactionTests {
 
         #expect(result.failures.map { $0.outcome.selection.name } == ["buildings"])
         #expect(!log.events.contains("source SELECT id FROM buildings"))
+        #expect(!log.events.contains("target RESTART buildings"), "nor is its identity moved")
         #expect(log.events.contains("source SELECT id FROM estates"))
+        #expect(log.events.contains("target RESTART estates"))
     }
 
     /// The table still holds its own rows, so the source's would be appended beside them. Past that

@@ -185,9 +185,12 @@ internal struct ObjectCopyRunner {
         // A table whose CREATE failed gets no rows: under Skip and continue the CREATE can fail on a table the
         // target already holds under a name its collation equates, and the rows would land in that table.
         var unbuilt: Set<String> = []
+        var unbuiltTables: [ObjectCopySelection] = []
         if !(plan.schemaStatements + plan.cleanupStatements + plan.creationStatements).isEmpty {
             let result = try await runStructure(plan, request: request, progress: progress)
-            unbuilt = Set(result.outcomes.filter { $0.error != nil }.map(\.id))
+            let failed = result.outcomes.filter { $0.error != nil }.map(\.selection)
+            unbuilt = Set(failed.map(\.id))
+            unbuiltTables = failed.filter(\.kind.carriesRows)
             outcomes += result.outcomes
             cancelled = cancelled || result.cancelled
             pendingInSessionTransaction = pendingInSessionTransaction || result.joinedSessionTransaction
@@ -228,8 +231,14 @@ internal struct ObjectCopyRunner {
         // A trigger fires on the rows the copy writes, so it goes in once they are in. Installed
         // with the rest of the DDL, duplicating a database with an audit trigger produced a
         // second audit row for every row copied.
-        if !cancelled, !plan.afterDataGroups.isEmpty {
-            let result = try await runDDL(plan.afterDataGroups, request: request, progress: progress)
+        // Nor an identity restart or a trigger on a table whose CREATE failed, for the same reason as its rows.
+        let afterData = plan.afterDataGroups.filter { group in
+            !unbuilt.contains(group.selection.id) && !(group.selection.kind == .trigger && unbuiltTables.contains {
+                CatalogName.same($0.name, group.selection.owner) && CatalogName.same($0.schema, group.selection.schema)
+            })
+        }
+        if !cancelled, !afterData.isEmpty {
+            let result = try await runDDL(afterData, request: request, progress: progress)
             outcomes += result.outcomes
             cancelled = cancelled || result.cancelled
             pendingInSessionTransaction = pendingInSessionTransaction || result.joinedSessionTransaction
