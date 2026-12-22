@@ -109,6 +109,102 @@ struct PluginReadByteLimitTests {
         #expect(!untouched.isTruncated)
     }
 
+    @Test("The first page is small, and later pages ask for what the bytes left hold, plus the row that crosses")
+    func pageSizeFollowsTheRowsKept() {
+        var budget = PluginReadBudget(byteLimit: 1_000)
+        #expect(budget.nextPageSize(maximum: 500) == PluginReadBudget.firstPageRows)
+        #expect(budget.nextPageSize(maximum: 4) == 4)
+        for _ in 0 ..< 10 { budget.keep(rowOfBytes: 10) }
+        #expect(budget.nextPageSize(maximum: 500) == 91)
+        #expect(budget.nextPageSize(maximum: 50) == 50)
+        budget.keep(rowOfBytes: 1_000)
+        #expect(budget.isSpent)
+        #expect(budget.nextPageSize(maximum: 500) == 1)
+    }
+
+    @Test("Without a limit, or with rows that hold no bytes, a page is as large as allowed")
+    func pageSizeWithoutAMeasure() {
+        #expect(PluginReadBudget(byteLimit: nil).nextPageSize(maximum: 300) == 300)
+        var nulls = PluginReadBudget(byteLimit: 10)
+        nulls.keep([.null, .null])
+        #expect(nulls.nextPageSize(maximum: 300) == 300)
+        #expect(nulls.nextPageSize(maximum: 0) == 1)
+    }
+
+    @Test("A row the driver measured counts as a kept row does")
+    func measuredRowsCount() {
+        var measured = PluginReadBudget(byteLimit: 8)
+        measured.keep(rowOfBytes: 4)
+        measured.keep(rowOfBytes: 4)
+        #expect(!measured.isSpent)
+        measured.keep(rowOfBytes: 1)
+        #expect(measured.isSpent)
+        var unlimited = PluginReadBudget(byteLimit: nil)
+        unlimited.keep(rowOfBytes: .max)
+        #expect(!unlimited.isSpent)
+    }
+
+    // A server that answers each request whole, over `rows`, recording what each request asked for.
+    private final class PagedServer: @unchecked Sendable {
+        let rows: [PluginRow]
+        private(set) var asked: [[Int]] = []
+
+        init(rows: [PluginRow]) {
+            self.rows = rows
+        }
+
+        func read(limit: Int, offset: Int) -> PluginQueryResult {
+            asked.append([limit, offset])
+            let page = Array(rows.dropFirst(offset).prefix(limit))
+            return PluginQueryResult(columns: ["a", "b"], columnTypeNames: ["TEXT", "BLOB"], rows: page, rowsAffected: 0, executionTime: 0)
+        }
+
+        func collect(rowCap: Int?, byteLimit: Int?, maximumPage: Int = 1_000) async throws -> PluginQueryResult {
+            try await PluginBoundedStream.collectPages(rowCap: rowCap, byteLimit: byteLimit, maximumPage: maximumPage) {
+                self.read(limit: $0, offset: $1)
+            }
+        }
+    }
+
+    @Test("Pages read from a server keep what a read of the whole answer keeps, and stop at the row that crosses")
+    func pagesStopAtTheLimit() async throws {
+        let server = PagedServer(rows: Array(repeating: Self.row, count: 200))
+        let result = try await server.collect(rowCap: nil, byteLimit: 100)
+        #expect(result.rows.count == 26)
+        #expect(result.isTruncated)
+        #expect(result.columns == ["a", "b"])
+        #expect(server.asked == [[PluginReadBudget.firstPageRows, 0], [10, 16]])
+    }
+
+    @Test("Pages stop at the row cap, reading one row past it, and a short page ends a whole answer")
+    func pagesStopAtTheCap() async throws {
+        let capped = PagedServer(rows: Array(repeating: Self.row, count: 50))
+        let cut = try await capped.collect(rowCap: 10, byteLimit: 1_000)
+        #expect(cut.rows.count == 10)
+        #expect(cut.isTruncated)
+        #expect(capped.asked == [[11, 0]])
+
+        let exact = PagedServer(rows: Array(repeating: Self.row, count: 10))
+        let whole = try await exact.collect(rowCap: 10, byteLimit: 1_000)
+        #expect(whole.rows.count == 10)
+        #expect(!whole.isTruncated)
+
+        let small = PagedServer(rows: Array(repeating: Self.row, count: 3))
+        let all = try await small.collect(rowCap: nil, byteLimit: nil, maximumPage: 2)
+        #expect(all.rows.count == 3)
+        #expect(!all.isTruncated)
+        #expect(small.asked == [[2, 0], [2, 2]])
+    }
+
+    @Test("An empty answer keeps its columns")
+    func emptyPages() async throws {
+        let server = PagedServer(rows: [])
+        let result = try await server.collect(rowCap: nil, byteLimit: 10)
+        #expect(result.rows.isEmpty)
+        #expect(result.columns == ["a", "b"])
+        #expect(!result.isTruncated)
+    }
+
     @Test("A driver that knows batches without a context still gets one sent with it")
     func batchContextFallsBack() async throws {
         let driver = BatchDriver()

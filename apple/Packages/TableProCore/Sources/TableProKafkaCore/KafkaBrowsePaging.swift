@@ -1,61 +1,92 @@
 import Foundation
 
-// Only a run of page one's exact statement sets the ends later pages read back from, so a query tab cannot move them.
+// Page one of a grid tab measures where each partition ends, and every later page of that tab reads back from there.
+// Each tab keeps its own window, named in its statements by `BROWSE`, so another tab or a query tab never moves it.
 public final class KafkaBrowsePaging: @unchecked Sendable {
-    private struct Key: Hashable {
+    private struct Window {
         let topic: String
         let limit: Int
-    }
-
-    private struct Browse {
         let ends: [Int32: Int64]
         var unfinishedSkip: Int?
+        var used: Int
     }
 
+    public let maximumBrowses: Int
     private let lock = NSLock()
-    private var browses: [Key: Browse] = [:]
+    private var windows: [String: Window] = [:]
+    private var uses = 0
 
-    public init() {}
-
-    public static func firstPage(topic: String, limit: Int) -> String {
-        "CONSUME \(KafkaQL.quote(topic)) FROM NEWEST LIMIT \(max(1, limit)) SKIP 0"
+    public init(maximumBrowses: Int = 256) {
+        self.maximumBrowses = max(1, maximumBrowses)
     }
 
-    public func statement(topic: String, limit: Int, offset: Int) -> String {
+    public static func name(of browse: UUID) -> String {
+        browse.uuidString.lowercased()
+    }
+
+    public static func firstPage(topic: String, limit: Int, browse: String? = nil) -> String {
+        "CONSUME \(KafkaQL.quote(topic)) FROM NEWEST LIMIT \(max(1, limit)) SKIP 0" + clause(browse)
+    }
+
+    public func statement(topic: String, limit: Int, offset: Int, browse: String?) -> String {
         let page = max(1, limit)
-        guard offset > 0 else { return Self.firstPage(topic: topic, limit: page) }
-        let ends = lock.withLock { browses[Key(topic: topic, limit: page)]?.ends } ?? [:]
+        guard offset > 0 else { return Self.firstPage(topic: topic, limit: page, browse: browse) }
+        let ends = browse.flatMap { name in
+            lock.withLock { windows[name].flatMap { $0.topic == topic && $0.limit == page ? $0.ends : nil } }
+        } ?? [:]
         guard !ends.isEmpty else {
-            // No page one ran, so there is no window to continue; this one reads from the newest messages as they are now.
+            // No page one of this browse ran, so there is no window to continue; this one reads from the newest messages as they are now.
             return "CONSUME \(KafkaQL.quote(topic)) FROM NEWEST LIMIT \(page) SKIP \(offset)"
         }
         let pairs = ends.sorted { $0.key < $1.key }.map { "\($0.key):\($0.value)" }.joined(separator: ",")
-        return "CONSUME \(KafkaQL.quote(topic)) FROM TAIL (\(pairs)) LIMIT \(page) SKIP \(offset)"
+        return "CONSUME \(KafkaQL.quote(topic)) FROM TAIL (\(pairs)) LIMIT \(page) SKIP \(offset)" + Self.clause(browse)
     }
 
-    public func record(_ text: String, _ query: KafkaConsumeQuery, ends: [Int32: Int64], isIncomplete: Bool) {
-        let key = Key(topic: query.topic, limit: query.limit)
+    // Page one of a browse whose last page one stopped at the read limit reads that window again, so its scan goes on
+    // where it stopped instead of starting over at ends a busy topic moved. New ends come once a page one completes.
+    public func resolved(_ query: KafkaConsumeQuery) -> KafkaConsumeQuery {
+        guard Self.isPageOne(query), let name = query.browse else { return query }
+        return lock.withLock {
+            guard let window = windows[name], window.topic == query.topic, window.limit == query.limit,
+                  window.unfinishedSkip == 0, !window.ends.isEmpty else { return query }
+            var resumed = query
+            resumed.start = .tail(window.ends)
+            return resumed
+        }
+    }
+
+    // `query` is the statement as the host sent it, and `ends` the window the read measured or read back from.
+    public func record(_ query: KafkaConsumeQuery, ends: [Int32: Int64], isIncomplete: Bool) {
+        guard let name = query.browse else { return }
         lock.withLock {
-            if text.trimmingCharacters(in: .whitespacesAndNewlines) == Self.firstPage(topic: query.topic, limit: query.limit) {
-                browses[key] = Browse(ends: ends, unfinishedSkip: isIncomplete ? 0 : nil)
+            uses += 1
+            if Self.isPageOne(query) {
+                windows[name] = Window(
+                    topic: query.topic, limit: query.limit, ends: ends, unfinishedSkip: isIncomplete ? 0 : nil, used: uses
+                )
+                if windows.count > maximumBrowses, let oldest = windows.min(by: { $0.value.used < $1.value.used }) {
+                    windows[oldest.key] = nil
+                }
                 return
             }
-            guard case .tail(let pageEnds) = query.start, var browse = browses[key], browse.ends == pageEnds else { return }
+            guard case .tail(let pageEnds) = query.start, var window = windows[name], window.topic == query.topic,
+                  window.limit == query.limit, window.ends == pageEnds else { return }
             if isIncomplete {
-                browse.unfinishedSkip = min(browse.unfinishedSkip ?? query.skip, query.skip)
-            } else if browse.unfinishedSkip == query.skip {
-                browse.unfinishedSkip = nil
+                window.unfinishedSkip = min(window.unfinishedSkip ?? query.skip, query.skip)
+            } else if window.unfinishedSkip == query.skip {
+                window.unfinishedSkip = nil
             }
-            browses[key] = browse
+            window.used = uses
+            windows[name] = window
         }
     }
 
     // A page past one the read limit cut short would skip messages that page never showed.
     public func requireReachable(_ query: KafkaConsumeQuery) throws {
-        guard case .tail(let pageEnds) = query.start else { return }
+        guard case .tail(let pageEnds) = query.start, let name = query.browse else { return }
         let isPastUnfinished = lock.withLock {
-            guard let browse = browses[Key(topic: query.topic, limit: query.limit)], browse.ends == pageEnds,
-                  let unfinished = browse.unfinishedSkip else { return false }
+            guard let window = windows[name], window.topic == query.topic, window.limit == query.limit,
+                  window.ends == pageEnds, let unfinished = window.unfinishedSkip else { return false }
             return query.skip > unfinished
         }
         guard isPastUnfinished else { return }
@@ -65,10 +96,18 @@ public final class KafkaBrowsePaging: @unchecked Sendable {
     }
 
     public func forget(topic: String) {
-        lock.withLock { browses = browses.filter { $0.key.topic != topic } }
+        lock.withLock { windows = windows.filter { $0.value.topic != topic } }
     }
 
     public func clear() {
-        lock.withLock { browses = [:] }
+        lock.withLock { windows = [:] }
+    }
+
+    private static func isPageOne(_ query: KafkaConsumeQuery) -> Bool {
+        query.start == .newest && query.skip == 0 && query.partitions == nil
+    }
+
+    private static func clause(_ browse: String?) -> String {
+        browse.map { " BROWSE \($0)" } ?? ""
     }
 }

@@ -3,8 +3,12 @@ import Foundation
 // What one read may still keep under `PluginStatementContext.resultByteLimit`. The row that crosses it is kept, and no
 // row after it.
 public struct PluginReadBudget: Sendable {
+    // Before a row is kept nothing says how large one is, so a first page stays small.
+    public static let firstPageRows = 16
+
     private let byteLimit: Int?
     private var bytes = 0
+    private var rows = 0
 
     public init(byteLimit: Int?) {
         self.byteLimit = byteLimit
@@ -15,6 +19,7 @@ public struct PluginReadBudget: Sendable {
     }
 
     public mutating func keep(_ row: PluginRow) {
+        rows += 1
         guard byteLimit != nil else { return }
         for cell in row {
             switch cell {
@@ -23,6 +28,26 @@ public struct PluginReadBudget: Sendable {
             case .bytes(let data): bytes += data.count
             }
         }
+    }
+
+    // For a driver that measures its own records before they become rows: the UTF-8 length of the text and the length
+    // of the binary values one holds.
+    public mutating func keep(rowOfBytes size: Int) {
+        rows += 1
+        bytes = bytes.addingReportingOverflow(max(0, size)).partialValue
+    }
+
+    // How many rows to ask a server for when its reply to each request arrives whole: `firstPageRows` before any row
+    // is kept, then what the bytes still left hold at the mean size of the rows kept so far, and one more, so the page
+    // reaches the row that crosses the limit. Never more than `maximum`, nor less than one.
+    public func nextPageSize(maximum: Int) -> Int {
+        let ceiling = max(1, maximum)
+        guard let byteLimit else { return ceiling }
+        guard rows > 0 else { return min(ceiling, Self.firstPageRows) }
+        guard bytes > 0 else { return ceiling }
+        let left = Double(max(0, byteLimit - bytes))
+        let estimate = (left / (Double(bytes) / Double(rows))).rounded(.up) + 1
+        return estimate < Double(ceiling) ? max(1, Int(estimate)) : ceiling
     }
 
     mutating func keepLeading(of rows: ArraySlice<PluginRow>) -> ArraySlice<PluginRow> {
@@ -146,6 +171,50 @@ public enum PluginBoundedStream {
         kept.exportDocuments = result.exportDocuments.map { Array($0.prefix(rows.count)) }
         kept.columnOrigins = result.columnOrigins
         return kept
+    }
+
+    // For a server that answers each request whole: asks `read(limit, offset)` for pages sized by the rows kept so far,
+    // until the cap, the byte limit or a short page, and keeps what `collect` would of the whole result. Every page runs
+    // the statement again, so it suits a read whose rows come in the same order from one run to the next.
+    public static func collectPages(
+        rowCap: Int?,
+        byteLimit: Int?,
+        maximumPage: Int,
+        read: (_ limit: Int, _ offset: Int) async throws -> PluginQueryResult
+    ) async throws -> PluginQueryResult {
+        let cap = rowLimit(rowCap)
+        var budget = PluginReadBudget(byteLimit: byteLimit)
+        var rows: [PluginRow] = []
+        var first: PluginQueryResult?
+        var offset = 0
+        while true {
+            try Task.checkCancellation()
+            // One row past the cap tells a cut result from one that had exactly that many.
+            let room = cap.subtractingReportingOverflow(rows.count).partialValue.addingReportingOverflow(1)
+            let limit = max(1, min(budget.nextPageSize(maximum: maximumPage), room.overflow ? .max : room.partialValue))
+            let page = try await read(limit, offset)
+            if first == nil { first = page }
+            for row in page.rows {
+                rows.append(row)
+                budget.keep(row)
+                if budget.isSpent || rows.count > cap { break }
+            }
+            offset = offset.addingReportingOverflow(page.rows.count).partialValue
+            if budget.isSpent || rows.count > cap || page.rows.count < limit { break }
+        }
+        guard let first else { return .empty }
+        var whole = PluginQueryResult(
+            columns: first.columns,
+            columnTypeNames: first.columnTypeNames,
+            rows: rows,
+            rowsAffected: first.rowsAffected,
+            timing: first.timing,
+            isTruncated: false,
+            statusMessage: first.statusMessage,
+            columnMeta: first.columnMeta
+        )
+        whole.columnOrigins = first.columnOrigins
+        return trimmed(whole, rowCap: rowCap, byteLimit: byteLimit)
     }
 
     private static func rowLimit(_ rowCap: Int?) -> Int {

@@ -122,7 +122,8 @@ final class FilterCoordinator: ObservableObject {
                 selectColumns: columns.selectColumns,
                 unloadedValues: columns.unloadedValues,
                 limit: tab.pagination.pageSize,
-                offset: 0
+                offset: 0,
+                browse: tab.id
             )
         }
 
@@ -396,7 +397,8 @@ final class FilterCoordinator: ObservableObject {
             selectColumns: built.selectColumns,
             unloadedValues: built.unloadedValues,
             limit: limit,
-            offset: offset
+            offset: offset,
+            browse: tab.id
         )
         return (query, isRefused)
     }
