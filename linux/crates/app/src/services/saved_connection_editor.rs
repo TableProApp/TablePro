@@ -563,6 +563,18 @@ impl SavedConnectionEditor {
             .await??)
     }
 
+    // The entry as the list in memory holds it now, which a sync can have changed since a form was filled from it.
+    pub fn stored(&self, id: Uuid) -> Option<SavedConnection> {
+        match self.store.snapshot().state {
+            tablepro_storage::ConnectionListState::Ready(list) => {
+                list.connections.iter().find(|entry| entry.id == id).cloned()
+            }
+            tablepro_storage::ConnectionListState::Loading | tablepro_storage::ConnectionListState::Unavailable(_) => {
+                None
+            }
+        }
+    }
+
     // None once the connection is deleted. The entry returned is the one to connect with: it names the file just saved.
     pub async fn locate_file(&self, id: Uuid, file: String) -> Result<Option<SavedConnection>, SavedConnectionError> {
         self.try_write(id, move |entry| {

@@ -1,6 +1,8 @@
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
+use std::time::Duration;
 
+use sqlx::Connection as _;
 use sqlx::sqlite::SqliteConnection as SqlxConnection;
 use tablepro_core::CallResource;
 
@@ -8,20 +10,36 @@ use tablepro_core::CallResource;
 /// read uses.
 #[derive(Debug)]
 pub(crate) struct SqliteStandalone {
-    connection: SqlxConnection,
+    connection: Option<SqlxConnection>,
     abandon: Arc<AtomicBool>,
 }
 
 impl SqliteStandalone {
     pub(crate) fn new(connection: SqlxConnection) -> Self {
         Self {
-            connection,
+            connection: Some(connection),
             abandon: Arc::new(AtomicBool::new(false)),
         }
     }
 
-    pub(crate) fn connection(&mut self) -> &mut SqlxConnection {
-        &mut self.connection
+    /// None once closed.
+    pub(crate) fn connection(&mut self) -> Option<&mut SqlxConnection> {
+        self.connection.as_mut()
+    }
+
+    /// Dropped, the connection's worker thread closes the file some time
+    /// after the call returns, so a caller that removes the file next can
+    /// still find it open, which Windows refuses. Closed here, the file is
+    /// shut before the call returns.
+    pub(crate) async fn close(&mut self, within: Duration) {
+        let Some(connection) = self.connection.take() else {
+            return;
+        };
+        match tokio::time::timeout(within, connection.close()).await {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => tracing::debug!(%error, "a read's own connection did not close cleanly"),
+            Err(_) => tracing::debug!("a read's own connection is still closing"),
+        }
     }
 }
 
@@ -30,7 +48,7 @@ impl CallResource for SqliteStandalone {
         self.abandon.clone()
     }
 
-    /// Dropping the connection ends its worker thread, which closes the
-    /// file once the statement it is running has stopped.
+    /// Dropping a connection still open ends its worker thread, which
+    /// closes the file once the statement it is running has stopped.
     fn discard(self) {}
 }

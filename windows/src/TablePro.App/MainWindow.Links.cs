@@ -298,6 +298,11 @@ public sealed partial class MainWindow
             {
                 problem = Strings.Get("Error_url_unknown_scheme");
             }
+            else if (engine.DefaultPort is null && !Utf8Text.CanEncode(link))
+            {
+                // The core parsed the lone surrogate as U+FFFD, so the path it gave back names another file.
+                problem = Strings.Format("PathNotText", link);
+            }
             else if (engine.DefaultPort is null && LinkedFile.IsOnDrive(parsed.Database) && !OnNetworkDrive(parsed.Database))
             {
                 OpenFile(parsed.Database, engine.Id);

@@ -566,6 +566,68 @@ async fn a_cancelled_export_leaves_no_file_and_no_part_file() {
     assert_eq!(named(dir.path(), "endless.csv"), Vec::<String>::new());
 }
 
+// Whether this process still has `path` open: Windows refuses to remove a file a handle holds.
+#[cfg(windows)]
+fn held_open(path: &Path) -> bool {
+    use std::os::windows::fs::OpenOptionsExt;
+    const SHARING_VIOLATION: i32 = 32;
+    match std::fs::OpenOptions::new().read(true).share_mode(0).open(path) {
+        Ok(_) => false,
+        Err(error) => error.raw_os_error() == Some(SHARING_VIOLATION),
+    }
+}
+
+// Elsewhere an open file can be removed, so the process's descriptors are read for it.
+#[cfg(unix)]
+fn held_open(path: &Path) -> bool {
+    tablepro_core::held_by_this_process(path)
+}
+
+// A cancelled export lets go of the database before it returns, so a session closed right after holds the file no
+// longer (#5158).
+#[tokio::test]
+async fn a_cancelled_export_holds_no_handle_on_the_database_once_its_session_closes() {
+    let dir = tempfile::tempdir().unwrap();
+    let database = dir.path().join("app.sqlite");
+    let (core, session) = fixture(dir.path()).await;
+    run(
+        &session,
+        "CREATE VIEW endless AS WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c) SELECT x FROM c",
+    )
+    .await;
+    for round in 0..5 {
+        let path = spelled(&dir.path().join(format!("endless-{round}.csv")));
+        let cancel = CancelToken::new();
+        let export = session.export_table(
+            table("endless"),
+            None,
+            None,
+            ExportFormatTag::Csv,
+            None,
+            path,
+            None,
+            Some(cancel.clone()),
+        );
+        let watch = async {
+            let started = Instant::now();
+            while named(dir.path(), &format!("endless-{round}.csv")).is_empty() {
+                assert!(started.elapsed() < Duration::from_secs(10), "the export never wrote");
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            cancel.cancel();
+        };
+        let (exported, ()) = tokio::join!(export, watch);
+        assert_eq!(exported.unwrap_err(), CoreError::Cancelled);
+    }
+
+    session.close().await.unwrap();
+    drop(session);
+    drop(core);
+
+    assert!(!held_open(&database), "a cancelled export still holds the database");
+    std::fs::remove_file(&database).unwrap();
+}
+
 #[tokio::test]
 async fn a_failed_export_keeps_the_file_it_would_have_replaced() {
     let dir = tempfile::tempdir().unwrap();
