@@ -36,6 +36,14 @@ enum TypesenseOperations {
         "/collections/\(TypesensePathEncoding.segment(collection))/documents/export"
     }
 
+    // `/collections/:c/documents/export`, with or without a query string.
+    static func isExportPath(_ path: String) -> Bool {
+        let route = path.split(separator: "?", maxSplits: 1).first ?? ""
+        let segments = route.split(separator: "/")
+        return segments.count == 4 && segments[0] == "collections" && segments[2] == "documents"
+            && segments[3] == "export"
+    }
+
     // MARK: - Collection Operations
 
     /// Only a collection can be dropped. Typesense has no databases, views or schemas, so an

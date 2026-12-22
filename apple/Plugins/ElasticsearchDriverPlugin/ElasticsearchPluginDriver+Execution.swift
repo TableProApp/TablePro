@@ -47,6 +47,222 @@ extension ElasticsearchPluginDriver {
         return try await executeConsole(trimmed, conn: conn, length: length, startTime: startTime)
     }
 
+    // MARK: - Byte-Limited Reads
+
+    // A search under a byte limit is read a page at a time and stops at the hit that crosses it. Any other request is
+    // answered in one reply, which is read whole and cut.
+    func executeUserQuery(
+        query: String,
+        rowCap: Int?,
+        parameters: [PluginCellValue]?,
+        context: PluginStatementContext
+    ) async throws -> PluginQueryResult {
+        try await PluginParameterBinder.withHostContext(context) {
+            guard let byteLimit = context.resultByteLimit else {
+                return try await executeUserQuery(query: query, rowCap: rowCap, parameters: parameters)
+            }
+            return try await executeBounded(query, parameters: parameters, rowCap: rowCap, byteLimit: byteLimit)
+        }
+    }
+
+    private func executeBounded(
+        _ query: String,
+        parameters: [PluginCellValue]?,
+        rowCap: Int?,
+        byteLimit: Int
+    ) async throws -> PluginQueryResult {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if parameters == nil, let conn = connection {
+            let startTime = Date()
+            if ElasticsearchQueryBuilder.isTaggedQuery(trimmed) {
+                return try await executeBoundedSearch(
+                    trimmed, conn: conn, rowCap: rowCap, byteLimit: byteLimit, startTime: startTime
+                )
+            }
+            if !ElasticsearchStatementGenerator.isTaggedStatement(trimmed),
+               let request = ElasticsearchConsoleParser.parse(trimmed),
+               let paging = ElasticsearchSearchPaging(method: request.method, path: request.path, body: request.body) {
+                return try await executeBoundedConsoleSearch(
+                    request, paging: paging, conn: conn, rowCap: rowCap, byteLimit: byteLimit, startTime: startTime
+                )
+            }
+        }
+        let whole = try await executeUserQuery(query: query, rowCap: rowCap, parameters: parameters)
+        return PluginBoundedStream.trimmed(whole, rowCap: rowCap, byteLimit: byteLimit)
+    }
+
+    private func executeBoundedSearch(
+        _ query: String,
+        conn: ElasticsearchConnection,
+        rowCap: Int?,
+        byteLimit: Int,
+        startTime: Date
+    ) async throws -> PluginQueryResult {
+        let parsed = try parsedSearch(query)
+        let mappingColumns = try await cachedMappingColumns(parsed.index)
+        let fields = ElasticsearchMappingFlattener.fieldInfo(from: mappingColumns)
+        let budget = PluginReadBudget(byteLimit: byteLimit)
+        let window: ElasticsearchHitWindow<[String: Any], PluginReadBudget>
+        if parsed.from + parsed.size <= Self.maxResultWindow {
+            window = try await shallowHitWindow(
+                ElasticsearchHitWindow(
+                    skipping: 0, size: parsed.size, rowCap: rowCap, pageCeiling: Self.maxResultWindow, budget: budget
+                ),
+                parsed: parsed, fields: fields, mappingColumns: mappingColumns, conn: conn
+            )
+        } else {
+            window = try await deepHitWindow(
+                ElasticsearchHitWindow(
+                    skipping: parsed.from, size: parsed.size, rowCap: rowCap,
+                    pageCeiling: Self.deepPageBatchSize, budget: budget
+                ),
+                parsed: parsed, fields: fields, mappingColumns: mappingColumns, conn: conn
+            )
+        }
+        rememberArrayText(in: window.hits, index: parsed.index, mappingColumns: mappingColumns)
+        let result = renderHits(
+            window.hits, mappingColumns: mappingColumns, fields: fields, length: .display, startTime: startTime,
+            isTruncated: window.reachedByteLimit
+        )
+        return PluginBoundedStream.trimmed(result, rowCap: rowCap, byteLimit: byteLimit)
+    }
+
+    private func shallowHitWindow(
+        _ start: ElasticsearchHitWindow<[String: Any], PluginReadBudget>,
+        parsed: ElasticsearchParsedSearch,
+        fields: [String: ElasticsearchFieldInfo],
+        mappingColumns: [ElasticsearchColumn],
+        conn: ElasticsearchConnection
+    ) async throws -> ElasticsearchHitWindow<[String: Any], PluginReadBudget> {
+        var window = start
+        let nestedParents = ElasticsearchMappingFlattener.nestedParents(from: mappingColumns)
+        while !window.isFinished {
+            try Task.checkCancellation()
+            let size = window.nextPageSize
+            var body = ElasticsearchQueryBuilder.searchBody(
+                for: parsed, fields: fields, size: size, supportsCaseInsensitive: supportsCaseInsensitiveSearch
+            )
+            body["from"] = parsed.from + window.hits.count
+            let response = try await conn.search(index: parsed.index, body: body)
+            window.absorb(extractHits(response), asked: size) { hit in
+                Self.hitBytes(hit, mappingColumns: mappingColumns, nestedParents: nestedParents)
+            }
+        }
+        return window
+    }
+
+    private func deepHitWindow(
+        _ start: ElasticsearchHitWindow<[String: Any], PluginReadBudget>,
+        parsed: ElasticsearchParsedSearch,
+        fields: [String: ElasticsearchFieldInfo],
+        mappingColumns: [ElasticsearchColumn],
+        conn: ElasticsearchConnection
+    ) async throws -> ElasticsearchHitWindow<[String: Any], PluginReadBudget> {
+        var window = start
+        let nestedParents = ElasticsearchMappingFlattener.nestedParents(from: mappingColumns)
+        let pit = ElasticsearchPointInTime(
+            id: try await conn.openPointInTime(index: parsed.index, keepAlive: Self.pitKeepAlive)
+        )
+        do {
+            var searchAfter: [Any]?
+            while !window.isFinished {
+                try Task.checkCancellation()
+                let size = window.nextPageSize
+                var body = ElasticsearchQueryBuilder.searchBody(
+                    for: parsed, fields: fields, size: size,
+                    tiebreaker: true, searchAfter: searchAfter, supportsCaseInsensitive: supportsCaseInsensitiveSearch
+                )
+                body["pit"] = ["id": pit.id, "keep_alive": Self.pitKeepAlive]
+                body["track_total_hits"] = false
+                if !window.nextPageNeedsDocuments { body["_source"] = false }
+                let response = try await conn.search(index: nil, body: body)
+                pit.adopt(from: response)
+                let hits = extractHits(response)
+                window.absorb(hits, asked: size) { hit in
+                    Self.hitBytes(hit, mappingColumns: mappingColumns, nestedParents: nestedParents)
+                }
+                searchAfter = hits.last?["sort"] as? [Any]
+                if searchAfter == nil { window.finish() }
+            }
+        } catch {
+            await conn.closePointInTime(id: pit.id)
+            throw error
+        }
+        await conn.closePointInTime(id: pit.id)
+        return window
+    }
+
+    private func executeBoundedConsoleSearch(
+        _ request: ElasticsearchConsoleRequest,
+        paging: ElasticsearchSearchPaging,
+        conn: ElasticsearchConnection,
+        rowCap: Int?,
+        byteLimit: Int,
+        startTime: Date
+    ) async throws -> PluginQueryResult {
+        var window = ElasticsearchHitWindow<[String: Any], PluginReadBudget>(
+            skipping: 0, size: paging.size, rowCap: rowCap, pageCeiling: Self.maxResultWindow,
+            budget: PluginReadBudget(byteLimit: byteLimit)
+        )
+        var searchAfter: [Any]?
+        var pointInTime: String?
+        while !window.isFinished {
+            try Task.checkCancellation()
+            let size = window.nextPageSize
+            guard let page = paging.request(
+                from: paging.from + window.hits.count, size: size, searchAfter: searchAfter, pointInTime: pointInTime
+            ) else {
+                throw ElasticsearchError.invalidResponse("Invalid search request")
+            }
+            let response = try await conn.request(method: request.method, path: page.path, body: page.body)
+            guard (200..<300).contains(response.statusCode) else {
+                throw mapWriteError(response)
+            }
+            guard let json = response.json as? [String: Any], json["hits"] is [String: Any] else {
+                return PluginBoundedStream.trimmed(
+                    renderConsoleResponse(response, length: .display, startTime: startTime),
+                    rowCap: rowCap, byteLimit: byteLimit
+                )
+            }
+            let hits = extractHits(response)
+            window.absorb(hits, asked: size) { hit in
+                Self.hitBytes(hit, mappingColumns: [], nestedParents: [])
+            }
+            pointInTime = json["pit_id"] as? String ?? pointInTime
+            if paging.continuesBySearchAfter {
+                searchAfter = hits.last?["sort"] as? [Any]
+                if searchAfter == nil { window.finish() }
+            }
+        }
+        if ElasticsearchOperations.changesMapping(method: request.method) {
+            invalidateMappingCache()
+        }
+        let result = renderHits(
+            window.hits, mappingColumns: [], fields: [:], length: .display, startTime: startTime,
+            isTruncated: window.reachedByteLimit
+        )
+        return PluginBoundedStream.trimmed(result, rowCap: rowCap, byteLimit: byteLimit)
+    }
+
+    // The cells the grid shows for the hit, as `PluginReadBudget` counts them.
+    private static func hitBytes(
+        _ hit: [String: Any],
+        mappingColumns: [ElasticsearchColumn],
+        nestedParents: Set<String>
+    ) -> Int {
+        let columns = ElasticsearchMappingFlattener.columns(forHits: [hit], mappingColumns: mappingColumns)
+        let row = ElasticsearchMappingFlattener.rows(
+            forHits: [hit], columns: columns, nestedParents: nestedParents, length: .display
+        ).first ?? []
+        return row.reduce(0) { total, cell in
+            switch cell {
+            case .null: return total
+            case .text(let text): return total + text.utf8.count
+            case .bytes(let data): return total + data.count
+            }
+        }
+    }
+
     // MARK: - Export
 
     /// Exports one index by paging it, yielding each batch instead of holding the whole index.
@@ -190,14 +406,7 @@ extension ElasticsearchPluginDriver {
         length: ElasticsearchMappingFlattener.CellLength,
         startTime: Date
     ) async throws -> PluginQueryResult {
-        let (base, appendedSorts) = ElasticsearchQueryBuilder.extractOrderBy(query)
-        guard let parsedBase = ElasticsearchQueryBuilder.parseSearch(base) else {
-            throw ElasticsearchError.invalidResponse("Invalid search request")
-        }
-        let parsed = appendedSorts.isEmpty ? parsedBase : ElasticsearchParsedSearch(
-            index: parsedBase.index, from: parsedBase.from, size: parsedBase.size,
-            sorts: appendedSorts, filters: parsedBase.filters, logicMode: parsedBase.logicMode
-        )
+        let parsed = try parsedSearch(query)
 
         let mappingColumns = try await cachedMappingColumns(parsed.index)
         let fields = ElasticsearchMappingFlattener.fieldInfo(from: mappingColumns)
@@ -215,6 +424,17 @@ extension ElasticsearchPluginDriver {
         rememberArrayText(in: hits, index: parsed.index, mappingColumns: mappingColumns)
 
         return renderHits(hits, mappingColumns: mappingColumns, fields: fields, length: length, startTime: startTime)
+    }
+
+    private func parsedSearch(_ query: String) throws -> ElasticsearchParsedSearch {
+        let (base, appendedSorts) = ElasticsearchQueryBuilder.extractOrderBy(query)
+        guard let parsedBase = ElasticsearchQueryBuilder.parseSearch(base) else {
+            throw ElasticsearchError.invalidResponse("Invalid search request")
+        }
+        return appendedSorts.isEmpty ? parsedBase : ElasticsearchParsedSearch(
+            index: parsedBase.index, from: parsedBase.from, size: parsedBase.size,
+            sorts: appendedSorts, filters: parsedBase.filters, logicMode: parsedBase.logicMode
+        )
     }
 
     private func fetchHits(
@@ -370,7 +590,14 @@ extension ElasticsearchPluginDriver {
         if ElasticsearchOperations.changesMapping(method: request.method) {
             invalidateMappingCache()
         }
+        return renderConsoleResponse(response, length: length, startTime: startTime)
+    }
 
+    private func renderConsoleResponse(
+        _ response: ElasticsearchResponse,
+        length: ElasticsearchMappingFlattener.CellLength,
+        startTime: Date
+    ) -> PluginQueryResult {
         if let json = response.json as? [String: Any],
            json["hits"] is [String: Any],
            json["aggregations"] == nil,
@@ -391,7 +618,8 @@ extension ElasticsearchPluginDriver {
         mappingColumns: [ElasticsearchColumn],
         fields: [String: ElasticsearchFieldInfo],
         length: ElasticsearchMappingFlattener.CellLength,
-        startTime: Date
+        startTime: Date,
+        isTruncated: Bool = false
     ) -> PluginQueryResult {
         let columns = ElasticsearchMappingFlattener.columns(forHits: hits, mappingColumns: mappingColumns)
         let rows = ElasticsearchMappingFlattener.rows(
@@ -416,6 +644,7 @@ extension ElasticsearchPluginDriver {
             rows: rows,
             rowsAffected: 0,
             executionTime: Date().timeIntervalSince(startTime),
+            isTruncated: isTruncated,
             columnMeta: ElasticsearchTypeClassification.columnMeta(columns: columns, typeNames: typeNames)
         )
         result.rowLocators = hits.map { ElasticsearchDocumentLocator(hit: $0)?.locator }
@@ -492,3 +721,5 @@ extension ElasticsearchPluginDriver {
         return .serverError(reason ?? "HTTP \(response.statusCode)")
     }
 }
+
+extension PluginReadBudget: @retroactive ElasticsearchReadBudget {}

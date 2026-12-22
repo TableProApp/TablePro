@@ -192,11 +192,18 @@ internal final class TypesenseConnection: NSObject, @unchecked Sendable {
         collection: String,
         onDocument: ([String: Any]) async -> Bool
     ) async throws {
+        try await streamLines(path: TypesenseOperations.exportPath(collection: collection), onDocument: onDocument)
+    }
+
+    // Any JSONL endpoint, such as an export a console request filters with its own parameters.
+    func streamLines(
+        path: String,
+        onDocument: ([String: Any]) async -> Bool
+    ) async throws {
         let session: URLSession = try lock.withLock {
             guard let session = _streamSession else { throw TypesenseError.notConnected }
             return session
         }
-        let path = TypesenseOperations.exportPath(collection: collection)
         guard let url = TypesensePathEncoding.resolve(path, against: baseURL) else {
             throw TypesenseError.invalidResponse(
                 String(format: String(localized: "Not a path on this server: %@"), path)

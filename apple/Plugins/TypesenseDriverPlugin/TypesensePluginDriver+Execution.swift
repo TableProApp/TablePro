@@ -41,7 +41,189 @@ extension TypesensePluginDriver {
         return try await executeConsole(trimmed, connection: connection, length: length, startTime: startTime)
     }
 
+    // MARK: - Byte-Limited Reads
+
+    // A search or an export under a byte limit is read a page or a line at a time and stops at the document that
+    // crosses it. Any other request is answered in one reply, which is read whole and cut.
+    func executeUserQuery(
+        query: String,
+        rowCap: Int?,
+        parameters: [PluginCellValue]?,
+        context: PluginStatementContext
+    ) async throws -> PluginQueryResult {
+        try await PluginParameterBinder.withHostContext(context) {
+            guard let byteLimit = context.resultByteLimit else {
+                return try await executeUserQuery(query: query, rowCap: rowCap, parameters: parameters)
+            }
+            return try await executeBounded(query, parameters: parameters, rowCap: rowCap, byteLimit: byteLimit)
+        }
+    }
+
+    private func executeBounded(
+        _ query: String,
+        parameters: [PluginCellValue]?,
+        rowCap: Int?,
+        byteLimit: Int
+    ) async throws -> PluginQueryResult {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if parameters == nil, let connection = try? requireConnection() {
+            let startTime = Date()
+            if TypesenseQueryBuilder.isTaggedQuery(trimmed) {
+                return try await executeBoundedSearch(
+                    trimmed, connection: connection, rowCap: rowCap, byteLimit: byteLimit, startTime: startTime
+                )
+            }
+            if !TypesenseStatementGenerator.isTaggedStatement(trimmed),
+               let request = TypesenseConsoleParser.parse(trimmed) {
+                if request.method == "GET", TypesenseOperations.isExportPath(request.path) {
+                    return try await executeBoundedExport(
+                        request.path, connection: connection, rowCap: rowCap, byteLimit: byteLimit, startTime: startTime
+                    )
+                }
+                if let paging = TypesenseSearchPaging(method: request.method, path: request.path) {
+                    return try await executeBoundedConsoleSearch(
+                        paging, connection: connection, rowCap: rowCap, byteLimit: byteLimit, startTime: startTime
+                    )
+                }
+            }
+        }
+        let whole = try await executeUserQuery(query: query, rowCap: rowCap, parameters: parameters)
+        return PluginBoundedStream.trimmed(whole, rowCap: rowCap, byteLimit: byteLimit)
+    }
+
+    // The grid's columns are the collection's, so every page renders against the same ones.
+    private func executeBoundedSearch(
+        _ query: String,
+        connection: TypesenseConnection,
+        rowCap: Int?,
+        byteLimit: Int,
+        startTime: Date
+    ) async throws -> PluginQueryResult {
+        let search = try await searchPlan(query)
+        let start = max(0, search.parsed.offset)
+        return try await PluginBoundedStream.collectPages(
+            rowCap: rowCap, byteLimit: byteLimit, maximumPage: TypesenseQueryBuilder.maxHitsPerRequest
+        ) { limit, offset in
+            let room = min(limit, search.parsed.limit - offset)
+            var documents: [[String: Any]] = []
+            if room > 0 {
+                let body = TypesenseQueryBuilder.searchBody(
+                    collection: search.parsed.collection,
+                    chunk: TypesenseSearchChunk(offset: start + offset, limit: room),
+                    filterBy: search.filterBy,
+                    sortBy: search.sortBy
+                )
+                let results = try await connection.multiSearch([body])
+                documents = results.first.map { hits(in: $0) } ?? []
+            }
+            return render(
+                documents: documents, columns: search.collection.columns, fields: search.collection.fieldsByName,
+                length: .display, startTime: startTime
+            )
+        }
+    }
+
+    // An export answers JSONL for the whole collection, so it is read a line at a time and left once the limit is
+    // reached.
+    private func executeBoundedExport(
+        _ path: String,
+        connection: TypesenseConnection,
+        rowCap: Int?,
+        byteLimit: Int,
+        startTime: Date
+    ) async throws -> PluginQueryResult {
+        let cap = rowCap.flatMap { $0 > 0 ? $0 : nil } ?? PluginRowLimits.emergencyMax
+        var budget = PluginReadBudget(byteLimit: byteLimit)
+        var documents: [[String: Any]] = []
+        try await connection.streamLines(path: path) { document in
+            documents.append(document)
+            budget.keep(rowOfBytes: Self.documentBytes(document))
+            return !budget.isSpent && documents.count <= cap
+        }
+        let result = render(
+            documents: documents, columns: TypesenseSchema.unionColumns(fromDocuments: documents), fields: [:],
+            length: .display, startTime: startTime, isTruncated: budget.isSpent
+        )
+        return PluginBoundedStream.trimmed(result, rowCap: rowCap, byteLimit: byteLimit)
+    }
+
+    private func executeBoundedConsoleSearch(
+        _ paging: TypesenseSearchPaging,
+        connection: TypesenseConnection,
+        rowCap: Int?,
+        byteLimit: Int,
+        startTime: Date
+    ) async throws -> PluginQueryResult {
+        let cap = rowCap.flatMap { $0 > 0 ? $0 : nil } ?? PluginRowLimits.emergencyMax
+        let wanted = min(paging.count, cap == .max ? cap : cap + 1)
+        var budget = PluginReadBudget(byteLimit: byteLimit)
+        var documents: [[String: Any]] = []
+        var reachedEnd = false
+        while documents.count < wanted, !budget.isSpent, !reachedEnd {
+            try Task.checkCancellation()
+            let asked = budget.nextPageSize(maximum: min(TypesenseQueryBuilder.maxHitsPerRequest, wanted - documents.count))
+            let response = try await connection.request(
+                method: "GET", path: paging.path(offset: paging.offset + documents.count, limit: asked)
+            )
+            guard response.isSuccess else { throw connection.mapError(response, fallback: "Request failed") }
+            guard let result = searchResult(in: response.json) else {
+                return PluginBoundedStream.trimmed(
+                    renderConsoleResponse(response, length: .display, startTime: startTime),
+                    rowCap: rowCap, byteLimit: byteLimit
+                )
+            }
+            let page = hits(in: result)
+            for document in page {
+                guard documents.count < wanted, !budget.isSpent else { break }
+                documents.append(document)
+                budget.keep(rowOfBytes: Self.documentBytes(document))
+            }
+            reachedEnd = page.count < asked
+        }
+        let result = render(
+            documents: documents, columns: TypesenseSchema.unionColumns(fromDocuments: documents), fields: [:],
+            length: .display, startTime: startTime, isTruncated: budget.isSpent
+        )
+        return PluginBoundedStream.trimmed(result, rowCap: rowCap, byteLimit: byteLimit)
+    }
+
+    // The cells the grid shows for the document, as `PluginReadBudget` counts them.
+    private static func documentBytes(_ document: [String: Any]) -> Int {
+        TypesenseSchema.flatten(document, length: .display).values.reduce(0) { total, cell in
+            switch cell {
+            case .null: return total
+            case .text(let text): return total + text.utf8.count
+            case .bytes(let data): return total + data.count
+            }
+        }
+    }
+
     // MARK: - Search
+
+    private struct SearchPlan {
+        let parsed: TypesenseParsedSearch
+        let collection: TypesenseCollection
+        let filterBy: String?
+        let sortBy: String?
+    }
+
+    private func searchPlan(_ query: String) async throws -> SearchPlan {
+        let (base, appendedSorts) = TypesenseQueryBuilder.extractOrderBy(query)
+        guard let parsedBase = TypesenseQueryBuilder.parseSearch(base) else {
+            throw TypesenseError.invalidResponse("Invalid search request")
+        }
+        let parsed = appendedSorts.isEmpty ? parsedBase : parsedBase.replacingSorts(appendedSorts)
+        let collection = try await cachedCollection(parsed.collection)
+        let fields = collection.fieldsByName
+        return SearchPlan(
+            parsed: parsed,
+            collection: collection,
+            filterBy: try TypesenseFilterBuilder.expression(
+                filters: parsed.filters, logicMode: parsed.logicMode, fields: fields
+            ),
+            sortBy: TypesenseQueryBuilder.sortBy(parsed.sorts, fields: fields)
+        )
+    }
 
     private func executeSearch(
         _ query: String,
@@ -49,18 +231,12 @@ extension TypesensePluginDriver {
         length: TypesenseSchema.CellLength,
         startTime: Date
     ) async throws -> PluginQueryResult {
-        let (base, appendedSorts) = TypesenseQueryBuilder.extractOrderBy(query)
-        guard let parsedBase = TypesenseQueryBuilder.parseSearch(base) else {
-            throw TypesenseError.invalidResponse("Invalid search request")
-        }
-        let parsed = appendedSorts.isEmpty ? parsedBase : parsedBase.replacingSorts(appendedSorts)
-
-        let collection = try await cachedCollection(parsed.collection)
+        let search = try await searchPlan(query)
+        let parsed = search.parsed
+        let collection = search.collection
         let fields = collection.fieldsByName
-        let filterBy = try TypesenseFilterBuilder.expression(
-            filters: parsed.filters, logicMode: parsed.logicMode, fields: fields
-        )
-        let sortBy = TypesenseQueryBuilder.sortBy(parsed.sorts, fields: fields)
+        let filterBy = search.filterBy
+        let sortBy = search.sortBy
 
         Self.logger.debug("""
         executeSearch collection=\(parsed.collection, privacy: .private(mask: .hash)) \
@@ -207,7 +383,14 @@ extension TypesensePluginDriver {
             method: request.method, path: request.path, body: request.body
         )
         guard response.isSuccess else { throw connection.mapError(response, fallback: "Request failed") }
+        return renderConsoleResponse(response, length: length, startTime: startTime)
+    }
 
+    private func renderConsoleResponse(
+        _ response: TypesenseResponse,
+        length: TypesenseSchema.CellLength,
+        startTime: Date
+    ) -> PluginQueryResult {
         if let result = searchResult(in: response.json) {
             let documents = hits(in: result)
             let columns = TypesenseSchema.unionColumns(fromDocuments: documents)
@@ -241,7 +424,8 @@ extension TypesensePluginDriver {
         columns: [String],
         fields: [String: TypesenseField],
         length: TypesenseSchema.CellLength,
-        startTime: Date
+        startTime: Date,
+        isTruncated: Bool = false
     ) -> PluginQueryResult {
         guard !columns.isEmpty else {
             return PluginQueryResult(
@@ -249,7 +433,8 @@ extension TypesensePluginDriver {
                 columnTypeNames: ["json"],
                 rows: [],
                 rowsAffected: 0,
-                executionTime: Date().timeIntervalSince(startTime)
+                executionTime: Date().timeIntervalSince(startTime),
+                isTruncated: isTruncated
             )
         }
         return PluginQueryResult(
@@ -257,7 +442,8 @@ extension TypesensePluginDriver {
             columnTypeNames: TypesenseSchema.typeNames(for: columns, fields: fields),
             rows: TypesenseSchema.rows(for: documents, columns: columns, length: length),
             rowsAffected: 0,
-            executionTime: Date().timeIntervalSince(startTime)
+            executionTime: Date().timeIntervalSince(startTime),
+            isTruncated: isTruncated
         )
     }
 

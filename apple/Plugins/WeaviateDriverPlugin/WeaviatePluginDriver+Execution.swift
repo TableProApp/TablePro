@@ -113,15 +113,27 @@ extension WeaviatePluginDriver {
             throw WeaviateError.malformedResponse(String(localized: "Invalid browse request."))
         }
         let collection = try await cachedCollection(parsed.collection)
+        let objects = try await browseObjects(
+            parsed, collection: collection, limit: parsed.limit, offset: parsed.offset, client: client
+        )
+        return render(objects: objects, collection: collection, columns: parsed.propertyNames, started: started)
+    }
+
+    private func browseObjects(
+        _ parsed: WeaviateParsedSearch,
+        collection: WeaviateCollection,
+        limit: Int,
+        offset: Int,
+        client: WeaviateClient
+    ) async throws -> [WeaviateObject] {
         let wantsVector = parsed.propertyNames.isEmpty
             || parsed.propertyNames.contains(WeaviateSchema.vectorColumn)
-        let objects: [WeaviateObject]
         if parsed.usesGraphQL {
             let graphql = try WeaviateGraphQL.getQuery(
                 collection: parsed.collection,
                 properties: parsed.propertyNames,
-                limit: parsed.limit,
-                offset: parsed.offset,
+                limit: limit,
+                offset: offset,
                 sorts: parsed.sortableSorts,
                 filters: parsed.filters,
                 logicMode: parsed.logicMode,
@@ -129,16 +141,127 @@ extension WeaviatePluginDriver {
                 includeVector: wantsVector
             )
             let response = try await client.graphql(graphql)
-            objects = WeaviateObjectCodec.objects(fromGraphQL: response.json as Any)
-        } else {
-            objects = try await client.objects(
-                collection: parsed.collection,
-                limit: parsed.limit,
-                offset: parsed.offset,
-                includeVector: wantsVector
-            )
+            return WeaviateObjectCodec.objects(fromGraphQL: response.json as Any)
         }
-        return render(objects: objects, collection: collection, columns: parsed.propertyNames, started: started)
+        return try await client.objects(
+            collection: parsed.collection,
+            limit: limit,
+            offset: offset,
+            includeVector: wantsVector
+        )
+    }
+
+    // MARK: - Byte-Limited Reads
+
+    // A browse or an object list under a byte limit is read a page at a time and stops at the object that crosses it.
+    // A GraphQL query is the user's own text, so it is read whole and cut, as is any other request.
+    func executeUserQuery(
+        query: String,
+        rowCap: Int?,
+        parameters: [PluginCellValue]?,
+        context: PluginStatementContext
+    ) async throws -> PluginQueryResult {
+        try await PluginParameterBinder.withHostContext(context) {
+            guard let byteLimit = context.resultByteLimit else {
+                return try await executeUserQuery(query: query, rowCap: rowCap, parameters: parameters)
+            }
+            return try await executeBounded(query, parameters: parameters, rowCap: rowCap, byteLimit: byteLimit)
+        }
+    }
+
+    private func executeBounded(
+        _ query: String,
+        parameters: [PluginCellValue]?,
+        rowCap: Int?,
+        byteLimit: Int
+    ) async throws -> PluginQueryResult {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if parameters == nil, let client = try? requireClient() {
+            let started = Date()
+            if WeaviateBrowseQuery.isTagged(trimmed), let parsed = WeaviateBrowseQuery.parse(trimmed) {
+                return try await boundedBrowse(
+                    parsed, client: client, rowCap: rowCap, byteLimit: byteLimit, started: started
+                )
+            }
+            if !WeaviateWriteCodec.isTagged(trimmed),
+               let request = WeaviateConsoleParser.parse(trimmed),
+               let paging = WeaviateObjectListPaging(method: request.method, path: request.path) {
+                return try await boundedObjectList(
+                    paging, client: client, rowCap: rowCap, byteLimit: byteLimit, started: started
+                )
+            }
+        }
+        let whole = try await executeUserQuery(query: query, rowCap: rowCap, parameters: parameters)
+        return PluginBoundedStream.trimmed(whole, rowCap: rowCap, byteLimit: byteLimit)
+    }
+
+    // The browse names its columns, so every page renders against the same ones.
+    private func boundedBrowse(
+        _ parsed: WeaviateParsedSearch,
+        client: WeaviateClient,
+        rowCap: Int?,
+        byteLimit: Int,
+        started: Date
+    ) async throws -> PluginQueryResult {
+        let collection = try await cachedCollection(parsed.collection)
+        let start = max(0, parsed.offset)
+        return try await PluginBoundedStream.collectPages(
+            rowCap: rowCap, byteLimit: byteLimit, maximumPage: Self.boundedPageCeiling
+        ) { limit, offset in
+            let room = min(limit, parsed.limit - offset)
+            var objects: [WeaviateObject] = []
+            if room > 0 {
+                objects = try await browseObjects(
+                    parsed, collection: collection, limit: room, offset: start + offset, client: client
+                )
+            }
+            return render(objects: objects, collection: collection, columns: parsed.propertyNames, started: started)
+        }
+    }
+
+    private func boundedObjectList(
+        _ paging: WeaviateObjectListPaging,
+        client: WeaviateClient,
+        rowCap: Int?,
+        byteLimit: Int,
+        started: Date
+    ) async throws -> PluginQueryResult {
+        var window = WeaviateReadWindow<WeaviateObject, PluginReadBudget>(
+            limit: paging.limit, rowCap: rowCap, pageCeiling: Self.boundedPageCeiling,
+            budget: PluginReadBudget(byteLimit: byteLimit)
+        )
+        var after: String?
+        var last: WeaviateHTTPResponse?
+        while !window.isFinished {
+            try Task.checkCancellation()
+            let asked = window.nextPageSize
+            let path = paging.path(offset: paging.offset + window.items.count, limit: asked, after: after)
+            let response = try await client.execute(console: WeaviateConsoleRequest(method: "GET", path: path, body: nil))
+            last = response
+            let objects = response.json.map { WeaviateObject.parseList($0) } ?? []
+            window.absorb(objects, asked: asked) { object in
+                Self.objectBytes(object, columns: returnedColumns(of: [object], collection: Self.noCollection))
+            }
+            if paging.continuesAfter {
+                after = objects.last?.uuid
+                if after?.isEmpty ?? true { window.finish() }
+            }
+        }
+        if window.items.isEmpty, let last {
+            return renderJSON(last, started: started)
+        }
+        let result = await renderReturnedColumns(window.items, started: started, isTruncated: window.reachedByteLimit)
+        return PluginBoundedStream.trimmed(result, rowCap: rowCap, byteLimit: byteLimit)
+    }
+
+    static let boundedPageCeiling = 10_000
+    private static let noCollection = WeaviateCollection(name: "", properties: [])
+
+    // The cells the grid shows for the object, as `PluginReadBudget` counts them.
+    private static func objectBytes(_ object: WeaviateObject, columns: [String]) -> Int {
+        WeaviateObjectCodec.row(for: object, columns: columns).reduce(0) { total, cell in
+            total + (cell?.utf8.count ?? 0)
+        }
     }
 
     private func executeWrite(
@@ -200,7 +323,11 @@ extension WeaviatePluginDriver {
 
     /// A console query selects its own fields, so the result shows what came back rather than every
     /// column the collection has. That is also what carries `_additional { distance }` into the grid.
-    private func renderReturnedColumns(_ objects: [WeaviateObject], started: Date) async -> PluginQueryResult {
+    private func renderReturnedColumns(
+        _ objects: [WeaviateObject],
+        started: Date,
+        isTruncated: Bool = false
+    ) async -> PluginQueryResult {
         let collectionName = objects.first?.className ?? ""
         let collection = (try? await cachedCollection(collectionName))
             ?? WeaviateCollection(name: collectionName, properties: [])
@@ -208,7 +335,8 @@ extension WeaviatePluginDriver {
             objects: objects,
             collection: collection,
             columns: returnedColumns(of: objects, collection: collection),
-            started: started
+            started: started,
+            isTruncated: isTruncated
         )
     }
 
@@ -231,7 +359,8 @@ extension WeaviatePluginDriver {
         objects: [WeaviateObject],
         collection: WeaviateCollection,
         columns: [String],
-        started: Date
+        started: Date,
+        isTruncated: Bool = false
     ) -> PluginQueryResult {
         let resolved = columns.isEmpty
             ? WeaviateSchema.columns(for: collection).map(\.name)
@@ -246,7 +375,8 @@ extension WeaviatePluginDriver {
             columnTypeNames: resolved.map { typeName(for: $0, collection: collection) },
             rows: rows,
             rowsAffected: 0,
-            executionTime: Date().timeIntervalSince(started)
+            executionTime: Date().timeIntervalSince(started),
+            isTruncated: isTruncated
         )
     }
 
@@ -267,3 +397,5 @@ extension WeaviatePluginDriver {
         )
     }
 }
+
+extension PluginReadBudget: @retroactive WeaviateReadBudget {}

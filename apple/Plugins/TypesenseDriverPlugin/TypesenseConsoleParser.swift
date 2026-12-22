@@ -52,3 +52,56 @@ enum TypesenseConsoleParser {
         parse(input) != nil
     }
 }
+
+// A console `GET /collections/:c/documents/search` read a page at a time: the window it asked for, by `page` and
+// `per_page` or by `offset` and `limit`, and the path for any page of it.
+struct TypesenseSearchPaging: Equatable {
+    static let defaultCount = 10
+
+    let offset: Int
+    let count: Int
+    private let route: String
+    private let keptItems: [String]
+
+    // Nil for anything else: another request, a grouped search, a window the server would refuse, or one named both
+    // ways at once.
+    init?(method: String, path: String) {
+        guard method.uppercased() == "GET" else { return nil }
+        let parts = path.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false)
+        let route = String(parts.first ?? "")
+        let segments = route.split(separator: "/")
+        guard segments.count == 4, segments[0] == "collections", segments[2] == "documents", segments[3] == "search"
+        else { return nil }
+
+        var numbers: [String: Int] = [:]
+        var kept: [String] = []
+        if parts.count == 2 {
+            for item in parts[1].split(separator: "&", omittingEmptySubsequences: true) {
+                let pair = item.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+                let name = String(pair[0])
+                switch name {
+                case "page", "per_page", "offset", "limit":
+                    guard pair.count == 2, let number = Int(pair[1]) else { return nil }
+                    numbers[name] = number
+                case "group_by":
+                    return nil
+                default:
+                    kept.append(String(item))
+                }
+            }
+        }
+        if numbers["offset"] != nil, numbers["page"] != nil { return nil }
+        if numbers["limit"] != nil, numbers["per_page"] != nil { return nil }
+        let count = numbers["limit"] ?? numbers["per_page"] ?? Self.defaultCount
+        let offset = numbers["offset"] ?? (max(numbers["page"] ?? 1, 1) - 1) * count
+        guard count > 0, count <= TypesenseQueryBuilder.maxHitsPerRequest, offset >= 0 else { return nil }
+        self.offset = offset
+        self.count = count
+        self.route = route
+        keptItems = kept
+    }
+
+    func path(offset: Int, limit: Int) -> String {
+        route + "?" + (keptItems + ["offset=\(offset)", "limit=\(limit)"]).joined(separator: "&")
+    }
+}

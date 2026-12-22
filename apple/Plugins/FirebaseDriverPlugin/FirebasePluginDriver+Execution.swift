@@ -31,6 +31,190 @@ extension FirebasePluginDriver {
         }
     }
 
+    // MARK: - Byte-Limited Reads
+
+    static let boundedPageCeiling = 10_000
+
+    // A browse or a query under a byte limit is read a page at a time and stops at the row that crosses it. Any other
+    // request is answered in one reply, which is read whole and cut.
+    func executeUserQuery(
+        query: String,
+        rowCap: Int?,
+        parameters: [PluginCellValue]?,
+        context: PluginStatementContext
+    ) async throws -> PluginQueryResult {
+        try await PluginParameterBinder.withHostContext(context) {
+            guard let byteLimit = context.resultByteLimit else {
+                return try await executeUserQuery(query: query, rowCap: rowCap, parameters: parameters)
+            }
+            return try await executeBounded(query, parameters: parameters, rowCap: rowCap, byteLimit: byteLimit)
+        }
+    }
+
+    private func executeBounded(
+        _ query: String,
+        parameters: [PluginCellValue]?,
+        rowCap: Int?,
+        byteLimit: Int
+    ) async throws -> PluginQueryResult {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if parameters == nil, let statement = try? FirebaseStatement.parse(trimmed),
+           let result = try await boundedRead(statement, rowCap: rowCap, byteLimit: byteLimit, started: Date()) {
+            return result
+        }
+        let whole = try await executeUserQuery(query: query, rowCap: rowCap, parameters: parameters)
+        return PluginBoundedStream.trimmed(whole, rowCap: rowCap, byteLimit: byteLimit)
+    }
+
+    // Nil for a statement that is read whole.
+    private func boundedRead(
+        _ statement: FirebaseStatement,
+        rowCap: Int?,
+        byteLimit: Int,
+        started: Date
+    ) async throws -> PluginQueryResult? {
+        switch (statement, variant) {
+        case (.browse(let spec), .firestore):
+            return try await boundedBrowseFirestore(spec, rowCap: rowCap, byteLimit: byteLimit, started: started)
+        case (.browse(let spec), .realtimeDatabase):
+            return try await boundedBrowseRealtimeDatabase(spec, rowCap: rowCap, byteLimit: byteLimit, started: started)
+        case (.request(let request), .firestore):
+            if request.method == .get, let spec = Self.firestoreCollectionSpec(request) {
+                return try await boundedBrowseFirestore(spec, rowCap: rowCap, byteLimit: byteLimit, started: started)
+            }
+            if request.method == .query {
+                return try await boundedFirestoreQuery(request, rowCap: rowCap, byteLimit: byteLimit, started: started)
+            }
+            return nil
+        case (.request, .realtimeDatabase):
+            return nil
+        }
+    }
+
+    // Offsets are charged as reads, so a browse in `__name__` order continues from its last document instead.
+    private func boundedBrowseFirestore(
+        _ spec: FirebaseBrowseSpec,
+        rowCap: Int?,
+        byteLimit: Int,
+        started: Date
+    ) async throws -> PluginQueryResult {
+        let client = try requireFirestore()
+        let target = try FirestoreCollectionTarget(table: spec.table)
+        if !spec.filters.isEmpty, columnTypes(spec.table).isEmpty {
+            _ = try await browseFirestore(FirebaseBrowseSpec(table: spec.table, limit: 20, offset: 0), started: started)
+        }
+        let types = columnTypes(spec.table)
+        let byName = spec.filters.isEmpty && spec.sorts.isEmpty
+        let sorts = byName ? [FirebaseSortSpec(column: FirestoreQueryBuilder.nameField, ascending: true)] : spec.sorts
+        var window = FirebaseReadWindow<FirestoreDocument, PluginReadBudget>(
+            limit: spec.limit > 0 ? spec.limit : nil, rowCap: rowCap, pageCeiling: Self.boundedPageCeiling,
+            budget: PluginReadBudget(byteLimit: byteLimit)
+        )
+        var after: String?
+        while !window.isFinished {
+            try Task.checkCancellation()
+            let asked = window.nextPageSize
+            let page = FirebaseBrowseSpec(
+                table: spec.table, filters: spec.filters, logicMode: spec.logicMode, sorts: sorts,
+                limit: asked, offset: after == nil ? spec.offset + window.items.count : 0
+            )
+            var body = try FirestoreQueryBuilder.structuredQuery(
+                spec: page, target: target, documentRoot: client.documentRoot, typeOf: { types[$0] }
+            )
+            if let after {
+                body = FirestoreQueryBuilder.startingAfter(body, documentPath: after, documentRoot: client.documentRoot)
+            }
+            let documents = try await client.runQuery(
+                parent: target.parentPath, body: body, operation: String(format: String(localized: "read %@"), spec.table)
+            )
+            window.absorb(documents, asked: asked) { document in document.cellBytes(in: target) }
+            if byName {
+                after = documents.last?.path ?? after
+            }
+        }
+        let sorted = FirestoreQueryBuilder.sortedFields(spec)
+        let notice = sorted.isEmpty ? nil : String(
+            format: String(localized: "Sorted by %@. Documents without that field are not shown."),
+            sorted.joined(separator: ", ")
+        )
+        let result = firestoreResult(
+            FirestoreRowSet(documents: window.items, target: target), table: spec.table, started: started,
+            notice: notice, isTruncated: window.reachedByteLimit
+        )
+        return PluginBoundedStream.trimmed(result, rowCap: rowCap, byteLimit: byteLimit)
+    }
+
+    private func boundedFirestoreQuery(
+        _ request: FirebaseRequest,
+        rowCap: Int?,
+        byteLimit: Int,
+        started: Date
+    ) async throws -> PluginQueryResult? {
+        guard let body = try? FirebaseJSON.parse(request.body ?? ""), body["structuredQuery"] != nil,
+              let paging = FirestoreQueryPaging(body: body)
+        else { return nil }
+        let client = try requireFirestore()
+        // Rows of a query are named by full path, as in a collection group.
+        let named = try FirestoreCollectionTarget(table: FirestoreCollectionTarget.groupName("documents"))
+        var window = FirebaseReadWindow<FirestoreDocument, PluginReadBudget>(
+            limit: paging.limit, rowCap: rowCap, pageCeiling: Self.boundedPageCeiling,
+            budget: PluginReadBudget(byteLimit: byteLimit)
+        )
+        try await window.fill(from: paging.offset, read: { offset, limit in
+            try await client.runQuery(
+                parent: request.path, body: paging.body(offset: offset, limit: limit), operation: "QUERY"
+            )
+        }, bytes: { document in document.cellBytes(in: named) })
+        let documents = window.items
+        let result = firestoreResult(
+            FirestoreRowSet(documents: documents, target: try Self.pathTarget(documents)), table: nil, started: started,
+            isTruncated: window.reachedByteLimit
+        )
+        return PluginBoundedStream.trimmed(result, rowCap: rowCap, byteLimit: byteLimit)
+    }
+
+    // Nil for a browse the key cursor cannot page: a filter, or an order by value or by a child.
+    private func boundedBrowseRealtimeDatabase(
+        _ spec: FirebaseBrowseSpec,
+        rowCap: Int?,
+        byteLimit: Int,
+        started: Date
+    ) async throws -> PluginQueryResult? {
+        guard spec.filters.isEmpty else { return nil }
+        let types = columnTypes(spec.table)
+        let plan = try RealtimeDatabaseQueryPlanner.plan(spec: spec, typeOf: { types[$0] })
+        guard plan.order == .key, plan.bounds.isEmpty, plan.rawQuery == nil else { return nil }
+        let client = try requireRealtimeDatabase()
+        let node = Self.nodePath(spec.table)
+        var window = FirebaseReadWindow<(key: String, value: FirebaseJSON), PluginReadBudget>(
+            limit: spec.limit > 0 ? spec.limit : nil, rowCap: rowCap, pageCeiling: Self.boundedPageCeiling,
+            budget: PluginReadBudget(byteLimit: byteLimit)
+        )
+        var lastKey: String?
+        while !window.isFinished {
+            try Task.checkCancellation()
+            let asked = window.nextPageSize
+            let page = RealtimeDatabaseReadPlan.keyPage(
+                ascending: plan.ascending, after: lastKey, skipping: spec.offset, count: asked
+            )
+            let children = try await client.children(node, plan: page)
+            window.absorb(children, asked: asked) { child in
+                RealtimeDatabaseRowSet.cellBytes(of: child, nodePath: node)
+            }
+            // A node that holds a plain value answers every page with that value.
+            guard let next = children.last?.key, next != lastKey, !next.isEmpty else {
+                window.finish()
+                continue
+            }
+            lastKey = next
+        }
+        let result = databaseResult(
+            RealtimeDatabaseRowSet(children: window.items, nodePath: node), table: spec.table, started: started,
+            isTruncated: window.reachedByteLimit
+        )
+        return PluginBoundedStream.trimmed(result, rowCap: rowCap, byteLimit: byteLimit)
+    }
+
     // MARK: - Browse
 
     func browse(_ spec: FirebaseBrowseSpec, started: Date = Date()) async throws -> PluginQueryResult {
@@ -61,7 +245,13 @@ extension FirebasePluginDriver {
         return firestoreResult(FirestoreRowSet(documents: documents, target: target), table: spec.table, started: started, notice: notice)
     }
 
-    func firestoreResult(_ rows: FirestoreRowSet, table: String?, started: Date, notice: String? = nil) -> PluginQueryResult {
+    func firestoreResult(
+        _ rows: FirestoreRowSet,
+        table: String?,
+        started: Date,
+        notice: String? = nil,
+        isTruncated: Bool = false
+    ) -> PluginQueryResult {
         if let table {
             rememberColumnTypes(table, columns: rows.columns, types: rows.columnTypes)
         }
@@ -72,6 +262,7 @@ extension FirebasePluginDriver {
             rows: rows.rows.map { $0.map(Self.cell) },
             rowsAffected: 0,
             executionTime: elapsed(since: started),
+            isTruncated: isTruncated,
             statusMessage: notice
         )
         result.rowLocators = rows.locators
@@ -91,7 +282,12 @@ extension FirebasePluginDriver {
         return databaseResult(RealtimeDatabaseRowSet(children: children, nodePath: node), table: spec.table, started: started)
     }
 
-    func databaseResult(_ rows: RealtimeDatabaseRowSet, table: String?, started: Date) -> PluginQueryResult {
+    func databaseResult(
+        _ rows: RealtimeDatabaseRowSet,
+        table: String?,
+        started: Date,
+        isTruncated: Bool = false
+    ) -> PluginQueryResult {
         if let table {
             rememberColumnTypes(table, columns: rows.columns, types: rows.columnTypes)
         }
@@ -101,7 +297,8 @@ extension FirebasePluginDriver {
             columnTypeNames: rows.columnTypes,
             rows: rows.rows.map { $0.map(PluginCellValue.fromOptional) },
             rowsAffected: 0,
-            executionTime: elapsed(since: started)
+            executionTime: elapsed(since: started),
+            isTruncated: isTruncated
         )
         result.rowLocators = rows.locators
         result.absentCells = rows.absentCells
@@ -161,16 +358,21 @@ extension FirebasePluginDriver {
             return PluginQueryResult(columns: ["collection"], columnTypeNames: ["string"], rows: ids.map { [.text($0)] },
                                      rowsAffected: 0, executionTime: elapsed(since: started))
         }
-        if FirestorePath.isDocument(request.path) {
+        guard let spec = Self.firestoreCollectionSpec(request) else {
             guard let document = try await client.getDocument(request.path) else {
                 throw FirebaseError.notFound(String(format: String(localized: "No document at %@."), request.path))
             }
             let target = try FirestoreCollectionTarget(table: FirestorePath.split(collectionPath: request.path).parent)
             return firestoreResult(FirestoreRowSet(documents: [document], target: target), table: nil, started: started)
         }
-        let limit = request.queryValue("pageSize").flatMap(Int.init) ?? Self.consolePageSize
-        let spec = FirebaseBrowseSpec(table: request.path, limit: limit, offset: 0)
         return try await browseFirestore(spec, started: started)
+    }
+
+    // A GET of a collection reads it as a browse; nil for a GET of a document or of a list of collections.
+    static func firestoreCollectionSpec(_ request: FirebaseRequest) -> FirebaseBrowseSpec? {
+        guard !request.path.isEmpty, !FirestorePath.isDocument(request.path) else { return nil }
+        let limit = request.queryValue("pageSize").flatMap(Int.init) ?? consolePageSize
+        return FirebaseBrowseSpec(table: request.path, limit: limit, offset: 0)
     }
 
     /// A console query can span parents, so its rows are named by full path.
@@ -298,13 +500,8 @@ extension FirebasePluginDriver {
                                                   limit: Self.exportPageSize, offset: 0)
                 var body = try FirestoreQueryBuilder.structuredQuery(spec: pageSpec, target: target, documentRoot: client.documentRoot,
                                                                      typeOf: { types[$0] })
-                if let cursor, case .object(var outer) = body, case .object(var query)? = outer["structuredQuery"] {
-                    query["startAt"] = .object([
-                        "values": .array([.object(["referenceValue": .string(FirestorePath.absolute(cursor, documentRoot: client.documentRoot))])]),
-                        "before": .bool(false)
-                    ])
-                    outer["structuredQuery"] = .object(query)
-                    body = .object(outer)
+                if let cursor {
+                    body = FirestoreQueryBuilder.startingAfter(body, documentPath: cursor, documentRoot: client.documentRoot)
                 }
                 let documents = try await client.runQuery(parent: target.parentPath, body: body,
                                                           operation: String(format: String(localized: "export %@"), spec.table))
@@ -337,3 +534,5 @@ extension FirebasePluginDriver {
         }
     }
 }
+
+extension PluginReadBudget: @retroactive FirebaseReadBudget {}
