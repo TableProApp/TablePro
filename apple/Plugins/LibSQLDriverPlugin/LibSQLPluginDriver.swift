@@ -302,7 +302,8 @@ final class LibSQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
 
     // MARK: - Streaming
 
-    // A server's answer arrives whole, so a byte limit only cuts what is kept of it. A local read stops stepping.
+    // A server answers each request whole, so a read under a byte limit asks it for its leading rows, and again for more
+    // while they fall short of the limit. A local read stops stepping.
     func executeUserQuery(
         query: String,
         rowCap: Int?,
@@ -315,7 +316,18 @@ final class LibSQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
             }
         }
         guard case .remote = getBackend() else {
-            return try await boundedQueryFromStream(query: query, rowCap: rowCap, context: context)
+            return try await PluginBoundedStream.collect(
+                rowStream(query: query, bound: LibSQLReadBound(rowCap: rowCap, byteLimit: byteLimit)),
+                rowCap: rowCap,
+                byteLimit: byteLimit,
+                startedAt: Date()
+            )
+        }
+        if let statement = SQLStatementRowLimit.boundableRead(query, grammar: Self.lexicalGrammar),
+           !SQLStatementRowLimit.hasExplicitRowLimit(statement, countsTop: false, grammar: Self.lexicalGrammar) {
+            return try await PluginBoundedStream.collectRerunning(rowCap: rowCap, byteLimit: byteLimit) { limit in
+                try await execute(query: SQLStatementRowLimit.appendingLimit(limit, to: statement))
+            }
         }
         let sent = rowCap.flatMap {
             SQLStatementRowLimit.boundedRead(query, rowCap: $0, grammar: Self.lexicalGrammar)
@@ -345,18 +357,27 @@ final class LibSQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
                 columnMeta: result.columnMeta
             )
         case .local:
-            return try await boundedQueryFromStream(query: query, rowCap: rowCap)
+            return try await PluginBoundedStream.collect(
+                rowStream(query: query, bound: LibSQLReadBound(rowCap: rowCap, byteLimit: nil)),
+                rowCap: rowCap,
+                startedAt: Date()
+            )
         case nil:
             throw LibSQLError.notConnected
         }
     }
 
     func streamRows(query: String) -> AsyncThrowingStream<PluginStreamElement, Error> {
+        rowStream(query: query, bound: nil)
+    }
+
+    // A local read with `bound` stops stepping at the row the reader keeps last. A server's reply arrives whole.
+    private func rowStream(query: String, bound: LibSQLReadBound?) -> AsyncThrowingStream<PluginStreamElement, Error> {
         PluginRowStream.makeBounded { continuation, abort in
             let spill = PluginRowSpill(continuation: continuation)
             let streamTask = Task {
                 do {
-                    try await self.performStreamRows(query: query, into: spill)
+                    try await self.performStreamRows(query: query, into: spill, bound: bound)
                 } catch {
                     spill.finish(throwing: error)
                 }
@@ -369,7 +390,7 @@ final class LibSQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         }
     }
 
-    private func performStreamRows(query: String, into spill: PluginRowSpill) async throws {
+    private func performStreamRows(query: String, into spill: PluginRowSpill, bound: LibSQLReadBound?) async throws {
         switch getBackend() {
         case .remote(let client):
             let result = try await client.execute(sql: query)
@@ -391,7 +412,7 @@ final class LibSQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
 
             spill.finish()
         case .local(let localBackend):
-            try await localBackend.streamQuery(query, into: spill)
+            try await localBackend.streamQuery(query, into: spill, bound: bound)
         case nil:
             throw LibSQLError.notConnected
         }

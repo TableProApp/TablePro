@@ -183,20 +183,28 @@ internal final class TypesenseConnection: NSObject, @unchecked Sendable {
         return results
     }
 
-    /// Streams a collection through `GET /collections/:c/documents/export`, which answers JSONL:
-    /// one document per line, for the whole collection, without the 250-hit search ceiling.
-    ///
-    /// The lines arrive as they are read rather than after the whole body, so exporting a large
-    /// collection never holds it in memory.
+    // The export answers JSONL for the whole collection, past the 250-hit search ceiling, and each line is handed over
+    // as it arrives, so a large collection is never held in memory.
     func streamExport(
         collection: String,
         onDocument: ([String: Any]) async -> Bool
+    ) async throws {
+        try await streamLines(path: TypesenseOperations.exportPath(collection: collection)) { document in
+            guard let document else { return true }
+            return await onDocument(document)
+        }
+    }
+
+    // Any JSONL endpoint, such as an export a console request filters with its own parameters. `onDocument` gets nil
+    // for a line that is not a JSON object.
+    func streamLines(
+        path: String,
+        onDocument: ([String: Any]?) async -> Bool
     ) async throws {
         let session: URLSession = try lock.withLock {
             guard let session = _streamSession else { throw TypesenseError.notConnected }
             return session
         }
-        let path = TypesenseOperations.exportPath(collection: collection)
         guard let url = TypesensePathEncoding.resolve(path, against: baseURL) else {
             throw TypesenseError.invalidResponse(
                 String(format: String(localized: "Not a path on this server: %@"), path)
@@ -230,10 +238,8 @@ internal final class TypesenseConnection: NSObject, @unchecked Sendable {
 
         for try await line in bytes.lines {
             try Task.checkCancellation()
-            guard !line.isEmpty,
-                  let data = line.data(using: .utf8),
-                  let document = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-            else { continue }
+            guard !line.isEmpty else { continue }
+            let document = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any]
             if await !onDocument(document) { return }
         }
     }

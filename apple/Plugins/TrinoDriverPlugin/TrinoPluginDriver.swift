@@ -150,8 +150,9 @@ final class TrinoPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         parameters: [PluginCellValue]?,
         context: PluginStatementContext
     ) async throws -> PluginQueryResult {
-        if context.resultByteLimit != nil, context.hostSplit, parameters?.isEmpty ?? true {
-            let result = try await boundedQueryFromStream(query: query, rowCap: rowCap, context: context)
+        if context.resultByteLimit != nil, context.hostSplit {
+            let statement = try boundStatement(query, parameters: parameters ?? [], context: context)
+            let result = try await boundedQueryFromStream(query: statement, rowCap: rowCap, context: context)
             guard result.columns.isEmpty else { return result }
             return pluginResult(TrinoResultSet(columns: [], rows: []), executionTime: result.executionTime)
         }
@@ -172,6 +173,24 @@ final class TrinoPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
                 try await executeParameterized(query: query, parameters: parameters)
             }
         }
+    }
+
+    // The text PluginKit's `executeParameterized` sends; Trino strings take no backslash escapes, so none by default.
+    private func boundStatement(
+        _ query: String,
+        parameters: [PluginCellValue],
+        context: PluginStatementContext
+    ) throws -> String {
+        guard !parameters.isEmpty else { return query }
+        let kinds = context.parameterKinds
+        return try PluginParameterBinder.bind(
+            query,
+            literals: parameters.enumerated().map { index, value in
+                sqlLiteral(for: value, kind: kinds.flatMap { $0.indices.contains(index) ? $0[index] : nil })
+            },
+            style: parameterStyle,
+            features: context.lexicalFeatures ?? []
+        )
     }
 
     func executeBoundedQuery(query: String, rowCap: Int) async throws -> PluginQueryResult? {

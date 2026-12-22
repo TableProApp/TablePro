@@ -284,4 +284,67 @@ struct TeradataStreamTests {
         #expect(capped.resultSet.rows == [[.integer(1)], [.integer(2)]])
         #expect(transport.sentKinds == [Self.start])
     }
+
+    @Test("A byte limit keeps the row that passes it, drops the rest of its reply and ends the output")
+    func byteLimitEndsTheOutput() throws {
+        let (connection, transport) = Self.connection([
+            Self.reply([Self.numbers, Self.number(10), Self.number(20), Self.number(30)]),
+            Self.reply([Parcel(.endRequest)]),
+            Self.finished,
+        ])
+
+        let capped = try connection.execute("SELECT n FROM sales.orders", rowCap: nil, byteLimit: 3)
+
+        #expect(capped.isTruncated)
+        #expect(capped.resultSet.rows == [[.integer(10)], [.integer(20)]])
+        #expect(transport.sentKinds == [Self.start, Self.cont])
+        #expect(transport.sent.last?.body == TeradataMessages.cancelParcel().encoded())
+        #expect(!connection.hasLostConnection)
+
+        _ = try connection.execute("SELECT 1")
+        #expect(transport.sentKinds == [Self.start, Self.cont, Self.start])
+    }
+
+    @Test("Under a byte limit the row cap still ends the read")
+    func rowCapHoldsUnderAByteLimit() throws {
+        let (connection, transport) = Self.connection([
+            Self.reply([Self.numbers, Self.number(1), Self.number(2), Self.number(3)]),
+            Self.reply([Parcel(.endRequest)]),
+        ])
+
+        let capped = try connection.execute("SELECT n FROM sales.orders", rowCap: 2, byteLimit: 1_000)
+
+        #expect(capped.isTruncated)
+        #expect(capped.resultSet.rows == [[.integer(1)], [.integer(2)]])
+        #expect(transport.sent.last?.body == TeradataMessages.cancelParcel().encoded())
+    }
+
+    @Test("A result within the byte limit is read whole across replies and not cut")
+    func resultWithinTheByteLimitIsComplete() throws {
+        let (connection, transport) = Self.connection([
+            Self.reply([Self.numbers, Self.number(1), Self.number(2)]),
+            Self.reply([Self.number(3), Parcel(.endRequest)]),
+        ])
+
+        let capped = try connection.execute("SELECT n FROM sales.orders", rowCap: nil, byteLimit: 3)
+
+        #expect(!capped.isTruncated)
+        #expect(capped.resultSet.rows == [[.integer(1)], [.integer(2)], [.integer(3)]])
+        #expect(transport.sentKinds == [Self.start, Self.cont])
+        #expect(transport.sent.last?.body == TeradataMessages.responseParcel().encoded())
+    }
+
+    @Test("Text and binary cells count their bytes, and a number counts as its text")
+    func readBoundCountsCellBytes() {
+        var bound = TeradataReadBound(rowCap: 0, byteLimit: 9)
+
+        let first = bound.keep(of: [[.text("é"), .bytes([1, 2]), .null], [.integer(-5), .double(1.5)]])
+        #expect(first.count == 2)
+        #expect(!bound.isReached)
+
+        let second = bound.keep(of: [[.text("x")], [.text("y")]])
+        #expect(Array(second) == [[.text("x")]])
+        #expect(bound.isReached)
+        #expect(bound.keep(of: [[.text("z")]]).isEmpty)
+    }
 }

@@ -503,13 +503,16 @@ final class QueryTabManager: ObservableObject {
 
         let pageSize = PluginManager.shared.paginationCapability(for: databaseType)
             .clampedRowCount(AppSettingsManager.shared.dataGrid.defaultPageSize)
+        let tabId = UUID()
         let query = try QueryTab.buildBaseTableQuery(
             tableName: tableName,
             databaseType: databaseType,
             schemaName: schemaName,
-            quoteIdentifier: quoteIdentifier
+            quoteIdentifier: quoteIdentifier,
+            browse: tabId
         )
         var newTab = QueryTab(
+            id: tabId,
             title: Self.tabTitle(name: tableName, schema: schemaName, databaseType: databaseType),
             query: query,
             tabType: .table,
@@ -747,7 +750,8 @@ final class QueryTabManager: ObservableObject {
             tableName: tableName,
             databaseType: databaseType,
             schemaName: schemaName,
-            quoteIdentifier: quoteIdentifier
+            quoteIdentifier: quoteIdentifier,
+            browse: selectedId
         )
         let pageSize = PluginManager.shared.paginationCapability(for: databaseType)
             .clampedRowCount(AppSettingsManager.shared.dataGrid.defaultPageSize)

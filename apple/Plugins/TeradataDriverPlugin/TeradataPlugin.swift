@@ -227,6 +227,18 @@ final class TeradataPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         try await execute(bound(query, parameters ?? []), rowCap: rowCap)
     }
 
+    // Not the stream, for the reason `executeBoundedQuery` gives.
+    func executeUserQuery(
+        query: String,
+        rowCap: Int?,
+        parameters: [PluginCellValue]?,
+        context: PluginStatementContext
+    ) async throws -> PluginQueryResult {
+        try await PluginParameterBinder.withHostContext(context) {
+            try await execute(bound(query, parameters ?? []), rowCap: rowCap, byteLimit: context.resultByteLimit)
+        }
+    }
+
     // Not the stream: a Stop cancels the reading task, which ends a stream before a rollback error can cross it.
     func executeBoundedQuery(query: String, rowCap: Int) async throws -> PluginQueryResult? {
         try await execute(query, rowCap: rowCap)
@@ -283,10 +295,10 @@ final class TeradataPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         )
     }
 
-    private func execute(_ query: String, rowCap: Int?) async throws -> PluginQueryResult {
+    private func execute(_ query: String, rowCap: Int?, byteLimit: Int? = nil) async throws -> PluginQueryResult {
         guard let connection else { throw TeradataWireError.connectionFailed("not connected") }
         let start = Date()
-        let capped = try await connection.execute(query, rowCap: rowCap)
+        let capped = try await connection.execute(query, rowCap: rowCap, byteLimit: byteLimit)
         return capped.resultSet.toPluginResult(
             executionTime: Date().timeIntervalSince(start), isTruncated: capped.isTruncated)
     }

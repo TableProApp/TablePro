@@ -317,6 +317,7 @@ actor CassandraConnectionActor {
         _ cql: String,
         parameters: [PluginCellValue],
         consistency: CassandraConsistency?,
+        byteLimit: Int? = nil,
         cancellation: CassandraCancellation? = nil
     ) throws -> CassandraRawResult {
         guard let session else {
@@ -350,7 +351,7 @@ actor CassandraConnectionActor {
         }
         defer { cass_result_free(result) }
 
-        return extractResult(from: result, startTime: startTime)
+        return extractResult(from: result, byteLimit: byteLimit, startTime: startTime)
     }
 
     // Reads the rows a table browse shows, walking the paging state past the ones before its offset. A page is
@@ -691,16 +692,18 @@ actor CassandraConnectionActor {
 
     private func extractResult(
         from result: OpaquePointer,
+        byteLimit: Int? = nil,
         startTime: Date
     ) -> CassandraRawResult {
         let header = Self.columnHeader(of: result)
-        var budget = PluginReadBudget(byteLimit: nil)
+        var budget = PluginReadBudget(byteLimit: byteLimit)
         return CassandraRawResult(
             columns: header.columns,
             columnTypeNames: header.typeNames,
             rows: Self.decodeRows(of: result, skipping: 0, taking: Int.max, within: &budget),
             rowsAffected: Int(cass_result_row_count(result)),
-            executionTime: Date().timeIntervalSince(startTime)
+            executionTime: Date().timeIntervalSince(startTime),
+            isTruncated: budget.isSpent
         )
     }
 
@@ -1023,7 +1026,6 @@ actor CassandraConnectionActor {
         guard !abort.isAborted else { return }
         forgetBrowseStateUnlessRead(cql)
 
-        let pageSize: Int32 = 5_000
         let statement = cass_statement_new(cql, 0)
         guard let statement else {
             throw CassandraPluginError.queryFailed("Failed to create statement")
@@ -1031,6 +1033,54 @@ actor CassandraConnectionActor {
 
         defer { cass_statement_free(statement) }
 
+        try streamPages(of: statement, on: session, consistency: consistency, abort: abort, continuation: continuation)
+    }
+
+    // `streamQuery` for a statement with values, bound as `executePrepared` binds them. The prepare and every page wait
+    // as `executePrepared` waits, so a Stop through `cancellation` frees the actor before the server answers.
+    func streamPrepared(
+        _ cql: String,
+        parameters: [PluginCellValue],
+        consistency: CassandraConsistency?,
+        abort: PluginStreamAbort,
+        cancellation: CassandraCancellation,
+        continuation: AsyncThrowingStream<PluginStreamElement, Error>.Continuation
+    ) throws {
+        guard let session else {
+            throw CassandraPluginError.notConnected
+        }
+
+        guard !abort.isAborted else { return }
+        forgetBrowseStateUnlessRead(cql)
+        try cancellation.check()
+
+        let prepared = try prepare(cql, on: session, cancellation: cancellation)
+        defer { cass_prepared_free(prepared) }
+
+        guard let statement = cass_prepared_bind(prepared) else {
+            throw CassandraPluginError.queryFailed("Failed to bind prepared statement")
+        }
+        defer { cass_statement_free(statement) }
+
+        try CassandraStatementBinder.bind(parameters, to: statement, prepared: prepared)
+        guard !abort.isAborted else { return }
+        try cancellation.check()
+        try streamPages(
+            of: statement, on: session, consistency: consistency, abort: abort, cancellation: cancellation,
+            continuation: continuation
+        )
+    }
+
+    // Without `cancellation` each page blocks until the server answers.
+    private func streamPages(
+        of statement: OpaquePointer,
+        on session: OpaquePointer,
+        consistency: CassandraConsistency?,
+        abort: PluginStreamAbort,
+        cancellation: CassandraCancellation? = nil,
+        continuation: AsyncThrowingStream<PluginStreamElement, Error>.Continuation
+    ) throws {
+        let pageSize: Int32 = 5_000
         cass_statement_set_paging_size(statement, pageSize)
         try Self.apply(consistency, to: statement)
 
@@ -1045,7 +1095,12 @@ actor CassandraConnectionActor {
                 throw CassandraPluginError.queryFailed("Failed to execute query")
             }
 
-            cass_future_wait(future)
+            do {
+                try wait(for: future, cancellation: cancellation)
+            } catch {
+                cass_future_free(future)
+                throw error
+            }
             let rc = cass_future_error_code(future)
 
             if rc != CASS_OK {

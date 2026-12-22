@@ -134,6 +134,10 @@ final class MemcachedPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     // MARK: - Execution
 
     func execute(query: String) async throws -> PluginQueryResult {
+        try await execute(query: query, bounds: nil)
+    }
+
+    private func execute(query: String, bounds: MemcachedReadBounds?) async throws -> PluginQueryResult {
         let started = Date()
         let statement = query.trimmingCharacters(in: .whitespacesAndNewlines)
         do {
@@ -145,9 +149,9 @@ final class MemcachedPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
                 throw MemcachedError.refused(message)
             }
             if let spec = MemcachedBrowseSpec.parse(statement) {
-                return try await browse(spec, started: started)
+                return try await browse(spec, started: started, bounds: bounds)
             }
-            return try await run(try MemcachedCommandParser.parse(statement), started: started)
+            return try await run(try MemcachedCommandParser.parse(statement), started: started, bounds: bounds)
         } catch {
             throw MemcachedError.wrap(error)
         }
@@ -157,10 +161,40 @@ final class MemcachedPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         try await execute(query: query)
     }
 
-    private func run(_ command: MemcachedCommand, started: Date) async throws -> PluginQueryResult {
+    func executeUserQuery(
+        query: String,
+        rowCap: Int?,
+        parameters: [PluginCellValue]?,
+        context: PluginStatementContext
+    ) async throws -> PluginQueryResult {
+        guard let byteLimit = context.resultByteLimit else {
+            return try await PluginParameterBinder.withHostContext(context) {
+                try await executeUserQuery(query: query, rowCap: rowCap, parameters: parameters)
+            }
+        }
+        let result = try await execute(query: query, bounds: MemcachedReadBounds(rowCap: rowCap, byteLimit: byteLimit))
+        return PluginBoundedStream.trimmed(result, rowCap: rowCap, byteLimit: byteLimit)
+    }
+
+    private func run(_ command: MemcachedCommand, started: Date, bounds: MemcachedReadBounds?) async throws -> PluginQueryResult {
         let connection = try liveConnection()
         if case .metadump = command {
-            return try await metadumpResult(command, started: started)
+            // A metadump line is one short row, so a count bounds its bytes.
+            let lineLimit = min(Self.listingLimit, bounds?.rowLimit ?? Self.listingLimit)
+            return try await metadumpResult(command, lineLimit: lineLimit, started: started)
+        }
+        // `gat` touches each key it names, so only a plain `get` may stop before the last one.
+        if let bounds, case .get(let keys, let withCAS) = command {
+            var budget = PluginReadBudget(byteLimit: bounds.byteLimit)
+            let rows = try await MemcachedBoundedRead.rows(
+                of: keys, limit: bounds.rowLimit ?? .max, budget: &budget, size: Self.byteCount(of:)
+            ) { batch in
+                guard case .values(let read) = try await connection.send(.get(keys: Array(batch), withCAS: withCAS)) else {
+                    return []
+                }
+                return read.map { Self.valueRow($0, withCAS: withCAS) }
+            }
+            return valuesResult(rows, withCAS: withCAS, started: started)
         }
         let reply = try await connection.send(command)
         if case .status(let line) = reply, let refusal = MemcachedCASRefusal(replyTo: command, status: line) {
@@ -173,16 +207,7 @@ final class MemcachedPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
             case .get(_, let cas), .getAndTouch(_, _, let cas): withCAS = cas
             default: withCAS = false
             }
-            let rows: [PluginRow] = values.map { value in
-                var row: PluginRow = [.text(value.key), Self.cell(value.data), .text(String(value.flags))]
-                if withCAS { row.append(PluginCellValue.fromOptional(value.unique.map(String.init))) }
-                return row
-            }
-            return result(
-                columns: ["Key", "Value", "Flags"] + (withCAS ? ["CAS"] : []),
-                types: ["String", "String", "Int64"] + (withCAS ? ["Int64"] : []),
-                rows: rows, started: started
-            )
+            return valuesResult(values.map { Self.valueRow($0, withCAS: withCAS) }, withCAS: withCAS, started: started)
         case .lines(let lines, _):
             let pairs = MemcachedKeyListing.statPairs(lines)
             guard pairs.count == lines.count else {
@@ -199,10 +224,26 @@ final class MemcachedPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         }
     }
 
+    private static func valueRow(_ value: MemcachedValue, withCAS: Bool) -> PluginRow {
+        var row: PluginRow = [.text(value.key), Self.cell(value.data), .text(String(value.flags))]
+        if withCAS { row.append(PluginCellValue.fromOptional(value.unique.map(String.init))) }
+        return row
+    }
+
+    private func valuesResult(_ rows: [PluginRow], withCAS: Bool, started: Date) -> PluginQueryResult {
+        result(
+            columns: ["Key", "Value", "Flags"] + (withCAS ? ["CAS"] : []),
+            types: ["String", "String", "Int64"] + (withCAS ? ["Int64"] : []),
+            rows: rows, started: started
+        )
+    }
+
     /// A metadump cannot share a connection with other commands, so it runs on its own.
-    private func metadumpResult(_ command: MemcachedCommand, started: Date) async throws -> PluginQueryResult {
+    private func metadumpResult(
+        _ command: MemcachedCommand, lineLimit: Int, started: Date
+    ) async throws -> PluginQueryResult {
         let lines = try await withListingConnection { connection in
-            guard case .lines(let lines, _) = try await connection.send(command, lineLimit: Self.listingLimit) else {
+            guard case .lines(let lines, _) = try await connection.send(command, lineLimit: lineLimit) else {
                 return [String]()
             }
             return lines
@@ -226,13 +267,28 @@ final class MemcachedPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         let isCut: Bool
     }
 
-    private func browse(_ spec: MemcachedBrowseSpec, started: Date) async throws -> PluginQueryResult {
+    private func browse(
+        _ spec: MemcachedBrowseSpec, started: Date, bounds: MemcachedReadBounds?
+    ) async throws -> PluginQueryResult {
         let connection = try liveConnection()
         let page = try await browsePage(spec, on: connection)
-        let keys = page.entries.map(\.key)
-        let values = try await values(of: page.entries, on: connection)
-        rememberLoadedItems(of: keys, values: values)
-        let rows = rows(of: page.entries, values: values, serverTime: page.serverTime)
+        let rows: [PluginRow]
+        if let bounds {
+            // The listing is needed whole to sort and filter the keys, but the page's values are read a few at a time.
+            var budget = PluginReadBudget(byteLimit: bounds.byteLimit)
+            rows = try await MemcachedBoundedRead.rows(
+                of: page.entries, limit: bounds.rowLimit ?? .max, budget: &budget, size: Self.byteCount(of:)
+            ) { batch in
+                let read = try await self.values(of: batch, on: connection)
+                self.rememberLoadedItems(of: batch.map(\.key), values: read)
+                return self.rows(of: batch, values: read, serverTime: page.serverTime)
+            }
+        } else {
+            let keys = page.entries.map(\.key)
+            let values = try await self.values(of: page.entries, on: connection)
+            rememberLoadedItems(of: keys, values: values)
+            rows = self.rows(of: page.entries, values: values, serverTime: page.serverTime)
+        }
         return result(
             columns: MemcachedColumn.allCases.map(\.rawValue),
             types: MemcachedColumn.allCases.map(\.typeName),
@@ -563,6 +619,17 @@ final class MemcachedPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         .text(String(flags))
     }
 
+    // Measured as PluginReadBudget measures a row, so a read stops at the row the host's trim keeps last.
+    private static func byteCount(of row: PluginRow) -> Int {
+        row.reduce(0) { total, cell in
+            switch cell {
+            case .null: return total
+            case .text(let text): return total + text.utf8.count
+            case .bytes(let data): return total + data.count
+            }
+        }
+    }
+
     private func result(
         columns: [String], types: [String], rows: [PluginRow], affected: Int = 0, started: Date
     ) -> PluginQueryResult {
@@ -575,3 +642,16 @@ final class MemcachedPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         )
     }
 }
+
+// One row past the host's cap tells a cut result from one that ended there.
+private struct MemcachedReadBounds {
+    let rowLimit: Int?
+    let byteLimit: Int
+
+    init(rowCap: Int?, byteLimit: Int) {
+        rowLimit = rowCap.flatMap { $0 > 0 ? min($0, Int.max - 1) + 1 : nil }
+        self.byteLimit = byteLimit
+    }
+}
+
+extension PluginReadBudget: @retroactive MemcachedReadBudget {}

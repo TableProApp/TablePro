@@ -182,7 +182,7 @@ final class KafkaPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     }
 
     func execute(query: String, context: PluginStatementContext) async throws -> PluginQueryResult {
-        try await run(Self.parse(query), text: query, context: context)
+        try await run(Self.parse(query), movesWindow: true, context: context)
     }
 
     func executeUserQuery(query: String, rowCap: Int?, parameters: [PluginCellValue]?) async throws -> PluginQueryResult {
@@ -196,13 +196,13 @@ final class KafkaPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         context: PluginStatementContext
     ) async throws -> PluginQueryResult {
         var statement = try Self.parse(query)
-        var text: String? = query
+        var movesWindow = true
         if let rowCap, case .consume(var consume) = statement, rowCap < consume.limit {
             consume.limit = rowCap
             statement = .consume(consume)
-            text = nil
+            movesWindow = false
         }
-        return try await run(statement, text: text, context: context)
+        return try await run(statement, movesWindow: movesWindow, context: context)
     }
 
     func executeParameterized(query: String, parameters: [PluginCellValue]) async throws -> PluginQueryResult {
@@ -227,7 +227,9 @@ final class KafkaPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         AsyncThrowingStream { continuation in
             let task = Task {
                 do {
-                    let result = try await self.run(Self.parse(query), text: nil, context: context, refusesIncomplete: true)
+                    let result = try await self.run(
+                        Self.parse(query), movesWindow: false, context: context, refusesIncomplete: true
+                    )
                     continuation.yield(.header(PluginStreamHeader(
                         columns: result.columns,
                         columnTypeNames: result.columnTypeNames
@@ -303,7 +305,19 @@ final class KafkaPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         limit: Int,
         offset: Int
     ) -> String? {
-        paging.statement(topic: table, limit: limit, offset: offset)
+        paging.statement(topic: table, limit: limit, offset: offset, browse: nil)
+    }
+
+    func buildBrowseQuery(
+        table: String,
+        schema: String?,
+        sortColumns: [(columnIndex: Int, ascending: Bool)],
+        columns: [String],
+        limit: Int,
+        offset: Int,
+        browse: UUID
+    ) -> String? {
+        paging.statement(topic: table, limit: limit, offset: offset, browse: KafkaBrowsePaging.name(of: browse))
     }
 
     /// Kafka has no server-side WHERE over a log. Returning nil rather than a filtered query
@@ -362,10 +376,10 @@ final class KafkaPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
 
     // MARK: - Statement dispatch
 
-    // `text` is the statement as the host sent it, nil when the driver changed what runs.
+    // `movesWindow` is false when the driver changed what runs or the read is not the grid's, so a browse's window stays.
     private func run(
         _ statement: KafkaStatement,
-        text: String?,
+        movesWindow: Bool,
         context: PluginStatementContext,
         refusesIncomplete: Bool = false
     ) async throws -> PluginQueryResult {
@@ -374,7 +388,9 @@ final class KafkaPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         }
         switch statement {
         case .consume(let query):
-            return try await runConsume(query, text: text, refusesIncomplete: refusesIncomplete)
+            return try await runConsume(
+                query, movesWindow: movesWindow, refusesIncomplete: refusesIncomplete, byteLimit: context.resultByteLimit
+            )
         case .produce(let query):
             return try await runProduce(query)
         case .showTopics:
@@ -394,21 +410,31 @@ final class KafkaPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         }
     }
 
-    private func runConsume(_ query: KafkaConsumeQuery, text: String?, refusesIncomplete: Bool) async throws -> PluginQueryResult {
-        try paging.requireReachable(query)
-        let page = try await KafkaBrowseEngine.consume(query, cluster: cluster, memory: memory)
-        if let text {
-            paging.record(text, query, ends: page.window.tail, isIncomplete: page.isIncomplete)
+    private func runConsume(
+        _ query: KafkaConsumeQuery,
+        movesWindow: Bool,
+        refusesIncomplete: Bool,
+        byteLimit: Int?
+    ) async throws -> PluginQueryResult {
+        var read = query
+        if movesWindow, paging.resumes(query) {
+            read = paging.resolved(query, tail: try await KafkaBrowseEngine.tail(of: query.topic, cluster: cluster))
+        }
+        try paging.requireReachable(read)
+        let page = try await KafkaBrowseEngine.consume(read, cluster: cluster, memory: memory, byteLimit: byteLimit)
+        if movesWindow {
+            paging.record(query, ends: page.window.tail, isIncomplete: page.isIncomplete, topicId: page.topicId)
         }
         if refusesIncomplete { try KafkaReadLimit.requireWhole(isIncomplete: page.isIncomplete) }
         let kinds = KafkaMessageFlattener.payloadKinds(for: page.records)
-        return Self.makeResult(
+        let result = Self.makeResult(
             columns: KafkaMessageFlattener.columns(kinds: kinds),
             rows: KafkaMessageFlattener.rows(for: page.records, kinds: kinds),
             rowsAffected: 0,
             isTruncated: page.truncated,
             statusMessage: KafkaReadLimit.statusMessage(isIncomplete: page.isIncomplete)
         )
+        return PluginBoundedStream.trimmed(result, rowCap: nil, byteLimit: byteLimit)
     }
 
     private func runProduce(_ query: KafkaProduceQuery) async throws -> PluginQueryResult {
