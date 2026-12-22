@@ -231,8 +231,8 @@ internal struct ObjectCopyRunner {
         // copied keys still needs its identity moved past them, and Oracle's ALWAYS given back where
         // the copy wrote BY DEFAULT. A table the rows never reached keeps its sequence, unless the
         // copy created it BY DEFAULT. Triggers and materialized views are new objects rather than a
-        // repair, so they still follow a failed table but not a Stop. A Stop during the last
-        // server-side copy leaves the rows committed and no later table to notice it.
+        // repair, so they wait for a run that finished. A Stop during the last server-side copy
+        // leaves the rows committed and no later table to notice it.
         let stopped = cancelled || progress.isCancelled || Task.isCancelled
         // Left out, the definitions make the run a stopped one, as the phase would have reported.
         cancelled = cancelled || (stopped && !plan.afterDataDefinitionGroups.isEmpty)
@@ -243,7 +243,7 @@ internal struct ObjectCopyRunner {
                 ? plan.dataSteps.filter { kept.contains($0.id) || !$0.createStatements.isEmpty }
                 : plan.dataSteps
         )
-        // Only the repairs run past a Stop. The definitions honor one, between each and before the first.
+        // Only the repairs run past a Stop or a failure.
         if finishingInterrupted, !restarts.isEmpty {
             // Off the stopped task, so the lease and each statement are not refused as cancelled. A lease that
             // fails here is reported beside what the rows already did, which a retry has to know.
@@ -262,17 +262,9 @@ internal struct ObjectCopyRunner {
                 return finished()
             }
         }
-        let afterData = (finishingInterrupted ? [] : restarts) + (stopped ? [] : plan.afterDataDefinitionGroups)
+        let afterData = finishingInterrupted ? [] : restarts + plan.afterDataDefinitionGroups
         if !afterData.isEmpty {
-            let result: DDLResult
-            do {
-                result = try await runDDL(afterData, request: request, progress: progress)
-            } catch where finishingInterrupted {
-                outcomes += afterData.map {
-                    ObjectCopyObjectOutcome(selection: $0.selection, rowsCopied: 0, error: error.localizedDescription)
-                }
-                return finished()
-            }
+            let result = try await runDDL(afterData, request: request, progress: progress)
             outcomes += result.outcomes
             cancelled = cancelled || result.cancelled
             pendingInSessionTransaction = pendingInSessionTransaction || result.joinedSessionTransaction
