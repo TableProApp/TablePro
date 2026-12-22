@@ -14,28 +14,42 @@ nonisolated enum DuckDBPositionParser {
         let schema: String?
     }
 
-    /// `USE` writes where it landed into `search_path` as `catalog.schema`, and the `schema`
-    /// setting carries the schema on its own. Both are plain settings, so they answer without
-    /// the `core_functions` extension that `current_database()` needs.
-    ///
-    /// The catalog here is whatever the caller typed: DuckDB resolves a catalog name
-    /// case-insensitively but echoes the spelling back, so this value still has to be matched
-    /// against `duckdb_databases()` before anything filters on it.
+    // `USE` writes where it landed into `search_path` as `catalog.schema`, readable without the `core_functions`
+    // extension `current_database()` needs. The catalog keeps the caller's spelling, so it is matched against
+    // `duckdb_databases()` before anything filters on it. A name holding `.`, `,` or `"` comes back in double quotes:
+    // only a separator outside quotes splits, and the names come back unquoted.
     static func parse(settings: [String: String]) -> Position {
-        let firstEntry = settings["search_path"]?
-            .split(separator: ",").first
-            .map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
+        let searchPath = settings["search_path"] ?? ""
+        let firstEntry = searchPath[..<(firstUnquoted(",", in: searchPath) ?? searchPath.endIndex)]
+            .trimmingCharacters(in: .whitespaces)
 
-        guard let separator = firstEntry.firstIndex(of: ".") else {
+        guard let separator = firstUnquoted(".", in: firstEntry) else {
             return Position(catalog: nil, schema: settings["schema"]?.nilIfEmptyPosition)
         }
 
-        let catalog = String(firstEntry[firstEntry.startIndex..<separator])
-        let schema = String(firstEntry[firstEntry.index(after: separator)...])
+        let catalog = unquoted(firstEntry[firstEntry.startIndex..<separator])
+        let schema = unquoted(firstEntry[firstEntry.index(after: separator)...])
         return Position(
             catalog: catalog.nilIfEmptyPosition,
             schema: schema.nilIfEmptyPosition ?? settings["schema"]?.nilIfEmptyPosition
         )
+    }
+
+    private static func firstUnquoted(_ separator: Character, in text: String) -> String.Index? {
+        var quoted = false
+        for index in text.indices {
+            if text[index] == "\"" {
+                quoted.toggle()
+            } else if text[index] == separator, !quoted {
+                return index
+            }
+        }
+        return nil
+    }
+
+    private static func unquoted(_ name: Substring) -> String {
+        guard name.count > 1, name.first == "\"", name.last == "\"" else { return String(name) }
+        return name.dropFirst().dropLast().replacingOccurrences(of: "\"\"", with: "\"", options: .literal)
     }
 }
 

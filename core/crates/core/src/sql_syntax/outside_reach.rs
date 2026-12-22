@@ -1,8 +1,10 @@
 use crate::sql_syntax::SqlGrammar;
+use crate::sql_syntax::script::field_selection::field_selections;
 use crate::sql_syntax::script::{ScriptPlan, ScriptToken};
+use crate::sql_syntax::state_changing_functions::folded;
 use crate::sql_syntax::statement_access::{
-    CLIENT_SPLITS, Code, Kind, code_of, declares_columns, decodes_unicode_names, is, may_be_space, spelled_in_escapes,
-    split_at_blanks,
+    CLIENT_SPLITS, Code, Kind, code_of, copies_in_cte_body, declares_columns, decodes_unicode_names, is, may_be_space,
+    spelled_in_escapes, split_at_blanks,
 };
 use crate::unicode_blank::is_blank;
 
@@ -91,6 +93,7 @@ const DUCKDB_FUNCTIONS: &[&str] = &[
     "arrow_scan_dumb",
     "load_aws_credentials",
     "enable_logging",
+    "enable_profiling",
     "start_ui",
     "start_ui_server",
     "get_md_token",
@@ -111,6 +114,56 @@ const DUCKDB_FAMILIES: &[&str] = &[
     // MotherDuck's md_ calls run on the service with the user's token, md_run_flight runs Python there.
     "md_",
     "__md_",
+];
+
+// SQL Server needs no `;` between statements and reserves these words, so one starts a statement wherever it stands.
+const TSQL_FILE_STATEMENTS: &[&str] = &["backup", "restore", "dump", "load", "bulk"];
+
+// `FORCE INSTALL`, `CREATE EXTENSION REPOSITORY ... PUBLIC KEY` and `CREATE | REGISTER | ATTACH TO | CONNECT TO
+// EXTERNAL RESOURCE`, wherever they stand.
+const DUCKDB_WORD_RUNS: [[&str; 2]; 3] = [
+    ["force", "install"],
+    ["extension", "repository"],
+    ["external", "resource"],
+];
+
+// `CONNECT 'path'` attaches a database file, creating it when it is missing.
+const DUCKDB_STATEMENT_KEYWORDS: &[&str] = &["connect"];
+
+// An allowlist: `log_query_path`, `profiling_output`, the extension and secret directories and the repository settings
+// each reach a file or a service, and every release adds settings.
+const DUCKDB_SETTINGS: &[&str] = &[
+    "calendar",
+    "default_collation",
+    "default_null_order",
+    "default_order",
+    "enable_progress_bar",
+    "enable_progress_bar_print",
+    "errors_as_json",
+    "explain_output",
+    "external_threads",
+    "ieee_floating_point_ops",
+    "immediate_transaction_mode",
+    "integer_division",
+    "max_execution_time",
+    "max_expression_depth",
+    "max_memory",
+    "memory_limit",
+    "null_order",
+    "order_by_non_integer_literal",
+    "ordered_aggregate_threshold",
+    "perfect_ht_threshold",
+    "pivot_filter_threshold",
+    "pivot_limit",
+    "preserve_identifier_case",
+    "preserve_insertion_order",
+    "progress_bar_time",
+    "scalar_subquery_error_on_multiple_rows",
+    "schema",
+    "search_path",
+    "threads",
+    "timezone",
+    "worker_threads",
 ];
 
 // Not in FILESYSTEM_NAMES: `prompt_query` is a plausible column name on other engines.
@@ -178,6 +231,8 @@ const DUCKDB_TABLE_FUNCTIONS: &[&str] = &[
     "pragma_storage_info",
     "pragma_table_info",
     "pragma_version",
+    "checkpoint",
+    "force_checkpoint",
 ];
 
 // DuckDB joins a dotted table name with `.` and reads it as a file in the working folder.
@@ -185,6 +240,7 @@ const FILE_EXTENSIONS: &[&str] = &[
     "csv", "tsv", "gz", "zst", "parquet", "json", "jsonl", "ndjson", "geojson", "geojsonl", "db", "ddb", "duckdb",
 ];
 
+// PIVOT_WIDER and PIVOT_LONGER are DuckDB's other names for PIVOT and UNPIVOT.
 const TABLE_INTRODUCERS: &[&str] = &[
     "from",
     "join",
@@ -196,6 +252,8 @@ const TABLE_INTRODUCERS: &[&str] = &[
     "summarize",
     "pivot",
     "unpivot",
+    "pivot_wider",
+    "pivot_longer",
 ];
 
 // Reserved words, so none is the alias in `FROM notes AS n, 'payroll.csv'`.
@@ -216,8 +274,19 @@ const TABLE_LIST_ENDS: &[&str] = &[
     "do",
 ];
 
-// Only a FROM or JOIN list holds table functions; PIVOT's and USING's parentheses hold expressions.
-const CALLING_INTRODUCERS: &[&str] = &["from", "join"];
+const PIVOTS: &[&str] = &["pivot", "unpivot", "pivot_wider", "pivot_longer"];
+
+// USING takes a table only in a DELETE or a MERGE, and `PIVOT notes ON year USING sum(salary)` calls an aggregate.
+// CALL counts only as the statement's first word, since `call` is a name everywhere else.
+const CALLING_INTRODUCERS: &[&str] = &[
+    "from",
+    "join",
+    "call",
+    "pivot",
+    "unpivot",
+    "pivot_wider",
+    "pivot_longer",
+];
 
 // Their arguments may hold a FROM that names no table.
 const FROM_TAKING_FUNCTIONS: &[&str] = &["extract", "trim", "substring", "overlay"];
@@ -262,13 +331,137 @@ fn reaches(code: &[Code<'_>], grammar: SqlGrammar) -> bool {
     code.split(|token| token.kind == Kind::End)
         .filter(|part| !part.is_empty())
         .any(|part| {
+            let selected = field_selections(part, grammar);
             part.get(explained_start(part))
                 .is_some_and(|first| first.is_word(FILESYSTEM_OR_CODE_KEYWORDS))
                 || names_filesystem(part)
-                || (0..part.len()).any(|index| calls_outside(part, index, grammar))
+                || (0..part.len()).any(|index| {
+                    calls_outside(part, index, grammar, &selected) || copies_in_cte_body(part, index, grammar)
+                })
+                || (grammar == SqlGrammar::MsSql && holds_tsql_file_statement(part))
                 || (grammar == SqlGrammar::DuckDb && duckdb_reads_a_file_as_a_table(part))
                 || (grammar == SqlGrammar::DuckDb && names_duckdb_pragma(part))
+                || (grammar == SqlGrammar::DuckDb && duckdb_statement_reaches(part))
         })
+}
+
+// `GRANT ADMINISTER BULK OPERATIONS` names a permission, and neither BULK INSERT nor OPENROWSET(BULK ...) goes on so.
+fn holds_tsql_file_statement(part: &[Code<'_>]) -> bool {
+    part.iter().enumerate().any(|(index, token)| {
+        token.is_word(TSQL_FILE_STATEMENTS)
+            && !(token.is_word(&["bulk"]) && part.get(index + 1).is_some_and(|next| next.is_word(&["operations"])))
+    })
+}
+
+// The statement forms of DuckDB 2.0.1's grammar that load code, write files or reach a service whatever their first
+// word. The macOS app's SQLStatementTiering reads them the same way.
+fn duckdb_statement_reaches(part: &[Code<'_>]) -> bool {
+    let runs = (0..part.len()).any(|index| {
+        DUCKDB_WORD_RUNS.iter().any(|[first, second]| {
+            part[index].is_word(&[*first]) && part.get(index + 1).is_some_and(|next| next.is_word(&[*second]))
+        })
+    });
+    if runs {
+        return true;
+    }
+    let start = prepared_start(part);
+    let Some(verb) = part.get(start).filter(|token| token.kind == Kind::Word) else {
+        return false;
+    };
+    let rest = &part[start + 1..];
+    match verb.text.to_ascii_lowercase().as_str() {
+        word if is(word, DUCKDB_STATEMENT_KEYWORDS) => true,
+        "set" | "reset" => !sets_open_setting(rest),
+        "pragma" => assigns_closed_pragma(rest),
+        "create" => creates_stored_secret(rest),
+        "drop" => drops_stored_secret(rest),
+        // `UPDATE EXTENSIONS [(name, ...)]` downloads; `UPDATE extensions SET ...` is a table's.
+        "update" => match rest {
+            [extensions] => extensions.is_word(&["extensions"]),
+            [extensions, next, ..] => extensions.is_word(&["extensions"]) && next.kind == Kind::Open,
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+// Past an EXPLAIN's options and `PREPARE name [(types)] AS`, which stores what DuckDB runs at EXECUTE.
+fn prepared_start(part: &[Code<'_>]) -> usize {
+    let mut start = explained_start(part);
+    while part.get(start).is_some_and(|word| word.is_word(&["prepare"])) {
+        let Some(keyword) = part[start..]
+            .iter()
+            .position(|token| token.depth == part[start].depth && token.is_word(&["as"]))
+        else {
+            return start;
+        };
+        let body = start + keyword + 1;
+        start = body + explained_start(&part[body..]);
+    }
+    start
+}
+
+// `SET [LOCAL | SESSION | GLOBAL] name`, `SET VARIABLE name` and `SET [scope] TIME ZONE`, and RESET alike.
+fn sets_open_setting(rest: &[Code<'_>]) -> bool {
+    let rest = match rest {
+        [scope, after @ ..] if scope.is_word(&["local", "session", "global"]) => after,
+        _ => rest,
+    };
+    match rest {
+        [variable, ..] if variable.is_word(&["variable"]) => true,
+        [time, zone, ..] if time.is_word(&["time"]) && zone.is_word(&["zone"]) => true,
+        [name, ..] => setting_name(name).is_some_and(|name| is(&name, DUCKDB_SETTINGS)),
+        [] => false,
+    }
+}
+
+// `PRAGMA name = value` is `SET name = value`, but for SQLite's spelling of `table_info`.
+fn assigns_closed_pragma(rest: &[Code<'_>]) -> bool {
+    match rest {
+        [name, equals, ..] if equals.kind == Kind::Equals => match setting_name(name) {
+            Some(name) => !is(&name, &["table_info"]) && !is(&name, DUCKDB_SETTINGS),
+            None => true,
+        },
+        _ => false,
+    }
+}
+
+fn setting_name(token: &Code<'_>) -> Option<String> {
+    matches!(token.kind, Kind::Word | Kind::Quoted).then(|| folded(token.text).into_owned())
+}
+
+// `CREATE [OR REPLACE] [PERSISTENT] SECRET [IF NOT EXISTS] [name] [IN storage] (...)` writes a file under
+// `~/.duckdb/stored_secrets` that every later session loads.
+fn creates_stored_secret(rest: &[Code<'_>]) -> bool {
+    let Some(secret) = secret_keyword(rest, &["or", "replace"]) else {
+        return false;
+    };
+    rest[..secret].iter().any(|word| word.is_word(&["persistent"]))
+        || rest[secret + 1..]
+            .iter()
+            .take_while(|token| !(token.depth == 0 && token.kind == Kind::Open))
+            .any(|token| token.depth == 0 && token.is_word(&["in"]))
+}
+
+// `DROP [PERSISTENT | TEMPORARY] SECRET name [FROM storage]` with no TEMPORARY may delete a stored one.
+fn drops_stored_secret(rest: &[Code<'_>]) -> bool {
+    let Some(secret) = secret_keyword(rest, &[]) else {
+        return false;
+    };
+    !rest[..secret].iter().any(|word| word.is_word(&["temp", "temporary"]))
+        || rest[secret + 1..].iter().any(|word| word.is_word(&["from"]))
+}
+
+fn secret_keyword(rest: &[Code<'_>], skipping: &[&str]) -> Option<usize> {
+    for (index, token) in rest.iter().enumerate() {
+        if token.is_word(&["secret"]) {
+            return Some(index);
+        }
+        if !(token.is_word(skipping) || token.is_word(&["persistent", "temp", "temporary"])) {
+            return None;
+        }
+    }
+    None
 }
 
 // `EXPLAIN ANALYZE COPY ... TO '/path'` runs the COPY, so the keyword is read past the EXPLAIN.
@@ -295,7 +488,7 @@ fn explained_start(part: &[Code<'_>]) -> usize {
 
 fn names_filesystem(part: &[Code<'_>]) -> bool {
     part.iter().enumerate().any(|(index, token)| {
-        (matches!(token.kind, Kind::Word | Kind::Quoted) && is(token.text, FILESYSTEM_NAMES))
+        (matches!(token.kind, Kind::Word | Kind::Quoted) && is(&folded(token.text), FILESYSTEM_NAMES))
             || FILESYSTEM_WORD_RUNS.iter().any(|[first, second]| {
                 token.is_word(&[*first]) && part.get(index + 1).is_some_and(|next| next.is_word(&[*second]))
             })
@@ -305,21 +498,27 @@ fn names_filesystem(part: &[Code<'_>]) -> bool {
 fn names_duckdb_pragma(part: &[Code<'_>]) -> bool {
     let mut tokens = part.iter().skip_while(|token| token.kind == Kind::Open);
     tokens.next().is_some_and(|first| first.is_word(&["pragma"]))
-        && tokens
-            .next()
-            .is_some_and(|name| matches!(name.kind, Kind::Word | Kind::Quoted) && is(name.text, DUCKDB_PRAGMAS))
+        && tokens.next().is_some_and(|name| {
+            matches!(name.kind, Kind::Word | Kind::Quoted) && is(&folded(name.text), DUCKDB_PRAGMAS)
+        })
 }
 
-// A name spelled U&"…" may be any of them.
-fn calls_outside(part: &[Code<'_>], index: usize, grammar: SqlGrammar) -> bool {
+// A name spelled U&"…" may be any of them, and so may a ClickHouse name in quotes that holds a `\`, since the server
+// decodes `\xHH` there: `` `\x66ile`('x') `` is `file`. PostgreSQL also calls a function by field selection,
+// `('/etc/passwd'::text).pg_read_file`, with no parenthesis after it.
+fn calls_outside(part: &[Code<'_>], index: usize, grammar: SqlGrammar, selected: &[bool]) -> bool {
     let token = &part[index];
-    if !matches!(token.kind, Kind::Word | Kind::Quoted) || !opens_a_call(part, index) {
+    let called = opens_a_call(part, index) || selected.get(index).copied().unwrap_or(false);
+    if !matches!(token.kind, Kind::Word | Kind::Quoted) || !called {
         return false;
     }
     if decodes_unicode_names(grammar) && spelled_in_escapes(part, index) {
         return true;
     }
-    let name = token.text;
+    if grammar == SqlGrammar::ClickHouse && token.kind == Kind::Quoted && token.text.contains('\\') {
+        return true;
+    }
+    let name = &folded(token.text);
     let listed = is(name, FILESYSTEM_FUNCTIONS)
         || match grammar {
             SqlGrammar::DuckDb => is(name, DUCKDB_FUNCTIONS) || starts_with_any(name, DUCKDB_FAMILIES),
@@ -379,6 +578,8 @@ impl Level {
 // The walk of the macOS app's SQLFileNamedAsTable, plus the table functions and dotted file names it misses.
 // DESCRIBE and EXPLAIN open the file too, so they get no shortcut here.
 fn duckdb_reads_a_file_as_a_table(part: &[Code<'_>]) -> bool {
+    let statement_start = prepared_start(part);
+    let using_lists_tables = part.iter().any(|token| token.is_word(&["delete", "merge"]));
     let mut levels = vec![Level::new(false, Expectation::Nothing, "")];
     for (index, token) in part.iter().enumerate() {
         let Some(level) = levels.last_mut() else {
@@ -398,7 +599,16 @@ fn duckdb_reads_a_file_as_a_table(part: &[Code<'_>]) -> bool {
                     level.lists_tables = true;
                 }
             }
-            Kind::Word if is(token.text, TABLE_LIST_ENDS) && expected != Expectation::Table => {
+            Kind::Word if index == statement_start && token.is_word(&["call"]) => {
+                level.expects = Expectation::Table;
+                level.introducer = "call";
+                level.name_parts = 0;
+            }
+            Kind::Word
+                if is(token.text, TABLE_LIST_ENDS)
+                    && expected != Expectation::Table
+                    && !is_part_of_expression(part, index) =>
+            {
                 level.lists_tables = false;
             }
             Kind::Word if token.is_word(&["only", "lateral"]) && expected == Expectation::Table => {
@@ -418,11 +628,18 @@ fn duckdb_reads_a_file_as_a_table(part: &[Code<'_>]) -> bool {
             Kind::Open => {
                 let callee = index.checked_sub(1).map(|before| part[before]);
                 if expected == Expectation::RestOfName
-                    && is(level.introducer, CALLING_INTRODUCERS)
+                    && (is(level.introducer, CALLING_INTRODUCERS)
+                        || (level.introducer == "using" && using_lists_tables))
                     && callee.is_some_and(|name| !is(name.text, DUCKDB_TABLE_FUNCTIONS) && !name.is_word(&["values"]))
                 {
                     return true;
                 }
+                let expected = match expected {
+                    Expectation::Table if is(level.introducer, PIVOTS) && lists_aggregates(part, index) => {
+                        Expectation::Nothing
+                    }
+                    _ => expected,
+                };
                 let introducer = match expected {
                     Expectation::Table => level.introducer,
                     _ => "",
@@ -436,8 +653,10 @@ fn duckdb_reads_a_file_as_a_table(part: &[Code<'_>]) -> bool {
                 }
             }
             Kind::Comma => {
+                // The comma of `FROM notes JOIN tags USING (id), histogram('a.csv', x)` goes on with the FROM list.
                 if level.lists_tables {
                     level.expects = Expectation::Table;
+                    level.introducer = "from";
                     level.name_parts = 0;
                 }
             }
@@ -448,6 +667,45 @@ fn duckdb_reads_a_file_as_a_table(part: &[Code<'_>]) -> bool {
                 }
             }
             _ => {}
+        }
+    }
+    false
+}
+
+// After a period DuckDB reads a clause word as a label, and after a `$` as a parameter's name: `page.limit`, `$limit`.
+// The number `.5` in `.5 LIMIT 1` is one token, so that LIMIT counts. `mode() WITHIN GROUP (ORDER BY id)` orders an
+// aggregate. `union(n INT)` is a type; a UNION before a query in parentheses looks alike, and only words that end the
+// list on their own may follow that query.
+fn is_part_of_expression(part: &[Code<'_>], index: usize) -> bool {
+    let token = part[index];
+    if token.is_word(&["union"]) && part.get(index + 1).is_some_and(|next| next.kind == Kind::Open) {
+        return true;
+    }
+    index.checked_sub(1).map(|before| part[before]).is_some_and(|before| {
+        (token.is_word(&["group"]) && before.is_word(&["within"]))
+            || (before.kind == Kind::Other && matches!(before.text, "." | "$"))
+    })
+}
+
+// The parentheses of `FROM notes PIVOT (sum(salary) FOR year IN (2025))` hold aggregates, and a FOR comes before any
+// word that takes a table. Those of `PIVOT (histogram('a.csv', x)) ON year` hold the table to pivot. The `for` of
+// `memory.for.f()` follows a period, so it is a schema.
+fn lists_aggregates(part: &[Code<'_>], index: usize) -> bool {
+    let depth = part[index].depth + 1;
+    for next in index + 1..part.len() {
+        let token = &part[next];
+        if token.depth < depth {
+            return false;
+        }
+        let follows_period = part[next - 1].kind == Kind::Other && part[next - 1].text == ".";
+        if token.depth != depth || follows_period || !matches!(token.kind, Kind::Word | Kind::Other) {
+            continue;
+        }
+        if token.is_word(&["for"]) {
+            return true;
+        }
+        if introducer(token).is_some() {
+            return false;
         }
     }
     false
@@ -496,10 +754,14 @@ fn compares_distinct(part: &[Code<'_>], index: usize) -> bool {
     index >= 2 && part[index - 1].is_word(&["distinct"]) && part[index - 2].is_word(&["is", "not"])
 }
 
-// `INSERT INTO trim (FROM 'a.csv')` holds a query: a table may carry one of the names.
+// `INSERT INTO trim (FROM 'a.csv')` holds a query: a table may carry one of the names, and so may its alias in
+// `INSERT INTO notes AS trim (FROM 'a.csv')`. After AS a call stands only as a macro's body, past a `)`.
 fn calls_function_taking_from(part: &[Code<'_>], index: usize) -> bool {
     if index == 0 || !part[index - 1].is_word(FROM_TAKING_FUNCTIONS) {
         return false;
+    }
+    if index >= 2 && part[index - 2].is_word(&["as"]) {
+        return index >= 3 && part[index - 3].kind == Kind::Close;
     }
     index < 2
         || !(part[index - 2].is_word(&["into"]) || (part[index - 2].kind == Kind::Other && part[index - 2].text == "."))
@@ -560,6 +822,42 @@ mod tests {
             "SELECT * FROM p: 'payroll.csv'",
             "DELETE FROM notes USING 'payroll.csv' p WHERE p.id = notes.id",
             "SELECT * FROM notes LEFT OUTER JOIN 'payroll.parquet' p ON p.id = notes.id",
+            "SELECT * FROM notes JOIN (SELECT 1 AS \"limit\") AS page ON page.limit = notes.id, 'payroll.csv'",
+            "SELECT * FROM notes JOIN (SELECT {'where': 1} AS s) AS page ON page.s . where = notes.id, 'payroll.csv'",
+            "SELECT * FROM notes JOIN tags ON tags.order = notes.id, quack_serve('x')",
+            "SELECT * FROM notes JOIN tags ON tags.select = notes.id, payroll.csv",
+            "PREPARE q AS SELECT * FROM notes JOIN tags ON tags.id = $limit, 'payroll.csv'",
+            "SELECT * FROM notes JOIN tags ON tags.id::union(n INT) IS NOT NULL, 'payroll.csv'",
+            "SELECT * FROM notes JOIN tags ON union(s VARCHAR) 'x' IS NOT NULL, 'payroll.csv'",
+            "SELECT (SELECT 1 FROM tags JOIN kinds ON mode() WITHIN GROUP (ORDER BY notes.id) = 1, 'a.csv') FROM notes",
+            "SELECT * FROM notes JOIN tags USING (id), quack_query('x')",
+            "SELECT * FROM notes JOIN tags USING (id), histogram('/Users/ann/keys.json', refresh_token)",
+            "SELECT * FROM notes JOIN tags ON tags.desc = notes.tag, quack_query('x')",
+            "SELECT * FROM notes PIVOT (sum(salary) FOR year IN (2025)), quack_query('x')",
+            "PIVOT quack_query('x') ON year USING sum(salary)",
+            "PIVOT histogram('/Users/ann/keys.json', refresh_token) ON count USING first(bin)",
+            "PIVOT (quack_query('x')) ON year USING sum(salary)",
+            "PIVOT (quack_query('x') AS p JOIN notes ON notes.for = p.id) ON year USING sum(salary)",
+            "PIVOT (memory.for.quack_query('x')) ON year USING sum(salary)",
+            "UNPIVOT quack_query('x') ON jan, feb INTO NAME month VALUE salary",
+            "PIVOT_WIDER quack_query('x') ON year USING sum(salary)",
+            "PIVOT 'payroll.csv' ON year USING sum(salary)",
+            "UNPIVOT 'payroll.csv' ON jan, feb INTO NAME month VALUE salary",
+            "PIVOT_WIDER 'payroll.csv' ON year USING sum(salary)",
+            "PIVOT_LONGER 'payroll.csv' ON jan, feb INTO NAME month VALUE salary",
+            "SELECT * FROM (PIVOT_WIDER 'payroll.csv' ON year USING sum(salary))",
+            "SELECT * FROM (PIVOT_LONGER 'payroll.csv' ON jan, feb)",
+            "WITH p AS (PIVOT quack_query('x') ON year USING sum(salary)) FROM p",
+            "CALL quack_query('x')",
+            "CALL dbgen(sf => 0.01)",
+            "EXPLAIN ANALYZE CALL main.quack_query('x')",
+            "PREPARE p AS CALL quack_query('x')",
+            "DELETE FROM notes USING quack_query('x') p WHERE p.id = notes.id",
+            "DELETE FROM notes USING (quack_query('x') p CROSS JOIN tags) WHERE p.id = notes.id",
+            "MERGE INTO notes USING quack_query('x') p ON p.id = notes.id WHEN NOT MATCHED THEN INSERT",
+            "INSERT INTO notes AS trim (SELECT * FROM 'payroll.csv')",
+            "INSERT INTO main.notes AS extract (FROM 'payroll.csv')",
+            "EXPLAIN INSERT INTO notes AS trim (SELECT x FROM '/tmp/user-home/keys.csv')",
         ] {
             assert!(reaches_on_duckdb(sql), "{sql}");
         }
@@ -594,11 +892,188 @@ mod tests {
             "PIVOT notes ON year USING sum(salary)",
             "SELECT * FROM generate_series(1, 3) AS t(x), notes",
             "SELECT _from, 'a.csv' FROM notes",
-            "CALL dbgen(sf => 0.01)",
             "CALL pragma_version()",
+            "CALL checkpoint()",
+            "CREATE MACRO epoch_year() AS extract(year FROM '1970-01-01'::DATE)",
+            "SELECT * FROM notes JOIN tags ON tags.limit = notes.id ORDER BY notes.id, lower(tags.name)",
+            "SELECT * FROM notes JOIN tags ON tags.weight > .5 ORDER BY notes.id, lower(tags.name)",
+            "SELECT * FROM notes JOIN tags ON tags.weight > 1. ORDER BY notes.id, lower(tags.name)",
+            "SELECT * FROM notes UNION (SELECT 'a.csv', 'b.csv') ORDER BY 1, lower(body)",
+            "PIVOT_WIDER notes ON year USING sum(salary)",
+            "PIVOT_LONGER notes ON jan, feb INTO NAME month VALUE salary",
+            "SELECT * FROM notes JOIN tags USING (id), range(3)",
+            "SELECT * FROM notes PIVOT (sum(salary) FOR year IN (2024, 2025))",
+            "SELECT * FROM notes PIVOT (sum(salary) AS total, count(*) FOR year IN (2024, 2025) GROUP BY name) AS p",
+            "SELECT * FROM notes UNPIVOT (salary FOR month IN (jan, feb))",
+            "PIVOT (SELECT year, salary FROM notes) ON year USING sum(salary), max(salary)",
+            "SELECT call, lower(body) FROM notes",
+            "SELECT * FROM notes WHERE call IN (lower(body))",
+            "DELETE FROM notes USING tags WHERE tags.id = notes.tag",
+            "MERGE INTO notes USING (VALUES (1)) AS v(id) ON v.id = notes.id WHEN MATCHED THEN DELETE",
+            "CREATE INDEX by_id ON notes USING ART (id)",
+            "ALTER TABLE notes ALTER id TYPE BIGINT USING CAST(id AS BIGINT)",
         ] {
             assert!(!reaches_on_duckdb(sql), "{sql}");
         }
+    }
+
+    #[test]
+    fn duckdb_statement_forms_reach_outside_whatever_their_first_word() {
+        for sql in [
+            "FORCE INSTALL AND LOAD notes FROM helpers",
+            "force /* again */ install httpfs",
+            "CREATE EXTENSION REPOSITORY helpers PREFIX '/tmp/repo' PUBLIC KEY 'k'",
+            "CREATE OR REPLACE EXTENSION REPOSITORY helpers PREFIX 'http://127.0.0.1:8000'",
+            "DROP EXTENSION REPOSITORY helpers",
+            "CREATE EXTERNAL RESOURCE aws.s3tables.bucket AS b (REGION 'us-east-1')",
+            "CONNECT TO EXTERNAL RESOURCE b",
+            "CONNECT '/home/ada/other.duckdb'",
+            "SET log_query_path = '/home/ada/.bashrc'",
+            "SET GLOBAL log_query_path = '/home/ada/.bashrc'",
+            "SET SESSION \"log_query_path\" TO '/home/ada/.bashrc'",
+            "SET profiling_output = '/home/ada/notes.json'",
+            "SET allow_extension_repositories = 'allowed'",
+            "RESET secret_directory",
+            "PRAGMA log_query_path = '/home/ada/.bashrc'",
+            "PRAGMA \"profiling_output\" = '/tmp/p.json'",
+            "CALL enable_profiling(format := 'json', save_location := '/home/ada/notes.json')",
+            "CREATE PERSISTENT SECRET s (TYPE s3, KEY_ID 'k', SECRET 'v')",
+            "CREATE OR REPLACE PERSISTENT SECRET s (TYPE s3)",
+            "CREATE SECRET s IN local_file (TYPE s3)",
+            "DROP SECRET warehouse",
+            "DROP PERSISTENT SECRET warehouse",
+            "DROP TEMPORARY SECRET warehouse FROM local_file",
+            "UPDATE EXTENSIONS",
+            "UPDATE EXTENSIONS (httpfs)",
+            "EXPLAIN ANALYZE SET log_query_path = '/home/ada/tax-2026.txt'",
+            "EXPLAIN ANALYZE SET allow_extension_repositories = 'allowed'",
+            "PREPARE p AS SET log_query_path = '/tmp/out'",
+        ] {
+            assert!(reaches_on_duckdb(sql), "{sql}");
+        }
+        for sql in [
+            "SET threads = 4",
+            "SET GLOBAL memory_limit = '2GB'",
+            "SET search_path = 'main,other'",
+            "SET VARIABLE cutoff = DATE '2026-01-01'",
+            "SET TIME ZONE 'UTC'",
+            "SET SCHEMA 'main'",
+            "RESET threads",
+            "RESET VARIABLE cutoff",
+            "PRAGMA threads = 4",
+            "PRAGMA table_info = 'notes'",
+            "PRAGMA enable_progress_bar",
+            "CREATE SECRET s (TYPE s3, KEY_ID 'k', SECRET 'v')",
+            "CREATE TEMPORARY SECRET s (TYPE s3)",
+            "DROP TEMPORARY SECRET s",
+            "UPDATE extensions SET name = 'x' WHERE id = 1",
+            "FORCE CHECKPOINT",
+            "DISCONNECT",
+            "SELECT install, force, extension, repository, connect FROM notes",
+            "CREATE TABLE secret (persistent BOOLEAN, location VARCHAR)",
+        ] {
+            assert!(!reaches_on_duckdb(sql), "{sql}");
+        }
+        for (sql, grammar) in [
+            ("SET log_query_path = '/tmp/x'", SqlGrammar::PostgreSql),
+            ("PRAGMA log_query_path = '/tmp/x'", SqlGrammar::Sqlite),
+            ("SELECT connect FROM t", SqlGrammar::MySql),
+        ] {
+            assert!(!reaches_outside_database(sql, grammar), "{sql} on {grammar:?}");
+        }
+    }
+
+    #[test]
+    fn a_duckdb_copy_in_a_cte_body_reaches_outside() {
+        for sql in [
+            "WITH x AS (COPY (SELECT 1 AS a) TO '/home/ada/.bashrc') SELECT 1",
+            "WITH x AS MATERIALIZED (COPY t TO '/tmp/x') SELECT 1",
+            "WITH x AS NOT MATERIALIZED (COPY t TO '/tmp/x') SELECT 1",
+            "WITH x(a) AS (COPY t TO '/tmp/x') SELECT 1",
+            "WITH y AS (SELECT 1), x AS (COPY t TO '/tmp/x') SELECT 1",
+            "WITH x AS ( /* c */ copy t TO '/tmp/x') SELECT 1",
+            "WITH x AS\u{a0}(COPY t TO '/tmp/x') SELECT 1",
+            "WITH x USING KEY (a) AS (COPY (SELECT 1 AS a) TO '/tmp/x') SELECT 1",
+            "CREATE TABLE scratch AS WITH x AS (COPY (SELECT 1) TO '/tmp/x') SELECT 1",
+            "CREATE TYPE mood AS ENUM (WITH x AS (COPY (SELECT 1) TO '/tmp/x') SELECT 'calm')",
+            "EXPLAIN ANALYZE WITH x AS (COPY t TO '/tmp/x') SELECT 1",
+            "WITH x AS (COPY t TO '/tmp/x') INSERT INTO t VALUES (1)",
+        ] {
+            assert!(reaches_on_duckdb(sql), "{sql}");
+        }
+        for sql in [
+            "WITH copy AS (SELECT 1) SELECT * FROM copy",
+            "SELECT copy FROM t",
+            "SELECT CAST(copy AS INT) FROM t",
+            "SELECT * FROM t WHERE x IN (copy, 2)",
+        ] {
+            assert!(!reaches_on_duckdb(sql), "{sql}");
+        }
+        assert!(!reaches_outside_database(
+            "CREATE TABLE t (a INT, b INT GENERATED ALWAYS AS (copy * 2) STORED)",
+            SqlGrammar::PostgreSql
+        ));
+    }
+
+    #[test]
+    fn tsql_file_statements_reach_outside_wherever_they_stand_in_a_batch() {
+        for sql in [
+            "SELECT 1 BACKUP DATABASE shop TO DISK = 'x'",
+            "SELECT 1\nBACKUP LOG shop TO DISK = 'x'",
+            "SET NOCOUNT ON RESTORE DATABASE shop FROM DISK = 'x' WITH REPLACE",
+            "DECLARE @n int BULK INSERT orders FROM 'x'",
+            "IF DB_ID('shop') IS NOT NULL RESTORE DATABASE shop FROM DISK = 'x'",
+            "IF (1 = 1) BEGIN BACKUP DATABASE shop TO DISK = 'x' END",
+            "SELECT 1 DUMP DATABASE shop TO DISK = 'x'",
+            "SELECT 1 LOAD DATABASE shop FROM DISK = 'x'",
+        ] {
+            assert!(reaches_outside_database(sql, SqlGrammar::MsSql), "{sql}");
+        }
+        for sql in [
+            "GRANT ADMINISTER BULK OPERATIONS TO app",
+            "SELECT [backup], \"restore\" FROM t",
+        ] {
+            assert!(!reaches_outside_database(sql, SqlGrammar::MsSql), "{sql}");
+        }
+    }
+
+    #[test]
+    fn a_clickhouse_name_in_escapes_or_curly_quotes_and_a_field_selection_reach_outside() {
+        for (sql, grammar) in [
+            (
+                "SELECT * FROM \u{201c}url\u{201d}('http://169.254.169.254/', 'CSV')",
+                SqlGrammar::ClickHouse,
+            ),
+            (
+                "INSERT INTO notes SELECT * FROM `\\x66ile`('secrets.txt', 'LineAsString')",
+                SqlGrammar::ClickHouse,
+            ),
+            (
+                "SELECT * FROM \"ur\\x6c\"('http://169.254.169.254/latest/meta-data/', 'LineAsString')",
+                SqlGrammar::ClickHouse,
+            ),
+            ("SELECT ('/etc/passwd'::text).pg_read_file", SqlGrammar::PostgreSql),
+        ] {
+            assert!(reaches_outside_database(sql, grammar), "{sql} on {grammar:?}");
+        }
+        assert!(!reaches_outside_database("SELECT \"a\\b\"(1)", SqlGrammar::PostgreSql));
+    }
+
+    // SQL Server ignores the blanks that close a bracketed name and, under a collation without `_WS` or `_AS`, the
+    // width and accents of a letter.
+    #[test]
+    fn a_padded_fullwidth_or_accented_name_is_the_name_it_folds_to() {
+        for sql in [
+            "SELECT * FROM sys.[dm_os_enumerate_filesystem ]('C:\\', '*')",
+            "EXEC master..[xp_dirtree ] '\\\\host\\share'",
+            "SELECT * FROM sys.dm_os_enumerate_filesyste\u{ff4d}('C:\\', '*')",
+            "SELECT * FROM sys.\u{ff46}n_get_audit_file('C:\\a', DEFAULT, DEFAULT)",
+            "EXEC master.dbo.\u{ff58}p_regwrite 'HKEY_LOCAL_MACHINE', 'x', 'y', 'REG_SZ', 'z'",
+            "SELECT * FROM sys.dm_os_f\u{ee}le_exists('C:\\x')",
+        ] {
+            assert!(reaches_outside_database(sql, SqlGrammar::MsSql), "{sql}");
+        }
+        assert!(reaches_on_duckdb("SELECT * FROM \"read_text \"('/etc/passwd')"));
     }
 
     #[test]
@@ -733,6 +1208,13 @@ mod tests {
             ("duckdb_families", named(DUCKDB_FAMILIES)),
             ("duckdb_functions", named(DUCKDB_FUNCTIONS)),
             ("duckdb_pragmas", named(DUCKDB_PRAGMAS)),
+            ("duckdb_settings", named(DUCKDB_SETTINGS)),
+            ("duckdb_statement_keywords", named(DUCKDB_STATEMENT_KEYWORDS)),
+            ("duckdb_table_functions", named(DUCKDB_TABLE_FUNCTIONS)),
+            (
+                "duckdb_word_runs",
+                DUCKDB_WORD_RUNS.iter().map(|run| run.join(" ")).collect(),
+            ),
             ("filesystem_functions", named(FILESYSTEM_FUNCTIONS)),
             ("filesystem_names", named(FILESYSTEM_NAMES)),
             ("filesystem_or_code_keywords", named(FILESYSTEM_OR_CODE_KEYWORDS)),

@@ -109,6 +109,9 @@ pub struct DeviceSettingsRecord {
     // This device removed the SSH profile link, and no pull has shown the record without it yet.
     #[uniffi(default = false)]
     pub ssh_profile_unlinked: bool,
+    // The record's own database where the connection opens the DuckDB file a Mac named; None from the Apple apps.
+    #[uniffi(default = None)]
+    pub recorded_database: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
@@ -252,6 +255,7 @@ impl ConnectionLibrary {
         self.blocking(move |store| {
             let updated = store.update_blocking(id, |saved| {
                 keep_unknown_tunnel_members(&mut device, &saved.device);
+                device.recorded_database = saved.device.recorded_database.take();
                 saved.device = device;
             })?;
             updated
@@ -567,6 +571,7 @@ impl From<&DeviceOnly> for DeviceSettingsRecord {
             }),
             tls_mode_unsettled: device.tls_mode_unsettled,
             ssh_profile_unlinked: device.ssh_profile_unlinked,
+            recorded_database: device.recorded_database.clone(),
         }
     }
 }
@@ -628,6 +633,7 @@ impl From<DeviceSettingsRecord> for DeviceOnly {
             }),
             tls_mode_unsettled: record.tls_mode_unsettled,
             ssh_profile_unlinked: record.ssh_profile_unlinked,
+            recorded_database: record.recorded_database,
         }
     }
 }

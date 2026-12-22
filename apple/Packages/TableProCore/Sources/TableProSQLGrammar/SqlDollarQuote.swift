@@ -14,6 +14,9 @@ public enum SqlDollarQuote {
 
         /// `$$` and `$tag$`, PostgreSQL's rule, which DuckDB and Spanner's PostgreSQL dialect share.
         case tagged
+
+        // ClickHouse's heredoc, which `ClickHouseHeredoc` reads; `scanOpener` takes only its `$$` here.
+        case heredoc
     }
 
     public static let dollar: unichar = 0x24

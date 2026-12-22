@@ -24,6 +24,7 @@ use tokio_util::sync::CancellationToken;
 use crate::create_file::{create_new, replace};
 use crate::driver::ENGINE;
 use crate::errors::{map_error, map_open_error};
+use crate::lockdown::{lock_settings, refuse_planted_names};
 
 /// The files this process has open. An entry whose instance is gone is
 /// a database still closing: its drop removes the entry once DuckDB has
@@ -33,6 +34,7 @@ static OPEN: LazyLock<Mutex<HashMap<FileIdentity, Opened>>> = LazyLock::new(|| M
 struct Opened {
     instance: Weak<Instance>,
     read_only: bool,
+    confined: bool,
     /// The instance's root connection, which asks what it has attached
     /// without keeping the instance alive.
     root: Root,
@@ -53,6 +55,8 @@ pub(crate) struct Instance {
     id: FileIdentity,
     path: PathBuf,
     read_only: bool,
+    // No statement on it reaches a file outside the database: DuckDB cannot turn that back on for an open instance.
+    confined: bool,
     /// The catalogue name DuckDB gave the file, which the catalogue
     /// reads filter on: attached databases are in the same lists.
     catalog: String,
@@ -66,6 +70,7 @@ impl std::fmt::Debug for Instance {
         f.debug_struct("Instance")
             .field("path", &self.path)
             .field("read_only", &self.read_only)
+            .field("confined", &self.confined)
             .field("catalog", &self.catalog)
             .finish_non_exhaustive()
     }
@@ -162,6 +167,7 @@ impl Instance {
         given_up: &CancellationToken,
     ) -> Result<Arc<Self>, DriverError> {
         let path = endpoint.path();
+        let confined = !endpoint.allows_file_access();
         let _opening = tablepro_core::opening_file_blocking();
         loop {
             // Held through the open, so two windows opening one file at
@@ -203,8 +209,9 @@ impl Instance {
             })?;
             if let Some(entry) = open.get(&id) {
                 // One instance is opened one way, and a read-only
-                // connection cannot be told apart on one opened to write.
-                if entry.read_only != read_only {
+                // connection cannot be told apart on one opened to write,
+                // nor one kept from other files on one that reaches them.
+                if entry.read_only != read_only || entry.confined != confined {
                     return Err(DriverError::Busy(BusyReason::FileLocked));
                 }
                 match entry.instance.upgrade() {
@@ -226,10 +233,16 @@ impl Instance {
                 return Err(DriverError::Busy(BusyReason::FileLocked));
             }
             let claim = tablepro_core::claim_file(&canonical, ENGINE)?;
-            let root = duckdb::Connection::open_with_flags(&canonical, config(read_only)?)
+            let root = duckdb::Connection::open_with_flags(&canonical, config(read_only, confined)?)
                 .map_err(|error| map_open_error(error, path))?;
+            // Before any statement that names a built-in by itself, so the file's own SQL runs neither in their place
+            // nor with logging it may turn on.
+            lock_settings(&root)?;
+            refuse_planted_names(&root)?;
             let catalog = root
-                .query_row("SELECT current_database()", [], |row| row.get::<_, String>(0))
+                .query_row("SELECT system.main.current_database()", [], |row| {
+                    row.get::<_, String>(0)
+                })
                 .map_err(|error| map_open_error(error, path))?;
             let root: Root = Arc::new(Mutex::new(Some(root)));
             let instance = Arc::new(Self {
@@ -237,6 +250,7 @@ impl Instance {
                 id,
                 path: canonical,
                 read_only,
+                confined,
                 catalog,
                 claims: Mutex::new(claim.into_iter().collect()),
             });
@@ -245,6 +259,7 @@ impl Instance {
                 Opened {
                     instance: Arc::downgrade(&instance),
                     read_only,
+                    confined,
                     root,
                 },
             );
@@ -289,7 +304,7 @@ fn database_paths(entry: &Opened) -> Vec<String> {
         return Vec::new();
     };
     let paths = root
-        .prepare("SELECT path FROM duckdb_databases() WHERE path IS NOT NULL")
+        .prepare("SELECT path FROM system.main.duckdb_databases() WHERE path IS NOT NULL")
         .and_then(|mut statement| {
             statement
                 .query_map([], |row| row.get::<_, String>(0))
@@ -398,18 +413,26 @@ const STORAGE_VERSION: &str = "v0.10.2";
 const MAX_EXPRESSION_DEPTH: u32 = 250;
 
 // Extensions are never fetched: a query needing one DuckDB does not link in fails, as the app makes no requests.
-pub(crate) fn config(read_only: bool) -> Result<Config, DriverError> {
+// Confined, DuckDB still opens the file, its write-ahead log and its temporary directory, and nothing else; a stored
+// secret is a file outside the database too.
+pub(crate) fn config(read_only: bool, confined: bool) -> Result<Config, DriverError> {
     let mode = match read_only {
         true => AccessMode::ReadOnly,
         false => AccessMode::ReadWrite,
     };
-    Config::default()
+    let config = Config::default()
         .access_mode(mode)
         .and_then(|config| config.with("storage_compatibility_version", STORAGE_VERSION))
         .and_then(|config| config.with("autoinstall_known_extensions", "false"))
         .and_then(|config| config.with("autoload_known_extensions", "false"))
-        .and_then(|config| config.with("max_expression_depth", MAX_EXPRESSION_DEPTH.to_string()))
-        .map_err(map_error)
+        .and_then(|config| config.with("max_expression_depth", MAX_EXPRESSION_DEPTH.to_string()));
+    match confined {
+        true => config
+            .and_then(|config| config.with("enable_external_access", "false"))
+            .and_then(|config| config.with("allow_persistent_secrets", "false")),
+        false => config,
+    }
+    .map_err(map_error)
 }
 
 /// DuckDB creates a file it is asked to open and cannot find, so a moved

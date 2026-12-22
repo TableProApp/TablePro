@@ -483,7 +483,29 @@ struct MainEditorContentView: View {
                     }
                     : nil
             )
+            if let offer = tab.execution.settingOffer {
+                settingOfferNotice(offer, tabId: tab.id)
+            }
         }
+    }
+
+    private func settingOfferNotice(_ offer: ConnectionSettingOffer, tabId: UUID) -> some View {
+        let label = coordinator.settingLabel(for: offer)
+        return NoticeBar(
+            severity: .info,
+            message: String(format: String(localized: "Turning on %@ for this connection lets the statement run."), label),
+            actions: [
+                PaneAction(
+                    String(format: String(localized: "Turn On %@…"), label),
+                    identifier: "query-error-turn-on-setting"
+                ) {
+                    coordinator.turnOnConnectionSetting(offer)
+                },
+            ],
+            onDismiss: {
+                tabManager.mutate(tabId: tabId) { $0.execution.settingOffer = nil }
+            }
+        )
     }
 
     // With nothing loaded the failure is the pane: its kind as the title, the server's first line, and its fixes.

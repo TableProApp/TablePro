@@ -36,11 +36,11 @@ nonisolated enum DuckDBTransactionProbe {
 
     /// Which transaction manager owns the session's default catalog.
     static let catalogTypeQuery =
-        "SELECT type::VARCHAR FROM duckdb_databases() WHERE database_name = current_database()"
+        "SELECT type::VARCHAR FROM system.main.duckdb_databases() WHERE database_name = system.main.current_database()"
 
     /// Asked twice. A statement outside a transaction gets a transaction of its own, so the two
     /// answers differ; inside one they are the same transaction.
-    static let transactionIdQuery = "SELECT txid_current()::VARCHAR"
+    static let transactionIdQuery = "SELECT system.main.txid_current()::VARCHAR"
 
     /// What the catalog answer settles on its own, or nil when the transaction id has to be probed.
     ///

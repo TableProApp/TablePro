@@ -5,6 +5,7 @@
 
 import Combine
 import Foundation
+import TableProConnectionLibrary
 import TableProPluginKit
 import TableProUtilities
 
@@ -577,6 +578,7 @@ struct TabExecutionState: Equatable {
     var rowsAffected: Int = 0
     var lastExecutedAt: Date?
     var readOnlyRefusal: ReadOnlyRefusal?
+    var settingOffer: ConnectionSettingOffer?
     // The error a lost connection caused, so a reconnect clears it while it is still the one shown.
     var lostConnectionError: String?
 
@@ -591,6 +593,22 @@ struct TabExecutionState: Equatable {
             && lhs.rowsAffected == rhs.rowsAffected
             && lhs.unseenOutcome == rhs.unseenOutcome
             && lhs.readOnlyRefusal == rhs.readOnlyRefusal
+            && lhs.settingOffer == rhs.settingOffer
+    }
+}
+
+// A connection toggle the driver says would have let the run through, which the editor offers to turn on.
+struct ConnectionSettingOffer: Equatable {
+    let fieldId: String
+
+    init(fieldId: String) {
+        self.fieldId = fieldId
+    }
+
+    init?(_ error: Error) {
+        guard let grant = FileBoundGrant.offered(byFailureDetail: (error as? any PluginDriverError)?.pluginErrorDetail)
+        else { return nil }
+        self.fieldId = grant.fieldId
     }
 }
 

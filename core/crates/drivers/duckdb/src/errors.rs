@@ -55,6 +55,10 @@ pub(crate) fn from_message(message: &str) -> DriverError {
         Some("TransactionContext") if rest.contains("read-only mode") => {
             DriverError::ReadOnly(ReadOnlyRefusal::server(diagnostics))
         }
+        // A confined instance refuses every file outside the database this way, so the app can offer to allow it.
+        Some("Permission") if rest.contains("disabled by configuration") => DriverError::FileAccessOff {
+            path: quoted_path(rest),
+        },
         // A database that hit a fatal error refuses everything after it.
         _ if rest.contains("database has been invalidated") => DriverError::ConnectionLost {
             during: LossPhase::Statement,
@@ -82,6 +86,13 @@ pub(crate) fn map_open_error(error: duckdb::Error, path: &Path) -> DriverError {
     }
 }
 
+// "Cannot access file \"/x\" - ..." names the file between the first pair of quotes.
+fn quoted_path(message: &str) -> Option<std::path::PathBuf> {
+    let (_, after) = message.split_once('"')?;
+    let (path, _) = after.split_once('"')?;
+    (!path.is_empty()).then(|| std::path::PathBuf::from(path))
+}
+
 /// Whether the error is DuckDB stopping a statement it was told to
 /// interrupt.
 pub(crate) fn is_interrupt(error: &DriverError) -> bool {
@@ -104,6 +115,33 @@ pub(crate) fn interrupted() -> DriverError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_a_confined_instance_keeps_out_is_named_for_the_app_to_offer_access() {
+        let file = from_message(
+            "Permission Error: Cannot access file \"/home/me/data.csv\" - file system operations are disabled by configuration",
+        );
+        let directory = from_message(
+            "Permission Error: Cannot access directory \"/home/me/.duckdb/extensions\" - file system operations are disabled by configuration",
+        );
+
+        assert_eq!(
+            file,
+            DriverError::FileAccessOff {
+                path: Some(std::path::PathBuf::from("/home/me/data.csv"))
+            }
+        );
+        assert_eq!(
+            directory,
+            DriverError::FileAccessOff {
+                path: Some(std::path::PathBuf::from("/home/me/.duckdb/extensions"))
+            }
+        );
+        assert!(matches!(
+            from_message("Permission Error: something else"),
+            DriverError::Server(_)
+        ));
+    }
 
     #[test]
     fn a_message_keeps_its_kind_as_the_code() {

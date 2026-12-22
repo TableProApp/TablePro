@@ -29,11 +29,12 @@ const SAFE_MODE: &str = "safe-mode";
 /// The window's actions and the input each one sends. A closure holds
 /// only the window's input sender, so an action that outlives the window
 /// drops its input rather than reaching a window that is gone.
-const ACTIONS: [(&str, ActionInput); 14] = [
+const ACTIONS: [(&str, ActionInput); 15] = [
     ("new-connection", || SessionWindowInput::OpenConnectDialog),
     ("close-current", || SessionWindowInput::CloseCurrent),
     ("disconnect", || SessionWindowInput::Disconnect),
     ("reconnect", || SessionWindowInput::Reconnect),
+    ("allow-file-access", || SessionWindowInput::AllowFileAccess),
     ("cancel-connect", || SessionWindowInput::CancelConnect),
     ("retry-connect", || SessionWindowInput::RetryConnect),
     ("edit-connection", || SessionWindowInput::EditConnection),
@@ -234,6 +235,7 @@ pub(super) fn sync(window: &adw::ApplicationWindow, page: SessionPage, failed: O
     for (name, enabled) in [
         ("disconnect", shell),
         ("reconnect", shell),
+        ("allow-file-access", shell),
         ("reset-workspace-layout", shell),
         (
             "cancel-connect",

@@ -13,7 +13,7 @@ struct ConnectionTypeTraits: Sendable {
         var supportsOpportunisticTLS = true
         var tlsImpliedPorts: [Int] = []
         var modeWhenTLSEnabled: SSLMode = .required
-        var supportsPerConnectionCertificatePaths = true
+        var supportsClientCertificates = true
         var verifiesServerWithSystemTrust = false
         var supportsClientKeyPassphrase = false
         var note = ""
@@ -32,7 +32,7 @@ struct ConnectionTypeTraits: Sendable {
         }
 
         func requiresCACertificate(for mode: SSLMode) -> Bool {
-            guard mode == .verifyCa || mode == .verifyIdentity, supportsPerConnectionCertificatePaths else { return false }
+            guard mode == .verifyCa || mode == .verifyIdentity else { return false }
             return mode == .verifyCa || !verifiesServerWithSystemTrust
         }
     }
@@ -157,7 +157,7 @@ struct ConnectionTypeTraits: Sendable {
         ssl.supportsOpportunisticTLS = type.supportsOpportunisticTLS
         ssl.tlsImpliedPorts = type.tlsImpliedPorts
         ssl.modeWhenTLSEnabled = type.sslModeWhenTLSEnabled
-        ssl.supportsPerConnectionCertificatePaths = type.supportsPerConnectionCertificatePaths
+        ssl.supportsClientCertificates = type.supportsClientCertificates
         ssl.verifiesServerWithSystemTrust = type.verifiesServerWithSystemTrust
         ssl.supportsClientKeyPassphrase = type.supportsClientKeyPassphrase
         ssl.note = type.sslPaneTooltip

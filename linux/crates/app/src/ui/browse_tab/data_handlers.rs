@@ -113,11 +113,12 @@ impl BrowseModel {
                 self.widgets
                     .error_page
                     .set_description(Some(&glib::markup_escape_text(&message)));
+                self.widgets.file_access_button.set_visible(failure.keeps_files_out());
                 // The page takes the place of the rows the focus was in, so
                 // the focus goes to Try Again and the reason is said.
                 self.widgets.inner_stack.set_visible_child_name("error");
-                if content_had_focus && let Some(retry) = self.widgets.error_page.child() {
-                    retry.grab_focus();
+                if content_had_focus {
+                    self.widgets.retry_button.grab_focus();
                 }
                 crate::ui::a11y::announce(
                     &self.widgets.error_page,

@@ -81,12 +81,12 @@ extension DatabaseType {
         PluginMetadataRegistry.shared.snapshot(for: self)?.capabilities.requestedTLSVerifiesIdentity ?? false
     }
 
-    var supportsPerConnectionCertificatePaths: Bool {
-        PluginMetadataRegistry.shared.snapshot(for: self)?.capabilities.supportsPerConnectionCertificatePaths ?? true
+    var supportsClientCertificates: Bool {
+        PluginMetadataRegistry.shared.snapshot(for: self)?.capabilities.supportsClientCertificates ?? true
     }
 
     func requiresCACertificate(for mode: SSLMode) -> Bool {
-        guard mode == .verifyCa || mode == .verifyIdentity, supportsPerConnectionCertificatePaths else { return false }
+        guard mode == .verifyCa || mode == .verifyIdentity else { return false }
         return mode == .verifyCa || !verifiesServerWithSystemTrust
     }
 

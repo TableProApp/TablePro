@@ -55,7 +55,7 @@ extension QueryClassifier {
         guard !path.prefix(while: { $0 != "?" }).contains(where: \.isWhitespace) else { return nil }
         if typesenseClassification(request).tier == .safe { return [.read] }
         let routePath = String(path.unicodeScalars.prefix(while: { $0 != "?" && $0 != "#" }))
-        guard let route = typesenseRoute(of: routePath) else { return nil }
+        guard let route = requestRoute(of: routePath) else { return nil }
         return [.named(method + " /" + typesenseTemplate(route).joined(separator: "/"))]
     }
 

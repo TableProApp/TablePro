@@ -13,9 +13,10 @@ use tablepro_core::{
 use tablepro_session::runtime::Tasks;
 use tablepro_storage::{
     ConnectionColor, ConnectionGroup, ConnectionGroupName, ConnectionIcon, ConnectionList, ConnectionProject,
-    ConnectionProjectName, ConnectionStore, ConnectionTag, ConnectionTagName, LibraryIcon, ProjectMembership,
+    ConnectionProjectName, ConnectionStore, ConnectionTag, ConnectionTagName, FileEdit, LibraryIcon, ProjectMembership,
     RemoteFileAccess, SavedConnection, SavedSshAuth, SavedSshConfig, SecretOwner, SshJumpAuth, SshJumpHost,
-    SshRemoteFile, SshTotp, SshTotpAlgorithm, SshTotpMode, StorageError, SymbolName, english_secret_label, shown_name,
+    SshRemoteFile, SshTotp, SshTotpAlgorithm, SshTotpMode, StorageError, SymbolName, english_secret_label,
+    offers_file_access, shown_name,
 };
 use uuid::Uuid;
 
@@ -309,6 +310,13 @@ pub struct ConnectionRecord {
     // How long the whole connect may take, 1 to 600 seconds; None for the core's own bounds. A save writes it as given.
     #[uniffi(default = None)]
     pub connect_timeout_secs: Option<u32>,
+    // Whether SQL on the connection may reach files outside its database. None on a record read back where the engine
+    // has no such choice, and on a save to keep the stored one, off for a new connection.
+    #[uniffi(default = None)]
+    pub allows_file_access: Option<bool>,
+    // The file an edit was filled with: a save still on it keeps the one the connection opens by then. None on a read.
+    #[uniffi(default = None)]
+    pub edited_from: Option<String>,
 }
 
 // Each secret as the form holds it: None keeps what is stored, an empty string is stored as one.
@@ -715,12 +723,13 @@ impl ConnectionLibrary {
                 };
                 if let Some(id) = id {
                     let mut before = None;
-                    let updated = store.update_blocking(id, |saved| {
+                    let updated = store.try_update_blocking(id, |saved| {
                         before = Some(saved.clone());
-                        apply(&record, &tls, icon.clone(), name.clone(), group_id, saved);
+                        apply(&record, &tls, icon.clone(), name.clone(), group_id, saved)?;
                         if project_id.is_some() {
                             saved.project_id = project_id;
                         }
+                        Ok(())
                     })?;
                     if let Some(updated) = updated {
                         let shown = shown_project(store, &updated);
@@ -731,7 +740,7 @@ impl ConnectionLibrary {
                 let unreadable = store.list_blocking()?.unreadable;
                 let fresh = id.filter(|id| !unreadable.contains(id));
                 let mut created = blank(fresh.unwrap_or_else(Uuid::new_v4));
-                apply(&record, &tls, icon, name, group_id, &mut created);
+                apply(&record, &tls, icon, name, group_id, &mut created)?;
                 created.project_id = project_id;
                 store.upsert_blocking(created.clone())?;
                 let listed = store
@@ -883,6 +892,20 @@ impl ConnectionLibrary {
             Ok(())
         })
         .await
+    }
+
+    // Writes the choice alone, so an edit saved at the same moment keeps its other fields. None once the connection
+    // opens another file than the one the person allowed.
+    pub async fn allow_file_access(&self, id: String, file: String) -> Result<Option<ConnectionRecord>, CoreError> {
+        let id = parse_id(&id)?;
+        let _held = self.hold_writes().await;
+        let saved = self
+            .blocking(move |store| Ok(store.allow_file_access_blocking(id, &file)?))
+            .await?;
+        match saved {
+            Some(saved) => Ok(Some(self.shown(saved).await)),
+            None => Ok(None),
+        }
     }
 
     // A top-level group is made in `project_id`; a subgroup follows its top-level group, whatever is passed.
@@ -1281,8 +1304,9 @@ pub(crate) fn apply(
     name: String,
     group_id: Option<Uuid>,
     saved: &mut SavedConnection,
-) {
-    let mode = match saved.driver_id == record.driver_id {
+) -> Result<(), StorageError> {
+    let same_driver = saved.driver_id == record.driver_id;
+    let mode = match same_driver {
         true => TlsMode::edited(saved.tls.mode, tls.mode, offered_tls_modes(&record.driver_id)),
         false => tls.mode,
     };
@@ -1290,7 +1314,15 @@ pub(crate) fn apply(
     saved.driver_id.clone_from(&record.driver_id);
     saved.host = record.host.trim().to_owned();
     saved.port = record.port;
-    saved.database = record.database.trim().to_owned();
+    if opens_file(&record.driver_id) {
+        saved.apply_file_edit(FileEdit {
+            from: record.edited_from.clone().filter(|_| same_driver),
+            file: record.database.clone(),
+            access: record.allows_file_access.or((!same_driver).then_some(false)),
+        })?;
+    } else {
+        saved.set_database_file(record.database.trim().to_owned());
+    }
     saved.username = record.username.trim().to_owned();
     saved.auth_mode = match record.integrated_auth {
         true => AuthMode::Kerberos,
@@ -1327,6 +1359,29 @@ pub(crate) fn apply(
     if let Some(local_only) = record.local_only {
         saved.device.local_only = local_only;
     }
+    Ok(())
+}
+
+// A file's name can start or end with a space, so only a server's database name is trimmed.
+// A test opens the file the form shows. A save keeps the one a sync moved to since; a test of it would answer for
+// another file.
+pub(crate) fn refuse_moved_file(record: &ConnectionRecord, stored: &SavedConnection) -> Result<(), StorageError> {
+    let is_left_alone = record.edited_from.as_deref() == Some(record.database.as_str());
+    if opens_file(&record.driver_id)
+        && stored.driver_id == record.driver_id
+        && is_left_alone
+        && stored.database != record.database
+    {
+        return Err(StorageError::ConnectionFileMoved { id: stored.id });
+    }
+    Ok(())
+}
+
+fn opens_file(driver_id: &str) -> bool {
+    offers_file_access(driver_id)
+        || crate::drivers::registry()
+            .get(driver_id)
+            .is_some_and(|driver| driver.capabilities().is_file_based())
 }
 
 fn path(text: Option<&String>) -> Option<PathBuf> {
@@ -1656,6 +1711,8 @@ impl From<&SavedConnection> for ConnectionRecord {
             order: saved.order,
             local_only: None,
             connect_timeout_secs: saved.connect_timeout_secs(),
+            allows_file_access: offers_file_access(&saved.driver_id).then(|| saved.allows_file_access()),
+            edited_from: None,
         }
     }
 }
@@ -1746,5 +1803,72 @@ mod tests {
                 (SecretKind::SshPassphrase, "")
             ]
         );
+    }
+
+    struct NoDeletes;
+
+    impl SecretDeleter for NoDeletes {
+        fn delete_secrets(&self, _: SecretOwner) -> Result<SecretDeletionTag, tablepro_core::credentials::SecretError> {
+            Ok(SecretDeletionTag::Deleted)
+        }
+    }
+
+    fn library_over(store: ConnectionStore, runtime: &tokio::runtime::Runtime) -> ConnectionLibrary {
+        ConnectionLibrary::new(
+            store,
+            Arc::new(tablepro_test_support::FakeSecretVault::new()),
+            Arc::new(NoDeletes),
+            Tasks::new(runtime.handle().clone()),
+            Arc::default(),
+        )
+    }
+
+    fn mac_duckdb(database: &str, mode: Option<&str>, mac_file: &str) -> SavedConnection {
+        let mut saved = blank(Uuid::new_v4());
+        saved.name = "sales".to_owned();
+        saved.driver_id = "duckdb".to_owned();
+        saved.database = database.to_owned();
+        let fields = &mut saved.details.additional_fields;
+        fields.insert("duckdbFilePath".to_owned(), mac_file.to_owned());
+        if let Some(mode) = mode {
+            fields.insert("duckdbMode".to_owned(), mode.to_owned());
+        }
+        saved
+    }
+
+    fn runtime_and_store() -> (tokio::runtime::Runtime, tempfile::TempDir, ConnectionStore) {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let paths = tablepro_storage::StoragePaths::under(dir.path(), "tablepro", "app.tablepro.TablePro");
+        let store = ConnectionStore::new(&paths);
+        (runtime, dir, store)
+    }
+
+    #[test]
+    fn allow_file_access_matches_effective_duckdb_file_path() {
+        let (runtime, _dir, store) = runtime_and_store();
+        let saved = mac_duckdb("/home/me/old.duckdb", Some("local"), "/Users/me/sales.duckdb");
+        let id = saved.id.to_string();
+        store.upsert_blocking(saved).unwrap();
+        let library = library_over(store, &runtime);
+
+        runtime.block_on(async move {
+            let wrong = library
+                .allow_file_access(id.clone(), "/home/me/old.duckdb".to_owned())
+                .await
+                .unwrap();
+            assert_eq!(wrong, None);
+
+            let allowed = library
+                .allow_file_access(id, "/Users/me/sales.duckdb".to_owned())
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(allowed.database, "/Users/me/sales.duckdb");
+            assert_eq!(allowed.allows_file_access, Some(true));
+        });
     }
 }

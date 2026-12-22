@@ -172,6 +172,8 @@ fn record(name: &str) -> ConnectionRecord {
         order: 0,
         local_only: None,
         connect_timeout_secs: None,
+        allows_file_access: None,
+        edited_from: None,
     }
 }
 
@@ -240,6 +242,7 @@ async fn details_and_device_settings_round_trip_and_a_form_save_keeps_them() {
         }),
         tls_mode_unsettled: true,
         ssh_profile_unlinked: true,
+        recorded_database: None,
     };
 
     library

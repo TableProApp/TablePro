@@ -1,6 +1,8 @@
 use uuid::Uuid;
 
-use super::{ConnectionList, ConnectionStore, ConnectionsDocument, CredentialProfile, SavedConnection, SshProfile};
+use super::{
+    ConnectionList, ConnectionStore, ConnectionsDocument, CredentialProfile, DeviceOnly, SavedConnection, SshProfile,
+};
 use crate::error::StorageError;
 use crate::store_identity::StoreIdentity;
 use crate::{ConnectionGroup, ConnectionProject, ConnectionTag};
@@ -49,7 +51,7 @@ impl ConnectionStore {
 
     // The changes `settle` makes of the list as it is under the write lock, in one write, so what it keeps of the
     // stored records is what the write replaces. A connection the list holds keeps what this device alone holds,
-    // except the two marks sync itself settles. Returns the file's identity after the write.
+    // except what sync itself settles. Returns the file's identity after the write.
     pub fn apply_synced_blocking(
         &self,
         settle: impl FnOnce(&ConnectionList) -> Vec<LibraryChange>,
@@ -107,15 +109,12 @@ impl ConnectionsDocument {
     fn put_synced(&mut self, mut connection: SavedConnection, favorite: bool) {
         let id = connection.id;
         if let Some(stored) = self.connections.iter().find(|saved| saved.id == id) {
-            let marks = (
-                connection.device.tls_mode_unsettled,
-                connection.device.ssh_profile_unlinked,
-            );
-            connection.device = stored.device.clone();
-            (
-                connection.device.tls_mode_unsettled,
-                connection.device.ssh_profile_unlinked,
-            ) = marks;
+            connection.device = DeviceOnly {
+                tls_mode_unsettled: connection.device.tls_mode_unsettled,
+                ssh_profile_unlinked: connection.device.ssh_profile_unlinked,
+                recorded_database: connection.device.recorded_database.take(),
+                ..stored.device.clone()
+            };
             connection.last_opened_at = stored.last_opened_at;
         }
         self.connections.release(id);
@@ -151,7 +150,7 @@ mod tests {
     use tablepro_core::{AiPolicy, ExternalAccess, NetworkOptions, SafeModeLevel, TlsConfig};
 
     use super::*;
-    use crate::connections::{ConnectionDetails, DeviceOnly};
+    use crate::connections::ConnectionDetails;
     use crate::{ConnectionColor, ConnectionGroupName, ConnectionTagName, StoragePaths};
 
     fn store(dir: &std::path::Path) -> ConnectionStore {

@@ -9,7 +9,10 @@ use tablepro_core::{
     TlsMode, TransportClass, is_local_socket_host,
 };
 use tablepro_session::RequestTarget;
-use tablepro_storage::{ConnectionIcon, LibraryIcon, SavedConnection, SavedSshAuth, SavedSshConfig};
+use tablepro_storage::{
+    ConnectionDetails, ConnectionIcon, LibraryIcon, SavedConnection, SavedSshAuth, SavedSshConfig, offers_file_access,
+    set_file_access_in,
+};
 use uuid::Uuid;
 
 use super::form_errors::FormErrors;
@@ -133,6 +136,8 @@ pub struct ConnectForm {
     pub query_timeout_secs: Option<u32>,
     pub ssh: Option<SshFormState>,
     pub file: Option<FileEndpoint>,
+    // Off for every new connection: a file's views and triggers are SQL its author wrote.
+    pub allows_file_access: bool,
     /// The ids of the tags ticked in the Appearance group.
     pub tags: Vec<Uuid>,
     pub icon: Option<ConnectionIcon>,
@@ -169,6 +174,7 @@ impl ConnectForm {
             query_timeout_secs: None,
             ssh: None,
             file: None,
+            allows_file_access: false,
             tags: Vec::new(),
             icon: None,
             options: NetworkOptions::default(),
@@ -190,6 +196,7 @@ impl ConnectForm {
         form.icon = saved.icon.as_ref().and_then(LibraryIcon::named);
         if caps.is_file_based() {
             form.file = FileEndpoint::open_existing(PathBuf::from(&saved.database)).ok();
+            form.allows_file_access = saved.allows_file_access();
         } else {
             form.host = saved.host.clone();
             form.port_edited = caps.default_port() != Some(saved.port);
@@ -253,7 +260,11 @@ impl ConnectForm {
         if caps.is_file_based() {
             return match &self.file {
                 Some(endpoint) => Ok(ValidatedForm {
-                    target: RequestTarget::File(endpoint.clone()),
+                    target: RequestTarget::File(
+                        endpoint
+                            .clone()
+                            .allowing_file_access(self.allows_file_access && offers_file_access(&self.driver_id)),
+                    ),
                     ssh: None,
                 }),
                 None => {
@@ -579,11 +590,21 @@ impl ConnectForm {
                 (None, _) => None,
             },
             options,
-            // The form shows none of these, so an edit keeps what another device or app set.
-            details: existing.map(|saved| saved.details.clone()).unwrap_or_default(),
+            // The form shows none of these but file access, so an edit keeps what another device or app set.
+            details: self.details(valid, existing),
             device: existing.map(|saved| saved.device.clone()).unwrap_or_default(),
             unknown: existing.map(|saved| saved.unknown.clone()).unwrap_or_default(),
         }
+    }
+
+    fn details(&self, valid: &ValidatedForm, existing: Option<&SavedConnection>) -> ConnectionDetails {
+        let mut details = existing.map(|saved| saved.details.clone()).unwrap_or_default();
+        if let RequestTarget::File(endpoint) = &valid.target
+            && offers_file_access(&self.driver_id)
+        {
+            set_file_access_in(&mut details.additional_fields, endpoint.allows_file_access());
+        }
+        details
     }
 
     /// The entry a connect writes over `existing`, the entry the dialog
@@ -870,6 +891,10 @@ mod tests {
 
     fn sqlite() -> &'static DriverCapabilities {
         caps(&tablepro_driver_sqlite::SqliteDriver)
+    }
+
+    fn duckdb() -> &'static DriverCapabilities {
+        caps(&tablepro_driver_duckdb::DuckDbDriver)
     }
 
     fn redis() -> &'static DriverCapabilities {
@@ -1817,5 +1842,59 @@ mod tests {
             .err()
             .expect("no host list through a tunnel");
         assert!(errors.has(FormField::MoreHosts), "{errors:?}");
+    }
+
+    #[test]
+    fn a_duckdb_file_reaches_other_files_only_when_the_switch_is_on() {
+        let file = FileEndpoint::open_existing(PathBuf::from("/home/me/sales.duckdb")).unwrap();
+        let reach = |form: &ConnectForm| match form.validate(duckdb()).expect("a file").target {
+            RequestTarget::File(endpoint) => endpoint.allows_file_access(),
+            RequestTarget::Network { .. } => panic!("a network target"),
+        };
+        let new = ConnectForm {
+            file: Some(file.clone()),
+            ..ConnectForm::new("duckdb", duckdb())
+        };
+        let allowed = ConnectForm {
+            allows_file_access: true,
+            ..new.clone()
+        };
+
+        let saved_off = new.saved_connection(duckdb(), &new.validate(duckdb()).unwrap(), Uuid::new_v4(), None);
+        let saved_on = allowed.saved_connection(duckdb(), &allowed.validate(duckdb()).unwrap(), Uuid::new_v4(), None);
+
+        assert!(!reach(&new));
+        assert!(reach(&allowed));
+        assert!(!saved_off.allows_file_access());
+        assert_eq!(
+            saved_off
+                .details
+                .additional_fields
+                .get(tablepro_storage::ALLOW_FILE_ACCESS_FIELD)
+                .map(String::as_str),
+            Some("false"),
+            "a new connection writes its choice down"
+        );
+        assert!(saved_on.allows_file_access());
+        assert!(ConnectForm::from_saved(&saved_on, duckdb()).allows_file_access);
+    }
+
+    #[test]
+    fn a_sqlite_file_carries_no_file_access_field() {
+        let form = ConnectForm {
+            file: Some(FileEndpoint::open_existing(PathBuf::from("/home/me/app.db")).unwrap()),
+            allows_file_access: true,
+            ..ConnectForm::new("sqlite", sqlite())
+        };
+        let valid = form.validate(sqlite()).expect("a file");
+        let saved = form.saved_connection(sqlite(), &valid, Uuid::new_v4(), None);
+
+        assert!(
+            !saved
+                .details
+                .additional_fields
+                .contains_key(tablepro_storage::ALLOW_FILE_ACCESS_FIELD)
+        );
+        assert!(matches!(valid.target, RequestTarget::File(endpoint) if !endpoint.allows_file_access()));
     }
 }

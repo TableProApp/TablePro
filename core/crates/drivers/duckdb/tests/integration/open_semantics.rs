@@ -169,9 +169,14 @@ async fn an_editor_session_outlives_its_workspace() {
 async fn a_new_or_attached_database_stays_readable_by_duckdb_1() {
     let file = TestFile::new();
     let attached = file.path.with_extension("side.duckdb");
-    let created = connect(FileEndpoint::replace(file.path.clone()).unwrap(), writable())
-        .await
-        .unwrap();
+    let created = connect(
+        FileEndpoint::replace(file.path.clone())
+            .unwrap()
+            .allowing_file_access(true),
+        writable(),
+    )
+    .await
+    .unwrap();
     apply(created.as_ref(), &["CREATE TABLE facts (a INTEGER)"])
         .await
         .unwrap();
@@ -344,7 +349,7 @@ async fn a_file_open_in_one_place_is_not_opened_in_another() {
     let file = TestFile::new();
     let other = TestFile::new();
     let spare = TestFile::new();
-    let connection = file.open().await;
+    let connection = file.open_reaching_files().await;
     let opened = other.open().await;
     let editor = session(connection.as_ref()).await;
 

@@ -380,6 +380,7 @@ struct SQLFeatureLexer {
         }
         return isASCIIIdentifierPart(unit) || unit == Self.dollar
             || (unit == Self.hash && features.contains(.dollarAndHashInIdentifiers))
+            || isDuckDBNameControl(unit)
     }
 
     private static let duckDBBlanks: Set<UInt16> = Set([0x00A0, 0x202F, 0x205F, 0x2060, 0x3000, 0xFEFF])
@@ -389,7 +390,14 @@ struct SQLFeatureLexer {
         if unit >= 0x80, features.contains(.escapeStringPrefix) {
             return !Self.duckDBBlanks.contains(unit)
         }
-        return isASCIIIdentifierPart(unit) || unit == Self.dollar || unit >= 0x80
+        return isASCIIIdentifierPart(unit) || unit == Self.dollar || unit >= 0x80 || isDuckDBNameControl(unit)
+    }
+
+    // DuckDB 2.0 keeps an ASCII control that is no blank inside a name, so a `$` or a prefix right after one starts
+    // nothing. The app's gate also reads the other way.
+    private func isDuckDBNameControl(_ unit: UInt16) -> Bool {
+        guard features.contains(.escapeStringPrefix) else { return false }
+        return (0x01...0x08).contains(unit) || (0x0E...0x1F).contains(unit) || unit == Self.delete
     }
 
     private func isTagStart(_ unit: UInt16) -> Bool {

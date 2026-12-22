@@ -195,6 +195,7 @@ fn every_device_field() -> DeviceOnly {
         }),
         tls_mode_unsettled: true,
         ssh_profile_unlinked: true,
+        recorded_database: None,
     }
 }
 
@@ -2218,4 +2219,406 @@ fn a_rebuild_keeps_the_profiles_it_names() {
     let list = ConnectionStore::new(&paths(&root)).list_blocking().expect("list");
     assert_eq!(list.ssh_profiles.to_vec(), [ssh]);
     assert_eq!(list.credential_profiles.to_vec(), [credential]);
+}
+
+fn duckdb(name: &str) -> SavedConnection {
+    SavedConnection {
+        driver_id: "duckdb".to_owned(),
+        host: String::new(),
+        port: 0,
+        database: format!("/home/me/{name}.duckdb"),
+        ..plain(name)
+    }
+}
+
+fn file_access_of(store: &ConnectionStore, id: Uuid) -> bool {
+    let list = store.load_blocking().expect("load");
+    list.iter()
+        .find(|saved| saved.id == id)
+        .expect("saved")
+        .allows_file_access()
+}
+
+fn from_the_mac(name: &str, mac_file: &str) -> SavedConnection {
+    let mut saved = duckdb(name);
+    let fields = &mut saved.details.additional_fields;
+    fields.insert("duckdbFilePath".to_owned(), mac_file.to_owned());
+    saved
+}
+
+#[test]
+fn a_duckdb_connection_the_mac_made_opens_its_file_and_keeps_its_own_path_on_disk() {
+    let root = TempDir::new().expect("tempdir");
+    let made = from_the_mac("sales", "/srv/sales.duckdb");
+    let seeded = seeded_with(&root, &json!({ "version": 1, "connections": [made] }));
+    let opened = |store: &ConnectionStore| store.load_blocking().expect("load")[0].clone();
+
+    let read = opened(&seeded);
+    seeded.upsert_blocking(plain("another")).expect("upsert");
+    let reread = opened(&store(&root));
+    let path = paths(&root).connections_file();
+    let on_disk: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).expect("read")).expect("json");
+
+    assert_eq!(
+        (read.database.as_str(), read.recorded_database()),
+        ("/srv/sales.duckdb", "/home/me/sales.duckdb")
+    );
+    assert!(!read.allows_file_access(), "no choice is no access");
+    assert_eq!(reread, read);
+    assert_eq!(on_disk["connections"][0]["database"], json!("/home/me/sales.duckdb"));
+}
+
+// Linux 0.2.0 turns file access on for each DuckDB connection without a choice in a list that lacks the mark.
+#[test]
+fn a_list_written_here_carries_the_mark_and_turns_no_file_access_on() {
+    let root = TempDir::new().expect("tempdir");
+    let earlier = duckdb("earlier");
+    let seeded = seeded_with(&root, &json!({ "version": 1, "connections": [earlier] }));
+
+    seeded.upsert_blocking(plain("another")).expect("upsert");
+
+    let path = paths(&root).connections_file();
+    let on_disk: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).expect("read")).expect("json");
+    assert_eq!(on_disk["file_access_kept"], json!(true));
+    assert_eq!(
+        on_disk["connections"][0]["additional_fields"].get(ALLOW_FILE_ACCESS_FIELD),
+        None
+    );
+    assert!(!file_access_of(&store(&root), earlier.id));
+}
+
+#[test]
+fn a_synced_duckdb_connection_keeps_the_path_its_record_came_with() {
+    let root = TempDir::new().expect("tempdir");
+    let store = store(&root);
+    let pulled = from_the_mac("sales", "/srv/sales.duckdb");
+    let from_a_phone = SavedConnection {
+        database: "/var/mobile/sales.duckdb".to_owned(),
+        ..pulled.clone()
+    };
+
+    for (record, path) in [
+        (pulled, "/home/me/sales.duckdb"),
+        (from_a_phone, "/var/mobile/sales.duckdb"),
+    ] {
+        let mut read = record;
+        read.open_mac_file();
+        store
+            .apply_synced_blocking(|_| {
+                vec![LibraryChange::Connection {
+                    connection: Box::new(read),
+                    favorite: false,
+                }]
+            })
+            .expect("apply");
+
+        let held = store.load_blocking().expect("load")[0].clone();
+        assert_eq!(
+            (held.database.as_str(), held.recorded_database()),
+            ("/srv/sales.duckdb", path)
+        );
+    }
+}
+
+#[test]
+fn file_access_is_given_only_while_the_connection_still_opens_the_file_asked_about() {
+    let root = TempDir::new().expect("tempdir");
+    let store = store(&root);
+    let (sales, sqlite, mut remote) = (duckdb("sales"), plain("shop"), duckdb("remote"));
+    remote
+        .details
+        .additional_fields
+        .insert("duckdbMode".to_owned(), "remote".to_owned());
+    for saved in [&sales, &sqlite, &remote] {
+        store.upsert_blocking(saved.clone()).expect("upsert");
+    }
+    let before = store.load_blocking().expect("load");
+
+    let other = store.allow_file_access_blocking(sales.id, "/home/me/other.duckdb");
+    let another_engine = store.allow_file_access_blocking(sqlite.id, &sqlite.database);
+    let on_a_server = store.allow_file_access_blocking(remote.id, &remote.database);
+    let gone = store.allow_file_access_blocking(Uuid::new_v4(), &sales.database);
+
+    assert_eq!(other.expect("another file"), None);
+    assert_eq!(another_engine.expect("another engine"), None);
+    assert_eq!(on_a_server.expect("a server"), None);
+    assert!(matches!(gone, Err(StorageError::ConnectionNotFound { .. })));
+    assert_eq!(store.load_blocking().expect("load"), before);
+
+    let allowed = store
+        .allow_file_access_blocking(sales.id, &sales.database)
+        .expect("allow")
+        .expect("the same file");
+
+    assert!(allowed.allows_file_access());
+    assert!(file_access_of(&store, sales.id));
+}
+
+#[test]
+fn file_access_is_not_given_while_the_connection_opens_its_file_on_the_ssh_host() {
+    let root = TempDir::new().expect("tempdir");
+    let store = store(&root);
+    let mut sales = duckdb("sales");
+    let mut ssh = SavedSshConfig::new("db.example.com", SavedSshAuth::Agent);
+    ssh.remote_file.path = Some(sales.database.clone());
+    sales.ssh = Some(ssh);
+    store.upsert_blocking(sales.clone()).expect("upsert");
+    let before = store.load_blocking().expect("load");
+
+    let on_the_host = store.allow_file_access_blocking(sales.id, &sales.database);
+
+    assert_eq!(on_the_host.expect("a file on the SSH host"), None);
+    assert_eq!(store.load_blocking().expect("load"), before);
+
+    store
+        .update_blocking(sales.id, |saved| {
+            if let Some(ssh) = saved.ssh.as_mut() {
+                ssh.enabled = false;
+            }
+        })
+        .expect("the edit");
+    let tunnel_off = store
+        .allow_file_access_blocking(sales.id, &sales.database)
+        .expect("allow")
+        .expect("the local file");
+
+    assert!(tunnel_off.allows_file_access());
+}
+
+#[test]
+fn a_duckdb_connection_imported_into_a_new_list_starts_without_file_access() {
+    let root = TempDir::new().expect("tempdir");
+    let mut shared = duckdb("shared");
+    shared.set_allows_file_access(true);
+    let bytes = crate::document::encode_document(&ConnectionsDocument {
+        connections: vec![shared].into(),
+        ..ConnectionsDocument::default()
+    })
+    .expect("encode");
+    let fresh = store(&root);
+
+    let report = fresh
+        .import_blocking(std::path::Path::new("/tmp/c.json"), &bytes)
+        .expect("import");
+    let id = report.connection_ids[0];
+    let read = file_access_of(&fresh, id);
+    let reread = file_access_of(&store(&root), id);
+
+    assert!(!read, "the file carried file access in");
+    assert!(!reread, "a later read gave it file access");
+}
+
+#[test]
+fn a_form_keeps_a_file_and_access_that_moved_while_it_was_open() {
+    let root = TempDir::new().expect("tempdir");
+    let store = store(&root);
+    let opened = from_the_mac("sales", "/srv/sales.duckdb");
+    store.upsert_blocking(opened.clone()).expect("upsert");
+    let shown = store.load_blocking().expect("load")[0].clone();
+    let left_alone = |access| FileEdit {
+        from: Some(shown.database.clone()),
+        file: shown.database.clone(),
+        access,
+    };
+    let mut moved = from_the_mac("sales", "/srv/moved.duckdb");
+    moved.id = opened.id;
+    moved.database = "/home/me/recorded.duckdb".to_owned();
+    for (key, value) in [
+        (ALLOW_FILE_ACCESS_FIELD, "true"),
+        (FILE_ACCESS_PATH_FIELD, "/srv/moved.duckdb"),
+    ] {
+        moved.details.additional_fields.insert(key.to_owned(), value.to_owned());
+    }
+    store
+        .apply_synced_blocking(|_| {
+            vec![LibraryChange::Connection {
+                connection: Box::new(moved.clone()),
+                favorite: false,
+            }]
+        })
+        .expect("pull");
+    let renamed = SavedConnection {
+        name: "Store".to_owned(),
+        ..shown.clone()
+    };
+
+    store
+        .save_form_blocking(renamed.clone(), Some(left_alone(None)))
+        .expect("the rename");
+    let kept = store.load_blocking().expect("load")[0].clone();
+    let refused = store.save_form_blocking(renamed.clone(), Some(left_alone(Some(true))));
+    let after_refusal = store.load_blocking().expect("load")[0].clone();
+    store
+        .save_form_blocking(
+            renamed,
+            Some(FileEdit {
+                file: "/srv/chosen.duckdb".to_owned(),
+                ..left_alone(Some(true))
+            }),
+        )
+        .expect("another file");
+    let chosen = store.load_blocking().expect("load")[0].clone();
+
+    assert_eq!(kept.name, "Store");
+    assert_eq!(
+        (kept.database.as_str(), kept.recorded_database()),
+        ("/srv/moved.duckdb", "/home/me/recorded.duckdb")
+    );
+    assert!(kept.allows_file_access(), "the rename took the access");
+    assert!(
+        matches!(refused, Err(StorageError::ConnectionFileMoved { id }) if id == opened.id),
+        "{refused:?}"
+    );
+    assert_eq!(after_refusal, kept);
+    assert_eq!(
+        (chosen.database.as_str(), chosen.recorded_database()),
+        ("/srv/chosen.duckdb", "/srv/chosen.duckdb")
+    );
+    assert!(chosen.allows_file_access());
+}
+
+#[test]
+fn a_form_that_moves_a_file_connection_to_a_server_records_the_server_s_database() {
+    let root = TempDir::new().expect("tempdir");
+    let opened = from_the_mac("sales", "/srv/sales.duckdb");
+    let store = seeded_with(&root, &json!({ "version": 1, "connections": [opened] }));
+
+    store
+        .save_form_blocking(
+            SavedConnection {
+                id: opened.id,
+                ..plain("sales")
+            },
+            None,
+        )
+        .expect("the form");
+
+    let saved = store.load_blocking().expect("load")[0].clone();
+    assert_eq!((saved.database.as_str(), saved.recorded_database()), ("app", "app"));
+}
+
+#[test]
+fn an_exported_connection_carries_the_database_it_records_and_not_the_mac_s_file() {
+    let root = TempDir::new().expect("tempdir");
+    let mut made = from_the_mac("sales", "/srv/sales.duckdb");
+    for (key, value) in [
+        (ALLOW_FILE_ACCESS_FIELD, "true"),
+        (FILE_ACCESS_PATH_FIELD, "/srv/sales.duckdb"),
+    ] {
+        made.details.additional_fields.insert(key.to_owned(), value.to_owned());
+    }
+    let mine = seeded_with(&root, &json!({ "version": 1, "connections": [made] }));
+    assert!(file_access_of(&mine, made.id));
+
+    let bytes = mine.export_blocking().expect("export");
+    let elsewhere = TempDir::new().expect("tempdir");
+    let theirs = store(&elsewhere);
+    theirs
+        .import_blocking(std::path::Path::new("/tmp/c.json"), &bytes)
+        .expect("import");
+    let shared = theirs.load_blocking().expect("load")[0].clone();
+
+    let text = String::from_utf8(bytes).expect("text");
+    assert!(
+        !text.contains(FILE_ACCESS_PATH_FIELD) && !text.contains(ALLOW_FILE_ACCESS_FIELD),
+        "{text}"
+    );
+    assert_eq!(shared.recorded_database(), "/home/me/sales.duckdb");
+    assert!(!shared.allows_file_access());
+}
+
+#[test]
+fn an_import_under_a_held_id_that_records_another_database_is_another_connection() {
+    let root = TempDir::new().expect("tempdir");
+    let mine = from_the_mac("sales", "/srv/sales.duckdb");
+    let store = seeded_with(&root, &json!({ "version": 1, "connections": [mine] }));
+    let theirs = SavedConnection {
+        database: "/home/them/sales.duckdb".to_owned(),
+        ..mine.clone()
+    };
+    let bytes = crate::document::encode_document(&ConnectionsDocument {
+        connections: vec![theirs].into(),
+        ..ConnectionsDocument::default()
+    })
+    .expect("encode");
+
+    let report = store
+        .import_blocking(std::path::Path::new("/tmp/c.json"), &bytes)
+        .expect("import");
+
+    let list = store.load_blocking().expect("load");
+    assert_eq!(list.len(), 2);
+    let imported = list
+        .iter()
+        .find(|saved| saved.id != mine.id)
+        .expect("a second connection");
+    assert_eq!(report.connection_ids, [imported.id]);
+    assert_eq!(imported.recorded_database(), "/home/them/sales.duckdb");
+    let held = list.iter().find(|saved| saved.id == mine.id).expect("mine");
+    assert_eq!(held.recorded_database(), "/home/me/sales.duckdb");
+}
+
+#[test]
+fn a_file_or_access_change_to_a_connection_the_mac_opens_on_a_server_is_refused_and_other_edits_save() {
+    let root = TempDir::new().expect("tempdir");
+    let store = store(&root);
+    let shown = duckdb("sales");
+    store.upsert_blocking(shown.clone()).expect("upsert");
+    store
+        .update_blocking(shown.id, |saved| {
+            let fields = &mut saved.details.additional_fields;
+            fields.insert("duckdbMode".to_owned(), "motherduck".to_owned());
+        })
+        .expect("a sync's move to MotherDuck");
+    let form = SavedConnection {
+        name: "Store".to_owned(),
+        ..shown.clone()
+    };
+    let edit = |file: &str, access| FileEdit {
+        from: Some(shown.database.clone()),
+        file: file.to_owned(),
+        access,
+    };
+    let before = store.load_blocking().expect("load")[0].clone();
+
+    let moved = store.save_form_blocking(form.clone(), Some(edit("/home/me/other.duckdb", None)));
+    let allowed = store.save_form_blocking(form.clone(), Some(edit(&shown.database, Some(true))));
+    let unchanged = store.load_blocking().expect("load")[0].clone();
+    store
+        .save_form_blocking(form, Some(edit(&shown.database, None)))
+        .expect("a rename");
+    let renamed = store.load_blocking().expect("load")[0].clone();
+
+    for refused in [moved, allowed] {
+        assert!(
+            matches!(refused, Err(StorageError::ConnectionFileMoved { .. })),
+            "{refused:?}"
+        );
+    }
+    assert_eq!(unchanged, before);
+    assert_eq!(
+        (renamed.name.as_str(), renamed.database.as_str()),
+        ("Store", shown.database.as_str())
+    );
+    assert!(renamed.opens_elsewhere());
+}
+
+// The writer's cached list is the one the file holds, so a preview taken from it is current for any reader.
+#[test]
+fn an_import_previewed_by_the_writer_applies_through_a_store_opened_since() {
+    let root = TempDir::new().expect("tempdir");
+    let writer = store(&root);
+    writer.upsert_blocking(plain("held")).expect("upsert");
+    let bytes = crate::document::encode_document(&ConnectionsDocument {
+        connections: vec![plain("imported")].into(),
+        ..ConnectionsDocument::default()
+    })
+    .expect("encode");
+    let preview = writer
+        .preview_import_blocking(std::path::Path::new("/tmp/c.json"), &bytes)
+        .expect("the preview");
+
+    store(&root).apply_import_blocking(&preview).expect("the import");
+
+    assert_eq!(store(&root).load_blocking().expect("load").len(), 2);
 }

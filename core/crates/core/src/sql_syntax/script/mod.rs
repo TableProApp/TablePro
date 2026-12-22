@@ -2,9 +2,13 @@ mod batch_error_policy;
 mod compound_tracker;
 mod copy_rows;
 mod directive_scan;
+pub(crate) mod field_selection;
+#[cfg(test)]
+mod gate_tests;
 pub(crate) mod lexer;
 mod lexical_change;
 mod lexical_settings;
+mod mysql_empty_exponent;
 mod mysql_split;
 mod open_construct;
 mod script_batch;

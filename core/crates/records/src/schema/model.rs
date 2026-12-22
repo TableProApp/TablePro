@@ -104,6 +104,7 @@ const SAVED_CONNECTION: &[(&str, Target)] = &[
     ("device.tunnel_command", DeviceOnly),
     ("device.tls_mode_unsettled", DeviceOnly),
     ("device.ssh_profile_unlinked", DeviceOnly),
+    ("device.recorded_database", Wire("database")),
     ("unknown", Kept),
 ];
 

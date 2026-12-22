@@ -116,6 +116,7 @@ mod tests {
             vec![EntryKind::Failed {
                 message: "boom".to_owned(),
                 error_char: None,
+                file_access_off: false,
             }],
             Verdict::Failed,
         );

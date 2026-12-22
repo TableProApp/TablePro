@@ -428,12 +428,13 @@ class DetectChangedPathsTests(unittest.TestCase):
         spec.parent.mkdir(parents=True)
         spec.write_text("sources:\n  - path: ../Packages/TableProCore\n", encoding="utf-8")
         self.seed = self.commit([])
-        shared = "core/crates/core/tests/fixtures/state_changing_functions.json"
-        for suite in ["ios", "linux"]:
-            with self.subTest(suite=suite):
-                self.assertEqual(self.verdict_after(suite, shared), "true")
+        for name in ["state_changing_functions", "outside_reach"]:
+            shared = f"core/crates/core/tests/fixtures/{name}.json"
+            for suite in ["ios", "linux"]:
+                with self.subTest(name=name, suite=suite):
+                    self.assertEqual(self.verdict_after(suite, shared), "true")
+            self.assertEqual(self.verdict_after("macos", shared), "false")
         self.assertEqual(self.verdict_after("ios", "core/crates/core/tests/fixtures/other.json"), "false")
-        self.assertEqual(self.verdict_after("macos", shared), "false")
 
     def test_both_apple_suites_and_linux_run_on_the_script_corpus_the_core_shares(self):
         spec = self.repo / "apple/TableProMobile/project.yml"
@@ -484,6 +485,7 @@ class DetectChangedPathsTests(unittest.TestCase):
             "core/crates/drivers/postgres/Cargo.toml",
             "core/crates/account/tests/account.rs",
             "core/crates/core/tests/fixtures/state_changing_functions.json",
+            "core/crates/core/tests/fixtures/outside_reach.json",
             "core/AGENTS.md",
             "core/docs/decisions/0010-macos-on-the-core.md",
             "rustfmt.toml",
@@ -493,7 +495,7 @@ class DetectChangedPathsTests(unittest.TestCase):
         ]:
             # The iOS tests read the function names (test_ios_and_linux_run_on_the_function_names_both_apps_share).
             suites = ["macos", "release", "shipped"]
-            if not path.endswith("state_changing_functions.json"):
+            if not path.endswith(("state_changing_functions.json", "outside_reach.json")):
                 suites.append("ios")
             for suite in suites:
                 with self.subTest(path=path, suite=suite):

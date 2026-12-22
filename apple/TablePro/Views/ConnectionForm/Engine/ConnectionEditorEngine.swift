@@ -206,6 +206,7 @@ enum ConnectionEditorEngine {
         if !methods.contains(normalized.tunnelCommand.config.method), let first = methods.first {
             normalized.tunnelCommand.config.method = first
         }
+        normalized.settleFileBoundGrant()
         return normalized
     }
 

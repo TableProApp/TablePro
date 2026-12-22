@@ -46,7 +46,7 @@ async fn traced(editor: &dyn EditorSession, sql: &str) -> Vec<Option<ColumnOrigi
 }
 
 async fn ready(file: &TestFile) -> (Arc<dyn Connection>, Arc<dyn EditorSession>) {
-    let connection = file.open().await;
+    let connection = file.open_reaching_files().await;
     let editor = session(connection.as_ref()).await;
     let (summary, _) = run(editor.as_ref(), SCHEMA).await;
     assert_eq!(summary.end, RunEnd::Completed);

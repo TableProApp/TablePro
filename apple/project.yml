@@ -98,6 +98,7 @@ targetTemplates:
       - Plugins/Shared/PluginNameSpellings.swift
       - Plugins/Shared/PluginRowBatcher.swift
       - Plugins/Shared/PluginStatementTickets.swift
+      - Plugins/Shared/PluginServerTrust.swift
     dependencies:
       - target: TableProPluginKit
         embed: false
@@ -848,6 +849,9 @@ targets:
     templates: [PluginTests, MySQLLinkage]
     templateAttributes:
       folder: MySQLDriverPlugin
+    dependencies:
+      - package: TableProCore
+        product: TableProTestSupport
 
   PostgreSQLDriverTests:
     templates: [PluginTests, PostgreSQLLinkage]
@@ -882,7 +886,7 @@ targets:
       - TablePro/Core/RemoteSQLite/RemoteSQLiteWire.swift
     dependencies:
       - package: TableProCore
-        products: [TableProGzip, TableProSQLGrammar, TableProTestSupport]
+        products: [TableProGzip, TableProSQLGrammar, TableProTestSupport, TableProTLSTestFixtures]
 
   ClickHouseDriverTests:
     templates: [PluginTests, ClickHouseLinkage]

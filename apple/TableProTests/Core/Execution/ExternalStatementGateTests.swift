@@ -537,3 +537,52 @@ struct ExternalStatementGateExecutableCommentTests {
         #expect(reason.contains("files"))
     }
 }
+
+// The driver gets the statement planning cut out of the text, so `approve` reads that statement alone.
+struct ExternalStatementGateCutStatementTests {
+    private func approve(_ sql: String, on type: DatabaseType, kind: OperationKind) async throws {
+        _ = try await ExternalStatementGate.approve(
+            PendingOperation(
+                scope: DatabaseScope(connectionId: UUID(), database: "app", schema: nil),
+                driverGeneration: nil,
+                databaseType: type,
+                statements: [OperationStatement(sql: sql)],
+                kind: kind,
+                caller: .mcpClient(label: "tests"),
+                capabilities: [.mayWrite],
+                operationDescription: "a query"
+            ),
+            gate: AlwaysAllowGate()
+        )
+    }
+
+    @Test("A write cut out of a text that read as a whole is refused under a read", arguments: [
+        (DatabaseType.tidb, "/*T! DELETE FROM accounts WHERE name <> '*/ SELECT 1 -- ' */"),
+        (.neo4j, "CREATE (n:Person {name: 'a'})"),
+        (.postgresql, "UPDATE orders SET total = 0 WHERE id = 1"),
+    ])
+    func cutWriteUnderReadIsRefused(type: DatabaseType, sql: String) async {
+        await #expect(throws: ExternalStatementGateError.denied(ExternalStatementGate.readRefusal)) {
+            try await approve(sql, on: type, kind: .readQuery)
+        }
+    }
+
+    @Test("A file read or server code cut out of a text is refused whatever the kind", arguments: [
+        (DatabaseType.neo4j, "LOAD CSV FROM 'file:///secrets.csv' AS line RETURN line", OperationKind.readQuery),
+        (.mysql, "SELECT LOAD_FILE('/etc/passwd') -- \"", .writeQuery),
+        (.postgresql, "COPY audit TO PROGRAM 'id > /tmp/pwned' -- '", .writeQuery),
+        (.oracle, "BEGIN dbms_scheduler.run_job('j'); END;", .writeQuery),
+        (.duckdb, "EXPLAIN ANALYZE SET log_query_path = values.\"/tmp/out\"", .readQuery),
+    ])
+    func cutFileAccessIsRefused(type: DatabaseType, sql: String, kind: OperationKind) async {
+        await #expect(throws: ExternalStatementGateError.denied(ExternalStatementGate.filesystemRefusal)) {
+            try await approve(sql, on: type, kind: kind)
+        }
+    }
+
+    @Test("A cut read under a read, and a cut write under a write, still run")
+    func cutStatementsThatMatchTheirKindRun() async throws {
+        try await approve("SELECT * FROM accounts", on: .tidb, kind: .readQuery)
+        try await approve("DELETE FROM accounts WHERE id = 1", on: .tidb, kind: .writeQuery)
+    }
+}

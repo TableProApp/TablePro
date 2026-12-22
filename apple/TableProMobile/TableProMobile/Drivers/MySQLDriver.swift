@@ -146,6 +146,10 @@ nonisolated final class MySQLDriver: DatabaseDriver, SessionDatabaseReporting, C
     }
 
     func connect() async throws {
+        // The kill connection only ever dials the host the session connected to.
+        guard !MySQLHostArgument.isConnectionString(host) else {
+            throw MySQLError.connectionFailed(MySQLHostArgument.refusalMessage)
+        }
         try await LocalNetworkPermission.shared.ensureAccess(for: host)
         try await actor.connect(
             host: host, port: port, user: user, password: password, database: database,

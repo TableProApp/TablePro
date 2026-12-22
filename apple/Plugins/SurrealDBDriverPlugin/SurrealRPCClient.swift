@@ -52,6 +52,7 @@ public final class SurrealRPCClient: NSObject, @unchecked Sendable {
     private var requestId: Int = 0
     private var timeoutSeconds: Int?
     private var connectDeadline: PluginConnectDeadline?
+    private var serverTrust: PluginServerTrust?
     private var trustRefusal: SSLHandshakeError?
 
     private var _serverVersion: String?
@@ -69,12 +70,14 @@ public final class SurrealRPCClient: NSObject, @unchecked Sendable {
         super.init()
     }
 
-    public func start(connectTimeoutMilliseconds: Int = 60_000) {
+    public func start(connectTimeoutMilliseconds: Int = 60_000) throws {
+        let trust = try config.serverTrust()
         let deadline = PluginConnectDeadline(milliseconds: connectTimeoutMilliseconds)
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpAdditionalHeaders = [:]
         configuration.timeoutIntervalForRequest = deadline.remainingSeconds()
         lock.withLock {
+            serverTrust = trust
             connectDeadline = deadline
             session = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
         }
@@ -357,15 +360,12 @@ extension SurrealRPCClient: URLSessionTaskDelegate {
             completionHandler(.useCredential, URLCredential(trust: trust))
             return
         }
-        guard let serverName = config.tunneledServerName else {
+        guard let serverTrust = lock.withLock({ self.serverTrust }) else {
             completionHandler(.performDefaultHandling, nil)
             return
         }
-        let policy = SecPolicyCreateSSL(true, config.verifiesHostname ? serverName as CFString : nil)
-        var evaluationError: CFError?
-        guard SecTrustSetPolicies(trust, policy) == errSecSuccess,
-              SecTrustEvaluateWithError(trust, &evaluationError) else {
-            lock.withLock { trustRefusal = Self.refusal(for: evaluationError) }
+        if let refusal = serverTrust.refusal(of: trust, host: challenge.protectionSpace.host) {
+            lock.withLock { trustRefusal = refusal }
             completionHandler(.cancelAuthenticationChallenge, nil)
             return
         }
@@ -377,14 +377,6 @@ extension SurrealRPCClient: URLSessionTaskDelegate {
             defer { trustRefusal = nil }
             return trustRefusal
         }
-    }
-
-    private static func refusal(for error: CFError?) -> SSLHandshakeError {
-        let message = error.map { CFErrorCopyDescription($0) as String } ?? ""
-        guard let error, CFErrorGetCode(error) == Int(errSecHostNameMismatch) else {
-            return .untrustedCertificate(serverMessage: message)
-        }
-        return .hostnameMismatch(serverMessage: message)
     }
 
     // A redirect would carry the credentials to wherever it points.

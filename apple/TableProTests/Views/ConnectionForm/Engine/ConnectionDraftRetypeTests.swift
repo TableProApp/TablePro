@@ -54,6 +54,16 @@ struct ConnectionDraftRetypeTests {
         #expect(!proposal.needsConfirmation)
     }
 
+    @Test("A retype to SQL Server keeps the CA certificate and drops the client certificate FreeTDS never sends")
+    func sqlServerKeepsOnlyTheCACertificate() {
+        var draft = mysqlDraft()
+        draft.ssl.caCertPath = "/ca.pem"
+        let result = draft.retyped(to: traits(.mssql), from: traits(.mysql)).result
+        #expect(result.ssl.caCertPath == "/ca.pem")
+        #expect(result.ssl.clientCertPath.isEmpty)
+        #expect(result.ssl.clientKeyPath.isEmpty)
+    }
+
     @Test("A port equal to the old type's default becomes the new type's default")
     func defaultPortFollowsTheType() {
         let mysql = traits(.mysql)

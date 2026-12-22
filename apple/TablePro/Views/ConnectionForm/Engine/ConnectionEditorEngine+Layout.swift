@@ -4,6 +4,7 @@
 //
 
 import Foundation
+import TableProConnectionLibrary
 import TableProPluginKit
 import TableProSSHConfig
 import TableProSSHTransport
@@ -40,6 +41,10 @@ extension ConnectionEditorEngine {
             } else {
                 rows.insert(.builtIn(.databaseFile))
             }
+        }
+        // Turned on for one file, so there has to be one first.
+        if let grant = draft.fileBoundGrant, draft.openedFile(of: grant) == nil {
+            rows.insert(.plugin(fieldID: grant.fieldId))
         }
         return rows
     }
@@ -453,15 +458,6 @@ extension ConnectionEditorEngine {
         guard mode != .disabled else {
             return FacetLayout(facet: .sslTLS, title: ConnectionFacet.sslTLS.title, sections: sections)
         }
-        guard traits.ssl.supportsPerConnectionCertificatePaths else {
-            sections.append(SectionLayout(
-                id: "sslTrust",
-                title: String(localized: "Certificate Trust"),
-                footer: nil,
-                rows: [.builtIn(.sslCertificateTrustNote)]
-            ))
-            return FacetLayout(facet: .sslTLS, title: ConnectionFacet.sslTLS.title, sections: sections)
-        }
         if mode == .verifyCa || mode == .verifyIdentity {
             let optional = !traits.ssl.requiresCACertificate(for: mode)
             sections.append(SectionLayout(
@@ -470,6 +466,9 @@ extension ConnectionEditorEngine {
                 footer: optional ? String(localized: "Leave empty to use the system trust store.") : nil,
                 rows: [.builtIn(.sslCACertificate)]
             ))
+        }
+        guard traits.ssl.supportsClientCertificates else {
+            return FacetLayout(facet: .sslTLS, title: ConnectionFacet.sslTLS.title, sections: sections)
         }
         var clientRows: [EditorRow] = [.builtIn(.sslClientCertificate), .builtIn(.sslClientKey)]
         if traits.ssl.supportsClientKeyPassphrase, !draft.ssl.clientKeyPath.trimmingCharacters(in: .whitespaces).isEmpty {

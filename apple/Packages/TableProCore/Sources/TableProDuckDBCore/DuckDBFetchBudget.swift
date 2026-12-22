@@ -46,7 +46,7 @@ public enum DuckDBRenderSettings {
     public static let names = ["TimeZone", "Calendar"]
 
     public static let readQuery =
-        "SELECT name, value FROM duckdb_settings() WHERE name IN ('TimeZone', 'Calendar')"
+        "SELECT name, value FROM system.main.duckdb_settings() WHERE name IN ('TimeZone', 'Calendar')"
 
     public static func assignments(from current: [String: String], to wanted: [String: String]) -> [String] {
         names.compactMap { name in

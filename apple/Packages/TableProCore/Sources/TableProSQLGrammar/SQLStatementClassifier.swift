@@ -178,7 +178,7 @@ struct SQLStatementTiering {
     func sqlClassification(_ statement: String, grammar: SQLLexicalGrammar, depth: Int = 0) -> StatementClassification {
         guard depth <= Self.deepestNesting else { return .mostSevere }
         let code = StatementCode(statement, grammar: grammar)
-        let calls = SQLFunctionCallScanner.calls(in: code.text, code: code.code as NSString)
+        let calls = calledFunctions(in: code, grammar: grammar)
         let touchesUnsafeSurface = Self.namesFilesystemSurface(code.tokens, in: code.code as NSString)
             || Self.callsFilesystemFunction(calls)
             || Self.quotesFilesystemProcedure(in: statement, grammar: grammar)
@@ -207,6 +207,21 @@ struct SQLStatementTiering {
 }
 
 extension SQLStatementTiering {
+    // PostgreSQL also calls a function by field selection, `(1234).pg_cancel_backend`, with no parenthesis after it.
+    func calledFunctions(in code: StatementCode, grammar: SQLLexicalGrammar) -> [SQLFunctionCallScanner.Call] {
+        let calls = SQLFunctionCallScanner.calls(in: code.text, code: code.code as NSString)
+        guard Self.postgreSQLFamily.contains(databaseTypeId) else { return calls }
+        let listsFunction = code.tokens.contains { $0.kind == .open } || code.containsAny(Self.valueKeywords)
+        return calls + SQLFunctionCallScanner.fieldSelectionCalls(
+            in: code.text, code: code.code as NSString, tokens: code.tokens, grammar: grammar, ofRows: listsFunction
+        )
+    }
+
+    static let valueKeywords: Set<String> = [
+        "CURRENT_DATE", "CURRENT_TIME", "CURRENT_TIMESTAMP", "LOCALTIME", "LOCALTIMESTAMP", "CURRENT_ROLE",
+        "CURRENT_USER", "SESSION_USER", "SYSTEM_USER", "USER", "CURRENT_CATALOG", "CURRENT_SCHEMA",
+    ]
+
     static let dataDroppingWords: Set<String> = ["DROP", "TRUNCATE"]
 
     /// MySQL's `PURGE BINARY LOGS` takes the logs a point-in-time restore needs, and Oracle's `PURGE` empties the

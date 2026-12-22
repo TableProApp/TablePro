@@ -350,13 +350,13 @@ extension ConnectionEditorEngine {
                 : String(format: String(localized: "This driver doesn't support %@."), mode.displayLabel)
             pending.append(PendingIssue(row: .builtIn(.sslMode), message: message))
         }
-        guard traits.ssl.supportsPerConnectionCertificatePaths else { return pending }
         if traits.ssl.requiresCACertificate(for: mode), draft.ssl.caCertPath.trimmingCharacters(in: .whitespaces).isEmpty {
             pending.append(PendingIssue(
                 row: .builtIn(.sslCACertificate),
                 message: String(localized: "Choose a CA certificate.")
             ))
         }
+        guard traits.ssl.supportsClientCertificates else { return pending }
         let hasClientCert = !draft.ssl.clientCertPath.trimmingCharacters(in: .whitespaces).isEmpty
         let hasClientKey = !draft.ssl.clientKeyPath.trimmingCharacters(in: .whitespaces).isEmpty
         if hasClientCert, !hasClientKey {

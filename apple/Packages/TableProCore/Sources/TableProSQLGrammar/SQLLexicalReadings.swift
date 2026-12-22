@@ -76,13 +76,22 @@ public struct SQLLexicalReadings: Sendable, Hashable {
     }
 
     /// Every text a gate reads for `text`: under each reading in ``distinct(for:)``, each text a server may run from
-    /// it, as ``SQLExecutableCommentReadings`` gives them, and under the first reading of Databend's grammar each text
-    /// ``DatabendStatementReadings`` writes out. Lazy, so a gate that has its answer stops early. Nil when the text sets
-    /// more versions than a gate reads, which the gate answers as its worst case.
+    /// it, as ``SQLExecutableCommentReadings`` gives them, under the first reading of Databend's grammar each text
+    /// ``DatabendStatementReadings`` writes out, and under a reading that blanks non-ASCII spaces each text DuckDB's
+    /// own pass leaves. Lazy, so a gate that has its answer stops early. Nil when the text sets more versions or
+    /// features than a gate reads, may hold a SurrealQL regex no reading follows, or holds more ClickHouse heredoc
+    /// openers than a gate searches, which the gate answers as its worst case.
     public func lexings(of text: String) -> AnySequence<SQLLexing>? {
         var readings: [(grammar: SQLLexicalGrammar, texts: AnySequence<String>)] = []
         var readsDatabendTokens = false
-        for grammar in distinct(for: text) {
+        let grammars = distinct(for: text)
+        if grammars.contains(where: { $0.contains(.heredocDollarQuotes) }),
+           ClickHouseHeredoc.openerCount(in: text as NSString, limit: Self.maximumHeredocOpeners)
+           > Self.maximumHeredocOpeners {
+            return nil
+        }
+        for grammar in grammars {
+            guard !SQLSlashRegexLiterals.mayHideCode(in: text, grammar: grammar) else { return nil }
             guard let texts = SQLExecutableCommentReadings.texts(of: text, grammar: grammar) else { return nil }
             // The tokens do not depend on the grammar, and the first reading cuts the statements as the app does.
             guard grammar.contains(.databendTokens), !readsDatabendTokens else {
@@ -93,10 +102,19 @@ public struct SQLLexicalReadings: Sendable, Hashable {
             let databend = AnySequence { DatabendStatementReadings.texts(of: text, grammar: grammar).makeIterator() }
             readings.append((grammar, AnySequence([AnySequence(texts), databend].joined())))
         }
-        return AnySequence(readings.lazy.flatMap { reading in
+        let written = readings.lazy.flatMap { reading in
             reading.texts.lazy.map { SQLLexing(grammar: reading.grammar, text: $0) }
-        })
+        }
+        // DuckDB settles each non-ASCII space alone, so what it lexes may be under no reading of the text as written.
+        let execution = execution
+        let blanked = grammars.lazy.flatMap { grammar in
+            DuckDBUnicodeSpaces.lexings(of: text, grammar: grammar, execution: execution)
+        }
+        return AnySequence([AnySequence(written), AnySequence(blanked)].joined())
     }
+
+    // Each heredoc opener is a search to the end of the text for its closer.
+    static let maximumHeredocOpeners = 64
 
     private static func baseReadings(
         databaseTypeId: String,
@@ -139,6 +157,13 @@ enum SQLLexicalRelevance {
     private static let smallE = UInt16(UnicodeScalar("e").value)
     private static let capitalG = UInt16(UnicodeScalar("G").value)
     private static let smallG = UInt16(UnicodeScalar("g").value)
+    private static let plus = UInt16(UnicodeScalar("+").value)
+
+    // ı and ſ upper-case to ASCII; İ and the Kelvin sign lower-case to it.
+    private static let upperCaseFolds: Set<UInt16> = [0x0131, 0x017F]
+    private static let lowerCaseFolds: Set<UInt16> = [0x0130, 0x212A]
+    private static let curlyQuotes: Set<UInt16> = [0x2018, 0x2019, 0x201C, 0x201D]
+    private static let unicodeLineBreaks: Set<UInt16> = [0x0085, 0x2028, 0x2029]
 
     static func facts(triggeredBy text: NSString) -> SQLLexicalGrammar {
         let length = text.length
@@ -158,6 +183,9 @@ enum SQLLexicalRelevance {
                     .backslashEscapesInSingleQuotes, .backslashEscapesInDoubleQuotes, .backslashEscapesInBackticks,
                     .backslashEscapesInAngleQuotes, .escapeStringPrefix, .escapeBytesPrefix, .escapeStringContinuations,
                 ])
+                if next == SqlLexer.newline || next == SqlLexer.carriageReturn {
+                    facts.insert(.backslashContinuesBinaryConstants)
+                }
             case SqlLexer.backtick:
                 facts.insert(.backtickQuotes)
             case SqlLexer.openAngleQuote:
@@ -172,8 +200,8 @@ enum SQLLexicalRelevance {
                 }
             case SqlDollarQuote.dollar:
                 facts.formUnion([
-                    .untaggedDollarQuotes, .taggedDollarQuotes, .dollarAndHashInIdentifiers,
-                    .parenthesizedParameterNames,
+                    .untaggedDollarQuotes, .taggedDollarQuotes, .heredocDollarQuotes, .heredocTagsTakeAnyText,
+                    .dollarAndHashInIdentifiers, .parenthesizedParameterNames, .moneyWithoutExponents,
                 ])
             case SqlLexer.hash:
                 facts.formUnion([
@@ -184,7 +212,7 @@ enum SQLLexicalRelevance {
             case colon:
                 facts.insert(.parenthesizedParameterNames)
             case SqlLexer.slash:
-                facts.insert(.slashLineTerminators)
+                facts.formUnion([.slashLineTerminators, .slashRegexLiterals])
                 if next == SqlLexer.slash { facts.insert(.doubleSlashLineComments) }
                 if next == SqlLexer.star {
                     blockCommentOpeners += 1
@@ -193,7 +221,14 @@ enum SQLLexicalRelevance {
             case SqlLexer.dash where next == SqlLexer.dash:
                 facts.formUnion([.dashCommentsNeedWhitespace, .withoutDashComments])
                 if index > 0, [capitalE, smallE].contains(text.character(at: index - 1)) {
-                    facts.insert(.exponentSignsNeedNoDigits)
+                    facts.formUnion([
+                        .exponentSignsNeedNoDigits, .pointedExponentSignsNeedNoDigits,
+                        .emptyExponentsEndInOneCharacterTokens,
+                    ])
+                }
+                if index > 1, [plus, SqlLexer.dash].contains(text.character(at: index - 1)),
+                   [capitalE, smallE].contains(text.character(at: index - 2)) {
+                    facts.formUnion([.pointedExponentSignsNeedNoDigits, .emptyExponentsEndInOneCharacterTokens])
                 }
             case SqlLexer.carriageReturn:
                 facts.insert(.carriageReturnEndsLineComments)
@@ -205,8 +240,22 @@ enum SQLLexicalRelevance {
                 facts.insert(.batchSeparatorLines)
             case let space where space >= 0xA0 && SQLNonCodeSpan.spacesBeforeLexing.contains(space):
                 facts.insert(.nonASCIISpacesEndNames)
+            case let unit where upperCaseFolds.contains(unit):
+                facts.insert(.uppercaseFoldedKeywords)
+            case let unit where lowerCaseFolds.contains(unit):
+                facts.insert(.lowercaseFoldedKeywords)
+            case let unit where curlyQuotes.contains(unit):
+                facts.insert(.curlyQuotes)
+            case let unit where unicodeLineBreaks.contains(unit):
+                facts.insert(.unicodeLineBreaksEndLineComments)
             default:
                 break
+            }
+            if SQLNonCodeSpan.isControlOrSymbolNameUnit(unit) {
+                facts.insert(.symbolsAndControlsInNames)
+            }
+            if unit > 0x7F, TSQLTokens.isCurrencySign(unit) {
+                facts.insert(.moneyWithoutExponents)
             }
             index += 1
         }

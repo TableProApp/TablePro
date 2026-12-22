@@ -161,7 +161,6 @@ enum BuiltInRow: Hashable, Sendable {
 
     case sslMode
     case sslNoFallbackNotice
-    case sslCertificateTrustNote
     case sslCACertificate
     case sslClientCertificate
     case sslClientKey
@@ -271,7 +270,6 @@ enum BuiltInRow: Hashable, Sendable {
         case .tunnelCommandPreview: return "connection-form-tunnel-preview"
         case .sslMode: return "connection-form-ssl-mode"
         case .sslNoFallbackNotice: return "connection-form-ssl-no-fallback"
-        case .sslCertificateTrustNote: return "connection-form-ssl-trust-note"
         case .sslCACertificate: return "connection-form-ssl-ca"
         case .sslClientCertificate: return "connection-form-ssl-client-certificate"
         case .sslClientKey: return "connection-form-ssl-client-key"

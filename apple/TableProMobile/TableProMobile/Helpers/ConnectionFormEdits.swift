@@ -1,4 +1,5 @@
 import Foundation
+import TableProConnectionLibrary
 import TableProModels
 import TableProOracleCore
 
@@ -76,6 +77,8 @@ nonisolated struct ConnectionFormEdits: Equatable, Sendable {
     var mongo: MongoOptions?
     var iam: IAMOptions?
     var cloudflareD1: CloudflareD1Options?
+    // Nil for anything but a DuckDB file this device can give access to.
+    var duckDBAllowsFileAccess: Bool?
 
     // What the form added and removed lands on the tags the record holds now, in their order: a tag another device
     // added while the form was open stays, and one it removed stays removed.
@@ -99,7 +102,7 @@ nonisolated struct ConnectionFormEdits: Equatable, Sendable {
         if changed(\.host) { connection.host = host }
         if changed(\.port) { connection.port = port }
         if changed(\.username) { connection.username = username }
-        if changed(\.database) { connection.database = database }
+        if isFileEdited(since: opening) { connection.database = database }
         if changed(\.groupId) { connection.groupId = groupId }
         if changed(\.tagIds) {
             connection.tagIds = Self.tagIds(tagIds, from: opening?.tagIds ?? [], over: connection.tagIds)
@@ -118,7 +121,14 @@ nonisolated struct ConnectionFormEdits: Equatable, Sendable {
         if changed(\.mongo) { applyMongoOptions(to: &connection, changedSince: opening?.mongo) }
         if changed(\.iam) { applyIAMOptions(to: &connection, changedSince: opening?.iam) }
         if changed(\.cloudflareD1) { applyCloudflareD1Options(to: &connection, changedSince: opening?.cloudflareD1) }
+        applyDuckDBFileAccess(to: &connection, changedSince: opening)
         return connection
+    }
+
+    // By bytes: two spellings of é can be two files, and `!=` reads them as one.
+    private func isFileEdited(since opening: ConnectionFormEdits?) -> Bool {
+        guard let opening else { return true }
+        return !opening.database.utf8.elementsEqual(database.utf8)
     }
 
     private static func differs<Root, Value: Equatable>(
@@ -128,6 +138,26 @@ nonisolated struct ConnectionFormEdits: Equatable, Sendable {
     ) -> Bool {
         guard let opening else { return true }
         return opening[keyPath: field] != current[keyPath: field]
+    }
+
+    // Another file chosen here takes the switch as the form shows it, for that file. A switch flipped for a file another
+    // device has moved the connection from since leaves that device's choice, and so does an edit of neither.
+    private func applyDuckDBFileAccess(to connection: inout DatabaseConnection, changedSince opening: ConnectionFormEdits?) {
+        guard connection.type == .duckdb else { return }
+        let grant = FileBoundGrant.duckDBFileAccess
+        if opening?.type != type || isFileEdited(since: opening) {
+            connection.additionalFields = grant.setting(
+                duckDBAllowsFileAccess ?? false, for: database, in: connection.additionalFields
+            )
+        } else if let duckDBAllowsFileAccess, duckDBAllowsFileAccess != opening?.duckDBAllowsFileAccess,
+                  connection.database.utf8.elementsEqual(database.utf8) {
+            connection.additionalFields = grant.setting(
+                duckDBAllowsFileAccess, for: database, in: connection.additionalFields
+            )
+        } else {
+            return
+        }
+        connection.additionalFields = grant.settled(connection.additionalFields, for: connection.duckDBFile)
     }
 
     private func applySSLMode(to connection: inout DatabaseConnection) {

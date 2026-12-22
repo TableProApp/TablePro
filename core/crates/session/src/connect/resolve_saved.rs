@@ -36,8 +36,13 @@ fn saved_request(saved: &SavedConnection, drivers: &DriverRegistry) -> Result<Co
     if saved.ssh.as_ref().is_some_and(SavedSshConfig::opens_remote_file) {
         return Err(DriverError::from(ConfigError::RemoteFileOverSsh).into());
     }
+    if saved.opens_elsewhere() {
+        return Err(DriverError::from(ConfigError::DuckDbNotAFile).into());
+    }
     let target = if driver.capabilities().is_file_based() {
-        let endpoint = FileEndpoint::open_existing(PathBuf::from(&saved.database)).map_err(DriverError::from)?;
+        let endpoint = FileEndpoint::open_existing(PathBuf::from(&saved.database))
+            .map_err(DriverError::from)?
+            .allowing_file_access(saved.allows_file_access());
         RequestTarget::File(endpoint)
     } else {
         let endpoint = NetworkEndpoint::new(&saved.host, saved.port).map_err(DriverError::from)?;
@@ -496,6 +501,38 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_file_reaches_other_files_only_when_the_connection_allows_it() {
+        let mut drivers = DriverRegistry::new();
+        drivers.register(Arc::new(FakeDriver::connecting(
+            &FakeDriver::FILE_CAPABILITIES,
+            ConnectionScript::default(),
+        )));
+        let mut file = saved(None);
+        file.database = "/srv/app.db".to_owned();
+        let mut reaches = Vec::new();
+        for allowed in [None, Some(false), Some(true)] {
+            if let Some(allowed) = allowed {
+                file.set_allows_file_access(allowed);
+            }
+            let refreshed = resolve_saved(
+                &file,
+                &drivers,
+                &NoStoredCredentials,
+                CredentialInteraction::Unattended,
+                CredentialDemand::default(),
+            )
+            .await
+            .unwrap();
+            let RequestTarget::File(endpoint) = refreshed.request.target else {
+                panic!("a file driver resolved to a network target");
+            };
+            reaches.push(endpoint.allows_file_access());
+        }
+
+        assert_eq!(reaches, [false, false, true]);
+    }
+
+    #[tokio::test]
     async fn a_file_on_the_ssh_host_is_refused_rather_than_opened_here() {
         let mut drivers = DriverRegistry::new();
         drivers.register(Arc::new(FakeDriver::connecting(
@@ -522,6 +559,87 @@ mod tests {
             refused,
             ConnectError::Driver(DriverError::Config(ConfigError::RemoteFileOverSsh))
         );
+    }
+
+    #[test]
+    fn duckdb_on_a_server_or_in_motherduck_is_refused_rather_than_opening_its_old_file() {
+        let mut drivers = DriverRegistry::new();
+        drivers.register(Arc::new(
+            FakeDriver::connecting(&FakeDriver::FILE_CAPABILITIES, ConnectionScript::default()).with_id("duckdb"),
+        ));
+        let requested = |mode: Option<&str>| {
+            let mut duckdb = saved(None);
+            duckdb.driver_id = "duckdb".to_owned();
+            duckdb.database = tablepro_test_support::fake_db_path().display().to_string();
+            if let Some(mode) = mode {
+                let fields = &mut duckdb.details.additional_fields;
+                fields.insert("duckdbMode".to_owned(), mode.to_owned());
+            }
+            saved_request(&duckdb, &drivers)
+        };
+
+        for mode in ["remote", "motherduck", "a mode to come"] {
+            assert_eq!(
+                requested(Some(mode)).err(),
+                Some(ConnectError::Driver(DriverError::Config(ConfigError::DuckDbNotAFile))),
+                "{mode}"
+            );
+        }
+        for mode in [None, Some(""), Some("local")] {
+            assert!(requested(mode).is_ok(), "{mode:?}");
+        }
+    }
+
+    // Read through the store, as an app reads it: the record's own `database` stays beside the Mac's file it opens.
+    #[test]
+    fn a_local_duckdb_connection_from_the_mac_opens_the_mac_s_file() {
+        let mut drivers = DriverRegistry::new();
+        drivers.register(Arc::new(
+            FakeDriver::connecting(&FakeDriver::FILE_CAPABILITIES, ConnectionScript::default()).with_id("duckdb"),
+        ));
+        let root = tempfile::tempdir().unwrap();
+        let store = tablepro_storage::ConnectionStore::new(&tablepro_storage::StoragePaths::under(
+            root.path(),
+            "tablepro-test",
+            "app.tablepro.Test",
+        ));
+        let recorded = root.path().join("old.duckdb").display().to_string();
+        let mac_file = root.path().join("sales.duckdb").display().to_string();
+
+        for (database, mode) in [
+            ("", None),
+            (recorded.as_str(), Some("")),
+            (recorded.as_str(), Some("local")),
+        ] {
+            let mut duckdb = saved(None);
+            duckdb.driver_id = "duckdb".to_owned();
+            duckdb.database = database.to_owned();
+            let fields = &mut duckdb.details.additional_fields;
+            fields.insert("duckdbFilePath".to_owned(), mac_file.clone());
+            if let Some(mode) = mode {
+                fields.insert("duckdbMode".to_owned(), mode.to_owned());
+            }
+            store.upsert_blocking(duckdb.clone()).unwrap();
+            let loaded = store
+                .load_blocking()
+                .unwrap()
+                .iter()
+                .find(|held| held.id == duckdb.id)
+                .cloned()
+                .unwrap();
+
+            let request = saved_request(&loaded, &drivers).unwrap();
+
+            let RequestTarget::File(endpoint) = request.target else {
+                panic!("a file driver resolved to a network target");
+            };
+            assert_eq!(
+                endpoint.path().to_str(),
+                Some(mac_file.as_str()),
+                "{database:?} {mode:?}"
+            );
+            assert_eq!(loaded.recorded_database(), database, "{mode:?}");
+        }
     }
 
     #[test]

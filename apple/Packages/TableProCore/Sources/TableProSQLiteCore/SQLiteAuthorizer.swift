@@ -39,6 +39,7 @@ public enum SQLiteAuthorizer {
 
     // The handle keeps an unretained pointer: the caller holds `policy` until the handle is closed.
     public static func install(on db: OpaquePointer?, policy: SQLiteAuthorizerPolicy) {
+        policy.handle = db
         sqlite3_set_authorizer(db, callback, Unmanaged.passUnretained(policy).toOpaque())
     }
 }
@@ -68,6 +69,8 @@ public struct SQLiteExtensionNames: Sendable, Equatable {
 public final class SQLiteAuthorizerPolicy: @unchecked Sendable {
     private let lock = NSLock()
     private var currentScope: SQLiteStatementScope
+    private var defensiveBeforeScope: Int32?
+    fileprivate var handle: OpaquePointer?
     public let extensions: SQLiteExtensionNames
 
     public init(extensions: SQLiteExtensionNames, scope: SQLiteStatementScope = .unrestricted) {
@@ -75,9 +78,33 @@ public final class SQLiteAuthorizerPolicy: @unchecked Sendable {
         self.currentScope = scope
     }
 
+    // A restricted scope runs in SQLite's defensive mode. Under `writable_schema`, which the user may have turned on in
+    // the editor, a statement can store schema SQL that SQLite compiles at the next reparse without asking the
+    // authorizer, so a CHECK there would call an extension's function.
     public var scope: SQLiteStatementScope {
         get { lock.withLock { currentScope } }
-        set { lock.withLock { currentScope = newValue } }
+        set {
+            lock.withLock {
+                currentScope = newValue
+                applyDefensiveMode(restricted: newValue != .unrestricted)
+            }
+        }
+    }
+
+    private func applyDefensiveMode(restricted: Bool) {
+        #if os(macOS)
+        guard let handle else { return }
+        if restricted {
+            guard defensiveBeforeScope == nil else { return }
+            var before: Int32 = 0
+            guard tablepro_sqlite3_set_defensive(handle, -1, &before) == SQLITE_OK else { return }
+            defensiveBeforeScope = before
+            tablepro_sqlite3_set_defensive(handle, 1, nil)
+        } else if let before = defensiveBeforeScope {
+            tablepro_sqlite3_set_defensive(handle, before, nil)
+            defensiveBeforeScope = nil
+        }
+        #endif
     }
 
     // The names `load` adds to the handle. A list of what is allowed would not do: ALTER TABLE calls internal
@@ -161,6 +188,8 @@ public final class SQLiteAuthorizerPolicy: @unchecked Sendable {
                 return SQLITE_DENY
             case SQLITE_FUNCTION:
                 return isExtensionFunction ? SQLITE_DENY : SQLITE_OK
+            case SQLITE_PRAGMA:
+                return first?.lowercased() == "writable_schema" ? SQLITE_DENY : SQLITE_OK
             default:
                 return SQLITE_OK
             }

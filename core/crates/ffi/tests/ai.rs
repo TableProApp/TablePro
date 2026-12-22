@@ -156,6 +156,8 @@ fn record(path: &Path, ai_policy: Option<AiPolicyTag>) -> ConnectionRecord {
         order: 0,
         local_only: None,
         connect_timeout_secs: None,
+        allows_file_access: None,
+        edited_from: None,
     }
 }
 

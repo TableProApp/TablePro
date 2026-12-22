@@ -268,7 +268,7 @@ let package = Package(
         ),
         .target(
             name: "TableProConnectionLibrary",
-            dependencies: [],
+            dependencies: ["TableProDuckDBCore"],
             path: "Sources/TableProConnectionLibrary"
         ),
         .target(

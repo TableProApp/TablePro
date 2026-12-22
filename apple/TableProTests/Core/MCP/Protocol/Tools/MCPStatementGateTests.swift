@@ -119,7 +119,7 @@ struct MCPStatementGateRefusalTests {
         )
         let operation = try await MCPStatementGate.approve(
             [OperationStatement(sql: script)],
-            kind: .readQuery,
+            kind: OperationKind.from(QueryClassifier.classifyTier(script, databaseType: .mssql)),
             unit: .script,
             scope: DatabaseScope(connectionId: meta.connectionId, database: "warehouse", schema: nil),
             meta: meta,

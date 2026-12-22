@@ -2637,6 +2637,9 @@
         }
       }
     },
+    "A transfer is reading this database. Try again once it ends." : {
+
+    },
     "A tunnel forwards one address, and the node Sentinel names is on the server's own network, so Sentinel mode cannot run through one. Connect to a data node directly, or turn the tunnel off." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -3880,6 +3883,12 @@
           }
         }
       }
+    },
+    "Allow File Access" : {
+
+    },
+    "Allow File Access…" : {
+
     },
     "Allow NULL" : {
       "extractionState" : "manual",
@@ -6849,6 +6858,9 @@
           }
         }
       }
+    },
+    "Choose its Connection Type in TablePro on the device that saved it." : {
+
     },
     "Choose the client certificate and key in the connection's SSL/TLS settings." : {
       "extractionState" : "manual",
@@ -11989,6 +12001,9 @@
     "DuckDB could not verify the server's certificate. Either no CA it trusts signed it, or it was not issued for this host name. DuckDB checks certificates against /etc/ssl/cert.pem and the CA Certificate, and does not read the macOS keychain, so a CA added in Keychain Access is not trusted." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
+    },
+    "DuckDB did not switch to the database %@. A schema of the same name in the current database takes its place." : {
+
     },
     "DuckDB opened %d catalogs and none of them is current" : {
 
@@ -17552,6 +17567,9 @@
           }
         }
       }
+    },
+    "Let SQL read and write files outside this database. Turn it on only for a file you trust." : {
+
     },
     "Library" : {
       "extractionState" : "manual",
@@ -27726,6 +27744,12 @@
         }
       }
     },
+    "SQL on this connection, including the database's own views and macros, can then read and write files outside “%@”. Turn it on only for a database you trust." : {
+
+    },
+    "SQL on this connection, including the database's own views and macros, can then read and write files outside it. Turn it on only for a database you trust." : {
+
+    },
     "SQL Server on this device cannot check the server's certificate. Set SSL Mode to Required in the connection's settings, or connect from the Mac app." : {
 
     },
@@ -30148,6 +30172,9 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "TablePro reopens this DuckDB database with access to the files you picked, and could not. %@" : {
+
+    },
     "TablePro signs RSA keys with rsa-sha2-256 or rsa-sha2-512, not with ssh-rsa, which uses SHA-1." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -30899,7 +30926,8 @@
 
     },
     "The CA certificate at %@ could not be read as a PEM or DER certificate." : {
-
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "The CA Certificate at %@ is not a PEM certificate. DuckDB reads PEM files only. Convert a DER file with: openssl x509 -inform der -in ca.der -out ca.pem" : {
       "extractionState" : "manual",
@@ -31079,6 +31107,10 @@
           }
         }
       }
+    },
+    "The client key path holds a colon, which PostgreSQL reads as an OpenSSL engine and not as a file. Move or rename the key." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "The client private key could not be read. It may be malformed or in an unsupported format." : {
       "extractionState" : "manual",
@@ -31569,6 +31601,9 @@
     "The database had already ended the import's transaction, so none of its rows were kept." : {
 
     },
+    "The database is in memory, and reopening it would empty it. Reconnect, then try again." : {
+
+    },
     "The database limited the result. Showing %d rows." : {
       "localizations" : {
         "ko" : {
@@ -31893,6 +31928,9 @@
         }
       }
     },
+    "The folder holds %@, which is not a regular file or folder. A DuckDB export holds only those." : {
+
+    },
     "The FreeTDS configuration could not be written: %@" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -31912,6 +31950,10 @@
       "generatesSymbol" : false
     },
     "The host cannot be passed to FreeTDS. Use a host name or an IP address, without spaces, brackets, “=”, “;” or “#”." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "The host cannot be passed to MySQL. Use a host name or an IP address, without “=”, “;” or “/”." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
@@ -34612,6 +34654,12 @@
     "This connection is read only for external clients, and the database refused the statement." : {
 
     },
+    "This connection keeps SQL from reaching files outside the database, so DuckDB did not open %@. Turn on Allow File Access for the connection to let it." : {
+
+    },
+    "This connection keeps SQL from reaching files outside the database. Turn on Allow File Access for the connection to let it." : {
+
+    },
     "This connection no longer exists. It may have been removed from another device." : {
       "localizations" : {
         "ko" : {
@@ -34761,6 +34809,9 @@
           }
         }
       }
+    },
+    "This connection's Connection Type is “%@”, which TablePro can't open." : {
+
     },
     "This connection's Redis user is not allowed to run this command or reach this key. Ask an administrator to grant it in the user's ACL." : {
 
@@ -35169,6 +35220,9 @@
     "This driver cannot send rows to COPY FROM STDIN." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
+    },
+    "This DuckDB database defines macros named like DuckDB's own functions: %@. TablePro does not open it, because its own queries would run those macros in their place." : {
+
     },
     "This engine has no conflict handling for INSERT, so the rows are written as plain inserts." : {
 
@@ -36472,6 +36526,12 @@
         }
       }
     },
+    "Turn On and Reconnect" : {
+
+    },
+    "Turn On File Access?" : {
+
+    },
     "Turn On iCloud Sync" : {
       "localizations" : {
         "ko" : {
@@ -37526,7 +37586,8 @@
       "generatesSymbol" : false
     },
     "Verify CA needs a CA certificate. In the connection's SSL/TLS settings, choose the CA certificate that signed the server's certificate, or set SSL Mode to Verify Identity." : {
-
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "Verify CA needs a CA certificate. On the connection's Network tab, choose the CA certificate that signed the server's certificate, or set SSL Mode to Verify Identity." : {
 
