@@ -657,8 +657,8 @@ struct CoreLibraryStoreTests {
         #expect(reopened.loadConnections().map(\.name) == ["renamed by a pull", "renamed here"])
     }
 
-    @Test("A rename or a safe mode change before the pass is read lands on what the pass pulled, the same record too")
-    func aChangeBeforeThePassIsReadKeepsThePull() async throws {
+    @Test("A person's save over a pass's write that has not been read is refused, and the pull stays")
+    func aSaveOverAnUnreadPassIsRefused() async throws {
         let storage = fixture.launch()
         let alpha = connection("alpha")
         var beta = connection("beta")
@@ -667,60 +667,14 @@ struct CoreLibraryStoreTests {
         let engine = try fixture.core(reporting: true)
         try await engine.library().renameConnection(id: alpha.id.uuidString, name: "renamed by a pull")
 
+        #expect(!storage.mutateConnections(ids: [beta.id]) { $0.name = "renamed here" })
+        #expect(!storage.updateSafeModeLevel(.readOnly, for: alpha.id))
+        #expect(fixture.launch().loadConnections().map(\.name) == ["renamed by a pull", "beta"])
+
+        storage.readCoreWrites()
         #expect(storage.mutateConnections(ids: [beta.id]) { $0.name = "renamed here" })
-        #expect(storage.updateSafeModeLevel(.readOnly, for: alpha.id))
-
-        let stored = storage.loadConnections()
-        #expect(stored.map(\.name) == ["renamed by a pull", "renamed here"])
-        #expect(stored.first?.preferredSafeModeLevel == .readOnly)
-        #expect(storage.storeIsTrusted)
-        #expect(fixture.launch().loadConnections().map(\.name) == ["renamed by a pull", "renamed here"])
-    }
-
-    @Test("A save built from the records before a pass lands record by record, and one over the record the pull changed is refused")
-    func aSaveBuiltBeforeThePassLandsRecordByRecord() async throws {
-        let storage = fixture.launch()
-        let alpha = connection("alpha")
-        var beta = connection("beta")
-        beta.sortOrder = 1
-        #expect(storage.saveConnections([alpha, beta]))
-        let read = storage.loadConnections()
-        let engine = try fixture.core(reporting: true)
-        try await engine.library().renameConnection(id: alpha.id.uuidString, name: "renamed by a pull")
-
-        var renamingBeta = read
-        renamingBeta[1].name = "renamed here"
-        #expect(storage.saveConnections(renamingBeta))
         #expect(storage.loadConnections().map(\.name) == ["renamed by a pull", "renamed here"])
-
-        let stale = storage.loadConnections()
-        try await engine.library().renameConnection(id: alpha.id.uuidString, name: "renamed again by a pull")
-        var renamingAlpha = stale
-        renamingAlpha[0].name = "renamed here too"
-        #expect(!storage.saveConnections(renamingAlpha))
-        #expect(storage.loadConnections().map(\.name) == ["renamed again by a pull", "renamed here"])
-    }
-
-    @Test("A save lands its additions, deletions and edits on a pull, and refuses an edit of a record the pull deleted")
-    func landingOnAPull() {
-        let alpha = connection("alpha")
-        let beta = connection("beta")
-        let gamma = connection("gamma")
-        let pulledIn = connection("pulled in")
-        var renamedBeta = beta
-        renamedBeta.name = "beta renamed"
-
-        let landed = ConnectionStorage.landing(
-            [renamedBeta, gamma, connection("added")],
-            madeFrom: [alpha, beta, gamma],
-            on: [beta, gamma, pulledIn]
-        )
-        #expect(landed?.map(\.name) == ["beta renamed", "gamma", "pulled in", "added"])
-
-        let deletedBeta = ConnectionStorage.landing([alpha, gamma], madeFrom: [alpha, beta, gamma], on: [alpha, renamedBeta, gamma])
-        #expect(deletedBeta?.map(\.name) == ["alpha", "gamma"])
-
-        #expect(ConnectionStorage.landing([renamedBeta], madeFrom: [beta], on: []) == nil)
+        #expect(storage.storeIsTrusted)
     }
 
     @Test("The read a connection save makes first leaves a write the core does not report for the pass's own read")

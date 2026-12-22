@@ -143,10 +143,10 @@ final class ConnectionStorage {
             Self.logger.error("Refused to save over connections.json: it could not be read")
             return false
         }
-        guard let landed = landingOnPass(connections, madeFrom: previous) else { return false }
-        let saving = landed.saving
-        guard persist(saving, byUser: byUser, removingSecrets: removingSecrets, removingUnreadable: removedIds) else { return false }
-        moveSecretsWhoseScopeChanged(from: landed.base, to: saving)
+        guard persist(connections, byUser: byUser, removingSecrets: removingSecrets, removingUnreadable: removedIds) else {
+            return false
+        }
+        moveSecretsWhoseScopeChanged(from: previous, to: connections)
         return true
     }
 
@@ -370,7 +370,7 @@ final class ConnectionStorage {
         _ mutate: (inout DatabaseConnection) -> Void
     ) -> Bool {
         guard !ids.isEmpty else { return true }
-        var connections = connectionsToChange()
+        var connections = loadConnections()
         // True stays for an id the library never held, a connection opened from a file; one it cannot read was not changed.
         guard !lastLoadFailed, library.unreadableIds.isDisjoint(with: ids) else {
             Self.logger.error("Refused mutateConnections: the library or a record in it could not be read")
@@ -452,7 +452,7 @@ final class ConnectionStorage {
         before: UUID?,
         groups: [ConnectionGroup]
     ) -> Bool {
-        let connections = connectionsToChange()
+        let connections = loadConnections()
         let validGroupIds = Set(groups.map(\.id))
         var seen: Set<UUID> = []
         let moving = ids.filter { id in connections.contains { $0.id == id } && seen.insert(id).inserted }
@@ -510,7 +510,7 @@ final class ConnectionStorage {
 
     @discardableResult
     func updateSafeModeLevel(_ level: SafeModeLevel, for connectionId: UUID) -> Bool {
-        var connections = connectionsToChange()
+        var connections = loadConnections()
         guard let index = connections.firstIndex(where: { $0.id == connectionId }) else {
             Self.logger.notice(
                 "Skipped updateSafeModeLevel: connection not found for \(connectionId, privacy: .public)"

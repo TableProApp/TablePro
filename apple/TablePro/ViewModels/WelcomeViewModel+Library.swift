@@ -186,6 +186,8 @@ extension WelcomeViewModel {
         switch row {
         case .connection(let id, let section):
             guard section.acceptsSavedConnections else { return }
+            // A pass's write waiting for its read would refuse the save; the rename lands on what it pulled instead.
+            storage.readCoreWrites(onlyVerified: true)
             if !storage.mutateConnections(ids: [id], { $0.name = name }) {
                 reportLibraryWriteFailure()
             }
@@ -250,6 +252,7 @@ extension WelcomeViewModel {
 
     func moveConnections(_ ids: [UUID], toGroup groupId: UUID?, before: UUID?, undoManager: UndoManager?) {
         performUndoable(String(localized: "Move Connections"), undoManager: undoManager) {
+            storage.readCoreWrites(onlyVerified: true)
             guard storage.moveConnections(
                 ids,
                 toGroup: groupId,
@@ -288,6 +291,7 @@ extension WelcomeViewModel {
     }
 
     func setIncludedInSync(_ ids: [UUID], included: Bool) {
+        storage.readCoreWrites(onlyVerified: true)
         if !storage.mutateConnections(ids: Set(ids), { $0.localOnly = !included }) {
             reportLibraryWriteFailure()
         }

@@ -213,7 +213,6 @@ final class CredentialProfileStorage {
                 .map { $0.id }
         )
         return storage.mutateConnections(ids: linked, byUser: byUser) { connection in
-            guard connection.credentialMode == .profile(id: profile.id) else { return }
             connection.username = profile.username
         }
     }
@@ -229,7 +228,7 @@ final class CredentialProfileStorage {
             )
             return false
         }
-        let linked = storage.connectionsToChange().filter { $0.credentialMode == .profile(id: profile.id) }
+        let linked = storage.loadConnections().filter { $0.credentialMode == .profile(id: profile.id) }
         guard !linked.isEmpty else { return true }
 
         guard let secrets = readSecrets(for: profile) else {
@@ -247,7 +246,6 @@ final class CredentialProfileStorage {
 
         let carriesSource = storeIsTrusted
         let converted = storage.mutateConnections(ids: Set(linked.map { $0.id }), byUser: byUser) { connection in
-            guard connection.credentialMode == .profile(id: profile.id) else { return }
             connection.credentialMode = .inline
             connection.username = profile.username
             // Every inline password flag is written, or a stale prompt or pgpass flag overrides the password just copied in.

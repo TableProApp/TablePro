@@ -223,6 +223,12 @@ final class CoreLibraryStore {
             case .failed:
                 return false
             case .changed:
+                // A sync pass wrote the file and its read has not come yet. A rebuild from what this store read would
+                // drop what the pass pulled, so the save is refused and the pass's read takes the file in.
+                if byUser, holdsUnreadPassWrite(library) {
+                    Self.logger.error("Refused a connection save over a sync pass's write that has not been read")
+                    return false
+                }
                 // The file changed since this store read it. Only a person's save goes on, rebuilding it from what this
                 // store read when it was trusted; anything else is refused, and the next read takes the file in.
                 isTrusted = false
@@ -657,6 +663,20 @@ final class CoreLibraryStore {
     // or over another such write, and only then acknowledges the reports through it: a stop between the two hands the
     // same reports over again, and tagging the same digest twice changes nothing. One made over anything else, a file
     // planted outside TablePro, never reaches the tag. True when the file is tagged now.
+    // The file as it stands is a write the core reports as its own, such as a pass's pull, not yet taken in here.
+    private func holdsUnreadPassWrite(_ library: ConnectionLibrary) -> Bool {
+        do {
+            let core = try host.core()
+            let contents = try Self.blocking { try await library.libraryContents() }
+            guard let digest = contents.digest else { return false }
+            let reports = try Self.blocking { try await core.peekLibraryWrites() }
+            return reports.contains { $0.digest == digest }
+        } catch {
+            Self.logger.error("Could not tell whether a sync pass wrote the library: \(LogRedaction.publicDescription(of: error), privacy: .public)")
+            return false
+        }
+    }
+
     private func tagsTheCoresOwnWrite(_ digest: String) -> Bool {
         let core: Core
         let reports: [LibraryWriteReport]

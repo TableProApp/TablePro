@@ -1059,6 +1059,8 @@ extension DatabaseManager {
         session.connection.preferredSafeModeLevel = level
         session.safeModeLevel = AgentModeSafeModeFloor.level(for: session.connection)
         setSession(session, for: connectionId)
+        // A pass's write waiting for its read would refuse the save; the level lands on what it pulled instead.
+        connectionStorage.readCoreWrites(onlyVerified: true)
         _ = connectionStorage.updateSafeModeLevel(level, for: connectionId)
     }
 
