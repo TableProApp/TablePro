@@ -443,7 +443,10 @@ internal struct ObjectCopyPlanner {
     ) -> [ObjectCopyTableDraft] {
         var reads: [ObjectCopySelection: TableStructureRead] = [:]
         let sourceMatches = matches(scope.objects, in: sourceReads)
-        let targetMatches = matches(scope.objects, in: targetReads, rivals: sourceReads.map(\.table.name))
+        let targetMatches = matches(
+            scope.objects, in: targetReads,
+            rivals: sourceReads.map { ObjectCopySelection(kind: .table, name: $0.table.name, schema: nil) }
+        )
         for selection in scope.objects.filter({ $0.kind.carriesRows }) {
             guard let read = sourceMatches[selection] else {
                 skipped.append(ObjectCopySkip(selection: selection, reason: Self.missingInSource))
@@ -1007,7 +1010,13 @@ internal struct ObjectCopyPlanner {
                 for: request.target.databaseType, connectionId: request.target.connectionId
             )
         )
-        let existingTargets = targetObjects.matched(selections, rivals: definitionReads.values.map(\.name))
+        var existingTargets = targetObjects.matched(selections)
+        // A folded pair is kept only while no unselected source object folds to the same name, which only the
+        // whole source catalog can say; read it only when a pair needed the fold.
+        if !ObjectCopyTargetObjects.allExact(existingTargets) {
+            let sourceObjects = try await catalog.objects(in: sourceEndpoint, connection: connection)
+            existingTargets = targetObjects.matched(selections, rivals: sourceObjects)
+        }
         var pending: [(
             selection: ObjectCopySelection, definition: String, read: RoutineSourceRead, target: ObjectCopySelection?
         )] = []
@@ -1251,7 +1260,7 @@ internal struct ObjectCopyPlanner {
     private func matches(
         _ selections: [ObjectCopySelection],
         in reads: [TableStructureRead],
-        rivals: [String] = []
+        rivals: [ObjectCopySelection] = []
     ) -> [ObjectCopySelection: TableStructureRead] {
         let paired = Self.pairedByName(
             selections.filter { $0.kind.carriesRows }, reads, name: \.table.name, rivals: rivals

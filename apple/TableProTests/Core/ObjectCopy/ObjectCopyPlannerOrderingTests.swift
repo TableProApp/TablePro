@@ -153,8 +153,20 @@ struct ObjectCopyPlannerOrderingTests {
         }
         #expect(owners.map(\.1.1) == ["orders"], "the trigger on the table selected, not the other spelling's")
 
-        let beside = ObjectCopyPlanner.pairedByName([kelvin], ["K"], name: { $0 }, rivals: ["K", "\u{212A}"])
-        #expect(beside.isEmpty, "Kelvin beside an unselected K in the source does not land in the target's K")
+        let beside = ObjectCopyPlanner.pairedByName([kelvin], ["k"], name: { $0 }, rivals: [kelvin, selection("K")])
+        #expect(beside.isEmpty, "Kelvin beside an unselected K in the source does not land in the target's k")
+
+        let caseRival = ObjectCopyPlanner.pairedByName([selection("Foo")], ["FOO"], name: { $0 }, rivals: [selection("foo")])
+        #expect(caseRival.isEmpty, "Foo beside an unselected foo in the source names neither in the target's FOO")
+
+        let twoTriggers = ObjectCopyPlanner.pairedByName(
+            [selection("audit", kind: .trigger, owner: "Orders"), selection("audit", kind: .trigger, owner: "orders")],
+            [("audit", "ORDERS")],
+            name: { $0.0 }
+        ) { selection, read, exactly in
+            exactly ? CatalogName.same(selection.owner, read.1) : ObjectCopyPlanner.sameFolded(selection.owner ?? "", read.1)
+        }
+        #expect(twoTriggers.isEmpty, "two triggers on two spellings of a table do not share one target trigger")
     }
 
     @Test

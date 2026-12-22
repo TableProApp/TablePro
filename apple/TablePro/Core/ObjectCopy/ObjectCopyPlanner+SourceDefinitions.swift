@@ -144,7 +144,7 @@ internal extension ObjectCopyPlanner {
         _ selections: [ObjectCopySelection],
         _ reads: [Read],
         name: (Read) -> String,
-        rivals: [String] = [],
+        rivals: [ObjectCopySelection] = [],
         fits: (ObjectCopySelection, Read, _ exactly: Bool) -> Bool = { _, _, _ in true }
     ) -> [(ObjectCopySelection, Read)] {
         var pairs: [(ObjectCopySelection, Read)] = []
@@ -173,24 +173,41 @@ internal extension ObjectCopyPlanner {
         for readIndex in reads.indices {
             foldedReads[foldedKey(name(reads[readIndex])), default: []].append(readIndex)
         }
-        var foldedRivals: [String: Set<String>] = [:]
+        var foldedRivals: [String: [ObjectCopySelection]] = [:]
         for rival in rivals {
-            foldedRivals[foldedKey(rival), default: []].insert(CatalogName(rival).exactKey)
+            foldedRivals[foldedKey(rival.name), default: []].append(rival)
         }
         for (key, group) in foldedSelections {
             for index in group where !pairedSelections[index] {
-                let candidates = (foldedReads[key] ?? []).filter { fits(selections[index], reads[$0], false) }
-                guard candidates.count == 1, let readIndex = candidates.first, !pairedReads[readIndex] else { continue }
-                var spellings = foldedRivals[key] ?? []
-                for other in group where fits(selections[other], reads[readIndex], false) {
-                    spellings.insert(CatalogName(selections[other].name).exactKey)
+                let selection = selections[index]
+                let candidates = (foldedReads[key] ?? []).filter {
+                    fits(selection, reads[$0], false) && sameFolded(selection.name, name(reads[$0]))
                 }
-                guard spellings.count == 1 else { continue }
-                pairs.append((selections[index], reads[readIndex]))
+                guard candidates.count == 1, let readIndex = candidates.first, !pairedReads[readIndex] else { continue }
+                let readName = name(reads[readIndex])
+                // Whole identities, so two triggers named alike on `Orders` and `orders` are two claimants.
+                let claimants = group.map { selections[$0] }.filter {
+                    fits($0, reads[readIndex], false) && sameFolded($0.name, readName)
+                }
+                var identities = Set(claimants.map(identity))
+                for rival in foldedRivals[key] ?? []
+                where fits(rival, reads[readIndex], false) && sameFolded(rival.name, readName) {
+                    identities.insert(identity(rival))
+                }
+                guard identities.count == 1 else { continue }
+                pairs.append((selection, reads[readIndex]))
                 pairedReads[readIndex] = true
             }
         }
         return pairs
+    }
+
+    // Name, signature and owner by bytes: a source catalog's own entry for a selection is the same object, whatever
+    // kind or schema spelling the selection carries.
+    nonisolated private static func identity(_ selection: ObjectCopySelection) -> String {
+        [selection.name, selection.signature ?? "", selection.owner ?? ""]
+            .map { CatalogName($0).exactKey }
+            .joined(separator: "\u{1F}")
     }
 
     nonisolated private static func foldedKey(_ name: String) -> String {
@@ -198,9 +215,10 @@ internal extension ObjectCopyPlanner {
     }
 
     // Case folded as the server folds an unquoted name, but by bytes otherwise: String equates two spellings of é
-    // the server keeps apart as two objects.
+    // the server keeps apart as two objects. Never across two spellings String equates, such as `K` and Kelvin
+    // `\u{212A}`, whose canonical form is `K`: those are two objects, not one in two cases.
     nonisolated static func sameFolded(_ lhs: String, _ rhs: String) -> Bool {
-        CatalogName.same(lhs.lowercased(), rhs.lowercased())
+        CatalogName.same(lhs.lowercased(), rhs.lowercased()) && (CatalogName.same(lhs, rhs) || lhs != rhs)
     }
 
     /// The source tables a same-engine copy builds its `CREATE TABLE` from, read under the source's
@@ -271,7 +289,7 @@ internal struct ObjectCopyTargetObjects: Sendable {
     // Paired as a group, as `pairedByName` pairs tables, so one target object never answers two selections.
     func matched(
         _ selections: [ObjectCopySelection],
-        rivals: [String]
+        rivals: [ObjectCopySelection] = []
     ) -> [ObjectCopySelection: ObjectCopySelection] {
         let paired = ObjectCopyPlanner.pairedByName(selections, all, name: \.name, rivals: rivals) { selection, object, exactly in
             exactly
@@ -279,5 +297,10 @@ internal struct ObjectCopyTargetObjects: Sendable {
                 : ObjectCopyPlanner.objectKey(for: selection) == ObjectCopyPlanner.objectKey(for: object)
         }
         return Dictionary(paired, uniquingKeysWith: { first, _ in first })
+    }
+
+    // True when every pair names its target by the same bytes, so no other source spelling could have claimed it.
+    static func allExact(_ matches: [ObjectCopySelection: ObjectCopySelection]) -> Bool {
+        matches.allSatisfy { ObjectCopyPlanner.exactObjectKey(for: $0.key) == ObjectCopyPlanner.exactObjectKey(for: $0.value) }
     }
 }
