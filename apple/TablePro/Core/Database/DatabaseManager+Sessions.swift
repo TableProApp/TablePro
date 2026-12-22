@@ -1036,6 +1036,9 @@ extension DatabaseManager {
 
     // Judged against the Assistant's floor too, or a weaker pick would be stored and change nothing on screen.
     func chooseSafeModeLevel(_ level: SafeModeLevel, for connectionId: UUID) {
+        // A person's choice over a pass's write that has not been read is refused, and the read would then restore the
+        // stored level, so the pass is read first and the choice lands on what it pulled.
+        connectionStorage.readCoreWrites(onlyVerified: true)
         guard let connection = activeSessions[connectionId]?.connection,
               AgentModeSafeModeFloor.status(for: connection).accepts(level)
         else { return }

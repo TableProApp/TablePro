@@ -21,6 +21,8 @@ final class ConnectionCoordinator {
     private var pin: ConnectionSnapshot?
 
     var connection: DatabaseConnection { model.record }
+    // A row edit holds a redial, so the screen names the record this session was opened with, not the library's.
+    var holdsRedialedRecord: Bool { model.holdsRedialedRecord }
     var session: ConnectionSession? { isAttached ? shownState.session : nil }
     var phase: ConnectionPhase { isAttached ? shownState.phase : .notConnected }
     var isReconnecting: Bool { isAttached && shownState.isReconnecting }

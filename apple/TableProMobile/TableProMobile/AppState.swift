@@ -40,6 +40,8 @@ final class AppState {
     private(set) var redialRequests: [UUID: Int] = [:]
     private var sessionRevisions: [UUID: Int] = [:]
     private var editorHolders: [UUID: Set<ObjectIdentifier>] = [:]
+    // A redial asked while a row edit holds the connection, and whether it drops the dial, run once the edit lets go.
+    private var heldRedials: [UUID: Bool] = [:]
     let onboarding: OnboardingPreferences
     let connectionManager: ConnectionManager
     let sessionTransactions: SessionTransactionMonitor
@@ -213,9 +215,14 @@ final class AppState {
     }
 
     // The session ends here, once, before any window rebuilds: a window holding its rebuild would otherwise end the
-    // session another window opened since. An import holding the session finishes first. A record that dials another
-    // way also drops the dial in flight, which was for the old record.
+    // session another window opened since. An import holding the session finishes first, and so does a row edit, whose
+    // save needs the session it was made on. A record that dials another way also drops the dial in flight, which was
+    // for the old record.
     func redialConnection(_ connectionId: UUID, droppingDial: Bool = false) {
+        guard editorHolders[connectionId] == nil else {
+            heldRedials[connectionId] = heldRedials[connectionId, default: false] || droppingDial
+            return
+        }
         sessionTransactions.afterImport(connectionId) { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self else { return }
@@ -247,7 +254,19 @@ final class AppState {
         } else {
             editorHolders[connectionId]?.remove(id)
             if editorHolders[connectionId]?.isEmpty == true { editorHolders[connectionId] = nil }
+            releaseHeldRedial(connectionId)
         }
+    }
+
+    func isHeldByEditor(_ connectionId: UUID) -> Bool {
+        editorHolders[connectionId] != nil
+    }
+
+    // A connection deleted while its edit held the redial has no session left to end.
+    private func releaseHeldRedial(_ connectionId: UUID) {
+        guard editorHolders[connectionId] == nil, let droppingDial = heldRedials.removeValue(forKey: connectionId),
+              connections.contains(where: { $0.id == connectionId }) else { return }
+        redialConnection(connectionId, droppingDial: droppingDial)
     }
 
     func holdsEditor(_ connectionId: UUID, besides holder: AnyObject) -> Bool {

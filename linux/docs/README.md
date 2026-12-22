@@ -27,6 +27,8 @@ The reference for working on the Linux app. Start with [ARCHITECTURE.md](../ARCH
 | SQL Server | [drivers/sql-server.md](drivers/sql-server.md) |
 | ClickHouse | [drivers/clickhouse.md](drivers/clickhouse.md) |
 | Cassandra and ScyllaDB | [drivers/cassandra.md](drivers/cassandra.md) |
+| MongoDB | [drivers/mongodb.md](drivers/mongodb.md) |
+| Redis | [drivers/redis.md](drivers/redis.md) |
 | SQLite | [drivers/sqlite.md](drivers/sqlite.md) |
 | DuckDB | [drivers/duckdb.md](drivers/duckdb.md) |
 

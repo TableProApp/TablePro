@@ -124,6 +124,8 @@ extension MainSplitViewController {
 
     // Turning it off leaves a transaction already held open, and the bar with it.
     @objc func toggleManualCommit(_ sender: Any?) {
+        // As a Safe Mode choice does, so the stored setting the toggle writes is not refused under an unread pass.
+        DatabaseManager.shared.connectionStorage.readCoreWrites(onlyVerified: true)
         guard let connectionId = workspaces.selectedConnectionId,
               let session = DatabaseManager.shared.session(for: connectionId),
               ManualCommit.isAvailable(for: session.connection.type) else { return }
