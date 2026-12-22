@@ -347,12 +347,12 @@ internal struct ObjectCopyTargetObjects: Sendable {
         return (Dictionary(paired.pairs, uniquingKeysWith: { first, _ in first }), paired.ambiguous)
     }
 
-    // `objectKey` without the name: the family, signature and owner, case folded.
+    // `objectKey` without the name: the family, signature and owner, case folded and compared as String compares,
+    // so an owner in another Unicode form counts as a candidate. `accepts` then settles it by bytes, and an owner a
+    // collation may equate leaves the trigger unsettled rather than absent.
     private static func shape(of selection: ObjectCopySelection) -> [String] {
         let family = ObjectCopyPlanner.objectKey(for: selection).prefix { $0 != "\u{1F}" }
-        return [String(family)] + [selection.signature ?? "", selection.owner ?? ""].map {
-            CatalogName($0.lowercased()).exactKey
-        }
+        return [String(family), (selection.signature ?? "").lowercased(), (selection.owner ?? "").lowercased()]
     }
 
     // True when every pair names its target by the same bytes, so no other source spelling could have claimed it.

@@ -197,6 +197,10 @@ struct ObjectCopyPlannerOrderingTests {
         let decomposedView = ObjectCopyTargetObjects([selection("cafe\u{301}", kind: .view)]).matched([view])
         #expect(decomposedView.matches.isEmpty && decomposedView.ambiguous == [view], "and neither is the view")
 
+        let onComposed = selection("audit", kind: .trigger, owner: "caf\u{E9}")
+        let onDecomposed = ObjectCopyTargetObjects([selection("audit", kind: .trigger, owner: "cafe\u{301}")])
+        #expect(onDecomposed.matched([onComposed]).ambiguous == [onComposed], "nor a trigger on the other spelling")
+
         let unknown = ObjectCopyPlanner.pairing([selection("Orders")], ["orders"], name: { $0 }, rivals: nil)
         #expect(unknown.pairs.isEmpty && unknown.ambiguous.count == 1, "an unread source catalog settles no fold")
     }

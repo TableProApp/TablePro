@@ -385,7 +385,11 @@ internal final class ObjectCopySession: ObservableObject {
     // screen this message stands in for. The first few, so the message stays readable.
     nonisolated internal static func emptyPlanMessage(skipped: [ObjectCopySkip]) -> String {
         let lead = String(localized: "Nothing is left to copy once the target is taken into account.")
-        let reasons = skipped.prefix(5).map { String(format: "%@: %@", $0.selection.name, $0.reason) }
+        // Schema-qualified, with the owner or signature: two refused `orders` differ only in their schema.
+        let reasons = skipped.prefix(5).map { skip in
+            let schema = skip.selection.schema.flatMap { $0.isEmpty ? nil : $0 + "." } ?? ""
+            return String(format: "%@%@: %@", schema, skip.selection.displayName, skip.reason)
+        }
         return ([lead] + reasons).joined(separator: "\n")
     }
 

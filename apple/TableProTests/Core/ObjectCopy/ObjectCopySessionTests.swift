@@ -303,7 +303,7 @@ final class ObjectCopySessionTests: XCTestCase {
         let orders = ObjectCopySelection(kind: .table, name: "orders", schema: "a")
         let message = ObjectCopySession.emptyPlanMessage(skipped: [ObjectCopySkip(selection: orders, reason: "Taken.")])
 
-        XCTAssertTrue(message.hasSuffix("\norders: Taken."), message)
+        XCTAssertTrue(message.hasSuffix("\na.orders: Taken."), message)
     }
 
     func testAPreselectionThatMatchesNothingSelectsNothing() {
