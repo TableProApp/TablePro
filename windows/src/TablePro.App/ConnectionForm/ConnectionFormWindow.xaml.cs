@@ -458,7 +458,8 @@ public sealed partial class ConnectionFormWindow : Window
     private void ClearErrors()
     {
         TextBox[] boxes =
-            [HostBox, PortBox, FileBox, SshHostBox, SshPortBox, SshKeyBox, SshJumpHostsBox, ClientKeyBox, TimeoutBox, ConnectTimeoutBox];
+            [HostBox, PortBox, FileBox, SshHostBox, SshPortBox, SshKeyBox, SshJumpHostsBox, CaFileBox, ClientCertificateBox, ClientKeyBox,
+                TimeoutBox, ConnectTimeoutBox];
         foreach (var box in boxes)
         {
             box.Description = null;

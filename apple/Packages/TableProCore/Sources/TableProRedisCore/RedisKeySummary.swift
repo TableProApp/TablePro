@@ -103,12 +103,13 @@ nonisolated public enum RedisKeySummary {
                 fields.append((name: member.first, value: member.second))
             }
         }
-        fields.sort { lhs, rhs in
-            lhs.name != rhs.name ? lhs.name < rhs.name : lhs.name.utf8.lexicographicallyPrecedes(rhs.name.utf8)
-        }
+        // Two spellings String equates keep the order Redis returned them in.
+        let ordered = fields.indices.sorted { lhs, rhs in
+            fields[lhs].name != fields[rhs].name ? fields[lhs].name < fields[rhs].name : lhs < rhs
+        }.map { fields[$0] }
         var encoded: [String] = []
-        encoded.reserveCapacity(fields.count)
-        for field in fields {
+        encoded.reserveCapacity(ordered.count)
+        for field in ordered {
             guard let name = encodeText(field.name), let value = encodeText(field.value) else { return nil }
             encoded.append(name + ":" + value)
         }
