@@ -149,6 +149,8 @@ struct DatabaseURLConnectionMatchTests {
 
         #expect(DatabaseURLConnectionMatch.matches(saved: saved, parsed: try parsed("sqlite://data.db")))
         #expect(!DatabaseURLConnectionMatch.matches(saved: saved, parsed: try parsed("sqlite://other.db")))
+        let prefixed = DatabaseConnection(name: "Archive", database: "md:archive.db", type: .sqlite)
+        #expect(DatabaseURLConnectionMatch.matches(saved: prefixed, parsed: try parsed("sqlite://md%3Aarchive.db")))
     }
 
     @Test("An in-memory link opens a fresh database, never a saved in-memory connection")

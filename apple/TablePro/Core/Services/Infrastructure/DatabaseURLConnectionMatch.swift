@@ -14,7 +14,7 @@ internal enum DatabaseURLConnectionMatch {
         if parsed.namesDatabaseFile {
             // A relative path, which a link may carry, matches only its own text. Memory and an empty path name no file.
             return localFilePath(of: saved).map {
-                (DatabaseConnection.localPath($0) != nil && StoredFilePath.sameText($0, parsed.database))
+                (!$0.isEmpty && $0 != ":memory:" && StoredFilePath.sameText($0, parsed.database))
                     || StoredFilePath.namesSameFile($0, parsed.database)
             } ?? false
         }

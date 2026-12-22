@@ -8291,6 +8291,9 @@
     "Connection Type" : {
 
     },
+    "Connection Type Unavailable" : {
+
+    },
     "Connections" : {
       "localizations" : {
         "ko" : {
@@ -21266,6 +21269,9 @@
           }
         }
       }
+    },
+    "Open it in TablePro on the Mac, or change its Connection Type there to Local File." : {
+
     },
     "Open it in TablePro on your Mac." : {
 
@@ -34716,6 +34722,9 @@
           }
         }
       }
+    },
+    "This connection no longer opens that file, so nothing was changed." : {
+
     },
     "This connection signs in with a Google Cloud service account, and this device does not have its key." : {
 
