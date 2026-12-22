@@ -123,20 +123,22 @@ struct ElasticsearchSearchPagingTests {
         let paging = try #require(ElasticsearchSearchPaging(method: "GET", path: "/docs/_search", body: nil))
         #expect(paging.from == 0)
         #expect(paging.size == ElasticsearchSearchPaging.defaultSize)
-        #expect(!paging.continuesBySearchAfter)
+        let sent = body(try #require(paging.request(size: 4)).body)
+        #expect(sent["from"] as? Int == 0)
+        #expect(sent["size"] as? Int == 4)
     }
 
-    @Test("A page carries its own from and size and keeps the rest of the body")
-    func pageRequest() throws {
+    @Test("A run asks from the search's own from for its size and keeps the rest of the body")
+    func runRequest() throws {
         let paging = try #require(ElasticsearchSearchPaging(
             method: "POST", path: "/docs/_search", body: #"{"query":{"match_all":{}},"from":5,"size":50}"#
         ))
         #expect(paging.from == 5)
         #expect(paging.size == 50)
-        let page = try #require(paging.request(from: 21, size: 16, searchAfter: nil, pointInTime: nil))
-        #expect(page.path == "/docs/_search")
-        let sent = body(page.body)
-        #expect(sent["from"] as? Int == 21)
+        let run = try #require(paging.request(size: 16))
+        #expect(run.path == "/docs/_search")
+        let sent = body(run.body)
+        #expect(sent["from"] as? Int == 5)
         #expect(sent["size"] as? Int == 16)
         #expect(sent["query"] is [String: Any])
     }
@@ -148,23 +150,31 @@ struct ElasticsearchSearchPagingTests {
         ))
         #expect(paging.from == 10)
         #expect(paging.size == 200)
-        let page = try #require(paging.request(from: 10, size: 16, searchAfter: nil, pointInTime: nil))
-        #expect(page.path == "/docs/_search?q=title:a")
+        let run = try #require(paging.request(size: 16))
+        #expect(run.path == "/docs/_search?q=title:a")
+        let sent = body(run.body)
+        #expect(sent["from"] as? Int == 10)
+        #expect(sent["size"] as? Int == 16)
     }
 
-    @Test("A search after pages by the last hit's sort values and the newest point in time")
-    func searchAfterPages() throws {
+    @Test("Every run of a search after starts at its own sort values and point in time")
+    func searchAfterRuns() throws {
         let paging = try #require(ElasticsearchSearchPaging(
             method: "POST", path: "/_search",
             body: #"{"size":100,"pit":{"id":"a","keep_alive":"1m"},"sort":[{"n":"asc"}],"search_after":[3]}"#
         ))
-        #expect(paging.continuesBySearchAfter)
-        let first = body(try #require(paging.request(from: 0, size: 16, searchAfter: nil, pointInTime: nil)).body)
-        #expect(first["search_after"] as? [Int] == [3])
-        #expect(first["from"] == nil)
-        let next = body(try #require(paging.request(from: 16, size: 16, searchAfter: [19], pointInTime: "b")).body)
-        #expect(next["search_after"] as? [Int] == [19])
-        #expect((next["pit"] as? [String: Any])?["id"] as? String == "b")
+        for size in [16, 64] {
+            let sent = body(try #require(paging.request(size: size)).body)
+            #expect(sent["search_after"] as? [Int] == [3])
+            #expect((sent["pit"] as? [String: Any])?["id"] as? String == "a")
+            #expect(sent["from"] == nil)
+            #expect(sent["size"] as? Int == size)
+        }
+        // Each run is one search of its own, so a sort without a point in time cannot lose ties between runs.
+        let unpinned = try #require(ElasticsearchSearchPaging(
+            method: "POST", path: "/docs/_search", body: #"{"sort":[{"n":"asc"}],"search_after":[3]}"#
+        ))
+        #expect(body(try #require(unpinned.request(size: 16)).body)["search_after"] as? [Int] == [3])
     }
 
     @Test("A search the server answers in one reply is not paged", arguments: [
@@ -175,7 +185,6 @@ struct ElasticsearchSearchPagingTests {
         ("GET", "/docs/_search", #"{"size":0}"#),
         ("GET", "/docs/_search", #"{"size":"many"}"#),
         ("GET", "/docs/_search", #"{"from":5,"search_after":[1]}"#),
-        ("POST", "/docs/_search", #"{"sort":[{"n":"asc"}],"search_after":[3]}"#),
         ("GET", "/docs/_search?source=%7B%22size%22%3A5%7D&source_content_type=application/json", nil),
         ("GET", "/docs/_search", "not json"),
         ("GET", "/docs/_count", nil),

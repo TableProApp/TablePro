@@ -53,8 +53,19 @@ extension RedisPluginDriver {
     private enum HashPart {
         case pairs
         case flat
-        case values
     }
+
+    // The command for a range's leading `count` elements, and whether it is the user's own because `count` covers it.
+    private typealias LeadingRun = (_ count: Int) -> (args: [Data], isUsers: Bool)
+
+    // What a sorted-set range takes after its bounds besides LIMIT, which an index range does not take.
+    private static let sortedSetRanges: [String: (byIndex: Bool, options: Set<String>)] = [
+        "ZREVRANGE": (true, ["WITHSCORES"]),
+        "ZRANGEBYSCORE": (false, ["WITHSCORES"]),
+        "ZREVRANGEBYSCORE": (false, ["WITHSCORES"]),
+        "ZRANGEBYLEX": (false, []),
+        "ZREVRANGEBYLEX": (false, []),
+    ]
 
     // Nil reads the command whole: it has no paged form, or the user's open block would queue every piece.
     func readInPieces(
@@ -66,23 +77,28 @@ extension RedisPluginDriver {
         guard !conn.holdsOpenBlock else { return nil }
         switch operation {
         case .lrange(let key, let start, let stop):
-            let collector = try await readIndexRange(
-                start: start, stop: stop, name: "LRANGE", lengthCommand: ["LLEN", key],
-                piece: { ["LRANGE", key, String($0), String($1)] },
-                elementsPerRow: 1,
-                rows: { reply, firstIndex in RedisReplyGrid.list(reply, startOffset: firstIndex).rows },
-                within: bounds, connection: conn
+            guard RedisRangePieces.hasLeadingRuns(start: start, stop: stop) else { return nil }
+            return try await readLeadingRuns(
+                name: "LRANGE", within: bounds, connection: conn, startTime: startTime,
+                command: { count in
+                    let last = RedisRangePieces.leadingStop(start: start, stop: stop, count: count)
+                    return (["LRANGE", key, String(start), String(last ?? stop)].asRedisArguments, last == nil)
+                },
+                grid: { RedisReplyGrid.list($0, startOffset: start) }
             )
-            return collector.map { result($0, shapedAs: RedisReplyGrid.list(.null, startOffset: 0), startTime: startTime) }
 
         case .zrange(let key, let start, let stop, let flags):
             let withScores = flags.contains("WITHSCORES")
-            let collector = try await readSortedSetRange(
-                key: key, start: start, stop: stop, flags: flags, withScores: withScores,
-                within: bounds, connection: conn
+            guard let command = Self.sortedSetRuns(
+                head: ["ZRANGE", key, start, stop].asRedisArguments,
+                options: flags.asRedisArguments,
+                byIndex: !flags.contains("BYSCORE") && !flags.contains("BYLEX"),
+                allowed: ["BYSCORE", "BYLEX", "REV", "WITHSCORES"]
+            ) else { return nil }
+            return try await readLeadingRuns(
+                name: "ZRANGE", within: bounds, connection: conn, startTime: startTime,
+                command: command, grid: { RedisReplyGrid.sortedSet($0, withScores: withScores) }
             )
-            let shape = RedisReplyGrid.sortedSet(.null, withScores: withScores)
-            return collector.map { result($0, shapedAs: shape, startTime: startTime) }
 
         case .xrange(let key, let start, let end, let count):
             let collector = try await readStreamRange(
@@ -119,6 +135,20 @@ extension RedisPluginDriver {
         startTime: Date
     ) async throws -> PluginQueryResult? {
         guard let name = args.first?.text else { return nil }
+        if let range = Self.sortedSetRanges[name.uppercased()] {
+            guard args.count >= 4, let command = Self.sortedSetRuns(
+                head: args.prefix(4).map(\.bytes),
+                options: args.dropFirst(4).map(\.bytes),
+                byIndex: range.byIndex,
+                allowed: range.options
+            ) else { return nil }
+            let withScores = args.dropFirst(4).contains { $0.text.uppercased() == "WITHSCORES" }
+            // The generic grid lists a member and its score as two rows.
+            return try await readLeadingRuns(
+                name: name, rowsPerElement: withScores ? 2 : 1, within: bounds, connection: conn, startTime: startTime,
+                command: command, grid: RedisReplyGrid.generic
+            )
+        }
         let shape = RedisReplyGrid.generic(.array([]))
         let collector: RedisPieceCollector?
         switch name.uppercased() {
@@ -136,115 +166,106 @@ extension RedisPluginDriver {
                 "HSCAN", key: args[1].bytes, options: ["NOVALUES"], name: name, entryWidth: 1,
                 rows: { RedisReplyGrid.generic(.array($0)).rows }, within: bounds, connection: conn
             )
-        case "HVALS" where args.count == 2:
-            collector = try await readHash(args[1].bytes, part: .values, name: name, within: bounds, connection: conn)
         default:
             return nil
         }
         return collector.map { result($0, shapedAs: shape, startTime: startTime) }
     }
 
-    // MARK: - Index ranges
+    // MARK: - Ranges
 
-    // Negative indices are made absolute with the length first, so a short piece marks the end.
-    private func readIndexRange(
-        start: Int,
-        stop: Int,
+    // Every run starts again from the range's first element, so a write between runs cannot repeat or skip one, and
+    // only the last run is kept. Nil when the server refuses a first run that is not the user's own command.
+    private func readLeadingRuns(
         name: String,
-        lengthCommand: [String],
-        piece: (_ first: Int, _ last: Int) -> [String],
-        elementsPerRow: Int,
-        rows: (_ reply: RedisReply, _ firstIndex: Int) -> [PluginRow],
+        rowsPerElement: Int = 1,
         within bounds: RedisReadBounds,
-        connection conn: any RedisCommandChannel
-    ) async throws -> RedisPieceCollector? {
-        let positions: ClosedRange<Int>
-        if start >= 0, stop >= 0 {
-            guard start <= stop else { return nil }
-            positions = start ... stop
-        } else {
-            let reply = try await sendPiece(lengthCommand.asRedisArguments, name: name, isFirst: true, connection: conn)
-            guard let length = reply?.intValue,
-                  let covered = RedisRangePieces.positions(start: start, stop: stop, length: length)
-            else { return nil }
-            positions = covered
-        }
-
-        var collector = RedisPieceCollector(bounds)
-        var next = positions.lowerBound
+        connection conn: any RedisCommandChannel,
+        startTime: Date,
+        command: LeadingRun,
+        grid: (RedisReply) -> RedisReplyGrid
+    ) async throws -> PluginQueryResult? {
+        var refused = false
         var isFirst = true
-        while true {
-            try Task.checkCancellation()
-            let size = collector.nextPieceSize(ceiling: Self.maxPieceRows)
-            let (end, overflowed) = next.addingReportingOverflow(size - 1)
-            let last = overflowed ? positions.upperBound : min(end, positions.upperBound)
-            guard let reply = try await sendPiece(
-                piece(next, last).asRedisArguments, name: name, isFirst: isFirst, connection: conn
-            ) else { return nil }
+        var whole: PluginQueryResult?
+        let kept = try await PluginBoundedStream.collectRerunning(rowCap: bounds.rowCap, byteLimit: bounds.byteLimit) { limit in
+            // The user's own command already named their whole range, so a longer run would read the same elements.
+            if let whole { return whole }
+            let elements = limit / rowsPerElement + (limit % rowsPerElement == 0 ? 0 : 1)
+            let (args, isUsers) = command(elements)
+            let answer = try await sendPiece(args, name: name, isFirst: isFirst && !isUsers, connection: conn)
             isFirst = false
-            let elements = (reply.arrayValue?.count ?? 0) / elementsPerRow
-            let firstIndex = start + (next - positions.lowerBound)
-            let wantsMore = collector.keep(rows(reply, firstIndex))
-            guard wantsMore, elements == last - next + 1, last < positions.upperBound else { break }
-            next = last + 1
+            guard let reply = answer else {
+                refused = true
+                return .empty
+            }
+            let run = grid(reply).queryResult(startTime: startTime)
+            if isUsers { whole = run }
+            return run
         }
-        return collector
+        return refused ? nil : kept
     }
 
-    private func readSortedSetRange(
-        key: String,
-        start: String,
-        stop: String,
-        flags: [String],
-        withScores: Bool,
-        within bounds: RedisReadBounds,
-        connection conn: any RedisCommandChannel
-    ) async throws -> RedisPieceCollector? {
-        let orders = flags.filter { $0 == "BYSCORE" || $0 == "BYLEX" }
-        let direction: [String] = flags.contains("REV") ? ["REV"] : []
-        let trailing: [String] = withScores ? ["WITHSCORES"] : []
-        guard let order = orders.first else {
-            guard !flags.contains("LIMIT"), let first = Int(start), let last = Int(stop) else { return nil }
-            let options = direction + trailing
-            return try await readIndexRange(
-                start: first, stop: last, name: "ZRANGE", lengthCommand: ["ZCARD", key],
-                piece: { ["ZRANGE", key, String($0), String($1)] + options },
-                elementsPerRow: withScores ? 2 : 1,
-                rows: { reply, _ in RedisReplyGrid.sortedSet(reply, withScores: withScores).rows },
-                within: bounds, connection: conn
-            )
-        }
-        guard orders.count == 1 else { return nil }
-
-        var offset = 0
-        var remaining: Int?
-        if let limit = flags.firstIndex(of: "LIMIT") {
-            guard limit + 2 < flags.count, let from = Int(flags[limit + 1]), let count = Int(flags[limit + 2]),
-                  from >= 0, count != 0
+    // A run is the user's range cut to its length: an index range by its stop, a score or lex range by a LIMIT from the
+    // user's offset. Nil sends the range whole.
+    private static func sortedSetRuns(
+        head: [Data],
+        options: [Data],
+        byIndex: Bool,
+        allowed: Set<String>
+    ) -> LeadingRun? {
+        guard head.count == 4, let parsed = rangeOptions(options, allowed: allowed) else { return nil }
+        let users = head + options
+        if byIndex {
+            guard parsed.limit == nil, let start = canonicalInteger(head[2]), let stop = canonicalInteger(head[3]),
+                  RedisRangePieces.hasLeadingRuns(start: start, stop: stop)
             else { return nil }
-            offset = from
-            remaining = count < 0 ? nil : count
+            return { count in
+                guard let last = RedisRangePieces.leadingStop(start: start, stop: stop, count: count) else {
+                    return (users, true)
+                }
+                return ([head[0], head[1], head[2], String(last).redisArgument] + parsed.others, false)
+            }
         }
+        // No LIMIT reads from the first element, and a negative count reads to the last.
+        let offset = parsed.limit?.offset ?? 0
+        let total = parsed.limit.flatMap { $0.count < 0 ? nil : $0.count }
+        guard offset >= 0, total != 0 else { return nil }
+        return { count in
+            if let total, count >= total { return (users, true) }
+            return (head + parsed.others + ["LIMIT", String(offset), String(count)].asRedisArguments, false)
+        }
+    }
 
-        var collector = RedisPieceCollector(bounds)
-        var isFirst = true
-        while remaining != 0 {
-            try Task.checkCancellation()
-            let size = min(collector.nextPieceSize(ceiling: Self.maxPieceRows), remaining ?? Int.max)
-            let window: [String] = ["LIMIT", String(offset), String(size)]
-            let args = ["ZRANGE", key, start, stop, order] + direction + window + trailing
-            guard let reply = try await sendPiece(args.asRedisArguments, name: "ZRANGE", isFirst: isFirst, connection: conn)
+    // The options after a range's bounds with LIMIT taken out. Nil when one is not in `allowed`, or LIMIT comes twice or
+    // without two integers.
+    private static func rangeOptions(
+        _ words: [Data],
+        allowed: Set<String>
+    ) -> (others: [Data], limit: (offset: Int, count: Int)?)? {
+        var others: [Data] = []
+        var limit: (offset: Int, count: Int)?
+        var index = 0
+        while index < words.count {
+            guard RedisArgument(words[index]).text.uppercased() == "LIMIT" else {
+                guard allowed.contains(RedisArgument(words[index]).text.uppercased()) else { return nil }
+                others.append(words[index])
+                index += 1
+                continue
+            }
+            guard limit == nil, index + 2 < words.count,
+                  let offset = canonicalInteger(words[index + 1]), let count = canonicalInteger(words[index + 2])
             else { return nil }
-            isFirst = false
-            let elements = (reply.arrayValue?.count ?? 0) / (withScores ? 2 : 1)
-            let wantsMore = collector.keep(RedisReplyGrid.sortedSet(reply, withScores: withScores).rows)
-            guard wantsMore, elements == size else { break }
-            let (moved, overflowed) = offset.addingReportingOverflow(elements)
-            guard !overflowed else { break }
-            offset = moved
-            remaining = remaining.map { $0 - elements }
+            limit = (offset, count)
+            index += 3
         }
-        return collector
+        return (others, limit)
+    }
+
+    // Redis refuses an integer spelled "+5" or "07", which Int reads, so a run never sends one the user's command fails on.
+    private static func canonicalInteger(_ word: Data) -> Int? {
+        let text = RedisArgument(word).text
+        return Int(text).flatMap { String($0) == text ? $0 : nil }
     }
 
     // MARK: - Streams
@@ -300,8 +321,6 @@ extension RedisPluginDriver {
                 return RedisReplyGrid.hash(.array(entries)).rows
             case .flat:
                 return RedisReplyGrid.generic(.array(entries)).rows
-            case .values:
-                return RedisReplyGrid.generic(.array(stride(from: 1, to: entries.count, by: 2).map { entries[$0] })).rows
             }
         }, within: bounds, connection: conn)
     }
@@ -380,7 +399,8 @@ extension RedisPluginDriver {
             isFirst = false
             cursor = page.cursor
             missedKeys = missedKeys || page.isIncomplete
-            let fresh = page.keys.filter { seen.insert(Data($0.utf8)).inserted }
+            // A key that is not UTF-8 shows as the whole KEYS reply shows it.
+            let fresh = page.keyBytes.filter { seen.insert($0).inserted }.map { RedisReply.data($0).displayText }
             let room = cap - rows.count
             isCut = fresh.count > room
             if try await keepKeySummaries(of: fresh.prefix(room), into: &rows, budget: &budget, connection: conn) {

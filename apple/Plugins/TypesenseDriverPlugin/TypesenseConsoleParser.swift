@@ -53,8 +53,8 @@ enum TypesenseConsoleParser {
     }
 }
 
-// A console `GET /collections/:c/documents/search` read a page at a time: the window it asked for, by `page` and
-// `per_page` or by `offset` and `limit`, and the path for any page of it.
+// A console `GET /collections/:c/documents/search` whose leading documents can be asked for alone: the window it asked
+// for, by `page` and `per_page` or by `offset` and `limit`, and the path for them.
 struct TypesenseSearchPaging: Equatable {
     static let defaultCount = 10
 
@@ -102,15 +102,15 @@ struct TypesenseSearchPaging: Equatable {
             guard !overflowed else { return nil }
             offset = skipped
         }
-        // Each page starts inside the window, so once its end fits in an Int no later page offset overflows.
-        guard offset >= 0, !offset.addingReportingOverflow(count).overflow else { return nil }
+        guard offset >= 0 else { return nil }
         self.offset = offset
         self.count = count
         self.route = route
         keptItems = kept
     }
 
-    func path(offset: Int, limit: Int) -> String {
+    // The search's leading `limit` documents, from its own offset.
+    func path(limit: Int) -> String {
         route + "?" + (keptItems + ["offset=\(offset)", "limit=\(limit)"]).joined(separator: "&")
     }
 }

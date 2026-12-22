@@ -277,7 +277,7 @@ nonisolated final class MongoDBPluginDriver: PluginDatabaseDriver, @unchecked Se
             }
             if let switched = outcome.databaseSwitch { currentDb = switched }
             let declared = try await declaredColumns(for: outcome)
-            return capToRowCap(
+            let result = capToRowCap(
                 MongoScriptResultBuilder.result(
                     for: outcome,
                     startTime: startTime,
@@ -296,6 +296,9 @@ nonisolated final class MongoDBPluginDriver: PluginDatabaseDriver, @unchecked Se
                 ),
                 rowCap: rowCap
             )
+            // The cursor counts a UUID at its smaller size, so it can read past the row the grid crosses the limit on.
+            guard let byteLimit = context.resultByteLimit else { return result }
+            return PluginBoundedStream.trimmed(result, rowCap: rowCap, byteLimit: byteLimit)
         } catch {
             throw reportedError(error)
         }

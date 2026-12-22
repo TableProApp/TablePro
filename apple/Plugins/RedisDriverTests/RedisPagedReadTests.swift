@@ -35,29 +35,67 @@ struct RedisPagedReadTests {
         .array(ids.map { RedisReply.array([.string("1-\($0)"), strings(["f", "v"])]) })
     }
 
-    @Test("LRANGE to the end reads the length, then pieces, and stops at the piece that spends the limit")
+    private static func pairs(_ members: [String]) -> RedisReply {
+        strings(members.flatMap { [$0, "1"] })
+    }
+
+    @Test("LRANGE to the end reruns from the first element and keeps the run that spends the limit")
     func listStopsAtTheLimit() async throws {
         let value = String(repeating: "x", count: 10)
         let channel = StubRedisChannel([
-            .integer(100),
             Self.strings(Array(repeating: value, count: 16)),
-            Self.strings(Array(repeating: value, count: 3)),
+            Self.strings(Array(repeating: value, count: 32)),
         ])
         let result = try await Self.read("LRANGE k 0 -1", on: channel, byteLimit: 200)
-        #expect(channel.sentCommands == [["LLEN", "k"], ["LRANGE", "k", "0", "15"], ["LRANGE", "k", "16", "18"]])
+        #expect(channel.sentCommands == [["LRANGE", "k", "0", "15"], ["LRANGE", "k", "0", "31"]])
         #expect(result.rows.count == 18)
         #expect(result.rows.last?[0] == .text("17"))
         #expect(result.columns == ["Index", "Value"])
         #expect(result.isTruncated)
     }
 
-    @Test("LRANGE with indices from the start sends no LLEN, and a short piece ends the read")
-    func listShortPieceEnds() async throws {
-        let channel = StubRedisChannel([Self.strings(["a", "b", "c"])])
-        let result = try await Self.read("LRANGE k 2 100", on: channel)
-        #expect(channel.sentCommands == [["LRANGE", "k", "2", "17"]])
-        #expect(result.rows == [[.text("2"), .text("a")], [.text("3"), .text("b")], [.text("4"), .text("c")]])
+    @Test("A list that changed between runs shows the last run only, with nothing repeated or missed")
+    func listRerunKeepsOneRun() async throws {
+        let first = (0 ..< 16).map { "a\($0)" }
+        let shifted = ["new"] + (0 ..< 17).map { "a\($0)" }
+        let channel = StubRedisChannel([Self.strings(first), Self.strings(shifted)])
+        let result = try await Self.read("LRANGE k 0 -1", on: channel, rowCap: 20)
+        #expect(channel.sentCommands == [["LRANGE", "k", "0", "15"], ["LRANGE", "k", "0", "20"]])
+        #expect(result.rows == shifted.enumerated().map { [PluginCellValue.text(String($0.offset)), .text($0.element)] })
         #expect(!result.isTruncated)
+    }
+
+    @Test("LRANGE whose range a run covers is sent as typed, once, even when it fills the run")
+    func listCoveredRangeSendsTheCommand() async throws {
+        let values = (0 ..< 16).map { "v\($0)" }
+        let channel = StubRedisChannel([Self.strings(values)])
+        let result = try await Self.read("LRANGE k 2 17", on: channel)
+        #expect(channel.sentCommands == [["LRANGE", "k", "2", "17"]])
+        #expect(result.rows.first == [.text("2"), .text("v0")])
+        #expect(result.rows.count == 16)
+        #expect(!result.isTruncated)
+    }
+
+    @Test("An index range with a negative start, or a negative stop other than -1, is sent whole", arguments: [
+        ["LRANGE", "k", "-5", "-1"],
+        ["LRANGE", "k", "0", "-2"],
+        ["ZRANGE", "z", "-3", "-1"],
+    ])
+    func rangeWithoutLeadingRunIsWhole(_ words: [String]) async throws {
+        let channel = StubRedisChannel([Self.strings(["a", "b"])])
+        let result = try await Self.read(words.joined(separator: " "), on: channel)
+        #expect(channel.sentCommands == [words])
+        #expect(result.rows.count == 2)
+    }
+
+    @Test("ZRANGE by index keeps REV and WITHSCORES and moves only the stop")
+    func sortedSetByIndexReruns() async throws {
+        let channel = StubRedisChannel([Self.pairs(["c", "b", "a"])])
+        let result = try await Self.read("ZRANGE z 0 -1 REV WITHSCORES", on: channel, rowCap: 2)
+        #expect(channel.sentCommands == [["ZRANGE", "z", "0", "2", "REV", "WITHSCORES"]])
+        #expect(result.columns == ["Member", "Score"])
+        #expect(result.rows == [[.text("c"), .text("1")], [.text("b"), .text("1")]])
+        #expect(result.isTruncated)
     }
 
     @Test("HGETALL walks HSCAN and keeps a field the cursor returns twice once")
@@ -73,11 +111,11 @@ struct RedisPagedReadTests {
         #expect(!result.isTruncated)
     }
 
-    @Test("HVALS walks HSCAN and keeps the values only")
-    func hashValuesReadByCursor() async throws {
-        let channel = StubRedisChannel([Self.cursorReply("0", ["a", "1", "b", "2"])])
+    @Test("HVALS is sent whole: a scan would hold every field name to drop the ones it returns twice")
+    func hashValuesReadWhole() async throws {
+        let channel = StubRedisChannel([Self.strings(["1", "2"])])
         let result = try await Self.read("HVALS h", on: channel)
-        #expect(channel.sentCommands == [["HSCAN", "h", "0", "COUNT", "16"]])
+        #expect(channel.sentCommands == [["HVALS", "h"]])
         #expect(result.columns == ["result"])
         #expect(result.rows == [[.text("1")], [.text("2")]])
     }
@@ -115,18 +153,29 @@ struct RedisPagedReadTests {
         #expect(!result.isTruncated)
     }
 
-    @Test("ZRANGE BYSCORE pages with LIMIT from where the last piece ended")
-    func sortedSetByScoreReadInPieces() async throws {
-        let pairs = (0 ..< 16).flatMap { ["m\($0)", "1"] }
-        let channel = StubRedisChannel([Self.strings(pairs), Self.strings(["m16", "2"])])
-        let result = try await Self.read("ZRANGE z 0 +inf BYSCORE WITHSCORES", on: channel)
+    @Test("ZRANGE BYSCORE reruns from the user's LIMIT offset, then sends their command once a run covers its count")
+    func sortedSetByScoreReruns() async throws {
+        let first = (0 ..< 16).map { "m\($0)" }
+        let shifted = ["new"] + (0 ..< 19).map { "m\($0)" }
+        let channel = StubRedisChannel([Self.pairs(first), Self.pairs(shifted)])
+        let result = try await Self.read("ZRANGE z 0 +inf BYSCORE LIMIT 5 20 WITHSCORES", on: channel)
         #expect(channel.sentCommands == [
-            ["ZRANGE", "z", "0", "+inf", "BYSCORE", "LIMIT", "0", "16", "WITHSCORES"],
-            ["ZRANGE", "z", "0", "+inf", "BYSCORE", "LIMIT", "16", "1000", "WITHSCORES"],
+            ["ZRANGE", "z", "0", "+inf", "BYSCORE", "WITHSCORES", "LIMIT", "5", "16"],
+            ["ZRANGE", "z", "0", "+inf", "BYSCORE", "LIMIT", "5", "20", "WITHSCORES"],
         ])
         #expect(result.columns == ["Member", "Score"])
-        #expect(result.rows.count == 17)
-        #expect(result.rows.last == [.text("m16"), .text("2")])
+        #expect(result.rows == shifted.map { [PluginCellValue.text($0), .text("1")] })
+        #expect(!result.isTruncated)
+    }
+
+    @Test("ZRANGEBYSCORE WITHSCORES asks for half as many members as rows, since each shows as two")
+    func scoreRangeCommandCountsTwoRowsPerMember() async throws {
+        let channel = StubRedisChannel([Self.pairs(["a", "b", "c"])])
+        let result = try await Self.read("ZRANGEBYSCORE z -inf +inf WITHSCORES", on: channel, rowCap: 5)
+        #expect(channel.sentCommands == [["ZRANGEBYSCORE", "z", "-inf", "+inf", "WITHSCORES", "LIMIT", "0", "3"]])
+        #expect(result.columns == ["result"])
+        #expect(result.rows == ["a", "1", "b", "1", "c"].map { [PluginCellValue.text($0)] })
+        #expect(result.isTruncated)
     }
 
     @Test("HKEYS walks HSCAN with NOVALUES and keeps a field the cursor returns twice once")
@@ -190,6 +239,20 @@ struct RedisPagedReadTests {
         let names = result.rows.compactMap { $0.first?.asText.map { Array($0.utf8) } }
         #expect(names == [Array(composed.utf8), Array(decomposed.utf8)])
         #expect(!result.isTruncated)
+    }
+
+    @Test("KEYS read by SCAN shows a key that is not UTF-8 as the whole KEYS reply does")
+    func keysKeepAKeyThatIsNotUTF8() async throws {
+        let binary = Data([0xFF, 0xFE])
+        let scanned = StubRedisChannel([.array([.string("0"), .array([.data(binary), .string("a")])])])
+        let bounded = try await Self.read("KEYS *", on: scanned)
+        let whole = StubRedisChannel([.array([.data(binary), .string("a")])])
+        let unbounded = try await RedisPluginDriver(config: DriverConnectionConfig(
+            host: "127.0.0.1", port: 6_379, username: "", password: "", database: "0"
+        )).executeOperation(try RedisCommandParser.parse("KEYS *"), connection: whole, startTime: Date())
+        #expect(bounded.rows.map { $0[0] } == [.text(binary.base64EncodedString()), .text("a")])
+        #expect(bounded.rows == unbounded.rows)
+        #expect(!bounded.isTruncated)
     }
 
     @Test("KEYS runs as typed when the server refuses SCAN")

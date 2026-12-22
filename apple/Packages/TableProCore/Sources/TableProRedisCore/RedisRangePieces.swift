@@ -1,13 +1,17 @@
 import Foundation
 
 nonisolated public enum RedisRangePieces {
-    // The positions LRANGE or an index ZRANGE covers, indices read as Redis reads them; nil when it covers none.
-    public static func positions(start: Int, stop: Int, length: Int) -> ClosedRange<Int>? {
-        guard length > 0 else { return nil }
-        let first = start < 0 ? max(0, length + start) : start
-        let last = stop < 0 ? length + stop : min(stop, length - 1)
-        guard first < length, first <= last else { return nil }
-        return first ... last
+    // LRANGE or an index ZRANGE has a leading run of its own only from a start >= 0 to -1 or to a stop >= start. Any
+    // other range needs the length first, which another command reads at another moment.
+    public static func hasLeadingRuns(start: Int, stop: Int) -> Bool {
+        start >= 0 && (stop == -1 || stop >= start)
+    }
+
+    // The stop that names the first `count` elements of such a range, or nil once `count` covers it.
+    public static func leadingStop(start: Int, stop: Int, count: Int) -> Int? {
+        let (last, overflowed) = start.addingReportingOverflow(max(count, 1) - 1)
+        guard !overflowed, stop == -1 || last < stop else { return nil }
+        return last
     }
 
     // An exclusive XRANGE start needs Redis 6.2, so the next piece starts at the smallest ID after the last one.

@@ -1,6 +1,6 @@
 import Foundation
 
-// A console `_search` that can be read a page at a time: the window it asked for, and the request for any page of it.
+// A console `_search` whose leading hits can be asked for alone: the window it asked for, and the request for them.
 public struct ElasticsearchSearchPaging {
     public static let defaultSize = 10
 
@@ -12,13 +12,11 @@ public struct ElasticsearchSearchPaging {
 
     public let from: Int
     public let size: Int
-    public let continuesBySearchAfter: Bool
     private let path: String
     private let body: [String: Any]
 
     // Nil for anything else, which the server answers in one reply: another endpoint, a scroll, a search whose `from`
-    // or `size` is not a number, one of `wholeReadKeys`, a `source` query parameter, or a `search_after` with no
-    // point in time.
+    // or `size` is not a number, one of `wholeReadKeys`, or a `source` query parameter.
     public init?(method: String, path: String, body: String?) {
         let verb = method.uppercased()
         guard verb == "GET" || verb == "POST" else { return nil }
@@ -45,7 +43,7 @@ public struct ElasticsearchSearchPaging {
                 let name = item.split(separator: "=", maxSplits: 1).first.map(String.init) ?? ""
                 let value = item.split(separator: "=", maxSplits: 1).dropFirst().first.map(String.init) ?? ""
                 switch name {
-                // The server prefers a body to `source`, so the body each page sends would drop the query.
+                // The server prefers a body to `source`, so the body each run sends would drop the query.
                 case "scroll", "source":
                     return nil
                 case "from":
@@ -63,36 +61,19 @@ public struct ElasticsearchSearchPaging {
         let searchAfter = object["search_after"] != nil
         // The server refuses `from` beside `search_after`, so such a search is left for it to answer.
         if searchAfter, from > 0 { return nil }
-        // Only a point in time adds the `_shard_doc` tiebreaker; without it hits that tie on the last sort values
-        // would be skipped between pages.
-        if searchAfter, !(object["pit"] is [String: Any]) { return nil }
 
         self.from = from
         self.size = size
-        continuesBySearchAfter = searchAfter
         self.path = kept.isEmpty ? route : route + "?" + kept.joined(separator: "&")
         self.body = object
     }
 
-    // `searchAfter` is the last hit's sort values, for a search that pages that way; nil keeps the search's own.
-    // `pointInTime` is the newest id the server answered with.
-    public func request(
-        from: Int,
-        size: Int,
-        searchAfter: [Any]?,
-        pointInTime: String?
-    ) -> (path: String, body: String)? {
+    // The search's leading `size` hits, from its own `from`, `search_after` and point in time.
+    public func request(size: Int) -> (path: String, body: String)? {
         var page = body
         page["size"] = size
-        if continuesBySearchAfter {
-            if let searchAfter { page["search_after"] = searchAfter }
-        } else {
-            page["from"] = from
-        }
-        if let pointInTime, var pit = page["pit"] as? [String: Any] {
-            pit["id"] = pointInTime
-            page["pit"] = pit
-        }
+        // A query string `from` left the path, and the server refuses one beside `search_after`.
+        if page["search_after"] == nil { page["from"] = from }
         guard JSONSerialization.isValidJSONObject(page),
               let data = try? JSONSerialization.data(withJSONObject: page),
               let text = String(data: data, encoding: .utf8)

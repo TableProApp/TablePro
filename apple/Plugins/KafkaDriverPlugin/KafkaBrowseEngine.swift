@@ -19,6 +19,7 @@ struct KafkaBrowsePage: Sendable {
     let truncated: Bool
     // The read limit stopped a partition before it held its share of the page.
     var isIncomplete = false
+    var topicId = KafkaUUID.zero
 }
 
 // Kafka has no cross-partition order, server-side sort or skip, so a page is read per partition, merged and sliced here.
@@ -194,7 +195,26 @@ enum KafkaBrowseEngine {
             inReadOrder: reach != nil
         )
         if isIncomplete || collected.count > query.skip + query.limit { truncated = true }
-        return KafkaBrowsePage(records: page, window: window, truncated: truncated, isIncomplete: isIncomplete)
+        return KafkaBrowsePage(
+            records: page, window: window, truncated: truncated, isIncomplete: isIncomplete, topicId: topic.topicId
+        )
+    }
+
+    // Where every partition of `topic` ends now, for a page one about to read a window it recorded before again.
+    static func tail(of topic: String, cluster: KafkaCluster) async throws -> KafkaBrowsePaging.Tail {
+        let metadata = try await cluster.metadata(topics: [topic], refresh: true)
+        let found = try metadata.requireTopic(named: topic)
+        let epochs = Dictionary(found.partitions.compactMap { partition in
+            partition.leaderEpoch.map { (partition.index, $0) }
+        }) { first, _ in first }
+        let latest = try await KafkaOffsetsRequest.listOffsets(
+            topic: topic,
+            partitions: found.partitions.map(\.index),
+            timestamp: KafkaOffsetsRequest.latestTimestamp,
+            leaderEpochs: epochs,
+            cluster: cluster
+        )
+        return KafkaBrowsePaging.Tail(topicId: found.topicId, latest: latest)
     }
 
     private struct TailScan {

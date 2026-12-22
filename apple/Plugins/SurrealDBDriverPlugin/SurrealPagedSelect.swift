@@ -20,9 +20,10 @@ struct SurrealPagedSelect {
     }
 
     // An outer SELECT fetches the records a `SELECT VALUE` returns ids of, reads the one value `ONLY` returns as a
-    // target, and selects from a plan an EXPLAIN returns. A word inside a string counts too, which only sends more text
-    // down the whole path.
+    // target, and selects from a plan an EXPLAIN returns. A comment could hide where VALUE stands, so a SELECT holding
+    // one runs whole, and a word inside a string counts too: both only send more text down the whole path.
     private static func changesUnderAnOuterSelect(_ select: String) -> Bool {
+        if ["--", "//", "#", "/*"].contains(where: { select.contains($0) }) { return true }
         let words = select.uppercased().split { !isWordScalar($0.unicodeScalars.first ?? " ") }
         return words.dropFirst().first == "VALUE" || words.contains("ONLY") || words.contains("EXPLAIN")
     }

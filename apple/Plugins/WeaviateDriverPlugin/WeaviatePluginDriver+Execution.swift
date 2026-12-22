@@ -153,8 +153,9 @@ extension WeaviatePluginDriver {
 
     // MARK: - Byte-Limited Reads
 
-    // A browse or an object list under a byte limit is read a page at a time and stops at the object that crosses it.
-    // A GraphQL query is the user's own text, so it is read whole and cut, as is any other request.
+    // A browse or an object list under a byte limit asks for its leading objects, and again for more while they fall
+    // short of the limit, and keeps the object that crosses it. A GraphQL query is the user's own text, so it is read
+    // whole and cut, as is any other request.
     func executeUserQuery(
         query: String,
         rowCap: Int?,
@@ -195,7 +196,9 @@ extension WeaviatePluginDriver {
         return PluginBoundedStream.trimmed(whole, rowCap: rowCap, byteLimit: byteLimit)
     }
 
-    // The browse names its columns, so every page renders against the same ones.
+    // Reads separated by a write or a tie in the sort can each order objects their own way, so every run asks again
+    // from the browse's own offset and only the last run is kept. The browse names its columns, so every run renders
+    // against the same ones.
     private func boundedBrowse(
         _ parsed: WeaviateParsedSearch,
         client: WeaviateClient,
@@ -204,22 +207,66 @@ extension WeaviatePluginDriver {
         started: Date
     ) async throws -> PluginQueryResult {
         let collection = try await cachedCollection(parsed.collection)
-        let start = max(0, parsed.offset)
-        return try await PluginBoundedStream.collectPages(
-            rowCap: rowCap, byteLimit: byteLimit, maximumPage: Self.boundedPageCeiling
-        ) { limit, offset in
-            let room = min(limit, parsed.limit - offset)
+        var asked: Int?
+        var lastRun = PluginQueryResult.empty
+        return try await PluginBoundedStream.collectRerunning(rowCap: rowCap, byteLimit: byteLimit) { limit in
+            let wanted = min(limit, parsed.limit)
+            // A run that already asked for the browse's whole limit is the answer; asking again would only repeat it.
+            if wanted == asked { return lastRun }
+            asked = wanted
             var objects: [WeaviateObject] = []
-            if room > 0 {
+            if wanted > 0 {
                 objects = try await browseObjects(
-                    parsed, collection: collection, limit: room, offset: start + offset, client: client
+                    parsed, collection: collection, limit: wanted, offset: parsed.offset, client: client
                 )
             }
-            return render(objects: objects, collection: collection, columns: parsed.propertyNames, started: started)
+            lastRun = render(objects: objects, collection: collection, columns: parsed.propertyNames, started: started)
+            return lastRun
         }
     }
 
+    // A list by offset is run again from its own offset, as a browse is. One by `after` pages past the last object's
+    // id, an order the server keeps from one request to the next.
     private func boundedObjectList(
+        _ paging: WeaviateObjectListPaging,
+        client: WeaviateClient,
+        rowCap: Int?,
+        byteLimit: Int,
+        started: Date
+    ) async throws -> PluginQueryResult {
+        guard !paging.continuesAfter else {
+            return try await boundedObjectListAfter(
+                paging, client: client, rowCap: rowCap, byteLimit: byteLimit, started: started
+            )
+        }
+        var objects: [WeaviateObject] = []
+        var last: WeaviateHTTPResponse?
+        var asked: Int?
+        var lastRun = PluginQueryResult.empty
+        let kept = try await PluginBoundedStream.collectRerunning(rowCap: rowCap, byteLimit: byteLimit) { limit in
+            let wanted = min(limit, paging.limit)
+            // A run that already asked for the list's whole limit is the answer; asking again would only repeat it.
+            if wanted == asked { return lastRun }
+            asked = wanted
+            let path = paging.path(offset: paging.offset, limit: wanted, after: nil)
+            let response = try await client.execute(console: WeaviateConsoleRequest(method: "GET", path: path, body: nil))
+            last = response
+            objects = response.json.map { WeaviateObject.parseList($0) } ?? []
+            if objects.isEmpty {
+                lastRun = .empty
+            } else {
+                lastRun = await renderReturnedColumns(objects, started: started)
+            }
+            return lastRun
+        }
+        let shown = Array(objects.prefix(kept.rows.count))
+        if shown.isEmpty, let last {
+            return renderJSON(last, started: started)
+        }
+        return await renderReturnedColumns(shown, started: started, isTruncated: kept.isTruncated)
+    }
+
+    private func boundedObjectListAfter(
         _ paging: WeaviateObjectListPaging,
         client: WeaviateClient,
         rowCap: Int?,
@@ -235,17 +282,15 @@ extension WeaviatePluginDriver {
         while !window.isFinished {
             try Task.checkCancellation()
             let asked = window.nextPageSize
-            let path = paging.path(offset: paging.offset + window.items.count, limit: asked, after: after)
+            let path = paging.path(offset: paging.offset, limit: asked, after: after)
             let response = try await client.execute(console: WeaviateConsoleRequest(method: "GET", path: path, body: nil))
             last = response
             let objects = response.json.map { WeaviateObject.parseList($0) } ?? []
             window.absorb(objects, asked: asked) { object in
                 Self.objectBytes(object, columns: returnedColumns(of: [object], collection: Self.noCollection))
             }
-            if paging.continuesAfter {
-                after = objects.last?.uuid
-                if after?.isEmpty ?? true { window.finish() }
-            }
+            after = objects.last?.uuid
+            if after?.isEmpty ?? true { window.finish() }
         }
         if window.items.isEmpty, let last {
             return renderJSON(last, started: started)

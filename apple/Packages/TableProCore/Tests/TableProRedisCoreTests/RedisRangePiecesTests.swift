@@ -4,30 +4,33 @@ import Testing
 @testable import TableProRedisCore
 
 struct RedisRangePiecesTests {
-    @Test("A range to the end covers every element")
-    func wholeRange() {
-        #expect(RedisRangePieces.positions(start: 0, stop: -1, length: 10) == 0 ... 9)
+    @Test("A range from a start of 0 or more to -1, or to a stop past its start, has leading runs")
+    func rangesWithLeadingRuns() {
+        #expect(RedisRangePieces.hasLeadingRuns(start: 0, stop: -1))
+        #expect(RedisRangePieces.hasLeadingRuns(start: 3, stop: 3))
+        #expect(RedisRangePieces.hasLeadingRuns(start: 3, stop: 100))
     }
 
-    @Test("Negative indices count from the end")
-    func negativeIndices() {
-        #expect(RedisRangePieces.positions(start: -3, stop: -1, length: 10) == 7 ... 9)
-        #expect(RedisRangePieces.positions(start: 2, stop: -2, length: 10) == 2 ... 8)
+    @Test("A negative start, a negative stop other than -1, or a stop before the start has no leading run")
+    func rangesWithoutLeadingRuns() {
+        #expect(!RedisRangePieces.hasLeadingRuns(start: -3, stop: -1))
+        #expect(!RedisRangePieces.hasLeadingRuns(start: 0, stop: -2))
+        #expect(!RedisRangePieces.hasLeadingRuns(start: 5, stop: 2))
+        #expect(!RedisRangePieces.hasLeadingRuns(start: Int.min, stop: Int.min))
     }
 
-    @Test("A start before the first element is read from the first, and a stop past the last at the last")
-    func outOfRangeIndicesAreClamped() {
-        #expect(RedisRangePieces.positions(start: -100, stop: -1, length: 10) == 0 ... 9)
-        #expect(RedisRangePieces.positions(start: 3, stop: 100, length: 10) == 3 ... 9)
+    @Test("A leading run stops its count of elements after the start")
+    func leadingStop() {
+        #expect(RedisRangePieces.leadingStop(start: 0, stop: -1, count: 16) == 15)
+        #expect(RedisRangePieces.leadingStop(start: 2, stop: -1, count: 16) == 17)
+        #expect(RedisRangePieces.leadingStop(start: 0, stop: 16, count: 16) == 15)
     }
 
-    @Test("A range that covers no element is nil")
-    func emptyRanges() {
-        #expect(RedisRangePieces.positions(start: 0, stop: -1, length: 0) == nil)
-        #expect(RedisRangePieces.positions(start: 10, stop: -1, length: 10) == nil)
-        #expect(RedisRangePieces.positions(start: 5, stop: 2, length: 10) == nil)
-        #expect(RedisRangePieces.positions(start: 0, stop: -11, length: 10) == nil)
-        #expect(RedisRangePieces.positions(start: Int.min, stop: Int.min, length: 10) == nil)
+    @Test("A run that reaches the range's stop, or the largest index, is the range itself")
+    func runCoversTheRange() {
+        #expect(RedisRangePieces.leadingStop(start: 0, stop: 15, count: 16) == nil)
+        #expect(RedisRangePieces.leadingStop(start: 2, stop: 10, count: 16) == nil)
+        #expect(RedisRangePieces.leadingStop(start: Int.max - 1, stop: -1, count: 16) == nil)
     }
 
     @Test("The ID after an entry's raises its sequence")

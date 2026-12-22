@@ -49,8 +49,8 @@ public struct WeaviateReadWindow<Item, Budget: WeaviateReadBudget> {
     }
 }
 
-// A console `GET /v1/objects` that names its own limit, read a page at a time: by `offset`, or past the last object's
-// id when the request pages with `after`.
+// A console `GET /v1/objects` that names its own limit: run again from its own `offset` for more objects, or read a
+// page at a time past the last object's id when the request pages with `after`.
 public struct WeaviateObjectListPaging: Sendable, Equatable {
     public let offset: Int
     public let limit: Int

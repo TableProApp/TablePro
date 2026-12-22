@@ -173,55 +173,12 @@ public enum PluginBoundedStream {
         return kept
     }
 
-    // For a server that answers each request whole: asks `read(limit, offset)` for pages sized by the rows kept so far,
-    // until the cap, the byte limit or a short page, and keeps what `collect` would of the whole result. Every page runs
-    // the statement again, so it suits a read whose rows come in the same order from one run to the next.
-    public static func collectPages(
-        rowCap: Int?,
-        byteLimit: Int?,
-        maximumPage: Int,
-        read: (_ limit: Int, _ offset: Int) async throws -> PluginQueryResult
-    ) async throws -> PluginQueryResult {
-        let cap = rowLimit(rowCap)
-        var budget = PluginReadBudget(byteLimit: byteLimit)
-        var rows: [PluginRow] = []
-        var first: PluginQueryResult?
-        var offset = 0
-        while true {
-            try Task.checkCancellation()
-            // One row past the cap tells a cut result from one that had exactly that many.
-            let room = cap.subtractingReportingOverflow(rows.count).partialValue.addingReportingOverflow(1)
-            let limit = max(1, min(budget.nextPageSize(maximum: maximumPage), room.overflow ? .max : room.partialValue))
-            let page = try await read(limit, offset)
-            if first == nil { first = page }
-            for row in page.rows {
-                rows.append(row)
-                budget.keep(row)
-                if budget.isSpent || rows.count > cap { break }
-            }
-            offset = offset.addingReportingOverflow(page.rows.count).partialValue
-            if budget.isSpent || rows.count > cap || page.rows.count < limit { break }
-        }
-        guard let first else { return .empty }
-        var whole = PluginQueryResult(
-            columns: first.columns,
-            columnTypeNames: first.columnTypeNames,
-            rows: rows,
-            rowsAffected: first.rowsAffected,
-            timing: first.timing,
-            isTruncated: false,
-            statusMessage: first.statusMessage,
-            columnMeta: first.columnMeta
-        )
-        whole.columnOrigins = first.columnOrigins
-        return trimmed(whole, rowCap: rowCap, byteLimit: byteLimit)
-    }
-
     // For a statement whose pages could come from different runs in different orders, such as an ORDER BY with ties,
     // `random()` or rows written in between: asks `read(limit)` for the leading rows, and while they end neither the
     // result, the cap nor the byte limit, runs it again from its first row for as many as the bytes left suggest, at
-    // least twice as many. Everything kept comes from one run.
-    public static func collectRerunning(
+    // least twice as many. Everything kept comes from one run. It runs where its caller runs, so `read` may hold the
+    // caller's state.
+    nonisolated(nonsending) public static func collectRerunning(
         rowCap: Int?,
         byteLimit: Int?,
         read: (_ limit: Int) async throws -> PluginQueryResult

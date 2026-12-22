@@ -444,12 +444,10 @@ nonisolated extension MongoDBConnection {
     private func gridRow(of document: OpaquePointer, reader: MongoBsonDocumentReader) -> PluginRow {
         guard let read = reader.read(document) else { return [] }
         let documents = [read.dictionary]
-        let columns = BsonDocumentFlattener.unionColumns(from: documents)
-        let kinds = BsonDocumentFlattener.columnKinds(
-            for: columns, documents: documents, representation: uuidRepresentation
-        )
+        // The grid decides a column's UUID kind over every document, as text or as its binary bytes. With no kinds a UUID
+        // counts as its bytes, the smaller of the two, so the cursor never stops before the grid would.
         return BsonDocumentFlattener.flatten(
-            documents: documents, columns: columns, kinds: kinds,
+            documents: documents, columns: BsonDocumentFlattener.unionColumns(from: documents), kinds: [],
             representation: uuidRepresentation, stored: [read.canonical]
         ).first ?? []
     }

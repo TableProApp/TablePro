@@ -15,10 +15,18 @@ import TableProRedisCore
 
 struct RedisKeyspacePage: Sendable {
     let cursor: String
+    // A command naming a key that is not UTF-8 as text would name another key, so `keys` leaves it out.
     let keys: [String]
-    /// True when the walk had to restart a node because the topology moved under it, so the
-    /// caller cannot claim it saw every key.
+    let keyBytes: [Data]
+    // The walk restarted a node because the topology moved under it, so the caller cannot claim it saw every key.
     let isIncomplete: Bool
+
+    init(cursor: String, keys: [String], isIncomplete: Bool, keyBytes: [Data]? = nil) {
+        self.cursor = cursor
+        self.keys = keys
+        self.keyBytes = keyBytes ?? keys.map { Data($0.utf8) }
+        self.isIncomplete = isIncomplete
+    }
 
     var isFinished: Bool { cursor == RedisClusterCursor.start }
 
@@ -201,7 +209,9 @@ extension RedisCommandChannel {
 
         let reply = try await executeCommand(args, scope: scope).throwIfError().throwIfQueued("SCAN")
         let page = RedisScanReply.parse(reply)
-        return RedisKeyspacePage(cursor: page.cursor, keys: page.keys, isIncomplete: false)
+        return RedisKeyspacePage(
+            cursor: page.cursor, keys: page.keys, isIncomplete: false, keyBytes: RedisScanReply.keyBytes(reply)
+        )
     }
 
     /// The keys a scan with this glob and type scope visits, walked to the end and each counted
@@ -232,8 +242,8 @@ extension RedisCommandChannel {
 }
 
 enum RedisScanReply {
-    /// A SCAN answer is always [cursor, [keys...]]; anything else means the server refused and the
-    /// caller should already have thrown.
+    // A SCAN answer is always [cursor, [keys...]]; anything else means the server refused and the caller should
+    // already have thrown.
     static func parse(_ reply: RedisReply) -> (cursor: String, keys: [String]) {
         guard case .array(let parts) = reply, parts.count == 2 else { return ("0", []) }
         let cursor: String
@@ -252,5 +262,17 @@ enum RedisScanReply {
             }
         }
         return (cursor, keys)
+    }
+
+    // Every key `parse` lists, and one that is not UTF-8 too, as its bytes.
+    static func keyBytes(_ reply: RedisReply) -> [Data] {
+        guard case .array(let parts) = reply, parts.count == 2, case .array(let keyReplies) = parts[1] else { return [] }
+        return keyReplies.compactMap { item -> Data? in
+            switch item {
+            case .string(let key), .status(let key): return Data(key.utf8)
+            case .data(let value): return value
+            default: return nil
+            }
+        }
     }
 }

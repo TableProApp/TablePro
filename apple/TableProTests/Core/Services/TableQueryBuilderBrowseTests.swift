@@ -90,3 +90,32 @@ struct TableQueryBuilderBrowseTests {
         #expect(query == "orders 50 100")
     }
 }
+
+@MainActor
+struct TableTabBrowseTests {
+    @Test("A table tab's pages name the tab, and a Share Result read of its view names none")
+    func shareReadLeavesTheTabsBrowse() throws {
+        let driver = BrowseRecordingDriver()
+        let tabManager = QueryTabManager()
+        let coordinator = MainContentCoordinator(
+            connection: TestFixtures.makeConnection(type: .mongodb),
+            tabManager: tabManager,
+            toolbarState: ConnectionToolbarState()
+        )
+        coordinator.queryBuilder = TableQueryBuilder(
+            databaseType: .mongodb, pluginDriver: driver, pagination: .offset, dialectQuote: SQLEscaping.quoteIdentifier
+        )
+        var tab = QueryTab(title: "orders", query: "", tabType: .table)
+        tab.tableContext.tableName = "orders"
+        tabManager.tabs.append(tab)
+        tabManager.selectedTabId = tab.id
+
+        coordinator.filterCoordinator.rebuildTableQuery(at: 0)
+        #expect(tabManager.tabs[0].content.query == "page of \(tab.id.uuidString)")
+        #expect(driver.schemaCalls == 0)
+
+        let shared = try #require(coordinator.filterCoordinator.viewQuery(for: tabManager.tabs[0], limit: 1_000))
+        #expect(shared == "page")
+        #expect(driver.schemaCalls == 1)
+    }
+}

@@ -416,11 +416,14 @@ final class KafkaPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         refusesIncomplete: Bool,
         byteLimit: Int?
     ) async throws -> PluginQueryResult {
-        let read = movesWindow ? paging.resolved(query) : query
+        var read = query
+        if movesWindow, paging.resumes(query) {
+            read = paging.resolved(query, tail: try await KafkaBrowseEngine.tail(of: query.topic, cluster: cluster))
+        }
         try paging.requireReachable(read)
         let page = try await KafkaBrowseEngine.consume(read, cluster: cluster, memory: memory, byteLimit: byteLimit)
         if movesWindow {
-            paging.record(query, ends: page.window.tail, isIncomplete: page.isIncomplete)
+            paging.record(query, ends: page.window.tail, isIncomplete: page.isIncomplete, topicId: page.topicId)
         }
         if refusesIncomplete { try KafkaReadLimit.requireWhole(isIncomplete: page.isIncomplete) }
         let kinds = KafkaMessageFlattener.payloadKinds(for: page.records)

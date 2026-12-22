@@ -43,8 +43,9 @@ extension TypesensePluginDriver {
 
     // MARK: - Byte-Limited Reads
 
-    // A search or an export under a byte limit is read a page or a line at a time and stops at the document that
-    // crosses it. Any other request is answered in one reply, which is read whole and cut.
+    // A search under a byte limit asks for its leading documents, and again for more while they fall short of the
+    // limit. An export is read a line at a time. Both keep the document that crosses the limit. Any other request is
+    // answered in one reply, which is read whole and cut.
     func executeUserQuery(
         query: String,
         rowCap: Int?,
@@ -75,10 +76,11 @@ extension TypesensePluginDriver {
             }
             if !TypesenseStatementGenerator.isTaggedStatement(trimmed),
                let request = TypesenseConsoleParser.parse(trimmed) {
-                if request.method == "GET", TypesenseOperations.isExportPath(request.path) {
-                    return try await executeBoundedExport(
-                        request.path, connection: connection, rowCap: rowCap, byteLimit: byteLimit, startTime: startTime
-                    )
+                if request.method == "GET", TypesenseOperations.isExportPath(request.path),
+                   let result = try await executeBoundedExport(
+                       request.path, connection: connection, rowCap: rowCap, byteLimit: byteLimit, startTime: startTime
+                   ) {
+                    return result
                 }
                 if let paging = TypesenseSearchPaging(method: request.method, path: request.path) {
                     return try await executeBoundedConsoleSearch(
@@ -91,7 +93,6 @@ extension TypesensePluginDriver {
         return PluginBoundedStream.trimmed(whole, rowCap: rowCap, byteLimit: byteLimit)
     }
 
-    // The grid's columns are the collection's, so every page renders against the same ones.
     private func executeBoundedSearch(
         _ query: String,
         connection: TypesenseConnection,
@@ -100,50 +101,56 @@ extension TypesensePluginDriver {
         startTime: Date
     ) async throws -> PluginQueryResult {
         let search = try await searchPlan(query)
-        let start = max(0, search.parsed.offset)
-        return try await PluginBoundedStream.collectPages(
-            rowCap: rowCap, byteLimit: byteLimit, maximumPage: TypesenseQueryBuilder.maxHitsPerRequest
-        ) { limit, offset in
-            let room = min(limit, search.parsed.limit - offset)
-            var documents: [[String: Any]] = []
-            if room > 0 {
-                let body = TypesenseQueryBuilder.searchBody(
-                    collection: search.parsed.collection,
-                    chunk: TypesenseSearchChunk(offset: start + offset, limit: room),
-                    filterBy: search.filterBy,
-                    sortBy: search.sortBy
-                )
-                let results = try await connection.multiSearch([body])
-                documents = results.first.map { hits(in: $0) } ?? []
-            }
-            return render(
-                documents: documents, columns: search.collection.columns, fields: search.collection.fieldsByName,
-                length: .display, startTime: startTime
+        let parsed = search.parsed
+        let columns = search.collection.columns
+        return try await rerunningSearch(
+            count: parsed.limit, rowCap: rowCap, byteLimit: byteLimit, fields: search.collection.fieldsByName,
+            startTime: startTime, columns: { _ in columns }
+        ) { count in
+            // The same searches the whole read sends for its leading `count` documents.
+            try await fetchDocuments(
+                parsed: TypesenseParsedSearch(
+                    collection: parsed.collection, offset: parsed.offset, limit: count,
+                    sorts: parsed.sorts, filters: parsed.filters, logicMode: parsed.logicMode
+                ),
+                filterBy: search.filterBy, sortBy: search.sortBy, connection: connection
             )
         }
     }
 
     // An export answers JSONL for the whole collection, so it is read a line at a time and left once the limit is
-    // reached.
+    // reached. The console shows fewer than two lines as JSON, so a second line is read before that is decided. Nil
+    // for a line that is not a JSON object: the console shows such a reply whole, so it is read whole.
     private func executeBoundedExport(
         _ path: String,
         connection: TypesenseConnection,
         rowCap: Int?,
         byteLimit: Int,
         startTime: Date
-    ) async throws -> PluginQueryResult {
+    ) async throws -> PluginQueryResult? {
         let cap = rowCap.flatMap { $0 > 0 ? $0 : nil } ?? PluginRowLimits.emergencyMax
         var budget = PluginReadBudget(byteLimit: byteLimit)
         var documents: [[String: Any]] = []
+        var unreadable = false
         try await connection.streamLines(path: path) { document in
+            guard let document else {
+                unreadable = true
+                return false
+            }
             documents.append(document)
             budget.keep(rowOfBytes: Self.documentBytes(document))
-            return !budget.isSpent && documents.count <= cap
+            return documents.count < 2 || (!budget.isSpent && documents.count <= cap)
         }
-        let result = render(
-            documents: documents, columns: TypesenseSchema.unionColumns(fromDocuments: documents), fields: [:],
-            length: .display, startTime: startTime, isTruncated: budget.isSpent
-        )
+        if unreadable { return nil }
+        let result = documents.count < 2
+            ? renderConsoleResponse(
+                TypesenseResponse(statusCode: 200, json: documents.first, rawText: ""), length: .display,
+                startTime: startTime
+            )
+            : render(
+                documents: documents, columns: TypesenseSchema.unionColumns(fromDocuments: documents), fields: [:],
+                length: .display, startTime: startTime, isTruncated: budget.isSpent
+            )
         return PluginBoundedStream.trimmed(result, rowCap: rowCap, byteLimit: byteLimit)
     }
 
@@ -154,37 +161,59 @@ extension TypesensePluginDriver {
         byteLimit: Int,
         startTime: Date
     ) async throws -> PluginQueryResult {
-        let cap = rowCap.flatMap { $0 > 0 ? $0 : nil } ?? PluginRowLimits.emergencyMax
-        let wanted = min(paging.count, cap == .max ? cap : cap + 1)
-        var budget = PluginReadBudget(byteLimit: byteLimit)
-        var documents: [[String: Any]] = []
-        var reachedEnd = false
-        while documents.count < wanted, !budget.isSpent, !reachedEnd {
-            try Task.checkCancellation()
-            let asked = budget.nextPageSize(maximum: min(TypesenseQueryBuilder.maxHitsPerRequest, wanted - documents.count))
-            let response = try await connection.request(
-                method: "GET", path: paging.path(offset: paging.offset + documents.count, limit: asked)
-            )
+        var answer: TypesenseResponse?
+        let result = try await rerunningSearch(
+            count: paging.count, rowCap: rowCap, byteLimit: byteLimit, fields: [:], startTime: startTime,
+            columns: { TypesenseSchema.unionColumns(fromDocuments: $0) }
+        ) { count in
+            let response = try await connection.request(method: "GET", path: paging.path(limit: count))
             guard response.isSuccess else { throw connection.mapError(response, fallback: "Request failed") }
-            guard let result = searchResult(in: response.json) else {
-                return PluginBoundedStream.trimmed(
-                    renderConsoleResponse(response, length: .display, startTime: startTime),
-                    rowCap: rowCap, byteLimit: byteLimit
-                )
+            guard let found = searchResult(in: response.json) else {
+                answer = response
+                return []
             }
-            let page = hits(in: result)
-            for document in page {
-                guard documents.count < wanted, !budget.isSpent else { break }
-                documents.append(document)
-                budget.keep(rowOfBytes: Self.documentBytes(document))
-            }
-            reachedEnd = page.count < asked
+            return hits(in: found)
         }
-        let result = render(
-            documents: documents, columns: TypesenseSchema.unionColumns(fromDocuments: documents), fields: [:],
-            length: .display, startTime: startTime, isTruncated: budget.isSpent
+        guard let answer else { return result }
+        return PluginBoundedStream.trimmed(
+            renderConsoleResponse(answer, length: .display, startTime: startTime), rowCap: rowCap, byteLimit: byteLimit
         )
-        return PluginBoundedStream.trimmed(result, rowCap: rowCap, byteLimit: byteLimit)
+    }
+
+    // Searches separated by a write, a tie in the sort or a `_rand()` sort each order documents their own way, so every
+    // run asks again from the user's first document and only the last run is kept. `read` asks for the leading `count`
+    // documents.
+    private func rerunningSearch(
+        count: Int,
+        rowCap: Int?,
+        byteLimit: Int,
+        fields: [String: TypesenseField],
+        startTime: Date,
+        columns: ([[String: Any]]) -> [String],
+        read: (_ count: Int) async throws -> [[String: Any]]
+    ) async throws -> PluginQueryResult {
+        var documents: [[String: Any]] = []
+        var asked: Int?
+        var lastRun = PluginQueryResult.empty
+        let kept = try await PluginBoundedStream.collectRerunning(rowCap: rowCap, byteLimit: byteLimit) { limit in
+            let wanted = min(limit, count)
+            // A run that already asked for the user's whole count is the answer; asking again would only repeat it.
+            if wanted == asked { return lastRun }
+            asked = wanted
+            if wanted > 0 {
+                documents = try await read(wanted)
+            }
+            lastRun = render(
+                documents: documents, columns: columns(documents), fields: fields, length: .display,
+                startTime: startTime
+            )
+            return lastRun
+        }
+        let shown = Array(documents.prefix(kept.rows.count))
+        return render(
+            documents: shown, columns: columns(shown), fields: fields, length: .display, startTime: startTime,
+            isTruncated: kept.isTruncated
+        )
     }
 
     // The cells the grid shows for the document, as `PluginReadBudget` counts them.

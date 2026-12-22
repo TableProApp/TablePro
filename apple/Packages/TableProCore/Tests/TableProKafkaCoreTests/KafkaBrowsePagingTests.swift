@@ -13,18 +13,20 @@ struct KafkaBrowsePagingTests {
         return query
     }
 
-    // Runs `text` as the driver does: what reads is the resolved statement, and the browse records the one sent.
+    // Runs `text` as the driver does on a topic that now ends at `ends`: what reads is the resolved statement, and the
+    // browse records the one sent.
     @discardableResult
     private static func run(
         _ text: String,
         on paging: KafkaBrowsePaging,
         ends: [Int32: Int64],
-        isIncomplete: Bool = false
+        isIncomplete: Bool = false,
+        topicId: KafkaUUID = .zero
     ) throws -> KafkaConsumeQuery {
         let sent = try query(text)
-        let read = paging.resolved(sent)
+        let read = paging.resumes(sent) ? paging.resolved(sent, tail: .init(topicId: topicId, latest: ends)) : sent
         let measured = if case .tail(let kept) = read.start { kept } else { ends }
-        paging.record(sent, ends: measured, isIncomplete: isIncomplete)
+        paging.record(sent, ends: measured, isIncomplete: isIncomplete, topicId: topicId)
         return read
     }
 
@@ -135,6 +137,31 @@ struct KafkaBrowsePagingTests {
         let fresh = try Self.run(Self.pageOne, on: paging, ends: [0: 800])
         #expect(fresh.start == .newest)
         #expect(try Self.query(Self.page(100, of: paging)).start == .tail([0: 800]))
+    }
+
+    @Test("A cut page one measures new ends once the topic no longer holds its window")
+    func staleWindowIsDropped() throws {
+        let first = KafkaUUID(bytes: Array(repeating: 1, count: 16))
+        let second = KafkaUUID(bytes: Array(repeating: 2, count: 16))
+
+        let recreated = KafkaBrowsePaging()
+        try Self.run(Self.pageOne, on: recreated, ends: [0: 500], isIncomplete: true, topicId: first)
+        #expect(recreated.resumes(try Self.query(Self.pageOne)))
+        #expect(try Self.run(Self.pageOne, on: recreated, ends: [0: 900], topicId: second).start == .newest)
+        #expect(try Self.query(Self.page(100, of: recreated)).start == .tail([0: 900]))
+
+        let shrunk = KafkaBrowsePaging()
+        try Self.run(Self.pageOne, on: shrunk, ends: [0: 500], isIncomplete: true)
+        #expect(try Self.run(Self.pageOne, on: shrunk, ends: [0: 20]).start == .newest)
+
+        let repartitioned = KafkaBrowsePaging()
+        try Self.run(Self.pageOne, on: repartitioned, ends: [0: 500], isIncomplete: true)
+        #expect(try Self.run(Self.pageOne, on: repartitioned, ends: [0: 600, 1: 10]).start == .newest)
+
+        let held = KafkaBrowsePaging()
+        try Self.run(Self.pageOne, on: held, ends: [0: 500], isIncomplete: true, topicId: first)
+        #expect(try Self.run(Self.pageOne, on: held, ends: [0: 600], topicId: first).start == .tail([0: 500]))
+        #expect(!held.resumes(try Self.query(Self.pageOne)))
     }
 
     @Test("Past its limit the paging lets go of the window used longest ago")

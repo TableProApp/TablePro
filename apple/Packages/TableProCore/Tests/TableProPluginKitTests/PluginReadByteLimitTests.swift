@@ -144,67 +144,6 @@ struct PluginReadByteLimitTests {
         #expect(!unlimited.isSpent)
     }
 
-    // A server that answers each request whole, over `rows`, recording what each request asked for.
-    private final class PagedServer: @unchecked Sendable {
-        let rows: [PluginRow]
-        private(set) var asked: [[Int]] = []
-
-        init(rows: [PluginRow]) {
-            self.rows = rows
-        }
-
-        func read(limit: Int, offset: Int) -> PluginQueryResult {
-            asked.append([limit, offset])
-            let page = Array(rows.dropFirst(offset).prefix(limit))
-            return PluginQueryResult(columns: ["a", "b"], columnTypeNames: ["TEXT", "BLOB"], rows: page, rowsAffected: 0, executionTime: 0)
-        }
-
-        func collect(rowCap: Int?, byteLimit: Int?, maximumPage: Int = 1_000) async throws -> PluginQueryResult {
-            try await PluginBoundedStream.collectPages(rowCap: rowCap, byteLimit: byteLimit, maximumPage: maximumPage) {
-                self.read(limit: $0, offset: $1)
-            }
-        }
-    }
-
-    @Test("Pages read from a server keep what a read of the whole answer keeps, and stop at the row that crosses")
-    func pagesStopAtTheLimit() async throws {
-        let server = PagedServer(rows: Array(repeating: Self.row, count: 200))
-        let result = try await server.collect(rowCap: nil, byteLimit: 100)
-        #expect(result.rows.count == 26)
-        #expect(result.isTruncated)
-        #expect(result.columns == ["a", "b"])
-        #expect(server.asked == [[PluginReadBudget.firstPageRows, 0], [10, 16]])
-    }
-
-    @Test("Pages stop at the row cap, reading one row past it, and a short page ends a whole answer")
-    func pagesStopAtTheCap() async throws {
-        let capped = PagedServer(rows: Array(repeating: Self.row, count: 50))
-        let cut = try await capped.collect(rowCap: 10, byteLimit: 1_000)
-        #expect(cut.rows.count == 10)
-        #expect(cut.isTruncated)
-        #expect(capped.asked == [[11, 0]])
-
-        let exact = PagedServer(rows: Array(repeating: Self.row, count: 10))
-        let whole = try await exact.collect(rowCap: 10, byteLimit: 1_000)
-        #expect(whole.rows.count == 10)
-        #expect(!whole.isTruncated)
-
-        let small = PagedServer(rows: Array(repeating: Self.row, count: 3))
-        let all = try await small.collect(rowCap: nil, byteLimit: nil, maximumPage: 2)
-        #expect(all.rows.count == 3)
-        #expect(!all.isTruncated)
-        #expect(small.asked == [[2, 0], [2, 2]])
-    }
-
-    @Test("An empty answer keeps its columns")
-    func emptyPages() async throws {
-        let server = PagedServer(rows: [])
-        let result = try await server.collect(rowCap: nil, byteLimit: 10)
-        #expect(result.rows.isEmpty)
-        #expect(result.columns == ["a", "b"])
-        #expect(!result.isTruncated)
-    }
-
     // A server whose every run of the statement returns its rows in another order, recording each run's limit.
     private final class ReorderingServer: @unchecked Sendable {
         let rows: [PluginRow]

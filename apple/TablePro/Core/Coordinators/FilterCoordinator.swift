@@ -252,7 +252,8 @@ final class FilterCoordinator: ObservableObject {
             tableName: tableName,
             limit: tab.pagination.pageSize,
             offset: tab.pagination.currentOffset,
-            columns: schema.map { parent.tableQueryColumns(for: tab, builtOn: $0) } ?? parent.tableQueryColumns(for: tab)
+            columns: schema.map { parent.tableQueryColumns(for: tab, builtOn: $0) } ?? parent.tableQueryColumns(for: tab),
+            browse: tab.id
         )
 
         parent.tabManager.mutate(at: tabIndex) {
@@ -271,8 +272,9 @@ final class FilterCoordinator: ObservableObject {
     // The table tab's view, its filters, search and sort, read from the first row: what Share Result reads.
     func viewQuery(for tab: QueryTab, limit: Int) -> String? {
         guard let tableName = tab.tableContext.tableName else { return nil }
+        // A read of its own: given the tab's browse, a driver that keeps a window per browse would move the tab's.
         return tableQuery(
-            for: tab, tableName: tableName, limit: limit, offset: 0, columns: parent.tableQueryColumns(for: tab)
+            for: tab, tableName: tableName, limit: limit, offset: 0, columns: parent.tableQueryColumns(for: tab), browse: nil
         ).query
     }
 
@@ -284,7 +286,8 @@ final class FilterCoordinator: ObservableObject {
             tableName: tableName,
             limit: tab.pagination.pageSize,
             offset: tab.pagination.currentOffset,
-            columns: parent.tableQueryColumns(for: tab, builtOn: schema)
+            columns: parent.tableQueryColumns(for: tab, builtOn: schema),
+            browse: tab.id
         ).query
     }
 
@@ -295,7 +298,7 @@ final class FilterCoordinator: ObservableObject {
         let built = parent.tableQueryColumns(for: tab)
         let page = tableQuery(
             for: tab, tableName: tableName, limit: tab.pagination.pageSize,
-            offset: tab.pagination.currentOffset, columns: built
+            offset: tab.pagination.currentOffset, columns: built, browse: tab.id
         )
         guard !page.isRefused, page.query == tab.content.query,
               let seek = parent.keysetSeek(for: tab, columns: built.columns, columnTypes: built.columnTypes),
@@ -352,7 +355,8 @@ final class FilterCoordinator: ObservableObject {
         tableName: String,
         limit: Int,
         offset: Int,
-        columns built: TableQueryColumns
+        columns built: TableQueryColumns,
+        browse: UUID?
     ) -> (query: String, isRefused: Bool) {
         let applied = tab.filterState.applied
         let (columns, columnTypes) = (built.columns, built.columnTypes)
@@ -398,7 +402,7 @@ final class FilterCoordinator: ObservableObject {
             unloadedValues: built.unloadedValues,
             limit: limit,
             offset: offset,
-            browse: tab.id
+            browse: browse
         )
         return (query, isRefused)
     }
