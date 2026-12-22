@@ -87,6 +87,110 @@ public sealed class WorkspaceTabsTests
         Assert.Equal(1, _tabs.ClosedCount);
     }
 
+    // A tab leaves the window only while nothing closes, and the close has let go of its tab by the time it says so.
+    [Fact]
+    public async Task ACloseSaysItStartedAndEndsOnlyOnceItsTabLeftTheStrip()
+    {
+        var closing = new Gate();
+        var tab = new FakeTab("Query 1") { Closing = closing };
+        var other = new FakeTab("Query 2");
+        _strip.Tabs.AddRange([tab, other]);
+        var seen = new List<string>();
+        _tabs.ClosingChanged += (_, _) => seen.Add($"{_tabs.IsClosing} {_strip.Tabs.Count}");
+        _tabs.Emptied += (_, _) => seen.Add("emptied");
+
+        var close = _tabs.CloseAsync(tab);
+        await closing.Reached;
+
+        Assert.True(_tabs.IsClosing);
+        Assert.Equal<string>(["True 2"], seen);
+
+        closing.Open();
+        await close;
+
+        Assert.False(_tabs.IsClosing);
+        Assert.Equal<string>(["True 2", "False 1"], seen);
+
+        await _tabs.DiscardAsync(other);
+
+        Assert.Equal<string>(["True 2", "False 1", "True 1", "False 0", "emptied"], seen);
+    }
+
+    [Fact]
+    public async Task ACloseAnsweredNoEndsWithItsTabStillThere()
+    {
+        var held = new FakeTab("Query 1") { Transaction = TransactionState.InTransaction };
+        _strip.Tabs.Add(held);
+        _strip.Answer = _ => false;
+        var seen = new List<bool>();
+        _tabs.ClosingChanged += (_, _) => seen.Add(_tabs.IsClosing);
+
+        await _tabs.CloseAsync(held);
+
+        Assert.Equal<bool>([true, false], seen);
+        Assert.Same(held, Assert.Single(_strip.Tabs));
+    }
+
+    [Fact]
+    public async Task AStartHandlerThatThrowsEndsTheCloseSoATryAfterItClosesTheTab()
+    {
+        var tab = new FakeTab("Query 1");
+        _strip.Tabs.Add(tab);
+        var ends = 0;
+        var throws = true;
+        _tabs.ClosingChanged += (_, _) =>
+        {
+            if (_tabs.IsClosing && throws)
+            {
+                throws = false;
+                throw new InvalidOperationException("refresh failed");
+            }
+
+            if (!_tabs.IsClosing)
+            {
+                ends++;
+            }
+        };
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _tabs.CloseAsync(tab));
+
+        Assert.False(_tabs.IsClosing);
+        Assert.Equal(1, ends);
+        Assert.Equal(0, tab.Closes);
+        Assert.Single(_strip.Tabs);
+
+        await _tabs.CloseAsync(tab);
+
+        Assert.Equal(1, tab.Closes);
+        Assert.Empty(_strip.Tabs);
+        Assert.Equal(2, ends);
+    }
+
+    // A window a tab was moved into closes with its last tab, so a failed refresh at the end must not leave it open.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnEndHandlerThatThrowsStillSaysTheStripIsEmpty(bool discard)
+    {
+        var tab = new FakeTab("Query 1");
+        _strip.Tabs.Add(tab);
+        var emptied = 0;
+        _tabs.Emptied += (_, _) => emptied++;
+        _tabs.ClosingChanged += (_, _) =>
+        {
+            if (!_tabs.IsClosing)
+            {
+                throw new InvalidOperationException("refresh failed");
+            }
+        };
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => discard ? _tabs.DiscardAsync(tab) : _tabs.CloseAsync(tab));
+
+        Assert.Empty(_strip.Tabs);
+        Assert.False(_tabs.IsClosing);
+        Assert.Equal(1, emptied);
+    }
+
     [Fact]
     public async Task ConfirmingAWindowsCloseShowsEachHeldTabAndStopsAtTheFirstNo()
     {
