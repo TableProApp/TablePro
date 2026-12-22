@@ -727,6 +727,49 @@ struct ObjectCopyTransactionTests {
         #expect(log.events == ["source SELECT id FROM buildings", "target insert"])
     }
 
+    /// A CREATE can fail on a table the target holds under a name its collation equates with the new
+    /// one, and the rows would then land in that table.
+    @Test("Under Skip and continue a table whose CREATE failed gets no rows")
+    func failedCreateGetsNoRows() async throws {
+        let log = CopyEventLog()
+        let target = RecordingCopyDriver("target", log: log, failing: ["CREATE TABLE buildings (id INTEGER);"])
+        let steps = ["estates", "buildings"].map { table in
+            ObjectCopyTableStep(
+                selection: ObjectCopySelection(kind: .table, name: table, schema: nil),
+                dropStatements: [],
+                sequenceStatements: [],
+                createStatements: [
+                    SyncStatement(sql: "CREATE TABLE \(table) (id INTEGER);", objectName: table, summary: "create"),
+                ],
+                truncateStatements: [],
+                columns: ["id"],
+                primaryKeyColumns: ["id"],
+                sourceQuery: "SELECT id FROM \(table)",
+                targetTable: table,
+                targetSchema: nil,
+                estimatedRows: nil,
+                copiesData: true,
+                copiesIdentityColumn: false,
+                note: nil,
+                keyChecks: [],
+                rollsBack: false
+            )
+        }
+        let plan = ObjectCopyPlan(
+            request: request(steps.map(\.selection), content: .structureAndData, errorHandling: .skipAndContinue),
+            createsDatabase: false,
+            tableSteps: steps,
+            definitionSteps: [],
+            keysInside: ObjectCopyKeysInside(created: true, rows: true)
+        )
+
+        let result = try await run(plan, source: RecordingCopyDriver("source", log: log), target: target)
+
+        #expect(result.failures.map { $0.outcome.selection.name } == ["buildings"])
+        #expect(!log.events.contains("source SELECT id FROM buildings"))
+        #expect(log.events.contains("source SELECT id FROM estates"))
+    }
+
     /// The table still holds its own rows, so the source's would be appended beside them. Past that
     /// failure the rows keep the target's keys, since a child's parent rows can be missing.
     @Test("Under Skip and continue a table whose clear failed gets no rows, and none are relaxed")

@@ -193,6 +193,10 @@ struct ObjectCopyPlannerOrderingTests {
         #expect(composed.pairs.isEmpty)
         #expect(composed.ambiguous.count == 1, "a collation may equate the two spellings, so the table is not absent")
 
+        let view = selection("caf\u{E9}", kind: .view)
+        let decomposedView = ObjectCopyTargetObjects([selection("cafe\u{301}", kind: .view)]).matched([view])
+        #expect(decomposedView.matches.isEmpty && decomposedView.ambiguous == [view], "and neither is the view")
+
         let unknown = ObjectCopyPlanner.pairing([selection("Orders")], ["orders"], name: { $0 }, rivals: nil)
         #expect(unknown.pairs.isEmpty && unknown.ambiguous.count == 1, "an unread source catalog settles no fold")
     }

@@ -339,11 +339,20 @@ internal struct ObjectCopyTargetObjects: Sendable {
                     && ObjectCopyPlanner.sameFolded(selection.owner ?? "", object.owner ?? "")
             }
         ) { selection, object, exactly in
+            // The name is `pairing`'s to compare, by fold or by canonical form; here only the rest of the identity.
             exactly
                 ? ObjectCopyPlanner.exactObjectKey(for: selection) == ObjectCopyPlanner.exactObjectKey(for: object)
-                : ObjectCopyPlanner.objectKey(for: selection) == ObjectCopyPlanner.objectKey(for: object)
+                : Self.shape(of: selection) == Self.shape(of: object)
         }
         return (Dictionary(paired.pairs, uniquingKeysWith: { first, _ in first }), paired.ambiguous)
+    }
+
+    // `objectKey` without the name: the family, signature and owner, case folded.
+    private static func shape(of selection: ObjectCopySelection) -> [String] {
+        let family = ObjectCopyPlanner.objectKey(for: selection).prefix { $0 != "\u{1F}" }
+        return [String(family)] + [selection.signature ?? "", selection.owner ?? ""].map {
+            CatalogName($0.lowercased()).exactKey
+        }
     }
 
     // True when every pair names its target by the same bytes, so no other source spelling could have claimed it.
