@@ -1017,10 +1017,12 @@ internal struct ObjectCopyPlanner {
             )
         )
         var targetMatch = targetObjects.matched(selections)
+        var unsettled = Self.ambiguousInTarget
         // A folded pair is kept only while no unselected source object folds to the same name, which only the
         // whole source catalog can say; read it only when a pair needed the fold.
         if !ObjectCopyTargetObjects.allExact(targetMatch.matches) {
             let sourceObjects = try? await catalog.objects(in: sourceEndpoint, connection: connection, complete: true)
+            if sourceObjects == nil { unsettled = Self.foldUnverified }
             targetMatch = targetObjects.matched(selections, rivals: sourceObjects)
         }
         let existingTargets = targetMatch.matches
@@ -1042,7 +1044,7 @@ internal struct ObjectCopyPlanner {
                 definition = runnable
             }
             if ambiguousTargets.contains(selection) {
-                skipped.append(ObjectCopySkip(selection: selection, reason: Self.ambiguousInTarget))
+                skipped.append(ObjectCopySkip(selection: selection, reason: unsettled))
                 continue
             }
             let existing = existingTargets[selection]
@@ -1288,7 +1290,10 @@ extension ObjectCopyPlanner {
     )
     nonisolated private static let alreadyThere = String(localized: "Already in the target.")
     nonisolated private static let ambiguousInTarget = String(
-        localized: "The target or the source has more than one object whose name differs from this one only in case."
+        localized: "The target or the source has more than one object whose name differs from this one only in case or Unicode form."
+    )
+    nonisolated private static let foldUnverified = String(
+        localized: "The target has an object whose name differs from this one only in case, and the source's catalog could not be read to tell whether it is this one."
     )
     nonisolated private static let creationSettingsUnreadable = String(
         localized: "The settings it was created with could not be read, so it gets the target's own."

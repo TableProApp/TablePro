@@ -147,10 +147,11 @@ struct ObjectCopyPlannerOrderingTests {
         let owners = ObjectCopyPlanner.pairedByName(
             [selection("audit", kind: .trigger, owner: "orders")],
             [("audit", "Orders"), ("audit", "orders")],
-            name: { $0.0 }
-        ) { selection, read, exactly in
-            exactly ? CatalogName.same(selection.owner, read.1) : ObjectCopyPlanner.sameFolded(selection.owner ?? "", read.1)
-        }
+            name: { $0.0 },
+            fits: { selection, read, exactly in
+                exactly ? CatalogName.same(selection.owner, read.1) : ObjectCopyPlanner.foldsAlike(selection.owner ?? "", read.1)
+            }
+        )
         #expect(owners.map(\.1.1) == ["orders"], "the trigger on the table selected, not the other spelling's")
 
         let beside = ObjectCopyPlanner.pairedByName([kelvin], ["k"], name: { $0 }, rivals: [kelvin, selection("K")])
@@ -162,10 +163,11 @@ struct ObjectCopyPlannerOrderingTests {
         let twoTriggers = ObjectCopyPlanner.pairedByName(
             [selection("audit", kind: .trigger, owner: "Orders"), selection("audit", kind: .trigger, owner: "orders")],
             [("audit", "ORDERS")],
-            name: { $0.0 }
-        ) { selection, read, exactly in
-            exactly ? CatalogName.same(selection.owner, read.1) : ObjectCopyPlanner.sameFolded(selection.owner ?? "", read.1)
-        }
+            name: { $0.0 },
+            fits: { selection, read, exactly in
+                exactly ? CatalogName.same(selection.owner, read.1) : ObjectCopyPlanner.foldsAlike(selection.owner ?? "", read.1)
+            }
+        )
         #expect(twoTriggers.isEmpty, "two triggers on two spellings of a table do not share one target trigger")
 
         let lowerAndUpper = ObjectCopyPlanner.pairedByName([kelvin], ["k", "K"], name: { $0 })

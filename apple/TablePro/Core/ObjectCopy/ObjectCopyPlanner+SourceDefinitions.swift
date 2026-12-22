@@ -99,9 +99,9 @@ internal extension ObjectCopyPlanner {
                 let found = try await CompareMetadataService.readRoutineDefinitions(
                     schema: schema, endpointName: endpointName, readsCreationScopes: true, using: plugin
                 )
-                let paired = pairedByName(routines, found, name: \.name) { selection, read, _ in
+                let paired = pairedByName(routines, found, name: \.name, fits: { selection, read, _ in
                     selection.kind == read.kind && CatalogName.same(selection.signature ?? "", read.signature ?? "")
-                }
+                })
                 for (selection, read) in paired {
                     reads[selection.id] = read
                 }
