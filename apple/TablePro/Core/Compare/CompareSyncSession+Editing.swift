@@ -63,20 +63,25 @@ internal extension CompareSyncSession {
             )
             return
         }
+        // Both can hold at once: one table kept its rows for certain and another may have.
+        let unconfirmed = result.isUnconfirmed ? Self.unconfirmedRunMessage(result) : nil
         if result.rollbackLeftWritesInPlace {
-            errorMessage = String(
+            let kept = String(
                 format: String(
                     localized: "The run was rolled back, but %@ cannot roll back, so the rows already written there stay. Compare again to see where the target stands."
                 ),
                 ListFormatter.localizedString(byJoining: result.nonTransactionalObjects)
             )
+            errorMessage = [kept, unconfirmed].compactMap { $0 }.joined(separator: "\n\n")
             return
         }
-        if let commitFailure = result.commitFailure {
-            errorMessage = String(
-                format: String(localized: "The statements ran but the transaction could not be committed: %@"),
-                commitFailure
+        let commitMessage = result.commitFailure.map {
+            String(
+                format: String(localized: "The statements ran but the transaction could not be committed: %@"), $0
             )
+        }
+        if unconfirmed != nil || commitMessage != nil {
+            errorMessage = [unconfirmed, commitMessage].compactMap { $0 }.joined(separator: "\n\n")
             return
         }
         guard result.failedCount > 0 else { return }
@@ -98,6 +103,15 @@ internal extension CompareSyncSession {
                 result.failedCount
             )
         }
+    }
+
+    static func unconfirmedRunMessage(_ result: CompareSyncRunResult) -> String {
+        String(
+            format: String(
+                localized: "The connection closed before the server answered a statement for %@, so TablePro cannot tell whether it ran. Compare again to check the target."
+            ),
+            ListFormatter.localizedString(byJoining: result.unconfirmedObjects)
+        )
     }
 
     // MARK: - Key columns
