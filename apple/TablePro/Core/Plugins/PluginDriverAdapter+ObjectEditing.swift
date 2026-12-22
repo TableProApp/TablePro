@@ -7,6 +7,8 @@ import Foundation
 import TableProPluginKit
 
 extension PluginDriverAdapter {
+    var routinesShareOneNamespace: Bool { pluginDriver.routinesShareOneNamespace }
+
     // MARK: - Maintenance Operations
 
     func maintenanceOperations() -> [PluginMaintenanceOperation]? {

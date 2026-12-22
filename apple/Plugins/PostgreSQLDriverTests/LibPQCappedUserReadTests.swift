@@ -168,6 +168,60 @@ struct LibPQCappedUserReadTests {
         #expect(!server.queries.contains { $0.hasPrefix("DECLARE") })
     }
 
+    private static func connected(to server: LibPQScriptedServer) async throws -> LibPQPluginConnection {
+        let connection = LibPQPluginConnection(
+            host: "127.0.0.1", port: server.port, user: "postgres", password: nil, database: "postgres"
+        )
+        try await connection.connect()
+        try await connection.finishConnecting()
+        return connection
+    }
+
+    private static let ownRead =
+        LibPQCappedCursorRead.plan(for: plainEvents, rowCap: 3, scope: .ownTransaction)?.statement ?? ""
+
+    // Outside a block the editor's read could write through a function, which a cancel at the cap would roll back.
+    @Test("An editor read outside a transaction runs to its end on the server in a block of its own, with no cancel")
+    func idleReadRunsToItsEndInItsOwnBlock() async throws {
+        let server = try LibPQScriptedServer(
+            status: { query, _ in query == "BEGIN" ? LibPQScriptedServer.inTransaction : LibPQScriptedServer.idle },
+            answer: { query in query == Self.ownRead ? .init(columns: Self.columns, rows: Self.rows(4)) : nil }
+        )
+        defer { server.close() }
+        server.start()
+        let connection = try await Self.connected(to: server)
+        defer { connection.disconnect() }
+        let before = server.queries.count
+
+        let result = try await connection.boundedQuery(Self.plainEvents, rowCap: 3)
+
+        #expect(result.rows == [[.text("0")], [.text("1")], [.text("2")]])
+        #expect(result.isTruncated)
+        #expect(server.cancelRequests == 0)
+        #expect(Self.ownRead.contains("MOVE FORWARD ALL FROM"))
+        #expect(Array(server.queries.dropFirst(before)) == ["BEGIN", Self.ownRead])
+    }
+
+    @Test("A cursor read the server stops, as statement_timeout does, fails instead of running the statement again")
+    func serverStoppedReadIsNotRunAgain() async throws {
+        let timeout = LibPQScriptedServer.Failure(sqlState: "57014", message: "canceling statement due to statement timeout")
+        let server = try LibPQScriptedServer(
+            status: { query, _ in query == "BEGIN" ? LibPQScriptedServer.inTransaction : LibPQScriptedServer.idle },
+            answer: { query in query == Self.ownRead ? .init(failure: timeout) : nil }
+        )
+        defer { server.close() }
+        server.start()
+        let connection = try await Self.connected(to: server)
+        defer { connection.disconnect() }
+        let before = server.queries.count
+
+        await #expect(throws: LibPQPluginError.self) {
+            _ = try await connection.boundedQuery(Self.plainEvents, rowCap: 3)
+        }
+
+        #expect(Array(server.queries.dropFirst(before)) == ["BEGIN", Self.ownRead, "ROLLBACK"])
+    }
+
     // Share Result reads a truncated result again through this call.
     @Test("A capped read with no parameters keeps the cap and sends no cancel")
     func plainCappedReadKeepsTheCap() async throws {

@@ -39,12 +39,6 @@ struct RecentTableEntry: Codable, Equatable, Identifiable {
     }
 }
 
-struct RecentTableRow: Identifiable {
-    let table: TableInfo
-
-    var id: String { "recent\u{1}\(table.id)" }
-}
-
 @MainActor
 final class RecentTablesStore {
     static let shared = RecentTablesStore()

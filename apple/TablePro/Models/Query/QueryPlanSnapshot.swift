@@ -71,17 +71,6 @@ struct QueryPlanVariantKey: Hashable, Sendable, RawRepresentable {
     }
 }
 
-/// One stored plan, with the raw text loaded.
-struct QueryPlanSnapshot: Identifiable, Hashable, Sendable {
-    let id: UUID
-    let identity: QueryPlanIdentity
-    let subjectSQL: String
-    let rawPlan: String
-    let executionTime: TimeInterval
-    let capturedAt: Date
-    let isPinned: Bool
-}
-
 /// A row of the baseline list. Deliberately carries no plan text: a list of fifty runs would
 /// otherwise pull fifty plans into memory to draw fifty dates.
 struct QueryPlanSnapshotSummary: Identifiable, Hashable, Sendable {

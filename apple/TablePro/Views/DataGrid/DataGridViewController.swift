@@ -204,11 +204,27 @@ final class DataGridViewController: NSViewController, DataGridMountedView {
     // MARK: - DataGridMountedView
 
     var isEditing: Bool { isEditingCell }
-    var holdsUnstagedDraft: Bool { editingState.poppedOutSession?.isEdited == true || holdsRefusingPopover }
-    var holdsRefusingPopover: Bool {
+    var holdsUnstagedDraft: Bool { editingState.poppedOutSession?.isEdited == true || holdsRefusedDraft }
+    var holdsRefusedDraft: Bool {
         let state = editingState
-        return state.typedPopoverHoldsOwnDraft
+        return holdsRefusedCellText
+            || state.typedPopoverHoldsOwnDraft
             || state.typedPopoverSession?.holdsUnstageableDraft == true && state.typedPopoverSpill == nil
+    }
+
+    // A cell editor's text the column takes no value from, as a NOT NULL UUID cell left empty: its commit would end
+    // the editor and beep, and the text would be gone with the cell still reading as unchanged.
+    private var holdsRefusedCellText: Bool {
+        guard let session = editingState.session else { return false }
+        let text: String
+        switch session.editor {
+        case .field:
+            text = currentFieldText()
+        case .textPopover:
+            guard let popover = editingState.textPopover else { return false }
+            text = popover.textView.string
+        }
+        return text != session.originalText && Self.refusesEntry(text, for: session.target, in: model)
     }
 
     // An open context menu acts on the row ids it was built from, which a reload hands to other rows.

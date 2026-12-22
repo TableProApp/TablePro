@@ -57,8 +57,9 @@ struct SceneRootView: View {
             .onContinueUserActivity(SceneIntent.viewConnectionActivity, perform: receive)
             .onContinueUserActivity(SceneIntent.viewTableActivity, perform: receive)
             .onAppear {
-                sceneDelegate.onDisconnect = { [presenter, appState] in
+                sceneDelegate.onDisconnect = { [presenter, appState, coordinatorStore] in
                     presenter.releaseLaunchClaim(appState: appState)
+                    coordinatorStore.retireAll()
                 }
                 updateLockCover()
             }

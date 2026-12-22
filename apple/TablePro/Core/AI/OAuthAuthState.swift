@@ -1,9 +1,7 @@
 //
-//  OAuthProviderService.swift
+//  OAuthAuthState.swift
 //  TablePro
 //
-
-import Foundation
 
 enum OAuthAuthState: Sendable, Equatable {
     case signedOut
@@ -16,31 +14,7 @@ enum OAuthAuthState: Sendable, Equatable {
     }
 }
 
-enum OAuthFlowKind: Sendable, Equatable {
-    case deviceCode
-    case browserRedirect
-}
-
-@MainActor
-protocol OAuthProviderService: AnyObject {
-    var oauthState: OAuthAuthState { get }
-}
-
-enum OAuthProviderRegistry {
-    @MainActor
-    static func service(for type: AIProviderType) -> (any OAuthProviderService)? {
-        switch type {
-        case .copilot:
-            return CopilotService.shared
-        case .chatgptCodex:
-            return ChatGPTCodexService.shared
-        default:
-            return nil
-        }
-    }
-}
-
-extension CopilotService: OAuthProviderService {
+extension CopilotService {
     var oauthState: OAuthAuthState {
         switch authState {
         case .signedOut:
@@ -53,7 +27,7 @@ extension CopilotService: OAuthProviderService {
     }
 }
 
-extension ChatGPTCodexService: OAuthProviderService {
+extension ChatGPTCodexService {
     var oauthState: OAuthAuthState {
         switch authState {
         case .signedOut:

@@ -325,12 +325,34 @@ internal extension ObjectCopyPlanner {
 // object answers it: a Replace that dropped the folded match could drop an object nobody chose.
 internal struct ObjectCopyTargetObjects: Sendable {
     let all: [ObjectCopySelection]
+    // Kinds the target could not list, so `all` holds none of them whatever the target has.
+    let unlisted: Set<CompareObjectKind>
+    let routinesShareOneNamespace: Bool
     // Tables and views by their folded name, built once: the owner and relation checks ask it for every fold.
     private let relations: [String: [ObjectCopySelection]]
+    // Triggers by their owner's folded name, so a replace of thousands of tables does not scan the catalog for each.
+    private let triggersByOwner: [String: [ObjectCopySelection]]
 
-    init(_ objects: [ObjectCopySelection]) {
+    init(
+        _ objects: [ObjectCopySelection],
+        unlisted: Set<CompareObjectKind> = [],
+        routinesShareOneNamespace: Bool = true
+    ) {
         all = objects
+        self.unlisted = unlisted
+        self.routinesShareOneNamespace = routinesShareOneNamespace
         relations = Self.relationsByFold(objects)
+        triggersByOwner = Dictionary(grouping: objects.filter { $0.kind == .trigger && $0.owner != nil }) {
+            ($0.owner ?? "").lowercased()
+        }
+    }
+
+    func triggers(onFolded owner: String) -> [ObjectCopySelection] {
+        triggersByOwner[owner.lowercased()] ?? []
+    }
+
+    func relationCount(folding name: String) -> Int {
+        relations[name.lowercased()]?.count ?? 0
     }
 
     // Keyed by String, which compares by canonical form, so Unicode twins share a key.
@@ -357,18 +379,22 @@ internal struct ObjectCopyTargetObjects: Sendable {
         ) { selection, object, exactly in
             // The name is `pairing`'s to compare, by fold or by canonical form; here only the rest of the identity.
             exactly
-                ? ObjectCopyPlanner.exactObjectKey(for: selection) == ObjectCopyPlanner.exactObjectKey(for: object)
-                : Self.shape(of: selection) == Self.shape(of: object)
+                ? exactKey(selection) == exactKey(object)
+                : shape(of: selection) == shape(of: object)
         }
         return (Dictionary(paired.pairs, uniquingKeysWith: { first, _ in first }), paired.ambiguous)
+    }
+
+    private func exactKey(_ selection: ObjectCopySelection) -> String {
+        ObjectCopyPlanner.exactObjectKey(for: selection, routinesShareOneNamespace: routinesShareOneNamespace)
     }
 
     // `objectKey` without the name: the family, signature and owner, case folded and compared as String compares,
     // so an owner in another Unicode form counts as a candidate. `accepts` then settles it by bytes, and an owner a
     // collation may equate leaves the trigger unsettled rather than absent.
-    private static func shape(of selection: ObjectCopySelection) -> [String] {
-        let family = ObjectCopyPlanner.objectKey(for: selection).prefix { $0 != "\u{1F}" }
-        return [String(family), (selection.signature ?? "").lowercased(), (selection.owner ?? "").lowercased()]
+    private func shape(of selection: ObjectCopySelection) -> [String] {
+        [ObjectCopyPlanner.family(of: selection.kind, routinesShareOneNamespace: routinesShareOneNamespace),
+         (selection.signature ?? "").lowercased(), (selection.owner ?? "").lowercased()]
     }
 
     // A trigger on `ORDERS` folded onto one on `orders` may belong to another relation: when the target holds two
@@ -396,7 +422,7 @@ internal struct ObjectCopyTargetObjects: Sendable {
     }
 
     // True when every pair names its target by the same bytes, so no other source spelling could have claimed it.
-    static func allExact(_ matches: [ObjectCopySelection: ObjectCopySelection]) -> Bool {
-        matches.allSatisfy { ObjectCopyPlanner.exactObjectKey(for: $0.key) == ObjectCopyPlanner.exactObjectKey(for: $0.value) }
+    func allExact(_ matches: [ObjectCopySelection: ObjectCopySelection]) -> Bool {
+        matches.allSatisfy { exactKey($0.key) == exactKey($0.value) }
     }
 }

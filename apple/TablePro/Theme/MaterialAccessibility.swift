@@ -3,14 +3,11 @@ import TableProTheme
 
 internal enum MaterialRole {
     case toolbar
-    case scrim
 
     var solidFallback: Color {
         switch self {
         case .toolbar:
             Color(nsColor: .controlBackgroundColor)
-        case .scrim:
-            Color(nsColor: .windowBackgroundColor)
         }
     }
 }
@@ -51,34 +48,6 @@ private struct AccessibleMaterialBackgroundShape<S: Shape>: ViewModifier {
             content.background(role.solidFallback, in: shape)
         } else {
             content.background(material, in: shape)
-        }
-    }
-}
-
-// The scrim covers a detail pane, so its solid stand-in is the window color that pane sits on.
-internal struct AccessibleMaterialScrim: View {
-    let material: Material
-
-    // The environment value is get-only, so a test hands its own.
-    var reduceTransparency: Bool?
-
-    @ObservedObject private var themeEngine = ThemeEngine.shared
-    @Environment(\.accessibilityReduceTransparency) private var systemReduceTransparency
-    @Environment(\.colorSchemeContrast) private var contrast
-
-    var body: some View {
-        let reduceTransparency = reduceTransparency ?? systemReduceTransparency
-        if SolidSurfacePreference.prefersSolid(reduceTransparency: reduceTransparency, contrast: contrast) {
-            Rectangle().fill(
-                ThemeShapeStyle.style(
-                    .windowBackdrop,
-                    native: MaterialRole.scrim.solidFallback,
-                    engine: themeEngine,
-                    contrast: contrast
-                )
-            )
-        } else {
-            Rectangle().fill(material)
         }
     }
 }

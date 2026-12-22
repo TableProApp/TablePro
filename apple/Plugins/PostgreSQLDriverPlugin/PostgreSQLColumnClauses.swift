@@ -92,7 +92,8 @@ nonisolated enum PostgreSQLColumnClauses {
     // Past the largest key the table's own rows hold within the sequence's bounds and direction, and only when the next
     // value would reach it, so a pending RESTART or a sequence already further keeps its place. A cycling sequence wraps
     // past any key and is left alone. A partitioned table's rows sit in its partitions; an inheritance child's are its
-    // own. The names resolve on the session's path, and the rest runs on pg_catalog alone.
+    // own. The names resolve on the session's path, and the rest runs on pg_catalog alone. The identity's sequence comes
+    // before a serial's the column still owns, which `pg_get_serial_sequence` can answer with instead.
     static func identityRestart(qualifiedTable: String, column: String) -> String {
         let tableLiteral = PostgreSQLObjectQueries.quoteLiteral(qualifiedTable)
         let columnLiteral = PostgreSQLObjectQueries.quoteLiteral(column)
@@ -100,7 +101,7 @@ nonisolated enum PostgreSQLColumnClauses {
             "DECLARE",
             "  tp_saved pg_catalog.text := pg_catalog.current_setting('search_path');",
             "  tp_table pg_catalog.oid := \(tableLiteral)::pg_catalog.regclass;",
-            "  tp_seq pg_catalog.regclass := pg_catalog.pg_get_serial_sequence(\(tableLiteral), \(columnLiteral));",
+            "  tp_seq pg_catalog.regclass;",
             "  tp_kind pg_catalog.\"char\";",
             "  tp_increment pg_catalog.numeric;",
             "  tp_min pg_catalog.numeric;",
@@ -109,8 +110,16 @@ nonisolated enum PostgreSQLColumnClauses {
             "  tp_last pg_catalog.numeric;",
             "  tp_called pg_catalog.bool;",
             "  tp_key pg_catalog.numeric;",
+            "  tp_rls pg_catalog.text;",
             "BEGIN",
             "  PERFORM pg_catalog.set_config('search_path', 'pg_catalog', true);",
+            // A policy that would hide keys from the owner fails the read instead of seeding below them. The setting
+            // arrived in 9.5, and an Object Copy restart also runs on older servers.
+            "  IF pg_catalog.current_setting('server_version_num')::int >= 90500 THEN",
+            "    tp_rls := pg_catalog.current_setting('row_security');",
+            "    PERFORM pg_catalog.set_config('row_security', 'off', true);",
+            "  END IF;",
+            ownedSequenceLookup(column: columnLiteral, kinds: "'i', 'a'", into: "tp_seq"),
             "  IF tp_seq IS NOT NULL THEN",
             "    SELECT relkind INTO tp_kind FROM pg_class WHERE oid = tp_table;",
             "    IF pg_catalog.current_setting('server_version_num')::int >= 100000 THEN",
@@ -135,9 +144,55 @@ nonisolated enum PostgreSQLColumnClauses {
             "      END IF;",
             "    END IF;",
             "  END IF;",
+            "  IF tp_rls IS NOT NULL THEN",
+            "    PERFORM pg_catalog.set_config('row_security', tp_rls, true);",
+            "  END IF;",
             "  PERFORM pg_catalog.set_config('search_path', tp_saved, true);",
             "END"
         ].joined(separator: "\n")
+        return doBlock(body)
+    }
+
+    // After ADD GENERATED over a serial the column owns two sequences, and `pg_get_serial_sequence` answers with the old
+    // one. Each sequence the column owns as a serial is disowned, never dropped: code can call it by name, as with
+    // `currval('orders_id_seq')`, and no catalog row shows that.
+    static func serialSequenceRelease(qualifiedTable: String, column: String) -> String {
+        let tableLiteral = PostgreSQLObjectQueries.quoteLiteral(qualifiedTable)
+        let columnLiteral = PostgreSQLObjectQueries.quoteLiteral(column)
+        let body = [
+            "DECLARE",
+            "  tp_saved pg_catalog.text := pg_catalog.current_setting('search_path');",
+            "  tp_table pg_catalog.oid := \(tableLiteral)::pg_catalog.regclass;",
+            "  tp_seq pg_catalog.regclass;",
+            "BEGIN",
+            "  PERFORM pg_catalog.set_config('search_path', 'pg_catalog', true);",
+            "  FOR tp_seq IN SELECT d.objid::regclass FROM pg_depend d",
+            "    JOIN pg_attribute a ON a.attrelid = d.refobjid AND a.attnum = d.refobjsubid",
+            "    JOIN pg_class s ON s.oid = d.objid",
+            "    WHERE d.classid = 'pg_class'::regclass AND d.refclassid = 'pg_class'::regclass",
+            "      AND d.refobjid = tp_table AND a.attname = \(columnLiteral) AND s.relkind = 'S' AND d.deptype = 'a'",
+            "  LOOP",
+            "    EXECUTE pg_catalog.format('ALTER SEQUENCE %s OWNED BY NONE', tp_seq);",
+            "  END LOOP;",
+            "  PERFORM pg_catalog.set_config('search_path', tp_saved, true);",
+            "END"
+        ].joined(separator: "\n")
+        return doBlock(body)
+    }
+
+    // The sequence `tp_table`'s column depends on as its identity ('i') or its owned serial ('a'), the first of `kinds`.
+    private static func ownedSequenceLookup(column: String, kinds: String, into variable: String) -> String {
+        [
+            "  SELECT d.objid::regclass INTO \(variable) FROM pg_depend d",
+            "    JOIN pg_attribute a ON a.attrelid = d.refobjid AND a.attnum = d.refobjsubid",
+            "    JOIN pg_class s ON s.oid = d.objid",
+            "    WHERE d.classid = 'pg_class'::regclass AND d.refclassid = 'pg_class'::regclass",
+            "      AND d.refobjid = tp_table AND a.attname = \(column) AND s.relkind = 'S' AND d.deptype IN (\(kinds))",
+            "    ORDER BY d.deptype = 'i' DESC LIMIT 1;",
+        ].joined(separator: "\n")
+    }
+
+    private static func doBlock(_ body: String) -> String {
         var tag = "$tablepro$"
         var attempt = 0
         while body.contains(tag) {

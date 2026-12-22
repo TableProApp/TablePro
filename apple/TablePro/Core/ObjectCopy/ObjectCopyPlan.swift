@@ -363,9 +363,18 @@ internal struct ObjectCopyPlan: Sendable {
             ObjectCopyStatementGroup(
                 $0.selection,
                 $0.sequenceStatements + $0.createStatements,
-                createsTableAt: $0.createStatements.isEmpty ? nil : $0.sequenceStatements.count
+                createsTableAt: $0.createStatements.isEmpty
+                    ? nil : $0.sequenceStatements.count + Self.createTableIndex(in: $0.createStatements)
             )
         }
+    }
+
+    // DuckDB writes a table's auto-increment sequences ahead of its CREATE TABLE, so the first statement is not it.
+    nonisolated internal static func createTableIndex(in statements: [SyncStatement]) -> Int {
+        statements.firstIndex { statement in
+            let words = statement.sql.split(whereSeparator: \.isWhitespace).prefix(4).map { $0.uppercased() }
+            return words.first == "CREATE" && words.contains("TABLE")
+        } ?? 0
     }
 
     internal var definitionCreationGroups: [ObjectCopyStatementGroup] {
@@ -408,6 +417,28 @@ internal struct ObjectCopyPlan: Sendable {
 
     internal var afterDataDefinitionGroups: [ObjectCopyStatementGroup] {
         definitionSteps.filter(\.runsAfterData).map(\.creationGroup)
+    }
+
+    // The tables `created` lacks though their step creates them. Under Skip and continue the CREATE can fail on a
+    // table the server takes for the same name, `orders` beside `Orders` on SQLite, and the rows would go there.
+    internal func uncreatedTables(created: Set<String>) -> Set<String> {
+        Set(tableSteps.filter { !$0.createStatements.isEmpty && !created.contains($0.id) }.map(\.id))
+    }
+
+    // The triggers on those tables, matched by the source's own spelling, which one catalog gives both: a fold
+    // could reach a case-distinct table the copy never selected, whose trigger the cleanup may have dropped.
+    // MySQL names the schema on a trigger and not on its table, so a missing schema matches either.
+    internal func triggers(onTables ids: Set<String>) -> [ObjectCopyDefinitionStep] {
+        let tables = tableSteps.filter { ids.contains($0.id) }.map(\.selection)
+        guard !tables.isEmpty else { return [] }
+        return definitionSteps.filter { step in
+            guard step.selection.kind == .trigger, let owner = step.selection.owner else { return false }
+            return tables.contains { table in
+                CatalogName.same(table.name, owner)
+                    && (table.schema == nil || step.selection.schema == nil
+                        || CatalogName.same(table.schema, step.selection.schema))
+            }
+        }
     }
 
     internal var cleanupStatements: [SyncStatement] { cleanupGroups.flatMap(\.statements) }

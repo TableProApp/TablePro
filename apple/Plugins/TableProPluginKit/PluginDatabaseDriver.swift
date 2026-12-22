@@ -873,6 +873,11 @@ public protocol PluginDatabaseDriver: AnyObject, Sendable {
     /// return type changed, which a `DROP` first allows. Defaults to false, which keeps the `DROP`.
     var replacesDefinitionsInPlace: Bool { get }
 
+    /// Whether a function and a procedure of one name are one object to this engine. PostgreSQL, SQL Server and
+    /// Oracle keep one namespace for both; MySQL keeps two, so function `calc` and procedure `calc` stand side by
+    /// side. Defaults to true.
+    var routinesShareOneNamespace: Bool { get }
+
     var supportsTransactionalDDL: Bool { get }
 
     // User-defined type editing (optional: return nil when unsupported)
@@ -1099,6 +1104,7 @@ public extension PluginDatabaseDriver {
     func generateDropRelationSQL(name: String, kind: PluginExportObjectKind, schema: String?) -> String? { nil }
     var triggerEditUsesReplace: Bool { false }
     var replacesDefinitionsInPlace: Bool { false }
+    var routinesShareOneNamespace: Bool { true }
     var supportsTransactionalDDL: Bool { false }
 
     var supportsSchemas: Bool { false }

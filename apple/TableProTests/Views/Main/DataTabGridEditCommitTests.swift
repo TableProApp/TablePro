@@ -299,7 +299,7 @@ struct DataTabGridEditCommitTests {
 
         // A commit would close the popover over text it cannot stage.
         let commits = mount.commitCount
-        mount.holdsRefusingPopover = true
+        mount.holdsRefusedDraft = true
         #expect(coordinator.commitsEditThenHasUnsavedWork())
         #expect(await !actions.saveEveryTabsWork())
         #expect(mount.commitCount == commits)

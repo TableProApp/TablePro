@@ -193,8 +193,7 @@ struct SupportLinksTests {
         #expect(offer?.hint == LicensePurchase.hint(state: state), sourceLocation: sourceLocation)
     }
 
-    // A place to buy that is not listed here still has its own label and page kept out by the purchase_label_home and
-    // retired_purchase_label SwiftLint rules.
+    // A new place to buy goes through LicensePurchase.offer(_:state:) and joins this list.
     @MainActor
     @Test("Every place that asks to buy offers Buy a License and LicensePurchase's page for that place")
     func everyPlaceOffersThePurchase() throws {
