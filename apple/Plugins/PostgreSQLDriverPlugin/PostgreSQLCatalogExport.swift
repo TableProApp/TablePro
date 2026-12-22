@@ -1063,12 +1063,16 @@ nonisolated struct PostgreSQLCatalogExport: Sendable {
             }
         }
         let basis = held ?? PostgreSQLRevokeBasis()
+        // Looked up by key: a revoke across a few thousand tables compared every held grant with every removal, on the
+        // main actor, each time the review was built.
+        let revokedTargets = Set(revoked.compactMap { PrivilegeTarget($0) })
+        let revokedTables = Set(tableRevokes.compactMap { PrivilegeTarget($0, wholeTable: true) })
         func revokes(_ held: PostgreSQLRevokeBasis.Held) -> Bool {
-            revoked.contains { samePrivilege($0, held.grant) && sameTarget($0.scope, held.grant.scope) }
+            PrivilegeTarget(held.grant).map(revokedTargets.contains) ?? false
         }
         func goesWithTableRevoke(_ held: PostgreSQLRevokeBasis.Held) -> Bool {
             held.grant.scope.columnName != nil
-                && tableRevokes.contains { samePrivilege($0, held.grant) && sameTable($0.scope, held.grant.scope) }
+                && (PrivilegeTarget(held.grant, wholeTable: true).map(revokedTables.contains) ?? false)
                 && !revokes(held)
         }
         // Who to connect as: the role that made the grant runs a revoke as itself, the owner never as another role.
@@ -1085,8 +1089,9 @@ nonisolated struct PostgreSQLCatalogExport: Sendable {
             ))
         }
         let kept = basis.kept.filter(revokes)
+        let keptTargets = Set(kept.compactMap { PrivilegeTarget($0.grant) })
         let alsoTaken = basis.taken.filter { held in
-            revokes(held) && kept.contains { samePrivilege($0.grant, held.grant) && sameTarget($0.grant.scope, held.grant.scope) }
+            revokes(held) && (PrivilegeTarget(held.grant).map(keptTargets.contains) ?? false)
         }
         if !alsoTaken.isEmpty {
             // No one role's revoke takes them all, so naming one role would only send the person round to the next.
@@ -1190,23 +1195,22 @@ nonisolated struct PostgreSQLCatalogExport: Sendable {
         }
     }
 
-    private static func sameTarget(_ lhs: PluginPrivilegeScope, _ rhs: PluginPrivilegeScope) -> Bool {
-        level(of: lhs) == level(of: rhs) && sameTable(lhs, rhs) && sameName(lhs.columnName, rhs.columnName)
-    }
+    // One privilege on one object, or with `wholeTable` on any level of one table. A privilege name that does not
+    // sanitize has no key, so it matches nothing.
+    private struct PrivilegeTarget: Hashable {
+        let privilege: String
+        let level: Int?
+        // By bytes: PostgreSQL keeps NFC and NFD spellings apart.
+        let names: [[UInt8]?]
 
-    private static func samePrivilege(_ lhs: PluginGrantInfo, _ rhs: PluginGrantInfo) -> Bool {
-        guard let privilege = PluginPrivilegeName.sanitized(lhs.privilege) else { return false }
-        return privilege == PluginPrivilegeName.sanitized(rhs.privilege)
-    }
-
-    private static func sameTable(_ lhs: PluginPrivilegeScope, _ rhs: PluginPrivilegeScope) -> Bool {
-        sameName(lhs.databaseName, rhs.databaseName)
-            && sameName(lhs.schemaName, rhs.schemaName)
-            && sameName(lhs.tableName, rhs.tableName)
-    }
-
-    private static func sameColumn(_ lhs: PluginPrivilegeScope, _ rhs: PluginPrivilegeScope) -> Bool {
-        lhs.columnName != nil && sameTable(lhs, rhs) && sameName(lhs.columnName, rhs.columnName)
+        init?(_ grant: PluginGrantInfo, wholeTable: Bool = false) {
+            guard let privilege = PluginPrivilegeName.sanitized(grant.privilege) else { return nil }
+            let scope = grant.scope
+            self.privilege = privilege
+            level = wholeTable ? nil : PostgreSQLCatalogExport.level(of: scope)
+            let table = [scope.databaseName, scope.schemaName, scope.tableName]
+            names = (wholeTable ? table : table + [scope.columnName]).map { $0.map { Array($0.utf8) } }
+        }
     }
 
     // Byte for byte: PostgreSQL keeps NFC and NFD spellings of a name apart, and Swift's == equates them.
