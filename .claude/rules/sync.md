@@ -1,5 +1,6 @@
 ---
 paths:
+  - "apple/TablePro/Core/Sync/**/*"
   - "apple/TablePro/Core/**/*Sync*.swift"
   - "apple/Packages/TableProCore/Sources/TableProSyncTransport/**/*"
   - "apple/CloudKit/**/*"

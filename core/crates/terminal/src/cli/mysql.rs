@@ -1,5 +1,5 @@
 // The TLS options per client family were measured by the macOS app with MySQL 8.4.11 and MariaDB 12.3.3 clients
-// (apple/TablePro/Core/Database/MySQLClientArguments.swift): MariaDB refuses `--ssl-mode` and MySQL refuses `--ssl`.
+// (apple/TablePro/Core/Database/NativeDump/MySQLClientArguments.swift): MariaDB refuses `--ssl-mode` and MySQL refuses `--ssl`.
 
 use std::ffi::OsString;
 
