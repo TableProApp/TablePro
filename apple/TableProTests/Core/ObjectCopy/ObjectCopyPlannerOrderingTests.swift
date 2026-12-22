@@ -173,14 +173,22 @@ struct ObjectCopyPlannerOrderingTests {
 
         let targets = ObjectCopyTargetObjects([selection("audit", kind: .trigger, owner: "K")])
         let kelvinOwner = selection("audit", kind: .trigger, owner: "\u{212A}")
-        #expect(targets.matched([kelvinOwner]).isEmpty, "a trigger on Kelvin does not stand for the trigger on K")
+        #expect(targets.matched([kelvinOwner]).matches.isEmpty, "a trigger on Kelvin does not stand for the trigger on K")
         let lowerOwner = selection("audit", kind: .trigger, owner: "k")
-        #expect(targets.matched([lowerOwner]).count == 1, "a trigger on k still finds the one on K")
+        #expect(targets.matched([lowerOwner]).matches.count == 1, "a trigger on k still finds the one on K")
 
         let twoOwners = ObjectCopyTargetObjects([
             selection("audit", kind: .trigger, owner: "K"), selection("audit", kind: .trigger, owner: "k")
         ])
-        #expect(twoOwners.matched([kelvinOwner]).isEmpty, "a trigger on Kelvin names neither the one on K nor on k")
+        #expect(twoOwners.matched([kelvinOwner]).matches.isEmpty, "a trigger on Kelvin names neither the one on K nor on k")
+        #expect(twoOwners.matched([kelvinOwner]).ambiguous == [kelvinOwner], "and is not taken as absent from the target")
+
+        let rivalled = ObjectCopyPlanner.pairing([selection("Orders")], ["orders"], name: { $0 }, rivals: [selection("orders")])
+        #expect(rivalled.pairs.isEmpty)
+        #expect(rivalled.ambiguous.map(\.name) == ["Orders"], "a rivalled fold is held back, not read as a missing table")
+
+        let unknown = ObjectCopyPlanner.pairing([selection("Orders")], ["orders"], name: { $0 }, rivals: nil)
+        #expect(unknown.pairs.isEmpty && unknown.ambiguous.count == 1, "an unread source catalog settles no fold")
     }
 
     @Test

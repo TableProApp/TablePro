@@ -150,6 +150,21 @@ internal extension ObjectCopyPlanner {
         accepts: (ObjectCopySelection, Read) -> Bool = { _, _ in true },
         fits: (ObjectCopySelection, Read, _ exactly: Bool) -> Bool = { _, _, _ in true }
     ) -> [(ObjectCopySelection, Read)] {
+        pairing(selections, reads, name: name, rivals: rivals, accepts: accepts, fits: fits).pairs
+    }
+
+    // `pairedByName`, plus the selections a fold reached but could not settle. A target object one of them may
+    // stand for is not absent: creating over it, or writing rows into it, could reach an object nobody chose.
+    // `rivals` nil means the other side's catalog could not be read whole, so no fold is settled.
+    nonisolated static func pairing<Read>(
+        _ selections: [ObjectCopySelection],
+        _ reads: [Read],
+        name: (Read) -> String,
+        rivals: [ObjectCopySelection]? = [],
+        accepts: (ObjectCopySelection, Read) -> Bool = { _, _ in true },
+        fits: (ObjectCopySelection, Read, _ exactly: Bool) -> Bool = { _, _, _ in true }
+    ) -> (pairs: [(ObjectCopySelection, Read)], ambiguous: [ObjectCopySelection]) {
+        var ambiguous: [ObjectCopySelection] = []
         var pairs: [(ObjectCopySelection, Read)] = []
         var pairedSelections = [Bool](repeating: false, count: selections.count)
         var pairedReads = [Bool](repeating: false, count: reads.count)
@@ -177,7 +192,7 @@ internal extension ObjectCopyPlanner {
             foldedReads[foldedKey(name(reads[readIndex])), default: []].append(readIndex)
         }
         var foldedRivals: [String: [ObjectCopySelection]] = [:]
-        for rival in rivals {
+        for rival in rivals ?? [] {
             foldedRivals[foldedKey(rival.name), default: []].append(rival)
         }
         for (key, group) in foldedSelections {
@@ -187,21 +202,28 @@ internal extension ObjectCopyPlanner {
                 // target, Kelvin names neither, though String rules out `K` for being Kelvin's canonical form.
                 // So `fits` folds loosely, and `accepts` rules on the one candidate left.
                 let candidates = (foldedReads[key] ?? []).filter { fits(selection, reads[$0], false) }
-                guard candidates.count == 1, let readIndex = candidates.first, !pairedReads[readIndex],
+                guard !candidates.isEmpty else { continue }
+                guard rivals != nil, candidates.count == 1, let readIndex = candidates.first, !pairedReads[readIndex],
                       sameFolded(selection.name, name(reads[readIndex])), accepts(selection, reads[readIndex])
-                else { continue }
+                else {
+                    ambiguous.append(selection)
+                    continue
+                }
                 // Whole identities, so two triggers named alike on `Orders` and `orders` are two claimants.
                 let claimants = group.map { selections[$0] }.filter { fits($0, reads[readIndex], false) }
                 var identities = Set(claimants.map(identity))
                 for rival in foldedRivals[key] ?? [] where fits(rival, reads[readIndex], false) {
                     identities.insert(identity(rival))
                 }
-                guard identities.count == 1 else { continue }
+                guard identities.count == 1 else {
+                    ambiguous.append(selection)
+                    continue
+                }
                 pairs.append((selection, reads[readIndex]))
                 pairedReads[readIndex] = true
             }
         }
-        return pairs
+        return (pairs, ambiguous)
     }
 
     // Name, signature and owner by bytes: a source catalog's own entry for a selection is the same object, whatever
@@ -296,9 +318,9 @@ internal struct ObjectCopyTargetObjects: Sendable {
     // Paired as a group, as `pairedByName` pairs tables, so one target object never answers two selections.
     func matched(
         _ selections: [ObjectCopySelection],
-        rivals: [ObjectCopySelection] = []
-    ) -> [ObjectCopySelection: ObjectCopySelection] {
-        let paired = ObjectCopyPlanner.pairedByName(
+        rivals: [ObjectCopySelection]? = []
+    ) -> (matches: [ObjectCopySelection: ObjectCopySelection], ambiguous: [ObjectCopySelection]) {
+        let paired = ObjectCopyPlanner.pairing(
             selections, all, name: \.name, rivals: rivals,
             accepts: { selection, object in
                 ObjectCopyPlanner.sameFolded(selection.signature ?? "", object.signature ?? "")
@@ -309,7 +331,7 @@ internal struct ObjectCopyTargetObjects: Sendable {
                 ? ObjectCopyPlanner.exactObjectKey(for: selection) == ObjectCopyPlanner.exactObjectKey(for: object)
                 : ObjectCopyPlanner.objectKey(for: selection) == ObjectCopyPlanner.objectKey(for: object)
         }
-        return Dictionary(paired, uniquingKeysWith: { first, _ in first })
+        return (Dictionary(paired.pairs, uniquingKeysWith: { first, _ in first }), paired.ambiguous)
     }
 
     // True when every pair names its target by the same bytes, so no other source spelling could have claimed it.

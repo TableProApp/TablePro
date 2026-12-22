@@ -443,10 +443,12 @@ internal struct ObjectCopyPlanner {
     ) -> [ObjectCopyTableDraft] {
         var reads: [ObjectCopySelection: TableStructureRead] = [:]
         let sourceMatches = matches(scope.objects, in: sourceReads)
-        let targetMatches = matches(
-            scope.objects, in: targetReads,
+        let targetPairing = Self.pairing(
+            scope.objects.filter { $0.kind.carriesRows }, targetReads, name: \.table.name,
             rivals: sourceReads.map { ObjectCopySelection(kind: .table, name: $0.table.name, schema: nil) }
         )
+        let targetMatches = Dictionary(targetPairing.pairs, uniquingKeysWith: { first, _ in first })
+        let ambiguousTargets = Set(targetPairing.ambiguous)
         for selection in scope.objects.filter({ $0.kind.carriesRows }) {
             guard let read = sourceMatches[selection] else {
                 skipped.append(ObjectCopySkip(selection: selection, reason: Self.missingInSource))
@@ -467,6 +469,10 @@ internal struct ObjectCopyPlanner {
         let targetServerVersion = manager.driver(for: request.target.connectionId)?.serverVersion
         for selection in scope.objects {
             guard let read = reads.removeValue(forKey: selection), let snapshot = read.sourceSnapshot else { continue }
+            if ambiguousTargets.contains(selection) {
+                skipped.append(ObjectCopySkip(selection: selection, reason: Self.ambiguousInTarget))
+                continue
+            }
             let targetRead = targetMatches[selection]
             let existsInTarget = targetRead != nil
             if existsInTarget, request.existingPolicy == .skip {
@@ -1010,13 +1016,15 @@ internal struct ObjectCopyPlanner {
                 for: request.target.databaseType, connectionId: request.target.connectionId
             )
         )
-        var existingTargets = targetObjects.matched(selections)
+        var targetMatch = targetObjects.matched(selections)
         // A folded pair is kept only while no unselected source object folds to the same name, which only the
         // whole source catalog can say; read it only when a pair needed the fold.
-        if !ObjectCopyTargetObjects.allExact(existingTargets) {
-            let sourceObjects = try await catalog.objects(in: sourceEndpoint, connection: connection)
-            existingTargets = targetObjects.matched(selections, rivals: sourceObjects)
+        if !ObjectCopyTargetObjects.allExact(targetMatch.matches) {
+            let sourceObjects = try? await catalog.objects(in: sourceEndpoint, connection: connection, complete: true)
+            targetMatch = targetObjects.matched(selections, rivals: sourceObjects)
         }
+        let existingTargets = targetMatch.matches
+        let ambiguousTargets = Set(targetMatch.ambiguous)
         var pending: [(
             selection: ObjectCopySelection, definition: String, read: RoutineSourceRead, target: ObjectCopySelection?
         )] = []
@@ -1032,6 +1040,10 @@ internal struct ObjectCopyPlanner {
                 continue
             case .runnable(let runnable):
                 definition = runnable
+            }
+            if ambiguousTargets.contains(selection) {
+                skipped.append(ObjectCopySkip(selection: selection, reason: Self.ambiguousInTarget))
+                continue
             }
             let existing = existingTargets[selection]
             // Add rows promises the target's structure is kept, and these objects hold no rows at
@@ -1259,15 +1271,15 @@ internal struct ObjectCopyPlanner {
     // `orders` side by side, and folding first resolved both selections to whichever the driver listed first.
     private func matches(
         _ selections: [ObjectCopySelection],
-        in reads: [TableStructureRead],
-        rivals: [ObjectCopySelection] = []
+        in reads: [TableStructureRead]
     ) -> [ObjectCopySelection: TableStructureRead] {
-        let paired = Self.pairedByName(
-            selections.filter { $0.kind.carriesRows }, reads, name: \.table.name, rivals: rivals
-        )
+        let paired = Self.pairedByName(selections.filter { $0.kind.carriesRows }, reads, name: \.table.name)
         return Dictionary(paired, uniquingKeysWith: { first, _ in first })
     }
+}
 
+// The reasons a plan gives for an object it leaves out.
+extension ObjectCopyPlanner {
     // Read from inside the scoped-driver closures, which run off the main actor.
     nonisolated private static let missingInSource = String(localized: "Not found in the source.")
     nonisolated private static let unreadable = String(localized: "Its structure could not be read.")
@@ -1275,6 +1287,9 @@ internal struct ObjectCopyPlanner {
         localized: "The target has it, but its structure could not be read."
     )
     nonisolated private static let alreadyThere = String(localized: "Already in the target.")
+    nonisolated private static let ambiguousInTarget = String(
+        localized: "The target or the source has more than one object whose name differs from this one only in case."
+    )
     nonisolated private static let creationSettingsUnreadable = String(
         localized: "The settings it was created with could not be read, so it gets the target's own."
     )
