@@ -1198,7 +1198,8 @@ final class IOSSyncCoordinator {
                 result.append(remoteItem)
                 continue
             }
-            guard !dirtyIds.contains(remoteItem.id.uuidString), result[index] != remoteItem else { continue }
+            // Taken even when `==`: a path in the other spelling of é is another file.
+            guard !dirtyIds.contains(remoteItem.id.uuidString) else { continue }
             result[index] = remoteItem
         }
         return result

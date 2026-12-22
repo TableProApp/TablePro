@@ -118,24 +118,6 @@ struct AppContainerPathsTests {
         #expect(container.localPath(forStoredPath: "~/.ssh/id_rsa") == "~/.ssh/id_rsa")
     }
 
-    @Test("The private prefix does not make another file")
-    func privatePrefixNamesTheSameFile() {
-        #expect(AppContainerPaths.namesSameFile("/private\(documents)/cube.duckdb", "\(documents)/cube.duckdb"))
-        #expect(AppContainerPaths.namesSameFile("/private/tmp/cube.duckdb", "/tmp/cube.duckdb"))
-        #expect(!AppContainerPaths.namesSameFile("\(documents)/cube.duckdb", "\(documents)/other.duckdb"))
-        #expect(!AppContainerPaths.namesSameFile("\(documents)/cube.duckdb", ""))
-        #expect(!AppContainerPaths.namesSameFile("/private/varied/cube.duckdb", "/varied/cube.duckdb"))
-    }
-
-    @Test("A relative path, or one spelled with other characters, is another file")
-    func sameFileNeedsTheSameBytes() {
-        let absolute = "\(documents)/cube.duckdb"
-        #expect(!AppContainerPaths.namesSameFile(absolute, String(absolute.dropFirst())))
-        #expect(!AppContainerPaths.namesSameFile(String(absolute.dropFirst()), String(absolute.dropFirst())))
-        #expect(!AppContainerPaths.namesSameFile("/data/caf\u{E9}.duckdb", "/data/cafe\u{301}.duckdb"))
-        #expect(AppContainerPaths.namesSameFile("/data/cafe\u{301}.duckdb", "/data/cafe\u{301}.duckdb"))
-    }
-
     @Test("Only files below the current Documents count as inside it")
     func documentsMembership() {
         let container = paths()

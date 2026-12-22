@@ -38,6 +38,22 @@ struct FileAccessOfferTests {
         }
     }
 
+    @Test("A connection that names the other spelling of é by now is left as it is, and /private is the same file")
+    func fileIsMatchedByBytes() throws {
+        let offer = try #require(FileAccessOffer(refusal, openedBy: duckDB("/private/tmp/caf\u{E9}.duckdb")))
+        let respelled = duckDB("/private/tmp/cafe\u{301}.duckdb")
+        var unchanged = respelled
+        offer.turnOn(in: &unchanged)
+        var aliased = duckDB("/tmp/caf\u{E9}.duckdb")
+        offer.turnOn(in: &aliased)
+
+        #expect(!offer.isForFile(of: respelled))
+        #expect(unchanged.additionalFields.isEmpty)
+        #expect(offer.isForFile(of: aliased))
+        #expect(aliased.allowsDuckDBFileAccess)
+        #expect(aliased.additionalFields["duckdbFileAccessPath"] == "/tmp/caf\u{E9}.duckdb")
+    }
+
     @Test("No other failure, and no connection without a file, gets an offer")
     func onlyARefusalOnAFileOffers() {
         let cube = duckDB("/data/cube.duckdb")

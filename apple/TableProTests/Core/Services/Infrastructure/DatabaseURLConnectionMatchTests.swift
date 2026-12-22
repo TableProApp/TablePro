@@ -129,6 +129,37 @@ struct DatabaseURLConnectionMatchTests {
         #expect(!DatabaseURLConnectionMatch.matches(saved: remote, parsed: link))
     }
 
+    @Test("A file link opens only the saved connection to that spelling of its path, past the /private alias")
+    func fileLinkMatchesByBytes() throws {
+        let composed = DatabaseConnection(
+            name: "Composed", database: "", type: .duckdb,
+            additionalFields: ["duckdbMode": "local", "duckdbFilePath": "/tmp/caf\u{E9}.duckdb"]
+        )
+
+        #expect(DatabaseURLConnectionMatch.matches(saved: composed, parsed: try parsed("duckdb:///tmp/caf%C3%A9.duckdb")))
+        #expect(DatabaseURLConnectionMatch.matches(
+            saved: composed, parsed: try parsed("duckdb:///private/tmp/caf%C3%A9.duckdb")
+        ))
+        #expect(!DatabaseURLConnectionMatch.matches(saved: composed, parsed: try parsed("duckdb:///tmp/cafe%CC%81.duckdb")))
+    }
+
+    @Test("A relative file link opens the saved connection to the same relative path")
+    func relativeFileLinkMatches() throws {
+        let saved = DatabaseConnection(name: "Data", database: "data.db", type: .sqlite)
+
+        #expect(DatabaseURLConnectionMatch.matches(saved: saved, parsed: try parsed("sqlite://data.db")))
+        #expect(!DatabaseURLConnectionMatch.matches(saved: saved, parsed: try parsed("sqlite://other.db")))
+        let prefixed = DatabaseConnection(name: "Archive", database: "md:archive.db", type: .sqlite)
+        #expect(DatabaseURLConnectionMatch.matches(saved: prefixed, parsed: try parsed("sqlite://md%3Aarchive.db")))
+    }
+
+    @Test("An in-memory link opens a fresh database, never a saved in-memory connection")
+    func inMemoryLinkMatchesNothing() throws {
+        let memory = DatabaseConnection(name: "Scratch", database: ":memory:", type: .duckdb)
+
+        #expect(!DatabaseURLConnectionMatch.matches(saved: memory, parsed: try parsed("duckdb://:memory:")))
+    }
+
     @Test("A DuckDB file link never opens a MotherDuck row through the file path it kept from Local File")
     func duckDBFileLinkSkipsAHiddenFileField() throws {
         let motherDuck = DatabaseConnection(

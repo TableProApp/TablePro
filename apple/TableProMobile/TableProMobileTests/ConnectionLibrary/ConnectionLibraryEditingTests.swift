@@ -72,6 +72,25 @@ struct ConnectionLibraryEditingTests {
         #expect(change.connections == [stored])
     }
 
+    @Test("A file picked in its other spelling of é, or access given in it, is a change")
+    func otherSpellingIsAChange() throws {
+        let stored = DatabaseConnection(
+            name: "Cube", type: .duckdb, database: "/data/caf\u{E9}.duckdb",
+            additionalFields: ["duckdbFileAccessPath": "/data/caf\u{E9}.duckdb"]
+        )
+
+        let respelled = try #require(ConnectionLibraryEditing.mutatingConnection(stored.id, in: [stored], groups: []) {
+            $0.database = "/data/cafe\u{301}.duckdb"
+        })
+        let regranted = try #require(ConnectionLibraryEditing.mutatingConnection(stored.id, in: [stored], groups: []) {
+            $0.additionalFields["duckdbFileAccessPath"] = "/data/cafe\u{301}.duckdb"
+        })
+
+        #expect(respelled.changedConnectionIds == [stored.id])
+        #expect(Array(try #require(respelled.connections.first).database.utf8) == Array("/data/cafe\u{301}.duckdb".utf8))
+        #expect(regranted.changedConnectionIds == [stored.id])
+    }
+
     @Test("A group edit keeps its place unless its parent changes")
     func groupEditKeepsSortOrder() throws {
         let parent = ConnectionGroup(name: "Parent", sortOrder: 0)
