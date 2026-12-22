@@ -44,11 +44,12 @@ struct TableTransferSheet: View {
     }
 
     // Read before anything is written, so the sheet can show what will map.
-    @State private var sourceColumns: [String: [String]] = [:]
-    @State private var destinationColumns: [String: [String]] = [:]
+    // Per table by its bytes: two tables whose names String equates are two tables to the server.
+    @State private var sourceColumns: [CatalogName: [String]] = [:]
+    @State private var destinationColumns: [CatalogName: [String]] = [:]
     // Source column to destination column, per table the user paired by hand. Absent means the name match.
-    @State private var mappings: [String: [String: String]] = [:]
-    @State private var inspectedTable: String?
+    @State private var mappings: [CatalogName: [String: String]] = [:]
+    @State private var inspectedTable: CatalogName?
     @State private var isMatching = false
 
     private var destinationConnection: DatabaseConnection? {
@@ -215,36 +216,36 @@ struct TableTransferSheet: View {
     // A table whose columns match nothing is called out here rather than failing on its first batch.
     @ViewBuilder
     private func mappingSummary(for table: String) -> some View {
-        if isMatching, destinationColumns[table] == nil {
+        if isMatching, destinationColumns[catalogName: table] == nil {
             ProgressView()
                 .controlSize(.mini)
-        } else if let columns = destinationColumns[table], let destinationScope {
+        } else if let columns = destinationColumns[catalogName: table], let destinationScope {
             let mapping = resolvedMapping(for: table)
             if mapping.isEmpty {
                 NoticeLabel(String(localized: "No columns match"), severity: .error)
                     .font(.caption)
             } else {
-                Text(mappingLabel(mapping, fields: sourceColumns[table] ?? []))
+                Text(mappingLabel(mapping, fields: sourceColumns[catalogName: table] ?? []))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            Button(String(localized: "Columns…")) { inspectedTable = table }
+            Button(String(localized: "Columns…")) { inspectedTable = CatalogName(table) }
                 .controlSize(.small)
                 .help(String(localized: "Choose which source column writes each destination column"))
                 .popover(isPresented: Binding(
-                    get: { inspectedTable == table },
-                    set: { if !$0, inspectedTable == table { inspectedTable = nil } }
+                    get: { inspectedTable == CatalogName(table) },
+                    set: { if !$0, inspectedTable == CatalogName(table) { inspectedTable = nil } }
                 ), arrowEdge: .trailing) {
                     ColumnMappingPopover(
                         title: String(format: String(localized: "Columns for %@"), table),
                         tableName: table,
                         sourceTitle: table,
-                        fields: sourceColumns[table] ?? [],
+                        fields: sourceColumns[catalogName: table] ?? [],
                         columns: columns,
                         current: mapping,
                         scope: TableScope(table: table, in: destinationScope),
                         onApply: { chosen in
-                            mappings[table] = chosen
+                            mappings[CatalogName(table)] = chosen
                             inspectedTable = nil
                         },
                         onCancel: { inspectedTable = nil }
@@ -269,9 +270,9 @@ struct TableTransferSheet: View {
 
     // A pairing made by hand keeps only what both tables still have; without one, the columns pair by name.
     private func resolvedMapping(for table: String) -> [String: String] {
-        let fields = sourceColumns[table] ?? []
-        let columns = destinationColumns[table] ?? []
-        guard let chosen = mappings[table] else {
+        let fields = sourceColumns[catalogName: table] ?? []
+        let columns = destinationColumns[catalogName: table] ?? []
+        guard let chosen = mappings[catalogName: table] else {
             return ImportColumnMatcher.nameMapping(fields: fields, columns: columns)
         }
         return chosen.filter { fields.contains($0.key) && columns.contains($0.value) }
@@ -460,11 +461,11 @@ struct TableTransferSheet: View {
         isMatching = true
         defer { isMatching = false }
 
-        for table in tables where sourceColumns[table] == nil {
-            sourceColumns[table] = await columns(of: table, on: sourceScope)
+        for table in tables where sourceColumns[catalogName: table] == nil {
+            sourceColumns[CatalogName(table)] = await columns(of: table, on: sourceScope)
         }
         guard let destinationScope else { return }
-        for table in tables where destinationColumns[table] == nil {
+        for table in tables where destinationColumns[catalogName: table] == nil {
             let found = await columns(of: table, on: destinationScope)
             // A schema or database picked while this read ran owns the columns now.
             guard Self.destinationScope(
@@ -473,7 +474,7 @@ struct TableTransferSheet: View {
                 schema: destinationSchema,
                 isResolving: false
             ) == destinationScope else { return }
-            destinationColumns[table] = found.isEmpty ? nil : found
+            destinationColumns[CatalogName(table)] = found.isEmpty ? nil : found
         }
     }
 
@@ -582,7 +583,7 @@ struct TableTransferSheet: View {
             return
         }
 
-        var resolved: [String: [String: String]] = [:]
+        var resolved: [CatalogName: [String: String]] = [:]
         var unmapped: [String] = []
         for table in selectedTables.map(\.name) {
             let mapping = resolvedMapping(for: table)
@@ -590,11 +591,11 @@ struct TableTransferSheet: View {
                 unmapped.append(table)
                 continue
             }
-            resolved[table] = mapping
-            if mappings[table] != nil {
+            resolved[CatalogName(table)] = mapping
+            if mappings[catalogName: table] != nil {
                 ColumnMapping.remember(
-                    fields: sourceColumns[table] ?? [],
-                    columns: destinationColumns[table] ?? [],
+                    fields: sourceColumns[catalogName: table] ?? [],
+                    columns: destinationColumns[catalogName: table] ?? [],
                     columnMapping: mapping,
                     in: TableScope(table: table, in: destinationScope)
                 )

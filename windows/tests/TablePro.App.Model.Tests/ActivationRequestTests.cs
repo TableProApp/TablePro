@@ -42,12 +42,13 @@ public sealed class ActivationRequestTests
         // Built here, since a lone surrogate in a theory's arguments would reach the runner's report.
         var escaped = "file:///C:/data/shop%ED%A0%80.sql";
         var raw = "file:///C:/data/shop" + '\uD83D' + ".duckdb";
-        var text = "file:///C:/data/caf%C3%A9%EF%BF%BD.sql";
+        var text = Path.GetFullPath("caf\u00E9\uFFFD.sql");
+        var fragment = new Uri(Path.GetFullPath("report.sql")).AbsoluteUri + "#%FF";
 
-        var request = ActivationRequest.FromArguments([escaped, raw, text]);
+        var request = ActivationRequest.FromArguments([escaped, raw, new Uri(text).AbsoluteUri, fragment]);
 
         Assert.Equal([escaped, raw], request.UnreadableFiles);
-        Assert.Equal([Path.GetFullPath("C:/data/caf\u00E9\uFFFD.sql")], request.Files);
+        Assert.Equal([text, Path.GetFullPath("report.sql")], request.Files);
         Assert.False(request.IsEmpty);
         Assert.Null(ActivationRequest.WholePaths([escaped, raw], Path.GetFullPath(".")));
     }

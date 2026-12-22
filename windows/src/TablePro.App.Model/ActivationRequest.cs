@@ -207,9 +207,12 @@ public sealed partial record ActivationRequest(IReadOnlyList<string> Links, IRea
 
     private static bool IsUnreadableFileUri(string text) => IsFileUri(text) && !SpellsItsPath(text);
 
-    // Uri reads a lone surrogate, raw or escaped as bytes that are no UTF-8, as U+FFFD: a name for another file.
-    private static bool SpellsItsPath(string text)
+    // Uri reads a lone surrogate, raw or escaped as bytes that are no UTF-8, as U+FFFD: a name for another file. Only
+    // the part before a query or a fragment names the file.
+    private static bool SpellsItsPath(string uri)
     {
+        var end = uri.AsSpan().IndexOfAny('?', '#');
+        var text = end < 0 ? uri : uri[..end];
         if (!Utf8Text.CanEncode(text))
         {
             return false;
