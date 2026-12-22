@@ -96,6 +96,7 @@ struct DataGridTypedPopoverCloseTests {
 
         #expect(grid.owner.commits.isEmpty)
         #expect(grid.controller.editingState.poppedOutSession?.draft == #"{"a":"#)
+        #expect(grid.model.holdsUnstagedDraft)
     }
 
     @Test("A reload that puts another record under the cell stages nothing there; JSON moves to the value window")
@@ -138,6 +139,7 @@ struct DataGridTypedPopoverCloseTests {
 
         session.draft = "zz"
         #expect(!clickOutside(popover, in: grid))
+        #expect(grid.model.holdsRefusingPopover)
         session.draft = "41 42 43"
         #expect(clickOutside(popover, in: grid))
 

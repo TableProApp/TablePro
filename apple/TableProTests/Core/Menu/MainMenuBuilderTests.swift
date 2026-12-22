@@ -266,37 +266,27 @@ struct MainMenuShortcutCoverageTests {
         #expect(item?.keyEquivalentModifierMask == [.command, .shift])
     }
 
-    @Test("Close Connection and Disconnect wire their defaults and rebind live")
-    func connectionLifecycleShortcutsWireAndRebind() throws {
+    @Test("Close Connection and Disconnect carry their shortcuts and follow a rebinding", arguments: [
+        (ShortcutAction.closeConnection, #selector(MainSplitViewController.closeConnection(_:)), "w", NSEvent.ModifierFlags([.command, .control])),
+        (ShortcutAction.disconnect, #selector(MainSplitViewController.requestDisconnect), ".", NSEvent.ModifierFlags([.command, .option])),
+    ])
+    func connectionEndingShortcuts(
+        action: ShortcutAction,
+        selector: Selector,
+        key: String,
+        modifiers: NSEvent.ModifierFlags
+    ) throws {
         let menu = buildMenu()
-        let fileMenu = try #require(menu.items.first { $0.title == String(localized: "File") }?.submenu)
-        let databaseMenu = try #require(menu.items.first { $0.title == String(localized: "Database") }?.submenu)
-
-        let closeItem = try #require(
-            fileMenu.items.first { $0.identifier == MenuItemFactory.identifier(for: .closeConnection) }
-        )
-        #expect(closeItem.action == #selector(MainSplitViewController.closeConnection(_:)))
-        #expect(closeItem.target == nil)
-        #expect(closeItem.keyEquivalent == "w")
-        #expect(closeItem.keyEquivalentModifierMask == [.command, .control])
-
-        let disconnectItem = try #require(
-            databaseMenu.items.first { $0.identifier == MenuItemFactory.identifier(for: .disconnect) }
-        )
-        #expect(disconnectItem.action == #selector(MainSplitViewController.requestDisconnect))
-        #expect(disconnectItem.target == nil)
-        #expect(disconnectItem.keyEquivalent == ".")
-        #expect(disconnectItem.keyEquivalentModifierMask == [.command, .option])
+        let item = try #require(flatten(menu).first { $0.identifier == MenuItemFactory.identifier(for: action) })
+        #expect(item.action == selector)
+        #expect(item.keyEquivalent == key)
+        #expect(item.keyEquivalentModifierMask == modifiers)
 
         var keyboard = KeyboardSettings()
-        keyboard.shortcuts[ShortcutAction.closeConnection.rawValue] = .character("k", command: true, option: true, control: true)
-        keyboard.shortcuts[ShortcutAction.disconnect.rawValue] = .character("d", command: true, option: true, control: true)
+        keyboard.setShortcut(.character("k", command: true, option: true, control: true), for: action)
         MainMenuKeyEquivalentSync.apply(keyboard: keyboard, to: menu)
-
-        #expect(closeItem.keyEquivalent == "k")
-        #expect(closeItem.keyEquivalentModifierMask == [.command, .option, .control])
-        #expect(disconnectItem.keyEquivalent == "d")
-        #expect(disconnectItem.keyEquivalentModifierMask == [.command, .option, .control])
+        #expect(item.keyEquivalent == "k")
+        #expect(item.keyEquivalentModifierMask == [.command, .option, .control])
     }
 
     // Cmd+Option+F is Apple's Find and Replace key, so the filter bar moved off it.

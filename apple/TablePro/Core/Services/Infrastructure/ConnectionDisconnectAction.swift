@@ -11,7 +11,9 @@ import Foundation
 internal enum ConnectionDisconnectAction {
     // The steps a disconnect asks and runs, replaced under test.
     internal struct Steps {
-        var hasUnsavedWork: @MainActor (UUID) -> Bool = { MainContentCoordinator.hasUnsavedWork(forConnection: $0) }
+        var hasUnsavedWork: @MainActor (UUID) -> Bool = {
+            MainContentCoordinator.commitsEditsThenHasUnsavedWork(forConnection: $0)
+        }
         var askSave: @MainActor (_ title: String, _ message: String, NSWindow?) async -> AlertHelper.SaveConfirmationResult = {
             await AlertHelper.confirmSaveChanges(title: $0, message: $1, window: $2)
         }
@@ -31,8 +33,9 @@ internal enum ConnectionDisconnectAction {
         steps: Steps = Steps()
     ) async {
         let work = registry.items(in: .connection(connectionId))
-        // D-21: edits a disconnect would drop get Save, Don't Save, Cancel, with the running work named in the message.
-        if steps.hasUnsavedWork(connectionId) {
+        var discardsEdits = false
+        // D-21: edits a disconnect would drop get Save, Don't Save, Cancel. False keeps the connection.
+        func resolvesUnsavedWork(alsoStopping work: [RunningWork]) async -> Bool {
             let message = RunningWorkPrompt.saveMessage(
                 String(localized: "Your changes will be lost if you don't save them."),
                 action: .disconnect,
@@ -40,17 +43,28 @@ internal enum ConnectionDisconnectAction {
             )
             switch await steps.askSave(saveTitle(connectionName: connectionName), message, presentingWindow) {
             case .cancel:
-                return
+                return false
             case .save:
-                guard await steps.save(connectionId) else { return }
+                return await steps.save(connectionId)
             case .dontSave:
-                break
+                discardsEdits = true
+                return true
             }
+        }
+
+        if steps.hasUnsavedWork(connectionId) {
+            guard await resolvesUnsavedWork(alsoStopping: work) else { return }
         } else if let prompt = RunningWorkPrompt.make(action: .disconnect, work: work) {
             guard await steps.confirmWork(prompt, presentingWindow) else { return }
+            // Another window stays editable while an alert waits here.
+            if steps.hasUnsavedWork(connectionId) {
+                guard await resolvesUnsavedWork(alsoStopping: []) else { return }
+            }
         }
         // Read after the Save: one under Manual Commit lands in a held transaction.
         guard await steps.endTransaction(connectionId, connectionName, presentingWindow) != .cancelled else { return }
+        // An edit made since keeps the connection. Saving it now could join a transaction just answered with Roll Back.
+        guard discardsEdits || !steps.hasUnsavedWork(connectionId) else { return }
         // Stopped only once every answer is in and any commit landed.
         registry.cancel(work)
         await steps.end(connectionId)

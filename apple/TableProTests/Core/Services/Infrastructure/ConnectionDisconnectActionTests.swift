@@ -26,7 +26,7 @@ struct ConnectionDisconnectActionTests {
         log: Log
     ) -> ConnectionDisconnectAction.Steps {
         var steps = ConnectionDisconnectAction.Steps()
-        steps.hasUnsavedWork = { _ in unsaved }
+        steps.hasUnsavedWork = { _ in unsaved && log.saves == 0 }
         steps.askSave = { title, message, _ in
             log.savePrompts.append((title, message))
             return answer
@@ -95,6 +95,47 @@ struct ConnectionDisconnectActionTests {
         await disconnect(steps(unsaved: true, answer: .save, saveSucceeds: false, log: failed))
         #expect(failed.saves == 1)
         #expect(failed.ended == 0)
+    }
+
+    @Test("An edit made in another window while the running-work alert waits is asked about")
+    func editDuringTheWorkAlertIsAskedAbout() async {
+        let log = Log()
+        let id = UUID()
+        let registry = RunningWorkRegistry(providers: [])
+        registry.begin(.query, subject: "monthly totals", connectionName: "Shop", connectionIds: [id]) {}
+        var edited = false
+        var steps = steps(unsaved: false, answer: .cancel, log: log)
+        steps.hasUnsavedWork = { _ in edited }
+        steps.confirmWork = { _, _ in
+            edited = true
+            return true
+        }
+        await ConnectionDisconnectAction.disconnect(
+            connectionId: id, connectionName: "Shop", presentingWindow: nil, registry: registry, steps: steps
+        )
+        #expect(log.savePrompts.count == 1)
+        #expect(log.ended == 0)
+    }
+
+    // Saving it then could join a transaction just answered with Roll Back.
+    @Test("An edit made while the transaction alert waits keeps the connection, after an earlier Save too", arguments: [true, false])
+    func editDuringTheTransactionAlertKeepsTheConnection(savedFirst: Bool) async {
+        let log = Log()
+        var edited = savedFirst
+        var steps = steps(unsaved: false, log: log)
+        steps.hasUnsavedWork = { _ in edited }
+        steps.save = { _ in
+            log.saves += 1
+            edited = false
+            return true
+        }
+        steps.endTransaction = { _, _, _ in
+            edited = true
+            return .nothingOpen
+        }
+        await disconnect(steps)
+        #expect(log.saves == (savedFirst ? 1 : 0))
+        #expect(log.ended == 0)
     }
 
     @Test("Running work rides along in the save question, never a second alert")

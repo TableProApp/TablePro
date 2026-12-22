@@ -204,6 +204,10 @@ final class DataGridViewController: NSViewController, DataGridMountedView {
     // MARK: - DataGridMountedView
 
     var isEditing: Bool { isEditingCell }
+    var holdsUnstagedDraft: Bool { editingState.poppedOutSession?.isEdited == true || holdsRefusingPopover }
+    var holdsRefusingPopover: Bool {
+        editingState.typedPopoverSession?.holdsUnstageableDraft == true && editingState.typedPopoverSpill == nil
+    }
 
     // An open context menu acts on the row ids it was built from, which a reload hands to other rows.
     var holdsTransientUI: Bool {

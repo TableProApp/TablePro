@@ -50,8 +50,9 @@ internal enum ConnectionCloseAction {
         let hasSession = coordinator != nil
         // Read at each decision: the window stays editable while the alerts are awaited.
         let hasUnsavedWork = {
-            coordinators.contains { $0.hasAnyUnsavedWork() }
-                || (coordinators.isEmpty && coordinator?.hasAnyUnsavedWork() == true)
+            MainContentCoordinator.commitsEditsThenHasUnsavedWork(
+                in: coordinators.isEmpty ? [coordinator].compactMap { $0 } : coordinators
+            )
         }
 
         // Shown, then asked; a close that closes nothing puts the user back where they were.
@@ -74,6 +75,7 @@ internal enum ConnectionCloseAction {
             decision = Self.decision(hasSession: hasSession, hasRunningWork: false, hasUnsavedWork: hasUnsavedWork())
         }
 
+        var discardsEdits = false
         if decision == .confirmUnsavedWork {
             let targets = coordinators.isEmpty ? [coordinator].compactMap { $0 } : coordinators
             switch await AlertHelper.confirmSaveChanges(
@@ -90,7 +92,7 @@ internal enum ConnectionCloseAction {
                     return
                 }
             case .dontSave:
-                break
+                discardsEdits = true
             case .cancel:
                 restore()
                 return
@@ -109,6 +111,12 @@ internal enum ConnectionCloseAction {
                 restore()
                 return
             }
+        }
+
+        // An edit made since keeps the connection. Saving it now could join a transaction just answered with Roll Back.
+        guard !hasSession || discardsEdits || !hasUnsavedWork() else {
+            restore()
+            return
         }
 
         // Stopped only once the close is certain: a Cancel, a failed save or a failed commit keeps the work running.
