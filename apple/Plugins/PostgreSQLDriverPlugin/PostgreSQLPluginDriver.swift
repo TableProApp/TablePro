@@ -841,6 +841,10 @@ class PostgreSQLPluginDriver: LibPQBackedDriver, @unchecked Sendable {
 
         let colName = quoteIdentifier(newColumn.name)
 
+        if let removal = PostgreSQLColumnClauses.identityRemoval(old: oldColumn, new: newColumn) {
+            stmts.append("ALTER TABLE \(qt) ALTER COLUMN \(colName) \(removal)")
+        }
+
         if let type = PostgreSQLColumnClauses.alterType(old: oldColumn, new: newColumn) {
             stmts.append("ALTER TABLE \(qt) ALTER COLUMN \(colName) TYPE \(type)")
         }
@@ -856,6 +860,10 @@ class PostgreSQLPluginDriver: LibPQBackedDriver, @unchecked Sendable {
             } else {
                 stmts.append("ALTER TABLE \(qt) ALTER COLUMN \(colName) DROP DEFAULT")
             }
+        }
+
+        if let identity = PostgreSQLColumnClauses.identityChange(old: oldColumn, new: newColumn) {
+            stmts.append("ALTER TABLE \(qt) ALTER COLUMN \(colName) \(identity)")
         }
 
         if let generationStatement = pgGenerationChangeSQL(qt: qt, colName: colName, old: oldColumn, new: newColumn) {
@@ -877,6 +885,15 @@ class PostgreSQLPluginDriver: LibPQBackedDriver, @unchecked Sendable {
 
     func generateDropColumnSQL(table: String, schema: String?, columnName: String) -> String? {
         "ALTER TABLE \(qualifiedTableName(table, schema: schema)) DROP COLUMN \(quoteIdentifier(columnName))"
+    }
+
+    // A serial's sequence collides with the copied keys as an identity's does, and both are named the same way.
+    func identityRestartStatements(table: String, schema: String?, columns: [PluginColumnDefinition]) -> [String] {
+        guard catalogCapabilities.hasSequencesCatalog else { return [] }
+        let qt = qualifiedTableName(table, schema: schema)
+        return columns.filter(\.autoIncrement).map {
+            PostgreSQLColumnClauses.identityRestart(qualifiedTable: qt, column: $0.name)
+        }
     }
 
     func generateAddIndexSQL(table: String, schema: String?, index: PluginIndexDefinition) -> String? {

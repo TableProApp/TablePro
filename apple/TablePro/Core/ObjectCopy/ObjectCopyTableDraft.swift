@@ -51,6 +51,9 @@ internal struct ObjectCopyTableDraft {
     // Set only where the copy adds rows to a table the target already has, the one case whose columns can be paired
     // by hand.
     let columnChoices: ObjectCopyColumnChoices?
+    // The written auto-increment columns, whose identity moves past the keys once the rows are in. A created table's
+    // carry the kind it was read with, so a driver that restates it gives back an ALWAYS the creation eased.
+    let identityRestartColumns: [PluginColumnDefinition]
 
     init(
         selection: ObjectCopySelection,
@@ -87,7 +90,6 @@ internal struct ObjectCopyTableDraft {
             to: request.target.databaseType,
             targetServerVersion: targetServerVersion
         )
-        self.targetStructure = translation.snapshot
         self.isCrossEngine = translation.translated
         self.rollsBack = !DataSyncTransactionality.cannotRollBack(
             storageEngine: writesStructure ? translation.snapshot.engine : targetSnapshot?.engine,
@@ -127,6 +129,18 @@ internal struct ObjectCopyTableDraft {
         let copiesData = request.content.includesData && !pairs.isEmpty && (writesStructure || existsInTarget)
         self.copiesData = copiesData
 
+        let written = Set(pairs.map(\.target))
+        let easesAlways = writesStructure && copiesData
+            && ExplicitIdentityInsert.style(for: request.target.databaseType) == nil
+        let created = easesAlways
+            ? Self.generatingByDefault(written, in: translation.snapshot)
+            : translation.snapshot
+        self.targetStructure = created
+        let restartSource = writesStructure ? translation.snapshot.columns : targetSnapshot?.columns ?? []
+        self.identityRestartColumns = copiesData
+            ? restartSource.filter { $0.autoIncrement && written.contains($0.name) }.map { $0.toPlugin() }
+            : []
+
         // Emptied only where rows go back in: a step with no writable column would delete rows and write none.
         self.emptiesFirst = copiesData
             && existsInTarget
@@ -136,7 +150,7 @@ internal struct ObjectCopyTableDraft {
 
         let alwaysGenerated = writesStructure
             ? ExplicitIdentityInsert.alwaysGenerated(
-                creating: translation.snapshot.columns, on: request.target.databaseType
+                creating: created.columns, on: request.target.databaseType, serverVersion: targetServerVersion
             )
             : ExplicitIdentityInsert.alwaysGenerated(in: targetColumns)
         let writesIdentity = copiesData && pairs.contains { alwaysGenerated.contains($0.target) }
@@ -161,6 +175,23 @@ internal struct ObjectCopyTableDraft {
         } else {
             self.note = nil
         }
+    }
+
+    // An ALWAYS identity refuses the source's keys where the target has no form that overrides it.
+    static func generatingByDefault(
+        _ columns: Set<String>,
+        in snapshot: TableStructureSnapshot
+    ) -> TableStructureSnapshot {
+        TableStructureSnapshot(
+            name: snapshot.name,
+            schema: snapshot.schema,
+            columns: snapshot.columns.map { columns.contains($0.name) ? $0.generatedByDefault() : $0 },
+            indexes: snapshot.indexes,
+            foreignKeys: snapshot.foreignKeys,
+            engine: snapshot.engine,
+            charset: snapshot.charset,
+            collation: snapshot.collation
+        )
     }
 
     // Source order, without generated columns. Without a structure write, only columns both sides have, matched case-insensitively.
@@ -295,11 +326,17 @@ internal struct ObjectCopyColumnChoices: Sendable, Equatable {
 internal struct ObjectCopyDDLInput: Sendable {
     let id: String
     let snapshot: TableStructureSnapshot
+    let targetTable: String
     let targetSchema: String?
     let writesStructure: Bool
     let dropsFirst: Bool
     let emptiesFirst: Bool
     let clearsWithDelete: Bool
+    let identityRestartColumns: [PluginColumnDefinition]
+
+    var needsTargetDriver: Bool {
+        writesStructure || dropsFirst || emptiesFirst || !identityRestartColumns.isEmpty
+    }
 }
 
 internal struct ObjectCopyTableDDL: Sendable {
@@ -307,6 +344,24 @@ internal struct ObjectCopyTableDDL: Sendable {
     var create: [SyncStatement] = []
     var truncate: [SyncStatement] = []
     var keyChecks: [ObjectCopyKeyCheck]?
+    var identityRestart: [SyncStatement] = []
+
+    // The rows keep their source keys, which the identity never handed out, so its next key would collide with one.
+    static func identityRestart(
+        table: String,
+        schema: String?,
+        columns: [PluginColumnDefinition],
+        driver: any PluginDatabaseDriver
+    ) -> [SyncStatement] {
+        guard !columns.isEmpty else { return [] }
+        return driver.identityRestartStatements(table: table, schema: schema, columns: columns).map {
+            SyncStatement(
+                sql: $0,
+                objectName: table,
+                summary: String(format: String(localized: "Move the next key of %@ past the copied keys"), table)
+            )
+        }
+    }
 }
 
 internal enum ObjectCopyError: LocalizedError {

@@ -394,6 +394,11 @@ final class ExportDataSourceAdapter: PluginExportDataSource, @unchecked Sendable
         }
     }
 
+    func fetchSequence(_ object: PluginExportTable) async throws -> PluginSequenceInfo? {
+        guard pluginDriver != nil, object.kind == .sequence else { return nil }
+        return try await matchedSequence(object, schema: exportSchema(for: object.databaseName))
+    }
+
     // Matched the way `fetchObjectDDL` matches, so the settings wrap the definition the dump writes.
     func fetchCreationScope(_ object: PluginExportTable) async throws -> PluginStatementScope? {
         guard let pluginDriver else { return nil }

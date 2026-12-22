@@ -62,6 +62,12 @@ nonisolated final class MobileQueryExportDataSource: PluginExportDataSource, @un
         return try await columnCatalog.get().fetchAllColumns(databaseName: databaseName)
     }
 
+    // The rows' table's own sequences, so the restore settles one another table shares past these rows too.
+    func fetchDependentSequences(table: String, databaseName: String) async throws -> [PluginSequenceInfo] {
+        guard let columnCatalog else { return [] }
+        return try await columnCatalog.get().fetchDependentSequences(table: table, databaseName: databaseName)
+    }
+
     func execute(query: String) async throws -> PluginQueryResult {
         try await MobileExportStreams.execute(
             query, on: driver, readOnly: readOnly, skipsTransactionStatements: skipsSnapshotStatements

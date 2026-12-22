@@ -124,7 +124,10 @@ struct PostgreSQLCatalogExportTests {
         let bulkColumns = PostgreSQLSchemaQueries.allTablesDDLColumnsQuery(schema: "app", capabilities: Self.modern)
         let bulkConstraints = PostgreSQLSchemaQueries.allTablesDDLConstraintsQuery(schema: "app", capabilities: Self.modern)
         let bulkIdentity = PostgreSQLTableDDL.identityQuery(schema: "app", table: nil)
-        let identity: [String?] = ["id", "a", "app.orders_id_seq", "integer", "1", "1", "2147483647", "1", "1", "f", "p", "p"]
+        let identity: [String?] = [
+            "id", "a", "app.orders_id_seq", "integer", "1", "1", "2147483647", "1", "1", "f", "p", "p", "5", "t", "app",
+            "orders_id_seq"
+        ]
         let tables: [(name: String, columns: [String], persistence: String, options: String?, constraints: [String])] = [
             ("orders", [#""id" integer NOT NULL"#, #""note" text"#], "p", "fillfactor='70'",
              [#"CONSTRAINT "orders_pkey" PRIMARY KEY ("id")"#]),
@@ -171,6 +174,7 @@ struct PostgreSQLCatalogExportTests {
         }
         #expect(bulk["orders"]?.contains("\n) WITH (fillfactor='70');\n\nALTER TABLE \"app\".\"orders\" ALTER COLUMN") == true)
         #expect(bulk["scratch"]?.hasPrefix(#"CREATE UNLOGGED TABLE "app"."scratch""#) == true)
+        #expect(bulk["orders"]?.contains("  CACHE 1\n  RESTART WITH 6\n);") == true)
     }
 
     @Test("The schema's table DDL reads only plain tables that are not partitions or inheritance children")
@@ -207,7 +211,10 @@ struct PostgreSQLCatalogExportTests {
                 ]
             case constraints: return [["CONSTRAINT items_pkey PRIMARY KEY (id)"].cells]
             case identity:
-                return [["id", "a", "app.items_id_seq", "integer", "100", "5", "2147483647", "1", "3", "f", "p", "p", "items"].cells]
+                return [[
+                    "id", "a", "app.items_id_seq", "integer", "100", "5", "2147483647", "1", "3", "f", "p", "p", nil, "f",
+                    "app", "items_id_seq", "items"
+                ].cells]
             default: return []
             }
         }
@@ -228,6 +235,27 @@ struct PostgreSQLCatalogExportTests {
               CACHE 3
             );
             """)
+    }
+
+    // pg_sequence_last_value reads NULL before the first nextval and after a RESTART, so the sequence itself is read.
+    @Test("An identity whose sequence was restarted ahead of any value restarts there, read from the sequence itself")
+    func pendingIdentityRestartIsReadFromTheSequence() async throws {
+        let identity = PostgreSQLTableDDL.identityQuery(schema: "app", table: "items")
+        let position = PostgreSQLSequencePosition.query(schema: "app", sequence: "items_id_seq")
+        let recorder = CatalogReadRecorder { statement in
+            switch statement {
+            case identity:
+                return [[
+                    "id", "a", "app.items_id_seq", "integer", "1", "1", "2147483647", "1", "1", "f", "p", "p", nil, "t",
+                    "app", "items_id_seq", "items"
+                ].cells]
+            case position: return [["1001", "f"].cells]
+            default: return statement.contains("quote_ident(a.attname)") ? [["id integer NOT NULL", "r"].cells] : []
+            }
+        }
+        let ddl = try await Self.catalog(recorder).fetchTableDDL(table: "items", schema: nil)
+        #expect(ddl.contains("  CACHE 1\n  RESTART WITH 1001\n);"))
+        #expect(recorder.statements.contains(position))
     }
 
     @Test("Before PostgreSQL 10 a table's DDL reads no identity")
@@ -309,9 +337,11 @@ struct PostgreSQLCatalogExportTests {
         }
         let catalog = Self.catalog(recorder)
         for schema in ["sales", "audit"] {
-            let ddl = try #require(try await catalog.fetchSequences(schema: schema).first?.ddl)
-            #expect(ddl.hasPrefix(#"CREATE SEQUENCE "\#(schema)"."counter" "#))
-            #expect(ddl.hasSuffix(#"SELECT pg_catalog.setval('"\#(schema)"."counter"', 7, true);"#))
+            let sequence = try #require(try await catalog.fetchSequences(schema: schema).first)
+            #expect(sequence.ddl.hasPrefix(#"CREATE SEQUENCE "\#(schema)"."counter" "#))
+            #expect(!sequence.ddl.contains("setval"))
+            #expect(sequence.position == PluginSequencePosition(lastValue: 7, isCalled: true))
+            #expect(sequence.schema == schema)
         }
     }
 

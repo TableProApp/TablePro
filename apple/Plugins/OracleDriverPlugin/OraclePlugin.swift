@@ -1063,6 +1063,14 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
         "ALTER TABLE \(oracleQualifiedTable(table, schema: schema)) DROP COLUMN \(quoteIdentifier(columnName))"
     }
 
+    func identityRestartStatements(table: String, schema: String?, columns: [PluginColumnDefinition]) -> [String] {
+        guard supportsIdentityColumns else { return [] }
+        let qt = oracleQualifiedTable(table, schema: schema)
+        return columns.filter(\.autoIncrement).map {
+            OracleColumnStatements.identityRestart(qualifiedTable: qt, column: $0, quote: quoteIdentifier)
+        }
+    }
+
     // Every move makes a column invisible, which came with 12.1.
     private var columnReorderRefusal: String? {
         guard let release = core?.serverRelease, release.major < 12 else { return nil }

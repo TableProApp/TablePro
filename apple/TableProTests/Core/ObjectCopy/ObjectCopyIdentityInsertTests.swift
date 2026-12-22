@@ -358,13 +358,34 @@ struct ObjectCopyIdentityInsertTests {
         PluginColumnInfo(name: name, dataType: "int", isNullable: false, extra: extra, identityKind: kind)
     }
 
+    // As PostgreSQL, Oracle and SAP HANA read one: the kind beside the options, and no `extra`.
+    private static func identityColumn(_ name: String, kind: IdentityKind) -> PluginColumnInfo {
+        PluginColumnInfo(
+            name: name,
+            dataType: "integer",
+            isNullable: false,
+            isPrimaryKey: true,
+            identityKind: kind,
+            generationExpression: nil,
+            generationKind: nil,
+            ddlSpelling: nil,
+            ddlDefault: nil,
+            ddlGenerationExpression: nil,
+            ddlCollation: nil,
+            classificationTypeName: nil,
+            columnCheck: nil,
+            identity: PluginIdentityOptions(seed: "1", increment: "1", kind: kind)
+        )
+    }
+
     private static func draft(
         from source: DatabaseType,
         _ sourceColumns: [PluginColumnInfo],
         to target: DatabaseType,
         existing targetColumns: [PluginColumnInfo]? = nil,
         content: ObjectCopyContent = .structureAndData,
-        mapping: [String: String]? = nil
+        mapping: [String: String]? = nil,
+        targetServerVersion: String? = nil
     ) throws -> ObjectCopyTableDraft {
         let selection = ObjectCopySelection(kind: .table, name: "orders", schema: nil)
         let read = read(sourceColumns)
@@ -378,7 +399,7 @@ struct ObjectCopyIdentityInsertTests {
             existsInTarget: targetRead != nil,
             sourceSchema: nil,
             targetSchema: nil,
-            targetServerVersion: nil,
+            targetServerVersion: targetServerVersion,
             request: ObjectCopyRequest(
                 source: endpoint(source),
                 destination: .existing(endpoint(target, database: "staging")),
@@ -471,6 +492,74 @@ struct ObjectCopyIdentityInsertTests {
 
         #expect(draft.identityInsert == nil)
         #expect(draft.copiesIdentityColumn)
+    }
+
+    @Test("A created PostgreSQL table keeps an ALWAYS identity and overrides it for the source's keys", arguments: [
+        DatabaseType.postgresql, .pglite, .kingbasees
+    ])
+    func alwaysIdentityIntoCreatedPostgres(type: DatabaseType) throws {
+        let draft = try Self.draft(from: type, [Self.identityColumn("id", kind: .always), Self.column("qty")], to: type)
+
+        #expect(draft.identityInsert == .overridingSystemValue)
+        #expect(!draft.copiesIdentityColumn)
+        #expect(draft.targetStructure.columns.first?.toPlugin().identity?.kind == .always)
+        #expect(draft.identityRestartColumns.map(\.name) == ["id"])
+    }
+
+    @Test("Before PostgreSQL 10 an ALWAYS identity is created a serial, which takes the keys without OVERRIDING")
+    func alwaysIdentityIntoPostgresWithoutIdentity() throws {
+        let old = try Self.draft(
+            from: .postgresql, [Self.identityColumn("id", kind: .always)], to: .postgresql, targetServerVersion: "9.6.24"
+        )
+        #expect(old.identityInsert == nil)
+        let modern = try Self.draft(
+            from: .postgresql, [Self.identityColumn("id", kind: .always)], to: .postgresql, targetServerVersion: "18.7"
+        )
+        #expect(modern.identityInsert == .overridingSystemValue)
+    }
+
+    @Test("A created PostgreSQL BY DEFAULT identity takes the keys as they are")
+    func byDefaultIdentityIntoCreatedPostgres() throws {
+        let draft = try Self.draft(from: .postgresql, [Self.identityColumn("id", kind: .byDefault)], to: .postgresql)
+
+        #expect(draft.identityInsert == nil)
+        #expect(!draft.copiesIdentityColumn)
+        #expect(draft.identityRestartColumns.map(\.name) == ["id"])
+    }
+
+    @Test("Where no form overrides ALWAYS, the table is created BY DEFAULT and the restart gives ALWAYS back")
+    func alwaysIdentityIntoAnEngineWithoutAForm() throws {
+        let draft = try Self.draft(from: .oracle, [Self.identityColumn("id", kind: .always)], to: .oracle)
+
+        #expect(draft.targetStructure.columns.first?.toPlugin().identity?.kind == .byDefault)
+        #expect(draft.identityInsert == nil)
+        #expect(!draft.copiesIdentityColumn)
+        #expect(draft.identityRestartColumns.first?.identity?.kind == .always)
+    }
+
+    @Test("A structure-only copy keeps ALWAYS and moves no identity")
+    func structureOnlyKeepsAlways() throws {
+        let draft = try Self.draft(
+            from: .oracle, [Self.identityColumn("id", kind: .always)], to: .oracle, content: .structure
+        )
+
+        #expect(draft.targetStructure.columns.first?.toPlugin().identity?.kind == .always)
+        #expect(draft.identityRestartColumns.isEmpty)
+    }
+
+    @Test("An existing table restarts the target's own identity, and only where the copy writes it")
+    func existingTableRestartsTheTargetsIdentity() throws {
+        let source = [Self.column("legacy_no"), Self.column("qty")]
+        let target = [Self.identityColumn("id", kind: .byDefault), Self.column("qty")]
+
+        let paired = try Self.draft(
+            from: .mysql, source, to: .postgresql, existing: target, mapping: ["legacy_no": "id", "qty": "qty"]
+        )
+        let leftOut = try Self.draft(from: .mysql, source, to: .postgresql, existing: target, mapping: ["qty": "qty"])
+
+        #expect(paired.identityRestartColumns.map(\.name) == ["id"])
+        #expect(paired.identityRestartColumns.first?.identity?.kind == .byDefault)
+        #expect(leftOut.identityRestartColumns.isEmpty)
     }
 
     @Test("A copy that writes no rows needs nothing")

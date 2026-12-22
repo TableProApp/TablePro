@@ -723,6 +723,9 @@ public protocol PluginDatabaseDriver: AnyObject, Sendable {
     /// `DELETE FROM <table> WHERE <predicate>` in this engine's own form, or nil for that form. A nil predicate
     /// removes every row.
     func rowDeleteStatement(table: String, predicate: String?) -> String?
+    /// Run once rows with their own keys are in: moves each identity column of `columns` past the keys the table
+    /// holds. Empty by default, for an engine whose identity moves past an explicit value by itself.
+    func identityRestartStatements(table: String, schema: String?, columns: [PluginColumnDefinition]) -> [String]
 
     /// Creates a schema, for a copy that has just created the database it goes in.
     ///
@@ -1633,6 +1636,7 @@ public extension PluginDatabaseDriver {
     func foreignKeyEnableStatements() -> [String]? { nil }
     func rowUpdateStatement(table: String, assignments: String, predicate: String) -> String? { nil }
     func rowDeleteStatement(table: String, predicate: String?) -> String? { nil }
+    func identityRestartStatements(table: String, schema: String?, columns: [PluginColumnDefinition]) -> [String] { [] }
     func createSchemaStatement(name: String) -> String? { nil }
 
     func createSchemaStatements(_ definition: PluginSchemaDefinition) -> [String]? { nil }
