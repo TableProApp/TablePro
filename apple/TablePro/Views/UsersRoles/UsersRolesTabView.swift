@@ -105,7 +105,7 @@ struct UsersRolesTabView: View {
                 statements: viewModel.previewSQL,
                 databaseType: viewModel.databaseType,
                 subtitle: viewModel.openInEditorPasswordNotice,
-                warning: viewModel.lockoutWarning,
+                warning: viewModel.reviewWarning,
                 failure: viewModel.applyFailure,
                 primaryAction: SQLReviewSheet.PrimaryAction(
                     title: String(localized: "Save Changes"),
@@ -141,7 +141,7 @@ struct UsersRolesTabView: View {
 
     private func install() {
         actions.hasChanges = { viewModel.hasChanges }
-        actions.canDropSelection = { !viewModel.selectedRefs.isEmpty && !viewModel.isResolvingDrop }
+        actions.canDropSelection = { !viewModel.selectedRefs.isEmpty && viewModel.canStartDrop }
         actions.canUndo = { viewModel.canUndo }
         actions.canRedo = { viewModel.canRedo }
         actions.undoMenuTitle = { viewModel.undoMenuTitle }

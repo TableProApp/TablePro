@@ -34,7 +34,7 @@ struct PrincipalListPane: View {
                 AddRemoveControlGroup(
                     addLabel: String(localized: "New User or Role"),
                     removeLabel: String(localized: "Drop"),
-                    canRemove: !viewModel.selectedRefs.isEmpty && !viewModel.isResolvingDrop,
+                    canRemove: !viewModel.selectedRefs.isEmpty && viewModel.canStartDrop,
                     addIdentifier: "usersroles-add",
                     removeIdentifier: "usersroles-remove",
                     onAdd: { viewModel.activeSheet = .create },

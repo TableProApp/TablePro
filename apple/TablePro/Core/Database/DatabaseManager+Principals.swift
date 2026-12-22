@@ -35,6 +35,30 @@ extension DatabaseManager {
         }
     }
 
+    // The list and where it was read come from one turn, so nothing moves the session between the two.
+    func readPrincipalList(connectionId: UUID) async throws -> PrincipalListLoader.Snapshot {
+        try await withPrincipalTurn(connectionId: connectionId) { session in
+            let scope = try await PrincipalListScope.read(on: session.principals)
+            return PrincipalListLoader.Snapshot(
+                principals: try await session.principals.fetchPrincipals(),
+                catalog: try await session.principals.fetchPrivilegeCatalog(),
+                scope: scope
+            )
+        }
+    }
+
+    // Another tab can move the shared session between two turns, and nothing a read finds there belongs to the list.
+    func readForPrincipalList<T: Sendable>(
+        in scope: PrincipalListScope,
+        connectionId: UUID,
+        _ body: @MainActor @Sendable @escaping (any PluginDatabaseDriver & PluginPrincipalManagement) async throws -> T
+    ) async throws -> T {
+        try await withPrincipalTurn(connectionId: connectionId) { session in
+            try await scope.verify(on: session.principals)
+            return try await body(session.principals)
+        }
+    }
+
     // `fetchPrincipals` and `fetchGrants` also fill what a driver keeps for its `generate` methods, so the review is
     // generated from what was checked.
     func checkPrincipalState(
@@ -85,25 +109,30 @@ extension DatabaseManager {
             // The wait for a person has no limit, so the server must still hold what the review was generated from.
             do {
                 _ = try await review.baseline.check(on: session.principals)
-            } catch let error as PrincipalReviewOutdatedError {
+            } catch let error where error is PrincipalReviewOutdatedError || error is PrincipalDatabaseMovedError {
                 throw error
             } catch {
                 throw PrincipalReviewUncheckedError(reason: error.localizedDescription)
             }
 
-            // Posted on a failure too: without a rollback the statements before it stand, `DROP OWNED` among them.
-            let ranStatements = CatalogEvent.statementsRan(
-                connectionId: connectionId, statements: review.statements.map(\.sql), databaseType: databaseType
-            )
+            let ran: (([String]) -> Void) = { statements in
+                guard !statements.isEmpty else { return }
+                CatalogChangeService.post(
+                    CatalogEvent.statementsRan(connectionId: connectionId, statements: statements, databaseType: databaseType)
+                )
+            }
             do {
                 try await self.runPrincipalSteps(
                     review.steps, masked: review.statements, on: session, connectionId: connectionId
                 )
-            } catch {
-                CatalogChangeService.post(ranStatements)
+            } catch let error as PrincipalApplyError {
+                // Without a rollback the statements before it stand, `DROP OWNED` among them.
+                if error.disposition != .rolledBack {
+                    ran(error.ran + (error.failed.map { [$0] } ?? []))
+                }
                 throw error
             }
-            CatalogChangeService.post(ranStatements)
+            ran(review.statements.map(\.sql))
         }
     }
 
@@ -151,11 +180,16 @@ extension DatabaseManager {
             }
             let carriesPassword = statements[safe: appliedCount]?.carriesCredentials == true
             let mask = PrincipalPasswordMask(changes: steps.map(\.change), statements: statements, masked: masked)
+            let shown = masked.map(\.sql)
+            // A statement whose reply the connection lost may have run, so it is reported as such and never sent again.
+            let lostReply = CommitOutcomeDiagnosis.isConnectionLoss(error) || driver.hasLostConnection
             throw PrincipalApplyError(
-                appliedCount: appliedCount,
-                totalCount: statements.count,
                 disposition: disposition,
-                reason: mask.reason(of: error, refusing: carriesPassword ? Self.change(at: appliedCount, in: steps)?.principal : nil)
+                reason: mask.reason(of: error, refusing: carriesPassword ? Self.change(at: appliedCount, in: steps)?.principal : nil),
+                ran: Array(shown.prefix(appliedCount)),
+                failed: shown[safe: appliedCount],
+                failedMayHaveRun: lostReply && appliedCount < shown.count,
+                notRun: Array(shown.dropFirst(appliedCount + 1))
             )
         }
 

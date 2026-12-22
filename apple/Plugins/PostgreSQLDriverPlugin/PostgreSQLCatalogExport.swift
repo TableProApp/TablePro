@@ -950,8 +950,65 @@ nonisolated struct PostgreSQLCatalogExport: Sendable {
         grantBuilder(for: changeSet.principal).grantStatements(changeSet.grantsToAdd)
     }
 
-    static func generateRevokeSQL(changeSet: PluginPrincipalChangeSet) -> [String]? {
-        grantBuilder(for: changeSet.principal).revokeStatements(changeSet.grantsToRemove)
+    // A table REVOKE also takes that privilege off each of the grantee's columns of the table, so every column grant
+    // `held` lists of a revoked table privilege is granted back, less those this change revokes. Without `held` a table
+    // revoke is refused, since what it would take along is unknown.
+    static func generateRevokeSQL(changeSet: PluginPrincipalChangeSet, held: [PluginGrantInfo]?) -> [String]? {
+        let revoked = changeSet.grantsToRemove
+        let tableRevokes = revoked.filter { $0.scope.tableName != nil && $0.scope.columnName == nil }
+        // An unqualified table is whichever the search path finds, so no held column grant can be matched to it.
+        if !tableRevokes.isEmpty, held == nil || tableRevokes.contains(where: { $0.scope.schemaName == nil }) {
+            return nil
+        }
+        let regranted = (held ?? []).filter { grant in
+            grant.scope.columnName != nil
+                && tableRevokes.contains { samePrivilege($0, grant) && sameTable($0.scope, grant.scope) }
+                && !revoked.contains { samePrivilege($0, grant) && sameColumn($0.scope, grant.scope) }
+        }
+        let builder = grantBuilder(for: changeSet.principal)
+        return builder.revokeStatements(revoked) + regrantStatements(regranted, builder: builder)
+    }
+
+    // One statement per table and grant option: the builder's group carries one option for every grant in it.
+    private static func regrantStatements(_ grants: [PluginGrantInfo], builder: PluginGrantSQLBuilder) -> [String] {
+        var groups: [[PluginGrantInfo]] = []
+        for grant in grants {
+            if let index = groups.firstIndex(where: {
+                $0[0].isGrantable == grant.isGrantable && sameTable($0[0].scope, grant.scope)
+            }) {
+                groups[index].append(grant)
+            } else {
+                groups.append([grant])
+            }
+        }
+        return groups.flatMap { builder.grantStatements($0) }
+    }
+
+    private static func samePrivilege(_ lhs: PluginGrantInfo, _ rhs: PluginGrantInfo) -> Bool {
+        guard let privilege = PluginPrivilegeName.sanitized(lhs.privilege) else { return false }
+        return privilege == PluginPrivilegeName.sanitized(rhs.privilege)
+    }
+
+    private static func sameTable(_ lhs: PluginPrivilegeScope, _ rhs: PluginPrivilegeScope) -> Bool {
+        sameName(lhs.databaseName, rhs.databaseName)
+            && sameName(lhs.schemaName, rhs.schemaName)
+            && sameName(lhs.tableName, rhs.tableName)
+    }
+
+    private static func sameColumn(_ lhs: PluginPrivilegeScope, _ rhs: PluginPrivilegeScope) -> Bool {
+        lhs.columnName != nil && sameTable(lhs, rhs) && sameName(lhs.columnName, rhs.columnName)
+    }
+
+    // Byte for byte: PostgreSQL keeps NFC and NFD spellings of a name apart, and Swift's == equates them.
+    private static func sameName(_ lhs: String?, _ rhs: String?) -> Bool {
+        switch (lhs, rhs) {
+        case (nil, nil):
+            true
+        case let (lhs?, rhs?):
+            lhs.utf8.elementsEqual(rhs.utf8)
+        default:
+            false
+        }
     }
 
     private static func grantBuilder(for principal: PluginPrincipalRef) -> PluginGrantSQLBuilder {

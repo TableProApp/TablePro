@@ -93,6 +93,11 @@ extension MSSQLPluginDriver: PluginPrincipalManagement {
         try await exportCatalog.names(MSSQLPrincipalQueries.currentLogin).first.map { PluginPrincipalRef(name: $0) }
     }
 
+    // Read live: a USE moves the session, and the cached directory keeps the database it was read in.
+    func principalDatabase() async throws -> String? {
+        try await exportCatalog.names(MSSQLPrincipalQueries.currentDatabase).first
+    }
+
     // MARK: - Statements
 
     func generateCreatePrincipalSQL(definition: PluginPrincipalDefinition) -> [String]? {

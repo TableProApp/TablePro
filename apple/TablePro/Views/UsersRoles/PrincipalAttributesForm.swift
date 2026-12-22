@@ -6,7 +6,7 @@ struct PrincipalAttributesForm: View {
     let principal: PluginPrincipalInfo
 
     private var draft: PluginPrincipalDefinition {
-        viewModel.changeManager.pendingAlters[principal.ref]
+        viewModel.changeManager.draftDefinition(for: principal.ref)
             ?? PrincipalChangeManager.definition(from: principal)
     }
 

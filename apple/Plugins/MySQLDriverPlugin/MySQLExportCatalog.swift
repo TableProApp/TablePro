@@ -777,6 +777,7 @@ nonisolated struct MySQLExportCatalog: Sendable {
             ? "SELECT User, Host, max_user_connections FROM mysql.user ORDER BY User, Host"
             : "SELECT User, Host FROM mysql.user ORDER BY User, Host"
         let result = try await run(query)
+        let memberships = try await roleMemberships()
 
         return result.rows.compactMap { row -> PluginPrincipalInfo? in
             guard let name = row[safe: 0]?.asText else { return nil }
@@ -787,8 +788,65 @@ nonisolated struct MySQLExportCatalog: Sendable {
                 ref: PluginPrincipalRef(name: name, host: host),
                 isRole: false,
                 canLogin: true,
+                memberOf: memberships[AccountKey(name: name, host: host)] ?? [],
                 connectionLimit: (limit ?? 0) == 0 ? nil : limit
             )
+        }
+    }
+
+    // A role read the server refuses leaves the list without memberships; a failed connection still fails the list.
+    private func roleMemberships() async throws -> [AccountKey: [String]] {
+        guard let query = Self.roleGrantsQuery(banner: banner, flavor: flavor) else { return [:] }
+        do {
+            return Self.roleMemberships(fromRows: try await run(query).rows, flavor: flavor)
+        } catch let error where settlesBlindness(error) {
+            Self.logger.warning("role grant read refused: \(error.localizedDescription)")
+            return [:]
+        }
+    }
+
+    static func roleGrantsQuery(banner: String?, flavor: MySQLServerFlavor) -> String? {
+        guard MySQLServerVersion.hasRoles(banner: banner, flavor: flavor) else { return nil }
+        return flavor.isMariaDB
+            ? "SELECT User, Host, Role FROM mysql.roles_mapping"
+            : "SELECT FROM_USER, FROM_HOST, TO_USER, TO_HOST FROM mysql.role_edges"
+    }
+
+    // Each grantee's roles, sorted. A MySQL role keeps its host, written as the Users list names an account
+    // (`reporting@%`); a MariaDB role has none.
+    static func roleMemberships(fromRows rows: [[PluginCellValue]], flavor: MySQLServerFlavor) -> [AccountKey: [String]] {
+        var memberships: [AccountKey: [String]] = [:]
+        for row in rows {
+            let role: String
+            let grantee: AccountKey
+            if flavor.isMariaDB {
+                guard let user = row[safe: 0]?.asText,
+                      let host = row[safe: 1]?.asText,
+                      let name = row[safe: 2]?.asText else { continue }
+                role = name
+                grantee = AccountKey(name: user, host: host)
+            } else {
+                guard let name = row[safe: 0]?.asText,
+                      let roleHost = row[safe: 1]?.asText,
+                      let user = row[safe: 2]?.asText,
+                      let host = row[safe: 3]?.asText else { continue }
+                role = roleHost.isEmpty ? name : "\(name)@\(roleHost)"
+                grantee = AccountKey(name: user, host: host)
+            }
+            memberships[grantee, default: []].append(role)
+        }
+        return memberships.mapValues { $0.sorted() }
+    }
+
+    // By the bytes of name and host: the server keeps NFC and NFD spellings as two accounts, and Swift's == equates
+    // them.
+    struct AccountKey: Hashable, Sendable {
+        let name: [UInt8]
+        let host: [UInt8]
+
+        init(name: String, host: String) {
+            self.name = Array(name.utf8)
+            self.host = Array(host.utf8)
         }
     }
 

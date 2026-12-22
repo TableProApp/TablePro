@@ -125,6 +125,11 @@ public final class OracleCoreConnection: @unchecked Sendable {
         state.withLock { $0.isConnected }
     }
 
+    // The statement on the wire when the channel went may or may not have run; the next one redials.
+    public var hasLostConnection: Bool {
+        state.withLock { $0.close.reportsLostSession(hasConnected: $0.hasEverConnected, isConnected: $0.isConnected) }
+    }
+
     /// The release the server reported in its login reply, or nil before the first login. It outlives a dropped
     /// channel, because the redial that replaces the channel reaches the same server.
     public var serverRelease: OracleServerRelease? {

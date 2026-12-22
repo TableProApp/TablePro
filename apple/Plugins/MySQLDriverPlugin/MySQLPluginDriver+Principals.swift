@@ -14,6 +14,7 @@ extension MySQLPluginDriver: PluginPrincipalManagement {
     var restrictsGrantBrowsingToCurrentDatabase: Bool { false }
     var supportsGrantableScopeSearch: Bool { true }
     var rollsBackPrincipalStatements: Bool { false }
+    var reportsSessionTransactionState: Bool { flavor.reportsSessionStatusFlags }
 
     func privilegeCascades(
         from ancestor: PluginPrivilegeScope,

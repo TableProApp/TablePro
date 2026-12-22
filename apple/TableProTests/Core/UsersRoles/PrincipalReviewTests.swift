@@ -41,6 +41,7 @@ private final class StatefulPrincipalDriver: PluginDriverStub, PluginPrincipalMa
         var reportsLoss = false
         var failure: (prefix: String, message: String)?
         var readHold: (reached: AsyncGate, release: AsyncGate)?
+        var database: String?
         var events: [String] = []
         var executed: [String] = []
     }
@@ -96,6 +97,13 @@ private final class StatefulPrincipalDriver: PluginDriverStub, PluginPrincipalMa
     }
 
     func reportLoss() { lock.withLock { state.reportsLoss = true } }
+    // Another tab's USE, or Oracle's ALTER SESSION SET CONTAINER, on the shared session.
+    func moveDatabase(_ database: String?) { lock.withLock { state.database = database } }
+    var listReads: Int { lock.withLock { state.events.count { $0 == "list" } } }
+
+    func principalDatabase() async throws -> String? {
+        lock.withLock { state.database }
+    }
     func fail(statementsStartingWith prefix: String, with message: String) {
         lock.withLock { state.failure = (prefix, message) }
     }
@@ -269,8 +277,8 @@ struct PrincipalReviewStateTests {
         await apply.value
     }
 
-    @Test("A grant taken away after the user was loaded leaves the review nothing to save until a refresh")
-    func staleListOpensAnOutdatedReview() async throws {
+    @Test("A grant taken away after the user was loaded is read again, and the review applies the staged work to it")
+    func staleListRebasesTheReview() async throws {
         let driver = StatefulPrincipalDriver(columns: ["SALARY"])
         try await withPrincipals(driver) { viewModel, _ in
             await stageRevoke(on: viewModel)
@@ -279,16 +287,10 @@ struct PrincipalReviewStateTests {
             await viewModel.requestApply()
 
             #expect(viewModel.activeSheet?.id == "review")
-            #expect(viewModel.previewSQL.isEmpty)
-            #expect(viewModel.applyFailure == PrincipalReviewOutdatedError().localizedDescription)
-            #expect(viewModel.hasChanges)
-
-            viewModel.activeSheet = nil
-            await viewModel.load(forceReload: true)
-            await viewModel.requestApply()
-
             #expect(viewModel.previewSQL == [revoke])
             #expect(viewModel.applyFailure == nil)
+            #expect(viewModel.reviewNotice != nil)
+            #expect(viewModel.reviewWarning == viewModel.reviewNotice)
         }
     }
 
@@ -444,8 +446,8 @@ struct PrincipalReviewStateTests {
         }
     }
 
-    @Test("A refused review leaves the work staged on an account whose grants a refresh dropped")
-    func refusedReviewKeepsUnloadedWork() async throws {
+    @Test("A review that finds grants changed reads them again and revokes as the server holds them now")
+    func rebasedReviewReadsTheGrantsAgain() async throws {
         let driver = StatefulPrincipalDriver()
         driver.setOwnerTableGrant(held: true)
         try await withPrincipals(driver) { viewModel, _ in
@@ -459,8 +461,8 @@ struct PrincipalReviewStateTests {
 
             await viewModel.requestApply()
 
-            #expect(viewModel.applyFailure == PrincipalReviewOutdatedError().localizedDescription)
-            #expect(viewModel.changeManager.grantDeltas[user]?.isEmpty == false)
+            #expect(viewModel.applyFailure == nil)
+            #expect(viewModel.previewSQL == ["REVOKE SELECT ON HR.EMP FROM V CASCADE"])
         }
     }
 
@@ -549,6 +551,161 @@ struct PrincipalReviewStateTests {
             let asked = await gate.requests
             #expect(asked.isEmpty)
             #expect(driver.events.isEmpty)
+        }
+    }
+}
+
+// The list belongs to the database it was read in, and a batch that stopped part way left the server changed.
+@MainActor
+struct PrincipalSaveRecoveryTests {
+    private let user = StatefulPrincipalDriver.user
+    private let owner = StatefulPrincipalDriver.owner
+    private let maskedPassword = "ALTER USER U IDENTIFIED BY '<password>'"
+
+    @Test("A list read in one database refuses its review, its save and its grant reads once the session is in another")
+    func movedSessionIsRefused() async throws {
+        let driver = StatefulPrincipalDriver()
+        driver.moveDatabase("A")
+        try await withPrincipals(driver) { viewModel, _ in
+            await viewModel.load()
+            viewModel.setPassword("s3cret", for: user)
+            await viewModel.requestApply()
+            #expect(viewModel.previewSQL == [maskedPassword])
+            let moved = PrincipalDatabaseMovedError(listed: "A", found: "B").localizedDescription
+
+            driver.moveDatabase("B")
+            await viewModel.executePendingChanges(gate: AlwaysAllowGate())
+
+            #expect(driver.executed.isEmpty)
+            #expect(viewModel.applyFailure == moved)
+            #expect(viewModel.hasChanges)
+
+            viewModel.activeSheet = nil
+            await viewModel.requestApply()
+            #expect(viewModel.activeSheet == nil)
+            #expect(viewModel.actionError == moved)
+
+            await viewModel.loadGrants(for: owner)
+            #expect(viewModel.grantsError == moved)
+            #expect(!viewModel.changeManager.hasLoadedGrants(for: owner))
+        }
+    }
+
+    @Test("A refresh that finds the session in another database clears the work staged in the first")
+    func refreshInAnotherDatabaseClearsTheWork() async throws {
+        let driver = StatefulPrincipalDriver()
+        driver.moveDatabase("A")
+        try await withPrincipals(driver) { viewModel, _ in
+            await viewModel.load()
+            viewModel.setPassword("s3cret", for: user)
+            viewModel.selectedScopes = [StatefulPrincipalDriver.table]
+            driver.moveDatabase("B")
+
+            await viewModel.load(forceReload: true)
+
+            #expect(!viewModel.hasChanges)
+            #expect(!viewModel.canUndo)
+            #expect(viewModel.selectedScopes.isEmpty)
+            #expect(viewModel.loader?.scope == PrincipalListScope(database: "B"))
+            #expect(viewModel.actionError == PrincipalDatabaseMovedError(listed: "A", found: "B").discardedWorkDescription)
+        }
+    }
+
+    @Test("Until a refresh's list is in, the list on screen keeps reading in its own database")
+    func slowRefreshKeepsTheOldPlace() async throws {
+        let driver = StatefulPrincipalDriver()
+        driver.moveDatabase("A")
+        try await withPrincipals(driver) { viewModel, _ in
+            await viewModel.load()
+            viewModel.changeManager.stageDrop(owner, options: PluginPrincipalDropOptions())
+            driver.moveDatabase("B")
+            let hold = driver.holdNextRead()
+
+            let refresh = Task { await viewModel.load(forceReload: true) }
+            await hold.reached.wait()
+            #expect(viewModel.loader?.scope == PrincipalListScope(database: "A"))
+            #expect(viewModel.changeManager.pendingDrops[owner] != nil)
+            await hold.release.open()
+            await refresh.value
+
+            #expect(viewModel.changeManager.pendingDrops.isEmpty)
+        }
+    }
+
+    @Test("A batch that stops part way lists what ran, clears the staged work and Undo, and reads the list again")
+    func partWayBatchClearsTheWork() async throws {
+        let driver = StatefulPrincipalDriver()
+        try await withPrincipals(driver) { viewModel, _ in
+            await viewModel.load()
+            viewModel.setPassword("s3cret", for: user)
+            viewModel.changeManager.stageDrop(owner, options: PluginPrincipalDropOptions())
+            await viewModel.requestApply()
+            driver.fail(statementsStartingWith: "DROP USER", with: "user V owns objects")
+            let reads = driver.listReads
+
+            await viewModel.executePendingChanges(gate: AlwaysAllowGate())
+
+            #expect(driver.executed == ["ALTER USER U IDENTIFIED BY 's3cret'"])
+            #expect(!viewModel.hasChanges)
+            #expect(!viewModel.canUndo)
+            #expect(viewModel.previewSQL.isEmpty)
+            #expect(driver.listReads > reads)
+            let report = try #require(viewModel.applyFailure)
+            #expect(report.hasPrefix("user V owns objects\n"))
+            #expect(report.hasSuffix("Ran:\n\(maskedPassword)\nFailed:\nDROP USER V"))
+            #expect(!report.contains("s3cret"))
+        }
+    }
+
+    @Test("A statement whose reply the connection lost is reported as one that may have run, and is not staged again")
+    func lostReplyMayHaveRun() async throws {
+        let driver = StatefulPrincipalDriver()
+        try await withPrincipals(driver) { viewModel, _ in
+            await viewModel.load()
+            viewModel.setPassword("s3cret", for: user)
+            await viewModel.requestApply()
+            driver.fail(statementsStartingWith: "ALTER USER", with: "server closed the connection unexpectedly")
+
+            await viewModel.executePendingChanges(gate: AlwaysAllowGate())
+
+            #expect(!viewModel.hasChanges)
+            let report = try #require(viewModel.applyFailure)
+            #expect(report.hasSuffix("Failed, and may have run:\n\(maskedPassword)"))
+        }
+    }
+
+    @Test("No drop starts while a review is read, and no review opens while a drop resolves")
+    func dropAndReviewExcludeEachOther() async throws {
+        let driver = StatefulPrincipalDriver()
+        try await withPrincipals(driver) { viewModel, _ in
+            await viewModel.load()
+            viewModel.isPreparingReview = true
+            await viewModel.requestDrop([owner])
+            #expect(viewModel.changeManager.pendingDrops.isEmpty)
+            #expect(!viewModel.canStartDrop)
+
+            viewModel.isPreparingReview = false
+            viewModel.setPassword("s3cret", for: user)
+            viewModel.isResolvingDrop = true
+            await viewModel.requestApply()
+            #expect(viewModel.activeSheet == nil)
+        }
+    }
+
+    @Test("Work staged after the review was made runs nothing")
+    func workStagedAfterTheReviewRunsNothing() async throws {
+        let driver = StatefulPrincipalDriver()
+        try await withPrincipals(driver) { viewModel, _ in
+            await viewModel.load()
+            viewModel.setPassword("s3cret", for: user)
+            await viewModel.requestApply()
+
+            viewModel.changeManager.stageDrop(owner, options: PluginPrincipalDropOptions())
+            await viewModel.executePendingChanges(gate: AlwaysAllowGate())
+
+            #expect(driver.executed.isEmpty)
+            #expect(viewModel.previewSQL.isEmpty)
+            #expect(viewModel.hasChanges)
         }
     }
 }
@@ -682,11 +839,19 @@ struct PrincipalPasswordMaskTests {
         ("near 'aB''c3!''.", "near '<password>'."),
         ("第1 行附近出现错误: 语法分析出错[R7!pq]附近", "第1 行附近出现错误: 语法分析出错[<password>]附近"),
         ("at or near \"R7\"\nLINE 1: ALTER ROLE scott PASSWORD 'aB'' c3...\n        ^", "at or near \"<password>\""),
-        ("LINE 1: ...pqZ' VALID UNTIL", "<password> VALID UNTIL")
+        ("LINE 1: ...pqZ' VALID UNTIL", "<password> VALID UNTIL"),
+        ("LINE 1: ...A1b2\"cd' CONNECTION LIMIT 1", "<password> CONNECTION LIMIT 1")
     ])
     func redactsQuotes(message: String, expected: String) throws {
         let error = ServerError(pluginErrorMessage: message)
-        let mask = try makeMask(message.contains("aB") ? "aB'c3!" : "R7!pqZ")
+        let password = if message.contains("aB") {
+            "aB'c3!"
+        } else if message.contains("A1b2") {
+            "x9Q-A1b2\"cd"
+        } else {
+            "R7!pqZ"
+        }
+        let mask = try makeMask(password)
 
         #expect(mask.reason(of: error, refusing: Self.account) == expected)
     }

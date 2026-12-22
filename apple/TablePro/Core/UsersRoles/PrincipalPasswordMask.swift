@@ -115,6 +115,7 @@ private extension PrincipalPasswordMask {
 
         let closing = Self.closingQuote(for: text[first])
         let opens = closing != nil && Self.opensQuote(at: first, in: text) && !endsWithPasswordPart(text[..<first])
+            && !liesInPasswordEnd(first, before: quotes, in: text)
         // The first quote closes one that was cut off on the left.
         let start = opens ? first : text[..<first].lastIndex(of: "\n").map { $0 + 1 } ?? 0
         let isClosed = (last > first || !opens) && closesQuote(at: last, in: text)
@@ -164,6 +165,20 @@ private extension PrincipalPasswordMask {
             spelling.indices.contains { start in
                 let part = spelling[start...]
                 return part.contains { !$0.properties.isWhitespace } && text.suffix(part.count).elementsEqual(part)
+            }
+        }
+    }
+
+    // A quote the password holds, in the part of it a cut on the left kept: `...A1b2"cd'` ends with the password's
+    // `A1b2"cd`, so the `"` opens nothing.
+    func liesInPasswordEnd(_ index: Int, before quotes: [Int], in text: [Unicode.Scalar]) -> Bool {
+        quotes.contains { quote in
+            quote > index && spellings.contains { spelling in
+                spelling.indices.contains { start in
+                    let part = spelling[start...]
+                    let begin = quote - part.count
+                    return begin >= 0 && begin <= index && text[begin..<quote].elementsEqual(part)
+                }
             }
         }
     }

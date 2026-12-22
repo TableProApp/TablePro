@@ -420,4 +420,107 @@ struct PrincipalChangeManagerTests {
         #expect(manager.isGranted("CONNECT", scope: app, for: alice))
         #expect(manager.isGranted("CREATE", scope: app, for: alice) == false)
     }
+
+    // MARK: - A list that changed
+
+    private var catalog: PluginPrivilegeCatalog {
+        PluginPrivilegeCatalog(databasePrivileges: [PluginPrivilegeDescriptor(name: "CONNECT", label: "Connect")])
+    }
+
+    @Test("An account another admin created under a staged name takes the create's password, grants and Undo with it")
+    func createTakenOnTheServer() {
+        let carol = PluginPrincipalRef(name: "carol")
+        let manager = makeManager()
+        manager.setGranted(true, privilege: "CREATE", scope: app, for: alice)
+        manager.stageCreate(PluginPrincipalDefinition(ref: carol, password: "s3cret"))
+        manager.setGranted(true, privilege: "CONNECT", scope: app, for: carol)
+        manager.stageAlter(PluginPrincipalDefinition(ref: carol, connectionLimit: 3), for: carol)
+
+        manager.reload(principals: [PluginPrincipalInfo(ref: alice), PluginPrincipalInfo(ref: carol)], catalog: catalog)
+
+        #expect(manager.pendingCreates.isEmpty)
+        #expect(manager.grantDeltas[carol] == nil)
+        #expect(manager.pendingAlters[carol] == nil)
+        #expect(manager.pendingChanges().allSatisfy { change in
+            if case .create = change { return false }
+            return true
+        })
+
+        for _ in 0..<10 where manager.undoManager.canUndo {
+            manager.undoManager.undo()
+        }
+        #expect(manager.pendingCreates.isEmpty)
+        #expect(manager.grantDeltas[carol] == nil)
+        #expect(!manager.isGranted("CREATE", scope: app, for: alice), "Undo of another account's step was lost")
+    }
+
+    @Test("Undoing the removal of a staged create adds nothing once the name is live")
+    func removedCreateStaysRemoved() {
+        let carol = PluginPrincipalRef(name: "carol")
+        let manager = makeManager()
+        manager.stageCreate(PluginPrincipalDefinition(ref: carol))
+        manager.unstageCreate(carol)
+
+        manager.reload(principals: [PluginPrincipalInfo(ref: alice), PluginPrincipalInfo(ref: carol)], catalog: catalog)
+        for _ in 0..<10 where manager.undoManager.canUndo {
+            manager.undoManager.undo()
+        }
+
+        #expect(manager.pendingCreates.isEmpty)
+        #expect(manager.changeCount == 0)
+    }
+
+    @Test("A refresh replays only the fields an alter changed, over the account as the server holds it now")
+    func alterReplaysOnlyItsFields() throws {
+        let manager = PrincipalChangeManager()
+        manager.load(principals: [PluginPrincipalInfo(ref: alice, memberOf: ["admin"])], catalog: catalog)
+        manager.stageAlter(PluginPrincipalDefinition(ref: alice, memberOf: ["admin"], connectionLimit: 5), for: alice)
+
+        manager.reload(principals: [PluginPrincipalInfo(ref: alice, comment: "set by another admin")], catalog: catalog)
+
+        guard case let .alter(old, new) = try #require(manager.pendingChanges().first) else {
+            Issue.record("Expected an alter")
+            return
+        }
+        #expect(new.memberOf.isEmpty)
+        #expect(new.connectionLimit == 5)
+        #expect(new.comment == old.comment)
+    }
+
+    @Test("An alter the server already holds is dropped by a refresh")
+    func satisfiedAlterIsDropped() {
+        let manager = PrincipalChangeManager()
+        manager.load(principals: [PluginPrincipalInfo(ref: alice)], catalog: catalog)
+        manager.stageAlter(PluginPrincipalDefinition(ref: alice, connectionLimit: 5), for: alice)
+
+        manager.reload(principals: [PluginPrincipalInfo(ref: alice, connectionLimit: 5)], catalog: catalog)
+
+        #expect(manager.pendingAlters.isEmpty)
+        #expect(manager.changeCount == 0)
+    }
+
+    @Test("The membership sheet edits a staged create through its draft, password kept")
+    func stagedCreateMembership() {
+        let carol = PluginPrincipalRef(name: "carol")
+        let manager = makeManager()
+        manager.stageCreate(PluginPrincipalDefinition(ref: carol, password: "s3cret"))
+        let draft = manager.draftDefinition(for: carol)
+        #expect(draft?.ref == carol)
+
+        manager.stageAlter(PluginPrincipalDefinition(ref: carol, memberOf: ["R"]), for: carol)
+
+        #expect(manager.draftDefinition(for: carol)?.memberOf == ["R"])
+        #expect(manager.pendingCreates.first?.password == "s3cret")
+        #expect(manager.pendingAlters.isEmpty)
+    }
+
+    @Test("An account's draft is the listed account with the staged fields over it")
+    func listedAccountDraft() {
+        let manager = PrincipalChangeManager()
+        manager.load(principals: [PluginPrincipalInfo(ref: alice, memberOf: ["admin"])], catalog: catalog)
+        manager.stageAlter(PluginPrincipalDefinition(ref: alice, memberOf: ["admin", "R"]), for: alice)
+
+        #expect(manager.draftDefinition(for: alice)?.memberOf == ["admin", "R"])
+        #expect(manager.draftDefinition(for: PluginPrincipalRef(name: "nobody")) == nil)
+    }
 }

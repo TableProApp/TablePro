@@ -4,8 +4,8 @@ struct PrincipalReviewOutdatedError: LocalizedError {
     var errorDescription: String? {
         String(
             localized: """
-                Users, roles or their privileges changed on the server since the list was read. Nothing was applied. \
-                Refresh, then review the changes again.
+                Users, roles or their privileges changed on the server since this review was made. Nothing was \
+                applied. Review the changes again to see them against the list as it is now.
                 """
         )
     }

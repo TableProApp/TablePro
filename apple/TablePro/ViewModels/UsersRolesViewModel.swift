@@ -86,6 +86,9 @@ final class UsersRolesViewModel: ObservableObject {
     @Published var isResolvingDrop = false
     @Published var isPreparingReview = false
     @Published var review = PrincipalStatementGenerator.Review.empty
+    @Published var reviewNotice: String?
+    // The staged work the review was made from: Save runs only that.
+    var reviewedRevision: Int?
     @Published var applyFailure: String?
 
     @Published var selection: PluginPrincipalRef?
@@ -205,10 +208,6 @@ final class UsersRolesViewModel: ObservableObject {
             )
             return
         }
-        if loader == nil || forceReload {
-            loader = PrincipalListLoader(driver: driver)
-        }
-        guard let loader else { return }
 
         capabilities = Capabilities(
             hostScoping: driver.supportsPrincipalHostScoping,
@@ -226,44 +225,74 @@ final class UsersRolesViewModel: ObservableObject {
         defer { isLoading = false }
 
         do {
-            let snapshot = try await loader.load(forceReload: forceReload)
-            let databases = try await loader.databases()
-            let connectedPrincipal = try await loader.currentPrincipal()
+            let snapshot = try await PrincipalListLoader.load(connectionId: connectionId, databaseManager: databaseManager)
+            // The list on screen keeps its own reads until this one is in.
+            let next = PrincipalListLoader(
+                connectionId: connectionId, scope: snapshot.scope, driver: driver, databaseManager: databaseManager
+            )
+            let databases = try await next.databases()
+            let connectedPrincipal = try await next.currentPrincipal()
             // Another load put its snapshot in while this one waited, and work may be staged on it.
             guard forceReload || !hasLoadedSnapshot else { return }
 
-            self.databases = databases
-            self.connectedPrincipal = connectedPrincipal
-
-            if forceReload {
-                changeManager.reload(principals: snapshot.principals, catalog: snapshot.catalog)
-            } else {
-                changeManager.load(principals: snapshot.principals, catalog: snapshot.catalog)
-            }
-            hasLoadedSnapshot = true
-            lastLoadedAt = Date()
-
-            privilegeTree.configure(
-                databases: databases,
-                catalog: snapshot.catalog,
-                restrictsBrowsing: capabilities.restrictsBrowsing,
-                currentDatabase: databaseManager.activeSessions[connectionId]?.resolvedBrowseDatabase,
-                loader: loader
-            )
-
-            if let selection, !principalRows.contains(where: { $0.ref == selection }) {
-                self.selection = nil
-                selectedRefs = []
-            }
-            if let selection {
-                await loadGrants(for: selection)
-            }
-            restoreScopePresentation()
-            revealRequestedPrincipal()
+            await commit(snapshot, loader: next, databases: databases, connectedPrincipal: connectedPrincipal)
         } catch {
             loadError = error.localizedDescription
             Self.logger.error("Failed to load principals: \(error.localizedDescription)")
         }
+    }
+
+    // Staged work, picked objects and a search name objects and accounts of the place the list was read, so a list read
+    // in another place starts over.
+    func commit(
+        _ snapshot: PrincipalListLoader.Snapshot,
+        loader next: PrincipalListLoader,
+        databases: [String],
+        connectedPrincipal: PluginPrincipalRef?
+    ) async {
+        let previous = loader?.scope
+        let moved = previous.map { $0 != snapshot.scope } ?? false
+        let discarded = moved && hasChanges
+
+        self.databases = databases
+        self.connectedPrincipal = connectedPrincipal
+        if hasLoadedSnapshot, !moved {
+            changeManager.reload(principals: snapshot.principals, catalog: snapshot.catalog, scope: snapshot.scope)
+        } else {
+            changeManager.load(principals: snapshot.principals, catalog: snapshot.catalog, scope: snapshot.scope)
+        }
+        if moved {
+            review = .empty
+            selectedScopes = []
+            scopeFilter = ""
+            scopeSearchTask?.cancel()
+        }
+        loader = next
+        hasLoadedSnapshot = true
+        lastLoadedAt = Date()
+
+        privilegeTree.configure(
+            databases: databases,
+            catalog: snapshot.catalog,
+            restrictsBrowsing: capabilities.restrictsBrowsing,
+            currentDatabase: snapshot.scope.database
+                ?? databaseManager.activeSessions[connectionId]?.resolvedBrowseDatabase,
+            loader: next
+        )
+
+        if let selection, !principalRows.contains(where: { $0.ref == selection }) {
+            self.selection = nil
+            selectedRefs = []
+        }
+        if discarded, let previous {
+            actionError = PrincipalDatabaseMovedError(listed: previous.database, found: snapshot.scope.database)
+                .discardedWorkDescription
+        }
+        if let selection {
+            await loadGrants(for: selection)
+        }
+        restoreScopePresentation()
+        revealRequestedPrincipal()
     }
 
     func loadGrants(for ref: PluginPrincipalRef) async {

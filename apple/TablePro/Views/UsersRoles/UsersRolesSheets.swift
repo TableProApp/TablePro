@@ -286,10 +286,7 @@ struct RoleMembershipSheet: View {
         }
         .fittedSheet(minWidth: 400, idealWidth: 440, minHeight: 320, idealHeight: 400)
         .onAppear {
-            let current = viewModel.changeManager.pendingAlters[principal]?.memberOf
-                ?? viewModel.selectedPrincipal?.memberOf
-                ?? []
-            selected = Set(current)
+            selected = Set(viewModel.changeManager.draftDefinition(for: principal)?.memberOf ?? [])
         }
     }
 
@@ -306,12 +303,9 @@ struct RoleMembershipSheet: View {
         )
     }
 
+    // A staged create is not in the server's list yet, and its draft is the create itself.
     private func apply() {
-        guard let info = viewModel.changeManager.principals.first(where: { $0.ref == principal })
-        else { return }
-
-        let current = viewModel.changeManager.pendingAlters[principal]
-            ?? PrincipalChangeManager.definition(from: info)
+        guard let current = viewModel.changeManager.draftDefinition(for: principal) else { return }
 
         viewModel.stageAttributes(
             PluginPrincipalDefinition(

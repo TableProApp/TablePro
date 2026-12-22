@@ -1,76 +1,63 @@
 import Foundation
 import TableProPluginKit
 
-actor PrincipalListLoader {
+// The reads made for one list of users and roles. Each one that depends on where the session is runs in a turn that
+// first checks the session is still where the list was read: grants, objects or owners read elsewhere are not its own.
+struct PrincipalListLoader: Sendable {
     struct Snapshot: Sendable {
         let principals: [PluginPrincipalInfo]
         let catalog: PluginPrivilegeCatalog
+        let scope: PrincipalListScope
     }
 
+    let connectionId: UUID
+    let scope: PrincipalListScope
     private let driver: any PluginDatabaseDriver & PluginPrincipalManagement
-    private var loadTask: Task<Snapshot, Error>?
+    private let databaseManager: DatabaseManager
 
-    init(driver: any PluginDatabaseDriver & PluginPrincipalManagement) {
+    init(
+        connectionId: UUID,
+        scope: PrincipalListScope,
+        driver: any PluginDatabaseDriver & PluginPrincipalManagement,
+        databaseManager: DatabaseManager
+    ) {
+        self.connectionId = connectionId
+        self.scope = scope
         self.driver = driver
+        self.databaseManager = databaseManager
+    }
+
+    static func load(connectionId: UUID, databaseManager: DatabaseManager) async throws -> Snapshot {
+        try await databaseManager.readPrincipalList(connectionId: connectionId)
     }
 
     func databases() async throws -> [String] {
         try await driver.fetchDatabases()
     }
 
-    func load(forceReload: Bool = false) async throws -> Snapshot {
-        if forceReload {
-            loadTask = nil
-        }
-        if let loadTask {
-            return try await loadTask.value
-        }
-
-        let task = Task { [driver] in
-            let principals = try await driver.fetchPrincipals()
-            let catalog = try await driver.fetchPrivilegeCatalog()
-            return Snapshot(principals: principals, catalog: catalog)
-        }
-        loadTask = task
-
-        do {
-            return try await task.value
-        } catch {
-            loadTask = nil
-            throw error
-        }
+    func currentPrincipal() async throws -> PluginPrincipalRef? {
+        try await driver.currentPrincipalRef()
     }
 
     func grants(for principal: PluginPrincipalRef) async throws -> [PluginGrantInfo] {
-        try await driver.fetchGrants(for: principal)
+        try await read { try await $0.fetchGrants(for: principal) }
     }
 
     func grantableChildren(of scope: PluginPrivilegeScope) async throws -> [PluginPrivilegeScope] {
-        try await driver.fetchGrantableChildren(of: scope)
+        try await read { try await $0.fetchGrantableChildren(of: scope) }
     }
 
     func searchScopes(matching query: String, limit: Int) async throws -> [PluginPrivilegeScope] {
-        try await driver.searchGrantableScopes(matching: query, limit: limit)
-    }
-
-    var supportsScopeSearch: Bool {
-        driver.supportsGrantableScopeSearch
-    }
-
-    var restrictsBrowsingToCurrentDatabase: Bool {
-        driver.restrictsGrantBrowsingToCurrentDatabase
-    }
-
-    func cascadeRule() -> @Sendable (PluginPrivilegeScope, PluginPrivilegeScope) -> Bool {
-        let driver = driver
-        return { driver.privilegeCascades(from: $0, to: $1) }
+        try await read { try await $0.searchGrantableScopes(matching: query, limit: limit) }
     }
 
     func ownsObjects(_ principal: PluginPrincipalRef) async throws -> Bool {
-        try await driver.principalOwnsObjects(principal)
+        try await read { try await $0.principalOwnsObjects(principal) }
     }
 
-    func currentPrincipal() async throws -> PluginPrincipalRef? {
-        try await driver.currentPrincipalRef()
+    private func read<T: Sendable>(
+        _ body: @MainActor @Sendable @escaping (any PluginDatabaseDriver & PluginPrincipalManagement) async throws -> T
+    ) async throws -> T {
+        try await databaseManager.readForPrincipalList(in: scope, connectionId: connectionId, body)
     }
 }

@@ -97,20 +97,34 @@ struct UsersRolesViewModelChangeForwardingTests {
 
     // MARK: - Scope tree
 
-    private func configureTree(of viewModel: UsersRolesViewModel) {
+    // A lazy expand reads through the session, so the tree gets one.
+    private func configureTree(of viewModel: UsersRolesViewModel) -> DatabaseConnection {
+        let connection = TestFixtures.makeConnection(type: .postgresql)
+        let driver = ScopeTreeDriverStub()
+        DatabaseManager.shared.injectSession(
+            ConnectionSession(connection: connection, driver: PluginDriverAdapter(connection: connection, pluginDriver: driver)),
+            for: connection.id
+        )
         viewModel.privilegeTree.configure(
             databases: ["app"],
             catalog: PluginPrivilegeCatalog(),
             restrictsBrowsing: false,
             currentDatabase: nil,
-            loader: PrincipalListLoader(driver: ScopeTreeDriverStub())
+            loader: PrincipalListLoader(
+                connectionId: connection.id,
+                scope: PrincipalListScope(database: nil),
+                driver: driver,
+                databaseManager: .shared
+            )
         )
+        return connection
     }
 
     @Test("Switching to Granted is a change of the view model the outline observes")
     func grantedSwitchNotifiesTheViewModel() {
         let viewModel = makeViewModel()
-        configureTree(of: viewModel)
+        let connection = configureTree(of: viewModel)
+        defer { DatabaseManager.shared.removeSession(for: connection.id) }
         viewModel.scopeMode = .granted
         let notifications = Counter()
         let subscription = viewModel.objectWillChange.sink { notifications.value += 1 }
@@ -126,7 +140,8 @@ struct UsersRolesViewModelChangeForwardingTests {
     @Test("A scope search result is a change of the view model the outline observes")
     func searchResultsNotifyTheViewModel() {
         let viewModel = makeViewModel()
-        configureTree(of: viewModel)
+        let connection = configureTree(of: viewModel)
+        defer { DatabaseManager.shared.removeSession(for: connection.id) }
         let notifications = Counter()
         let subscription = viewModel.objectWillChange.sink { notifications.value += 1 }
         defer { subscription.cancel() }
@@ -142,7 +157,8 @@ struct UsersRolesViewModelChangeForwardingTests {
     @Test("A lazy expand reports its node without a structure change")
     func lazyExpandLeavesTheStructureAlone() async throws {
         let viewModel = makeViewModel()
-        configureTree(of: viewModel)
+        let connection = configureTree(of: viewModel)
+        defer { DatabaseManager.shared.removeSession(for: connection.id) }
         let tree = viewModel.privilegeTree
         let node = try #require(tree.node(matching: app))
         let version = tree.structureVersion
@@ -169,7 +185,8 @@ struct UsersRolesViewModelChangeForwardingTests {
     @Test("A search result is a leaf, with no disclosure triangle opening onto nothing")
     func searchResultIsALeaf() async throws {
         let viewModel = makeViewModel()
-        configureTree(of: viewModel)
+        let connection = configureTree(of: viewModel)
+        defer { DatabaseManager.shared.removeSession(for: connection.id) }
         let orders = PluginPrivilegeScope.table(database: "app", schema: "public", table: "orders")
         viewModel.privilegeTree.showSearchResults([orders])
         let node = try #require(viewModel.privilegeTree.node(matching: orders))
