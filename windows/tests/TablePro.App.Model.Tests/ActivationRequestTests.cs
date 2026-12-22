@@ -71,6 +71,22 @@ public sealed class ActivationRequestTests
         Assert.Null(ActivationRequest.WholePaths([absolute, "postgresql://db/shop", "-x"], folder));
     }
 
+    // Trimmed, a name that starts with a space or ends with a no-break space would open the file named without it.
+    [Fact]
+    public void AFileNameKeepsTheBlanksAtItsEnds()
+    {
+        var folder = Path.GetFullPath("launch-folder");
+        string[] names = [" lead.sqlite", "trail.sqlite\u00A0"];
+
+        var request = ActivationRequest.FromArguments([.. names, "\"quoted.sqlite\""]);
+        var whole = ActivationRequest.WholePaths(names, folder);
+
+        Assert.Equal(
+            [Path.GetFullPath(" lead.sqlite"), Path.GetFullPath("trail.sqlite\u00A0"), Path.GetFullPath("quoted.sqlite")],
+            request.Files);
+        Assert.Equal([Path.GetFullPath(" lead.sqlite", folder), Path.GetFullPath("trail.sqlite\u00A0", folder)], whole);
+    }
+
     [Fact]
     public void TheSameFileNamedTwiceOpensOnce()
     {
