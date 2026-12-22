@@ -1182,9 +1182,13 @@
     <value>{0} is not valid UTF-8, so it cannot be opened or written here. Rename the file or its folder, then choose it again.</value>
     <comment>{0} is a file's path.</comment>
   </data>
+  <data name="UrlNotText" xml:space="preserve">
+    <value>This connection URL holds text that is not valid UTF-8, so a file it names cannot be read. Fix the URL, then paste it again.</value>
+    <comment>Shown in place of the URL, which can hold a password.</comment>
+  </data>
   <data name="PathNotText" xml:space="preserve">
     <value>{0} is not valid UTF-8, so a connection cannot name it. Rename the file or its folder, then choose it again.</value>
-    <comment>{0} is a file's path, or a connection URL that names one.</comment>
+    <comment>{0} is a file's path.</comment>
   </data>
   <data name="FieldTimeoutRange" xml:space="preserve">
     <value>Enter at most 86,400 seconds</value>

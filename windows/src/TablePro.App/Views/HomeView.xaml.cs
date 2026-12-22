@@ -1577,10 +1577,10 @@ public sealed partial class HomeView : UserControl
             }
 
             // The core parses a lone surrogate as U+FFFD, so a path the URL names, a file engine's database or a
-            // server's TLS file, would come back as another file.
+            // server's TLS file, would come back as another file. The URL is not shown, as it can hold a password.
             if (!Utf8Text.CanEncode(text))
             {
-                return Strings.Format("PathNotText", text);
+                return Strings.Get("UrlNotText");
             }
 
             _shell.NewConnection(ConnectionDraft.FromUrl(parsed, engine));

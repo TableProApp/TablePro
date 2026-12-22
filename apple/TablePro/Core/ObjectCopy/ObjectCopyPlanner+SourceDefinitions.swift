@@ -341,6 +341,7 @@ internal struct ObjectCopyTargetObjects: Sendable {
                 ObjectCopyPlanner.sameFolded(selection.signature ?? "", object.signature ?? "")
                     && ObjectCopyPlanner.sameFolded(selection.owner ?? "", object.owner ?? "")
                     && !ownsElsewhere(selection, object, source: rivals ?? [])
+                    && !namesAnotherRelation(selection, object, source: rivals ?? [])
             }
         ) { selection, object, exactly in
             // The name is `pairing`'s to compare, by fold or by canonical form; here only the rest of the identity.
@@ -373,6 +374,19 @@ internal struct ObjectCopyTargetObjects: Sendable {
         let targets = relations(in: all)
         guard targets.count <= 1, relations(in: source).count <= 1 else { return true }
         return targets.first.map { !CatalogName.same($0.name, objectOwner) } ?? false
+    }
+
+    // Tables and views share one namespace, so a view folded onto the target's `orders` is unsettled while either
+    // side holds two relations that fold to its name, a table among them: the fold cannot say which is meant.
+    private func namesAnotherRelation(
+        _ selection: ObjectCopySelection, _ object: ObjectCopySelection, source: [ObjectCopySelection]
+    ) -> Bool {
+        let relationKinds: [CompareObjectKind] = [.table, .view, .materializedView]
+        guard relationKinds.contains(selection.kind), !CatalogName.same(selection.name, object.name) else { return false }
+        func relations(in objects: [ObjectCopySelection]) -> Int {
+            objects.filter { relationKinds.contains($0.kind) && $0.name.lowercased() == selection.name.lowercased() }.count
+        }
+        return relations(in: all) > 1 || relations(in: source) > 1
     }
 
     // True when every pair names its target by the same bytes, so no other source spelling could have claimed it.

@@ -196,6 +196,14 @@ struct ObjectCopyPlannerOrderingTests {
         let twoInSource = lone.matched([onUpper], rivals: [selection("Orders"), selection("orders")])
         #expect(twoInSource.matches.isEmpty, "the source holds Orders and orders, so the fold names neither")
 
+        let targetView = ObjectCopyTargetObjects([selection("orders", kind: .view)])
+        let sourceView = selection("Orders", kind: .view)
+        #expect(targetView.matched([sourceView], rivals: [sourceView]).matches.count == 1)
+        #expect(
+            targetView.matched([sourceView], rivals: [sourceView, selection("orders")]).matches.isEmpty,
+            "a source table orders beside the view Orders leaves the fold unsettled"
+        )
+
         let twoOwners = ObjectCopyTargetObjects([
             selection("audit", kind: .trigger, owner: "K"), selection("audit", kind: .trigger, owner: "k")
         ])

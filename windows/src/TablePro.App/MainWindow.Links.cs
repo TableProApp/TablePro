@@ -312,8 +312,8 @@ public sealed partial class MainWindow
             else if (!Utf8Text.CanEncode(link))
             {
                 // The core parses a lone surrogate as U+FFFD, so a path the URL names, a file engine's database or a server's
-                // TLS file, would come back as another file.
-                problem = Strings.Format("PathNotText", link);
+                // TLS file, would come back as another file. The URL is not shown, as it can hold a password.
+                problem = Strings.Get("UrlNotText");
             }
             else if (engine.DefaultPort is null && LinkedFile.IsOnDrive(parsed.Database) && !OnNetworkDrive(parsed.Database))
             {
