@@ -94,8 +94,8 @@ extension RedisPluginDriver {
             typeFilter: typeScope,
             maxKeys: scanCap
         )
-        var seen = Set<String>()
-        let matchedKeys = rawKeys.filter { seen.insert($0).inserted }
+        var seen = RedisNameSet()
+        let matchedKeys = rawKeys.filter { seen.insert($0) }
         let pageKeys = Array(matchedKeys[min(max(0, offset), matchedKeys.count)...])
         return try await buildKeyBrowseResult(
             keys: pageKeys, connection: conn, startTime: startTime, isTruncated: rawKeys.count >= scanCap

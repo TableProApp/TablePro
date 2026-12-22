@@ -13,6 +13,11 @@ public enum StoredFilePath {
         lhs.count == rhs.count && lhs.allSatisfy { key, value in sameText(value, rhs[key]) }
     }
 
+    // The files a connection names in its tunnel and TLS settings, in one order on both sides.
+    public static func sameText(_ lhs: [String?], _ rhs: [String?]) -> Bool {
+        lhs.count == rhs.count && zip(lhs, rhs).allSatisfy { sameText($0, $1) }
+    }
+
     // Two paths name one file when their bytes match once the system's /private alias is taken off. A relative path is
     // no file at all.
     public static func namesSameFile(_ path: String, _ other: String) -> Bool {

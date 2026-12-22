@@ -186,7 +186,8 @@ struct MobileExportSheet: View {
                 }
                 if !finished.warnings.isEmpty {
                     Section {
-                        ForEach(finished.warnings, id: \.self) { warning in
+                        // By position: two tables spelled é two ways give two warnings String equates.
+                        ForEach(Array(finished.warnings.enumerated()), id: \.offset) { _, warning in
                             Label {
                                 Text(verbatim: warning)
                             } icon: {

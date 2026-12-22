@@ -212,6 +212,31 @@ struct ObjectCopyColumnMappingTests {
         #expect(launch.schema == "audit")
     }
 
+    @Test("One of two tables whose names differ only in Unicode form is handed to the row copy alone")
+    func rowCopyTakesOnlyTheSpellingTicked() throws {
+        let session = Self.session(sourceId: UUID())
+        let composed = ObjectCopySelection(kind: .table, name: "caf\u{E9}", schema: "public")
+        let decomposed = ObjectCopySelection(kind: .table, name: "cafe\u{301}", schema: "public")
+        session.availableObjects = [composed, decomposed]
+        session.selectedObjectIds = [decomposed.id]
+        session.target = Self.dynamo
+
+        guard case .available(let launch) = try #require(session.rowCopyRoute) else {
+            Issue.record("expected the row copy to be offered")
+            return
+        }
+        #expect(launch.tables == [CatalogName("cafe\u{301}")])
+    }
+
+    @Test("Two selections whose names differ only in Unicode form stay two keys")
+    func selectionsKeyByBytes() {
+        let composed = ObjectCopySelection(kind: .table, name: "caf\u{E9}", schema: "public")
+        let decomposed = ObjectCopySelection(kind: .table, name: "cafe\u{301}", schema: "public")
+        #expect(composed != decomposed)
+        #expect(Set([composed, decomposed, composed]).count == 2)
+        #expect(composed == ObjectCopySelection(kind: .table, name: "caf\u{E9}", schema: "public"))
+    }
+
     @Test("The session sends a pairing and Delete existing rows first only while it adds rows")
     func sessionSendsMappingOnlyWhenAdding() throws {
         let sourceId = UUID()

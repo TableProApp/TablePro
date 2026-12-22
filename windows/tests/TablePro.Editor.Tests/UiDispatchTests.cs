@@ -16,7 +16,7 @@ public sealed class UiDispatchTests
     [Fact]
     public void UiWorkQueuedFromAnotherThreadIsDroppedOnceAWatchedQueueShutsDown() =>
         Assert.Equal(["other"], ShutDownHolding(watch: true, (queue, work) =>
-            QueueFromAnotherThread(() => queue.TryEnqueueUi(DispatcherQueuePriority.Low, work))));
+            WithoutPumping(Task.Run(() => queue.TryEnqueueUi(DispatcherQueuePriority.Low, work)))));
 
     [Fact]
     public async Task UiWorkQueuedFromAnotherThreadRunsWhileItsQueueIsOpen()
@@ -29,13 +29,12 @@ public sealed class UiDispatchTests
         await controller.ShutdownQueueAsync();
     }
 
-    // A blocking wait on an STA thread pumps its messages, which runs the queue's work, so the queue's thread waits
-    // for the other thread with SpinWait, whose yields and Thread.Sleep calls do not pump; the work stays queued.
-    private static bool QueueFromAnotherThread(Func<bool> queueUi)
+    // A blocking wait on an STA thread pumps its messages, which runs the queue's loop and with it the work queued from
+    // the other thread, before the shutdown starts. Thread.Sleep does not pump.
+    private static bool WithoutPumping(Task<bool> task)
     {
-        var queuing = Task.Run(queueUi);
-        SpinWait.SpinUntil(() => queuing.IsCompleted);
-        return queuing.Result;
+        Assert.True(SpinWait.SpinUntil(() => task.IsCompleted, TimeSpan.FromSeconds(30)), "the work was not queued");
+        return task.GetAwaiter().GetResult();
     }
 
     // The queue's loop never runs, so both items are still queued when the shutdown starts.

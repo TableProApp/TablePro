@@ -1042,6 +1042,9 @@ internal sealed class FakeTableEditor : ITableEditor
 
     public Func<long, bool> Copies { get; set; } = _ => true;
 
+    // Why a data row's key cannot be read back exactly, which refuses every row picked with it, as the core does.
+    public Func<long, CoreError?> KeyFailure { get; set; } = _ => null;
+
     public bool CopiesExactly(ResultSet? rows, long row) => Copies(row);
 
     public IReadOnlyList<StoredValue> GetStoredValues(ResultSet? rows, int column, long firstRow, int rowCount) =>
@@ -1086,6 +1089,12 @@ internal sealed class FakeTableEditor : ITableEditor
 
     public EditSummary DuplicateRows(ResultSet? rows, IReadOnlyList<long> places)
     {
+        CheckKeys(places);
+        if (places.Any(place => place < DataRows && !Copies(place)))
+        {
+            throw new TableProException(new CoreError("edit.not_copyable", ["edit.not_copyable"], "not copyable", null, null));
+        }
+
         foreach (var place in places.Distinct().OrderBy(place => place))
         {
             var draft = NewDraft();
@@ -1103,12 +1112,21 @@ internal sealed class FakeTableEditor : ITableEditor
         return Summary();
     }
 
+    private void CheckKeys(IReadOnlyList<long> places)
+    {
+        if (places.Where(place => place < DataRows).Select(KeyFailure).FirstOrDefault(failure => failure is not null) is { } failure)
+        {
+            throw new TableProException(failure);
+        }
+    }
+
     // A new row starts as each column's NewRow value, as the core editor makes it.
     private Dictionary<int, CellEdit> NewDraft() =>
         Enumerable.Range(0, Columns.Count).ToDictionary(column => column, column => Columns[column].NewRow);
 
     public EditSummary DeleteRows(ResultSet? rows, IReadOnlyList<long> places)
     {
+        CheckKeys(places);
         foreach (var place in places)
         {
             if (place >= DataRows)

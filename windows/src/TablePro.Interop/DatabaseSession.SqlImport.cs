@@ -152,6 +152,7 @@ public sealed partial class DatabaseSession
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
         ArgumentNullException.ThrowIfNull(options);
+        Utf8Text.RequirePath(path);
         var native = new Native.SqlImportOptionsArg(
             options.OnError == SqlImportErrorPolicy.Continue
                 ? Native.SqlImportErrorPolicyTag.Continue

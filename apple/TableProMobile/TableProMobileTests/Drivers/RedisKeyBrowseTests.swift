@@ -116,6 +116,18 @@ struct RedisKeyBrowseTests {
         #expect(page.result.rows == [["x"], ["y"], ["z"]])
     }
 
+    @Test("two set members whose names differ only in Unicode form are both listed")
+    func setMembersKeepUnicodeSpellingsApart() async throws {
+        let (page, _) = try await browse([
+            .status("set"),
+            .integer(2),
+            scanReply(cursor: "0", keys: ["caf\u{E9}", "cafe\u{301}"])
+        ])
+        let members = page.result.rows.compactMap { $0.first ?? nil }
+        #expect(members.count == 2)
+        #expect(members.contains { $0.utf8.elementsEqual("cafe\u{301}".utf8) })
+    }
+
     @Test("a set page past the end of the set is empty")
     func setPagePastTheEnd() async throws {
         let (page, _) = try await browse(

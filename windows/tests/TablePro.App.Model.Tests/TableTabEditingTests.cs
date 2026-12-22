@@ -600,6 +600,41 @@ public sealed class TableTabEditingTests
     }
 
     [Fact]
+    public async Task ARowPastTheFirstWhoseKeyCannotBeReadIsRefusedWithTheRowsPickedWithIt()
+    {
+        var unreadable = new CoreError("edit.key_unreadable", ["edit.key_unreadable"], "unreadable", null, null);
+        Editor.KeyFailure = row => row == 2 ? unreadable : null;
+        await _tab.RunAsync();
+        var edits = Assert.IsType<TableEdits>(_tab.Edits);
+
+        var duplicate = _tab.DuplicateRows([0, 2], out var last);
+        var delete = _tab.DeleteRows([0, 2]);
+
+        Assert.Null(_tab.Lock);
+        Assert.Equal("edit.key_unreadable", Assert.IsType<EditRefusal.Invalid>(duplicate).Failure.Code);
+        Assert.Equal("edit.key_unreadable", Assert.IsType<EditRefusal.Invalid>(delete).Failure.Code);
+        Assert.Equal(-1, last);
+        Assert.Equal(0, edits.AddedRows);
+        Assert.False(edits.IsDeleted(0));
+        Assert.Null(_tab.DeleteRows([0]));
+        Assert.True(edits.IsDeleted(0));
+    }
+
+    [Fact]
+    public async Task ARowHoldingAValueNoCopyNamesExactlyIsNotDuplicated()
+    {
+        Editor.Copies = row => row != 1;
+        await _tab.RunAsync();
+
+        Assert.Equal(EditRefusal.NotCopyable.Instance, _tab.DuplicateRows([0, 1], out var none));
+        Assert.Null(_tab.DuplicateRows([0], out var last));
+
+        Assert.Equal(-1, none);
+        Assert.Equal(3, last);
+        Assert.Equal(1, Assert.IsType<TableEdits>(_tab.Edits).AddedRows);
+    }
+
+    [Fact]
     public async Task EveryReloadAsksWhileChangesArePendingAndANoKeepsThem()
     {
         await _tab.RunAsync();

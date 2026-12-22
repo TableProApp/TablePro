@@ -126,7 +126,10 @@ nonisolated struct ConnectionFormEdits: Equatable, Sendable {
             connection.isReadOnly = safeModeLevel.blocksWrites
         }
         if changed(\.sslMode) { applySSLMode(to: &connection) }
-        if changed(\.sshTunnel) { applySSHTunnel(to: &connection, changedSince: opening?.sshTunnel) }
+        // A key path respelled in another Unicode form can name another file, though String equates the two.
+        if changed(\.sshTunnel) || !StoredFilePath.sameText(opening?.sshTunnel?.privateKeyPath, sshTunnel?.privateKeyPath) {
+            applySSHTunnel(to: &connection, changedSince: opening?.sshTunnel)
+        }
         if changed(\.oracle) { applyOracleOptions(to: &connection, changedSince: opening?.oracle) }
         if changed(\.mongo) { applyMongoOptions(to: &connection, changedSince: opening?.mongo) }
         if changed(\.iam) { applyIAMOptions(to: &connection, changedSince: opening?.iam) }
@@ -225,7 +228,9 @@ nonisolated struct ConnectionFormEdits: Equatable, Sendable {
         if changed(\.port) { configuration.port = sshTunnel.port }
         if changed(\.username) { configuration.username = sshTunnel.username }
         if changed(\.authMethod) { configuration.authMethod = sshTunnel.authMethod }
-        if changed(\.privateKeyPath) { configuration.privateKeyPath = sshTunnel.privateKeyPath }
+        if changed(\.privateKeyPath) || !StoredFilePath.sameText(opening?.privateKeyPath, sshTunnel.privateKeyPath) {
+            configuration.privateKeyPath = sshTunnel.privateKeyPath
+        }
         if changed(\.totp), let totp = sshTunnel.totp {
             configuration.totpMode = totp.mode
             configuration.totpAlgorithm = totp.algorithm

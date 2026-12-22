@@ -28,8 +28,12 @@ extension MainContentCoordinator {
             openJoinBuilder(database: nil, schema: nil, tables: [])
             return
         }
+        // By bytes: a server keeps apart two spellings of a database or schema String equates.
         let tables = refs
-            .filter { $0.database == first.database && $0.qualifyingSchema == first.qualifyingSchema }
+            .filter {
+                CatalogName.same($0.database, first.database)
+                    && CatalogName.same($0.qualifyingSchema, first.qualifyingSchema)
+            }
             .map(\.table.name)
         openJoinBuilder(database: first.database, schema: first.qualifyingSchema, tables: tables)
     }

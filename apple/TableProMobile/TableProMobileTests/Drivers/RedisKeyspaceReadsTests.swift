@@ -142,6 +142,14 @@ struct RedisKeyspaceReadsTests {
         #expect(await server.sent.count == 2)
     }
 
+    @Test("two keys whose names differ only in Unicode form are both listed")
+    func unicodeSpellingsStayApart() async throws {
+        let server = ScriptedRedisServer(replies: [scanReply(cursor: "0", keys: ["caf\u{E9}", "cafe\u{301}", "caf\u{E9}"])])
+        let keys = try await RedisKeyspaceReads.keys { try await server.reply(to: $0) }
+        #expect(keys.count == 2)
+        #expect(keys.contains { $0.utf8.elementsEqual("cafe\u{301}".utf8) })
+    }
+
     @Test("a key two pages return is listed once")
     func repeatedKeyIsListedOnce() async throws {
         let server = ScriptedRedisServer(replies: [

@@ -74,6 +74,22 @@ struct RedisKeySummaryJsonTests {
         #expect(parseJson(json) as? [String: String] == ["a": "1"])
     }
 
+    @Test("a hash preview keeps two fields whose names differ only in Unicode form")
+    func hashKeepsUnicodeSpellingsApart() throws {
+        let json = try #require(
+            RedisKeySummary.jsonObject(flatPairs: ["caf\u{E9}", "1", "cafe\u{301}", "2", "a", "3", "a", "4"])
+        )
+        #expect(Array(json.utf8) == Array("{\"a\":\"4\",\"caf\u{E9}\":\"1\",\"cafe\u{301}\":\"2\"}".utf8))
+    }
+
+    @Test("a stream preview keeps two fields whose names differ only in Unicode form")
+    func streamKeepsUnicodeSpellingsApart() throws {
+        let json = try #require(RedisKeySummary.jsonStreamEntries([
+            (id: "1-1", flatFields: ["caf\u{E9}", "1", "cafe\u{301}", "2"])
+        ]))
+        #expect(Array(json.utf8) == Array("[[\"1-1\",{\"caf\u{E9}\":\"1\",\"cafe\u{301}\":\"2\"}]]".utf8))
+    }
+
     @Test("a list preview parses back to the same ordered elements")
     func listRoundTrips() {
         let elements = ["first", "second \"quoted\"", "third\nline"]

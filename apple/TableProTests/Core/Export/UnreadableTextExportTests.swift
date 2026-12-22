@@ -93,6 +93,35 @@ struct UnreadableTextExportTests {
         ])
     }
 
+    @Test("A schema and name that join to the same dotted text are counted and named apart")
+    func dottedPartsStayApart() async throws {
+        let adapter = ExportDataSourceAdapter(driver: driver(.mssql), databaseType: .mssql)
+        let first = PluginExportTable(name: "c", databaseName: "db", tableType: "table", schema: "a.b", kind: .table)
+        let second = PluginExportTable(name: "b.c", databaseName: "db", tableType: "table", schema: "a", kind: .table)
+
+        _ = try await drain(adapter.streamRows(for: first))
+        _ = try await drain(adapter.streamRows(for: second))
+
+        #expect(adapter.unreadableTextWarnings == [
+            UnreadableTextTally.warning(count: 2, table: "\"a.b\".c"),
+            UnreadableTextTally.warning(count: 2, table: "a.\"b.c\"")
+        ])
+    }
+
+    @Test("Two schemas whose names differ only in Unicode form are counted apart")
+    func unicodeSpellingsStayApart() async throws {
+        let adapter = ExportDataSourceAdapter(driver: driver(.mssql), databaseType: .mssql)
+        let composed = PluginExportTable(name: "t", databaseName: "db", tableType: "table", schema: "caf\u{E9}", kind: .table)
+        let decomposed = PluginExportTable(name: "t", databaseName: "db", tableType: "table", schema: "cafe\u{301}", kind: .table)
+
+        _ = try await drain(adapter.streamRows(for: composed))
+        _ = try await drain(adapter.streamRows(for: decomposed))
+
+        let warnings = adapter.unreadableTextWarnings
+        #expect(warnings.count == 2)
+        #expect(warnings.last.map { $0.utf8.elementsEqual(UnreadableTextTally.warning(count: 2, table: "cafe\u{301}.t").utf8) } == true)
+    }
+
     @Test("U+FFFD from an engine that reads every byte is real text, so nothing is reported")
     func otherEngineReportsNothing() async throws {
         let adapter = ExportDataSourceAdapter(driver: driver(.postgresql), databaseType: .postgresql)

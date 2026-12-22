@@ -22,6 +22,7 @@ public sealed partial class DatabaseSession
         ArgumentNullException.ThrowIfNull(rows);
         ArgumentOutOfRangeException.ThrowIfNegative(visibleColumns);
         ArgumentException.ThrowIfNullOrEmpty(path);
+        Utf8Text.RequirePath(path);
         var target = table is null ? null : Mapping.Table(table);
         using var counter = new Native.ExportProgress();
         var written = await Reporting(
@@ -55,6 +56,7 @@ public sealed partial class DatabaseSession
     {
         ArgumentNullException.ThrowIfNull(table);
         ArgumentException.ThrowIfNullOrEmpty(path);
+        Utf8Text.RequirePath(path);
         var nativeSort = sort is null ? null : new Native.ColumnSort(checked((uint)sort.Column), sort.Ascending);
         var nativeFilter = filter is null ? null : Mapping.Filter(filter);
         using var counter = new Native.ExportProgress();

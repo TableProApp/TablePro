@@ -771,6 +771,7 @@ public sealed partial class TableTabView
         EditRefusal.TableLocked => Strings.Get("EditLockColumnsChanged"),
         EditRefusal.CellLocked => Strings.Get("EditCellReadOnly"),
         EditRefusal.SaveBlocked => Strings.Get("SaveUnknownBlocked"),
+        EditRefusal.NotCopyable => Strings.Get("EditRowsNotCopyable"),
         EditRefusal.Invalid invalid => Strings.Error(invalid.Failure),
         _ => null,
     };

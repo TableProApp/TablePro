@@ -316,6 +316,25 @@ public sealed class QueryTabEditingTests
     }
 
     [Fact]
+    public async Task ARowPastTheFirstWhoseKeyCannotBeReadIsRefusedWithTheRowsPickedWithIt()
+    {
+        Editor.KeyFailure = row => row == 2
+            ? new CoreError("edit.key_unreadable", ["edit.key_unreadable"], "unreadable", null, null)
+            : null;
+        await _tab.RunAsync();
+
+        var duplicate = _tab.DuplicateRows([0, 2], out var last);
+        var delete = _tab.DeleteRows([0, 2]);
+
+        Assert.Equal("edit.key_unreadable", Assert.IsType<EditRefusal.Invalid>(duplicate).Failure.Code);
+        Assert.Equal("edit.key_unreadable", Assert.IsType<EditRefusal.Invalid>(delete).Failure.Code);
+        Assert.Equal(-1, last);
+        Assert.Equal(0, _tab.ResultEdits!.AddedRows);
+        Assert.False(_tab.IsDeleted(0));
+        Assert.False(_tab.HasUnsavedChanges);
+    }
+
+    [Fact]
     public async Task RowsSavedForACloseTheFileThenKeepsOpenAreReadAgain()
     {
         var directory = Directory.CreateTempSubdirectory("tablepro-result-close-").FullName;

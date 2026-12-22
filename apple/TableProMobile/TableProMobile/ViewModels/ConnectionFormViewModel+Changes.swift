@@ -32,6 +32,7 @@ nonisolated struct ConnectionFormSnapshot: Equatable, Sendable {
     static func == (lhs: ConnectionFormSnapshot, rhs: ConnectionFormSnapshot) -> Bool {
         lhs.edits == rhs.edits
             && StoredFilePath.sameText(lhs.edits.database, rhs.edits.database)
+            && StoredFilePath.sameText(lhs.edits.sshTunnel?.privateKeyPath, rhs.edits.sshTunnel?.privateKeyPath)
             && lhs.secrets == rhs.secrets
             && lhs.stagedCertificates == rhs.stagedCertificates
             && lhs.removedStoredCertificates == rhs.removedStoredCertificates

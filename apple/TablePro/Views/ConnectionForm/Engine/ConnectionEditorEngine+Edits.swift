@@ -166,6 +166,7 @@ extension ConnectionEditorEngine {
             lhs.edits == rhs.edits
                 && StoredFilePath.sameText(lhs.edits.database, rhs.edits.database)
                 && StoredFilePath.sameText(lhs.edits.additionalFields, rhs.edits.additionalFields)
+                && StoredFilePath.sameText(lhs.edits.namedFiles, rhs.edits.namedFiles)
                 && lhs.secrets == rhs.secrets
                 && lhs.endpoint == rhs.endpoint
         }

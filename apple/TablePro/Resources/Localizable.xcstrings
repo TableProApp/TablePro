@@ -36053,6 +36053,9 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "An object whose name differs from this one only in case or Unicode form makes it unclear which target object this is." : {
+
+    },
     "an object with latitude and longitude" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -37021,6 +37024,9 @@
       }
     },
     "Another selected row adds the same query." : {
+
+    },
+    "Another selected table lands on the same target table." : {
 
     },
     "Another session held its table locked, so its definition could not be read. Refresh once the lock is gone for a fix." : {
@@ -270866,6 +270872,9 @@
           }
         }
       }
+    },
+    "The target has an object whose name differs from this one only in case, and the source's catalog could not be read to tell whether it is this one." : {
+
     },
     "The target has it, but its structure could not be read." : {
       "localizations" : {
