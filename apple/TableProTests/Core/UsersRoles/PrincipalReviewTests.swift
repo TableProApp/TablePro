@@ -44,6 +44,7 @@ private final class StatefulPrincipalDriver: PluginDriverStub, PluginPrincipalMa
         var database: String?
         var refusal: String?
         var databaseAfterFailure: String?
+        var transactionState = PluginSessionTransactionState.idle
         var events: [String] = []
         var executed: [String] = []
     }
@@ -107,6 +108,12 @@ private final class StatefulPrincipalDriver: PluginDriverStub, PluginPrincipalMa
         lock.withLock { state.database }
     }
     func refuseStatements(_ reason: String?) { lock.withLock { state.refusal = reason } }
+    func setTransactionState(_ transactionState: PluginSessionTransactionState) {
+        lock.withLock { state.transactionState = transactionState }
+    }
+    func sessionTransactionState() async -> PluginSessionTransactionState {
+        lock.withLock { state.transactionState }
+    }
     // Another tab's USE lands between the failed statement and the list read after it.
     func moveDatabase(afterFailureTo database: String) { lock.withLock { state.databaseAfterFailure = database } }
     func principalStatementsRefusal() async throws -> String? {
@@ -623,6 +630,68 @@ struct PrincipalSaveRecoveryTests {
             #expect(viewModel.activeSheet == nil)
             #expect(driver.events.count == reads)
             #expect(viewModel.actionError?.contains(reason) == true)
+        }
+    }
+
+    @Test("A transaction open on the session refuses the review before it reads anything, and the save before it runs")
+    func openTransactionRefusesReviewAndSave() async throws {
+        let driver = StatefulPrincipalDriver()
+        let notice = try #require(PluginSessionTransactionState.inTransaction.openTransactionNotice)
+        try await withPrincipals(driver) { viewModel, _ in
+            await viewModel.load()
+            viewModel.setPassword("s3cret", for: user)
+            await viewModel.requestApply()
+            #expect(viewModel.previewSQL == [maskedPassword])
+
+            driver.setTransactionState(.inTransaction)
+            await viewModel.executePendingChanges(gate: AlwaysAllowGate())
+            #expect(driver.executed.isEmpty)
+            #expect(viewModel.applyFailure?.contains(notice) == true)
+            #expect(viewModel.hasChanges)
+
+            viewModel.activeSheet = nil
+            let reads = driver.events.count
+            await viewModel.requestApply()
+            #expect(viewModel.activeSheet == nil)
+            #expect(driver.events.count == reads)
+            #expect(viewModel.actionError?.contains(notice) == true)
+        }
+    }
+
+    @Test("A COMMIT whose reply the connection lost is reported as unconfirmed, and nothing is staged again")
+    func lostCommitIsUnconfirmed() async throws {
+        let driver = StatefulPrincipalDriver(rollsBack: true)
+        try await withPrincipals(driver) { viewModel, _ in
+            await viewModel.load()
+            viewModel.setPassword("s3cret", for: user)
+            await viewModel.requestApply()
+            driver.fail(statementsStartingWith: "COMMIT", with: "server closed the connection unexpectedly")
+
+            await viewModel.executePendingChanges(gate: AlwaysAllowGate())
+
+            #expect(driver.executed == ["BEGIN", "ALTER USER U IDENTIFIED BY 's3cret'"])
+            #expect(!viewModel.hasChanges)
+            let report = try #require(viewModel.applyFailure ?? viewModel.actionError)
+            #expect(report.contains("cannot tell whether the change was kept"))
+            #expect(report.hasSuffix("Ran:\n\(maskedPassword)"))
+        }
+    }
+
+    @Test("A statement the server refuses inside the save's transaction rolls it back and keeps the staged work")
+    func refusedStatementRollsBack() async throws {
+        let driver = StatefulPrincipalDriver(rollsBack: true)
+        try await withPrincipals(driver) { viewModel, _ in
+            await viewModel.load()
+            viewModel.setPassword("s3cret", for: user)
+            viewModel.changeManager.stageDrop(owner, options: PluginPrincipalDropOptions())
+            await viewModel.requestApply()
+            driver.fail(statementsStartingWith: "DROP USER", with: "role V owns objects")
+
+            await viewModel.executePendingChanges(gate: AlwaysAllowGate())
+
+            #expect(driver.executed == ["BEGIN", "ALTER USER U IDENTIFIED BY 's3cret'", "ROLLBACK"])
+            #expect(viewModel.hasChanges)
+            #expect(viewModel.applyFailure == "role V owns objects")
         }
     }
 

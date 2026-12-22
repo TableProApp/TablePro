@@ -4,8 +4,19 @@ struct PrincipalApplyError: LocalizedError {
     enum Disposition: Equatable {
         case rolledBack
         case applied
-        // Inside a transaction the session already held, which the app must not end.
-        case pendingInSessionTransaction
+        // The connection went before the server answered the COMMIT.
+        case unconfirmed
+        // The server refused the ROLLBACK, so what ran waits in a transaction still open on the session.
+        case leftOpen
+
+        init(_ outcome: WriteTransactionOutcome) {
+            switch outcome {
+            case .committed: self = .applied
+            case .rolledBack: self = .rolledBack
+            case .unconfirmed: self = .unconfirmed
+            case .stillOpen: self = .leftOpen
+            }
+        }
     }
 
     let disposition: Disposition
@@ -24,13 +35,31 @@ struct PrincipalApplyError: LocalizedError {
 
     // Some of the batch may be on the server, so what is staged no longer says what is left to do.
     var mayHaveChangedServer: Bool {
-        guard disposition != .rolledBack else { return false }
-        return !ran.isEmpty || failedMayHaveRun
+        switch disposition {
+        case .rolledBack:
+            false
+        case .applied:
+            !ran.isEmpty || failedMayHaveRun
+        case .unconfirmed:
+            true
+        // The rollback the report asks for leaves the server as it was, so the staged work stays for the next Save.
+        case .leftOpen:
+            false
+        }
     }
 
     // Written once the list was read again, so it names only what the user can see.
     func report(listReadAgain: Bool) -> String {
-        guard mayHaveChangedServer else { return reason }
+        guard mayHaveChangedServer else {
+            guard disposition == .leftOpen else { return reason }
+            let note = String(
+                localized: """
+                    The server refused the rollback, so the transaction is still open on this connection. Roll it back \
+                    before you go on.
+                    """
+            )
+            return "\(reason)\n\(note)"
+        }
         var lines = [reason, outcome(listReadAgain: listReadAgain)]
         if !ran.isEmpty {
             lines.append(String(localized: "Ran:"))
@@ -49,13 +78,13 @@ struct PrincipalApplyError: LocalizedError {
 
     private func outcome(listReadAgain: Bool) -> String {
         let kept: String = switch disposition {
-        case .rolledBack, .applied:
+        case .rolledBack, .applied, .leftOpen:
             String(localized: "The statements that ran stay on the server.")
-        case .pendingInSessionTransaction:
+        case .unconfirmed:
             String(
                 localized: """
-                    What ran is inside the transaction already open on this connection. Commit it to keep it, or roll \
-                    it back to discard it.
+                    The connection closed before the server answered the commit, so TablePro cannot tell whether the \
+                    change was kept.
                     """
             )
         }

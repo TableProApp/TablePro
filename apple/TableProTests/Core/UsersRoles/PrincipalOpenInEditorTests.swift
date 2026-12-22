@@ -18,6 +18,7 @@ private final class MySQLPrincipalDriverStub: PluginDatabaseDriver, PluginPrinci
     func connect() async throws {}
     func disconnect() {}
     func ping() async throws {}
+    func sessionTransactionState() async -> PluginSessionTransactionState { .idle }
     func execute(query: String) async throws -> PluginQueryResult {
         PluginQueryResult(columns: [], columnTypeNames: [], rows: [], rowsAffected: 0, executionTime: 0)
     }

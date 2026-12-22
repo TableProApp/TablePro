@@ -71,18 +71,33 @@ extension DatabaseManager {
         grants: [PluginPrincipalRef: [PluginGrantInfo]]
     ) {
         try await withPrincipalTurn(connectionId: connectionId) { session in
-            try await Self.refuseIfSessionCannotTake(session.principals)
+            _ = try await Self.refuseIfSessionCannotTake(session)
             return (session.principals, try await expected.check(on: session.principals, readingGrantsOf: unloaded))
         }
     }
 
-    // First in the turn, since a reason such as IMPLICIT_TRANSACTIONS also holds the reads after it open.
-    private static func refuseIfSessionCannotTake(
-        _ principals: any PluginDatabaseDriver & PluginPrincipalManagement
-    ) async throws {
-        if let reason = try await principals.principalStatementsRefusal() {
+    // First in each turn, before any read: an open transaction shows the review its own uncommitted grants, and a save
+    // would join it (PostgreSQL, SQL Server) or commit it (MySQL, Oracle, Dameng). A probe that fails counts as open
+    // where the driver can answer. Returns the state read, for the save's transaction to start from.
+    private static func refuseIfSessionCannotTake(_ session: PrincipalSession) async throws -> PluginSessionTransactionState {
+        if let reason = try await session.principals.principalStatementsRefusal() {
             throw DatabaseError.queryFailed(reason)
         }
+        let state = await session.driver.shieldedSessionTransactionState()
+        if let notice = state.openTransactionNotice {
+            throw DatabaseError.queryFailed(notice)
+        }
+        if state == .unknown, session.driver.supportsTransactions, session.principals.reportsSessionTransactionState {
+            throw DatabaseError.queryFailed(
+                String(
+                    localized: """
+                        TablePro could not tell whether a transaction is open on this connection, so nothing was read \
+                        or changed. Try again.
+                        """
+                )
+            )
+        }
+        return state
     }
 
     func executePrincipalChanges(
@@ -92,13 +107,9 @@ extension DatabaseManager {
         gate: any ExecutionGate = ExecutionGateProvider.shared
     ) async throws {
         guard !review.statements.isEmpty else { return }
-        // An engine that cannot roll these back commits the session's open transaction before the first one runs.
+        // Refused before the confirmation too, so nobody confirms a save that cannot run.
         try await withPrincipalTurn(connectionId: connectionId) { session in
-            try await Self.refuseIfSessionCannotTake(session.principals)
-            if !session.principals.rollsBackPrincipalStatements,
-               let notice = await session.driver.heldSessionTransactionState().openTransactionNotice {
-                throw DatabaseError.queryFailed(notice)
-            }
+            _ = try await Self.refuseIfSessionCannotTake(session)
         }
 
         let kind: OperationKind = review.statements.contains(where: \.isDestructive)
@@ -118,7 +129,8 @@ extension DatabaseManager {
         if let denial = authorization.denialError { throw denial }
 
         try await withPrincipalTurn(connectionId: connectionId, writes: true) { session in
-            try await Self.refuseIfSessionCannotTake(session.principals)
+            // Read again: another tab can open a transaction while the confirmation waits.
+            let sessionState = try await Self.refuseIfSessionCannotTake(session)
             // The wait for a person has no limit, so the server must still hold what the review was generated from.
             do {
                 _ = try await review.baseline.check(on: session.principals)
@@ -136,7 +148,7 @@ extension DatabaseManager {
             }
             do {
                 try await self.runPrincipalSteps(
-                    review.steps, masked: review.statements, on: session, connectionId: connectionId
+                    review.steps, masked: review.statements, on: session, sessionState: sessionState, connectionId: connectionId
                 )
             } catch let error as PrincipalApplyError {
                 // Without a rollback the statements before it stand, `DROP OWNED` among them.
@@ -153,20 +165,21 @@ extension DatabaseManager {
         _ steps: [PrincipalStatementGenerator.Step],
         masked: [SchemaStatement],
         on session: PrincipalSession,
+        sessionState: PluginSessionTransactionState,
         connectionId: UUID
     ) async throws {
         let driver = session.driver
         let statements = steps.flatMap(\.statements)
-        // Joins a transaction the session holds: an app COMMIT, or MySQL's START TRANSACTION, would commit the user's work.
-        let owner = WriteTransactionOwner.resolve(
-            supportsTransactions: driver.supportsTransactions,
-            sessionState: await driver.heldSessionTransactionState(),
-            commitMode: .automatic
+        let shown = masked.map(\.sql)
+        let mask = PrincipalPasswordMask(changes: steps.map(\.change), statements: statements, masked: masked)
+        // The turn refused an open transaction, so any the app opens is its own. An engine that commits these
+        // statements implicitly runs them unwrapped.
+        let transaction = try await AppWriteTransaction.begin(
+            on: .host(driver),
+            commitMode: .automatic,
+            wraps: session.principals.rollsBackPrincipalStatements,
+            sessionState: sessionState
         )
-        let useTransaction = owner.sendsBegin && owner.commitsAtEnd && session.principals.rollsBackPrincipalStatements
-        if useTransaction {
-            try await driver.beginTransaction(mode: .readWrite)
-        }
 
         var appliedCount = 0
         do {
@@ -174,35 +187,31 @@ extension DatabaseManager {
                 _ = try await driver.execute(query: statement.sql)
                 appliedCount += 1
             }
-            if useTransaction {
-                try await driver.commitTransaction()
-            }
         } catch {
-            var disposition: PrincipalApplyError.Disposition = owner == .session
-                ? .pendingInSessionTransaction
-                : .applied
-            if useTransaction {
-                do {
-                    try await driver.rollbackTransaction()
-                    disposition = .rolledBack
-                } catch {
-                    Self.logger.error(
-                        "Rollback failed after principal change error: \(error.localizedDescription)"
-                    )
-                }
-            }
+            let ending = await transaction.rollback()
             let carriesPassword = statements[safe: appliedCount]?.carriesCredentials == true
-            let mask = PrincipalPasswordMask(changes: steps.map(\.change), statements: statements, masked: masked)
-            let shown = masked.map(\.sql)
             // A statement whose reply the connection lost may have run, so it is reported as such and never sent again.
             let lostReply = CommitOutcomeDiagnosis.isConnectionLoss(error) || driver.hasLostConnection
             throw PrincipalApplyError(
-                disposition: disposition,
+                disposition: PrincipalApplyError.Disposition(ending.outcome),
                 reason: mask.reason(of: error, refusing: carriesPassword ? Self.change(at: appliedCount, in: steps)?.principal : nil),
                 ran: Array(shown.prefix(appliedCount)),
                 failed: shown[safe: appliedCount],
-                failedMayHaveRun: lostReply && appliedCount < shown.count,
+                failedMayHaveRun: lostReply,
                 notRun: Array(shown.dropFirst(appliedCount + 1))
+            )
+        }
+        let ending = await transaction.commit()
+        guard ending.outcome == .committed else {
+            // Every statement ran, and the COMMIT decides whether they stay.
+            throw PrincipalApplyError(
+                disposition: PrincipalApplyError.Disposition(ending.outcome),
+                reason: ending.failure.map { mask.reason(of: $0, refusing: nil) }
+                    ?? String(localized: "The save was stopped before the commit, so nothing was changed."),
+                ran: shown,
+                failed: nil,
+                failedMayHaveRun: false,
+                notRun: []
             )
         }
 
