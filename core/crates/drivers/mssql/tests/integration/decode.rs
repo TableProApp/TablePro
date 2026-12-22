@@ -271,7 +271,7 @@ async fn every_collation_reads_varchar_as_the_server_converts_it() {
         connection.as_ref(),
         "SELECT MIN(name) FROM fn_helpcollations() WHERE COLLATIONPROPERTY(name, 'CodePage') <> 0 \
          GROUP BY CASE WHEN name LIKE 'SQL[_]%' THEN name ELSE CONCAT(CONVERT(int, \
-         COLLATIONPROPERTY(name, 'LCID')) & 65535, '/', COLLATIONPROPERTY(name, 'CodePage')) END",
+         COLLATIONPROPERTY(name, 'LCID')) & 65535, '/', CONVERT(int, COLLATIONPROPERTY(name, 'CodePage'))) END",
     )
     .await;
     assert!(collations.len() > 100, "{} collations", collations.len());
