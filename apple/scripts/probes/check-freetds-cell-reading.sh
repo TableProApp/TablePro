@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Check four answers FreeTDS db-lib gives the SQL Server driver, through the shipped Libs/libsybdb.a and the
+# Check five answers FreeTDS db-lib gives the SQL Server driver, through the shipped Libs/libsybdb.a and the
 # stub headers in Plugins/MSSQLDriverPlugin/CFreeTDS that the driver compiles against:
 #
 #   - dbdatlen is 0 for a NULL and for an empty varchar, nvarchar, nvarchar(max), text, varbinary or image
@@ -12,6 +12,10 @@
 #     FreeTDS built without iconv read all but 1252 and UTF-8 as ISO-8859-1, which the grid showed as mojibake
 #     and C1 control characters (build-freetds.sh). A byte the code page leaves undefined, or a lead byte a value
 #     ends on, reads as U+FFFD, so a save never finds a row by it (patches/freetds/freetds-replacement-character.patch).
+#     Code page 936 reads as SQL Server reads it, 0x80 as the euro sign, and so do the few 936, 949 and 874 sequences
+#     the system converter reads as another character (patches/freetds/freetds-server-code-pages.patch).
+#   - dbvarianttype names the type of the value a sql_variant holds, -1 for a NULL, and dbdata gives that value as a
+#     column of that type holds it, a value after a text one included (patches/freetds/freetds-variant-type.patch).
 #   - dbconvert writes a datetimeoffset as its local wall clock with no offset. dbanydatecrack returns the
 #     offset in tzone, in minutes. It is read here through the stub's DBDATEREC2, so a layout that differs from
 #     the library's fails the check.
@@ -127,10 +131,36 @@ cell varchar(max) Japanese_CI_AS 0x81 alone: '�'
 cell varchar(max) Japanese_CI_AS 0xA0 last of 1024: 1026 bytes, ends 'xxx�'
 cell varchar(max) Japanese_CI_AS 0xA0 next to last of 1024: 1026 bytes, ends 'xx�y'
 cell varchar(max) Japanese_CI_AS kanji across chunks: 9001 bytes, ends '日日'
+cell varchar Chinese_PRC_CI_AS 0x80: '5€'
+cell varchar Chinese_PRC_CI_AS 0xA2E3 0xA8BF: '��'
+cell varchar Chinese_PRC_CI_AS among characters: '价格€�中'
+cell varchar Chinese_PRC_CI_AS trail 0x80: '亐'
+cell varchar Chinese_PRC_CI_AS 0xA2 0xE3 across characters: '阿恪皑俊'
+cell varchar Chinese_PRC_CI_AS four bytes: '�0�'
+cell varchar(max) Chinese_PRC_CI_AS 0xA2E3 across chunks: 1003 bytes, ends 'xxx�'
+cell varchar Korean_Wansung_CI_AS 0xA2E8: '한�'
+cell varchar Thai_CI_AS 0xDB 0xFC: 'ก��ข'
 dto +05:30: type=43 dbconvert='Jan  2 2024  3:04:05:1234567AM'
 dto +05:30: dbanydatecrack=SUCCEED 2024-01-02 03:04:05.123456700 tzone=330
 dto -08:00: type=43 dbconvert='Jan  2 2024  8:04:05:PM'
 dto -08:00: dbanydatecrack=SUCCEED 2024-01-02 20:04:05.000000000 tzone=-480
+variant int: type=56 dbdatlen=4 dbdata=set dbconvert='42'
+variant nvarchar: type=47 dbdatlen=7 dbdata=set 'Grüße'
+variant int after nvarchar: type=56 dbdatlen=4 dbdata=set dbconvert='7'
+variant varchar Chinese_PRC_CI_AS: type=47 dbdatlen=11 dbdata=set '价格 €5'
+variant decimal(5,2): type=106 dbdatlen=5 dbdata=set dbconvert='12.34'
+variant float: type=62 dbdatlen=8 dbdata=set dbconvert='0.5'
+variant bit: type=50 dbdatlen=1 dbdata=set dbconvert='1'
+variant money: type=60 dbdatlen=8 dbdata=set dbconvert='12.3456'
+variant datetime: type=61 dbdatlen=8 dbdata=set dbconvert='Jan  2 2024  1:00:00:000AM'
+variant date: type=40 dbdatlen=16 dbdata=set dbconvert='Jan  2 2024 12:00:00:AM'
+variant datetime2(7): type=42 dbdatlen=16 dbdata=set dbconvert='Jan  2 2024  3:04:05:1234567AM'
+variant datetimeoffset(0): type=43 dbdatlen=16 dbdata=set dbconvert='Jan  2 2024  8:04:05:PM'
+variant uniqueidentifier: type=36 dbdatlen=16 dbdata=set dbconvert='03020100-0504-0706-0809-0A0B0C0D0E0F'
+variant varbinary: type=45 dbdatlen=4 dbdata=set 0xDEADBEEF
+variant NULL: type=-1 dbdatlen=0 dbdata=NULL
+variant empty nvarchar: type=47 dbdatlen=0 dbdata=set ''
+variant empty varbinary: type=45 dbdatlen=0 dbdata=set 0x
 count set-prefix: dbcount 1
 count nocount-on: dbcount -1
 EXPECTED
