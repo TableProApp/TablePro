@@ -267,7 +267,9 @@ struct PostgreSQLCatalogSQLPinTests {
             cols.udt_schema,
             cols.generation_expression,
             cols.declared_type,
-            cols.domain_name
+            cols.domain_name,
+            cols.identity_start,
+            cols.identity_increment
         FROM (
         SELECT
             c.column_name AS column_name,
@@ -284,6 +286,20 @@ struct PostgreSQLCatalogSQLPinTests {
             NULL::text AS generation_expression,
             NULL::text AS declared_type,
             c.domain_name AS domain_name,
+            (SELECT ps.seqstart::text FROM pg_catalog.pg_depend idep
+                    JOIN pg_catalog.pg_sequence ps ON ps.seqrelid = idep.objid
+                    WHERE idep.classid = 'pg_catalog.pg_class'::pg_catalog.regclass
+                        AND idep.refclassid = 'pg_catalog.pg_class'::pg_catalog.regclass
+                        AND idep.refobjid = rel.oid
+                        AND idep.refobjsubid = a.attnum
+                        AND idep.deptype = 'i') AS identity_start,
+            (SELECT ps.seqincrement::text FROM pg_catalog.pg_depend idep
+                    JOIN pg_catalog.pg_sequence ps ON ps.seqrelid = idep.objid
+                    WHERE idep.classid = 'pg_catalog.pg_class'::pg_catalog.regclass
+                        AND idep.refclassid = 'pg_catalog.pg_class'::pg_catalog.regclass
+                        AND idep.refobjid = rel.oid
+                        AND idep.refobjsubid = a.attnum
+                        AND idep.deptype = 'i') AS identity_increment,
             c.ordinal_position AS ordinal_position
         FROM information_schema.columns c
         LEFT JOIN pg_catalog.pg_namespace relns
@@ -330,6 +346,8 @@ struct PostgreSQLCatalogSQLPinTests {
             NULL::text AS generation_expression,
             NULL::text AS declared_type,
             CASE WHEN mvt.typtype = 'd' THEN mvt.typname END AS domain_name,
+            NULL::text AS identity_start,
+            NULL::text AS identity_increment,
             mva.attnum AS ordinal_position
         FROM pg_catalog.pg_class mvc
         JOIN pg_catalog.pg_namespace mvn ON mvn.oid = mvc.relnamespace

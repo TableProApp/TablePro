@@ -32,9 +32,10 @@ internal extension StructureDiffEngine {
                 changes.append(.addColumn(column))
                 continue
             }
-            guard columnSignature(column) != columnSignature(existing) || incrementDiffers(column, existing) else {
-                continue
-            }
+            guard columnSignature(column, against: existing) != columnSignature(existing, against: column)
+                || incrementDiffers(column, existing)
+                || identityKindDiffers(column, existing)
+            else { continue }
             changes.append(.modifyColumn(old: existing, new: modifiedColumn(column, replacing: existing)))
         }
         for column in target.columns where !sourceKeys.contains(options.matchKey(column.name)) {
@@ -147,14 +148,28 @@ private extension StructureDiffEngine {
             .joined(separator: "\u{1F}")
     }
 
-    func identityKey(_ column: EditableColumnDefinition) -> String {
-        [column.identity?.seed ?? "", column.identity?.increment ?? ""].joined(separator: "\u{1F}")
+    // An empty option was not read, as Oracle and SAP HANA read none, so it says nothing against the other side's.
+    func identityKey(_ column: EditableColumnDefinition, against other: EditableColumnDefinition) -> String {
+        func part(_ own: String?, _ theirs: String?) -> String {
+            own?.isEmpty == true || theirs?.isEmpty == true ? "" : own ?? ""
+        }
+        return [
+            part(column.identity?.seed, other.identity?.seed),
+            part(column.identity?.increment, other.identity?.increment)
+        ].joined(separator: "\u{1F}")
     }
 
     // Compared even when the seed is ignored, since the step decides every later key; one side's nil says nothing.
     func incrementDiffers(_ column: EditableColumnDefinition, _ existing: EditableColumnDefinition) -> Bool {
-        guard let increment = column.identity?.increment, let other = existing.identity?.increment else { return false }
+        guard let increment = column.identity?.increment, let other = existing.identity?.increment,
+              !increment.isEmpty, !other.isEmpty else { return false }
         return increment != other
+    }
+
+    // Compared even when the seed is ignored; one side's nil says nothing, since SQL Server and DM8 read no kind.
+    func identityKindDiffers(_ column: EditableColumnDefinition, _ existing: EditableColumnDefinition) -> Bool {
+        guard let kind = column.identity?.kind, let other = existing.identity?.kind else { return false }
+        return kind != other
     }
 
     /// A nullable column behaves the same with a NULL default and with none, and engines report the
@@ -165,7 +180,7 @@ private extension StructureDiffEngine {
         column.isNullable && column.hasNullDefault ? nil : column.defaultValue
     }
 
-    func columnSignature(_ column: EditableColumnDefinition) -> String {
+    func columnSignature(_ column: EditableColumnDefinition, against other: EditableColumnDefinition) -> String {
         var parts: [String] = [
             options.matchKey(column.name),
             options.normalizedType(column.dataType),
@@ -182,7 +197,7 @@ private extension StructureDiffEngine {
             parts.append(collationKey(column))
         }
         if !options.ignoreAutoIncrementSeed {
-            parts.append(identityKey(column))
+            parts.append(identityKey(column, against: other))
         }
         if !options.ignoreCommentsAndOwners {
             parts.append(options.normalizedText(column.comment) ?? "")

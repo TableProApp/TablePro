@@ -1298,3 +1298,13 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
         schema ?? currentSchema ?? config.username.uppercased()
     }
 }
+
+extension OraclePluginDriver: PluginIdentityRestart {
+    func identityRestartStatements(table: String, schema: String?, columns: [PluginColumnDefinition]) -> [String] {
+        guard supportsIdentityColumns else { return [] }
+        let owner = effectiveSchema(schema)
+        return columns.filter(\.autoIncrement).map {
+            OracleColumnStatements.identityRestart(owner: owner, table: table, column: $0, quote: quoteIdentifier)
+        }
+    }
+}

@@ -6,13 +6,21 @@ public enum IdentityKind: String, Codable, Sendable, CaseIterable {
 }
 
 // Text, since a SQL Server `decimal(38,0)` identity does not fit `Int64`.
+// `kind` nil where the engine has one kind only, as SQL Server and DM8 do.
 public struct PluginIdentityOptions: Codable, Hashable, Sendable {
     public let seed: String
     public let increment: String
+    public let kind: IdentityKind?
 
+    @_disfavoredOverload
     public init(seed: String, increment: String) {
+        self.init(seed: seed, increment: increment, kind: nil)
+    }
+
+    public init(seed: String, increment: String, kind: IdentityKind?) {
         self.seed = seed
         self.increment = increment
+        self.kind = kind
     }
 }
 

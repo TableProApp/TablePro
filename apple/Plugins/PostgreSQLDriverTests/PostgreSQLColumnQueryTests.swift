@@ -171,7 +171,9 @@ struct PostgreSQLMaterializedViewColumnsQueryTests {
         "cols.udt_schema",
         "cols.generation_expression",
         "cols.declared_type",
-        "cols.domain_name"
+        "cols.domain_name",
+        "cols.identity_start",
+        "cols.identity_increment"
     ]
 
     private func query(

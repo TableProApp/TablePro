@@ -19,6 +19,12 @@ private final class TruncatingEngineDriver: PluginDriverStub, @unchecked Sendabl
     }
 }
 
+private final class RestartingDriver: PluginDriverStub, PluginIdentityRestart, @unchecked Sendable {
+    func identityRestartStatements(table: String, schema: String?, columns: [PluginColumnDefinition]) -> [String] {
+        columns.map { "RESTART \(schema ?? "").\(table).\($0.name)" }
+    }
+}
+
 struct ObjectCopyPlanTests {
     private func endpoint(
         _ database: String,
@@ -59,7 +65,8 @@ struct ObjectCopyPlanTests {
     private func step(
         _ name: String,
         copiesData: Bool = true,
-        truncates: Bool = true
+        truncates: Bool = true,
+        identityRestart: [SyncStatement] = []
     ) -> ObjectCopyTableStep {
         ObjectCopyTableStep(
             selection: ObjectCopySelection(kind: .table, name: name, schema: "public"),
@@ -75,7 +82,8 @@ struct ObjectCopyPlanTests {
             estimatedRows: nil,
             copiesData: copiesData,
             copiesIdentityColumn: false,
-            note: nil
+            note: nil,
+            identityRestartStatements: identityRestart
         )
     }
 
@@ -282,5 +290,47 @@ struct ObjectCopyPlanTests {
 
         #expect(statements.map(\.sql) == ["TRUNCATE TABLE `orders`"])
         #expect(statements.allSatisfy { $0.isRefusedByDefault })
+    }
+
+    @Test("An identity moves past the copied keys once the rows are in, ahead of the triggers")
+    func identityRestartRunsAfterTheRows() throws {
+        let restart = statement("SELECT setval('orders_id_seq', 9)", "orders")
+        let unwritten = statement("SELECT setval('lines_id_seq', 1)", "lines")
+        let createTrigger = statement("CREATE TRIGGER audit AFTER INSERT ON orders EXECUTE FUNCTION log()", "audit")
+        let trigger = ObjectCopyDefinitionStep(
+            selection: ObjectCopySelection(kind: .trigger, name: "audit", schema: "public"),
+            dropStatements: [],
+            createStatements: [createTrigger]
+        )
+        let copy = ObjectCopyPlan(
+            request: request(),
+            createsDatabase: false,
+            tableSteps: [
+                step("orders", identityRestart: [restart]),
+                step("lines", copiesData: false, identityRestart: [unwritten])
+            ],
+            definitionSteps: [trigger]
+        )
+
+        #expect(copy.afterDataGroups.map(\.selection.name) == ["orders", "audit"])
+        #expect(copy.afterDataStatements.map(\.sql) == [restart.sql, createTrigger.sql])
+        let script = copy.scriptText
+        let rows = try #require(script.range(of: #"SELECT "id" FROM "orders";"#))
+        let moved = try #require(script.range(of: restart.sql))
+        #expect(rows.upperBound <= moved.lowerBound)
+        #expect(!script.contains("lines_id_seq"))
+    }
+
+    @Test("Each restart the target's driver writes is attributed to the table it moves")
+    func restartStatementsNameTheTable() {
+        let statements = ObjectCopyTableDDL.identityRestart(
+            table: "orders",
+            schema: "public",
+            columns: [PluginColumnDefinition(name: "id", dataType: "integer", autoIncrement: true)],
+            driver: RestartingDriver()
+        )
+
+        #expect(statements.map(\.sql) == ["RESTART public.orders.id"])
+        #expect(statements.map(\.objectName) == ["orders"])
     }
 }

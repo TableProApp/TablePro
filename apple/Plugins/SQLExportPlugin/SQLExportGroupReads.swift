@@ -49,6 +49,7 @@ nonisolated final class SQLExportGroupReads {
         commentedObjects: [PluginExportTable],
         indexedObjects: [PluginExportTable],
         everyObject: [PluginExportTable] = [],
+        sequenceReaders: [PluginExportTable]? = nil,
         rowLimit: Int = PluginRowLimits.emergencyMax
     ) {
         self.dataSource = dataSource
@@ -68,7 +69,7 @@ nonisolated final class SQLExportGroupReads {
         commentDDLReads = GroupRead(kind: .commentDDL, objects: commentedObjects, twins: twins) {
             try await dataSource.fetchAllCommentDDL(databaseName: $0)
         }
-        sequenceReads = GroupRead(kind: .dependentSequences, objects: tables, twins: twins) {
+        sequenceReads = GroupRead(kind: .dependentSequences, objects: sequenceReaders ?? tables, twins: twins) {
             try await dataSource.fetchAllDependentSequences(databaseName: $0)
         }
         typeReads = GroupRead(kind: .dependentTypes, objects: tables, twins: twins) {

@@ -62996,6 +62996,14 @@
         }
       }
     },
+    "Column %@ would become an identity column, which starts at its seed, below the keys it may hold. Change it in SQL instead." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Column %@ would lose its identity, which drops the identity's sequence, while its new default reads a sequence. Change it in SQL instead." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "Column %d" : {
       "localizations" : {
         "fr" : {
@@ -75756,6 +75764,10 @@
           }
         }
       }
+    },
+    "Could not read the sequences %@ reads, so they may stay behind its restored keys." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "Could not read the server response. Try again in a moment." : {
       "localizations" : {
@@ -89983,6 +89995,10 @@
           }
         }
       }
+    },
+    "Defaults of %@ read each other's identity sequences, so one of their CREATE TABLE statements will not restore. They are written in the order they were listed." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "Definer" : {
       "extractionState" : "manual",
@@ -155862,6 +155878,9 @@
           }
         }
       }
+    },
+    "Move the next key of %@ past the copied keys" : {
+
     },
     "Move this Mac's data into the account it now syncs with, or start empty with what that account already holds." : {
 

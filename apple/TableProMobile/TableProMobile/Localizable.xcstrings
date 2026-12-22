@@ -7460,6 +7460,12 @@
     "Column %@ is a generated column, which needs PostgreSQL 12 or later." : {
 
     },
+    "Column %@ would become an identity column, which starts at its seed, below the keys it may hold. Change it in SQL instead." : {
+
+    },
+    "Column %@ would lose its identity, which drops the identity's sequence, while its new default reads a sequence. Change it in SQL instead." : {
+
+    },
     "Column names must be unique." : {
 
     },
@@ -9240,6 +9246,9 @@
           }
         }
       }
+    },
+    "Could not read the sequences %@ reads, so they may stay behind its restored keys." : {
+
     },
     "Could not read the server response. Try again in a moment." : {
 
@@ -11136,6 +11145,9 @@
           }
         }
       }
+    },
+    "Defaults of %@ read each other's identity sequences, so one of their CREATE TABLE statements will not restore. They are written in the order they were listed." : {
+
     },
     "Delete" : {
       "localizations" : {

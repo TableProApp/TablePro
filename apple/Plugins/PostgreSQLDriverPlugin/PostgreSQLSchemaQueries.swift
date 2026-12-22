@@ -936,6 +936,8 @@ nonisolated enum PostgreSQLSchemaQueries {
         let includesTableName = table == nil
         let identityProjection = capabilities.hasIdentityColumns ? "a.attidentity" : "NULL::text"
         let generatedProjection = capabilities.hasGeneratedColumns ? "a.attgenerated" : "NULL::text"
+        let identityStart = capabilities.hasIdentityColumns ? identityParameter("seqstart") : "NULL::text"
+        let identityIncrement = capabilities.hasIdentityColumns ? identityParameter("seqincrement") : "NULL::text"
         // Not `c.generation_expression`: KingbaseES's Oracle-mode view compares `attgenerated <> NULL`, so it is always NULL.
         let attributeJoin = """
 
@@ -959,6 +961,8 @@ nonisolated enum PostgreSQLSchemaQueries {
                 NULL::text AS generation_expression,
                 NULL::text AS declared_type,
                 c.domain_name AS domain_name,
+                \(identityStart) AS identity_start,
+                \(identityIncrement) AS identity_increment,
                 c.ordinal_position AS ordinal_position
             FROM information_schema.columns c
             LEFT JOIN pg_catalog.pg_namespace relns
@@ -1008,9 +1012,24 @@ nonisolated enum PostgreSQLSchemaQueries {
             "cols.udt_schema",
             "cols.generation_expression",
             "cols.declared_type",
-            "cols.domain_name"
+            "cols.domain_name",
+            "cols.identity_start",
+            "cols.identity_increment"
         ]
         return columns.joined(separator: ",\n    ")
+    }
+
+    // From the identity's own sequence, which `information_schema` reports only on the releases and forks that fill it.
+    private static func identityParameter(_ field: String) -> String {
+        """
+        (SELECT ps.\(field)::text FROM pg_catalog.pg_depend idep
+                    JOIN pg_catalog.pg_sequence ps ON ps.seqrelid = idep.objid
+                    WHERE idep.classid = 'pg_catalog.pg_class'::pg_catalog.regclass
+                        AND idep.refclassid = 'pg_catalog.pg_class'::pg_catalog.regclass
+                        AND idep.refobjid = rel.oid
+                        AND idep.refobjsubid = a.attnum
+                        AND idep.deptype = 'i')
+        """
     }
 
     /// A materialized view's columns, built from `information_schema.columns`' own expressions so a
@@ -1048,6 +1067,8 @@ nonisolated enum PostgreSQLSchemaQueries {
             NULL::text AS generation_expression,
             NULL::text AS declared_type,
             CASE WHEN mvt.typtype = 'd' THEN mvt.typname END AS domain_name,
+            NULL::text AS identity_start,
+            NULL::text AS identity_increment,
             \(source.ordinalPosition) AS ordinal_position
         \(source.relation(schemaLiteral: schemaLiteral, table: table))
         """
