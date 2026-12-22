@@ -51,6 +51,13 @@ class BuildDebTest(unittest.TestCase):
             self.assertEqual(offline, {"download": False, "build": True, "check": True})
             self.assertFalse(any(":/zig:ro" in call for call in steps.values()))
 
+    def test_skip_tests_reaches_the_build_step(self):
+        for value in ["", "1"]:
+            with self.subTest(value=value), tempfile.TemporaryDirectory() as directory:
+                steps = self.build(Path(directory), {"SKIP_TESTS": value})
+
+                self.assertIn(f"-e SKIP_TESTS={value} ", steps["build"])
+
     # Without the folder the download step takes zig0.17 from the PPA.
     def test_zig_packages_reach_every_step(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -26,6 +26,7 @@
 # the image the steps run in, ubuntu by default, tagged with the series.
 # ZIG_PACKAGES names a folder of zig0.17 .debs (linux/build-aux/zig): the
 # build then takes the one for its series from it rather than the PPA.
+# SKIP_TESTS=1 builds without the Meson suites, for a change CI tests elsewhere.
 set -eu
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -72,7 +73,7 @@ build() {
     # the builder's CPU count the same way as here.
     status=0
     # shellcheck disable=SC2016 # the inner sh expands $1
-    runuser -u builder -- env HOME=/home/builder DEB_BUILD_OPTIONS="parallel=$(nproc)" \
+    runuser -u builder -- env HOME=/home/builder DEB_BUILD_OPTIONS="parallel=$(nproc)${SKIP_TESTS:+ nocheck}" \
         PATH="/usr/lib/ccache:$PATH" CCACHE_DIR=/build/ccache \
         sh -euc 'cd /build/work && dpkg-source -x "$1" src && cd src && dpkg-buildpackage -b -us -uc' sh "$1" ||
         status=$?
@@ -140,7 +141,7 @@ step() {
     if [ -n "$zig" ]; then
         set -- -v "$zig:/zig:ro" "$@"
     fi
-    "$engine" run --rm -v "$volume:/build" -v "$here:/packaging:ro" -v "$source_dir:/source:ro" \
+    "$engine" run --rm -e "SKIP_TESTS=${SKIP_TESTS:-}" -v "$volume:/build" -v "$here:/packaging:ro" -v "$source_dir:/source:ro" \
         -v "$out:/out" "$@"
 }
 

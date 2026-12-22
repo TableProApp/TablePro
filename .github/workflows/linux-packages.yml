@@ -20,7 +20,8 @@ name: Linux packages
 # release-linux.yml calls this workflow in a dry run, and the tag of that
 # commit publishes what it built, the source packages to the PPA.
 # ci.yml calls it when a change touches what the packages declare or how they
-# build (the packages suite), x86_64 only. nightly.yml calls it with the
+# build (the packages suite), x86_64 only and quick: one .deb and one .rpm,
+# without the test suites build-linux.yml runs beside it. nightly.yml calls it with the
 # Flatpak every night, and with arm64 on Sundays. A run by hand can add both.
 # Given a release tag, it packages that release's tarballs instead, with
 # the packaging from this checkout, for a PPA upload with a new revision.
@@ -43,6 +44,10 @@ on:
         default: false
   workflow_call:
     inputs:
+      quick:
+        description: Build one .deb and one .rpm, for the oldest Ubuntu series and Fedora release, without the test suites.
+        type: boolean
+        default: false
       deb-runners:
         description: JSON list of runners; each series' .deb is built once per runner architecture.
         type: string
@@ -104,11 +109,16 @@ jobs:
           persist-credentials: false
       - name: Read release-matrix.json
         id: read
+        env:
+          QUICK: ${{ inputs.quick }}
         run: |
           python3 - >> "$GITHUB_OUTPUT" <<'EOF'
           import json
+          import os
           with open("linux/build-aux/packaging/release-matrix.json", encoding="utf-8") as file:
               matrix = json.load(file)
+          if os.environ["QUICK"] == "true":
+              matrix["ubuntu"], matrix["fedora"] = matrix["ubuntu"][:1], matrix["fedora"][:1]
           print("ubuntu-series=" + " ".join(ubuntu["series"] for ubuntu in matrix["ubuntu"]))
           print("fedora=" + json.dumps(matrix["fedora"]))
           EOF
@@ -220,6 +230,7 @@ jobs:
           path: _packages/zig
       - name: Build offline, test and lint the package
         env:
+          SKIP_TESTS: ${{ inputs.quick && '1' || '' }}
           SERIES: ${{ matrix.series }}
           UBUNTU_IMAGE: mirror.gcr.io/library/ubuntu
           ZIG_PACKAGES: ${{ inputs.zig-packages && '_packages/zig' || '' }}
@@ -285,12 +296,13 @@ jobs:
           path: _packages/zig
       - name: Build, test and lint the package
         env:
+          SKIP_TESTS: ${{ inputs.quick && '1' || '' }}
           FEDORA: ${{ matrix.fedora }}
           ZIG_PACKAGES: ${{ inputs.zig-packages && '_packages/zig' || '' }}
         run: |
           dist="$(find _packages/sources -name 'tablepro-*.tar.xz' ! -name '*-vendor.tar.xz')"
           vendor="$(find _packages/sources -name 'tablepro-*-vendor.tar.xz')"
-          docker run --rm --privileged -v "$PWD:$PWD" -w "$PWD" -e ZIG_PACKAGES "mirror.gcr.io/library/fedora:$FEDORA" \
+          docker run --rm --privileged -v "$PWD:$PWD" -w "$PWD" -e SKIP_TESTS -e ZIG_PACKAGES "mirror.gcr.io/library/fedora:$FEDORA" \
             linux/build-aux/packaging/build-rpm.sh "$dist" "$vendor" _packages/rpm
       - name: Keep the RPM failure logs
         if: failure()

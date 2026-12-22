@@ -132,6 +132,8 @@ jobs:
     needs: plan
     if: needs.plan.outputs.packages == 'true'
     uses: ./.github/workflows/linux-packages.yml
+    with:
+      quick: true
 
   # The zig0.17 packages and the .deb and .rpm built with them, when their packaging changes.
   zig-packages:
