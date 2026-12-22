@@ -17,18 +17,22 @@ public struct SQLSessionCodeCatalog: Sendable, Equatable {
     // Global temporary tables whose rows last for the session, in any schema the session can write to, and the views
     // and synonyms that reach one.
     let sessionTemporary: Set<String>
-    // Users and DM8 schemas outside the system ones: a name qualified by one reaches objects nobody read.
-    let schemas: Set<String>
+    // Users and DM8 schemas outside the system ones but the current one: a name qualified by one reaches objects
+    // nobody read.
+    let otherSchemas: Set<String>
     // A trigger on DDL or on the database, which any statement but a read can fire.
     let hasStatementTriggers: Bool
 
     public init(rows: [[String?]]) {
         var schema: String?
         var buckets: [String: Set<String>] = [:]
+        var owners: [String] = []
         for row in rows where row.count >= 2 {
             guard let kind = row[0], let name = row[1] else { continue }
             if kind == "S" {
                 schema = name
+            } else if kind == "U" {
+                owners.append(name)
             } else {
                 buckets[kind, default: []].insert(name.uppercased())
             }
@@ -38,7 +42,8 @@ public struct SQLSessionCodeCatalog: Sendable, Equatable {
         triggered = buckets["T"] ?? []
         views = buckets["V"] ?? []
         sessionTemporary = buckets["G"] ?? []
-        schemas = buckets["U"] ?? []
+        // The current owner goes by its exact spelling before the fold, so `"hr"` stays unread beside `HR`.
+        otherSchemas = Set(owners.filter { $0 != schema }.map { $0.uppercased() })
         hasStatementTriggers = !(buckets["D"] ?? []).isEmpty
     }
 
@@ -120,20 +125,27 @@ public struct SQLSessionCodeCatalog: Sendable, Equatable {
     // the next statement in the wrong schema. A column named like a function counts as the function.
     public func reach(of statement: String, grammar: SQLLexicalGrammar) -> SQLCodeReach {
         let scan = SQLSessionCodeScan(statement, grammar: grammar)
-        let others = schema.map { schemas.subtracting([$0.uppercased()]) } ?? schemas
         let runsCode = scan.reachesRemoteObject
             || !scan.names.isDisjoint(with: code)
             || !scan.names.isDisjoint(with: views)
-            || !scan.names.isDisjoint(with: others)
+            || !scan.names.isDisjoint(with: otherSchemas)
             || (!scan.headsRead && !scan.headsRowless
                 && (hasStatementTriggers || !scan.names.isDisjoint(with: triggered)))
         return SQLCodeReach(runsCode: runsCode, writesSessionRows: writesSessionRows(scan, runsCode: runsCode))
     }
 
-    // A procedure or block may fill a temporary table its text never names, as may code a write sets off.
+    // A procedure or block may fill a temporary table its text never names, as may code a write sets off. A function
+    // a query calls can too, through an autonomous transaction.
     private func writesSessionRows(_ scan: SQLSessionCodeScan, runsCode: Bool) -> Bool {
-        guard !sessionTemporary.isEmpty, !scan.headsRead, !scan.headsRowless else { return false }
+        guard !sessionTemporary.isEmpty, !scan.headsRowless else { return false }
+        if scan.headsRead { return !scan.names.isDisjoint(with: code) || !scan.names.isDisjoint(with: views) }
         return runsCode || !scan.headsKnownWrite || !scan.names.isDisjoint(with: sessionTemporary)
+    }
+
+    // Session commands and transaction control run no code, so they skip the catalog read: a COMMIT never waits on it,
+    // nor has a timeout in it close the session first.
+    public static func mayReachCode(_ statement: String, grammar: SQLLexicalGrammar) -> Bool {
+        !SQLSessionCodeScan(statement, grammar: grammar).headsRowless
     }
 
     // A statement after DDL in the same script, which may have made code or a temporary table this catalog lacks.
@@ -198,7 +210,7 @@ public struct SQLCodeReach: Sendable, Equatable {
 struct SQLSessionCodeScan {
     // A WITH list counts by the statement it belongs to, which on DM8 can be an INSERT or an UPDATE.
     private static let readHeads: Set<String> = ["DESC", "DESCRIBE", "EXPLAIN", "SELECT", "SHOW"]
-    // Session commands and transaction control, which neither fire a trigger nor call code.
+    // Session commands and transaction control, and ALTER SESSION, which neither fire a trigger nor call code.
     private static let rowlessHeads: Set<String> = ["COMMIT", "LOCK", "ROLLBACK", "SAVEPOINT", "SET"]
     // Writes that touch only what they name, unless a trigger runs.
     private static let namedWriteHeads: Set<String> = [
@@ -214,10 +226,14 @@ struct SQLSessionCodeScan {
     // through `#` and `$`.
     private(set) var reachesRemoteObject = false
     private(set) var head: String?
+    private var second: String?
 
     var headsRead: Bool { head.map(Self.readHeads.contains) ?? false }
     var headsKnownWrite: Bool { head.map(Self.namedWriteHeads.contains) ?? false }
-    var headsRowless: Bool { head.map(Self.rowlessHeads.contains) ?? false }
+    var headsRowless: Bool {
+        guard let head else { return false }
+        return Self.rowlessHeads.contains(head) || (head == "ALTER" && second == "SESSION")
+    }
 
     init(_ statement: String, grammar: SQLLexicalGrammar) {
         let text = statement as NSString
@@ -244,7 +260,11 @@ struct SQLSessionCodeScan {
             }
             guard !Self.isDigit(text.character(at: start)) else { continue }
             let word = text.substring(with: NSRange(location: start, length: index - start)).uppercased()
-            if head == nil { head = word }
+            if head == nil {
+                head = word
+            } else if second == nil {
+                second = word
+            }
             words.append((start, word))
             names.insert(word)
         }

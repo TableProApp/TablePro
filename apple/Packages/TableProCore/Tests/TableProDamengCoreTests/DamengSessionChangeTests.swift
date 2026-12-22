@@ -126,6 +126,16 @@ struct DamengSessionChangeTests {
         #expect(reads == .none)
     }
 
+    @Test("A script of session commands and transaction control needs no catalog", arguments: [
+        ("COMMIT", false),
+        ("SET SCHEMA L3B; ROLLBACK", false),
+        ("ALTER SESSION SET CURRENT_SCHEMA = L3B", false),
+        ("COMMIT; SELECT 1 FROM DUAL", true),
+    ])
+    func catalogNeed(sql: String, needs: Bool) {
+        #expect(DamengSessionChange.needsCatalog(for: sql, backslashEscapes: false) == needs)
+    }
+
     @Test("A catalog that could not be read counts the script as running code")
     func unreadCatalog() {
         #expect(DamengSessionChange.reach(of: "SELECT 1", in: nil, backslashEscapes: false).runsCode)

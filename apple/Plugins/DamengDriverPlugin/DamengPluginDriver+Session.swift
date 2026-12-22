@@ -85,6 +85,7 @@ extension DamengPluginDriver {
     // refused counts the statement as running code.
     func codeReach(of query: String, action: UInt64) async throws -> SQLCodeReach {
         let escapes = backslashEscapes
+        guard DamengSessionChange.needsCatalog(for: query, backslashEscapes: escapes) else { return .none }
         let catalog: SQLSessionCodeCatalog?
         do {
             catalog = try await codeCatalog.catalog(forSchema: activeSchema) {
@@ -126,7 +127,8 @@ extension DamengPluginDriver {
         var change = replay == .replayable ? [] : DamengSessionChange.possible(
             after: query, backslashEscapes: backslashEscapes, typeNames: DamengPlugin.sqlDialect?.dataTypes ?? []
         )
-        if reach.runsCode { change.insert(.schema) }
+        // Code can set BACKSLASH_ESCAPE as well as the schema.
+        if reach.runsCode { change.formUnion([.schema, .textEscaping]) }
         do {
             let value = try await run()
             await readSession(change, action: action)

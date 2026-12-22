@@ -32,6 +32,8 @@ nonisolated extension OraclePluginDriver {
     // under it. ORA-00028 and ORA-00600 come back as refusals that closed the connection. A closed session is never
     // redialed for the catalog: the statement's own redial reports a schema it could not restore.
     private func mayRunSchemaMovingCode(_ query: String) async throws -> Bool {
+        let readings = Self.statementReadings.distinct(for: query)
+        guard readings.contains(where: { SQLSessionCodeCatalog.mayReachCode(query, grammar: $0) }) else { return false }
         guard core?.isConnected == true else { return true }
         let catalog: SQLSessionCodeCatalog
         do {
@@ -42,9 +44,7 @@ nonisolated extension OraclePluginDriver {
             guard case .queryFailed = error.core, core?.isConnected == true else { throw error }
             return true
         }
-        return Self.statementReadings.distinct(for: query).contains { grammar in
-            catalog.reach(of: query, grammar: grammar).runsCode
-        }
+        return readings.contains { grammar in catalog.reach(of: query, grammar: grammar).runsCode }
     }
 
     // A failed statement may have run its DDL before the error.

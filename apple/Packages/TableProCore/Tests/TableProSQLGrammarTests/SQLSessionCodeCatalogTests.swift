@@ -94,10 +94,34 @@ struct SQLSessionCodeCatalogTests {
         "COMMIT",
         "ROLLBACK TO SAVEPOINT before_load",
         "LOCK TABLE t IN EXCLUSIVE MODE",
+        "ALTER SESSION SET CURRENT_SCHEMA = L3B",
     ])
     func rowlessStatements(sql: String) {
         #expect(!reach(sql).writesSessionRows)
         #expect(!SQLSessionCodeCatalog.unreadReach(of: sql, grammar: Self.grammar).writesSessionRows)
+        #expect(!SQLSessionCodeCatalog.mayReachCode(sql, grammar: Self.grammar))
+    }
+
+    @Test("Reads, writes, DDL and blocks may reach code, so they need the catalog", arguments: [
+        "SELECT * FROM t", "INSERT INTO t VALUES (1)", "ALTER TABLE t ADD (b NUMBER)", "BEGIN fill_report; END;",
+    ])
+    func statementsReachingCode(sql: String) {
+        #expect(SQLSessionCodeCatalog.mayReachCode(sql, grammar: Self.grammar))
+    }
+
+    @Test("A query that calls code may fill a session temporary table, one of another schema's table is not counted")
+    func queriesCallingCode() {
+        #expect(reach("SELECT moveb FROM dual").writesSessionRows)
+        #expect(reach("SELECT * FROM v").writesSessionRows)
+        #expect(reach("SELECT * FROM l3b.orders") == SQLCodeReach(runsCode: true, writesSessionRows: false))
+    }
+
+    @Test("Another owner whose name differs from the current one only by case stays unread")
+    func caseDistinctOwners() {
+        let catalog = SQLSessionCodeCatalog(rows: [["U", "HR"], ["U", "hr"], ["S", "HR"]])
+
+        #expect(reach("SELECT * FROM \"hr\".v", in: catalog).runsCode)
+        #expect(!reach("SELECT * FROM orders", in: SQLSessionCodeCatalog(rows: [["U", "HR"], ["S", "HR"]])).runsCode)
     }
 
     @Test("A schema with no session temporary table never holds rows, whatever runs")

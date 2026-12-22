@@ -115,6 +115,14 @@ public struct DamengSessionChange: OptionSet, Sendable {
         return found
     }
 
+    // Whether any statement in the script may run code, so its reach needs the catalog.
+    public static func needsCatalog(for script: String, backslashEscapes: Bool?) -> Bool {
+        let readings = DamengStatementClassifier.lexicalReadings(backslashEscapes: backslashEscapes)
+        return DamengScriptSplitter.statements(in: script, backslashEscapes: backslashEscapes == true).contains { statement in
+            readings.distinct(for: statement).contains { SQLSessionCodeCatalog.mayReachCode(statement, grammar: $0) }
+        }
+    }
+
     // Whether the schema's `SQLSessionCodeCatalog` has to be read again after the script.
     public static func mayChangeCatalog(after script: String, backslashEscapes: Bool?) -> Bool {
         DamengScriptSplitter.statements(in: script, backslashEscapes: backslashEscapes == true).contains { statement in

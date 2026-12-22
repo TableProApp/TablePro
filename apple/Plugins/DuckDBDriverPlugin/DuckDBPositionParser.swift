@@ -29,9 +29,11 @@ nonisolated enum DuckDBPositionParser {
 
         let catalog = unquoted(firstEntry[firstEntry.startIndex..<separator])
         let schema = unquoted(firstEntry[firstEntry.index(after: separator)...])
+        // `USE memory."a "` reports `memory.a ` unquoted, so the trim above cut a space `schema` still has.
+        let exact = settings["schema"].flatMap { $0.trimmingCharacters(in: .whitespaces) == schema ? $0 : nil }
         return Position(
             catalog: catalog.nilIfEmptyPosition,
-            schema: schema.nilIfEmptyPosition ?? settings["schema"]?.nilIfEmptyPosition
+            schema: (exact ?? schema).nilIfEmptyPosition ?? settings["schema"]?.nilIfEmptyPosition
         )
     }
 
