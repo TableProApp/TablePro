@@ -325,9 +325,19 @@ internal extension ObjectCopyPlanner {
 // object answers it: a Replace that dropped the folded match could drop an object nobody chose.
 internal struct ObjectCopyTargetObjects: Sendable {
     let all: [ObjectCopySelection]
+    // Tables and views by their folded name, built once: the owner and relation checks ask it for every fold.
+    private let relations: [String: [ObjectCopySelection]]
 
     init(_ objects: [ObjectCopySelection]) {
         all = objects
+        relations = Self.relationsByFold(objects)
+    }
+
+    // Keyed by String, which compares by canonical form, so Unicode twins share a key.
+    private static func relationsByFold(_ objects: [ObjectCopySelection]) -> [String: [ObjectCopySelection]] {
+        Dictionary(grouping: objects.filter { [.table, .view, .materializedView].contains($0.kind) }) {
+            $0.name.lowercased()
+        }
     }
 
     // Paired as a group, as `pairedByName` pairs tables, so one target object never answers two selections.
@@ -335,13 +345,14 @@ internal struct ObjectCopyTargetObjects: Sendable {
         _ selections: [ObjectCopySelection],
         rivals: [ObjectCopySelection]? = []
     ) -> (matches: [ObjectCopySelection: ObjectCopySelection], ambiguous: [ObjectCopySelection]) {
+        let sourceRelations = Self.relationsByFold(rivals ?? [])
         let paired = ObjectCopyPlanner.pairing(
             selections, all, name: \.name, rivals: rivals,
             accepts: { selection, object in
                 ObjectCopyPlanner.sameFolded(selection.signature ?? "", object.signature ?? "")
                     && ObjectCopyPlanner.sameFolded(selection.owner ?? "", object.owner ?? "")
-                    && !ownsElsewhere(selection, object, source: rivals ?? [])
-                    && !namesAnotherRelation(selection, object, source: rivals ?? [])
+                    && !ownsElsewhere(selection, object, source: sourceRelations)
+                    && !namesAnotherRelation(selection, object, source: sourceRelations)
             }
         ) { selection, object, exactly in
             // The name is `pairing`'s to compare, by fold or by canonical form; here only the rest of the identity.
@@ -364,29 +375,24 @@ internal struct ObjectCopyTargetObjects: Sendable {
     // relations that fold to the owner, Unicode twins included, or one spelled otherwise than the trigger's owner;
     // or when the source holds two, so the fold cannot say which of them the selected trigger is on.
     private func ownsElsewhere(
-        _ selection: ObjectCopySelection, _ object: ObjectCopySelection, source: [ObjectCopySelection]
+        _ selection: ObjectCopySelection, _ object: ObjectCopySelection, source: [String: [ObjectCopySelection]]
     ) -> Bool {
         guard let owner = selection.owner, let objectOwner = object.owner, !CatalogName.same(owner, objectOwner)
         else { return false }
-        func relations(in objects: [ObjectCopySelection]) -> [ObjectCopySelection] {
-            objects.filter { [.table, .view, .materializedView].contains($0.kind) && $0.name.lowercased() == owner.lowercased() }
-        }
-        let targets = relations(in: all)
-        guard targets.count <= 1, relations(in: source).count <= 1 else { return true }
+        let targets = relations[owner.lowercased()] ?? []
+        guard targets.count <= 1, (source[owner.lowercased()] ?? []).count <= 1 else { return true }
         return targets.first.map { !CatalogName.same($0.name, objectOwner) } ?? false
     }
 
     // Tables and views share one namespace, so a view folded onto the target's `orders` is unsettled while either
     // side holds two relations that fold to its name, a table among them: the fold cannot say which is meant.
     private func namesAnotherRelation(
-        _ selection: ObjectCopySelection, _ object: ObjectCopySelection, source: [ObjectCopySelection]
+        _ selection: ObjectCopySelection, _ object: ObjectCopySelection, source: [String: [ObjectCopySelection]]
     ) -> Bool {
-        let relationKinds: [CompareObjectKind] = [.table, .view, .materializedView]
-        guard relationKinds.contains(selection.kind), !CatalogName.same(selection.name, object.name) else { return false }
-        func relations(in objects: [ObjectCopySelection]) -> Int {
-            objects.filter { relationKinds.contains($0.kind) && $0.name.lowercased() == selection.name.lowercased() }.count
-        }
-        return relations(in: all) > 1 || relations(in: source) > 1
+        guard [.table, .view, .materializedView].contains(selection.kind), !CatalogName.same(selection.name, object.name)
+        else { return false }
+        let key = selection.name.lowercased()
+        return (relations[key] ?? []).count > 1 || (source[key] ?? []).count > 1
     }
 
     // True when every pair names its target by the same bytes, so no other source spelling could have claimed it.
