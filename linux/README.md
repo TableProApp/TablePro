@@ -1,6 +1,6 @@
 # TablePro Linux
 
-Native Linux database client, the Linux sibling of the macOS TablePro app. It builds on the shared Rust core in [`../core`](../core/ARCHITECTURE.md), which the macOS app does not use yet.
+Native Linux database client, the Linux sibling of the macOS TablePro app. It builds on the shared Rust core in [`../core`](../core/ARCHITECTURE.md).
 
 ## Status
 

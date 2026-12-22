@@ -37,4 +37,4 @@ The reference for working on the Linux app. Start with [ARCHITECTURE.md](../ARCH
 
 ## Decisions
 
-The architecture decision records, with a summary of each, are indexed in [decisions/README.md](decisions/README.md).
+[decisions/README.md](decisions/README.md) lists the decisions and says how to write one.
