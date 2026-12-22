@@ -12,7 +12,7 @@
 # MSSQL_CONTAINER (default tablepro-corpus-mssql) needs sqlcmd at /opt/mssql-tools18/bin and MSSQL_SA_PASSWORD.
 # DM_CONTAINER (default tp-dm8) needs disql at /home/dmdba/dmdbms/bin and SYSDBA_PWD in its environment.
 # Every table the check creates is named TABLEPRO_IDENT_<5 hex digits>_*, and only those are dropped.
-# Exits 0 when every check passes, 1 when one fails, and 3 when the check could not run.
+# Exits 0 when every check passes, 1 when one fails, and 3 when a server was missing or the check could not run.
 
 set -uo pipefail
 
@@ -22,6 +22,7 @@ MSSQL_CONTAINER="${MSSQL_CONTAINER:-tablepro-corpus-mssql}"
 DM_CONTAINER="${DM_CONTAINER:-tp-dm8}"
 RUN_ID="TABLEPRO_IDENT_$(openssl rand -hex 3 | cut -c1-5 | tr '[:lower:]' '[:upper:]')"
 failures=0
+skipped=0
 
 fail() {
     echo "FAIL: $1"
@@ -78,6 +79,7 @@ SQL
     done
 else
     echo "skip: no container $MSSQL_CONTAINER"
+    skipped=$((skipped + 1))
 fi
 
 disql() {
@@ -107,7 +109,9 @@ SQL
     if grep -Eq "^1 +holder N" <<<"$answers"; then pass "DM8 V\$SESSIONS.CHK_IDENT does not name the holder"; else fail "V\$SESSIONS reports the holder now: $answers"; fi
 else
     echo "skip: no container $DM_CONTAINER"
+    skipped=$((skipped + 1))
 fi
 
 [[ $failures -eq 0 ]] || exit 1
+[[ $skipped -eq 0 ]] || exit 3
 exit 0

@@ -456,13 +456,37 @@ final class PluginDriverAdapter: DatabaseDriver, SchemaSwitchable, DatabaseRepor
     func admit(_ statement: String) throws {
         try StatementTextValidator.validate(statement)
         noteDatabaseMoves([statement])
-        noteIdentityInsert([statement])
     }
 
-    // Read as the text goes out, so a switch the server refused still counts: a restore built on it fails and says so.
+    private var tracksIdentityInsert: Bool {
+        ExplicitIdentityInsert.style(for: connection.type) == .identityInsertSession
+    }
+
+    // Once the server answered: a switch it refused changes nothing it holds. A failed text that named the setting
+    // may have run part of itself, so the setting is then unknown.
+    func noteIdentityInsert<T>(after texts: [String], _ run: () async throws -> T) async throws -> T {
+        guard tracksIdentityInsert, texts.contains(where: ExplicitIdentityInsert.mentions) else { return try await run() }
+        do {
+            let result = try await run()
+            noteIdentityInsert(texts)
+            return result
+        } catch {
+            state.withLock { $0.identityInsertHolder = .unknown }
+            throw error
+        }
+    }
+
     func noteIdentityInsert(_ texts: [String]) {
-        guard ExplicitIdentityInsert.style(for: connection.type) == .identityInsertSession else { return }
-        state.withLock { $0.identityInsertHolder = ExplicitIdentityInsert.holder(after: texts, from: $0.identityInsertHolder) }
+        guard tracksIdentityInsert else { return }
+        let grammar = SQLLexicalResolver.readings(for: connection.type, session: pluginDriver.sessionLexicalState).execution
+        state.withLock {
+            $0.identityInsertHolder = ExplicitIdentityInsert.holder(after: texts, from: $0.identityInsertHolder, grammar: grammar)
+        }
+    }
+
+    func noteIdentityInsertUnknown(after text: String) {
+        guard tracksIdentityInsert, ExplicitIdentityInsert.mentions(text) else { return }
+        state.withLock { $0.identityInsertHolder = .unknown }
     }
 
     // An engine the classifier has no reading for is not ruled out, unless no statement can move its database at all.
@@ -484,7 +508,10 @@ final class PluginDriverAdapter: DatabaseDriver, SchemaSwitchable, DatabaseRepor
     // a driver that only cancels a query already running.
     func execute(query: String) async throws -> QueryResult {
         try admit(query)
-        let pluginResult = try await pluginDriver.execute(query: query, context: statementContext(query))
+        let context = statementContext(query)
+        let pluginResult = try await noteIdentityInsert(after: [query]) {
+            try await pluginDriver.execute(query: query, context: context)
+        }
         return mapQueryResult(pluginResult)
     }
 
@@ -545,7 +572,11 @@ final class PluginDriverAdapter: DatabaseDriver, SchemaSwitchable, DatabaseRepor
     private func executeBatch(query: String, rowCap: Int?, cellValues: [PluginCellValue]?) async throws -> QueryBatchResult? {
         try admit(query)
         try Task.checkCancellation()
-        return try await pluginDriver.executeBatch(query: query, rowCap: rowCap, parameters: cellValues).map(mapBatchResult)
+        let batch = try await noteIdentityInsert(after: [query]) {
+            try await pluginDriver.executeBatch(query: query, rowCap: rowCap, parameters: cellValues)
+        }
+        if batch?.errors.isEmpty == false { noteIdentityInsertUnknown(after: query) }
+        return batch.map(mapBatchResult)
     }
 
     var supportsStatementBatches: Bool {
@@ -569,13 +600,23 @@ final class PluginDriverAdapter: DatabaseDriver, SchemaSwitchable, DatabaseRepor
         }
         guard !items.isEmpty else { return refusal.map { [.failed($0)] } }
         noteDatabaseMoves(items.map(\.query))
-        noteIdentityInsert(items.map(\.query))
         try Task.checkCancellation()
-        guard let answered = try await pluginDriver.executeStatements(items) else { return nil }
+        let answered: [PluginBatchStatementOutcome]?
+        do {
+            answered = try await pluginDriver.executeStatements(items)
+        } catch {
+            items.forEach { noteIdentityInsertUnknown(after: $0.query) }
+            throw error
+        }
+        guard let answered else { return nil }
         var outcomes: [BatchedStatementOutcome] = []
-        for answer in answered.prefix(items.count) {
+        for (item, answer) in zip(items, answered) {
             outcomes.append(BatchedStatementOutcome(answer))
-            guard outcomes.last?.succeeded == true else { return outcomes }
+            guard outcomes.last?.succeeded == true else {
+                noteIdentityInsertUnknown(after: item.query)
+                return outcomes
+            }
+            noteIdentityInsert([item.query])
         }
         guard outcomes.count == items.count else {
             return outcomes + [.failed(DatabaseError.queryFailed(
@@ -1335,7 +1376,9 @@ extension PluginDriverAdapter {
         try refuseUnenforcedPolicy(context)
         let described = statementContext(query, approvedAs: context)
         if described.isUserStatement { try Task.checkCancellation() }
-        let pluginResult = try await pluginDriver.execute(query: query, context: described)
+        let pluginResult = try await noteIdentityInsert(after: [query]) {
+            try await pluginDriver.execute(query: query, context: described)
+        }
         return mapQueryResult(pluginResult)
     }
 
@@ -1371,7 +1414,9 @@ extension PluginDriverAdapter {
         try refuseUnenforcedPolicy(context)
         let described = statementContext(query, approvedAs: context, parameterKinds: parameterKinds).asUserStatement
         try Task.checkCancellation()
-        let pluginResult = try await pluginDriver.executeParameterized(query: query, parameters: cellValues, context: described)
+        let pluginResult = try await noteIdentityInsert(after: [query]) {
+            try await pluginDriver.executeParameterized(query: query, parameters: cellValues, context: described)
+        }
         return mapQueryResult(pluginResult)
     }
 
@@ -1402,9 +1447,9 @@ extension PluginDriverAdapter {
         try refuseUnenforcedPolicy(context)
         let described = statementContext(query, approvedAs: context, parameterKinds: parameterKinds).asUserStatement
         try Task.checkCancellation()
-        let pluginResult = try await pluginDriver.executeUserQuery(
-            query: query, rowCap: rowCap, parameters: cellValues, context: described
-        )
+        let pluginResult = try await noteIdentityInsert(after: [query]) {
+            try await pluginDriver.executeUserQuery(query: query, rowCap: rowCap, parameters: cellValues, context: described)
+        }
         return mapQueryResult(pluginResult)
     }
 

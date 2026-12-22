@@ -414,7 +414,12 @@ final class TableTransferService: ObservableObject {
         )
 
         if request.wrapInTransaction {
-            try await sink.beginTransaction()
+            do {
+                try await sink.beginTransaction()
+            } catch is CancellationError {
+                // A Stop during BEGIN, which the owner rolled back: the sheet reports it as a stop.
+                throw PluginImportCancellationError()
+            }
         }
         let written = TransferRowCount()
         let startingCount = state.transferredRows

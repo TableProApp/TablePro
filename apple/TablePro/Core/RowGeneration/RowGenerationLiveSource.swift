@@ -301,15 +301,18 @@ internal final class RowGenerationLiveSource: RowGenerationDataSource {
         // A cancelled run is left out of history and notifications, as a cancelled import is: they stopped it.
         if case .failure(let failure) = result, failure.isCancellation { return }
         let failureMessage: String? = if case .failure(let failure) = result { failure.errorDescription } else { nil }
+        // A lost COMMIT may have kept every row it sent, so history gives no count rather than none.
+        let unconfirmed = if case .failure(let failure) = result { failure.unconfirmedRows } else { 0 }
+        let summary = unconfirmed > 0 ? "\(unconfirmed) sent, commit unconfirmed" : "\(kept) inserted"
         await historyRecorder.record(QueryHistoryRecordRequest(
-            query: "-- Generate \(rowCount) rows into \(tableName) (\(kept) inserted)",
+            query: "-- Generate \(rowCount) rows into \(tableName) (\(summary))",
             connectionId: connection.id,
             databaseName: scope.database,
             databaseType: connection.type,
             schemaName: scope.schema,
             source: .dataImport,
             executionTime: Date().timeIntervalSince(startedAt),
-            rowCount: kept,
+            rowCount: unconfirmed > 0 ? -1 : kept,
             wasSuccessful: failureMessage == nil,
             errorMessage: failureMessage
         ))

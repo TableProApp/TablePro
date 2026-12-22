@@ -230,22 +230,31 @@ internal actor CompareSyncExecutor {
         progress: Progress,
         nonTransactionalObjects: Set<String>
     ) async throws -> CompareSyncRunResult {
+        let skipped = heldBack.map {
+            SyncStatementOutcome(id: $0.id, statement: $0, error: nil, wasSkipped: true)
+        }
         // `.automatic`: a pooled lease is closed while idle, which would roll a held run back after it reported success.
-        let transaction = try await AppWriteTransaction.begin(
-            on: .plugin(driver, host: host),
-            commitMode: .automatic,
-            wraps: settings.usesTransaction(for: mode, driver: driver),
-            isStopped: { progress.isCancelled }
-        )
+        let transaction: AppWriteTransaction
+        do {
+            transaction = try await AppWriteTransaction.begin(
+                on: .plugin(driver, host: host),
+                commitMode: .automatic,
+                wraps: settings.usesTransaction(for: mode, driver: driver),
+                isStopped: { progress.isCancelled }
+            )
+        } catch is CancellationError {
+            // Stopped before the first statement: nothing ran, and a BEGIN that went out was rolled back.
+            return CompareSyncRunResult(outcomes: skipped, rolledBack: false, cancelled: true)
+        }
         let owner = transaction.owner
         let usesTransaction = transaction.isOpen
         // Unwrapped, a Teradata ANSI session keeps each statement pending, so each is committed as it runs.
         let committingEach: TransactionEngineFamily? = usesTransaction || owner == .session
             ? nil : TransactionEngineFamily.of(host.connection.type)
 
-        var outcomes = heldBack.map {
-            SyncStatementOutcome(id: $0.id, statement: $0, error: nil, wasSkipped: true)
-        }
+        var outcomes = skipped
+        // A reply lost with its connection: the server may have run the statement, and nothing wraps it.
+        var mayHaveRun = false
         var openScopes: [(scope: String, closingSQL: String)] = []
         var completed: Int64 = 0
         var stopped = false
@@ -277,6 +286,10 @@ internal actor CompareSyncExecutor {
                 ))
             } catch {
                 Self.logger.error("Sync statement failed: \(error.publicLogShape, privacy: .public)")
+                if !didExecute, statement.sessionEffect == nil,
+                   CommitOutcomeDiagnosis.isConnectionLoss(error) || host.hasLostConnection {
+                    mayHaveRun = true
+                }
                 outcomes.append(SyncStatementOutcome(
                     id: statement.id, statement: statement,
                     error: error.localizedDescription, wasSkipped: false, didExecute: didExecute
@@ -334,6 +347,7 @@ internal actor CompareSyncExecutor {
         // Named from what ran, not from what the script mentioned: a table whose statements never
         // reached the target has nothing left in it to warn about.
         let written = Set(outcomes.filter { $0.didExecute }.map { $0.statement.objectName })
+        let unwrapped = !usesTransaction && owner != .session
         return CompareSyncRunResult(
             outcomes: outcomes,
             rolledBack: ended.outcome == .rolledBack,
@@ -342,7 +356,7 @@ internal actor CompareSyncExecutor {
             rollbackFailure: rollbackFailure,
             nonTransactionalObjects: nonTransactionalObjects.intersection(written).sorted(),
             joinedSessionTransaction: joined,
-            transactionOutcome: ended.outcome
+            transactionOutcome: unwrapped && mayHaveRun ? .unconfirmed : ended.outcome
         )
     }
 

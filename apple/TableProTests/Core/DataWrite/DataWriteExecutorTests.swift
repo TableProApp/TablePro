@@ -476,18 +476,19 @@ struct DataWriteExecutorTests {
         #expect(counting.trace.last == "disconnect")
     }
 
-    @Test("A save whose COMMIT went unanswered says it cannot confirm the rows, not that they were written")
+    @Test("A save whose COMMIT went unanswered says it cannot confirm the rows, and sends nothing after the close")
     func lostCommitIsUnconfirmed() async throws {
         let counting = CountingDriver(affectedRows: 1, losesConnectionOnCommit: true)
         let host = driver(counting)
         try await host.connect()
 
-        let error = await #expect(throws: IdentityInsertSessionClosedError.self) {
+        let error = await #expect(throws: DataWritePartialCommitError.self) {
             try await DataWriteExecutor.run(identityPlan, commitMode: .automatic, on: host)
         }
 
-        #expect(error?.loss == .unconfirmed)
+        #expect(error?.disposition == .unconfirmed)
         #expect(counting.trace.last == "disconnect")
+        #expect(!counting.trace.contains("SET IDENTITY_INSERT [dbo].[t] OFF"))
     }
 
     @Test("A session that never took IDENTITY_INSERT stays open, with the user's transaction in it")

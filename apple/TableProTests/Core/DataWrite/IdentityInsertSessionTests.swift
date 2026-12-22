@@ -19,6 +19,7 @@ private final class IdentityDriver: PluginDriverStub, @unchecked Sendable {
     private let refusesOn: Bool
     private var state: PluginSessionTransactionState
     private var cancelledAtSend: [Bool] = []
+    var refusedStatements: Set<String> = []
 
     init(refusedOffs: Int = 0, refusesOn: Bool = false, state: PluginSessionTransactionState = .idle) {
         self.refusedOffs = refusedOffs
@@ -46,6 +47,7 @@ private final class IdentityDriver: PluginDriverStub, @unchecked Sendable {
         let isRefused = lock.withLock { () -> Bool in
             log.append(query)
             cancelledAtSend.append(isCancelled)
+            if refusedStatements.contains(query) { return true }
             if query.hasSuffix(" ON") { return refusesOn }
             guard query.hasSuffix(" OFF"), refusedOffs > 0 else { return false }
             refusedOffs -= 1
@@ -296,21 +298,44 @@ struct IdentityInsertSessionTests {
         #expect(driver.events == [people.open, orders.open, orders.close, "disconnect"])
     }
 
-    @Test("The holder follows the last switch a text names, quoted names and Dameng's literal block included")
+    private func holder(_ texts: [String], _ start: ExplicitIdentityInsert.Holder) -> ExplicitIdentityInsert.Holder {
+        ExplicitIdentityInsert.holder(after: texts, from: start, grammar: DatabaseType.mssql.lexicalGrammar)
+    }
+
+    @Test("The holder follows the last switch a text runs, quoted names included")
     func holderReading() {
-        let holder = ExplicitIdentityInsert.holder
         #expect(holder(["set identity_insert dbo.a on"], .none) == .table("dbo.a"))
         #expect(holder(["SET IDENTITY_INSERT [dbo].[a b] ON; SET IDENTITY_INSERT [dbo].[a b] OFF"], .none) == .none)
         #expect(holder(["SET IDENTITY_INSERT \"S\".\"T\" OFF"], .table("s.t")) == .none)
         #expect(holder(["SET IDENTITY_INSERT b OFF"], .table("a")) == .table("a"))
-        #expect(holder(["EXECUTE IMMEDIATE 'SET IDENTITY_INSERT \"S\".\"T\" ON'"], .none) == .table("\"S\".\"T\""))
         #expect(holder(["SELECT 1"], .table("a")) == .table("a"))
         #expect(holder(["EXEC sp_toggle_identity_insert 'a'"], .table("a")) == .unknown)
     }
 
+    @Test("A switch in a comment or a string is not read as one the session ran", arguments: [
+        "SELECT 'SET IDENTITY_INSERT dbo.orders ON'",
+        "-- SET IDENTITY_INSERT dbo.orders ON\nSELECT 1",
+        "EXECUTE IMMEDIATE 'SET IDENTITY_INSERT \"S\".\"T\" ON'",
+    ])
+    func holderIgnoresTextThatDoesNotRun(text: String) {
+        #expect(holder([text], .table("a")) == .unknown)
+    }
+
     @Test("A name with a statement break in it is never read as a table to turn back on")
     func holderRefusesABrokenName() {
-        #expect(ExplicitIdentityInsert.holder(["SET IDENTITY_INSERT [a;DROP TABLE t] ON"], .none) == .unknown)
+        #expect(holder(["SET IDENTITY_INSERT [a;DROP TABLE t] ON"], .none) == .unknown)
+    }
+
+    @Test("A switch the server refused is not remembered as the session's")
+    func refusedSwitchIsNotRemembered() async throws {
+        let driver = IdentityDriver()
+        driver.refusedStatements = ["SET IDENTITY_INSERT orders ON"]
+        let adapter = try await adapter(driver)
+        _ = try await adapter.execute(query: "SET IDENTITY_INSERT people ON")
+
+        _ = try? await adapter.execute(query: "SET IDENTITY_INSERT orders ON")
+
+        #expect(adapter.identityInsertHolder != .table("orders"))
     }
 
     @MainActor @Test("The pool opens a new connection after the one that kept the setting")

@@ -287,7 +287,8 @@ enum DataWriteExecutor {
             }
         } catch {
             let ended = await transaction.rollback()
-            if let loss = await drainEpilogue(after: ended.outcome) {
+            // A connection the owner closed took the session's settings with it, and nothing more goes through it.
+            if !ended.closedConnection, let loss = await drainEpilogue(after: ended.outcome) {
                 throw IdentityInsertSessionClosedError(loss: loss, firstFailure: error)
             }
             let reported = error is DataWriteUnconfirmedCommit ? (ended.failure ?? error) : error
@@ -330,8 +331,11 @@ enum DataWriteExecutor {
     // A COMMIT that did not keep the work ends the save as a failure; the catch reads the transaction's settled outcome.
     private static func settled(_ ending: WriteTransactionEnding) throws {
         switch ending.outcome {
-        case .committed, .stillOpen:
+        case .committed:
             return
+        case .stillOpen:
+            // Refused COMMIT and ROLLBACK on the user's session: the save is pending in a transaction they have to end.
+            if ending.leftOpen { throw WriteTransactionOutcomeError(outcome: .stillOpen, underlying: ending.failure) }
         case .rolledBack:
             if ending.wasStopped { throw CancellationError() }
             throw ending.failure ?? CancellationError()
