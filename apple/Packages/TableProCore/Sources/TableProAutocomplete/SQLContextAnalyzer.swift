@@ -400,9 +400,7 @@ public final class SQLContextAnalyzer: Sendable {
             currentFunction: currentFunction
         )
 
-        // Read without the dot prefix, which makes every clause a select list, and inside a call too.
-        if grammar.readsReturningByTableName,
-           determineClauseType(textBeforeCursor: clauseText, dotPrefix: nil).clause == .returning {
+        if grammar.readsReturningByTableName, Self.isInReturning(clauseText as NSString) {
             let written = Self.derivedTableParser.targetTable(in: tokens, cursor: clauseEnd)
             tableReferences = written.map { [$0.namedByTable()] } ?? tableReferences.map { $0.namedByTable() }
         }
@@ -446,6 +444,28 @@ public final class SQLContextAnalyzer: Sendable {
                 && Self.isInUserVariable(text.code, endingAt: cursor)
         )
     }
+
+    // RETURNING ends a SQLite statement, so a RETURNING outside every parenthesis of the query the caret is in holds
+    // the caret, in a call or a CASE too.
+    private static func isInReturning(_ code: NSString) -> Bool {
+        let range = NSRange(location: 0, length: code.length)
+        var holds = false
+        returningRegex.enumerateMatches(in: code as String, range: range) { match, _, stop in
+            guard let match else { return }
+            var depth = 0
+            for at in 0..<match.range.location {
+                let unit = code.character(at: at)
+                if unit == openParen { depth += 1 } else if unit == closeParen { depth = max(0, depth - 1) }
+            }
+            if depth == 0 {
+                holds = true
+                stop.pointee = true
+            }
+        }
+        return holds
+    }
+
+    private static let returningRegex = compileRegex("(?i)\\bRETURNING\\b")
 
     // MySQL reads `@` and the run of ASCII letters, digits, `.`, `_` and `$` after it as one variable (sql_lex.cc,
     // MY_LEX_HOSTNAME), so the `u.` of `@u.2` qualifies nothing. `@@` starts a system variable instead.
@@ -884,15 +904,25 @@ public final class SQLContextAnalyzer: Sendable {
         return name
     }
 
+    // Words an alias is followed by, so a word before one of them is the alias and not a clause of its own.
+    private static let aliasFollowers: Set<String> = [
+        "WHERE", "ORDER", "GROUP", "HAVING", "LIMIT", "JOIN", "INNER", "LEFT", "RIGHT", "FULL", "CROSS", "NATURAL",
+        "ON", "USING", "UNION", "WINDOW", "SET",
+    ]
+
     // The word after a table that starts a clause, a join's USING, MySQL's index hints and PARTITION, SQLite's
-    // INDEXED BY or SQL Server's table hints, where an alias without AS could stand.
+    // INDEXED BY or SQL Server's table hints, where an alias without AS could stand. A word only some engines read as
+    // a clause counts only where the text goes on as that clause does, since SQLite takes `FROM orders pivot`.
     private static func startsClauseAfterTable(_ word: String, next: String?) -> Bool {
         let next = next?.uppercased()
+        let goesOn = next.map { !aliasFollowers.contains($0) } ?? false
         switch word.uppercased() {
-        case "ORDER", "GROUP", "HAVING", "LIMIT", "OFFSET", "UNION", "INTERSECT", "EXCEPT", "MINUS", "RETURNING",
-             "WINDOW", "FETCH", "FOR", "USING", "WHERE", "ON", "STRAIGHT_JOIN", "TABLESAMPLE", "QUALIFY", "PIVOT",
-             "UNPIVOT", "APPLY", "VALUES":
+        case "ORDER", "GROUP", "HAVING", "LIMIT", "OFFSET", "UNION", "INTERSECT", "EXCEPT", "RETURNING", "WINDOW",
+             "FETCH", "FOR", "USING", "WHERE", "ON":
             return true
+        case "STRAIGHT_JOIN", "TABLESAMPLE", "QUALIFY": return goesOn
+        case "MINUS": return next == "SELECT" || next == "("
+        case "PIVOT", "UNPIVOT": return next == "(" || next == "INCLUDE" || next == "EXCLUDE"
         case "CONNECT": return next == "BY"
         case "START": return next == "WITH"
         case "FORCE", "USE", "IGNORE": return next == "INDEX" || next == "KEY"

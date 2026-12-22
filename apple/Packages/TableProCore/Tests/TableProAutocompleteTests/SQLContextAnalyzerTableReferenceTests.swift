@@ -94,6 +94,9 @@ struct SQLContextAnalyzerTableReferenceTests {
             #expect(references.contains { $0.tableName == "orders" && $0.alias == nil }, "\(statement)")
         }
         let aliased = [
+            "SELECT * FROM orders pivot",
+            "SELECT * FROM orders qualify WHERE true",
+            "SELECT * FROM orders minus",
             "SELECT * FROM main.orders AS indexed",
             "SELECT * FROM main.orders force",
             "SELECT * FROM customers JOIN main.orders AS indexed ON true",
@@ -119,6 +122,7 @@ struct SQLContextAnalyzerTableReferenceTests {
             "UPDATE orders AS o SET total = 3 RETURNING coalesce(orders.|, 0)",
             "WITH c AS (SELECT id FROM archive.orders) UPDATE main.orders AS o SET total = 3 RETURNING orders.|",
             "UPDATE orders AS o SET total = l.total FROM ledger AS l RETURNING orders.|",
+            "UPDATE orders AS o SET total = 3 RETURNING CASE WHEN orders.| THEN 1 ELSE 0 END",
         ] {
             let marker = (marked as NSString).range(of: "|")
             let query = (marked as NSString).replacingCharacters(in: marker, with: "")

@@ -38,7 +38,7 @@ const RELATION_WORDS: [&str; 6] = ["FROM", "JOIN", "STRAIGHT_JOIN", "INTO", "UPD
 const QUERY_WORDS: [&str; 5] = ["SELECT", "WITH", "INSERT", "UPDATE", "DELETE"];
 
 // Never an alias, though the grammar's keyword list leaves them out.
-const CLAUSE_WORDS: [&str; 13] = [
+const CLAUSE_WORDS: [&str; 12] = [
     "FETCH",
     "FINAL",
     "FOR",
@@ -49,7 +49,6 @@ const CLAUSE_WORDS: [&str; 13] = [
     "ONLY",
     "PREWHERE",
     "RETURNING",
-    "STRAIGHT_JOIN",
     "TABLESAMPLE",
     "WINDOW",
 ];
@@ -114,7 +113,7 @@ fn scope_after(
     if let Some(scope) = column_type_position(before, after, grammar) {
         return Some(scope);
     }
-    let relation = relation_word(before, rest.len()).is_some();
+    let relation = relation_word(before, rest.len(), grammar).is_some();
     if relation || (last.is_punct(",") && in_from_list(rest, grammar)) {
         return Some(CompletionScope::Objects { schema: None });
     }
@@ -715,10 +714,24 @@ fn name_before_dot<'s, 'a>(lexemes: &'s [Lexeme<'a>]) -> Option<(String, &'s [Le
     Some((name.identifier()?, rest))
 }
 
-fn relation_word(lexemes: &[Lexeme<'_>], index: usize) -> Option<&'static str> {
+fn relation_word(lexemes: &[Lexeme<'_>], index: usize, grammar: SqlGrammar) -> Option<&'static str> {
     let lexeme = lexemes.get(index)?;
     let word = RELATION_WORDS.into_iter().find(|word| lexeme.is_word(word))?;
-    (word != "FROM" || from_names_tables(lexemes, index)).then_some(word)
+    match word {
+        "FROM" => from_names_tables(lexemes, index).then_some(word),
+        "STRAIGHT_JOIN" => joins_straight(lexemes, index, grammar).then_some(word),
+        _ => Some(word),
+    }
+}
+
+// MySQL's STRAIGHT_JOIN joins after a table, and after SELECT and its other modifiers only orders the join.
+fn joins_straight(lexemes: &[Lexeme<'_>], index: usize, grammar: SqlGrammar) -> bool {
+    const SELECT_MODIFIERS: [&str; 5] = ["SELECT", "ALL", "DISTINCT", "DISTINCTROW", "HIGH_PRIORITY"];
+    grammar == SqlGrammar::MySql
+        && index
+            .checked_sub(1)
+            .and_then(|before| lexemes.get(before))
+            .is_some_and(|before| !SELECT_MODIFIERS.iter().any(|word| before.is_word(word)))
 }
 
 // A FROM that ends `IS DISTINCT FROM` or sits in a call such as `EXTRACT(YEAR FROM created_at)` names no table.
@@ -838,13 +851,17 @@ impl TableMap {
     fn collect(lexemes: &[Lexeme<'_>], grammar: SqlGrammar) -> Self {
         let mut map = Self::default();
         for index in 0..lexemes.len() {
-            let Some(keyword) = relation_word(lexemes, index) else {
+            let Some(keyword) = relation_word(lexemes, index, grammar) else {
                 continue;
             };
             let mut at = index + 1;
             loop {
                 if lexemes.get(at).is_some_and(|next| next.is_word("ONLY")) {
                     at += 1;
+                }
+                // SQLite's `UPDATE OR IGNORE orders`.
+                if keyword == "UPDATE" && lexemes.get(at).is_some_and(|next| next.is_word("OR")) {
+                    at += 2;
                 }
                 let table = if lexemes.get(at).is_some_and(Lexeme::opens_group) {
                     at = after_group(lexemes, at);
@@ -1032,6 +1049,7 @@ fn alias_at(lexemes: &[Lexeme<'_>], index: usize, grammar: SqlGrammar) -> (Optio
     }
     match lexeme.identifier() {
         Some(_) if starts_a_table_hint(lexemes, index) => (None, index),
+        Some(_) if lexeme.is_word("STRAIGHT_JOIN") && grammar == SqlGrammar::MySql => (None, index),
         Some(alias) if !lexeme.is_keyword(grammar) => (Some(alias), index + 1),
         _ => (None, index),
     }
@@ -2276,6 +2294,10 @@ mod tests {
             columns(vec![table(None, "orders")])
         );
         assert_eq!(
+            sqlite("UPDATE OR IGNORE orders AS o SET total = 3 RETURNING orders.|"),
+            columns(vec![table(None, "orders")])
+        );
+        assert_eq!(
             sqlite("UPDATE orders AS o SET total = 3 RETURNING (SELECT l.| FROM ledger l)"),
             columns(vec![table(None, "ledger")]),
             "a subquery reads its own tables"
@@ -2302,6 +2324,19 @@ mod tests {
 
     #[test]
     fn a_straight_join_joins_and_is_no_alias() {
+        assert_eq!(
+            scope_in(SqlGrammar::MySql, "SELECT STRAIGHT_JOIN o.| FROM orders o"),
+            columns(vec![table(None, "orders")]),
+            "after SELECT it only orders the join"
+        );
+        assert_eq!(
+            scope_in(
+                SqlGrammar::PostgreSql,
+                "SELECT straight_join.| FROM orders straight_join"
+            ),
+            columns(vec![table(None, "orders")]),
+            "an alias elsewhere"
+        );
         assert_eq!(
             scope_in(
                 SqlGrammar::MySql,
