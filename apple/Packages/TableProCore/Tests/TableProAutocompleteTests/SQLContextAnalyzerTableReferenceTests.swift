@@ -78,6 +78,8 @@ struct SQLContextAnalyzerTableReferenceTests {
     @Test("A clause after a joined table is no alias, so the table keeps its own name")
     func clauseAfterTableIsNoAlias() {
         let cases = [
+            ("SELECT * FROM orders STRAIGHT_JOIN customers ON orders.customer_id = customers.id", "MySQL"),
+            ("SELECT * FROM orders TABLESAMPLE SYSTEM (10)", "PostgreSQL"),
             ("SELECT * FROM customers JOIN archive.orders USING (id)", "PostgreSQL"),
             ("SELECT * FROM customers JOIN archive.orders FORCE INDEX (by_total) ON true", "MySQL"),
             ("SELECT * FROM customers JOIN main.orders INDEXED BY by_total ON true", "SQLite"),
@@ -112,5 +114,17 @@ struct SQLContextAnalyzerTableReferenceTests {
         #expect(sqlite.tableReferences.contains { $0.tableName == "orders" && $0.alias == nil })
         let postgres = analyzer.analyze(query: text, cursorPosition: length, grammar: .engine("PostgreSQL"))
         #expect(postgres.tableReferences.contains { $0.tableName == "orders" && $0.alias == "o" })
+        for marked in [
+            "UPDATE orders AS o SET total = 3 RETURNING orders.|",
+            "UPDATE orders AS o SET total = 3 RETURNING coalesce(orders.|, 0)",
+            "WITH c AS (SELECT id FROM archive.orders) UPDATE main.orders AS o SET total = 3 RETURNING orders.|",
+            "UPDATE orders AS o SET total = l.total FROM ledger AS l RETURNING orders.|",
+        ] {
+            let marker = (marked as NSString).range(of: "|")
+            let query = (marked as NSString).replacingCharacters(in: marker, with: "")
+            let context = analyzer.analyze(query: query, cursorPosition: marker.location, grammar: .engine("SQLite"))
+            #expect(context.tableReferences.map(\.tableName) == ["orders"], "\(marked)")
+            #expect(context.tableReferences.allSatisfy { $0.alias == nil }, "\(marked)")
+        }
     }
 }

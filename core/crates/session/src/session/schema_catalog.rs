@@ -197,6 +197,7 @@ impl SchemaCatalog {
 
     /// Read the schemas again, even when a list is cached.
     pub async fn refresh_schemas(&self) -> Fetched<SchemaInfo> {
+        self.storage_stale();
         self.refresh::<SchemaInfo>(()).await
     }
 
@@ -206,7 +207,14 @@ impl SchemaCatalog {
 
     /// Read the scope's objects again, even when a list is cached.
     pub async fn refresh_objects(&self, scope: ObjectScope) -> Fetched<ObjectInfo> {
+        self.storage_stale();
         self.refresh::<ObjectInfo>(scope).await
+    }
+
+    // A refresh asks for the server's state again, and a table it lists may have been made again as STRICT, so no
+    // storage read before it answers after it.
+    fn storage_stale(&self) {
+        mark_all_stale(&mut self.lock().storage);
     }
 
     pub async fn columns(&self, table: TableRef) -> Fetched<ColumnInfo> {
@@ -514,6 +522,50 @@ mod tests {
         let cached = harness.catalog.objects(sales()).await.unwrap();
         assert_eq!(names(&cached, |o| &o.name), ["orders"]);
         assert_eq!(CallCounters::get(&harness.connection.counters().list_objects), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn table_storage_is_read_once_until_a_refresh_or_a_change() {
+        let strict = TableStorage {
+            strict: true,
+            row_store: false,
+        };
+        let mut script = ConnectionScript::default();
+        script
+            .table_storage
+            .once(FakeReply::ok(TableStorage::default()))
+            .once(FakeReply::ok(strict))
+            .once(FakeReply::ok(TableStorage::default()));
+        script.list_objects.always(FakeReply::ok(vec![object("notes")]));
+        let harness = harness(script);
+        let notes = TableRef::unqualified("notes");
+        let reads = || CallCounters::get(&harness.connection.counters().table_storage);
+
+        assert_eq!(
+            harness.catalog.table_storage(notes.clone()).await.unwrap(),
+            TableStorage::default()
+        );
+        assert_eq!(
+            harness.catalog.table_storage(notes.clone()).await.unwrap(),
+            TableStorage::default()
+        );
+        assert_eq!(reads(), 1);
+
+        harness.catalog.refresh_objects(sales()).await.unwrap();
+        assert_eq!(
+            harness.catalog.table_storage(notes.clone()).await.unwrap(),
+            strict,
+            "made again as STRICT"
+        );
+        assert_eq!(reads(), 2);
+
+        harness.catalog.invalidate_table(&TableRef::unqualified("other"));
+        assert_eq!(
+            harness.catalog.table_storage(notes).await.unwrap(),
+            TableStorage::default(),
+            "an unqualified name may now resolve to another table"
+        );
+        assert_eq!(reads(), 3);
     }
 
     #[tokio::test(start_paused = true)]

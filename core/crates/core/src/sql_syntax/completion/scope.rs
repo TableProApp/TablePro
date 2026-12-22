@@ -31,13 +31,14 @@ impl CompletionScope {
     }
 }
 
-const RELATION_WORDS: [&str; 5] = ["FROM", "JOIN", "INTO", "UPDATE", "TABLE"];
+// MySQL's STRAIGHT_JOIN is one word, a JOIN that keeps its tables' order.
+const RELATION_WORDS: [&str; 6] = ["FROM", "JOIN", "STRAIGHT_JOIN", "INTO", "UPDATE", "TABLE"];
 
 // The first word of a parenthesised query, inside which a FROM names tables again.
 const QUERY_WORDS: [&str; 5] = ["SELECT", "WITH", "INSERT", "UPDATE", "DELETE"];
 
 // Never an alias, though the grammar's keyword list leaves them out.
-const CLAUSE_WORDS: [&str; 12] = [
+const CLAUSE_WORDS: [&str; 13] = [
     "FETCH",
     "FINAL",
     "FOR",
@@ -48,6 +49,7 @@ const CLAUSE_WORDS: [&str; 12] = [
     "ONLY",
     "PREWHERE",
     "RETURNING",
+    "STRAIGHT_JOIN",
     "TABLESAMPLE",
     "WINDOW",
 ];
@@ -666,7 +668,7 @@ fn after_dot(rest: &[Lexeme<'_>], tables: &TableMap, by_table_name: bool) -> Opt
     let name = name.identifier()?;
     if by_table_name && name_before_dot(rest).is_none() {
         return Some(CompletionScope::Columns {
-            tables: tables.named(&name).into_iter().collect(),
+            tables: tables.written_as(&name).into_iter().collect(),
         });
     }
     Some(match name_before_dot(rest) {
@@ -688,10 +690,19 @@ fn after_dot(rest: &[Lexeme<'_>], tables: &TableMap, by_table_name: bool) -> Opt
 
 // SQLite's RETURNING reads the changed table by its own name and not by its alias: on SQLite 3.54
 // `UPDATE orders AS o SET total = 3 RETURNING orders.id` runs and `RETURNING o.id` fails.
+// A call or a grouped expression in the clause keeps it; a subquery reads its own tables.
 fn reads_returning_by_table_name(before: &[Lexeme<'_>], grammar: SqlGrammar) -> bool {
+    let opens_query = |open: usize| {
+        before
+            .get(open + 1)
+            .is_some_and(|first| QUERY_WORDS.iter().any(|word| first.is_word(word)))
+    };
     grammar == SqlGrammar::Sqlite
-        && open_groups(before).is_empty()
-        && before.iter().any(|lexeme| lexeme.is_word("RETURNING"))
+        && !open_groups(before).into_iter().any(opens_query)
+        && before
+            .iter()
+            .enumerate()
+            .any(|(at, lexeme)| lexeme.is_word("RETURNING") && enclosing_group(before, at).is_none())
 }
 
 fn name_before_dot<'s, 'a>(lexemes: &'s [Lexeme<'a>]) -> Option<(String, &'s [Lexeme<'a>])> {
@@ -818,6 +829,8 @@ struct TableEntry {
     key: String,
     table: TableRef,
     group: Option<usize>,
+    // The table the statement writes, which SQLite's RETURNING reads.
+    target: bool,
 }
 
 impl TableMap {
@@ -843,7 +856,7 @@ impl TableMap {
                     at = next;
                     // A set-returning call in FROM is not a table, and its arguments are no alias.
                     let called = lexemes.get(at).is_some_and(Lexeme::opens_group);
-                    if called && matches!(keyword, "FROM" | "JOIN") {
+                    if called && matches!(keyword, "FROM" | "JOIN" | "STRAIGHT_JOIN") {
                         at = after_group(lexemes, at);
                         None
                     } else {
@@ -859,7 +872,19 @@ impl TableMap {
                 let (alias, next) = alias_at(lexemes, at, grammar);
                 at = next;
                 if let Some(table) = table {
-                    map.insert(table, alias, enclosing_group(lexemes, index));
+                    let group = enclosing_group(lexemes, index);
+                    let deletes = keyword == "FROM"
+                        && index
+                            .checked_sub(1)
+                            .and_then(|before| lexemes.get(before))
+                            .is_some_and(|before| before.is_word("DELETE"));
+                    let target = group.is_none() && (matches!(keyword, "UPDATE" | "INTO") || deletes);
+                    map.insert(TableEntry {
+                        key: alias.unwrap_or_else(|| table.name.clone()),
+                        table,
+                        group,
+                        target,
+                    });
                 }
                 if keyword == "FROM" && lexemes.get(at).is_some_and(|next| next.is_punct(",")) {
                     at += 1;
@@ -871,10 +896,10 @@ impl TableMap {
         map
     }
 
-    // An alias hides the table's own name, so `orders.` after `FROM orders o` names nothing the statement reads.
-    fn insert(&mut self, table: TableRef, alias: Option<String>, group: Option<usize>) {
-        let key = alias.unwrap_or_else(|| table.name.clone());
-        self.entries.push(TableEntry { key, table, group });
+    // An alias hides the table's own name, so `orders.` after `FROM orders o` names nothing the statement reads: the
+    // key is the alias when there is one.
+    fn insert(&mut self, entry: TableEntry) {
+        self.entries.push(entry);
     }
 
     // As written first, then ignoring case, the way an unquoted name is read, from the innermost query around the
@@ -893,15 +918,18 @@ impl TableMap {
     }
 
     fn hides(&self, name: &str) -> bool {
-        self.named(name).is_some()
-    }
-
-    // The table whose own name this is, whatever its alias.
-    fn named(&self, name: &str) -> Option<TableRef> {
         let folded = name.to_lowercase();
         self.entries
             .iter()
-            .find(|entry| entry.table.name.to_lowercase() == folded)
+            .any(|entry| entry.table.name.to_lowercase() == folded)
+    }
+
+    // The table the statement writes, by its own name whatever its alias.
+    fn written_as(&self, name: &str) -> Option<TableRef> {
+        let folded = name.to_lowercase();
+        self.entries
+            .iter()
+            .find(|entry| entry.target && entry.table.name.to_lowercase() == folded)
             .map(|entry| entry.table.clone())
     }
 
@@ -2228,6 +2256,31 @@ mod tests {
             columns(vec![table(None, "orders")])
         );
         assert_eq!(
+            sqlite("UPDATE orders AS o SET total = 3 RETURNING coalesce(orders.|, 0)"),
+            columns(vec![table(None, "orders")]),
+            "a call keeps the clause"
+        );
+        assert_eq!(
+            sqlite(
+                "WITH c AS (SELECT id FROM archive.orders) UPDATE main.orders AS o SET total = 3 RETURNING orders.|"
+            ),
+            columns(vec![table(Some("main"), "orders")]),
+            "only the table it writes"
+        );
+        assert_eq!(
+            sqlite("UPDATE orders AS o SET total = l.total FROM ledger AS l RETURNING ledger.|"),
+            columns(Vec::new())
+        );
+        assert_eq!(
+            sqlite("DELETE FROM orders AS o WHERE true RETURNING orders.|"),
+            columns(vec![table(None, "orders")])
+        );
+        assert_eq!(
+            sqlite("UPDATE orders AS o SET total = 3 RETURNING (SELECT l.| FROM ledger l)"),
+            columns(vec![table(None, "ledger")]),
+            "a subquery reads its own tables"
+        );
+        assert_eq!(
             scope("UPDATE orders AS o SET total = 3 RETURNING o.|"),
             columns(vec![table(None, "orders")]),
             "PostgreSQL reads the alias there"
@@ -2244,6 +2297,24 @@ mod tests {
         assert_eq!(
             mysql("SELECT o.| FROM orders PARTITION (p0, p1) AS o"),
             columns(vec![table(None, "orders")])
+        );
+    }
+
+    #[test]
+    fn a_straight_join_joins_and_is_no_alias() {
+        assert_eq!(
+            scope_in(
+                SqlGrammar::MySql,
+                "SELECT orders.| FROM orders STRAIGHT_JOIN customers ON orders.customer_id = customers.id"
+            ),
+            columns(vec![table(None, "orders")])
+        );
+        assert_eq!(
+            scope_in(
+                SqlGrammar::MySql,
+                "SELECT c.| FROM orders STRAIGHT_JOIN customers c ON true"
+            ),
+            columns(vec![table(None, "customers")])
         );
     }
 

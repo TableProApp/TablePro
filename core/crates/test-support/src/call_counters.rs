@@ -20,6 +20,7 @@ pub struct CallCounters {
     pub fetch_object_definition: Arc<AtomicUsize>,
     pub row_identity: Arc<AtomicUsize>,
     pub table_estimate: Arc<AtomicUsize>,
+    pub table_storage: Arc<AtomicUsize>,
     pub query_bound: Arc<AtomicUsize>,
     pub count_rows: Arc<AtomicUsize>,
     pub stream_read: Arc<AtomicUsize>,

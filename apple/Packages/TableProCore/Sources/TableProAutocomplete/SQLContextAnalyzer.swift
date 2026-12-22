@@ -400,8 +400,11 @@ public final class SQLContextAnalyzer: Sendable {
             currentFunction: currentFunction
         )
 
-        if resolution.clause == .returning, grammar.readsReturningByTableName {
-            tableReferences = tableReferences.map { $0.namedByTable() }
+        // Read without the dot prefix, which makes every clause a select list, and inside a call too.
+        if grammar.readsReturningByTableName,
+           determineClauseType(textBeforeCursor: clauseText, dotPrefix: nil).clause == .returning {
+            let written = Self.derivedTableParser.targetTable(in: tokens, cursor: clauseEnd)
+            tableReferences = written.map { [$0.namedByTable()] } ?? tableReferences.map { $0.namedByTable() }
         }
 
         let isCastTarget = endsWithCastOperator(text.code, before: clauseEnd)
@@ -886,9 +889,12 @@ public final class SQLContextAnalyzer: Sendable {
     private static func startsClauseAfterTable(_ word: String, next: String?) -> Bool {
         let next = next?.uppercased()
         switch word.uppercased() {
-        case "ORDER", "GROUP", "HAVING", "LIMIT", "OFFSET", "UNION", "INTERSECT", "EXCEPT", "RETURNING", "WINDOW",
-             "FETCH", "FOR", "USING", "WHERE", "ON":
+        case "ORDER", "GROUP", "HAVING", "LIMIT", "OFFSET", "UNION", "INTERSECT", "EXCEPT", "MINUS", "RETURNING",
+             "WINDOW", "FETCH", "FOR", "USING", "WHERE", "ON", "STRAIGHT_JOIN", "TABLESAMPLE", "QUALIFY", "PIVOT",
+             "UNPIVOT", "APPLY", "VALUES":
             return true
+        case "CONNECT": return next == "BY"
+        case "START": return next == "WITH"
         case "FORCE", "USE", "IGNORE": return next == "INDEX" || next == "KEY"
         case "INDEXED": return next == "BY"
         case "NOT": return next == "INDEXED"
