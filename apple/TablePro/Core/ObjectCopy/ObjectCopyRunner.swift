@@ -227,19 +227,23 @@ internal struct ObjectCopyRunner {
         // with the rest of the DDL, duplicating a database with an audit trigger produced a
         // second audit row for every row copied.
         //
-        // Once the structure is in place this runs however the rows ended, a Stop and a failed table
-        // included: a table that kept copied keys still needs its identity moved past them, Oracle's
-        // ALWAYS given back where the copy wrote BY DEFAULT, and its triggers. After a stop, a table
-        // the rows never reached keeps its sequence, unless the copy created it BY DEFAULT.
-        // A Stop during the last server-side copy leaves the rows committed and no later table to notice it.
-        let finishingInterrupted = cancelled || interrupted || progress.isCancelled || Task.isCancelled
+        // Once the structure is in place the restarts run however the rows ended: a table that kept
+        // copied keys still needs its identity moved past them, and Oracle's ALWAYS given back where
+        // the copy wrote BY DEFAULT. A table the rows never reached keeps its sequence, unless the
+        // copy created it BY DEFAULT. Triggers and materialized views are new objects rather than a
+        // repair, so they still follow a failed table but not a Stop. A Stop during the last
+        // server-side copy leaves the rows committed and no later table to notice it.
+        let stopped = cancelled || progress.isCancelled || Task.isCancelled
+        // Left out, the definitions make the run a stopped one, as the phase would have reported.
+        cancelled = cancelled || (stopped && !plan.afterDataDefinitionGroups.isEmpty)
+        let finishingInterrupted = stopped || interrupted
         let kept = Set(outcomes.filter { $0.rowsCopied > 0 }.map(\.id))
         let restarts = restartedWithRows ? [] : plan.restartGroups(
             for: finishingInterrupted
                 ? plan.dataSteps.filter { kept.contains($0.id) || !$0.createStatements.isEmpty }
                 : plan.dataSteps
         )
-        let afterData = restarts + plan.afterDataDefinitionGroups
+        let afterData = restarts + (stopped ? [] : plan.afterDataDefinitionGroups)
         if !afterData.isEmpty {
             let result: DDLResult
             if finishingInterrupted {
