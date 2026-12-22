@@ -34,13 +34,24 @@ public enum MSSQLSingleRowWrite {
         )
     }
 
-    // A derived table refuses two columns of one name, and SQL Server compares names by the database's collation.
+    // A derived table refuses two columns of one name, and SQL Server compares names by the database's collation,
+    // which can ignore case, accents, width and characters it gives no weight. A column is read here by what is left of
+    // its name after all of those, so a name the collation may take as this one is passed over, and a few that it would
+    // not are too.
     static func countColumn(avoiding columns: [String]) -> String {
-        let taken = Set(columns.map { $0.lowercased() })
+        let taken = Set(columns.map(skeleton))
         var name = "tablepro_matches"
         while taken.contains(name) {
             name += "_"
         }
         return "[\(name)]"
+    }
+
+    private static func skeleton(_ name: String) -> String {
+        let folded = name.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
+        let kept = folded.unicodeScalars.filter { scalar in
+            scalar.isASCII && (scalar == "_" || scalar.properties.isAlphabetic || scalar.properties.numericType != nil)
+        }
+        return String(String.UnicodeScalarView(kept)).lowercased()
     }
 }

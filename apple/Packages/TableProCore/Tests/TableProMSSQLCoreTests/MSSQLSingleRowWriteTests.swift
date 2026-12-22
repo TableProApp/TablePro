@@ -37,6 +37,18 @@ struct MSSQLSingleRowWriteTests {
     func countColumnAvoidsTableColumns() {
         #expect(MSSQLSingleRowWrite.countColumn(avoiding: ["id"]) == "[tablepro_matches]")
         #expect(MSSQLSingleRowWrite.countColumn(avoiding: ["TablePro_Matches"]) == "[tablepro_matches_]")
+    }
+
+    // An accent, case, width or zero weight insensitive collation reads each of these as tablepro_matches.
+    @Test("The count column passes over a name the collation may take as its own", arguments: [
+        "táblepro_matches", "ＴＡＢＬＥＰＲＯ_ＭＡＴＣＨＥＳ", "tablepro\u{200B}_matches", "Tablepro_Matchés",
+    ])
+    func countColumnAvoidsCollationEquals(column: String) {
+        #expect(MSSQLSingleRowWrite.countColumn(avoiding: [column]) == "[tablepro_matches_]")
+    }
+
+    @Test("The count column keeps going past every name it passed over")
+    func countColumnAvoidsEverySuffix() {
         #expect(MSSQLSingleRowWrite.countColumn(avoiding: ["tablepro_matches", "tablepro_matches_"])
             == "[tablepro_matches__]")
         let sql = MSSQLSingleRowWrite.delete(table: "[t]", match: "[a] = ?", columns: ["tablepro_matches"])
