@@ -167,6 +167,7 @@ public sealed partial class QueryTab : IWorkspaceTab
         _history = history;
         _files = files;
         _resultView = resultEdits;
+        _rowEditing = new RowEditing(this, _work);
         // Read once: a later change of the setting is for new tabs, not this one.
         WrapsText = wrapText ?? settings().GridWrapText;
         Database = Kept(database);
@@ -299,7 +300,7 @@ public sealed partial class QueryTab : IWorkspaceTab
     public async Task<bool> ConfirmCloseAsync(bool offerSave)
     {
         // A row save in flight is waited for, never asked about halfway; what it left pending is asked about after.
-        await _rowSave.ConfigureAwait(true);
+        await _rowEditing.LastSave.ConfigureAwait(true);
         // An open edit the grid cannot keep holds the close back while it shows why.
         if (_editing is not null && _resultView is { } view && !view.CommitOpenEdit())
         {
@@ -322,7 +323,7 @@ public sealed partial class QueryTab : IWorkspaceTab
         {
             // The rows are read again after their save: the file's save, or another tab's answer, can keep this one open.
             case SaveBeforeClose.Save when saves:
-                if (rows && !await TrackRowSave(SaveRowsOnceAsync(reread: true)).ConfigureAwait(true))
+                if (rows && !await SaveRowsAsync().ConfigureAwait(true))
                 {
                     return false;
                 }

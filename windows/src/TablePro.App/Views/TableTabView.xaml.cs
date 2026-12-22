@@ -225,7 +225,7 @@ public sealed partial class TableTabView
     internal FrameworkElement? DialogOwner { get; set; }
 
     // A field of the Details pane typed in and not kept yet is an open edit as the grid's editor is.
-    bool ITableTabView.HasOpenEdit => Results.GridView.IsEditing || _details?.HasDraft == true;
+    bool IRowEditView.HasOpenEdit => Results.GridView.IsEditing || _details?.HasDraft == true;
 
     CellDraft? ITableTabView.OpenDraft =>
         Results.GridView.PendingEdit is { } open
@@ -384,9 +384,9 @@ public sealed partial class TableTabView
         return await WindowDialogs.ShowAsync(dialog, this).ConfigureAwait(true) == ContentDialogResult.Primary;
     }
 
-    void ITableTabView.ShowEdits() => UpdateEditing();
+    void IRowEditView.ShowEdits() => UpdateEditing();
 
-    void ITableTabView.ShowSaving(bool saving)
+    void IRowEditView.ShowSaving(bool saving)
     {
         RefreshButton.IsEnabled = !saving && !_model.IsRunning;
         _filters?.SetBusy(saving || _model.IsRunning);
@@ -402,11 +402,11 @@ public sealed partial class TableTabView
         UpdatePager();
     }
 
-    void ITableTabView.ShowEditRefusal(EditRefusal refusal) => ShowRefusal(refusal);
+    void IRowEditView.ShowEditRefusal(EditRefusal refusal) => ShowRefusal(refusal);
 
-    void ITableTabView.ShowSaveCancelled() => StatusText.Text = Strings.Get("SaveCancelled");
+    void IRowEditView.ShowSaveCancelled() => StatusText.Text = Strings.Get("SaveCancelled");
 
-    bool ITableTabView.CommitOpenEdit() => CommitOpenEdits();
+    bool IRowEditView.CommitOpenEdit() => CommitOpenEdits();
 
     // The grid's editor and the Details pane's fields keep what was typed, as one open edit.
     private bool CommitOpenEdits() => Results.GridView.CommitEdit() && _details?.CommitDraft() != false;
@@ -417,7 +417,7 @@ public sealed partial class TableTabView
         _details?.CancelDraft();
     }
 
-    void ITableTabView.FocusRow(int row)
+    void IRowEditView.FocusRow(int row)
     {
         var grid = Results.GridView;
         var column = Math.Max(0, grid.FocusedColumn);
@@ -434,9 +434,9 @@ public sealed partial class TableTabView
             _ => "ReloadDiscardPage",
         }));
 
-    Task<bool> ITableTabView.ConfirmDiscardAsync() => RowEditDialogs.ConfirmDiscardAsync(Owner);
+    Task<bool> IRowEditView.ConfirmDiscardAsync() => RowEditDialogs.ConfirmDiscardAsync(Owner);
 
-    Task<SaveBeforeClose> ITableTabView.AskSaveBeforeCloseAsync(string tab, bool offerSave) =>
+    Task<SaveBeforeClose> IRowEditView.AskSaveBeforeCloseAsync(string tab, bool offerSave) =>
         RowEditDialogs.AskSaveBeforeCloseAsync(Owner, tab, offerSave);
 
     Task<SaveBeforeClose> ITableTabView.AskSaveRowsBeforeStructureAsync(string tab) =>
@@ -444,18 +444,18 @@ public sealed partial class TableTabView
 
     void ITableTabView.ShowFilterFollowed() => _filters?.ShowApplied();
 
-    Task<bool> ITableTabView.ConfirmDeleteAsync(string table, int rows) =>
+    Task<bool> IRowEditView.ConfirmDeleteAsync(string table, int rows) =>
         RowEditDialogs.ConfirmDeleteAsync(Owner, table, rows);
 
-    Task<bool> ITableTabView.ConfirmPasteAsync(long rows) => RowEditDialogs.ConfirmPasteAsync(Owner, rows);
+    Task<bool> IRowEditView.ConfirmPasteAsync(long rows) => RowEditDialogs.ConfirmPasteAsync(Owner, rows);
 
-    Task<bool> ITableTabView.ConfirmSaveAsync(string connection, IReadOnlyList<PlannedStatement> statements) =>
+    Task<bool> IRowEditView.ConfirmSaveAsync(string connection, IReadOnlyList<PlannedStatement> statements) =>
         RowEditDialogs.ConfirmSaveAsync(Owner, connection, statements);
 
-    Task ITableTabView.ShowPreviewAsync(IReadOnlyList<PlannedStatement> statements, CoreError? failure) =>
+    Task IRowEditView.ShowPreviewAsync(IReadOnlyList<PlannedStatement> statements, CoreError? failure) =>
         RowEditDialogs.ShowPreviewAsync(Owner, statements, failure is null ? null : Strings.Error(failure));
 
-    Task ITableTabView.ShowSaveFailedAsync(CoreError failure, bool incomplete) =>
+    Task IRowEditView.ShowSaveFailedAsync(CoreError failure, bool incomplete) =>
         RowEditDialogs.ShowSaveFailedAsync(Owner, Strings.Error(failure), incomplete);
 
     // Only the structure view asks for a read, so there is one to say it in.
