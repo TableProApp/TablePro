@@ -1,5 +1,5 @@
 // What a terminal tab starts: the account's shell, or a session's own client planned by the core (core ADR 0133).
-// The offer and the open follow the FFI's order in core/crates/ffi/src/terminal/live.rs until it moves into a crate
+// The offer and the open follow the FFI's order in core/crates/ffi/src/terminal/live/cli.rs until it moves into a crate
 // both can share; the tests keep its names.
 
 mod credential_root;

@@ -1,29 +1,29 @@
-use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
-use chrono::{DateTime, Utc};
 use secrecy::SecretString;
-use serde_json::Value;
-use tablepro_core::credentials::{SecretKind, SecretLookup, SecretVault};
-use tablepro_core::{
-    AiPolicy, AuthMode, ClientIdentity, ConfigError, DriverError, ExternalAccess, NetworkOptions, SafeModeLevel,
-    TlsConfig, TlsMode,
-};
+use tablepro_core::credentials::{SecretKind, SecretVault};
+use tablepro_core::{DriverError, SafeModeLevel};
 use tablepro_session::runtime::Tasks;
 use tablepro_storage::{
-    ConnectionColor, ConnectionGroup, ConnectionGroupName, ConnectionIcon, ConnectionList, ConnectionProject,
-    ConnectionProjectName, ConnectionStore, ConnectionTag, ConnectionTagName, FileEdit, LibraryIcon, ProjectMembership,
-    RemoteFileAccess, SavedConnection, SavedSshAuth, SavedSshConfig, SecretOwner, SshJumpAuth, SshJumpHost,
-    SshRemoteFile, SshTotp, SshTotpAlgorithm, SshTotpMode, StorageError, SymbolName, english_secret_label,
-    offers_file_access, shown_name,
+    ConnectionColor, ConnectionGroup, ConnectionGroupName, ConnectionList, ConnectionProject, ConnectionProjectName,
+    ConnectionStore, ConnectionTag, ConnectionTagName, SavedConnection, SshJumpHost, StorageError, shown_name,
 };
 use uuid::Uuid;
 
 use crate::error::CoreError;
 use crate::export::write_whole_file;
-use crate::host::{SecretDeleter, SecretDeletionTag};
+use crate::host::SecretDeleter;
 use crate::runtime::on_runtime;
+
+mod convert;
+mod form;
+mod secrets;
+mod ssh;
+
+pub(crate) use form::{apply, blank, library_icon, refuse_moved_file, stored_tls, tls_config};
+pub(crate) use secrets::keep_proved_secrets;
+pub(crate) use ssh::{saved_ssh, ssh_settings, stored_ssh};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum TlsModeTag {
@@ -36,32 +36,6 @@ pub enum TlsModeTag {
     Strict,
 }
 
-impl From<TlsMode> for TlsModeTag {
-    fn from(mode: TlsMode) -> Self {
-        match mode {
-            TlsMode::Disable => Self::Disable,
-            TlsMode::Prefer => Self::Prefer,
-            TlsMode::Require => Self::Require,
-            TlsMode::VerifyCa => Self::VerifyCa,
-            TlsMode::VerifyFull => Self::VerifyFull,
-            TlsMode::Strict => Self::Strict,
-        }
-    }
-}
-
-impl From<TlsModeTag> for TlsMode {
-    fn from(tag: TlsModeTag) -> Self {
-        match tag {
-            TlsModeTag::Disable => Self::Disable,
-            TlsModeTag::Prefer => Self::Prefer,
-            TlsModeTag::Require => Self::Require,
-            TlsModeTag::VerifyCa => Self::VerifyCa,
-            TlsModeTag::VerifyFull => Self::VerifyFull,
-            TlsModeTag::Strict => Self::Strict,
-        }
-    }
-}
-
 // The macOS levels, weakest first; an app that offers fewer shows the one `safe_mode_enforced` gives.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum SafeModeTag {
@@ -71,32 +45,6 @@ pub enum SafeModeTag {
     SafeMode,
     SafeModeFull,
     ReadOnly,
-}
-
-impl From<SafeModeTag> for SafeModeLevel {
-    fn from(tag: SafeModeTag) -> Self {
-        match tag {
-            SafeModeTag::Silent => Self::Silent,
-            SafeModeTag::Alert => Self::Alert,
-            SafeModeTag::AlertFull => Self::AlertFull,
-            SafeModeTag::SafeMode => Self::SafeMode,
-            SafeModeTag::SafeModeFull => Self::SafeModeFull,
-            SafeModeTag::ReadOnly => Self::ReadOnly,
-        }
-    }
-}
-
-impl From<SafeModeLevel> for SafeModeTag {
-    fn from(level: SafeModeLevel) -> Self {
-        match level {
-            SafeModeLevel::Silent => Self::Silent,
-            SafeModeLevel::Alert => Self::Alert,
-            SafeModeLevel::AlertFull => Self::AlertFull,
-            SafeModeLevel::SafeMode => Self::SafeMode,
-            SafeModeLevel::SafeModeFull => Self::SafeModeFull,
-            SafeModeLevel::ReadOnly => Self::ReadOnly,
-        }
-    }
 }
 
 // The level a session runs for one stored: rounded up, never down, to Silent, Alert or Read-Only.
@@ -115,54 +63,12 @@ pub enum AiPolicyTag {
     AppDefault,
 }
 
-impl From<AiPolicyTag> for AiPolicy {
-    fn from(tag: AiPolicyTag) -> Self {
-        match tag {
-            AiPolicyTag::Ask => Self::Ask,
-            AiPolicyTag::Allow => Self::Allow,
-            AiPolicyTag::Never => Self::Never,
-            AiPolicyTag::AppDefault => Self::AppDefault,
-        }
-    }
-}
-
-impl From<AiPolicy> for AiPolicyTag {
-    fn from(policy: AiPolicy) -> Self {
-        match policy {
-            AiPolicy::Ask => Self::Ask,
-            AiPolicy::Allow => Self::Allow,
-            AiPolicy::Never => Self::Never,
-            AiPolicy::AppDefault => Self::AppDefault,
-        }
-    }
-}
-
 // What MCP clients and the tablepro command may do with the connection (core ExternalAccess).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum ExternalAccessTag {
     Blocked,
     ReadOnly,
     ReadWrite,
-}
-
-impl From<ExternalAccessTag> for ExternalAccess {
-    fn from(tag: ExternalAccessTag) -> Self {
-        match tag {
-            ExternalAccessTag::Blocked => Self::Blocked,
-            ExternalAccessTag::ReadOnly => Self::ReadOnly,
-            ExternalAccessTag::ReadWrite => Self::ReadWrite,
-        }
-    }
-}
-
-impl From<ExternalAccess> for ExternalAccessTag {
-    fn from(access: ExternalAccess) -> Self {
-        match access {
-            ExternalAccess::Blocked => Self::Blocked,
-            ExternalAccess::ReadOnly => Self::ReadOnly,
-            ExternalAccess::ReadWrite => Self::ReadWrite,
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -421,55 +327,8 @@ pub struct ImportSummary {
 
 const RECENT_LIMIT: usize = 8;
 
-// A kind as the vault held it before a save, None for no value or one that could not be read.
-type HeldValue = (SecretKind, Option<SecretString>);
-
 // Held by every write that can change or drop a connection, and by a connect keeping the secret it logged in with.
 pub(crate) type LibraryWrites = Arc<tokio::sync::Mutex<()>>;
-
-// An edit, a delete or a secret saved since the connect read the record wins: what it typed may unlock nothing now.
-pub(crate) async fn keep_proved_secrets(
-    store: &ConnectionStore,
-    vault: &Arc<dyn SecretVault>,
-    writes: &LibraryWrites,
-    tasks: &Tasks,
-    proved: &SavedConnection,
-    typed: Vec<(SecretKind, SecretString)>,
-) {
-    if typed.is_empty() {
-        return;
-    }
-    let _held = writes.lock().await;
-    let reader = store.clone();
-    let id = proved.id;
-    let current = match tasks.spawn_blocking_task(move || reader.list_blocking()).await {
-        Ok(Ok(list)) => list.connections.iter().find(|saved| saved.id == id).cloned(),
-        Ok(Err(error)) => {
-            tracing::warn!(%error, "could not read the connection to keep the secret its connect logged in with");
-            return;
-        }
-        Err(failure) => {
-            tracing::warn!(%failure, "could not read the connection to keep the secret its connect logged in with");
-            return;
-        }
-    };
-    let Some(current) = current.filter(|current| current.connects_like(proved)) else {
-        return;
-    };
-    for (kind, secret) in typed {
-        // The connect asked for it because none was stored, so one stored now came from a save since.
-        if !matches!(vault.load(id, kind).await, Ok(SecretLookup::NotStored)) {
-            continue;
-        }
-        let target = current.secret_target(kind);
-        if let Err(error) = vault
-            .store(id, kind, &secret, &english_secret_label(kind, &target))
-            .await
-        {
-            tracing::warn!(%error, "could not keep the secret a connect logged in with");
-        }
-    }
-}
 
 #[derive(uniffi::Object)]
 pub struct ConnectionLibrary {
@@ -499,150 +358,6 @@ impl ConnectionLibrary {
 
     pub(crate) async fn hold_writes(&self) -> tokio::sync::MutexGuard<'_, ()> {
         self.writes.lock().await
-    }
-
-    pub(crate) async fn delete_secrets(&self, ids: Vec<Uuid>) -> Result<(), CoreError> {
-        let vault = self.secrets.clone();
-        on_runtime(&self.tasks, async move {
-            for id in ids {
-                vault.delete_connection(id).await.map_err(secret_error)?;
-            }
-            Ok(())
-        })
-        .await
-    }
-
-    // A library write calls it while it holds the store's lock, on the blocking thread the write runs on.
-    pub(crate) fn secret_deleter(&self) -> impl FnMut(SecretOwner) -> bool + Send + 'static {
-        let deleter = self.deleter.clone();
-        move |owner| match deleter.delete_secrets(owner) {
-            // Secrets another app keeps are that app's to delete, so the list lets them go too.
-            Ok(SecretDeletionTag::Deleted | SecretDeletionTag::NotOwned) => true,
-            Err(error) => {
-                tracing::warn!(%error, kind = ?owner.kind, "kept a removed record's secrets for the next library write");
-                false
-            }
-        }
-    }
-
-    // A secret the store cannot read stops the copy, which would otherwise fail to connect for no reason it shows.
-    async fn copy_secrets(&self, source: &SavedConnection, copy: &SavedConnection) -> Result<(), CoreError> {
-        let vault = self.secrets.clone();
-        let (from, to) = (source.id, copy.clone());
-        on_runtime(&self.tasks, async move {
-            for kind in SecretKind::ALL {
-                if let SecretLookup::Found(secret) = vault.load(from, kind).await.map_err(secret_error)? {
-                    let label = english_secret_label(kind, &to.secret_target(kind));
-                    vault.store(to.id, kind, &secret, &label).await.map_err(secret_error)?;
-                }
-            }
-            Ok(())
-        })
-        .await
-    }
-
-    async fn forget_secrets(&self, id: Uuid) {
-        if let Err(error) = self.delete_secrets(vec![id]).await {
-            tracing::warn!(
-                code = error.code(),
-                "the secrets of a copy that was not saved are still in the store"
-            );
-        }
-    }
-
-    // A value that cannot be read counts as none, so putting it back removes the new one rather than keep it.
-    async fn held_values(&self, id: Uuid, kinds: Vec<SecretKind>) -> Result<Vec<HeldValue>, CoreError> {
-        let vault = self.secrets.clone();
-        on_runtime(&self.tasks, async move {
-            let mut held = Vec::new();
-            for kind in kinds {
-                held.push((kind, vault.load(id, kind).await.ok().and_then(SecretLookup::found)));
-            }
-            Ok(held)
-        })
-        .await
-    }
-
-    // Stops at the first refusal. The kinds tried end with the refused one, which a failed call may still have written.
-    async fn store_secrets(
-        &self,
-        saved: &SavedConnection,
-        typed: Vec<(SecretKind, SecretString)>,
-    ) -> Result<Option<(CoreError, Vec<SecretKind>)>, CoreError> {
-        let vault = self.secrets.clone();
-        let stored = saved.clone();
-        on_runtime(&self.tasks, async move {
-            let mut tried = Vec::new();
-            for (kind, secret) in typed {
-                tried.push(kind);
-                let label = english_secret_label(kind, &stored.secret_target(kind));
-                if let Err(error) = vault.store(stored.id, kind, &secret, &label).await {
-                    return Ok(Some((secret_error(error), tried)));
-                }
-            }
-            Ok(None)
-        })
-        .await
-    }
-
-    // So a second Save does not add the connection twice; it stays only to name a secret known to be held.
-    async fn take_back(&self, id: Uuid, wrote_one: bool) {
-        if let Err(error) = self.delete_secrets(vec![id]).await {
-            tracing::warn!(
-                code = error.code(),
-                "could not remove the secrets of a new connection whose save was refused"
-            );
-            if wrote_one {
-                return;
-            }
-        }
-        if let Err(error) = self.blocking(move |store| Ok(store.remove_blocking(id)?)).await {
-            tracing::warn!(
-                code = error.code(),
-                "could not remove a new connection whose secrets were refused"
-            );
-        }
-    }
-
-    // Secrets are filed by id alone, so an edit left half done would send one host's password to another.
-    async fn put_back(&self, before: SavedConnection, previous: Vec<HeldValue>, tried: Vec<SecretKind>) {
-        let vault = self.secrets.clone();
-        let entry = before.clone();
-        let restored = on_runtime(&self.tasks, async move {
-            for (kind, value) in previous.into_iter().filter(|(kind, _)| tried.contains(kind)) {
-                let put = match value {
-                    Some(value) => {
-                        let label = english_secret_label(kind, &entry.secret_target(kind));
-                        vault.store(entry.id, kind, &value, &label).await
-                    }
-                    None => vault.delete_kind(entry.id, kind).await,
-                };
-                if let Err(error) = put {
-                    tracing::warn!(
-                        code = error.code(),
-                        "could not put back a secret of a connection whose edit was refused"
-                    );
-                }
-            }
-            Ok(())
-        })
-        .await;
-        if let Err(error) = restored {
-            tracing::warn!(
-                code = error.code(),
-                "could not put back the secrets of a connection whose edit was refused"
-            );
-        }
-        let id = before.id;
-        if let Err(error) = self
-            .blocking(move |store| Ok(store.update_blocking(id, |saved| *saved = before)?))
-            .await
-        {
-            tracing::warn!(
-                code = error.code(),
-                "could not put back a connection whose edit was refused"
-            );
-        }
     }
 
     // A read that fails now still gives the record, with the project it stores.
@@ -1259,180 +974,6 @@ fn group_name(name: &str) -> Result<ConnectionGroupName, CoreError> {
     ConnectionGroupName::new(name).map_err(|error| CoreError::failed(error.code(), error.to_string()))
 }
 
-pub(crate) fn blank(id: Uuid) -> SavedConnection {
-    SavedConnection {
-        id,
-        name: String::new(),
-        driver_id: String::new(),
-        host: String::new(),
-        port: 0,
-        database: String::new(),
-        username: String::new(),
-        tls: TlsConfig::verify_full(),
-        safe_mode: SafeModeLevel::default(),
-        external_access: tablepro_core::ExternalAccess::default(),
-        ai_policy: tablepro_core::AiPolicy::default(),
-        query_timeout_secs: None,
-        auth_mode: AuthMode::default(),
-        ssh: None,
-        last_opened_at: None,
-        color: None,
-        group_id: None,
-        project_id: None,
-        order: 0,
-        tags: Vec::new(),
-        icon: None,
-        options: NetworkOptions::default(),
-        details: Default::default(),
-        device: Default::default(),
-        unknown: Default::default(),
-    }
-}
-
-fn offered_tls_modes(driver_id: &str) -> &'static [TlsMode] {
-    crate::drivers::registry()
-        .get(driver_id)
-        .and_then(|driver| driver.capabilities().tls)
-        .map_or(&[], |tls| tls.modes)
-}
-
-// `tls` and `icon` are the record's, read before any write so a refused value writes nothing.
-pub(crate) fn apply(
-    record: &ConnectionRecord,
-    tls: &TlsConfig,
-    icon: Option<LibraryIcon>,
-    name: String,
-    group_id: Option<Uuid>,
-    saved: &mut SavedConnection,
-) -> Result<(), StorageError> {
-    let same_driver = saved.driver_id == record.driver_id;
-    let held_remote_access = saved.gives_access_on_ssh_host();
-    let mode = match same_driver {
-        true => TlsMode::edited(saved.tls.mode, tls.mode, offered_tls_modes(&record.driver_id)),
-        false => tls.mode,
-    };
-    saved.name = shown_name(&name);
-    saved.driver_id.clone_from(&record.driver_id);
-    saved.host = record.host.trim().to_owned();
-    saved.port = record.port;
-    // Before the file, whose access depends on whether the tunnel opens it on the SSH host.
-    saved.ssh = match &record.ssh {
-        Some(settings) => Some(edited_ssh(settings, saved.ssh.as_ref())),
-        // A form shows no tunnel to a database file on the SSH host, which only the Mac opens, so it stays as it is.
-        None => saved.ssh.take().map(|ssh| match ssh.opens_remote_file() {
-            true => ssh,
-            false => SavedSshConfig { enabled: false, ..ssh },
-        }),
-    };
-    if opens_file(&record.driver_id) {
-        saved.apply_file_edit(FileEdit {
-            from: record.edited_from.clone().filter(|_| same_driver),
-            file: record.database.clone(),
-            access: record.allows_file_access.or((!same_driver).then_some(false)),
-        })?;
-    } else {
-        saved.set_database_file(record.database.trim().to_owned());
-    }
-    // Access given for the local file does not follow it to the SSH host when this save turns that tunnel on.
-    if saved.gives_access_on_ssh_host() && !held_remote_access {
-        saved.set_allows_file_access(false);
-    }
-    saved.username = record.username.trim().to_owned();
-    saved.auth_mode = match record.integrated_auth {
-        true => AuthMode::Kerberos,
-        false => AuthMode::Password,
-    };
-    let unknown = std::mem::take(&mut saved.tls.unknown);
-    saved.tls = TlsConfig {
-        mode,
-        unknown,
-        ..tls.clone()
-    };
-    saved.safe_mode = SafeModeLevel::edited(saved.safe_mode, record.safe_mode.into());
-    saved.query_timeout_secs = record.query_timeout_secs;
-    saved.set_connect_timeout_secs(record.connect_timeout_secs);
-    saved.color = record.color.as_deref().and_then(ConnectionColor::from_id);
-    saved.group_id = group_id;
-    if let Some(access) = record.external_access {
-        saved.external_access = access.into();
-    }
-    if let Some(policy) = record.ai_policy {
-        saved.ai_policy = AiPolicy::edited(saved.ai_policy, policy.into(), AiPolicy::Ask);
-    }
-    if icon.is_some() {
-        saved.icon = icon;
-    }
-    if let Some(local_only) = record.local_only {
-        saved.device.local_only = local_only;
-    }
-    Ok(())
-}
-
-// A file's name can start or end with a space, so only a server's database name is trimmed.
-// A test opens the file the form shows. A save keeps the one a sync moved to since; a test of it would answer for
-// another file.
-pub(crate) fn refuse_moved_file(record: &ConnectionRecord, stored: &SavedConnection) -> Result<(), StorageError> {
-    let is_left_alone = record.edited_from.as_deref() == Some(record.database.as_str());
-    if opens_file(&record.driver_id)
-        && stored.driver_id == record.driver_id
-        && is_left_alone
-        && stored.database != record.database
-    {
-        return Err(StorageError::ConnectionFileMoved { id: stored.id });
-    }
-    Ok(())
-}
-
-fn opens_file(driver_id: &str) -> bool {
-    offers_file_access(driver_id)
-        || crate::drivers::registry()
-            .get(driver_id)
-            .is_some_and(|driver| driver.capabilities().is_file_based())
-}
-
-fn path(text: Option<&String>) -> Option<PathBuf> {
-    text.map(|text| text.trim())
-        .filter(|text| !text.is_empty())
-        .map(PathBuf::from)
-}
-
-// Half a client identity is refused: dropped, it would save as none and fail later as the server's own refusal.
-pub(crate) fn tls_config(settings: &TlsSettings) -> Result<TlsConfig, CoreError> {
-    let mut config = TlsConfig::disabled();
-    config.mode = settings.mode.into();
-    config.ca_file = path(settings.ca_file.as_ref());
-    config.client_identity = match (
-        path(settings.client_certificate.as_ref()),
-        path(settings.client_key.as_ref()),
-    ) {
-        (Some(certificate), Some(key)) => Some(ClientIdentity { certificate, key }),
-        (None, None) => None,
-        _ => return Err(DriverError::from(ConfigError::ClientIdentityIncomplete).into()),
-    };
-    config.server_name = settings
-        .server_name
-        .as_ref()
-        .map(|name| name.trim().to_owned())
-        .filter(|name| !name.is_empty());
-    Ok(config)
-}
-
-// As the library holds them: half a client identity keeps its empty side, which a connect refuses.
-pub(crate) fn stored_tls(settings: &TlsSettings, unknown: BTreeMap<String, Value>) -> TlsConfig {
-    let certificate = settings.client_certificate.clone().unwrap_or_default();
-    let key = settings.client_key.clone().unwrap_or_default();
-    TlsConfig {
-        mode: settings.mode.into(),
-        ca_file: settings.ca_file.as_ref().map(PathBuf::from),
-        client_identity: (!certificate.is_empty() || !key.is_empty()).then(|| ClientIdentity {
-            certificate: PathBuf::from(certificate),
-            key: PathBuf::from(key),
-        }),
-        server_name: settings.server_name.clone(),
-        unknown,
-    }
-}
-
 // The form's jump hosts as OpenSSH's -J takes them, checked as a connect would read them; the list is saved as typed.
 #[uniffi::export]
 pub fn check_jump_hosts(list: String) -> Result<(), CoreError> {
@@ -1460,330 +1001,14 @@ pub fn jump_hosts_text(hops: Vec<SshJumpHostRecord>) -> String {
         .join(", ")
 }
 
-// A form's settings over the stored tunnel: what the form leaves out keeps its stored value.
-pub(crate) fn edited_ssh(settings: &SshSettings, stored: Option<&SavedSshConfig>) -> SavedSshConfig {
-    let mut ssh = SavedSshConfig {
-        // A save that carries the tunnel means it is on, unless it says otherwise: a form with no switch sends none.
-        enabled: settings.enabled.unwrap_or(true),
-        port: settings.port,
-        username: settings
-            .username
-            .as_ref()
-            .map(|user| user.trim().to_owned())
-            .filter(|user| !user.is_empty()),
-        jump_hosts: settings
-            .jump_hosts
-            .iter()
-            .filter(|hop| !hop.host.trim().is_empty())
-            .map(|hop| SshJumpHost {
-                host: hop.host.trim().to_owned(),
-                ..jump_host(hop)
-            })
-            .collect(),
-        ..SavedSshConfig::new(settings.host.trim(), saved_auth(&settings.auth, false))
-    }
-    .kept_over(stored);
-    if let Some(options) = &settings.options {
-        apply_options(options, &mut ssh);
-    }
-    if matches!(ssh.auth, SavedSshAuth::PrivateKey { .. }) {
-        ssh.kept_key_path = None;
-    }
-    ssh
-}
-
-// As a library holds them, nothing trimmed; a key a newer build wrote stays from `unknown`.
-pub(crate) fn stored_ssh(
-    settings: &SshSettings,
-    unknown: BTreeMap<String, Value>,
-) -> Result<SavedSshConfig, CoreError> {
-    let mut ssh = SavedSshConfig {
-        enabled: settings.enabled.unwrap_or(true),
-        host: settings.host.clone(),
-        port: settings.port,
-        username: settings.username.clone(),
-        // A hop id that does not read is refused, not dropped: the store would write the hop back without it.
-        jump_hosts: settings
-            .jump_hosts
-            .iter()
-            .map(|hop| {
-                Ok(SshJumpHost {
-                    id: hop.id.as_deref().map(parse_id).transpose()?,
-                    ..jump_host(hop)
-                })
-            })
-            .collect::<Result<_, CoreError>>()?,
-        auth: saved_auth(&settings.auth, true),
-        unknown,
-        ..SavedSshConfig::new("", SavedSshAuth::Agent)
-    };
-    if let Some(options) = &settings.options {
-        apply_options(options, &mut ssh);
-    }
-    Ok(ssh)
-}
-
-// A save of a profile is an edit; a profile keeps the keys a newer build stored in it.
-pub(crate) fn saved_ssh(settings: &SshSettings) -> SavedSshConfig {
-    edited_ssh(settings, None)
-}
-
-fn saved_auth(auth: &SshAuthTag, as_stored: bool) -> SavedSshAuth {
-    match auth {
-        SshAuthTag::Agent => SavedSshAuth::Agent,
-        SshAuthTag::PrivateKey {
-            path: key,
-            has_passphrase,
-        } => SavedSshAuth::PrivateKey {
-            path: match as_stored {
-                true => key.as_ref().map(PathBuf::from),
-                false => path(key.as_ref()),
-            },
-            has_passphrase: *has_passphrase,
-        },
-        SshAuthTag::Password => SavedSshAuth::Password,
-        SshAuthTag::KeyboardInteractive => SavedSshAuth::KeyboardInteractive,
-        SshAuthTag::None => SavedSshAuth::None,
-    }
-}
-
-fn jump_host(hop: &SshJumpHostRecord) -> SshJumpHost {
-    SshJumpHost {
-        id: hop.id.as_deref().and_then(|id| Uuid::parse_str(id.trim()).ok()),
-        host: hop.host.clone(),
-        port: hop.port,
-        username: hop.username.clone(),
-        auth: hop.auth.map(|auth| match auth {
-            SshJumpAuthTag::Agent => SshJumpAuth::Agent,
-            SshJumpAuthTag::PrivateKey => SshJumpAuth::PrivateKey,
-        }),
-        key_path: hop.key_path.as_ref().map(PathBuf::from),
-    }
-}
-
-fn apply_options(options: &SshOptionsRecord, ssh: &mut SavedSshConfig) {
-    ssh.kept_key_path = options.kept_key_path.as_ref().map(PathBuf::from);
-    ssh.agent_socket = options.agent_socket.as_ref().map(PathBuf::from);
-    ssh.totp = SshTotp {
-        mode: match options.totp.mode {
-            SshTotpModeTag::Off => SshTotpMode::Off,
-            SshTotpModeTag::AutoGenerate => SshTotpMode::AutoGenerate,
-            SshTotpModeTag::PromptAtConnect => SshTotpMode::PromptAtConnect,
-        },
-        algorithm: match options.totp.algorithm {
-            SshTotpAlgorithmTag::Sha1 => SshTotpAlgorithm::Sha1,
-            SshTotpAlgorithmTag::Sha256 => SshTotpAlgorithm::Sha256,
-            SshTotpAlgorithmTag::Sha512 => SshTotpAlgorithm::Sha512,
-        },
-        digits: options.totp.digits,
-        period: options.totp.period,
-    };
-    ssh.remote_file = SshRemoteFile {
-        path: options.remote_file_path.clone(),
-        access: match options.remote_file_access {
-            RemoteFileAccessTag::ReadOnlyCopy => RemoteFileAccess::ReadOnlyCopy,
-            RemoteFileAccessTag::OnServer => RemoteFileAccess::OnServer,
-        },
-    };
-}
-
-pub(crate) fn ssh_settings(ssh: &SavedSshConfig) -> SshSettings {
-    SshSettings {
-        host: ssh.host.clone(),
-        port: ssh.port,
-        username: ssh.username.clone(),
-        jump_hosts: ssh.jump_hosts.iter().map(SshJumpHostRecord::from).collect(),
-        auth: match &ssh.auth {
-            SavedSshAuth::Agent => SshAuthTag::Agent,
-            SavedSshAuth::PrivateKey { path, has_passphrase } => SshAuthTag::PrivateKey {
-                path: path.as_deref().map(shown),
-                has_passphrase: *has_passphrase,
-            },
-            SavedSshAuth::Password => SshAuthTag::Password,
-            SavedSshAuth::KeyboardInteractive => SshAuthTag::KeyboardInteractive,
-            SavedSshAuth::None => SshAuthTag::None,
-        },
-        enabled: Some(ssh.enabled),
-        options: Some(SshOptionsRecord {
-            kept_key_path: ssh.kept_key_path.as_deref().map(shown),
-            agent_socket: ssh.agent_socket.as_deref().map(shown),
-            totp: SshTotpRecord {
-                mode: match ssh.totp.mode {
-                    SshTotpMode::Off => SshTotpModeTag::Off,
-                    SshTotpMode::AutoGenerate => SshTotpModeTag::AutoGenerate,
-                    SshTotpMode::PromptAtConnect => SshTotpModeTag::PromptAtConnect,
-                },
-                algorithm: match ssh.totp.algorithm {
-                    SshTotpAlgorithm::Sha1 => SshTotpAlgorithmTag::Sha1,
-                    SshTotpAlgorithm::Sha256 => SshTotpAlgorithmTag::Sha256,
-                    SshTotpAlgorithm::Sha512 => SshTotpAlgorithmTag::Sha512,
-                },
-                digits: ssh.totp.digits,
-                period: ssh.totp.period,
-            },
-            remote_file_path: ssh.remote_file.path.clone(),
-            remote_file_access: match ssh.remote_file.access {
-                RemoteFileAccess::ReadOnlyCopy => RemoteFileAccessTag::ReadOnlyCopy,
-                RemoteFileAccess::OnServer => RemoteFileAccessTag::OnServer,
-            },
-        }),
-    }
-}
-
-impl From<&SshJumpHost> for SshJumpHostRecord {
-    fn from(hop: &SshJumpHost) -> Self {
-        Self {
-            id: hop.id.map(|id| id.to_string()),
-            host: hop.host.clone(),
-            port: hop.port,
-            username: hop.username.clone(),
-            auth: hop.auth.map(|auth| match auth {
-                SshJumpAuth::Agent => SshJumpAuthTag::Agent,
-                SshJumpAuth::PrivateKey => SshJumpAuthTag::PrivateKey,
-            }),
-            key_path: hop.key_path.as_deref().map(shown),
-        }
-    }
-}
-
-pub(crate) fn library_icon(record: &LibraryIconRecord) -> Result<LibraryIcon, CoreError> {
-    match record {
-        LibraryIconRecord::Named { id } => ConnectionIcon::from_id(id)
-            .map(LibraryIcon::Named)
-            .ok_or_else(|| CoreError::failed("library.unknown_icon", format!("{id} is not an icon"))),
-        LibraryIconRecord::Symbol { name } => SymbolName::new(name)
-            .map(LibraryIcon::Symbol)
-            .ok_or_else(|| CoreError::failed("library.invalid_icon", format!("{name} is not a symbol name"))),
-    }
-}
-
-impl From<&LibraryIcon> for LibraryIconRecord {
-    fn from(icon: &LibraryIcon) -> Self {
-        match icon {
-            LibraryIcon::Named(named) => Self::Named {
-                id: named.id().to_owned(),
-            },
-            LibraryIcon::Symbol(symbol) => Self::Symbol {
-                name: symbol.as_str().to_owned(),
-            },
-        }
-    }
-}
-
-fn shown(path: &Path) -> String {
-    path.display().to_string()
-}
-
-impl From<&SavedConnection> for ConnectionRecord {
-    fn from(saved: &SavedConnection) -> Self {
-        Self {
-            id: saved.id.to_string(),
-            name: saved.name.clone(),
-            driver_id: saved.driver_id.clone(),
-            host: saved.host.clone(),
-            port: saved.port,
-            database: saved.database.clone(),
-            username: saved.username.clone(),
-            integrated_auth: saved.auth_mode == AuthMode::Kerberos,
-            tls: TlsSettings {
-                mode: saved.tls.mode.into(),
-                ca_file: saved.tls.ca_file.as_deref().map(shown),
-                // Half an identity, which a library can hold, reads back with its empty side as none.
-                client_certificate: saved
-                    .tls
-                    .client_identity
-                    .as_ref()
-                    .map(|identity| shown(&identity.certificate))
-                    .filter(|path| !path.is_empty()),
-                client_key: saved
-                    .tls
-                    .client_identity
-                    .as_ref()
-                    .map(|identity| shown(&identity.key))
-                    .filter(|path| !path.is_empty()),
-                server_name: saved.tls.server_name.clone(),
-            },
-            ssh: saved.ssh.as_ref().map(ssh_settings),
-            safe_mode: saved.safe_mode.into(),
-            query_timeout_secs: saved.query_timeout_secs,
-            color: saved.color.map(|color| color.id().to_owned()),
-            group_id: saved.group_id.map(|id| id.to_string()),
-            last_opened_ms: saved.last_opened_at.map(|at: DateTime<Utc>| at.timestamp_millis()),
-            tags: saved.tags.iter().map(Uuid::to_string).collect(),
-            ai_policy: Some(saved.ai_policy.into()),
-            external_access: Some(saved.external_access.into()),
-            project_id: saved.project_id.map(|id| id.to_string()),
-            icon: saved.icon.as_ref().map(LibraryIconRecord::from),
-            order: saved.order,
-            local_only: None,
-            connect_timeout_secs: saved.connect_timeout_secs(),
-            allows_file_access: offers_file_access(&saved.driver_id).then(|| saved.allows_file_access()),
-            edited_from: None,
-        }
-    }
-}
-
-impl ConnectionRecord {
-    pub(crate) fn shown(saved: &SavedConnection, project: Option<Uuid>) -> Self {
-        Self {
-            project_id: project.map(|id| id.to_string()),
-            ..Self::from(saved)
-        }
-    }
-}
-
-impl GroupRecord {
-    fn shown(group: &ConnectionGroup, membership: &ProjectMembership) -> Self {
-        Self {
-            project_id: membership.of_group(group.id).map(|id| id.to_string()),
-            ..Self::from(group)
-        }
-    }
-}
-
-// As stored: a top-level group's own project, none below it.
-impl From<&ConnectionGroup> for GroupRecord {
-    fn from(group: &ConnectionGroup) -> Self {
-        Self {
-            id: group.id.to_string(),
-            name: group.name.as_str().to_owned(),
-            parent_id: group.parent_id.map(|id| id.to_string()),
-            order: group.order,
-            color: group.color.map(|color| color.id().to_owned()),
-            project_id: group.project_id.map(|id| id.to_string()),
-            icon: group.icon.as_ref().map(LibraryIconRecord::from),
-        }
-    }
-}
-
-impl From<&ConnectionProject> for ProjectRecord {
-    fn from(project: &ConnectionProject) -> Self {
-        Self {
-            id: project.id.to_string(),
-            name: project.name.as_str().to_owned(),
-            order: project.order,
-            color: project.color.map(|color| color.id().to_owned()),
-            icon: project.icon.as_ref().map(LibraryIconRecord::from),
-        }
-    }
-}
-
-impl From<&ConnectionTag> for TagRecord {
-    fn from(tag: &ConnectionTag) -> Self {
-        Self {
-            id: tag.id.to_string(),
-            name: tag.name.as_str().to_owned(),
-            color: tag.color.map(|color| color.id().to_owned()),
-            is_preset: tag.is_preset,
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use secrecy::ExposeSecret;
 
+    use tablepro_storage::{SavedSshAuth, SavedSshConfig, SecretOwner};
+
     use super::*;
+    use crate::host::SecretDeletionTag;
 
     #[test]
     fn debug_output_says_which_secrets_are_held_but_not_what_they_are() {
