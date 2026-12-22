@@ -34,7 +34,8 @@ public sealed partial record ActivationRequest(IReadOnlyList<string> Links, IRea
 
             if (IsUnreadableFileUri(argument))
             {
-                unreadable.Add(argument);
+                // Named in an error, so only the part that names the file: a query or a fragment says nothing of it.
+                unreadable.Add(argument[..PathEnd(argument)]);
             }
             else if (FileUriPath(argument) is { } local)
             {
@@ -207,12 +208,17 @@ public sealed partial record ActivationRequest(IReadOnlyList<string> Links, IRea
 
     private static bool IsUnreadableFileUri(string text) => IsFileUri(text) && !SpellsItsPath(text);
 
+    private static int PathEnd(string uri)
+    {
+        var end = uri.AsSpan().IndexOfAny('?', '#');
+        return end < 0 ? uri.Length : end;
+    }
+
     // Uri reads a lone surrogate, raw or escaped as bytes that are no UTF-8, as U+FFFD: a name for another file. Only
     // the part before a query or a fragment names the file.
     private static bool SpellsItsPath(string uri)
     {
-        var end = uri.AsSpan().IndexOfAny('?', '#');
-        var text = end < 0 ? uri : uri[..end];
+        var text = uri[..PathEnd(uri)];
         if (!Utf8Text.CanEncode(text))
         {
             return false;

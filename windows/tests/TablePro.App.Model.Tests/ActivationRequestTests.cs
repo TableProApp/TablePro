@@ -45,7 +45,7 @@ public sealed class ActivationRequestTests
         var text = Path.GetFullPath("caf\u00E9\uFFFD.sql");
         var fragment = new Uri(Path.GetFullPath("report.sql")).AbsoluteUri + "#%FF";
 
-        var request = ActivationRequest.FromArguments([escaped, raw, new Uri(text).AbsoluteUri, fragment]);
+        var request = ActivationRequest.FromArguments([escaped + "?token=secret", raw, new Uri(text).AbsoluteUri, fragment]);
 
         Assert.Equal([escaped, raw], request.UnreadableFiles);
         Assert.Equal([text, Path.GetFullPath("report.sql")], request.Files);
