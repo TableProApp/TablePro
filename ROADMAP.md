@@ -155,7 +155,7 @@ Linux paths are under `linux/crates/app/src/`.
 
 ## Phase 5: Engines
 
-Each engine is a core crate on a client library that meets [adding-drivers.md, The client library](linux/docs/adding-drivers.md#1-the-client-library).
+Each engine is a core crate on a client library that meets [adding-drivers.md, The client library](core/docs/adding-drivers.md#1-the-client-library).
 
 Microsoft's mssql-tds is checked again each release as a SQL Server client. Today its TLS on Linux goes through OpenSSL and it takes no outside pull requests, so tiberius stays.
 

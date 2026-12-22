@@ -16,7 +16,7 @@ app = { max-threads = 1 }
 # sent while SQL Server is still waiting is never acknowledged and the
 # connection is dropped: https://github.com/tiberius-rs/tiberius/issues/459.
 # Remove once a release has the fix. The tests against a tablepro-cloud
-# stack run by hand (linux/docs/testing.md, tablepro-cloud stack): CI
+# stack run by hand (core/docs/testing.md, tablepro-cloud stack): CI
 # cannot reach the private backend.
 default-filter = """
 not (package(tablepro-driver-mssql) & (
