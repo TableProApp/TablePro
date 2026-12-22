@@ -13,6 +13,7 @@ using TablePro.DataGrid.Model;
 using TablePro.Editor;
 using TablePro.Editor.Model;
 using TablePro.Editor.Model.Vim;
+using TablePro.Graphics;
 using TablePro.Interop;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.System;
@@ -2274,7 +2275,7 @@ public sealed partial class WorkspaceView : UserControl
 
         void Settle(int passes)
         {
-            var queued = DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+            var queued = DispatcherQueue.TryEnqueueUi(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
             {
                 Open(opening);
                 if (passes > 1)

@@ -235,6 +235,15 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
 
     var connectionWarning: String? { core?.loginWarning }
     var hasLostConnection: Bool { core?.hasLostConnection ?? false }
+
+    // The rows go with the session, so a host that replaces this driver has to say so.
+    var sessionHeldState: PluginSessionHeldState {
+        core?.holdsSessionRows == true ? .temporaryTableRows : []
+    }
+
+    func startupCommandsFinished() {
+        core?.startupCommandsFinished()
+    }
     var supportsSchemas: Bool { true }
     var supportsTransactions: Bool { true }
 
@@ -411,19 +420,19 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
     // MARK: - Query Execution
 
     func execute(query: String) async throws -> PluginQueryResult {
-        try await execute(query: query, follows: try await followsSchema(of: query))
+        try await execute(query: query, reach: try await codeReach(of: query))
     }
 
     // Host cleanup must reach the server whatever a Stop did, and a rollback or a savepoint release runs no code.
     func execute(query: String, context: PluginStatementContext) async throws -> PluginQueryResult {
         guard context.isHostCleanup else { return try await execute(query: query) }
-        return try await execute(query: query, follows: false)
+        return try await execute(query: query, reach: .none)
     }
 
-    private func execute(query: String, follows: Bool) async throws -> PluginQueryResult {
+    private func execute(query: String, reach: OracleStatementReach) async throws -> PluginQueryResult {
         let startTime = Date()
         defer { forgetCodeCatalogIfChanged(by: query) }
-        let result = try await rawQuery(Self.sentText(of: query), followingSchema: follows)
+        let result = try await rawQuery(Self.sentText(of: query), reach: reach)
         try await reportCompilationErrors(of: query)
         return pluginResult(of: query, result, executionTime: Date().timeIntervalSince(startTime))
     }
@@ -455,12 +464,12 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
         guard !statement.binds.isEmpty else { return try await execute(query: statement.sql) }
         guard let core else { throw OraclePluginError(core: .notConnected) }
         let startTime = Date()
-        let follows = try await followsSchema(of: statement.sql)
+        let reach = try await codeReach(of: statement.sql)
         defer { forgetCodeCatalogIfChanged(by: statement.sql) }
         let result: OracleRawResult
         do {
             result = try await core.executeQuery(
-                statement.sql, binds: statement.binds.map(\.oracleBindValue), followingSchema: follows
+                statement.sql, binds: statement.binds.map(\.oracleBindValue), reach: reach
             )
         } catch let error as OracleCoreError {
             throw error.asPluginError
@@ -596,10 +605,10 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
         )
     }
 
-    internal func rawQuery(_ query: String, followingSchema: Bool = false) async throws -> OracleRawResult {
+    internal func rawQuery(_ query: String, reach: OracleStatementReach = .none) async throws -> OracleRawResult {
         guard let core else { throw OraclePluginError(core: .notConnected) }
         do {
-            return try await core.executeQuery(query, followingSchema: followingSchema)
+            return try await core.executeQuery(query, reach: reach)
         } catch let error as OracleCoreError {
             throw error.asPluginError
         }
@@ -621,18 +630,22 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
     ) async throws -> PluginQueryResult {
         // The collector needs one row past the cap to tell a full result from a truncated one.
         let cap = max(rowCap, 1)
+        let producer = OracleStreamProducer()
         let result = try await PluginBoundedStream.collect(
             rowStream(
                 query: sql,
                 binds: binds,
                 rowsPerBatch: OracleRowBatcher.batchRows,
                 rowBudget: cap < Int.max ? cap + 1 : nil,
-                byteLimit: byteLimit
+                byteLimit: byteLimit,
+                producer: producer
             ),
             rowCap: cap,
             byteLimit: byteLimit,
             startedAt: Date()
         )
+        // The collector returns at the cap, before the statement's stream ends and reads back the schema its code moved.
+        await producer.finished()
         try await reportCompilationErrors(of: query)
         return result.withOracleClassificationHints()
     }
@@ -652,7 +665,8 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
         binds: [OracleBindValue] = [],
         rowsPerBatch: Int,
         rowBudget: Int?,
-        byteLimit: Int? = nil
+        byteLimit: Int? = nil,
+        producer: OracleStreamProducer? = nil
     ) -> AsyncThrowingStream<PluginStreamElement, Error> {
         guard let core else {
             return AsyncThrowingStream { $0.finish(throwing: OraclePluginError(core: .notConnected)) }
@@ -663,9 +677,9 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
             // A plain `Task {}` is not a child of this one, so only the explicit cancel on abort stops oracle-nio.
             let streamTask = Task {
                 do {
-                    let follows = try await self.followsSchema(of: query)
+                    let reach = try await self.codeReach(of: query)
                     defer { self.forgetCodeCatalogIfChanged(by: query) }
-                    try await core.streamQuery(query, binds: binds, batching: batching, followingSchema: follows) { element in
+                    try await core.streamQuery(query, binds: binds, batching: batching, reach: reach) { element in
                         switch element {
                         case .header(let columns):
                             continuation.yield(.header(PluginStreamHeader(
@@ -687,6 +701,7 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
                     continuation.finish(throwing: error)
                 }
             }
+            producer?.hold(streamTask)
             abort.onAbort { streamTask.cancel() }
         }
     }

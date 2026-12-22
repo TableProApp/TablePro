@@ -266,6 +266,29 @@ struct MainMenuShortcutCoverageTests {
         #expect(item?.keyEquivalentModifierMask == [.command, .shift])
     }
 
+    @Test("Close Connection and Disconnect carry their shortcuts and follow a rebinding", arguments: [
+        (ShortcutAction.closeConnection, #selector(MainSplitViewController.closeConnection(_:)), "w", NSEvent.ModifierFlags([.command, .control])),
+        (ShortcutAction.disconnect, #selector(MainSplitViewController.requestDisconnect), ".", NSEvent.ModifierFlags([.command, .option])),
+    ])
+    func connectionEndingShortcuts(
+        action: ShortcutAction,
+        selector: Selector,
+        key: String,
+        modifiers: NSEvent.ModifierFlags
+    ) throws {
+        let menu = buildMenu()
+        let item = try #require(flatten(menu).first { $0.identifier == MenuItemFactory.identifier(for: action) })
+        #expect(item.action == selector)
+        #expect(item.keyEquivalent == key)
+        #expect(item.keyEquivalentModifierMask == modifiers)
+
+        var keyboard = KeyboardSettings()
+        keyboard.setShortcut(.character("k", command: true, option: true, control: true), for: action)
+        MainMenuKeyEquivalentSync.apply(keyboard: keyboard, to: menu)
+        #expect(item.keyEquivalent == "k")
+        #expect(item.keyEquivalentModifierMask == [.command, .option, .control])
+    }
+
     // Cmd+Option+F is Apple's Find and Replace key, so the filter bar moved off it.
     @Test("The find keys are Apple's and the filter bar sits beside them")
     func findAndFilterDefaultsHold() {

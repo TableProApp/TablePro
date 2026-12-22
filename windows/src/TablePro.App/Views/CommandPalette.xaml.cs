@@ -7,6 +7,7 @@ using Microsoft.UI.Xaml.Data;
 using Microsoft.UI.Xaml.Input;
 using TablePro.App.Model.QuickSwitcher;
 using TablePro.App.Services;
+using TablePro.Graphics;
 using Windows.System;
 
 namespace TablePro.App.Views;
@@ -49,8 +50,8 @@ public sealed partial class CommandPalette : UserControl
         _popup.Closed += (_, _) => Dismissed?.Invoke(this, EventArgs.Empty);
 
         Search.KeyDown += OnSearchKeyDown;
-        _model.GroupsChanged += (_, _) => DispatcherQueue.TryEnqueue(ShowGroups);
-        _model.SelectionChanged += (_, _) => DispatcherQueue.TryEnqueue(ShowSelection);
+        _model.GroupsChanged += (_, _) => DispatcherQueue.TryEnqueueUi(ShowGroups);
+        _model.SelectionChanged += (_, _) => DispatcherQueue.TryEnqueueUi(ShowSelection);
     }
 
     public event EventHandler<PaletteCommitEventArgs>? Committed;
@@ -68,7 +69,7 @@ public sealed partial class CommandPalette : UserControl
         _owner.XamlRoot.Changed += (_, _) => Place();
         _popup.IsOpen = true;
         ShowGroups();
-        DispatcherQueue.TryEnqueue(() => Search.Focus(FocusState.Programmatic));
+        DispatcherQueue.TryEnqueueUi(() => Search.Focus(FocusState.Programmatic));
     }
 
     public void Dismiss() => _popup.IsOpen = false;

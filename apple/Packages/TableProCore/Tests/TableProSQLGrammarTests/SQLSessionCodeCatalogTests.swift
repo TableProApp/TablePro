@@ -80,6 +80,73 @@ struct SQLSessionCodeCatalogTests {
         #expect(reach(sql).writesSessionRows == writes)
     }
 
+    @Test("A read that calls code the catalog lists, or names anything in another schema, may fill a temporary table",
+          arguments: [
+              ("SELECT moveb FROM dual", true),
+              ("SELECT * FROM v", true),
+              ("SELECT l3b.fill_report(1) FROM dual", true),
+              ("SELECT \"L3B\".\"FILL\"() FROM dual", true),
+              ("SELECT l3b.fill_report FROM dual", true),
+              ("SELECT * FROM l3b.orders", true),
+              ("SELECT * FROM gp", false),
+              ("SELECT fill_report(1) FROM orders", false),
+          ])
+    func readsCallingCode(sql: String, writes: Bool) {
+        #expect(reach(sql).writesSessionRows == writes)
+    }
+
+    @Test("A read after DDL fills a table when it calls any function, or follows DDL that may have made code")
+    func readsAfterCatalogChange() {
+        let plain = SQLScriptCatalogChange()
+        let made = SQLScriptCatalogChange(createdCode: true)
+        let noTables = SQLSessionCodeCatalog(rows: [["F", "MOVEB"], ["S", "L3APP"]])
+
+        func writes(_ sql: String, _ change: SQLScriptCatalogChange, in catalog: SQLSessionCodeCatalog = Self.catalog) -> Bool {
+            catalog.reachAfterCatalogChange(of: sql, grammar: Self.grammar, after: change).writesSessionRows
+        }
+
+        #expect(writes("SELECT fill_report(1) FROM dual", plain))
+        #expect(writes("SELECT moveb FROM dual", plain))
+        #expect(writes("SELECT * FROM new_view", made))
+        #expect(!writes("SELECT * FROM orders", plain))
+        #expect(!writes("SELECT count(*) FROM orders", plain))
+        #expect(!writes("SELECT fill_report(1) FROM dual", made, in: noTables))
+        #expect(writes("SELECT fill_report(1) FROM dual", SQLScriptCatalogChange(createdSessionTable: true), in: noTables))
+    }
+
+    @Test("A CREATE of code, a view or a synonym, and a block or a call, may make code a later read reaches", arguments: [
+        ("CREATE OR REPLACE FUNCTION f RETURN NUMBER IS BEGIN RETURN 1; END;", true),
+        ("CREATE VIEW v2 AS SELECT * FROM orders", true),
+        ("CREATE SYNONYM s FOR l3b.f", true),
+        ("BEGIN EXECUTE IMMEDIATE 'CREATE VIEW v3 AS SELECT 1 x FROM dual'; END;", true),
+        ("CALL make_code()", true),
+        ("CREATE TABLE orders2 (id NUMBER)", false),
+        ("CREATE GLOBAL TEMPORARY TABLE gp2 (id INT) ON COMMIT PRESERVE ROWS", false),
+        ("INSERT INTO orders VALUES (1)", false),
+        ("SELECT * FROM orders", false),
+        ("COMMIT", false),
+    ])
+    func codeCreation(sql: String, creates: Bool) {
+        #expect(SQLSessionCodeCatalog.createsCode(sql, grammar: Self.grammar) == creates)
+    }
+
+    @Test("The marker names the current schema's owner, and leaves out the system schemas")
+    func markerQueries() {
+        let dameng = SQLSessionCodeCatalog.markerQuery(forDatabaseTypeId: "Dameng", systemSchemas: ["SYS", "CTISYS"])
+        let oracle = SQLSessionCodeCatalog.markerQuery(forDatabaseTypeId: "Oracle", systemSchemas: ["SYS", "O'NE"])
+
+        #expect(oracle.contains("WHERE o.OWNER = SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA')"))
+        #expect(oracle.contains("LAST_DDL_TIME"))
+        #expect(oracle.contains("NOT IN ('SYS', 'O''NE')"))
+        #expect(!oracle.contains("'SCH'"))
+        #expect(dameng.contains("OBJECT_TYPE = 'SCH'"))
+        #expect(dameng.contains("NOT IN ('SYS', 'CTISYS')"))
+        #expect(!dameng.contains("DUAL"))
+        #expect(oracle.contains("FROM SYS.DUAL"))
+        #expect(oracle.contains("SYSTIMESTAMP, 'HH24MISSFF6'"))
+        #expect(dameng.contains("SYSTIMESTAMP, 'HH24MISSFF6'"))
+    }
+
     @Test("A WITH list counts as the statement it belongs to", arguments: [
         ("WITH src AS (SELECT 1 AS id FROM dual) INSERT INTO gp SELECT id FROM src", false, true),
         ("WITH src AS (SELECT 1 AS id FROM dual) INSERT INTO t SELECT id FROM src", true, true),
@@ -177,13 +244,13 @@ struct SQLSessionCodeCatalogTests {
         let empty = SQLSessionCodeCatalog(rows: [["S", "L3APP"]])
 
         let created = empty.reachAfterCatalogChange(
-            of: "INSERT INTO gp VALUES (1)", grammar: Self.grammar, createdSessionTable: true
+            of: "INSERT INTO gp VALUES (1)", grammar: Self.grammar, after: SQLScriptCatalogChange(createdSessionTable: true)
         )
         let plain = empty.reachAfterCatalogChange(
-            of: "INSERT INTO orders VALUES (1)", grammar: Self.grammar, createdSessionTable: false
+            of: "INSERT INTO orders VALUES (1)", grammar: Self.grammar, after: SQLScriptCatalogChange()
         )
         let read = Self.catalog.reachAfterCatalogChange(
-            of: "SELECT * FROM gp", grammar: Self.grammar, createdSessionTable: true
+            of: "SELECT * FROM gp", grammar: Self.grammar, after: SQLScriptCatalogChange(createdSessionTable: true)
         )
 
         #expect(created == SQLCodeReach(runsCode: true, writesSessionRows: true))
@@ -207,11 +274,20 @@ struct SQLSessionCodeCatalogCacheTests {
     private final class Reads: @unchecked Sendable {
         private let lock = NSLock()
         private var count = 0
+        private var markerRows: [[String?]] = [["O", "3", "2026-12-22 10:00:00"], ["U", "4", nil]]
         var total: Int { lock.withLock { count } }
 
-        func read(schema: String) -> [[String?]] {
+        func read(schema: String) -> SQLSessionCodeCatalogRead {
             lock.withLock { count += 1 }
-            return [["F", "MOVEB"], ["S", schema]]
+            return .rows([["F", "MOVEB"], ["S", schema]])
+        }
+
+        func marker() -> [[String?]] {
+            lock.withLock { markerRows }
+        }
+
+        func moveMarker(to rows: [[String?]]) {
+            lock.withLock { markerRows = rows }
         }
     }
 
@@ -220,15 +296,76 @@ struct SQLSessionCodeCatalogCacheTests {
         let reads = Reads()
         let cache = SQLSessionCodeCatalogCache(lifetime: .seconds(3_600))
 
-        _ = try await cache.catalog(forSchema: "HR") { reads.read(schema: "HR") }
-        _ = try await cache.catalog(forSchema: "HR") { reads.read(schema: "HR") }
+        _ = try await cache.catalog(forSchema: "HR", marker: reads.marker) { reads.read(schema: "HR") }
+        _ = try await cache.catalog(forSchema: "HR", marker: reads.marker) { reads.read(schema: "HR") }
         #expect(reads.total == 1)
-        _ = try await cache.catalog(forSchema: "SALES") { reads.read(schema: "SALES") }
+        _ = try await cache.catalog(forSchema: "SALES", marker: reads.marker) { reads.read(schema: "SALES") }
         #expect(reads.total == 2)
 
         cache.forgetAll()
-        _ = try await cache.catalog(forSchema: "HR") { reads.read(schema: "HR") }
+        _ = try await cache.catalog(forSchema: "HR", marker: reads.marker) { reads.read(schema: "HR") }
         #expect(reads.total == 3)
+    }
+
+    @Test("A catalog is read again as soon as the marker moves, as when another session creates a function")
+    func markerMoves() async throws {
+        let reads = Reads()
+        let cache = SQLSessionCodeCatalogCache(lifetime: .seconds(3_600))
+
+        _ = try await cache.catalog(forSchema: "HR", marker: reads.marker) { reads.read(schema: "HR") }
+        reads.moveMarker(to: [["O", "4", "2026-12-22 10:00:05"], ["U", "4", nil]])
+        _ = try await cache.catalog(forSchema: "HR", marker: reads.marker) { reads.read(schema: "HR") }
+        _ = try await cache.catalog(forSchema: "HR", marker: reads.marker) { reads.read(schema: "HR") }
+
+        #expect(reads.total == 2)
+    }
+
+    @Test("The marker's rows count in any order")
+    func markerOrder() async throws {
+        let reads = Reads()
+        let cache = SQLSessionCodeCatalogCache(lifetime: .seconds(3_600))
+
+        _ = try await cache.catalog(forSchema: "HR", marker: reads.marker) { reads.read(schema: "HR") }
+        reads.moveMarker(to: [["U", "4", nil], ["O", "3", "2026-12-22 10:00:00"]])
+        _ = try await cache.catalog(forSchema: "HR", marker: reads.marker) { reads.read(schema: "HR") }
+
+        #expect(reads.total == 1)
+    }
+
+    @Test("A catalog the row limit cut is kept as unknown, never as the rows it read, until the marker moves")
+    func truncatedReads() async throws {
+        let reads = Reads()
+        let cache = SQLSessionCodeCatalogCache(lifetime: .seconds(3_600))
+        let truncated = { () -> SQLSessionCodeCatalogRead in
+            _ = reads.read(schema: "HR")
+            return .truncated
+        }
+
+        let first = try await cache.catalog(forSchema: "HR", marker: reads.marker, read: truncated)
+        let second = try await cache.catalog(forSchema: "HR", marker: reads.marker, read: truncated)
+        #expect(first == nil)
+        #expect(second == nil)
+        #expect(reads.total == 1)
+
+        reads.moveMarker(to: [["O", "2", "2026-12-22 10:00:09"]])
+        let third = try await cache.catalog(forSchema: "HR", marker: reads.marker) { reads.read(schema: "HR") }
+        #expect(third?.schema == "HR")
+        #expect(reads.total == 2)
+    }
+
+    @Test("A cut read for an unknown schema is not kept")
+    func truncatedWithoutSchema() async throws {
+        let reads = Reads()
+        let cache = SQLSessionCodeCatalogCache(lifetime: .seconds(3_600))
+        let truncated = { () -> SQLSessionCodeCatalogRead in
+            _ = reads.read(schema: "HR")
+            return .truncated
+        }
+
+        _ = try await cache.catalog(forSchema: nil, marker: reads.marker, read: truncated)
+        _ = try await cache.catalog(forSchema: nil, marker: reads.marker, read: truncated)
+
+        #expect(reads.total == 2)
     }
 
     @Test("A quoted lower-case schema is another schema than its upper-case spelling")
@@ -236,10 +373,10 @@ struct SQLSessionCodeCatalogCacheTests {
         let reads = Reads()
         let cache = SQLSessionCodeCatalogCache(lifetime: .seconds(3_600))
 
-        _ = try await cache.catalog(forSchema: "HR") { reads.read(schema: "HR") }
-        let quoted = try await cache.catalog(forSchema: "hr") { reads.read(schema: "hr") }
+        _ = try await cache.catalog(forSchema: "HR", marker: reads.marker) { reads.read(schema: "HR") }
+        let quoted = try await cache.catalog(forSchema: "hr", marker: reads.marker) { reads.read(schema: "hr") }
 
-        #expect(quoted.schema == "hr")
+        #expect(quoted?.schema == "hr")
         #expect(reads.total == 2)
     }
 
@@ -248,20 +385,20 @@ struct SQLSessionCodeCatalogCacheTests {
         let reads = Reads()
         let cache = SQLSessionCodeCatalogCache(lifetime: .seconds(3_600))
 
-        let first = try await cache.catalog(forSchema: nil) { reads.read(schema: "HR") }
-        _ = try await cache.catalog(forSchema: "HR") { reads.read(schema: "HR") }
+        let first = try await cache.catalog(forSchema: nil, marker: reads.marker) { reads.read(schema: "HR") }
+        _ = try await cache.catalog(forSchema: "HR", marker: reads.marker) { reads.read(schema: "HR") }
 
-        #expect(first.schema == "HR")
+        #expect(first?.schema == "HR")
         #expect(reads.total == 1)
     }
 
-    @Test("An expired catalog is read again")
+    @Test("An expired catalog is read again, whatever the marker says")
     func expires() async throws {
         let reads = Reads()
         let cache = SQLSessionCodeCatalogCache(lifetime: .zero)
 
-        _ = try await cache.catalog(forSchema: "HR") { reads.read(schema: "HR") }
-        _ = try await cache.catalog(forSchema: "HR") { reads.read(schema: "HR") }
+        _ = try await cache.catalog(forSchema: "HR", marker: reads.marker) { reads.read(schema: "HR") }
+        _ = try await cache.catalog(forSchema: "HR", marker: reads.marker) { reads.read(schema: "HR") }
 
         #expect(reads.total == 2)
     }
@@ -271,13 +408,13 @@ struct SQLSessionCodeCatalogCacheTests {
         let reads = Reads()
         let cache = SQLSessionCodeCatalogCache(lifetime: .seconds(3_600))
 
-        let answered = try await cache.catalog(forSchema: "HR") {
+        let answered = try await cache.catalog(forSchema: "HR", marker: reads.marker) {
             cache.forgetAll()
             return reads.read(schema: "HR")
         }
-        _ = try await cache.catalog(forSchema: "HR") { reads.read(schema: "HR") }
+        _ = try await cache.catalog(forSchema: "HR", marker: reads.marker) { reads.read(schema: "HR") }
 
-        #expect(answered.schema == "HR")
+        #expect(answered?.schema == "HR")
         #expect(reads.total == 2)
     }
 }

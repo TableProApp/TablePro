@@ -341,6 +341,7 @@ extension DataGridViewController {
                 isNullable: isNullable,
                 delimiter: delimiter,
                 elementEditor: elementEditor,
+                onEditedChange: { [weak self] in self?.editingState.typedPopoverHoldsOwnDraft = $0 },
                 onCommit: { commit($0) },
                 onDismiss: dismiss
             )
@@ -363,6 +364,7 @@ extension DataGridViewController {
                 literal: literal,
                 expectedDimensions: expectedDimensions,
                 isEditable: isEditable,
+                onEditedChange: { [weak self] in self?.editingState.typedPopoverHoldsOwnDraft = $0 },
                 onCommit: { commit($0) },
                 onDismiss: dismiss
             )
