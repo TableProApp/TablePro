@@ -13,7 +13,7 @@ public sealed partial class ShellTests
 {
     private const string SampleWindow = "Chinook (Sample) - TablePro";
 
-    // Holds a save of an artist's name for 10 to 20 seconds, and with it the close of its tab, which waits for the save.
+    // A save that outlasts the checks, so the close still waits, and stays well under the core's 60-second bound.
     private const string SlowArtistRename =
         "CREATE TRIGGER slow_artist_rename AFTER UPDATE OF Name ON Artist BEGIN "
         + "SELECT COUNT(*) FROM (WITH RECURSIVE slowdown(n) AS "
