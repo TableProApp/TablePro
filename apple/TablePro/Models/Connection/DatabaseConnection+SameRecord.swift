@@ -5,6 +5,7 @@
 
 import Foundation
 import TableProConnectionLibrary
+import TableProPluginKit
 import TableProSSHConfig
 
 extension DatabaseConnection {
@@ -18,17 +19,21 @@ extension DatabaseConnection {
             && StoredFilePath.sameText(namedFiles, other.namedFiles)
     }
 
-    private var namedFiles: [String] {
-        var files = sshConfig.namedFiles
-        switch sshTunnelMode {
-        case .disabled: break
-        case .inline(let config), .profile(_, let config): files += config.namedFiles
-        }
-        files += [sslConfig.caCertificatePath, sslConfig.clientCertificatePath, sslConfig.clientKeyPath]
-        if case .inline(let config) = cloudflareTunnelMode { files.append(config.binaryPath) }
-        if case .inline(let config) = cloudSQLProxyMode { files.append(config.binaryPath) }
-        if case .inline(let config) = tunnelCommandMode { files.append(config.executablePath) }
-        return files
+    var namedFiles: [String] {
+        sshFiles + sslConfig.namedFiles + cloudflareTunnelMode.namedFiles + cloudSQLProxyMode.namedFiles
+            + tunnelCommandMode.namedFiles
+    }
+
+    // The tunnel's own configuration and the one its mode carries.
+    var sshFiles: [String] {
+        sshConfig.namedFiles + sshTunnelMode.namedFiles
+    }
+}
+
+extension ConnectionFormEdits {
+    var namedFiles: [String] {
+        sshConfig.namedFiles + sshTunnelMode.namedFiles + sslConfig.namedFiles + cloudflareTunnelMode.namedFiles
+            + cloudSQLProxyMode.namedFiles + tunnelCommandMode.namedFiles
     }
 }
 
@@ -36,5 +41,41 @@ extension SSHConfiguration {
     // The key, the agent socket and the remote file of the tunnel, then each jump host's key.
     var namedFiles: [String] {
         [privateKeyPath, agentSocketPath, remoteFilePath] + jumpHosts.map(\.privateKeyPath)
+    }
+}
+
+extension SSHTunnelMode {
+    var namedFiles: [String] {
+        switch self {
+        case .disabled: []
+        case .inline(let config), .profile(_, let config): config.namedFiles
+        }
+    }
+}
+
+extension SSLConfiguration {
+    var namedFiles: [String] {
+        [caCertificatePath, clientCertificatePath, clientKeyPath]
+    }
+}
+
+extension CloudflareTunnelMode {
+    var namedFiles: [String] {
+        guard case .inline(let config) = self else { return [] }
+        return [config.binaryPath]
+    }
+}
+
+extension CloudSQLProxyMode {
+    var namedFiles: [String] {
+        guard case .inline(let config) = self else { return [] }
+        return [config.binaryPath]
+    }
+}
+
+extension TunnelCommandMode {
+    var namedFiles: [String] {
+        guard case .inline(let config) = self else { return [] }
+        return [config.executablePath]
     }
 }

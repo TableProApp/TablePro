@@ -689,7 +689,10 @@ async fn a_later_row_whose_key_cannot_be_read_refuses_duplicate_and_delete_for_e
     assert_eq!(lock, None, "the first row's key reads, so the page is not locked");
     assert_eq!(duplicate.code(), "edit.key_unreadable");
     assert_eq!(delete.code(), "edit.key_unreadable");
-    assert!(!refused.has_changes, "a refused row leaves the rows picked with it as they were");
+    assert!(
+        !refused.has_changes,
+        "a refused row leaves the rows picked with it as they were"
+    );
     assert_eq!(overlay.deleted_rows, [0]);
 }
 
@@ -729,4 +732,32 @@ async fn a_value_the_driver_could_not_decode_is_not_duplicated_until_it_is_edite
         .map(|draft| draft.cells.iter().skip(1).map(|cell| cell.text.as_str()).collect())
         .collect();
     assert_eq!(copies, [["fine", "1.5"], ["typed", "2.5"]]);
+}
+
+#[tokio::test]
+async fn a_float_in_a_column_of_no_declared_type_is_duplicated_as_a_real() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("loose.sqlite");
+    let core = core(dir.path());
+    let (session, editor, shown) = table_page(
+        &core,
+        &path,
+        "CREATE TABLE loose (id INTEGER PRIMARY KEY, v); \
+         INSERT INTO loose VALUES (1, 1.5), (2, 2)",
+        "loose",
+    )
+    .await;
+
+    let float = editor.copies_exactly(shown.clone(), 0);
+    editor.duplicate_rows(shown.clone(), vec![0]).unwrap();
+    let outcome = editor.save(shown, false, None).await.unwrap();
+    let stored = run(&session, "SELECT typeof(v), v FROM loose WHERE id > 2")
+        .await
+        .unwrap();
+    let copy = (stored.cell_text(0, 0).unwrap(), stored.cell_text(0, 1).unwrap());
+    session.close().await.unwrap();
+
+    assert!(float);
+    assert_eq!(outcome, RowSaveOutcome::Saved { rows: Some(1) });
+    assert_eq!(copy, (Some("real".to_owned()), Some("1.5".to_owned())));
 }

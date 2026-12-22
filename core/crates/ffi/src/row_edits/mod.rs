@@ -658,7 +658,8 @@ impl TableEditor {
         let key = self.row_key(&rows, &read, row).ok();
         let tracker = self.tracker();
         copies_exactly(&read, &self.columns, &rows, row, |index| {
-            key.as_ref().is_some_and(|key| tracker.pending_input(key, index).is_some())
+            key.as_ref()
+                .is_some_and(|key| tracker.pending_input(key, index).is_some())
         })
     }
 
@@ -1212,11 +1213,22 @@ fn copied_value(
     if let Some(value) = rows.stored_value(row, index) {
         return value_for_column(&value, read_type, &column.column_type);
     }
-    if matches!(rows.cell_kind(row, index)?, None | Some(ValueKind::Undecodable)) {
+    let kind = rows.cell_kind(row, index)??;
+    if kind == ValueKind::Undecodable {
         return None;
     }
+    // Text typed into a column of no declared type binds as text, so a REAL would come back as TEXT: a float keeps
+    // the double it was read as, and any other value there has no copy that keeps its storage class.
+    if column.column_type.dynamic_storage {
+        return (kind == ValueKind::Float).then(|| rows.copy_value(row, index));
+    }
     let text = rows.full_text(row, index)??;
-    match parse_edit_text(&text, column, EditContext::InsertDraft, Some(&rows.copy_value(row, index))) {
+    match parse_edit_text(
+        &text,
+        column,
+        EditContext::InsertDraft,
+        Some(&rows.copy_value(row, index)),
+    ) {
         Ok(CellInput::Value(value)) if !value.is_null() => Some(value),
         _ => None,
     }

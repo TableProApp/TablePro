@@ -435,7 +435,7 @@ internal final class ObjectCopySession: ObservableObject {
         let tables = selectedObjects.filter(\.kind.carriesRows)
         guard !tables.isEmpty else { return nil }
         // By bytes: a server keeps apart two spellings of a schema String equates.
-        let schemas = Set(tables.map { ($0.schema ?? source.scope.schema).map(CatalogName.init) })
+        let schemas = Set(tables.map { ($0.schema ?? source.scope.schema).map { CatalogName($0) } })
         guard schemas.count == 1 else { return .spansSchemas }
         return .available(TableTransferLaunch(
             tables: Set(tables.map { CatalogName($0.name) }),

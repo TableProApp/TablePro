@@ -128,7 +128,12 @@ public sealed partial class MainWindow
     internal static bool OnlyStartsMcp(ActivationRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
-        return !request.IsEmpty && request.Files.Count == 0 && request.Links.All(link =>
+        if (request.IsEmpty || request.Files.Count > 0 || request.UnreadableFiles.Count > 0)
+        {
+            return false;
+        }
+
+        return request.Links.All(link =>
         {
             try
             {

@@ -6,6 +6,7 @@
 import Foundation
 import TableProConnectionLibrary
 import TableProPluginKit
+import TableProSSHConfig
 import Testing
 
 @testable import TablePro
@@ -349,8 +350,12 @@ struct ConnectionDraftFileBoundGrantTests {
 
     @Test("Drafts that differ only in how a key, a certificate or a binary is spelled are not the same draft")
     func otherSpellingOfATunnelOrTLSFileIsAnotherDraft() {
-        var draft = loaded(duckDB([:]))
+        var draft = loaded(DatabaseConnection(name: "Prod", host: "db", type: .postgresql))
+        draft.transport = .ssh
+        draft.ssh.host = "bastion"
+        draft.ssh.authMethod = .privateKey
         draft.ssh.privateKeyPath = "/keys/caf\u{E9}"
+        draft.ssl.mode = .verifyCa
         draft.ssl.caCertPath = "/certs/caf\u{E9}.pem"
         draft.cloudflare.binaryPath = "/bin/caf\u{E9}"
         var key = draft
@@ -359,7 +364,12 @@ struct ConnectionDraftFileBoundGrantTests {
         certificate.ssl.caCertPath = "/certs/cafe\u{301}.pem"
         var binary = draft
         binary.cloudflare.binaryPath = "/bin/cafe\u{301}"
+        let postgres = traits(.postgresql)
+        let tested = ConnectionEditorEngine.testFingerprint(draft, postgres, originalTraits: nil, EditorContext())
         #expect(draft.isSameDraft(as: draft))
+        for other in [key, certificate] {
+            #expect(ConnectionEditorEngine.testFingerprint(other, postgres, originalTraits: nil, EditorContext()) != tested)
+        }
         for other in [key, certificate, binary] {
             #expect(other == draft)
             #expect(!other.isSameDraft(as: draft))

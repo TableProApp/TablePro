@@ -16,6 +16,13 @@ struct TableSelectionResolverTests {
         #expect(resolved.name == "artists")
     }
 
+    @Test("A pending name resolves to the table spelled as it is, not one whose name differs only in Unicode form")
+    func pendingNameResolvesByBytes() throws {
+        let tables = [Self.table("caf\u{E9}"), Self.table("cafe\u{301}")]
+        let resolved = try #require(TableSelectionResolver.resolve(pendingName: "cafe\u{301}", in: tables))
+        #expect(resolved.name.utf8.elementsEqual("cafe\u{301}".utf8))
+    }
+
     @Test("No pending name selects nothing")
     func noPendingNameSelectsNothing() {
         #expect(TableSelectionResolver.resolve(pendingName: nil, in: Self.catalog) == nil)
