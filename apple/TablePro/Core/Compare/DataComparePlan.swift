@@ -210,13 +210,16 @@ internal extension DataComparePlan {
                 missing.joined(separator: ", ")
             )
         }
-        let typedKeys = plan.keyColumns.filter { plan.column(named: $0)?.holdsTypedValues == true }
-        guard typedKeys.isEmpty else {
+        // A key would pair the integer 1 with N'1', and a sync writes every column back from its text, as another type.
+        let typed = plan.columns.filter { column in
+            column.holdsTypedValues && (plan.scope.isKeyColumn(column.name) || !column.isGeneratedOnTarget)
+        }
+        guard typed.isEmpty else {
             return String(
                 format: String(
-                    localized: "Key column %@ holds values of several types that read as the same text. Choose a different key."
+                    localized: "Column %@ holds values of several types that read as the same text, so this table cannot be compared."
                 ),
-                typedKeys.joined(separator: ", ")
+                typed.map(\.name).joined(separator: ", ")
             )
         }
         if plan.writeColumns.isEmpty {

@@ -137,20 +137,19 @@ struct DataComparePlanColumnTests {
         #expect(DataComparePlan.unavailableReason(for: plan(generated: [], keys: ["tenant_id"])) != nil)
     }
 
-    @Test
-    func aKeyWhoseValuesHoldTheirOwnTypeIsNotComparable() {
-        let variantKey = DataComparePlan(
+    @Test(arguments: ["id", "payload"])
+    func aColumnWhoseValuesHoldTheirOwnTypeIsNotComparable(typedColumn: String) {
+        let typed = DataComparePlan(
             table: "orders",
             schema: "dbo",
-            columns: [
-                CompareColumn(name: "id", sourceType: "sql_variant", targetType: "sql_variant", holdsTypedValues: true),
-                CompareColumn(name: "total", sourceType: "money", targetType: "money")
-            ],
+            columns: ["id", "payload"].map { name in
+                CompareColumn(name: name, sourceType: "int", targetType: "int", holdsTypedValues: name == typedColumn)
+            },
             scope: DataTableScope(keyColumns: ["id"]),
             isEnabled: true
         )
 
-        #expect(DataComparePlan.unavailableReason(for: variantKey) != nil)
+        #expect(DataComparePlan.unavailableReason(for: typed) != nil)
         #expect(DataComparePlan.unavailableReason(for: plan(generated: [])) == nil)
     }
 
