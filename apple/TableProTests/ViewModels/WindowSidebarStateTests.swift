@@ -37,7 +37,7 @@ struct WindowSidebarStateTests {
     @Test("A table the user picked without opening it survives a background reload")
     func refusesTheMarkOverASingleUserPick() {
         let state = WindowSidebarState()
-        state.select(tables: [TestFixtures.makeTableRef(name: "orders")], rowCount: 1)
+        state.pick(tables: [TestFixtures.makeTableRef(name: "orders")], rowCount: 1)
 
         #expect(!state.acceptsObjectMarkRefresh)
     }
@@ -45,7 +45,7 @@ struct WindowSidebarStateTests {
     @Test("A batch selection survives a background reload")
     func refusesTheMarkOverAMultiRowSelection() {
         let state = WindowSidebarState()
-        state.select(
+        state.pick(
             tables: [
                 TestFixtures.makeTableRef(name: "orders"),
                 TestFixtures.makeTableRef(name: "users"),
@@ -59,7 +59,7 @@ struct WindowSidebarStateTests {
     @Test("A selected row that is not a table survives a background reload")
     func refusesTheMarkOverANonTableRow() {
         let state = WindowSidebarState()
-        state.select(tables: [], rowCount: 1)
+        state.pick(tables: [], rowCount: 1)
 
         #expect(!state.acceptsObjectMarkRefresh)
     }

@@ -13,6 +13,7 @@ extension MainContentCoordinator {
     func cancelRedisDatabaseSwitchTask() {
         redisDatabaseSwitchTask?.cancel()
         redisDatabaseSwitchTask = nil
+        redisDatabaseSwitchTarget = nil
     }
 
     /// The click has already retargeted the tab, so a server that refuses the database (a single
@@ -29,6 +30,7 @@ extension MainContentCoordinator {
             declineTableLoad(for: tabId)
             return
         }
+        redisRefusedTabIds.insert(tabId)
         let diagnosis = DatabaseWriteRejectionDiagnosis.formatted(error)
         queryExecutionCoordinator.presentTabFailure(diagnosis, announcing: diagnosis, onTab: tabId)
     }

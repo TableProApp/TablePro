@@ -40,15 +40,7 @@ extension DatabaseTreeOutlineCoordinator {
         case .copyDDL, .refreshMaterializedView, .editComment, .setSequenceNextValue, .editSequence:
             performObjectTool(command)
         case .showStructure(let ref):
-            activateThen(ref) { [weak self] in
-                self?.mainCoordinator?.openTableTab(
-                    ref.table,
-                    schema: ref.schema,
-                    showStructure: true,
-                    forceNonPreview: true,
-                    activateGridFocus: true
-                )
-            }
+            mainCoordinator?.showStructure(of: ref)
         case .showERDiagram:
             mainCoordinator?.showERDiagram()
         case .copyTableNames(let names):

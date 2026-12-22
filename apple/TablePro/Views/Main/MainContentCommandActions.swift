@@ -1006,7 +1006,7 @@ final class MainContentCommandActions: ObservableObject {
 
     func exportTables() {
         guard coordinator?.admitsSheetCommand() == true else { return }
-        coordinator?.openExportDialog()
+        coordinator?.openExportDialogForSelection()
     }
 
     func exportQueryResults() {

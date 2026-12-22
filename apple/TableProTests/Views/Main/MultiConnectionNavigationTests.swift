@@ -1,5 +1,5 @@
-// Multi-connection navigation: the openTableTab paths OpenTableTabTests does not cover,
-// SidebarNavigationResult across database types, and coordinator connection scoping.
+// Multi-connection navigation: the openTableTab paths OpenTableTabTests does not cover, and
+// coordinator connection scoping.
 
 import Foundation
 import TableProPluginKit
@@ -117,65 +117,6 @@ struct MultiConnectionNavigationTests {
         #expect(tabManager.tabs.count == 1)
         #expect(tabManager.tabs.first?.tableContext.tableName == "items")
         #expect(tabManager.tabs.first?.tableContext.databaseName == "local.db")
-    }
-
-    // MARK: - SidebarNavigationResult: skip for all database types
-
-    @Test("resolve returns skip for mysql when same table is active")
-    @MainActor
-    func resolveSkipForMysql() throws {
-        let manager = QueryTabManager()
-        try manager.addTableTab(tableName: "users", databaseType: .mysql, databaseName: "mydb")
-        let result = SidebarNavigationResult.resolve(
-            clickedTableName: "users",
-            currentTabTableName: manager.selectedTab?.tableContext.tableName,
-            hasExistingTabs: !manager.tabs.isEmpty,
-            isActiveTabReusable: false
-        )
-        #expect(result == .skip)
-    }
-
-    @Test("resolve returns skip for postgresql when same table is active")
-    @MainActor
-    func resolveSkipForPostgresql() throws {
-        let manager = QueryTabManager()
-        try manager.addTableTab(tableName: "accounts", databaseType: .postgresql, databaseName: "pgdb")
-        let result = SidebarNavigationResult.resolve(
-            clickedTableName: "accounts",
-            currentTabTableName: manager.selectedTab?.tableContext.tableName,
-            hasExistingTabs: !manager.tabs.isEmpty,
-            isActiveTabReusable: false
-        )
-        #expect(result == .skip)
-    }
-
-    @Test("resolve returns skip for sqlite when same table is active")
-    @MainActor
-    func resolveSkipForSqlite() throws {
-        let manager = QueryTabManager()
-        try manager.addTableTab(tableName: "items", databaseType: .sqlite, databaseName: "local.db")
-        let result = SidebarNavigationResult.resolve(
-            clickedTableName: "items",
-            currentTabTableName: manager.selectedTab?.tableContext.tableName,
-            hasExistingTabs: !manager.tabs.isEmpty,
-            isActiveTabReusable: false
-        )
-        #expect(result == .skip)
-    }
-
-    // MARK: - SidebarNavigationResult: reuseActiveTab for all database types with no tabs
-
-    @Test("resolve returns reuseActiveTab when there are no existing tabs", arguments: [
-        "users", "accounts", "items",
-    ])
-    func resolveReuseActiveTabWithNoTabs(tableName: String) {
-        let result = SidebarNavigationResult.resolve(
-            clickedTableName: tableName,
-            currentTabTableName: nil,
-            hasExistingTabs: false,
-            isActiveTabReusable: false
-        )
-        #expect(result == .reuseActiveTab)
     }
 
     // MARK: - Coordinator connection scoping

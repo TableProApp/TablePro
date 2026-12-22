@@ -542,13 +542,6 @@ struct MainContentView: View {
                 handleConnectionStatusChange()
             }
 
-            .onValueChange(of: \.selectedTables, in: coordinator.windowSidebarState) { oldTables, newTables in
-                guard !coordinator.isTearingDown else {
-                    Self.lifecycleLogger.debug("[switch] windowSidebarState.selectedTables SKIPPED (tearingDown) windowId=\(windowId, privacy: .public)")
-                    return
-                }
-                handleTableSelectionChange(from: oldTables, to: newTables)
-            }
             // A background reload of the same container must not take the selection out from under the user.
             .onChange(of: tables) { _ in
                 guard coordinator.windowSidebarState.acceptsObjectMarkRefresh else { return }

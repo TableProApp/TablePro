@@ -61,11 +61,25 @@ internal final class WindowSidebarState: ObservableObject {
     /// through `selectTables(_:)` and the two stay consistent by construction.
     @Published private(set) var selectedRowCount = 0
 
+    // Picked in the object list rather than set for the tab in front. A pick names its own database, so its highlight
+    // stays there; kept here because the list is rebuilt whenever the navigator changes.
+    private(set) var isPicked = false
+
     func selectTables(_ tables: Set<DatabaseTreeTableRef>) {
-        select(tables: tables, rowCount: tables.count)
+        select(tables: tables, rowCount: tables.count, isPicked: false)
     }
 
-    func select(tables: Set<DatabaseTreeTableRef>, rowCount: Int) {
+    func pick(tables: Set<DatabaseTreeTableRef>, rowCount: Int) {
+        select(tables: tables, rowCount: rowCount, isPicked: true)
+    }
+
+    func deselect(_ stale: Set<DatabaseTreeTableRef>) {
+        let kept = selectedTables.subtracting(stale)
+        select(tables: kept, rowCount: kept.count, isPicked: isPicked)
+    }
+
+    private func select(tables: Set<DatabaseTreeTableRef>, rowCount: Int, isPicked: Bool) {
+        self.isPicked = isPicked
         selectedRowCount = rowCount
         guard selectedTables != tables else { return }
         selectedTables = tables

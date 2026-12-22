@@ -61,6 +61,43 @@ struct VisibleContainerFollowingTests {
         }
     }
 
+    // The dialog lists the browsed database, so a table selected in another one was missing from it.
+    @Test("Exporting a table selected in another database goes there and preselects it")
+    func exportFollowsTheSelectedTable() async throws {
+        try await withConnectedCoordinator { coordinator, _, _ in
+            let table = TestFixtures.makeTableInfo(name: "orders")
+            coordinator.windowSidebarState.pick(
+                tables: [DatabaseTreeTableRef(database: "db_b", schema: nil, table: table)], rowCount: 1
+            )
+
+            await coordinator.openExportDialogForSelection(formatId: ExportFormatCatalog.dataDictionaryFormatId).value
+
+            #expect(coordinator.browseDatabaseName == "db_b")
+            #expect(coordinator.exportFormatId == ExportFormatCatalog.dataDictionaryFormatId)
+            #expect(
+                coordinator.exportPreselection == .tables(names: [CatalogName("orders")], scope: .database("db_b"))
+            )
+            guard case .exportDialog = coordinator.activeSheet else {
+                Issue.record("Export must present its dialog")
+                return
+            }
+        }
+    }
+
+    @Test("Exporting tables of two schemas goes to the one database that holds them")
+    func exportFollowsTablesOfTwoSchemas() async throws {
+        try await withConnectedCoordinator { coordinator, _, _ in
+            let refs = ["sales", "audit"].map { schema in
+                DatabaseTreeTableRef(database: "db_b", schema: schema, table: TestFixtures.makeTableInfo(name: "orders"))
+            }
+            coordinator.windowSidebarState.pick(tables: Set(refs), rowCount: 2)
+
+            await coordinator.openExportDialogForSelection().value
+
+            #expect(coordinator.browseDatabaseName == "db_b")
+        }
+    }
+
     /// An MCP client or a script moves the cursor without going through the window.
     @Test("A switch made outside the window brings that database's entry forward")
     func outsideSwitchShowsTheEntry() async throws {

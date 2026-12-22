@@ -195,6 +195,21 @@ struct MainContentCoordinatorTableMetadataTests {
         #expect(session.coordinator.currentTableMetadata(for: loaded)?.tableName == "orders")
     }
 
+    @Test("In Structure, which reads no rows, Table Info does not wait for them")
+    func structureReadsTableInfoWithoutRows() async {
+        let session = LiveSession()
+        defer { session.tearDown() }
+        var opened = addTableTab(to: session.tabManager, tableName: "orders", executedAt: nil)
+        opened.display.resultsViewMode = .structure
+        session.tabManager.updateTab(opened)
+        session.paneState.inspector.setOnScreen(true)
+
+        await session.coordinator.loadTableMetadata(for: opened)
+
+        #expect(session.driver.fetchTableMetadataCalls == ["orders"])
+        #expect(session.coordinator.currentTableMetadata(for: opened)?.tableName == "orders")
+    }
+
     @Test("Table Info reads nothing while the inspector is off screen")
     func offScreenInspectorReadsNothing() async {
         let session = LiveSession()
@@ -392,6 +407,27 @@ struct MainContentCoordinatorTableMetadataTests {
 
         #expect(session.coordinator.currentTableMetadata(for: orders)?.comment == "new")
         #expect(session.coordinator.hasCurrentTableMetadata(for: orders))
+    }
+
+    @Test("In Structure, a read started before a comment edit never replaces the one made after it")
+    func structureReadBeforeACommentEditKeepsTheLaterOne() async throws {
+        let session = LiveSession()
+        defer { session.tearDown() }
+        var orders = addTableTab(to: session.tabManager, tableName: "orders", executedAt: nil)
+        orders.display.resultsViewMode = .structure
+        session.tabManager.updateTab(orders)
+        session.paneState.inspector.setOnScreen(true)
+        session.driver.tableCommentToReturn = "old"
+        session.driver.pausesNextFetchTableMetadata = true
+
+        let early = Task { await session.coordinator.loadTableMetadata(for: orders) }
+        try await waitUntil { session.driver.fetchTableMetadataCalls.count == 1 }
+        session.coordinator.markTableMetadataStale(forTabs: [orders.id])
+        try cache(metadata("orders", comment: "new"), for: orders, in: session.coordinator)
+        session.driver.resumeFetchTableMetadata()
+        await early.value
+
+        #expect(session.coordinator.currentTableMetadata(for: orders)?.comment == "new")
     }
 
     @Test("Numbers marked stale stay on screen when their refetch fails")

@@ -140,11 +140,16 @@ extension MainContentCoordinator {
 
     func lazyLoadCurrentTabIfNeeded(trigger: TableLoadTrigger = .userInitiated) {
         guard let tab = tabManager.selectedTab else { return }
+        // The switch reads the tab itself once its database is selected.
+        guard redisDatabaseSwitchTarget?.tabId != tab.id else { return }
         guard deferredRestoreLoadTabId != tab.id else {
             declineTableLoad(for: tab.id)
             return
         }
         guard canAutoLoadTableTab(tab) else {
+            if defersRowsBehindStructure(tab) {
+                traceNavigationAbandoned(tabId: tab.id, outcome: .deferredBehindStructure)
+            }
             declineTableLoad(for: tab.id)
             return
         }
@@ -230,12 +235,18 @@ extension MainContentCoordinator {
     // Rows a tab holds stay until the user asks for others; only a first load or a change TablePro made to the table loads here.
     func canAutoLoadTableTab(_ tab: QueryTab) -> Bool {
         guard tab.tabType == .table else { return false }
+        guard !defersRowsBehindStructure(tab) else { return false }
         guard tab.execution.errorMessage == nil else { return false }
         guard !tab.content.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
 
         guard !hasLoadedTableRows(tab) || tabSessionRegistry.isStale(tab.id) else { return false }
 
         return !holdsUnsavedWork(tab)
+    }
+
+    // Structure shows no rows, so the first read waits for a view that does; rows already read still reload behind it.
+    private func defersRowsBehindStructure(_ tab: QueryTab) -> Bool {
+        tab.display.resultsViewMode == .structure && !hasLoadedTableRows(tab)
     }
 
     func hasLoadedTableRows(_ tab: QueryTab) -> Bool {

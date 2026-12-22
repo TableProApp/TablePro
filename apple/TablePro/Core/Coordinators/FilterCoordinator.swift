@@ -175,19 +175,30 @@ final class FilterCoordinator: ObservableObject {
         parent.confirmDiscardChangesIfNeeded(forTab: tabId, action: .filter) { [weak self] confirmed in
             guard let self, confirmed, existingTab(tabId) != nil else { return }
 
-            mutateFilterState(ofTab: tabId) { state in
-                state.browseSearch = search
-                state.isVisible = true
-            }
-            // An exact total is never replaced by a later estimate, so the previous search's would describe this one.
-            parent.tabManager.mutate(tabId: tabId) { tab in
-                tab.pagination.reset()
-                tab.pagination.retireDerivedRowCount()
-            }
-            rebuildTableQuery(forTab: tabId)
-            saveBrowseSearch(for: tableName, ofTab: tabId)
+            installBrowseSearch(search, for: tableName, ofTab: tabId)
             parent.runQuery(onTab: tabId, viewport: .firstRow)
         }
+    }
+
+    // For a tab whose first read is still to come, which then carries the search.
+    func installBrowseSearch(_ search: BrowseSearchState) {
+        guard let (selected, _) = parent.tabManager.selectedTabAndIndex,
+              let tableName = selected.tableContext.tableName else { return }
+        installBrowseSearch(search, for: tableName, ofTab: selected.id)
+    }
+
+    private func installBrowseSearch(_ search: BrowseSearchState, for tableName: String, ofTab tabId: UUID) {
+        mutateFilterState(ofTab: tabId) { state in
+            state.browseSearch = search
+            state.isVisible = true
+        }
+        // An exact total is never replaced by a later estimate, so the previous search's would describe this one.
+        parent.tabManager.mutate(tabId: tabId) { tab in
+            tab.pagination.reset()
+            tab.pagination.retireDerivedRowCount()
+        }
+        rebuildTableQuery(forTab: tabId)
+        saveBrowseSearch(for: tableName, ofTab: tabId)
     }
 
     func clearBrowseSearchAndReload() {
