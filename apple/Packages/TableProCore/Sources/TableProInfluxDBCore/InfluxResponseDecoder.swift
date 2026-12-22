@@ -43,6 +43,11 @@ public enum InfluxResponseDecoder {
     // InfluxQL over `/query` (1.x and the 2.x compatibility API). Every series of every statement lands in one grid: a
     // GROUP BY tag set becomes leading tag columns, and a `name` column comes first when the series name varies.
     public static func decodeV1JSON(_ data: Data) throws -> InfluxResultTable {
+        try v1Table(v1Series(data), budget: .sparse(of: data))
+    }
+
+    // Every series of every statement in a v1 body, or the error the server gave instead.
+    static func v1Series(_ data: Data) throws -> [[String: Any]] {
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw InfluxError.malformedResponse(preview(of: data))
         }
@@ -53,7 +58,10 @@ public enum InfluxResponseDecoder {
         if let error = results.lazy.compactMap({ $0["error"] as? String }).first {
             throw InfluxError.query(error)
         }
-        let series = results.flatMap { $0["series"] as? [[String: Any]] ?? [] }
+        return results.flatMap { $0["series"] as? [[String: Any]] ?? [] }
+    }
+
+    static func v1Table(_ series: [[String: Any]], budget: CellBudget) throws -> InfluxResultTable {
         guard !series.isEmpty else { return .empty }
 
         let includesName = Set(series.compactMap { $0["name"] as? String }).count > 1
@@ -82,7 +90,7 @@ public enum InfluxResponseDecoder {
         )
         let tagRange = offset ..< offset + tagKeys.count
         let seriesValues = series.map { $0["values"] as? [[Any]] ?? [] }
-        try CellBudget.sparse(of: data).check(rows: seriesValues.reduce(0) { $0 + $1.count }, columns: columns.count)
+        try budget.check(rows: seriesValues.reduce(0) { $0 + $1.count }, columns: columns.count)
 
         var rows: [[String?]] = []
         var jsonTypes = [String?](repeating: nil, count: columns.count)
@@ -115,46 +123,58 @@ public enum InfluxResponseDecoder {
     // Flux annotated CSV: each table brings its own header. The grid gets the union of headers in first-seen order,
     // without the empty annotation column and `result`.
     public static func decodeFluxCSV(_ data: Data) throws -> InfluxResultTable {
-        var columns: [String] = []
-        var typeNames: [String] = []
-        var position: [String: Int] = [:]
-        var rows: [[String?]] = []
         let budget = CellBudget.sparse(of: data)
-
-        var datatypes: [String] = []
-        var header: [String]?
-        var targets: [Int?] = []
-        var width = 0
+        var table = FluxTable()
         for record in InfluxCSV.records(data) {
+            if let row = try table.row(of: record, budget: budget) {
+                table.keep(row)
+            }
+        }
+        return try table.finish(budget: budget)
+    }
+
+    // A Flux body's tables as their records arrive, so a stream builds the grid the collected read does.
+    struct FluxTable {
+        private var columns: [String] = []
+        private var typeNames: [String] = []
+        private var position: [String: Int] = [:]
+        private(set) var rows: [[String?]] = []
+        private var datatypes: [String] = []
+        private var header: [String]?
+        private var targets: [Int?] = []
+        private var width = 0
+
+        // The data row a record holds, not yet kept. Nil for an annotation, a header or the blank line between tables.
+        mutating func row(of record: [String], budget: CellBudget) throws -> [String?]? {
             if record == [""] {
                 datatypes = []
                 header = nil
-                continue
+                return nil
             }
             if let first = record.first, first.hasPrefix("#") {
                 if first == "#datatype" { datatypes = record }
-                continue
+                return nil
             }
             guard let currentHeader = header else {
                 header = record
-                if isFluxErrorHeader(record) {
+                if InfluxResponseDecoder.isFluxErrorHeader(record) {
                     targets = []
-                    continue
+                    return nil
                 }
                 targets = record.indices.map { index -> Int? in
                     let column = record[index]
-                    guard keepsFluxColumn(column, index: index) else { return nil }
+                    guard InfluxResponseDecoder.keepsFluxColumn(column, index: index) else { return nil }
                     if let existing = position[column] { return existing }
                     position[column] = columns.count
                     columns.append(column)
-                    typeNames.append(fluxTypeName(index < datatypes.count ? datatypes[index] : ""))
+                    typeNames.append(InfluxResponseDecoder.fluxTypeName(index < datatypes.count ? datatypes[index] : ""))
                     return columns.count - 1
                 }
                 // A row is only as wide as its own table; the grid pads it once every header is known.
                 width = (targets.compactMap { $0 }.max() ?? -1) + 1
-                continue
+                return nil
             }
-            if isFluxErrorHeader(currentHeader) {
+            if InfluxResponseDecoder.isFluxErrorHeader(currentHeader) {
                 throw InfluxError.query(record.count > 1 ? record[1] : "Flux error")
             }
             try budget.check(rows: rows.count + 1, columns: columns.count)
@@ -163,13 +183,21 @@ public enum InfluxResponseDecoder {
                 guard let target else { continue }
                 row[target] = record[index].isEmpty ? nil : record[index]
             }
+            return row
+        }
+
+        mutating func keep(_ row: [String?]) {
             rows.append(row)
         }
-        try budget.check(rows: rows.count, columns: columns.count)
-        for index in rows.indices where rows[index].count < columns.count {
-            rows[index] += [String?](repeating: nil, count: columns.count - rows[index].count)
+
+        func finish(budget: CellBudget) throws -> InfluxResultTable {
+            try budget.check(rows: rows.count, columns: columns.count)
+            var padded = rows
+            for index in padded.indices where padded[index].count < columns.count {
+                padded[index] += [String?](repeating: nil, count: columns.count - padded[index].count)
+            }
+            return InfluxResultTable(columns: columns, typeNames: typeNames, rows: padded)
         }
-        return InfluxResultTable(columns: columns, typeNames: typeNames, rows: rows)
     }
 
     // Rows are as wide as every header together, so a short record costs more cells than bytes.
@@ -190,7 +218,11 @@ public enum InfluxResponseDecoder {
         // bytes: 300 measurements of 10 fields fill 9 million from 460 KB. 32 million empty cells take about 512 MB,
         // and a large result whose rows are full still gets 16 cells per byte.
         static func sparse(of data: Data) -> CellBudget {
-            CellBudget(limit: max(perByte(of: data).limit, 32 << 20))
+            sparse(bytes: data.count)
+        }
+
+        static func sparse(bytes: Int) -> CellBudget {
+            CellBudget(limit: max(perByte(bytes: bytes).limit, 32 << 20))
         }
 
         func check(rows: Int, columns: Int) throws {
