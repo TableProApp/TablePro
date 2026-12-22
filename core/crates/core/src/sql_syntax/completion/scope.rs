@@ -108,7 +108,7 @@ fn scope_after(
     };
     if last.is_punct(".") {
         let statement = statement_span(before, after);
-        return after_dot(rest, tables, returning_scope(rest, grammar, tables), statement);
+        return after_dot(rest, tables, returning_scope(rest, grammar, tables), statement, grammar);
     }
     // Ahead of the relation words, since a column may be named `update`.
     if let Some(scope) = column_type_position(before, after, grammar) {
@@ -668,9 +668,25 @@ fn after_dot(
     tables: &TableMap,
     returning: Returning,
     statement: QuerySpan,
+    grammar: SqlGrammar,
 ) -> Option<CompletionScope> {
     let (name, rest) = rest.split_last()?;
     let name = name.identifier()?;
+    let open = open_groups(rest);
+    // An upsert's `excluded` is the proposed row of the written table, whatever alias the table has.
+    let upsert = matches!(grammar, SqlGrammar::PostgreSql | SqlGrammar::Sqlite)
+        && name.eq_ignore_ascii_case("excluded")
+        && rest.iter().any(|lexeme| lexeme.is_word("CONFLICT"));
+    let first = match (returning, upsert) {
+        (_, true) => tables.target(&open, &statement),
+        (Returning::Target, false) => tables.lookup(&name, &open, &statement, Reach::Target),
+        _ => None,
+    };
+    if let Some(table) = first.filter(|_| name_before_dot(rest).is_none()) {
+        return Some(CompletionScope::Columns {
+            tables: vec![table.clone()],
+        });
+    }
     if returning == Returning::Clause && name_before_dot(rest).is_none() {
         return Some(CompletionScope::Columns {
             tables: tables.written_as(&name).into_iter().collect(),
@@ -683,7 +699,6 @@ fn after_dot(
         Some((qualifier, _)) => CompletionScope::Qualified { qualifier, name },
         // Only the subquery's own tables, then the changed table by its own name, reach a name in SQLite's RETURNING.
         None if returning == Returning::Subquery => {
-            let open = open_groups(rest);
             match tables
                 .lookup_inside(&name, &open, &statement)
                 .cloned()
@@ -699,19 +714,17 @@ fn after_dot(
                 None => CompletionScope::Objects { schema: Some(name) },
             }
         }
-        None => match tables.lookup(&name, &open_groups(rest), &statement, Reach::Branch) {
+        None => match tables.lookup(&name, &open, &statement, Reach::Branch) {
             Some(table) => CompletionScope::Columns {
                 tables: vec![table.clone()],
             },
             // The statement reads the table only under its alias, so the name reaches neither it nor a table of that
             // name in the default schema.
-            None if tables.hides(&name, &open_groups(rest), &statement) => {
-                CompletionScope::Columns { tables: Vec::new() }
-            }
+            None if tables.hides(&name, &open, &statement) => CompletionScope::Columns { tables: Vec::new() },
             // An INSERT's target before a compound source, as in `INSERT INTO users AS u SELECT 1 UNION ALL SELECT 2
-            // RETURNING u.`, then a query beside the caret.
+            // WHERE u.`, then a query beside the caret.
             None => match tables
-                .lookup(&name, &open_groups(rest), &statement, Reach::Statement)
+                .lookup(&name, &open, &statement, Reach::Target)
                 .or_else(|| tables.lookup_anywhere(&name, &statement))
             {
                 Some(table) => CompletionScope::Columns {
@@ -745,6 +758,8 @@ struct QuerySpan {
 enum Reach {
     Branch,
     Statement,
+    // The written table alone, wherever it stands in the statement.
+    Target,
 }
 
 impl QuerySpan {
@@ -863,6 +878,8 @@ enum Returning {
     Outside,
     Clause,
     Subquery,
+    // Another engine's RETURNING, which reads the written table by its alias first.
+    Target,
 }
 
 // SQLite's RETURNING reads the changed table by its own name and not by its alias: on SQLite 3.54
@@ -879,7 +896,7 @@ fn returning_scope(before: &[Lexeme<'_>], grammar: SqlGrammar, tables: &TableMap
             });
         lexeme.is_word("RETURNING") && !parameter && enclosing_group(before, at).is_none()
     });
-    if grammar != SqlGrammar::Sqlite || !clause || !tables.writes() {
+    if !clause || !tables.writes() {
         return Returning::Outside;
     }
     let opens_query = |open: usize| {
@@ -887,9 +904,11 @@ fn returning_scope(before: &[Lexeme<'_>], grammar: SqlGrammar, tables: &TableMap
             .get(open + 1)
             .is_some_and(|first| QUERY_WORDS.iter().any(|word| first.is_word(word)))
     };
-    match open_groups(before).into_iter().any(opens_query) {
-        true => Returning::Subquery,
-        false => Returning::Clause,
+    match (grammar, open_groups(before).into_iter().any(opens_query)) {
+        (SqlGrammar::Sqlite, true) => Returning::Subquery,
+        (SqlGrammar::Sqlite, false) => Returning::Clause,
+        (_, true) => Returning::Outside,
+        (_, false) => Returning::Target,
     }
 }
 
@@ -1149,6 +1168,7 @@ impl TableMap {
             let reaches = match reach {
                 Reach::Branch => span.reaches(entry, open),
                 Reach::Statement => span.within(entry, open),
+                Reach::Target => entry.target && span.within(entry, open),
             };
             if !reaches {
                 continue;
@@ -1197,6 +1217,13 @@ impl TableMap {
         self.entries
             .iter()
             .any(|entry| !entry.name_reaches && span.reaches(entry, open) && entry.table.name.to_lowercase() == folded)
+    }
+
+    fn target(&self, open: &[usize], span: &QuerySpan) -> Option<&TableRef> {
+        self.entries
+            .iter()
+            .find(|entry| entry.target && span.within(entry, open))
+            .map(|entry| &entry.table)
     }
 
     fn writes(&self) -> bool {
@@ -2561,6 +2588,18 @@ mod tests {
             scope("INSERT INTO users AS u (id) SELECT 1 UNION ALL SELECT 2 RETURNING u.|"),
             columns(vec![table(None, "users")]),
             "an INSERT's target before a compound source"
+        );
+        assert_eq!(
+            scope("INSERT INTO users AS u (id) SELECT id FROM a UNION ALL SELECT id FROM orders AS u RETURNING u.|"),
+            columns(vec![table(None, "users")]),
+            "RETURNING reads the written table before a source alias"
+        );
+        assert_eq!(
+            scope(
+                "INSERT INTO excluded AS e (id, val) VALUES (1, 'x') ON CONFLICT (id) DO UPDATE SET val = excluded.|"
+            ),
+            columns(vec![table(None, "excluded")]),
+            "an upsert's proposed row"
         );
         assert_eq!(
             scope("SELECT u.| AS union FROM users u"),
