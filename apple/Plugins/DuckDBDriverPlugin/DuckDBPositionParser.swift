@@ -20,8 +20,9 @@ nonisolated enum DuckDBPositionParser {
     // only a separator outside quotes splits, and the names come back unquoted.
     static func parse(settings: [String: String]) -> Position {
         let searchPath = settings["search_path"] ?? ""
-        let firstEntry = searchPath[..<(firstUnquoted(",", in: searchPath) ?? searchPath.endIndex)]
-            .trimmingCharacters(in: .whitespaces)
+        // DuckDB writes no space between entries, and a space it reports belongs to a name: `USE " other"` reads
+        // ` other.main`.
+        let firstEntry = String(searchPath[..<(firstUnquoted(",", in: searchPath) ?? searchPath.endIndex)])
 
         guard let separator = firstUnquoted(".", in: firstEntry) else {
             return Position(catalog: nil, schema: settings["schema"]?.nilIfEmptyPosition)
@@ -29,11 +30,9 @@ nonisolated enum DuckDBPositionParser {
 
         let catalog = unquoted(firstEntry[firstEntry.startIndex..<separator])
         let schema = unquoted(firstEntry[firstEntry.index(after: separator)...])
-        // `USE memory."a "` reports `memory.a ` unquoted, so the trim above cut a space `schema` still has.
-        let exact = settings["schema"].flatMap { $0.trimmingCharacters(in: .whitespaces) == schema ? $0 : nil }
         return Position(
             catalog: catalog.nilIfEmptyPosition,
-            schema: (exact ?? schema).nilIfEmptyPosition ?? settings["schema"]?.nilIfEmptyPosition
+            schema: schema.nilIfEmptyPosition ?? settings["schema"]?.nilIfEmptyPosition
         )
     }
 

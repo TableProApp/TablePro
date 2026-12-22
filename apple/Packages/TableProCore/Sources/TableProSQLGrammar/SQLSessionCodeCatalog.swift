@@ -7,7 +7,8 @@ import TableProSQLQuoting
 public struct SQLSessionCodeCatalog: Sendable, Equatable {
     // The schema the rows describe, as the session reported it while reading them.
     public let schema: String?
-    // Functions, packages and DM8 classes in the schema, and synonyms there or public that reach one.
+    // Functions, packages, object types, whose static methods a query can call, and DM8 classes in the schema, and
+    // synonyms there or public that reach one.
     let code: Set<String>
     // Tables and views a trigger fires on, views a write through reaches one, and synonyms in the schema or public
     // that reach one.
@@ -54,7 +55,7 @@ public struct SQLSessionCodeCatalog: Sendable, Equatable {
     public static func query(forDatabaseTypeId typeId: String, systemSchemas: [String]) -> String {
         let current = "SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA')"
         let isDameng = typeId == "Dameng"
-        let codeTypes = isDameng ? "'FUNCTION', 'PACKAGE', 'CLASS'" : "'FUNCTION', 'PACKAGE'"
+        let codeTypes = isDameng ? "'FUNCTION', 'PACKAGE', 'TYPE', 'CLASS'" : "'FUNCTION', 'PACKAGE', 'TYPE'"
         let literals = systemSchemas.map { SQLQuoting.stringLiteral($0) }.joined(separator: ", ")
         let excluded = literals.isEmpty ? "" : " WHERE u.USERNAME NOT IN (\(literals))"
         let userOwned = { (column: String) in literals.isEmpty ? "" : " AND \(column) NOT IN (\(literals))" }
@@ -98,7 +99,7 @@ public struct SQLSessionCodeCatalog: Sendable, Equatable {
             UNION ALL
             SELECT 'V', d.NAME FROM SYS.ALL_DEPENDENCIES d
              WHERE d.OWNER = \(current) AND d.TYPE = 'VIEW' AND d.REFERENCED_NAME <> 'DUAL'
-               AND d.REFERENCED_TYPE IN (\(codeTypes), 'TYPE', 'VIEW', 'SYNONYM')
+               AND d.REFERENCED_TYPE IN (\(codeTypes), 'VIEW', 'SYNONYM')
             UNION ALL
             SELECT 'V', s.SYNONYM_NAME FROM SYS.ALL_SYNONYMS s
              WHERE s.OWNER IN (\(current), 'PUBLIC')\(userOwned("s.TABLE_OWNER"))
@@ -134,11 +135,9 @@ public struct SQLSessionCodeCatalog: Sendable, Equatable {
         return SQLCodeReach(runsCode: runsCode, writesSessionRows: writesSessionRows(scan, runsCode: runsCode))
     }
 
-    // A procedure or block may fill a temporary table its text never names, as may code a write sets off. A function
-    // a query calls can too, through an autonomous transaction.
+    // A procedure or block may fill a temporary table its text never names, as may code a write sets off.
     private func writesSessionRows(_ scan: SQLSessionCodeScan, runsCode: Bool) -> Bool {
-        guard !sessionTemporary.isEmpty, !scan.headsRowless else { return false }
-        if scan.headsRead { return !scan.names.isDisjoint(with: code) || !scan.names.isDisjoint(with: views) }
+        guard !sessionTemporary.isEmpty, !scan.headsRead, !scan.headsRowless else { return false }
         return runsCode || !scan.headsKnownWrite || !scan.names.isDisjoint(with: sessionTemporary)
     }
 

@@ -273,8 +273,6 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
     nonisolated(unsafe) private var _defaultCatalog: String?
     // Set when a read after a moving statement failed, as it does in a transaction an error aborted.
     nonisolated(unsafe) private var _positionUnread = false
-    // A `search_path` of more than one schema, which the one `USE` the session replay runs would cut to its first.
-    nonisolated(unsafe) private var _searchPath: String?
     nonisolated(unsafe) private var _attachSetup: [String] = []
     nonisolated(unsafe) private var _connectionWarning: String?
 
@@ -828,7 +826,6 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
             _currentDatabase = nil
             _defaultCatalog = nil
             _positionUnread = false
-            _searchPath = nil
             _attachSetup = []
         }
     }
@@ -865,11 +862,9 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
         if let catalog, let canonical = await canonicalSchemaName(matching: schema, inCatalog: catalog) {
             schema = canonical
         }
-        let searchPath = settings["search_path"].flatMap { $0.contains(",") ? $0 : nil }
         stateLock.withLock {
             if let catalog { _currentDatabase = catalog }
             _currentSchema = schema
-            _searchPath = searchPath
             _positionUnread = false
         }
         await refreshSessionSetup()
@@ -896,11 +891,7 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
         var statements = DuckDBExtensionPolicy.sessionStatements
         let (database, schema, attachSetup) = stateLock.withLock { (_currentDatabase, _currentSchema, _attachSetup) }
         statements += attachSetup
-        // A saved path is set where the session first resolved it: a `USE` before it would read its unqualified
-        // entries in another catalog.
-        if let searchPath = stateLock.withLock({ _searchPath }) {
-            statements.append(DuckDBSchemaQueries.setSearchPath(searchPath))
-        } else if let database, !database.isEmpty {
+        if let database, !database.isEmpty {
             statements.append(DuckDBSchemaQueries.useSchema(schema, in: database))
         }
         await connectionActor.setSessionSetup(statements)
@@ -1425,7 +1416,6 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
         stateLock.withLock {
             _currentSchema = schema
             _positionUnread = false
-            _searchPath = nil
         }
         await refreshSessionSetup()
     }
@@ -1438,9 +1428,7 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
     // like an attached database would keep the connection where it was: a landing off the catalog is redone onto its
     // `main`, and one that cannot be is undone before the throw.
     func switchDatabase(to database: String) async throws {
-        let (previousDatabase, previousSchema, previousPath) = stateLock.withLock {
-            (_currentDatabase, _currentSchema, _searchPath)
-        }
+        let (previousDatabase, previousSchema) = stateLock.withLock { (_currentDatabase, _currentSchema) }
         if mode == .local {
             try await connectionActor.refuseShadowedBuiltIns(
                 catalog: await canonicalCatalogName(matching: database) ?? database
@@ -1465,9 +1453,7 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
                     ))
                 }
             } catch {
-                if let previousPath {
-                    _ = try? await executeOwn(DuckDBSchemaQueries.setSearchPath(previousPath))
-                } else if let previousDatabase, !previousDatabase.isEmpty {
+                if let previousDatabase, !previousDatabase.isEmpty {
                     _ = try? await executeOwn(DuckDBSchemaQueries.useSchema(previousSchema, in: previousDatabase))
                 }
                 throw error
@@ -1477,7 +1463,6 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
             _currentDatabase = canonical
             _currentSchema = landedSchema ?? "main"
             _positionUnread = false
-            _searchPath = nil
         }
         await refreshSessionSetup()
     }
@@ -1492,13 +1477,20 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
             DuckDBSchemaQueries.listSchemas, parameters: [.text(catalog)], isUserStatement: false
         ) else { return nil }
         let names = result.rows.compactMap { $0[safe: 0]?.asText }
-        return names.first { $0 == schema } ?? names.first { $0.lowercased() == schema.lowercased() }
+        return names.first { $0 == schema } ?? names.first { Self.foldsCase($0) == Self.foldsCase(schema) }
     }
 
     private func canonicalCatalogName(matching database: String) async -> String? {
         guard let result = try? await executeOwn(DuckDBSchemaQueries.listDatabases) else { return nil }
         let names = result.rows.compactMap { $0[safe: 0]?.asText }
-        return names.first { $0 == database } ?? names.first { $0.lowercased() == database.lowercased() }
+        return names.first { $0 == database } ?? names.first { Self.foldsCase($0) == Self.foldsCase(database) }
+    }
+
+    // DuckDB folds only ASCII letters when it matches a name, so `SÄles` and `säles` stay apart.
+    private static func foldsCase(_ name: String) -> String {
+        String(String.UnicodeScalarView(name.unicodeScalars.map { scalar in
+            ("A"..."Z").contains(scalar) ? Unicode.Scalar(scalar.value + 32) ?? scalar : scalar
+        }))
     }
 
     func fetchDatabases() async throws -> [String] {

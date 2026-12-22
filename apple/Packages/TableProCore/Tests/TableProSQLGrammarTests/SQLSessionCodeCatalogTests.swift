@@ -109,13 +109,6 @@ struct SQLSessionCodeCatalogTests {
         #expect(SQLSessionCodeCatalog.mayReachCode(sql, grammar: Self.grammar))
     }
 
-    @Test("A query that calls code may fill a session temporary table, one of another schema's table is not counted")
-    func queriesCallingCode() {
-        #expect(reach("SELECT moveb FROM dual").writesSessionRows)
-        #expect(reach("SELECT * FROM v").writesSessionRows)
-        #expect(reach("SELECT * FROM l3b.orders") == SQLCodeReach(runsCode: true, writesSessionRows: false))
-    }
-
     @Test("Another owner whose name differs from the current one only by case stays unread")
     func caseDistinctOwners() {
         let catalog = SQLSessionCodeCatalog(rows: [["U", "HR"], ["U", "hr"], ["S", "HR"]])

@@ -38,14 +38,20 @@ nonisolated extension OraclePluginDriver {
         let catalog: SQLSessionCodeCatalog
         do {
             catalog = try await codeCatalog.catalog(forSchema: currentSchema) {
-                try await rawQuery(Self.codeCatalogQuery).rows.map { row in row.map(\.stringValue) }
+                let result = try await rawQuery(Self.codeCatalogQuery)
+                guard !result.isTruncated else { throw CatalogTruncated() }
+                return result.rows.map { row in row.map(\.stringValue) }
             }
+        } catch is CatalogTruncated {
+            return true
         } catch let error as OraclePluginError {
             guard case .queryFailed = error.core, core?.isConnected == true else { throw error }
             return true
         }
         return readings.contains { grammar in catalog.reach(of: query, grammar: grammar).runsCode }
     }
+
+    private struct CatalogTruncated: Error {}
 
     // A failed statement may have run its DDL before the error.
     func forgetCodeCatalogIfChanged(by query: String) {

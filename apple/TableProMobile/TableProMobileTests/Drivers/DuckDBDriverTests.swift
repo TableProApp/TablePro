@@ -456,10 +456,10 @@ struct DuckDBPositionParserTests {
         #expect(Self.position("\"q\"\"x\".main") == ["q\"x", "main"])
     }
 
-    @Test("A schema name ending in a space keeps it, since DuckDB reports it unquoted")
-    func trailingSpace() {
+    @Test("A space DuckDB reports unquoted belongs to the name")
+    func spacesInNames() {
         #expect(Self.position("memory.a ", schema: "a ") == ["memory", "a "])
-        #expect(Self.position("memory.sales ", schema: "main") == ["memory", "sales"])
+        #expect(Self.position(" other.main") == [" other", "main"])
     }
 }
 
