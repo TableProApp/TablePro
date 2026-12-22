@@ -55,7 +55,8 @@ public sealed partial class ProcessesTabView : UserControl, IPaneContent, IProce
         ProcessesGrid.GotFocus += (_, _) =>
         {
             _target = TargetPart.Grid;
-            if (!_picked)
+            // The focus the app gives the grid picks no session, or Terminate is ready before anyone chose one.
+            if (!_picked && ProcessesGrid.FocusState != FocusState.Programmatic)
             {
                 PickRow();
             }
