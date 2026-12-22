@@ -452,41 +452,14 @@ final class PluginDriverAdapter: DatabaseDriver, SchemaSwitchable, DatabaseRepor
 
     var identityInsertHolder: ExplicitIdentityInsert.Holder { state.withLock { $0.identityInsertHolder } }
 
+    func updateIdentityInsertHolder(_ change: (ExplicitIdentityInsert.Holder) -> ExplicitIdentityInsert.Holder) {
+        state.withLock { $0.identityInsertHolder = change($0.identityInsertHolder) }
+    }
+
     // The door every text takes to the plugin: a NUL is refused, and one that may move the database is counted.
     func admit(_ statement: String) throws {
         try StatementTextValidator.validate(statement)
         noteDatabaseMoves([statement])
-    }
-
-    private var tracksIdentityInsert: Bool {
-        ExplicitIdentityInsert.style(for: connection.type) == .identityInsertSession
-    }
-
-    // Once the server answered: a switch it refused changes nothing it holds. A failed text that named the setting
-    // may have run part of itself, so the setting is then unknown.
-    func noteIdentityInsert<T>(after texts: [String], _ run: () async throws -> T) async throws -> T {
-        guard tracksIdentityInsert, texts.contains(where: ExplicitIdentityInsert.mentions) else { return try await run() }
-        do {
-            let result = try await run()
-            noteIdentityInsert(texts)
-            return result
-        } catch {
-            state.withLock { $0.identityInsertHolder = .unknown }
-            throw error
-        }
-    }
-
-    func noteIdentityInsert(_ texts: [String]) {
-        guard tracksIdentityInsert else { return }
-        let grammar = SQLLexicalResolver.readings(for: connection.type, session: pluginDriver.sessionLexicalState).execution
-        state.withLock {
-            $0.identityInsertHolder = ExplicitIdentityInsert.holder(after: texts, from: $0.identityInsertHolder, grammar: grammar)
-        }
-    }
-
-    func noteIdentityInsertUnknown(after text: String) {
-        guard tracksIdentityInsert, ExplicitIdentityInsert.mentions(text) else { return }
-        state.withLock { $0.identityInsertHolder = .unknown }
     }
 
     // An engine the classifier has no reading for is not ruled out, unless no statement can move its database at all.
@@ -509,10 +482,7 @@ final class PluginDriverAdapter: DatabaseDriver, SchemaSwitchable, DatabaseRepor
     func execute(query: String) async throws -> QueryResult {
         try admit(query)
         let context = statementContext(query)
-        let pluginResult = try await noteIdentityInsert(after: [query]) {
-            try await pluginDriver.execute(query: query, context: context)
-        }
-        return mapQueryResult(pluginResult)
+        return mapQueryResult(try await noteIdentityInsert(after: [query]) { try await pluginDriver.execute(query: query, context: context) })
     }
 
     @concurrent
@@ -1376,10 +1346,7 @@ extension PluginDriverAdapter {
         try refuseUnenforcedPolicy(context)
         let described = statementContext(query, approvedAs: context)
         if described.isUserStatement { try Task.checkCancellation() }
-        let pluginResult = try await noteIdentityInsert(after: [query]) {
-            try await pluginDriver.execute(query: query, context: described)
-        }
-        return mapQueryResult(pluginResult)
+        return mapQueryResult(try await noteIdentityInsert(after: [query]) { try await pluginDriver.execute(query: query, context: described) })
     }
 
     var runsReadOnlyStatements: Bool {
