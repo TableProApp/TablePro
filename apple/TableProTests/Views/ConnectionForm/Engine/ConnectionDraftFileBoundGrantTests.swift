@@ -324,4 +324,36 @@ struct ConnectionDraftFileBoundGrantTests {
         #expect(outcome.record.additionalFields[Self.setting] == nil)
         #expect(outcome.record.additionalFields[Self.path] == nil)
     }
+
+    // MARK: - Spelling
+
+    private func respelledDrafts() -> (draft: ConnectionDraft, respelled: [ConnectionDraft]) {
+        var draft = loaded(duckDB(["duckdbFilePath": "/data/caf\u{E9}.duckdb", "duckdbMode": "local"]))
+        draft.database = "/data/caf\u{E9}.duckdb"
+        var otherFile = draft
+        otherFile.fieldValues["duckdbFilePath"] = "/data/cafe\u{301}.duckdb"
+        var otherDatabase = draft
+        otherDatabase.database = "/data/cafe\u{301}.duckdb"
+        return (draft, [otherFile, otherDatabase])
+    }
+
+    @Test("Drafts that differ only in how a file is spelled are not the same draft")
+    func otherSpellingIsAnotherDraft() {
+        let (draft, respelled) = respelledDrafts()
+        #expect(draft.isSameDraft(as: draft))
+        for other in respelled {
+            #expect(other == draft)
+            #expect(!other.isSameDraft(as: draft))
+        }
+    }
+
+    @Test("A test of one spelling of a file is no test of the other")
+    func otherSpellingIsAnotherTest() {
+        let duckdb = traits(.duckdb)
+        let (draft, respelled) = respelledDrafts()
+        let tested = ConnectionEditorEngine.testFingerprint(draft, duckdb, originalTraits: nil, EditorContext())
+        for other in respelled {
+            #expect(ConnectionEditorEngine.testFingerprint(other, duckdb, originalTraits: nil, EditorContext()) != tested)
+        }
+    }
 }

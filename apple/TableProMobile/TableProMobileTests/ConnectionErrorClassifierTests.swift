@@ -57,6 +57,19 @@ struct ConnectionErrorClassifierTests {
         #expect(error.recovery == String(localized: "Open it on the Mac, or change it there to connect by host and port."))
     }
 
+    @Test("A DuckDB Connection Type this device cannot open names it and points to Local File on the Mac")
+    func connectionTypeIsConfiguration() {
+        let error = ErrorClassifier.classify(
+            ConnectionError.connectionTypeNotSupported("MotherDuck"),
+            context: ErrorContext(operation: "connect")
+        )
+
+        #expect(error.category == .config)
+        #expect(error.title == String(localized: "Connection Type Unavailable"))
+        #expect(error.message.contains("MotherDuck"))
+        #expect(error.recovery == String(localized: "Open it in TablePro on the Mac, or change its Connection Type there to Local File."))
+    }
+
     @Test("A type with no driver here points to the Mac and names the type")
     func driverNotFoundPointsToTheMac() {
         let error = ErrorClassifier.classify(
@@ -72,7 +85,7 @@ struct ConnectionErrorClassifierTests {
 
     @Test(
         "A refusal from the device offers no Retry",
-        arguments: [ConnectionError.driverNotFound("MongoDB"), .localSocketNotSupported]
+        arguments: [ConnectionError.driverNotFound("MongoDB"), .localSocketNotSupported, .connectionTypeNotSupported("MotherDuck")]
     )
     func refusalCannotRetry(_ refusal: ConnectionError) {
         #expect(!ErrorClassifier.connectionFailure(refusal).canRetry)

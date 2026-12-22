@@ -58,6 +58,33 @@ struct ConnectionSettingOfferTests {
         #expect(connection == stored)
     }
 
+    @Test("A connection that opens the other spelling of the file is left as it is")
+    func otherSpellingIsLeftAlone() {
+        var connection = duckDB("/data/caf\u{E9}.duckdb")
+        offer.turnOn(in: &connection, for: "/data/cafe\u{301}.duckdb")
+
+        #expect(connection.additionalFields["duckdbAllowFileAccess"] == nil)
+        #expect(connection.additionalFields["duckdbFileAccessPath"] == nil)
+    }
+
+    @Test("A file named through /private/tmp is the connection's /tmp file, and access is given as the connection spells it")
+    func privateAliasNamesTheSameFile() {
+        var connection = duckDB("/tmp/x.duckdb")
+        offer.turnOn(in: &connection, for: "/private/tmp/x.duckdb")
+
+        #expect(connection.additionalFields["duckdbAllowFileAccess"] == "true")
+        #expect(connection.additionalFields["duckdbFileAccessPath"] == "/tmp/x.duckdb")
+    }
+
+    @Test("A typed ~/ path the connection still opens gets the access, in that spelling")
+    func tildePathIsTheSameFile() {
+        var connection = duckDB("~/Data/cube.duckdb")
+        offer.turnOn(in: &connection, for: offer.file(openedBy: connection))
+
+        #expect(connection.additionalFields["duckdbAllowFileAccess"] == "true")
+        #expect(connection.additionalFields["duckdbFileAccessPath"] == "~/Data/cube.duckdb")
+    }
+
     @Test("A setting that is for no file in particular is turned on as before")
     func plainSettingIsTurnedOn() {
         var connection = duckDB(Self.file)

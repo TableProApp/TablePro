@@ -63018,6 +63018,14 @@
         }
       }
     },
+    "Column %@ would become an identity column, which starts at its seed, below the keys it may hold. Change it in SQL instead." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Column %@ would lose its identity, which drops the identity's sequence, while its new default reads a sequence. Change it in SQL instead." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "Column %d" : {
       "localizations" : {
         "fr" : {
@@ -75779,6 +75787,10 @@
         }
       }
     },
+    "Could not read the sequences %@ reads, so they may stay behind its restored keys." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "Could not read the server response. Try again in a moment." : {
       "localizations" : {
         "fr" : {
@@ -80602,6 +80614,9 @@
           }
         }
       }
+    },
+    "Couldn't Save" : {
+
     },
     "Couldn't Save “%@”" : {
       "localizations" : {
@@ -90005,6 +90020,10 @@
           }
         }
       }
+    },
+    "Defaults of %@ read each other's identity sequences, so one of their CREATE TABLE statements will not restore. They are written in the order they were listed." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "Definer" : {
       "extractionState" : "manual",
@@ -155884,6 +155903,9 @@
           }
         }
       }
+    },
+    "Move the next key of %@ past the copied keys" : {
+
     },
     "Move this Mac's data into the account it now syncs with, or start empty with what that account already holds." : {
 
@@ -259156,6 +259178,9 @@
     "The connection closed." : {
 
     },
+    "The connection could not be saved, so %@ is still off." : {
+
+    },
     "The connection failed while Spanner was committing, so the changes may have been saved. Check the data before running it again." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -274198,6 +274223,9 @@
         }
       }
     },
+    "This connection no longer opens that file, so nothing was changed." : {
+
+    },
     "This connection reaches its database through a transport only TablePro speaks, so a client here would not reach the same database." : {
 
     },
@@ -274601,6 +274629,10 @@
           }
         }
       }
+    },
+    "This connection's Connection Type is “%@”, which TablePro on iPhone and iPad can't open." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "This connection's database cannot be searched table by table." : {
       "localizations" : {

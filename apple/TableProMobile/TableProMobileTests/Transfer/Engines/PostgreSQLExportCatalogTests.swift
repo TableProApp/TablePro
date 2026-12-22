@@ -205,8 +205,12 @@ struct PostgreSQLExportCatalogTests {
 
     @Test("A table's sequences and enum types come with the schema they live in")
     func dependentsNameTheirSchema() async throws {
-        let sequences = PostgreSQLSequenceQueries.sequenceList(schema: "sales", dependentOnTable: "orders", source: .sequencesView)
+        let readers = PostgreSQLSequenceQueries.exportReaders(schema: "sales", table: "orders")
+        let sequences = PostgreSQLSequenceQueries.sequenceList(
+            schema: "sales", dependentOnTable: nil, source: .sequencesView, namedAnyOf: ["counter"]
+        )
         let catalog = Self.catalog(RecordedCatalogReads([
+            readers: [["sales", "counter", "{id}", "orders"]],
             sequences: [["counter", "1", "1", "100", "1", "f", nil, "f", "bigint", "1", nil, nil, nil]],
             PostgreSQLSchemaQueries.dependentEnumTypes(schema: "sales", table: "orders"): [["status", "{new}", "shared"]],
         ]))
@@ -215,6 +219,7 @@ struct PostgreSQLExportCatalogTests {
         let status = try #require(try await catalog.fetchDependentTypes(table: "orders", databaseName: "sales").first)
         #expect(counter.schema == "sales")
         #expect(counter.ddl.hasPrefix("CREATE SEQUENCE \"sales\".\"counter\" "))
+        #expect(counter.readingColumns == ["id"])
         #expect(status.schema == "shared")
     }
 

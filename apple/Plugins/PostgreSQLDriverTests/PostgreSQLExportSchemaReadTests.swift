@@ -48,16 +48,17 @@ struct PostgreSQLExportSchemaReadTests {
             .replacingOccurrences(of: "c.relname = 'orders'\n      AND ", with: ""))
     }
 
-    @Test("The schema-wide sequence read joins the default dependencies of every table in the schema")
-    func schemaSequenceReadJoinsEveryTable() {
-        let sql = PostgreSQLSequenceQueries.schemaDependentSequenceList(schema: "app")
-        #expect(sql.contains("FROM pg_catalog.pg_sequences s"))
-        #expect(sql.contains("SELECT DISTINCT t.relname AS table_name, d.refobjid"))
+    @Test("The export's sequence read takes each default's sequence from any schema, and each table's own identity")
+    func exportReadersTakeDefaultsAndIdentities() {
+        let sql = PostgreSQLSequenceQueries.exportReaders(schema: "app", table: nil)
         #expect(sql.contains("d.classid = 'pg_catalog.pg_attrdef'::pg_catalog.regclass"))
-        #expect(sql.contains("WHERE tn.nspname = 'app'"))
-        #expect(sql.contains(") dependent ON dependent.refobjid = c.oid"))
+        #expect(sql.contains("AND d.deptype = 'i'"))
+        #expect(sql.components(separatedBy: "tn.nspname = 'app'").count - 1 == 2)
+        #expect(!sql.contains("sn.nspname ="))
         #expect(!sql.contains("t.relname = '"))
-        #expect(!sql.contains("EXISTS ("))
+        #expect(sql.contains("pg_catalog.array_agg(r.column_name ORDER BY r.column_name)::text"))
+        let one = PostgreSQLSequenceQueries.exportReaders(schema: "app", table: "o'rders")
+        #expect(one.components(separatedBy: "AND t.relname = 'o''rders'").count - 1 == 2)
     }
 
     @Test("The schema-wide index DDL gives each table what its own read gives")
@@ -141,16 +142,32 @@ struct PostgreSQLExportSchemaReadTests {
         #expect(grouped["events"]?.map { $0.name } == ["mood"])
     }
 
-    @Test("A sequence two tables default from is written the same for both, as each table's own read writes it")
+    @Test("A sequence two tables read is listed the same for both, each in its own schema, as each table's own read lists it")
     func sharedSequenceMatchesTheTableRead() async throws {
         let shared: [String?] = ["shared", "100", "1", "9223372036854775807", "5", "f", "140", "f", "bigint", "1", nil, nil, nil]
         let own: [String?] = ["orders_id_seq", "1", "1", "2147483647", "1", "f", "7", "f", "integer", "1", "orders", "id", "a"]
-        let schemaRead = PostgreSQLSequenceQueries.schemaDependentSequenceList(schema: "app")
-        let ordersRead = PostgreSQLSequenceQueries.sequenceList(schema: "app", dependentOnTable: "orders", source: .sequencesView)
+        let audit: [String?] = ["counter", "500", "1", "9223372036854775807", "1", "f", nil, "t", "bigint", "1", nil, nil, nil]
+        let ordersReaders: [[String?]] = [
+            ["app", "orders_id_seq", "{id}"], ["app", "shared", "{ref}"], ["audit", "counter", "{seen}"]
+        ]
+        let schemaReaders = PostgreSQLSequenceQueries.exportReaders(schema: "app", table: nil)
+        let ordersRead = PostgreSQLSequenceQueries.exportReaders(schema: "app", table: "orders")
+        let appListing = PostgreSQLSequenceQueries.sequenceList(
+            schema: "app", dependentOnTable: nil, source: .sequencesView, namedAnyOf: ["orders_id_seq", "shared"]
+        )
+        let auditListing = PostgreSQLSequenceQueries.sequenceList(
+            schema: "audit", dependentOnTable: nil, source: .sequencesView, namedAnyOf: ["counter"]
+        )
+        let auditPosition = PostgreSQLSequencePosition.query(schema: "audit", sequence: "counter")
+        let copyRead = PostgreSQLSequenceQueries.sequenceList(schema: "app", dependentOnTable: "orders", source: .sequencesView)
         let recorder = CatalogReadRecorder { statement in
             switch statement {
-            case schemaRead: Self.tagged([own, shared], "orders") + Self.tagged([shared], "customers")
-            case ordersRead: [own.cells, shared.cells]
+            case schemaReaders: Self.tagged(ordersReaders, "orders") + Self.tagged([["app", "shared", "{code}"]], "customers")
+            case ordersRead: Self.tagged(ordersReaders, "orders")
+            case appListing: [own.cells, shared.cells]
+            case auditListing: [audit.cells]
+            case auditPosition: [["500", "f"].cells]
+            case copyRead: [own.cells, shared.cells]
             default: []
             }
         }
@@ -161,12 +178,20 @@ struct PostgreSQLExportSchemaReadTests {
         let copied = try await catalog.fetchDependentSequences(table: "orders", schema: nil)
 
         #expect(catalog.schemaDDLReads.contains(.dependentSequences))
-        #expect(grouped["orders"]?.map { $0.name } == ordersAlone.map { $0.name })
-        #expect(grouped["orders"]?.map { $0.ddl } == ordersAlone.map { $0.ddl })
-        #expect(grouped["customers"]?.map { $0.ddl } == ordersAlone.filter { $0.name == "shared" }.map { $0.ddl })
-        #expect(grouped["customers"]?.first?.ddl.hasPrefix("CREATE SEQUENCE \"app\".\"shared\" ") == true)
-        #expect(grouped["customers"]?.first?.ddl.contains("setval('\"app\".\"shared\"', 140, true)") == true)
-        #expect(grouped["customers"]?.first?.schema == "app")
+        #expect(grouped["orders"]?.map(\.ddl) == ordersAlone.map(\.ddl))
+        #expect(grouped["orders"]?.map(\.position) == ordersAlone.map(\.position))
+        #expect(ordersAlone.map(\.name) == ["orders_id_seq", "shared", "counter"])
+        #expect(ordersAlone.map(\.schema) == ["app", "app", "audit"])
+        #expect(ordersAlone.map(\.readingColumns) == [["id"], ["ref"], ["seen"]])
+        #expect(ordersAlone.map(\.isIdentity) == [false, false, false])
+        #expect(ordersAlone[2].ddl.hasPrefix("CREATE SEQUENCE \"audit\".\"counter\" "))
+        #expect(ordersAlone[2].position == PluginSequencePosition(lastValue: 500, isCalled: false))
+        let customers = try #require(grouped["customers"]?.first)
+        #expect(customers.ddl == ordersAlone[1].ddl)
+        #expect(customers.ddl.hasPrefix("CREATE SEQUENCE \"app\".\"shared\" "))
+        #expect(!customers.ddl.contains("setval"))
+        #expect(customers.position == PluginSequencePosition(lastValue: 140, isCalled: true))
+        #expect(customers.readingColumns == ["code"])
         // Object Copy creates it in the target's schema, so its read names none.
         #expect(copied.last?.ddl.hasPrefix("CREATE SEQUENCE \"shared\" ") == true)
         #expect(copied.last?.ddl.contains("setval('\"shared\"', 140, true)") == true)

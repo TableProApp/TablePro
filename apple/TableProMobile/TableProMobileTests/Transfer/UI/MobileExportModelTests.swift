@@ -247,6 +247,27 @@ struct MobileExportModelTests {
         #expect(model.exportableObjects.map { $0.name } == ["orders"])
     }
 
+    @Test("Two objects whose names differ only in Unicode form are two rows")
+    func spellingsAreTwoRows() {
+        let composed = ExportObjectRow(object: object("caf\u{E9}", kind: .table), isSelected: true)
+        let decomposed = ExportObjectRow(object: object("cafe\u{301}", kind: .table), isSelected: true)
+
+        #expect(composed.id != decomposed.id)
+        #expect(composed.id == ExportObjectRow(object: object("caf\u{E9}", kind: .table), isSelected: false).id)
+    }
+
+    @Test("A table export shows and picks only the spelling it names")
+    func tableObjectsKeepTheirSpelling() async {
+        let model = MobileExportModel(
+            input: input(scopes: [ExportScopeOption(kind: .wholeTable, source: .table("caf\u{E9}"))]),
+            environment: environment(objects: [object("cafe\u{301}", kind: .table), object("caf\u{E9}", kind: .table)])
+        )
+        await model.loadObjectsIfNeeded()
+
+        #expect(model.objectGroups.flatMap { $0.rows }.map { Array($0.object.name.utf8) } == [Array("caf\u{E9}".utf8)])
+        #expect(model.exportableObjects.map { Array($0.name.utf8) } == [Array("caf\u{E9}".utf8)])
+    }
+
     @Test("A view's export shows and picks that view, and leaves out a routine of the same name")
     func viewObjects() async {
         let model = MobileExportModel(

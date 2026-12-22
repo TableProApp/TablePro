@@ -284,9 +284,9 @@ extension MainContentCoordinator {
 
     // MARK: - Export/Import
 
-    /// The scope travels with the names because a bare name does not identify a table. Without it
-    /// the dialog resolved `orders` against whichever container it considered current.
-    func openExportDialog(preselectedTableNames: Set<String>? = nil, scope: DatabaseContainerRef? = nil) {
+    // A bare name does not identify a table: without the scope the dialog read `orders` in whichever container it called
+    // current.
+    func openExportDialog(preselectedTableNames: Set<CatalogName>? = nil, scope: DatabaseContainerRef? = nil) {
         exportPreselection = preselectedTableNames.map { .tables(names: $0, scope: scope) }
         exportFormatId = nil
         activeSheet = .exportDialog

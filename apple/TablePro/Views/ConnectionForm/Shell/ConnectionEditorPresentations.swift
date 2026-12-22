@@ -89,7 +89,8 @@ struct ConnectionEditorPresentations: ViewModifier {
         guard let error else { return false }
         switch error {
         case .invalid, .teamPublishInFlight: return false
-        case .libraryUnreadable, .recordMissing, .keychainWriteFailed, .recordWriteFailed, .teamPublish: return true
+        case .libraryUnreadable, .recordMissing, .keychainWriteFailed, .recordWriteFailed, .fileMoved, .teamPublish:
+            return true
         }
     }
 

@@ -1,4 +1,5 @@
 import Foundation
+import TableProConnectionLibrary
 
 nonisolated struct FileBookmarkStore: Sendable {
     // A bookmark with the path the connection named when its file was chosen.
@@ -6,20 +7,15 @@ nonisolated struct FileBookmarkStore: Sendable {
         let bookmark: Data
         let chosenPath: String?
 
-        // By bytes: two spellings of é can be two files.
         static func == (lhs: Choice, rhs: Choice) -> Bool {
-            guard lhs.bookmark == rhs.bookmark else { return false }
-            guard let lhsPath = lhs.chosenPath, let rhsPath = rhs.chosenPath else {
-                return lhs.chosenPath == nil && rhs.chosenPath == nil
-            }
-            return lhsPath.utf8.elementsEqual(rhsPath.utf8)
+            lhs.bookmark == rhs.bookmark && StoredFilePath.sameText(lhs.chosenPath, rhs.chosenPath)
         }
 
         // A refreshed bookmark records where its file is now, so that path answers only for one an earlier build saved alone.
         func isForAnotherFile(than storedPath: String) -> Bool {
             let path = chosenPath ?? URL.resourceValues(forKeys: [.pathKey], fromBookmarkData: bookmark)?.path
             guard let path else { return false }
-            return !AppContainerPaths.namesSameFile(path, storedPath)
+            return !StoredFilePath.namesSameFile(path, storedPath)
         }
     }
 

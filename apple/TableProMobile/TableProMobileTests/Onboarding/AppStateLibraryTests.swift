@@ -104,6 +104,20 @@ struct AppStateLibraryTests {
         #expect(!loaded.allowsDuckDBFileAccess)
     }
 
+    @Test("A pulled record that names its file in the other spelling of é is applied")
+    func pulledRespellingIsApplied() throws {
+        let state = makeState(syncEnabled: false)
+        let stored = DatabaseConnection(name: "Cube", type: .duckdb, database: "/data/caf\u{E9}.duckdb")
+        #expect(state.addConnection(stored))
+        var pulled = try #require(state.connections.first { $0.id == stored.id })
+        pulled.database = "/data/cafe\u{301}.duckdb"
+
+        #expect(state.applySyncedConnections([pulled]))
+
+        let applied = try #require(state.connections.first { $0.id == stored.id })
+        #expect(Array(applied.database.utf8) == Array("/data/cafe\u{301}.duckdb".utf8))
+    }
+
     @Test("A connections file that no longer parses comes back as last saved")
     func damagedConnectionsFileIsRestored() throws {
         let first = DatabaseConnection(name: "First", type: .postgresql)

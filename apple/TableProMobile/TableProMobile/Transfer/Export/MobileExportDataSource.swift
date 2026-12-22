@@ -204,6 +204,10 @@ nonisolated final class MobileExportDataSource: PluginExportDataSource, @uncheck
         try await catalog.fetchObjectDDL(object)
     }
 
+    func fetchSequence(_ object: PluginExportTable) async throws -> PluginSequenceInfo? {
+        try await catalog.fetchSequence(object)
+    }
+
     func scriptText(for ddl: String) -> String {
         catalog.scriptText(for: ddl)
     }

@@ -16,6 +16,8 @@ enum ConnectionEditorSaveError: Error, Equatable, LocalizedError {
     case recordMissing
     case keychainWriteFailed
     case recordWriteFailed
+    // A file or switch edit for a file the connection no longer opens, after a change on another device or window.
+    case fileMoved
     // A Team Library edit the team refused, worded as the publish words it.
     case teamPublish(String)
     // A Team Library edit is on its way; the window closes once the team takes it.
@@ -33,6 +35,8 @@ enum ConnectionEditorSaveError: Error, Equatable, LocalizedError {
             return String(localized: "Could not save this connection's passwords to the Keychain. Your changes were not saved.")
         case .recordWriteFailed:
             return String(localized: "Could not save the connection. Check disk space and permissions, then try again.")
+        case .fileMoved:
+            return String(localized: "This connection no longer opens that file, so nothing was changed.")
         case .teamPublish(let reason):
             return reason
         case .teamPublishInFlight:
@@ -91,6 +95,9 @@ extension ConnectionEditorStore {
         let groups = services.groupStorage.loadGroups()
         if let existingIndex {
             let fresh = connections[existingIndex]
+            if edits.movesFileAway(from: fresh, since: baselineEdits) {
+                return .failure(.fileMoved)
+            }
             let merged = enforcingInvariants(edits.applied(to: fresh, since: baselineEdits))
             record = merged.record
             // Read before the save: a connection the form takes out of a group keeps that group's project.

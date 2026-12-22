@@ -368,11 +368,16 @@ final class ConnectionStorage {
     ) -> Bool {
         guard !ids.isEmpty else { return true }
         var connections = loadConnections()
+        // True stays for an id the library never held, a connection opened from a file; one it cannot read was not changed.
+        guard !lastLoadFailed, library.unreadableIds.isDisjoint(with: ids) else {
+            Self.logger.error("Refused mutateConnections: the library or a record in it could not be read")
+            return false
+        }
         var changed: [DatabaseConnection] = []
         for index in connections.indices where ids.contains(connections[index].id) {
             let original = connections[index]
             mutate(&connections[index])
-            if connections[index] != original {
+            if !connections[index].isSameRecord(as: original) {
                 changed.append(connections[index])
             }
         }

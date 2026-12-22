@@ -850,10 +850,11 @@ impl SessionWindow {
         let Some(saved) = self.stored_connection(id) else {
             return;
         };
-        // A file on the SSH host is one this app never opens, so access to it would be given for nothing.
+        // A file on the SSH host, or a path another system names, such as a synced `C:\data\sales.duckdb`, is one this
+        // app never opens, so access to it would be given for nothing.
         if !offers_file_access(&saved.driver_id)
             || saved.opens_elsewhere()
-            || saved.database.is_empty()
+            || !std::path::Path::new(&saved.database).is_absolute()
             || saved.ssh.as_ref().is_some_and(SavedSshConfig::opens_remote_file)
         {
             self.show_toast(&crate::i18n::gettext(
@@ -1568,6 +1569,36 @@ mod tests {
         assert!(
             visible_alert(&test.window).is_none(),
             "asked about a file on the SSH host"
+        );
+        assert!(!held(&test, sales.id).allows_file_access());
+        assert_eq!(test.connector.calls().len(), 1);
+    }
+
+    // Another device moved the connection to a path this system cannot open, so a reconnect would fail on it.
+    #[gtk4::test]
+    fn file_access_is_not_asked_for_a_path_this_system_cannot_open() {
+        let (test, sales) = connected_to_duckdb("AllowFileAccessForeignPath");
+
+        test.window.send(SessionWindowInput::AllowFileAccess);
+        question_about(&test, "/srv/sales.duckdb");
+        store_of(&test)
+            .update_blocking(sales.id, |saved| {
+                saved.set_database_file("C:\\data\\sales.duckdb".to_owned());
+            })
+            .expect("a sync's move");
+        assert!(answer(&test.window, "allow"));
+        wait_until(WAIT, || {
+            test.window
+                .toast_titles()
+                .iter()
+                .any(|title| title == "This connection no longer opens that file, so nothing was changed.")
+        })
+        .expect("the refusal");
+        drain_main_context();
+
+        assert!(
+            visible_alert(&test.window).is_none(),
+            "asked about a path it cannot open"
         );
         assert!(!held(&test, sales.id).allows_file_access());
         assert_eq!(test.connector.calls().len(), 1);
