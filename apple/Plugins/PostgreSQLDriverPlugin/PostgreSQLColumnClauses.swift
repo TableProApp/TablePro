@@ -143,8 +143,8 @@ nonisolated enum PostgreSQLColumnClauses {
         return doBlock(body)
     }
 
-    // After ADD GENERATED: the serial's sequence the column still owns would outlive it unused, so it is dropped, or
-    // only disowned while a default or a view still reads it.
+    // After ADD GENERATED over a serial: the sequence the column still owns would outlive it unused, so it is dropped,
+    // or only disowned while a default or a view still reads it.
     static func serialSequenceRelease(qualifiedTable: String, column: String) -> String {
         let tableLiteral = PostgreSQLObjectQueries.quoteLiteral(qualifiedTable)
         let columnLiteral = PostgreSQLObjectQueries.quoteLiteral(column)

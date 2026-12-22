@@ -244,6 +244,12 @@ struct PostgreSQLColumnClausesTests {
             newColumn: identityColumn(PluginIdentityOptions(seed: "1", increment: "5", kind: .always))
         ))
         #expect(!reseeded.contains("DO $tablepro$"), "an identity that stays one keeps its sequence where it stands")
+        let plainKey = identityColumn(nil, autoIncrement: false)
+        let fromPlain = try #require(driver.generateModifyColumnSQL(
+            table: "orders", schema: "app", oldColumn: plainKey, newColumn: always
+        ))
+        #expect(!fromPlain.contains("DROP SEQUENCE"), "a sequence no serial default read may still be read by code")
+        #expect(fromPlain.hasSuffix(PostgreSQLColumnClauses.identityRestart(qualifiedTable: #""app"."orders""#, column: "id")))
 
         let removed = try #require(driver.generateModifyColumnSQL(
             table: "orders", schema: "app", oldColumn: always, newColumn: serial

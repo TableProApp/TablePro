@@ -63030,6 +63030,10 @@
         }
       }
     },
+    "Column %@ would become an identity column, which needs PostgreSQL 10 or later." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "Column %@ would become an identity column, which starts at its seed, below the keys it may hold. Change it in SQL instead." : {
       "extractionState" : "manual",
       "generatesSymbol" : false

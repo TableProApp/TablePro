@@ -5,26 +5,24 @@
 
 import Foundation
 
-// A capped read that no cancel may stop: inside the user's transaction block a cancel aborts the block, a
-// single-connection server takes none, and outside a block a cancel rolls back what the statement wrote through a
-// function. Single-row mode only changes how libpq hands rows over, so the server would still send every row. Through a
-// cursor, FETCH sends the cap's rows and MOVE runs the rest without sending them, so every row's side effects still
-// happen, as they did when the tail was drained. A read-only block has none to keep, so its cursor stops at the cap.
+// A capped read no cancel may stop: inside the user's transaction block a cancel aborts the block, a single-connection
+// server takes none, and outside a block it rolls back what the statement wrote through a function. Single-row mode
+// only changes how libpq hands rows over, so the server would still send every row. Through a cursor, FETCH sends the
+// cap's rows and MOVE runs the rest without sending them, so every row's side effects still happen, as they did when
+// the tail was drained.
 internal enum LibPQCappedCursorRead {
     enum Scope: Equatable {
         // A savepoint holds the cursor, so a refused DECLARE leaves the user's block as it was.
         case insideTransaction
         // DECLARE needs a transaction block, so the read opens and commits one of its own.
         case ownTransaction
-        // As `ownTransaction`, read only, so the server refuses a write (25006) and the read runs again as that.
-        case readOnlyTransaction
     }
 
     struct Plan: Equatable {
         let scope: Scope
         // Its own round trip: the server parses a whole query string before it runs any of it, so a syntax error in
-        // the user's text would otherwise leave no savepoint to roll back to. Nil where nothing needs undoing then.
-        let opening: String?
+        // the user's text would otherwise leave no savepoint to roll back to.
+        let opening: String
         let statement: String
         // Undoes the attempt, so a refused cursor can run again the plain way.
         let recovery: String
@@ -42,7 +40,7 @@ internal enum LibPQCappedCursorRead {
     static func plan(for query: String, rowCap: Int, scope: Scope) -> Plan? {
         guard rowCap > 0, rowCap < Int(Int32.max), let body = cursorBody(of: query) else { return nil }
         let fetchCount = rowCap + 1
-        let opening: String?
+        let opening: String
         let closing: String
         let recovery: String
         switch scope {
@@ -54,23 +52,17 @@ internal enum LibPQCappedCursorRead {
             opening = "BEGIN"
             closing = "COMMIT"
             recovery = "ROLLBACK"
-        // A syntax error runs none of the text, BEGIN included, so the block opens with the cursor in one round trip.
-        case .readOnlyTransaction:
-            opening = nil
-            closing = "COMMIT"
-            recovery = "ROLLBACK"
         }
         // The body sits on lines of its own, so a trailing `--` comment cannot swallow the FETCH.
         let statement = [
-            scope == .readOnlyTransaction ? "BEGIN READ ONLY;" : nil,
             "DECLARE \(cursorName) NO SCROLL CURSOR FOR",
             body,
             ";",
             "FETCH FORWARD \(fetchCount) FROM \(cursorName);",
-            scope == .readOnlyTransaction ? nil : "MOVE FORWARD ALL FROM \(cursorName);",
+            "MOVE FORWARD ALL FROM \(cursorName);",
             "CLOSE \(cursorName);",
             closing,
-        ].compactMap { $0 }.joined(separator: "\n")
+        ].joined(separator: "\n")
         return Plan(scope: scope, opening: opening, statement: statement, recovery: recovery, fetchCount: fetchCount)
     }
 

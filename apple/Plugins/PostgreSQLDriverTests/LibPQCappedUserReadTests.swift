@@ -177,19 +177,16 @@ struct LibPQCappedUserReadTests {
         return connection
     }
 
-    private static let readOnlyRead =
-        LibPQCappedCursorRead.plan(for: plainEvents, rowCap: 3, scope: .readOnlyTransaction)?.statement ?? ""
     private static let ownRead =
         LibPQCappedCursorRead.plan(for: plainEvents, rowCap: 3, scope: .ownTransaction)?.statement ?? ""
 
     // Outside a block the editor's read could write through a function, which a cancel at the cap would roll back.
-    @Test("An editor read outside a transaction stops at the cap inside a read-only block, with no cancel")
-    func idleReadStopsInAReadOnlyBlock() async throws {
-        let server = try LibPQScriptedServer(answer: { query in
-            query == Self.readOnlyRead
-                ? .init(columns: Self.columns, rows: Self.rows(4), leadingCompletions: ["BEGIN", "DECLARE CURSOR"])
-                : nil
-        })
+    @Test("An editor read outside a transaction runs to its end on the server in a block of its own, with no cancel")
+    func idleReadRunsToItsEndInItsOwnBlock() async throws {
+        let server = try LibPQScriptedServer(
+            status: { query, _ in query == "BEGIN" ? LibPQScriptedServer.inTransaction : LibPQScriptedServer.idle },
+            answer: { query in query == Self.ownRead ? .init(columns: Self.columns, rows: Self.rows(4)) : nil }
+        )
         defer { server.close() }
         server.start()
         let connection = try await Self.connected(to: server)
@@ -201,43 +198,8 @@ struct LibPQCappedUserReadTests {
         #expect(result.rows == [[.text("0")], [.text("1")], [.text("2")]])
         #expect(result.isTruncated)
         #expect(server.cancelRequests == 0)
-        #expect(Array(server.queries.dropFirst(before)) == [Self.readOnlyRead])
-    }
-
-    @Test("An editor read the read-only block refuses for a write runs again in its own block, keeping every write")
-    func idleReadThatWritesRunsAgain() async throws {
-        let refused = LibPQScriptedServer.Failure(
-            sqlState: "25006", message: "cannot execute INSERT in a read-only transaction"
-        )
-        let server = try LibPQScriptedServer(
-            status: { query, _ in
-                query == "BEGIN" || query == Self.readOnlyRead ? LibPQScriptedServer.inTransaction
-                    : LibPQScriptedServer.idle
-            },
-            answer: { query in
-                switch query {
-                case Self.readOnlyRead:
-                    return .init(failure: refused, leadingCompletions: ["BEGIN", "DECLARE CURSOR"])
-                case Self.ownRead:
-                    return .init(columns: Self.columns, rows: Self.rows(4), leadingCompletions: ["DECLARE CURSOR"])
-                default:
-                    return nil
-                }
-            }
-        )
-        defer { server.close() }
-        server.start()
-        let connection = try await Self.connected(to: server)
-        defer { connection.disconnect() }
-        let before = server.queries.count
-
-        let result = try await connection.boundedQuery(Self.plainEvents, rowCap: 3)
-
-        #expect(result.rows.count == 3)
-        #expect(result.isTruncated)
-        #expect(server.cancelRequests == 0)
-        #expect(Self.ownRead.contains("MOVE FORWARD ALL"))
-        #expect(Array(server.queries.dropFirst(before)) == [Self.readOnlyRead, "ROLLBACK", "BEGIN", Self.ownRead])
+        #expect(Self.ownRead.contains("MOVE FORWARD ALL FROM"))
+        #expect(Array(server.queries.dropFirst(before)) == ["BEGIN", Self.ownRead])
     }
 
     // Share Result reads a truncated result again through this call.
