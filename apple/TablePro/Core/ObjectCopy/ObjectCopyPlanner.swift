@@ -1053,7 +1053,11 @@ internal struct ObjectCopyPlanner {
             case .runnable(let runnable):
                 definition = runnable
             }
-            if ambiguousTargets.contains(selection) {
+            // A trigger on a view held back here would be installed on whichever object the fold could not settle.
+            let onHeldView = selection.kind == .trigger && ambiguousTargets.contains { held in
+                held.kind != .trigger && CatalogName.same(held.name, selection.owner)
+            }
+            if ambiguousTargets.contains(selection) || onHeldView {
                 let unverified = catalogUnread && !ambiguousInTarget.contains(selection)
                 skipped.append(ObjectCopySkip(
                     selection: selection, reason: unverified ? Self.foldUnverified : Self.ambiguousInTarget
