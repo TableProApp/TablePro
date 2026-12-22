@@ -378,6 +378,34 @@ struct ConnectionFormViewModelDuckDBTests {
         #expect(state.connections.first { $0.id == opened.id } == before)
     }
 
+    @Test("A SQLite form retyped to DuckDB with a file is refused once another device made the record Remote")
+    func retypedFormOverARemoteRecordIsRefused() async throws {
+        let fixture = try AppStateFixture()
+        let sqlite = DatabaseConnection(
+            name: "Cube", type: .sqlite, port: 0, database: fixture.documentsFile("cube.sqlite").path
+        )
+        let state = fixture.makeState(syncEnabled: false)
+        #expect(state.addConnection(sqlite))
+        let vm = fixture.makeFormViewModel(editing: sqlite)
+        vm.type = .duckdb
+        let picked = fixture.root.appendingPathComponent("picked.duckdb")
+        try Data().write(to: picked)
+        vm.handleDuckDBFilePicker(.success([picked]))
+        state.mutateConnection(sqlite.id) { record in
+            record.type = .duckdb
+            record.database = "/data/remote.duckdb"
+            record.additionalFields["duckdbMode"] = "remote"
+        }
+        let before = state.connections.first { $0.id == sqlite.id }
+
+        let saved = await vm.save(appState: state, secureStore: MockSecureStore())
+
+        #expect(saved == nil)
+        #expect(vm.saveFailure == .fileMoved)
+        #expect(state.connections.first { $0.id == sqlite.id } == before)
+        #expect(fixture.bookmarkStore.choice(for: sqlite.id) == nil)
+    }
+
     @Test("A file picked again at the same path is a change that Cancel asks about")
     func samePathPickIsAChange() throws {
         let fixture = try AppStateFixture()
