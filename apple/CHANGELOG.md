@@ -9,6 +9,42 @@ Unreleased changes are files in `changelog.d/`.
 
 <!-- towncrier release notes start -->
 
+## [0.92.1](https://github.com/TableProApp/TablePro/releases/tag/v0.92.1) - 2026-12-22 [CRITICAL]
+
+### Changed
+
+- DuckDB connections keep SQL from reaching other files. Turn on Allow File Access to read CSV or Parquet files. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
+- SQL Server connections have a CA certificate field, which Verify CA requires and Verify Identity can use. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
+- Run Ledger Plugins is off for every Beancount ledger after this update. Turn it on again for ledgers you trust. ([#5159](https://github.com/TableProApp/TablePro/pull/5159))
+
+### Security
+
+- External clients could reach files or change the database through statements the safety check read as harmless. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
+- Comparing data with or copying tables from a ClickHouse server could crash the app. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
+- MySQL and MariaDB Verify Identity skipped the host name check on a direct 127.0.0.1 or ::1 connection. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
+- Switching to an attached DuckDB database could land in a schema of the same name in the open file. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
+- Turning off a DynamoDB stream or changing a table's encryption key skipped the confirmation other removals get. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
+- A DuckDB connection's Database File could name a PostgreSQL server or a web address instead of a file. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
+- A SQL Server database name in brackets could run extra statements when TablePro switched to it. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
+- A MySQL or MariaDB server that dropped the connection during a schema load could crash the app. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
+- A MySQL or MariaDB host from a link or an import could set client options, such as a command run at sign-in. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
+- A DuckDB file could run its own SQL when opened, by naming macros after DuckDB's built-in functions. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
+- Outside callers could get Neo4j file reads or destructive statements past their limits with odd characters or APOC. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
+- Import SQL into DuckDB or SQLite, and restoring a DuckDB folder, could let the file reach files outside the database. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
+- A linked SQL folder's Git repository could run a command when TablePro refreshed its Git status. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
+- A PostgreSQL client key path from an imported connection could load a library into TablePro. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
+- A view in a DuckDB file could turn on logging or profiling and write to any file the user can write. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
+- External clients could hide a statement from the safety check with spellings some databases read their own way. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
+- Cassandra Verify Identity on a host name checked the certificate only against the address DNS returned. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
+- A view, macro or trigger in a DuckDB file could read or write files outside the database when you browsed it. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
+- SQL Server Verify CA without a CA certificate accepted any server that held a public certificate. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
+- Verify CA in SurrealDB, Weaviate, Elasticsearch, Typesense, Neo4j, Memcached and SAP HANA could trust any public CA. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
+- Outside callers could run Redis module scripts, and drop a search index or run a disguised command unasked. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
+- A read-only outside caller could mint an Elasticsearch token, and an alias request could drop an index unasked. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
+- With Python Beancount 2, a ledger could run a Python file beside it with Run Ledger Plugins off. ([#5139](https://github.com/TableProApp/TablePro/pull/5139))
+- DuckDB file access and Beancount ledger plugins could stay on after a connection moved to another file. ([#5159](https://github.com/TableProApp/TablePro/pull/5159))
+
+
 ## [0.92.0](https://github.com/TableProApp/TablePro/releases/tag/v0.92.0) - 2026-12-21
 
 Cell editors, value windows, the inspector and object sheets use standard macOS controls, with dates in the system date field.
