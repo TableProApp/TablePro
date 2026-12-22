@@ -374,13 +374,16 @@ async fn a_catalogue_text_with_a_lone_surrogate_fails_the_read_and_the_connectio
         connection.as_ref(),
         &[
             "DECLARE @s nvarchar(200) = N'CREATE TABLE dbo.defaulted (id int PRIMARY KEY, \
-           v nvarchar(10) CONSTRAINT df_defaulted_v DEFAULT (N''' + NCHAR(0xD800) + N'''))'; EXEC(@s)",
+           v nvarchar(10) CONSTRAINT df_defaulted_v DEFAULT (N''' + NCHAR(0xD800) + N'''), w int)'; EXEC(@s)",
         ],
     )
     .await;
 
+    // `w` follows the rejected row, so the read has a response left to finish.
+    let before = scalar(connection.as_ref(), "SELECT @@SPID").await;
     let read = connection.fetch_columns(&dbo("defaulted"), within(CALL)).await;
+    let after = scalar(connection.as_ref(), "SELECT @@SPID").await;
 
     assert!(matches!(read, Err(DriverError::Decode { .. })), "{read:?}");
-    assert_eq!(scalar(connection.as_ref(), "SELECT 1").await, Value::Int(1));
+    assert_eq!(before, after, "the rejected read left the connection reusable");
 }

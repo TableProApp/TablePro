@@ -14,7 +14,9 @@ pub enum SortReference {
 // None when the ORDER BY could name the column neither way, so the host sorts the rows it holds.
 pub fn sort_reference(sql: &str, grammar: SqlGrammar, columns: &[String], column: usize) -> Option<SortReference> {
     let name = columns.get(column)?;
-    let unique = !name.is_empty() && columns.iter().filter(|other| same_name(other, name)).count() == 1;
+    // A driver reads a name it could not decode with U+FFFD in place, and that name finds no column.
+    let readable = !name.is_empty() && !name.contains(char::REPLACEMENT_CHARACTER);
+    let unique = readable && columns.iter().filter(|other| same_name(other, name)).count() == 1;
     if unique && is_plain_column(sql, grammar, columns.len(), column, name) {
         return Some(SortReference::Name);
     }
@@ -191,6 +193,21 @@ mod tests {
         }
         for grammar in NAMES_ONLY {
             assert_eq!(reference(grammar, sql, &["id", "id"], 1), None, "{grammar:?}");
+        }
+    }
+
+    #[test]
+    fn a_name_with_a_replacement_character_is_ordered_by_its_position_where_the_engine_takes_one() {
+        let columns = ["id", "a\u{FFFD}"];
+        for grammar in POSITIONAL {
+            assert_eq!(
+                reference(grammar, "SELECT * FROM v", &columns, 1),
+                Some(SortReference::Position(2)),
+                "{grammar:?}"
+            );
+        }
+        for grammar in NAMES_ONLY {
+            assert_eq!(reference(grammar, "SELECT * FROM v", &columns, 1), None, "{grammar:?}");
         }
     }
 
