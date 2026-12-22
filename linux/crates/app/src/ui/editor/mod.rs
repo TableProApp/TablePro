@@ -11,7 +11,6 @@ mod editor_session_slot;
 mod editor_view;
 mod find_bar;
 mod find_state;
-mod format_plan;
 mod imp;
 mod inline_suggestion;
 mod result_editing;
@@ -24,7 +23,6 @@ mod run_scope;
 mod safe_mode_gate;
 mod script_runner;
 mod sidebar_policy;
-mod significant_tokens;
 mod sql_file;
 mod statement_cursor;
 mod tab_scope;
@@ -45,6 +43,8 @@ use libadwaita::prelude::*;
 use sourceview5::prelude::*;
 use tablepro_core::dialect::SqlDialect;
 use tablepro_core::sql_syntax::SqlGrammar;
+use tablepro_core::sql_syntax::format::format_script;
+use tablepro_core::sql_syntax::script::LexicalSettings;
 use tablepro_core::{ByteLimit, RowLimit, UserSql};
 use tablepro_session::runtime::{ProcessHold, Tasks};
 use tokio_util::sync::CancellationToken;
@@ -299,8 +299,8 @@ impl SqlEditor {
         if !grammar.is_sql() {
             return;
         }
-        let settings = tablepro_core::sql_syntax::script::LexicalSettings::default_for(grammar);
-        let formatted = format_plan::format_script(&text, grammar, settings);
+        let settings = LexicalSettings::default_for(grammar);
+        let formatted = format_script(&text, grammar, settings);
         if formatted == text {
             return;
         }
