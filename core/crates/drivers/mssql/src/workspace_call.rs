@@ -207,12 +207,23 @@ pub(crate) async fn catalogue_rows(
     let refs = as_sql(params);
     let mut stream = watch.start(client.query(sql, &refs)).await?;
     let mut rows = Vec::new();
+    let mut rejected = None;
+    // Read to the end after a rejected row, so the pooled connection holds no half-read response.
     while let Some(item) = watch.next(&mut stream).await? {
         if let QueryItem::Row(row) = item {
-            rows.push(catalogue_values(decode_row(&row))?);
+            match catalogue_values(decode_row(&row)) {
+                Ok(values) if rejected.is_none() => rows.push(values),
+                Ok(_) => {}
+                Err(error) => {
+                    rejected.get_or_insert(error);
+                }
+            }
         }
     }
-    Ok(rows)
+    match rejected {
+        Some(error) => Err(Interrupt::Failed(error)),
+        None => Ok(rows),
+    }
 }
 
 // The catalogue readers take an undecodable cell for an absent one, so a
