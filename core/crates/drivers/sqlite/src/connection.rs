@@ -559,7 +559,8 @@ impl Connection for SqliteConnection {
         let flag = InterruptFlag::new();
         let stop = Arc::new(SqliteStop::new(flag.clone()));
         let lock_timeout = self.settings.lock_timeout;
-        let close_timeout = self.liveness.close_timeout;
+        // Within half the cancel grace, so a slow close of a cancelled read still answers Cancelled.
+        let close_timeout = self.liveness.close_timeout.min(self.liveness.cancel_grace / 2);
         let read = read.clone();
         let streamed = self
             .calls

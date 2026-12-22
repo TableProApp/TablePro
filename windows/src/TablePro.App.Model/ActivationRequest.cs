@@ -224,6 +224,17 @@ public sealed partial record ActivationRequest(IReadOnlyList<string> Links, IRea
 
     private static void AddFile(List<string> files, string path)
     {
+        // Kept as given for OpenFile to refuse: resolving it could drop the unpaired half and leave a path that opens.
+        if (!Utf8Text.CanEncode(path))
+        {
+            if (!files.Contains(path, StringComparer.Ordinal))
+            {
+                files.Add(path);
+            }
+
+            return;
+        }
+
         string full;
         try
         {

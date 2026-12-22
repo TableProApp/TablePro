@@ -41,10 +41,14 @@ public sealed class ActivationRequestTests
     public void AFileUriWithALoneSurrogateKeepsItAndAPairedOneIsRead()
     {
         var lone = ActivationRequest.FromArguments(
-            ["file:///C:/data/shop\uD83D.duckdb", "file:///C:/data/cart\uDE00.duckdb"]);
+        [
+            "file:///C:/data/shop\uD83D.duckdb",
+            "file:///C:/data/cart\uDE00.duckdb",
+            "file:///C:/bad\uD83D/../a%20b.duckdb",
+        ]);
         var paired = ActivationRequest.FromArguments([new Uri(Path.GetFullPath("shop\uD83D\uDE00.duckdb")).AbsoluteUri]);
 
-        Assert.Equal(2, lone.Files.Count);
+        Assert.Equal(3, lone.Files.Count);
         Assert.All(lone.Files, file => Assert.False(Utf8Text.CanEncode(file)));
         Assert.Equal([Path.GetFullPath("shop\uD83D\uDE00.duckdb")], paired.Files);
     }

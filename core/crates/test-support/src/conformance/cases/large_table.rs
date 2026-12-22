@@ -1,12 +1,10 @@
 use std::fs::File;
-use std::future::Future;
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
-// Tokio's, so a test with the clock paused can stall a page.
 use tablepro_core::browse::{ExportFields, ExportRequest, PageRead, PageRequest, PagingMode, build_export, read_page};
 use tablepro_core::export::{CsvEncoder, CsvOptions, CsvQuote, RowEncoder};
 use tablepro_core::meta::{PagePosition, RowIdentity, TableRef};
@@ -14,7 +12,6 @@ use tablepro_core::{
     ColumnInfo, Connection, FilterSet, ReadStatement, ResultBatch, ResultEvent, ResultSink, SinkFlow, UserSql, Value,
     WriteKind,
 };
-use tokio::time::Instant;
 
 use crate::conformance::support::{
     CALL_DEADLINE, apply_within, connect, count, create_scratch_table, expect, no_deadline, unexpected, within,
@@ -48,9 +45,7 @@ pub const LARGE_TABLE_CASE_LIMIT: Duration = Duration::from_secs(240);
 /// time bounds sit several times over what the slowest engine takes.
 const WALK_LIMIT: Duration = Duration::from_secs(90);
 
-/// A page that takes longer than this is a frozen grid, unless reading
-/// it again comes back in time: a server or container that stopped
-/// answering for a moment, which one case may meet once (`Stall`).
+/// A page that takes longer than this is a frozen grid.
 const PAGE_LIMIT: Duration = Duration::from_secs(2);
 
 const EXPORT_LIMIT: Duration = Duration::from_secs(90);
@@ -115,19 +110,11 @@ pub async fn a_million_row_table_pages_to_its_end_and_exports<E: LargeTableEngin
     })?;
 
     let mut seen = Seen::new();
-    let mut stalled = None;
-    // An embedded engine has no pool ping to stall on, so its pages are never read again.
-    let served = !E::driver().capabilities().is_file_based();
     let peak = ResidentPeak::start()?;
-    let walk = walk_to_the_end(
-        &browsed,
-        connection.as_ref(),
-        order,
-        &mut seen,
-        served.then_some(&mut stalled),
-    )
-    .await?;
-    let (last_page, last) = browsed.last_page(connection.as_ref(), first.mode).await?;
+    let walk = walk_to_the_end(&browsed, connection.as_ref(), order, &mut seen).await?;
+    let last_read = Instant::now();
+    let last_page = browsed.last_page(connection.as_ref(), first.mode).await?;
+    let last = last_read.elapsed();
     let paging_growth = peak.growth()?;
     check_rows(&last_page, ROWS - PAGE, order, &mut Seen::new())?;
     expect(CASE, last_page.result.rows.len() as u64 == PAGE, || {
@@ -153,7 +140,6 @@ pub async fn a_million_row_table_pages_to_its_end_and_exports<E: LargeTableEngin
         count,
         walk,
         last,
-        stalled,
         paging_growth,
         exported,
     };
@@ -204,21 +190,15 @@ fn check_bounds(measured: &Measured) -> Result<(), ConformanceFailure> {
     let Measured {
         walk,
         last,
-        stalled,
         exported,
         paging_growth,
         ..
     } = measured;
-    let after_a_stall = || stalled.map(|stall| format!(", after {stall}")).unwrap_or_default();
     expect(CASE, walk.elapsed <= WALK_LIMIT, || {
         format!("{} pages took {:?}, past {WALK_LIMIT:?}", walk.pages, walk.elapsed)
     })?;
     expect(CASE, walk.slowest <= PAGE_LIMIT, || {
-        format!(
-            "the slowest page took {:?}, past {PAGE_LIMIT:?}{}",
-            walk.slowest,
-            after_a_stall()
-        )
+        format!("the slowest page took {:?}, past {PAGE_LIMIT:?}", walk.slowest)
     })?;
     // Where the server pages, the last page is reached only by reading
     // every row before it, as the export reads them all.
@@ -227,7 +207,7 @@ fn check_bounds(measured: &Measured) -> Result<(), ConformanceFailure> {
         PagingMode::Keyset | PagingMode::CtidWindow | PagingMode::Offset => PAGE_LIMIT,
     };
     expect(CASE, *last <= last_limit, || {
-        format!("the last page took {last:?}, past {last_limit:?}{}", after_a_stall())
+        format!("the last page took {last:?}, past {last_limit:?}")
     })?;
     if measured.mode != PagingMode::Offset {
         expect(CASE, walk.deep <= walk.early * DEPTH_FACTOR + DEPTH_SLACK, || {
@@ -294,71 +274,14 @@ impl Browsed {
 
     /// The last page as the pager reaches it once the count is in: read
     /// back from the end, or by offset where the table pages that way.
-    async fn last_page(
-        &self,
-        connection: &dyn Connection,
-        mode: PagingMode,
-    ) -> Result<(PageRead, Duration), ConformanceFailure> {
+    async fn last_page(&self, connection: &dyn Connection, mode: PagingMode) -> Result<PageRead, ConformanceFailure> {
         let start = (ROWS - 1) / PAGE * PAGE;
         let position = match mode {
             PagingMode::Offset | PagingMode::ServerPaging => PagePosition::Offset(start),
             PagingMode::Keyset | PagingMode::CtidWindow => PagePosition::Last,
         };
-        // Read once: a second seek finds the rows before it cached, so it would hide a slow one.
-        timed(|| self.page(connection, &position, ROWS - start)).await
+        self.page(connection, &position, ROWS - start).await
     }
-}
-
-/// A page that came back past `PAGE_LIMIT` and in time when read again.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Stall {
-    page: u64,
-    took: Duration,
-    again: Duration,
-}
-
-impl std::fmt::Display for Stall {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            formatter,
-            "page {} took {:.1?} and {:.1?} when read again",
-            self.page, self.took, self.again
-        )
-    }
-}
-
-async fn timed<T, F: Future<Output = Result<T, ConformanceFailure>>>(
-    read: impl FnOnce() -> F,
-) -> Result<(T, Duration), ConformanceFailure> {
-    let started = Instant::now();
-    let value = read().await?;
-    Ok((value, started.elapsed()))
-}
-
-/// Read a page, and where `stalled` is given read it again once per
-/// case when it took past `PAGE_LIMIT`. The pool's recycle ping waits
-/// 5 s on a server that stopped answering before it logs in again, so
-/// one stall of a CI container reads as a 7 s page; read again, a slow
-/// page stays slow and still fails. The first read's rows are the ones
-/// checked, and the second read's time the one kept.
-async fn in_time<T, F: Future<Output = Result<T, ConformanceFailure>>>(
-    mut read: impl FnMut() -> F,
-    number: u64,
-    stalled: Option<&mut Option<Stall>>,
-) -> Result<(T, Duration), ConformanceFailure> {
-    let (value, took) = timed(&mut read).await?;
-    let Some(stalled) = stalled.filter(|stalled| took > PAGE_LIMIT && stalled.is_none()) else {
-        return Ok((value, took));
-    };
-    let (_, again) = timed(read).await?;
-    if again <= PAGE_LIMIT {
-        *stalled = Some(Stall {
-            page: number,
-            took,
-            again,
-        });
-    }
-    Ok((value, again))
 }
 
 #[derive(Debug)]
@@ -425,7 +348,6 @@ async fn walk_to_the_end(
     connection: &dyn Connection,
     order: Order,
     seen: &mut Seen,
-    mut stalled: Option<&mut Option<Stall>>,
 ) -> Result<Walk, ConformanceFailure> {
     let started = Instant::now();
     let mut full_pages: Vec<Duration> = Vec::new();
@@ -434,13 +356,10 @@ async fn walk_to_the_end(
     let mut position = PagePosition::First;
     let mut last_ids = Vec::new();
     loop {
+        let read_at = Instant::now();
+        let read = browsed.page(connection, &position, PAGE).await?;
+        let took = read_at.elapsed();
         pages += 1;
-        let (read, took) = in_time(
-            || browsed.page(connection, &position, PAGE),
-            pages,
-            stalled.as_deref_mut(),
-        )
-        .await?;
         check_rows(&read, start, order, seen)?;
         let rows = read.result.rows.len() as u64;
         start += rows;
@@ -650,7 +569,6 @@ struct Measured {
     count: Duration,
     walk: Walk,
     last: Duration,
-    stalled: Option<Stall>,
     paging_growth: u64,
     exported: Exported,
 }
@@ -663,7 +581,7 @@ fn report(measured: &Measured) {
     eprintln!(
         "{CASE}: filled {ROWS} rows in {:.1?}, counted them in {:.1?}; {} pages by {:?} in {:.1?}, the slowest {:.1?}, \
          the first {SAMPLE_PAGES} {:.1?} each and the last {:.1?}, the last page in {:.1?}, peak +{}; \
-         exported {} bytes in {:.1?}, peak +{}{}",
+         exported {} bytes in {:.1?}, peak +{}",
         measured.fill,
         measured.count,
         measured.walk.pages,
@@ -677,69 +595,9 @@ fn report(measured: &Measured) {
         measured.exported.tally.bytes,
         measured.exported.elapsed,
         mebibytes(measured.exported.growth),
-        measured
-            .stalled
-            .map(|stall| format!("; {stall}, so the server stalled"))
-            .unwrap_or_default(),
     );
 }
 
 fn mebibytes(bytes: u64) -> String {
     format!("{:.1} MiB", bytes as f64 / (1024.0 * 1024.0))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    // Each read takes the next of `times` on the paused clock.
-    fn reads(
-        times: &[u64],
-    ) -> impl FnMut() -> std::pin::Pin<Box<dyn Future<Output = Result<u64, ConformanceFailure>>>> {
-        let times: Vec<Duration> = times.iter().map(|ms| Duration::from_millis(*ms)).collect();
-        let mut next = 0;
-        move || {
-            let took = times[next];
-            next += 1;
-            let read = next as u64;
-            Box::pin(async move {
-                tokio::time::sleep(took).await;
-                Ok(read)
-            })
-        }
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn one_stalled_page_is_read_again_and_a_second_stall_or_a_slow_page_stays_slow() {
-        let mut stalled = None;
-        let in_time_page = in_time(reads(&[5]), 1, Some(&mut stalled)).await.unwrap();
-        let stall = in_time(reads(&[7_350, 6]), 2, Some(&mut stalled)).await.unwrap();
-        let second = in_time(reads(&[3_000, 6]), 3, Some(&mut stalled)).await.unwrap();
-        let mut fresh = None;
-        let slow = in_time(reads(&[3_000, 2_500]), 4, Some(&mut fresh)).await.unwrap();
-        let embedded = in_time(reads(&[3_000]), 5, None).await.unwrap();
-
-        assert_eq!(in_time_page, (1, Duration::from_millis(5)));
-        assert_eq!(
-            stall,
-            (1, Duration::from_millis(6)),
-            "the first read's rows, the second's time"
-        );
-        assert_eq!(
-            stalled,
-            Some(Stall {
-                page: 2,
-                took: Duration::from_millis(7_350),
-                again: Duration::from_millis(6),
-            })
-        );
-        assert_eq!(
-            second,
-            (1, Duration::from_millis(3_000)),
-            "read again after the case's one stall"
-        );
-        assert_eq!(slow, (1, Duration::from_millis(2_500)));
-        assert_eq!(fresh, None, "a page slow both times is no stall");
-        assert_eq!(embedded, (1, Duration::from_millis(3_000)), "read once");
-    }
 }
