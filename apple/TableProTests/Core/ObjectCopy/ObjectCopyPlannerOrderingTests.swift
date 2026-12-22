@@ -263,6 +263,17 @@ struct ObjectCopyPlannerOrderingTests {
         #expect(scopes.first?.objects.map(\.name) == ["orders", "customers"])
     }
 
+    @Test
+    func twoSchemasWhoseNamesDifferOnlyInUnicodeFormAreTwoScopes() {
+        let scopes = ObjectCopyPlanner.scopes(of: request([
+            selection("orders", schema: "caf\u{E9}"),
+            selection("orders", schema: "cafe\u{301}")
+        ]))
+
+        #expect(scopes.count == 2)
+        #expect(scopes.last?.namespace?.utf8.elementsEqual("cafe\u{301}".utf8) == true)
+    }
+
     /// A duplicate keeps every schema name, so each schema's objects land in a schema of the same
     /// name in the new database. A copy to a chosen target puts them all in the schema chosen.
     @Test

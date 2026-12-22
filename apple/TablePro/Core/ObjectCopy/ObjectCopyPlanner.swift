@@ -61,7 +61,8 @@ internal struct ObjectCopyPlanner {
             let names = Set(scope.objects.map(\.name))
             let sourceEndpoint = request.source.withSchema(scope.namespace)
             let targetEndpoint = request.target.withSchema(scope.targetNamespace(for: request))
-            if let namespace = targetEndpoint.schema?.nilIfEmpty, !targetNamespaces.contains(namespace) {
+            if let namespace = targetEndpoint.schema?.nilIfEmpty,
+               !targetNamespaces.contains(where: { CatalogName.same($0, namespace) }) {
                 targetNamespaces.append(namespace)
             }
 
@@ -76,13 +77,13 @@ internal struct ObjectCopyPlanner {
             // Only the definition steps and the index names read it, and only when structure takes
             // part, so a data-only copy never pays for a catalog it would discard unread.
             if request.content.includesStructure {
-                if let cached = targetObjectsByEndpoint[targetEndpoint.id] {
+                if let cached = targetObjectsByEndpoint[CatalogName(targetEndpoint.id).exactKey] {
                     targetObjects = cached
                 } else {
                     targetObjects = try await existingTargetObjects(
                         request, endpoint: targetEndpoint, connection: connections.target
                     )
-                    targetObjectsByEndpoint[targetEndpoint.id] = targetObjects
+                    targetObjectsByEndpoint[CatalogName(targetEndpoint.id).exactKey] = targetObjects
                 }
             }
 
@@ -286,14 +287,15 @@ internal struct ObjectCopyPlanner {
     }
 
     nonisolated internal static func scopes(of request: ObjectCopyRequest) -> [Scope] {
-        var order: [String] = []
-        var grouped: [String: [ObjectCopySelection]] = [:]
+        // By bytes: two spellings of a schema String equates are two schemas to the server.
+        var order: [CatalogName] = []
+        var grouped: [CatalogName: [ObjectCopySelection]] = [:]
         for object in request.objects {
-            let key = object.schema ?? ""
+            let key = CatalogName(object.schema ?? "")
             if grouped[key] == nil { order.append(key) }
             grouped[key, default: []].append(object)
         }
-        return order.map { Scope(namespace: $0.isEmpty ? nil : $0, objects: grouped[$0] ?? []) }
+        return order.map { Scope(namespace: $0.text.isEmpty ? nil : $0.text, objects: grouped[$0] ?? []) }
     }
 
     // MARK: - Refusals
