@@ -23,13 +23,11 @@ struct TableMentionIndex: Sendable {
     }
 
     init(tables: [TableInfo]) {
-        let inOrder: ([String]) -> [String] = { names in
-            var seen = Set<String>()
-            return names.filter { seen.insert($0).inserted }
-                .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
-        }
-        let baseTables = tables.filter { $0.type == .table || $0.type == .partitionedTable }
-        self.init(sortedNames: inOrder(tables.map(\.name)), baseTableNames: inOrder(baseTables.map(\.name)))
+        var seen = Set<String>()
+        let sorted = tables.map(\.name).filter { seen.insert($0).inserted }
+            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        let baseTables = Set(tables.filter { $0.type == .table || $0.type == .partitionedTable }.map(\.name))
+        self.init(sortedNames: sorted, baseTableNames: sorted.filter(baseTables.contains))
     }
 
     // Sorting and folding a large catalog takes up to a second.

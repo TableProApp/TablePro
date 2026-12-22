@@ -665,6 +665,10 @@ actor SQLSchemaProvider {
                 return ref.tableName
             }
         }
+        // The statement reads that table only under its alias, so the name reaches no table of that name elsewhere.
+        if references.contains(where: { $0.tableName.lowercased() == lowerName }) {
+            return nil
+        }
 
         for table in tablesResolvableUnqualified {
             if table.name.lowercased() == lowerName {

@@ -60,6 +60,7 @@ struct StubCatalog: SQLCompletionCatalog {
         if let match = references.first(where: { $0.alias == nil && $0.tableName.lowercased() == name }) {
             return match.tableName
         }
+        if references.contains(where: { $0.tableName.lowercased() == name }) { return nil }
         return tables.first { $0.lowercased() == name }
     }
 

@@ -142,6 +142,10 @@ actor QueryCompletionCatalog: SQLCompletionCatalog {
         if let reference = references.first(where: { $0.alias == nil && Self.matches($0.tableName, aliasOrName) }) {
             return listedTable(named: reference.tableName, schema: reference.schema)?.name ?? reference.tableName
         }
+        // The statement reads that table only under its alias, so the name reaches no table of that name elsewhere.
+        if references.contains(where: { Self.matches($0.tableName, aliasOrName) }) {
+            return nil
+        }
         return listedTable(named: aliasOrName, schema: nil)?.name
     }
 

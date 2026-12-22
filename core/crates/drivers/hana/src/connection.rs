@@ -329,16 +329,12 @@ fn objects_query(schema: Option<&str>) -> String {
     )
 }
 
-// A name from the editor's text has lost its quotes, and SAP HANA folds an unquoted one to upper case, so the name as
-// written is tried first and its upper case second.
+// Completion folds an unquoted name to upper case before it asks, as SAP HANA does, so the name is matched as given.
 fn table_type_query(schema: &str, table: &str) -> String {
-    let schema = quote_text(schema);
-    let table = quote_text(table);
     format!(
-        "SELECT TABLE_TYPE FROM SYS.TABLES \
-         WHERE SCHEMA_NAME IN ({schema}, UPPER({schema})) AND TABLE_NAME IN ({table}, UPPER({table})) \
-         ORDER BY CASE WHEN SCHEMA_NAME = {schema} THEN 0 ELSE 1 END, CASE WHEN TABLE_NAME = {table} THEN 0 ELSE 1 END \
-         LIMIT 1"
+        "SELECT TABLE_TYPE FROM SYS.TABLES WHERE SCHEMA_NAME = {} AND TABLE_NAME = {}",
+        quote_text(schema),
+        quote_text(table)
     )
 }
 
@@ -374,10 +370,12 @@ mod tests {
     }
 
     #[test]
-    fn table_type_query_tries_the_name_as_written_then_folded() {
+    fn table_type_query_matches_the_name_as_given() {
         let sql = table_type_query("APP", "places");
-        assert!(sql.contains("TABLE_NAME IN ('places', UPPER('places'))"), "{sql}");
-        assert!(sql.contains("SCHEMA_NAME IN ('APP', UPPER('APP'))"), "{sql}");
+        assert!(
+            sql.ends_with("WHERE SCHEMA_NAME = 'APP' AND TABLE_NAME = 'places'"),
+            "{sql}"
+        );
         assert!(table_type_query("APP", "it's").contains("'it''s'"));
     }
 

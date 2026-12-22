@@ -74,4 +74,18 @@ struct SQLContextAnalyzerTableReferenceTests {
         let spaced = analyzer.tableReferences(in: "SELECT * FROM app. JOIN users ON true", grammar: .engine("MySQL"))
         #expect(spaced.map(\.tableName) == ["users"])
     }
+
+    @Test("A clause after a joined table is no alias, so the table keeps its own name")
+    func clauseAfterTableIsNoAlias() {
+        let cases = [
+            ("SELECT * FROM customers JOIN archive.orders USING (id)", "PostgreSQL"),
+            ("SELECT * FROM customers JOIN archive.orders FORCE INDEX (by_total) ON true", "MySQL"),
+            ("SELECT * FROM customers JOIN main.orders INDEXED BY by_total ON true", "SQLite"),
+            ("SELECT * FROM customers JOIN dbo.orders WITH (NOLOCK) ON 1 = 1", "SQL Server"),
+        ]
+        for (statement, engine) in cases {
+            let references = analyzer.tableReferences(in: statement, grammar: .engine(engine))
+            #expect(references.contains { $0.tableName == "orders" && $0.alias == nil }, "\(engine)")
+        }
+    }
 }

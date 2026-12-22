@@ -864,10 +864,15 @@ public final class SQLContextAnalyzer: Sendable {
     }
 
     // A quoted alias is a name whatever it spells; a bare keyword is the next clause.
+    // Words that follow a table where an alias could stand: a join's USING, MySQL's index hints, SQLite's INDEXED BY
+    // and SQL Server's table hints.
+    private static let clausesAfterTable: Set<String> = ["USING", "FORCE", "USE", "IGNORE", "INDEXED", "NOT", "WITH"]
+
     private static func aliasName(_ raw: String) -> String? {
         let name = unquoted(raw)
         guard !name.isEmpty else { return nil }
-        guard isQuoted(raw) || !tableRefKeywords.contains(name.uppercased()) else { return nil }
+        let word = name.uppercased()
+        guard isQuoted(raw) || !(tableRefKeywords.contains(word) || clausesAfterTable.contains(word)) else { return nil }
         return name
     }
 

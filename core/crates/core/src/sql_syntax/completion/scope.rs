@@ -167,10 +167,21 @@ fn altered_table(lexemes: &[Lexeme<'_>], grammar: SqlGrammar) -> Option<TableRef
     if grammar == SqlGrammar::PostgreSql && word_at(at, "ONLY") {
         at += 1;
     }
-    let mut parts = vec![actions.get(at)?.identifier()?];
+    let stored = |lexeme: &Lexeme<'_>| {
+        let name = lexeme.identifier()?;
+        // SAP HANA reads SQL Server's grammar and stores an unquoted name in upper case. Only an engine whose storage
+        // limits the types is asked for it, and SQL Server is not one.
+        Some(
+            match grammar == SqlGrammar::MsSql && lexeme.kind == ScriptTokenKind::Word {
+                true => name.to_uppercase(),
+                false => name,
+            },
+        )
+    };
+    let mut parts = vec![stored(actions.get(at)?)?];
     at += 1;
     while actions.get(at).is_some_and(|dot| dot.is_punct(".")) {
-        parts.push(actions.get(at + 1)?.identifier()?);
+        parts.push(stored(actions.get(at + 1)?)?);
         at += 2;
     }
     let name = parts.pop()?;
@@ -662,6 +673,9 @@ fn after_dot(rest: &[Lexeme<'_>], tables: &TableMap) -> Option<CompletionScope> 
             Some(table) => CompletionScope::Columns {
                 tables: vec![table.clone()],
             },
+            // The statement reads the table only under its alias, so the name reaches neither it nor a table of that
+            // name in the default schema.
+            None if tables.hides(&name) => CompletionScope::Columns { tables: Vec::new() },
             None => CompletionScope::Objects { schema: Some(name) },
         },
     })
@@ -859,6 +873,13 @@ impl TableMap {
             })
     }
 
+    fn hides(&self, name: &str) -> bool {
+        let folded = name.to_lowercase();
+        self.entries
+            .iter()
+            .any(|entry| entry.table.name.to_lowercase() == folded)
+    }
+
     fn nearest(&self, open: &[usize], named: impl Fn(&str) -> bool) -> Option<&TableRef> {
         let mut found: Option<(usize, &TableRef)> = None;
         for entry in self.entries.iter().filter(|entry| named(&entry.key)) {
@@ -957,9 +978,20 @@ fn alias_at(lexemes: &[Lexeme<'_>], index: usize, grammar: SqlGrammar) -> (Optio
         return (alias, index + 2);
     }
     match lexeme.identifier() {
+        Some(_) if starts_a_table_hint(lexemes, index) => (None, index),
         Some(alias) if !lexeme.is_keyword(grammar) => (Some(alias), index + 1),
         _ => (None, index),
     }
+}
+
+// MySQL's `FORCE INDEX (i)`, `USE INDEX` and `IGNORE INDEX`, and SQLite's `INDEXED BY i`, which follow a table where an
+// alias could stand.
+fn starts_a_table_hint(lexemes: &[Lexeme<'_>], index: usize) -> bool {
+    let word_at = |at: usize, word: &str| lexemes.get(at).is_some_and(|lexeme| lexeme.is_word(word));
+    ["FORCE", "USE", "IGNORE"]
+        .iter()
+        .any(|hint| word_at(index, hint) && ["INDEX", "KEY"].iter().any(|key| word_at(index + 1, key)))
+        || (word_at(index, "INDEXED") && word_at(index + 1, "BY"))
 }
 
 // The statement the caret is in or just after, unless a terminator already ended it.
@@ -2078,7 +2110,12 @@ mod tests {
         );
         assert_eq!(
             altered_at(SqlGrammar::MsSql, "ALTER TABLE shop.dbo.places ALTER (location ST_|"),
-            Some(table(Some("dbo"), "places"))
+            Some(table(Some("DBO"), "PLACES")),
+            "SAP HANA stores an unquoted name in upper case"
+        );
+        assert_eq!(
+            altered_at(SqlGrammar::MsSql, "ALTER TABLE app.\"places\" ADD (location ST_|"),
+            Some(table(Some("APP"), "places"))
         );
         assert_eq!(
             altered_at(SqlGrammar::MySql, "ALTER TABLE users MODIFY COLUMN name |"),
@@ -2134,14 +2171,49 @@ mod tests {
             columns(vec![table(Some("public"), "order")])
         );
         assert_eq!(
-            scope("SELECT orders.| FROM orders o"),
+            scope("SELECT orders.| FROM archive.orders o"),
+            columns(Vec::new()),
+            "nor a table of that name in the default schema"
+        );
+        assert_eq!(
+            scope("SELECT audit.| FROM archive.orders o"),
             Some(CompletionScope::Objects {
-                schema: Some("orders".to_owned())
+                schema: Some("audit".to_owned())
             })
         );
         assert_eq!(
             scope("SELECT | FROM orders o JOIN orders ON true"),
             general(vec![table(None, "orders")])
+        );
+    }
+
+    #[test]
+    fn a_table_hint_is_no_alias() {
+        assert_eq!(
+            scope_in(
+                SqlGrammar::MySql,
+                "SELECT orders.| FROM archive.orders FORCE INDEX (by_total)"
+            ),
+            columns(vec![table(Some("archive"), "orders")])
+        );
+        assert_eq!(
+            scope_in(
+                SqlGrammar::MySql,
+                "SELECT orders.| FROM archive.orders USE KEY (by_total)"
+            ),
+            columns(vec![table(Some("archive"), "orders")])
+        );
+        assert_eq!(
+            scope_in(
+                SqlGrammar::Sqlite,
+                "SELECT orders.| FROM main.orders INDEXED BY by_total"
+            ),
+            columns(vec![table(Some("main"), "orders")])
+        );
+        assert_eq!(
+            scope_in(SqlGrammar::Sqlite, "SELECT indexed.| FROM main.orders indexed"),
+            columns(vec![table(Some("main"), "orders")]),
+            "INDEXED with no BY is an alias"
         );
     }
 

@@ -11,10 +11,14 @@ use crate::{OperationError, Session};
 // again; a list that cannot be read is left out.
 pub async fn read_catalog(session: &Session, scope: CompletionScope, home: CatalogHome) -> CatalogAnswer {
     // A type is not in the catalog, so the default schema's objects are not read either. The table an ALTER TABLE
-    // changes may keep its rows where some types are refused.
+    // changes may keep its rows where some types are refused. An engine with no such table is not asked, since a read
+    // that reaches no server would count as one that reached it while the session is offline.
     if let CompletionScope::ColumnType { table, .. } = &scope {
+        let limits = session
+            .current_dialect()
+            .is_some_and(|dialect| dialect.storage_limits_column_types());
         return CatalogAnswer {
-            table_storage: match stored_in(table.as_ref(), &home) {
+            table_storage: match stored_in(table.as_ref().filter(|_| limits), &home) {
                 Some(table) => session.table_storage(table).await.unwrap_or_else(|error| {
                     tracing::debug!(%error, "completion left out a table's storage it could not read");
                     TableStorage::default()
