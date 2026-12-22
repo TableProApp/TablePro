@@ -13,7 +13,7 @@ use tablepro_core::meta::{
 use tablepro_core::statement::Statement;
 use tablepro_core::{
     CallOptions, CommitResolution, CommitToken, Connection, DriverError, EditorSession, EditorSessionOptions,
-    ErrorCategory, ForeignKeyInfo, LinkState, LinkWatch, LossPhase, OwnedCalls, QueryResult, ReadStatement, ResultSink,
+    ForeignKeyInfo, LinkState, LinkWatch, LoginTimeout, LossPhase, OwnedCalls, QueryResult, ReadStatement, ResultSink,
     RowLimit, ServerInfo, ServerPage, ServerPageRequest, StopRequest, StreamSummary, TimeoutPhase, WorkspaceSettings,
     WriteAtomicity, WriteBatch, WriteLedger, WriteReport, send_query_result,
 };
@@ -123,8 +123,7 @@ impl CqlConnection {
             Ok(value) => return Ok(value),
             Err(error) => self.explained(error).await,
         };
-        // A save reports its outcome around what stopped it.
-        if !suspects_link(error.cause()) {
+        if !suspects_link(&error) {
             return Err(error);
         }
         let grace = self.endpoint.liveness().cancel_grace;
@@ -135,7 +134,7 @@ impl CqlConnection {
             return Err(error);
         }
         let checked = self.check(within).await;
-        if !checked.is_err_and(|failure| means_link_lost(&failure)) {
+        if !checked.is_err_and(|failure| failure.means_link_lost()) {
             return Err(error);
         }
         self.watch.mark_lost();
@@ -181,22 +180,9 @@ fn bounded(options: CallOptions, timeout: Duration) -> CallOptions {
     CallOptions::new(Some(deadline), options.cancel().clone())
 }
 
+/// A save reports its outcome around what stopped it.
 fn suspects_link(error: &DriverError) -> bool {
-    match error {
-        DriverError::ConnectionLost { .. } | DriverError::Transport(_) => true,
-        DriverError::Timeout {
-            server_cancelled: false,
-            phase,
-        } => matches!(phase, TimeoutPhase::Statement | TimeoutPhase::Probe),
-        _ => false,
-    }
-}
-
-fn means_link_lost(error: &DriverError) -> bool {
-    matches!(
-        error.category(),
-        ErrorCategory::Network | ErrorCategory::ConnectionLost | ErrorCategory::Timeout
-    )
+    error.cause().suspects_link(LoginTimeout::SaysNothing)
 }
 
 #[async_trait]
@@ -236,7 +222,7 @@ impl Connection for CqlConnection {
             ok => ok,
         };
         if let Err(error) = &outcome
-            && means_link_lost(error)
+            && error.means_link_lost()
         {
             self.watch.mark_lost();
         }
@@ -521,4 +507,44 @@ async fn bounded_read(link: &CqlLink, statement: &Statement, limit: RowLimit) ->
     rows.truncate(usize::try_from(limit.get()).unwrap_or(usize::MAX));
     let columns = read.map_or_else(|| Arc::from([]), |read| read.columns);
     Ok(QueryResult::new(columns, rows).truncated(truncated))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_route_failures_are_suspected() {
+        assert!(suspects_link(&DriverError::ConnectionLost {
+            during: LossPhase::Statement
+        }));
+        assert!(suspects_link(&DriverError::Timeout {
+            phase: TimeoutPhase::Statement,
+            server_cancelled: false
+        }));
+        assert!(!suspects_link(&DriverError::Timeout {
+            phase: TimeoutPhase::Statement,
+            server_cancelled: true
+        }));
+        assert!(!suspects_link(&DriverError::Cancelled));
+        assert!(!suspects_link(&DriverError::server("refused")));
+    }
+
+    #[test]
+    fn a_login_timeout_does_not_suspect_the_link() {
+        assert!(!suspects_link(&DriverError::Timeout {
+            phase: TimeoutPhase::Login,
+            server_cancelled: false
+        }));
+    }
+
+    #[test]
+    fn a_save_the_link_cut_short_suspects_it() {
+        assert!(suspects_link(&DriverError::RolledBack {
+            statement_index: 0,
+            source: Box::new(DriverError::ConnectionLost {
+                during: LossPhase::Statement
+            }),
+        }));
+    }
 }
