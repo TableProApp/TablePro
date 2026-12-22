@@ -58,32 +58,91 @@ impl OwnedCalls {
         W: FnOnce(R, StopRequest) -> Fut + Send + 'static,
         Fut: Future<Output = (R, Result<T, DriverError>)> + Send + 'static,
     {
+        self.read(options, resource, stop, work, None).await
+    }
+
+    /// Run a read on a connection opened for it alone, which `close`
+    /// shuts once the work has settled, however it settled. Dropping
+    /// such a connection closes its file on a thread of its own, some
+    /// time after the call returned, and Windows then refuses to remove
+    /// or reopen the file. `close` runs on a task of this tracker, so it
+    /// outlives work given up past the grace, and a shutdown waits for
+    /// it. After a stop the work gets half the grace and the close the
+    /// rest, so the call still answers within its deadline plus the
+    /// grace; a close slower than that goes on here without the caller.
+    pub async fn run_read_then_close<R, S, T, W, Fut, C>(
+        &self,
+        options: CallOptions,
+        resource: R,
+        stop: Arc<S>,
+        work: W,
+        close: C,
+    ) -> Result<T, DriverError>
+    where
+        R: CallResource,
+        S: EngineStop,
+        T: Send + 'static,
+        W: FnOnce(R, StopRequest) -> Fut + Send + 'static,
+        Fut: Future<Output = (R, Result<T, DriverError>)> + Send + 'static,
+        C: Future<Output = ()> + Send + 'static,
+    {
+        self.read(options, resource, stop, work, Some(Box::pin(close))).await
+    }
+
+    async fn read<R, S, T, W, Fut>(
+        &self,
+        options: CallOptions,
+        resource: R,
+        stop: Arc<S>,
+        work: W,
+        close: Option<Closing>,
+    ) -> Result<T, DriverError>
+    where
+        R: CallResource,
+        S: EngineStop,
+        T: Send + 'static,
+        W: FnOnce(R, StopRequest) -> Fut + Send + 'static,
+        Fut: Future<Output = (R, Result<T, DriverError>)> + Send + 'static,
+    {
         let (sender, receiver) = tokio::sync::oneshot::channel();
         let abandon = resource.abandon_flag();
         let request = StopRequest::new();
         let running = work(resource, request.clone());
         let shutdown = self.shutdown.clone();
         let grace = self.cancel_grace;
+        let work_grace = if close.is_some() { grace / 2 } else { grace };
         let cancel = options.cancel().clone();
+        let tracker = self.tracker.clone();
 
         let spawned = self.tracker.spawn(async move {
+            let deadline = options.deadline();
+            let caller = options.cancel().clone();
             let settled = Supervisor {
                 request,
                 stop: stop.clone(),
                 options,
-                shutdown,
-                grace,
+                shutdown: shutdown.clone(),
+                grace: work_grace,
                 abandon,
                 ledger: None,
             }
             .run(running)
             .await;
+            if let Some(close) = close {
+                // The work is over or dropped here, so nothing else holds the connection.
+                let answer_by = settled
+                    .stopped_at()
+                    .map(|at| at + grace)
+                    .or(deadline.map(|at| at + grace));
+                wait_for_close(&tracker, close, answer_by, &caller, &shutdown, grace).await;
+            }
             let outcome = match settled {
                 Settled::Finished {
                     resource,
                     result,
                     stopped,
                     stop_settled,
+                    ..
                 } => {
                     let acknowledged = matches!(&result, Err(error) if stop.acknowledged(error));
                     let lost = matches!(&result, Err(DriverError::ConnectionLost { .. }));
@@ -104,7 +163,7 @@ impl OwnedCalls {
                         _ => result,
                     }
                 }
-                Settled::Abandoned(_) => Err(DriverError::ConnectionLost {
+                Settled::Abandoned { .. } => Err(DriverError::ConnectionLost {
                     during: LossPhase::Statement,
                 }),
             };
@@ -173,6 +232,7 @@ impl OwnedCalls {
                     result,
                     stopped,
                     stop_settled,
+                    ..
                 } => {
                     let acknowledged = matches!(&result, Err(error) if stop.acknowledged(error));
                     let lost = matches!(&result, Err(DriverError::ConnectionLost { .. }));
@@ -189,7 +249,9 @@ impl OwnedCalls {
                 // The connection is gone with the write half-sent, so
                 // what is in the database comes from what the ledger
                 // saw go out.
-                Settled::Abandoned(reason) => Err(ledger.interrupted(reason_error(reason), SessionFate::Discarded)),
+                Settled::Abandoned { reason, .. } => {
+                    Err(ledger.interrupted(reason_error(reason), SessionFate::Discarded))
+                }
             };
             let _ = sender.send(outcome);
         });
@@ -211,6 +273,21 @@ impl OwnedCalls {
         }
     }
 
+    /// Run work that has to finish even once its caller is gone, such as
+    /// closing a connection the caller opened. A shutdown waits for it
+    /// within the grace, as it does for a call.
+    pub fn spawn_owned<F>(&self, work: F) -> tokio::task::JoinHandle<F::Output>
+    where
+        F: Future + Send + 'static,
+        F::Output: Send + 'static,
+    {
+        self.tracker.spawn(work)
+    }
+
+    pub fn cancel_grace(&self) -> Duration {
+        self.cancel_grace
+    }
+
     /// Stop every call and wait out the grace for them to settle.
     pub async fn shutdown(&self) {
         self.shutdown.cancel();
@@ -219,16 +296,59 @@ impl OwnedCalls {
     }
 }
 
+type Closing = std::pin::Pin<Box<dyn Future<Output = ()> + Send>>;
+
 enum Settled<R, T> {
     Finished {
         resource: R,
         result: Result<T, DriverError>,
         stopped: Option<StopReason>,
+        stopped_at: Option<Instant>,
         stop_settled: bool,
     },
     /// The work was still running when the grace ran out, so its
     /// connection went with it.
-    Abandoned(StopReason),
+    Abandoned { reason: StopReason, at: Instant },
+}
+
+impl<R, T> Settled<R, T> {
+    fn stopped_at(&self) -> Option<Instant> {
+        match self {
+            Self::Finished { stopped_at, .. } => *stopped_at,
+            Self::Abandoned { at, .. } => Some(*at),
+        }
+    }
+}
+
+/// The close goes on its own tracked task, so it keeps running after the
+/// call has answered. The call waits for it until `answer_by`: the stop
+/// plus the grace, or the deadline plus the grace. A call that was never
+/// stopped and has no deadline waits for the close to end, unless its
+/// caller or a shutdown stops it meanwhile, which leaves the close the
+/// grace from then.
+async fn wait_for_close(
+    tracker: &TaskTracker,
+    close: Closing,
+    answer_by: Option<Instant>,
+    caller: &CancellationToken,
+    shutdown: &CancellationToken,
+    grace: Duration,
+) {
+    let (closed, done) = tokio::sync::oneshot::channel::<()>();
+    tracker.spawn(async move {
+        close.await;
+        let _ = closed.send(());
+    });
+    let mut done = std::pin::pin!(done);
+    if let Some(answer_by) = answer_by {
+        let _ = tokio::time::timeout_at(answer_by, &mut done).await;
+        return;
+    }
+    tokio::select! {
+        _ = &mut done => {}
+        () = caller.cancelled() => { let _ = tokio::time::timeout(grace, &mut done).await; }
+        () = shutdown.cancelled() => { let _ = tokio::time::timeout(grace, &mut done).await; }
+    }
 }
 
 /// One call's whole context, so the supervisor reads as a sequence of
@@ -251,7 +371,7 @@ impl<S: EngineStop> Supervisor<S> {
         let mut work = std::pin::pin!(work);
         let reason = tokio::select! {
             (resource, result) = &mut work => {
-                return Settled::Finished { resource, result, stopped: None, stop_settled: false };
+                return Settled::Finished { resource, result, stopped: None, stopped_at: None, stop_settled: false };
             }
             () = self.options.cancel().cancelled() => StopReason::Cancelled,
             () = self.shutdown.cancelled() => StopReason::Shutdown,
@@ -259,7 +379,8 @@ impl<S: EngineStop> Supervisor<S> {
         };
         self.request.request(reason);
 
-        let until = Instant::now() + self.grace;
+        let stopped_at = Instant::now();
+        let until = stopped_at + self.grace;
         // A write holds its engine stop until the ledger says the write
         // can survive one: a stop that races a commit turns a knowable
         // outcome into an unknown one.
@@ -297,12 +418,13 @@ impl<S: EngineStop> Supervisor<S> {
                     resource,
                     result,
                     stopped: Some(reason),
+                    stopped_at: Some(stopped_at),
                     stop_settled,
                 }
             }
             None => {
                 self.abandon.store(true, Ordering::SeqCst);
-                Settled::Abandoned(reason)
+                Settled::Abandoned { reason, at: stopped_at }
             }
         }
     }
@@ -890,5 +1012,136 @@ mod tests {
 
         let answer = running.await.expect("the call finished");
         assert!(matches!(answer, Err(DriverError::Cancelled)), "got {answer:?}");
+    }
+    /// The close a call owns, which records when it ended.
+    fn closing(
+        takes: Duration,
+    ) -> (
+        impl Future<Output = ()> + Send + 'static,
+        Arc<std::sync::Mutex<Option<Instant>>>,
+    ) {
+        let ended = Arc::new(std::sync::Mutex::new(None));
+        let recorded = ended.clone();
+        let close = async move {
+            tokio::time::sleep(takes).await;
+            if let Ok(mut ended) = recorded.lock() {
+                *ended = Some(Instant::now());
+            }
+        };
+        (close, ended)
+    }
+
+    fn ended_at(ended: &std::sync::Mutex<Option<Instant>>) -> Option<Instant> {
+        ended.lock().ok().and_then(|ended| *ended)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_read_that_finishes_answers_once_its_close_has_ended() {
+        let calls = OwnedCalls::new(Duration::from_secs(5));
+        let (connection, _abandon, _discarded) = Connection::new();
+        let (engine, _sent) = Engine::new(StopDelivery::OutOfBand(StopScope::Statement));
+        let cancel = CancellationToken::new();
+        let (close, ended) = closing(Duration::from_millis(30));
+
+        let answer = calls
+            .run_read_then_close(
+                options(None, &cancel),
+                connection,
+                engine,
+                |resource, _stop| async move { (resource, Ok(7)) },
+                close,
+            )
+            .await;
+        let returned = Instant::now();
+
+        assert_eq!(answer.expect("the answer"), 7);
+        assert!(
+            ended_at(&ended).is_some_and(|ended| ended <= returned),
+            "the read answered before its connection was closed"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_read_given_up_past_its_grace_closes_before_it_answers() {
+        let grace = Duration::from_millis(100);
+        let calls = OwnedCalls::new(grace);
+        let (connection, abandon, _discarded) = Connection::new();
+        let (engine, _sent) = Engine::new(StopDelivery::InBand);
+        let cancel = CancellationToken::new();
+        cancel_after(&cancel, Duration::from_millis(10));
+        let started = Instant::now();
+        let (close, ended) = closing(Duration::from_millis(20));
+
+        let answer = calls
+            .run_read_then_close::<_, _, u8, _, _, _>(
+                options(None, &cancel),
+                connection,
+                engine,
+                |resource, _stop| async move {
+                    // A sink blocked on a slow disk, which no stop reaches.
+                    tokio::time::sleep(Duration::from_secs(60)).await;
+                    (resource, Ok(1))
+                },
+                close,
+            )
+            .await;
+        let returned = Instant::now();
+
+        assert!(
+            matches!(
+                answer,
+                Err(DriverError::ConnectionLost {
+                    during: LossPhase::Statement
+                })
+            ),
+            "got {answer:?}"
+        );
+        assert!(
+            abandon.load(Ordering::SeqCst),
+            "the pool was not told to reject the connection"
+        );
+        assert!(
+            ended_at(&ended).is_some_and(|ended| ended <= returned),
+            "the read answered with its connection still open"
+        );
+        assert!(
+            returned - started <= Duration::from_millis(10) + grace,
+            "the read answered past its stop plus the grace"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_close_slower_than_the_grace_goes_on_and_a_shutdown_waits_for_it() {
+        let grace = Duration::from_millis(100);
+        let calls = OwnedCalls::new(grace);
+        let (connection, _abandon, _discarded) = Connection::new();
+        let (engine, _sent) = Engine::new(StopDelivery::InBand);
+        let cancel = CancellationToken::new();
+        cancel_after(&cancel, Duration::from_millis(10));
+        let started = Instant::now();
+        let (close, ended) = closing(Duration::from_millis(150));
+
+        let answer = calls
+            .run_read_then_close::<_, _, u8, _, _, _>(
+                options(None, &cancel),
+                connection,
+                engine,
+                |resource, stop| async move {
+                    stop.requested().await;
+                    (resource, Err(cancelled_by_server()))
+                },
+                close,
+            )
+            .await;
+        let returned = Instant::now();
+
+        assert!(matches!(answer, Err(DriverError::Cancelled)), "got {answer:?}");
+        assert!(
+            returned - started <= Duration::from_millis(10) + grace,
+            "the read waited on its close past the stop plus the grace"
+        );
+        assert!(ended_at(&ended).is_none(), "the close ended sooner than it takes");
+        calls.shutdown().await;
+        assert!(ended_at(&ended).is_some(), "a shutdown left a call's close running");
     }
 }
