@@ -1,3 +1,4 @@
+use crate::ColumnInfo;
 use crate::sql_syntax::SqlGrammar;
 
 // Kept apart from `keywords`: highlighting and alias detection read that list, and a type is not a clause word.
@@ -225,6 +226,17 @@ impl ColumnSlot {
         ..Self::NEW
     };
 
+    // A column added to a table the catalog describes: a SQLite STRICT table's columns keep their declared class, ANY
+    // aside, so one of them marks the table STRICT.
+    pub fn in_table<'a>(self, grammar: SqlGrammar, columns: impl IntoIterator<Item = &'a ColumnInfo>) -> Self {
+        let strict =
+            grammar.types_follow_table() && columns.into_iter().any(|column| !column.column_type.dynamic_storage);
+        Self {
+            strict: self.strict || strict,
+            ..self
+        }
+    }
+
     // Of `types`, the grammar's or the dialect's own, those this column can take.
     pub fn types(self, grammar: SqlGrammar, types: &'static [&'static str]) -> impl Iterator<Item = &'static str> {
         let types = if self.strict { SQLITE_STRICT } else { types };
@@ -248,6 +260,11 @@ impl SqlGrammar {
             Self::Cql => CQL,
             Self::Redis | Self::Mongo => &[],
         }
+    }
+
+    // Whether the columns an existing table already has narrow the types a new one takes, as SQLite's STRICT does.
+    pub fn types_follow_table(self) -> bool {
+        self == Self::Sqlite
     }
 
     pub fn data_types_keep_case(self) -> bool {
@@ -324,6 +341,38 @@ mod tests {
             .collect();
 
         assert_eq!(types, ["ANY", "BLOB", "INT", "INTEGER", "REAL", "TEXT"]);
+    }
+
+    fn sqlite_column(declared: &str, dynamic_storage: bool) -> ColumnInfo {
+        use crate::column::{ColumnDefault, ColumnType};
+        ColumnInfo {
+            name: declared.to_ascii_lowercase(),
+            column_type: ColumnType {
+                dynamic_storage,
+                ..ColumnType::untyped_text(declared)
+            },
+            nullable: true,
+            primary_key: false,
+            is_auto_increment: false,
+            is_generated: false,
+            partition_scoped: false,
+            default: ColumnDefault::None,
+            comment: None,
+        }
+    }
+
+    #[test]
+    fn a_column_added_to_a_strict_sqlite_table_takes_only_strict_types() {
+        let strict = [sqlite_column("ANY", true), sqlite_column("INTEGER", false)];
+        let plain = [sqlite_column("INTEGER", true)];
+
+        assert!(ColumnSlot::NEW.in_table(SqlGrammar::Sqlite, &strict).strict);
+        assert!(!ColumnSlot::NEW.in_table(SqlGrammar::Sqlite, &plain).strict);
+        assert!(!ColumnSlot::NEW.in_table(SqlGrammar::Sqlite, &[]).strict);
+        assert!(
+            !ColumnSlot::NEW.in_table(SqlGrammar::PostgreSql, &strict).strict,
+            "only SQLite has STRICT tables"
+        );
     }
 
     #[test]

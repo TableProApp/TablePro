@@ -105,16 +105,26 @@ const CQL: &str = "
     UNLOGGED UPDATE USE USING VIEW WHERE WITH
 ";
 
-// Of SQLite's keywords, those its parser reads as a column's name: the ones that fall back to an identifier, INDEXED
-// and the join words.
+// Of SQLite's keywords, those its parser reads as a column's name: the ones that fall back to an identifier, INDEXED,
+// the join words, and FILTER, OVER and WINDOW, which its tokenizer reads as names where no window follows. Measured on
+// SQLite 3.54.
 const SQLITE_COLUMN_NAMES: &str = "
     ABORT ACTION AFTER ALWAYS ANALYZE ASC ATTACH BEFORE BEGIN BY CASCADE CAST COLUMN CONFLICT CROSS CURRENT
     CURRENT_DATE CURRENT_TIME CURRENT_TIMESTAMP DATABASE DEFERRED DESC DETACH DO EACH END EXCLUDE EXCLUSIVE EXPLAIN
-    FAIL FIRST FOLLOWING FOR FULL GENERATED GLOB GROUPS IF IGNORE IMMEDIATE INDEXED INITIALLY INNER INSTEAD KEY LAST
-    LEFT LIKE MATCH MATERIALIZED NATURAL NO NULLS OF OFFSET OTHERS OUTER PARTITION PLAN PRAGMA PRECEDING QUERY RAISE
-    RANGE RECURSIVE REGEXP REINDEX RELEASE RENAME REPLACE RESTRICT RIGHT ROLLBACK ROW ROWS SAVEPOINT TEMP TEMPORARY
-    TIES TRIGGER UNBOUNDED VACUUM VIEW VIRTUAL WITH WITHOUT
+    FAIL FILTER FIRST FOLLOWING FOR FULL GENERATED GLOB GROUPS IF IGNORE IMMEDIATE INDEXED INITIALLY INNER INSTEAD KEY
+    LAST LEFT LIKE MATCH MATERIALIZED NATURAL NO NULLS OF OFFSET OTHERS OUTER OVER PARTITION PLAN PRAGMA PRECEDING
+    QUERY RAISE RANGE RECURSIVE REGEXP REINDEX RELEASE RENAME REPLACE RESTRICT RIGHT ROLLBACK ROW ROWS SAVEPOINT TEMP
+    TEMPORARY TIES TRIGGER UNBOUNDED VACUUM VIEW VIRTUAL WINDOW WITH WITHOUT
 ";
+
+// Of DuckDB's listed words, those a column definition takes as its name. Measured on DuckDB 1.5.4.
+const DUCKDB_COLUMN_NAMES: &str = "COLUMNS GENERATED MAP STRUCT TRY_CAST";
+
+fn listed(names: &str, word: &str) -> bool {
+    names
+        .split_ascii_whitespace()
+        .any(|name| name.eq_ignore_ascii_case(word))
+}
 
 impl SqlGrammar {
     /// Whether `name` reads as the same identifier written without
@@ -160,13 +170,19 @@ impl SqlGrammar {
             .any(|reserved| reserved.eq_ignore_ascii_case(word))
     }
 
-    // Whether `word`, written bare, can name a column in a column definition.
+    // Whether `word`, written bare, can name a column in a column definition. ClickHouse takes every word its list
+    // holds there, measured on 26.8.
     pub fn can_name_column(self, word: &str) -> bool {
-        !self.is_reserved(word)
-            || (self == Self::Sqlite
-                && SQLITE_COLUMN_NAMES
-                    .split_ascii_whitespace()
-                    .any(|name| name.eq_ignore_ascii_case(word)))
+        match self {
+            Self::ClickHouse => true,
+            Self::DuckDb => !self.is_reserved(word) || listed(DUCKDB_COLUMN_NAMES, word),
+            _ => self.can_name_table(word),
+        }
+    }
+
+    // Whether `word`, written bare, can name a table where a statement reads one, as in `FROM filter f`.
+    pub fn can_name_table(self, word: &str) -> bool {
+        !self.is_reserved(word) || (self == Self::Sqlite && listed(SQLITE_COLUMN_NAMES, word))
     }
 
     pub(crate) fn reserved_words(self) -> &'static str {
@@ -201,13 +217,18 @@ mod tests {
     }
 
     #[test]
-    fn sqlites_column_names_are_its_own_keywords_sorted_once() {
-        let names: Vec<&str> = SQLITE_COLUMN_NAMES.split_ascii_whitespace().collect();
-        for pair in names.windows(2) {
-            assert!(pair[0] < pair[1], "{} before {}", pair[0], pair[1]);
-        }
-        for name in names {
-            assert!(SqlGrammar::Sqlite.is_reserved(name), "{name}");
+    fn column_names_are_each_engines_own_keywords_sorted_once() {
+        for (grammar, names) in [
+            (SqlGrammar::Sqlite, SQLITE_COLUMN_NAMES),
+            (SqlGrammar::DuckDb, DUCKDB_COLUMN_NAMES),
+        ] {
+            let names: Vec<&str> = names.split_ascii_whitespace().collect();
+            for pair in names.windows(2) {
+                assert!(pair[0] < pair[1], "{} before {}", pair[0], pair[1]);
+            }
+            for name in names {
+                assert!(grammar.is_reserved(name), "{name} for {grammar:?}");
+            }
         }
     }
 
@@ -219,7 +240,25 @@ mod tests {
         assert!(SqlGrammar::PostgreSql.can_name_column("update"));
         assert!(SqlGrammar::PostgreSql.can_name_column("key"));
 
+        for word in ["filter", "over", "window", "column", "like", "if"] {
+            assert!(SqlGrammar::Sqlite.can_name_column(word), "{word}");
+        }
+        for word in ["map", "struct", "generated"] {
+            assert!(SqlGrammar::DuckDb.can_name_column(word), "{word}");
+        }
+        for word in ["like", "select", "from", "where"] {
+            assert!(SqlGrammar::ClickHouse.can_name_column(word), "{word}");
+        }
+
+        for word in ["filter", "window", "left", "indexed"] {
+            assert!(SqlGrammar::Sqlite.can_name_table(word), "{word}");
+        }
+        assert!(!SqlGrammar::Sqlite.can_name_table("select"));
+        assert!(!SqlGrammar::PostgreSql.can_name_table("window"));
+
         assert!(!SqlGrammar::Sqlite.can_name_column("table"));
+        assert!(!SqlGrammar::DuckDb.can_name_column("column"));
+        assert!(!SqlGrammar::PostgreSql.can_name_column("like"));
         assert!(!SqlGrammar::Sqlite.can_name_column("primary"));
         assert!(!SqlGrammar::PostgreSql.can_name_column("select"));
         assert!(!SqlGrammar::MySql.can_name_column("key"));

@@ -265,9 +265,9 @@ impl CompletionRequest {
                 word,
             });
         }
-        // A number is no name, and a name a `$` joins is longer than the word a list replaces.
+        // A name a `$` joins is longer than the word a list replaces. A number is no name: `analyze` reads it.
         let joined = text.get(..start).and_then(|before| before.chars().next_back());
-        if word.starts_with(|c: char| c.is_ascii_digit()) || joined.is_some_and(|c| joins_a_name(c, grammar)) {
+        if joined.is_some_and(|c| joins_a_name(c, grammar)) {
             return None;
         }
         let scope = analyze(text, start, grammar, LexicalSettings::default_for(grammar))?;
@@ -340,7 +340,8 @@ fn candidates(
         _ => name.to_owned(),
     };
     let mut proposals = Vec::new();
-    if let CompletionScope::ColumnType(slot) = scope {
+    if let CompletionScope::ColumnType { slot, .. } = scope {
+        let slot = slot.in_table(grammar, answer.columns.iter().flat_map(|(_, columns)| columns.iter()));
         // The engine's types, as SAP HANA reads SQL Server's grammar with types of its own.
         let types = dialect.map_or_else(|| grammar.data_types(), |dialect| dialect.data_types());
         let keep_case = grammar.data_types_keep_case();
@@ -654,7 +655,10 @@ mod tests {
         assert!(!labels.contains(&"ids"));
     }
 
-    const NEW_COLUMN_TYPE: CompletionScope = CompletionScope::ColumnType(ColumnSlot::NEW);
+    const NEW_COLUMN_TYPE: CompletionScope = CompletionScope::ColumnType {
+        slot: ColumnSlot::NEW,
+        table: None,
+    };
 
     #[test]
     fn a_column_type_offers_text_and_varchar_ahead_of_keywords() {
@@ -757,6 +761,68 @@ mod tests {
         assert!(!strict.iter().any(|label| label == "VARCHAR"), "{strict:?}");
         assert_eq!(any.first().map(String::as_str), Some("ANY"));
         assert_eq!(plain.first().map(String::as_str), Some("VARCHAR"));
+    }
+
+    #[test]
+    fn a_column_added_to_a_strict_sqlite_table_is_offered_only_the_types_it_takes() {
+        let text = "ALTER TABLE notes ADD COLUMN body VARC";
+        let caret = u32::try_from(text.len()).expect("a short text");
+        let added = CompletionRequest::new(text, caret, SqlGrammar::Sqlite, true).expect("a request");
+        let strict_column = ColumnInfo {
+            column_type: ColumnType {
+                dynamic_storage: false,
+                ..ColumnType::untyped_text("INTEGER")
+            },
+            ..column("id")
+        };
+        let strict = CatalogAnswer {
+            columns: vec![(TableRef::unqualified("notes"), Arc::from([strict_column]))],
+            ..CatalogAnswer::default()
+        };
+        let plain = CatalogAnswer {
+            columns: vec![(TableRef::unqualified("notes"), Arc::from([column("id")]))],
+            ..CatalogAnswer::default()
+        };
+        let scope = added.scope.expect("a SQL scope");
+        let offered = |answer: &CatalogAnswer| labels(&candidates(&scope, answer, SqlGrammar::Sqlite, None)).join(" ");
+
+        assert!(matches!(
+            &scope,
+            CompletionScope::ColumnType { table: Some(table), .. } if table.name == "notes"
+        ));
+        assert!(!offered(&strict).contains("VARCHAR"));
+        assert!(offered(&plain).contains("VARCHAR"));
+    }
+
+    #[test]
+    fn a_keyword_typed_in_full_ranks_ahead_of_a_type_that_holds_it() {
+        let found = ranked_at(
+            "CREATE TABLE orders (price INT, qty INT, total AS| (price * qty))",
+            SqlGrammar::MsSql,
+        );
+
+        assert_eq!(found.first().map(String::as_str), Some("AS"));
+        assert!(found.iter().any(|label| label == "DATETIMEOFFSET"), "{found:?}");
+    }
+
+    #[test]
+    fn a_mysql_name_that_starts_with_a_digit_takes_a_type() {
+        let found = ranked_at("CREATE TABLE users (2fa_enabled BO|)", SqlGrammar::MySql);
+
+        assert!(found.iter().any(|label| label == "BOOLEAN"), "{found:?}");
+        let asked = |text: &str, caret: u32, grammar: SqlGrammar| CompletionRequest::new(text, caret, grammar, true);
+        assert!(asked("SELECT u.2fa", 12, SqlGrammar::MySql).is_some());
+        assert!(asked("SELECT u.2", 10, SqlGrammar::MySql).is_some());
+        assert!(asked("SELECT u.1e5", 12, SqlGrammar::MySql).is_some());
+        assert!(asked("SELECT 2fa", 10, SqlGrammar::MySql).is_some());
+
+        assert!(asked("SELECT 2fa", 10, SqlGrammar::PostgreSql).is_none());
+        assert!(asked("SELECT 12", 9, SqlGrammar::MySql).is_none());
+        assert!(asked("SELECT 1e5", 10, SqlGrammar::MySql).is_none());
+        assert!(
+            asked("SELECT 0xFF", 9, SqlGrammar::MySql).is_none(),
+            "the caret inside a hex number"
+        );
     }
 
     #[test]

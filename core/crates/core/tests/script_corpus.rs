@@ -1257,14 +1257,66 @@ fn a_digit_separator_keeps_a_number_whole_where_the_engine_reads_one() {
         assert_eq!(numbers(grammar, "1_000.000_5"), ["1_000.000_5"], "{grammar:?}");
         assert_eq!(numbers(grammar, "1._5"), ["1._5"], "{grammar:?}");
     }
-    assert_eq!(
-        numbers(SqlGrammar::MySql, "1_0e+2"),
-        ["1_0e", "2"],
-        "a name, then a number"
-    );
+    assert_eq!(numbers(SqlGrammar::MySql, "1_0e+2"), ["2"], "a name, then a number");
     // DuckDB 1.5 reads both as one number and refuses `1._5`.
     assert_eq!(numbers(SqlGrammar::DuckDb, "1_0e+2"), ["1_0e+2"]);
     assert_eq!(numbers(SqlGrammar::DuckDb, "1_000.000_5"), ["1_000.000_5"]);
+}
+
+// Measured on MySQL 8.4: `2fa_enabled`, `123abc`, `1e` and `0x1g` name columns, and `u.2fa_enabled` reads one.
+#[test]
+fn a_mysql_name_may_start_with_a_digit_where_no_number_reads() {
+    let kinds = |text: &str| -> Vec<(ScriptTokenKind, String)> {
+        plan(SqlGrammar::MySql, text)
+            .tokens(0..text.len())
+            .filter(|token| token.kind != ScriptTokenKind::Whitespace)
+            .map(|token| (token.kind, text[token.range.clone()].to_owned()))
+            .collect()
+    };
+    let word = |text: &str| (ScriptTokenKind::Word, text.to_owned());
+    let number = |text: &str| (ScriptTokenKind::Number, text.to_owned());
+
+    for name in ["2fa_enabled", "123abc", "1e", "0x1g", "0x", "0b12", "1$"] {
+        assert_eq!(kinds(name), [word(name)], "{name}");
+    }
+    for literal in ["12", "1e5", "1E-3", "0x1F", "0b101", "1.5", "1.5e3"] {
+        assert_eq!(kinds(literal), [number(literal)], "{literal}");
+    }
+    assert_eq!(
+        kinds("u.2fa_enabled"),
+        [word("u"), (ScriptTokenKind::Punct, ".".to_owned()), word("2fa_enabled")]
+    );
+    assert_eq!(
+        kinds("`u`.1e5"),
+        [
+            (ScriptTokenKind::QuotedIdentifier, "`u`".to_owned()),
+            (ScriptTokenKind::Punct, ".".to_owned()),
+            word("1e5"),
+        ]
+    );
+    assert_eq!(
+        kinds("LIMIT 10,20"),
+        [
+            word("LIMIT"),
+            number("10"),
+            (ScriptTokenKind::Punct, ",".to_owned()),
+            number("20")
+        ]
+    );
+
+    let delimited = "DELIMITER $$\nSELECT 42$$\nSELECT 0x1F$$\nDELIMITER ;";
+    let numbers: Vec<&str> = plan(SqlGrammar::MySql, delimited)
+        .tokens(0..delimited.len())
+        .filter(|token| token.kind == ScriptTokenKind::Number)
+        .map(|token| &delimited[token.range.clone()])
+        .collect();
+    assert_eq!(numbers, ["42", "0x1F"], "a delimiter ends the number");
+
+    let postgres: Vec<ScriptTokenKind> = plan(SqlGrammar::PostgreSql, "2fa")
+        .tokens(0..3)
+        .map(|token| token.kind)
+        .collect();
+    assert_eq!(postgres, [ScriptTokenKind::Number]);
 }
 
 #[test]
