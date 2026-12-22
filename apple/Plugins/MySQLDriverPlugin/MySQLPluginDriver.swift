@@ -186,6 +186,8 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     }
     var supportsSchemas: Bool { flavor.isStarRocks }
     var supportsTransactions: Bool { !flavor.isStarRocks }
+    // The data dictionary keys a routine by schema, type and name, so function `calc` and procedure `calc` coexist.
+    var routinesShareOneNamespace: Bool { false }
     var requiresBackslashEscapingInLiterals: Bool { true }
 
     /// `NO_BACKSLASH_ESCAPES` from the status flags of the last reply the connection read. Databend reports no such

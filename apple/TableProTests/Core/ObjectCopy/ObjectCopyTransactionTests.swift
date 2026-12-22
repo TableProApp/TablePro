@@ -904,4 +904,104 @@ struct ObjectCopyTransactionTests {
             "target insert",
         ])
     }
+
+    private func trigger(on table: String) -> ObjectCopyDefinitionStep {
+        ObjectCopyDefinitionStep(
+            selection: ObjectCopySelection(kind: .trigger, name: "\(table)_audit", schema: nil, owner: table),
+            dropStatements: [],
+            createStatements: [SyncStatement(sql: "CREATE TRIGGER \(table)_audit", objectName: table, summary: "trigger")]
+        )
+    }
+
+    /// A CREATE the server refuses because it already holds a table it takes for that name, `orders` beside
+    /// `Orders` on SQLite, would send the rows into that table. A failed index leaves its table in place.
+    @Test("Under Skip and continue a table whose CREATE failed gets no rows, restart or trigger, and one whose index failed does")
+    func failedCreateGetsNoRows() async throws {
+        let log = CopyEventLog()
+        let steps = [createdStep("orders"), createdStep("lines", indexed: true)]
+        let plan = ObjectCopyPlan(
+            request: request(steps.map(\.selection), content: .structureAndData, errorHandling: .skipAndContinue),
+            createsDatabase: false,
+            tableSteps: steps,
+            definitionSteps: [trigger(on: "orders"), trigger(on: "lines")],
+            keysInside: ObjectCopyKeysInside(created: false, rows: false)
+        )
+
+        let result = try await run(
+            plan,
+            source: RecordingCopyDriver("source", log: log),
+            target: RecordingCopyDriver("target", log: log, failing: ["CREATE TABLE orders", "CREATE INDEX lines_id"])
+        )
+
+        let events = log.events
+        #expect(!events.contains("source SELECT id FROM orders"))
+        #expect(!events.contains("target \(Self.restart("orders"))"))
+        #expect(!events.contains("target CREATE TRIGGER orders_audit"))
+        #expect(events.contains("source SELECT id FROM lines"))
+        #expect(events.contains("target \(Self.restart("lines"))"))
+        #expect(events.contains("target CREATE TRIGGER lines_audit"))
+        #expect(result.rowsCopied == 1)
+        #expect(Set(result.failures.map { $0.outcome.selection.name }) == ["orders", "lines", "orders_audit"])
+    }
+
+    @Test("Only a trigger on the failed table's own spelling is left out, not one on a case-distinct table")
+    func exactOwnerFollowsTheFailedTable() {
+        let steps = [createdStep("Orders"), createdStep("lines")]
+        let onLower = ObjectCopyDefinitionStep(
+            selection: ObjectCopySelection(kind: .trigger, name: "audit", schema: nil, owner: "orders"),
+            dropStatements: [],
+            createStatements: [SyncStatement(sql: "CREATE TRIGGER audit", objectName: "orders", summary: "trigger")]
+        )
+        let plan = ObjectCopyPlan(
+            request: request(steps.map(\.selection), content: .structureAndData, errorHandling: .skipAndContinue),
+            createsDatabase: false,
+            tableSteps: steps,
+            definitionSteps: [onLower, trigger(on: "Orders"), trigger(on: "lines")]
+        )
+
+        let orphaned = plan.triggers(onTables: plan.uncreatedTables(created: [steps[1].id]))
+
+        #expect(orphaned.map { $0.selection.name } == ["Orders_audit"])
+    }
+
+    /// DuckDB writes the sequence an auto-increment column defaults from ahead of the CREATE TABLE.
+    @Test("A sequence that runs before a failed CREATE TABLE does not count the table as created")
+    func sequenceBeforeFailedCreateIsNotTheTable() async throws {
+        let log = CopyEventLog()
+        let step = ObjectCopyTableStep(
+            selection: ObjectCopySelection(kind: .table, name: "orders", schema: nil),
+            dropStatements: [],
+            sequenceStatements: [],
+            createStatements: [
+                SyncStatement(sql: "CREATE SEQUENCE orders_id_seq", objectName: "orders", summary: "sequence"),
+                SyncStatement(sql: "CREATE TABLE orders", objectName: "orders", summary: "create"),
+            ],
+            truncateStatements: [],
+            columns: ["id"],
+            primaryKeyColumns: ["id"],
+            sourceQuery: "SELECT id FROM orders",
+            targetTable: "orders",
+            targetSchema: nil,
+            estimatedRows: nil,
+            copiesData: true,
+            copiesIdentityColumn: false,
+            note: nil
+        )
+        let plan = ObjectCopyPlan(
+            request: request([step.selection], content: .structureAndData, errorHandling: .skipAndContinue),
+            createsDatabase: false,
+            tableSteps: [step],
+            definitionSteps: [],
+            keysInside: ObjectCopyKeysInside(created: false, rows: false)
+        )
+
+        _ = try await run(
+            plan,
+            source: RecordingCopyDriver("source", log: log),
+            target: RecordingCopyDriver("target", log: log, failing: ["CREATE TABLE orders"])
+        )
+
+        #expect(log.events.contains("target CREATE SEQUENCE orders_id_seq"))
+        #expect(!log.events.contains("source SELECT id FROM orders"))
+    }
 }

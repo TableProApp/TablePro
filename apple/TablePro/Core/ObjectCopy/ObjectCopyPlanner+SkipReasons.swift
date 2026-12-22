@@ -14,6 +14,15 @@ extension ObjectCopyPlanner {
         localized: "The target has it, but its structure could not be read."
     )
     nonisolated static let alreadyThere = String(localized: "Already in the target.")
+    nonisolated static let targetUnlisted = String(
+        localized: "The target's list of these objects could not be read, so it is unclear whether the target already has it."
+    )
+    nonisolated static let sharedDefinitionTarget = String(
+        localized: "Another selected object lands on the same target object."
+    )
+    nonisolated static let onRefusedView = String(
+        localized: "Its view is left out, as another selected object lands on the same target object."
+    )
     nonisolated static let sharedTarget = String(
         localized: "Another selected table lands on the same target table."
     )
