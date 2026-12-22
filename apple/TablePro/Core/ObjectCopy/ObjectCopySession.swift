@@ -375,7 +375,9 @@ internal final class ObjectCopySession: ObservableObject {
         func matches(for name: String) -> [ObjectCopySelection] {
             if let found = exact[CatalogName(name).exactKey] { return found }
             let candidates = folded[CatalogName(name.lowercased()).exactKey] ?? []
-            return Set(candidates.map { CatalogName($0.name) }).count == 1 ? candidates : []
+            guard Set(candidates.map { CatalogName($0.name) }).count == 1,
+                  let only = candidates.first, ObjectCopyPlanner.sameFolded(only.name, name) else { return [] }
+            return candidates
         }
     }
 

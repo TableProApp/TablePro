@@ -180,18 +180,15 @@ internal extension ObjectCopyPlanner {
         for (key, group) in foldedSelections {
             for index in group where !pairedSelections[index] {
                 let selection = selections[index]
-                let candidates = (foldedReads[key] ?? []).filter {
-                    fits(selection, reads[$0], false) && sameFolded(selection.name, name(reads[$0]))
-                }
-                guard candidates.count == 1, let readIndex = candidates.first, !pairedReads[readIndex] else { continue }
-                let readName = name(reads[readIndex])
+                // Unique within the whole folded group before any spelling is ruled out: with `k` and `K` in the
+                // target, Kelvin names neither, though String rules out `K` for being Kelvin's canonical form.
+                let candidates = (foldedReads[key] ?? []).filter { fits(selection, reads[$0], false) }
+                guard candidates.count == 1, let readIndex = candidates.first, !pairedReads[readIndex],
+                      sameFolded(selection.name, name(reads[readIndex])) else { continue }
                 // Whole identities, so two triggers named alike on `Orders` and `orders` are two claimants.
-                let claimants = group.map { selections[$0] }.filter {
-                    fits($0, reads[readIndex], false) && sameFolded($0.name, readName)
-                }
+                let claimants = group.map { selections[$0] }.filter { fits($0, reads[readIndex], false) }
                 var identities = Set(claimants.map(identity))
-                for rival in foldedRivals[key] ?? []
-                where fits(rival, reads[readIndex], false) && sameFolded(rival.name, readName) {
+                for rival in foldedRivals[key] ?? [] where fits(rival, reads[readIndex], false) {
                     identities.insert(identity(rival))
                 }
                 guard identities.count == 1 else { continue }
@@ -295,6 +292,8 @@ internal struct ObjectCopyTargetObjects: Sendable {
             exactly
                 ? ObjectCopyPlanner.exactObjectKey(for: selection) == ObjectCopyPlanner.exactObjectKey(for: object)
                 : ObjectCopyPlanner.objectKey(for: selection) == ObjectCopyPlanner.objectKey(for: object)
+                    && ObjectCopyPlanner.sameFolded(selection.signature ?? "", object.signature ?? "")
+                    && ObjectCopyPlanner.sameFolded(selection.owner ?? "", object.owner ?? "")
         }
         return Dictionary(paired, uniquingKeysWith: { first, _ in first })
     }

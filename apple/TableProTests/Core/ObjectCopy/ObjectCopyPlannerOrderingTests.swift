@@ -167,6 +167,15 @@ struct ObjectCopyPlannerOrderingTests {
             exactly ? CatalogName.same(selection.owner, read.1) : ObjectCopyPlanner.sameFolded(selection.owner ?? "", read.1)
         }
         #expect(twoTriggers.isEmpty, "two triggers on two spellings of a table do not share one target trigger")
+
+        let lowerAndUpper = ObjectCopyPlanner.pairedByName([kelvin], ["k", "K"], name: { $0 })
+        #expect(lowerAndUpper.isEmpty, "Kelvin names neither k nor K while both exist")
+
+        let targets = ObjectCopyTargetObjects([selection("audit", kind: .trigger, owner: "K")])
+        let kelvinOwner = selection("audit", kind: .trigger, owner: "\u{212A}")
+        #expect(targets.matched([kelvinOwner]).isEmpty, "a trigger on Kelvin does not stand for the trigger on K")
+        let lowerOwner = selection("audit", kind: .trigger, owner: "k")
+        #expect(targets.matched([lowerOwner]).count == 1, "a trigger on k still finds the one on K")
     }
 
     @Test
