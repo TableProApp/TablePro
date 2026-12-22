@@ -45,6 +45,8 @@ final class LibPQScriptedServer: @unchecked Sendable {
         var completion: String?
         // Closes the session at the next Sync instead of answering it, so every reply but the ReadyForQuery arrives.
         var closesSessionAtSync = false
+        // Command tags a simple query's earlier statements complete with, sent before the rest, such as `BEGIN`.
+        var leadingCompletions: [String] = []
     }
 
     struct CopyIn: Sendable {
@@ -201,6 +203,8 @@ final class LibPQScriptedServer: @unchecked Sendable {
                 if let copyIn = scripted?.copyIn {
                     guard copy(copyIn, on: client, failed: &simpleFailed) else { return }
                 } else if let scripted {
+                    let leading = scripted.leadingCompletions.flatMap { Self.message("C", Array($0.utf8) + [0]) }
+                    guard leading.isEmpty || send(client, leading) else { return }
                     if scripted.failure == nil, !scripted.columns.isEmpty {
                         guard send(client, Self.rowDescription(scripted.columns)) else { return }
                     }

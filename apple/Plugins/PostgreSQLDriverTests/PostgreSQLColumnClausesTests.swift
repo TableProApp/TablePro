@@ -231,12 +231,19 @@ struct PostgreSQLColumnClausesTests {
         let added = try #require(driver.generateModifyColumnSQL(
             table: "orders", schema: "app", oldColumn: serial, newColumn: always
         ))
-        #expect(added.components(separatedBy: ";\n") == [
+        #expect(added == [
             #"ALTER TABLE "app"."orders" ALTER COLUMN "id" SET NOT NULL"#,
             #"ALTER TABLE "app"."orders" ALTER COLUMN "id" DROP DEFAULT"#,
             #"ALTER TABLE "app"."orders" ALTER COLUMN "id" ADD GENERATED ALWAYS AS IDENTITY"#
-                + " (START WITH 1000 INCREMENT BY 5)"
-        ])
+                + " (START WITH 1000 INCREMENT BY 5)",
+            PostgreSQLColumnClauses.serialSequenceRelease(qualifiedTable: #""app"."orders""#, column: "id"),
+            PostgreSQLColumnClauses.identityRestart(qualifiedTable: #""app"."orders""#, column: "id"),
+        ].joined(separator: ";\n"))
+        let reseeded = try #require(driver.generateModifyColumnSQL(
+            table: "orders", schema: "app", oldColumn: always,
+            newColumn: identityColumn(PluginIdentityOptions(seed: "1", increment: "5", kind: .always))
+        ))
+        #expect(!reseeded.contains("DO $tablepro$"), "an identity that stays one keeps its sequence where it stands")
 
         let removed = try #require(driver.generateModifyColumnSQL(
             table: "orders", schema: "app", oldColumn: always, newColumn: serial
@@ -252,13 +259,14 @@ struct PostgreSQLColumnClausesTests {
 
         let modern = PostgreSQLCapabilities(serverVersion: 170_011)
         #expect(PostgreSQLVersionedStatements.refusal(for: .modifyColumn(old: serial, new: always), capabilities: modern)
-            != nil)
+            == nil)
         #expect(PostgreSQLVersionedStatements.refusal(for: .modifyColumn(old: always, new: always), capabilities: modern)
             == nil)
         // A server that cannot hold the identity would still lose the serial's default.
-        #expect(PostgreSQLVersionedStatements.refusal(
+        let refusal = PostgreSQLVersionedStatements.refusal(
             for: .modifyColumn(old: serial, new: always), capabilities: PostgreSQLCapabilities(serverVersion: 90_600)
-        ) != nil)
+        )
+        #expect(refusal?.contains("PostgreSQL 10") == true)
     }
 
     @Test("Before PostgreSQL 10 a modify adds no identity, which the server cannot hold")
@@ -276,12 +284,24 @@ struct PostgreSQLColumnClausesTests {
 
         #expect(sql.hasPrefix("DO $tablepro$\nDECLARE\n"))
         #expect(sql.hasSuffix("\nEND\n$tablepro$"))
-        #expect(sql.contains(#"pg_catalog.pg_get_serial_sequence('"app"."orders"', 'Order"Id');"#))
+        #expect(!sql.contains("pg_get_serial_sequence"))
+        #expect(sql.contains(#"AND d.refobjid = tp_table AND a.attname = 'Order"Id' AND s.relkind = 'S' AND d.deptype IN ('i', 'a')"#))
+        #expect(sql.contains("ORDER BY d.deptype = 'i' DESC LIMIT 1;"))
         #expect(sql.contains(#"CASE WHEN tp_increment > 0 THEN 'max' ELSE 'min' END, 'Order"Id',"#))
         #expect(sql.contains("CASE WHEN tp_kind = 'p' THEN '' ELSE 'ONLY ' END, tp_table::regclass, 'Order\"Id')"))
         #expect(sql.contains("INTO tp_key USING tp_min::pg_catalog.int8, tp_max::pg_catalog.int8;"))
         #expect(sql.contains("AND ((tp_increment > 0 AND tp_key >= tp_last) OR (tp_increment < 0 AND tp_key <= tp_last)) THEN"))
         #expect(sql.contains("EXECUTE pg_catalog.format('SELECT last_value, is_called FROM %s', tp_seq) INTO tp_last, tp_called;"))
+    }
+
+    @Test("The serial a new identity replaces is dropped, or only disowned while something still reads it")
+    func serialSequenceRelease() {
+        let sql = PostgreSQLColumnClauses.serialSequenceRelease(qualifiedTable: #""app"."orders""#, column: "id")
+
+        #expect(sql.hasPrefix("DO $tablepro$\nDECLARE\n"))
+        #expect(sql.contains("AND d.refobjid = tp_table AND a.attname = 'id' AND s.relkind = 'S' AND d.deptype IN ('a')"))
+        #expect(sql.contains("EXECUTE pg_catalog.format('ALTER SEQUENCE %s OWNED BY NONE', tp_seq);"))
+        #expect(sql.contains("EXECUTE pg_catalog.format('DROP SEQUENCE %s', tp_seq);"))
     }
 
     @Test("A name that holds the block's quote gets another")

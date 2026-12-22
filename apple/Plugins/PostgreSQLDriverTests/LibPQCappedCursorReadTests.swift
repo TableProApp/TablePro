@@ -39,6 +39,25 @@ struct LibPQCappedCursorReadTests {
         #expect(plan.recovery == "ROLLBACK")
     }
 
+    @Test("Outside a transaction the read is read only and stops at the cap, with no round trip of its own")
+    func readOnlyTransactionStopsAtTheCap() throws {
+        let plan = try #require(LibPQCappedCursorRead.plan(
+            for: "SELECT * FROM events", rowCap: 10, scope: .readOnlyTransaction
+        ))
+
+        #expect(plan.opening == nil)
+        #expect(plan.statement == """
+            BEGIN READ ONLY;
+            DECLARE tablepro_capped_read NO SCROLL CURSOR FOR
+            SELECT * FROM events
+            ;
+            FETCH FORWARD 11 FROM tablepro_capped_read;
+            CLOSE tablepro_capped_read;
+            COMMIT
+            """)
+        #expect(plan.recovery == "ROLLBACK")
+    }
+
     @Test("A trailing line comment ends before the FETCH")
     func trailingLineCommentKeepsTheFetch() throws {
         let plan = try #require(LibPQCappedCursorRead.plan(

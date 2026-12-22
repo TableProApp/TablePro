@@ -1421,20 +1421,36 @@ final class LibPQPluginConnection: @unchecked Sendable {
         // first row rather than to this query's row transfer.
         let sentAt = Date()
 
-        // A cancel inside a transaction block aborts the block the user opened, so there the statement is read
-        // through a cursor, and where it cannot be the connection is drained instead.
+        // A cancel inside a transaction block aborts the block the user opened, and outside one it rolls back what the
+        // statement wrote, so the statement is read through a cursor, and where it cannot be the connection is
+        // drained inside a block and cancelled outside one.
         let cancelsOutput = cancelsAbandonedOutput(conn)
-        let suppressCancel = !cancelsOutput
         finishAbandonedResults(conn, cancellingOutput: cancelsOutput)
         if let ended = sessionEndedBeforeSending(conn) { throw ended }
 
         // A Stop during the cursor's own round trip is spent there, so it is followed by a check before the user's
         // statement goes out.
-        if let plan = cappedCursorPlan(for: query, rowCap: rowCap, conn: conn),
-           let read = try cappedCursorRead(plan, rowCap: rowCap, conn: conn, generation: generation, sentAt: sentAt) {
-            return read
+        var writes = false
+        if let plan = cappedCursorPlan(for: query, rowCap: rowCap, conn: conn) {
+            switch try cappedCursorRead(plan, rowCap: rowCap, conn: conn, generation: generation, sentAt: sentAt) {
+            case .read(let read):
+                return read
+            case .refused:
+                break
+            // Every row's writes are kept, so the read runs to its end on the server, the tail unsent.
+            case .writes:
+                writes = true
+                if cancellationGate.isCancelled(generation) { throw CancellationError() }
+                if let own = LibPQCappedCursorRead.plan(for: query, rowCap: rowCap, scope: .ownTransaction),
+                   case .read(let read) = try cappedCursorRead(
+                       own, rowCap: rowCap, conn: conn, generation: generation, sentAt: sentAt
+                   ) {
+                    return read
+                }
+            }
         }
         if cancellationGate.isCancelled(generation) { throw CancellationError() }
+        let suppressCancel = !cancelsOutput || writes
 
         let localQuery = String(query)
         let sendOk = localQuery.withCString { queryPtr in
@@ -1591,40 +1607,48 @@ final class LibPQPluginConnection: @unchecked Sendable {
         switch PQtransactionStatus(conn) {
         case PQTRANS_INTRANS where takesSavepoints == true:
             scope = .insideTransaction
-        case PQTRANS_IDLE where suppressServerSideCancel:
-            scope = .ownTransaction
+        case PQTRANS_IDLE:
+            scope = .readOnlyTransaction
         default:
             return nil
         }
         return LibPQCappedCursorRead.plan(for: query, rowCap: rowCap, scope: scope)
     }
 
-    // Nil when the caller should run the statement the plain way: after a refused DECLARE, undone before the statement
-    // ran, so the plain run reports any error of its own in the user's text. A failure after DECLARE is the
-    // statement's own and leaves the user's block aborted, as the plain read does.
+    enum CappedCursorOutcome {
+        case read(LibPQPluginQueryResult)
+        // Undone before the statement ran: the plain run reports any error of its own in the user's text.
+        case refused
+        // A read-only read the server refused for a write, rolled back: the statement runs again where it may write.
+        case writes
+    }
+
+    // A failure after DECLARE is the statement's own and leaves the user's block aborted, as the plain read does.
     private func cappedCursorRead(
         _ plan: LibPQCappedCursorRead.Plan,
         rowCap: Int,
         conn: OpaquePointer,
         generation: Int,
         sentAt: Date
-    ) throws -> LibPQPluginQueryResult? {
-        guard let opened = plan.opening.withCString({ PQexec(conn, $0) }) else {
-            throw lostConnection(getError(from: conn), on: conn, sent: true)
-        }
-        let openingFailure = PQresultStatus(opened) == PGRES_COMMAND_OK ? nil : getResultError(from: opened)
-        PQclear(opened)
-        recordTransactionState(of: conn)
-        if let openingFailure {
-            guard PQstatus(conn) == CONNECTION_OK else { throw lostConnection(openingFailure, on: conn, sent: true) }
-            if cancellationGate.isCancelled(generation) { throw CancellationError() }
-            takesSavepoints = false
-            if PQtransactionStatus(conn) == PQTRANS_INERROR { throw openingFailure }
-            return nil
-        }
-        if cancellationGate.isCancelled(generation) {
-            _ = undoCappedCursorRead(plan, conn: conn)
-            throw CancellationError()
+    ) throws -> CappedCursorOutcome {
+        if let opening = plan.opening {
+            guard let opened = opening.withCString({ PQexec(conn, $0) }) else {
+                throw lostConnection(getError(from: conn), on: conn, sent: true)
+            }
+            let openingFailure = PQresultStatus(opened) == PGRES_COMMAND_OK ? nil : getResultError(from: opened)
+            PQclear(opened)
+            recordTransactionState(of: conn)
+            if let openingFailure {
+                guard PQstatus(conn) == CONNECTION_OK else { throw lostConnection(openingFailure, on: conn, sent: true) }
+                if cancellationGate.isCancelled(generation) { throw CancellationError() }
+                takesSavepoints = false
+                if PQtransactionStatus(conn) == PQTRANS_INERROR { throw openingFailure }
+                return .refused
+            }
+            if cancellationGate.isCancelled(generation) {
+                _ = undoCappedCursorRead(plan, conn: conn)
+                throw CancellationError()
+            }
         }
 
         let sendOk = plan.statement.withCString { PQsendQuery(conn, $0) }
@@ -1664,7 +1688,7 @@ final class LibPQPluginConnection: @unchecked Sendable {
             if failure == nil, cancellationGate.isCancelled(generation) {
                 _ = cancelAndDrain(conn, suppressCancel: suppressServerSideCancel)
                 recordTransactionState(of: conn)
-                if plan.scope == .ownTransaction, PQtransactionStatus(conn) != PQTRANS_IDLE {
+                if plan.scope != .insideTransaction, PQtransactionStatus(conn) != PQTRANS_IDLE {
                     _ = undoCappedCursorRead(plan, conn: conn)
                 }
                 throw CancellationError()
@@ -1676,13 +1700,19 @@ final class LibPQPluginConnection: @unchecked Sendable {
             guard PQstatus(conn) == CONNECTION_OK else { throw lostConnection(failure, on: conn, sent: true) }
             let cancelled = cancellationGate.isCancelled(generation)
             if !declared, !cancelled {
-                guard undoCappedCursorRead(plan, conn: conn) else {
+                guard undoCappedCursorReadIfOpen(plan, conn: conn) else {
                     if cancellationGate.isCancelled(generation) { throw CancellationError() }
                     throw failure
                 }
-                return nil
+                return .refused
             }
-            if plan.scope == .ownTransaction { _ = undoCappedCursorRead(plan, conn: conn) }
+            if plan.scope != .insideTransaction {
+                let undone = undoCappedCursorReadIfOpen(plan, conn: conn)
+                if !cancelled, undone, plan.scope == .readOnlyTransaction,
+                   failure.sqlState == Self.readOnlyRefusalState {
+                    return .writes
+                }
+            }
             if cancelled { throw CancellationError() }
             throw failure
         }
@@ -1701,7 +1731,16 @@ final class LibPQPluginConnection: @unchecked Sendable {
             isTruncated: truncated,
             firstRowTime: firstRowTime ?? Date().timeIntervalSince(sentAt)
         )
-        return PostGISTypes.rendering(bounded, types: typeNames.postgisTypes)
+        return .read(PostGISTypes.rendering(bounded, types: typeNames.postgisTypes))
+    }
+
+    // `cannot execute ... in a read-only transaction`.
+    private static let readOnlyRefusalState = "25006"
+
+    // A text the server could not parse ran nothing, a read-only read's BEGIN included, and a ROLLBACK there would only
+    // warn the user of a transaction they never saw.
+    private func undoCappedCursorReadIfOpen(_ plan: LibPQCappedCursorRead.Plan, conn: OpaquePointer) -> Bool {
+        PQtransactionStatus(conn) == PQTRANS_IDLE || undoCappedCursorRead(plan, conn: conn)
     }
 
     private func undoCappedCursorRead(_ plan: LibPQCappedCursorRead.Plan, conn: OpaquePointer) -> Bool {
