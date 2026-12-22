@@ -107,6 +107,10 @@ internal struct ObjectCopyPlanner {
                 drafts: drafts,
                 skipped: tableSkips
             ))
+            Self.dropTriggers(
+                on: tableSkips.filter { $0.reason == Self.ambiguousInTarget }.map(\.selection.name),
+                in: &passes[passes.count - 1], reason: Self.ambiguousInTarget
+            )
         }
         Self.refuseSharedTargets(&passes)
         let parentsFirst = Self.orderAcrossScopes(&passes)
@@ -1313,19 +1317,21 @@ extension ObjectCopyPlanner {
             passes[passIndex].drafts = passes[passIndex].drafts.enumerated()
                 .filter { !draftIndexes.contains($0.offset) }
                 .map(\.element)
-            // A trigger on a refused table would be created on a table the copy never writes.
-            let scope = passes[passIndex].scope
-            let orphaned = scope.objects.filter { object in
-                object.kind == .trigger && object.owner.map { owner in
-                    refusedTables.contains { CatalogName.same($0, owner) }
-                } == true
-            }
-            guard !orphaned.isEmpty else { continue }
-            passes[passIndex].skipped += orphaned.map { ObjectCopySkip(selection: $0, reason: sharedTarget) }
-            passes[passIndex].scope = Scope(
-                namespace: scope.namespace, objects: scope.objects.filter { !orphaned.contains($0) }
-            )
+            dropTriggers(on: refusedTables, in: &passes[passIndex], reason: sharedTarget)
         }
+    }
+
+    // A trigger on a refused table would be created on a table the copy never writes, and a folded owner could
+    // pair it with, and so drop, a trigger on another table of the target.
+    private static func dropTriggers(on tables: [String], in pass: inout ScopePass, reason: String) {
+        guard !tables.isEmpty else { return }
+        let scope = pass.scope
+        let orphaned = scope.objects.filter { object in
+            object.kind == .trigger && object.owner.map { owner in tables.contains { CatalogName.same($0, owner) } } == true
+        }
+        guard !orphaned.isEmpty else { return }
+        pass.skipped += orphaned.map { ObjectCopySkip(selection: $0, reason: reason) }
+        pass.scope = Scope(namespace: scope.namespace, objects: scope.objects.filter { !orphaned.contains($0) })
     }
 }
 
