@@ -794,6 +794,13 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
     // No engine lets the core tell SQLite from DuckDB by the file's header.
     internal void OpenFile(string path, string? engineId = null)
     {
+        if (!Utf8Text.CanEncode(path))
+        {
+            ShowHome();
+            _home?.ShowMessage(Strings.Format("PathNotText", path), InfoBarSeverity.Error);
+            return;
+        }
+
         Open(new SessionConnection { FilePath = path, Name = Path.GetFileName(path), EngineId = engineId ?? string.Empty });
     }
 

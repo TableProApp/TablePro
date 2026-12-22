@@ -1,6 +1,6 @@
 # 0146: A DuckDB connection opens one file on every device, and its file access is for that file
 
-- **Status**: Accepted
+- **Status**: Accepted; the first merge after a move off iCloud amended by [0147](0147-a-move-marker-holds-a-connection-s-driver-fields-by-unit.md)
 - **Date**: 2026-12-21
 
 ## Context

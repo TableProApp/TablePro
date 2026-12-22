@@ -1175,6 +1175,10 @@
   <data name="FieldNotAbsolute" xml:space="preserve">
     <value>Enter the full path, starting with a drive letter</value>
   </data>
+  <data name="PathNotText" xml:space="preserve">
+    <value>{0} is not valid UTF-8, so a connection cannot name it. Rename the file or its folder, then choose it again.</value>
+    <comment>{0} is a file's path, or a connection URL that names one.</comment>
+  </data>
   <data name="FieldTimeoutRange" xml:space="preserve">
     <value>Enter at most 86,400 seconds</value>
   </data>

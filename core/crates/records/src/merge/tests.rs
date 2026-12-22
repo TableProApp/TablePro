@@ -235,7 +235,7 @@ fn a_history_entry_or_key_object_keeps_the_stored_copy() {
 #[test]
 fn against_a_marker_each_side_keeps_what_it_changed_from_the_marked_copy() {
     let moved = json!({"name": "Prod", "icon_name": "database", "sort_order": 1});
-    let marker = MoveMarker::of(&moved, b"tag");
+    let marker = MoveMarker::of(Kind::Connection, &moved, b"tag");
     let local = json!({"name": "Prod (iCloud)", "icon_name": "database", "sort_order": 1});
     let server = json!({"name": "Prod", "icon_name": "server", "sort_order": 1});
     let both = json!({"name": "Mine", "icon_name": "database", "sort_order": 1});
@@ -256,7 +256,7 @@ fn against_a_marker_each_side_keeps_what_it_changed_from_the_marked_copy() {
 #[test]
 fn against_a_marker_a_deletion_stands_unless_the_content_changed_since_the_move() {
     let moved = json!({"name": "Prod", "sort_order": 1});
-    let marker = MoveMarker::of(&moved, b"tag");
+    let marker = MoveMarker::of(Kind::Connection, &moved, b"tag");
     let reordered = json!({"name": "Prod", "sort_order": 4});
     let edited = json!({"name": "Prod 2", "sort_order": 1});
 
@@ -277,7 +277,7 @@ fn against_a_marker_a_deletion_stands_unless_the_content_changed_since_the_move(
 #[test]
 fn against_a_marker_a_settings_document_merges_whole() {
     let moved = json!({"category": "editor", "options": {"fontSize": 12, "tabWidth": 4}});
-    let marker = MoveMarker::of(&moved, b"tag");
+    let marker = MoveMarker::of(Kind::MacosSettings, &moved, b"tag");
     let local = json!({"category": "editor", "options": {"fontSize": 14, "tabWidth": 4}});
     let server = json!({"category": "editor", "options": {"fontSize": 12, "tabWidth": 2}});
 
@@ -357,6 +357,118 @@ fn the_access_and_the_file_it_was_given_for_merge_as_one() {
     );
     assert!(matches!(
         merge(Kind::Connection, Mode::Team, sides),
+        Merged::Contested { fields, .. } if fields == ["additional_fields"]
+    ));
+}
+
+// The later mover still on iCloud gave access to the file the marked copy names, after the first mover moved it.
+#[test]
+fn against_a_marker_a_file_moved_on_one_side_and_access_given_on_the_other_both_stand() {
+    let marked = duckdb_fields(&[("duckdbFilePath", "/srv/a.duckdb"), ("duckdbMode", "local")]);
+    let marker = MoveMarker::of(Kind::Connection, &marked, b"tag");
+    let moved = duckdb_fields(&[("duckdbFilePath", "/srv/b.duckdb"), ("duckdbMode", "local")]);
+    let allowed = duckdb_fields(&[
+        ("duckdbAllowFileAccess", "true"),
+        ("duckdbFileAccessPath", "/srv/a.duckdb"),
+        ("duckdbFilePath", "/srv/a.duckdb"),
+        ("duckdbMode", "local"),
+    ]);
+    let expected = duckdb_fields(&[
+        ("duckdbAllowFileAccess", "true"),
+        ("duckdbFileAccessPath", "/srv/a.duckdb"),
+        ("duckdbFilePath", "/srv/b.duckdb"),
+        ("duckdbMode", "local"),
+    ]);
+
+    for (local, server) in [(&moved, &allowed), (&allowed, &moved)] {
+        assert_eq!(
+            merge_against_marker(Kind::Connection, Mode::Personal, &marker, Some(local), Some(server)),
+            Merged::Record(expected.clone())
+        );
+    }
+}
+
+// A copy with no driver fields has empty units, so the fields each side added merge apart too.
+#[test]
+fn against_a_marker_of_a_copy_without_driver_fields_each_unit_merges_apart() {
+    let marked = json!({"name": "Sales", "database": "/var/mobile/sales.duckdb"});
+    let marker = MoveMarker::of(Kind::Connection, &marked, b"tag");
+    let moved = duckdb_fields(&[("duckdbFilePath", "/srv/b.duckdb")]);
+    let allowed = duckdb_fields(&[
+        ("duckdbAllowFileAccess", "true"),
+        ("duckdbFileAccessPath", "/var/mobile/sales.duckdb"),
+    ]);
+    let expected = duckdb_fields(&[
+        ("duckdbAllowFileAccess", "true"),
+        ("duckdbFileAccessPath", "/var/mobile/sales.duckdb"),
+        ("duckdbFilePath", "/srv/b.duckdb"),
+    ]);
+
+    assert_eq!(
+        MoveMarker::parse(&marker.to_value()).map(|read| read.units),
+        Some(marker.units.clone())
+    );
+    for (local, server) in [(&moved, &allowed), (&allowed, &moved)] {
+        assert_eq!(
+            merge_against_marker(Kind::Connection, Mode::Personal, &marker, Some(local), Some(server)),
+            Merged::Record(expected.clone())
+        );
+    }
+}
+
+// A marker an earlier build wrote names the driver fields whole, so the side that changed them wins them all.
+#[test]
+fn against_an_earlier_build_s_marker_the_driver_fields_merge_whole() {
+    let marked = duckdb_fields(&[("duckdbFilePath", "/srv/a.duckdb")]);
+    let earlier = MoveMarker {
+        units: Default::default(),
+        ..MoveMarker::of(Kind::Connection, &marked, b"tag")
+    };
+    let read = MoveMarker::parse(&json!({"tag": earlier.tag, "fields": earlier.to_value()["fields"]})).unwrap();
+    let moved = duckdb_fields(&[("duckdbFilePath", "/srv/b.duckdb")]);
+    let allowed = duckdb_fields(&[
+        ("duckdbAllowFileAccess", "true"),
+        ("duckdbFileAccessPath", "/srv/a.duckdb"),
+        ("duckdbFilePath", "/srv/a.duckdb"),
+    ]);
+
+    assert_eq!(read, earlier);
+    assert_eq!(
+        merge_against_marker(Kind::Connection, Mode::Personal, &read, Some(&moved), Some(&allowed)),
+        Merged::Record(moved.clone())
+    );
+    assert_eq!(
+        merge_against_marker(Kind::Connection, Mode::Personal, &read, Some(&allowed), Some(&moved)),
+        Merged::Record(allowed.clone())
+    );
+}
+
+// Both sides changed the access since the marked copy: Team asks, as the ordinary merge does.
+#[test]
+fn against_a_marker_a_unit_both_sides_changed_is_contested_in_team_mode() {
+    let marked = duckdb_fields(&[
+        ("duckdbAllowFileAccess", "true"),
+        ("duckdbFileAccessPath", "/srv/a.duckdb"),
+    ]);
+    let marker = MoveMarker::of(Kind::Connection, &marked, b"tag");
+    let taken_back = duckdb_fields(&[("duckdbAllowFileAccess", "false")]);
+    let given_again = duckdb_fields(&[
+        ("duckdbAllowFileAccess", "true"),
+        ("duckdbFileAccessPath", "/srv/b.duckdb"),
+    ]);
+
+    assert_eq!(
+        merge_against_marker(
+            Kind::Connection,
+            Mode::Personal,
+            &marker,
+            Some(&taken_back),
+            Some(&given_again)
+        ),
+        Merged::Record(taken_back.clone())
+    );
+    assert!(matches!(
+        merge_against_marker(Kind::Connection, Mode::Team, &marker, Some(&taken_back), Some(&given_again)),
         Merged::Contested { fields, .. } if fields == ["additional_fields"]
     ));
 }
