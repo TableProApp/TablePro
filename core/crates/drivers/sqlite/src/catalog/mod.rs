@@ -38,6 +38,15 @@ pub(crate) const TABLE_XINFO_SQL: &str = "SELECT cid, name, type, \"notnull\", d
 /// `table_list` takes no schema argument, so the schema is a filter.
 pub(crate) const TABLE_LIST_SQL: &str = "SELECT type, wr, strict FROM pragma_table_list(?1) WHERE schema = ?2";
 
+/// Whether the table a name resolves to is STRICT. SQLite looks an
+/// unqualified name up in `temp`, then `main`, then each attached
+/// database in the order it was attached; a name with a schema only
+/// there. A view or a virtual table found first is not STRICT.
+pub(crate) const TABLE_STORAGE_SQL: &str = "SELECT l.strict FROM pragma_table_list(?1) AS l \
+     JOIN pragma_database_list AS d ON d.name = l.schema \
+     WHERE ?2 IS NULL OR l.schema = ?2 COLLATE NOCASE \
+     ORDER BY l.schema <> 'temp', d.seq LIMIT 1";
+
 /// The table's name as declared. `table_list` matches its argument
 /// without regard to case, as every SQLite name lookup does.
 pub(crate) const DECLARED_TABLE_NAME_SQL: &str = "SELECT name FROM pragma_table_list(?1) WHERE schema = ?2";

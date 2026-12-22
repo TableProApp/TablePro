@@ -21,6 +21,8 @@ struct StubCatalog: SQLCompletionCatalog {
     // Runs where the provider reads the table list, which is where the request runs.
     var onTableRead: (@Sendable () -> Void)?
     let keyReads = KeyReads()
+    // Each table whose columns were asked for, as `schema.table`.
+    let columnReads = KeyReads()
 
     final class KeyReads: @unchecked Sendable {
         private let lock = NSLock()
@@ -55,14 +57,15 @@ struct StubCatalog: SQLCompletionCatalog {
         if let match = references.first(where: { $0.alias?.lowercased() == name }) {
             return match.tableName
         }
-        if let match = references.first(where: { $0.tableName.lowercased() == name }) {
+        if let match = references.first(where: { $0.alias == nil && $0.tableName.lowercased() == name }) {
             return match.tableName
         }
         return tables.first { $0.lowercased() == name }
     }
 
     func columnCompletionItems(for tableName: String, schema: String?) -> [SQLCompletionItem] {
-        (columns[tableName.lowercased()] ?? []).map { SQLCompletionItem.column($0, dataType: nil, tableName: tableName) }
+        columnReads.record("\(schema ?? "").\(tableName)")
+        return (columns[tableName.lowercased()] ?? []).map { SQLCompletionItem.column($0, dataType: nil, tableName: tableName) }
     }
 
     func tableCompletionItems() -> [SQLCompletionItem] {
@@ -139,6 +142,39 @@ struct SQLCompletionProviderCatalogTests {
     func aliasDotOffersColumns() async {
         let session = await provider.completionSession(text: "SELECT o. FROM orders o", cursorPosition: 9)
         #expect(Set(session.items.map(\.label)) == ["id", "total", "status"])
+    }
+
+    // MySQL reads `@u.2` as one user variable, so its dot qualifies nothing and no column replaces its end.
+    @Test("Nothing completes inside a MySQL user variable")
+    func userVariableCompletesNothing() async {
+        let provider = SQLCompletionProvider(
+            catalog: StubCatalog(tables: ["users"], columns: ["users": ["id", "name"]]),
+            grammar: .engine("MySQL"),
+            vocabulary: .generic
+        )
+        for marked in ["SELECT @u.2| FROM users u", "SELECT @u.| FROM users u", "SELECT @| FROM users u"] {
+            let marker = (marked as NSString).range(of: "|")
+            let text = (marked as NSString).replacingCharacters(in: marker, with: "")
+            let session = await provider.completionSession(text: text, cursorPosition: marker.location)
+            #expect(session.items.isEmpty, "\(marked)")
+        }
+        let column = await provider.completionSession(text: "SELECT u. FROM users u", cursorPosition: 9)
+        #expect(Set(column.items.map(\.label)) == ["id", "name"])
+        let system = await provider.completionSession(text: "SELECT @@session.", cursorPosition: 17)
+        #expect(system.context.isInsideUserVariable == false)
+    }
+
+    @Test("An alias hides its table's own name, so a dot after it picks the unaliased table of that name")
+    func aliasHidesItsTablesName() async {
+        let catalog = StubCatalog(tables: ["order"], columns: ["order": ["id"]])
+        let provider = SQLCompletionProvider(catalog: catalog, grammar: .engine("PostgreSQL"), vocabulary: .generic)
+        let text = "SELECT \"order\". FROM archive.order AS old_order JOIN public.\"order\" ON true"
+        let session = await provider.completionSession(text: text, cursorPosition: 15)
+        #expect(Set(session.items.map(\.label)) == ["id"])
+        #expect(catalog.columnReads.all == ["public.order"])
+        #expect(StubCatalog(tables: [], columns: [:]).resolveAlias(
+            "orders", in: [TableReference(tableName: "orders", alias: "o")]
+        ) == nil)
     }
 
     @Test("A database and a dot offer its schemas")

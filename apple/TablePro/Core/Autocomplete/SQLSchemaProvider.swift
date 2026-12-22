@@ -659,7 +659,8 @@ actor SQLSchemaProvider {
             }
         }
 
-        for ref in references {
+        // An alias hides its table's own name, as every engine reads it: `orders.` after `FROM orders o` names nothing.
+        for ref in references where ref.alias == nil {
             if ref.tableName.lowercased() == lowerName {
                 return ref.tableName
             }

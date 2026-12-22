@@ -77,7 +77,7 @@ public final class SQLCompletionProvider: Sendable {
         }
 
         // A suppressed request never reads the catalog: at a statement start that is every table.
-        if context.isInsideString || context.isInsideComment || Task.isCancelled
+        if context.isInsideString || context.isInsideComment || context.isInsideUserVariable || Task.isCancelled
             || suppressesEmptyPrefix && SQLCompletionTriggerPolicy.suppressesEmptyPrefix(context, isManualTrigger: false) {
             return SQLCompletionSession(items: [], candidates: [], context: context, candidatesTruncated: false)
         }
@@ -154,9 +154,13 @@ public final class SQLCompletionProvider: Sendable {
                     }
                 }
                 if let tableName = await catalog.resolveAlias(dotPrefix, in: context.tableReferences) {
-                    let schema = context.tableReferences.first {
-                        $0.tableName.caseInsensitiveCompare(tableName) == .orderedSame
-                    }?.schema
+                    // The reference the prefix names: by its alias, or by the name of a table that has none.
+                    let named = context.tableReferences.first {
+                        $0.alias?.caseInsensitiveCompare(dotPrefix) == .orderedSame
+                    } ?? context.tableReferences.first {
+                        $0.alias == nil && $0.tableName.caseInsensitiveCompare(tableName) == .orderedSame
+                    }
+                    let schema = named?.schema
                     items = await catalog.columnCompletionItems(for: tableName, schema: schema)
                 }
             }

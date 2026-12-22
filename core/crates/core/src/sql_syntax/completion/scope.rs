@@ -4,6 +4,8 @@ use crate::meta::TableRef;
 use crate::sql_syntax::script::{LexicalSettings, ScriptPlan, ScriptToken, ScriptTokenKind};
 use crate::sql_syntax::{ColumnSlot, SqlGrammar};
 
+use super::word::word_start;
+
 // What the text before the caret asks for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CompletionScope {
@@ -16,8 +18,9 @@ pub enum CompletionScope {
     Qualified { qualifier: String, name: String },
     // Keywords, objects, and the columns of the tables the statement already names.
     General { tables_in_statement: Vec<TableRef> },
-    // A column's type. Types stay off `keywords()` for highlighting.
-    ColumnType(ColumnSlot),
+    // A column's type, and the table an ALTER TABLE changes, whose storage can refuse some types. Types stay off
+    // `keywords()` for highlighting.
+    ColumnType { slot: ColumnSlot, table: Option<TableRef> },
 }
 
 impl CompletionScope {
@@ -49,8 +52,9 @@ const CLAUSE_WORDS: [&str; 12] = [
     "WINDOW",
 ];
 
-// None inside a string, comment, quoted name or dollar-quoted body, where the text is not SQL the editor reads, and
-// inside a number or after a dot that follows no name, where nothing has a name.
+// None inside a string, comment, quoted name or dollar-quoted body, where the text is not SQL the editor reads, inside
+// a number or after a dot that follows no name, where nothing has a name, and after the part of a name a proposal
+// would not replace whole, as the `2` of MySQL's `@u.2`.
 pub fn analyze(text: &str, cursor: usize, grammar: SqlGrammar, settings: LexicalSettings) -> Option<CompletionScope> {
     let cursor = floor_char_boundary(text, cursor);
     let plan = ScriptPlan::build(text, grammar, settings);
@@ -58,6 +62,10 @@ pub fn analyze(text: &str, cursor: usize, grammar: SqlGrammar, settings: Lexical
         .tokens(cursor.saturating_sub(1)..cursor + 1)
         .any(|token| encloses(&token, text, cursor))
     {
+        return None;
+    }
+    // What MySQL's `@` runs on into is a variable or a host, never a name the catalog holds.
+    if grammar == SqlGrammar::MySql && text.get(..cursor).is_some_and(|before| before.ends_with('@')) {
         return None;
     }
     let Some(statement) = statement_around(&plan, cursor) else {
@@ -101,8 +109,8 @@ fn scope_after(
         return after_dot(rest, tables);
     }
     // Ahead of the relation words, since a column may be named `update`.
-    if let Some(slot) = column_type_position(before, after, grammar) {
-        return Some(CompletionScope::ColumnType(slot));
+    if let Some(scope) = column_type_position(before, after, grammar) {
+        return Some(scope);
     }
     let relation = relation_word(before, rest.len()).is_some();
     if relation || (last.is_punct(",") && in_from_list(rest, grammar)) {
@@ -112,11 +120,15 @@ fn scope_after(
 }
 
 // Where a column's type goes; the name itself and the constraints after a type stay general.
-fn column_type_position(before: &[Lexeme<'_>], after: &[Lexeme<'_>], grammar: SqlGrammar) -> Option<ColumnSlot> {
+fn column_type_position(before: &[Lexeme<'_>], after: &[Lexeme<'_>], grammar: SqlGrammar) -> Option<CompletionScope> {
     // SQL Server keeps a batch's statements together until GO.
     let before = after_last_semicolon(before);
+    let altered = |slot: ColumnSlot| CompletionScope::ColumnType {
+        slot,
+        table: altered_table(before, grammar),
+    };
     if alter_type_clause(before, grammar) {
-        return Some(ColumnSlot::CHANGED);
+        return Some(altered(ColumnSlot::CHANGED));
     }
     let (name, rest) = before.split_last()?;
     if !is_column_name(name, grammar) {
@@ -129,15 +141,40 @@ fn column_type_position(before: &[Lexeme<'_>], after: &[Lexeme<'_>], grammar: Sq
                 if starts_table_element(name, grammar) {
                     return None;
                 }
-                return created_column(after, grammar, row_store);
+                return created_column(after, grammar, row_store)
+                    .map(|slot| CompletionScope::ColumnType { slot, table: None });
             }
-            column_action(name, head, grammar, true)
+            column_action(name, head, grammar, true).map(altered)
         }
         Some(ListEntry::Unenclosed) => {
-            (added_after_comma(rest, grammar) && !starts_table_element(name, grammar)).then_some(ColumnSlot::NEW)
+            (added_after_comma(rest, grammar) && !starts_table_element(name, grammar)).then(|| altered(ColumnSlot::NEW))
         }
-        None => column_action(name, rest, grammar, false).or_else(|| changed_column(rest, grammar)),
+        None => column_action(name, rest, grammar, false)
+            .or_else(|| changed_column(rest, grammar))
+            .map(altered),
     }
+}
+
+// The table the last `ALTER TABLE [IF EXISTS] [ONLY] name` changes. Only PostgreSQL writes ONLY there, and SQLite no IF
+// EXISTS, so elsewhere each is the table's own name, as SQLite's `only` can be.
+fn altered_table(lexemes: &[Lexeme<'_>], grammar: SqlGrammar) -> Option<TableRef> {
+    let actions = alter_table_actions(lexemes)?;
+    let word_at = |at: usize, word: &str| actions.get(at).is_some_and(|lexeme| lexeme.is_word(word));
+    let mut at = 0;
+    if grammar != SqlGrammar::Sqlite && word_at(0, "IF") && word_at(1, "EXISTS") {
+        at = 2;
+    }
+    if grammar == SqlGrammar::PostgreSql && word_at(at, "ONLY") {
+        at += 1;
+    }
+    let mut parts = vec![actions.get(at)?.identifier()?];
+    at += 1;
+    while actions.get(at).is_some_and(|dot| dot.is_punct(".")) {
+        parts.push(actions.get(at + 1)?.identifier()?);
+        at += 2;
+    }
+    let name = parts.pop()?;
+    Some(TableRef::new(parts.pop(), name))
 }
 
 fn after_last_semicolon<'a, 'b>(lexemes: &'a [Lexeme<'b>]) -> &'a [Lexeme<'b>] {
@@ -742,7 +779,7 @@ pub fn tables_named(text: &str, grammar: SqlGrammar, settings: LexicalSettings) 
     tables
 }
 
-// The tables a statement names, under their aliases and their own names.
+// The tables a statement names, each under its alias or, with none, its own name.
 #[derive(Debug, Default)]
 struct TableMap {
     entries: Vec<TableEntry>,
@@ -801,19 +838,10 @@ impl TableMap {
         map
     }
 
+    // An alias hides the table's own name, so `orders.` after `FROM orders o` names nothing the statement reads.
     fn insert(&mut self, table: TableRef, alias: Option<String>, group: Option<usize>) {
-        if let Some(alias) = alias {
-            self.entries.push(TableEntry {
-                key: alias,
-                table: table.clone(),
-                group,
-            });
-        }
-        self.entries.push(TableEntry {
-            key: table.name.clone(),
-            table,
-            group,
-        });
+        let key = alias.unwrap_or_else(|| table.name.clone());
+        self.entries.push(TableEntry { key, table, group });
     }
 
     // As written first, then ignoring case, the way an unquoted name is read, from the innermost query around the
@@ -869,21 +897,38 @@ impl TableMap {
 fn table_ref_at(lexemes: &[Lexeme<'_>], index: usize, grammar: SqlGrammar) -> Option<(TableRef, usize)> {
     let mut parts = Vec::new();
     let mut at = index;
+    let mut dot: Option<&Lexeme<'_>> = None;
     loop {
         let lexeme = lexemes.get(at)?;
-        // A table may take a word the grammar lists for completion, such as `count`, but not a reserved one.
-        if !lexeme.names_a_table(grammar) {
+        // A table may take a word the grammar lists for completion, such as `count`, but not a reserved one, unless
+        // the engine reads any word after a qualifier as a name.
+        let named_after_dot = dot.is_some_and(|dot| names_after_dot(lexeme, dot, grammar));
+        if !named_after_dot && !lexeme.names_a_table(grammar) {
             break;
         }
         parts.push(lexeme.identifier()?);
         at += 1;
         match lexemes.get(at) {
-            Some(dot) if dot.is_punct(".") => at += 1,
+            Some(next) if next.is_punct(".") => {
+                dot = Some(next);
+                at += 1;
+            }
             _ => break,
         }
     }
     let name = parts.pop()?;
     Some((TableRef::new(parts.pop(), name), at))
+}
+
+// PostgreSQL and DuckDB read any word after a qualifier's dot as a name, `app.order` too (measured on PostgreSQL 18
+// and DuckDB 2.0). MySQL does only for a word that starts right at the dot (`MY_LEX_IDENT_SEP` in `sql/sql_lex.cc`), so
+// `app. order` is a keyword there. SQLite refuses `main.order`.
+fn names_after_dot(word: &Lexeme<'_>, dot: &Lexeme<'_>, grammar: SqlGrammar) -> bool {
+    match grammar {
+        SqlGrammar::PostgreSql | SqlGrammar::DuckDb => true,
+        SqlGrammar::MySql => word.start == dot.end,
+        _ => false,
+    }
 }
 
 fn after_group(lexemes: &[Lexeme<'_>], index: usize) -> usize {
@@ -930,7 +975,8 @@ fn statement_around(plan: &ScriptPlan, cursor: usize) -> Option<Range<usize>> {
 }
 
 // A line comment and an unclosed construct run to their end, so the end counts as inside; a closed quote ends before
-// its last character; a number holds the caret up to and just after its decimal point.
+// its last character; a number holds the caret up to and just after its decimal point. A word holds the caret where the
+// word a proposal replaces starts after the token does, as in `@u.2` or `a$b`, where only the end would be replaced.
 fn encloses(token: &ScriptToken, text: &str, cursor: usize) -> bool {
     let inside = token.range.start < cursor && cursor < token.range.end;
     let at_open_end = token.range.start < cursor && cursor == token.range.end;
@@ -945,6 +991,7 @@ fn encloses(token: &ScriptToken, text: &str, cursor: usize) -> bool {
                         .get(token.range.clone())
                         .is_some_and(|number| number.ends_with('.')))
         }
+        ScriptTokenKind::Word => (inside || at_open_end) && word_start(text, cursor) > token.range.start,
         ScriptTokenKind::StringLiteral
         | ScriptTokenKind::QuotedIdentifier
         | ScriptTokenKind::DollarQuoted
@@ -966,6 +1013,7 @@ fn floor_char_boundary(text: &str, byte: usize) -> usize {
 struct Lexeme<'a> {
     kind: ScriptTokenKind,
     text: &'a str,
+    start: usize,
     end: usize,
 }
 
@@ -974,6 +1022,7 @@ impl<'a> Lexeme<'a> {
         Some(Self {
             kind: token.kind,
             text: source.get(token.range.clone())?,
+            start: token.range.start,
             end: token.range.end,
         })
     }
@@ -1393,7 +1442,7 @@ mod tests {
     }
 
     fn takes_type(grammar: SqlGrammar, marked: &str) -> bool {
-        matches!(scope_in(grammar, marked), Some(CompletionScope::ColumnType(_)))
+        matches!(scope_in(grammar, marked), Some(CompletionScope::ColumnType { .. }))
     }
 
     #[test]
@@ -1527,7 +1576,7 @@ mod tests {
 
     fn slot_at(grammar: SqlGrammar, marked: &str) -> Option<ColumnSlot> {
         match scope_in(grammar, marked) {
-            Some(CompletionScope::ColumnType(slot)) => Some(slot),
+            Some(CompletionScope::ColumnType { slot, .. }) => Some(slot),
             _ => None,
         }
     }
@@ -1988,5 +2037,130 @@ mod tests {
             SqlGrammar::MsSql,
             "ALTER TABLE users ALTER COLUMN age TYPE |"
         ));
+    }
+
+    fn altered_at(grammar: SqlGrammar, marked: &str) -> Option<TableRef> {
+        match scope_in(grammar, marked) {
+            Some(CompletionScope::ColumnType { table, .. }) => table,
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn an_alter_table_type_names_the_table_it_changes() {
+        assert_eq!(
+            altered_at(SqlGrammar::Sqlite, "ALTER TABLE notes ADD COLUMN body VARC|"),
+            Some(table(None, "notes"))
+        );
+        assert_eq!(
+            altered_at(SqlGrammar::Sqlite, "ALTER TABLE main.notes ADD body |"),
+            Some(table(Some("main"), "notes"))
+        );
+        assert_eq!(
+            altered_at(SqlGrammar::Sqlite, "ALTER TABLE only ADD COLUMN body |"),
+            Some(table(None, "only")),
+            "SQLite writes no ONLY, so it names the table"
+        );
+        assert_eq!(
+            altered_at(
+                SqlGrammar::PostgreSql,
+                "ALTER TABLE IF EXISTS ONLY app.notes ADD COLUMN body |"
+            ),
+            Some(table(Some("app"), "notes"))
+        );
+        assert_eq!(
+            altered_at(SqlGrammar::PostgreSql, "ALTER TABLE notes ALTER COLUMN body TYPE |"),
+            Some(table(None, "notes"))
+        );
+        assert_eq!(
+            altered_at(SqlGrammar::MsSql, "ALTER TABLE \"places\" ADD (location ST_|"),
+            Some(table(None, "places"))
+        );
+        assert_eq!(
+            altered_at(SqlGrammar::MsSql, "ALTER TABLE shop.dbo.places ALTER (location ST_|"),
+            Some(table(Some("dbo"), "places"))
+        );
+        assert_eq!(
+            altered_at(SqlGrammar::MySql, "ALTER TABLE users MODIFY COLUMN name |"),
+            Some(table(None, "users"))
+        );
+        assert_eq!(
+            altered_at(SqlGrammar::MsSql, "ALTER TABLE a ADD c INT\nCREATE TABLE b (x |"),
+            None,
+            "a created table is read from its own text"
+        );
+        assert_eq!(
+            altered_at(SqlGrammar::Sqlite, "CREATE TABLE notes (body |) STRICT"),
+            None
+        );
+    }
+
+    // Measured on PostgreSQL 18 and DuckDB 2.0, which read `app.order` and `app. order`; SQLite 3 refuses `main.order`.
+    #[test]
+    fn a_reserved_table_name_after_a_qualifier_keeps_its_alias_where_the_engine_reads_it() {
+        for grammar in [SqlGrammar::PostgreSql, SqlGrammar::DuckDb, SqlGrammar::MySql] {
+            assert_eq!(
+                scope_in(grammar, "SELECT g.| FROM app.groups AS g"),
+                columns(vec![table(Some("app"), "groups")]),
+                "{grammar:?}"
+            );
+            assert_eq!(
+                scope_in(grammar, "SELECT o.| FROM app.order o"),
+                columns(vec![table(Some("app"), "order")]),
+                "{grammar:?}"
+            );
+        }
+        assert_eq!(
+            scope_in(SqlGrammar::Sqlite, "SELECT * FROM main. JOIN users ON users.|"),
+            columns(vec![table(None, "users")]),
+            "SQLite reads JOIN as a keyword after a dot"
+        );
+        assert_eq!(
+            scope_in(SqlGrammar::MySql, "SELECT * FROM app. JOIN users ON users.|"),
+            columns(vec![table(None, "users")]),
+            "MySQL reads a keyword that does not start at the dot"
+        );
+        assert_eq!(
+            scope_in(SqlGrammar::PostgreSql, "SELECT j.| FROM app. join j"),
+            columns(vec![table(Some("app"), "join")]),
+            "PostgreSQL reads any word after a dot as a name"
+        );
+    }
+
+    #[test]
+    fn an_alias_hides_its_tables_own_name() {
+        assert_eq!(
+            scope("SELECT \"order\".| FROM archive.order AS old_order JOIN public.\"order\" ON true"),
+            columns(vec![table(Some("public"), "order")])
+        );
+        assert_eq!(
+            scope("SELECT orders.| FROM orders o"),
+            Some(CompletionScope::Objects {
+                schema: Some("orders".to_owned())
+            })
+        );
+        assert_eq!(
+            scope("SELECT | FROM orders o JOIN orders ON true"),
+            general(vec![table(None, "orders")])
+        );
+    }
+
+    // MySQL reads `@u.2` as one variable, so nothing after its `@` is a name a list completes.
+    #[test]
+    fn a_mysql_user_variable_is_not_completed() {
+        let mysql = |marked: &str| scope_in(SqlGrammar::MySql, marked);
+
+        assert_eq!(mysql("SELECT @u.2| FROM users u"), None);
+        assert_eq!(mysql("SELECT @u.| FROM users u"), None);
+        assert_eq!(mysql("SELECT @| FROM users u"), None);
+        assert_eq!(
+            mysql("SELECT @u.2e+2fa| FROM users u"),
+            general(vec![table(None, "users")])
+        );
+        assert_eq!(mysql("SELECT u.2| FROM users u"), columns(vec![table(None, "users")]));
+        assert_eq!(
+            mysql("SELECT u.| FROM users u WHERE @u.2 = 1"),
+            columns(vec![table(None, "users")])
+        );
     }
 }

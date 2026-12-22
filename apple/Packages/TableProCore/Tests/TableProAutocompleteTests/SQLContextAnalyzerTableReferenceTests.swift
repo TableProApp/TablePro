@@ -57,4 +57,21 @@ struct SQLContextAnalyzerTableReferenceTests {
         let context = analyzer.analyze(query: "ALTER TABLE archive.orders DROP COLUMN ", cursorPosition: 39)
         #expect(context.tableReferences.contains { $0.tableName == "orders" && $0.schema == "archive" })
     }
+
+    // MySQL reads a word right after a qualifier's dot as a name (sql_lex.cc, MY_LEX_IDENT_SEP), PostgreSQL and DuckDB
+    // any word there (measured on PostgreSQL 18 and DuckDB 2.0); SQLite refuses `main.order`.
+    @Test("A keyword after a qualifier names a table where the engine reads one there")
+    func keywordAfterQualifier() {
+        for engine in ["MySQL", "PostgreSQL", "DuckDB"] {
+            let references = analyzer.tableReferences(
+                in: "SELECT o.id FROM app.order o JOIN app.join j ON true", grammar: .engine(engine)
+            )
+            #expect(references.contains { $0.tableName == "order" && $0.schema == "app" && $0.alias == "o" }, "\(engine)")
+            #expect(references.contains { $0.tableName == "join" && $0.schema == "app" && $0.alias == "j" }, "\(engine)")
+        }
+        let sqlite = analyzer.tableReferences(in: "SELECT * FROM main. JOIN users ON users.id = 1", grammar: .engine("SQLite"))
+        #expect(sqlite.map(\.tableName) == ["users"])
+        let spaced = analyzer.tableReferences(in: "SELECT * FROM app. JOIN users ON true", grammar: .engine("MySQL"))
+        #expect(spaced.map(\.tableName) == ["users"])
+    }
 }

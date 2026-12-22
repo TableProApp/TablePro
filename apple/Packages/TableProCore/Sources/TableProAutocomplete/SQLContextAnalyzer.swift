@@ -131,6 +131,7 @@ public struct SQLContext: Sendable {
     public let outputAliases: [String]     // SELECT-list aliases an ORDER BY at the cursor may name, as written
     public let targetTable: TableReference? // The table the INSERT, UPDATE or MERGE at the cursor writes
     public let joinScope: SQLJoinScope?    // Right after the ON of a join
+    public let isInsideUserVariable: Bool  // A MySQL `@name` is the user's own, so nothing completes it
 
     public init(
         clauseType: SQLClauseType,
@@ -150,7 +151,8 @@ public struct SQLContext: Sendable {
         quotedName: SQLQuotedName? = nil,
         outputAliases: [String] = [],
         targetTable: TableReference? = nil,
-        joinScope: SQLJoinScope? = nil
+        joinScope: SQLJoinScope? = nil,
+        isInsideUserVariable: Bool = false
     ) {
         self.clauseType = clauseType
         self.prefix = prefix
@@ -170,6 +172,7 @@ public struct SQLContext: Sendable {
         self.outputAliases = outputAliases
         self.targetTable = targetTable
         self.joinScope = joinScope
+        self.isInsideUserVariable = isInsideUserVariable
     }
 
     public func replacingTableReferences(_ references: [TableReference]) -> SQLContext {
@@ -214,6 +217,7 @@ public final class SQLContextAnalyzer: Sendable {
     private static let openBracket = UInt16(UnicodeScalar("[").value)
     private static let closeBracket = UInt16(UnicodeScalar("]").value)
     private static let dollar = UInt16(UnicodeScalar("$").value)
+    private static let atSign = UInt16(UnicodeScalar("@").value)
     private static let hash = UInt16(UnicodeScalar("#").value)
 
     // The linear DML clauses are left to `scanLinearClause`: a fixed-priority sweep cannot tell the clause nearest the
@@ -268,23 +272,30 @@ public final class SQLContextAnalyzer: Sendable {
     private static let tableRefRegexes: [NSRegularExpression] = {
         let path = "(\(quotedSegment)(?:\\.\(quotedSegment))*\\.?)"
         let alias = "(?:\\s+(?:AS\\s+)?(\(quotedSegment)))?"
+        // A keyword right after a dot is a table's name, as in `JOIN app.join j`, never the clause it spells.
         let patterns = [
             // MySQL's STRAIGHT_JOIN has no word boundary before JOIN.
-            "(?i)\\b(?:STRAIGHT_)?JOIN\\s+\(path)\(alias)",
-            "(?i)\\bUPDATE\\s+\(path)\(alias)",
-            "(?i)\\bINSERT\\s+INTO\\s+\(path)",
-            "(?i)\\bCREATE\\s+(?:UNIQUE\\s+)?INDEX\\s+\\w+\\s+ON\\s+\(path)"
+            "(?i)(?<!\\.)\\b(?:STRAIGHT_)?JOIN\\s+\(path)\(alias)",
+            "(?i)(?<!\\.)\\bUPDATE\\s+\(path)\(alias)",
+            "(?i)(?<!\\.)\\bINSERT\\s+INTO\\s+\(path)",
+            "(?i)(?<!\\.)\\bCREATE\\s+(?:UNIQUE\\s+)?INDEX\\s+\\w+\\s+ON\\s+\(path)"
         ]
         return patterns.map { compileRegex($0) }
     }()
 
     // Every comma-separated entry up to the next clause keyword, so `FROM a, b, c` puts each table in scope.
-    private static let fromListRegex = compileRegex(
-        "(?i)\\bFROM\\s+([\\s\\S]+?)" +
-        "(?=\\b(?:WHERE|GROUP|ORDER|HAVING|LIMIT|OFFSET|JOIN|INNER|LEFT|RIGHT" +
-        "|FULL|CROSS|NATURAL|ON|USING|UNION|INTERSECT|EXCEPT|RETURNING|SET" +
-        "|WINDOW|FETCH|FOR)\\b|[;()]|$)"
-    )
+    private static func makeFromListRegex(keywordNamesAfterDot: Bool) -> NSRegularExpression {
+        compileRegex(
+            "(?i)\\bFROM\\s+([\\s\\S]+?)" +
+            "(?=\(keywordNamesAfterDot ? "(?<!\\.)" : "")\\b(?:WHERE|GROUP|ORDER|HAVING|LIMIT|OFFSET|JOIN|INNER|LEFT|RIGHT" +
+            "|FULL|CROSS|NATURAL|ON|USING|UNION|INTERSECT|EXCEPT|RETURNING|SET" +
+            "|WINDOW|FETCH|FOR)\\b|[;()]|$)"
+        )
+    }
+
+    private static let fromListRegex = makeFromListRegex(keywordNamesAfterDot: false)
+    // Where a word right after a qualifier's dot is a name, `FROM app.order o` names `app.order` and not a clause.
+    private static let fromListRegexTakingKeywordNames = makeFromListRegex(keywordNamesAfterDot: true)
 
     private static let alterTableRegex = compileRegex(
         "(?i)\\bALTER\\s+TABLE\\s+(\(quotedSegment)(?:\\.\(quotedSegment))*\\.?)"
@@ -304,7 +315,7 @@ public final class SQLContextAnalyzer: Sendable {
     public func tableReferences(in statement: String, grammar: SQLLexicalGrammar) -> [TableReference] {
         let nsStatement = statement as NSString
         let text = Self.lex(nsStatement, cursor: nsStatement.length, grammar: grammar)
-        var references = extractTableReferences(from: text.forReferences)
+        var references = extractTableReferences(from: text.forReferences, grammar: grammar)
         if let alterRef = extractAlterTableReference(from: text.forReferences), !references.contains(alterRef) {
             references.append(alterRef)
         }
@@ -342,7 +353,7 @@ public final class SQLContextAnalyzer: Sendable {
 
         let (prefix, prefixStart, dotPrefix, isDotPrefixQuoted) = extractPrefix(in: text, cursor: cursor, grammar: grammar)
 
-        var tableReferences = extractTableReferences(from: text.forReferences)
+        var tableReferences = extractTableReferences(from: text.forReferences, grammar: grammar)
 
         let tokens = Self.tokens(of: text, grammar: grammar)
         let derivedTables = Self.derivedTableParser.visibleTables(in: tokens, cursor: cursor)
@@ -417,8 +428,23 @@ public final class SQLContextAnalyzer: Sendable {
             quotedName: quotedName,
             outputAliases: outputAliases,
             targetTable: targetTable,
-            joinScope: joinScope
+            joinScope: joinScope,
+            isInsideUserVariable: text.cursor == .code && grammar.readsUserVariables
+                && Self.isInUserVariable(text.code, endingAt: cursor)
         )
+    }
+
+    // MySQL reads `@` and the run of ASCII letters, digits, `.`, `_` and `$` after it as one variable (sql_lex.cc,
+    // MY_LEX_HOSTNAME), so the `u.` of `@u.2` qualifies nothing. `@@` starts a system variable instead.
+    static func isInUserVariable(_ code: NSString, endingAt end: Int) -> Bool {
+        var start = min(end, code.length)
+        while start > 0 {
+            let unit = code.character(at: start - 1)
+            guard unit < 0x80, SQLTokenBoundary.isIdentifierChar(unit) || unit == dot || unit == dollar else { break }
+            start -= 1
+        }
+        guard start > 0, code.character(at: start - 1) == atSign else { return false }
+        return start < 2 || code.character(at: start - 2) != atSign
     }
 
     // MARK: - Lexing
@@ -893,11 +919,19 @@ public final class SQLContextAnalyzer: Sendable {
         return pieces
     }
 
-    private func extractTableReferences(from text: LexedStatement) -> [TableReference] {
+    // A keyword names a table only after a qualifier, and only where the engine reads one there.
+    private static func namesTable(_ segments: [PathSegment], grammar: SQLLexicalGrammar) -> Bool {
+        guard let table = segments.last else { return false }
+        return table.isQuoted
+            || (segments.count >= 2 && grammar.takesKeywordAfterQualifier)
+            || !tableRefKeywords.contains(table.name.uppercased())
+    }
+
+    private func extractTableReferences(from text: LexedStatement, grammar: SQLLexicalGrammar) -> [TableReference] {
         var references: [TableReference] = []
         var seen = Set<TableReference>()
 
-        appendFromListReferences(from: text, into: &references, seen: &seen)
+        appendFromListReferences(from: text, grammar: grammar, into: &references, seen: &seen)
 
         let nsRange = NSRange(location: 0, length: text.code.length)
 
@@ -910,7 +944,7 @@ public final class SQLContextAnalyzer: Sendable {
 
                 let segments = Self.pathSegments(pathRange, in: text)
                 guard let table = segments.last, !table.name.isEmpty else { return }
-                guard table.isQuoted || !Self.tableRefKeywords.contains(table.name.uppercased()) else { return }
+                guard Self.namesTable(segments, grammar: grammar) else { return }
 
                 let schema = segments.count >= 2 ? segments[segments.count - 2].name : nil
 
@@ -987,17 +1021,19 @@ public final class SQLContextAnalyzer: Sendable {
 
     private func appendFromListReferences(
         from text: LexedStatement,
+        grammar: SQLLexicalGrammar,
         into references: inout [TableReference],
         seen: inout Set<TableReference>
     ) {
         let nsRange = NSRange(location: 0, length: text.code.length)
-        Self.fromListRegex.enumerateMatches(in: text.codeString, range: nsRange) { match, _, _ in
+        let regex = grammar.takesKeywordAfterQualifier ? Self.fromListRegexTakingKeywordNames : Self.fromListRegex
+        regex.enumerateMatches(in: text.codeString, range: nsRange) { match, _, _ in
             guard let match = match else { return }
             let listRange = match.range(at: 1)
             guard listRange.location != NSNotFound else { return }
 
             for entry in Self.ranges(in: listRange, of: text.code, splitBy: { $0 == Self.comma }) {
-                guard let ref = self.tableReference(fromListEntry: entry, in: text) else { continue }
+                guard let ref = self.tableReference(fromListEntry: entry, in: text, grammar: grammar) else { continue }
                 if seen.insert(ref).inserted {
                     references.append(ref)
                 }
@@ -1005,7 +1041,11 @@ public final class SQLContextAnalyzer: Sendable {
         }
     }
 
-    private func tableReference(fromListEntry entry: NSRange, in text: LexedStatement) -> TableReference? {
+    private func tableReference(
+        fromListEntry entry: NSRange,
+        in text: LexedStatement,
+        grammar: SQLLexicalGrammar
+    ) -> TableReference? {
         let tokens = Self.ranges(in: entry, of: text.code, splitBy: Self.isWhitespace)
         guard let pathToken = tokens.first else { return nil }
 
@@ -1015,7 +1055,7 @@ public final class SQLContextAnalyzer: Sendable {
         guard segments.allSatisfy({
             Self.isBareIdentifier($0.masked.trimmingCharacters(in: Self.identifierQuoteChars))
         }) else { return nil }
-        guard table.isQuoted || !Self.tableRefKeywords.contains(table.name.uppercased()) else { return nil }
+        guard Self.namesTable(segments, grammar: grammar) else { return nil }
 
         let schema = segments.count >= 2 ? segments[segments.count - 2].name : nil
 

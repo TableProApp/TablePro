@@ -1,3 +1,4 @@
+use crate::meta::TableStorage;
 use crate::sql_syntax::SqlGrammar;
 
 // Kept apart from `keywords`: highlighting and alias detection read that list, and a type is not a clause word.
@@ -224,6 +225,15 @@ impl ColumnSlot {
         new_column: false,
         ..Self::NEW
     };
+
+    // A column of a table the catalog says is stored this way, which its statement alone may not say.
+    pub fn stored_as(self, storage: TableStorage) -> Self {
+        Self {
+            strict: self.strict || storage.strict,
+            row_store: self.row_store || storage.row_store,
+            ..self
+        }
+    }
 
     // Of `types`, the grammar's or the dialect's own, those this column can take.
     pub fn types(self, grammar: SqlGrammar, types: &'static [&'static str]) -> impl Iterator<Item = &'static str> {

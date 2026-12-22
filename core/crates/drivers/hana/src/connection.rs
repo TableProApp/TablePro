@@ -7,6 +7,7 @@ use tablepro_core::ddl::{InboundForeignKey, OutboundForeignKey, TableDefinition}
 use tablepro_core::dialect::SqlDialect;
 use tablepro_core::meta::{
     IndexInfo, ObjectInfo, ObjectKind, ObjectScope, RowCountEstimate, RowIdentity, SchemaInfo, TableEstimate, TableRef,
+    TableStorage,
 };
 use tablepro_core::statement::Statement;
 use tablepro_core::value::Value;
@@ -223,6 +224,23 @@ impl Connection for HanaConnection {
         })
     }
 
+    async fn table_storage(&self, table: &TableRef, options: CallOptions) -> Result<TableStorage, DriverError> {
+        let schema = self.schema_or_current(table.schema.as_deref()).await;
+        let result = self
+            .execute(&table_type_query(&schema, &table.name), 1, &options)
+            .await?;
+        let table_type = result
+            .rows
+            .into_iter()
+            .next()
+            .map(|row| row.into_iter().map(cell).collect::<Vec<_>>())
+            .and_then(|row| text_at(&row, 0));
+        Ok(TableStorage {
+            strict: false,
+            row_store: table_type.is_some_and(|table_type| table_type.eq_ignore_ascii_case("ROW")),
+        })
+    }
+
     // The helper returns a page whole, so the read is held and then sent.
     async fn stream_bound(
         &self,
@@ -311,6 +329,19 @@ fn objects_query(schema: Option<&str>) -> String {
     )
 }
 
+// A name from the editor's text has lost its quotes, and SAP HANA folds an unquoted one to upper case, so the name as
+// written is tried first and its upper case second.
+fn table_type_query(schema: &str, table: &str) -> String {
+    let schema = quote_text(schema);
+    let table = quote_text(table);
+    format!(
+        "SELECT TABLE_TYPE FROM SYS.TABLES \
+         WHERE SCHEMA_NAME IN ({schema}, UPPER({schema})) AND TABLE_NAME IN ({table}, UPPER({table})) \
+         ORDER BY CASE WHEN SCHEMA_NAME = {schema} THEN 0 ELSE 1 END, CASE WHEN TABLE_NAME = {table} THEN 0 ELSE 1 END \
+         LIMIT 1"
+    )
+}
+
 fn column_default(text: Option<String>) -> ColumnDefault {
     match text.map(|text| text.trim().to_owned()).filter(|text| !text.is_empty()) {
         Some(text) => ColumnDefault::Expression(SqlExpression::from_catalog_text(text)),
@@ -340,6 +371,14 @@ mod tests {
             hazard.contains("SCHEMA_NAME = 'X OBJECTS AND Y' AND OBJECT_TYPE IN"),
             "{hazard}"
         );
+    }
+
+    #[test]
+    fn table_type_query_tries_the_name_as_written_then_folded() {
+        let sql = table_type_query("APP", "places");
+        assert!(sql.contains("TABLE_NAME IN ('places', UPPER('places'))"), "{sql}");
+        assert!(sql.contains("SCHEMA_NAME IN ('APP', UPPER('APP'))"), "{sql}");
+        assert!(table_type_query("APP", "it's").contains("'it''s'"));
     }
 
     #[test]

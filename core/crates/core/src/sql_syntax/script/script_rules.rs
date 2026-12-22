@@ -111,6 +111,9 @@ pub(crate) struct ScriptSyntax {
     // MySQL reads a run of digits glued to a name character as a name, `2fa_enabled`, unless it is a number such as
     // `1e5`, `0x1F` or `0b11`; after `name.` digits are a name too.
     pub digit_led_names: bool,
+    // MySQL reads `@` and what follows it as one user variable or host name, over ASCII letters, digits, `.`, `_` and `$`
+    // (`MY_LEX_HOSTNAME` in `sql/sql_lex.cc`), so `@u.2` is one name and its dot qualifies nothing.
+    pub user_variables: bool,
     pub word_start_extra: &'static [u8],
     pub word_part_extra: &'static [u8],
 }
@@ -156,6 +159,7 @@ const POSTGRESQL: ScriptRules = ScriptRules {
         unicode_quotes: false,
         ascii_words: false,
         digit_led_names: false,
+        user_variables: false,
         word_start_extra: b"",
         word_part_extra: b"$",
     },
@@ -189,6 +193,7 @@ const MYSQL: ScriptRules = ScriptRules {
         unicode_quotes: false,
         ascii_words: false,
         digit_led_names: true,
+        user_variables: true,
         word_start_extra: b"$",
         word_part_extra: b"$",
     },
@@ -222,6 +227,7 @@ const SQLITE: ScriptRules = ScriptRules {
         unicode_quotes: false,
         ascii_words: false,
         digit_led_names: false,
+        user_variables: false,
         word_start_extra: b"$",
         word_part_extra: b"$",
     },
@@ -255,6 +261,7 @@ const MSSQL: ScriptRules = ScriptRules {
         unicode_quotes: false,
         ascii_words: false,
         digit_led_names: false,
+        user_variables: false,
         word_start_extra: b"@#",
         word_part_extra: b"@#$",
     },
@@ -288,6 +295,7 @@ const CLICKHOUSE: ScriptRules = ScriptRules {
         unicode_quotes: true,
         ascii_words: true,
         digit_led_names: false,
+        user_variables: false,
         word_start_extra: b"$",
         word_part_extra: b"$",
     },
@@ -321,6 +329,7 @@ const CQL: ScriptRules = ScriptRules {
         unicode_quotes: false,
         ascii_words: false,
         digit_led_names: false,
+        user_variables: false,
         word_start_extra: b"",
         word_part_extra: b"",
     },
@@ -364,6 +373,7 @@ const DUCKDB: ScriptRules = ScriptRules {
         unicode_quotes: false,
         ascii_words: false,
         digit_led_names: false,
+        user_variables: false,
         word_start_extra: DUCKDB_NAME_CONTROLS,
         word_part_extra: DUCKDB_NAME_PARTS,
     },

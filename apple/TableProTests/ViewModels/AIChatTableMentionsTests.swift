@@ -70,6 +70,23 @@ struct AIChatTableMentionsTests {
         #expect(index.names == ["orders"])
     }
 
+    @Test("A suggested question names base tables only, and a mention every kind")
+    func suggestionsNameBaseTablesOnly() {
+        let index = TableMentionIndex(tables: [
+            TestFixtures.makeTableInfo(name: "categories"),
+            TestFixtures.makeTableInfo(name: "categories_id_seq", type: .sequence),
+            TestFixtures.makeTableInfo(name: "customer_totals", type: .materializedView),
+            TestFixtures.makeTableInfo(name: "customers", type: .partitionedTable),
+            TestFixtures.makeTableInfo(name: "active_orders", type: .view)
+        ])
+        #expect(index.baseTableNames == ["categories", "customers"])
+        #expect(index.names == ["active_orders", "categories", "categories_id_seq", "customer_totals", "customers"])
+        #expect(
+            AssistantSuggestions.prompts(tables: index.baseTableNames).last
+                == String(format: String(localized: "How are %1$@ and %2$@ related?"), "categories", "customers")
+        )
+    }
+
     @Test("The Tables menu lists the first names in order and leaves the rest to @")
     func tablesMenuIsCapped() async throws {
         let connection = TestFixtures.makeConnection(type: .postgresql)
