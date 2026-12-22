@@ -370,8 +370,7 @@ final class ConnectionFormViewModel {
             mongo: mongoOptions,
             iam: iamOptions,
             cloudflareD1: cloudflareD1Options,
-            duckDBAllowsFileAccess: type == .duckdb && canAllowDuckDBFileAccess ? duckDBAllowsFileAccess : nil,
-            pickedFile: pendingFile
+            duckDBAllowsFileAccess: type == .duckdb && canAllowDuckDBFileAccess ? duckDBAllowsFileAccess : nil
         )
     }
 
@@ -594,6 +593,11 @@ final class ConnectionFormViewModel {
         database = ""
         pendingFile = nil
         duckDBInMemory = false
+        // A Remote or MotherDuck form hides the file, so coming back to that type keeps the one the record holds.
+        if let existingConnection, existingConnection.type == type,
+           IOSDriverFactory.duckDBModeRefusal(for: existingConnection) != nil {
+            database = existingConnection.database
+        }
     }
 
     private func onDuckDBInMemoryChange() {
@@ -1046,7 +1050,8 @@ final class ConnectionFormViewModel {
             edits: edits,
             secrets: storedSecrets,
             stagedCertificates: [:],
-            removedStoredCertificates: []
+            removedStoredCertificates: [],
+            pendingFile: pendingFile
         )
     }
 

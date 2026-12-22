@@ -329,6 +329,27 @@ struct ConnectionFormViewModelDuckDBTests {
         #expect(saved.additionalFields["duckdbMode"] == "remote")
     }
 
+    @Test("A Remote connection switched to SQLite and back keeps its file, so its other edits save")
+    func serverModeKeepsItsFileAcrossATypeSwitch() async throws {
+        let fixture = try AppStateFixture()
+        let file = fixture.documentsFile("cube.duckdb")
+        let remote = DatabaseConnection(
+            name: "Cube", type: .duckdb, port: 0, database: file.path, additionalFields: ["duckdbMode": "remote"]
+        )
+        let state = fixture.makeState(syncEnabled: false)
+        #expect(state.addConnection(remote))
+        let vm = fixture.makeFormViewModel(editing: remote)
+        vm.type = .sqlite
+        vm.type = .duckdb
+        vm.name = "Renamed"
+
+        _ = try #require(await vm.save(appState: state, secureStore: MockSecureStore()))
+
+        let saved = try #require(state.connections.first { $0.id == remote.id })
+        #expect(saved.name == "Renamed")
+        #expect(saved.database == file.path)
+    }
+
     @Test("A switch flipped for a file the connection no longer opens is refused, and the record stays as stored", arguments: [
         "moved", "remote"
     ])
@@ -422,22 +443,8 @@ struct ConnectionFormViewModelDuckDBTests {
         #expect(state.connections.first { $0.id == id }?.allowsDuckDBFileAccess == false)
     }
 
-    @Test("A Remote connection switched to SQLite and back to DuckDB here opens its file as Local")
-    func switchingBackToDuckDBIsLocal() throws {
-        let fixture = try AppStateFixture()
-        let file = fixture.documentsFile("cube.duckdb")
-        let sqlite = DatabaseConnection(
-            name: "Cube", type: .sqlite, port: 0, database: file.path, additionalFields: ["duckdbMode": "remote"]
-        )
-        let vm = fixture.makeFormViewModel(editing: sqlite)
-        vm.type = .duckdb
-
-        #expect(vm.duckDBConnectionTypeRefusal == nil)
-        #expect(vm.applyingEdits(to: sqlite).additionalFields["duckdbMode"] == nil)
-    }
-
-    @Test("A pick at the old path, saved after another window moved the connection, opens the picked file")
-    func stalePickOpensThePickedFile() async throws {
+    @Test("A pick at the old path, saved after another window moved the connection, keeps that window's session")
+    func stalePickKeepsTheMovedSession() async throws {
         let fixture = try AppStateFixture()
         let picked = fixture.root.appendingPathComponent("picked.duckdb")
         let moved = fixture.root.appendingPathComponent("moved.duckdb")
@@ -452,55 +459,18 @@ struct ConnectionFormViewModelDuckDBTests {
         let moving = fixture.makeFormViewModel(editing: try #require(state.connections.first { $0.id == id }))
         moving.handleDuckDBFilePicker(.success([moved]))
         _ = try #require(await moving.save(appState: state, secureStore: MockSecureStore()))
+        let choice = fixture.bookmarkStore.choice(for: id)
 
         try FileManager.default.removeItem(at: picked)
         try Data("other".utf8).write(to: picked)
         stale.handleDuckDBFilePicker(.success([picked]))
         let current = try #require(state.connections.first { $0.id == id })
-        #expect(stale.redialsAfterSave(over: current))
+        #expect(!stale.redialsAfterSave(over: current))
         _ = try #require(await stale.save(appState: state, secureStore: MockSecureStore()))
 
-        #expect(state.connections.first { $0.id == id }?.database == picked.path)
-        #expect(fixture.bookmarkStore.choice(for: id)?.chosenPath == picked.path)
-    }
-
-    @Test("A pick at the same path, saved after another device moved the connection to Remote, is refused")
-    func samePathPickForARemoteConnectionIsRefused() async throws {
-        let fixture = try AppStateFixture()
-        let picked = fixture.root.appendingPathComponent("picked.duckdb")
-        try Data().write(to: picked)
-        let state = fixture.makeState(syncEnabled: false)
-        let adding = fixture.makeFormViewModel()
-        adding.type = .duckdb
-        adding.handleDuckDBFilePicker(.success([picked]))
-        let id = try #require(await adding.save(appState: state, secureStore: MockSecureStore()))
-        let repicking = fixture.makeFormViewModel(editing: try #require(state.connections.first { $0.id == id }))
-        let choice = fixture.bookmarkStore.choice(for: id)
-        state.mutateConnection(id) { $0.additionalFields["duckdbMode"] = "remote" }
-        let before = state.connections.first { $0.id == id }
-
-        repicking.handleDuckDBFilePicker(.success([picked]))
-        let saved = await repicking.save(appState: state, secureStore: MockSecureStore())
-
-        #expect(saved == nil)
-        #expect(repicking.saveFailure == .fileMoved)
-        #expect(state.connections.first { $0.id == id } == before)
+        #expect(state.connections.first { $0.id == id }?.database == moved.path)
         #expect(fixture.bookmarkStore.choice(for: id) == choice)
-    }
-
-    @Test("A form left on SQLite keeps the Remote mode another device gave the connection")
-    func otherDevicesModeStays() throws {
-        let fixture = try AppStateFixture()
-        let file = fixture.documentsFile("cube.duckdb")
-        let sqlite = DatabaseConnection(name: "Cube", type: .sqlite, port: 0, database: file.path)
-        let vm = fixture.makeFormViewModel(editing: sqlite)
-        var retyped = sqlite
-        retyped.type = .duckdb
-        retyped.additionalFields["duckdbMode"] = "remote"
-
-        vm.name = "Renamed"
-
-        #expect(vm.applyingEdits(to: retyped).additionalFields["duckdbMode"] == "remote")
+        #expect(state.redialRequests[id] == nil)
     }
 }
 

@@ -35,7 +35,7 @@ struct SceneRootView: View {
             .focusedSceneValue(\.connectionNavigatorActions, menuIsLive ? menuState.navigators : nil)
             .focusedSceneValue(\.tableMenuActions, menuIsLive ? menuState.table : nil)
             .focusedSceneValue(\.libraryMenuActions, menuIsLive ? menuState.library : nil)
-            .onChange(of: StoredConnections(records: appState.connections)) { previous, current in
+            .onChange(of: ConnectionRecords(records: appState.connections)) { previous, current in
                 coordinatorStore.reconcile(from: previous.records, to: current.records)
             }
             .onChange(of: appState.redialRequests) { previous, current in

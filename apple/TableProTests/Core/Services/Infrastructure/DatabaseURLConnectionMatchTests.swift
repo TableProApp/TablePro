@@ -143,6 +143,14 @@ struct DatabaseURLConnectionMatchTests {
         #expect(!DatabaseURLConnectionMatch.matches(saved: composed, parsed: try parsed("duckdb:///tmp/cafe%CC%81.duckdb")))
     }
 
+    @Test("A relative file link opens the saved connection to the same relative path")
+    func relativeFileLinkMatches() throws {
+        let saved = DatabaseConnection(name: "Data", database: "data.db", type: .sqlite)
+
+        #expect(DatabaseURLConnectionMatch.matches(saved: saved, parsed: try parsed("sqlite://data.db")))
+        #expect(!DatabaseURLConnectionMatch.matches(saved: saved, parsed: try parsed("sqlite://other.db")))
+    }
+
     @Test("A DuckDB file link never opens a MotherDuck row through the file path it kept from Local File")
     func duckDBFileLinkSkipsAHiddenFileField() throws {
         let motherDuck = DatabaseConnection(

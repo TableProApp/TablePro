@@ -19,10 +19,10 @@ nonisolated extension [DatabaseConnection] {
 }
 
 // SwiftUI's onChange compares with `==`, which would let a file picked in its other spelling of é pass unnoticed.
-nonisolated struct StoredConnections: Equatable {
+nonisolated struct ConnectionRecords: Equatable {
     let records: [DatabaseConnection]
 
-    static func == (lhs: StoredConnections, rhs: StoredConnections) -> Bool {
+    static func == (lhs: ConnectionRecords, rhs: ConnectionRecords) -> Bool {
         lhs.records.isSameRecords(as: rhs.records)
     }
 }

@@ -12,7 +12,10 @@ internal enum DatabaseURLConnectionMatch {
     internal static func matches(saved: DatabaseConnection, parsed: ParsedConnectionURL) -> Bool {
         guard saved.type == parsed.type else { return false }
         if parsed.namesDatabaseFile {
-            return localFilePath(of: saved).map { StoredFilePath.namesSameFile($0, parsed.database) } ?? false
+            // A relative path, which a link may carry, matches only its own text.
+            return localFilePath(of: saved).map {
+                StoredFilePath.sameText($0, parsed.database) || StoredFilePath.namesSameFile($0, parsed.database)
+            } ?? false
         }
         let snapshot = PluginMetadataRegistry.shared.snapshot(for: saved.type)
         if let endpoint = snapshot?.capabilities.serverEndpointFields, parsed.additionalFields[endpoint.hostFieldId] != nil {
