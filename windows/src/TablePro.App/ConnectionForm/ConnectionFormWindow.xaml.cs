@@ -804,8 +804,9 @@ public sealed partial class ConnectionFormWindow : Window
                 return;
             }
 
-            // The core parsed the lone surrogate as U+FFFD, so the path it gave back names another file.
-            if (engine.DefaultPort is null && !Utf8Text.CanEncode(UrlBox.Text))
+            // The core parses a lone surrogate as U+FFFD, so a path the URL names, a file engine's database or a
+            // server's TLS file, would come back as another file.
+            if (!Utf8Text.CanEncode(UrlBox.Text))
             {
                 UrlBox.Description = Strings.Format("PathNotText", UrlBox.Text);
                 return;

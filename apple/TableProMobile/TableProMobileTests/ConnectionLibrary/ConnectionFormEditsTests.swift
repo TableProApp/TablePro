@@ -154,6 +154,7 @@ struct ConnectionFormEditsTests {
         let viewModel = ConnectionFormViewModel(editing: snapshot)
 
         viewModel.sshKeyPath = "/keys/cafe\u{301}"
+        #expect(viewModel.hasChanges, "so leaving the form asks before discarding it")
         let saved = viewModel.applyingEdits(to: snapshot)
 
         #expect(saved.sshConfiguration?.privateKeyPath.map { Array($0.utf8) } == Array("/keys/cafe\u{301}".utf8))

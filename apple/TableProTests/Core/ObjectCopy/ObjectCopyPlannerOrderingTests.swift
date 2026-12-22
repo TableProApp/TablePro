@@ -187,6 +187,15 @@ struct ObjectCopyPlannerOrderingTests {
         let onShouted = selection("audit", kind: .trigger, owner: "ORDERS")
         #expect(besideItsTable.matched([onShouted]).matches.isEmpty, "ORDERS names neither Orders nor orders")
 
+        let viewsApart = ObjectCopyTargetObjects([
+            selection("audit", kind: .trigger, owner: "orders"), selection("Orders", kind: .view), selection("orders", kind: .view)
+        ])
+        #expect(viewsApart.matched([onUpper]).matches.isEmpty, "a trigger on a view is weighed as on a table")
+
+        let lone = ObjectCopyTargetObjects([selection("audit", kind: .trigger, owner: "orders")])
+        let twoInSource = lone.matched([onUpper], rivals: [selection("Orders"), selection("orders")])
+        #expect(twoInSource.matches.isEmpty, "the source holds Orders and orders, so the fold names neither")
+
         let twoOwners = ObjectCopyTargetObjects([
             selection("audit", kind: .trigger, owner: "K"), selection("audit", kind: .trigger, owner: "k")
         ])

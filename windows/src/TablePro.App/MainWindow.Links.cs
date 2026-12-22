@@ -309,9 +309,10 @@ public sealed partial class MainWindow
             {
                 problem = Strings.Get("Error_url_unknown_scheme");
             }
-            else if (engine.DefaultPort is null && !Utf8Text.CanEncode(link))
+            else if (!Utf8Text.CanEncode(link))
             {
-                // The core parsed the lone surrogate as U+FFFD, so the path it gave back names another file.
+                // The core parses a lone surrogate as U+FFFD, so a path the URL names, a file engine's database or a server's
+                // TLS file, would come back as another file.
                 problem = Strings.Format("PathNotText", link);
             }
             else if (engine.DefaultPort is null && LinkedFile.IsOnDrive(parsed.Database) && !OnNetworkDrive(parsed.Database))

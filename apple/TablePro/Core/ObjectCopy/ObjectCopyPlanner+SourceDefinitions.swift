@@ -340,7 +340,7 @@ internal struct ObjectCopyTargetObjects: Sendable {
             accepts: { selection, object in
                 ObjectCopyPlanner.sameFolded(selection.signature ?? "", object.signature ?? "")
                     && ObjectCopyPlanner.sameFolded(selection.owner ?? "", object.owner ?? "")
-                    && !ownsElsewhere(selection, object)
+                    && !ownsElsewhere(selection, object, source: rivals ?? [])
             }
         ) { selection, object, exactly in
             // The name is `pairing`'s to compare, by fold or by canonical form; here only the rest of the identity.
@@ -359,14 +359,20 @@ internal struct ObjectCopyTargetObjects: Sendable {
         return [String(family), (selection.signature ?? "").lowercased(), (selection.owner ?? "").lowercased()]
     }
 
-    // A trigger on `ORDERS` folded onto one on `orders` belongs to another table when the target holds two tables
-    // that fold to `orders`, or one spelled otherwise than the trigger's owner: they are apart there.
-    private func ownsElsewhere(_ selection: ObjectCopySelection, _ object: ObjectCopySelection) -> Bool {
+    // A trigger on `ORDERS` folded onto one on `orders` may belong to another relation: when the target holds two
+    // relations that fold to the owner, Unicode twins included, or one spelled otherwise than the trigger's owner;
+    // or when the source holds two, so the fold cannot say which of them the selected trigger is on.
+    private func ownsElsewhere(
+        _ selection: ObjectCopySelection, _ object: ObjectCopySelection, source: [ObjectCopySelection]
+    ) -> Bool {
         guard let owner = selection.owner, let objectOwner = object.owner, !CatalogName.same(owner, objectOwner)
         else { return false }
-        let tables = all.filter { $0.kind.carriesRows && ObjectCopyPlanner.foldsAlike($0.name, owner) }
-        guard tables.count <= 1 else { return true }
-        return tables.first.map { !CatalogName.same($0.name, objectOwner) } ?? false
+        func relations(in objects: [ObjectCopySelection]) -> [ObjectCopySelection] {
+            objects.filter { [.table, .view, .materializedView].contains($0.kind) && $0.name.lowercased() == owner.lowercased() }
+        }
+        let targets = relations(in: all)
+        guard targets.count <= 1, relations(in: source).count <= 1 else { return true }
+        return targets.first.map { !CatalogName.same($0.name, objectOwner) } ?? false
     }
 
     // True when every pair names its target by the same bytes, so no other source spelling could have claimed it.
