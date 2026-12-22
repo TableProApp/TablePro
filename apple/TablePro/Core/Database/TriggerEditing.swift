@@ -470,7 +470,9 @@ enum TriggerEditing {
             return
         }
         // A refused ROLLBACK would leave the old trigger dropped inside a transaction the next lease inherits.
-        let transaction = try await AppWriteTransaction.begin(on: .host(driver), commitMode: .automatic)
+        let transaction = try await AppWriteTransaction.begin(
+            on: .host(driver, supportsTransactions: true), commitMode: .automatic
+        )
         do {
             if let dropSQL { _ = try await driver.execute(query: dropSQL) }
             _ = try await driver.execute(query: sql)

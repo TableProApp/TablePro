@@ -97,10 +97,11 @@ internal struct WriteTransactionChannel: Sendable {
 }
 
 internal extension WriteTransactionChannel {
-    static func host(_ driver: DatabaseDriver) -> WriteTransactionChannel {
+    // `supportsTransactions` for a caller that already knows: an engine that declares transactional DDL has them.
+    static func host(_ driver: DatabaseDriver, supportsTransactions: Bool? = nil) -> WriteTransactionChannel {
         WriteTransactionChannel(
             family: TransactionEngineFamily.of(driver.connection.type),
-            supportsTransactions: driver.supportsTransactions,
+            supportsTransactions: supportsTransactions ?? driver.supportsTransactions,
             readState: { await driver.heldSessionTransactionState() },
             begin: { try await driver.beginTransaction(mode: $0) },
             commit: { try await driver.commitTransaction() },

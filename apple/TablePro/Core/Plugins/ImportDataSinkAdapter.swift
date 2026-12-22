@@ -517,7 +517,8 @@ final class ImportDataSinkAdapter: PluginImportDataSink, @unchecked Sendable {
     // Manual Commit leaves the imported rows pending in the transaction the user commits.
     func commitTransaction() async throws {
         if let importControl { return try await importControl.commit() }
-        guard let opened = transaction.withLock({ $0 }) else { return }
+        // One already ended was reported by the call that ended it.
+        guard let opened = transaction.withLock({ $0 }), opened.ending == nil else { return }
         let ended = await opened.commit()
         record(Self.ending(of: ended.outcome))
         try ended.check()
@@ -525,7 +526,7 @@ final class ImportDataSinkAdapter: PluginImportDataSink, @unchecked Sendable {
 
     func rollbackTransaction() async throws {
         if let importControl { return try await importControl.rollback() }
-        guard let opened = transaction.withLock({ $0 }) else { return }
+        guard let opened = transaction.withLock({ $0 }), opened.ending == nil else { return }
         if opened.isOpen, await sessionHoldsNoTransaction() {
             Self.logger.info("Import transaction was already ended by the server; no rollback sent")
             _ = opened.endedByServer()
