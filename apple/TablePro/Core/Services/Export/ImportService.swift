@@ -547,8 +547,6 @@ final class ImportService: ObservableObject {
         )
         do {
             try await sink.prepareImportRun()
-            // An identity write needs the target's columns, read before the plugin deletes the existing rows.
-            if identityInsert != nil { try await sink.readTargetColumns() }
             return .imported(try await plugin.performImport(source: source, sink: sink, progress: progress))
         } catch is PluginImportCancellationError {
             run.stop(.rollBack)
@@ -739,7 +737,6 @@ final class ImportService: ObservableObject {
         var failure: (any Error)?
         do {
             try await sink.prepareImportRun()
-            if identityInsert != nil { try await sink.readTargetColumns() }
             sessionScope = try await sink.withImportSession { await self.openPreservingScope(on: driver) }
             result = try await plugin.performImport(source: source, sink: sink, progress: progress)
             try await sink.importCheckpoint()

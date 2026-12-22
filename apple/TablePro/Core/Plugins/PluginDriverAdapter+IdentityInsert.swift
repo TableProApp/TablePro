@@ -27,7 +27,12 @@ extension PluginDriverAdapter {
 
     func noteIdentityInsert(_ texts: [String]) {
         guard tracksIdentityInsert else { return }
-        updateIdentityInsertHolder { ExplicitIdentityInsert.holder(after: texts, from: $0) }
+        let bareNamesMove = PluginMetadataRegistry.shared.snapshot(for: connection.type)?
+            .capabilities.schemaSwitchScopesUnqualifiedNames ?? false
+        let schema = currentSchema
+        updateIdentityInsertHolder {
+            ExplicitIdentityInsert.holder(after: texts, from: $0, bareNamesMove: bareNamesMove, bareNamesIn: schema)
+        }
     }
 
     func noteIdentityInsertUnknown(after text: String) {

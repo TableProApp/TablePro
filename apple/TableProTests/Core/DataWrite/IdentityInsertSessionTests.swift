@@ -326,7 +326,29 @@ struct IdentityInsertSessionTests {
     @Test("An OFF for the held table under another spelling leaves the setting unknown")
     func holderCannotTellASchemaApart() {
         #expect(holder(["SET IDENTITY_INSERT people OFF"], .table("dbo.people")) == .unknown)
+        #expect(holder(["SET IDENTITY_INSERT [People] OFF"], .table("people")) == .unknown)
         #expect(holder(["SET IDENTITY_INSERT [ab] OFF"], .table("[a b]")) == .table("[a b]"))
+        #expect(holder(["SET IDENTITY_INSERT [a]]b] OFF"], .table("[a]]b]")) == .none)
+    }
+
+    @Test("Where a schema switch moves bare names, a bare name is held with the schema it ran in")
+    func holderQualifiesABareName() {
+        let on = ExplicitIdentityInsert.holder(
+            after: ["SET IDENTITY_INSERT orders ON"], from: .none, bareNamesMove: true, bareNamesIn: "A\"B"
+        )
+        #expect(on == .table("\"A\"\"B\".orders"))
+        let off = ExplicitIdentityInsert.holder(
+            after: ["SET IDENTITY_INSERT orders OFF"], from: on, bareNamesMove: true, bareNamesIn: "A\"B"
+        )
+        #expect(off == .none)
+        let elsewhere = ExplicitIdentityInsert.holder(
+            after: ["SET IDENTITY_INSERT orders OFF"], from: on, bareNamesMove: true, bareNamesIn: "B"
+        )
+        #expect(elsewhere == .unknown)
+        let unread = ExplicitIdentityInsert.holder(
+            after: ["SET IDENTITY_INSERT orders ON"], from: .none, bareNamesMove: true, bareNamesIn: nil
+        )
+        #expect(unread == .unknown)
     }
 
     @Test("A name with a statement break in it is never read as a table to turn back on")

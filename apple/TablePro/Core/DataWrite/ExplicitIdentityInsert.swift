@@ -58,40 +58,57 @@ enum ExplicitIdentityInsert: Equatable {
 
     // Only a text that is one switch counts. Anywhere else, in a branch, a string, a comment or beside other
     // statements, it may or may not have run, so the setting is then unknown.
-    static func holder(after texts: [String], from start: Holder) -> Holder {
+    // `bareNamesIn`: where a bare name resolves when a schema switch moves it, so a restore names that schema.
+    static func holder(
+        after texts: [String],
+        from start: Holder,
+        bareNamesMove: Bool = false,
+        bareNamesIn schema: String? = nil
+    ) -> Holder {
         texts.reduce(start) { holder, text in
             guard mentions(text) else { return holder }
             let range = NSRange(location: 0, length: (text as NSString).length)
             guard let match = switchStatement?.firstMatch(in: text, range: range),
                   let nameRange = Range(match.range(at: 1), in: text),
                   let switchRange = Range(match.range(at: 2), in: text) else { return .unknown }
-            let name = String(text[nameRange])
+            var name = String(text[nameRange])
+            if bareNamesMove, nameParts(name).count < 2 {
+                guard let schema else { return .unknown }
+                name = "\"" + schema.replacingOccurrences(of: "\"", with: "\"\"") + "\"." + name
+            }
             guard text[switchRange].uppercased() == "OFF" else { return .table(name) }
             guard case .table(let current) = holder else { return holder }
             let (held, named) = (nameParts(current), nameParts(name))
             if held == named { return .none }
-            // The same table spelled with another schema, or another schema's table: this reading cannot tell.
-            return held.last == named.last ? .unknown : holder
+            // Another spelling of what may be the same table: this reading cannot tell.
+            return held.last?.lowercased() == named.last?.lowercased() ? .unknown : holder
         }
     }
 
     // A name is quoted or plain parts joined by dots, never a `;`, since a restore sends it again.
     private static let switchStatement: NSRegularExpression? = {
-        let part = #"(?:\[[^\]\n;]*\]|"[^"\n;]*"|[\w$#@]+)"#
+        let part = #"(?:\[(?:[^\]\n;]|\]\])*\]|"(?:[^"\n;]|"")*"|[\w$#@]+)"#
         return try? NSRegularExpression(
             pattern: #"\A\s*SET\s+IDENTITY_INSERT\s+("# + part + #"(?:\s*\.\s*"# + part + #")*)\s+(ON|OFF)\s*;?\s*\z"#,
             options: .caseInsensitive
         )
     }()
 
-    // Unquoted, and case folded as both engines' default collation compares names.
+    // Quoted parts exactly as written, plain parts folded, as both engines fold or ignore their case.
     private static func nameParts(_ name: String) -> [String] {
         var parts: [String] = []
         var current = ""
         var closing: Character?
-        for character in name {
+        var characters = Array(name)[...]
+        while let character = characters.popFirst() {
             if let quote = closing {
-                if character == quote { closing = nil } else { current.append(character) }
+                if character != quote {
+                    current.append(character)
+                } else if characters.first == quote {
+                    current.append(characters.removeFirst())
+                } else {
+                    closing = nil
+                }
                 continue
             }
             switch character {
@@ -99,11 +116,11 @@ enum ExplicitIdentityInsert: Equatable {
             case "\"": closing = "\""
             case ".": parts.append(current); current = ""
             case _ where character.isWhitespace: continue
-            default: current.append(character)
+            default: current.append(contentsOf: character.uppercased())
             }
         }
         parts.append(current)
-        return parts.map { $0.lowercased() }
+        return parts
     }
 
     // For a table the app is about to create. The other drivers write an auto-increment column that takes a value.
