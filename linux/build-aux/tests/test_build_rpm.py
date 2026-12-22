@@ -103,6 +103,13 @@ class BuildRpmTest(unittest.TestCase):
                 lines,
             )
 
+    def test_skip_tests_builds_without_the_check_section(self):
+        for value in ["", "1"]:
+            with self.subTest(value=value), tempfile.TemporaryDirectory() as directory:
+                mock_calls, _ = self.build(Path(directory), {"SKIP_TESTS": value})
+
+                self.assertEqual([" --without check " in call for call in mock_calls], [bool(value)] * 3)
+
     def test_zig_comes_from_copr_checked_against_the_committed_key(self):
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory)
