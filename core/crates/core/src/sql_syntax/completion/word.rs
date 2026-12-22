@@ -21,12 +21,12 @@ pub fn is_word_char(c: char) -> bool {
     c.is_alphanumeric() || c == '_' || unicode_normalization::char::is_combining_mark(c)
 }
 
-// Whether a number starts at byte `at` of `text`, read in its context: MySQL's `u.2fa` and `2fa` are names, `0xFF` and
-// `1e5` numbers.
-pub fn starts_number(text: &str, at: usize, grammar: SqlGrammar, settings: LexicalSettings) -> bool {
+// Whether byte `at` of `text` is in a number, read in its context: MySQL's `u.2fa` and `2fa` are names, `0xFF`, `1e5`
+// and the `.2` of `@u.2` numbers.
+pub fn in_number(text: &str, at: usize, grammar: SqlGrammar, settings: LexicalSettings) -> bool {
     ScriptPlan::build(text, grammar, settings)
         .tokens(at..at + 1)
-        .any(|token| token.kind == ScriptTokenKind::Number && token.range.start == at)
+        .any(|token| token.kind == ScriptTokenKind::Number && token.range.contains(&at))
 }
 
 #[cfg(test)]
@@ -36,7 +36,7 @@ mod tests {
     #[test]
     fn a_number_is_read_in_its_context() {
         let number = |text: &str, at: usize, grammar: SqlGrammar| {
-            starts_number(text, at, grammar, LexicalSettings::default_for(grammar))
+            in_number(text, at, grammar, LexicalSettings::default_for(grammar))
         };
 
         assert!(number("SELECT 12", 7, SqlGrammar::MySql));
@@ -45,6 +45,9 @@ mod tests {
         assert!(number("SELECT 2fa", 7, SqlGrammar::PostgreSql));
         assert!(!number("SELECT 2fa", 7, SqlGrammar::MySql));
         assert!(!number("SELECT u.1e5", 9, SqlGrammar::MySql));
+        assert!(number("SELECT `u`.1e5", 11, SqlGrammar::MySql));
+        assert!(number("SELECT @u.2", 10, SqlGrammar::MySql));
+        assert!(!number("SELECT @@session.2fa", 17, SqlGrammar::MySql));
         assert!(!number("SELECT users", 7, SqlGrammar::MySql));
     }
 

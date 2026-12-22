@@ -169,9 +169,8 @@ struct Request {
 
 impl Request {
     fn candidates(&self, answer: &CatalogAnswer) -> Vec<Candidate> {
-        if let CompletionScope::ColumnType { slot, .. } = &self.scope {
-            let columns = answer.columns.iter().flat_map(|(_, columns)| columns.iter());
-            return self.column_types(slot.in_table(self.grammar, columns));
+        if let CompletionScope::ColumnType(slot) = self.scope {
+            return self.column_types(slot);
         }
         let mut proposals = Vec::new();
         let mut columns: HashSet<&str> = HashSet::new();
@@ -346,14 +345,7 @@ fn extend_over_word(end: &mut gtk4::TextIter) {
 
 #[cfg(test)]
 mod tests {
-    use tablepro_core::column::{ColumnDefault, ColumnType};
-    use tablepro_core::{ColumnInfo, TableRef};
-
     use super::*;
-
-    fn column_type(slot: ColumnSlot) -> CompletionScope {
-        CompletionScope::ColumnType { slot, table: None }
-    }
 
     fn labels_for(scope: CompletionScope) -> Vec<String> {
         let request = Request {
@@ -372,7 +364,7 @@ mod tests {
 
     #[test]
     fn a_column_type_offers_text_and_varchar() {
-        let labels = labels_for(column_type(ColumnSlot::NEW));
+        let labels = labels_for(CompletionScope::ColumnType(ColumnSlot::NEW));
 
         assert!(labels.contains(&"TEXT".to_owned()));
         assert!(labels.contains(&"VARCHAR".to_owned()));
@@ -389,7 +381,7 @@ mod tests {
     #[test]
     fn clickhouse_column_types_keep_case_and_dedupe_keywords() {
         let request = Request {
-            scope: column_type(ColumnSlot::NEW),
+            scope: CompletionScope::ColumnType(ColumnSlot::NEW),
             grammar: SqlGrammar::ClickHouse,
             session: None,
             dialect: None,
@@ -411,8 +403,8 @@ mod tests {
 
     #[test]
     fn a_changed_column_is_not_offered_a_serial_type() {
-        let changed = labels_for(column_type(ColumnSlot::CHANGED));
-        let added = labels_for(column_type(ColumnSlot::NEW));
+        let changed = labels_for(CompletionScope::ColumnType(ColumnSlot::CHANGED));
+        let added = labels_for(CompletionScope::ColumnType(ColumnSlot::NEW));
 
         for serial in ["SERIAL", "BIGSERIAL", "SMALLSERIAL"] {
             assert!(!changed.iter().any(|label| label == serial), "{serial}");
@@ -424,7 +416,7 @@ mod tests {
     #[test]
     fn a_strict_sqlite_column_is_offered_only_the_types_it_takes() {
         let request = Request {
-            scope: column_type(ColumnSlot {
+            scope: CompletionScope::ColumnType(ColumnSlot {
                 strict: true,
                 ..ColumnSlot::NEW
             }),
@@ -441,48 +433,5 @@ mod tests {
             .collect();
 
         assert_eq!(types, ["ANY", "BLOB", "INT", "INTEGER", "REAL", "TEXT"]);
-    }
-
-    #[test]
-    fn a_column_added_to_a_strict_sqlite_table_is_offered_only_the_types_it_takes() {
-        let column = |dynamic_storage: bool| ColumnInfo {
-            name: "id".to_owned(),
-            column_type: ColumnType {
-                dynamic_storage,
-                ..ColumnType::untyped_text("INTEGER")
-            },
-            nullable: true,
-            primary_key: false,
-            is_auto_increment: false,
-            is_generated: false,
-            partition_scoped: false,
-            default: ColumnDefault::None,
-            comment: None,
-        };
-        let offered = |dynamic_storage: bool| -> Vec<String> {
-            let request = Request {
-                scope: CompletionScope::ColumnType {
-                    slot: ColumnSlot::NEW,
-                    table: Some(TableRef::unqualified("notes")),
-                },
-                grammar: SqlGrammar::Sqlite,
-                session: None,
-                dialect: None,
-                snippets: Vec::new(),
-            };
-            let answer = CatalogAnswer {
-                columns: vec![(TableRef::unqualified("notes"), Arc::from([column(dynamic_storage)]))],
-                ..CatalogAnswer::default()
-            };
-            request
-                .candidates(&answer)
-                .into_iter()
-                .filter(|candidate| matches!(candidate.kind, ProposalKind::DataType { .. }))
-                .map(|candidate| candidate.label)
-                .collect()
-        };
-
-        assert_eq!(offered(false), ["ANY", "BLOB", "INT", "INTEGER", "REAL", "TEXT"]);
-        assert!(offered(true).iter().any(|label| label == "VARCHAR"));
     }
 }

@@ -16,9 +16,8 @@ pub enum CompletionScope {
     Qualified { qualifier: String, name: String },
     // Keywords, objects, and the columns of the tables the statement already names.
     General { tables_in_statement: Vec<TableRef> },
-    // A column's type. Types stay off `keywords()` for highlighting. `table` is the one an ALTER TABLE changes, whose
-    // own columns can narrow the types a new column takes.
-    ColumnType { slot: ColumnSlot, table: Option<TableRef> },
+    // A column's type. Types stay off `keywords()` for highlighting.
+    ColumnType(ColumnSlot),
 }
 
 impl CompletionScope {
@@ -102,8 +101,8 @@ fn scope_after(
         return after_dot(rest, tables);
     }
     // Ahead of the relation words, since a column may be named `update`.
-    if let Some((slot, table)) = column_type_position(before, after, grammar) {
-        return Some(CompletionScope::ColumnType { slot, table });
+    if let Some(slot) = column_type_position(before, after, grammar) {
+        return Some(CompletionScope::ColumnType(slot));
     }
     let relation = relation_word(before, rest.len()).is_some();
     if relation || (last.is_punct(",") && in_from_list(rest, grammar)) {
@@ -112,18 +111,12 @@ fn scope_after(
     Some(tables.general())
 }
 
-// Where a column's type goes, and the table an ALTER TABLE changes; the name itself and the constraints after a type
-// stay general.
-fn column_type_position(
-    before: &[Lexeme<'_>],
-    after: &[Lexeme<'_>],
-    grammar: SqlGrammar,
-) -> Option<(ColumnSlot, Option<TableRef>)> {
+// Where a column's type goes; the name itself and the constraints after a type stay general.
+fn column_type_position(before: &[Lexeme<'_>], after: &[Lexeme<'_>], grammar: SqlGrammar) -> Option<ColumnSlot> {
     // SQL Server keeps a batch's statements together until GO.
     let before = after_last_semicolon(before);
-    let altered = |slot: ColumnSlot| (slot, altered_table(before, grammar));
     if alter_type_clause(before, grammar) {
-        return Some(altered(ColumnSlot::CHANGED));
+        return Some(ColumnSlot::CHANGED);
     }
     let (name, rest) = before.split_last()?;
     if !is_column_name(name, grammar) {
@@ -136,16 +129,14 @@ fn column_type_position(
                 if starts_table_element(name, grammar) {
                     return None;
                 }
-                return created_column(after, grammar, row_store).map(|slot| (slot, None));
+                return created_column(after, grammar, row_store);
             }
-            column_action(name, head, grammar, true).map(altered)
+            column_action(name, head, grammar, true)
         }
         Some(ListEntry::Unenclosed) => {
-            (added_after_comma(rest, grammar) && !starts_table_element(name, grammar)).then(|| altered(ColumnSlot::NEW))
+            (added_after_comma(rest, grammar) && !starts_table_element(name, grammar)).then_some(ColumnSlot::NEW)
         }
-        None => column_action(name, rest, grammar, false)
-            .or_else(|| changed_column(rest, grammar))
-            .map(altered),
+        None => column_action(name, rest, grammar, false).or_else(|| changed_column(rest, grammar)),
     }
 }
 
@@ -564,22 +555,6 @@ fn alter_table_actions<'a, 'b>(lexemes: &'a [Lexeme<'b>]) -> Option<&'a [Lexeme<
     lexemes.get(at + 2..)
 }
 
-// The table the last ALTER TABLE names, past `[IF EXISTS] [ONLY]`.
-fn altered_table(lexemes: &[Lexeme<'_>], grammar: SqlGrammar) -> Option<TableRef> {
-    let actions = alter_table_actions(lexemes)?;
-    let mut at = 0;
-    if let [first, second, ..] = actions
-        && first.is_word("IF")
-        && second.is_word("EXISTS")
-    {
-        at = 2;
-    }
-    if actions.get(at).is_some_and(|only| only.is_word("ONLY")) {
-        at += 1;
-    }
-    table_ref_at(actions, at, grammar).map(|(table, _)| table)
-}
-
 // ClickHouse's `ON CLUSTER name` after a table's name.
 fn strip_on_cluster<'a, 'b>(lexemes: &'a [Lexeme<'b>], grammar: SqlGrammar) -> &'a [Lexeme<'b>] {
     match lexemes {
@@ -896,8 +871,9 @@ fn table_ref_at(lexemes: &[Lexeme<'_>], index: usize, grammar: SqlGrammar) -> Op
     let mut at = index;
     loop {
         let lexeme = lexemes.get(at)?;
-        // A table may take a word the grammar lists for completion, such as `count`, but not a reserved one.
-        if !lexeme.names_a_table(grammar) {
+        // A table may take a word the grammar lists for completion, such as `count`, but not a reserved one, unless a
+        // qualifier comes first, as in MySQL's and PostgreSQL's `app.groups`.
+        if parts.is_empty() && !lexeme.names_a_table(grammar) {
             break;
         }
         parts.push(lexeme.identifier()?);
@@ -1418,7 +1394,7 @@ mod tests {
     }
 
     fn takes_type(grammar: SqlGrammar, marked: &str) -> bool {
-        matches!(scope_in(grammar, marked), Some(CompletionScope::ColumnType { .. }))
+        matches!(scope_in(grammar, marked), Some(CompletionScope::ColumnType(_)))
     }
 
     #[test]
@@ -1552,7 +1528,7 @@ mod tests {
 
     fn slot_at(grammar: SqlGrammar, marked: &str) -> Option<ColumnSlot> {
         match scope_in(grammar, marked) {
-            Some(CompletionScope::ColumnType { slot, .. }) => Some(slot),
+            Some(CompletionScope::ColumnType(slot)) => Some(slot),
             _ => None,
         }
     }
@@ -1954,6 +1930,18 @@ mod tests {
     }
 
     #[test]
+    fn a_reserved_word_names_a_table_after_its_qualifier() {
+        assert_eq!(
+            scope_in(SqlGrammar::MySql, "SELECT g.| FROM app.groups AS g"),
+            columns(vec![table(Some("app"), "groups")])
+        );
+        assert_eq!(
+            scope("SELECT o.| FROM sales.order o"),
+            columns(vec![table(Some("sales"), "order")])
+        );
+    }
+
+    #[test]
     fn a_mysql_name_may_start_with_a_digit() {
         assert!(takes_type(SqlGrammar::MySql, "CREATE TABLE users (2fa_enabled BO|)"));
         assert!(takes_type(SqlGrammar::MySql, "CREATE TABLE users (id INT, 123abc |"));
@@ -2013,37 +2001,5 @@ mod tests {
             SqlGrammar::MsSql,
             "ALTER TABLE users ALTER COLUMN age TYPE |"
         ));
-    }
-
-    #[test]
-    fn an_alter_table_column_names_the_table_it_changes() {
-        let table_at = |grammar: SqlGrammar, marked: &str| match scope_in(grammar, marked) {
-            Some(CompletionScope::ColumnType { table, .. }) => table,
-            _ => None,
-        };
-
-        assert_eq!(
-            table_at(SqlGrammar::Sqlite, "ALTER TABLE notes ADD COLUMN body |"),
-            Some(table(None, "notes"))
-        );
-        assert_eq!(
-            table_at(
-                SqlGrammar::PostgreSql,
-                "ALTER TABLE IF EXISTS ONLY sales.notes ALTER COLUMN body TYPE |"
-            ),
-            Some(table(Some("sales"), "notes"))
-        );
-        assert_eq!(
-            table_at(SqlGrammar::MsSql, "ALTER TABLE notes ADD a INT, body |"),
-            Some(table(None, "notes"))
-        );
-        for name in ["filter", "window"] {
-            assert_eq!(
-                table_at(SqlGrammar::Sqlite, &format!("ALTER TABLE {name} ADD COLUMN body |")),
-                Some(table(None, name))
-            );
-        }
-        assert_eq!(table_at(SqlGrammar::Sqlite, "CREATE TABLE notes (body |"), None);
-        assert!(takes_type(SqlGrammar::Sqlite, "CREATE TABLE notes (body |"));
     }
 }

@@ -10,11 +10,8 @@ use crate::{OperationError, Session};
 // The catalog shares each read with every other view of it and keeps what it read, so typing does not reach the server
 // again; a list that cannot be read is left out.
 pub async fn read_catalog(session: &Session, scope: CompletionScope, home: CatalogHome) -> CatalogAnswer {
-    // A type is not in the catalog, so the default schema's objects are not read either, unless the altered table's
-    // columns narrow the types it takes.
-    if let CompletionScope::ColumnType { table, .. } = &scope
-        && (table.is_none() || !session.grammar().types_follow_table())
-    {
+    // A type is not in the catalog, so the default schema's objects are not read either.
+    if matches!(scope, CompletionScope::ColumnType(_)) {
         return CatalogAnswer::default();
     }
     let defaults = match &home {
@@ -60,16 +57,7 @@ pub async fn read_catalog(session: &Session, scope: CompletionScope, home: Catal
             columns: columns_of(session, known_tables(session, &home, &tables_in_statement).await).await,
             objects: Some(home.defaults),
         },
-        CompletionScope::ColumnType { table, .. } => {
-            let table = match table {
-                Some(table) => known_table(session, &home, &table).await,
-                None => None,
-            };
-            CatalogAnswer {
-                columns: columns_of(session, table.into_iter().collect()).await,
-                ..CatalogAnswer::default()
-            }
-        }
+        CompletionScope::ColumnType(_) => CatalogAnswer::default(),
     }
 }
 
