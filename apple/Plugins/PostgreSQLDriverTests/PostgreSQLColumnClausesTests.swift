@@ -249,6 +249,12 @@ struct PostgreSQLColumnClausesTests {
         #expect(PostgreSQLVersionedStatements.identityRemovalRefusal(old: always, new: serial) != nil)
         let plain = identityColumn(nil, isNullable: true, defaultValue: "0", autoIncrement: false)
         #expect(PostgreSQLVersionedStatements.identityRemovalRefusal(old: always, new: plain) == nil)
+        let setting = identityColumn(nil, isNullable: true, defaultValue: "current_setting('app.nextValue')::integer",
+                                     autoIncrement: false)
+        #expect(PostgreSQLVersionedStatements.identityRemovalRefusal(old: always, new: setting) == nil)
+        #expect(PostgreSQLVersionedStatements.callsNextval("pg_catalog.NEXTVAL ('s'::regclass)"))
+        #expect(!PostgreSQLVersionedStatements.callsNextval("'nextval(' || 1"))
+        #expect(!PostgreSQLVersionedStatements.callsNextval("my_nextval('s')"))
 
         let modern = PostgreSQLCapabilities(serverVersion: 170_011)
         #expect(PostgreSQLVersionedStatements.refusal(for: .modifyColumn(old: serial, new: always), capabilities: modern)

@@ -157,7 +157,7 @@ nonisolated internal enum PostgreSQLVersionedStatements {
     static func identityRemovalRefusal(old: PluginColumnDefinition, new: PluginColumnDefinition) -> String? {
         guard PostgreSQLColumnClauses.identityRemoval(old: old, new: new) != nil,
               let newDefault = PostgreSQLColumnClauses.defaultExpression(for: new),
-              newDefault.range(of: "nextval", options: .caseInsensitive) != nil
+              callsNextval(newDefault)
         else { return nil }
         return String(
             format: String(localized: """
@@ -166,6 +166,12 @@ nonisolated internal enum PostgreSQLVersionedStatements {
                 """),
             new.name
         )
+    }
+
+    // A literal such as current_setting('app.nextValue') reads no sequence, so only a call outside the quotes counts.
+    static func callsNextval(_ expression: String) -> Bool {
+        let code = expression.replacingOccurrences(of: "'(?:[^']|'')*'", with: "''", options: .regularExpression)
+        return code.range(of: #"(?<![\w$])nextval\s*\("#, options: [.regularExpression, .caseInsensitive]) != nil
     }
 
     // ADD GENERATED starts the identity at its seed, below the keys the column may hold, and a serial's own sequence

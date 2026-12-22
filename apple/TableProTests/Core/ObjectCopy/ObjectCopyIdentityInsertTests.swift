@@ -506,14 +506,15 @@ struct ObjectCopyIdentityInsertTests {
         #expect(draft.identityRestartColumns.map(\.name) == ["id"])
     }
 
-    @Test("Before PostgreSQL 10 an ALWAYS identity is created a serial, which takes the keys without OVERRIDING")
-    func alwaysIdentityIntoPostgresWithoutIdentity() throws {
+    @Test("Before PostgreSQL 10 an ALWAYS identity is created a serial, which takes the keys without OVERRIDING",
+          arguments: [DatabaseType.postgresql, .pglite, .kingbasees])
+    func alwaysIdentityIntoPostgresWithoutIdentity(type: DatabaseType) throws {
         let old = try Self.draft(
-            from: .postgresql, [Self.identityColumn("id", kind: .always)], to: .postgresql, targetServerVersion: "9.6.24"
+            from: type, [Self.identityColumn("id", kind: .always)], to: type, targetServerVersion: "9.6.24"
         )
         #expect(old.identityInsert == nil)
         let modern = try Self.draft(
-            from: .postgresql, [Self.identityColumn("id", kind: .always)], to: .postgresql, targetServerVersion: "18.7"
+            from: type, [Self.identityColumn("id", kind: .always)], to: type, targetServerVersion: "18.7"
         )
         #expect(modern.identityInsert == .overridingSystemValue)
     }
