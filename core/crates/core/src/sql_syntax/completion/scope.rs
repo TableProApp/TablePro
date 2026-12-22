@@ -871,9 +871,8 @@ fn table_ref_at(lexemes: &[Lexeme<'_>], index: usize, grammar: SqlGrammar) -> Op
     let mut at = index;
     loop {
         let lexeme = lexemes.get(at)?;
-        // A table may take a word the grammar lists for completion, such as `count`, but not a reserved one, unless a
-        // qualifier comes first, as in MySQL's and PostgreSQL's `app.groups`.
-        if parts.is_empty() && !lexeme.names_a_table(grammar) {
+        // A table may take a word the grammar lists for completion, such as `count`, but not a reserved one.
+        if !lexeme.names_a_table(grammar) {
             break;
         }
         parts.push(lexeme.identifier()?);
@@ -1926,18 +1925,6 @@ mod tests {
         assert_eq!(
             row_store("CREATE HISTORY COLUMN TABLE places (location ST_|"),
             Some(false)
-        );
-    }
-
-    #[test]
-    fn a_reserved_word_names_a_table_after_its_qualifier() {
-        assert_eq!(
-            scope_in(SqlGrammar::MySql, "SELECT g.| FROM app.groups AS g"),
-            columns(vec![table(Some("app"), "groups")])
-        );
-        assert_eq!(
-            scope("SELECT o.| FROM sales.order o"),
-            columns(vec![table(Some("sales"), "order")])
         );
     }
 

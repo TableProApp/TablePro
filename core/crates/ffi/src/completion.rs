@@ -789,10 +789,6 @@ mod tests {
         assert!(asked("SELECT 2fa", 10, SqlGrammar::PostgreSql).is_none());
         assert!(asked("SELECT 12", 9, SqlGrammar::MySql).is_none());
         assert!(asked("SELECT 1e5", 10, SqlGrammar::MySql).is_none());
-        assert!(
-            asked("SELECT @u.2", 11, SqlGrammar::MySql).is_none(),
-            "a user variable runs over its dot"
-        );
         assert!(asked("SELECT `u`.1e5", 14, SqlGrammar::MySql).is_none());
         assert!(
             asked("SELECT 0xFF", 9, SqlGrammar::MySql).is_none(),

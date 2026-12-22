@@ -22,7 +22,7 @@ pub fn is_word_char(c: char) -> bool {
 }
 
 // Whether byte `at` of `text` is in a number, read in its context: MySQL's `u.2fa` and `2fa` are names, `0xFF`, `1e5`
-// and the `.2` of `@u.2` numbers.
+// and the `.1e5` of `` `u`.1e5 `` numbers.
 pub fn in_number(text: &str, at: usize, grammar: SqlGrammar, settings: LexicalSettings) -> bool {
     ScriptPlan::build(text, grammar, settings)
         .tokens(at..at + 1)
@@ -46,7 +46,6 @@ mod tests {
         assert!(!number("SELECT 2fa", 7, SqlGrammar::MySql));
         assert!(!number("SELECT u.1e5", 9, SqlGrammar::MySql));
         assert!(number("SELECT `u`.1e5", 11, SqlGrammar::MySql));
-        assert!(number("SELECT @u.2", 10, SqlGrammar::MySql));
         assert!(!number("SELECT @@session.2fa", 17, SqlGrammar::MySql));
         assert!(!number("SELECT users", 7, SqlGrammar::MySql));
     }

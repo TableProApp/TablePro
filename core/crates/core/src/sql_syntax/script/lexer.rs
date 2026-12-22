@@ -748,19 +748,6 @@ impl<'a> Lexer<'a> {
                 .checked_sub(1)
                 .and_then(|before| self.bytes.get(before))
                 .is_some_and(|&b| self.is_word_part(b))
-            && !self.in_user_variable(dot)
-    }
-
-    // A user variable runs on over ASCII letters, digits, `.`, `_` and `$`, so `@u.2` is one name, not `u` qualifying
-    // `2`. `@@session.x` is a system variable, read as names.
-    fn in_user_variable(&self, at: usize) -> bool {
-        let run = self.bytes[..at]
-            .iter()
-            .rev()
-            .take_while(|&&b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'$'))
-            .count();
-        let before = |back: usize| (at - run).checked_sub(back).and_then(|index| self.bytes.get(index));
-        before(1) == Some(&b'@') && before(2) != Some(&b'@')
     }
 
     // Where a MySQL name that starts with a digit ends, from `MY_LEX_NUMBER_IDENT` in `sql/sql_lex.cc`: digits glued to
