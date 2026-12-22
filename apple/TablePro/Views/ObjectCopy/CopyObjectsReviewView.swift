@@ -40,7 +40,8 @@ internal struct CopyObjectsReviewView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 headline(plan)
-                ForEach(plan.warnings, id: \.self) { warning in
+                // By position: two tables spelled é two ways give two warnings String equates.
+                ForEach(Array(plan.warnings.enumerated()), id: \.offset) { _, warning in
                     NoticeLabel(warning, severity: .warning)
                         .font(.callout)
                 }
