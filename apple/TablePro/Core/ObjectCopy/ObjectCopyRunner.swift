@@ -185,13 +185,16 @@ internal struct ObjectCopyRunner {
         // Both phases run under one `withMetadataDriver` call, in a transaction or with foreign
         // key checks off. Split across two calls, a Stop between them or a failing first CREATE
         // left every later object dropped with nothing put back.
+        // A structure phase that stopped skips the rows but not the repairs: Oracle commits each CREATE, so a table made
+        // BY DEFAULT ON NULL to take an ALWAYS identity's keys would keep BY DEFAULT.
+        var interrupted = false
         if !(plan.schemaStatements + plan.cleanupStatements + plan.creationStatements).isEmpty {
             let result = try await runStructure(plan, request: request, progress: progress)
             outcomes += result.outcomes
             created = Set(result.outcomes.filter { $0.error == nil }.map(\.id))
             cancelled = cancelled || result.cancelled
             pendingInSessionTransaction = pendingInSessionTransaction || result.joinedSessionTransaction
-            if result.stopped { return finished() }
+            interrupted = result.stopped
         }
 
         // Every table the copy will append to is emptied before any of them is filled, children
@@ -203,8 +206,7 @@ internal struct ObjectCopyRunner {
         // instead, because a DELETE that has already committed cannot be taken back by anything
         // that fails afterwards. Only a run that promises nothing clears here.
         var uncleared: Set<String> = []
-        var interrupted = false
-        if !cancelled, !plan.clearGroups.isEmpty, !plan.clearsInsideDataTransaction {
+        if !cancelled, !interrupted, !plan.clearGroups.isEmpty, !plan.clearsInsideDataTransaction {
             let result = try await runDDL(plan.clearGroups, request: request, progress: progress)
             let failures = result.outcomes.filter { $0.error != nil }
             outcomes += failures

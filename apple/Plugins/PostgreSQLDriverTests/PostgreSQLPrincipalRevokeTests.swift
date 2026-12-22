@@ -170,6 +170,20 @@ struct PostgreSQLPrincipalRevokeTests {
         #expect(statements?.last == "REVOKE SELECT ON TABLE \"Sales\".\"T299\" FROM \"Report\"\"er\"")
     }
 
+    // Matched pair by pair, the plan compared each of these held grants with each removal.
+    @Test("A revoke across thousands of held tables keeps each table's column grant", .timeLimit(.minutes(1)))
+    func bulkRevokeOverAHeldBasis() {
+        let tables = (0..<4000).map { "T\($0)" }
+        let grants = tables.map { PluginGrantInfo(privilege: "SELECT", scope: Self.table($0)) }
+        let held = grants + tables.map { PluginGrantInfo(privilege: "SELECT", scope: Self.column("Qty", table: $0)) }
+
+        let statements = Self.revoke(grants, held: held)
+
+        #expect(statements?.count == 8000)
+        #expect(statements?.first == "REVOKE SELECT ON TABLE \"Sales\".\"T0\" FROM \"Report\"\"er\"")
+        #expect(statements?.last == "GRANT SELECT (\"Qty\") ON TABLE \"Sales\".\"T3999\" TO \"Report\"\"er\"")
+    }
+
     @Test("Database and schema privileges go one per statement")
     func databaseAndSchemaRevokesGoOnePrivilegeAtATime() {
         let statements = Self.revoke([
