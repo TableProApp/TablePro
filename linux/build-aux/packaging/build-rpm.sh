@@ -8,7 +8,7 @@
 # privileged, since Mock mounts filesystems and unshares namespaces.
 # Zig comes from the COPR project @tablepro/zig. ZIG_PACKAGES names a folder
 # of zig0.17 RPMs (linux/build-aux/zig): Mock then takes the one for its
-# release from it instead.
+# release from it instead. SKIP_TESTS=1 builds without %check.
 # Usage: build-rpm.sh <tablepro-X.Y.Z.tar.xz> <tablepro-X.Y.Z-vendor.tar.xz> <output dir>
 set -eu
 
@@ -126,6 +126,9 @@ EOF
 # A container runs neither systemd-nspawn nor the podman that would pull
 # Mock's bootstrap image, so Mock isolates with chroot alone.
 set -- -r "$config" --isolation=simple --no-bootstrap-image
+if [ -n "${SKIP_TESTS:-}" ]; then
+    set -- "$@" --without check
+fi
 
 # The BuildRequires come from the repositories first.
 mock "$@" --init

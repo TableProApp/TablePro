@@ -106,11 +106,11 @@ Conventions, beyond what `rustfmt` decides:
   string, `gettext_f` with named `{placeholders}` when values are
   interpolated, `ngettext_f` for counts, `pgettext` when a word's sense
   depends on where it appears. See [po/README.md](po/README.md).
-- **Errors are `thiserror` enums.** The workspace has no `anyhow`. See [docs/error-handling.md](docs/error-handling.md).
+- **Errors are `thiserror` enums.** The workspace has no `anyhow`. See [core/docs/error-handling.md](../core/docs/error-handling.md).
 
 ## Adding a database driver
 
-This is the most common substantive change. Follow [docs/adding-drivers.md](docs/adding-drivers.md) end to end. It is short and the steps are mechanical. Skipping a step (most often the registry registration) breaks the app silently.
+This is the most common substantive change. Follow [core/docs/adding-drivers.md](../core/docs/adding-drivers.md) end to end. It is short and the steps are mechanical. Skipping a step (most often the registry registration) breaks the app silently.
 
 ## Commits
 
@@ -153,5 +153,5 @@ In rough order of impact:
 
 1. Read [ARCHITECTURE.md](ARCHITECTURE.md) and [docs/decisions/](docs/decisions/). 20 minutes, fixes most "why is it shaped like this" questions.
 2. Pick an issue labelled `platform-linux`, or `good first issue` among those.
-3. If adding a driver, start from the most recently merged driver crate and [docs/adding-drivers.md](docs/adding-drivers.md).
+3. If adding a driver, start from the most recently merged driver crate and [core/docs/adding-drivers.md](../core/docs/adding-drivers.md).
 4. Open the PR small. We prefer five small PRs over one big one.

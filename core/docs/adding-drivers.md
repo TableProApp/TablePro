@@ -1,6 +1,6 @@
 # Adding a database driver
 
-Every engine is one crate under `core/crates/drivers/`, linked into the app at compile time and registered in one place. There is no plugin system ([ADR 0001](decisions/0001-no-plugin-system.md)). The contract a driver implements lives in `tablepro-core` and is described here; [ADR 0016](decisions/0016-driver-contract-v2.md) records why it has this shape. How each shipped engine meets it: [PostgreSQL](drivers/postgresql.md), [MySQL and MariaDB](drivers/mysql.md), [SQLite](drivers/sqlite.md), [DuckDB](drivers/duckdb.md), [SQL Server](drivers/sql-server.md), [ClickHouse](drivers/clickhouse.md), [Cassandra and ScyllaDB](drivers/cassandra.md), [Redis](drivers/redis.md), [MongoDB](drivers/mongodb.md). An engine that does not speak SQL meets the same contract the way [Engines without SQL](#engines-without-sql) says.
+Every engine is one crate under `core/crates/drivers/`, linked into the app at compile time and registered in one place. There is no plugin system ([Linux ADR 0001](../../linux/docs/decisions/0001-no-plugin-system.md)). The contract a driver implements lives in `tablepro-core` and is described here; [Linux ADR 0016](../../linux/docs/decisions/0016-driver-contract-v2.md) records why it has this shape. How each shipped engine meets it: [PostgreSQL](drivers/postgresql.md), [MySQL and MariaDB](drivers/mysql.md), [SQLite](drivers/sqlite.md), [DuckDB](drivers/duckdb.md), [SQL Server](drivers/sql-server.md), [ClickHouse](drivers/clickhouse.md), [Cassandra and ScyllaDB](drivers/cassandra.md), [Redis](drivers/redis.md), [MongoDB](drivers/mongodb.md). An engine that does not speak SQL meets the same contract the way [Engines without SQL](#engines-without-sql) says.
 
 The work, in order:
 
@@ -19,9 +19,9 @@ The work, in order:
 
 The library must:
 
-- be maintained and published on crates.io, used without a fork ([ADR 0005](decisions/0005-supply-chain-policy.md)); `deny.toml` allows no git source;
-- use rustls with aws-lc-rs, or no TLS of its own ([ADR 0009](decisions/0009-crypto-provider-and-sources.md));
-- either take a stream the driver hands it, or dial a TCP endpoint and a Unix socket path itself, because an SSH forward is a Unix socket, and relay an in-process SSH channel, which has no address, through `tablepro_net::PrivateListener` ([Transports](../../core/ARCHITECTURE.md#transports)). A client that dials only TCP reaches the transport through a loopback relay, as the Cassandra driver's does ([ADR 0023](decisions/0023-loopback-relay-for-cql.md));
+- be maintained and published on crates.io, used without a fork ([Linux ADR 0005](../../linux/docs/decisions/0005-supply-chain-policy.md)); `deny.toml` allows no git source;
+- use rustls with aws-lc-rs, or no TLS of its own ([Linux ADR 0009](../../linux/docs/decisions/0009-crypto-provider-and-sources.md));
+- either take a stream the driver hands it, or dial a TCP endpoint and a Unix socket path itself, because an SSH forward is a Unix socket, and relay an in-process SSH channel, which has no address, through `tablepro_net::PrivateListener` ([Transports](../ARCHITECTURE.md#transports)). A client that dials only TCP reaches the transport through a loopback relay, as the Cassandra driver's does ([Linux ADR 0023](../../linux/docs/decisions/0023-loopback-relay-for-cql.md));
 - have a way to stop a statement already sent: a cancel request, a KILL, an attention, an interrupt. Where the protocol has none, as CQL's has not, it drops the request and keeps the connection serving (`StatementStop::Abandon`);
 - let the driver keep a connection clean for the next caller, with no server-side state it did not ask for.
 
@@ -32,7 +32,7 @@ What the shipped drivers use:
 | PostgreSQL | tokio-postgres 0.7.18, tokio-postgres-rustls 0.14 | deadpool-postgres 0.14.2 | `Transport::open` |
 | MySQL, MariaDB | sqlx 0.9 (`mysql`) | deadpool 0.13 | `Transport::route`, dialled by sqlx |
 | SQLite | sqlx 0.9 (`sqlite-unbundled`) | sqlx, one connection | a file path |
-| DuckDB | duckdb 1.20001.0 (`bundled`), DuckDB 2.0.1 compiled in ([ADR 0031](decisions/0031-duckdb-2.md)) | deadpool 0.13, connections to the one instance the process keeps per file | a file path |
+| DuckDB | duckdb 1.20001.0 (`bundled`), DuckDB 2.0.1 compiled in ([Linux ADR 0031](../../linux/docs/decisions/0031-duckdb-2.md)) | deadpool 0.13, connections to the one instance the process keeps per file | a file path |
 | SQL Server | tiberius 0.13 | deadpool 0.13 | `Transport::open` |
 | ClickHouse | clickhouse 0.15 over hyper-util and hyper-rustls | hyper's connection pool | `Transport::open` |
 | Cassandra, ScyllaDB | scylla 1.9 (`rustls-023`) | none: one multiplexed connection per session | a loopback relay over `Transport::open` |
@@ -98,7 +98,7 @@ pub trait DatabaseDriver: Send + Sync {
 | Field | Meaning |
 |---|---|
 | `data_model` | `Relational` (schemas of tables, in SQL), `KeyValue` (numbered databases of keys, in commands) or `Document` (databases of collections, in the engine's shell). It decides what the sidebar lists, what an object opens in and the editor's language ([Engines without SQL](#engines-without-sql)). |
-| `endpoint` | `Network { default_port }` or `File(FileFormat)`. A file engine gets a path row instead of host, port, TLS and SSH. Its `FileFormat` names the bytes its files start with, the suffixes its file chooser shows, its MIME types and whether an empty file is one of its databases. Opening a file from Files or the command line goes to the engine whose bytes the file holds, then to the one that claims its suffix (`DriverRegistry::file_driver_for`); no two engines claim the same bytes or suffix (`file_engines_claim_disjoint_signatures_and_suffixes` in `crates/app/src/lib.rs`). Reading those bytes opens and closes a descriptor, which drops every POSIX lock the process holds on the file, so a file engine holds `tablepro_core::opening_file` from before it opens a file until it has a descriptor on it, and the header read waits for it. For the same reason one engine never opens a file another has open: an engine claims what it opens (`claim_file`) or refuses a file another has claimed (`claimed_by_another`), and refuses a file this process holds a descriptor on that it does not own (`held_by_this_process`). |
+| `endpoint` | `Network { default_port }` or `File(FileFormat)`. A file engine gets a path row instead of host, port, TLS and SSH. Its `FileFormat` names the bytes its files start with, the suffixes its file chooser shows, its MIME types and whether an empty file is one of its databases. Opening a file from Files or the command line goes to the engine whose bytes the file holds, then to the one that claims its suffix (`DriverRegistry::file_driver_for`); no two engines claim the same bytes or suffix (`file_engines_claim_disjoint_signatures_and_suffixes` in `linux/crates/app/src/lib.rs`). Reading those bytes opens and closes a descriptor, which drops every POSIX lock the process holds on the file, so a file engine holds `tablepro_core::opening_file` from before it opens a file until it has a descriptor on it, and the header read waits for it. For the same reason one engine never opens a file another has open: an engine claims what it opens (`claim_file`) or refuses a file another has claimed (`claimed_by_another`), and refuses a file this process holds a descriptor on that it does not own (`held_by_this_process`). |
 | `auth_modes` | The `AuthMode`s the driver can log in with. `Kerberos` only where `connect` maps it to a real integrated login. |
 | `username_required` | Whether a password login needs a username. Redis takes a password alone, for its `default` user. |
 | `tls` | `TlsCapabilities`: the `TlsMode`s offered, whether a CA file and a client certificate are accepted, and where a server name override works (`ServerNameOverride`). `None` for an engine with no TLS. |
@@ -147,7 +147,7 @@ SQL Server offers Kerberos on Linux and macOS only when built with the `kerberos
 A `NetworkTarget` carries `transport`, `credentials`, `database`, `tls` and `options`. `connect`:
 
 1. validates `tls` with `TlsConfig::validate(caps, transport.kind().class())` and `options` with `NetworkOptions::validate`, and refuses `Credentials` whose mode the driver does not support;
-2. builds its TLS from `tls` (see [Trust](../../core/ARCHITECTURE.md#trust)) and checks the certificate against `NetworkTarget::tls_server_name()`, never against the socket's address;
+2. builds its TLS from `tls` (see [Trust](../ARCHITECTURE.md#trust)) and checks the certificate against `NetworkTarget::tls_server_name()`, never against the socket's address;
 3. opens every stream with `transport.open()`, or dials `transport.route()` when the library dials itself;
 4. logs in under `liveness.login_timeout`, with `APPLICATION_NAME` as the client name;
 5. opens the first pool member before returning, so a refused password or a failed handshake is the connect's error, and gives up as soon as `cancel` fires;
@@ -283,7 +283,7 @@ Where the engine can answer later, the ledger carries a `CommitToken`:
 
 `resolve_commit` answers with a `CommitResolution`: `Applied`, `NotApplied`, `PartiallyApplied`, `StillRunning` or `Unresolvable`. A commit the engine keeps no record of is `Unresolvable`, never an error, so where `commit_resolution` is `Unavailable` (MySQL, SQL Server, SQLite, DuckDB, Cassandra) every answer is `Unresolvable`.
 
-After a save ends in `CommitOutcomeUnknown` with a token, the workspace asks `resolve_commit` once (`crates/app/src/workspace/workspace_handle.rs`). `Applied` reads as saved, `NotApplied` as rolled back and `PartiallyApplied` as partly applied. `StillRunning`, `Unresolvable` or a failed question leave the outcome unknown, and the user reloads to see what landed.
+After a save ends in `CommitOutcomeUnknown` with a token, the workspace asks `resolve_commit` once (`linux/crates/app/src/workspace/workspace_handle.rs`). `Applied` reads as saved, `NotApplied` as rolled back and `PartiallyApplied` as partly applied. `StillRunning`, `Unresolvable` or a failed question leave the outcome unknown, and the user reloads to see what landed.
 
 ## 6. `EditorSession`
 
@@ -362,7 +362,7 @@ Plans quote every name through the dialect, splice a catalogue type unchanged an
 
 ## 8. Registration
 
-Add the crate to `crates/app/Cargo.toml` and register it in `build_registry` in `crates/app/src/lib.rs`:
+Add the crate to `linux/crates/app/Cargo.toml` and register it in `build_registry` in `linux/crates/app/src/lib.rs`:
 
 ```rust
 fn build_registry() -> DriverRegistry {
@@ -419,7 +419,7 @@ What a new engine without SQL does:
 
 ### Document engines
 
-MongoDB holds databases of collections and takes mongosh statements. A collection opens in the table tab, so every builder the tab, an export, a save and the MCP server reach (`build_page`, `build_count`, `build_export`, `plan_save`, `build_filter`, `validate_raw_predicate`, the SQL export's inserts) has a document arm, chosen by the dialect's grammar, that writes the engine's shell call with every value bound ([ADR 0026](decisions/0026-documents-in-the-table-tab.md)). What a document engine does beyond the steps above:
+MongoDB holds databases of collections and takes mongosh statements. A collection opens in the table tab, so every builder the tab, an export, a save and the MCP server reach (`build_page`, `build_count`, `build_export`, `plan_save`, `build_filter`, `validate_raw_predicate`, the SQL export's inserts) has a document arm, chosen by the dialect's grammar, that writes the engine's shell call with every value bound ([Linux ADR 0026](../../linux/docs/decisions/0026-documents-in-the-table-tab.md)). What a document engine does beyond the steps above:
 
 1. **Capabilities.** `data_model: Document`, `object_kinds` tables and views, and `network_options` for what its connection strings carry beyond a host (MongoDB: `DnsSeedList`, `AuthDatabase`, `HostList`).
 2. **Catalogue.** Databases from `list_schemas`, collections and views from `list_objects`. `fetch_columns` reads the top-level fields of a bounded sample on the server, the key first, with the column kind the field's values share and JSON for nested or mixed ones, numbers of more than one BSON type included. `row_identity` is the document key, `Unordered` for a view.
@@ -437,10 +437,10 @@ MongoDB holds databases of collections and takes mongosh statements. A collectio
 - [ ] Saves record every step in a `WriteLedger`, and the stop is held while a commit is in flight.
 - [ ] Editor sessions are one connection per tab, one run at a time, with `ResultSink` backpressure (or the document exception in [ResultSink and backpressure](#resultsink-and-backpressure)) and the row-limit rule.
 - [ ] Errors map to `DriverError` by the engine's code ([error-handling.md](error-handling.md)).
-- [ ] The client library's log target is in `SILENCED_LIBRARIES` in `crates/app/src/logging.rs`, so no statement text reaches the journal ([error-handling.md](error-handling.md#logging)).
-- [ ] Registered in `build_registry`; added to the workspace and to `crates/app/Cargo.toml`.
+- [ ] The client library's log target is in `SILENCED_LIBRARIES` in `linux/crates/app/src/logging.rs`, so no statement text reaches the journal ([linux/docs/error-handling.md](../../linux/docs/error-handling.md#logging)).
+- [ ] Registered in `build_registry`; added to the workspace and to `linux/crates/app/Cargo.toml`.
 - [ ] The connection, DDL, large-table, value corpus and TLS conformance suites run, or for an engine without SQL the keyspace or document suite and the TLS suite; the CI matrix and nextest groups include the package.
 - [ ] An engine without SQL has its `data_model`, its grammar module with named corpus cases, `scan_keys` and `read_key` for keys or the document arms for collections, and refuses writes before sending them where its `read_only` is `ClientGuard` ([Engines without SQL](#engines-without-sql)).
-- [ ] `build-aux/update-third-party-licenses.sh` ran and its output is committed; `cargo deny check` passes.
+- [ ] `linux/build-aux/update-third-party-licenses.sh` ran and its output is committed; `cargo deny check` passes.
 - [ ] A page in `docs/drivers/` covers timeouts, stops, the server codes the driver maps, read-only, writes, trust and the engine's limits.
 - [ ] `meson devenv -C _build cargo clippy --locked --workspace --all-targets -- -D warnings` passes, and again with `--no-default-features`.

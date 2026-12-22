@@ -635,6 +635,7 @@ internal static partial class Mapping
     public static Native.CellEdit Edit(CellEdit edit) => edit switch
     {
         CellEdit.Text text => new Native.CellEdit.Text(text.Value),
+        CellEdit.Float number => new Native.CellEdit.Float(number.Value),
         CellEdit.Null => new Native.CellEdit.Null(),
         _ => new Native.CellEdit.Default(),
     };
@@ -642,6 +643,7 @@ internal static partial class Mapping
     public static CellEdit Edit(Native.CellEdit edit) => edit switch
     {
         Native.CellEdit.Text text => new CellEdit.Text(text.TextValue),
+        Native.CellEdit.Float number => new CellEdit.Float(number.Value),
         Native.CellEdit.Null => CellEdit.Null.Instance,
         _ => CellEdit.ServerDefault.Instance,
     };

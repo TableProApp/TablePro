@@ -48,6 +48,9 @@ nonisolated internal struct SQLExportRowValueEncoder {
     }
 
     private let bareText: [BareText]
+    // SQL Server gives one VALUES list one type, so 0x00FF beside N'a' in a sql_variant column restores as nvarchar. A
+    // literal cast to sql_variant keeps its own base type, and sql_variant outranks every type it holds.
+    private let castsToVariant: [Bool]
     private let databaseTypeId: String
     private let stringLiteralPrefix: String
     private let escapeStringLiteral: (String) -> String
@@ -69,6 +72,10 @@ nonisolated internal struct SQLExportRowValueEncoder {
             if readsBitAsNumber, Self.isBitType(columnTypeNames[index]) { return .unsignedInteger }
             return .never
         }
+        let isSQLServer = databaseTypeId == "SQL Server"
+        castsToVariant = includedColumnIndices.map { index in
+            isSQLServer && index < columnTypeNames.count && Self.isVariantType(columnTypeNames[index])
+        }
         self.databaseTypeId = databaseTypeId
         // SQL Server reads '...' in the database's code page, so 日本 in an nvarchar restored as ??, and db-lib
         // reports an nvarchar column as varchar, so the type cannot pick the columns. N'...' converts back into any
@@ -82,6 +89,11 @@ nonisolated internal struct SQLExportRowValueEncoder {
     private static func isBitType(_ typeName: String) -> Bool {
         let upper = typeName.uppercased()
         return upper == "BIT" || upper.hasPrefix("BIT(")
+    }
+
+    private static func isVariantType(_ typeName: String) -> Bool {
+        let base = typeName.prefix { $0 != "(" }.trimmingCharacters(in: .whitespaces)
+        return base.caseInsensitiveCompare("sql_variant") == .orderedSame
     }
 
     private static func isUnsignedInteger(_ value: String) -> Bool {
@@ -105,6 +117,8 @@ nonisolated internal struct SQLExportRowValueEncoder {
                 line += "NULL"
                 continue
             }
+            let castsToVariant = castsToVariant[position] && !row[columnIndex].isNull
+            if castsToVariant { line += "CAST(" }
             switch row[columnIndex] {
             case .null:
                 line += "NULL"
@@ -124,6 +138,7 @@ nonisolated internal struct SQLExportRowValueEncoder {
                     line += "'"
                 }
             }
+            if castsToVariant { line += " AS SQL_VARIANT)" }
         }
         line += ")"
         return line

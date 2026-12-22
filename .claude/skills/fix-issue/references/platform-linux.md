@@ -1,6 +1,6 @@
 # Platform: Linux
 
-The native Linux app. Every profile has these seven sections in this order, so a value is always in the same place.
+The native Linux app.
 
 ## Covers
 
@@ -13,11 +13,11 @@ A report from Linux. The code is `linux/` and the shared core in `core/`: one Ca
 
 ## Done
 
-`linux/AGENTS.md`, plus the root `AGENTS.md` principles and writing style it points to. Under Claude Code, `linux/CLAUDE.md` loads it once a file under `linux/` is read; read it by path anyway in Phase 0, since the worktree path is not guaranteed to trigger that. Codex does not load it at all, so read it yourself.
+`linux/AGENTS.md`, plus the root `AGENTS.md`. A fix in a core crate also follows `core/AGENTS.md`, Every change.
 
 ## Native standard
 
-GTK 4 and libadwaita, used the way the GNOME Human Interface Guidelines describe, with the widget the toolkit already provides before anything drawn by hand. The version floor is GNOME 50: GTK 4.22, libadwaita 1.9, GtkSourceView 5.18, GLib 2.88. The compiler enforces it through the binding crates' feature gates, so an API above the floor does not build.
+`linux/AGENTS.md`, Principles 2. The version floor is GNOME 50: GTK 4.22, libadwaita 1.9, GtkSourceView 5.18, GLib 2.88. The compiler enforces it through the binding crates' feature gates, so an API above the floor does not build.
 
 Sources, the API ground truth and how to build a probe: `references/research-linux.md`.
 
@@ -49,6 +49,5 @@ Run the app from the tree with `meson devenv -C _build ./crates/app/tablepro` in
 
 ## Ship
 
-- A user-visible change gets one fragment in `linux/changelog.d/` (`.claude/rules/changelog.md`), never in `apple/changelog.d/`, which is the macOS release notes.
-- Commit scope `linux`, or `linux-<area>` for one area of the app.
+- Changelog fragment and commit scope: `linux/AGENTS.md`, Every change.
 - A probe worth keeping becomes a test in the crate it measures; the Linux workspace keeps no separate probe directory.

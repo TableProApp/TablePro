@@ -1295,6 +1295,8 @@ internal sealed class FakeTableEditor : ITableEditor
     private static TablePro.Interop.PendingCell Mark(CellEdit edit) => edit switch
     {
         CellEdit.Text text => new TablePro.Interop.PendingCell(TablePro.Interop.PendingKind.Value, text.Value),
+        CellEdit.Float number =>
+            new TablePro.Interop.PendingCell(TablePro.Interop.PendingKind.Value, number.Value, Float: true),
         CellEdit.Null => new TablePro.Interop.PendingCell(TablePro.Interop.PendingKind.Null, string.Empty),
         _ => new TablePro.Interop.PendingCell(TablePro.Interop.PendingKind.Default, string.Empty),
     };

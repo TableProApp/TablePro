@@ -11,7 +11,7 @@ The iCloud engine today:
 
 - **Size.** 7,945 lines of Swift in `apple/TablePro/Core/Sync`, `TableProSyncTransport` and `TableProSync`, and 1,415 more in the iOS app's `Sync` folder. Each app runs a coordinator and a record mapper of its own.
 - **State.** One change token, dirty and tombstone keys per record type in UserDefaults, and one archived `CKRecord` per record in `SyncRecordCache`, which a push merges against.
-- **Rules,** in `.claude/rules/data-sync-storage.md`:
+- **Rules,** in `.claude/rules/sync.md` and `.claude/rules/storage.md`:
   - a record this build cannot read is met by its id and its standing, and its pulled changes and deletions are held by id;
   - a deletion for a category that is off waits;
   - a full fetch infers deletions;
@@ -334,7 +334,7 @@ A copy whose content changed after the move is kept, since a content edit wins. 
   - State is one file per provider and account.
   - The move from iCloud merges against the copy both providers last shared, kept in a move marker, and carries the deletion rule above, in place of creates from `base_version` 0.
   - Keychain items get device-only copies instead of becoming device-only.
-- **The sync rows** of `.claude/rules/data-sync-storage.md` are rewritten for the engine when the Mac moves onto it.
+- **The sync rows** of `.claude/rules/sync.md` are rewritten for the engine when the Mac moves onto it.
 
 ## Verification
 

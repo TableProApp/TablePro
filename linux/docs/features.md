@@ -4,7 +4,7 @@ What the Linux app does, checked against main `8758a2b56` on 2026-11-14. [0.1.0]
 
 The work left and its order are in the repository's [ROADMAP.md](../../ROADMAP.md).
 
-The app runs on GNOME 50 ([ADR 0015](decisions/0015-gnome-50-platform-floor.md)) and connects to nine engines, each a crate linked in at compile time ([ADR 0001](decisions/0001-no-plugin-system.md)): [PostgreSQL](drivers/postgresql.md), [MySQL and MariaDB](drivers/mysql.md), [SQL Server](drivers/sql-server.md), [ClickHouse](drivers/clickhouse.md), [Cassandra and ScyllaDB](drivers/cassandra.md), [SQLite](drivers/sqlite.md), [DuckDB](drivers/duckdb.md), [Redis](drivers/redis.md) and [MongoDB](drivers/mongodb.md).
+The app runs on GNOME 50 ([ADR 0015](decisions/0015-gnome-50-platform-floor.md)) and connects to nine engines, each a crate linked in at compile time ([ADR 0001](decisions/0001-no-plugin-system.md)): [PostgreSQL](../../core/docs/drivers/postgresql.md), [MySQL and MariaDB](../../core/docs/drivers/mysql.md), [SQL Server](../../core/docs/drivers/sql-server.md), [ClickHouse](../../core/docs/drivers/clickhouse.md), [Cassandra and ScyllaDB](../../core/docs/drivers/cassandra.md), [SQLite](../../core/docs/drivers/sqlite.md), [DuckDB](../../core/docs/drivers/duckdb.md), [Redis](../../core/docs/drivers/redis.md) and [MongoDB](../../core/docs/drivers/mongodb.md).
 
 
 ## Connections
@@ -88,14 +88,14 @@ The app runs on GNOME 50 ([ADR 0015](decisions/0015-gnome-50-platform-floor.md))
 |---|---|
 | Key list | A Redis connection lists the keys of its numbered database with their types, read with `SCAN`; the search goes to the server, plain text matching anywhere in a key and text with `*`, `?` or `[` as a glob. A banner says when the list stops at its 5,000-key limit |
 | Key tab | A key opens by type: a string's value, a hash's fields, a list by index, a set's members, a sorted set with scores and a stream's entries, 500 at a time with Load More, under its length and expiry |
-| Commands | The editor takes Redis commands, one per line, and shows each reply as redis-cli lays it out; `MULTI` is tracked as a transaction. A waiting command stops with `CLIENT UNBLOCK`. Read-Only refuses every command that is not a read before it is sent ([redis.md](drivers/redis.md)) |
+| Commands | The editor takes Redis commands, one per line, and shows each reply as redis-cli lays it out; `MULTI` is tracked as a transaction. A waiting command stops with `CLIENT UNBLOCK`. Read-Only refuses every command that is not a read before it is sent ([redis.md](../../core/docs/drivers/redis.md)) |
 
 ## Documents
 
 | Capability | Detail |
 |---|---|
 | Connecting | A MongoDB connection reaches one host directly, a replica set from its hosts and name, a replica set or cluster through its DNS seed list (`mongodb+srv://`), or one host through SSH, with an optional authentication database |
-| Collections | Databases list their collections and views. A collection opens in a table tab: its top-level fields as columns, `_id` first, nested documents and arrays as JSON. Paging, filters, the raw filter as a query document, sorting, editing a field, inserting and deleting run as mongosh calls with bound values, shown in the history and the Safe Mode review; Set to DEFAULT on a saved document removes the field ([mongodb.md](drivers/mongodb.md)) |
+| Collections | Databases list their collections and views. A collection opens in a table tab: its top-level fields as columns, `_id` first, nested documents and arrays as JSON. Paging, filters, the raw filter as a query document, sorting, editing a field, inserting and deleting run as mongosh calls with bound values, shown in the history and the Safe Mode review; Set to DEFAULT on a saved document removes the field ([mongodb.md](../../core/docs/drivers/mongodb.md)) |
 | Statements | The editor takes mongosh statements (`find`, `aggregate`, the writes, `runCommand`, `use`, `show`) and shows documents one per row. A running statement stops with `killSessions`. Read-Only refuses every statement that is not a read, `$out` and `$merge` included, before it is sent |
 
 ## SQL editor
