@@ -155879,6 +155879,9 @@
         }
       }
     },
+    "Move the next key of %@ past the copied keys" : {
+
+    },
     "Move this Mac's data into the account it now syncs with, or start empty with what that account already holds." : {
 
     },

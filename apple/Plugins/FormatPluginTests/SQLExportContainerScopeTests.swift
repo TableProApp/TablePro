@@ -561,7 +561,7 @@ struct SQLExportDependentObjectScopeTests {
         source.sequences = ["a.allocator": [allocator], "b.idref": [allocator]]
         let (lines, warnings) = try await dump([item("idref", in: "b"), item("allocator", in: "a")], from: source)
 
-        #expect(warnings.isEmpty)
+        #expect(!warnings.contains { $0.contains("identity sequences") })
         #expect(!lines.contains { $0.contains("SEQUENCE") && $0.contains("allocator_id_seq") && !$0.hasPrefix("--") })
         let owner = try #require(lines.firstIndex(of: "-- Table: allocator"))
         let reader = try #require(lines.firstIndex(of: "-- Table: idref"))
@@ -692,11 +692,15 @@ struct SQLExportDependentObjectScopeTests {
         let source = ContainerCatalog(databaseTypeId)
         source.unreadableDefinitions = ["refused"]
         let (lines, _) = try await dump([item("refused", in: "sales", kind: kind), item("kept", in: "sales", kind: kind)], from: source)
+        // A PostgreSQL sequence's DROP sits in a block that spares one another table still reads.
+        func drops(_ name: String) -> Bool {
+            lines.contains { ($0.hasPrefix("DROP") || $0.hasPrefix("DO ")) && $0.contains("DROP") && $0.contains(name) }
+        }
 
-        #expect(!lines.contains { $0.hasPrefix("DROP") && $0.contains("refused") })
+        #expect(!drops("refused"))
         #expect(!lines.contains { $0.hasPrefix("CREATE") && $0.contains("refused") })
         #expect(lines.contains { $0.hasPrefix("-- Warning") && $0.contains("refused") })
-        #expect(lines.contains { $0.hasPrefix("DROP") && $0.contains("kept") })
+        #expect(drops("kept"))
     }
 
     @Test("A table whose definition cannot be read gets none of its rows, indexes, keys or sequences; one loaded as data alone keeps its rows")
