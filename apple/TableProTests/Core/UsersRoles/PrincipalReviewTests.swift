@@ -45,6 +45,7 @@ private final class StatefulPrincipalDriver: PluginDriverStub, PluginPrincipalMa
         var refusal: String?
         var databaseAfterFailure: String?
         var transactionState = PluginSessionTransactionState.idle
+        var keepsRefusedRollbackOpen = false
         var events: [String] = []
         var executed: [String] = []
     }
@@ -123,6 +124,9 @@ private final class StatefulPrincipalDriver: PluginDriverStub, PluginPrincipalMa
         lock.withLock { state.failure = (prefix, message) }
     }
 
+    // The server refuses the ROLLBACK and the transaction its BEGIN opened stays.
+    func keepRefusedRollbackOpen() { lock.withLock { state.keepsRefusedRollbackOpen = true } }
+
     var hasLostConnection: Bool { lock.withLock { state.reportsLoss } }
 
     func ping() async throws {
@@ -132,6 +136,10 @@ private final class StatefulPrincipalDriver: PluginDriverStub, PluginPrincipalMa
     func execute(query: String) async throws -> PluginQueryResult {
         let failure: String? = lock.withLock {
             state.events.append("execute")
+            if state.keepsRefusedRollbackOpen {
+                if query == "BEGIN" { state.transactionState = .inTransaction }
+                if query == "ROLLBACK" { return "current transaction cannot be rolled back" }
+            }
             if let failure = state.failure, query.hasPrefix(failure.prefix) {
                 if let moved = state.databaseAfterFailure { state.database = moved }
                 return failure.message
@@ -692,6 +700,32 @@ struct PrincipalSaveRecoveryTests {
             #expect(driver.executed == ["BEGIN", "ALTER USER U IDENTIFIED BY 's3cret'", "ROLLBACK"])
             #expect(viewModel.hasChanges)
             #expect(viewModel.applyFailure == "role V owns objects")
+        }
+    }
+
+    @Test("A batch whose ROLLBACK the server refused clears the staged work and leaves the list unread while the transaction is open")
+    func leftOpenBatchWaitsToReadTheList() async throws {
+        let driver = StatefulPrincipalDriver(rollsBack: true)
+        try await withPrincipals(driver) { viewModel, _ in
+            await viewModel.load()
+            viewModel.setPassword("s3cret", for: user)
+            viewModel.changeManager.stageDrop(owner, options: PluginPrincipalDropOptions())
+            await viewModel.requestApply()
+            driver.fail(statementsStartingWith: "DROP USER", with: "role V owns objects")
+            driver.keepRefusedRollbackOpen()
+
+            await viewModel.executePendingChanges(gate: AlwaysAllowGate())
+
+            #expect(driver.executed == ["BEGIN", "ALTER USER U IDENTIFIED BY 's3cret'"])
+            #expect(!viewModel.hasChanges)
+            // The save reads the list before it runs; the refused ROLLBACK is the last statement, and no read follows it.
+            let events = driver.events
+            let lastStatement = try #require(events.lastIndex(of: "execute"))
+            #expect(!events[lastStatement...].contains("list"))
+            let report = try #require(viewModel.applyFailure)
+            #expect(report.contains("still open on this connection"))
+            #expect(report.contains("Refresh the list once the transaction ends."))
+            #expect(report.hasSuffix("Ran:\n\(maskedPassword)\nFailed:\nDROP USER V"))
         }
     }
 
