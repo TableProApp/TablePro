@@ -174,6 +174,20 @@ fn a_socket_host_and_an_odd_file_name_are_named() {
     );
 }
 
+// The approval names the file the driver opens, spaces around its name and all.
+#[test]
+fn a_file_is_named_with_the_spaces_around_its_name() {
+    let spaced = row(
+        json!({"name": "Spaced", "host": "", "port": 0, "database": " /data/app.sqlite\u{a0}", "username": "",
+        "type": "SQLite"}),
+    );
+    let remote =
+        row(json!({"name": "Remote", "host": "", "port": 0, "database": " md:app ", "username": "", "type": "DuckDB"}));
+
+    assert_eq!(shared_row_local_uses(&spaced, true), [file(" /data/app.sqlite\u{a0}")]);
+    assert_eq!(shared_row_local_uses(&remote, true), []);
+}
+
 // A row of plain network settings uses nothing of this device.
 #[test]
 fn a_plain_network_row_uses_nothing_here() {

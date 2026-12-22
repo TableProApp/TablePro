@@ -6859,6 +6859,9 @@
         }
       }
     },
+    "Choose its Connection Type in TablePro on the device that saved it." : {
+
+    },
     "Choose the client certificate and key in the connection's SSL/TLS settings." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -27741,6 +27744,9 @@
         }
       }
     },
+    "SQL on this connection, including the database's own views and macros, can then read and write files outside “%@”. Turn it on only for a database you trust." : {
+
+    },
     "SQL on this connection, including the database's own views and macros, can then read and write files outside it. Turn it on only for a database you trust." : {
 
     },
@@ -34803,6 +34809,9 @@
           }
         }
       }
+    },
+    "This connection's Connection Type is “%@”, which TablePro can't open." : {
+
     },
     "This connection's Redis user is not allowed to run this command or reach this key. Ask an administrator to grant it in the user's ACL." : {
 

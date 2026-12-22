@@ -869,6 +869,23 @@ fn an_export_holds_the_projects_and_imports_back_with_every_member() {
     assert_eq!(group_names(&list.scoped(Some(two.acme.id))), ["EU", "Production"]);
 }
 
+// An export put back as the connection list must not read as one Linux 0.2.0 turns file access on in (core ADR 0146).
+#[test]
+fn every_export_carries_the_file_access_mark() {
+    let library = Library::new();
+    let acme = library.project("Acme");
+    let whole = library.store.export_blocking().expect("the export");
+    let (part, _) = library
+        .store
+        .export_scoped_blocking(Some(acme.id))
+        .expect("the project's export");
+
+    for bytes in [whole, part] {
+        let file: serde_json::Value = serde_json::from_slice(&bytes).expect("json");
+        assert_eq!(file["file_access_kept"], serde_json::json!(true));
+    }
+}
+
 #[test]
 fn an_exported_empty_project_is_imported_with_its_groups_and_a_second_import_writes_nothing() {
     let library = Library::new();

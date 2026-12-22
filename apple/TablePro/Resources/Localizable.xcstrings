@@ -135889,6 +135889,9 @@
         }
       }
     },
+    "It applies to “%@” only, not to another file this connection opens later. Turn it on only for a database you trust. TablePro reconnects to apply it." : {
+
+    },
     "It asked for your keys at %@. Approve it only if you're signing in to it right now." : {
 
     },

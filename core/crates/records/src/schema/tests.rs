@@ -181,6 +181,7 @@ fn exhaustive_connection(connection: SavedConnection) {
         tunnel_command: _,
         tls_mode_unsettled: _,
         ssh_profile_unlinked: _,
+        recorded_database: _,
     } = device;
     let TlsConfig {
         mode: _,
@@ -322,6 +323,7 @@ fn the_connection_table_names_every_member_the_store_holds() {
             "device.tunnel_command",
             "device.tls_mode_unsettled",
             "device.ssh_profile_unlinked",
+            "device.recorded_database",
             "unknown",
         ])
     );

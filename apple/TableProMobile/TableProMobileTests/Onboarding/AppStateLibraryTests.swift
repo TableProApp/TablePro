@@ -94,6 +94,16 @@ struct AppStateLibraryTests {
         #expect(rows.last?["id"] as? String == "not-a-uuid")
     }
 
+    @Test("A DuckDB connection saved without file access bound to its file loads with it off")
+    func savedDuckDBConnectionLoadsWithoutFileAccess() throws {
+        let saved = DatabaseConnection(name: "Cube", type: .duckdb, database: "/data/cube.duckdb")
+        try JSONEncoder().encode([saved]).write(to: fixture.connectionsFile)
+
+        let loaded = try #require(makeState(syncEnabled: false).connections.first { $0.id == saved.id })
+
+        #expect(!loaded.allowsDuckDBFileAccess)
+    }
+
     @Test("A connections file that no longer parses comes back as last saved")
     func damagedConnectionsFileIsRestored() throws {
         let first = DatabaseConnection(name: "First", type: .postgresql)

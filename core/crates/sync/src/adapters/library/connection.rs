@@ -393,7 +393,7 @@ pub(super) fn to_wire(
         .put("type", names.wire_name(&saved.driver_id))
         .put("host", saved.host.as_str())
         .put("port", saved.port)
-        .put("database", saved.database.as_str())
+        .put("database", saved.recorded_database())
         .put("username", saved.username.as_str())
         .put("color", color_name(saved.color))
         .put_some("icon_name", saved.icon.as_ref().and_then(symbol_for_icon))
@@ -473,6 +473,7 @@ pub(super) fn model(id: Uuid, fields: &Value, held: Option<Held<'_>>, names: Dri
     if let Some(held) = held {
         keep(&mut saved, &mut favorite, fields, held, names);
     }
+    saved.open_mac_file();
     (saved, favorite)
 }
 
@@ -623,6 +624,7 @@ fn keep(saved: &mut SavedConnection, favorite: &mut bool, fields: &Value, held: 
     saved.device = DeviceOnly {
         tls_mode_unsettled: saved.device.tls_mode_unsettled,
         ssh_profile_unlinked: saved.device.ssh_profile_unlinked,
+        recorded_database: None,
         ..stored.device.clone()
     };
     saved.last_opened_at = stored.last_opened_at;
