@@ -249,6 +249,9 @@ struct PluginMetadataSnapshot: Sendable {
         // The driver reads text it cannot convert with U+FFFD, the same text a stored U+FFFD reads as, so text holding
         // U+FFFD names no row and is never written back as read. SQL Server, through FreeTDS's replacement character.
         let readsUnreadableTextAsReplacement: Bool
+        // Column types whose every value holds a type of its own, which the text a grid reads leaves out, so a value
+        // written back from its text can come back as another type. SQL Server's sql_variant.
+        let typedValueTypePrefixes: [String]
         // Teradata and Snowflake compare database names without regard to case, so `dbc` is the
         // system database `DBC`. Every other engine keeps case: MySQL can hold a user database `MySQL`.
         let systemDatabaseNamesIgnoreCase: Bool
@@ -273,6 +276,7 @@ struct PluginMetadataSnapshot: Sendable {
             rowMatchExcludedTypePrefixes: [String] = [],
             rowMatchTextTypePrefixes: [String] = [],
             readsUnreadableTextAsReplacement: Bool = false,
+            typedValueTypePrefixes: [String] = [],
             systemDatabaseNamesIgnoreCase: Bool = false,
             identifierRules: SQLIdentifierRules? = nil
         ) {
@@ -293,6 +297,7 @@ struct PluginMetadataSnapshot: Sendable {
             self.rowMatchExcludedTypePrefixes = rowMatchExcludedTypePrefixes
             self.rowMatchTextTypePrefixes = rowMatchTextTypePrefixes
             self.readsUnreadableTextAsReplacement = readsUnreadableTextAsReplacement
+            self.typedValueTypePrefixes = typedValueTypePrefixes
             self.systemDatabaseNamesIgnoreCase = systemDatabaseNamesIgnoreCase
             self.identifierRules = identifierRules
         }
@@ -436,6 +441,7 @@ struct PluginMetadataSnapshot: Sendable {
                 rowMatchExcludedTypePrefixes: schema.rowMatchExcludedTypePrefixes,
                 rowMatchTextTypePrefixes: schema.rowMatchTextTypePrefixes,
                 readsUnreadableTextAsReplacement: schema.readsUnreadableTextAsReplacement,
+                typedValueTypePrefixes: schema.typedValueTypePrefixes,
                 systemDatabaseNamesIgnoreCase: schema.systemDatabaseNamesIgnoreCase,
                 identifierRules: schema.identifierRules
             ),
@@ -510,6 +516,7 @@ struct PluginMetadataSnapshot: Sendable {
                 rowMatchExcludedTypePrefixes: schema.rowMatchExcludedTypePrefixes,
                 rowMatchTextTypePrefixes: schema.rowMatchTextTypePrefixes,
                 readsUnreadableTextAsReplacement: schema.readsUnreadableTextAsReplacement,
+                typedValueTypePrefixes: schema.typedValueTypePrefixes,
                 systemDatabaseNamesIgnoreCase: schema.systemDatabaseNamesIgnoreCase,
                 identifierRules: schema.identifierRules
             ),
@@ -688,6 +695,11 @@ final class PluginMetadataRegistry: @unchecked Sendable {
         if let own = snapshots[databaseType.rawValue] { return own }
         guard let primary = reverseTypeIndex[databaseType.rawValue] else { return nil }
         return snapshots[primary]
+    }
+
+    func holdsTypedValues(typeName: String?, databaseType: DatabaseType) -> Bool {
+        guard let typeName = typeName?.uppercased() else { return false }
+        return snapshot(for: databaseType)?.schema.typedValueTypePrefixes.contains { typeName.hasPrefix($0) } == true
     }
 
     func typeId(forUrlScheme scheme: String) -> String? {
@@ -901,6 +913,7 @@ final class PluginMetadataRegistry: @unchecked Sendable {
                 rowMatchExcludedTypePrefixes: existingSnapshot?.schema.rowMatchExcludedTypePrefixes ?? [],
                 rowMatchTextTypePrefixes: existingSnapshot?.schema.rowMatchTextTypePrefixes ?? [],
                 readsUnreadableTextAsReplacement: existingSnapshot?.schema.readsUnreadableTextAsReplacement ?? false,
+                typedValueTypePrefixes: existingSnapshot?.schema.typedValueTypePrefixes ?? [],
                 systemDatabaseNamesIgnoreCase: existingSnapshot?.schema.systemDatabaseNamesIgnoreCase ?? false,
                 identifierRules: existingSnapshot?.schema.identifierRules
             ),

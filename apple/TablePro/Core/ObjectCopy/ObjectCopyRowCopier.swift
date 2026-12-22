@@ -39,12 +39,14 @@ internal struct ObjectCopyRowCopier: Sendable {
         internal let cancelled: Bool
         // The limit the source's stream stopped at, so the table holds only its leading rows.
         internal var rowCut: Int?
+        internal var unreadableValues = 0
     }
 
-    /// A table that failed after some of its batches were written. Outside a transaction those stay
-    /// in the target, and a count that left them out would send a retry over them.
+    // Outside a transaction the batches a table wrote before failing stay in the target, and a count that left them out
+    // would send a retry over them. So do the U+FFFD values in them.
     internal struct PartialFailure: LocalizedError {
         internal let written: Int
+        internal let unreadableValues: Int
         internal let underlying: any Error
 
         internal var errorDescription: String? { underlying.localizedDescription }
@@ -135,47 +137,52 @@ internal struct ObjectCopyRowCopier: Sendable {
             cut.withLock { $0 = limit }
         }.makeAsyncIterator()
 
+        let unreadableText = UnreadableTextTally(databaseType: sourceDatabaseType)
         var inserted = 0
+        var unreadable = 0
+        func outcome(cancelled: Bool, rowCut: Int? = nil) -> Outcome {
+            Outcome(inserted: inserted, cancelled: cancelled, rowCut: rowCut, unreadableValues: unreadable)
+        }
+        func written(_ batch: [[PluginCellValue]]) async throws {
+            inserted += try await write(batch, generator: generator, driver: targetDriver, afterBatch: afterBatch)
+            unreadable += unreadableText.count(in: batch)
+            onProgress(inserted)
+        }
 
         do {
             while let element = try await stream.next() {
-                if Task.isCancelled { return Outcome(inserted: inserted, cancelled: true) }
+                if Task.isCancelled { return outcome(cancelled: true) }
                 guard case .rows(let rows) = element else { continue }
                 for row in rows {
                     let values = try aligned(row)
                     let rowBytes = budget.byteCount(of: values)
                     guard let batch = filler.append(values, bytes: rowBytes) else { continue }
-                    inserted += try await write(batch, generator: generator, driver: targetDriver, afterBatch: afterBatch)
-                    onProgress(inserted)
-                    if Task.isCancelled { return Outcome(inserted: inserted, cancelled: true) }
+                    try await written(batch)
+                    if Task.isCancelled { return outcome(cancelled: true) }
                 }
             }
 
-            /// Checked again here. Cancellation can reach an `AsyncThrowingStream` as an ordinary end
-            /// of stream, or land after its last element, and the loop then falls out with rows still
-            /// pending: writing them committed a batch the user had already stopped and reported the
-            /// table as copied.
-            if Task.isCancelled { return Outcome(inserted: inserted, cancelled: true) }
+            // A cancelled stream can end like a finished one, and writing the rows still pending would commit a stopped batch.
+            if Task.isCancelled { return outcome(cancelled: true) }
             if let batch = filler.take() {
-                inserted += try await write(batch, generator: generator, driver: targetDriver, afterBatch: afterBatch)
-                onProgress(inserted)
+                try await written(batch)
             }
-            return Outcome(inserted: inserted, cancelled: Task.isCancelled, rowCut: cut.withLock { $0 })
+            return outcome(cancelled: Task.isCancelled, rowCut: cut.withLock { $0 })
         } catch is CancellationError {
-            return Outcome(inserted: inserted, cancelled: true)
+            return outcome(cancelled: true)
         } catch where inserted > 0 {
-            throw PartialFailure(written: inserted, underlying: error)
+            throw PartialFailure(written: inserted, unreadableValues: unreadable, underlying: error)
         }
     }
 
     // MARK: - Server side
 
-    /// One statement, run on the target driver, which for this path is also the source's.
-    ///
-    /// Cancellation is checked before it is sent and not after: a statement the server has already
-    /// been given runs to completion whatever the app does next, and reporting it as stopped would
-    /// leave the sheet claiming nothing was written over rows that were. The plan warns about that
-    /// before the user presses Copy.
+    // One statement, run on the target driver, which for this path is also the source's.
+    //
+    // Cancellation is checked before it is sent and not after: a statement the server has already
+    // been given runs to completion whatever the app does next, and reporting it as stopped would
+    // leave the sheet claiming nothing was written over rows that were. The plan warns about that
+    // before the user presses Copy.
     private func copyOnServer(
         _ statement: SyncStatement,
         using driver: any PluginDatabaseDriver,
@@ -183,11 +190,11 @@ internal struct ObjectCopyRowCopier: Sendable {
     ) async throws -> Outcome {
         if Task.isCancelled { return Outcome(inserted: 0, cancelled: true) }
         let result = try await driver.execute(query: statement.sql)
-        /// The server's own count, never the plan's estimate. `rowsAffected` is not optional, so a
-        /// driver that reports nothing and a table that held nothing both come back as zero, and
-        /// standing the estimate in for that told the user a copy of an empty table had written
-        /// however many rows a stale table statistic guessed at. Under-reporting a count is a
-        /// worse-looking number; over-reporting one is a false claim about their data.
+        // The server's own count, never the plan's estimate. `rowsAffected` is not optional, so a
+        // driver that reports nothing and a table that held nothing both come back as zero, and
+        // standing the estimate in for that told the user a copy of an empty table had written
+        // however many rows a stale table statistic guessed at. Under-reporting a count is a
+        // worse-looking number; over-reporting one is a false claim about their data.
         let inserted = result.rowsAffected
         onProgress(inserted)
         return Outcome(inserted: inserted, cancelled: false)
@@ -234,13 +241,13 @@ internal struct ObjectCopyRowCopier: Sendable {
         return batch.count
     }
 
-    /// The SELECT names its columns, so a row that arrives with a different width means the source
-    /// answered a different question from the one the plan asked. Writing it would put values in
-    /// the wrong columns, so it stops the table instead.
-    ///
-    /// The width is checked before the coercion rather than after, because the coercion is
-    /// positional: a short row would have every value past the gap reshaped against the wrong
-    /// column's type.
+    // The SELECT names its columns, so a row that arrives with a different width means the source
+    // answered a different question from the one the plan asked. Writing it would put values in
+    // the wrong columns, so it stops the table instead.
+    //
+    // The width is checked before the coercion rather than after, because the coercion is
+    // positional: a short row would have every value past the gap reshaped against the wrong
+    // column's type.
     private func aligned(_ row: [PluginCellValue]) throws -> [PluginCellValue] {
         guard row.count == step.columns.count else {
             throw ObjectCopyError.refused(String(

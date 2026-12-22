@@ -171,6 +171,11 @@ nonisolated struct PostgreSQLMobileExportCatalog: MobileExportCatalog {
         try await catalog.fetchCommentDDL(table: table, schema: schema(databaseName))
     }
 
+    func fetchSequence(_ object: PluginExportTable) async throws -> PluginSequenceInfo? {
+        guard object.kind == .sequence else { return nil }
+        return try ExportCatalogItems.listed(object, in: try await cachedSequences(schema(object.databaseName)), name: \.name)
+    }
+
     // A materialized view never falls back to the table DDL, which would restore an empty table in its place.
     func fetchObjectDDL(_ object: PluginExportTable) async throws -> String {
         let schema = schema(object.databaseName)

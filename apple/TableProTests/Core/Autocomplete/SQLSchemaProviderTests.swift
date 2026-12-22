@@ -60,6 +60,7 @@ final class MockDatabaseDriver: DatabaseDriver, SchemaSwitchable, @unchecked Sen
     }
 
     var sessionTransactionStateToReturn: PluginSessionTransactionState = .unknown
+    var sessionHeldState: PluginSessionHeldState = []
     var sessionTransactionStateGate: AsyncGate?
     var sessionTransactionStateReadWasCancelled = false
     private(set) var finishedSessionTransactionStateReads = 0

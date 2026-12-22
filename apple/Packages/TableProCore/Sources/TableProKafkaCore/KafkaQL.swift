@@ -76,6 +76,11 @@ public enum KafkaQL {
                 query.skip = try intValue(&tokens, keyword: keyword)
             case "PARTITION", "PARTITIONS":
                 query.partitions = try partitionList(&tokens)
+            case "BROWSE":
+                guard let browse = tokens.next().map(unquote), !browse.isEmpty else {
+                    throw KafkaQLSyntaxError(String(localized: "BROWSE needs the name of a browse."))
+                }
+                query.browse = browse
             default:
                 throw KafkaQLSyntaxError(String(
                     format: String(localized: "Unexpected %@ in a CONSUME statement."),

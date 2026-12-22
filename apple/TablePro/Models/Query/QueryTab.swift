@@ -266,16 +266,24 @@ struct QueryTab: Identifiable, Equatable {
         tableName: String,
         databaseType: DatabaseType,
         schemaName: String? = nil,
-        quoteIdentifier: ((String) -> String)? = nil
+        quoteIdentifier: ((String) -> String)? = nil,
+        browse: UUID? = nil
     ) throws -> String {
         let pagination = PluginManager.shared.paginationCapability(for: databaseType)
         let pageSize = pagination.clampedRowCount(AppSettingsManager.shared.dataGrid.defaultPageSize)
 
-        if let pluginDriver = PluginManager.shared.queryBuildingDriver(for: databaseType),
-           let pluginQuery = pluginDriver.buildBrowseQuery(
-               table: tableName, schema: schemaName, sortColumns: [], columns: [], limit: pageSize, offset: 0
-           ) {
-            return pluginQuery
+        if let pluginDriver = PluginManager.shared.queryBuildingDriver(for: databaseType) {
+            let pluginQuery = if let browse {
+                pluginDriver.buildBrowseQuery(
+                    table: tableName, schema: schemaName, sortColumns: [], columns: [], limit: pageSize, offset: 0,
+                    browse: browse
+                )
+            } else {
+                pluginDriver.buildBrowseQuery(
+                    table: tableName, schema: schemaName, sortColumns: [], columns: [], limit: pageSize, offset: 0
+                )
+            }
+            if let pluginQuery { return pluginQuery }
         }
 
         // Keyed by engine: Elasticsearch, Typesense, Weaviate and etcd reach the dialect without their plugin, which throws.

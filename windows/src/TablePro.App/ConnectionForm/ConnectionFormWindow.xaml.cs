@@ -416,13 +416,14 @@ public sealed partial class ConnectionFormWindow : Window
         _ => TimeoutBox,
     };
 
-    private static string Message(FieldError error) => (error.Field, error.Problem) switch
+    private string Message(FieldError error) => (error.Field, error.Problem) switch
     {
         (FormField.ClientKey, _) => Strings.Get("FieldClientPair"),
         (FormField.JumpHosts, _) => Strings.Get("FieldJumpHosts"),
         (_, FieldProblem.Required) => Strings.Get("FieldRequired"),
         (_, FieldProblem.NotANumber) => Strings.Get("FieldNotANumber"),
         (_, FieldProblem.NotAbsolute) => Strings.Get("FieldNotAbsolute"),
+        (_, FieldProblem.NotText) => Strings.Format("PathNotText", Field(error.Field).Text),
         (FormField.Timeout, FieldProblem.OutOfRange) => Strings.Get("FieldTimeoutRange"),
         (FormField.ConnectTimeout, FieldProblem.OutOfRange) => Strings.Get("FieldConnectTimeoutRange"),
         _ => Strings.Get("FieldPortRange"),
@@ -797,6 +798,13 @@ public sealed partial class ConnectionFormWindow : Window
             if (engine is null)
             {
                 UrlBox.Description = Strings.Get("Error_url_unknown_scheme");
+                return;
+            }
+
+            // The core parsed the lone surrogate as U+FFFD, so the path it gave back names another file.
+            if (engine.DefaultPort is null && !Utf8Text.CanEncode(UrlBox.Text))
+            {
+                UrlBox.Description = Strings.Format("PathNotText", UrlBox.Text);
                 return;
             }
 

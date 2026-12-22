@@ -24,6 +24,9 @@ public enum FieldProblem
     OutOfRange,
     NotAbsolute,
 
+    // A path with a lone surrogate, which the core cannot be handed (Utf8Text).
+    NotText,
+
     // The core refused the text, as a connect would.
     Invalid,
 }
@@ -310,6 +313,10 @@ public sealed class ConnectionDraft
             if (string.IsNullOrWhiteSpace(Database))
             {
                 errors.Add(new FieldError(FormField.File, FieldProblem.Required));
+            }
+            else if (!Utf8Text.CanEncode(Database))
+            {
+                errors.Add(new FieldError(FormField.File, FieldProblem.NotText));
             }
             else if (!System.IO.Path.IsPathFullyQualified(Database))
             {

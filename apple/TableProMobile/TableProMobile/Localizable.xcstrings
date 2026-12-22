@@ -1296,6 +1296,9 @@
         }
       }
     },
+    "%@: 1 value holds text the server sent in a form that could not be read. U+FFFD stands in for the unreadable part." : {
+
+    },
     "%@.%@" : {
       "localizations" : {
         "en" : {
@@ -1516,6 +1519,9 @@
     "%1$@: %2$@" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
+    },
+    "%1$@: %2$lld values hold text the server sent in a form that could not be read. U+FFFD stands in for the unreadable part." : {
+
     },
     "%1$lld-%2$lld of %3$lld" : {
       "localizations" : {
@@ -1858,6 +1864,9 @@
         }
       }
     },
+    "%lld values hold text the server sent in a form that could not be read. U+FFFD stands in for the unreadable part." : {
+
+    },
     "^[%lld Row](inflect: true) Selected" : {
 
     },
@@ -2128,6 +2137,9 @@
 
     },
     "1 saved query was not imported." : {
+
+    },
+    "1 value holds text the server sent in a form that could not be read. U+FFFD stands in for the unreadable part." : {
 
     },
     "30 seconds" : {
@@ -7460,6 +7472,12 @@
     "Column %@ is a generated column, which needs PostgreSQL 12 or later." : {
 
     },
+    "Column %@ would become an identity column, which starts at its seed, below the keys it may hold. Change it in SQL instead." : {
+
+    },
+    "Column %@ would lose its identity, which drops the identity's sequence, while its new default reads a sequence. Change it in SQL instead." : {
+
+    },
     "Column names must be unique." : {
 
     },
@@ -8289,6 +8307,9 @@
       }
     },
     "Connection Type" : {
+
+    },
+    "Connection Type Unavailable" : {
 
     },
     "Connections" : {
@@ -9240,6 +9261,9 @@
           }
         }
       }
+    },
+    "Could not read the sequences %@ reads, so they may stay behind its restored keys." : {
+
     },
     "Could not read the server response. Try again in a moment." : {
 
@@ -11136,6 +11160,9 @@
           }
         }
       }
+    },
+    "Defaults of %@ read each other's identity sequences, so one of their CREATE TABLE statements will not restore. They are written in the order they were listed." : {
+
     },
     "Delete" : {
       "localizations" : {
@@ -21266,6 +21293,9 @@
           }
         }
       }
+    },
+    "Open it in TablePro on the Mac, or change its Connection Type there to Local File." : {
+
     },
     "Open it in TablePro on your Mac." : {
 
@@ -34717,6 +34747,9 @@
         }
       }
     },
+    "This connection no longer opens that file, so nothing was changed." : {
+
+    },
     "This connection signs in with a Google Cloud service account, and this device does not have its key." : {
 
     },
@@ -34841,6 +34874,10 @@
     },
     "This connection's Connection Type is “%@”, which TablePro can't open." : {
 
+    },
+    "This connection's Connection Type is “%@”, which TablePro on iPhone and iPad can't open." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "This connection's Redis user is not allowed to run this command or reach this key. Ask an administrator to grant it in the user's ACL." : {
 

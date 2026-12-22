@@ -136,9 +136,12 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
             let fkMap = try await prefetchForeignKeys(tables: rowObjects, progress: progress, run: run)
             let parents = try await prefetchTableInheritance(
                 tables: rowObjects, dataSource: dataSource, progress: progress, run: run)
-            let sortedTables = topologicallySort(rowObjects, fkMap: fkMap, parents: parents, run: run)
+            try await prefetchSequences(tables: rowObjects, progress: progress, run: run)
+            let sortedTables = topologicallySort(
+                rowObjects, fkMap: fkMap, parents: parents, run: run)
             noteContainerSpan(of: tables, run: run)
             try writeDependencyCycleNote(to: writer, run: run)
+            try writeSequenceCycleNote(to: writer, run: run)
             try await prefetchDefinitions(
                 sortedTables: sortedTables, definitionObjects: definitionObjects,
                 dataSource: dataSource, progress: progress, run: run)
@@ -169,8 +172,9 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
                 kinds: Self.definitionKindsBeforeIndexes,
                 dataSource: dataSource, to: writer, progress: progress, run: run, finishing: finishing)
             try await writeFinalizationPhase(
-                sortedTables: writtenTables, fkMap: fkMap, columnsByTable: columnsByTable,
-                dataSource: dataSource, to: writer, progress: progress, run: run, finishing: finishing)
+                sortedTables: writtenTables, definitionObjects: definitionObjects, fkMap: fkMap,
+                columnsByTable: columnsByTable, dataSource: dataSource, to: writer, progress: progress, run: run,
+                finishing: finishing)
             try await writeObjectCreatePhase(
                 objects: definitionObjects,
                 kinds: Self.definitionKindsAfterIndexes,
@@ -280,6 +284,11 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
         var tablesUnorderedByCycle: [String] = []
         // One ticked and also used by a table's column is reached twice, and a second CREATE fails the restore.
         var emittedSequences: Set<PluginExportSpelling.ObjectKey> = []
+        // By node identifier, the sequences each table with Structure or Data takes values from.
+        var tableSequences: [String: Result<[PluginSequenceInfo], any Error>] = [:]
+        // A chosen sequence as its listing reads it, where the source says more than its DDL text.
+        var chosenSequences: [PluginExportSpelling.ObjectKey: PluginSequenceInfo] = [:]
+        var tablesUnorderedBySequenceCycle: [String] = []
         var emittedTypes: Set<PluginExportSpelling.ObjectKey> = []
         var exportedContainers: Set<[UInt8]> = []
         var exportSpansContainers: Bool { exportedContainers.count > 1 }
@@ -401,7 +410,8 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
             tables: structure.filter { $0.kind.carriesRows },
             commentedObjects: structure.filter { Self.commentedKinds.contains($0.kind) },
             indexedObjects: structure.filter { $0.kind.carriesRows || $0.kind == .materializedView },
-            everyObject: tables)
+            everyObject: tables,
+            sequenceReaders: tables.filter { $0.kind.carriesRows && (optionValue($0, at: 0) || optionValue($0, at: 2)) })
     }
 
     // The phases after the rows read none, so they move the status instead: iOS expires a background task that stalls.
@@ -639,14 +649,27 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
             tables.map { (run.node(for: $0).identifier, $0) },
             uniquingKeysWith: { first, _ in first })
         var sortKeys: [String: [PluginForeignKeyInfo]] = [:]
+        var sequenceKeys: [String: [PluginForeignKeyInfo]] = [:]
+        let created = Set(tables.filter { optionValue($0, at: 0) }.map(Self.tableKey))
         for table in tables {
             let identifier = run.node(for: table).identifier
             sortKeys[identifier] = fkMap[identifier]?.map { run.sortKey($0, from: table) }
+            let owners = identityOwners(readBy: table, created: created, run: run)
+            if !owners.isEmpty { sequenceKeys[identifier] = owners }
         }
-        let ordering = ForeignKeyTopologicalSort.order(tables.map { run.node(for: $0) }, foreignKeysByTable: sortKeys)
-        run.tablesUnorderedByCycle = ordering.unorderedByCycle.compactMap { byIdentifier[$0.identifier] }.map {
-            ForeignKeyTopologicalSort.Table(name: $0.name, schema: $0.containerName).identifier
+        let nodes = tables.map { run.node(for: $0) }
+        let foreignKeyOrdering = ForeignKeyTopologicalSort.order(nodes, foreignKeysByTable: sortKeys)
+        let ordering = sequenceKeys.isEmpty
+            ? foreignKeyOrdering
+            : ForeignKeyTopologicalSort.order(nodes, foreignKeysByTable: sortKeys.merging(sequenceKeys) { $0 + $1 })
+        func names(_ unordered: [ForeignKeyTopologicalSort.Table]) -> [String] {
+            unordered.compactMap { byIdentifier[$0.identifier] }.map {
+                ForeignKeyTopologicalSort.Table(name: $0.name, schema: $0.containerName).identifier
+            }
         }
+        run.tablesUnorderedByCycle = names(foreignKeyOrdering.unorderedByCycle)
+        let foreignKeyCycle = Set(foreignKeyOrdering.unorderedByCycle.map(\.identifier))
+        run.tablesUnorderedBySequenceCycle = names(ordering.unorderedByCycle.filter { !foreignKeyCycle.contains($0.identifier) })
         return Self.placingParentsFirst(
             ordering.tables.compactMap { byIdentifier[$0.identifier] },
             parents: { parents[run.node(for: $0).identifier] ?? [] },
@@ -676,6 +699,66 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
             ordered.append(table)
         }
         return ordered
+    }
+
+    // Read before the sort, which places a table after the owner of an identity sequence its default reads.
+    private func prefetchSequences(
+        tables: [PluginExportTable],
+        progress: PluginExportProgress,
+        run: ExportRun
+    ) async throws {
+        for table in tables where optionValue(table, at: 0) || optionValue(table, at: 2) {
+            let identifier = run.node(for: table).identifier
+            do {
+                run.tableSequences[identifier] = .success(try await run.groupReads.dependentSequences(for: table))
+            } catch {
+                try Self.rethrowIfCancelled(error, progress: progress)
+                Self.logger.warning("Failed to fetch dependent sequences for table \(table.name): \(error)")
+                run.tableSequences[identifier] = .failure(error)
+            }
+        }
+    }
+
+    // An identity sequence exists once its owner's DDL ran, so a table whose default reads one is created after it.
+    private func identityOwners(
+        readBy table: PluginExportTable,
+        created: Set<PluginExportSpelling.ObjectKey>,
+        run: ExportRun
+    ) -> [PluginForeignKeyInfo] {
+        guard optionValue(table, at: 0),
+              case .success(let sequences)? = run.tableSequences[run.node(for: table).identifier] else { return [] }
+        return sequences.compactMap { sequence in
+            guard let owner = identityOwner(of: sequence, readBy: table), created.contains(owner),
+                  owner != Self.tableKey(table) else { return nil }
+            let key = PluginForeignKeyInfo(
+                name: "", column: "", referencedTable: sequence.ownedByTable ?? "", referencedColumn: "",
+                referencedDatabase: nil, referencedSchema: sequence.schema ?? table.containerName
+            )
+            return run.sortKey(key, from: table)
+        }
+    }
+
+    private func identityOwner(of sequence: PluginSequenceInfo, readBy table: PluginExportTable) -> PluginExportSpelling.ObjectKey? {
+        guard sequence.isIdentity, let owner = sequence.ownedByTable else { return nil }
+        return PluginExportSpelling.ObjectKey(group: sequence.schema ?? table.containerName ?? "", name: owner)
+    }
+
+    private static func tableKey(_ table: PluginExportTable) -> PluginExportSpelling.ObjectKey {
+        PluginExportSpelling.ObjectKey(group: table.containerName ?? "", name: table.name)
+    }
+
+    private func writeSequenceCycleNote(to writer: SQLExportFileWriter, run: ExportRun) throws {
+        guard !run.tablesUnorderedBySequenceCycle.isEmpty else { return }
+        let names = run.tablesUnorderedBySequenceCycle.joined(separator: ", ")
+        run.metadataWarnings.append(String(
+            format: String(localized: """
+                Defaults of %@ read each other's identity sequences, so one of their CREATE TABLE statements \
+                will not restore. They are written in the order they were listed.
+                """),
+            names))
+        let note = "-- Warning: \(PluginExportUtilities.sanitizeForSQLComment(names)) read each other's identity sequences.\n"
+            + "-- No order creates each sequence before its reader, so they are written in the order they were listed.\n\n"
+        try writer.write(note)
     }
 
     // States what the file is, not a remedy: foreignKeyDisableStatements is nil on SQL Server, Oracle, Snowflake and DuckDB.
@@ -728,6 +811,16 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
         }
         // A table's DROP takes its triggers with it, so a table whose chosen trigger cannot be read is left out whole,
         // whatever its options.
+        for object in definitionObjects where object.kind == .sequence && (optionValue(object, at: 0) || optionValue(object, at: 1)) {
+            do {
+                if let sequence = try await dataSource.fetchSequence(object) {
+                    run.chosenSequences[Self.tableKey(object)] = sequence
+                }
+            } catch {
+                try Self.rethrowIfCancelled(error, progress: progress)
+                Self.logger.warning("Failed to read sequence \(object.name): \(error)")
+            }
+        }
         let unreadableTriggers = objects.filter { $0.kind == .trigger && definitionFailed($0, run: run) }
         for table in sortedTables {
             guard let trigger = unreadableTriggers.first(where: { Self.owns(table, trigger: $0) }) else { continue }
@@ -817,6 +910,11 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
         if let statement = Self.guardedDropStatement(for: object, ref: ref, databaseTypeId: dataSource.databaseTypeId) {
             return statement
         }
+        // CASCADE would take the default of every table that reads it, and an identity's goes only with its column.
+        if object.kind == .sequence, Self.hasAnonymousBlocks(dataSource.databaseTypeId) {
+            guard run.chosenSequences[Self.tableKey(object)]?.isIdentity != true else { return nil }
+            return Self.dropIfUnused("SEQUENCE", ref, databaseTypeId: dataSource.databaseTypeId)
+        }
         // A table the dump leaves out may hold a column of this type, which CASCADE would take with its rows.
         if object.kind == .userType, guardsTypes(dataSource, run: run) {
             return Self.dropIfUnused("TYPE", ref, databaseTypeId: dataSource.databaseTypeId)
@@ -867,26 +965,44 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
     ) async throws {
         let statementEnd = dataSource.dumpStatementEnd
         let databaseTypeId = dataSource.databaseTypeId
+        let created = Set(tables.filter { optionValue($0, at: 0) }.map(Self.tableKey))
 
-        for table in tables where optionValue(table, at: 0) {
-            do {
-                let sequences = try await run.groupReads.dependentSequences(for: table)
+        for table in tables where optionValue(table, at: 0) || optionValue(table, at: 2) {
+            let creates = optionValue(table, at: 0)
+            switch run.tableSequences[run.node(for: table).identifier] {
+            case .success(let sequences)? where creates:
                 for seq in sequences {
                     let key = dependentKey(named: seq.name, schema: seq.schema, of: table)
                     guard run.emittedSequences.insert(key).inserted else { continue }
+                    // Its owner's DDL creates it under its name, which a CREATE SEQUENCE ahead of it would take.
+                    if let owner = identityOwner(of: seq, readBy: table), created.contains(owner) { continue }
+                    let ref = dependentRef(named: seq.name, schema: seq.schema, dataSource: dataSource)
                     if optionValue(table, at: 1) {
-                        let ref = dependentRef(named: seq.name, schema: seq.schema, dataSource: dataSource)
-                        try writer.write("DROP SEQUENCE IF EXISTS \(ref)\(cascadeClause(dataSource));\(statementEnd)")
+                        let drop = Self.dropIfUnused("SEQUENCE", ref, databaseTypeId: databaseTypeId)
+                            ?? "DROP SEQUENCE IF EXISTS \(ref)\(cascadeClause(dataSource));"
+                        try writer.write(drop + statementEnd)
                     }
-                    try writer.write("\(seq.ddl)\(statementEnd)\n")
+                    let create = Self.sequenceCreation(seq.ddl, ref: ref, position: seq.position, dataSource: dataSource)
+                    try writer.write("\(create)\(statementEnd)\n")
                 }
-            } catch {
+            case .failure(let error)?:
                 let sanitizedName = PluginExportUtilities.sanitizeForSQLComment(table.name)
-                run.noteDependentObjectFailure(sanitizedName)
-                Self.logger.warning("Failed to fetch dependent sequences for table \(table.name): \(error)")
+                if creates {
+                    run.noteDependentObjectFailure(sanitizedName)
+                } else {
+                    // Data alone creates nothing, but the sequences it would have settled stay where the target has them.
+                    run.metadataWarnings.append(String(
+                        format: String(localized: """
+                            Could not read the sequences %@ reads, so they may stay behind its restored keys.
+                            """),
+                        sanitizedName))
+                }
                 let warning = "Warning: failed to fetch dependent sequences for \(sanitizedName): \(error)"
                 try writer.write("-- \(PluginExportUtilities.sanitizeForSQLComment(warning))\n\n")
+            default:
+                break
             }
+            guard creates else { continue }
 
             do {
                 let enumTypes = try await run.groupReads.dependentTypes(for: table)
@@ -928,6 +1044,30 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
         return anonymousBlock("DROP \(kind) IF EXISTS \(ref);", ignoring: "dependent_objects_still_exist")
     }
 
+    // One block, so a CREATE that finds the sequence there already moves nothing: the last step settles where it stands.
+    // Its lines stay apart, since a definition can end in a comment.
+    private static func sequenceCreation(
+        _ ddl: String,
+        ref: String,
+        position: PluginSequencePosition?,
+        dataSource: any PluginExportDataSource
+    ) -> String {
+        let setval = position.map {
+            "pg_catalog.setval('\(dataSource.escapeStringLiteral(ref))', \($0.lastValue), \($0.isCalled))"
+        }
+        guard hasAnonymousBlocks(dataSource.databaseTypeId) else {
+            return setval.map { terminated(ddl) + "\nSELECT \($0);" } ?? ddl
+        }
+        let body = terminated(ddl) + (setval.map { "\nPERFORM \($0);" } ?? "")
+        // A table or view of the name raises the same error, and leaves the dump with no sequence to settle.
+        let relkind = "(SELECT c.relkind FROM pg_catalog.pg_class c "
+            + "WHERE c.oid OPERATOR(pg_catalog.=) '\(dataSource.escapeStringLiteral(ref))'::pg_catalog.regclass)"
+        let handler = "EXCEPTION WHEN duplicate_table THEN\n"
+            + "IF \(relkind) OPERATOR(pg_catalog.<>) 'S' THEN RAISE; END IF;"
+        let tag = dollarTag(for: body + handler)
+        return "DO \(tag) BEGIN\n\(body)\n\(handler)\nEND \(tag);"
+    }
+
     // PostgreSQL has no CREATE TYPE IF NOT EXISTS.
     private static func createTypeIfMissing(_ definition: String, databaseTypeId: String) -> String {
         if hasAnonymousBlocks(databaseTypeId) {
@@ -943,13 +1083,18 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
     }
 
     private static func anonymousBlock(_ statement: String, ignoring condition: String) -> String {
+        let tag = dollarTag(for: statement)
+        return "DO \(tag) BEGIN \(statement) EXCEPTION WHEN \(condition) THEN NULL; END \(tag);"
+    }
+
+    private static func dollarTag(for body: String) -> String {
         var tag = "$tablepro$"
         var suffix = 0
-        while statement.range(of: tag, options: .literal) != nil {
+        while body.range(of: tag, options: .literal) != nil {
             suffix += 1
             tag = "$tablepro\(suffix)$"
         }
-        return "DO \(tag) BEGIN \(statement) EXCEPTION WHEN \(condition) THEN NULL; END \(tag);"
+        return tag
     }
 
     private func dependentKey(
@@ -1048,9 +1193,14 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
         finishing: FinishingSteps? = nil
     ) async throws {
         let wanted = Set(kinds)
+        // MySQL and MariaDB refuse a view that calls a function not created yet, and check no routine body on creation.
+        let routinesFirst = SqlDialect.from(databaseTypeId: dataSource.databaseTypeId) == .mysql
+        func rank(_ kind: PluginExportObjectKind) -> Int {
+            routinesFirst && kind == .routine ? PluginExportObjectKind.view.dumpOrder * 2 - 1 : kind.dumpOrder * 2
+        }
         let targets = objects
             .filter { wanted.contains($0.kind) && optionValue($0, at: 0) }
-            .sorted { ($0.kind.dumpOrder, $0.name) < ($1.kind.dumpOrder, $1.name) }
+            .sorted { (rank($0.kind), $0.name) < (rank($1.kind), $1.name) }
         guard !targets.isEmpty else { return }
 
         for object in targets {
@@ -1070,6 +1220,12 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
                 if object.kind == .userType, guardsTypes(dataSource, run: run),
                    Self.hasAnonymousBlocks(dataSource.databaseTypeId) {
                     ddl = Self.anonymousBlock(Self.terminated(ddl), ignoring: "duplicate_object")
+                }
+                // Its DROP spares one a table left out still reads, so the CREATE may find it there.
+                if object.kind == .sequence, run.chosenSequences[key]?.isIdentity != true {
+                    let ref = qualifiedRef(schema: object.databaseName, table: object.name, dataSource: dataSource, run: run)
+                    ddl = Self.sequenceCreation(
+                        ddl, ref: ref, position: run.chosenSequences[key]?.position, dataSource: dataSource)
                 }
                 enterContainer(of: object, dataSource: dataSource, in: writer, run: run)
                 let scope = try await creationScope(for: object, dataSource: dataSource, to: writer, run: run)
@@ -1213,6 +1369,7 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
 
     private func writeFinalizationPhase(
         sortedTables: [PluginExportTable],
+        definitionObjects: [PluginExportTable],
         fkMap: [String: [PluginForeignKeyInfo]],
         columnsByTable: [String: [PluginColumnInfo]],
         dataSource: any PluginExportDataSource,
@@ -1225,9 +1382,19 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
         // `setval` and `pg_get_serial_sequence` are PostgreSQL's own; any other engine reads them as a syntax error.
         // Before the index phase, which can force row-level security: MAX over rows a policy hides would set it low.
         if SqlDialect.from(databaseTypeId: dataSource.databaseTypeId) == .postgres {
+            var settled: Set<SequenceReader> = []
+            if Self.hasAnonymousBlocks(dataSource.databaseTypeId) {
+                for sequence in sequencesToSettle(tables: sortedTables, definitionObjects: definitionObjects, run: run) {
+                    try writer.write(Self.settlingBlock(sequence, dataSource: dataSource) + dataSource.dumpStatementEnd)
+                    settled.formUnion(sequence.readers)
+                    emittedAnything = true
+                }
+            }
             for table in sortedTables where optionValue(table, at: 2) && table.kind.carriesRows {
                 let columns = columnsByTable[run.node(for: table).identifier] ?? []
                 for column in columns where column.isIdentity {
+                    let reader = SequenceReader(schema: table.containerName ?? "", table: table.name, column: column.name)
+                    guard !settled.contains(reader) else { continue }
                     let setval = renderIdentitySetval(
                         table: table, columnName: column.name, dataSource: dataSource, run: run)
                     try writer.write(setval + dataSource.dumpStatementEnd)
@@ -1292,6 +1459,208 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
             }
         }
         return emittedAnything
+    }
+
+    private struct SequenceReader: Hashable {
+        let schema: String
+        let table: String
+        let column: String
+
+        // A server keeps apart names Swift's String equates, so a reader is matched by its bytes.
+        static func == (lhs: SequenceReader, rhs: SequenceReader) -> Bool {
+            lhs.schema.utf8.elementsEqual(rhs.schema.utf8) && lhs.table.utf8.elementsEqual(rhs.table.utf8)
+                && lhs.column.utf8.elementsEqual(rhs.column.utf8)
+        }
+
+        func hash(into hasher: inout Hasher) {
+            hasher.combine(Array(schema.utf8))
+            hasher.combine(Array(table.utf8))
+            hasher.combine(Array(column.utf8))
+        }
+    }
+
+    private struct SettledSequence {
+        let schema: String
+        let name: String
+        // An identity is found through its column on the target, which may have renamed it.
+        let owner: (table: String, column: String)?
+        let position: PluginSequencePosition?
+        var readers: [SequenceReader]
+        // One the dump creates or keeps; another, which only a Data-alone table reads, counts once the target ties it.
+        var isWritten: Bool
+    }
+
+    // Every sequence a written table or a chosen object names, with the columns whose rows the dump loads.
+    private func sequencesToSettle(
+        tables: [PluginExportTable],
+        definitionObjects: [PluginExportTable],
+        run: ExportRun
+    ) -> [SettledSequence] {
+        var order: [PluginExportSpelling.ObjectKey] = []
+        var settled: [PluginExportSpelling.ObjectKey: SettledSequence] = [:]
+        func note(_ sequence: PluginSequenceInfo, group: String, readers: [SequenceReader], isWritten: Bool) {
+            let key = PluginExportSpelling.ObjectKey(group: sequence.schema ?? group, name: sequence.name)
+            if settled[key] == nil {
+                order.append(key)
+                let owner = sequence.isIdentity
+                    ? sequence.ownedByTable.flatMap { table in sequence.ownedByColumn.map { (table: table, column: $0) } }
+                    : nil
+                settled[key] = SettledSequence(
+                    schema: sequence.schema ?? group, name: sequence.name, owner: owner, position: sequence.position,
+                    readers: [], isWritten: false
+                )
+            }
+            settled[key]?.readers.append(contentsOf: readers)
+            if isWritten { settled[key]?.isWritten = true }
+        }
+        for table in tables where table.kind.carriesRows && (optionValue(table, at: 0) || optionValue(table, at: 2)) {
+            guard case .success(let sequences)? = run.tableSequences[run.node(for: table).identifier] else { continue }
+            let group = table.containerName ?? ""
+            for sequence in sequences {
+                let readers = optionValue(table, at: 2)
+                    ? sequence.readingColumns.map { SequenceReader(schema: group, table: table.name, column: $0) }
+                    : []
+                note(sequence, group: group, readers: readers, isWritten: optionValue(table, at: 0))
+            }
+        }
+        for object in definitionObjects where object.kind == .sequence && optionValue(object, at: 0) {
+            guard let sequence = run.chosenSequences[Self.tableKey(object)] else { continue }
+            note(sequence, group: object.containerName ?? "", readers: [], isWritten: true)
+        }
+        // One the source could not place and no loaded row reads has nothing to settle.
+        return order.compactMap { settled[$0] }.filter { $0.position != nil || !$0.readers.isEmpty }
+    }
+
+    // After the rows, the furthest in the sequence's direction of where the target stands, where the source stood and
+    // past every loaded key of a column the target ties to it; on a tie, where the source stood. A column is tied by its
+    // identity or a default that is only the sequence's nextval, so a computed key never counts. An inheritance child's
+    // rows are its own; a partitioned table's sit in its partitions. A cycling sequence keeps the position its creation
+    // set. The path is pg_catalog alone for the block, so regclass prints every name qualified and no user function
+    // shadows. Bounds go in as bigint, which an integer key compares with on its own index.
+    private static func settlingBlock(_ sequence: SettledSequence, dataSource: any PluginExportDataSource) -> String {
+        func literal(_ text: String) -> String { "'\(dataSource.escapeStringLiteral(text))'" }
+        let byName = "SELECT c.oid INTO tp_seq FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+            + "WHERE n.nspname = \(literal(sequence.schema)) AND c.relname = \(literal(sequence.name)) AND c.relkind = 'S';"
+        var body: [String] = [
+            "DECLARE",
+            "  tp_saved pg_catalog.text := pg_catalog.current_setting('search_path');",
+            "  tp_seq pg_catalog.oid;",
+            "  tp_owner pg_catalog.oid;",
+            "  tp_table pg_catalog.oid;",
+            "  tp_kind pg_catalog.\"char\";",
+            "  tp_increment pg_catalog.numeric;",
+            "  tp_min pg_catalog.numeric;",
+            "  tp_max pg_catalog.numeric;",
+            "  tp_cycles pg_catalog.bool;",
+            "  tp_last pg_catalog.numeric;",
+            "  tp_called pg_catalog.bool;",
+            "  tp_next pg_catalog.numeric;",
+            "  tp_key pg_catalog.numeric;",
+            "  tp_edge pg_catalog.numeric;",
+            "  tp_tied pg_catalog.bool := \(sequence.isWritten);",
+            "  tp_moved pg_catalog.bool := false;",
+            "  tp_schema pg_catalog.text;",
+            "  tp_relation pg_catalog.text;",
+            "  tp_column pg_catalog.text;",
+            "BEGIN",
+            "  PERFORM pg_catalog.set_config('search_path', 'pg_catalog', true);"
+        ]
+        if let owner = sequence.owner {
+            body += [
+                "  SELECT c.oid INTO tp_owner FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace",
+                "    WHERE n.nspname = \(literal(sequence.schema)) AND c.relname = \(literal(owner.table));",
+                "  IF tp_owner IS NULL THEN",
+                "    \(byName)",
+                "  ELSE",
+                "    SELECT d.objid INTO tp_seq FROM pg_depend d",
+                "      JOIN pg_attribute a ON a.attrelid = d.refobjid AND a.attnum = d.refobjsubid",
+                "      JOIN pg_class k ON k.oid = d.objid",
+                "      WHERE d.classid = 'pg_class'::regclass AND d.refclassid = 'pg_class'::regclass",
+                "        AND d.refobjid = tp_owner AND a.attname = \(literal(owner.column))",
+                "        AND d.deptype IN ('a', 'i') AND k.relkind = 'S';",
+                "    tp_tied := tp_tied OR tp_seq IS NOT NULL;",
+                "  END IF;"
+            ]
+        } else {
+            body.append("  \(byName)")
+        }
+        body += [
+            "  IF tp_seq IS NOT NULL THEN",
+            "    IF current_setting('server_version_num')::int >= 100000 THEN",
+            "      EXECUTE 'SELECT seqincrement, seqmin, seqmax, seqcycle FROM pg_sequence WHERE seqrelid = $1'",
+            "        INTO tp_increment, tp_min, tp_max, tp_cycles USING tp_seq;",
+            "    ELSE",
+            "      EXECUTE format('SELECT increment_by, min_value, max_value, is_cycled FROM %s', tp_seq::regclass)",
+            "        INTO tp_increment, tp_min, tp_max, tp_cycles;",
+            "    END IF;",
+            "    IF NOT tp_cycles THEN",
+            "      EXECUTE format('SELECT last_value, is_called FROM %s', tp_seq::regclass) INTO tp_last, tp_called;",
+            "      tp_next := CASE WHEN tp_called THEN tp_last + tp_increment ELSE tp_last END;"
+        ]
+        if !sequence.readers.isEmpty {
+            let values = sequence.readers
+                .map { "(\(literal($0.schema)), \(literal($0.table)), \(literal($0.column)))" }
+                .joined(separator: ", ")
+            body += [
+                "      FOR tp_schema, tp_relation, tp_column IN SELECT * FROM (VALUES \(values)) AS r LOOP",
+                "        tp_table := NULL;",
+                "        SELECT c.oid, c.relkind INTO tp_table, tp_kind FROM pg_class c JOIN pg_namespace n",
+                "          ON n.oid = c.relnamespace WHERE n.nspname = tp_schema AND c.relname = tp_relation;",
+                "        IF tp_table IS NOT NULL AND EXISTS (",
+                "          SELECT 1 FROM pg_attribute a JOIN pg_type t ON t.oid = a.atttypid",
+                "          WHERE a.attrelid = tp_table AND a.attname = tp_column AND NOT a.attisdropped",
+                "            AND t.typcategory = 'N'",
+                "            AND (EXISTS (SELECT 1 FROM pg_attrdef ad",
+                "                  WHERE ad.adrelid = a.attrelid AND ad.adnum = a.attnum",
+                "                    AND pg_get_expr(ad.adbin, ad.adrelid)",
+                "                      = 'nextval(''' || replace(tp_seq::regclass::text, '''', '''''') || '''::regclass)')",
+                "              OR EXISTS (SELECT 1 FROM pg_depend d",
+                "                  WHERE d.classid = 'pg_class'::regclass AND d.objid = tp_seq",
+                "                    AND d.refclassid = 'pg_class'::regclass AND d.refobjid = a.attrelid",
+                "                    AND d.refobjsubid = a.attnum AND d.deptype = 'i'))) THEN",
+                "          tp_tied := true;",
+                "          EXECUTE format('SELECT %s(%I)::numeric FROM %s%s WHERE %I BETWEEN $1 AND $2',",
+                "              CASE WHEN tp_increment > 0 THEN 'max' ELSE 'min' END, tp_column,",
+                "              CASE WHEN tp_kind = 'p' THEN '' ELSE 'ONLY ' END, tp_table::regclass, tp_column)",
+                "            INTO tp_key USING tp_min::pg_catalog.int8, tp_max::pg_catalog.int8;",
+                "          IF tp_key IS NOT NULL AND (tp_edge IS NULL",
+                "              OR (tp_increment > 0 AND tp_key > tp_edge) OR (tp_increment < 0 AND tp_key < tp_edge)) THEN",
+                "            tp_edge := tp_key;",
+                "          END IF;",
+                "        END IF;",
+                "      END LOOP;"
+            ]
+        }
+        if let position = sequence.position {
+            let next = position.isCalled ? "\(position.lastValue) + tp_increment" : "\(position.lastValue)"
+            body += [
+                "      tp_key := \(next);",
+                "      IF tp_tied AND \(position.lastValue) BETWEEN tp_min AND tp_max",
+                "          AND ((tp_increment > 0 AND tp_key >= tp_next) OR (tp_increment < 0 AND tp_key <= tp_next)) THEN",
+                "        tp_last := \(position.lastValue); tp_called := \(position.isCalled); tp_next := tp_key; tp_moved := true;",
+                "      END IF;"
+            ]
+        }
+        if !sequence.readers.isEmpty {
+            body += [
+                "      IF tp_edge IS NOT NULL",
+                "          AND ((tp_increment > 0 AND tp_edge >= tp_next) OR (tp_increment < 0 AND tp_edge <= tp_next)) THEN",
+                "        tp_last := tp_edge; tp_called := true; tp_moved := true;",
+                "      END IF;"
+            ]
+        }
+        body += [
+            "      IF tp_moved THEN",
+            "        PERFORM setval(tp_seq::regclass, tp_last::bigint, tp_called);",
+            "      END IF;",
+            "    END IF;",
+            "  END IF;",
+            "  PERFORM set_config('search_path', tp_saved, true);",
+            "END"
+        ]
+        let text = body.joined(separator: "\n")
+        let tag = dollarTag(for: text)
+        return "DO \(tag)\n\(text)\n\(tag);"
     }
 
     private func renderIdentitySetval(

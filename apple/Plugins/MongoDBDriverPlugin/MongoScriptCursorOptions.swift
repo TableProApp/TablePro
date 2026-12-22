@@ -42,14 +42,16 @@ nonisolated struct MongoScriptCursorOptions: Equatable, Sendable {
     /// `limit` is the smaller of what the script asked for and the ceiling the caller imposes, so a
     /// script that asks for more than the row cap still stops at the cap and a script that asks for
     /// fewer is not silently raised to it.
-    func findOptionsJson(limit ceiling: Int, timeoutMS: Int32) -> String {
+    func findOptionsJson(limit ceiling: Int, timeoutMS: Int32, firstBatch: Int? = nil) -> String {
         let limit = effectiveLimit(ceiling: ceiling)
         var fields: [String] = ["\"skip\": \(skip ?? 0)", "\"limit\": \(limit)"]
         appendDocument(&fields, key: "sort", value: sort)
         appendDocument(&fields, key: "projection", value: projection)
         appendDocument(&fields, key: "hint", value: hint)
         appendDocument(&fields, key: "collation", value: collation)
-        if let size = batchSize ?? MongoDBFindLimitPolicy.firstBatchSize(limit: limit) {
+        if let field = batchSizeField(firstBatch: firstBatch) {
+            fields.append(field)
+        } else if let size = MongoDBFindLimitPolicy.firstBatchSize(limit: limit) {
             fields.append("\"batchSize\": \(size)")
         }
         if allowDiskUse { fields.append("\"allowDiskUse\": true") }
@@ -57,11 +59,11 @@ nonisolated struct MongoScriptCursorOptions: Equatable, Sendable {
         return "{\(fields.joined(separator: ", "))}"
     }
 
-    func aggregateOptionsJson(timeoutMS: Int32) -> String? {
+    func aggregateOptionsJson(timeoutMS: Int32, firstBatch: Int? = nil) -> String? {
         var fields: [String] = []
         appendDocument(&fields, key: "hint", value: hint)
         appendDocument(&fields, key: "collation", value: collation)
-        if let batchSize { fields.append("\"batchSize\": \(batchSize)") }
+        if let field = batchSizeField(firstBatch: firstBatch) { fields.append(field) }
         if allowDiskUse { fields.append("\"allowDiskUse\": true") }
         if let resolved = resolvedMaxTimeMS(timeoutMS) { fields.append("\"maxTimeMS\": \(resolved)") }
         guard !fields.isEmpty else { return nil }
@@ -127,6 +129,10 @@ nonisolated struct MongoScriptCursorOptions: Equatable, Sendable {
     private func resolvedMaxTimeMS(_ timeoutMS: Int32) -> Int? {
         if let maxTimeMS, maxTimeMS > 0 { return maxTimeMS }
         return timeoutMS > 0 ? Int(timeoutMS) : nil
+    }
+
+    private func batchSizeField(firstBatch: Int?) -> String? {
+        (batchSize ?? firstBatch).map { "\"batchSize\": \($0)" }
     }
 
     private func appendDocument(_ fields: inout [String], key: String, value: String?) {

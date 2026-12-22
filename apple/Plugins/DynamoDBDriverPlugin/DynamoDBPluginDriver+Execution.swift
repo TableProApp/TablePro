@@ -15,22 +15,44 @@ extension DynamoDBPluginDriver {
         try await runStatement(query, parameters: parameters ?? [], rowCap: rowCap ?? PluginRowLimits.emergencyMax)
     }
 
+    func executeUserQuery(
+        query: String,
+        rowCap: Int?,
+        parameters: [PluginCellValue]?,
+        context: PluginStatementContext
+    ) async throws -> PluginQueryResult {
+        try await PluginParameterBinder.withHostContext(context) {
+            guard let byteLimit = context.resultByteLimit else {
+                return try await executeUserQuery(query: query, rowCap: rowCap, parameters: parameters)
+            }
+            let cap = rowCap.flatMap { $0 > 0 ? $0 : nil } ?? PluginRowLimits.emergencyMax
+            // A sorted read and an API call other than Scan or Query come back whole, so they are cut here.
+            let result = try await runStatement(query, parameters: parameters ?? [], rowCap: cap, byteLimit: byteLimit)
+            return PluginBoundedStream.trimmed(result, rowCap: rowCap, byteLimit: byteLimit)
+        }
+    }
+
     func executeBoundedQuery(query: String, rowCap: Int) async throws -> PluginQueryResult? {
         try await runStatement(query, parameters: [], rowCap: rowCap)
     }
 
-    private func runStatement(_ text: String, parameters: [PluginCellValue], rowCap: Int) async throws -> PluginQueryResult {
+    private func runStatement(
+        _ text: String,
+        parameters: [PluginCellValue],
+        rowCap: Int,
+        byteLimit: Int? = nil
+    ) async throws -> PluginQueryResult {
         let statement = try DynamoDBStatement.parse(text)
         switch statement {
         case .browse(let request, let window):
             return try await run { session in
-                try await self.readBrowse(request, window: window, rowCap: rowCap, session: session)
+                try await self.readBrowse(request, window: window, rowCap: rowCap, byteLimit: byteLimit, session: session)
             }
         case .apiCall(let call, let window):
             guard parameters.isEmpty else { throw Self.parametersNeedPartiQL }
             if call.operation == .scan || call.operation == .query {
                 return try await run { session in
-                    try await self.readRequest(call, window: window, rowCap: rowCap, session: session)
+                    try await self.readRequest(call, window: window, rowCap: rowCap, byteLimit: byteLimit, session: session)
                 }
             }
             return try await run(boundedByQueryTimeout: call.operation.isRead) { session in
@@ -40,7 +62,8 @@ extension DynamoDBPluginDriver {
             if DynamoDBPartiQL.kind(of: statementText) == .select {
                 return try await run { session in
                     try await self.readPartiQL(
-                        statementText, window: window, parameters: parameters, rowCap: rowCap, session: session
+                        statementText, window: window, parameters: parameters, rowCap: rowCap, byteLimit: byteLimit,
+                        session: session
                     )
                 }
             }
@@ -60,6 +83,7 @@ extension DynamoDBPluginDriver {
         _ request: DynamoDBBrowseRequest,
         window: DynamoDBReadWindow,
         rowCap: Int,
+        byteLimit: Int? = nil,
         session: Session
     ) async throws -> PluginQueryResult {
         let started = Date()
@@ -76,6 +100,7 @@ extension DynamoDBPluginDriver {
         var items: [DynamoDBItem] = []
         let stats = try await readPlan(
             plan, schema: schema, offset: window.offset, limit: readLimit,
+            byteLimit: plan.unsatisfiedOrder.isEmpty ? byteLimit : nil,
             fingerprint: fingerprint(of: .browse(request, window: window)) + plan.positionKey, session: session
         ) { item in
             items.append(item)
@@ -83,7 +108,7 @@ extension DynamoDBPluginDriver {
         }
         let ordered = order(items, by: plan.unsatisfiedOrder, isComplete: window.offset == 0 && stats.reachedEnd)
             .truncated(to: wanted)
-        let isTruncated = items.count > wanted
+        let isTruncated = items.count > wanted || stats.reachedByteLimit
         rememberTypes(of: ordered.items, table: schema.name, schema: schema, session: session)
         var visibleStats = stats
         visibleStats.returned = ordered.items.count
@@ -158,6 +183,7 @@ extension DynamoDBPluginDriver {
         _ call: DynamoDBAPICall,
         window: DynamoDBReadWindow,
         rowCap: Int,
+        byteLimit: Int? = nil,
         session: Session
     ) async throws -> PluginQueryResult {
         let started = Date()
@@ -181,6 +207,7 @@ extension DynamoDBPluginDriver {
         var items: [DynamoDBItem] = []
         let stats = try await readPlan(
             plan, schema: schema, offset: window.offset, limit: readLimit,
+            byteLimit: window.order.isEmpty ? byteLimit : nil,
             fingerprint: fingerprint(of: .apiCall(call, window: window)), session: session
         ) { item in
             items.append(item)
@@ -188,7 +215,7 @@ extension DynamoDBPluginDriver {
         }
         let ordered = order(items, by: window.order, isComplete: window.offset == 0 && stats.reachedEnd)
             .truncated(to: wanted)
-        let isTruncated = items.count > wanted
+        let isTruncated = items.count > wanted || stats.reachedByteLimit
         var visibleStats = stats
         visibleStats.returned = ordered.items.count
         return Self.queryResult(
@@ -234,6 +261,7 @@ extension DynamoDBPluginDriver {
         window: DynamoDBReadWindow,
         parameters: [PluginCellValue],
         rowCap: Int,
+        byteLimit: Int? = nil,
         session: Session
     ) async throws -> PluginQueryResult {
         let started = Date()
@@ -263,13 +291,16 @@ extension DynamoDBPluginDriver {
         let (wanted, readLimit) = Self.readLimits(window: window, rowCap: rowCap)
         var items: [DynamoDBItem] = []
         var stats = DynamoDBReadStats()
+        var budget = (clientOrder.isEmpty ? byteLimit : nil).map { PluginReadBudget(byteLimit: $0) }
         var skipped = 0
         var nextToken: String?
         readLoop: while readLimit > 0 {
             try session.checkDeadline()
             var page = body
             if let nextToken { page["NextToken"] = .string(nextToken) }
-            let (remaining, overflowed) = max(window.offset - skipped, 0).addingReportingOverflow(readLimit - items.count)
+            let rowsLeft = readLimit - items.count
+            let pageRows = budget?.nextPageSize(maximum: rowsLeft) ?? rowsLeft
+            let (remaining, overflowed) = max(window.offset - skipped, 0).addingReportingOverflow(pageRows)
             page["Limit"] = .number(String(overflowed ? 1_000 : min(max(remaining, 1), 1_000)))
             let response = try await session.client.send(.executeStatement, page)
             let pageItems = try (response["Items"]?.arrayValue ?? []).map(DynamoDBItem.init(wireItem:))
@@ -285,8 +316,11 @@ extension DynamoDBPluginDriver {
                     continue
                 }
                 items.append(item)
-                if items.count >= readLimit {
+                budget?.keep(Self.gridCells(of: item))
+                let isSpent = budget?.isSpent == true
+                if items.count >= readLimit || isSpent {
                     stats.reachedEnd = followingToken == nil && position == pageItems.count - 1
+                    stats.reachedByteLimit = isSpent
                     break readLoop
                 }
             }
@@ -298,7 +332,7 @@ extension DynamoDBPluginDriver {
         }
         let ordered = order(items, by: clientOrder, isComplete: window.offset == 0 && stats.reachedEnd)
             .truncated(to: wanted)
-        let isTruncated = items.count > wanted
+        let isTruncated = items.count > wanted || stats.reachedByteLimit
         stats.returned = ordered.items.count
         stats.scanned = stats.returned
         if let target {

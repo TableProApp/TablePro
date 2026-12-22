@@ -76,6 +76,11 @@ final class RedisClusterChannel: RedisCommandChannel, @unchecked Sendable {
 
     var supportsDatabaseSelection: Bool { servedDatabaseCount > 1 }
 
+    var holdsOpenBlock: Bool {
+        let nodes = lock.withLock { Array(connections.values) }
+        return nodes.contains { $0.holdsOpenBlock }
+    }
+
     /// Any node: the cluster bus delivers every classic PUBLISH to every node's subscribers.
     func pubSubConnection() -> RedisPluginConnection? {
         lock.withLock { connections.values.lazy.compactMap { $0 as? RedisPluginConnection }.first }

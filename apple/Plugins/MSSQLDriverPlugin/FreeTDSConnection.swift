@@ -19,13 +19,13 @@ import TableProPluginKit
 
 nonisolated private let freetdsLogger = Logger(subsystem: "com.TablePro", category: "FreeTDSConnection")
 
-/// What one connection's current request has said, collected by the process-wide handlers db-lib calls.
-///
-/// Every server message is kept in arrival order, because a batch keeps going past most errors and the only place an
-/// error inside a `SELECT` shows up is the message handler. Both kinds are capped so a loop that prints or fails on
-/// every pass cannot grow this without bound; the first errors are the ones kept, because the first is what a run
-/// reports. It is always mutated in place: the handlers run under a process-wide lock, and copying the log out to
-/// append one message made a batch raising 50,000 errors spend 22 seconds in the handler.
+// What one connection's current request has said, collected by the process-wide handlers db-lib calls.
+//
+// Every server message is kept in arrival order, because a batch keeps going past most errors and the only place an
+// error inside a `SELECT` shows up is the message handler. Both kinds are capped so a loop that prints or fails on
+// every pass cannot grow this without bound; the first errors are the ones kept, because the first is what a run
+// reports. It is always mutated in place: the handlers run under a process-wide lock, and copying the log out to
+// append one message made a batch raising 50,000 errors spend 22 seconds in the handler.
 nonisolated private struct FreeTDSDiagnostics {
     static let outputMessageLimit = 1_000
     static let errorMessageLimit = 1_000
@@ -109,7 +109,7 @@ nonisolated private func freetdsRestoreDiagnostics(
     freetdsErrors.withLock { $0.perConnection[key] = diagnostics }
 }
 
-/// The output of the connection's latest request, handed over once.
+// The output of the connection's latest request, handed over once.
 nonisolated private func freetdsTakeOutput(
     for dbproc: UnsafeMutablePointer<DBPROCESS>
 ) -> (lines: [String], isTruncated: Bool) {
@@ -122,8 +122,8 @@ nonisolated private func freetdsTakeOutput(
     }
 }
 
-/// The messages the connection's current request received from `index` on, so a reader that asks after every result
-/// copies only what is new.
+// The messages the connection's current request received from `index` on, so a reader that asks after every result
+// copies only what is new.
 nonisolated private func freetdsMessages(
     for dbproc: UnsafeMutablePointer<DBPROCESS>,
     from index: Int
@@ -182,9 +182,9 @@ nonisolated private let freetdsConfigFile = MSSQLFreeTDSConfigFile(
     path: (NSTemporaryDirectory() as NSString).appendingPathComponent("tablepro-freetds-\(UUID().uuidString).conf")
 )
 
-/// Each open connection's gate, found by its DBPROCESS, because db-lib's interrupt and error handlers are C functions
-/// that receive nothing else. A gate stays registered until the queue closes its handle: a read that a Stop or a
-/// disconnect is ending finds the interrupt through it, and without it the read ran on until the server finished.
+// Each open connection's gate, found by its DBPROCESS, because db-lib's interrupt and error handlers are C functions
+// that receive nothing else. A gate stays registered until the queue closes its handle: a read that a Stop or a
+// disconnect is ending finds the interrupt through it, and without it the read ran on until the server finished.
 nonisolated private let freetdsGates = OSAllocatedUnfairLock(initialState: [UInt: MSSQLRequestGate]())
 
 nonisolated private func freetdsRegister(_ gate: MSSQLRequestGate, for dbproc: UnsafeMutablePointer<DBPROCESS>) {
@@ -196,8 +196,8 @@ nonisolated private func freetdsGate(forKey key: UInt) -> MSSQLRequestGate? {
     freetdsGates.withLock { $0[key] }
 }
 
-/// db-lib's interrupt pair. The check runs once a second on the thread waiting on the socket; answering `INT_CANCEL`
-/// ends that wait as a timeout, which the error handler turns into an attention sent from the same thread.
+// db-lib's interrupt pair. The check runs once a second on the thread waiting on the socket; answering `INT_CANCEL`
+// ends that wait as a timeout, which the error handler turns into an attention sent from the same thread.
 nonisolated private let freetdsInterruptCheck: DB_DBCHKINTR_FUNC = { dbproc in
     guard let gate = freetdsGate(forKey: UInt(bitPattern: dbproc)), gate.isInterruptRaised else { return 0 }
     return 1
@@ -283,8 +283,8 @@ nonisolated final class FreeTDSConnection: @unchecked Sendable {
     private let lock = NSLock()
     private var _isConnected = false
 
-    /// Which calls a Stop reaches. A Stop and a disconnect are the only things here that run off the queue, so they
-    /// stop a call through this gate and never through db-lib.
+    // Which calls a Stop reaches. A Stop and a disconnect are the only things here that run off the queue, so they
+    // stop a call through this gate and never through db-lib.
     private let requestGate = MSSQLRequestGate()
 
     private static let loginStartLock = NSLock()
@@ -476,9 +476,9 @@ nonisolated final class FreeTDSConnection: @unchecked Sendable {
         _ = dbclose(proc)
     }
 
-    /// A server that refuses one of these still gets a working connection: db-lib's own defaults
-    /// are wrong rather than fatal, and failing the connect over them would take the database away
-    /// from a user who could otherwise work in it.
+    // A server that refuses one of these still gets a working connection: db-lib's own defaults
+    // are wrong rather than fatal, and failing the connect over them would take the database away
+    // from a user who could otherwise work in it.
     private func establishSession(_ proc: UnsafeMutablePointer<DBPROCESS>) {
         for statement in MSSQLSessionOptions.establishment {
             guard dbcmd(proc, statement) != FAIL, dbsqlexec(proc) != FAIL else {
@@ -513,9 +513,9 @@ nonisolated final class FreeTDSConnection: @unchecked Sendable {
         }
     }
 
-    /// Closing a connection ends what it is running, as it does for any SQL Server client: measured, a statement whose
-    /// client closed the socket wrote nothing. Only the queue may close the handle and the queue may be inside a read,
-    /// so the read is stopped the way a Stop stops it and the handle is closed behind it.
+    // Closing a connection ends what it is running, as it does for any SQL Server client: measured, a statement whose
+    // client closed the socket wrote nothing. Only the queue may close the handle and the queue may be inside a read,
+    // so the read is stopped the way a Stop stops it and the handle is closed behind it.
     func disconnect() {
         guard let handle = detachHandle() else { return }
         queue.async { [self] in
@@ -523,8 +523,8 @@ nonisolated final class FreeTDSConnection: @unchecked Sendable {
         }
     }
 
-    /// The same close, returning once the handle is closed: SQL Server refuses to drop or restore a database while
-    /// this session is still in it.
+    // The same close, returning once the handle is closed: SQL Server refuses to drop or restore a database while
+    // this session is still in it.
     func disconnectAndWait() async {
         guard let handle = detachHandle() else { return }
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
@@ -547,7 +547,7 @@ nonisolated final class FreeTDSConnection: @unchecked Sendable {
         return handle
     }
 
-    /// A Stop. Safe from any thread, because it only marks the calls: see ``MSSQLRequestGate``.
+    // A Stop. Safe from any thread, because it only marks the calls: see ``MSSQLRequestGate``.
     func cancelCurrentQuery() {
         requestGate.stop()
     }
@@ -556,16 +556,16 @@ nonisolated final class FreeTDSConnection: @unchecked Sendable {
         try await read(query, plan: .singleResult).singleResult()
     }
 
-    /// A read the host has classified as a query, capped at `rowCap`. Reaching the cap ends the request on the server
-    /// the way ``MSSQLRequestEnding`` allows, so the statement does not stay behind holding its locks.
+    // A read the host has classified as a query, capped at `rowCap`. Reaching the cap ends the request on the server
+    // the way ``MSSQLRequestEnding`` allows, so the statement does not stay behind holding its locks.
     func executeQuery(_ query: String, rowCap: Int, byteLimit: Int? = nil) async throws -> MSSQLRawResult {
         try await read(query, plan: .boundedQuery(rowCap: rowCap, byteLimit: byteLimit)).singleResult()
     }
 
-    /// Sends `batch` in one request and reads it to the end. A server error inside it is part of the answer, because
-    /// the server carries on past most of them.
-    ///
-    /// `countsToSkip` is how many statements the caller put in front of the batch, whose row counts are not the batch's.
+    // Sends `batch` in one request and reads it to the end. A server error inside it is part of the answer, because
+    // the server carries on past most of them.
+    //
+    // `countsToSkip` is how many statements the caller put in front of the batch, whose row counts are not the batch's.
     func executeBatch(
         _ batch: String,
         rowCap: Int?,
@@ -623,7 +623,7 @@ nonisolated final class FreeTDSConnection: @unchecked Sendable {
         return try answer.get()
     }
 
-    /// What the latest request printed, handed over once.
+    // What the latest request printed, handed over once.
     func takeServerOutput() async throws -> (lines: [String], isTruncated: Bool) {
         try await freetdsDispatchAsync(on: queue) { [self] in
             guard let proc = self.dbproc else { return (lines: [], isTruncated: false) }
@@ -643,8 +643,8 @@ nonisolated final class FreeTDSConnection: @unchecked Sendable {
         }
     }
 
-    /// Runs one call's request to its end. A read that may stop early asks the session first, in the same call so
-    /// nothing runs between the answer and the read, and a read that cannot costs no extra round trip.
+    // Runs one call's request to its end. A read that may stop early asks the session first, in the same call so
+    // nothing runs between the answer and the read, and a read that cannot costs no extra round trip.
     private func readSync(
         _ query: String,
         call: UInt64,
@@ -743,8 +743,8 @@ nonisolated final class FreeTDSConnection: @unchecked Sendable {
         return reader.sinkReadout(rowsAffected: readout.rowsAffected, resultSetsReadPast: readout.resultSetsReadPast)
     }
 
-    /// One round trip, about a millisecond against a local server, the same as `SELECT 1`. A server error in the answer
-    /// reads the rest rather than trusting it.
+    // One round trip, about a millisecond against a local server, the same as `SELECT 1`. A server error in the answer
+    // reads the rest rather than trusting it.
     private func sessionRequestEnding(
         _ proc: UnsafeMutablePointer<DBPROCESS>,
         call: UInt64
@@ -763,14 +763,14 @@ nonisolated final class FreeTDSConnection: @unchecked Sendable {
         return MSSQLRequestEnding(sessionAnswer: answer.errors.isEmpty ? answer.resultSets.first : nil)
     }
 
-    /// `isAborted` is how a consumer that stopped reaches this loop. It is a closure rather than a
-    /// PluginKit type because this file is compiled into the iOS app too and may not import
-    /// PluginKit. It is polled instead of `Task.isCancelled`, which is always false here: the body
-    /// runs inside a bare `queue.async` with no task context. A consumer that stops ends the request
-    /// the way a capped read does.
-    ///
-    /// Only the request's first result set is streamed. A later one is read past, so the statements behind it still
-    /// run, and a server error anywhere in the request finishes the stream with that error.
+    // `isAborted` is how a consumer that stopped reaches this loop. It is a closure rather than a
+    // PluginKit type because this file is compiled into the iOS app too and may not import
+    // PluginKit. It is polled instead of `Task.isCancelled`, which is always false here: the body
+    // runs inside a bare `queue.async` with no task context. A consumer that stops ends the request
+    // the way a capped read does.
+    //
+    // Only the request's first result set is streamed. A later one is read past, so the statements behind it still
+    // run, and a server error anywhere in the request finishes the stream with that error.
     func streamQuery(
         _ query: String,
         isAborted: (@Sendable () -> Bool)? = nil,
@@ -895,20 +895,20 @@ nonisolated private extension MSSQLLoginField {
     }
 }
 
-/// How much of a request one call keeps.
-///
-/// A bounded read's row cap or byte limit ends the whole request (`endsRequestAtLimit`), the way
-/// ``MSSQLRequestEnding`` allows.
-/// Every other limit is one the request goes on past: the rest of that result set is read and dropped, and the read
-/// carries on with the next, because a batch's later statements still have to run.
+// How much of a request one call keeps.
+//
+// A bounded read's row cap or byte limit ends the whole request (`endsRequestAtLimit`), the way
+// ``MSSQLRequestEnding`` allows.
+// Every other limit is one the request goes on past: the rest of that result set is read and dropped, and the read
+// carries on with the next, because a batch's later statements still have to run.
 nonisolated private struct FreeTDSReadPlan: Sendable {
     let keptResultSetLimit: Int
     let rowCap: Int?
     let endsRequestAtLimit: Bool
     let rowBudget: Int
 
-    /// Results without columns at the head of the request whose counts are not the request's own: a statement the
-    /// caller put in front of the batch, such as the declaration that binds its parameters.
+    // Results without columns at the head of the request whose counts are not the request's own: a statement the
+    // caller put in front of the batch, such as the declaration that binds its parameters.
     var leadingCountsToSkip = 0
     var byteLimit: Int?
 
@@ -965,23 +965,23 @@ nonisolated struct MSSQLSinkReadout: Sendable {
     let resultSetsNotShown: Int
 }
 
-/// Reads one request to its end, or ends it early, so the connection is never left with results nobody will read.
-///
-/// db-lib reports a failed statement as a `FAIL` from `dbresults` and then carries on to the next one, and it refuses
-/// `dbresults` while a result set still has rows unread, failing with 20019 for as long as nothing reads them. So every
-/// exit here reads on to `NO_MORE_RESULTS` or ends the request with an attention. None leaves the rest for the next
-/// call: a statement left unread stays suspended on the server holding its locks, and the next call has to read all of
-/// it before the server answers.
-///
-/// This is the only thread that reads the connection, so it is the one that answers a Stop. It looks for one after
-/// every db-lib call and ends the request with `dbcancel`; a Stop that lands while db-lib waits on the socket reaches
-/// that wait through the interrupt handler, which sends the attention from here and ends the wait. Rows are skipped one
-/// at a time rather than with `dbcanquery`, which reads a whole result set without once waiting a second on the socket,
-/// so a Stop during it was never seen: measured over 30 million rows.
-///
-/// A result set counts only when no server error arrived while it was read: `SELECT 1/0` sends its columns and then
-/// its error, and a conversion error cuts a scan short with `dbnextrow` answering `NO_MORE_ROWS`, so both would
-/// otherwise read as a successful result with too few rows.
+// Reads one request to its end, or ends it early, so the connection is never left with results nobody will read.
+//
+// db-lib reports a failed statement as a `FAIL` from `dbresults` and then carries on to the next one, and it refuses
+// `dbresults` while a result set still has rows unread, failing with 20019 for as long as nothing reads them. So every
+// exit here reads on to `NO_MORE_RESULTS` or ends the request with an attention. None leaves the rest for the next
+// call: a statement left unread stays suspended on the server holding its locks, and the next call has to read all of
+// it before the server answers.
+//
+// This is the only thread that reads the connection, so it is the one that answers a Stop. It looks for one after
+// every db-lib call and ends the request with `dbcancel`; a Stop that lands while db-lib waits on the socket reaches
+// that wait through the interrupt handler, which sends the attention from here and ends the wait. Rows are skipped one
+// at a time rather than with `dbcanquery`, which reads a whole result set without once waiting a second on the socket,
+// so a Stop during it was never seen: measured over 30 million rows.
+//
+// A result set counts only when no server error arrived while it was read: `SELECT 1/0` sends its columns and then
+// its error, and a conversion error cuts a scan short with `dbnextrow` answering `NO_MORE_ROWS`, so both would
+// otherwise read as a successful result with too few rows.
 nonisolated private struct FreeTDSBatchReader {
     // Wide enough for every type `dbconvert` still spells: a decimal of 38 digits, money, a float and a datetimeoffset.
     private static let conversionBufferSize = 256
@@ -1019,13 +1019,13 @@ nonisolated private struct FreeTDSBatchReader {
     private var sinkTruncated = false
     private var sinkDidBegin = false
 
-    /// Set when the read stopped keeping results early in a session that may not be sent an attention, so it reads
-    /// past the rest of the request instead.
+    // Set when the read stopped keeping results early in a session that may not be sent an attention, so it reads
+    // past the rest of the request instead.
     private var isReadingPastRest = false
 
-    /// Every error the request raised, the ones past the stored cap included. Whether a `FAIL` has a server error behind
-    /// it is read off this, not off the kept errors: once the cap was reached a failing statement added nothing to
-    /// those, and read as db-lib failing the whole request.
+    // Every error the request raised, the ones past the stored cap included. Whether a `FAIL` has a server error behind
+    // it is read off this, not off the kept errors: once the cap was reached a failing statement added nothing to
+    // those, and read as db-lib failing the whole request.
     private var errorTotal: Int {
         errors.count + droppedErrorCount
     }
@@ -1211,9 +1211,9 @@ nonisolated private struct FreeTDSBatchReader {
         return end
     }
 
-    /// Stops keeping anything more of the request, and answers whether the read goes on. An attention ends the request
-    /// on the server now. Otherwise the rest of the current result set is skipped here and the loop reads past what
-    /// follows, so the request still ends inside this call.
+    // Stops keeping anything more of the request, and answers whether the read goes on. An attention ends the request
+    // on the server now. Otherwise the rest of the current result set is skipped here and the loop reads past what
+    // follows, so the request still ends inside this call.
     private mutating func stopEarly() throws -> Bool {
         switch ending {
         case .attention:
@@ -1272,33 +1272,54 @@ nonisolated private struct FreeTDSBatchReader {
         return row
     }
 
+    nonisolated private struct Cell {
+        let reading: MSSQLCellReading
+        let pointer: UnsafeMutablePointer<BYTE>?
+        let length: DBINT
+        let type: MSSQLColumnType
+        let token: Int32
+    }
+
+    // A sql_variant cell is read as a cell of the type its value has in this row.
+    private func locateCell(_ offset: Int, type: MSSQLColumnType, token: Int32) -> Cell {
+        let column = Int32(offset + 1)
+        let pointer = dbdata(proc, column)
+        let length = dbdatlen(proc, column)
+        guard type == .sqlVariant else {
+            let reading = MSSQLCellReading(type: type, hasData: pointer != nil, length: Int(length))
+            return Cell(reading: reading, pointer: pointer, length: length, type: type, token: token)
+        }
+        let heldToken = dbvarianttype(proc, column)
+        let held = heldToken < 0 ? nil : FreeTDSConnection.columnType(fromFreeTDSToken: heldToken)
+        let reading = MSSQLCellReading(variantHolding: held, length: Int(length))
+        return Cell(reading: reading, pointer: pointer, length: length, type: held ?? type, token: heldToken)
+    }
+
     private func readCell(
         _ offset: Int,
         type: MSSQLColumnType,
         token: Int32,
         buffer: UnsafeMutableBufferPointer<BYTE>
     ) -> MSSQLRawCell {
-        let column = Int32(offset + 1)
-        let pointer = dbdata(proc, column)
-        let length = dbdatlen(proc, column)
-        let reading = MSSQLCellReading(type: type, hasData: pointer != nil, length: Int(length))
-        guard let pointer else { return .null }
-        switch reading {
-        case .null, .unreadable:
+        let cell = locateCell(offset, type: type, token: token)
+        switch cell.reading {
+        case .null:
             return .null
         case .emptyText:
             return .string("")
         case .bytes:
-            return .bytes(Data(bytes: pointer, count: Int(length)))
+            guard let pointer = cell.pointer else { return .bytes(Data()) }
+            return .bytes(Data(bytes: pointer, count: Int(cell.length)))
         case .text:
-            guard let text = FreeTDSConnection.columnValueAsString(
-                proc: proc,
-                ptr: pointer,
-                srcToken: token,
-                srcLen: length,
-                type: type,
-                buffer: buffer
-            ) else { return .null }
+            guard let pointer = cell.pointer,
+                  let text = FreeTDSConnection.columnValueAsString(
+                      proc: proc,
+                      ptr: pointer,
+                      srcToken: cell.token,
+                      srcLen: cell.length,
+                      type: cell.type,
+                      buffer: buffer
+                  ) else { return .null }
             return .string(text)
         }
     }
@@ -1323,32 +1344,27 @@ nonisolated private struct FreeTDSBatchReader {
         buffer: UnsafeMutableBufferPointer<BYTE>,
         into sink: PluginColumnBatchSink
     ) {
-        let column = Int32(offset + 1)
-        let pointer = dbdata(proc, column)
-        let length = dbdatlen(proc, column)
-        let reading = MSSQLCellReading(type: type, hasData: pointer != nil, length: Int(length))
-        guard let pointer else {
-            sink.appendNull(column: offset)
-            return
-        }
-        switch reading {
-        case .null, .unreadable:
+        let cell = locateCell(offset, type: type, token: token)
+        switch cell.reading {
+        case .null:
             sink.appendNull(column: offset)
         case .emptyText:
             // `.string("")` -> `.text("")`.
             sink.appendText(column: offset, utf8: "")
         case .bytes:
             // `.bytes(Data(ptr, len))`; the same bytes, copied once from db-lib's buffer.
-            sink.appendBytes(column: offset, UnsafeRawBufferPointer(start: pointer, count: Int(length)))
+            let count = cell.pointer == nil ? 0 : Int(cell.length)
+            sink.appendBytes(column: offset, UnsafeRawBufferPointer(start: cell.pointer, count: count))
         case .text:
-            guard let text = FreeTDSConnection.columnValueAsString(
-                proc: proc,
-                ptr: pointer,
-                srcToken: token,
-                srcLen: length,
-                type: type,
-                buffer: buffer
-            ) else {
+            guard let pointer = cell.pointer,
+                  let text = FreeTDSConnection.columnValueAsString(
+                      proc: proc,
+                      ptr: pointer,
+                      srcToken: cell.token,
+                      srcLen: cell.length,
+                      type: cell.type,
+                      buffer: buffer
+                  ) else {
                 sink.appendNull(column: offset)
                 return
             }
@@ -1392,18 +1408,18 @@ nonisolated private struct FreeTDSBatchReader {
         absorbedMessageCount += arrival.messages.count
     }
 
-    /// A Stop the user asked for ends the request on the server, which is what they asked for, whatever the session
-    /// holds. When the interrupt handler already sent the attention, `dbcancel` finds the request over and returns at
-    /// once: measured, 0 ms.
+    // A Stop the user asked for ends the request on the server, which is what they asked for, whatever the session
+    // holds. When the interrupt handler already sent the attention, `dbcancel` finds the request over and returns at
+    // once: measured, 0 ms.
     private func cancelIfUserAsked() throws {
         guard userCancelled() else { return }
         _ = dbcancel(proc)
         throw CancellationError()
     }
 
-    /// db-lib failed the request with no server error to explain it: the connection is gone, or db-lib refused the
-    /// call. Reading further would never end, so on a live connection an attention ends whatever the request left, and
-    /// the next call does not find it pending.
+    // db-lib failed the request with no server error to explain it: the connection is gone, or db-lib refused the
+    // call. Reading further would never end, so on a live connection an attention ends whatever the request left, and
+    // the next call does not find it pending.
     private func failWithoutServerError() throws -> Never {
         let diagnostics = freetdsDiagnostics(for: proc)
         if diagnostics.connectionEnded {

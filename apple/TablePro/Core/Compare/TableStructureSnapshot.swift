@@ -88,6 +88,14 @@ internal struct TableStructureSnapshot: Hashable {
         return copy
     }
 
+    internal func droppingUnreadIdentityOptions() -> TableStructureSnapshot {
+        var copy = self
+        for index in copy.columns.indices {
+            copy.columns[index].dropUnreadIdentityOptions()
+        }
+        return copy
+    }
+
     // A table created in another schema takes its keys to its own schema's tables with it.
     internal func placingReferences(
         from sourceSchema: String?,

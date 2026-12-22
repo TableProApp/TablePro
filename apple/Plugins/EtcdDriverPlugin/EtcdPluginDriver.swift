@@ -119,6 +119,14 @@ final class EtcdPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     // The driver checks the parsed command against what the host approved, since a host can grade the text
     // differently from how this driver reads it.
     func execute(query: String, context: PluginStatementContext) async throws -> PluginQueryResult {
+        try await execute(query: query, context: context, bounds: nil)
+    }
+
+    private func execute(
+        query: String,
+        context: PluginStatementContext,
+        bounds: EtcdReadBounds?
+    ) async throws -> PluginQueryResult {
         let startTime = Date()
 
         guard let client = httpClient else {
@@ -140,12 +148,18 @@ final class EtcdPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         }
 
         if EtcdQueryBuilder.isTaggedQuery(trimmed) {
-            return try await executeTaggedQuery(trimmed, client: client, startTime: startTime)
+            return try await executeTaggedQuery(trimmed, client: client, startTime: startTime, bounds: bounds)
         }
 
         let operation = try EtcdCommandParser.parse(trimmed)
         if let refusal = operation.refusal(readOnly: context.readOnly, allowsDestructive: context.allowsDestructive) {
             throw refusal
+        }
+        if let bounds, case .get(let key, let prefix, let limit, let keysOnly, let sortOrder, let sortTarget) = operation {
+            return try await boundedGet(
+                key: key, prefix: prefix, limit: limit, keysOnly: keysOnly,
+                sortOrder: sortOrder, sortTarget: sortTarget, bounds: bounds, client: client, startTime: startTime
+            )
         }
         return try await dispatch(operation, client: client, startTime: startTime)
     }
@@ -169,6 +183,11 @@ final class EtcdPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         parameters: [PluginCellValue]?,
         context: PluginStatementContext
     ) async throws -> PluginQueryResult {
+        if let byteLimit = context.resultByteLimit {
+            let bounds = EtcdReadBounds(rowCap: rowCap, byteLimit: byteLimit)
+            let result = try await execute(query: query, context: context, bounds: bounds)
+            return PluginBoundedStream.trimmed(result, rowCap: rowCap, byteLimit: byteLimit)
+        }
         let result = try await execute(query: query, context: context)
         guard let rowCap, rowCap > 0, result.rows.count > rowCap else { return result }
         return PluginQueryResult(
@@ -633,16 +652,77 @@ final class EtcdPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         let response = try await client.rangeRequest(req)
 
         if keysOnly {
-            return PluginQueryResult(
-                columns: ["Key"],
-                columnTypeNames: ["String"],
-                rows: (response.kvs ?? []).map { [PluginCellValue.etcd($0.key)] },
-                rowsAffected: 0,
-                executionTime: Date().timeIntervalSince(startTime)
-            )
+            return keysResult(response.kvs ?? [], startTime: startTime)
         }
 
         return mapKvsToResult(response.kvs ?? [], startTime: startTime)
+    }
+
+    // A range read in key order goes on from its last key, so under a byte limit it is asked for in pages sized by
+    // the rows kept so far. Another sort makes etcd sort the whole range before it answers, so that reply comes whole,
+    // with at most one row past the cap.
+    private func boundedGet(
+        key: Data, prefix: Bool, limit: Int64?, keysOnly: Bool,
+        sortOrder: EtcdSortOrder?, sortTarget: EtcdSortTarget?,
+        bounds: EtcdReadBounds, client: EtcdHttpClient, startTime: Date
+    ) async throws -> PluginQueryResult {
+        // etcd reads a limit of zero or less as none.
+        let asked = limit.flatMap { $0 > 0 ? Int(clamping: $0) : nil }
+        guard sortTarget == nil || sortTarget == .key else {
+            let sent = [asked, bounds.rowLimit].compactMap { $0 }.min().map { Int64($0) } ?? limit
+            return try await dispatchGet(
+                key: key, prefix: prefix, limit: sent, keysOnly: keysOnly,
+                sortOrder: sortOrder, sortTarget: sortTarget, client: client, startTime: startTime
+            )
+        }
+        let range = EtcdKeyRange(key: key, prefix: prefix)
+        let wanted = min(asked ?? .max, bounds.rowLimit ?? .max)
+        let kvs = try await restartingOnCompaction {
+            try await boundedRange(
+                range, descending: sortOrder == .descend, keysOnly: keysOnly, limit: wanted,
+                byteLimit: bounds.byteLimit, client: client
+            )
+        }
+        return keysOnly ? keysResult(kvs, startTime: startTime) : mapKvsToResult(kvs, startTime: startTime)
+    }
+
+    private func boundedRange(
+        _ range: EtcdKeyRange,
+        descending: Bool,
+        keysOnly: Bool = false,
+        limit: Int,
+        revision: Int64? = nil,
+        byteLimit: Int,
+        client: EtcdHttpClient
+    ) async throws -> [EtcdKeyValue] {
+        var budget = PluginReadBudget(byteLimit: byteLimit)
+        return try await EtcdRangeScan.bounded(
+            range,
+            descending: descending,
+            limit: limit,
+            maximumPage: keysOnly ? Self.keyBatchSize : Self.valueBatchSize,
+            revision: revision,
+            budget: &budget,
+            key: { (kv: EtcdKeyValue) -> Data in kv.key },
+            size: { (kv: EtcdKeyValue) -> Int in
+                Self.byteCount(of: keysOnly ? [PluginCellValue.etcd(kv.key)] : Self.filterRow(kv).cells)
+            },
+            fetch: { range, limit, revision in
+                var req = EtcdRangeRequest(key: range.key, rangeEnd: range.rangeEnd, limit: limit)
+                if keysOnly {
+                    req.keysOnly = true
+                }
+                if descending {
+                    req.sortOrder = EtcdSortOrder.descend.rawValue
+                    req.sortTarget = EtcdSortTarget.key.rawValue
+                }
+                req.revision = revision
+                let response = try await client.rangeRequest(req)
+                return EtcdRangeBatch(
+                    items: response.kvs ?? [], more: response.more ?? false, revision: Self.revision(of: response)
+                )
+            }
+        )
     }
 
     private func dispatchPut(
@@ -877,7 +957,7 @@ final class EtcdPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     // MARK: - Tagged Query Execution
 
     private func executeTaggedQuery(
-        _ query: String, client: EtcdHttpClient, startTime: Date
+        _ query: String, client: EtcdHttpClient, startTime: Date, bounds: EtcdReadBounds?
     ) async throws -> PluginQueryResult {
         if let refusal = EtcdQueryBuilder.parseRefusal(query) {
             throw refusal
@@ -892,7 +972,8 @@ final class EtcdPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
                     sortAscending: parsed.sortAscending,
                     filter: parsed.filter,
                     client: client,
-                    startTime: startTime
+                    startTime: startTime,
+                    bounds: bounds
                 )
             }
         }
@@ -920,11 +1001,12 @@ final class EtcdPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         sortAscending: Bool,
         filter: EtcdRowFilter,
         client: EtcdHttpClient,
-        startTime: Date
+        startTime: Date,
+        bounds: EtcdReadBounds? = nil
     ) async throws -> PluginQueryResult {
         let matcher = try filter.matcher()
         let range = Self.prefixRange(prefix)
-        let pageLimit = min(limit, max(0, Self.maxKeys - offset))
+        let pageLimit = min(limit, max(0, Self.maxKeys - offset), bounds?.rowLimit ?? .max)
         guard pageLimit > 0 else { return emptyResult(startTime: startTime) }
 
         guard filter.isUnfiltered else {
@@ -935,22 +1017,64 @@ final class EtcdPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
                     of: range, offset: offset, limit: limit, matcher: matcher, client: client, startTime: startTime
                 )
             }
-            var collector = EtcdPageCollector<EtcdFilterRow>(offset: offset, limit: limit, ascending: sortAscending)
+            let kept = min(limit, bounds?.rowLimit ?? .max)
+            var collector = EtcdPageCollector<EtcdFilterRow>(offset: offset, limit: kept, ascending: sortAscending)
+            // Only an ascending page knows its rows as it reads, so only it can stop at the byte limit.
+            var budget = sortAscending ? bounds.map { PluginReadBudget(byteLimit: $0.byteLimit) } : nil
+            var matches = 0
             try await scanKeyValues(in: range, client: client) { kvs in
                 for kv in kvs {
                     let row = Self.filterRow(kv)
                     guard matcher.matches(row) else { continue }
-                    guard collector.add(row) else { return false }
+                    let goesOn = collector.add(row)
+                    matches += 1
+                    if matches > offset, budget != nil {
+                        budget?.keep(row.cells)
+                        if budget?.isSpent == true { return false }
+                    }
+                    guard goesOn else { return false }
                 }
                 return true
             }
             return result(of: collector.page, startTime: startTime)
         }
 
-        let kvs = sortAscending
-            ? try await ascendingPage(of: range, offset: offset, limit: pageLimit, client: client)
-            : try await descendingPage(of: range, offset: offset, limit: pageLimit, client: client)
+        let kvs: [EtcdKeyValue]
+        if let bounds {
+            kvs = sortAscending
+                ? try await boundedAscendingPage(of: range, offset: offset, limit: pageLimit, bounds: bounds, client: client)
+                : try await boundedDescendingPage(
+                    of: range, offset: offset, limit: pageLimit, bounds: bounds, client: client
+                )
+        } else {
+            kvs = sortAscending
+                ? try await ascendingPage(of: range, offset: offset, limit: pageLimit, client: client)
+                : try await descendingPage(of: range, offset: offset, limit: pageLimit, client: client)
+        }
         return result(of: kvs.map(Self.filterRow), startTime: startTime)
+    }
+
+    private func boundedAscendingPage(
+        of range: EtcdKeyRange, offset: Int, limit: Int, bounds: EtcdReadBounds, client: EtcdHttpClient
+    ) async throws -> [EtcdKeyValue] {
+        let start = try await EtcdRangeScan.pageStart(of: range, skipping: offset, batchSize: Self.keyBatchSize) {
+            try await Self.keyBatch(in: $0, limit: $1, revision: $2, client: client)
+        }
+        guard let start else { return [] }
+        return try await boundedRange(
+            start.range, descending: false, limit: limit, revision: start.revision,
+            byteLimit: bounds.byteLimit, client: client
+        )
+    }
+
+    private func boundedDescendingPage(
+        of range: EtcdKeyRange, offset: Int, limit: Int, bounds: EtcdReadBounds, client: EtcdHttpClient
+    ) async throws -> [EtcdKeyValue] {
+        guard let start = try await descendingPageStart(of: range, offset: offset, client: client) else { return [] }
+        return try await boundedRange(
+            start.range, descending: true, limit: limit, revision: start.revision,
+            byteLimit: bounds.byteLimit, client: client
+        )
     }
 
     private func sortedDescendingPage(
@@ -991,22 +1115,26 @@ final class EtcdPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     private func descendingPage(
         of range: EtcdKeyRange, offset: Int, limit: Int, client: EtcdHttpClient
     ) async throws -> [EtcdKeyValue] {
-        var pageRange = range
-        var revision: Int64?
-        if offset > 0 {
-            var skip = EtcdRangeRequest(key: range.key, rangeEnd: range.rangeEnd, limit: Int64(offset), keysOnly: true)
-            skip.sortOrder = "DESCEND"
-            skip.sortTarget = "KEY"
-            let skipped = try await client.rangeRequest(skip)
-            guard skipped.more == true, let last = skipped.kvs?.last else { return [] }
-            pageRange = EtcdRangeScan.range(before: last.key, in: range)
-            revision = Self.revision(of: skipped)
-        }
-        var req = EtcdRangeRequest(key: pageRange.key, rangeEnd: pageRange.rangeEnd, limit: Int64(limit))
+        guard let start = try await descendingPageStart(of: range, offset: offset, client: client) else { return [] }
+        var req = EtcdRangeRequest(key: start.range.key, rangeEnd: start.range.rangeEnd, limit: Int64(limit))
         req.sortOrder = "DESCEND"
         req.sortTarget = "KEY"
-        req.revision = revision
+        req.revision = start.revision
         return try await client.rangeRequest(req).kvs ?? []
+    }
+
+    private func descendingPageStart(
+        of range: EtcdKeyRange, offset: Int, client: EtcdHttpClient
+    ) async throws -> EtcdPageStart? {
+        guard offset > 0 else { return EtcdPageStart(range: range, revision: nil) }
+        var skip = EtcdRangeRequest(key: range.key, rangeEnd: range.rangeEnd, limit: Int64(offset), keysOnly: true)
+        skip.sortOrder = "DESCEND"
+        skip.sortTarget = "KEY"
+        let skipped = try await client.rangeRequest(skip)
+        guard skipped.more == true, let last = skipped.kvs?.last else { return nil }
+        return EtcdPageStart(
+            range: EtcdRangeScan.range(before: last.key, in: range), revision: Self.revision(of: skipped)
+        )
     }
 
     // Ascending key order, a bounded batch per response, all at one revision.
@@ -1078,6 +1206,27 @@ final class EtcdPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         result(of: kvs.map(Self.filterRow), startTime: startTime)
     }
 
+    private func keysResult(_ kvs: [EtcdKeyValue], startTime: Date) -> PluginQueryResult {
+        PluginQueryResult(
+            columns: ["Key"],
+            columnTypeNames: ["String"],
+            rows: kvs.map { [PluginCellValue.etcd($0.key)] },
+            rowsAffected: 0,
+            executionTime: Date().timeIntervalSince(startTime)
+        )
+    }
+
+    // Measured as PluginReadBudget measures a row, so a page stops at the row the host's trim keeps last.
+    private static func byteCount(of row: PluginRow) -> Int {
+        row.reduce(0) { total, cell in
+            switch cell {
+            case .null: return total
+            case .text(let text): return total + text.utf8.count
+            case .bytes(let data): return total + data.count
+            }
+        }
+    }
+
     private func result(of rows: [EtcdFilterRow], startTime: Date) -> PluginQueryResult {
         PluginQueryResult(
             columns: Self.columns,
@@ -1108,3 +1257,16 @@ final class EtcdPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         )
     }
 }
+
+// One row past the host's cap tells a cut result from one that ended there.
+private struct EtcdReadBounds {
+    let rowLimit: Int?
+    let byteLimit: Int
+
+    init(rowCap: Int?, byteLimit: Int) {
+        rowLimit = rowCap.flatMap { $0 > 0 ? min($0, Int.max - 1) + 1 : nil }
+        self.byteLimit = byteLimit
+    }
+}
+
+extension PluginReadBudget: @retroactive EtcdReadBudget {}

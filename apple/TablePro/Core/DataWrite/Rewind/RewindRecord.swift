@@ -9,24 +9,24 @@ import Foundation
 
 struct RewindRecord: Codable, Sendable, Identifiable, Equatable {
     let id: UUID
-    /// The query-history row this save produced, when there is one. Provenance only: the record
-    /// carries its own connection, table and timestamp so it stays findable after history is
-    /// pruned out from under it.
+    // The query-history row this save produced, when there is one. Provenance only: the record
+    // carries its own connection, table and timestamp so it stays findable after history is
+    // pruned out from under it.
     let historyId: UUID?
     let connectionId: UUID
     let databaseType: DatabaseType
     let target: DataWriteTarget
     let capturedAt: Date
-    /// Columns the server computes. They are stripped from a restoring insert exactly as they are
-    /// from an ordinary one, so the record has to remember them: the table's schema may have moved
-    /// on by the time anyone asks for the rows back.
+    // Columns the server computes. They are stripped from a restoring insert exactly as they are
+    // from an ordinary one, so the record has to remember them: the table's schema may have moved
+    // on by the time anyone asks for the rows back.
     let generatedColumns: [String]
-    /// The `GENERATED ALWAYS` and SQL Server `IDENTITY` columns among those, which a restore writes back so a deleted
-    /// row returns under the key it had. Nil in a record saved before it was kept, which then cannot tell an
-    /// allocated key from a computed column.
+    // The `GENERATED ALWAYS` and SQL Server `IDENTITY` columns among those, which a restore writes back so a deleted
+    // row returns under the key it had. Nil in a record saved before it was kept, which then cannot tell an
+    // allocated key from a computed column.
     let identityColumns: [String]?
-    /// The type each column was read as when the save ran, for a driver that writes a restored value through its
-    /// column's type. Nil in a record saved before it was kept.
+    // The type each column was read as when the save ran, for a driver that writes a restored value through its
+    // column's type. Nil in a record saved before it was kept.
     var columnTypeNames: [String: String]?
     let operations: [RowWriteOperation]
     // Nil in a record saved before views could be edited, and in one that wrote a table.
@@ -43,6 +43,10 @@ struct RewindRecord: Codable, Sendable, Identifiable, Equatable {
         if operation.refusal == nil || operation.refusal == .valueTooLarge,
            operation.holdsUnreadableText(databaseType: databaseType) {
             return .unreadableText
+        }
+        if operation.refusal == nil,
+           operation.holdsTypedValue(databaseType: databaseType, columnTypeNames: columnTypeNames) {
+            return .typedValue
         }
         return operation.refusal
     }

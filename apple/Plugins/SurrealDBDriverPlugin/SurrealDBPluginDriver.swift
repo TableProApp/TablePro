@@ -335,6 +335,21 @@ final class SurrealDBPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         return Self.result(from: results, elapsed: Date().timeIntervalSince(started), length: .display)
     }
 
+    // The RPC reply carries the last statement's whole result, so a read under a byte limit is cut after it. It runs
+    // once: a rerun would repeat any stored function the text calls, and one can write.
+    func executeUserQuery(
+        query: String,
+        rowCap: Int?,
+        parameters: [PluginCellValue]?,
+        context: PluginStatementContext
+    ) async throws -> PluginQueryResult {
+        let result = try await PluginParameterBinder.withHostContext(context) {
+            try await executeUserQuery(query: query, rowCap: rowCap, parameters: parameters)
+        }
+        guard let byteLimit = context.resultByteLimit else { return result }
+        return PluginBoundedStream.trimmed(result, rowCap: rowCap, byteLimit: byteLimit)
+    }
+
     static func result(
         from results: [SurrealStatementResult],
         elapsed: TimeInterval,

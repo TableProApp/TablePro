@@ -284,6 +284,28 @@ struct SQLRowToStatementConverterTests {
         #expect(postgres.generateUpdates(rows: plain([["A\u{FFFD}", "Alice", "a@b.c"]])).contains("WHERE"))
     }
 
+    @Test("MSSQL: Copy as INSERT keeps U+FFFD as read and says first how many values hold it")
+    func mssqlInsertCountsReplacementCharacters() throws {
+        let rows = plain([["1", "a\u{FFFD}b", "\u{FFFD}"], ["2", "Alice", "a@b.c"]])
+        let mssql = try makeConverter(databaseType: .mssql, dialect: Self.mssqlDialect).generateInserts(rows: rows)
+        let lines = mssql.components(separatedBy: "\n")
+        #expect(lines.first == "-- " + UnreadableTextTally.warning(count: 2))
+        #expect(lines.count == 3)
+        #expect(lines[1].contains("N'a\u{FFFD}b'"))
+
+        let postgres = try makeConverter(databaseType: .postgresql, dialect: Self.postgresDialect).generateInserts(rows: rows)
+        #expect(postgres.hasPrefix("INSERT INTO"))
+    }
+
+    @Test("MSSQL: a staged expression or a defaulted cell holding U+FFFD is not counted")
+    func mssqlInsertCountsOnlyServerText() throws {
+        let converter = try makeConverter(databaseType: .mssql, dialect: Self.mssqlDialect)
+        let row = SQLRowToStatementConverter.SourceRow(
+            values: ["1", "a\u{FFFD}", "b\u{FFFD}"], defaultedColumns: [1], expressionColumns: [1, 2]
+        )
+        #expect(converter.generateInserts(rows: [row]).hasPrefix("INSERT INTO"))
+    }
+
     @Test("PostgreSQL uses double-quote quoting")
     func postgresqlUsesDoubleQuoteQuoting() throws {
         let converter = try makeConverter(databaseType: .postgresql, dialect: Self.postgresDialect)
@@ -383,7 +405,7 @@ struct SQLRowToStatementConverterTests {
         #expect(converter.generateUpdates(rows: plain([])) == "")
     }
 
-    @Test("Row cap at 50,000 — 50,001 rows produces exactly 50,000 lines")
+    @Test("Row cap at 50,000: 50,001 rows produces exactly 50,000 lines")
     func rowCapAt50k() throws {
         let converter = try makeConverter(
             columns: ["id", "name"],
@@ -686,6 +708,15 @@ struct SQLRowToStatementConverterTests {
             rowMatchPolicy: RowMatchPolicy(excludedColumns: ["Shape"])
         )
         #expect(converter.generateUpdates(rows: plain([["a", "x"]])) == "UPDATE [Enterprise_App_Approved] SET [Shape] = N'x' WHERE [code] = N'a';")
+    }
+
+    @Test("A key the match cannot compare, such as a sql_variant, writes no UPDATE")
+    func keyedUpdateIsNotWrittenWhenTheKeyCannotBeCompared() throws {
+        let converter = try mssqlConverter(
+            columns: ["id", "Name"], primaryKeyColumns: ["id"], unwritableColumns: [],
+            rowMatchPolicy: RowMatchPolicy(excludedColumns: ["id"])
+        )
+        #expect(converter.generateUpdates(rows: plain([["1", "A"]])) == "")
     }
 
     @Test("KingbaseES copies binary INSERT and UPDATE values as bytea, including empty bytes")

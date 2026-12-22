@@ -96,12 +96,25 @@ nonisolated struct MySQLExportCatalog: Sendable {
         return result.rows.first?[safe: 1]?.asText
     }
 
-    // SHOW CREATE VIEW leaves the database out of the name and of its tables only on a session that is on the view's
-    // own (measured on MySQL 8.4 and MariaDB 11.4), so a dump that restores elsewhere reads it there. With no database
-    // selected the session could not be put back.
+    // SHOW CREATE VIEW leaves the database out of most names only on a session that is on the view's own (measured on
+    // MySQL 8.4 and MariaDB 11.4), so a dump that restores elsewhere reads it there; `MySQLViewDatabaseQualifiers`
+    // takes the ones it keeps. With no database selected the session could not be put back.
     func viewDefinitionForExport(view: String, schema: String?, hooks: SessionHooks) async throws -> String? {
         let database = effectiveSchema(schema)
-        guard flavor.hasMySQLObjectCatalogs, !database.isEmpty, !database.utf8.elementsEqual(activeDatabase.utf8) else {
+        guard flavor.hasMySQLObjectCatalogs, !database.isEmpty else {
+            return try await viewDefinition(view: view, schema: schema)
+        }
+        let definition = try await viewDefinitionOnItsDatabase(view: view, schema: schema, database: database, hooks: hooks)
+        return definition.map { MySQLViewDatabaseQualifiers.definitionForExport($0, view: view, database: database) }
+    }
+
+    private func viewDefinitionOnItsDatabase(
+        view: String,
+        schema: String?,
+        database: String,
+        hooks: SessionHooks
+    ) async throws -> String? {
+        guard !database.utf8.elementsEqual(activeDatabase.utf8) else {
             return try await viewDefinition(view: view, schema: schema)
         }
         guard !activeDatabase.isEmpty else { throw MySQLViewExportRefusal(view: view) }

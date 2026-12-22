@@ -9,7 +9,7 @@ struct SQLSessionStateClassifierTests {
 
     private static let engines: [SQLSessionDialect: String] = [
         .postgres: "PostgreSQL", .mySQL: "MySQL", .sqlServer: "SQL Server", .oracle: "Oracle", .sqlite: "SQLite",
-        .duckDB: "DuckDB",
+        .duckDB: "DuckDB", .dameng: "Dameng",
     ]
 
     private func effect(_ sql: String, _ dialect: SQLSessionDialect) -> SQLSessionStateEffect {
@@ -323,6 +323,26 @@ struct SQLSessionStateClassifierTests {
         #expect(creates("CREATE PRIVATE TEMPORARY TABLE ora$ptt_t (id NUMBER) ON COMMIT DROP DEFINITION", .oracle).isEmpty)
         #expect(creates("CREATE GLOBAL TEMPORARY TABLE t (id NUMBER) ON COMMIT PRESERVE ROWS", .oracle).isEmpty)
         #expect(creates("BEGIN DBMS_SESSION.SET_ROLE('reporting'); END;", .oracle).isEmpty)
+    }
+
+    // Measured on DM8: each of these holds for the session, and a reconnect restores only the schema.
+    @Test("DM8 ALTER SESSION SET and SET are session settings, but a schema move or a transaction's own is not")
+    func damengKinds() {
+        #expect(creates("ALTER SESSION SET NLS_DATE_FORMAT = 'YYYY'", .dameng) == .sessionSettings)
+        #expect(creates("alter session set time_zone = '+05:00'", .dameng) == .sessionSettings)
+        #expect(creates("SET TIME ZONE '+05:00'", .dameng) == .sessionSettings)
+        #expect(creates("SET IDENTITY_INSERT orders ON", .dameng) == .sessionSettings)
+        #expect(creates("SET ROLE reporting", .dameng) == .sessionSettings)
+        #expect(creates("ALTER SESSION SET CURRENT_SCHEMA = app", .dameng).isEmpty)
+        #expect(creates("SET SCHEMA app", .dameng).isEmpty)
+        #expect(creates("SET TRANSACTION ISOLATION LEVEL READ COMMITTED", .dameng).isEmpty)
+        #expect(creates("CREATE GLOBAL TEMPORARY TABLE t (id INT) ON COMMIT PRESERVE ROWS", .dameng).isEmpty)
+        #expect(creates("UPDATE orders SET total = 1", .dameng).isEmpty)
+    }
+
+    @Test("Every DM8 text counts as one that may move the database, as before DM8 had a reading")
+    func damengDatabaseMoves() {
+        #expect(movesDatabase("SELECT 1", .dameng))
     }
 
     @Test("SQLite and DuckDB temporary objects, by marker and by the temp schema")

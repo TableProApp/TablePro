@@ -400,7 +400,7 @@ func (s *session) release(conn *sql.Conn, parked *cursor) {
 	}()
 	// Open rows hold the connection, so it cannot close before them.
 	if parked != nil {
-		_ = parked.rows.Close()
+		_ = parked.close(errSlotClosed)
 		s.slot.finish(parked.op)
 	}
 	if conn != nil {

@@ -43,6 +43,35 @@ struct ExportRunTests {
         TransferFiles.remove(root)
     }
 
+    @Test("Held SQL Server rows export U+FFFD as read and the outcome says how many values hold it")
+    func unreadableTextIsReported() async throws {
+        let root = try TransferTestFolders.make("export-unreadable")
+        defer { TransferFiles.remove(root) }
+        let held = ExportRowSet(
+            columns: ["id", "name"], columnTypeNames: ["int", "varchar"],
+            rows: [[.text("1"), .text("a\u{FFFD}b")], [.text("2"), .text("Ada")]]
+        )
+        func outcome(_ type: DatabaseType) async throws -> ExportOutcome {
+            let request = ExportRequest(
+                formatId: "csv", source: .rows(held), fileName: "orders", connectionId: UUID(), databaseType: type,
+                database: "shop", schema: "dbo", safeModeLevel: .off
+            )
+            return try await ExportRun(
+                request: request, plugin: MobileExportFormats.csv, drivers: UnreachableDriverProvider(), exportsRoot: root
+            ).run { _ in }
+        }
+
+        let mssql = try await outcome(.mssql)
+        let postgres = try await outcome(.postgresql)
+
+        let text = try String(contentsOf: try #require(mssql.files.first), encoding: .utf8)
+        #expect(text.contains("a\u{FFFD}b"))
+        #expect(mssql.warnings.contains(UnreadableTextTally.warning(count: 1)))
+        #expect(!postgres.warnings.contains { $0.contains("could not be read") })
+        mssql.discard()
+        postgres.discard()
+    }
+
     @Test("A stop before the run starts throws and writes nothing")
     func stopBeforeStartLeavesNothing() async throws {
         let root = try TransferTestFolders.make("export-early-stop")

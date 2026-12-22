@@ -559,6 +559,8 @@ impl Connection for SqliteConnection {
         let flag = InterruptFlag::new();
         let stop = Arc::new(SqliteStop::new(flag.clone()));
         let lock_timeout = self.settings.lock_timeout;
+        // Within half the cancel grace, so a slow close of a cancelled read still answers Cancelled.
+        let close_timeout = self.liveness.close_timeout.min(self.liveness.cancel_grace / 2);
         let read = read.clone();
         let streamed = self
             .calls
@@ -568,17 +570,27 @@ impl Connection for SqliteConnection {
                 stop,
                 move |mut held, _request| async move {
                     let mut sink = sink;
-                    let result = match flag.install(held.connection(), lock_timeout).await {
-                        Ok(()) => match &read {
-                            ReadStatement::Generated(statement) => {
-                                run_bound(held.connection(), statement, sink.as_mut()).await
-                            }
-                            ReadStatement::User(sql) => {
-                                read_user_sql(held.connection(), &flag, lock_timeout, sql.as_str(), sink.as_mut()).await
-                            }
+                    let result = match held.connection() {
+                        Some(connection) => match flag.install(connection, lock_timeout).await {
+                            Ok(()) => match &read {
+                                ReadStatement::Generated(statement) => {
+                                    run_bound(connection, statement, sink.as_mut()).await
+                                }
+                                ReadStatement::User(sql) => {
+                                    read_user_sql(connection, &flag, lock_timeout, sql.as_str(), sink.as_mut()).await
+                                }
+                            },
+                            Err(error) => Err(error),
                         },
-                        Err(error) => Err(error),
+                        None => Err(DriverError::ConnectionLost {
+                            during: LossPhase::Statement,
+                        }),
                     };
+                    // A stopped read returns only once the file is shut, so a session closed next holds none of it.
+                    // The flag stops a statement still stepping for a sink that went away, which the close would wait
+                    // on.
+                    flag.raise();
+                    held.close(close_timeout).await;
                     (held, result)
                 },
             )

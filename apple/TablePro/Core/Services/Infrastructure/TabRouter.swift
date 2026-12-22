@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import os
+import TableProConnectionLibrary
 import TableProUtilities
 
 internal enum TabRouterError: Error, LocalizedError {
@@ -402,7 +403,7 @@ internal final class TabRouter {
 
         for (sessionId, session) in DatabaseManager.shared.activeSessions
         where session.connection.type == type
-            && session.connection.localFilePath(in: pathField) == filePath
+            && StoredFilePath.namesSameFile(session.connection.localFilePath(in: pathField), filePath)
             && session.driver != nil {
             bringConnectionWindowToFront(sessionId)
             return

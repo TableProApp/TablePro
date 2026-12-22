@@ -2,6 +2,7 @@ import Foundation
 import os
 import TableProDamengCore
 import TableProPluginKit
+import TableProSQLGrammar
 
 extension DamengPluginDriver {
     static let streamBatchRows = 2_000
@@ -37,24 +38,59 @@ extension DamengPluginDriver {
         defer { connection.endAction(action) }
         for statement in statements.dropLast() {
             _ = try await executeWithReconnect(
-                query: statement, parameters: [], rowCap: nil, replay: replayPolicy(for: statement), action: action
+                query: statement,
+                parameters: [],
+                rowCap: nil,
+                replay: replayPolicy(for: statement),
+                followsCode: true,
+                action: action
             )
         }
         let source = statements.count > 1 ? last : query
         let replay = replayPolicy(for: source)
         try refuseWriteOutsideLostTransaction(replay)
         let held = transactionHold
-        let started = connection.statementsStarted
-        defer { if connection.statementsStarted != started { noteStatementRan(replay: replay) } }
+        var policy = replay
+        defer { forgetCatalogIfChanged(by: source) }
         let header = DamengStreamHeaderGate()
         do {
-            try await followingSession(source, replay: replay, action: action) {
-                try await streamStatement(source, action: action, continuation: continuation, abort: abort, header: header)
-            }
+            try await streamFollowingCode(
+                source, replay: replay, policy: &policy, action: action, continuation: continuation, abort: abort,
+                header: header
+            )
         } catch let error as DamengError where error.closedConnection && held == .open {
             throw transactionLost()
-        } catch let error as DamengError where !header.wasDelivered && mayReplay(error, policy: replay) {
+        } catch let error as DamengError where !header.wasDelivered && mayReplay(error, policy: policy) {
             try await reconnect()
+            // The rebuilt session reads its own catalog: the first attempt may have died before it could.
+            try await streamFollowingCode(
+                source, replay: replay, policy: &policy, action: action, continuation: continuation, abort: abort,
+                header: header, retrying: error
+            )
+        }
+    }
+
+    // `policy` keeps what the catalog made of the statement for the caller's decision to run it again.
+    private func streamFollowingCode(
+        _ source: String,
+        replay: DamengReplayPolicy,
+        policy: inout DamengReplayPolicy,
+        action: UInt64,
+        continuation: AsyncThrowingStream<PluginStreamElement, Error>.Continuation,
+        abort: PluginStreamAbort,
+        header: DamengStreamHeaderGate,
+        retrying lostAttempt: DamengError? = nil
+    ) async throws {
+        policy = replay
+        let reach = try await codeReach(of: source, action: action)
+        if reach.runsCode { policy = .reportFailure }
+        // The first attempt may have run code a catalog cached before it was created did not show.
+        if let lostAttempt, policy != .replayable { throw lostAttempt }
+        let effective = policy
+        try refuseWriteOutsideLostTransaction(effective)
+        let started = connection.statementsStarted
+        defer { if connection.statementsStarted != started { noteStatementRan(replay: effective, reach: reach) } }
+        try await followingSession(source, replay: effective, reach: reach, action: action) {
             try await streamStatement(source, action: action, continuation: continuation, abort: abort, header: header)
         }
     }

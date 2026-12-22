@@ -250,6 +250,10 @@ impl ConnectDialog {
         self.imp().mode.borrow().editing().cloned()
     }
 
+    fn stored(&self, id: Uuid) -> Option<SavedConnection> {
+        self.services().and_then(|services| services.editor.stored(id))
+    }
+
     /// An Edit saves where a Create connects, and says the password rows
     /// may stay empty.
     fn show_mode(&self, mode: &ConnectDialogMode) {
@@ -1129,7 +1133,8 @@ impl ConnectDialog {
         if existing.is_none() {
             connection.project_id = self.services().and_then(|services| services.new_project);
         }
-        let request = connect_request(&entry, &form, &valid, &connection)?;
+        let stored = existing.and_then(|existing| self.stored(existing.id));
+        let request = connect_request(&entry, &form, &valid, &connection, existing, stored.as_ref())?;
         let pending_save = PendingSave {
             secrets: form.secrets_to_store(&valid, &connection),
             forget: form.secrets_to_forget(&valid),
@@ -1235,7 +1240,15 @@ impl ConnectDialog {
         };
         let checked = self.checked_form()?;
         let (connection, _) = self.edited(&original, &checked);
-        let request = connect_request(&checked.entry, &checked.form, &checked.valid, &connection)?;
+        let stored = self.stored(original.id);
+        let request = connect_request(
+            &checked.entry,
+            &checked.form,
+            &checked.valid,
+            &connection,
+            Some(&original),
+            stored.as_ref(),
+        )?;
         let typed = checked.form.typed_secrets(&checked.valid);
         let kept = self
             .services()
@@ -1357,13 +1370,35 @@ impl ConnectDialog {
 }
 
 /// What a connect to `connection`, as the form describes it, sends.
+/// The form was filled from `filled_from`; `stored` is that entry as
+/// the list holds it now.
 fn connect_request(
     entry: &DriverEntry,
     form: &ConnectForm,
     valid: &ValidatedForm,
     connection: &SavedConnection,
+    filled_from: Option<&SavedConnection>,
+    stored: Option<&SavedConnection>,
 ) -> Result<ConnectRequest, String> {
-    if connection.opens_elsewhere() {
+    let stored = stored.filter(|stored| stored.driver_id == connection.driver_id);
+    // A form left on its file tests that one, while a save keeps the file a sync moved the entry to since.
+    if let (Some(edit), Some(stored)) = (form.file_edit(valid, filled_from), stored)
+        && edit.from.as_deref() == Some(edit.file.as_str())
+        && stored.database != edit.file
+    {
+        return Err(crate::ui::error_text::saved_connection_error_message(
+            &crate::services::saved_connection_error::SavedConnectionError::Storage(
+                tablepro_storage::StorageError::ConnectionFileMoved { id: stored.id },
+            ),
+        ));
+    }
+    // As a saved connect refuses them, also when a sync since the form was filled moved the file to the SSH host or
+    // off the Mac: the local path of the same name would open another database, with its access.
+    let now = [Some(connection), stored];
+    if now.iter().flatten().any(|entry| entry.opens_file_on_ssh_host()) {
+        return Err(crate::ui::error_text::config_message(&ConfigError::RemoteFileOverSsh));
+    }
+    if now.iter().flatten().any(|entry| entry.opens_elsewhere()) {
         return Err(crate::ui::error_text::config_message(&ConfigError::DuckDbNotAFile));
     }
     Ok(ConnectRequest {

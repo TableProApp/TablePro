@@ -107,7 +107,7 @@ nonisolated enum ClipboardExporter {
             return InsertWriter(
                 columns: columns, columnDetails: columnDetails, tableName: tableName ?? "table",
                 databaseType: databaseType, driver: driver
-            ).statement(for: row)
+            ).script(for: [row])
         }
     }
 
@@ -133,11 +133,10 @@ nonisolated enum ClipboardExporter {
             }
             return ([header] + dataLines).joined(separator: "\n")
         case .sqlInsert:
-            let writer = InsertWriter(
+            return InsertWriter(
                 columns: columns, columnDetails: columnDetails, tableName: tableName ?? "table",
                 databaseType: databaseType, driver: driver
-            )
-            return rows.map { writer.statement(for: $0) }.joined(separator: "\n")
+            ).script(for: rows)
         }
     }
 
@@ -243,16 +242,41 @@ nonisolated enum ClipboardExporter {
             firstWritableColumn = columnDetails.defaultsRowColumn
         }
 
-        func statement(for row: [String?]) -> String {
-            let quotedTable = SQLBuilder.quoteIdentifier(tableName, for: databaseType)
+        func script(for rows: [[String?]]) -> String {
+            let valueColumns = valueColumns
+            let unreadable = rows.reduce(0) { total, row in
+                total + valueColumns.filter { index in
+                    index < row.count
+                        && row[index].map { UnreadableTextTally.isUnreadable($0, databaseType: databaseType) } == true
+                }.count
+            }
+            return UnreadableTextTally.leadingComment(
+                count: unreadable, before: rows.map { statement(for: $0) }.joined(separator: "\n")
+            )
+        }
+
+        private var allDefaults: String? {
+            guard written.isEmpty else { return nil }
             let first = firstWritableColumn.map { SQLBuilder.quoteIdentifier($0, for: databaseType) }
-            if written.isEmpty, let defaults = AllDefaultsInsert.sql(
-                into: quotedTable, databaseTypeId: databaseType.rawValue, firstWritableColumn: first
-            ) {
+            return AllDefaultsInsert.sql(
+                into: SQLBuilder.quoteIdentifier(tableName, for: databaseType),
+                databaseTypeId: databaseType.rawValue,
+                firstWritableColumn: first
+            )
+        }
+
+        // An engine with no all-defaults spelling gets every column, which at least shows what the row held.
+        private var valueColumns: [Int] {
+            guard written.isEmpty else { return written }
+            return allDefaults == nil ? Array(columns.indices) : []
+        }
+
+        func statement(for row: [String?]) -> String {
+            if let defaults = allDefaults {
                 return "\(defaults);"
             }
-            // An engine with no all-defaults spelling gets every column, which at least shows what the row held.
-            let written = written.isEmpty ? Array(columns.indices) : written
+            let quotedTable = SQLBuilder.quoteIdentifier(tableName, for: databaseType)
+            let written = valueColumns
             let cols = written
                 .map { SQLBuilder.quoteIdentifier(columns[$0].name, for: databaseType) }
                 .joined(separator: ", ")

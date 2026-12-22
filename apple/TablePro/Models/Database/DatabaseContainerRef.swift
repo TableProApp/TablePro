@@ -12,18 +12,21 @@ struct DatabaseContainerRef: Hashable, Identifiable, Sendable {
     }
 
     let kind: Kind
-    /// Nil when the connection browses no database, which is the normal state for an engine that
-    /// has none. Kept optional so it compares equal to an equally optional active database; an
-    /// empty string never matched nil and made every schema look like a different container.
+    // Nil on an engine with no database. Optional so it matches an equally optional active database.
     let database: String?
     let schema: String?
     let isSystem: Bool
 
+    // Each name as its bytes: String equality makes two spellings a server keeps apart one row.
     var id: String {
         switch kind {
-        case .database: "database\u{1}\(database ?? "")"
-        case .schema: "schema\u{1}\(database ?? "")\u{1}\(schema ?? "")"
+        case .database: "database\u{1}\(Self.idPart(database))"
+        case .schema: "schema\u{1}\(Self.idPart(database))\u{1}\(Self.idPart(schema))"
         }
+    }
+
+    private static func idPart(_ name: String?) -> String {
+        CatalogName(name ?? "").exactKey
     }
 
     var name: String {
@@ -41,9 +44,7 @@ struct DatabaseContainerRef: Hashable, Identifiable, Sendable {
         DatabaseContainerRef(kind: .schema, database: database, schema: schema, isSystem: isSystem)
     }
 
-    /// Whether selecting this container implies selecting `other`. A database covers itself and
-    /// every schema inside it, which is what makes "export this database" select all of its schemas
-    /// on an engine that lists schemas. A schema covers only itself.
+    // A database covers every schema inside it, so exporting a database selects all of its schemas.
     func covers(_ other: DatabaseContainerRef) -> Bool {
         guard CatalogName.same(database, other.database) else { return false }
         switch kind {
@@ -52,12 +53,18 @@ struct DatabaseContainerRef: Hashable, Identifiable, Sendable {
         }
     }
 
+    // As `id` reads it: nil and "" are one name, and a database ignores its schema.
     static func == (lhs: DatabaseContainerRef, rhs: DatabaseContainerRef) -> Bool {
-        lhs.id == rhs.id
+        guard lhs.kind == rhs.kind, CatalogName.same(lhs.database ?? "", rhs.database ?? "") else { return false }
+        return lhs.kind == .database || CatalogName.same(lhs.schema ?? "", rhs.schema ?? "")
     }
 
     func hash(into hasher: inout Hasher) {
-        hasher.combine(id)
+        hasher.combine(kind)
+        CatalogName.hash(database ?? "", into: &hasher)
+        if kind == .schema {
+            CatalogName.hash(schema ?? "", into: &hasher)
+        }
     }
 }
 

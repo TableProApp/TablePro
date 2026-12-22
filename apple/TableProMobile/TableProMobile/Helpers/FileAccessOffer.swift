@@ -18,11 +18,18 @@ nonisolated struct FileAccessOffer: Equatable, Sendable {
         self.file = file
     }
 
-    // A connection that names another file by now stays as it is.
+    // By bytes: a connection that names the other spelling of é by now opens another file. The spelling the session
+    // opened is that file, even one `namesSameFile` cannot place.
+    func isForFile(of connection: DatabaseConnection) -> Bool {
+        guard connection.type == .duckdb, let opened = connection.duckDBFile else { return false }
+        return StoredFilePath.sameText(opened, file) || StoredFilePath.namesSameFile(opened, file)
+    }
+
+    // Given in the connection's own spelling of the path, the one the grant is read against at the next open.
     func turnOn(in connection: inout DatabaseConnection) {
-        guard connection.type == .duckdb, connection.duckDBFile == file else { return }
+        guard isForFile(of: connection), let opened = connection.duckDBFile else { return }
         connection.additionalFields = FileBoundGrant.duckDBFileAccess.setting(
-            true, for: file, in: connection.additionalFields
+            true, for: opened, in: connection.additionalFields
         )
     }
 }

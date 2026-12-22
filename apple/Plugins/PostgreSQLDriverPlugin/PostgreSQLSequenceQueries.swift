@@ -16,6 +16,8 @@ nonisolated struct PostgreSQLSequenceDefinition: Equatable, Sendable {
     let cycles: Bool
     let lastValue: String?
     let needsLastValueRead: Bool
+    // From the relation itself, where `lastValue` read NULL.
+    var readPosition: PostgreSQLSequencePosition?
     var dataType: String?
     var cacheSize: String?
     var ownedByTable: String?
@@ -42,7 +44,7 @@ nonisolated struct PostgreSQLSequenceDefinition: Equatable, Sendable {
         return note.components(separatedBy: .newlines).map { "-- " + $0 }.joined(separator: "\n")
     }
 
-    func withLastValue(_ value: String?) -> PostgreSQLSequenceDefinition {
+    func withPosition(_ position: PostgreSQLSequencePosition?) -> PostgreSQLSequenceDefinition {
         var read = PostgreSQLSequenceDefinition(
             name: name,
             startValue: startValue,
@@ -50,9 +52,10 @@ nonisolated struct PostgreSQLSequenceDefinition: Equatable, Sendable {
             maxValue: maxValue,
             increment: increment,
             cycles: cycles,
-            lastValue: value,
+            lastValue: position.flatMap { $0.isCalled ? String($0.lastValue) : nil },
             needsLastValueRead: false
         )
+        read.readPosition = position
         read.dataType = dataType
         read.cacheSize = cacheSize
         read.ownedByTable = ownedByTable
@@ -76,6 +79,24 @@ nonisolated struct PostgreSQLSequenceDefinition: Equatable, Sendable {
         statements(target: PostgreSQLObjectQueries.qualifiedName(schema: schema, name: name), ownerSchema: nil)
     }
 
+    // The CREATE alone: an export sets the position itself, after a CREATE that may find the sequence there already.
+    func exportDDL(schema: String) -> String {
+        statements(
+            target: PostgreSQLObjectQueries.qualifiedName(schema: schema, name: name), ownerSchema: nil, setsPosition: false
+        )
+    }
+
+    var position: PostgreSQLSequencePosition? {
+        readPosition ?? lastValue.flatMap { Int64($0) }.map { PostgreSQLSequencePosition(lastValue: $0, isCalled: true) }
+    }
+
+    // A position the sequence was created at sets nothing.
+    var movedPosition: PostgreSQLSequencePosition? {
+        guard let position else { return nil }
+        let fresh = !position.isCalled && startValue.flatMap { Int64($0) } == position.lastValue
+        return fresh ? nil : position
+    }
+
     // A serial's sequence belongs to its column, written once the table exists.
     func ownedByStatement(schema: String) -> String? {
         guard ownerDependency == "a", let ownedByTable, let ownedByColumn else { return nil }
@@ -85,7 +106,7 @@ nonisolated struct PostgreSQLSequenceDefinition: Equatable, Sendable {
         return "ALTER SEQUENCE \(target) OWNED BY \(column);"
     }
 
-    private func statements(target: String, ownerSchema: String?) -> String {
+    private func statements(target: String, ownerSchema: String?, setsPosition: Bool = true) -> String {
         let parameters = [startValue, minValue, maxValue, increment]
         var statement: String
         if parameters.allSatisfy({ $0 == nil }) {
@@ -99,8 +120,9 @@ nonisolated struct PostgreSQLSequenceDefinition: Equatable, Sendable {
         if let ownerSchema, let ownedBy = ownedByStatement(schema: ownerSchema) {
             statement += "\n" + ownedBy
         }
-        guard let lastValue, Int64(lastValue) != nil else { return statement }
-        statement += "\nSELECT pg_catalog.setval(\(PostgreSQLObjectQueries.quoteLiteral(target)), \(lastValue), true);"
+        guard setsPosition, let position = movedPosition else { return statement }
+        statement += "\nSELECT pg_catalog.setval(\(PostgreSQLObjectQueries.quoteLiteral(target)), "
+            + "\(position.lastValue), \(position.isCalled));"
         return statement
     }
 
@@ -151,6 +173,14 @@ nonisolated struct PostgreSQLSequencePosition: Equatable, Sendable {
         "SELECT last_value, is_called FROM \(PostgreSQLObjectQueries.qualifiedName(schema: schema, name: sequence))"
     }
 
+    // One statement for many sequences, each row tagged with its place in `sequences`.
+    static func query(_ sequences: [(schema: String, name: String)]) -> String {
+        sequences.enumerated().map { index, sequence in
+            "SELECT \(index), last_value, is_called FROM "
+                + PostgreSQLObjectQueries.qualifiedName(schema: sequence.schema, name: sequence.name)
+        }.joined(separator: "\nUNION ALL\n")
+    }
+
     init(lastValue: Int64, isCalled: Bool) {
         self.lastValue = lastValue
         self.isCalled = isCalled
@@ -187,18 +217,25 @@ nonisolated enum PostgreSQLSequenceQueries {
         schema: String,
         dependentOnTable table: String?,
         source: Source,
-        named sequence: String? = nil
+        named sequence: String? = nil,
+        namedAnyOf names: [String]? = nil
     ) -> String {
         let schemaLiteral = PostgreSQLObjectQueries.quoteLiteral(schema)
         let dependency = table.map { dependencyPredicate(schemaLiteral: schemaLiteral, table: $0) } ?? ""
+        func nameFilter(_ column: String, indent: String) -> String {
+            if let sequence { return "\n\(indent)AND \(column) = \(PostgreSQLObjectQueries.quoteLiteral(sequence))" }
+            guard let names else { return "" }
+            let list = names.map(PostgreSQLObjectQueries.quoteLiteral).joined(separator: ", ")
+            return "\n\(indent)AND \(column) IN (\(list))"
+        }
         switch source {
         case .sequencesView:
-            let nameFilter = sequence.map { "\n                  AND s.sequencename = \(PostgreSQLObjectQueries.quoteLiteral($0))" } ?? ""
             return sequencesViewStatement(
-                schemaLiteral: schemaLiteral, filter: nameFilter + dependency, join: "", relation: "", order: "s.sequencename"
+                schemaLiteral: schemaLiteral,
+                filter: nameFilter("s.sequencename", indent: "                  ") + dependency
             )
         case .sequenceParameters:
-            let nameFilter = sequence.map { "\n                        AND c.relname = \(PostgreSQLObjectQueries.quoteLiteral($0))" } ?? ""
+            let nameFilter = nameFilter("c.relname", indent: "                        ")
             return """
                 SELECT s.relname,
                        \(parameter("start_value")),
@@ -227,27 +264,7 @@ nonisolated enum PostgreSQLSequenceQueries {
         }
     }
 
-    // The per-table pg_sequences listing for every table of the schema at once: one row per table and sequence, the
-    // table's name projected last, read through the same `pg_depend` rows the per-table predicate tests. Before
-    // pg_sequences each last value is a read of its own, which a schema-wide read would make for every sequence.
-    static func schemaDependentSequenceList(schema: String) -> String {
-        let schemaLiteral = PostgreSQLObjectQueries.quoteLiteral(schema)
-        return sequencesViewStatement(
-            schemaLiteral: schemaLiteral,
-            filter: "",
-            join: dependentTablesJoin(schemaLiteral: schemaLiteral),
-            relation: ",\n       dependent.table_name",
-            order: "dependent.table_name, s.sequencename"
-        )
-    }
-
-    private static func sequencesViewStatement(
-        schemaLiteral: String,
-        filter: String,
-        join: String,
-        relation: String,
-        order: String
-    ) -> String {
+    private static func sequencesViewStatement(schemaLiteral: String, filter: String) -> String {
         """
             SELECT s.sequencename,
                    s.start_value,
@@ -256,15 +273,15 @@ nonisolated enum PostgreSQLSequenceQueries {
                    s.increment_by,
                    s.cycle,
                    s.last_value,
-                   false AS needs_last_value_read,
+                   s.last_value IS NULL AND pg_catalog.has_sequence_privilege(c.oid, 'SELECT') AS needs_last_value_read,
                    s.data_type::text,
                    s.cache_size,
-                   \(ownerColumns(sequence: "c.oid"))\(relation)
+                   \(ownerColumns(sequence: "c.oid"))
             FROM pg_catalog.pg_sequences s
             JOIN pg_catalog.pg_namespace n ON n.nspname = s.schemaname
-            JOIN pg_catalog.pg_class c ON c.relnamespace = n.oid AND c.relname = s.sequencename\(join)
+            JOIN pg_catalog.pg_class c ON c.relnamespace = n.oid AND c.relname = s.sequencename
             WHERE s.schemaname = \(schemaLiteral)\(filter)
-            ORDER BY \(order)
+            ORDER BY s.sequencename
             """
     }
 
@@ -292,13 +309,6 @@ nonisolated enum PostgreSQLSequenceQueries {
         CASE WHEN s.can_read_parameters
                            THEN (pg_catalog.pg_sequence_parameters(s.oid)).\(field) END
         """
-    }
-
-    /// One statement per sequence. A sequence dropped or revoked between the listing and this read
-    /// then costs its own `setval` line rather than the whole listing.
-    static func lastValue(schema: String, sequence: String) -> String {
-        let relation = PostgreSQLObjectQueries.qualifiedName(schema: schema, name: sequence)
-        return "SELECT CASE WHEN is_called THEN last_value END FROM \(relation)"
     }
 
     static func definitions(from rows: [[PluginCellValue]]) -> [PostgreSQLSequenceDefinition] {
@@ -352,22 +362,47 @@ nonisolated enum PostgreSQLSequenceQueries {
         """
     }
 
-    // `dependencyPredicate` without its relname test, as rows: DISTINCT keeps one per table and sequence, as EXISTS does.
-    private static func dependentTablesJoin(schemaLiteral: String) -> String {
-        """
-
-        JOIN (
-            SELECT DISTINCT t.relname AS table_name, d.refobjid
-            FROM pg_catalog.pg_attrdef ad
-            JOIN pg_catalog.pg_depend d
-                ON \(columnDefaultDependency(alias: "d"))
-                AND d.objid = ad.oid
-            JOIN pg_catalog.pg_class t ON t.oid = ad.adrelid
-            JOIN pg_catalog.pg_namespace tn ON tn.oid = t.relnamespace
-            WHERE tn.nspname = \(schemaLiteral)
-        ) dependent ON dependent.refobjid = c.oid
-        """
+    // Each table of the schema with the sequences it takes values from: a default's, in any schema, and its own
+    // identity's. One row per table and sequence, its columns as a text array and the table's name last.
+    static func exportReaders(schema: String, table: String?) -> String {
+        let tableFilter = table.map { "\n                  AND t.relname = \(PostgreSQLObjectQueries.quoteLiteral($0))" } ?? ""
+        let scope = "tn.nspname = \(PostgreSQLObjectQueries.quoteLiteral(schema))\(tableFilter)"
+        return """
+            SELECT r.sequence_schema,
+                   r.sequence_name,
+                   pg_catalog.array_agg(r.column_name ORDER BY r.column_name)::text,
+                   r.table_name
+            FROM (
+                SELECT t.relname AS table_name, sn.nspname AS sequence_schema, s.relname AS sequence_name,
+                       a.attname AS column_name
+                FROM pg_catalog.pg_attrdef ad
+                JOIN pg_catalog.pg_depend d
+                    ON \(columnDefaultDependency(alias: "d"))
+                    AND d.objid = ad.oid
+                JOIN pg_catalog.pg_class s ON s.oid = d.refobjid AND s.relkind = 'S'
+                JOIN pg_catalog.pg_namespace sn ON sn.oid = s.relnamespace
+                JOIN pg_catalog.pg_class t ON t.oid = ad.adrelid
+                JOIN pg_catalog.pg_namespace tn ON tn.oid = t.relnamespace
+                JOIN pg_catalog.pg_attribute a ON a.attrelid = ad.adrelid AND a.attnum = ad.adnum
+                WHERE \(scope)
+                UNION
+                SELECT t.relname, sn.nspname, s.relname, a.attname
+                FROM pg_catalog.pg_depend d
+                JOIN pg_catalog.pg_class s ON s.oid = d.objid AND s.relkind = 'S'
+                JOIN pg_catalog.pg_namespace sn ON sn.oid = s.relnamespace
+                JOIN pg_catalog.pg_class t ON t.oid = d.refobjid
+                JOIN pg_catalog.pg_namespace tn ON tn.oid = t.relnamespace
+                JOIN pg_catalog.pg_attribute a ON a.attrelid = t.oid AND a.attnum = d.refobjsubid
+                WHERE d.classid = 'pg_catalog.pg_class'::pg_catalog.regclass
+                  AND d.refclassid = 'pg_catalog.pg_class'::pg_catalog.regclass
+                  AND d.deptype = 'i'
+                  AND \(scope)
+            ) r
+            GROUP BY r.table_name, r.sequence_schema, r.sequence_name
+            ORDER BY r.table_name, r.sequence_schema, r.sequence_name
+            """
     }
+
 }
 
 nonisolated enum PostgreSQLSequenceStatements {

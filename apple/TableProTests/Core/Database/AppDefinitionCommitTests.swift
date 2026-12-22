@@ -345,4 +345,40 @@ struct TeradataDefinitionCommitTests {
 
         #expect(driver.statements == DatabaseManager.startupStatements(from: commands, databaseType: .mysql))
     }
+
+    @Test("Rows the startup commands wrote are not held: every new session runs them again")
+    func startupRowsAreNotHeld() async {
+        let connection = TestFixtures.makeConnection(type: .dameng)
+        let driver = RowHoldingDriver()
+        let adapter = PluginDriverAdapter(connection: connection, pluginDriver: driver)
+
+        _ = await DatabaseManager.shared.executeStartupCommands(
+            "INSERT INTO gp VALUES (1)", on: adapter, connectionName: "Test"
+        )
+        #expect(adapter.sessionHeldState.isEmpty)
+
+        _ = try? await adapter.execute(query: "INSERT INTO gp VALUES (2)")
+        #expect(adapter.sessionHeldState == .temporaryTableRows)
+    }
+}
+
+private final class RowHoldingDriver: PluginDriverStub, @unchecked Sendable {
+    private let lock = NSLock()
+    private var holds = false
+
+    var supportsSchemas: Bool { false }
+    var currentSchema: String? { nil }
+    var serverVersion: String? { nil }
+    var supportsTransactions: Bool { true }
+
+    func execute(query: String) async throws -> PluginQueryResult {
+        lock.withLock { holds = true }
+        return .empty
+    }
+
+    var sessionHeldState: PluginSessionHeldState { lock.withLock { holds ? .temporaryTableRows : [] } }
+
+    func startupCommandsFinished() {
+        lock.withLock { holds = false }
+    }
 }

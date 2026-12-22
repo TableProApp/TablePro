@@ -16,8 +16,7 @@ import TableProRedisCore
 struct RedisKeyspacePage: Sendable {
     let cursor: String
     let keys: [String]
-    /// True when the walk had to restart a node because the topology moved under it, so the
-    /// caller cannot claim it saw every key.
+    // The walk restarted a node because the topology moved under it, so the caller cannot claim it saw every key.
     let isIncomplete: Bool
 
     var isFinished: Bool { cursor == RedisClusterCursor.start }
@@ -47,6 +46,8 @@ protocol RedisCommandChannel: AnyObject, Sendable {
     /// True when keys live on different nodes by hash slot, so one command over several keys can
     /// be applied on some nodes and refused on others.
     var partitionsKeyspace: Bool { get }
+    // The user's MULTI block is open, so the next command the session sends is queued rather than run.
+    var holdsOpenBlock: Bool { get }
 
     func connect(reportingStage report: @escaping ConnectionStageReporter) async throws
     /// Adopts the provisionally opened channel after all required bootstrap probes have consumed
@@ -104,6 +105,7 @@ extension RedisCommandChannel {
     var supportsDatabaseSelection: Bool { true }
     var supportsTransactions: Bool { true }
     var partitionsKeyspace: Bool { false }
+    var holdsOpenBlock: Bool { false }
 
     func databaseForNextCommand() -> Int { currentDatabase() }
 
@@ -229,8 +231,8 @@ extension RedisCommandChannel {
 }
 
 enum RedisScanReply {
-    /// A SCAN answer is always [cursor, [keys...]]; anything else means the server refused and the
-    /// caller should already have thrown.
+    // A SCAN answer is always [cursor, [keys...]]; anything else means the server refused and the caller should
+    // already have thrown.
     static func parse(_ reply: RedisReply) -> (cursor: String, keys: [String]) {
         guard case .array(let parts) = reply, parts.count == 2 else { return ("0", []) }
         let cursor: String

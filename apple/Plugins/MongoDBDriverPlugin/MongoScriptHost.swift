@@ -31,14 +31,18 @@ nonisolated final class MongoScriptHost {
     /// row cap the result grid will show plus the one document that says there are more.
     private(set) var valueCeiling: Int
 
+    // The bytes a cursor that is the statement's value may materialise: its `resultByteLimit`, nil without one.
+    private(set) var byteCeiling: Int?
+
     /// How many a cursor may materialise when the script reads it itself. A `forEach` over a
     /// collection is not bounded by what a grid can display, so the row cap must not reach it.
     private let iterationCeiling = PluginRowLimits.emergencyMax
 
-    init(connection: MongoDBConnection, database: String, valueCeiling: Int) {
+    init(connection: MongoDBConnection, database: String, valueCeiling: Int, byteCeiling: Int? = nil) {
         self.connection = connection
         self.database = database
         self.valueCeiling = valueCeiling
+        self.byteCeiling = byteCeiling
     }
 
     /// When the script last reached the host.
@@ -108,8 +112,9 @@ nonisolated final class MongoScriptHost {
         access = .read
     }
 
-    func prepare(valueCeiling: Int) {
+    func prepare(valueCeiling: Int, byteCeiling: Int?) {
         self.valueCeiling = valueCeiling
+        self.byteCeiling = byteCeiling
     }
 
     func reset(database: String, valueCeiling: Int) {
@@ -121,6 +126,7 @@ nonisolated final class MongoScriptHost {
         touch()
         self.database = database
         self.valueCeiling = valueCeiling
+        byteCeiling = nil
     }
 
     /// Records a printed line, or refuses once the statement has been cancelled.
@@ -211,7 +217,7 @@ nonisolated final class MongoScriptHost {
     /// straight to the grid without being marshalled twice.
     func drain(handle: Int) throws -> MongoScriptDocumentBatch {
         let cursor = try cursors.cursor(for: handle)
-        var batch = try cursor.remaining { try load($0, ceiling: valueCeiling) }
+        var batch = try cursor.remaining { try load($0, ceiling: valueCeiling, byteCeiling: byteCeiling) }
         batch.holdsStoredDocuments = cursor.returnsWholeDocuments
         return batch
     }
@@ -365,7 +371,7 @@ nonisolated final class MongoScriptHost {
         }
     }
 
-    private func load(_ cursor: MongoScriptCursor, ceiling: Int) throws -> MongoScriptDocumentBatch {
+    private func load(_ cursor: MongoScriptCursor, ceiling: Int, byteCeiling: Int? = nil) throws -> MongoScriptDocumentBatch {
         if cursor.isFind {
             try refuseServerCode(
                 "find",
@@ -382,7 +388,8 @@ nonisolated final class MongoScriptHost {
                     collection: cursor.collection,
                     filter: cursor.filterJson,
                     options: cursor.options,
-                    limit: ceiling
+                    limit: ceiling,
+                    byteLimit: byteCeiling
                 )
             }
             return try connection.scriptAggregate(
@@ -391,7 +398,8 @@ nonisolated final class MongoScriptHost {
                 collection: cursor.collection,
                 pipeline: cursor.pipelineJson,
                 options: cursor.options,
-                limit: ceiling
+                limit: ceiling,
+                byteLimit: byteCeiling
             )
         }
     }

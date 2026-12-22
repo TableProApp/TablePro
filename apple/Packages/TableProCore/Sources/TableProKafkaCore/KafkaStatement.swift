@@ -17,6 +17,8 @@ public struct KafkaConsumeQuery: Sendable, Equatable {
     public var limit: Int = 100
     public var skip: Int = 0
     public var partitions: [Int32]?
+    // The grid tab whose pages this is, so each tab keeps a window of its own.
+    public var browse: String?
 }
 
 public struct KafkaRecordHeader: Sendable, Equatable {

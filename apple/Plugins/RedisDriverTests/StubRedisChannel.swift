@@ -37,6 +37,7 @@ final class StubRedisChannel: RedisClusterNodeConnection, @unchecked Sendable {
     }
 
     var isConnected: Bool { true }
+    var holdsOpenBlock: Bool { footprint.hasOpenBlock }
 
     func connect(reportingStage report: @escaping ConnectionStageReporter) async throws {}
     func disconnect() {}

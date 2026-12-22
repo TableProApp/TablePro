@@ -5,7 +5,8 @@ use tablepro_core::dialect::{DatabaseLayout, SqlDialect};
 use tablepro_core::meta::{ObjectInfo, ObjectKind, TableRef};
 use tablepro_core::sql_syntax::SqlGrammar;
 use tablepro_core::sql_syntax::completion::{
-    CatalogAnswer, CatalogHome, CompletionScope, Ranked, Ranking, analyze, casefold, matched_runs, word_start,
+    CatalogAnswer, CatalogHome, CompletionScope, Ranked, Ranking, analyze, casefold, in_number, matched_runs,
+    word_start,
 };
 use tablepro_core::sql_syntax::format::{format_selection, format_with_caret};
 use tablepro_core::sql_syntax::script::LexicalSettings;
@@ -265,12 +266,15 @@ impl CompletionRequest {
                 word,
             });
         }
-        // A number is no name, and a name a `$` joins is longer than the word a list replaces.
+        // A number is no name, and a name a `$` joins is longer than the word a list replaces. Only a word that starts
+        // with a digit is lexed again, as MySQL's `u.2fa` names a column.
+        let settings = LexicalSettings::default_for(grammar);
         let joined = text.get(..start).and_then(|before| before.chars().next_back());
-        if word.starts_with(|c: char| c.is_ascii_digit()) || joined.is_some_and(|c| joins_a_name(c, grammar)) {
+        let number = word.starts_with(|c: char| c.is_ascii_digit()) && in_number(text, start, grammar, settings);
+        if number || joined.is_some_and(|c| joins_a_name(c, grammar)) {
             return None;
         }
-        let scope = analyze(text, start, grammar, LexicalSettings::default_for(grammar))?;
+        let scope = analyze(text, start, grammar, settings)?;
         if word.is_empty() && !asked && !scope.names_a_place() {
             return None;
         }
@@ -757,6 +761,39 @@ mod tests {
         assert!(!strict.iter().any(|label| label == "VARCHAR"), "{strict:?}");
         assert_eq!(any.first().map(String::as_str), Some("ANY"));
         assert_eq!(plain.first().map(String::as_str), Some("VARCHAR"));
+    }
+
+    #[test]
+    fn a_keyword_typed_in_full_ranks_ahead_of_a_type_that_holds_it() {
+        let found = ranked_at(
+            "CREATE TABLE orders (price INT, qty INT, total AS| (price * qty))",
+            SqlGrammar::MsSql,
+        );
+
+        assert_eq!(found.first().map(String::as_str), Some("AS"));
+        assert!(found.iter().any(|label| label == "DATETIMEOFFSET"), "{found:?}");
+    }
+
+    #[test]
+    fn a_mysql_name_that_starts_with_a_digit_takes_a_type() {
+        let found = ranked_at("CREATE TABLE users (2fa_enabled BO|)", SqlGrammar::MySql);
+
+        assert!(found.iter().any(|label| label == "BOOLEAN"), "{found:?}");
+        let asked = |text: &str, caret: u32, grammar: SqlGrammar| CompletionRequest::new(text, caret, grammar, true);
+        assert!(asked("SELECT u.2fa", 12, SqlGrammar::MySql).is_some());
+        assert!(asked("SELECT u.2", 10, SqlGrammar::MySql).is_some());
+        assert!(asked("SELECT u.1e5", 12, SqlGrammar::MySql).is_some());
+        assert!(asked("SELECT 2fa", 10, SqlGrammar::MySql).is_some());
+        assert!(asked("SELECT @@session.2fa", 20, SqlGrammar::MySql).is_some());
+
+        assert!(asked("SELECT 2fa", 10, SqlGrammar::PostgreSql).is_none());
+        assert!(asked("SELECT 12", 9, SqlGrammar::MySql).is_none());
+        assert!(asked("SELECT 1e5", 10, SqlGrammar::MySql).is_none());
+        assert!(asked("SELECT `u`.1e5", 14, SqlGrammar::MySql).is_none());
+        assert!(
+            asked("SELECT 0xFF", 9, SqlGrammar::MySql).is_none(),
+            "the caret inside a hex number"
+        );
     }
 
     #[test]

@@ -4,8 +4,12 @@ import TableProMCP
 import TableProMCPTestSupport
 import Testing
 
-private func exported(_ format: String, _ documents: [(label: String, data: String)]) throws -> MockHttpResponse {
-    try success(.object([
+private func exported(
+    _ format: String,
+    _ documents: [(label: String, data: String)],
+    warnings: [String] = []
+) throws -> MockHttpResponse {
+    var payload: [String: JsonValue] = [
         "format": .string(format),
         "rows_exported": .int(documents.count),
         "is_truncated": .bool(false),
@@ -17,7 +21,11 @@ private func exported(_ format: String, _ documents: [(label: String, data: Stri
                 "data": .string(document.data)
             ])
         })
-    ]))
+    ]
+    if !warnings.isEmpty {
+        payload["warnings"] = .array(warnings.map(JsonValue.string))
+    }
+    return try success(.object(payload))
 }
 
 struct CLIExportTests {
@@ -90,6 +98,20 @@ struct CLIExportTests {
             ])
             #expect(await rig.run(["export", "-c", "Staging", "--format", "json", "users"]) == .success)
             #expect(rig.console.output == "[{\"id\":1}]\n")
+        }
+    }
+
+    @Test("Each export warning goes to standard error and leaves the data as it came")
+    func warningsGoToStandardError() async throws {
+        let warning = "users: 2 values hold text the server sent in a form that could not be read. U+FFFD stands in for the unreadable part."
+        try await withRig { rig in
+            await rig.route([
+                "list_connections": try stagingListing(),
+                "export_data": try exported("csv", [("users", "id,note\n1,a\u{FFFD}b\n")], warnings: [warning])
+            ])
+            #expect(await rig.run(["export", "-c", "Staging", "--format", "csv", "users"]) == .success)
+            #expect(rig.console.output == "id,note\n1,a\u{FFFD}b\n")
+            #expect(rig.console.errors.contains("tablepro: \(warning)"))
         }
     }
 

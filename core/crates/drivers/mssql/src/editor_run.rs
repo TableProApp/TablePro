@@ -287,10 +287,15 @@ pub(crate) async fn use_database(client: &mut MssqlClient, database: &str) -> Re
 pub(crate) async fn current_database(client: &mut MssqlClient) -> Result<Option<String>, DriverError> {
     let stream = client.simple_query("SELECT DB_NAME()").await.map_err(map_error)?;
     let row = stream.into_row().await.map_err(map_error)?;
-    Ok(row.and_then(|row| match decode_row(&row).into_iter().next() {
-        Some(Value::Text(name)) => Some(name),
-        _ => None,
-    }))
+    match row.and_then(|row| decode_row(&row).into_iter().next()) {
+        Some(Value::Text(name)) => Ok(Some(name)),
+        // A name it cannot read would leave the host on the previous database, so the session ends instead.
+        Some(Value::Undecodable(_)) => Err(DriverError::Decode {
+            column: "DB_NAME()".to_owned(),
+            detail: "text its encoding rejects".to_owned(),
+        }),
+        _ => Ok(None),
+    }
 }
 
 /// XACT_STATE is -1 when an error has doomed the transaction: it can

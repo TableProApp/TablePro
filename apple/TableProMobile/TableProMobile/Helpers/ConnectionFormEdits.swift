@@ -1,5 +1,6 @@
 import Foundation
 import TableProConnectionLibrary
+import TableProDuckDBCore
 import TableProModels
 import TableProOracleCore
 
@@ -125,10 +126,28 @@ nonisolated struct ConnectionFormEdits: Equatable, Sendable {
         return connection
     }
 
-    // By bytes: two spellings of é can be two files, and `!=` reads them as one.
     private func isFileEdited(since opening: ConnectionFormEdits?) -> Bool {
         guard let opening else { return true }
-        return !opening.database.utf8.elementsEqual(database.utf8)
+        return !StoredFilePath.sameText(opening.database, database)
+    }
+
+    private func isFileAccessEdited(since opening: ConnectionFormEdits?) -> Bool {
+        guard let duckDBAllowsFileAccess else { return false }
+        return duckDBAllowsFileAccess != opening?.duckDBAllowsFileAccess
+    }
+
+    // Whether saving over `current` would drop a file or switch edit: the record opens another file by now, or none, as
+    // after a move to Remote on another device. The core refuses that save as `storage.connection_file_moved`.
+    func movesFileAway(from current: DatabaseConnection, changedSince opening: ConnectionFormEdits?) -> Bool {
+        // Also for a form retyped to DuckDB: another device can have made the record a Remote DuckDB one meanwhile.
+        guard let opening, type == .duckdb, current.type == .duckdb else { return false }
+        let opensFormFile = StoredFilePath.sameText(current.database, database)
+        let choosesFile = isFileEdited(since: opening)
+        let isSwitchEdited = isFileAccessEdited(since: opening)
+        guard DuckDBConnectionMode(fieldValue: current.additionalFields[DuckDBConnectionMode.fieldId]) == .local else {
+            return isSwitchEdited || choosesFile
+        }
+        return isSwitchEdited && !choosesFile && !opensFormFile
     }
 
     private static func differs<Root, Value: Equatable>(
@@ -149,8 +168,8 @@ nonisolated struct ConnectionFormEdits: Equatable, Sendable {
             connection.additionalFields = grant.setting(
                 duckDBAllowsFileAccess ?? false, for: database, in: connection.additionalFields
             )
-        } else if let duckDBAllowsFileAccess, duckDBAllowsFileAccess != opening?.duckDBAllowsFileAccess,
-                  connection.database.utf8.elementsEqual(database.utf8) {
+        } else if let duckDBAllowsFileAccess, isFileAccessEdited(since: opening),
+                  StoredFilePath.sameText(connection.database, database) {
             connection.additionalFields = grant.setting(
                 duckDBAllowsFileAccess, for: database, in: connection.additionalFields
             )

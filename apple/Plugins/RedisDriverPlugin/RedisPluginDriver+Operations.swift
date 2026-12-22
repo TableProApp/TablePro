@@ -54,6 +54,10 @@ extension RedisPluginDriver {
         connection conn: any RedisCommandChannel,
         startTime: Date
     ) async throws -> PluginQueryResult {
+        if let bounds = RedisReadBounds.current,
+           let read = try await readInPieces(operation, within: bounds, connection: conn, startTime: startTime) {
+            return read
+        }
         switch operation {
         case .get, .set, .del, .keys, .scan, .type, .ttl, .pttl, .expire, .persist, .rename, .exists:
             return try await executeKeyOperation(operation, connection: conn, startTime: startTime)

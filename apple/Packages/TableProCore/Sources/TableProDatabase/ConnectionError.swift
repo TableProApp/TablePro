@@ -7,6 +7,8 @@ public enum ConnectionError: Error, LocalizedError, Equatable {
     case localSocketNotSupported
     case kerberosNotSupported
     case sslModeNotSupported(mode: String, typeName: String)
+    // The Connection Type as the form names it, or as stored when this build has no name for it.
+    case connectionTypeNotSupported(String)
     case previousSessionStillClosing
 
     public var errorDescription: String? {
@@ -26,6 +28,11 @@ public enum ConnectionError: Error, LocalizedError, Equatable {
                 format: String(localized: "TablePro on iPhone and iPad can't connect to %1$@ with the SSL mode %2$@."),
                 typeName,
                 mode
+            )
+        case .connectionTypeNotSupported(let connectionType):
+            return String(
+                format: String(localized: "This connection's Connection Type is “%@”, which TablePro on iPhone and iPad can't open."),
+                connectionType
             )
         case .previousSessionStillClosing:
             return String(localized: "The previous session is still closing")

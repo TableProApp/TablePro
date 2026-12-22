@@ -6429,6 +6429,10 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "%@ is a sql_variant, which holds at most 4,000 characters or 8,000 bytes." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "%@ is a system collection. Its fields cannot be renamed or removed." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -9549,6 +9553,9 @@
         }
       }
     },
+    "%@: 1 value holds text the server sent in a form that could not be read. U+FFFD stands in for the unreadable part." : {
+
+    },
     "%@: decimal places run from 0 to 10." : {
 
     },
@@ -12237,6 +12244,9 @@
           }
         }
       }
+    },
+    "%1$@: %2$lld values hold text the server sent in a form that could not be read. U+FFFD stands in for the unreadable part." : {
+
     },
     "%1$@: more than one source column is mapped to %2$@." : {
       "localizations" : {
@@ -18052,6 +18062,9 @@
     "%lld Team Library conflicts" : {
 
     },
+    "%lld values hold text the server sent in a form that could not be read. U+FFFD stands in for the unreadable part." : {
+
+    },
     "%lld-%lld of ^[%lld row](inflect: true)" : {
       "localizations" : {
         "fr" : {
@@ -20589,6 +20602,9 @@
 
     },
     "1 Team Library conflict" : {
+
+    },
+    "1 value holds text the server sent in a form that could not be read. U+FFFD stands in for the unreadable part." : {
 
     },
     "1 visible row" : {
@@ -26020,6 +26036,9 @@
     "A value holds a NUL character, which a command line cannot carry." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
+    },
+    "A value holds a type of its own that the save did not record, so the row cannot be restored exactly." : {
+
     },
     "A value holds text the server sent in a form that could not be read, so the row cannot be restored exactly." : {
 
@@ -47385,6 +47404,10 @@
         }
       }
     },
+    "BROWSE needs the name of a browse." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "Browse Table" : {
       "localizations" : {
         "fr" : {
@@ -62984,6 +63007,9 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "Column %@ holds values of several types that read as the same text, so this table cannot be compared." : {
+
+    },
     "Column %@ is a generated column, which needs PostgreSQL 12 or later." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -62995,6 +63021,14 @@
           }
         }
       }
+    },
+    "Column %@ would become an identity column, which starts at its seed, below the keys it may hold. Change it in SQL instead." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Column %@ would lose its identity, which drops the identity's sequence, while its new default reads a sequence. Change it in SQL instead." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "Column %d" : {
       "localizations" : {
@@ -75757,6 +75791,10 @@
         }
       }
     },
+    "Could not read the sequences %@ reads, so they may stay behind its restored keys." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "Could not read the server response. Try again in a moment." : {
       "localizations" : {
         "fr" : {
@@ -80580,6 +80618,9 @@
           }
         }
       }
+    },
+    "Couldn't Save" : {
+
     },
     "Couldn't Save “%@”" : {
       "localizations" : {
@@ -89983,6 +90024,10 @@
           }
         }
       }
+    },
+    "Defaults of %@ read each other's identity sequences, so one of their CREATE TABLE statements will not restore. They are written in the order they were listed." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "Definer" : {
       "extractionState" : "manual",
@@ -155863,6 +155908,9 @@
         }
       }
     },
+    "Move the next key of %@ past the copied keys" : {
+
+    },
     "Move this Mac's data into the account it now syncs with, or start empty with what that account already holds." : {
 
     },
@@ -185406,6 +185454,9 @@
           }
         }
       }
+    },
+    "Per export, how many values hold text the server sent in a form that could not be read" : {
+
     },
     "per second" : {
       "localizations" : {
@@ -254595,6 +254646,9 @@
     "Temporary Table" : {
 
     },
+    "temporary table rows" : {
+
+    },
     "temporary tables" : {
 
     },
@@ -259146,6 +259200,9 @@
     "The connection closed." : {
 
     },
+    "The connection could not be saved, so %@ is still off." : {
+
+    },
     "The connection failed while Spanner was committing, so the changes may have been saved. Check the data before running it again." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -263152,6 +263209,10 @@
           }
         }
       }
+    },
+    "The key %@ is a sql_variant, whose text does not say which value it holds, so the row cannot be found." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "The key %1$@ matched %2$@ rows, so the row was not written." : {
 
@@ -274190,6 +274251,9 @@
         }
       }
     },
+    "This connection no longer opens that file, so nothing was changed." : {
+
+    },
     "This connection reaches its database through a transport only TablePro speaks, so a client here would not reach the same database." : {
 
     },
@@ -274593,6 +274657,10 @@
           }
         }
       }
+    },
+    "This connection's Connection Type is “%@”, which TablePro on iPhone and iPad can't open." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "This connection's database cannot be searched table by table." : {
       "localizations" : {

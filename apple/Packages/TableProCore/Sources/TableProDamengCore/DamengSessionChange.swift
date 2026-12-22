@@ -1,9 +1,9 @@
 import Foundation
 import TableProSQLGrammar
 
-// What a statement may have changed in its session. Measured on DM8: a block, a procedure run with or without CALL and
-// a function a query calls can each run SET SCHEMA. The text cannot show a trigger that does, or a function called
-// without parentheses beside a table that could hold its name as a column.
+// What a statement may have changed in its session. Measured on DM8: a block, a procedure run with or without CALL, a
+// function a query or an UPDATE calls, a trigger and a view over a function can each run SET SCHEMA. The text cannot
+// show the last three, nor a bare call beside a table that could hold its name as a column: `reach` asks the catalog.
 public struct DamengSessionChange: OptionSet, Sendable {
     public let rawValue: Int
 
@@ -76,6 +76,58 @@ public struct DamengSessionChange: OptionSet, Sendable {
             found.insert(.textEscaping)
         }
         return found
+    }
+
+    // What the script may run or keep beyond its text, by the catalog of the schema it starts on.
+    public static func reach(
+        of script: String,
+        in catalog: SQLSessionCodeCatalog?,
+        backslashEscapes: Bool?
+    ) -> SQLCodeReach {
+        let readings = DamengStatementClassifier.lexicalReadings(backslashEscapes: backslashEscapes)
+        var found = SQLCodeReach.none
+        // The catalog was read before the script, so what a statement in it created or dropped is not in it.
+        var catalogChanged = false
+        var createdSessionTable = false
+        for statement in DamengScriptSplitter.statements(in: script, backslashEscapes: backslashEscapes == true) {
+            for grammar in readings.distinct(for: statement) {
+                guard let catalog else {
+                    found = found.union(SQLSessionCodeCatalog.unreadReach(of: statement, grammar: grammar))
+                    continue
+                }
+                found = found.union(
+                    catalogChanged
+                        ? catalog.reachAfterCatalogChange(
+                            of: statement, grammar: grammar, createdSessionTable: createdSessionTable
+                        )
+                        : catalog.reach(of: statement, grammar: grammar)
+                )
+                if SQLSessionCodeCatalog.createsSessionTable(statement, grammar: grammar) { createdSessionTable = true }
+            }
+            let head = DamengStatementClassifier.firstKeyword(statement)
+            guard SQLSessionCodeCatalog.mayChange(afterStatementHeadedBy: head) else { continue }
+            catalogChanged = true
+            // A block goes whole, so code it creates may run later in the same piece.
+            if catalog != nil, DamengScriptSplitter.holdsBlock(statement, backslashEscapes: backslashEscapes == true) {
+                found = found.union(SQLCodeReach(runsCode: true, writesSessionRows: false))
+            }
+        }
+        return found
+    }
+
+    // Whether any statement in the script may run code, so its reach needs the catalog.
+    public static func needsCatalog(for script: String, backslashEscapes: Bool?) -> Bool {
+        let readings = DamengStatementClassifier.lexicalReadings(backslashEscapes: backslashEscapes)
+        return DamengScriptSplitter.statements(in: script, backslashEscapes: backslashEscapes == true).contains { statement in
+            readings.distinct(for: statement).contains { SQLSessionCodeCatalog.mayReachCode(statement, grammar: $0) }
+        }
+    }
+
+    // Whether the schema's `SQLSessionCodeCatalog` has to be read again after the script.
+    public static func mayChangeCatalog(after script: String, backslashEscapes: Bool?) -> Bool {
+        DamengScriptSplitter.statements(in: script, backslashEscapes: backslashEscapes == true).contains { statement in
+            SQLSessionCodeCatalog.mayChange(afterStatementHeadedBy: DamengStatementClassifier.firstKeyword(statement))
+        }
     }
 
     // A row of VALUES sees no table, which is how a SELECT without FROM reads.

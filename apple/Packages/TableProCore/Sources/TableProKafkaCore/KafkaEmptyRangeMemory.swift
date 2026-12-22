@@ -15,10 +15,18 @@ public struct KafkaTailScanKey: Hashable, Sendable {
 
 // A new leader may have lost the log's end and reused its offsets, so a partition is known at one leader epoch and only
 // reads pinned to it teach it. Without a topic id a recreated topic looks like the old one, so none is kept.
+// A grid browse keeps its own progress, and keeps it from a broker that sends no topic id or takes no pin too: a read
+// without a pin is kept at the leader epoch the metadata named, and without a topic id only until the browse's page one
+// opens a new window, since inside one window the browse reads the log its page one measured.
 public final class KafkaEmptyRangeMemory: @unchecked Sendable {
+    fileprivate struct Key: Hashable {
+        let topic: String
+        let browse: String?
+    }
+
     public struct Visit: Sendable {
         fileprivate let generation: Int
-        fileprivate let topic: String
+        fileprivate let key: Key
         fileprivate let id: KafkaUUID
         fileprivate let epochs: [Int32: Int32]
         fileprivate let partitions: [Int32: Partition]
@@ -40,7 +48,7 @@ public final class KafkaEmptyRangeMemory: @unchecked Sendable {
     }
 
     fileprivate struct Partition: Sendable {
-        let epoch: Int32
+        let epoch: Int32?
         var known = KafkaEmptyRanges()
         var scan: Scan?
 
@@ -55,7 +63,7 @@ public final class KafkaEmptyRangeMemory: @unchecked Sendable {
     public let maximumRanges: Int
     public let maximumScans: Int
     private let lock = NSLock()
-    private var topics: [String: Topic] = [:]
+    private var topics: [Key: Topic] = [:]
     private var generation = 0
     private var scanOrder = 0
 
@@ -72,30 +80,35 @@ public final class KafkaEmptyRangeMemory: @unchecked Sendable {
         lock.withLock { heldScans.count }
     }
 
-    // `epochs` are the leader epochs the browse pins its reads to; a partition without one is not kept.
+    // `epochs` are the leader epochs the read pins its requests to; outside a browse a partition without one is not
+    // kept. `opensWindow` says the browse's page one is measuring new ends.
     public func visit(
         topic: String,
         id: KafkaUUID,
         epochs: [Int32: Int32],
         earliest: [Int32: Int64],
-        latest: [Int32: Int64] = [:]
+        latest: [Int32: Int64] = [:],
+        browse: String? = nil,
+        opensWindow: Bool = false
     ) -> Visit {
-        lock.withLock {
-            if id.isZero || topics[topic]?.id != id { topics[topic] = nil }
+        let key = Key(topic: topic, browse: browse)
+        return lock.withLock {
+            let leavesWindow = browse != nil && opensWindow
+            if (id.isZero && (browse == nil || leavesWindow)) || topics[key]?.id != id { topics[key] = nil }
             for (partition, floor) in earliest {
-                guard let held = topics[topic]?.partitions[partition] else { continue }
+                guard let held = topics[key]?.partitions[partition] else { continue }
                 guard held.epoch == epochs[partition] else {
-                    topics[topic]?.partitions[partition] = nil
+                    topics[key]?.partitions[partition] = nil
                     continue
                 }
                 if let scan = held.scan?.key, floor != scan.floor || (latest[partition].map { $0 < scan.end } ?? false) {
-                    topics[topic]?.partitions[partition]?.scan = nil
+                    topics[key]?.partitions[partition]?.scan = nil
                 }
-                topics[topic]?.partitions[partition]?.known.keep(from: floor, latest: latest[partition])
+                topics[key]?.partitions[partition]?.known.keep(from: floor, latest: latest[partition])
             }
             dropEmptyEntries()
             return Visit(
-                generation: generation, topic: topic, id: id, epochs: epochs, partitions: topics[topic]?.partitions ?? [:]
+                generation: generation, key: key, id: id, epochs: epochs, partitions: topics[key]?.partitions ?? [:]
             )
         }
     }
@@ -120,8 +133,8 @@ public final class KafkaEmptyRangeMemory: @unchecked Sendable {
     ) {
         guard let walk else {
             lock.withLock {
-                guard topics[visit.topic]?.partitions[partition]?.scan?.key == key else { return }
-                topics[visit.topic]?.partitions[partition]?.scan = nil
+                guard topics[visit.key]?.partitions[partition]?.scan?.key == key else { return }
+                topics[visit.key]?.partitions[partition]?.scan = nil
                 dropEmptyEntries()
             }
             return
@@ -133,7 +146,7 @@ public final class KafkaEmptyRangeMemory: @unchecked Sendable {
     }
 
     public func forget(topic: String) {
-        lock.withLock { topics[topic] = nil }
+        lock.withLock { topics = topics.filter { $0.key.topic != topic } }
     }
 
     public func clear() {
@@ -149,16 +162,23 @@ public final class KafkaEmptyRangeMemory: @unchecked Sendable {
         readAt epoch: Int32?,
         _ change: (inout Partition) -> Void
     ) {
-        guard !visit.id.isZero, let epoch, epoch == visit.epochs[partition] else { return }
+        let known: Int32?
+        if visit.key.browse == nil {
+            guard !visit.id.isZero, let epoch, epoch == visit.epochs[partition] else { return }
+            known = epoch
+        } else {
+            guard epoch == nil || epoch == visit.epochs[partition] else { return }
+            known = visit.epochs[partition]
+        }
         lock.withLock {
             guard visit.generation == generation else { return }
-            var held = topics[visit.topic] ?? Topic(id: visit.id)
+            var held = topics[visit.key] ?? Topic(id: visit.id)
             guard held.id == visit.id else { return }
-            var read = held.partitions[partition] ?? Partition(epoch: epoch)
-            guard read.epoch == epoch else { return }
+            var read = held.partitions[partition] ?? Partition(epoch: known)
+            guard read.epoch == known else { return }
             change(&read)
             held.partitions[partition] = read
-            topics[visit.topic] = held
+            topics[visit.key] = held
             dropCheapest(heldRanges - maximumRanges)
             dropOldestScans(heldScans.count - maximumScans)
             dropEmptyEntries()
@@ -171,7 +191,7 @@ public final class KafkaEmptyRangeMemory: @unchecked Sendable {
         }
     }
 
-    private var heldScans: [(topic: String, partition: Int32, order: Int)] {
+    private var heldScans: [(topic: Key, partition: Int32, order: Int)] {
         topics.flatMap { name, topic in
             topic.partitions.compactMap { partition, read in read.scan.map { (name, partition, $0.order) } }
         }

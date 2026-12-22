@@ -21,12 +21,15 @@ private final class ContainerCatalog: PluginExportDataSource, @unchecked Sendabl
     var storedDefinitions: [String: String] = [:]
     // By schema and name. A sequence the source lists comes back bare unless a definition is given here.
     var sequenceDefinitions: [String: String] = [:]
+    // By schema and name, a chosen sequence as its listing reads it.
+    var listedSequences: [String: PluginSequenceInfo] = [:]
     var supportsCascadeDrop = false
     var lexicalFeatures: SQLLexicalFeatures = []
     var doublesBackslashes = false
     var columns: [String: [PluginColumnInfo]] = [:]
     var foreignKeys: [String: [PluginForeignKeyInfo]] = [:]
     var unreadableDefinitions: Set<String> = []
+    var unreadableSequences: Set<String> = []
 
     init(_ databaseTypeId: String) {
         self.databaseTypeId = databaseTypeId
@@ -79,10 +82,15 @@ private final class ContainerCatalog: PluginExportDataSource, @unchecked Sendabl
         }
     }
 
+    func fetchSequence(_ object: PluginExportTable) async throws -> PluginSequenceInfo? {
+        listedSequences["\(object.databaseName).\(object.name)"]
+    }
+
     func dropStatement(for object: PluginExportTable) -> String? { driverDrops[object.name] }
 
     func fetchDependentSequences(table: String, databaseName: String) async throws -> [PluginSequenceInfo] {
-        sequences["\(databaseName).\(table)"] ?? []
+        if unreadableSequences.contains("\(databaseName).\(table)") { throw PluginObjectSourceError.unsupported(table) }
+        return sequences["\(databaseName).\(table)"] ?? []
     }
 
     func fetchDependentTypes(table: String, databaseName: String) async throws -> [PluginEnumTypeInfo] {
@@ -433,7 +441,7 @@ struct SQLExportDependentObjectScopeTests {
         let (lines, _) = try await dump([item("a", in: "sales"), item("b", in: "audit")], from: source)
 
         for schema in ["sales", "audit"] {
-            #expect(lines.filter { $0 == "DROP SEQUENCE IF EXISTS \"\(schema)\".\"counter\";" }.count == 1)
+            #expect(lines.filter { $0 == dropIfUnused("SEQUENCE IF EXISTS \"\(schema)\".\"counter\"") }.count == 1)
             #expect(lines.filter { $0 == "CREATE SEQUENCE \"\(schema)\".\"counter\";" }.count == 1)
         }
         #expect(lines.filter { $0.contains("CREATE TYPE") } == [
@@ -460,7 +468,8 @@ struct SQLExportDependentObjectScopeTests {
         #expect(!kept.contains { $0.contains("DROP ") })
     }
 
-    @Test("A type and a sequence ticked with Drop keep their own DROP")
+    // A sequence's CASCADE would take the default of every table that reads it, rows and all.
+    @Test("A type ticked with Drop keeps its CASCADE; a ticked sequence is dropped only where nothing reads it")
     func tickedDependentsCascade() async throws {
         let source = ContainerCatalog("PostgreSQL")
         source.supportsCascadeDrop = true
@@ -472,9 +481,8 @@ struct SQLExportDependentObjectScopeTests {
         ], from: source)
 
         #expect(lines.contains("DROP TYPE IF EXISTS \"sales\".\"status\" CASCADE;"))
-        #expect(lines.filter { $0.hasPrefix("DROP SEQUENCE") } == ["DROP SEQUENCE IF EXISTS \"sales\".\"counter\" CASCADE;"])
+        #expect(lines.filter { $0.contains("DROP SEQUENCE") } == [dropIfUnused("SEQUENCE IF EXISTS \"sales\".\"counter\"")])
         #expect(lines.filter { $0.hasPrefix("CREATE SEQUENCE") } == ["CREATE SEQUENCE \"sales\".\"counter\";"])
-        #expect(!lines.contains { $0.hasPrefix("DO ") })
     }
 
     @Test("A type is created only where it is missing, however its labels are spelled", arguments: [
@@ -527,6 +535,141 @@ struct SQLExportDependentObjectScopeTests {
         ])
     }
 
+    private func identity(
+        of owner: String,
+        in schema: String,
+        position: PluginSequencePosition? = PluginSequencePosition(lastValue: 2, isCalled: true),
+        reading columns: [String] = ["id"]
+    ) -> PluginSequenceInfo {
+        PluginSequenceInfo(
+            name: "\(owner)_id_seq", ddl: "CREATE SEQUENCE \"\(schema)\".\"\(owner)_id_seq\";", ownedByTable: owner,
+            ownedByColumn: "id", schema: schema, isIdentity: true, readingColumns: columns, position: position
+        )
+    }
+
+    private func blockLines(_ lines: [String], containing text: String) -> [String] {
+        guard let index = lines.firstIndex(where: { $0.contains(text) }),
+              let start = lines[...index].lastIndex(where: { $0.hasPrefix("DO ") }),
+              let end = lines[index...].firstIndex(where: { $0.hasPrefix("END ") || $0 == "END" }) else { return [] }
+        return Array(lines[start...end])
+    }
+
+    @Test("An identity sequence another table's default reads comes from its owner's DDL, which is written first")
+    func readerOfAnIdentityFollowsItsOwner() async throws {
+        let source = ContainerCatalog("PostgreSQL")
+        let allocator = identity(of: "allocator", in: "a")
+        source.sequences = ["a.allocator": [allocator], "b.idref": [allocator]]
+        let (lines, warnings) = try await dump([item("idref", in: "b"), item("allocator", in: "a")], from: source)
+
+        #expect(!warnings.contains { $0.contains("identity sequences") })
+        #expect(!lines.contains { $0.contains("SEQUENCE") && $0.contains("allocator_id_seq") && !$0.hasPrefix("--") })
+        let owner = try #require(lines.firstIndex(of: "-- Table: allocator"))
+        let reader = try #require(lines.firstIndex(of: "-- Table: idref"))
+        #expect(owner < reader)
+        let block = blockLines(lines, containing: "FOR tp_schema")
+        #expect(block.contains { $0.contains("VALUES ('a', 'allocator', 'id'), ('b', 'idref', 'id')") })
+        #expect(block.contains("        AND d.refobjid = tp_owner AND a.attname = 'id'"))
+        #expect(lines.filter { $0.hasPrefix("DO ") }.count == 1)
+        #expect(!lines.contains { $0.hasPrefix("SELECT pg_catalog.setval") })
+    }
+
+    @Test("Two tables whose defaults read each other's identity sequences are written as listed, with a warning")
+    func identityReadersInACycleWarn() async throws {
+        let source = ContainerCatalog("PostgreSQL")
+        let (p, q) = (identity(of: "p", in: "s"), identity(of: "q", in: "s"))
+        source.sequences = ["s.p": [p, q], "s.q": [q, p]]
+        let (lines, warnings) = try await dump([item("p", in: "s"), item("q", in: "s")], from: source)
+
+        #expect(warnings.contains { $0.contains("read each other's identity sequences") })
+        #expect(lines.contains { $0.hasPrefix("-- Warning: ") && $0.contains("read each other's identity sequences") })
+        #expect(try #require(lines.firstIndex(of: "-- Table: p")) < #require(lines.firstIndex(of: "-- Table: q")))
+    }
+
+    @Test("A MySQL dump creates its routines before the views that call them; PostgreSQL keeps views first",
+          arguments: [("MySQL", true), ("MariaDB", true), ("PostgreSQL", false)])
+    func routinesPrecedeViewsOnMySQL(databaseTypeId: String, routinesFirst: Bool) async throws {
+        let source = ContainerCatalog(databaseTypeId)
+        let (lines, _) = try await dump(
+            [item("a_view", in: "sales", kind: .view), item("z_func", in: "sales", kind: .routine)], from: source
+        )
+        let view = try #require(lines.firstIndex { $0.hasPrefix("CREATE VIEW") })
+        let routine = try #require(lines.firstIndex { $0.hasPrefix("CREATE ROUTINE") })
+        #expect((routine < view) == routinesFirst)
+    }
+
+    @Test("A sequence a table reads is created where it is missing and set in the same step")
+    func readSequenceIsCreatedWhereMissing() async throws {
+        let source = ContainerCatalog("PostgreSQL")
+        source.sequences = ["sales.a": [PluginSequenceInfo(
+            name: "counter", ddl: "CREATE SEQUENCE \"sales\".\"counter\" START WITH 5;", schema: "sales",
+            readingColumns: ["n"], position: PluginSequencePosition(lastValue: 140, isCalled: false)
+        )]]
+        let (lines, _) = try await dump([item("a", in: "sales")], from: source)
+
+        #expect(blockLines(lines, containing: "CREATE SEQUENCE") == [
+            "DO $tablepro$ BEGIN",
+            "CREATE SEQUENCE \"sales\".\"counter\" START WITH 5;",
+            "PERFORM pg_catalog.setval('\"sales\".\"counter\"', 140, false);",
+            "EXCEPTION WHEN duplicate_table THEN",
+            "IF (SELECT c.relkind FROM pg_catalog.pg_class c WHERE c.oid OPERATOR(pg_catalog.=) "
+                + "'\"sales\".\"counter\"'::pg_catalog.regclass) OPERATOR(pg_catalog.<>) 'S' THEN RAISE; END IF;",
+            "END $tablepro$;",
+        ])
+        let settle = blockLines(lines, containing: "FOR tp_schema")
+        #expect(settle.contains { $0.contains("WHERE n.nspname = 'sales' AND c.relname = 'counter' AND c.relkind = 'S';") })
+        #expect(settle.contains("      tp_key := 140;"))
+        #expect(settle.contains("  tp_tied pg_catalog.bool := true;"))
+        #expect(settle.contains { $0.contains("VALUES ('sales', 'a', 'n')") })
+    }
+
+    @Test("A table loaded as data alone settles the sequences its columns read, and creates none")
+    func dataAloneSettlesItsSequences() async throws {
+        let source = ContainerCatalog("PostgreSQL")
+        source.sequences = ["sales.a": [identity(of: "a", in: "sales")]]
+        source.columns["sales.a"] = [PluginColumnInfo(name: "id", dataType: "integer", identityKind: .always)]
+        let (lines, _) = try await dump([item("a", in: "sales", options: [false, false, true])], from: source)
+
+        #expect(!lines.contains { $0.contains("CREATE SEQUENCE") })
+        let settle = blockLines(lines, containing: "FOR tp_schema")
+        #expect(settle.contains { $0.contains("VALUES ('sales', 'a', 'id')") })
+        // Only the target's own tie to the sequence lets the source's position move it.
+        #expect(settle.contains("  tp_tied pg_catalog.bool := false;"))
+        #expect(!lines.contains { $0.hasPrefix("SELECT pg_catalog.setval") })
+    }
+
+    @Test("A table loaded as data alone warns when its sequences could not be read")
+    func dataAloneWarnsOfAnUnreadSequence() async throws {
+        let source = ContainerCatalog("PostgreSQL")
+        source.unreadableSequences = ["sales.a"]
+        let (lines, warnings) = try await dump([item("a", in: "sales", options: [false, false, true])], from: source)
+
+        #expect(lines.contains { $0.hasPrefix("-- Warning: failed to fetch dependent sequences for a") })
+        #expect(warnings == ["Could not read the sequences a reads, so they may stay behind its restored keys."])
+    }
+
+    @Test("A chosen identity sequence is never dropped or created: its owner's DDL makes it, and its position is settled")
+    func chosenIdentitySequenceIsLeftToItsOwner() async throws {
+        let source = ContainerCatalog("PostgreSQL")
+        source.listedSequences["sales.a_id_seq"] = identity(
+            of: "a", in: "sales", position: PluginSequencePosition(lastValue: 1_001, isCalled: false), reading: []
+        )
+        source.sequenceDefinitions["sales.a_id_seq"] = "-- \"sales\".\"a_id_seq\" is the identity sequence of \"sales\".\"a\"."
+        let (lines, _) = try await dump([item("a_id_seq", in: "sales", kind: .sequence)], from: source)
+
+        #expect(!lines.contains { $0.contains("DROP") || $0.contains("CREATE SEQUENCE") })
+        let settle = blockLines(lines, containing: "tp_owner FROM pg_class")
+        #expect(settle.contains("    WHERE n.nspname = 'sales' AND c.relname = 'a';"))
+        #expect(settle.contains("      tp_key := 1001;"))
+    }
+
+    @Test("A sequence the source could not place and no loaded row reads is left where the target has it")
+    func unplacedSequenceIsNotSettled() async throws {
+        let source = ContainerCatalog("PostgreSQL")
+        source.sequences = ["sales.a": [identity(of: "a", in: "sales", position: nil)]]
+        let (lines, _) = try await dump([item("a", in: "sales", options: [true, true, false])], from: source)
+        #expect(!lines.contains { $0.contains("tp_seq") })
+    }
+
     // A source on the older reads names no schema, and its definitions name none either.
     @Test("A dependent without a schema is dropped and created bare")
     func dependentWithoutSchemaStaysBare() async throws {
@@ -534,7 +677,7 @@ struct SQLExportDependentObjectScopeTests {
         source.sequences = ["sales.a": [PluginSequenceInfo(name: "counter", ddl: "CREATE SEQUENCE \"counter\";")]]
         source.types = ["sales.a": [PluginEnumTypeInfo(name: "status", labels: ["new"])]]
         let (lines, _) = try await dump([item("a", in: "sales")], from: source)
-        #expect(lines.contains("DROP SEQUENCE IF EXISTS \"counter\";"))
+        #expect(lines.contains(dropIfUnused("SEQUENCE IF EXISTS \"counter\"")))
         #expect(lines.contains("CREATE SEQUENCE \"counter\";"))
         #expect(lines.contains(dropIfUnused("TYPE IF EXISTS \"status\"")))
         #expect(lines.contains(createTypeIfMissing("\"status\" AS ENUM ('new')")))
@@ -549,11 +692,15 @@ struct SQLExportDependentObjectScopeTests {
         let source = ContainerCatalog(databaseTypeId)
         source.unreadableDefinitions = ["refused"]
         let (lines, _) = try await dump([item("refused", in: "sales", kind: kind), item("kept", in: "sales", kind: kind)], from: source)
+        // A PostgreSQL sequence's DROP sits in a block that spares one another table still reads.
+        func drops(_ name: String) -> Bool {
+            lines.contains { ($0.hasPrefix("DROP") || $0.hasPrefix("DO ")) && $0.contains("DROP") && $0.contains(name) }
+        }
 
-        #expect(!lines.contains { $0.hasPrefix("DROP") && $0.contains("refused") })
+        #expect(!drops("refused"))
         #expect(!lines.contains { $0.hasPrefix("CREATE") && $0.contains("refused") })
         #expect(lines.contains { $0.hasPrefix("-- Warning") && $0.contains("refused") })
-        #expect(lines.contains { $0.hasPrefix("DROP") && $0.contains("kept") })
+        #expect(drops("kept"))
     }
 
     @Test("A table whose definition cannot be read gets none of its rows, indexes, keys or sequences; one loaded as data alone keeps its rows")

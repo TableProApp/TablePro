@@ -63,6 +63,10 @@ public struct ExportDataTool: MCPToolImplementation {
                 String(localized: "Why rows were left out, when the size limit left them out"),
                 of: MCPToolSchema.stringItem
             ),
+            "warnings": MCPToolSchema.array(
+                String(localized: "Per export, how many values hold text the server sent in a form that could not be read"),
+                of: MCPToolSchema.stringItem
+            ),
             "path": MCPToolSchema.string(String(localized: "File that was written, when output_path was given")),
             "exports": MCPToolSchema.array(
                 String(localized: "One entry per query or table"),
@@ -180,6 +184,7 @@ public struct ExportDataTool: MCPToolImplementation {
         var anyTruncated = false
         // Every table of the call shares one answer, so each gets what the ones before it left.
         var budget = ExternalAnswerBudget.export
+        let unreadableText = UnreadableTextTally(databaseType: meta.databaseType)
 
         let operationLabel = String(localized: "an export")
         let (planned, consent) = try await Self.plan(
@@ -224,6 +229,7 @@ public struct ExportDataTool: MCPToolImplementation {
                 dialect: sqlDialect
             )
 
+            unreadableText.record(result.rows.prefix(maxRows), table: statement.label)
             totalRows += rowCount
             anyTruncated = anyTruncated || isTruncated
             documents.append(document)
@@ -245,10 +251,8 @@ public struct ExportDataTool: MCPToolImplementation {
             "is_truncated": .bool(anyTruncated),
             "exports": .array(exports)
         ]
-        let notes = budget.notes
-        if !notes.isEmpty {
-            payload["notes"] = .array(notes.map(JsonValue.string))
-        }
+        payload["notes"] = Self.lines(budget.notes)
+        payload["warnings"] = Self.lines(unreadableText.warnings())
 
         guard let destination else {
             return .structured(.object(payload))
@@ -272,6 +276,11 @@ public struct ExportDataTool: MCPToolImplementation {
                 )
             ]
         )
+    }
+
+    // Nil for none, which leaves the key out of the payload.
+    private static func lines(_ texts: [String]) -> JsonValue? {
+        texts.isEmpty ? nil : .array(texts.map(JsonValue.string))
     }
 
     // Every statement planned before any runs, so one elicitation lists them all.

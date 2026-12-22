@@ -14,10 +14,12 @@ public struct SQLSessionStateKinds: OptionSet, Sendable, Hashable {
     public static let heldCursors = SQLSessionStateKinds(rawValue: 1 << 4)
     public static let sessionLocks = SQLSessionStateKinds(rawValue: 1 << 5)
     public static let listeners = SQLSessionStateKinds(rawValue: 1 << 6)
+    // Rows of a global temporary table, which only a driver that read the catalog can tell a statement wrote.
+    public static let temporaryRows = SQLSessionStateKinds(rawValue: 1 << 7)
 
     public static let all: SQLSessionStateKinds = [
         .temporaryObjects, .sessionSettings, .userVariables, .preparedStatements, .heldCursors, .sessionLocks,
-        .listeners,
+        .listeners, .temporaryRows,
     ]
 }
 
@@ -55,6 +57,7 @@ public enum SQLSessionDialect: Sendable, Hashable {
     case oracle
     case sqlite
     case duckDB
+    case dameng
 }
 
 // No engine reports a session's temporary tables, settings or variables, and a dead connection answers nothing, so
@@ -154,6 +157,8 @@ public enum SQLSessionStateClassifier: Sendable {
             return SQLSessionStateEffect(creates: sqliteKinds(code, start: start))
         case .duckDB:
             return SQLSessionStateEffect(creates: duckDBKinds(code, start: start))
+        case .dameng:
+            return SQLSessionStateEffect(creates: damengKinds(code, start: start))
         }
     }
 }
@@ -492,6 +497,26 @@ extension SQLSessionStateClassifier {
         }
     }
 
+    // DM8's own: `SET SCHEMA` and `ALTER SESSION SET CURRENT_SCHEMA` move the schema, which every reconnect restores,
+    // and `SET TRANSACTION` ends with its transaction. Rows in a global temporary table are the driver's to report.
+    private static func damengKinds(_ code: StatementCode, start: Int) -> SQLSessionStateKinds {
+        let next = code.word(at: start + 1)
+        switch code.word(at: start) {
+        case "ALTER":
+            guard next == "SESSION", code.word(at: start + 2) == "SET" else { return [] }
+            return code.word(at: start + 3) == "CURRENT_SCHEMA" ? [] : [.sessionSettings]
+        case "SET":
+            switch next {
+            case nil, "SCHEMA", "TRANSACTION":
+                return []
+            default:
+                return [.sessionSettings]
+            }
+        default:
+            return []
+        }
+    }
+
     private static func sqliteKinds(_ code: StatementCode, start: Int) -> SQLSessionStateKinds {
         guard code.word(at: start) == "CREATE" else { return [] }
         let temporary = createsTemporary(code, after: start, kinds: sqliteObjectKinds)
@@ -558,7 +583,15 @@ extension SQLSessionStateClassifier {
         dialect: SQLSessionDialect,
         grammar: SQLLexicalGrammar
     ) -> Bool {
-        guard dialect == .mySQL || dialect == .sqlServer else { return false }
+        switch dialect {
+        case .mySQL, .sqlServer:
+            break
+        case .dameng:
+            // No reading of DM8's statements yet: every text counts, as it did before DM8 had a dialect.
+            return true
+        case .postgres, .oracle, .sqlite, .duckDB:
+            return false
+        }
         return statements.contains { text in
             guard (text as NSString).length <= classifiedPrefixLength else { return true }
             if dialect == .sqlServer {
@@ -727,6 +760,7 @@ enum SQLSessionStateQuickCheck: Sendable {
     private static let oracleWords: Set<String> = ["SESSION", "ROLE", "PRIVATE"]
     private static let sqliteWords: Set<String> = ["TEMP", "TEMPORARY"]
     private static let duckDBWords: Set<String> = ["TEMP", "TEMPORARY", "SET"]
+    private static let damengWords: Set<String> = ["SESSION", "SET"]
 
     static func mayChangeSession(_ text: String, dialect: SQLSessionDialect) -> Bool {
         let units = text as NSString
@@ -772,6 +806,7 @@ enum SQLSessionStateQuickCheck: Sendable {
         case .oracle: return oracleWords
         case .sqlite: return sqliteWords
         case .duckDB: return duckDBWords
+        case .dameng: return damengWords
         }
     }
 

@@ -48,6 +48,84 @@ extension QdrantPluginDriver {
         )
     }
 
+    // MARK: - Byte-Limited Reads
+
+    // A plain scroll under a byte limit is read a page at a time by the id each answer names next, and stops at the
+    // point that crosses it. Any other request is answered in one reply, which is read whole and cut.
+    func executeUserQuery(
+        query: String,
+        rowCap: Int?,
+        parameters: [PluginCellValue]?,
+        context: PluginStatementContext
+    ) async throws -> PluginQueryResult {
+        try await PluginParameterBinder.withHostContext(context) {
+            guard let byteLimit = context.resultByteLimit else {
+                return try await executeUserQuery(query: query, rowCap: rowCap, parameters: parameters)
+            }
+            return try await executeBounded(query, parameters: parameters, rowCap: rowCap, byteLimit: byteLimit)
+        }
+    }
+
+    private func executeBounded(
+        _ query: String,
+        parameters: [PluginCellValue]?,
+        rowCap: Int?,
+        byteLimit: Int
+    ) async throws -> PluginQueryResult {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if parameters == nil, let client = try? requireClient(), QdrantInsertCheck.decode(trimmed) == nil,
+           let request = QdrantConsoleParser.parse(trimmed),
+           let paging = QdrantScrollPaging(request) {
+            return try await boundedScroll(
+                request, paging: paging, client: client, rowCap: rowCap, byteLimit: byteLimit, started: Date()
+            )
+        }
+        let whole = try await executeUserQuery(query: query, rowCap: rowCap, parameters: parameters)
+        return PluginBoundedStream.trimmed(whole, rowCap: rowCap, byteLimit: byteLimit)
+    }
+
+    private func boundedScroll(
+        _ request: QdrantConsoleRequest,
+        paging: QdrantScrollPaging,
+        client: QdrantClient,
+        rowCap: Int?,
+        byteLimit: Int,
+        started: Date
+    ) async throws -> PluginQueryResult {
+        var window = QdrantReadWindow<QdrantPoint, PluginReadBudget>(
+            limit: paging.limit, rowCap: rowCap, pageCeiling: QdrantClient.walkBatchSize,
+            budget: PluginReadBudget(byteLimit: byteLimit)
+        )
+        var cursor: Any?
+        while !window.isFinished {
+            try Task.checkCancellation()
+            let asked = window.nextPageSize
+            let response = try await client.execute(QdrantConsoleRequest(
+                method: request.method, path: request.path, body: paging.body(limit: asked, cursor: cursor)
+            ))
+            let points = QdrantPoint.list(fromResponse: response.json) ?? []
+            window.absorb(points, asked: asked) { point in
+                point.cellBytes(columns: QdrantPoint.columns(of: [point], collection: nil))
+            }
+            cursor = QdrantScrollPaging.nextCursor(in: response.json)
+            if cursor == nil {
+                window.finish()
+            }
+        }
+        let points = window.items
+        let name = Self.collectionName(in: request.path)
+        let known = name.flatMap(rememberedCollection)
+        let typed = (known ?? QdrantCollection(name: name ?? "", vectors: [], payloadFields: [])).including(points)
+        let result = render(
+            points,
+            columns: QdrantPoint.columns(of: points, collection: known),
+            collection: typed,
+            started: started,
+            isTruncated: window.reachedByteLimit
+        )
+        return PluginBoundedStream.trimmed(result, rowCap: rowCap, byteLimit: byteLimit)
+    }
+
     private func executeBrowse(
         _ request: QdrantBrowseRequest,
         client: QdrantClient,
@@ -111,7 +189,8 @@ extension QdrantPluginDriver {
         _ points: [QdrantPoint],
         columns: [String],
         collection: QdrantCollection,
-        started: Date
+        started: Date,
+        isTruncated: Bool = false
     ) -> PluginQueryResult {
         let typeNames = columns.map { QdrantSchema.typeName(of: $0, in: collection) }
         return PluginQueryResult(
@@ -119,7 +198,8 @@ extension QdrantPluginDriver {
             columnTypeNames: typeNames,
             rows: points.map(cells(columns: columns, typeNames: typeNames)),
             rowsAffected: 0,
-            executionTime: Date().timeIntervalSince(started)
+            executionTime: Date().timeIntervalSince(started),
+            isTruncated: isTruncated
         )
     }
 
@@ -197,3 +277,5 @@ extension QdrantPluginDriver {
         }
     }
 }
+
+extension PluginReadBudget: @retroactive QdrantReadBudget {}

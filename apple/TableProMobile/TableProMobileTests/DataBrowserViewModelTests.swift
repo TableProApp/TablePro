@@ -622,7 +622,9 @@ struct DataBrowserViewModelTests {
         await vm.load(isInitial: true)
 
         let keyValues = { (cells: [Cell]) in
-            RowDetailViewModel.primaryKeyValues(cells: cells, columns: vm.columns, columnDetails: vm.columnDetails)
+            RowDetailViewModel.primaryKeyValues(
+                cells: cells, columns: vm.columns, columnDetails: vm.columnDetails, databaseType: .mysql
+            )
         }
         #expect(keyValues([.text("1"), .binary(byteCount: 16, ref: nil), .text("Alice")]) == nil)
         #expect(keyValues([.text("1"), .null, .text("Alice")]) == nil)
