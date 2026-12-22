@@ -18,7 +18,7 @@ public enum DuckDBHostChosenPaths {
 
     public static func value(for paths: [String]) -> String {
         guard let data = try? JSONEncoder().encode(paths) else { return "[]" }
-        return String(decoding: data, as: UTF8.self)
+        return String(bytes: data, encoding: .utf8) ?? "[]"
     }
 
     public static func paths(in value: String) -> [String]? {

@@ -22,6 +22,6 @@ struct DuckDBFileAccessSignalsTests {
     func malformedValueNamesNoPath() {
         #expect(DuckDBHostChosenPaths.paths(in: "/tmp/backup") == nil)
         #expect(DuckDBHostChosenPaths.paths(in: #"{"path": "/tmp"}"#) == nil)
-        #expect(DuckDBHostChosenPaths.paths(in: "[]") == [])
+        #expect(DuckDBHostChosenPaths.paths(in: "[]")?.isEmpty == true)
     }
 }
