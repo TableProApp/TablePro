@@ -928,9 +928,13 @@ internal sealed class FakeTableView : ITableTabView
         return Task.FromResult(CloseAnswer);
     }
 
+    // What happens while the question is up, as a close from elsewhere.
+    public Action? OnDeleteAsked { get; set; }
+
     public Task<bool> ConfirmDeleteAsync(string table, int rows)
     {
         DeletesAsked.Add((table, rows));
+        OnDeleteAsked?.Invoke();
         return Task.FromResult(ConfirmsDelete);
     }
 
@@ -1416,9 +1420,13 @@ internal sealed class FakeResultEditView : IResultEditView
         return Task.FromResult(CloseAnswer);
     }
 
+    // What happens while the question is up, as a close from elsewhere.
+    public Action? OnDeleteAsked { get; set; }
+
     public Task<bool> ConfirmDeleteAsync(string table, int rows)
     {
         DeletesAsked.Add(rows);
+        OnDeleteAsked?.Invoke();
         return Task.FromResult(ConfirmsDelete);
     }
 

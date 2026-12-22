@@ -598,23 +598,23 @@ public sealed partial class QueryTabView
     Task IQueryFileView.ShowReloadFailedAsync(string path, Exception failure) =>
         ShowFileFailedAsync(Strings.Format("FileReloadFailedTitle", Path.GetFileName(path)), failure.Message);
 
-    bool IResultEditView.HasOpenEdit => Results.GridView.IsEditing;
+    bool IRowEditView.HasOpenEdit => Results.GridView.IsEditing;
 
-    void IResultEditView.ShowEdits() => UpdateEditing();
+    void IRowEditView.ShowEdits() => UpdateEditing();
 
-    void IResultEditView.ShowSaving(bool saving)
+    void IRowEditView.ShowSaving(bool saving)
     {
         RunButton.IsEnabled = !saving && !_model.IsRunning;
         StatusText.Text = saving ? Strings.Get("StatusSaving") : _resultsStatus;
     }
 
-    void IResultEditView.ShowEditRefusal(EditRefusal refusal) => ShowRefusal(refusal);
+    void IRowEditView.ShowEditRefusal(EditRefusal refusal) => ShowRefusal(refusal);
 
-    void IResultEditView.ShowSaveCancelled() => StatusText.Text = Strings.Get("SaveCancelled");
+    void IRowEditView.ShowSaveCancelled() => StatusText.Text = Strings.Get("SaveCancelled");
 
-    bool IResultEditView.CommitOpenEdit() => Results.GridView.CommitEdit();
+    bool IRowEditView.CommitOpenEdit() => Results.GridView.CommitEdit();
 
-    void IResultEditView.FocusRow(int row)
+    void IRowEditView.FocusRow(int row)
     {
         var grid = Results.GridView;
         var column = Math.Max(0, grid.FocusedColumn);
@@ -630,23 +630,23 @@ public sealed partial class QueryTabView
             _ => "ResultEditDiscardRun",
         }));
 
-    Task<bool> IResultEditView.ConfirmDiscardAsync() => RowEditDialogs.ConfirmDiscardAsync(Owner);
+    Task<bool> IRowEditView.ConfirmDiscardAsync() => RowEditDialogs.ConfirmDiscardAsync(Owner);
 
-    Task<SaveBeforeClose> IResultEditView.AskSaveBeforeCloseAsync(string tab, bool offerSave) =>
+    Task<SaveBeforeClose> IRowEditView.AskSaveBeforeCloseAsync(string tab, bool offerSave) =>
         RowEditDialogs.AskSaveBeforeCloseAsync(Owner, tab, offerSave);
 
-    Task<bool> IResultEditView.ConfirmDeleteAsync(string table, int rows) =>
+    Task<bool> IRowEditView.ConfirmDeleteAsync(string table, int rows) =>
         RowEditDialogs.ConfirmDeleteAsync(Owner, table, rows);
 
-    Task<bool> IResultEditView.ConfirmPasteAsync(long rows) => RowEditDialogs.ConfirmPasteAsync(Owner, rows);
+    Task<bool> IRowEditView.ConfirmPasteAsync(long rows) => RowEditDialogs.ConfirmPasteAsync(Owner, rows);
 
-    Task<bool> IResultEditView.ConfirmSaveAsync(string connection, IReadOnlyList<PlannedStatement> statements) =>
+    Task<bool> IRowEditView.ConfirmSaveAsync(string connection, IReadOnlyList<PlannedStatement> statements) =>
         RowEditDialogs.ConfirmSaveAsync(Owner, connection, statements);
 
-    Task IResultEditView.ShowPreviewAsync(IReadOnlyList<PlannedStatement> statements, CoreError? failure) =>
+    Task IRowEditView.ShowPreviewAsync(IReadOnlyList<PlannedStatement> statements, CoreError? failure) =>
         RowEditDialogs.ShowPreviewAsync(Owner, statements, failure is null ? null : Strings.Error(failure));
 
-    Task IResultEditView.ShowSaveFailedAsync(CoreError failure, bool incomplete) =>
+    Task IRowEditView.ShowSaveFailedAsync(CoreError failure, bool incomplete) =>
         RowEditDialogs.ShowSaveFailedAsync(Owner, Strings.Error(failure), incomplete, "ResultEditSaveUnknown");
 
     private static string EncodingName(SqlFileEncoding encoding) => Strings.Get(encoding switch
