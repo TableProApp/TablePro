@@ -225,6 +225,35 @@ public sealed class ConnectionDraftTests
     }
 
     [Fact]
+    public void AKeyOrCertificateWhoseNameHoldsALoneSurrogateIsRefused()
+    {
+        var draft = ConnectionDraft.New(Postgres);
+        draft.UseSsh = true;
+        draft.SshHost = "bastion";
+        draft.SshAuth = SshAuthMethod.PrivateKey;
+        draft.SshKeyPath = AbsolutePath("id\uD83D");
+        draft.TlsMode = TlsMode.VerifyFull;
+        draft.CaFile = AbsolutePath("ca\uDE00.pem");
+        draft.ClientCertificate = AbsolutePath("client\uD83D.pem");
+        draft.ClientKey = AbsolutePath("client\uD83D.key");
+        var lone = draft.Validate();
+        draft.SshKeyPath = AbsolutePath("id\uD83D\uDE00");
+        draft.CaFile = AbsolutePath("ca.pem");
+        draft.ClientCertificate = AbsolutePath("client.pem");
+        draft.ClientKey = AbsolutePath("client.key");
+
+        Assert.Equal(
+            [
+                new FieldError(FormField.SshKey, FieldProblem.NotText),
+                new FieldError(FormField.CaFile, FieldProblem.NotText),
+                new FieldError(FormField.ClientCertificate, FieldProblem.NotText),
+                new FieldError(FormField.ClientKey, FieldProblem.NotText),
+            ],
+            lone);
+        Assert.Empty(draft.Validate());
+    }
+
+    [Fact]
     public void AConnectTimeoutTakesOneToSixHundredSecondsAndEmptyLeavesTheCoresBounds()
     {
         var draft = ConnectionDraft.New(Postgres);

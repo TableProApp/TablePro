@@ -80,8 +80,7 @@ struct ColumnTypeCorpus: Decodable, Sendable {
             }
         }
 
-        // The listed name a declaration stands for: `NUMERIC(10,2)` covers `NUMERIC`. Kept in step with
-        // apple/scripts/ci/check-column-type-corpus.py.
+        // The listed name a declaration stands for: `NUMERIC(10,2)` covers `NUMERIC`.
         static func baseName(of type: String) -> String {
             let name = type.split(separator: "(", maxSplits: 1).first.map(String.init) ?? type
             return name.trimmingCharacters(in: .whitespaces)

@@ -161,6 +161,17 @@ struct ObjectCopyEligibilityTests {
         #expect(ObjectCopyEligibility.sameObjectRefusal(source: oneSchema, target: wholeDatabase) != nil)
     }
 
+    /// A collation can resolve the two Unicode forms of a schema name to one schema, and a copy onto
+    /// its own source drops what it copies.
+    @Test
+    func aSchemaInAnotherUnicodeFormIsRefusedAsATarget() {
+        let connectionId = UUID()
+        let composed = endpoint("app", type: .postgresql, schema: "caf\u{E9}", connectionId: connectionId)
+        let decomposed = endpoint("app", type: .postgresql, schema: "cafe\u{301}", connectionId: connectionId)
+
+        #expect(ObjectCopyEligibility.sameObjectRefusal(source: composed, target: decomposed) != nil)
+    }
+
     @Test
     func theSameSchemaIsRefusedWhateverItsCase() {
         let connectionId = UUID()

@@ -108,8 +108,13 @@ struct ConnectionFormEdits: Equatable {
         let theirs = baseline.applied(to: fresh)
         var result = fresh
 
-        func merge<Value: Equatable>(_ keyPath: WritableKeyPath<DatabaseConnection, Value>) {
-            if mine[keyPath: keyPath] != theirs[keyPath: keyPath] {
+        // By bytes for the files a setting names: `==` reads two spellings of é, which can be two files, as one.
+        func merge<Value: Equatable>(
+            _ keyPath: WritableKeyPath<DatabaseConnection, Value>,
+            files: (DatabaseConnection) -> [String] = { _ in [] }
+        ) {
+            if mine[keyPath: keyPath] != theirs[keyPath: keyPath]
+                || !StoredFilePath.sameText(files(mine), files(theirs)) {
                 result[keyPath: keyPath] = mine[keyPath: keyPath]
             }
         }
@@ -121,7 +126,7 @@ struct ConnectionFormEdits: Equatable {
         }
         merge(\.username)
         merge(\.type)
-        merge(\.sslConfig)
+        merge(\.sslConfig, files: \.sslConfig.namedFiles)
         merge(\.color)
         merge(\.iconName)
         merge(\.tagIds)
@@ -141,14 +146,15 @@ struct ConnectionFormEdits: Equatable {
         if mine.switchedOnTransports != theirs.switchedOnTransports {
             result.takeTransports(from: mine)
         } else if fresh.switchedOnTransports.first == theirs.switchedOnTransports.first {
-            merge(\.cloudflareTunnelMode)
-            merge(\.cloudSQLProxyMode)
+            merge(\.cloudflareTunnelMode, files: \.cloudflareTunnelMode.namedFiles)
+            merge(\.cloudSQLProxyMode, files: \.cloudSQLProxyMode.namedFiles)
             merge(\.socksProxyMode)
-            merge(\.tunnelCommandMode)
+            merge(\.tunnelCommandMode, files: \.tunnelCommandMode.namedFiles)
             // One tunnel description: a half-merged trio would name a profile with another tunnel's settings.
             if mine.sshConfig != theirs.sshConfig
                 || mine.sshProfileId != theirs.sshProfileId
-                || mine.sshTunnelMode != theirs.sshTunnelMode {
+                || mine.sshTunnelMode != theirs.sshTunnelMode
+                || !StoredFilePath.sameText(mine.sshFiles, theirs.sshFiles) {
                 result.sshConfig = mine.sshConfig
                 result.sshProfileId = mine.sshProfileId
                 result.sshTunnelMode = mine.sshTunnelMode

@@ -95,6 +95,7 @@ public sealed class CsvImport : IDisposable
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
         ArgumentNullException.ThrowIfNull(options);
+        Utf8Text.RequirePath(path);
         cancellationToken.ThrowIfCancellationRequested();
         var native = Options(options);
         var preview = await CoreCall.RunAsync(() => _import.Preview(path, native))
@@ -121,6 +122,7 @@ public sealed class CsvImport : IDisposable
         ArgumentException.ThrowIfNullOrEmpty(path);
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(mapping);
+        Utf8Text.RequirePath(path);
         cancellationToken.ThrowIfCancellationRequested();
         var native = Options(options);
         uint?[] fields = [.. mapping.Select(field => field is { } index ? (uint?)checked((uint)index) : null)];

@@ -157,7 +157,7 @@ nonisolated internal enum RedisKeyBrowse {
         entries: ([String]) -> [[String]]
     ) async throws -> [[String]] {
         var collected: [[String]] = []
-        var seen = Set<String>()
+        var seen = RedisNameSet()
         var received = 0
         var cursor = RedisScanPage.startCursor
         repeat {
@@ -167,7 +167,7 @@ nonisolated internal enum RedisKeyBrowse {
             let pageEntries = entries(page.elements)
             received += pageEntries.count
             for entry in pageEntries {
-                guard let identity = entry.first, seen.insert(identity).inserted else { continue }
+                guard let identity = entry.first, seen.insert(identity) else { continue }
                 collected.append(entry)
             }
         } while cursor != RedisScanPage.startCursor

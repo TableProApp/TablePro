@@ -123,8 +123,10 @@ enum ActiveSheet: Identifiable {
         case .exportQueryResults: "exportQueryResults"
         case .exportDataSource: "exportDataSource"
         case .transferTables(let launch):
-            "transferTables-\(launch.sourceDatabase ?? "")-\(launch.schema ?? "")-"
-                + "\(launch.tables.sorted().joined(separator: ","))-\(launch.destination?.connectionId.uuidString ?? "")"
+            // Exact keys: an id String equates two spellings of a name, and the sheet would not open for the second.
+            "transferTables-\(CatalogName(launch.sourceDatabase ?? "").exactKey)-\(CatalogName(launch.schema ?? "").exactKey)-"
+                + "\(launch.tables.sorted().map(\.exactKey).joined(separator: ","))-"
+                + "\(launch.destination?.connectionId.uuidString ?? "")"
         case .backupDatabase: "backupDatabase"
         case .restoreDatabase(let fileURL): "restoreDatabase-\(fileURL.path)"
         case .maintenance(let operation, let tableName, let database, let schema):

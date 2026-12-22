@@ -154,13 +154,12 @@ internal enum DatabaseTreeMenuSpec {
     ) -> [DatabaseTreeMenuItem] {
         // By bytes: a server keeps apart two spellings of a schema or table String equates.
         let sameScope = targets.filter { CatalogName.same($0.qualifyingSchema, ref.qualifyingSchema) }
-        let names = Set(sameScope.map(\.table.name))
+        let names = Set(sameScope.map { CatalogName($0.table.name) })
         guard !isInAttachedDatabase(ref, context: context) else {
             return maintenanceItems(ref, context: context)
         }
-        let exported = Set(sameScope.map { CatalogName($0.table.name) })
         var items: [DatabaseTreeMenuItem] = [
-            .command(String(localized: "Export…"), .exportTables(names: exported, ref: ref))
+            .command(String(localized: "Export…"), .exportTables(names: names, ref: ref))
         ]
         if !context.isReadOnly,
            SidebarContextMenuLogic.importVisible(clickedTable: ref.table, supportsImport: context.supportsImport) {

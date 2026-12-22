@@ -208,7 +208,7 @@ extension RedisCommandChannel {
     /// deduplicated rather than tallied. A cluster that lost or replaced a node mid-walk cannot
     /// say it visited every key, so that walk throws rather than report a total as exact.
     func countKeys(pattern: String?, type: String?) async throws -> Int {
-        var seen = Set<String>()
+        var seen = RedisNameSet()
         var cursor = RedisClusterCursor.start
 
         repeat {
@@ -223,7 +223,7 @@ extension RedisCommandChannel {
                 )
             }
             cursor = page.cursor
-            seen.formUnion(page.keys)
+            for key in page.keys { seen.insert(key) }
         } while cursor != RedisClusterCursor.start
 
         return seen.count
