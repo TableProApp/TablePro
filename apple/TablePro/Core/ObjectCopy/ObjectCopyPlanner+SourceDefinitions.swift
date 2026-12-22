@@ -221,6 +221,18 @@ internal extension ObjectCopyPlanner {
                 }
                 pairs.append((selection, reads[readIndex]))
                 pairedReads[readIndex] = true
+                pairedSelections[index] = true
+            }
+        }
+        // A read String equates with an unpaired selection, café composed beside café decomposed, may be the same
+        // table to a server whose collation equates them: not absent, so not created over or written into.
+        // Keyed by String, which hashes by canonical form.
+        let equated = Dictionary(grouping: reads.indices) { name(reads[$0]).lowercased() }
+        let held = Set(ambiguous)
+        for (index, selection) in selections.enumerated() where !pairedSelections[index] && !held.contains(selection) {
+            let twins = equated[selection.name.lowercased()] ?? []
+            if twins.contains(where: { fits(selection, reads[$0], false) }) {
+                ambiguous.append(selection)
             }
         }
         return (pairs, ambiguous)

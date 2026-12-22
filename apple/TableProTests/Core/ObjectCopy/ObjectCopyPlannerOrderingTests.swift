@@ -189,6 +189,10 @@ struct ObjectCopyPlannerOrderingTests {
         #expect(rivalled.pairs.isEmpty)
         #expect(rivalled.ambiguous.map(\.name) == ["Orders"], "a rivalled fold is held back, not read as a missing table")
 
+        let composed = ObjectCopyPlanner.pairing([selection("caf\u{E9}")], ["cafe\u{301}"], name: { $0 })
+        #expect(composed.pairs.isEmpty)
+        #expect(composed.ambiguous.count == 1, "a collation may equate the two spellings, so the table is not absent")
+
         let unknown = ObjectCopyPlanner.pairing([selection("Orders")], ["orders"], name: { $0 }, rivals: nil)
         #expect(unknown.pairs.isEmpty && unknown.ambiguous.count == 1, "an unread source catalog settles no fold")
     }
