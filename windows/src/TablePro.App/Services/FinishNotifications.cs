@@ -4,6 +4,7 @@ using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.Windows.AppNotifications;
 using Microsoft.Windows.AppNotifications.Builder;
+using TablePro.Graphics;
 
 namespace TablePro.App.Services;
 
@@ -58,12 +59,12 @@ internal static partial class FinishNotifications
             {
                 if (args.Arguments.TryGetValue(ApprovalNotifications.RequestArgument, out var request))
                 {
-                    queue.TryEnqueue(() => ApprovalNotifications.Invoked(request));
+                    queue.TryEnqueueUi(() => ApprovalNotifications.Invoked(request));
                     return;
                 }
 
                 var tab = args.Arguments.TryGetValue(TabArgument, out var value) ? value : null;
-                queue.TryEnqueue(() => Invoked(tab));
+                queue.TryEnqueueUi(() => Invoked(tab));
             };
             manager.Register();
             _registered = true;

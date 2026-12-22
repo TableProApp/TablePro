@@ -42,6 +42,16 @@ internal enum TransferResults {
         )
     }
 
+    // A table that failed after others were copied, or a Stop between tables: the copied tables keep their rows, so
+    // the warnings about those rows are shown with the error.
+    internal static func transferEnded(error: String?, warnings: [String]) -> TransferResult {
+        TransferResult(
+            outcome: error == nil ? .stopped : .failed,
+            title: error == nil ? String(localized: "Transfer stopped") : String(localized: "Transfer failed"),
+            message: ([error].compactMap { $0 } + warnings).joined(separator: "\n\n")
+        )
+    }
+
     private static func transferSummary(
         tableCount: Int,
         rowCount: Int,

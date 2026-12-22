@@ -11,7 +11,8 @@ import TableProSQLGrammar
 internal struct RowImportTableMaker {
     private enum Step {
         case create(TableScope, statements: [String], sql: String)
-        case clear(TableScope, sql: String)
+        // `readsColumns`: the rows written after the clear need the table's columns, so they are read first.
+        case clear(TableScope, sql: String, readsColumns: Bool)
     }
 
     internal let connection: DatabaseConnection
@@ -84,13 +85,17 @@ internal struct RowImportTableMaker {
         // Every create before any clear: on Teradata ANSI a clear leaves its DELETE pending, which refuses a later create.
         for case .create(let table, let statements, let sql) in steps {
             for statement in statements {
-                try await runOnLeasedDriver(statement, scope: scope, table: table, clearing: false, run: importRun)
+                try await runOnLeasedDriver(
+                    statement, scope: scope, table: table, clearing: false, readsColumns: false, run: importRun
+                )
                 createdAny = true
             }
             onCreated(table, sql)
         }
-        for case .clear(let table, let sql) in steps {
-            try await runOnLeasedDriver(sql, scope: scope, table: table, clearing: true, run: importRun)
+        for case .clear(let table, let sql, let readsColumns) in steps {
+            try await runOnLeasedDriver(
+                sql, scope: scope, table: table, clearing: true, readsColumns: readsColumns, run: importRun
+            )
         }
         return receipt
     }
@@ -122,7 +127,12 @@ internal struct RowImportTableMaker {
                 quoteIdentifier: driver?.quoteIdentifier,
                 rowDeleteStatement: driver?.rowDeleteStatement
             )
-            return .clear(table, sql: generator.deleteAllRowsStatement())
+            // The import opens the identity setting on every row import on these engines, so its sink reads too.
+            let readsColumns = ImportDataSinkAdapter.requiresTargetColumns(
+                connection.type,
+                writesIdentity: ExplicitIdentityInsert.style(for: connection.type) == .identityInsertSession
+            )
+            return .clear(table, sql: generator.deleteAllRowsStatement(), readsColumns: readsColumns)
         case .nameTakenWithDifferentColumns:
             throw PluginImportError.importFailed(
                 String(
@@ -140,7 +150,7 @@ internal struct RowImportTableMaker {
             switch step {
             case .create(_, let created, _):
                 statements += created
-            case .clear(_, let sql):
+            case .clear(_, let sql, _):
                 statements.append(sql)
                 clears = true
             }
@@ -167,11 +177,20 @@ internal struct RowImportTableMaker {
     }
 
     private func runOnLeasedDriver(
-        _ sql: String, scope: DatabaseScope, table: TableScope, clearing: Bool, run: ImportRun?
+        _ sql: String, scope: DatabaseScope, table: TableScope, clearing: Bool, readsColumns: Bool, run: ImportRun?
     ) async throws {
+        let route = DatabaseManager.shared.executionRoute(for: scope)
+        // The import's own read of the columns comes after this clear, so a read that would fail fails here first,
+        // while the table still holds its rows. Admitted on its own, so a Stop during the read lands before the clear.
+        if readsColumns {
+            if let run { _ = try await run.admit(.data) }
+            defer { run?.release() }
+            try await DatabaseManager.shared.withScopedDriver(scope: scope, route: route, cancellation: .untracked) { driver in
+                _ = try await driver.fetchColumns(table: table.table, schema: table.schema)
+            }
+        }
         if let run { _ = try await run.admit(.data) }
         defer { run?.release() }
-        let route = DatabaseManager.shared.executionRoute(for: scope)
         let refusesOpenTransaction = !route.isPooled
         try await DatabaseManager.shared.withScopedDriver(
             scope: scope, route: route, cancellation: .protectedWrite

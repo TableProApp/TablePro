@@ -97,6 +97,26 @@ struct ConnectionDisconnectActionTests {
         #expect(failed.ended == 0)
     }
 
+    @Test("An edit made in another window while the running-work alert waits is asked about")
+    func editDuringTheWorkAlertIsAskedAbout() async {
+        let log = Log()
+        let id = UUID()
+        let registry = RunningWorkRegistry(providers: [])
+        registry.begin(.query, subject: "monthly totals", connectionName: "Shop", connectionIds: [id]) {}
+        var edited = false
+        var steps = steps(unsaved: false, answer: .cancel, log: log)
+        steps.hasUnsavedWork = { _ in edited }
+        steps.confirmWork = { _, _ in
+            edited = true
+            return true
+        }
+        await ConnectionDisconnectAction.disconnect(
+            connectionId: id, connectionName: "Shop", presentingWindow: nil, registry: registry, steps: steps
+        )
+        #expect(log.savePrompts.count == 1)
+        #expect(log.ended == 0)
+    }
+
     @Test("Running work rides along in the save question, never a second alert")
     func runningWorkFoldsIntoTheSaveQuestion() async throws {
         let log = Log()

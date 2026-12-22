@@ -12,8 +12,11 @@ struct ArrayValueEditorView: View {
     let delimiter: Character
     let elementEditor: ArrayElementEditor
     let isReadOnly: Bool
+    let onEditedChange: (Bool) -> Void
     let onCommit: (String?) -> Void
     let onDismiss: () -> Void
+
+    private let openingValue: String?
 
     private enum Mode: Hashable {
         case list
@@ -38,6 +41,7 @@ struct ArrayValueEditorView: View {
         delimiter: Character = PostgresArrayLiteralCodec.defaultDelimiter,
         elementEditor: ArrayElementEditor = .scalar,
         isReadOnly: Bool = false,
+        onEditedChange: @escaping (Bool) -> Void = { _ in },
         onCommit: @escaping (String?) -> Void,
         onDismiss: @escaping () -> Void
     ) {
@@ -47,12 +51,19 @@ struct ArrayValueEditorView: View {
         self.delimiter = delimiter
         self.elementEditor = elementEditor
         self.isReadOnly = isReadOnly
+        self.onEditedChange = onEditedChange
         self.onCommit = onCommit
         self.onDismiss = onDismiss
 
         let stored = literal ?? ""
         let parsed = stored.isEmpty ? [] : PostgresArrayLiteralCodec.parse(stored, delimiter: delimiter)
-        _rows = State(initialValue: ArrayValueEditorModel.rows(from: parsed ?? []))
+        let openingRows = ArrayValueEditorModel.rows(from: parsed ?? [])
+        openingValue = literal.map { _ in
+            parsed == nil
+                ? stored
+                : ArrayValueEditorModel.literal(from: openingRows, delimiter: delimiter, elementEditor: elementEditor)
+        }
+        _rows = State(initialValue: openingRows)
         _isNull = State(initialValue: literal == nil)
         _mode = State(initialValue: parsed == nil ? .text : .list)
         _rawText = State(
@@ -113,6 +124,7 @@ struct ArrayValueEditorView: View {
         }
         .modifier(ArrayEditorSizing(isJsonEditor: isJsonEditor))
         .onExitCommand(perform: onDismiss)
+        .onChange(of: editedValue != openingValue, perform: onEditedChange)
     }
 
     // The type, then how many elements the value holds.
@@ -333,13 +345,13 @@ struct ArrayValueEditorView: View {
     }
 
     private func commitAndDismiss() {
-        guard !isNull else {
-            onCommit(nil)
-            onDismiss()
-            return
-        }
-        onCommit(mode == .text ? rawText : committedLiteral)
+        onCommit(editedValue)
         onDismiss()
+    }
+
+    private var editedValue: String? {
+        guard !isNull else { return nil }
+        return mode == .text ? rawText : committedLiteral
     }
 
     private var committedLiteral: String {

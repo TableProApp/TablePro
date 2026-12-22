@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using TablePro.Editor.Model;
 using TablePro.Editor.Model.Vim;
+using TablePro.Graphics;
 using TablePro.Interop;
 using Windows.Foundation;
 using Windows.System;
@@ -84,7 +85,7 @@ public sealed partial class SqlEditor
         var choices = snippet.CurrentChoices;
         var anchor = snippet.CurrentRanges[0].Start;
         // After the key that selected the field, as the macOS editor opens its menu.
-        DispatcherQueue.TryEnqueue(() => ShowChoices(choices, anchor, generation));
+        DispatcherQueue.TryEnqueueUi(() => ShowChoices(choices, anchor, generation));
     }
 
     private void ShowChoices(IReadOnlyList<string> choices, int anchor, int generation)

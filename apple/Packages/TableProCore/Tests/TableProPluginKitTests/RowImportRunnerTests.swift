@@ -35,6 +35,12 @@ private final class MockImportSink: PluginImportDataSink, @unchecked Sendable {
         calls.append("deleteAll")
     }
 
+    var prepareFailure: (any Error)?
+
+    func prepareRowWrites() async throws {
+        if let prepareFailure { throw prepareFailure }
+    }
+
     func beginTransaction() async throws {
         calls.append("begin")
     }
@@ -92,6 +98,36 @@ struct RowImportRunnerTests {
         )
         #expect(sink.calls == ["begin", "deleteAll", "insertRows(2)", "commit"])
         #expect(outcome.inserted == 2)
+    }
+
+    @Test("A failed preparation of the rows stops the file inside its transaction, before anything is deleted")
+    func failedPreparationDeletesNothing() async throws {
+        let sink = MockImportSink()
+        sink.prepareFailure = MockSinkError()
+        await #expect(throws: PluginImportError.self) {
+            _ = try await RowImportRunner.run(
+                configuration: configuration(.stopAndCommit, deleteExistingRows: true),
+                sink: sink,
+                progress: makeProgress(),
+                nextBatch: provider([[entry(1), entry(2)]])
+            )
+        }
+        #expect(sink.calls == ["begin", "commit"])
+    }
+
+    @Test("Under Skip and Continue a failed preparation stops the file rather than skipping each row")
+    func failedPreparationIsNotARowError() async throws {
+        let sink = MockImportSink()
+        sink.prepareFailure = MockSinkError()
+        await #expect(throws: PluginImportError.self) {
+            _ = try await RowImportRunner.run(
+                configuration: configuration(.skipAndContinue, deleteExistingRows: true),
+                sink: sink,
+                progress: makeProgress(),
+                nextBatch: provider([[entry(1), entry(2)]])
+            )
+        }
+        #expect(sink.calls.isEmpty)
     }
 
     @Test("Stop and rollback rolls back and reports the failed row range")

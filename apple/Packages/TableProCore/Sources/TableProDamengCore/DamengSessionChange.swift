@@ -88,7 +88,7 @@ public struct DamengSessionChange: OptionSet, Sendable {
         var found = SQLCodeReach.none
         // The catalog was read before the script, so what a statement in it created or dropped is not in it.
         var catalogChanged = false
-        var createdSessionTable = false
+        var change = SQLScriptCatalogChange()
         for statement in DamengScriptSplitter.statements(in: script, backslashEscapes: backslashEscapes == true) {
             for grammar in readings.distinct(for: statement) {
                 guard let catalog else {
@@ -97,12 +97,13 @@ public struct DamengSessionChange: OptionSet, Sendable {
                 }
                 found = found.union(
                     catalogChanged
-                        ? catalog.reachAfterCatalogChange(
-                            of: statement, grammar: grammar, createdSessionTable: createdSessionTable
-                        )
+                        ? catalog.reachAfterCatalogChange(of: statement, grammar: grammar, after: change)
                         : catalog.reach(of: statement, grammar: grammar)
                 )
-                if SQLSessionCodeCatalog.createsSessionTable(statement, grammar: grammar) { createdSessionTable = true }
+                if SQLSessionCodeCatalog.createsSessionTable(statement, grammar: grammar) {
+                    change.createdSessionTable = true
+                }
+                if SQLSessionCodeCatalog.createsCode(statement, grammar: grammar) { change.createdCode = true }
             }
             let head = DamengStatementClassifier.firstKeyword(statement)
             guard SQLSessionCodeCatalog.mayChange(afterStatementHeadedBy: head) else { continue }

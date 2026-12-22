@@ -30,6 +30,10 @@ public protocol PluginImportDataSink: AnyObject, Sendable {
     func insertRow(_ values: [String: PluginCellValue]) async throws
     func insertRows(_ rows: [[String: PluginCellValue]]) async throws
     func deleteAllRowsFromTargetTable() async throws
+
+    /// Called once per file after the import's transaction begins and before any row is deleted or written, so a
+    /// catalog read the rows depend on fails while the target still holds its rows.
+    func prepareRowWrites() async throws
     func beginTransaction() async throws
     func commitTransaction() async throws
     func rollbackTransaction() async throws
@@ -68,6 +72,7 @@ public extension PluginImportDataSink {
     func deleteAllRowsFromTargetTable() async throws {
         throw PluginImportError.importFailed("Clearing the target table is not supported by this connection")
     }
+    func prepareRowWrites() async throws {}
     func disableForeignKeyChecks() async throws {}
     func enableForeignKeyChecks() async throws {}
 }

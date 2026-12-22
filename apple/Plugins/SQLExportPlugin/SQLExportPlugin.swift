@@ -138,7 +138,8 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
                 tables: rowObjects, dataSource: dataSource, progress: progress, run: run)
             try await prefetchSequences(tables: rowObjects, progress: progress, run: run)
             let sortedTables = topologicallySort(
-                rowObjects, fkMap: fkMap, parents: parents, run: run)
+                rowObjects, fkMap: fkMap, parents: parents,
+                foreignKeysFollowRows: !dataSource.tableDDLIncludesForeignKeys, run: run)
             noteContainerSpan(of: tables, run: run)
             try writeDependencyCycleNote(to: writer, run: run)
             try writeSequenceCycleNote(to: writer, run: run)
@@ -639,37 +640,55 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
         try progress.checkCancellation()
     }
 
+    // A table whose CREATE leaves its foreign keys out gets them after every row, so on such an engine only a table
+    // loaded into the target as data alone needs its parents first. Its keys are kept where they cost nothing, and
+    // dropped from the order when they would hide an identity sequence's owner behind its reader.
     private func topologicallySort(
         _ tables: [PluginExportTable],
         fkMap: [String: [PluginForeignKeyInfo]],
         parents: [String: Set<String>],
+        foreignKeysFollowRows: Bool,
         run: ExportRun
     ) -> [PluginExportTable] {
         let byIdentifier = Dictionary(
             tables.map { (run.node(for: $0).identifier, $0) },
             uniquingKeysWith: { first, _ in first })
         var sortKeys: [String: [PluginForeignKeyInfo]] = [:]
+        var enforcedKeys: [String: [PluginForeignKeyInfo]] = [:]
         var sequenceKeys: [String: [PluginForeignKeyInfo]] = [:]
         let created = Set(tables.filter { optionValue($0, at: 0) }.map(Self.tableKey))
         for table in tables {
             let identifier = run.node(for: table).identifier
             sortKeys[identifier] = fkMap[identifier]?.map { run.sortKey($0, from: table) }
+            if !foreignKeysFollowRows || !optionValue(table, at: 0) {
+                enforcedKeys[identifier] = sortKeys[identifier]
+            }
             let owners = identityOwners(readBy: table, created: created, run: run)
             if !owners.isEmpty { sequenceKeys[identifier] = owners }
         }
         let nodes = tables.map { run.node(for: $0) }
         let foreignKeyOrdering = ForeignKeyTopologicalSort.order(nodes, foreignKeysByTable: sortKeys)
-        let ordering = sequenceKeys.isEmpty
-            ? foreignKeyOrdering
-            : ForeignKeyTopologicalSort.order(nodes, foreignKeysByTable: sortKeys.merging(sequenceKeys) { $0 + $1 })
         func names(_ unordered: [ForeignKeyTopologicalSort.Table]) -> [String] {
             unordered.compactMap { byIdentifier[$0.identifier] }.map {
                 ForeignKeyTopologicalSort.Table(name: $0.name, schema: $0.containerName).identifier
             }
         }
         run.tablesUnorderedByCycle = names(foreignKeyOrdering.unorderedByCycle)
-        let foreignKeyCycle = Set(foreignKeyOrdering.unorderedByCycle.map(\.identifier))
-        run.tablesUnorderedBySequenceCycle = names(ordering.unorderedByCycle.filter { !foreignKeyCycle.contains($0.identifier) })
+        var ordering = foreignKeyOrdering
+        if !sequenceKeys.isEmpty {
+            let merged = ForeignKeyTopologicalSort.order(
+                nodes, foreignKeysByTable: sortKeys.merging(sequenceKeys) { $0 + $1 })
+            if merged.unorderedByCycle.isEmpty {
+                ordering = merged
+            } else {
+                ordering = ForeignKeyTopologicalSort.order(
+                    nodes, foreignKeysByTable: enforcedKeys.merging(sequenceKeys) { $0 + $1 })
+                let enforcedCycle = Set(ForeignKeyTopologicalSort.order(nodes, foreignKeysByTable: enforcedKeys)
+                    .unorderedByCycle.map(\.identifier))
+                run.tablesUnorderedBySequenceCycle = names(
+                    ordering.unorderedByCycle.filter { !enforcedCycle.contains($0.identifier) })
+            }
+        }
         return Self.placingParentsFirst(
             ordering.tables.compactMap { byIdentifier[$0.identifier] },
             parents: { parents[run.node(for: $0).identifier] ?? [] },
@@ -1533,7 +1552,8 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
 
     // After the rows, the furthest in the sequence's direction of where the target stands, where the source stood and
     // past every loaded key of a column the target ties to it; on a tie, where the source stood. A column is tied by its
-    // identity or a default that is only the sequence's nextval, so a computed key never counts. An inheritance child's
+    // identity or a default that depends on the sequence. Only an identity's keys, or those of a default that is the
+    // sequence's nextval alone, are counted, so a computed key never is. An inheritance child's
     // rows are its own; a partitioned table's sit in its partitions. A cycling sequence keeps the position its creation
     // set. The path is pg_catalog alone for the block, so regclass prints every name qualified and no user function
     // shadows. Bounds go in as bigint, which an integer key compares with on its own index.
@@ -1559,6 +1579,9 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
             "  tp_edge pg_catalog.numeric;",
             "  tp_tied pg_catalog.bool := \(sequence.isWritten);",
             "  tp_moved pg_catalog.bool := false;",
+            "  tp_identity pg_catalog.bool;",
+            "  tp_reads pg_catalog.bool;",
+            "  tp_counts pg_catalog.bool;",
             "  tp_schema pg_catalog.text;",
             "  tp_relation pg_catalog.text;",
             "  tp_column pg_catalog.text;",
@@ -1578,7 +1601,6 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
                 "      WHERE d.classid = 'pg_class'::regclass AND d.refclassid = 'pg_class'::regclass",
                 "        AND d.refobjid = tp_owner AND a.attname = \(literal(owner.column))",
                 "        AND d.deptype IN ('a', 'i') AND k.relkind = 'S';",
-                "    tp_tied := tp_tied OR tp_seq IS NOT NULL;",
                 "  END IF;"
             ]
         } else {
@@ -1606,19 +1628,28 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
                 "        tp_table := NULL;",
                 "        SELECT c.oid, c.relkind INTO tp_table, tp_kind FROM pg_class c JOIN pg_namespace n",
                 "          ON n.oid = c.relnamespace WHERE n.nspname = tp_schema AND c.relname = tp_relation;",
-                "        IF tp_table IS NOT NULL AND EXISTS (",
-                "          SELECT 1 FROM pg_attribute a JOIN pg_type t ON t.oid = a.atttypid",
-                "          WHERE a.attrelid = tp_table AND a.attname = tp_column AND NOT a.attisdropped",
-                "            AND t.typcategory = 'N'",
-                "            AND (EXISTS (SELECT 1 FROM pg_attrdef ad",
-                "                  WHERE ad.adrelid = a.attrelid AND ad.adnum = a.attnum",
-                "                    AND pg_get_expr(ad.adbin, ad.adrelid)",
-                "                      = 'nextval(''' || replace(tp_seq::regclass::text, '''', '''''') || '''::regclass)')",
-                "              OR EXISTS (SELECT 1 FROM pg_depend d",
-                "                  WHERE d.classid = 'pg_class'::regclass AND d.objid = tp_seq",
-                "                    AND d.refclassid = 'pg_class'::regclass AND d.refobjid = a.attrelid",
-                "                    AND d.refobjsubid = a.attnum AND d.deptype = 'i'))) THEN",
+                "        tp_identity := false; tp_reads := false; tp_counts := false;",
+                "        IF tp_table IS NOT NULL THEN",
+                "          SELECT EXISTS (SELECT 1 FROM pg_depend d",
+                "                WHERE d.classid = 'pg_class'::regclass AND d.objid = tp_seq",
+                "                  AND d.refclassid = 'pg_class'::regclass AND d.refobjid = a.attrelid",
+                "                  AND d.refobjsubid = a.attnum AND d.deptype = 'i'),",
+                "              EXISTS (SELECT 1 FROM pg_attrdef ad JOIN pg_depend d ON d.objid = ad.oid",
+                "                WHERE ad.adrelid = a.attrelid AND ad.adnum = a.attnum",
+                "                  AND d.classid = 'pg_attrdef'::regclass AND d.refclassid = 'pg_class'::regclass",
+                "                  AND d.refobjid = tp_seq),",
+                "              t.typcategory = 'N' AND EXISTS (SELECT 1 FROM pg_attrdef ad",
+                "                WHERE ad.adrelid = a.attrelid AND ad.adnum = a.attnum",
+                "                  AND pg_get_expr(ad.adbin, ad.adrelid)",
+                "                    = 'nextval(''' || replace(tp_seq::regclass::text, '''', '''''') || '''::regclass)')",
+                "            INTO tp_identity, tp_reads, tp_counts",
+                "            FROM pg_attribute a JOIN pg_type t ON t.oid = a.atttypid",
+                "            WHERE a.attrelid = tp_table AND a.attname = tp_column AND NOT a.attisdropped;",
+                "        END IF;",
+                "        IF tp_identity OR tp_reads THEN",
                 "          tp_tied := true;",
+                "        END IF;",
+                "        IF tp_identity OR tp_counts THEN",
                 "          EXECUTE format('SELECT %s(%I)::numeric FROM %s%s WHERE %I BETWEEN $1 AND $2',",
                 "              CASE WHEN tp_increment > 0 THEN 'max' ELSE 'min' END, tp_column,",
                 "              CASE WHEN tp_kind = 'p' THEN '' ELSE 'ONLY ' END, tp_table::regclass, tp_column)",
@@ -1792,7 +1823,8 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
         var wroteAnyRows = false
         var tally = SQLExportStatementTally()
 
-        let generatedColumnNames = Set(columnInfo.filter(\.isGenerated).map { PluginExportSpelling.key($0.name) })
+        let generatedColumns = columnInfo.filter(\.isGenerated).map(\.name)
+        let generatedColumnNames = Set(generatedColumns.map(PluginExportSpelling.key))
         let primaryKeyColumns = columnInfo.filter(\.isPrimaryKey).map(\.name)
         let usesOverridingSystemValue = SqlDialect.from(databaseTypeId: dataSource.databaseTypeId) == .postgres
             && columnInfo.contains { $0.identityKind == .always }
@@ -1839,11 +1871,14 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
             try writer.write(statement, opening: identityInsert)
         }
 
+        // The source counts the values it hands over, so it is told which of them the INSERTs leave out.
+        var streamed = table
+        streamed.unwrittenColumns = generatedColumns
         let stream: AsyncThrowingStream<PluginStreamElement, Error>
         switch run.excludedDescendants[run.node(for: table).identifier] {
-        case .none: stream = dataSource.streamRows(for: table)
-        case .all: stream = dataSource.streamRows(for: table, excludingDescendants: nil)
-        case .these(let descendants): stream = dataSource.streamRows(for: table, excludingDescendants: descendants)
+        case .none: stream = dataSource.streamRows(for: streamed)
+        case .all: stream = dataSource.streamRows(for: streamed, excludingDescendants: nil)
+        case .these(let descendants): stream = dataSource.streamRows(for: streamed, excludingDescendants: descendants)
         }
         for try await element in stream {
             try progress.checkCancellation()

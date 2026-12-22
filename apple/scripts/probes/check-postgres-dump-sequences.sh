@@ -7,8 +7,9 @@
 # reads, prepares a target database, restores the dump into it with ON_ERROR_STOP, and compares one query's answer.
 # Covers shared identity sequences across schemas and in one, pending restarts, restores without Drop, Data alone,
 # a default reading another schema's sequence, chosen identity sequences, CYCLE and descending sequences, a numeric
-# key column, computed defaults, inheritance children and a stride. Cases that need identity columns are skipped before
-# PostgreSQL 10.
+# key column, computed defaults, inheritance children, a stride, an owner whose foreign key references its reader,
+# and a Data-alone reader whose target column reads the sequence or does not. Cases that need identity columns are
+# skipped before PostgreSQL 10.
 #
 # Usage: scripts/probes/check-postgres-dump-sequences.sh [host] [port]
 # Environment: PGUSER (default the current user), PGPASSWORD, PSQL, PROBE_APPLE_ROOT (the apple/ folder to build,
@@ -269,6 +270,23 @@ check stride-kept-past-a-lower-key 90600 "CREATE SCHEMA s; CREATE SEQUENCE s.cou
 CREATE TABLE s.t (id bigint DEFAULT nextval('s.counter')); INSERT INTO s.t DEFAULT VALUES; INSERT INTO s.t VALUES (2);" \
     "s.t:table:SDT" "CREATE SCHEMA s;" "SELECT nextval('s.counter')" 11
 
+check identity-owner-references-its-reader 100000 "CREATE SCHEMA s;
+CREATE TABLE s.allocator (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, reader_id bigint);
+CREATE TABLE s.reader (id bigint PRIMARY KEY DEFAULT nextval('s.allocator_id_seq'));
+ALTER TABLE s.allocator ADD FOREIGN KEY (reader_id) REFERENCES s.reader (id);
+INSERT INTO s.reader DEFAULT VALUES; INSERT INTO s.allocator (reader_id) VALUES (1);" \
+    "s.reader:table:SDT,s.allocator:table:SDT" "CREATE SCHEMA s;" "SELECT nextval('s.allocator_id_seq')" 3
+READER="CREATE SCHEMA s;
+CREATE TABLE s.allocator (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY);
+CREATE TABLE s.reader (id bigint PRIMARY KEY DEFAULT nextval('s.allocator_id_seq'));
+INSERT INTO s.allocator DEFAULT VALUES; INSERT INTO s.reader DEFAULT VALUES;"
+check data-alone-reader-leaves-a-sequence-its-target-does-not-read 100000 "$READER" "s.reader:table:--T" \
+    "CREATE SCHEMA s; CREATE TABLE s.allocator (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY);
+CREATE TABLE s.reader (id bigint PRIMARY KEY);" "SELECT nextval('s.allocator_id_seq')" 1
+check data-alone-reader-moves-a-sequence-its-computed-default-reads 100000 "$READER" "s.reader:table:--T" \
+    "CREATE SCHEMA s; CREATE TABLE s.allocator (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY);
+CREATE TABLE s.reader (id bigint PRIMARY KEY DEFAULT nextval('s.allocator_id_seq') * 100);" \
+    "SELECT nextval('s.allocator_id_seq')" 3
 IDENTITY="CREATE SCHEMA s; CREATE TABLE s.t (id int GENERATED ALWAYS AS IDENTITY, note text);"
 check identity-pending-restart 100000 "$IDENTITY INSERT INTO s.t (note) VALUES ('a');
 ALTER TABLE s.t ALTER COLUMN id RESTART WITH 1001;" "s.t:table:SDT" "CREATE SCHEMA s;" \

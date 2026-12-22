@@ -27,17 +27,23 @@ extension MainContentCoordinator {
         return host.workspaces.selected?.sessionState?.coordinator
     }
 
-    static func hasAnyUnsavedChanges() -> Bool {
-        activeCoordinators.values.contains { $0.hasAnyUnsavedWork() }
+    // Every open edit is committed, not only those before the first unsaved one, so a Save reaches them all.
+    static func commitsEditsThenHasUnsavedWork(in coordinators: [MainContentCoordinator]) -> Bool {
+        coordinators.map { $0.commitsEditThenHasUnsavedWork() }.contains(true)
     }
 
     /// Disconnecting ends the session behind every window on the connection, so what is at risk is
     /// never just the window the command came from. The rail and the connection list can both fire
     /// it for a connection whose windows are all in the background.
+    static func commitsEditsThenHasUnsavedWork(forConnection connectionId: UUID) -> Bool {
+        commitsEditsThenHasUnsavedWork(in: activeCoordinators.values.filter { $0.connectionId == connectionId })
+    }
+
+    // For a caller that is not a person: an open edit counts, and stays open under the person typing it.
     static func hasUnsavedWork(forConnection connectionId: UUID) -> Bool {
         activeCoordinators.values
             .filter { $0.connectionId == connectionId }
-            .contains { $0.hasAnyUnsavedWork() }
+            .contains { $0.hasAnyUnsavedWork() || $0.isEditingActiveGrid }
     }
 
     static var isAnyQueryRunning: Bool {
