@@ -36,6 +36,7 @@ Each workflow's `on:`, job `if:`, steps and comments are the record of what it r
 - A `release/**` push, or a PR into one, runs no Linux, core or Windows job: Linux ships from main or `linux-X.Y`, and the core and the Windows app have no release line.
 - The base is a PR's base SHA, or on a push the head SHA of the last green CI push run on the same branch. No such run, or a dispatch, runs everything. A dispatch never counts as a branch's last green run or for a tag.
 - A release PR changes only the changelog, which no suite reads, so its merge runs Lint only. `version.py check` then takes each test job from the line's last run that passed it (`apple/RELEASING.md`, Branches).
+- `ci.yml` calls `linux-packages.yml` with `quick`: one `.deb` and one `.rpm`, without their test suites. The nightly and a release build and test every series and release.
 - `nightly.yml` is the one schedule: every suite in full on main, the coverage pull requests leave out, and the Release Build job, which builds and packages the app and every registry plugin as a tag does, unsigned. No tag waits for it. It also publishes the AI model catalog (`ai-models.yml`), as a push to main that changes `core/crates/ai/ai-models.json` does.
 - macOS Tests runs the Unit and UI plans in full, with no shard, parallel, iteration or retry flag.
 - macOS Tests and iOS and Package Tests build the core with `build-core.sh --no-lto`, since its fat LTO link took 19 to 25 minutes of each run. `core.yml`, Release and the Release Build job build it with the LTO it ships with.
