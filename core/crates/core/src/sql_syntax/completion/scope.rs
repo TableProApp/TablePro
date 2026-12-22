@@ -685,19 +685,21 @@ fn after_dot(
         None if returning == Returning::Subquery => {
             let open = open_groups(rest);
             match tables
-                .lookup_inside(&name, &open)
+                .lookup_inside(&name, &open, &statement)
                 .cloned()
                 .or_else(|| tables.written_as(&name))
             {
                 Some(table) => CompletionScope::Columns { tables: vec![table] },
                 // A table of the outer statement, which RETURNING does not reach but under its own name.
-                None if tables.lookup(&name, &open, &statement).is_some() || tables.hides(&name, &open, &statement) => {
+                None if tables.lookup(&name, &open, &statement, Reach::Statement).is_some()
+                    || tables.hides(&name, &open, &statement) =>
+                {
                     CompletionScope::Columns { tables: Vec::new() }
                 }
                 None => CompletionScope::Objects { schema: Some(name) },
             }
         }
-        None => match tables.lookup(&name, &open_groups(rest), &statement) {
+        None => match tables.lookup(&name, &open_groups(rest), &statement, Reach::Branch) {
             Some(table) => CompletionScope::Columns {
                 tables: vec![table.clone()],
             },
@@ -706,7 +708,12 @@ fn after_dot(
             None if tables.hides(&name, &open_groups(rest), &statement) => {
                 CompletionScope::Columns { tables: Vec::new() }
             }
-            None => match tables.lookup_anywhere(&name, &statement) {
+            // An INSERT's target before a compound source, as in `INSERT INTO users AS u SELECT 1 UNION ALL SELECT 2
+            // RETURNING u.`, then a query beside the caret.
+            None => match tables
+                .lookup(&name, &open_groups(rest), &statement, Reach::Statement)
+                .or_else(|| tables.lookup_anywhere(&name, &statement))
+            {
                 Some(table) => CompletionScope::Columns {
                     tables: vec![table.clone()],
                 },
@@ -732,7 +739,19 @@ struct QuerySpan {
     branches: Vec<(Option<usize>, Range<usize>)>,
 }
 
+// How far a lookup reads: the branch of each query level around the caret, or all of the statement those queries
+// reach.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Reach {
+    Branch,
+    Statement,
+}
+
 impl QuerySpan {
+    fn within(&self, entry: &TableEntry, open: &[usize]) -> bool {
+        self.statement.contains(&entry.at) && entry.group.is_none_or(|group| open.contains(&group))
+    }
+
     // An entry in the branch of its own level around the caret, or in a query beside the caret within the top branch.
     fn near(&self, entry: &TableEntry) -> bool {
         match self.branches.iter().find(|(level, _)| *level == entry.group) {
@@ -745,7 +764,7 @@ impl QuerySpan {
     fn reaches(&self, entry: &TableEntry, open: &[usize]) -> bool {
         match self.branches.iter().find(|(level, _)| *level == entry.group) {
             Some((_, branch)) => branch.contains(&entry.at),
-            None => self.statement.contains(&entry.at) && entry.group.is_none_or(|group| open.contains(&group)),
+            None => self.within(entry, open),
         }
     }
 }
@@ -789,10 +808,15 @@ fn opens_query(all: &[&Lexeme<'_>], at: usize) -> bool {
 fn branch_around(all: &[&Lexeme<'_>], anchor: usize, statement: Range<usize>) -> Range<usize> {
     // No grammar here reads MINUS as a set operator, and PostgreSQL takes it as a column name.
     const SET_OPERATORS: [&str; 3] = ["UNION", "INTERSECT", "EXCEPT"];
-    // `c.union` is a column, not a set operator.
+    // `c.union`, `AS union` and `:union` name a column, a label and a parameter.
     let set_operator = |at: usize| {
-        let after_dot = at.checked_sub(1).is_some_and(|before| all[before].is_punct("."));
-        !after_dot && SET_OPERATORS.iter().any(|word| all[at].is_word(word))
+        let names = at
+            .checked_sub(1)
+            .and_then(|before| all.get(before))
+            .is_some_and(|before| {
+                before.is_word("AS") || [".", ":", "@", "$", "#"].iter().any(|sigil| before.is_punct(sigil))
+            });
+        !names && SET_OPERATORS.iter().any(|word| all[at].is_word(word))
     };
     let mut depth = 0_usize;
     let mut inside_expressions = 0_usize;
@@ -1103,7 +1127,7 @@ impl TableMap {
     // caret that names it. `open` holds the `(` around the caret, outermost first.
     // A name as written before one ignoring case, the way an unquoted name is read; then the innermost query around the
     // caret that names it; there an alias before a table's own name behind an alias without AS.
-    fn lookup(&self, name: &str, open: &[usize], span: &QuerySpan) -> Option<&TableRef> {
+    fn lookup(&self, name: &str, open: &[usize], span: &QuerySpan, reach: Reach) -> Option<&TableRef> {
         let folded = name.to_lowercase();
         // A quoted `"C"` is not `c`, so a name as written wins at any depth over one that only folds to it.
         let rank = |entry: &TableEntry| {
@@ -1122,7 +1146,11 @@ impl TableMap {
             let (Some(rank), Some(depth)) = (rank(entry), depth_of(entry, open)) else {
                 continue;
             };
-            if !span.reaches(entry, open) {
+            let reaches = match reach {
+                Reach::Branch => span.reaches(entry, open),
+                Reach::Statement => span.within(entry, open),
+            };
+            if !reaches {
                 continue;
             }
             let exact = rank < 2;
@@ -1150,9 +1178,10 @@ impl TableMap {
     }
 
     // A reference from a query around the caret, never the statement's top.
-    fn lookup_inside(&self, name: &str, open: &[usize]) -> Option<&TableRef> {
+    fn lookup_inside(&self, name: &str, open: &[usize], span: &QuerySpan) -> Option<&TableRef> {
         let folded = name.to_lowercase();
-        let inside = |entry: &TableEntry| entry.group.is_some_and(|group| open.contains(&group));
+        let inside =
+            |entry: &TableEntry| entry.group.is_some_and(|group| open.contains(&group)) && span.reaches(entry, open);
         self.nearest(open, |entry| inside(entry) && entry.key.to_lowercase() == folded)
             .or_else(|| {
                 self.nearest(open, |entry| {
@@ -2527,6 +2556,29 @@ mod tests {
                 schema: Some("s".to_owned())
             }),
             "never an alias from another branch"
+        );
+        assert_eq!(
+            scope("INSERT INTO users AS u (id) SELECT 1 UNION ALL SELECT 2 RETURNING u.|"),
+            columns(vec![table(None, "users")]),
+            "an INSERT's target before a compound source"
+        );
+        assert_eq!(
+            scope("SELECT u.| AS union FROM users u"),
+            columns(vec![table(None, "users")]),
+            "a label spelled like a set operator"
+        );
+        assert_eq!(
+            scope_in(SqlGrammar::Sqlite, "SELECT * FROM users u WHERE id = :union AND u.|"),
+            columns(vec![table(None, "users")]),
+            "a parameter spelled like a set operator"
+        );
+        assert_eq!(
+            scope_in(
+                SqlGrammar::Sqlite,
+                "UPDATE orders SET total = 0 RETURNING (SELECT a.id FROM customers a UNION ALL SELECT A.| FROM invoices A)"
+            ),
+            columns(vec![table(None, "invoices")]),
+            "a RETURNING subquery's own branch"
         );
         assert_eq!(
             scope("SELECT orders.| FROM archive.orders AS o UNION ALL SELECT id FROM live.orders"),
