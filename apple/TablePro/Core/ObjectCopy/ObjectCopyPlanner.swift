@@ -1247,8 +1247,9 @@ internal struct ObjectCopyPlanner {
     // quoted `Orders` and `orders` side by side, and folding first resolved both selections to
     // whichever the driver happened to list first.
     private func match(_ selection: ObjectCopySelection, in reads: [TableStructureRead]) -> TableStructureRead? {
-        if let exact = reads.first(where: { $0.table.name == selection.name }) { return exact }
-        let folded = reads.filter { $0.table.name.lowercased() == selection.name.lowercased() }
+        // By bytes: String equates two spellings of é the server keeps apart as two tables.
+        if let exact = reads.first(where: { CatalogName.same($0.table.name, selection.name) }) { return exact }
+        let folded = reads.filter { CatalogName.same($0.table.name.lowercased(), selection.name.lowercased()) }
         return folded.count == 1 ? folded[0] : nil
     }
 

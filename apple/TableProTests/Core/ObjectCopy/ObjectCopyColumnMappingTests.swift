@@ -228,6 +228,15 @@ struct ObjectCopyColumnMappingTests {
         #expect(launch.tables == [CatalogName("cafe\u{301}")])
     }
 
+    @Test("Two selections whose names differ only in Unicode form stay two keys")
+    func selectionsKeyByBytes() {
+        let composed = ObjectCopySelection(kind: .table, name: "caf\u{E9}", schema: "public")
+        let decomposed = ObjectCopySelection(kind: .table, name: "cafe\u{301}", schema: "public")
+        #expect(composed != decomposed)
+        #expect(Set([composed, decomposed, composed]).count == 2)
+        #expect(composed == ObjectCopySelection(kind: .table, name: "caf\u{E9}", schema: "public"))
+    }
+
     @Test("The session sends a pairing and Delete existing rows first only while it adds rows")
     func sessionSendsMappingOnlyWhenAdding() throws {
         let sourceId = UUID()

@@ -112,6 +112,23 @@ internal struct ObjectCopySelection: Hashable, Identifiable, Sendable {
             .joined(separator: "\u{1F}")
     }
 
+    // By bytes, as `id`, so a set or a dictionary keyed by selections keeps two spellings of a name apart.
+    internal static func == (lhs: ObjectCopySelection, rhs: ObjectCopySelection) -> Bool {
+        lhs.kind == rhs.kind
+            && CatalogName.same(lhs.name, rhs.name)
+            && CatalogName.same(lhs.schema, rhs.schema)
+            && CatalogName.same(lhs.signature, rhs.signature)
+            && CatalogName.same(lhs.owner, rhs.owner)
+    }
+
+    internal func hash(into hasher: inout Hasher) {
+        hasher.combine(kind)
+        CatalogName.hash(name, into: &hasher)
+        for part in [schema, signature, owner] {
+            CatalogName.hash(part, into: &hasher)
+        }
+    }
+
     internal var qualifiedName: String {
         guard let schema, !schema.isEmpty else { return name }
         return "\(schema).\(name)"
