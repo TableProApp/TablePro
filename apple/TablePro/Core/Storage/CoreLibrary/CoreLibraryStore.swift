@@ -135,8 +135,10 @@ final class CoreLibraryStore {
     // The core's engine writes the library itself, so after its pass the file is read again when its digest moved. It
     // is tagged when the core reports that write as its own, made over a file this store vouched for; any other change
     // leaves it untrusted until a person's connection save rebuilds it.
+    // `onlyVerified` takes the file in only when the core reports it as its own write, as a pass's pull is, and leaves
+    // any other change for the pass's own read.
     @discardableResult
-    func readCoreWrites() -> Bool {
+    func readCoreWrites(onlyVerified: Bool = false) -> Bool {
         guard image != nil, !lastLoadFailed, let library else { return false }
         let landings = secretLandings.sequence
         let contents: LibraryContents
@@ -152,11 +154,13 @@ final class CoreLibraryStore {
             }
             return false
         }
+        let isOwnWrite = tagsTheCoresOwnWrite(digest)
+        guard isOwnWrite || !onlyVerified else { return false }
         landingsRead = landings
         readCount += 1
         let before = image
         let loaded: LibraryImage
-        if tagsTheCoresOwnWrite(digest) {
+        if isOwnWrite {
             let profilesWere = profilesTrusted
             loaded = adopt(contents, verdict: .trusted)
             profilesTrusted = profilesWere

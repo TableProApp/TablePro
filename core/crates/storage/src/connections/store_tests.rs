@@ -2489,6 +2489,46 @@ fn a_form_filled_before_a_sync_brought_its_tunnel_keeps_the_tunnel_and_gives_no_
     assert!(!held.allows_file_access());
 }
 
+// A form is filled under its own engine, so the file it left alone after a sync gave the entry another engine is that
+// engine's database; one the person chose is still theirs to save.
+#[test]
+fn a_form_left_on_its_file_after_a_sync_changed_the_engine_is_refused() {
+    let root = TempDir::new().expect("tempdir");
+    let store = store(&root);
+    let form = duckdb("sales");
+    store.upsert_blocking(form.clone()).expect("upsert");
+    store
+        .update_blocking(form.id, |saved| {
+            "sqlite".clone_into(&mut saved.driver_id);
+            saved.set_database_file("/home/me/moved.sqlite3".to_owned());
+        })
+        .expect("the sync");
+    let before = store.load_blocking().expect("load");
+
+    let left = store.save_form_blocking(form.clone(), Some(left_alone(&form, None)));
+    let after_refusal = store.load_blocking().expect("load");
+    store
+        .save_form_blocking(
+            form.clone(),
+            Some(FileEdit {
+                file: "/home/me/chosen.duckdb".to_owned(),
+                ..left_alone(&form, None)
+            }),
+        )
+        .expect("another file");
+
+    assert!(
+        matches!(left, Err(StorageError::ConnectionFileMoved { id }) if id == form.id),
+        "{left:?}"
+    );
+    assert_eq!(after_refusal, before);
+    let chosen = store.load_blocking().expect("load")[0].clone();
+    assert_eq!(
+        (chosen.driver_id.as_str(), chosen.database.as_str()),
+        ("duckdb", "/home/me/chosen.duckdb")
+    );
+}
+
 #[test]
 fn a_duckdb_connection_imported_into_a_new_list_starts_without_file_access() {
     let root = TempDir::new().expect("tempdir");

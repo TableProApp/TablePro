@@ -2,6 +2,7 @@ import Foundation
 import os
 import TableProConnectionLibrary
 import TableProDatabase
+import TableProDuckDBCore
 import TableProLogRedaction
 import TableProModels
 import TableProOracleCore
@@ -312,7 +313,11 @@ final class ConnectionFormViewModel {
 
     // Access is given to the file the connection names, so there has to be one, and the bookmark has to be for it.
     var canAllowDuckDBFileAccess: Bool {
-        let fields = existingConnection?.additionalFields ?? [:]
+        var fields = existingConnection?.additionalFields ?? [:]
+        // As the save writes them: retyping the record drops a mode left from its earlier DuckDB life.
+        if existingConnection?.type != type {
+            fields[DuckDBConnectionMode.fieldId] = nil
+        }
         guard !duckDBInMemory, FileBoundGrant.duckDBFileAccess.databaseFile(database, fields: fields) != nil else {
             return false
         }
@@ -370,7 +375,8 @@ final class ConnectionFormViewModel {
             mongo: mongoOptions,
             iam: iamOptions,
             cloudflareD1: cloudflareD1Options,
-            duckDBAllowsFileAccess: type == .duckdb && canAllowDuckDBFileAccess ? duckDBAllowsFileAccess : nil
+            duckDBAllowsFileAccess: type == .duckdb && canAllowDuckDBFileAccess ? duckDBAllowsFileAccess : nil,
+            pickedFile: isFileBased ? pendingFile : nil
         )
     }
 
@@ -667,6 +673,12 @@ final class ConnectionFormViewModel {
     }
 
     private func adopt(_ url: URL, pending: PendingDatabaseFile) {
+        // A Documents file picked or made again at the form's path replaces the one the access was given to; a
+        // bookmarked pick settles that against its bookmark.
+        let isBookmarked = if case .bookmarked = pending { true } else { false }
+        if !isBookmarked, StoredFilePath.sameText(database, url.path) {
+            duckDBAllowsFileAccess = false
+        }
         selectedFileURL = url
         database = url.path
         pendingFile = pending
@@ -767,12 +779,17 @@ final class ConnectionFormViewModel {
         return secrets
     }
 
-    func testConnection() async {
+    func testConnection(appState: AppState) async {
         isTesting = true
         testResult = nil
         defer {
             isTesting = false
             prompts.cancelAll()
+        }
+        // Before any bookmark, secret or scratch file: the test would answer for a file the save does not keep.
+        if let stored = appState.connections.first(where: { $0.id == connectionId }), testsAFileTheSaveDrops(over: stored) {
+            testResult = TestResult(success: false, message: LibraryWriteFailure.fileMoved.message, recovery: nil)
+            return
         }
 
         let tempId = UUID()
@@ -826,6 +843,18 @@ final class ConnectionFormViewModel {
                 suggestedOracleMode: classified.suggestedOracleMode
             )
         }
+    }
+
+    // A save keeps the file the record opens as stored now, which another window or device can have moved to another
+    // file, another engine or a server, so a test of the file the form shows would answer for a file the save drops.
+    func testsAFileTheSaveDrops(over stored: DatabaseConnection) -> Bool {
+        guard isEditing, type.isLocalFile else { return false }
+        if edits.movesFileAway(from: stored, changedSince: openingEdits) { return true }
+        let saved = applyingEdits(to: stored)
+        if IOSDriverFactory.duckDBModeRefusal(for: saved) != nil, IOSDriverFactory.duckDBModeRefusal(for: buildConnection()) == nil {
+            return true
+        }
+        return saved.type != type || !StoredFilePath.sameText(saved.database, database)
     }
 
     private func saveBookmarkForTest(as testId: UUID) {
@@ -895,12 +924,25 @@ final class ConnectionFormViewModel {
         return connectionId
     }
 
-    // A file picked again at the path the saved record names replaces the bookmark its session opened.
+    // A file picked again at the path the saved record names replaces the one its session opened: another bookmark, or
+    // a file in Documents the pick copied or made there.
     func replacesBookmark(over current: DatabaseConnection) -> Bool {
-        guard case .bookmarked(let bookmark) = pendingFile, type == .duckdb, current.type == .duckdb,
+        guard isPickedSinceOpening, current.type == type,
               StoredFilePath.sameText(applyingEdits(to: current).database, database)
         else { return false }
-        return bookmarkStore.choice(for: connectionId) != FileBookmarkStore.Choice(bookmark: bookmark, chosenPath: database)
+        switch pendingFile {
+        case .bookmarked(let bookmark):
+            return type == .duckdb
+                && bookmarkStore.choice(for: connectionId) != FileBookmarkStore.Choice(bookmark: bookmark, chosenPath: database)
+        case .documentsFile, .newDocumentsFile:
+            return true
+        case nil:
+            return false
+        }
+    }
+
+    private var isPickedSinceOpening: Bool {
+        pendingFile != nil && pendingFile != openingEdits?.pickedFile
     }
 
     func applyingEdits(to current: DatabaseConnection) -> DatabaseConnection {
@@ -917,9 +959,9 @@ final class ConnectionFormViewModel {
 
     private func writeToLibrary(_ draft: DatabaseConnection, appState: AppState) -> LibraryWriteOutcome {
         guard isEditing || addedNewConnection else {
-            guard appState.addConnectionToActiveProject(draft) else { return .refused }
-            addedNewConnection = true
-            return .applied
+            let outcome = appState.addConnectionToActiveProject(draft)
+            if outcome == .applied { addedNewConnection = true }
+            return outcome
         }
         return appState.mutateConnection(draft.id, refusingIf: { edits.movesFileAway(from: $0, changedSince: openingEdits) }) {
             $0 = applyingEdits(to: $0)
@@ -942,7 +984,7 @@ final class ConnectionFormViewModel {
     }
 
     // Against the record as saved, which keeps a file another window or device chose since this form opened. True when
-    // the bookmark the connection opens through is another one now; a file in Documents or in memory opens none.
+    // the file the session opened is replaced at the same path: another bookmark, or a file picked or made in Documents.
     private func settleBookmark(in saved: DatabaseConnection?) -> Bool {
         let isFileEdited = pendingFile != nil || openingEdits.map {
             $0.type != type || !StoredFilePath.sameText($0.database, database)
@@ -950,7 +992,7 @@ final class ConnectionFormViewModel {
         guard isFileEdited, let saved else { return false }
         guard saved.type == .duckdb else {
             bookmarkStore.delete(for: connectionId)
-            return false
+            return saved.type == type && isPickedSinceOpening && StoredFilePath.sameText(saved.database, database)
         }
         guard StoredFilePath.sameText(saved.database, database) else { return false }
         switch pendingFile {
@@ -961,6 +1003,8 @@ final class ConnectionFormViewModel {
             return replaces
         case .documentsFile, .newDocumentsFile:
             bookmarkStore.delete(for: connectionId)
+            // The session holds the file that was at this path before the pick.
+            return isPickedSinceOpening
         case nil:
             if duckDBInMemory {
                 bookmarkStore.delete(for: connectionId)

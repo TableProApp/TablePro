@@ -112,9 +112,9 @@ struct AppStateProjectTests {
         #expect(state.addConnection(elsewhere))
         state.setActiveProject(projectId)
 
-        #expect(state.addConnectionToActiveProject(DatabaseConnection(name: "New", type: .mysql)))
+        #expect(state.addConnectionToActiveProject(DatabaseConnection(name: "New", type: .mysql)) == .applied)
         #expect(state.addGroupToActiveProject(ConnectionGroup(name: "Group")).isSaved)
-        state.duplicateConnection(elsewhere)
+        #expect(state.duplicateConnection(elsewhere.id) == .applied)
         let sampleId = try state.openSampleDatabase()
 
         #expect(state.connections.first { $0.name == "New" }?.projectId == projectId)

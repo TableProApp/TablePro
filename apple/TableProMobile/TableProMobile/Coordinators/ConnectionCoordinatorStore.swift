@@ -75,14 +75,13 @@ final class ConnectionCoordinatorStore {
         }
     }
 
+    // A record that dials another way is rebuilt through `redial`, once AppState ended its session: each window ending it
+    // here would end the one another window opened since.
     func reconcile(from old: [DatabaseConnection], to new: [DatabaseConnection]) {
         for change in ConnectionRecordChange.changes(from: old, to: new) {
             switch change {
-            case .edited(let record):
+            case .edited(let record), .redialed(let record):
                 coordinators[record.id]?.adopt(record)
-            case .redialed(let record):
-                coordinators[record.id]?.adopt(record)
-                invalidate(record.id)
             case .removed(let id):
                 remove(id)
             }

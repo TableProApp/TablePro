@@ -79,6 +79,8 @@ extension ConnectionEditorStore {
             return .failure(.invalid(issue))
         }
         guard !storage.isLibraryUnreadable else { return .failure(.libraryUnreadable) }
+        // A sync pass can have written the library since this Mac read it, and the merge has to see what it pulled.
+        storage.readCoreWrites(onlyVerified: true)
         var connections = storage.loadConnections()
         guard !storage.lastLoadFailed else { return .failure(.libraryUnreadable) }
 
