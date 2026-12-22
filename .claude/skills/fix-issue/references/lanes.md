@@ -4,10 +4,10 @@ The lead hands each lane the path of `<tree>/.analysis/<slug>/problem.md` (and `
 
 ## Rules for every lane
 
-- **Read-only on the repo.** Never edit, `git restore`, `git checkout`, stash or reset anything in the checkout. An experiment runs on a copy in the scratchpad. A prompt that says "read-only" is not a sandbox; this rule is what keeps a lane from reverting the lead's work.
+- **Read-only on the repo.** Never edit, `git restore`, `git checkout`, stash or reset anything in the checkout. An experiment runs on a copy in the scratchpad.
 - **Evidence or silence.** A code claim carries a `path/file:123` you opened. A platform claim carries a doc URL or an exact symbol, plus the line of the platform's API ground truth when the question is whether an API exists. A dependency claim carries the line of the dependency's own source or a probe's measured output. A competitor claim carries the source you read.
-- **Label every claim** `confirmed` (opened, measured or cited) or `inferred` (reasoned, unproven). An honest "could not establish" beats a confident guess, because a wrong confirmed claim gets acted on.
-- **Report shape.** Write the full report where the harness file says, then return a digest of at most 15 lines: a verdict sentence, the confidence label, up to 8 anchors (`ref`: what is there), the unknowns, and your recommendation. The lead opens the full report only where the plan depends on it, so the digest is not a summary of everything you found.
+- **Label every claim** `confirmed` (opened, measured or cited) or `inferred` (reasoned, unproven). "Could not establish" beats a guess.
+- **Report shape.** Write the full report where the harness file says, then return a digest of at most 15 lines: a verdict sentence, the confidence label, up to 8 anchors (`ref`: what is there), the unknowns, and your recommendation.
 
 ## trace
 

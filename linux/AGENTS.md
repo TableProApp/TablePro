@@ -2,8 +2,6 @@
 
 The native Linux app: Rust, GTK 4 and libadwaita through gtk-rs, built with Meson and Cargo, over the shared Rust core in `core/` (`core/AGENTS.md`). The platform floor is GNOME 50; `docs/decisions/0015-gnome-50-platform-floor.md` has the library versions.
 
-This is the guide for work under `linux/`. The root `AGENTS.md` holds the rules both apps share, and `apple/AGENTS.md` covers the macOS and iOS apps. Claude Code loads this file through `linux/CLAUDE.md` once a file under `linux/` is read; Codex reads it when started in `linux/`, so otherwise read it yourself.
-
 ## Principles
 
 1. **Tests define behavior**, as in the root `AGENTS.md`.
@@ -37,9 +35,8 @@ From the repository root, through the verification wrapper, which keeps the full
 
 `rustfmt.toml`, `clippy.toml` and the workspace lints in `Cargo.toml`, all at the top of the repository, are the source of truth. Beyond them:
 
-- **Comments say why, never what**, as in the root guide.
 - No `unwrap`, `expect`, `panic!`, `todo!` or `unimplemented!` outside tests; return a real error. Errors cross crate boundaries as `thiserror` enums (`docs/error-handling.md`).
-- Logging goes through `tracing`, never `println!` or `eprintln!`; the lints deny both.
+- Logging goes through `tracing`.
 - An `#[ignore]` or `#[expect]` always carries its reason.
 
 ## Every change
@@ -48,8 +45,8 @@ From the repository root, through the verification wrapper, which keeps the full
 2. **Changelog.** A user-visible change adds `linux/changelog.d/<PR>.<type>.md`, never `apple/changelog.d/`; only a release PR edits `linux/CHANGELOG.md`. Format: the root `.claude/rules/changelog.md`.
 3. **Translations.** User-facing strings go through `crate::i18n` (`gettext`, `gettext_f` with named placeholders, `ngettext_f`, `pgettext`). A new or removed file under `crates/app/src` or `data/resources` regenerates `po/POTFILES.in`. See `po/README.md`.
 4. **Lint** the workspace: rustfmt, then clippy with and without default features.
-5. **Commits and pull requests** follow the root rules: Conventional Commits, scope `linux` or `linux-<area>` (for example `linux-grid`, `linux-storage`), and the root `.github/pull_request_template.md`.
+5. **Commit scope**: `linux` or `linux-<area>`, such as `linux-grid`.
 
 ## CI
 
-The Linux workflows are `.github/workflows/build-linux.yml`, `.github/workflows/linux-packages.yml`, `.github/workflows/linux-zig-packages.yml` and `.github/workflows/release-linux.yml`; `ci.yml` calls the first three and `nightly.yml` the first two (`docs/testing.md`, CI). Each one's `on:`, job `if:` and steps are the record of what runs and when; read the workflow before changing it or reading a red check. Every action is pinned by commit SHA; a new one is too.
+The Linux workflows are `.github/workflows/build-linux.yml`, `.github/workflows/linux-packages.yml`, `.github/workflows/linux-zig-packages.yml` and `.github/workflows/release-linux.yml`; `ci.yml` calls the first three and `nightly.yml` the first two (`docs/testing.md`, CI). Each one's `on:`, job `if:` and steps are the record of what runs and when; read the workflow before changing it or reading a red check.
