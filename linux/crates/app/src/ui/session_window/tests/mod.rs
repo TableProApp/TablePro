@@ -34,6 +34,7 @@ use crate::storage::AppStorage;
 use crate::test_support::{
     MemorySettings, assert_labelled, descendants, drain_main_context, licensed_sign_in, wait_until,
 };
+use crate::ui::connect_dialog::ConnectSubmission;
 
 pub(crate) const WAIT: Duration = Duration::from_secs(10);
 
