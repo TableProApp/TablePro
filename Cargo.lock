@@ -8649,7 +8649,7 @@ dependencies = [
 [[package]]
 name = "tiberius"
 version = "0.13.0"
-source = "git+https://github.com/TableProApp/tiberius?rev=0bf93df5b1ff20ffeea698a8cab0b8c16cbbf7c2#0bf93df5b1ff20ffeea698a8cab0b8c16cbbf7c2"
+source = "git+https://github.com/TableProApp/tiberius?rev=a855756ca9207c5e58eeefce4fdd66234d337a87#a855756ca9207c5e58eeefce4fdd66234d337a87"
 dependencies = [
  "async-trait",
  "asynchronous-codec",
@@ -8684,7 +8684,7 @@ dependencies = [
 [[package]]
 name = "tiberius-macros"
 version = "0.1.0"
-source = "git+https://github.com/TableProApp/tiberius?rev=0bf93df5b1ff20ffeea698a8cab0b8c16cbbf7c2#0bf93df5b1ff20ffeea698a8cab0b8c16cbbf7c2"
+source = "git+https://github.com/TableProApp/tiberius?rev=a855756ca9207c5e58eeefce4fdd66234d337a87#a855756ca9207c5e58eeefce4fdd66234d337a87"
 dependencies = [
  "proc-macro2",
  "quote",

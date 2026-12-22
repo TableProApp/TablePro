@@ -264,7 +264,7 @@ sqlx-mysql = { git = "https://github.com/TableProApp/sqlx", rev = "642b5cec1deb0
 # v0.13.0 tag plus code pages 437 and 850 and lossy code-page decoding), then tiberius#473, which reads
 # a *_UTF8 varchar as UTF-8, and our commits: names and messages with a lone surrogate read, and
 # Config::undecodable_strings_as_bytes. Remove this once a tiberius release has them (core ADR 0005).
-tiberius = { git = "https://github.com/TableProApp/tiberius", rev = "0bf93df5b1ff20ffeea698a8cab0b8c16cbbf7c2" }
+tiberius = { git = "https://github.com/TableProApp/tiberius", rev = "a855756ca9207c5e58eeefce4fdd66234d337a87" }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
