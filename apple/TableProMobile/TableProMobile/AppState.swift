@@ -40,6 +40,8 @@ final class AppState {
     private(set) var redialRequests: [UUID: Int] = [:]
     private var sessionRevisions: [UUID: Int] = [:]
     private var editorHolders: [UUID: Set<ObjectIdentifier>] = [:]
+    // A record that dials another way while a row edit holds its session ends that session once the edit lets go.
+    private var redialsAwaitingEditors: Set<UUID> = []
     let onboarding: OnboardingPreferences
     let connectionManager: ConnectionManager
     let sessionTransactions: SessionTransactionMonitor
@@ -216,6 +218,10 @@ final class AppState {
     // session another window opened since. An import holding the session finishes first. A record that dials another
     // way also drops the dial in flight, which was for the old record.
     func redialConnection(_ connectionId: UUID, droppingDial: Bool = false) {
+        if droppingDial, editorHolders[connectionId] != nil {
+            redialsAwaitingEditors.insert(connectionId)
+            return
+        }
         sessionTransactions.afterImport(connectionId) { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self else { return }
@@ -247,6 +253,9 @@ final class AppState {
         } else {
             editorHolders[connectionId]?.remove(id)
             if editorHolders[connectionId]?.isEmpty == true { editorHolders[connectionId] = nil }
+            if editorHolders[connectionId] == nil, redialsAwaitingEditors.remove(connectionId) != nil {
+                redialConnection(connectionId, droppingDial: true)
+            }
         }
     }
 

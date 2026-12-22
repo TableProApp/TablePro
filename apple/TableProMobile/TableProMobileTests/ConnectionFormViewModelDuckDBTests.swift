@@ -574,6 +574,19 @@ struct ConnectionFormViewModelDuckDBTests {
         #expect(state.redialRequests[opened.id] == 1)
     }
 
+    @Test("A Documents file picked again at the path the form holds starts with file access off")
+    func samePathDocumentsReplacementStartsOff() throws {
+        let fixture = try AppStateFixture()
+        let file = fixture.documentsFile("cube.duckdb")
+        try Data().write(to: file)
+        let vm = fixture.makeFormViewModel(editing: stored(file, allowing: file.path))
+        #expect(vm.duckDBAllowsFileAccess)
+
+        vm.handleDuckDBFilePicker(.success([file]))
+
+        #expect(!vm.duckDBAllowsFileAccess)
+    }
+
     @Test("A file picked at the same path after another window gave that path access saves the replacement with access off")
     func replacementUnderAGrantGivenMeanwhileStartsOff() async throws {
         let fixture = try AppStateFixture()

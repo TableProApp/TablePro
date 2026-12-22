@@ -6,7 +6,6 @@ import Testing
 @testable import TableProSync
 @testable import TableProSyncTransport
 
-@Suite("Driver fields merge by unit")
 struct DriverFieldUnitsTests {
     private let zoneID = CKRecordZone.ID(zoneName: "TestZone", ownerName: CKCurrentUserDefaultName)
     private let file = "/Users/me/sales.duckdb"

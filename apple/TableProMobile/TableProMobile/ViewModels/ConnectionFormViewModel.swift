@@ -673,6 +673,12 @@ final class ConnectionFormViewModel {
     }
 
     private func adopt(_ url: URL, pending: PendingDatabaseFile) {
+        // A Documents file picked or made again at the form's path replaces the one the access was given to; a
+        // bookmarked pick settles that against its bookmark.
+        let isBookmarked = if case .bookmarked = pending { true } else { false }
+        if !isBookmarked, StoredFilePath.sameText(database, url.path) {
+            duckDBAllowsFileAccess = false
+        }
         selectedFileURL = url
         database = url.path
         pendingFile = pending

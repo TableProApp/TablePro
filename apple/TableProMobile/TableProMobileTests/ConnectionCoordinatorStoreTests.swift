@@ -512,6 +512,24 @@ struct ConnectionCoordinatorStoreTests {
         #expect(second.generation(for: original.id) == 1)
     }
 
+    @Test("A record that dials another way while a row edit holds its session ends the session once the edit lets go")
+    func redialWaitsForTheRowEdit() async throws {
+        let original = connection("A")
+        #expect(appState.addConnection(original))
+        let editor = NSObject()
+        appState.setEditorHold(true, by: editor, on: original.id)
+
+        #expect(appState.mutateConnection(original.id) { $0.host = "replica.example.com" } == .applied)
+        // A redial asked after the edit lands after any the edit asked for, as none of them has a session to end.
+        let sentinel = UUID()
+        appState.redialConnection(sentinel)
+        try await waitUntil { appState.redialRequests[sentinel] == 1 }
+        #expect(appState.redialRequests[original.id] == nil)
+
+        appState.setEditorHold(false, by: editor, on: original.id)
+        try await waitUntil { appState.redialRequests[original.id] == 1 }
+    }
+
     @Test("A connection deleted while its rebuild waits is not rebuilt")
     func deletionDropsHeldRebuild() {
         let original = connection("A")
