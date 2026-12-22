@@ -925,7 +925,7 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
         case .alreadyReleased, .notOpen, .notIdleYet:
             return .nothingToRelease
         case .holdsOpenTransaction, .holdsSessionObjects, .holdsAttachedCatalogs, .holdsChangedSettings,
-             .stateUnreadable:
+             .holdsUnreplayableSearchPath, .stateUnreadable:
             return .kept(outcome.keptReason ?? "")
         }
     }
@@ -1426,9 +1426,10 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
     // read back. The catalog is canonicalised against `duckdb_databases()`, whose `database_name` the metadata reads
     // compare exactly. A one-part `USE` reads the name as a schema of the current catalog first, so a schema named
     // like an attached database would keep the connection where it was: a landing off the catalog is redone onto its
-    // `main`, and one that cannot be is undone before the throw.
+    // `main`, and one that cannot be is undone before the throw, with every entry of the path it left that can still be set.
     func switchDatabase(to database: String) async throws {
         let (previousDatabase, previousSchema) = stateLock.withLock { (_currentDatabase, _currentSchema) }
+        let previousPath = try? await readPositionSettings()["search_path"]
         if mode == .local {
             try await connectionActor.refuseShadowedBuiltIns(
                 catalog: await canonicalCatalogName(matching: database) ?? database
@@ -1455,6 +1456,20 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
             } catch {
                 if let previousDatabase, !previousDatabase.isEmpty {
                     _ = try? await executeOwn(DuckDBSchemaQueries.useSchema(previousSchema, in: previousDatabase))
+                }
+                // A path naming a dropped schema cannot be set again, so the switch says the path changed.
+                if let previousPath, let restore = DuckDBSearchPath.restoreStatement(previousPath) {
+                    do {
+                        _ = try await executeOwn(restore)
+                    } catch let restoreError {
+                        stateLock.withLock { _positionUnread = true }
+                        throw DuckDBPluginError.queryFailed(String(
+                            format: String(
+                                localized: "%1$@ The search path could not be set back to %2$@: %3$@"
+                            ),
+                            error.localizedDescription, previousPath, restoreError.localizedDescription
+                        ))
+                    }
                 }
                 throw error
             }
@@ -1738,6 +1753,8 @@ nonisolated extension DuckDBReleaseOutcome {
             String(localized: "This connection has another database attached, which closing the file would detach.")
         case .holdsChangedSettings:
             String(localized: "This connection has settings that closing the file would reset.")
+        case .holdsUnreplayableSearchPath:
+            String(localized: "This connection's search path names a schema that no longer exists, so reopening the file could not set it again.")
         case .stateUnreadable:
             String(localized: "TablePro could not read what this connection is holding, so it kept the file.")
         case .notIdleYet:

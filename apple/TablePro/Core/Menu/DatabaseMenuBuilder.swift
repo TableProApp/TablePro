@@ -77,8 +77,9 @@ enum DatabaseMenuBuilder {
                 action: #selector(MainSplitViewController.editConnection(_:))
             ),
             MenuItemFactory.item(
-                String(localized: "Disconnect"),
-                action: #selector(MainSplitViewController.requestDisconnect)
+                .disconnect,
+                action: #selector(MainSplitViewController.requestDisconnect),
+                keyboard: keyboard
             ),
             MenuItemFactory.item(
                 String(localized: "Reconnect"),

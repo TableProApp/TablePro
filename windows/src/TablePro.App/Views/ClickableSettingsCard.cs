@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Automation.Provider;
+using TablePro.Graphics;
 
 namespace TablePro.App.Views;
 
@@ -27,7 +28,7 @@ internal sealed partial class ClickableSettingsCard : SettingsCard
         }
 
         // Invoke returns at once, as UI Automation asks; the handler may open a window.
-        DispatcherQueue.TryEnqueue(() => Invoked?.Invoke(this, new RoutedEventArgs()));
+        DispatcherQueue.TryEnqueueUi(() => Invoked?.Invoke(this, new RoutedEventArgs()));
     }
 
     private sealed partial class InvokablePeer(ClickableSettingsCard owner)

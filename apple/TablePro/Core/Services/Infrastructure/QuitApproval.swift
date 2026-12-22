@@ -40,7 +40,7 @@ internal enum QuitApproval {
         NSApp.orderedWindows.compactMap { window in
             guard let host = window.contentViewController as? MainSplitViewController,
                   let actions = host.closeQuestionActions,
-                  actions.hasUnsavedWorkInWindow
+                  actions.commitsEditsThenHasUnsavedWorkInWindow()
             else { return nil }
             return UnsavedWindow(actions: actions, window: window)
         }
@@ -89,7 +89,9 @@ internal enum QuitApproval {
         registry: RunningWorkRegistry,
         action: RunningWorkAction,
         databaseManager: DatabaseManager = .shared,
-        hasUnsavedTabs: @MainActor () -> Bool = { MainContentCoordinator.hasAnyUnsavedChanges() },
+        hasUnsavedTabs: @MainActor () -> Bool = {
+            MainContentCoordinator.commitsEditsThenHasUnsavedWork(in: MainContentCoordinator.allActiveCoordinators())
+        },
         confirmWork: @MainActor (RunningWorkPrompt) -> Bool = RunningWorkApproval.confirmModally,
         answerTransaction: @MainActor (TransactionEndPrompt) -> AlertHelper.TransactionEndAnswer
             = QuitApproval.answerTransactionModally,

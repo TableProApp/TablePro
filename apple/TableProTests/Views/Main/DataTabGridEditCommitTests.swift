@@ -231,6 +231,94 @@ struct DataTabGridEditCommitTests {
         #expect(coordinator.changeManager.hasChanges)
     }
 
+    // Close Connection, Disconnect, a window close and a quit all read the answer this gives.
+    @Test("A close, disconnect or quit check commits the open edit of every window it covers")
+    func endingChecksCommitEveryOpenEdit() throws {
+        let coordinators = [fixtures.make().coordinator, fixtures.make().coordinator]
+        var mounts: [DataTabGridMountStub] = []
+        for coordinator in coordinators {
+            let tabId = addTableTab(coordinator, name: "users")
+            select(tabId, in: coordinator)
+            mounts.append(try openEditor(coordinator, tabId: tabId, text: "Zed").1)
+            #expect(!coordinator.hasAnyUnsavedWork())
+        }
+
+        #expect(MainContentCoordinator.commitsEditsThenHasUnsavedWork(in: coordinators))
+
+        #expect(mounts.map { $0.commitCount } == [1, 1])
+        #expect(coordinators.allSatisfy { $0.changeManager.hasChanges })
+    }
+
+    @Test("Disconnect asks about an edit still open in the grid")
+    func disconnectAsksAboutAnOpenEdit() async throws {
+        let coordinator = fixtures.make().coordinator
+        coordinator.registerEagerly()
+        defer { MainContentCoordinator.activeCoordinators[coordinator.instanceId] = nil }
+        let tabId = addTableTab(coordinator, name: "users")
+        select(tabId, in: coordinator)
+        let (_, mount) = try openEditor(coordinator, tabId: tabId, text: "Zed")
+        var prompts = 0
+        var ended = 0
+        var steps = ConnectionDisconnectAction.Steps()
+        steps.askSave = { _, _, _ in
+            prompts += 1
+            return .cancel
+        }
+        steps.end = { _ in ended += 1 }
+
+        await ConnectionDisconnectAction.disconnect(
+            connectionId: coordinator.connectionId,
+            connectionName: "Shop",
+            presentingWindow: nil,
+            registry: RunningWorkRegistry(providers: []),
+            steps: steps
+        )
+
+        #expect(mount.commitCount == 1)
+        #expect(prompts == 1)
+        #expect(ended == 0)
+        #expect(coordinator.changeManager.hasChanges)
+    }
+
+    // JSON that does not parse stays in its value window through a commit.
+    @Test("A value window's draft counts as unsaved work, and Save refuses to close over it")
+    func detachedDraftBlocksTheClose() async throws {
+        let state = SessionStateFactory.create(connection: TestFixtures.makeConnection(), payload: nil)
+        let coordinator = state.coordinator
+        defer { coordinator.teardown() }
+        let actions = makeActions(coordinator)
+        let tabId = addTableTab(coordinator, name: "users")
+        select(tabId, in: coordinator)
+        let mount = DataTabGridMountStub()
+        mount.holdsUnstagedDraft = true
+        coordinator.gridModel(forTab: tabId).attach(mount)
+
+        #expect(coordinator.commitsEditThenHasUnsavedWork())
+        #expect(await !actions.saveEveryTabsWork())
+        #expect(mount.discardCount == 0)
+
+        // A commit would close the popover over text it cannot stage.
+        let commits = mount.commitCount
+        mount.holdsRefusingPopover = true
+        #expect(coordinator.commitsEditThenHasUnsavedWork())
+        #expect(await !actions.saveEveryTabsWork())
+        #expect(mount.commitCount == commits)
+    }
+
+    @Test("A disconnect no person asked for sees the open edit and leaves it open")
+    func externalDisconnectLeavesTheEditOpen() throws {
+        let coordinator = fixtures.make().coordinator
+        coordinator.registerEagerly()
+        defer { MainContentCoordinator.activeCoordinators[coordinator.instanceId] = nil }
+        let tabId = addTableTab(coordinator, name: "users")
+        select(tabId, in: coordinator)
+        let (_, mount) = try openEditor(coordinator, tabId: tabId, text: "Zed")
+
+        #expect(MainContentCoordinator.hasUnsavedWork(forConnection: coordinator.connectionId))
+        #expect(mount.commitCount == 0)
+        #expect(mount.isEditing)
+    }
+
     // The alert stands answered "no", so a refresh that saw the edit refuses instead of running.
     @Test("Refresh commits the open edit before it decides whether there is work to lose")
     func refreshCommitsTheOpenEditFirst() throws {
