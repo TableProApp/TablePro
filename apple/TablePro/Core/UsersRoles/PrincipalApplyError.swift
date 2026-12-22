@@ -46,6 +46,12 @@ struct PrincipalApplyError: LocalizedError {
         }
     }
 
+    // A read on the session now would list the open transaction's own changes, and the rollback the report asks for
+    // takes them away again with nothing to read the list after it.
+    var readsListAgain: Bool {
+        mayHaveChangedServer && disposition != .leftOpen
+    }
+
     // Written once the list was read again, so it names only what the user can see.
     func report(listReadAgain: Bool) -> String {
         guard mayHaveChangedServer else {
@@ -81,9 +87,13 @@ struct PrincipalApplyError: LocalizedError {
                     """
             )
         }
-        let cleared = listReadAgain
-            ? String(localized: "The staged changes were cleared and the list was read again.")
-            : String(localized: "The staged changes were cleared. The list could not be read again, so refresh it.")
+        let cleared: String = if !readsListAgain {
+            String(localized: "The staged changes were cleared. Refresh the list once the transaction ends.")
+        } else if listReadAgain {
+            String(localized: "The staged changes were cleared and the list was read again.")
+        } else {
+            String(localized: "The staged changes were cleared. The list could not be read again, so refresh it.")
+        }
         return "\(kept) \(cleared)"
     }
 

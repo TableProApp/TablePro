@@ -401,6 +401,10 @@ extension UsersRolesViewModel {
             // What ran is on the server, and staging it again would run it twice: a password change among it.
             review = .empty
             changeManager.discardChanges()
+            guard error.readsListAgain else {
+                applyFailure = error.report(listReadAgain: false)
+                return
+            }
             await load(forceReload: true)
             let report = error.report(listReadAgain: loadError == nil)
             // A list read in another place closes the review sheet, and the report must still be read.
