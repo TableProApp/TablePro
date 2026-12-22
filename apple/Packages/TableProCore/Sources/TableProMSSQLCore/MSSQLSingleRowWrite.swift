@@ -27,31 +27,23 @@ public enum MSSQLSingleRowWrite {
         match: String,
         columns: [String]
     ) -> (source: String, isOnlyRow: String) {
-        let count = countColumn(avoiding: columns)
+        let count = countColumn(for: columns)
         return (
             source: "(SELECT *, COUNT(*) OVER () AS \(count) FROM \(table) WHERE \(match)) AS \(matchedAlias)",
             isOnlyRow: "\(matchedAlias).\(count) = 1"
         )
     }
 
-    // A derived table refuses two columns of one name, and SQL Server compares names by the database's collation,
-    // which can ignore case, accents, width and characters it gives no weight. A column is read here by what is left of
-    // its name after all of those, so a name the collation may take as this one is passed over, and a few that it would
-    // not are too.
-    static func countColumn(avoiding columns: [String]) -> String {
-        let taken = Set(columns.map(skeleton))
-        var name = "tablepro_matches"
-        while taken.contains(name) {
-            name += "_"
+    // A derived table refuses two columns of one name, and SQL Server compares names by the database's collation, which
+    // can ignore case, accents, width and characters it gives no weight, by rules no client can repeat. So the name
+    // carries a digest of the table's column names: no column holds it unless one was named after this very table's
+    // digest. The same columns give the same name, so the server reuses the statement's plan.
+    static func countColumn(for columns: [String]) -> String {
+        var digest: UInt64 = 0xcbf2_9ce4_8422_2325
+        for byte in columns.joined(separator: "\u{0}").utf8 {
+            digest = (digest ^ UInt64(byte)) &* 0x0000_0100_0000_01b3
         }
-        return "[\(name)]"
-    }
-
-    private static func skeleton(_ name: String) -> String {
-        let folded = name.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
-        let kept = folded.unicodeScalars.filter { scalar in
-            scalar.isASCII && (scalar == "_" || scalar.properties.isAlphabetic || scalar.properties.numericType != nil)
-        }
-        return String(String.UnicodeScalarView(kept)).lowercased()
+        let hex = String(digest, radix: 16)
+        return "[tablepro_matches_\(String(repeating: "0", count: 16 - hex.count))\(hex)]"
     }
 }
