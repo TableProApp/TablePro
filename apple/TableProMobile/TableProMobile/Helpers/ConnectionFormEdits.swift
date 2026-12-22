@@ -145,7 +145,7 @@ nonisolated struct ConnectionFormEdits: Equatable, Sendable {
         let choosesFile = isFileEdited(since: opening)
         let isSwitchEdited = isFileAccessEdited(since: opening)
         guard DuckDBConnectionMode(fieldValue: current.additionalFields[DuckDBConnectionMode.fieldId]) == .local else {
-            return isSwitchEdited || (choosesFile && !opensFormFile)
+            return isSwitchEdited || choosesFile
         }
         return isSwitchEdited && !choosesFile && !opensFormFile
     }

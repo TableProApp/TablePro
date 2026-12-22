@@ -406,6 +406,29 @@ struct ConnectionFormViewModelDuckDBTests {
         #expect(fixture.bookmarkStore.choice(for: sqlite.id) == nil)
     }
 
+    @Test("A file chosen here is refused once another device made the record Remote, even with that file kept")
+    func fileChosenForARemoteRecordIsRefused() async throws {
+        let fixture = try AppStateFixture()
+        let opened = stored(fixture.documentsFile("cube.duckdb"), allowing: nil)
+        let state = fixture.makeState(syncEnabled: false)
+        #expect(state.addConnection(opened))
+        let vm = fixture.makeFormViewModel(editing: opened)
+        let chosen = fixture.root.appendingPathComponent("chosen.duckdb")
+        try Data().write(to: chosen)
+        vm.handleDuckDBFilePicker(.success([chosen]))
+        state.mutateConnection(opened.id) { record in
+            record.database = chosen.path
+            record.additionalFields["duckdbMode"] = "remote"
+        }
+        let before = state.connections.first { $0.id == opened.id }
+
+        let saved = await vm.save(appState: state, secureStore: MockSecureStore())
+
+        #expect(saved == nil)
+        #expect(vm.saveFailure == .fileMoved)
+        #expect(state.connections.first { $0.id == opened.id } == before)
+    }
+
     @Test("A file picked again at the same path is a change that Cancel asks about")
     func samePathPickIsAChange() throws {
         let fixture = try AppStateFixture()

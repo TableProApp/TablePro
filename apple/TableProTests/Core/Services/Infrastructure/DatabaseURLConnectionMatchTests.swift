@@ -151,6 +151,13 @@ struct DatabaseURLConnectionMatchTests {
         #expect(!DatabaseURLConnectionMatch.matches(saved: saved, parsed: try parsed("sqlite://other.db")))
     }
 
+    @Test("An in-memory link opens a fresh database, never a saved in-memory connection")
+    func inMemoryLinkMatchesNothing() throws {
+        let memory = DatabaseConnection(name: "Scratch", database: ":memory:", type: .duckdb)
+
+        #expect(!DatabaseURLConnectionMatch.matches(saved: memory, parsed: try parsed("duckdb://:memory:")))
+    }
+
     @Test("A DuckDB file link never opens a MotherDuck row through the file path it kept from Local File")
     func duckDBFileLinkSkipsAHiddenFileField() throws {
         let motherDuck = DatabaseConnection(
