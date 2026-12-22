@@ -10,6 +10,8 @@ struct PrincipalBaseline: Equatable {
     let scope: PrincipalListScope
     private let principals: Set<PrincipalEntry>
     private let grants: [PrincipalAccount: GrantsRead]
+    // A review's: what the driver's revoke statements for each grantee were generated from, beyond its grants.
+    private var revokeBases: [PrincipalAccount: Data?] = [:]
 
     init(
         principals: [PluginPrincipalInfo],
@@ -24,6 +26,13 @@ struct PrincipalBaseline: Equatable {
         )
     }
 
+    // What the driver generates a review's revokes from now, for each grantee this baseline reads.
+    func keepingRevokeBases(from driver: any PluginPrincipalManagement) -> PrincipalBaseline {
+        var kept = self
+        kept.revokeBases = Dictionary(uniqueKeysWithValues: grants.map { ($0.key, driver.revokeBasis(for: $0.value.grantee)) })
+        return kept
+    }
+
     // The place first, then the list, then each account's grants as they come: a read that fails later cannot hide a
     // change found already. Returns the grants of `unloaded`, which there is nothing yet to compare with.
     func check(
@@ -33,9 +42,13 @@ struct PrincipalBaseline: Equatable {
         try await scope.verify(on: driver)
         let listed = try await driver.fetchPrincipals()
         guard Set(listed.map(PrincipalEntry.init)) == principals else { throw PrincipalReviewOutdatedError() }
-        for read in grants.values {
+        for (account, read) in grants {
             let held = Set(try await driver.fetchGrants(for: read.grantee).map(GrantEntry.init))
             guard held == read.grants else { throw PrincipalReviewOutdatedError() }
+            // That read refreshed what the driver holds, and equal grants can still go another way with a table revoke.
+            if let kept = revokeBases[account], driver.revokeBasis(for: read.grantee) != kept {
+                throw PrincipalReviewOutdatedError()
+            }
         }
         let live = Set(listed.map { PrincipalAccount($0.ref) })
         var read: [PluginPrincipalRef: [PluginGrantInfo]] = [:]

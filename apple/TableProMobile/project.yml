@@ -218,6 +218,7 @@ targets:
       - ../Plugins/MySQLDriverPlugin/MySQLCreateTableSQL.swift
       - ../Plugins/MySQLDriverPlugin/MySQLColumnDefinitionSQL.swift
       - ../Plugins/PostgreSQLDriverPlugin/PostgreSQLCatalogExport.swift
+      - ../Plugins/PostgreSQLDriverPlugin/PostgreSQLRevokeBasis.swift
       - ../Plugins/PostgreSQLDriverPlugin/PostgreSQLCreateTableSQL.swift
       - ../Plugins/PostgreSQLDriverPlugin/RedshiftCatalogExport.swift
       - ../Plugins/PostgreSQLDriverPlugin/PostgreSQLSchemaQueries.swift

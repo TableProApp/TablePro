@@ -42,6 +42,15 @@ public protocol PluginPrincipalManagement: AnyObject, Sendable {
     ) -> [String]?
     func generateGrantSQL(changeSet: PluginPrincipalChangeSet) -> [String]?
     func generateRevokeSQL(changeSet: PluginPrincipalChangeSet) -> [String]?
+
+    // Why `generateRevokeSQL(changeSet:)` returns nil for `changeSet`, in words for the person who staged it. Nil where
+    // the host's own answer fits.
+    func revokeRefusal(changeSet: PluginPrincipalChangeSet) -> String?
+
+    // What `generateRevokeSQL(changeSet:)` reads for `principal` beyond the grants `fetchGrants(for:)` returned, as that
+    // call last read it. A review keeps it, and a save whose own read finds other bytes is outdated. Nil where a revoke
+    // reads nothing more.
+    func revokeBasis(for principal: PluginPrincipalRef) -> Data?
 }
 
 public extension PluginPrincipalManagement {
@@ -57,6 +66,8 @@ public extension PluginPrincipalManagement {
     func principalOwnsObjects(_ principal: PluginPrincipalRef) async throws -> Bool { false }
     func principalDatabase() async throws -> String? { nil }
     func principalStatementsRefusal() async throws -> String? { nil }
+    func revokeRefusal(changeSet: PluginPrincipalChangeSet) -> String? { nil }
+    func revokeBasis(for principal: PluginPrincipalRef) -> Data? { nil }
 
     func fetchGrantableChildren(
         of scope: PluginPrivilegeScope
