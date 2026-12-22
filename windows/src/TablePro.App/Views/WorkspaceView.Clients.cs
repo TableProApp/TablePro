@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using TablePro.App.Services;
+using TablePro.Graphics;
 using TablePro.Interop;
 
 namespace TablePro.App.Views;
@@ -42,7 +43,7 @@ public sealed partial class WorkspaceView
         using var ended = CancellationTokenSource.CreateLinkedTokenSource(withdrawn);
         void OnUnloaded(object sender, RoutedEventArgs args) => ended.Cancel();
         Unloaded += OnUnloaded;
-        using var registration = ended.Token.Register(() => DispatcherQueue.TryEnqueue(dialog.Hide));
+        using var registration = ended.Token.Register(() => DispatcherQueue.TryEnqueueUi(dialog.Hide));
         try
         {
             return await WindowDialogs.ShowWhenFreeAsync(dialog, this, ended.Token).ConfigureAwait(true)

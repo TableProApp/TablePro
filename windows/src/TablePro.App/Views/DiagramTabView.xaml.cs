@@ -10,6 +10,7 @@ using TablePro.App.Model;
 using TablePro.App.Services;
 using TablePro.DataGrid;
 using TablePro.Editor;
+using TablePro.Graphics;
 using TablePro.Interop;
 
 namespace TablePro.App.Views;
@@ -64,7 +65,7 @@ public sealed partial class DiagramTabView : UserControl, IPaneContent, IDiagram
         Scroller.SizeChanged += (_, _) => OpenAtItsZoom();
         AttachSurfaceInput();
         Loaded += (_, _) => ApplyColors();
-        ActualThemeChanged += (_, _) => DispatcherQueue.TryEnqueue(ApplyColors);
+        ActualThemeChanged += (_, _) => DispatcherQueue.TryEnqueueUi(ApplyColors);
         ShowZoom();
     }
 

@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml.Controls;
 using TablePro.App.Model;
 using TablePro.App.Services;
 using TablePro.DataGrid;
+using TablePro.Graphics;
 using TablePro.Interop;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.System;
@@ -137,7 +138,7 @@ internal sealed partial class DetailsPane : UserControl
         }
 
         _refreshQueued = true;
-        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        DispatcherQueue.TryEnqueueUi(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
         {
             _refreshQueued = false;
             RefreshRow();

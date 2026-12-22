@@ -413,7 +413,7 @@ public sealed partial class SqlEditor
             return;
         }
         _idleLexingQueued = true;
-        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        DispatcherQueue.TryEnqueueUi(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
         {
             _idleLexingQueued = false;
             if (_highlighter?.AdvanceIdle(4) == true && !_disposed)
