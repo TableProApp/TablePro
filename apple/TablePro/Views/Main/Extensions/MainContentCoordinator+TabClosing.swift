@@ -65,52 +65,85 @@ extension MainContentCoordinator {
         }
     }
 
-    // All keyed by tab id, so a stale entry would hand another tab's state to the next tab given that id.
+    // After a close as well as on its own: a view can write a closed tab's entry again on its last update.
     func cleanupTabCaches(openTabIds: Set<UUID>) {
-        prune(&displayFormatsCache, keeping: openTabIds)
-        objectInspectors = objectInspectors.filter { openTabIds.contains($0.key) }
-        for tabId in Array(dataGridEntries.keys) where !openTabIds.contains(tabId) {
-            releaseGridModel(forTab: tabId)
+        for tabId in tabIdsHoldingState.subtracting(openTabIds) {
+            releaseState(ofTab: tabId, on: .close)
         }
-        prune(&tableMetadataCache, keeping: openTabIds)
-        prune(&tableMetadataFailures, keeping: openTabIds)
-        prune(&createTableDrafts, keeping: openTabIds)
-        prune(&userTypeEditors, keeping: openTabIds)
-        prune(&erDiagramModels, keeping: openTabIds)
-        discardTableHealthModels(tableHealthModels.keys.filter { !openTabIds.contains($0) })
-        prune(&navigationHistories, keeping: openTabIds)
-        for tabId in Array(catalogPageReloads.keys) where !openTabIds.contains(tabId) {
-            catalogPageReloads.removeValue(forKey: tabId)?.task.cancel()
-        }
-        // The editor stores the outgoing tab's history on its next update, after the close forgot it.
         editorUndoHistories.forgetAll(except: openTabIds)
-        releaseEdits(exceptTabs: openTabIds)
         toolbarState.forgetQueryTimings(keeping: openTabIds)
-        for (tabId, session) in structureSessions where !openTabIds.contains(tabId) {
-            session.releaseViewWiring()
-            structureSessions.removeValue(forKey: tabId)
-        }
-        prune(&structureKindRechecks, keeping: openTabIds)
     }
 
-    // Rewrites only when something went, so a tab change does not pay for a filtered copy every time.
-    private func prune<Value>(_ cache: inout [UUID: Value], keeping openTabIds: Set<UUID>) {
-        guard cache.keys.contains(where: { !openTabIds.contains($0) }) else { return }
-        cache = cache.filter { openTabIds.contains($0.key) }
+    func releaseStateOfAllTabs() {
+        for tabId in tabIdsHoldingState {
+            releaseState(ofTab: tabId, on: .close)
+        }
+    }
+
+    private enum TabStateRelease {
+        case close
+        // The tab keeps its id and names another object.
+        case retarget
+    }
+
+    // The one list of what the coordinator holds per tab: a new store is released here and counted in
+    // `tabIdsHoldingState`. All are keyed by tab id, so a stale entry would hand its state to the next tab given that id.
+    private func releaseState(ofTab tabId: UUID, on release: TabStateRelease) {
+        tabsWithStagedPrincipals.remove(tabId)
+        take(\.structureSessions, tabId)?.releaseViewWiring()
+        take(\.structureKindRechecks, tabId)
+        take(\.createTableDrafts, tabId)
+        take(\.erDiagramModels, tabId)
+        take(\.tableHealthModels, tabId)?.cancel()
+        take(\.tableMetadataCache, tabId)
+        take(\.tableMetadataFailures, tabId)
+        forgetCatalogPage(ofTab: tabId)
+        // Back, undo and the grid's layout belong to the tab, not to the object it named.
+        guard release == .close else { return }
+        take(\.userTypeEditors, tabId)
+        take(\.objectInspectors, tabId)
+        take(\.displayFormatsCache, tabId)
+        take(\.chartOptions, tabId)
+        take(\.navigationHistories, tabId)
+        editorUndoHistories.forget(tabId)
+        releaseGridModel(forTab: tabId)
+        releaseEdits(ofTab: tabId)
+    }
+
+    private var tabIdsHoldingState: Set<UUID> {
+        var ids = tabsWithStagedPrincipals
+        ids.formUnion(structureSessions.keys)
+        ids.formUnion(structureKindRechecks.keys)
+        ids.formUnion(createTableDrafts.keys)
+        ids.formUnion(erDiagramModels.keys)
+        ids.formUnion(tableHealthModels.keys)
+        ids.formUnion(tableMetadataCache.keys)
+        ids.formUnion(tableMetadataFailures.keys)
+        ids.formUnion(catalogPageReloads.keys)
+        ids.formUnion(userTypeEditors.keys)
+        ids.formUnion(objectInspectors.keys)
+        ids.formUnion(displayFormatsCache.keys)
+        ids.formUnion(chartOptions.keys)
+        ids.formUnion(navigationHistories.keys)
+        ids.formUnion(dataGridEntries.keys)
+        ids.formUnion(tabEdits.keys)
+        return ids
+    }
+
+    // Writes only when the tab has an entry: any write to a published store redraws the window.
+    @discardableResult
+    private func take<Value>(
+        _ store: ReferenceWritableKeyPath<MainContentCoordinator, [UUID: Value]>,
+        _ tabId: UUID
+    ) -> Value? {
+        guard self[keyPath: store][tabId] != nil else { return nil }
+        return self[keyPath: store].removeValue(forKey: tabId)
     }
 
     // A retarget keeps the id, so stale caches (staged ALTERs) would prompt to apply the previous table's changes.
     func releaseRetargetedTabState(for tabId: UUID) {
-        tableMetadataCache.removeValue(forKey: tabId)
-        tableMetadataFailures.removeValue(forKey: tabId)
-        forgetCatalogPage(ofTab: tabId)
+        releaseState(ofTab: tabId, on: .retarget)
         tabSessionRegistry.forgetFreshness(for: tabId)
-        structureSessions.removeValue(forKey: tabId)?.releaseViewWiring()
-        structureKindRechecks.removeValue(forKey: tabId)
-        createTableDrafts.removeValue(forKey: tabId)
-        erDiagramModels.removeValue(forKey: tabId)
-        discardTableHealthModels([tabId])
-        tabsWithStagedPrincipals.remove(tabId)
         // Rows read from the old target must not stay editable under the new one.
         dropEdits(ofReplacedResultIn: tabId)
         toolbarState.hasCreateTablePending = false
@@ -120,20 +153,7 @@ extension MainContentCoordinator {
 
     // Before `closeTab(id:)`, which hides the tab from `handleTabChange`; stale edits would later save to the wrong database.
     private func releaseResources(of tab: QueryTab) {
-        tabsWithStagedPrincipals.remove(tab.id)
-        structureSessions.removeValue(forKey: tab.id)?.releaseViewWiring()
-        structureKindRechecks.removeValue(forKey: tab.id)
-        createTableDrafts.removeValue(forKey: tab.id)
-        userTypeEditors.removeValue(forKey: tab.id)
-        erDiagramModels.removeValue(forKey: tab.id)
-        discardTableHealthModels([tab.id])
-        navigationHistories.removeValue(forKey: tab.id)
-        forgetCatalogPage(ofTab: tab.id)
-        editorUndoHistories.forget(tab.id)
-        releaseGridModel(forTab: tab.id)
-        tableMetadataCache.removeValue(forKey: tab.id)
-        tableMetadataFailures.removeValue(forKey: tab.id)
-        releaseEdits(ofTab: tab.id)
+        releaseState(ofTab: tab.id, on: .close)
         guard isSelectedTab(tab) else { return }
         toolbarState.hasCreateTablePending = false
         toolbarState.hasPrincipalChanges = false

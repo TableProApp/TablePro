@@ -275,11 +275,6 @@ extension MainContentCoordinator {
         tabSessionRegistry.setCatalogPage(nil, for: tabId)
     }
 
-    func cancelCatalogPageReloads() {
-        for reload in catalogPageReloads.values { reload.task.cancel() }
-        catalogPageReloads.removeAll()
-    }
-
     private func setOutdatedPageNotice(_ notice: OutdatedPageNotice?, onTab tabId: UUID) {
         guard let tab = tabManager.tabs.first(where: { $0.id == tabId }), tab.outdatedPageNotice != notice else { return }
         tabManager.mutate(tabId: tabId) { $0.outdatedPageNotice = notice }
