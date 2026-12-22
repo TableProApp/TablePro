@@ -165,6 +165,8 @@ internal struct ObjectCopyRunner {
         var cancelled = false
         var rowsCopied = 0
         var pendingInSessionTransaction = false
+        // Tables whose structure went in, so an identity the copy created BY DEFAULT gets its ALWAYS back.
+        var created: Set<String> = []
 
         func finished() -> ObjectCopyRunResult {
             ObjectCopyRunResult(
@@ -186,6 +188,7 @@ internal struct ObjectCopyRunner {
         if !(plan.schemaStatements + plan.cleanupStatements + plan.creationStatements).isEmpty {
             let result = try await runStructure(plan, request: request, progress: progress)
             outcomes += result.outcomes
+            created = Set(result.outcomes.filter { $0.error == nil }.map(\.id))
             cancelled = cancelled || result.cancelled
             pendingInSessionTransaction = pendingInSessionTransaction || result.joinedSessionTransaction
             if result.stopped { return finished() }
@@ -240,11 +243,13 @@ internal struct ObjectCopyRunner {
         let kept = Set(outcomes.filter { $0.rowsCopied > 0 }.map(\.id))
         let restarts = restartedWithRows ? [] : plan.restartGroups(
             for: finishingInterrupted
-                ? plan.dataSteps.filter { kept.contains($0.id) || !$0.createStatements.isEmpty }
+                ? plan.dataSteps.filter {
+                    kept.contains($0.id) || (!$0.createStatements.isEmpty && created.contains($0.id))
+                }
                 : plan.dataSteps
         )
-        // Only the repairs run past a Stop or a failure.
-        if finishingInterrupted, !restarts.isEmpty {
+        // The repairs run past a Stop, also one pressed while they run, since the rows they repair are in.
+        if !restarts.isEmpty {
             // Off the stopped task, so the lease and each statement are not refused as cancelled. A lease that
             // fails here is reported beside what the rows already did, which a retry has to know.
             let runner = self
@@ -262,7 +267,7 @@ internal struct ObjectCopyRunner {
                 return finished()
             }
         }
-        let afterData = finishingInterrupted ? [] : restarts + plan.afterDataDefinitionGroups
+        let afterData = finishingInterrupted ? [] : plan.afterDataDefinitionGroups
         if !afterData.isEmpty {
             let result = try await runDDL(afterData, request: request, progress: progress)
             outcomes += result.outcomes
