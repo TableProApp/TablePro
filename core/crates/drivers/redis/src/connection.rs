@@ -12,7 +12,7 @@ use tablepro_core::meta::{IndexInfo, ObjectInfo, ObjectScope, RowIdentity, Schem
 use tablepro_core::statement::Statement;
 use tablepro_core::{
     CallOptions, CommitResolution, CommitToken, Connection, DriverError, EditorSession, EditorSessionOptions,
-    ErrorCategory, ForeignKeyInfo, LinkState, LinkWatch, LossPhase, OwnedCalls, ReadStatement, ResultSink, RowLimit,
+    ForeignKeyInfo, LinkState, LinkWatch, LoginTimeout, LossPhase, OwnedCalls, ReadStatement, ResultSink, RowLimit,
     ServerInfo, StopRequest, StreamSummary, TimeoutPhase, UnsupportedFeature, WorkspaceSettings, WriteBatch,
     WriteReport,
 };
@@ -118,7 +118,7 @@ impl RedisConnection {
             return Err(error);
         }
         let checked = self.check(self.endpoint.liveness().cancel_grace).await;
-        if !checked.is_err_and(|failure| means_link_lost(&failure)) {
+        if !checked.is_err_and(|failure| failure.means_link_lost()) {
             return Err(error);
         }
         self.link.mark_lost();
@@ -148,23 +148,9 @@ impl RedisConnection {
     }
 }
 
-/// A failure that may mean the route is gone rather than one command.
+/// No save is offered here, so no outcome wraps the error.
 fn suspects_link(error: &DriverError) -> bool {
-    match error {
-        DriverError::ConnectionLost { .. } | DriverError::Transport(_) => true,
-        DriverError::Timeout {
-            server_cancelled: false,
-            phase,
-        } => matches!(phase, TimeoutPhase::Statement | TimeoutPhase::Probe),
-        _ => false,
-    }
-}
-
-fn means_link_lost(error: &DriverError) -> bool {
-    matches!(
-        error.category(),
-        ErrorCategory::Network | ErrorCategory::ConnectionLost | ErrorCategory::Timeout
-    )
+    error.suspects_link(LoginTimeout::SaysNothing)
 }
 
 #[async_trait]
@@ -204,7 +190,7 @@ impl Connection for RedisConnection {
             ok => ok,
         };
         if let Err(error) = &outcome
-            && means_link_lost(error)
+            && error.means_link_lost()
         {
             self.link.mark_lost();
         }
@@ -374,5 +360,35 @@ impl Connection for RedisConnection {
             key_read::read_key(&link, &key, &window, &stop).await
         })
         .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_route_failures_are_suspected() {
+        assert!(suspects_link(&DriverError::ConnectionLost {
+            during: LossPhase::Statement
+        }));
+        assert!(suspects_link(&DriverError::Timeout {
+            phase: TimeoutPhase::Statement,
+            server_cancelled: false
+        }));
+        assert!(!suspects_link(&DriverError::Timeout {
+            phase: TimeoutPhase::Statement,
+            server_cancelled: true
+        }));
+        assert!(!suspects_link(&DriverError::Cancelled));
+        assert!(!suspects_link(&DriverError::server("refused")));
+    }
+
+    #[test]
+    fn a_login_timeout_does_not_suspect_the_link() {
+        assert!(!suspects_link(&DriverError::Timeout {
+            phase: TimeoutPhase::Login,
+            server_cancelled: false
+        }));
     }
 }

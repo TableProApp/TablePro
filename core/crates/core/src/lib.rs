@@ -52,6 +52,7 @@ pub mod hex;
 pub mod import;
 pub mod keymap;
 pub mod keyspace;
+mod link_loss;
 mod link_watch;
 mod liveness_policy;
 mod local_socket;
@@ -163,6 +164,7 @@ pub use filter::{
 pub use foreign_key_check::ForeignKeyCheck;
 pub use foreign_key_info::ForeignKeyInfo;
 pub use foreign_key_mode::ForeignKeyMode;
+pub use link_loss::LoginTimeout;
 pub use link_watch::{LinkState, LinkWatch};
 pub use liveness_policy::LivenessPolicy;
 pub use local_socket::{LocalSocket, is_local_socket_host};
