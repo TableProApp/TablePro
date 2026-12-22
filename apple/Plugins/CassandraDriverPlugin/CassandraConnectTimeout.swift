@@ -8,16 +8,15 @@ struct CassandraConnectTimeout: Equatable, Sendable {
     }
 
     static let defaultMilliseconds = 10_000
-    static let maximumMilliseconds = 3_600_000
 
     let milliseconds: UInt32
 
     init(additionalFields: [String: String]) {
-        milliseconds = UInt32(Self.resolve(additionalFields: additionalFields))
+        milliseconds = UInt32(PluginConnectTimeout.milliseconds(in: additionalFields, default: Self.defaultMilliseconds))
     }
 
     init(milliseconds: Int) {
-        self.milliseconds = UInt32(min(max(milliseconds, 1), Self.maximumMilliseconds))
+        self.milliseconds = UInt32(PluginConnectTimeout.clamped(milliseconds))
     }
 
     var nativeConfiguration: NativeConfiguration {
@@ -26,23 +25,6 @@ struct CassandraConnectTimeout: Equatable, Sendable {
             resolveMilliseconds: milliseconds,
             waitMicroseconds: UInt64(milliseconds) * 1_000
         )
-    }
-
-    private static func resolve(additionalFields: [String: String]) -> Int {
-        if let rawMilliseconds = additionalFields["connectTimeoutMilliseconds"],
-           let parsedMilliseconds = Int64(rawMilliseconds.trimmingCharacters(in: .whitespaces)) {
-            return clamp(parsedMilliseconds)
-        }
-        if let rawSeconds = additionalFields["connectTimeoutSeconds"],
-           let parsedSeconds = Int64(rawSeconds.trimmingCharacters(in: .whitespaces)) {
-            let multiplied = parsedSeconds.multipliedReportingOverflow(by: 1_000)
-            return clamp(multiplied.overflow ? Int64.max : multiplied.partialValue)
-        }
-        return defaultMilliseconds
-    }
-
-    private static func clamp(_ milliseconds: Int64) -> Int {
-        Int(min(max(milliseconds, 1), Int64(maximumMilliseconds)))
     }
 }
 
@@ -56,7 +38,7 @@ struct CassandraConnectDeadline: Sendable {
     func remainingMilliseconds(now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> UInt32? {
         let remaining = Int(((expiresAt - now) * 1_000).rounded(.up))
         guard remaining > 0 else { return nil }
-        return UInt32(min(remaining, CassandraConnectTimeout.maximumMilliseconds))
+        return UInt32(min(remaining, PluginConnectTimeout.maximumMilliseconds))
     }
 
     func awsSessionBudget(

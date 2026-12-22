@@ -6,7 +6,7 @@ nonisolated protocol PluginURLSessionCancellable: AnyObject {
 
 nonisolated extension URLSessionTask: PluginURLSessionCancellable {}
 
-nonisolated final class PluginURLSessionTaskBox: @unchecked Sendable {
+nonisolated final class PluginURLSessionTaskBox: PluginURLSessionCancellable, @unchecked Sendable {
     private let lock = NSLock()
     private var task: (any PluginURLSessionCancellable)?
     private var isCancelled = false

@@ -29,7 +29,7 @@ internal final class InfluxDBConnection: @unchecked Sendable {
     // A streamed read holds one response for as long as its consumer takes, and a suspended task still counts toward
     // the resource limit, so streams run on a session that keeps the system default.
     private var streamSession: URLSession?
-    private var inFlight: [ObjectIdentifier: PluginURLSessionTaskBox] = [:]
+    private let inFlight = PluginURLSessionTaskRegistry()
     private let queryTimeout: HttpQueryTimeoutBox
 
     init(
@@ -45,7 +45,7 @@ internal final class InfluxDBConnection: @unchecked Sendable {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = connectTimeout
         configuration.timeoutIntervalForResource = HttpQueryTimeout.sessionResourceTimeout
-        let delegate = skipTLSVerify ? InfluxDBTrustingDelegate() : PluginRedirectRefusingDelegate()
+        let delegate = PluginServerTrustDelegate(skipsVerification: skipTLSVerify, serverTrust: nil)
         session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
         // The session made its own copy of the configuration above.
         configuration.timeoutIntervalForResource = URLSessionConfiguration.default.timeoutIntervalForResource
@@ -63,19 +63,14 @@ internal final class InfluxDBConnection: @unchecked Sendable {
     }
 
     func cancelAll() {
-        let boxes = lock.withLock {
-            defer { inFlight.removeAll() }
-            return Array(inFlight.values)
-        }
-        boxes.forEach { $0.cancel() }
+        inFlight.cancelAll()
     }
 
     func send(_ request: InfluxRequest, timeout: TimeInterval? = nil) async throws -> InfluxDBResponse {
         let urlRequest = try makeURLRequest(request, timeout: timeout)
         let taskBox = PluginURLSessionTaskBox()
-        let key = ObjectIdentifier(taskBox)
-        lock.withLock { inFlight[key] = taskBox }
-        defer { lock.withLock { _ = inFlight.removeValue(forKey: key) } }
+        inFlight.add(taskBox)
+        defer { inFlight.remove(taskBox) }
         return try await withTaskCancellationHandler {
             try await perform(urlRequest, taskBox: taskBox)
         } onCancel: {
@@ -119,9 +114,8 @@ internal final class InfluxDBConnection: @unchecked Sendable {
     func stream(_ request: InfluxRequest, body: (Data) async throws -> Void) async throws {
         let urlRequest = try makeURLRequest(request, timeout: nil)
         let taskBox = PluginURLSessionTaskBox()
-        let key = ObjectIdentifier(taskBox)
-        lock.withLock { inFlight[key] = taskBox }
-        defer { lock.withLock { _ = inFlight.removeValue(forKey: key) } }
+        inFlight.add(taskBox)
+        defer { inFlight.remove(taskBox) }
         // Made under the lock `close()` invalidates with, as in `perform`.
         guard let task = lock.withLock({ streamSession?.dataTask(with: urlRequest) }) else {
             throw InfluxError.notConnected
@@ -154,21 +148,5 @@ internal final class InfluxDBConnection: @unchecked Sendable {
             urlRequest.setValue(value, forHTTPHeaderField: name)
         }
         return urlRequest
-    }
-}
-
-private final class InfluxDBTrustingDelegate: PluginRedirectRefusingDelegate, @unchecked Sendable {
-    func urlSession(
-        _ session: URLSession,
-        didReceive challenge: URLAuthenticationChallenge,
-        completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
-    ) {
-        guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
-              let trust = challenge.protectionSpace.serverTrust
-        else {
-            completionHandler(.performDefaultHandling, nil)
-            return
-        }
-        completionHandler(.useCredential, URLCredential(trust: trust))
     }
 }

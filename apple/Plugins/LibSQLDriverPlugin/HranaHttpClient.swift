@@ -151,7 +151,7 @@ final class HranaHttpClient: @unchecked Sendable {
     private let authToken: String?
     private let lock = NSLock()
     private var session: URLSession?
-    private var inFlight: [ObjectIdentifier: URLSessionTask] = [:]
+    private let inFlight = PluginURLSessionTaskRegistry()
     private let queryTimeout = HttpQueryTimeoutBox()
 
     init(baseUrl: URL, authToken: String?) {
@@ -183,20 +183,7 @@ final class HranaHttpClient: @unchecked Sendable {
     }
 
     func cancelAll() {
-        let tasks = lock.withLock { Array(inFlight.values) }
-        tasks.forEach { $0.cancel() }
-    }
-
-    var inFlightCount: Int {
-        lock.withLock { inFlight.count }
-    }
-
-    fileprivate func register(_ task: URLSessionTask) {
-        lock.withLock { inFlight[ObjectIdentifier(task)] = task }
-    }
-
-    fileprivate func unregister(_ task: URLSessionTask) {
-        lock.withLock { inFlight[ObjectIdentifier(task)] = nil }
+        inFlight.cancelAll()
     }
 
     // MARK: - API Methods
@@ -266,7 +253,7 @@ final class HranaHttpClient: @unchecked Sendable {
         }
         request.httpBody = body
 
-        let tracker = HranaTaskTracker(client: self)
+        let tracker = PluginTrackedTaskDelegate(registry: inFlight)
         defer { tracker.finish() }
         let data: Data
         let response: URLResponse
@@ -336,28 +323,6 @@ final class HranaHttpClient: @unchecked Sendable {
             normalized = String(normalized.dropLast())
         }
         return normalized
-    }
-}
-
-private final class HranaTaskTracker: PluginRedirectRefusingDelegate, @unchecked Sendable {
-    let startGate = RequestStartGate()
-    private weak var client: HranaHttpClient?
-    private let lock = NSLock()
-    private var task: URLSessionTask?
-
-    init(client: HranaHttpClient) {
-        self.client = client
-    }
-
-    func urlSession(_ session: URLSession, didCreateTask task: URLSessionTask) {
-        startGate.adopt(task)
-        lock.withLock { self.task = task }
-        client?.register(task)
-    }
-
-    func finish() {
-        guard let task = lock.withLock({ task }) else { return }
-        client?.unregister(task)
     }
 }
 

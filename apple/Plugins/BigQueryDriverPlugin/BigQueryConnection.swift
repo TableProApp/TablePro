@@ -365,18 +365,6 @@ internal enum BigQueryJobPolling {
     }
 }
 
-private final class BigQueryRedirectRefusingDelegate: NSObject, URLSessionTaskDelegate, Sendable {
-    func urlSession(
-        _ session: URLSession,
-        task: URLSessionTask,
-        willPerformHTTPRedirection response: HTTPURLResponse,
-        newRequest request: URLRequest,
-        completionHandler: @escaping @Sendable (URLRequest?) -> Void
-    ) {
-        completionHandler(nil)
-    }
-}
-
 internal final class BigQueryConnection: @unchecked Sendable {
     private static let logger = Logger(subsystem: "com.TablePro", category: "BigQueryConnection")
     private static let host = "bigquery.googleapis.com"
@@ -423,7 +411,7 @@ internal final class BigQueryConnection: @unchecked Sendable {
         configuration.timeoutIntervalForResource = HttpQueryTimeout.sessionResourceTimeout
         let urlSession = URLSession(
             configuration: configuration,
-            delegate: BigQueryRedirectRefusingDelegate(),
+            delegate: PluginRedirectRefusingDelegate(),
             delegateQueue: nil
         )
         lock.withLock {

@@ -76,8 +76,7 @@ struct QdrantTLS: @unchecked Sendable {
 final class URLSessionQdrantTransport: QdrantTransport, @unchecked Sendable {
     private let session: URLSession
     private let tls: QdrantTLS
-    private let lock = NSLock()
-    private var inFlight: [ObjectIdentifier: URLSessionTask] = [:]
+    private let inFlight = PluginURLSessionTaskRegistry()
 
     // No session delegate: URLSession then hands the trust and client certificate challenges to the
     // per-task delegate, which can say why it refused instead of surfacing a bare cancel.
@@ -93,8 +92,7 @@ final class URLSessionQdrantTransport: QdrantTransport, @unchecked Sendable {
     }
 
     func cancelAll() {
-        let tasks = lock.withLock { Array(inFlight.values) }
-        tasks.forEach { $0.cancel() }
+        inFlight.cancelAll()
     }
 
     func send(_ request: QdrantHTTPRequest) async throws -> QdrantHTTPResponse {
@@ -106,7 +104,7 @@ final class URLSessionQdrantTransport: QdrantTransport, @unchecked Sendable {
             urlRequest.setValue(value, forHTTPHeaderField: name)
         }
 
-        let delegate = QdrantTaskDelegate(transport: self, tls: tls)
+        let delegate = QdrantTaskDelegate(registry: inFlight, tls: tls)
         defer { delegate.finish() }
         do {
             let (data, response) = try await session.data(
@@ -127,36 +125,19 @@ final class URLSessionQdrantTransport: QdrantTransport, @unchecked Sendable {
             throw QdrantError.transport(error.localizedDescription)
         }
     }
-
-    fileprivate func register(_ task: URLSessionTask) {
-        lock.withLock { inFlight[ObjectIdentifier(task)] = task }
-    }
-
-    fileprivate func unregister(_ task: URLSessionTask) {
-        lock.withLock { inFlight[ObjectIdentifier(task)] = nil }
-    }
 }
 
-private final class QdrantTaskDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
-    private weak var transport: URLSessionQdrantTransport?
+private final class QdrantTaskDelegate: PluginTrackedTaskDelegate, @unchecked Sendable {
     private let tls: QdrantTLS
-    let startGate = RequestStartGate()
     private let lock = NSLock()
-    private var task: URLSessionTask?
     private var refusalMessage: String?
 
-    init(transport: URLSessionQdrantTransport, tls: QdrantTLS) {
-        self.transport = transport
+    init(registry: PluginURLSessionTaskRegistry, tls: QdrantTLS) {
         self.tls = tls
+        super.init(registry: registry)
     }
 
     var refusal: String? { lock.withLock { refusalMessage } }
-
-    func urlSession(_ session: URLSession, didCreateTask task: URLSessionTask) {
-        startGate.adopt(task)
-        lock.withLock { self.task = task }
-        transport?.register(task)
-    }
 
     func urlSession(
         _ session: URLSession,
@@ -187,22 +168,6 @@ private final class QdrantTaskDelegate: NSObject, URLSessionTaskDelegate, @unche
         default:
             completionHandler(.performDefaultHandling, nil)
         }
-    }
-
-    // A redirect would carry the API key to wherever it points.
-    func urlSession(
-        _ session: URLSession,
-        task: URLSessionTask,
-        willPerformHTTPRedirection response: HTTPURLResponse,
-        newRequest request: URLRequest,
-        completionHandler: @escaping (URLRequest?) -> Void
-    ) {
-        completionHandler(nil)
-    }
-
-    func finish() {
-        guard let task = lock.withLock({ task }) else { return }
-        transport?.unregister(task)
     }
 
     private func evaluate(_ trust: SecTrust) -> String? {
