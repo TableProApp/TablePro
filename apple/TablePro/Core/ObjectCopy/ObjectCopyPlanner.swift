@@ -1304,14 +1304,24 @@ extension ObjectCopyPlanner {
         let refused = sharedClaims(claims)
         guard !refused.isEmpty else { return }
         var dropped: [Int: Set<Int>] = [:]
-        for index in refused.sorted() {
+        for index in refused {
             dropped[owners[index].pass, default: []].insert(owners[index].item)
-            skipped.append(ObjectCopySkip(
-                selection: pending[owners[index].pass][owners[index].item].selection, reason: sharedDefinitionTarget
-            ))
         }
         for (passIndex, items) in dropped {
-            pending[passIndex] = pending[passIndex].enumerated().filter { !items.contains($0.offset) }.map(\.element)
+            // A trigger on a refused view would be put on the target view the copy left alone.
+            let views = items.map { pending[passIndex][$0].selection }
+                .filter { $0.kind == .view || $0.kind == .materializedView }
+            var left = items
+            for (offset, item) in pending[passIndex].enumerated() where item.selection.kind == .trigger {
+                if views.contains(where: { foldsAlike($0.name, item.selection.owner ?? "") }) { left.insert(offset) }
+            }
+            for offset in left.sorted() {
+                skipped.append(ObjectCopySkip(
+                    selection: pending[passIndex][offset].selection,
+                    reason: items.contains(offset) ? sharedDefinitionTarget : onRefusedView
+                ))
+            }
+            pending[passIndex] = pending[passIndex].enumerated().filter { !left.contains($0.offset) }.map(\.element)
         }
     }
 

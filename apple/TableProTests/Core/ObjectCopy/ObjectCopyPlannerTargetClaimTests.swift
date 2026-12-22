@@ -202,4 +202,12 @@ struct ObjectCopyPlannerTargetClaimTests {
         #expect(ObjectCopyPlanner.triggerRemovalNote(removing: [], unlisted: true) != nil)
         #expect(ObjectCopyPlanner.triggerRemovalNote(removing: [], unlisted: false) == nil)
     }
+
+    @Test("A trigger declared on another case of the table's only spelling is counted, as SQLite keeps it")
+    func caseVariantOwnerOfTheOnlyTableIsCounted() {
+        let onLower = selection("stamped", kind: .trigger, owner: "orders")
+        let target = ObjectCopyTargetObjects([selection("Orders", kind: .table), onLower])
+
+        #expect(ObjectCopyPlanner.removedTriggers(on: "Orders", schema: "public", in: target, recreated: []) == [onLower])
+    }
 }

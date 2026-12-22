@@ -330,6 +330,8 @@ internal struct ObjectCopyTargetObjects: Sendable {
     let routinesShareOneNamespace: Bool
     // Tables and views by their folded name, built once: the owner and relation checks ask it for every fold.
     private let relations: [String: [ObjectCopySelection]]
+    // Triggers by their owner's folded name, so a replace of thousands of tables does not scan the catalog for each.
+    private let triggersByOwner: [String: [ObjectCopySelection]]
 
     init(
         _ objects: [ObjectCopySelection],
@@ -340,6 +342,17 @@ internal struct ObjectCopyTargetObjects: Sendable {
         self.unlisted = unlisted
         self.routinesShareOneNamespace = routinesShareOneNamespace
         relations = Self.relationsByFold(objects)
+        triggersByOwner = Dictionary(grouping: objects.filter { $0.kind == .trigger && $0.owner != nil }) {
+            ($0.owner ?? "").lowercased()
+        }
+    }
+
+    func triggers(onFolded owner: String) -> [ObjectCopySelection] {
+        triggersByOwner[owner.lowercased()] ?? []
+    }
+
+    func relationCount(folding name: String) -> Int {
+        relations[name.lowercased()]?.count ?? 0
     }
 
     // Keyed by String, which compares by canonical form, so Unicode twins share a key.

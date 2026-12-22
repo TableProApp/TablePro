@@ -943,4 +943,25 @@ struct ObjectCopyTransactionTests {
         #expect(result.rowsCopied == 1)
         #expect(Set(result.failures.map { $0.outcome.selection.name }) == ["orders", "lines", "orders_audit"])
     }
+
+    @Test("A trigger whose owner folds to a table whose CREATE failed is left out, unless it names another table exactly")
+    func foldedOwnerFollowsTheFailedTable() {
+        let steps = [createdStep("orders"), createdStep("Lines"), createdStep("lines")]
+        let onOrders = ObjectCopyDefinitionStep(
+            selection: ObjectCopySelection(kind: .trigger, name: "audit", schema: nil, owner: "ORDERS"),
+            dropStatements: [],
+            createStatements: [SyncStatement(sql: "CREATE TRIGGER audit", objectName: "ORDERS", summary: "trigger")]
+        )
+        let plan = ObjectCopyPlan(
+            request: request(steps.map(\.selection), content: .structureAndData, errorHandling: .skipAndContinue),
+            createsDatabase: false,
+            tableSteps: steps,
+            definitionSteps: [onOrders, trigger(on: "lines")]
+        )
+
+        // `Lines` failed too, and `lines_audit` folds to it, but names the created `lines` exactly.
+        let orphaned = plan.triggers(onTables: plan.uncreatedTables(created: [steps[2].id]))
+
+        #expect(orphaned.map { $0.selection.name } == ["audit"])
+    }
 }

@@ -53,11 +53,11 @@ extension ObjectCopyPlanner {
         in target: ObjectCopyTargetObjects,
         recreated: Set<ObjectCopySelection>
     ) -> [ObjectCopySelection] {
-        // By bytes while the target holds the table so spelled: PostgreSQL keeps `Orders` and `orders` apart.
-        let spelledSo = target.all.contains { $0.kind == .table && CatalogName.same($0.name, table) }
-        return target.all.filter { object in
-            guard object.kind == .trigger, let owner = object.owner,
-                  spelledSo ? CatalogName.same(owner, table) : sameFolded(owner, table)
+        // Folded while one relation answers the fold, as SQLite keeps a trigger's `ON orders` beside table `Orders`;
+        // by bytes once two do, as PostgreSQL keeps `Orders` and `orders` apart.
+        let folds = target.relationCount(folding: table) <= 1
+        return target.triggers(onFolded: table).filter { object in
+            guard let owner = object.owner, folds ? sameFolded(owner, table) : CatalogName.same(owner, table)
             else { return false }
             let sameSchema = schema == nil || object.schema == nil || CatalogName.same(object.schema, schema)
             return sameSchema && !recreated.contains(object)

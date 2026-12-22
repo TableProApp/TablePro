@@ -20,6 +20,9 @@ extension ObjectCopyPlanner {
     nonisolated static let sharedDefinitionTarget = String(
         localized: "Another selected object lands on the same target object."
     )
+    nonisolated static let onRefusedView = String(
+        localized: "Its view is left out, as another selected object lands on the same target object."
+    )
     nonisolated static let sharedTarget = String(
         localized: "Another selected table lands on the same target table."
     )
