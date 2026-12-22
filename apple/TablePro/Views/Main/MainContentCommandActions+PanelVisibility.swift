@@ -58,5 +58,9 @@ extension MainContentCommandActions {
         guard availableResultsViewModes.contains(mode) else { return }
         coordinator.commitActiveGridEdit()
         coordinator.tabManager.mutate(tabId: tabId) { $0.display.resultsViewMode = mode }
+        // A tab opened in Structure has not read its rows yet.
+        if let tab = coordinator.tabManager.selectedTab, coordinator.canAutoLoadTableTab(tab) {
+            coordinator.lazyLoadCurrentTabIfNeeded()
+        }
     }
 }

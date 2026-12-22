@@ -55,11 +55,15 @@ struct GeneralSettingsView: View {
             sidebarSection
 
             Section("Tabs") {
-                Toggle(isOn: $tabs.value.enablePreviewTabs) {
-                    SettingsRowLabel(.previewTabs)
+                Picker(selection: $tabs.value.tableClickAction) {
+                    ForEach(TableClickAction.allCases) { action in
+                        Text(action.displayName).tag(action)
+                    }
+                } label: {
+                    SettingsRowLabel(.tableClick)
                 }
-                .accessibilityIdentifier("preview-tabs-toggle")
-                .settingsRow(.previewTabs)
+                .accessibilityIdentifier("table-click-picker")
+                .settingsRow(.tableClick)
             }
 
             Section {

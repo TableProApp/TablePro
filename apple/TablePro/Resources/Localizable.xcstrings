@@ -24051,6 +24051,9 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "A preview tab is reused by the next table you click. Double-click a table or press Return to open it in a tab that stays." : {
+
+    },
     "A profile needs a name." : {
       "localizations" : {
         "fr" : {
@@ -59083,6 +59086,9 @@
           }
         }
       }
+    },
+    "Click a table to" : {
+
     },
     "Click the menu in the Agent Panel header and choose Settings" : {
       "localizations" : {
@@ -178301,6 +178307,9 @@
         }
       }
     },
+    "Open in Preview Tab" : {
+
+    },
     "Open in psql" : {
 
     },
@@ -223794,6 +223803,9 @@
       }
     },
     "Select one to edit it" : {
+
+    },
+    "Select Only" : {
 
     },
     "Select Plugin" : {

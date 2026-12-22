@@ -178,16 +178,16 @@ struct SettingsSliceTests {
 
     @Test("The publisher delivers each real change and skips equal writes")
     func publisherDeliversChanges() {
-        let slice = SettingsSlice(TabSettings(enablePreviewTabs: true))
-        var received: [Bool] = []
-        let subscription = slice.publisher.dropFirst().sink { received.append($0.enablePreviewTabs) }
+        let slice = SettingsSlice(TabSettings(tableClickAction: .openInPreviewTab))
+        var received: [TableClickAction] = []
+        let subscription = slice.publisher.dropFirst().sink { received.append($0.tableClickAction) }
         defer { subscription.cancel() }
 
-        slice.value.enablePreviewTabs = false
-        slice.value.enablePreviewTabs = false
-        slice.value.enablePreviewTabs = true
+        slice.value.tableClickAction = .selectOnly
+        slice.value.tableClickAction = .selectOnly
+        slice.value.tableClickAction = .openInPreviewTab
 
-        #expect(received == [false, true])
+        #expect(received == [.selectOnly, .openInPreviewTab])
     }
 
     @Test("A write through the manager publishes only its own slice")
@@ -249,7 +249,7 @@ struct SettingsSliceTests {
         manager.general.shareAnalytics = false
         manager.general.showRowCounts.toggle()
         manager.notifications = NotificationSettings(isEnabled: false, thresholdSeconds: 120)
-        manager.tabs.enablePreviewTabs.toggle()
+        manager.tabs.tableClickAction = .selectOnly
         manager.editor.showLineNumbers.toggle()
         fixture.tracker.clearDirty(type: .settings)
         let log = DefaultsWriteLog()

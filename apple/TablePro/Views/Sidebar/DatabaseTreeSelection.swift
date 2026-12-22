@@ -36,12 +36,20 @@ internal enum DatabaseTreeSelection {
         nodes.compactMap(tableRef)
     }
 
-    internal static func navigationTarget(
+    // What a click on one row opens. A second row extends the selection into a batch for Export, Truncate or Delete,
+    // and narrowing back to a table that was already selected is no new pick, so neither opens anything.
+    internal static func clickTarget(
         selectedNodes: [DatabaseTreeNode],
-        previousRefs: Set<DatabaseTreeTableRef>,
-        newRefs: Set<DatabaseTreeTableRef>
-    ) -> DatabaseTreeTableRef? {
-        guard selectedNodes.count == 1 else { return nil }
-        return SelectionDelta.singleAddition(old: previousRefs, new: newRefs)
+        previousRefs: Set<DatabaseTreeTableRef>
+    ) -> DatabaseTreeClickTarget? {
+        guard selectedNodes.count == 1, let node = selectedNodes.first else { return nil }
+        if case .redisNode(let redisNode) = node.kind { return .redis(redisNode) }
+        guard let ref = tableRef(of: node), !previousRefs.contains(ref) else { return nil }
+        return .table(ref)
     }
+}
+
+internal enum DatabaseTreeClickTarget: Equatable {
+    case table(DatabaseTreeTableRef)
+    case redis(RedisKeyNode)
 }

@@ -46,7 +46,8 @@ struct DatabaseContainerRef: Hashable, Identifiable, Sendable {
 
     // A database covers every schema inside it, so exporting a database selects all of its schemas.
     func covers(_ other: DatabaseContainerRef) -> Bool {
-        guard CatalogName.same(database, other.database) else { return false }
+        // A connection with no database reaches here as nil from the sidebar and as "" from the connection itself.
+        guard CatalogName.same(database ?? "", other.database ?? "") else { return false }
         switch kind {
         case .database: return true
         case .schema: return other.kind == .schema && CatalogName.same(schema, other.schema)

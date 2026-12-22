@@ -13,10 +13,8 @@ extension MainContentCommandActions {
     }
 
     func showTableStructure() {
-        guard let object = selectedObject else { return }
-        coordinator?.openTableTab(
-            object, showStructure: true, forceNonPreview: true, activateGridFocus: true
-        )
+        guard let ref = selectedObjectRef else { return }
+        coordinator?.showStructure(of: ref)
     }
 
     var canEditViewDefinition: Bool {
@@ -118,11 +116,10 @@ extension MainContentCommandActions {
         )
     }
 
-    // Names only the schema: `TableInfo` carries no database, so the command falls back to the one being browsed.
     func runMaintenanceOperation(_ operation: PluginMaintenanceOperation) {
-        guard coordinator?.admitsSheetCommand() == true, let object = selectedObject else { return }
+        guard coordinator?.admitsSheetCommand() == true, let ref = selectedObjectRef else { return }
         coordinator?.showMaintenanceSheet(
-            operation: operation, tableName: object.name, schema: object.schema
+            operation: operation, tableName: ref.table.name, database: ref.database, schema: ref.qualifyingSchema
         )
     }
 

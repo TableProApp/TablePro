@@ -284,18 +284,47 @@ extension MainContentCoordinator {
 
     // MARK: - Export/Import
 
-    // A bare name does not identify a table: without the scope the dialog read `orders` in whichever container it called
-    // current.
-    func openExportDialog(preselectedTableNames: Set<CatalogName>? = nil, scope: DatabaseContainerRef? = nil) {
-        exportPreselection = preselectedTableNames.map { .tables(names: $0, scope: scope) }
-        exportFormatId = nil
+    func openExportDialog(preselection: ExportPreselection? = nil, formatId: String? = nil) {
+        exportPreselection = preselection
+        exportFormatId = formatId
         activeSheet = .exportDialog
     }
 
-    func openExportDataDictionaryDialog() {
-        exportPreselection = nil
-        exportFormatId = ExportFormatCatalog.dataDictionaryFormatId
-        activeSheet = .exportDialog
+    // One export reads one database: several drivers ignore the database a table is listed under, so ticking a table
+    // of another one would write the browsed database's rows under its name.
+    var selectedTablesForExport: Set<DatabaseTreeTableRef> {
+        let selection = windowSidebarState.selectedTables
+        guard Set(selection.map { CatalogName($0.database ?? "") }).count > 1 else { return selection }
+        return selection.filter { CatalogName.same($0.database, browseDatabaseName) }
+    }
+
+    func exportPreselection(of tables: Set<DatabaseTreeTableRef>) -> ExportPreselection {
+        .tables(
+            fromSidebarSelection: tables,
+            grouping: PluginManager.shared.databaseGroupingStrategy(for: connection.type),
+            browsedSchema: browseSchemaName
+        )
+    }
+
+    // The dialog lists the browsed database, which a table picked elsewhere is not in, so the window goes there first.
+    @discardableResult
+    func openExportDialogForSelection(formatId: String? = nil) -> Task<Void, Never> {
+        let selection = windowSidebarState.selectedTables
+        guard let database = selection.first?.database, database != browseDatabaseName,
+              selection.allSatisfy({ CatalogName.same($0.database, database) })
+        else {
+            openExportDialog(formatId: formatId)
+            return Task {}
+        }
+        let scopes = ExportPreselection.tables(
+            fromSidebarSelection: selection,
+            grouping: PluginManager.shared.databaseGroupingStrategy(for: connection.type)
+        ).tableScopes
+        let schema = scopes.count == 1 ? scopes.first?.schema : nil
+        return Task { @MainActor in
+            guard await switchContainers(database: database, schema: schema), admitsSheetCommand() else { return }
+            openExportDialog(preselection: exportPreselection(of: selection), formatId: formatId)
+        }
     }
 
     func openExportDialog(containers: [DatabaseContainerRef]) {

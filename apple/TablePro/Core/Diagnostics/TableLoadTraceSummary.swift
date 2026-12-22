@@ -24,6 +24,7 @@ internal enum TableLoadOutcome: String, Sendable, CaseIterable {
     case safeModePromptAlreadyOpen
     case safeModeDenied
     case evicted
+    case deferredBehindStructure
 }
 
 /// What the load was running against, pushed in when the trace begins. `TableLoadTracer` is one

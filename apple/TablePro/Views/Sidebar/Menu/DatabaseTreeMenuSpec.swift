@@ -90,7 +90,7 @@ internal enum DatabaseTreeMenuSpec {
     ) -> [DatabaseTreeMenuSection] {
         let targets = SidebarMenuTarget
             .resolve(clicked: ref, selection: Array(context.selectedTables))
-            .filter { $0.database == ref.database }
+            .filter { CatalogName.same($0.database, ref.database) }
         return [
             DatabaseTreeMenuSection(openItems(ref, context: context)),
             DatabaseTreeMenuSection(
@@ -159,7 +159,7 @@ internal enum DatabaseTreeMenuSpec {
             return maintenanceItems(ref, context: context)
         }
         var items: [DatabaseTreeMenuItem] = [
-            .command(String(localized: "Export…"), .exportTables(names: names, ref: ref))
+            .command(String(localized: "Export…"), .exportTables(targets: Set(targets), ref: ref))
         ]
         if !context.isReadOnly,
            SidebarContextMenuLogic.importVisible(clickedTable: ref.table, supportsImport: context.supportsImport) {

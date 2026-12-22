@@ -56,13 +56,13 @@ extension SettingsRow {
         detail: String(localized: "Match System follows Sidebar icon size in System Settings."),
         aliases: ["density"]
     )
-    static let previewTabs = SettingsRow(
-        "general.preview-tabs",
+    static let tableClick = SettingsRow(
+        "general.table-click",
         .root(.general),
-        String(localized: "Enable preview tabs"),
-        detail: String(localized: "Clicking a table opens it in a preview tab that the next click reuses. Double-click a table or press Return to keep its tab."),
+        String(localized: "Click a table to"),
+        detail: String(localized: "A preview tab is reused by the next table you click. Double-click a table or press Return to open it in a tab that stays."),
         keywords: [String(localized: "Tabs")],
-        aliases: ["tabs", "preview tabs"]
+        aliases: ["tabs", "preview tabs", "single click", "double-click"]
     )
     static let shareUsageData = SettingsRow(
         "general.share-usage-data",
@@ -111,7 +111,7 @@ extension SettingsRow {
 
     static let generalRows: [SettingsRow] = [
         language, startup, showConnections, sidebarLayout, showObjectIcons, showObjectComments,
-        showSystemContainers, showPartitions, showRowCounts, sidebarRowSize, previewTabs, shareUsageData, resetAll,
+        showSystemContainers, showPartitions, showRowCounts, sidebarRowSize, tableClick, shareUsageData, resetAll,
         automaticUpdateChecks, automaticUpdateDownloads, updateChannel,
     ]
 }

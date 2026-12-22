@@ -298,10 +298,10 @@ extension MainContentCoordinator {
         return failure.presentation
     }
 
-    // Only once the rows arrived and while the inspector is on screen: an earlier read would carry no run stamp.
+    // While the inspector is on screen, once the rows arrived. Structure reads no rows, so there it carries no run stamp.
     func loadTableMetadata(for tab: QueryTab) async {
         guard let table = tableInfoIdentity(of: tab),
-              let executedAt = tab.execution.lastExecutedAt,
+              tab.execution.lastExecutedAt != nil || tab.display.resultsViewMode == .structure,
               trailingPaneState?.inspector.isOnScreen == true,
               !hasCurrentTableMetadata(for: tab)
         else { return }
@@ -309,6 +309,7 @@ extension MainContentCoordinator {
             Self.logger.error("Skipped table metadata load: no database bound to the tab")
             return
         }
+        let executedAt = tab.execution.lastExecutedAt
         let generation = tableMetadataGeneration
         do {
             let metadata = try await services.databaseManager.withMetadataDriver(scope: scope) { driver in
@@ -319,8 +320,8 @@ extension MainContentCoordinator {
                   tableInfoIdentity(of: live) == table
             else { return }
             if let existing = tableMetadataCache[tab.id], existing.table == table,
-               let existingStamp = existing.lastExecutedAt,
-               (existingStamp, existing.generation) > (executedAt, generation) {
+               (existing.lastExecutedAt ?? .distantPast, existing.generation)
+                   > (executedAt ?? .distantPast, generation) {
                 return
             }
             tableMetadataCache[tab.id] = TableMetadataCacheEntry(

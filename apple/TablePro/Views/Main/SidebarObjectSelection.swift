@@ -1,53 +1,10 @@
 //
-//  TableSelectionAction.swift
+//  SidebarObjectSelection.swift
 //  TablePro
-//
-//  Pure logic for deciding whether a sidebar selection change should trigger
-//  navigation. Extracted so it can be unit-tested without any SwiftUI state.
 //
 
 import Foundation
 import TableProPluginKit
-
-/// Describes what should happen when the sidebar selection set changes.
-///
-/// Navigation follows a selection of one. Extending a selection is how a source list builds a batch
-/// for Truncate, Delete or Export, so it must not also open a table, switch the session's database
-/// and run a query. Requiring the resulting selection to be a single table keeps Cmd-click and
-/// Shift-arrow out of the navigating path, which a delta on its own cannot do: adding one row to a
-/// selection is still exactly one addition.
-enum TableSelectionAction: Equatable {
-    case noNavigation
-    case navigate(ref: DatabaseTreeTableRef)
-
-    /// `selectedRowCount` is how many rows the sidebar has selected, which the table set alone
-    /// cannot tell: a table Cmd-clicked alongside a schema yields one table and is still an
-    /// extension. Callers that can only ever select tables pass the table count.
-    static func resolve(
-        oldTables: Set<DatabaseTreeTableRef>,
-        newTables: Set<DatabaseTreeTableRef>,
-        selectedRowCount: Int
-    ) -> TableSelectionAction {
-        guard selectedRowCount == 1,
-              newTables.count == 1,
-              let ref = SelectionDelta.singleAddition(old: oldTables, new: newTables)
-        else {
-            return .noNavigation
-        }
-        return .navigate(ref: ref)
-    }
-}
-
-enum SelectionDelta {
-    static func singleAddition<Element: Hashable>(
-        old: Set<Element>,
-        new: Set<Element>
-    ) -> Element? {
-        let added = new.subtracting(old)
-        guard added.count == 1 else { return nil }
-        return added.first
-    }
-}
 
 /// Which object row the sidebar marks as the one this window has open.
 ///

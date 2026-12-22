@@ -44,6 +44,7 @@ const GENERAL: &[Field] = &[
     option("showObjectIcons", BOOL),
     option("showSystemContainers", BOOL),
     option("showPartitions", BOOL),
+    option("showRowCounts", BOOL),
     option("showWorkspaceRail", BOOL),
     option("sidebarRowSize", TEXT),
     option("connectionHealthCheck", INTEGER),
@@ -98,7 +99,7 @@ const HISTORY: &[Field] = &[
     option("keepRewindHistory", BOOL),
 ];
 
-const TABS: &[Field] = &[option("enablePreviewTabs", BOOL)];
+const TABS: &[Field] = &[option("tableClickAction", TEXT), option("alwaysShowTabBar", BOOL)];
 
 const NOTIFICATIONS: &[Field] = &[option("isEnabled", BOOL), option("thresholdSeconds", INTEGER)];
 
