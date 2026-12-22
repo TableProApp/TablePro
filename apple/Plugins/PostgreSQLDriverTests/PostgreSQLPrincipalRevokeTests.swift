@@ -16,11 +16,12 @@ struct PostgreSQLPrincipalRevokeTests {
     private static func plan(
         _ grants: [PluginGrantInfo],
         held: [PluginGrantInfo]?,
+        kept: [PluginGrantInfo] = [],
         undecided: [PluginGrantInfo] = []
     ) -> PostgreSQLRevokePlan {
         PostgreSQLCatalogExport.revokePlan(
             changeSet: PluginPrincipalChangeSet(principal: grantee, grantsToRemove: grants),
-            held: held.map { PostgreSQLRevokeBasis(takenAlong: $0, undecided: undecided) }
+            held: held.map { PostgreSQLRevokeBasis(taken: $0, kept: kept, undecided: undecided) }
         )
     }
 
@@ -104,13 +105,49 @@ struct PostgreSQLPrincipalRevokeTests {
         ].map { Array($0.utf8) })
     }
 
-    @Test("The column grants read for a revoke weigh every role the session inherits a grant option from")
-    func columnGrantsReadWeighsInheritedGrantors() {
-        let sql = PostgreSQLPrincipalQueries.columnGrants(role: "r")
-        #expect(sql.contains("WHEN me.rolsuper OR me.oid = s.relowner THEN"))
-        #expect(sql.contains("pg_catalog.pg_has_role(me.oid, k.oid, 'USAGE')"))
-        #expect(sql.contains("pg_catalog.aclexplode(pg_catalog.array_cat(s.relacl, s.attacl))"))
-        #expect(sql.contains("ELSE 'undecided'"))
+    @Test("Every grant read weighs each role the session inherits a grant option from")
+    func grantReadsWeighInheritedGrantors() {
+        let reads = [
+            (PostgreSQLPrincipalQueries.databaseGrants(role: "r"), "datdba", "o.datacl"),
+            (PostgreSQLPrincipalQueries.schemaGrants(role: "r"), "nspowner", "o.nspacl"),
+            (PostgreSQLPrincipalQueries.tableGrants(role: "r"), "relowner", "o.relacl"),
+            (PostgreSQLPrincipalQueries.columnGrants(role: "r"), "relowner", "pg_catalog.array_cat(o.relacl, o.attacl)")
+        ]
+        for (sql, owner, options) in reads {
+            #expect(sql.contains("WHEN s.session_is_super OR s.session_role = s.\(owner) THEN"))
+            #expect(sql.contains("pg_catalog.pg_has_role(me.oid, k.oid, 'USAGE')"))
+            #expect(sql.contains("pg_catalog.aclexplode(\(options)) item"))
+            #expect(sql.contains("ELSE 'undecided'"))
+        }
+    }
+
+    @Test("A revoke of a grant another role made, or one of several roles could have, is refused")
+    func revokeTheServerWouldNotRunIsRefused() {
+        let schemaGrant = PluginGrantInfo(privilege: "USAGE", scope: .schema(database: "shop", schema: "Sales"))
+        let tableGrant = PluginGrantInfo(privilege: "SELECT", scope: Self.table(), isGrantable: true)
+
+        let kept = Self.plan([schemaGrant], held: [], kept: [schemaGrant])
+        let undecided = Self.plan([PluginGrantInfo(privilege: "SELECT", scope: Self.table())], held: [], undecided: [tableGrant])
+
+        #expect(kept.statements == nil)
+        #expect(kept.refusal?.isEmpty == false)
+        #expect(undecided.statements == nil)
+        #expect(undecided.refusal != kept.refusal)
+    }
+
+    @Test("Database and schema privileges go one per statement")
+    func databaseAndSchemaRevokesGoOnePrivilegeAtATime() {
+        let statements = Self.revoke([
+            PluginGrantInfo(privilege: "CONNECT", scope: .database("shop")),
+            PluginGrantInfo(privilege: "CREATE", scope: .database("shop")),
+            PluginGrantInfo(privilege: "USAGE", scope: .schema(database: "shop", schema: "Sales"))
+        ], held: nil)
+
+        #expect(statements == [
+            "REVOKE CONNECT ON DATABASE \"shop\" FROM \"Report\"\"er\"",
+            "REVOKE CREATE ON DATABASE \"shop\" FROM \"Report\"\"er\"",
+            "REVOKE USAGE ON SCHEMA \"Sales\" FROM \"Report\"\"er\""
+        ])
     }
 
     @Test("A table revoke whose column grant could go either way is refused, with the reason")
@@ -177,10 +214,11 @@ struct PostgreSQLPrincipalRevokeTests {
         let composed = PluginGrantInfo(privilege: "SELECT", scope: Self.column("Caf\u{E9}"))
         let decomposed = PluginGrantInfo(privilege: "SELECT", scope: Self.column("Cafe\u{301}"))
 
-        let taken = PostgreSQLRevokeBasis(takenAlong: [composed]).fingerprint
-        #expect(taken == PostgreSQLRevokeBasis(takenAlong: [composed]).fingerprint)
+        let taken = PostgreSQLRevokeBasis(taken: [composed]).fingerprint
+        #expect(taken == PostgreSQLRevokeBasis(taken: [composed]).fingerprint)
         #expect(taken != PostgreSQLRevokeBasis(undecided: [composed]).fingerprint)
-        #expect(taken != PostgreSQLRevokeBasis(takenAlong: [decomposed]).fingerprint)
+        #expect(taken != PostgreSQLRevokeBasis(taken: [decomposed]).fingerprint)
+        #expect(taken != PostgreSQLRevokeBasis(kept: [composed]).fingerprint)
         #expect(taken != PostgreSQLRevokeBasis().fingerprint)
     }
 

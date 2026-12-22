@@ -6,19 +6,23 @@
 import Foundation
 import TableProPluginKit
 
-// What a table REVOKE from this session does to one grantee's column grants, as `fetchGrants(for:)` last read it.
+// What a REVOKE of one privilege from this session does to each of one grantee's grants, as `fetchGrants(for:)` last read
+// it: PostgreSQL removes only the grants made by the role it runs the statement as.
 nonisolated struct PostgreSQLRevokeBasis: Equatable, Sendable {
-    // Removed with the table grant of the same privilege, so they are granted back.
-    var takenAlong: [PluginGrantInfo] = []
-    // Removed or kept depending on which of several roles PostgreSQL runs the revoke as, so a table revoke of that
-    // privilege is refused.
+    // Removed. A column grant here also goes with a table revoke of its privilege, so it is granted back.
+    var taken: [PluginGrantInfo] = []
+    // Left in place, since another role made them, so a revoke of one is refused.
+    var kept: [PluginGrantInfo] = []
+    // Removed or kept depending on which of several roles PostgreSQL runs the revoke as, so a revoke that reaches one
+    // is refused.
     var undecided: [PluginGrantInfo] = []
 
-    // What a review keeps: a read that differs in either list outdates the statements generated from this one. Names
-    // go in as their bytes, since PostgreSQL keeps NFC and NFD spellings apart.
+    // What a review keeps: a read that differs in any list outdates the statements generated from this one. Names go
+    // in as their bytes, since PostgreSQL keeps NFC and NFD spellings apart.
     var fingerprint: Data {
         var bytes: [UInt8] = []
-        for (mark, grants) in [(UInt8(ascii: "t"), takenAlong), (UInt8(ascii: "u"), undecided)] {
+        let marked = [(UInt8(ascii: "t"), taken), (UInt8(ascii: "k"), kept), (UInt8(ascii: "u"), undecided)]
+        for (mark, grants) in marked {
             for fields in grants.map(Self.fields).sorted(by: { $0.lexicographicallyPrecedes($1) }) {
                 bytes.append(mark)
                 bytes += fields
@@ -34,10 +38,15 @@ nonisolated struct PostgreSQLRevokeBasis: Equatable, Sendable {
             [database, schema, table, column]
         case let .table(database, schema, table):
             [database, schema, table]
+        case let .schema(database, schema):
+            [database, schema]
+        case let .database(database):
+            [database]
         default:
             []
         }
-        var bytes = Array(grant.privilege.utf8) + [0, grant.isGrantable ? 1 : 0, 0]
+        // The count keeps a schema grant apart from a table grant whose names run on from it.
+        var bytes = Array(grant.privilege.utf8) + [0, grant.isGrantable ? 1 : 0, UInt8(names.count), 0]
         for name in names {
             // A missing name and an empty one stay apart.
             bytes += name.map { [1] + Array($0.utf8) } ?? [2]

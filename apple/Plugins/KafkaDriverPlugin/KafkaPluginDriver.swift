@@ -424,6 +424,8 @@ final class KafkaPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         if movesWindow, paging.resumes(query) {
             read = paging.resolved(query, tail: try await KafkaBrowseEngine.tail(of: query.topic, cluster: cluster))
         }
+        // A read that leaves the window also leaves the browse's held scan alone: it reads as no browse at all.
+        if !movesWindow { read.browse = nil }
         try paging.requireReachable(read)
         let page = try await KafkaBrowseEngine.consume(read, cluster: cluster, memory: memory, byteLimit: byteLimit)
         if movesWindow {
