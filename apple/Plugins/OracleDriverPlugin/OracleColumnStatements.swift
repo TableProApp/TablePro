@@ -60,7 +60,7 @@ nonisolated internal enum OracleColumnStatements {
         guard column.identity?.kind != .always else {
             return "ALTER TABLE \(qualifiedTable) MODIFY (\(quote(column.name)) GENERATED ALWAYS\(restart)"
         }
-        func literal(_ text: String) -> String { "'\(text.replacingOccurrences(of: "'", with: "''"))'" }
+        let literal: (String) -> String = { SQLQuoting.stringLiteral($0) }
         return [
             "DECLARE",
             "  generation VARCHAR2(10);",
