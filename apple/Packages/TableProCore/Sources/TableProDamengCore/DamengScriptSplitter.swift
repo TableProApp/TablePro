@@ -19,6 +19,10 @@ public enum DamengScriptSplitter {
         hostSplit ? [script] : statements(in: script, backslashEscapes: backslashEscapes)
     }
 
+    static func holdsBlock(_ script: String, backslashEscapes: Bool) -> Bool {
+        holdsBlock(script, grammar: DamengGrammar.execution(backslashEscapes: backslashEscapes))
+    }
+
     private static func holdsBlock(_ script: String, grammar: SQLLexicalGrammar) -> Bool {
         SQLCodeProjection.code(of: script, grammar: grammar)
             .split { !($0.isLetter || $0.isNumber || $0 == "_") }
