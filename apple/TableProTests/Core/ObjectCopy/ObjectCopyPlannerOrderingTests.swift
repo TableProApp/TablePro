@@ -184,6 +184,8 @@ struct ObjectCopyPlannerOrderingTests {
         ])
         let onUpper = selection("audit", kind: .trigger, owner: "Orders")
         #expect(besideItsTable.matched([onUpper]).matches.isEmpty, "the target's Orders has no audit; orders' is another's")
+        let onShouted = selection("audit", kind: .trigger, owner: "ORDERS")
+        #expect(besideItsTable.matched([onShouted]).matches.isEmpty, "ORDERS names neither Orders nor orders")
 
         let twoOwners = ObjectCopyTargetObjects([
             selection("audit", kind: .trigger, owner: "K"), selection("audit", kind: .trigger, owner: "k")

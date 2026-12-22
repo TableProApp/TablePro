@@ -359,12 +359,14 @@ internal struct ObjectCopyTargetObjects: Sendable {
         return [String(family), (selection.signature ?? "").lowercased(), (selection.owner ?? "").lowercased()]
     }
 
-    // A trigger on `Orders` folded onto one on `orders` is another table's trigger when the target also holds a
-    // table spelled `Orders`: the two tables are apart there, and the trigger belongs to the other one.
+    // A trigger on `ORDERS` folded onto one on `orders` belongs to another table when the target holds two tables
+    // that fold to `orders`, or one spelled otherwise than the trigger's owner: they are apart there.
     private func ownsElsewhere(_ selection: ObjectCopySelection, _ object: ObjectCopySelection) -> Bool {
         guard let owner = selection.owner, let objectOwner = object.owner, !CatalogName.same(owner, objectOwner)
         else { return false }
-        return all.contains { $0.kind.carriesRows && CatalogName.same($0.name, owner) }
+        let tables = all.filter { $0.kind.carriesRows && ObjectCopyPlanner.foldsAlike($0.name, owner) }
+        guard tables.count <= 1 else { return true }
+        return tables.first.map { !CatalogName.same($0.name, objectOwner) } ?? false
     }
 
     // True when every pair names its target by the same bytes, so no other source spelling could have claimed it.
