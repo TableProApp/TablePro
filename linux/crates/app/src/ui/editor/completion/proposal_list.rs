@@ -1,12 +1,11 @@
-use std::sync::Arc;
-
 use gtk4::gio;
 use gtk4::glib;
 use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
+use tablepro_core::sql_syntax::completion::Ranked;
+pub use tablepro_core::sql_syntax::completion::Ranking;
 use tablepro_session::runtime::Tasks;
 
-use super::fuzzy;
 use super::proposal_kind::ProposalKind;
 use super::proposal_list_imp as imp;
 use super::sql_proposal::SqlProposal;
@@ -53,45 +52,18 @@ impl Candidate {
     }
 }
 
-/// The candidates in the order the list shows them for one word: what
-/// leads first, then the closest match, then what the statement names
-/// before keywords, ties in the catalog's order, which lists a table's
-/// columns as the table defines them. Worked out away from the GTK thread.
-#[derive(Debug)]
-pub struct Ranking {
-    candidates: Arc<[Candidate]>,
-    needle: String,
-    ranked: Vec<u32>,
-}
+// The order the list shows for one word is the core's, so the Linux and Windows lists rank alike.
+impl Ranked for Candidate {
+    fn label(&self) -> &str {
+        &self.label
+    }
 
-impl Ranking {
-    /// `needle` is the word typed so far, casefolded. With nothing typed
-    /// every candidate matches equally, since the matcher would rank by
-    /// length alone and put every short keyword above the columns.
-    pub fn new(candidates: Arc<[Candidate]>, needle: &str) -> Self {
-        let mut scored: Vec<(bool, u32, u8, u32)> = candidates
-            .iter()
-            .enumerate()
-            .filter_map(|(at, candidate)| {
-                let score = if needle.is_empty() {
-                    0
-                } else {
-                    fuzzy::fuzzy_match(&candidate.label, needle)?
-                };
-                Some((
-                    !candidate.kind.leads(),
-                    score,
-                    candidate.kind.rank(),
-                    u32::try_from(at).ok()?,
-                ))
-            })
-            .collect();
-        scored.sort_unstable();
-        Self {
-            ranked: scored.into_iter().map(|(_, _, _, at)| at).collect(),
-            candidates,
-            needle: needle.to_owned(),
-        }
+    fn kind_rank(&self) -> u8 {
+        self.kind.rank()
+    }
+
+    fn leads(&self) -> bool {
+        self.kind.leads()
     }
 }
 
@@ -107,12 +79,13 @@ glib::wrapper! {
 impl ProposalList {
     /// A list that ranks again for each word on `tasks`' blocking
     /// threads, or on the GTK thread without them.
-    pub fn new(ranking: Ranking, tasks: Option<Tasks>) -> Self {
+    pub fn new(ranking: Ranking<Candidate>, tasks: Option<Tasks>) -> Self {
         let list: Self = glib::Object::new();
         let imp = list.imp();
-        imp.candidates.replace(ranking.candidates);
-        imp.needle.replace(ranking.needle);
-        imp.ranked.replace(ranking.ranked);
+        let (candidates, needle, ranked) = ranking.into_parts();
+        imp.candidates.replace(candidates);
+        imp.needle.replace(needle);
+        imp.ranked.replace(ranked);
         if let Some(tasks) = tasks {
             let _ = imp.tasks.set(tasks);
         }
@@ -132,7 +105,8 @@ impl ProposalList {
         let candidates = imp.candidates.borrow().clone();
         let needle = needle.to_owned();
         let Some(tasks) = imp.tasks.get() else {
-            self.show(Ranking::new(candidates, &needle).ranked);
+            let (_, _, ranked) = Ranking::new(candidates, &needle).into_parts();
+            self.show(ranked);
             return;
         };
         let ranking = tasks.spawn_blocking_task(move || Ranking::new(candidates, &needle));
@@ -144,7 +118,8 @@ impl ProposalList {
             if let Some(list) = list.upgrade()
                 && list.imp().generation.get() == generation
             {
-                list.show(ranking.ranked);
+                let (_, _, ranked) = ranking.into_parts();
+                list.show(ranked);
             }
         });
     }
@@ -167,9 +142,11 @@ impl ProposalList {
 mod tests {
     use std::cell::RefCell;
     use std::rc::Rc;
+    use std::sync::Arc;
     use std::time::Duration;
 
     use tablepro_core::TableRef;
+    use tablepro_core::sql_syntax::completion::casefold;
 
     use super::*;
     use crate::test_support::{test_runtime, wait_until};
@@ -211,7 +188,7 @@ mod tests {
         ]
         .into();
 
-        let order = |needle: &str| Ranking::new(candidates.clone(), &fuzzy::casefold(needle)).ranked;
+        let order = |needle: &str| Ranking::new(candidates.clone(), &casefold(needle)).ranked().to_vec();
 
         assert_eq!(order("us"), [2, 3, 0, 4, 1]);
         assert_eq!(
@@ -231,7 +208,7 @@ mod tests {
         ]
         .into();
 
-        let order = Ranking::new(candidates, &fuzzy::casefold("va")).ranked;
+        let order = Ranking::new(candidates, &casefold("va")).ranked().to_vec();
 
         assert_eq!(order, [1, 0, 2]);
     }
