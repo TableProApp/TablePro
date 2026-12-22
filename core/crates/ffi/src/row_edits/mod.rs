@@ -1200,7 +1200,8 @@ fn copies_exactly(
 
 // The value a copy of `row` writes in column `index`, or None where none names the stored value exactly. A key matches
 // only what `stored_value` reads, but a copy also takes the text of a float or JSON value read typed, as typing it
-// would; server text a key could not match, and a value the driver could not decode, copy as nothing.
+// would, where the column is of that type; server text a key could not match, a value of another type than its
+// column's (a document store's sampled schema), and a value the driver could not decode, copy as nothing.
 fn copied_value(
     read: &[ResultColumn],
     columns: &[ColumnInfo],
@@ -1221,6 +1222,14 @@ fn copied_value(
     // the double it was read as, and any other value there has no copy that keeps its storage class.
     if column.column_type.dynamic_storage {
         return (kind == ValueKind::Float).then(|| rows.copy_value(row, index));
+    }
+    let typed = match kind {
+        ValueKind::Float => matches!(column.column_type.kind, ColumnKind::Float(_)),
+        ValueKind::Json => matches!(column.column_type.kind, ColumnKind::Json { .. }),
+        _ => false,
+    };
+    if !typed {
+        return None;
     }
     let text = rows.full_text(row, index)??;
     match parse_edit_text(
@@ -1485,5 +1494,27 @@ mod tests {
             copies_exactly(&read, &columns, &rows, 1, |index| index == 1),
             "a pending edit is copied in its place"
         );
+    }
+
+    #[test]
+    fn a_float_in_a_column_sampled_as_text_is_not_copied_as_text() {
+        let columns = [catalog(
+            "price",
+            ColumnKind::Text {
+                length: TextLength::Unbounded,
+            },
+        )];
+        let read: Arc<[ResultColumn]> = [ResultColumn::new(
+            "price".to_owned(),
+            catalog("price", ColumnKind::Float(FloatWidth::F64)).column_type,
+        )]
+        .into_iter()
+        .collect();
+        let store = Arc::new(ResultStore::new(read.clone()));
+        store.append_rows(vec![vec![Value::Float64(1.5)]]);
+        let rows = ResultSet::new(0, store);
+
+        assert_eq!(copied_value(&read, &columns, &rows, 0, 0), None);
+        assert!(!copies_exactly(&read, &columns, &rows, 0, |_| false));
     }
 }

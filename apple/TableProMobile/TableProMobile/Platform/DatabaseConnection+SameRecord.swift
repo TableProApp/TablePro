@@ -14,18 +14,23 @@ nonisolated extension DatabaseConnection {
     }
 
     private var namedFiles: [String?] {
-        var files: [String?] = [
+        tunnelFiles + tlsFiles
+    }
+
+    var tunnelFiles: [String?] {
+        [
             sshConfiguration?.privateKeyPath,
             sshConfiguration?.macAgentSocketPath,
             sshConfiguration?.macRemoteFilePath
-        ]
-        files += (sshConfiguration?.jumpHosts ?? []).map(\.macPrivateKeyPath)
-        files += [
+        ] + (sshConfiguration?.jumpHosts ?? []).map(\.macPrivateKeyPath)
+    }
+
+    var tlsFiles: [String?] {
+        [
             sslConfiguration?.caCertificatePath,
             sslConfiguration?.clientCertificatePath,
             sslConfiguration?.clientKeyPath
         ]
-        return files
     }
 }
 

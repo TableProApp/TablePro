@@ -152,7 +152,9 @@ nonisolated extension DatabaseConnection {
             && sshEnabled == other.sshEnabled
             && sshConfiguration == other.sshConfiguration
             && (!sshEnabled || tunnelSignsInTheSameWay(as: other))
+            && (!sshEnabled || StoredFilePath.sameText(tunnelFiles, other.tunnelFiles))
             && sslDialed == other.sslDialed
+            && (!sslEnabled || StoredFilePath.sameText(tlsFiles, other.tlsFiles))
             && StoredFilePath.sameText(dialedFields, other.dialedFields)
             && isSample == other.isSample
     }

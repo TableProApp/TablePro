@@ -410,6 +410,26 @@ struct ConnectionCoordinatorStoreTests {
         #expect(ConnectionRecordChange.changes(from: [granted], to: [regranted]) == [.redialed(regranted)])
     }
 
+    @Test("A tunnel key or TLS file saved in its other spelling of é is a redial")
+    func otherSpellingOfADialedFileRedials() {
+        var tunnelled = DatabaseConnection(name: "Shop", type: .postgresql, host: "db.internal", port: 5432)
+        tunnelled.sshEnabled = true
+        tunnelled.sshConfiguration = SSHConfiguration(host: "bastion.example.com", port: 22, username: "deploy")
+        tunnelled.sshConfiguration?.privateKeyPath = "/keys/caf\u{E9}"
+        var rekeyed = tunnelled
+        rekeyed.sshConfiguration?.privateKeyPath = "/keys/cafe\u{301}"
+
+        var secured = DatabaseConnection(name: "Shop", type: .postgresql, host: "db.internal", port: 5432)
+        secured.sslEnabled = true
+        secured.sslConfiguration = SSLConfiguration(mode: .verifyFull)
+        secured.sslConfiguration?.caCertificatePath = "/certs/caf\u{E9}.pem"
+        var recertified = secured
+        recertified.sslConfiguration?.caCertificatePath = "/certs/cafe\u{301}.pem"
+
+        #expect(ConnectionRecordChange.changes(from: [tunnelled], to: [rekeyed]) == [.redialed(rekeyed)])
+        #expect(ConnectionRecordChange.changes(from: [secured], to: [recertified]) == [.redialed(recertified)])
+    }
+
     @Test("A redial that syncs in under unsaved edits updates the screen in place and rebuilds it once they go")
     func redialWaitsForUnsavedEdits() {
         let original = connection("A")
