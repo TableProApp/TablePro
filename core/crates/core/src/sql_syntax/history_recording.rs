@@ -123,12 +123,14 @@ fn runs_text_as_sql(grammar: SqlGrammar, statements: &[Vec<StatementToken<'_>>])
     names_runner || statements.iter().any(|tokens| names_a_variable(grammar, tokens))
 }
 
-/// A T-SQL `@s` word, or any MySQL `@` but the pair that opens a system
-/// variable, which holds no text the server runs later. MySQL names a
-/// user variable with a word, a number, a quoted name or a string.
+/// A T-SQL `@s` word, a MySQL `@s` word, or any other MySQL `@` but the
+/// pair that opens a system variable, which holds no text the server runs
+/// later. MySQL names a user variable with a word, a number, a quoted
+/// name or a string.
 fn names_a_variable(grammar: SqlGrammar, tokens: &[StatementToken<'_>]) -> bool {
     tokens.iter().enumerate().any(|(at, token)| match (grammar, token) {
         (SqlGrammar::MsSql, StatementToken::Word(word)) => word.starts_with('@') && !word.starts_with("@@"),
+        (SqlGrammar::MySql, StatementToken::Word(word)) => word.starts_with('@'),
         (SqlGrammar::MySql, StatementToken::Punct('@')) => {
             let system = |index: Option<usize>| {
                 index

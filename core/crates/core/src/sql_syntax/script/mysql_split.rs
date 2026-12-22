@@ -201,7 +201,8 @@ fn creates_program(sql: &str, tokens: &[ScriptToken]) -> bool {
 }
 
 /// Past `CURRENT_USER`, `CURRENT_USER()`, `name`, or `name@host` with the
-/// host written as one run of tokens (`127.0.0.1`).
+/// host written as one run of tokens: `@'%'`, or the one word `@127.0.0.1`
+/// the lexer reads a bare host as.
 fn skip_user(sql: &str, tokens: &mut &[ScriptToken]) {
     let is_punct = |token: Option<&ScriptToken>, punct: &str| {
         token.is_some_and(|token| sql.get(token.range.clone()) == Some(punct))
@@ -220,9 +221,15 @@ fn skip_user(sql: &str, tokens: &mut &[ScriptToken]) {
         }
         return;
     }
-    if is_punct(peek(tokens).as_ref(), "@") {
+    let at_sign = peek(tokens);
+    let bare_host = at_sign.as_ref().is_some_and(|token| {
+        token.kind == ScriptTokenKind::Word && sql.get(token.range.clone()).is_some_and(|text| text.starts_with('@'))
+    });
+    if bare_host || is_punct(at_sign.as_ref(), "@") {
         next_significant(tokens);
-        next_significant(tokens);
+        if !bare_host {
+            next_significant(tokens);
+        }
         let joined = tokens
             .iter()
             .position(|token| token.kind.is_trivia())

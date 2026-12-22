@@ -167,6 +167,7 @@ impl<'a> Lexer<'a> {
             b';' if delimiter.is_none() => self.plain(ScriptTokenKind::Semicolon, start + 1),
             b'(' => self.plain(ScriptTokenKind::OpenParen, start + 1),
             b')' => self.plain(ScriptTokenKind::CloseParen, start + 1),
+            b'@' if self.syntax.user_variables => self.user_variable(start, delimiter),
             b if b.is_ascii_digit() => match self.digit_led_name_end(start, delimiter) {
                 Some(end) => self.plain(ScriptTokenKind::Word, end),
                 None => self.plain(ScriptTokenKind::Number, self.number_end(start, delimiter)),
@@ -553,6 +554,32 @@ impl<'a> Lexer<'a> {
             }
         }
         Some(self.unterminated(start, OpenConstruct::DollarQuoted))
+    }
+
+    /// After `@` MySQL reads a quoted name, a second `@` that opens a
+    /// system variable, or a run of ASCII letters, digits, `.`, `_` and
+    /// `$` (`MY_LEX_USER_END` and `MY_LEX_HOSTNAME` in `sql/sql_lex.cc`).
+    /// The run is one word read in one pass, so its dots never qualify a
+    /// name. A client DELIMITER ends it, as the client splits first.
+    fn user_variable(&self, start: usize, delimiter: Option<&str>) -> LexedToken {
+        let delimiter = delimiter.filter(|delimiter| !delimiter.is_empty());
+        let opens_system_variable = start
+            .checked_sub(1)
+            .is_some_and(|before| self.bytes.get(before) == Some(&b'@'));
+        let mut end = start + 1;
+        while !opens_system_variable
+            && let Some(&b) = self.bytes.get(end)
+            && (b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'$'))
+            && !delimiter.is_some_and(|delimiter| self.bytes[end..].starts_with(delimiter.as_bytes()))
+        {
+            end += 1;
+        }
+        let kind = if end > start + 1 {
+            ScriptTokenKind::Word
+        } else {
+            ScriptTokenKind::Punct
+        };
+        self.plain(kind, end)
     }
 
     fn tagged_opener_end(&self, start: usize) -> Option<usize> {

@@ -7,20 +7,27 @@ import Combine
 import Foundation
 
 struct TableMentionIndex: Sendable {
-    static let empty = TableMentionIndex(sortedNames: [])
+    static let empty = TableMentionIndex(sortedNames: [], baseTableNames: [])
 
+    // Every kind the catalog lists, since a mention may name a view or a sequence.
     let names: [String]
+    // Only the tables that hold rows of their own, in the same order: a suggested question about a table's rows or its
+    // relations reads wrong for its own sequence, and a sequence sorts right after its table.
+    let baseTableNames: [String]
     private let foldedNames: [[UInt8]?]
 
-    private init(sortedNames: [String]) {
+    private init(sortedNames: [String], baseTableNames: [String]) {
         names = sortedNames
+        self.baseTableNames = baseTableNames
         foldedNames = sortedNames.map(Self.asciiFolded)
     }
 
     init(tables: [TableInfo]) {
         var seen = Set<String>()
-        let unique = tables.map(\.name).filter { seen.insert($0).inserted }
-        self.init(sortedNames: unique.sorted { $0.localizedStandardCompare($1) == .orderedAscending })
+        let sorted = tables.map(\.name).filter { seen.insert($0).inserted }
+            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        let baseTables = Set(tables.filter { $0.type == .table || $0.type == .partitionedTable }.map(\.name))
+        self.init(sortedNames: sorted, baseTableNames: sorted.filter(baseTables.contains))
     }
 
     // Sorting and folding a large catalog takes up to a second.
@@ -142,9 +149,10 @@ extension AIChatViewModel {
         }
     }
 
-    // A reload hands over a new array of the same tables, and only the names show in a mention.
+    // A reload hands over a new array of the same tables. Only the names show in a mention, and the kind decides which
+    // of them a suggested question names.
     private static func sameNames(_ lhs: [TableInfo], _ rhs: [TableInfo]) -> Bool {
-        lhs.count == rhs.count && lhs.indices.allSatisfy { lhs[$0].name == rhs[$0].name }
+        lhs.count == rhs.count && lhs.indices.allSatisfy { lhs[$0].name == rhs[$0].name && lhs[$0].type == rhs[$0].type }
     }
 }
 

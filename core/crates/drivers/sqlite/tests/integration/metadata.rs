@@ -654,3 +654,34 @@ async fn triggers_listed_per_schema_with_their_stored_text() {
     ));
     connection.close().await.unwrap();
 }
+
+/// `pragma_table_list` marks a STRICT table, found as SQLite finds the
+/// name: in its own schema when one is named, the first match otherwise.
+#[tokio::test]
+async fn table_storage_says_which_table_is_strict() {
+    let file = TestFile::new().await;
+    let other = file.directory().join("other.sqlite3");
+    create_database(&other).await.unwrap();
+    let connection = file.open().await;
+    for statement in [
+        format!("ATTACH DATABASE '{}' AS archive", other.display()),
+        "CREATE TABLE notes (body TEXT) STRICT".to_owned(),
+        "CREATE TABLE plain (body TEXT)".to_owned(),
+        "CREATE VIEW notes_view AS SELECT body FROM notes".to_owned(),
+        "CREATE TABLE archive.plain (body ANY) STRICT".to_owned(),
+    ] {
+        query(connection.as_ref(), &statement).await;
+    }
+    let strict = |table: TableRef| {
+        let connection = connection.clone();
+        async move { connection.table_storage(&table, call()).await.unwrap().strict }
+    };
+
+    assert!(strict(table("notes")).await);
+    assert!(strict(table("NOTES")).await, "a name matches without regard to case");
+    assert!(!strict(table("plain")).await, "main comes before an attached database");
+    assert!(strict(TableRef::new(Some("archive".to_owned()), "plain")).await);
+    assert!(!strict(table("notes_view")).await);
+    assert!(!strict(table("missing")).await);
+    connection.close().await.unwrap();
+}

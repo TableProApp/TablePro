@@ -3,7 +3,7 @@ use std::sync::Arc;
 use tablepro_core::ddl::{CharacterSet, DatabaseChoices, InboundForeignKey, OutboundForeignKey, TableDefinition};
 use tablepro_core::dialect::SqlDialect;
 use tablepro_core::keyspace::{KeyListing, KeyPage};
-use tablepro_core::meta::{ObjectDefinition, ObjectInfo, RowIdentity, SchemaInfo, TableEstimate};
+use tablepro_core::meta::{ObjectDefinition, ObjectInfo, RowIdentity, SchemaInfo, TableEstimate, TableStorage};
 use tablepro_core::{
     ColumnInfo, CommitResolution, EditorSession, ForeignKeyInfo, IndexInfo, QueryResult, ResultEvent, ServerInfo,
     WriteReport,
@@ -41,6 +41,7 @@ pub struct ConnectionScript {
     pub fetch_object_definition: Replies<FakeReply<Option<ObjectDefinition>>>,
     pub row_identity: Replies<FakeReply<RowIdentity>>,
     pub table_estimate: Replies<FakeReply<TableEstimate>>,
+    pub table_storage: Replies<FakeReply<TableStorage>>,
     /// The read `stream_bound` sends, and so what `query_bound` returns.
     pub query_bound: Replies<FakeReply<QueryResult>>,
     pub count_rows: Replies<FakeReply<u64>>,
@@ -80,6 +81,7 @@ impl Default for ConnectionScript {
             fetch_object_definition: Replies::default(),
             row_identity: Replies::default(),
             table_estimate: Replies::default(),
+            table_storage: Replies::default(),
             query_bound: Replies::default(),
             count_rows: Replies::default(),
             stream_read: Replies::default(),
