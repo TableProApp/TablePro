@@ -239,6 +239,11 @@ final class CoreLibraryStore {
                 return rebuild(next, change, keepingStoredValues: true, in: library)
             }
         }
+        // An untrusted store rebuilds on a person's save, and the same pull would go with it.
+        if holdsUnreadPassWrite(library) {
+            Self.logger.error("Refused to rebuild the library over a sync pass's write that has not been read")
+            return false
+        }
         return rebuild(next, change, keepingStoredValues: false, in: library)
     }
 
@@ -659,16 +664,12 @@ final class CoreLibraryStore {
         )
     }
 
-    // Tags the file holding `digest` when the core reports it as its own write, made over a file this store vouched for
-    // or over another such write, and only then acknowledges the reports through it: a stop between the two hands the
-    // same reports over again, and tagging the same digest twice changes nothing. One made over anything else, a file
-    // planted outside TablePro, never reaches the tag. True when the file is tagged now.
     // The file as it stands is a write the core reports as its own, such as a pass's pull, not yet taken in here.
     private func holdsUnreadPassWrite(_ library: ConnectionLibrary) -> Bool {
         do {
             let core = try host.core()
             let contents = try Self.blocking { try await library.libraryContents() }
-            guard let digest = contents.digest else { return false }
+            guard let digest = contents.digest, digest != seenDigest else { return false }
             let reports = try Self.blocking { try await core.peekLibraryWrites() }
             return reports.contains { $0.digest == digest }
         } catch {
@@ -677,6 +678,10 @@ final class CoreLibraryStore {
         }
     }
 
+    // Tags the file holding `digest` when the core reports it as its own write, made over a file this store vouched for
+    // or over another such write, and only then acknowledges the reports through it: a stop between the two hands the
+    // same reports over again, and tagging the same digest twice changes nothing. One made over anything else, a file
+    // planted outside TablePro, never reaches the tag. True when the file is tagged now.
     private func tagsTheCoresOwnWrite(_ digest: String) -> Bool {
         let core: Core
         let reports: [LibraryWriteReport]
