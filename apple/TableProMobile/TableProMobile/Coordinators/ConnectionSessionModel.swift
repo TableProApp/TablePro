@@ -55,6 +55,8 @@ final class ConnectionSessionModels {
 @MainActor @Observable
 final class ConnectionSessionModel {
     private(set) var record: DatabaseConnection
+    // The library's record while a row edit holds its redial; the screen follows it, so it is observed.
+    private var redialedRecord: DatabaseConnection?
 
     // Written only by `enter(_:)`, which refuses a step of an attempt the state no longer holds.
     private(set) var state: ConnectionSessionState = .notConnected {
@@ -142,8 +144,19 @@ final class ConnectionSessionModel {
         redialsToSwitchDatabase || record.type == .mysql || record.type == .mariadb || record.type == .tidb
     }
 
+    var holdsRedialedRecord: Bool { redialedRecord != nil }
+
+    // While a row edit holds the connection its session stays the one the old record opened, so a record that dials
+    // another way waits whole for the redial the edit holds: every window names, labels and guards that session by the
+    // record it was opened with, never by another destination's.
     func adopt(_ record: DatabaseConnection) {
-        guard record.id == self.record.id, !record.isSameRecord(as: self.record) else { return }
+        guard record.id == self.record.id else { return }
+        if appState.isHeldByEditor(connectionId), !record.dialsTheSameWay(as: self.record) {
+            redialedRecord = record
+            return
+        }
+        redialedRecord = nil
+        guard !record.isSameRecord(as: self.record) else { return }
         self.record = record
     }
 
@@ -276,6 +289,10 @@ final class ConnectionSessionModel {
 
     // The record changed how it dials, so the next window opens it again.
     func reset() {
+        if let redialedRecord {
+            self.redialedRecord = nil
+            record = redialedRecord
+        }
         let attempt = state.attempt
         // What failed was the old record's dial.
         if !redialsToSwitchDatabase {

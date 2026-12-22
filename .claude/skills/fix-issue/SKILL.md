@@ -142,7 +142,7 @@ Watch the checks until they finish. `gh pr checks <n> --repo TableProApp/TablePr
 - A merge conflict: `git -C <tree> fetch origin <base> && git -C <tree> merge origin/<base>`, resolve, re-run the profile's first step (the base may have added files), re-verify, push. Never rebase or force-push.
 - A check that is not this PR's (red on the base branch too, a runner fault), or one still queued after 45 minutes with no job started: leave it and report it.
 
-Stop after two rounds of CI fixes. Never merge the PR.
+Stop after two rounds of CI fixes. Merging follows the root `AGENTS.md`, Commits and PRs.
 
 ## Phase 8: Report
 
