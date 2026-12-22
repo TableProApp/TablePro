@@ -1094,7 +1094,7 @@ nonisolated struct PostgreSQLCatalogExport: Sendable {
                 format: String(
                     localized: """
                         Several roles granted this privilege, %@, and a revoke removes only the grant of the role it runs \
-                        as. Connect as each of them in turn and revoke it.
+                        as, so it cannot be revoked here. In a query tab, run the REVOKE as each of them.
                         """
                 ),
                 grantorNames(alsoTaken + kept)
