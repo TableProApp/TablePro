@@ -179,6 +179,12 @@ struct ObjectCopyPlannerOrderingTests {
         let lowerOwner = selection("audit", kind: .trigger, owner: "k")
         #expect(targets.matched([lowerOwner]).matches.count == 1, "a trigger on k still finds the one on K")
 
+        let besideItsTable = ObjectCopyTargetObjects([
+            selection("audit", kind: .trigger, owner: "orders"), selection("Orders"), selection("orders")
+        ])
+        let onUpper = selection("audit", kind: .trigger, owner: "Orders")
+        #expect(besideItsTable.matched([onUpper]).matches.isEmpty, "the target's Orders has no audit; orders' is another's")
+
         let twoOwners = ObjectCopyTargetObjects([
             selection("audit", kind: .trigger, owner: "K"), selection("audit", kind: .trigger, owner: "k")
         ])

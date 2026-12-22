@@ -340,6 +340,7 @@ internal struct ObjectCopyTargetObjects: Sendable {
             accepts: { selection, object in
                 ObjectCopyPlanner.sameFolded(selection.signature ?? "", object.signature ?? "")
                     && ObjectCopyPlanner.sameFolded(selection.owner ?? "", object.owner ?? "")
+                    && !ownsElsewhere(selection, object)
             }
         ) { selection, object, exactly in
             // The name is `pairing`'s to compare, by fold or by canonical form; here only the rest of the identity.
@@ -356,6 +357,14 @@ internal struct ObjectCopyTargetObjects: Sendable {
     private static func shape(of selection: ObjectCopySelection) -> [String] {
         let family = ObjectCopyPlanner.objectKey(for: selection).prefix { $0 != "\u{1F}" }
         return [String(family), (selection.signature ?? "").lowercased(), (selection.owner ?? "").lowercased()]
+    }
+
+    // A trigger on `Orders` folded onto one on `orders` is another table's trigger when the target also holds a
+    // table spelled `Orders`: the two tables are apart there, and the trigger belongs to the other one.
+    private func ownsElsewhere(_ selection: ObjectCopySelection, _ object: ObjectCopySelection) -> Bool {
+        guard let owner = selection.owner, let objectOwner = object.owner, !CatalogName.same(owner, objectOwner)
+        else { return false }
+        return all.contains { $0.kind.carriesRows && CatalogName.same($0.name, owner) }
     }
 
     // True when every pair names its target by the same bytes, so no other source spelling could have claimed it.
