@@ -52,7 +52,7 @@ enum ExplicitIdentityInsert: Equatable {
     ) -> Set<String> {
         if style(for: databaseType) == .overridingSystemValue {
             let major = serverVersion.flatMap { Int($0.prefix { $0.isNumber }) }
-            if databaseType == .postgresql, let major, major < 10 { return [] }
+            if let major, major < 10 { return [] }
             return Set(columns.filter { $0.identity?.kind == .always }.map(\.name))
         }
         guard [.mssql, .dameng, .teradata].contains(databaseType) else { return [] }
