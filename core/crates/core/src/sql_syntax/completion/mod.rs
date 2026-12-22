@@ -11,4 +11,4 @@ pub use catalog::{CatalogAnswer, CatalogHome};
 pub use fuzzy::{casefold, fuzzy_match, matched_runs, matches_word};
 pub use ranking::{Ranked, Ranking};
 pub use scope::{CompletionScope, analyze, tables_named};
-pub use word::{is_word_char, word_start};
+pub use word::{is_word_char, starts_number, word_start};

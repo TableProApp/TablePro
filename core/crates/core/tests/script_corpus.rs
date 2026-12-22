@@ -1263,7 +1263,8 @@ fn a_digit_separator_keeps_a_number_whole_where_the_engine_reads_one() {
     assert_eq!(numbers(SqlGrammar::DuckDb, "1_000.000_5"), ["1_000.000_5"]);
 }
 
-// Measured on MySQL 8.4: `2fa_enabled`, `123abc`, `1e` and `0x1g` name columns, and `u.2fa_enabled` reads one.
+// Measured on MySQL 8.4: `2fa_enabled`, `123abc`, `1e` and `0x1g` name columns, and `u.2fa_enabled` reads one. A quoted
+// name ends in `MY_LEX_START`, a bare one followed by `.` and a name character in `MY_LEX_IDENT_SEP` (`sql/sql_lex.cc`).
 #[test]
 fn a_mysql_name_may_start_with_a_digit_where_no_number_reads() {
     let kinds = |text: &str| -> Vec<(ScriptTokenKind, String)> {
@@ -1287,12 +1288,13 @@ fn a_mysql_name_may_start_with_a_digit_where_no_number_reads() {
         [word("u"), (ScriptTokenKind::Punct, ".".to_owned()), word("2fa_enabled")]
     );
     assert_eq!(
+        kinds("u.1e5"),
+        [word("u"), (ScriptTokenKind::Punct, ".".to_owned()), word("1e5")]
+    );
+    assert_eq!(
         kinds("`u`.1e5"),
-        [
-            (ScriptTokenKind::QuotedIdentifier, "`u`".to_owned()),
-            (ScriptTokenKind::Punct, ".".to_owned()),
-            word("1e5"),
-        ]
+        [(ScriptTokenKind::QuotedIdentifier, "`u`".to_owned()), number(".1e5")],
+        "a quoted name starts MySQL's lexer afresh"
     );
     assert_eq!(
         kinds("LIMIT 10,20"),

@@ -740,13 +740,14 @@ impl<'a> Lexer<'a> {
         at.checked_sub(1).and_then(|before| self.bytes.get(before)) == Some(&b'.')
     }
 
-    // The `.` at `dot` comes right after a name, so MySQL reads what follows it as a name, digits and all: `t.2fa`.
+    // The `.` at `dot` comes right after a bare name, so MySQL reads what follows it as a name, digits and all:
+    // `t.2fa`. After a quoted name MySQL starts afresh, so `` `t`.5 `` is a number.
     fn qualifies_a_name(&self, dot: usize) -> bool {
         self.syntax.digit_led_names
             && dot
                 .checked_sub(1)
                 .and_then(|before| self.bytes.get(before))
-                .is_some_and(|&b| b == b'`' || self.is_word_part(b))
+                .is_some_and(|&b| self.is_word_part(b))
     }
 
     // Where a MySQL name that starts with a digit ends, from `MY_LEX_NUMBER_IDENT` in `sql/sql_lex.cc`: digits glued to

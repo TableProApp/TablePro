@@ -105,10 +105,10 @@ const CQL: &str = "
     UNLOGGED UPDATE USE USING VIEW WHERE WITH
 ";
 
-// Of SQLite's keywords, those its parser reads as a column's name: the ones that fall back to an identifier, INDEXED,
-// the join words, and FILTER, OVER and WINDOW, which its tokenizer reads as names where no window follows. Measured on
-// SQLite 3.54.
-const SQLITE_COLUMN_NAMES: &str = "
+// Of SQLite's keywords, those its parser reads as a column's or a table's name: the ones that fall back to an
+// identifier, INDEXED, the join words, and FILTER, OVER and WINDOW, which its tokenizer reads as names where no window
+// follows. Measured on SQLite 3.54.
+const SQLITE_NAMES: &str = "
     ABORT ACTION AFTER ALWAYS ANALYZE ASC ATTACH BEFORE BEGIN BY CASCADE CAST COLUMN CONFLICT CROSS CURRENT
     CURRENT_DATE CURRENT_TIME CURRENT_TIMESTAMP DATABASE DEFERRED DESC DETACH DO EACH END EXCLUDE EXCLUSIVE EXPLAIN
     FAIL FILTER FIRST FOLLOWING FOR FULL GENERATED GLOB GROUPS IF IGNORE IMMEDIATE INDEXED INITIALLY INNER INSTEAD KEY
@@ -117,8 +117,8 @@ const SQLITE_COLUMN_NAMES: &str = "
     TEMPORARY TIES TRIGGER UNBOUNDED VACUUM VIEW VIRTUAL WINDOW WITH WITHOUT
 ";
 
-// Of DuckDB's listed words, those a column definition takes as its name. Measured on DuckDB 1.5.4.
-const DUCKDB_COLUMN_NAMES: &str = "COLUMNS GENERATED MAP STRUCT TRY_CAST";
+// Of DuckDB's listed words, those it takes as a column's or a table's name. Measured on DuckDB 1.5.4.
+const DUCKDB_NAMES: &str = "COLUMNS GENERATED MAP STRUCT TRY_CAST";
 
 fn listed(names: &str, word: &str) -> bool {
     names
@@ -173,16 +173,21 @@ impl SqlGrammar {
     // Whether `word`, written bare, can name a column in a column definition. ClickHouse takes every word its list
     // holds there, measured on 26.8.
     pub fn can_name_column(self, word: &str) -> bool {
-        match self {
-            Self::ClickHouse => true,
-            Self::DuckDb => !self.is_reserved(word) || listed(DUCKDB_COLUMN_NAMES, word),
-            _ => self.can_name_table(word),
-        }
+        self == Self::ClickHouse || self.can_name_table(word)
     }
 
     // Whether `word`, written bare, can name a table where a statement reads one, as in `FROM filter f`.
     pub fn can_name_table(self, word: &str) -> bool {
-        !self.is_reserved(word) || (self == Self::Sqlite && listed(SQLITE_COLUMN_NAMES, word))
+        !self.is_reserved(word) || self.takes_keyword_as_name(word)
+    }
+
+    // A word the grammar lists that the engine still reads as a name, though it may also start a clause elsewhere.
+    pub fn takes_keyword_as_name(self, word: &str) -> bool {
+        match self {
+            Self::Sqlite => listed(SQLITE_NAMES, word),
+            Self::DuckDb => listed(DUCKDB_NAMES, word),
+            _ => false,
+        }
     }
 
     pub(crate) fn reserved_words(self) -> &'static str {
@@ -218,10 +223,7 @@ mod tests {
 
     #[test]
     fn column_names_are_each_engines_own_keywords_sorted_once() {
-        for (grammar, names) in [
-            (SqlGrammar::Sqlite, SQLITE_COLUMN_NAMES),
-            (SqlGrammar::DuckDb, DUCKDB_COLUMN_NAMES),
-        ] {
+        for (grammar, names) in [(SqlGrammar::Sqlite, SQLITE_NAMES), (SqlGrammar::DuckDb, DUCKDB_NAMES)] {
             let names: Vec<&str> = names.split_ascii_whitespace().collect();
             for pair in names.windows(2) {
                 assert!(pair[0] < pair[1], "{} before {}", pair[0], pair[1]);
@@ -250,8 +252,11 @@ mod tests {
             assert!(SqlGrammar::ClickHouse.can_name_column(word), "{word}");
         }
 
-        for word in ["filter", "window", "left", "indexed"] {
+        for word in ["filter", "window", "left", "indexed", "offset", "natural"] {
             assert!(SqlGrammar::Sqlite.can_name_table(word), "{word}");
+        }
+        for word in ["map", "struct", "columns", "generated", "try_cast"] {
+            assert!(SqlGrammar::DuckDb.can_name_table(word), "{word}");
         }
         assert!(!SqlGrammar::Sqlite.can_name_table("select"));
         assert!(!SqlGrammar::PostgreSql.can_name_table("window"));

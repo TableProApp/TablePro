@@ -1,3 +1,6 @@
+use crate::sql_syntax::SqlGrammar;
+use crate::sql_syntax::script::{LexicalSettings, ScriptPlan, ScriptTokenKind};
+
 // The byte where the word ending at byte `cursor` starts: what a proposal replaces and what the list ranks for.
 pub fn word_start(text: &str, cursor: usize) -> usize {
     let mut cursor = cursor.min(text.len());
@@ -18,9 +21,32 @@ pub fn is_word_char(c: char) -> bool {
     c.is_alphanumeric() || c == '_' || unicode_normalization::char::is_combining_mark(c)
 }
 
+// Whether a number starts at byte `at` of `text`, read in its context: MySQL's `u.2fa` and `2fa` are names, `0xFF` and
+// `1e5` numbers.
+pub fn starts_number(text: &str, at: usize, grammar: SqlGrammar, settings: LexicalSettings) -> bool {
+    ScriptPlan::build(text, grammar, settings)
+        .tokens(at..at + 1)
+        .any(|token| token.kind == ScriptTokenKind::Number && token.range.start == at)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_number_is_read_in_its_context() {
+        let number = |text: &str, at: usize, grammar: SqlGrammar| {
+            starts_number(text, at, grammar, LexicalSettings::default_for(grammar))
+        };
+
+        assert!(number("SELECT 12", 7, SqlGrammar::MySql));
+        assert!(number("SELECT 0xFF", 7, SqlGrammar::MySql));
+        assert!(number("SELECT 1e5", 7, SqlGrammar::MySql));
+        assert!(number("SELECT 2fa", 7, SqlGrammar::PostgreSql));
+        assert!(!number("SELECT 2fa", 7, SqlGrammar::MySql));
+        assert!(!number("SELECT u.1e5", 9, SqlGrammar::MySql));
+        assert!(!number("SELECT users", 7, SqlGrammar::MySql));
+    }
 
     #[test]
     fn a_word_keeps_combining_marks_with_their_base() {
