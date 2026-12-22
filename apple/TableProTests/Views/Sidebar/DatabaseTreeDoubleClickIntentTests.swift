@@ -26,7 +26,7 @@ struct DatabaseTreeDoubleClickIntentTests {
     func tableRowOpensPermanently() {
         let ref = tableRef("users")
         #expect(
-            DatabaseTreeDoubleClickResolver.resolve(node: node(.table(ref)))
+            DatabaseTreeDoubleClickResolver.resolve(node: node(.table(ref)), clickAction: .openInPreviewTab)
                 == .openPermanently(ref)
         )
     }
@@ -37,7 +37,7 @@ struct DatabaseTreeDoubleClickIntentTests {
     func recentTableRowOpensPermanently() {
         let ref = tableRef("orders")
         #expect(
-            DatabaseTreeDoubleClickResolver.resolve(node: node(.recentTable(ref)))
+            DatabaseTreeDoubleClickResolver.resolve(node: node(.recentTable(ref)), clickAction: .openInPreviewTab)
                 == .openPermanently(ref)
         )
     }
@@ -50,26 +50,57 @@ struct DatabaseTreeDoubleClickIntentTests {
         let partitioned = node(.table(ref))
 
         #expect(partitioned.isExpandable)
-        #expect(DatabaseTreeDoubleClickResolver.resolve(node: partitioned) == .openPermanently(ref))
+        #expect(
+            DatabaseTreeDoubleClickResolver.resolve(node: partitioned, clickAction: .openInPreviewTab)
+                == .openPermanently(ref)
+        )
     }
 
     @Test("Container rows still toggle their disclosure")
     func containerRowsToggleDisclosure() {
         #expect(
-            DatabaseTreeDoubleClickResolver.resolve(node: node(.database(.minimal(name: "shop"))))
+            DatabaseTreeDoubleClickResolver.resolve(node: node(.database(.minimal(name: "shop"))), clickAction: .openInPreviewTab)
                 == .toggleDisclosure
         )
         #expect(
             DatabaseTreeDoubleClickResolver
-                .resolve(node: node(.schema(database: "shop", schema: "public"))) == .toggleDisclosure
+                .resolve(node: node(.schema(database: "shop", schema: "public")), clickAction: .openInPreviewTab) == .toggleDisclosure
         )
         #expect(
-            DatabaseTreeDoubleClickResolver.resolve(node: node(.recentSection)) == .toggleDisclosure
+            DatabaseTreeDoubleClickResolver.resolve(node: node(.recentSection), clickAction: .openInPreviewTab) == .toggleDisclosure
         )
     }
 
     @Test("A row that stands for nothing is ignored")
     func placeholderRowIsIgnored() {
-        #expect(DatabaseTreeDoubleClickResolver.resolve(node: node(.status(.loading))) == .ignore)
+        #expect(DatabaseTreeDoubleClickResolver.resolve(node: node(.status(.loading)), clickAction: .openInPreviewTab) == .ignore)
+    }
+
+    private var redisKey: RedisKeyNode { .key(name: "42", fullKey: "user:42", keyType: "hash") }
+
+    private var redisNamespace: RedisKeyNode {
+        .namespace(name: "user", fullPrefix: "user:", children: [redisKey], keyCount: 1)
+    }
+
+    @Test("A Redis key opens whatever a click does, so a closed one can be opened again", arguments: TableClickAction.allCases)
+    func redisKeyOpens(clickAction: TableClickAction) {
+        #expect(
+            DatabaseTreeDoubleClickResolver.resolve(node: node(.redisNode(redisKey)), clickAction: clickAction)
+                == .openRedis(redisKey)
+        )
+    }
+
+    @Test("A Redis namespace filters where a click only selects, and discloses where a click filters")
+    func redisNamespaceFollowsTheClickAction() {
+        let namespace = node(.redisNode(redisNamespace))
+        #expect(
+            DatabaseTreeDoubleClickResolver.resolve(node: namespace, clickAction: .selectOnly)
+                == .openRedis(redisNamespace)
+        )
+        for clickAction in [TableClickAction.openInPreviewTab, .openInNewTab] {
+            #expect(
+                DatabaseTreeDoubleClickResolver.resolve(node: namespace, clickAction: clickAction) == .toggleDisclosure
+            )
+        }
     }
 }

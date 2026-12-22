@@ -93,61 +93,50 @@ struct DatabaseTreeSelectionPolicyTests {
         #expect(DatabaseTreeSelection.tableRefs(of: nodes) == [users, orders])
     }
 
-    // MARK: - Navigation target
+    // MARK: - Click target
 
     private func tableNode(_ ref: DatabaseTreeTableRef) -> DatabaseTreeNode {
         DatabaseTreeNode(id: ref.id, kind: .table(ref))
     }
 
-    @Test("Picking one table opens it")
-    func singlePickNavigates() {
+    @Test("Picking one table targets it")
+    func singlePickTargetsTheTable() {
         let users = tableRef("users")
-        let target = DatabaseTreeSelection.navigationTarget(
-            selectedNodes: [tableNode(users)], previousRefs: [], newRefs: [users]
-        )
-        #expect(target == users)
+        #expect(DatabaseTreeSelection.clickTarget(selectedNodes: [tableNode(users)], previousRefs: []) == .table(users))
     }
 
-    @Test("Cmd-clicking a second table extends the selection without opening it")
-    func extendingSelectionDoesNotNavigate() {
+    @Test("Picking a Redis key targets it")
+    func redisPickTargetsTheKey() {
+        let key = RedisKeyNode.key(name: "42", fullKey: "user:42", keyType: "hash")
+        #expect(DatabaseTreeSelection.clickTarget(selectedNodes: [node(.redisNode(key))], previousRefs: []) == .redis(key))
+    }
+
+    @Test("Cmd-clicking a second table extends the selection and targets nothing")
+    func extendingSelectionTargetsNothing() {
         let users = tableRef("users")
-        let orders = tableRef("orders")
-        let target = DatabaseTreeSelection.navigationTarget(
-            selectedNodes: [tableNode(users), tableNode(orders)],
-            previousRefs: [users],
-            newRefs: [users, orders]
-        )
-        #expect(target == nil)
+        let nodes = [tableNode(users), tableNode(tableRef("orders"))]
+        #expect(DatabaseTreeSelection.clickTarget(selectedNodes: nodes, previousRefs: [users]) == nil)
     }
 
     /// A schema row is selectable but is not a table, so a table added beside one is still an
     /// extension. Counting only the table refs would miss this and open the table.
-    @Test("Adding a table beside a selected schema does not open it")
-    func addingATableBesideAContainerDoesNotNavigate() {
+    @Test("Adding a table beside a selected schema targets nothing")
+    func addingATableBesideAContainerTargetsNothing() {
+        let nodes = [node(.schema(database: "app", schema: "public")), tableNode(tableRef("users"))]
+        #expect(DatabaseTreeSelection.clickTarget(selectedNodes: nodes, previousRefs: []) == nil)
+    }
+
+    @Test("Narrowing a batch back to one of its tables targets nothing")
+    func narrowingTargetsNothing() {
         let users = tableRef("users")
+        let previous: Set = [users, tableRef("orders")]
+        #expect(DatabaseTreeSelection.clickTarget(selectedNodes: [tableNode(users)], previousRefs: previous) == nil)
+    }
+
+    @Test("Selecting a container, or nothing, targets nothing")
+    func containerTargetsNothing() {
         let schema = node(.schema(database: "app", schema: "public"))
-        let target = DatabaseTreeSelection.navigationTarget(
-            selectedNodes: [schema, tableNode(users)], previousRefs: [], newRefs: [users]
-        )
-        #expect(target == nil)
-    }
-
-    @Test("Reselecting the table that is already selected does not reopen it")
-    func reselectingDoesNotNavigate() {
-        let users = tableRef("users")
-        let target = DatabaseTreeSelection.navigationTarget(
-            selectedNodes: [tableNode(users)], previousRefs: [users], newRefs: [users]
-        )
-        #expect(target == nil)
-    }
-
-    @Test("Selecting a container alone opens nothing")
-    func containerSelectionNavigatesNowhere() {
-        let target = DatabaseTreeSelection.navigationTarget(
-            selectedNodes: [node(.schema(database: "app", schema: "public"))],
-            previousRefs: [],
-            newRefs: []
-        )
-        #expect(target == nil)
+        #expect(DatabaseTreeSelection.clickTarget(selectedNodes: [schema], previousRefs: []) == nil)
+        #expect(DatabaseTreeSelection.clickTarget(selectedNodes: [], previousRefs: []) == nil)
     }
 }

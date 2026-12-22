@@ -576,6 +576,26 @@ fn format_keeps_the_old_text_one_undo_away() {
 }
 
 #[gtk4::test]
+fn format_leaves_copy_rows_and_psql_lines_as_they_are() {
+    let rows = "1\tAda  Lovelace\n2\tselect a,b from t\n\\.\n";
+    let source = format!("copy t (a, b) from stdin;\n{rows}select a,b from t;\n\\restrict key  one\nselect 1;\n");
+    let harness = editor_with(answering(), &source);
+
+    harness.editor.format();
+
+    let formatted = buffer_text(&harness.editor.buffer());
+    assert_ne!(formatted, source, "nothing was formatted");
+    assert!(
+        formatted.contains(&format!(";\n{rows}")),
+        "the rows changed: {formatted}"
+    );
+    assert!(
+        formatted.contains("\n\\restrict key  one\nselect 1;"),
+        "the psql line changed: {formatted}"
+    );
+}
+
+#[gtk4::test]
 fn typing_emits_content_changed_without_text() {
     let harness = editor_with(answering(), "SELECT 1");
     let changes = SignalLog::connect(&harness.editor, "content-changed", |values| values.len());

@@ -30,6 +30,18 @@ struct DatabaseTreeTableRef: Hashable, Identifiable, Sendable {
         self.table = table
     }
 
+    // By bytes: a server keeps apart two spellings String equates, and a set of rows would drop one of them.
+    static func == (lhs: DatabaseTreeTableRef, rhs: DatabaseTreeTableRef) -> Bool {
+        CatalogName.same(lhs.database, rhs.database) && CatalogName.same(lhs.schema, rhs.schema)
+            && lhs.table == rhs.table
+    }
+
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(database.map { CatalogName($0) })
+        hasher.combine(schema.map { CatalogName($0) })
+        hasher.combine(table)
+    }
+
     /// The separator is escaped because every part of this is a user-chosen identifier and a
     /// quoted one may contain anything. Joined raw, schema `a|b` with table `c` and schema `a`
     /// with table `b|c` produced one id for two objects, and this id keys the outline's rows.

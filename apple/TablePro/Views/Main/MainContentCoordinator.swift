@@ -394,6 +394,10 @@ final class MainContentCoordinator: ObservableObject {
     // Not on `QueryTab`: that is the persisted shape, and staying out of its `Equatable` keeps a push from re-publishing tabs.
     internal var navigationHistories: [UUID: TabNavigationHistory] = [:]
     internal var redisDatabaseSwitchTask: Task<Void, Never>?
+    // Where that switch is heading and the tab it reads for; nil once it lands.
+    internal var redisDatabaseSwitchTarget: (databaseIndex: Int, tabId: UUID?)?
+    // Tabs showing that the server refused their database, so opening one again asks it again.
+    internal var redisRefusedTabIds: Set<UUID> = []
     var draftSaveTask: Task<Void, Never>?
     var draftSaveTabIds: Set<UUID> = []
     var draftSaveClock: any Clock<Duration> = ContinuousClock()

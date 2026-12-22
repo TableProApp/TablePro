@@ -399,7 +399,6 @@ crates/app/src/ui/editor/editor_view/pending.rs
 crates/app/src/ui/editor/editor_view/tests.rs
 crates/app/src/ui/editor/find_bar.rs
 crates/app/src/ui/editor/find_state.rs
-crates/app/src/ui/editor/format_plan.rs
 crates/app/src/ui/editor/imp.rs
 crates/app/src/ui/editor/inline_suggestion.rs
 crates/app/src/ui/editor/mod.rs
@@ -413,7 +412,6 @@ crates/app/src/ui/editor/run_scope.rs
 crates/app/src/ui/editor/safe_mode_gate.rs
 crates/app/src/ui/editor/script_runner.rs
 crates/app/src/ui/editor/sidebar_policy.rs
-crates/app/src/ui/editor/significant_tokens.rs
 crates/app/src/ui/editor/sql_file.rs
 crates/app/src/ui/editor/statement_cursor.rs
 crates/app/src/ui/editor/tab_scope.rs

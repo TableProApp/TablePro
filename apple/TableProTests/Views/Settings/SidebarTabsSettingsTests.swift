@@ -74,15 +74,15 @@ struct SidebarTabsSettingsTests {
         #expect(sidebarRedraws.count == 2)
     }
 
-    @Test("The preview tabs switch writes the Tabs slice")
-    func previewTabsWritesTabs() {
+    @Test("The table click pop-up writes the Tabs slice")
+    func tableClickWritesTabs() {
         let slice = SettingsSlice(TabSettings.default)
         let writes = PublishCounter(slice.objectWillChange)
         let tabs = Binding(get: { slice.value }, set: { slice.value = $0 })
 
-        tabs.enablePreviewTabs.wrappedValue.toggle()
+        tabs.tableClickAction.wrappedValue = .selectOnly
 
         #expect(writes.count == 1)
-        #expect(slice.value.enablePreviewTabs == !TabSettings.default.enablePreviewTabs)
+        #expect(slice.value.tableClickAction == .selectOnly)
     }
 }

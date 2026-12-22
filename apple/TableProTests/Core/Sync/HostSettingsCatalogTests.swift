@@ -72,13 +72,13 @@ struct HostSettingsCatalogTests {
     @Test("A category no store here names comes back from categories unchanged")
     func unknownCategoryComesBack() throws {
         let stores = FakeSettingsStores()
-        stores.held["tabs"] = data(#"{"enablePreviewTabs":true}"#)
+        stores.held["tabs"] = data(#"{"tableClickAction":"openInNewTab"}"#)
         let catalog = catalog(stores)
 
         try catalog.apply("newerCategory", document: data(#"{"option":[1,2]}"#))
 
         #expect(try reported(catalog) == [
-            "tabs": #"{"enablePreviewTabs":true}"#,
+            "tabs": #"{"tableClickAction":"openInNewTab"}"#,
             "newerCategory": #"{"option":[1,2]}"#,
         ])
     }

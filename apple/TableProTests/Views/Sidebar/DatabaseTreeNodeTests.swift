@@ -168,8 +168,8 @@ struct DatabaseTreeNodeTests {
             kind: .partition(partitionRef("p0", relationType: nil))
         )
 
-        #expect(DatabaseTreeDoubleClickResolver.resolve(node: relation) != .ignore)
-        #expect(DatabaseTreeDoubleClickResolver.resolve(node: intraTable) == .ignore)
+        #expect(DatabaseTreeDoubleClickResolver.resolve(node: relation, clickAction: .openInPreviewTab) != .ignore)
+        #expect(DatabaseTreeDoubleClickResolver.resolve(node: intraTable, clickAction: .openInPreviewTab) == .ignore)
     }
 
     @Test("status ids are unique per parent and per status")
@@ -404,7 +404,7 @@ struct DatabaseTreeNodeTests {
         #expect(!node.isContainer)
         #expect(DatabaseTreeSelection.isSelectable(node.kind))
         #expect(DatabaseTreeNode.serverObjectId(ref) != DatabaseTreeNode.triggerId(trigger))
-        #expect(DatabaseTreeDoubleClickResolver.resolve(node: node) == .openObjectSource(ref.objectRef))
+        #expect(DatabaseTreeDoubleClickResolver.resolve(node: node, clickAction: .openInPreviewTab) == .openObjectSource(ref.objectRef))
     }
 
     @Test("A declared kind's group id spells its persistence name, and built-in ids are unchanged")

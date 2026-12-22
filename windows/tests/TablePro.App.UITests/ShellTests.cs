@@ -95,7 +95,7 @@ public sealed partial class ShellTests
             var descending = app.WaitForCell(grid, 0, 1, value => value.Length > 0 && value != ascending);
             Assert.True(string.CompareOrdinal(descending, AppSession.Cell(grid, 1, 1)) >= 0);
             Assert.Equal("Sorted descending", AppSession.WaitForItemStatus(title, "Sorted descending"));
-            Assert.Equal(300, title().BoundingRectangle.Width, 1.0);
+            Assert.Equal(300, AppSession.WaitForWidth(title, 300), 1.0);
             Assert.StartsWith("Rows: 347", app.Find("TableStatus").Name, StringComparison.Ordinal);
             app.Screenshot("05-table-sorted");
 

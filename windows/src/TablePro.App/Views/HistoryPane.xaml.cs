@@ -207,7 +207,7 @@ public sealed partial class HistoryPane : UserControl
         var open = MenuItem("HistoryMenuOpen", Symbol.Add);
         open.Click += (_, _) => OpenRequested?.Invoke(this, item.Entry.Sql);
         var copy = MenuItem("HistoryMenuCopy", Symbol.Copy);
-        copy.Click += (_, _) => WorkspaceView.CopyText(item.Entry.Sql);
+        copy.Click += (_, _) => AppClipboard.Copy(item.Entry.Sql, container);
         var save = MenuItem("HistoryMenuSaveQuery", Symbol.Save);
         save.IsEnabled = CanSaveQuery;
         save.Click += (_, _) => SaveRequested?.Invoke(this, item.Entry.Sql);

@@ -174,7 +174,7 @@ public sealed partial class DefinitionTabView : UserControl, IPaneContent, IDefi
     {
         if (_model.Source is { } source)
         {
-            WorkspaceView.CopyText(source.Sql);
+            AppClipboard.Copy(source.Sql, (FrameworkElement)sender);
         }
     }
 

@@ -308,21 +308,40 @@ struct HistorySettings: Codable, Equatable {
     }
 }
 
+// What a click, or an arrow key, does with a table in the sidebar. Double-click and Return always open one to stay.
+enum TableClickAction: String, Codable, CaseIterable, Identifiable, Sendable {
+    case openInPreviewTab
+    case openInNewTab
+    case selectOnly
+
+    var id: String { rawValue }
+
+    var opensTable: Bool { self != .selectOnly }
+
+    var displayName: String {
+        switch self {
+        case .openInPreviewTab: return String(localized: "Open in Preview Tab")
+        case .openInNewTab: return String(localized: "Open in New Tab")
+        case .selectOnly: return String(localized: "Select Only")
+        }
+    }
+}
+
 struct TabSettings: Codable, Equatable {
-    var enablePreviewTabs: Bool = true
+    var tableClickAction: TableClickAction = .openInPreviewTab
     // A new key: `showTabBar` meant the opposite default, so reading it as Always Show would turn the bar on for everyone.
     var alwaysShowTabBar: Bool = false
     static let `default` = TabSettings()
 
-    init(enablePreviewTabs: Bool = true, alwaysShowTabBar: Bool = false) {
-        self.enablePreviewTabs = enablePreviewTabs
+    init(tableClickAction: TableClickAction = .openInPreviewTab, alwaysShowTabBar: Bool = false) {
+        self.tableClickAction = tableClickAction
         self.alwaysShowTabBar = alwaysShowTabBar
     }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let fallback = Self.default
-        enablePreviewTabs = container.decodeSetting(.enablePreviewTabs, default: fallback.enablePreviewTabs)
+        tableClickAction = container.decodeSetting(.tableClickAction, default: fallback.tableClickAction)
         alwaysShowTabBar = container.decodeSetting(.alwaysShowTabBar, default: fallback.alwaysShowTabBar)
     }
 }

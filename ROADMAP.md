@@ -49,7 +49,6 @@ Phase 7 runs as its own lane, ahead of this order (D-06). Linux 0.1.0 shipped on
 Linux paths are under `linux/crates/app/src/`.
 
 - **C-02** Export through the FFI: TSV, and the move of the sinks and the ledger in `ui/export/` into the core
-- **C-07** SQL formatter: Linux moves from its own `ui/editor/format_plan.rs` and `significant_tokens.rs` onto the core's
 - **C-11** Hex dump: Windows shows the offset and character columns the core's `grid::hex_dump` now gives. The core and Linux are done
 - **C-23** uniffi 0.32 once uniffi-bindgen-cs supports it (issue #183, core ADR 0002)
 

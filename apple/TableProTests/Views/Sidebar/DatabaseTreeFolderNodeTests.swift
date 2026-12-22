@@ -22,7 +22,7 @@ struct DatabaseTreeFolderNodeTests {
         #expect(!node.isContainer)
         #expect(node.folderRef?.folder == folder)
         #expect(DatabaseTreeSelection.isSelectable(folderKind))
-        #expect(DatabaseTreeDoubleClickResolver.resolve(node: node) == .toggleDisclosure)
+        #expect(DatabaseTreeDoubleClickResolver.resolve(node: node, clickAction: .openInPreviewTab) == .toggleDisclosure)
     }
 
     @Test("The Folders section is a source-list header, like Recent")

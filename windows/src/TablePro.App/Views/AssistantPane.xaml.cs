@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using System.Text;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
@@ -11,7 +10,6 @@ using Microsoft.UI.Xaml.Media;
 using TablePro.App.Model;
 using TablePro.App.Services;
 using TablePro.Interop;
-using Windows.ApplicationModel.DataTransfer;
 using Windows.System;
 
 namespace TablePro.App.Views;
@@ -633,21 +631,6 @@ public sealed partial class AssistantPane : UserControl
 
     private void Insert(string code) => _hooks.Insert(code);
 
-    private static void Copy(string code)
-    {
-        var package = new DataPackage();
-        package.SetText(code);
-        try
-        {
-            Clipboard.SetContent(package);
-            Clipboard.Flush();
-        }
-        catch (COMException)
-        {
-            // Another program holds the clipboard; the code stays selectable in the block.
-        }
-    }
-
     // One question and its reply on screen.
     private sealed class TurnView
     {
@@ -959,7 +942,7 @@ public sealed partial class AssistantPane : UserControl
             var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
             var copy = new Button { Content = Strings.Get("AssistantCopyCode") };
             AutomationProperties.SetAutomationId(copy, "AssistantCopyCode");
-            copy.Click += (_, _) => Copy(code);
+            copy.Click += (_, _) => AppClipboard.Copy(code, copy);
             var insert = new Button { Content = Strings.Get("AssistantInsertCode") };
             AutomationProperties.SetAutomationId(insert, "AssistantInsertCode");
             insert.Click += (_, _) => Insert(code);

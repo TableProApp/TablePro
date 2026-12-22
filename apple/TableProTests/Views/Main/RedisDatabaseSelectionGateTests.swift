@@ -319,6 +319,198 @@ struct RedisDatabaseSelectionGateTests {
         #expect(coordinator.tabManager.selectedTab?.title == "five:x")
     }
 
+    @Test("Opening a key's row again goes back to its tab")
+    func keyRowReusesItsTab() async throws {
+        let (connection, recorder) = makeSession()
+        defer { cleanUp(connection.id) }
+        let coordinator = makeCoordinator(for: connection)
+        defer { coordinator.teardown() }
+
+        coordinator.showRedisKey("five:x", keyType: "string", inDatabase: 5)
+        await waitForExecution(of: RedisKeyTreeCommand.openKey("five:x", keyType: "string", inDatabase: 5), on: recorder)
+        let keyTab = try #require(coordinator.tabManager.selectedTabId)
+        coordinator.tabManager.addTab()
+        let tabCount = coordinator.tabManager.tabs.count
+
+        coordinator.showRedisKey("five:x", keyType: "string", inDatabase: 5)
+
+        #expect(coordinator.tabManager.selectedTabId == keyTab)
+        #expect(coordinator.tabManager.tabs.count == tabCount)
+    }
+
+    @Test("Two spellings of one accent are two keys, so each gets its own tab")
+    func keysAreToldApartByBytes() {
+        let (connection, _) = makeSession()
+        defer { cleanUp(connection.id) }
+        let coordinator = makeCoordinator(for: connection)
+        defer { coordinator.teardown() }
+
+        coordinator.showRedisKey("caf\u{E9}", keyType: "string", inDatabase: 0)
+        coordinator.showRedisKey("cafe\u{301}", keyType: "string", inDatabase: 0)
+
+        #expect(coordinator.tabManager.tabs.count == 2)
+    }
+
+    @Test("A namespace opened with no database tab reads once, with its pattern")
+    func namespaceOpensItsDatabaseOnce() async throws {
+        let (connection, recorder) = makeSession()
+        defer { cleanUp(connection.id) }
+        let coordinator = makeCoordinator(for: connection)
+        defer { coordinator.teardown() }
+        let keyTree = RedisKeyTreeViewModel()
+        SharedSidebarState.forConnection(connection.id).redisKeyTreeViewModel = keyTree
+        keyTree.loadKeys(connectionId: connection.id, databaseIndex: 3, separator: ":")
+        try await waitUntil { keyTree.shownDatabaseIndex == 3 }
+
+        coordinator.browseRedisNamespace("user:")
+        let tab = try #require(coordinator.tabManager.selectedTab)
+        #expect(tab.tableContext.databaseName == "3")
+        #expect(tab.filterState.browseSearch.pattern == "user:*")
+        await coordinator.redisDatabaseSwitchTask?.value
+        await waitForExecution(of: tab.content.query, on: recorder)
+
+        #expect(recorder.executedQueries.filter { $0 == tab.content.query }.count == 1)
+    }
+
+    @Test("A namespace filters the database the tree lists, not the one in front")
+    func namespaceFollowsTheTreesDatabase() async throws {
+        let (connection, _) = makeSession()
+        defer { cleanUp(connection.id) }
+        let coordinator = makeCoordinator(for: connection)
+        defer { coordinator.teardown() }
+        coordinator.openTableTab("db0")
+        await coordinator.redisDatabaseSwitchTask?.value
+        let front = try #require(coordinator.tabManager.selectedTabId)
+        coordinator.tabManager.mutate(tabId: front) { $0.isPinned = true }
+        let keyTree = RedisKeyTreeViewModel()
+        SharedSidebarState.forConnection(connection.id).redisKeyTreeViewModel = keyTree
+        keyTree.loadKeys(connectionId: connection.id, databaseIndex: 3, separator: ":")
+        try await waitUntil { keyTree.shownDatabaseIndex == 3 }
+
+        coordinator.browseRedisNamespace("user:")
+
+        let filtered = try #require(coordinator.tabManager.selectedTab)
+        #expect(filtered.id != front)
+        #expect(filtered.tableContext.databaseName == "3")
+        #expect(filtered.filterState.browseSearch.pattern == "user:*")
+        let untouched = try #require(coordinator.tabManager.tabs.first { $0.id == front })
+        #expect(untouched.filterState.browseSearch.pattern.isEmpty)
+    }
+
+    @Test("Opening a kept database tab again takes the session back to its database")
+    func reopeningAKeptTabSelectsItsDatabase() async throws {
+        let (connection, recorder) = makeSession()
+        defer { cleanUp(connection.id) }
+        let coordinator = makeCoordinator(for: connection)
+        defer { coordinator.teardown() }
+        coordinator.openTableTab("db2", forceNonPreview: true)
+        await coordinator.redisDatabaseSwitchTask?.value
+        let kept = try #require(coordinator.tabManager.selectedTabId)
+        coordinator.openTableTab("db3", forceNonPreview: true)
+        await coordinator.redisDatabaseSwitchTask?.value
+
+        coordinator.openTableTab("db2", forceNonPreview: true)
+        await coordinator.redisDatabaseSwitchTask?.value
+
+        #expect(coordinator.tabManager.selectedTabId == kept)
+        #expect(coordinator.tabManager.tabs.count == 2)
+        #expect(recorder.switchedDatabases == ["2", "3", "2"])
+        #expect(DatabaseManager.shared.session(for: connection.id)?.browseDatabase == "2")
+    }
+
+    @Test("A restored database tab selects its database when the session records none")
+    func restoredTabSelectsItsDatabase() async throws {
+        let (connection, recorder) = makeSession()
+        defer { cleanUp(connection.id) }
+        DatabaseManager.shared.updateSession(connection.id) { $0.browseDatabase = nil }
+        let coordinator = makeCoordinator(for: connection)
+        defer { coordinator.teardown() }
+        try coordinator.tabManager.addTableTab(tableName: "db3", databaseType: .redis, databaseName: "3")
+
+        coordinator.openTableTab("db3")
+        await coordinator.redisDatabaseSwitchTask?.value
+
+        #expect(recorder.switchedDatabases == ["3"])
+        #expect(coordinator.tabManager.tabs.count == 1)
+    }
+
+    @Test("A kept database tab whose first read was superseded gives its spinner back")
+    func supersededTabStopsLoading() async throws {
+        let (connection, _) = makeSession()
+        defer { cleanUp(connection.id) }
+        let coordinator = makeCoordinator(for: connection)
+        defer { coordinator.teardown() }
+        let release = AsyncGate()
+        let holder = await holdDriver(connection.id, until: release)
+        coordinator.openTableTab("db2", forceNonPreview: true)
+        await waitForQueuedCallers(1, on: connection.id)
+        let superseded = try #require(coordinator.tabManager.selectedTabId)
+
+        coordinator.openTableTab("db3", forceNonPreview: true)
+
+        let waiting = try #require(coordinator.tabManager.tabs.first { $0.id == superseded })
+        #expect(waiting.pagination.isLoading == false)
+        await release.open()
+        try await holder.value
+    }
+
+    @Test("A kept tab whose database was refused reads once the server accepts it", arguments: ["db0", "db3"], ["0", nil])
+    func refusedTabReadsAfterARetry(database: String, browsed: String?) async throws {
+        let (connection, recorder) = makeSession()
+        defer { cleanUp(connection.id) }
+        DatabaseManager.shared.updateSession(connection.id) { $0.browseDatabase = browsed }
+        let coordinator = makeCoordinator(for: connection)
+        defer { coordinator.teardown() }
+        recorder.refuseSelections(with: RefusedSelection())
+        coordinator.openTableTab(database, forceNonPreview: true)
+        await coordinator.redisDatabaseSwitchTask?.value
+        let refused = try #require(coordinator.tabManager.selectedTab)
+        #expect(refused.execution.errorMessage != nil)
+
+        recorder.refuseSelections(with: nil)
+        coordinator.openTableTab(database, forceNonPreview: true)
+        await coordinator.redisDatabaseSwitchTask?.value
+        await waitForExecution(of: refused.content.query, on: recorder)
+
+        #expect(recorder.executedQueries.contains(refused.content.query))
+        #expect(coordinator.tabManager.selectedTab?.execution.errorMessage == nil)
+    }
+
+    @Test("Opening a namespace shows its keys on a database tab left in Structure")
+    func namespaceLeavesStructure() async throws {
+        let (connection, _) = makeSession()
+        defer { cleanUp(connection.id) }
+        let coordinator = makeCoordinator(for: connection)
+        defer { coordinator.teardown() }
+        coordinator.openTableTab("db0", showStructure: true, forceNonPreview: true)
+        await coordinator.redisDatabaseSwitchTask?.value
+        let keyTree = RedisKeyTreeViewModel()
+        SharedSidebarState.forConnection(connection.id).redisKeyTreeViewModel = keyTree
+        keyTree.loadKeys(connectionId: connection.id, databaseIndex: 0, separator: ":")
+        try await waitUntil { keyTree.shownDatabaseIndex == 0 }
+
+        coordinator.browseRedisNamespace("user:")
+
+        #expect(coordinator.tabManager.selectedTab?.display.resultsViewMode == .data)
+        #expect(coordinator.tabManager.selectedTab?.filterState.browseSearch.pattern == "user:*")
+    }
+
+    @Test("A restored key tab holds no value, so opening its key reads it")
+    func restoredKeyTabIsRead() async {
+        let (connection, recorder) = makeSession()
+        defer { cleanUp(connection.id) }
+        let coordinator = makeCoordinator(for: connection)
+        defer { coordinator.teardown() }
+        let command = RedisKeyTreeCommand.openKey("five:x", keyType: "string", inDatabase: 5)
+        coordinator.tabManager.addTab(initialQuery: command, title: "five:x")
+
+        coordinator.showRedisKey("five:x", keyType: "string", inDatabase: 5)
+        await waitForExecution(of: command, on: recorder)
+
+        #expect(coordinator.tabManager.tabs.count == 1)
+        #expect(recorder.executedQueries.contains(command))
+    }
+
     @Test("Opening a key while a database click waits leaves no tab loading")
     func keyOpenedBehindAPendingClickLeavesNoSpinner() async throws {
         let (connection, recorder) = makeSession()
@@ -361,7 +553,7 @@ private final class RecordingRedisPluginDriver: PluginDriverStub, @unchecked Sen
     private var log: [String] = []
     private var selectionRefusal: Error?
 
-    func refuseSelections(with error: Error) {
+    func refuseSelections(with error: Error?) {
         lock.withLock { selectionRefusal = error }
     }
 

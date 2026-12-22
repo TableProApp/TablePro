@@ -283,7 +283,7 @@ public sealed partial class SavedQueriesPane : UserControl
         }
 
         args.Handled = true;
-        var menu = item.Node.Query is { } query ? QueryMenu(query) : FolderMenu(item.Node.Folder!);
+        var menu = item.Node.Query is { } query ? QueryMenu(query, (FrameworkElement)sender) : FolderMenu(item.Node.Folder!);
         if (args.TryGetPosition(sender, out var point))
         {
             menu.ShowAt(sender, new FlyoutShowOptions { Position = point });
@@ -294,14 +294,14 @@ public sealed partial class SavedQueriesPane : UserControl
         }
     }
 
-    private MenuFlyout QueryMenu(SavedQuery query)
+    private MenuFlyout QueryMenu(SavedQuery query, FrameworkElement row)
     {
         var insert = MenuItem("SavedQueryMenuInsert", Symbol.Paste);
         insert.Click += (_, _) => InsertRequested?.Invoke(this, query.Sql);
         var open = MenuItem("SavedQueryMenuOpen", Symbol.Add);
         open.Click += (_, _) => OpenRequested?.Invoke(this, query.Sql);
         var copy = MenuItem("SavedQueryMenuCopy", Symbol.Copy);
-        copy.Click += (_, _) => WorkspaceView.CopyText(query.Sql);
+        copy.Click += (_, _) => AppClipboard.Copy(query.Sql, row);
         var edit = MenuItem("MenuEdit", Symbol.Edit);
         edit.Click += async (_, _) => await EditAsync(query).ConfigureAwait(true);
         var delete = MenuItem("MenuDelete", Symbol.Delete);

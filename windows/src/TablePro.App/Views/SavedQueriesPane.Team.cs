@@ -238,7 +238,7 @@ public sealed partial class SavedQueriesPane
         item.ContextRequested += (sender, args) =>
         {
             args.Handled = true;
-            var menu = TeamQueryMenu(query);
+            var menu = TeamQueryMenu(query, (FrameworkElement)sender);
             if (args.TryGetPosition(sender, out var point))
             {
                 menu.ShowAt(sender, new FlyoutShowOptions { Position = point });
@@ -252,12 +252,12 @@ public sealed partial class SavedQueriesPane
     }
 
     // Read only: a team query is opened or copied here, and changed by publishing again.
-    private MenuFlyout TeamQueryMenu(TeamQuery query)
+    private MenuFlyout TeamQueryMenu(TeamQuery query, FrameworkElement row)
     {
         var open = MenuItem("SavedQueryMenuOpen", Symbol.Add);
         open.Click += (_, _) => OpenRequested?.Invoke(this, query.Sql);
         var copy = MenuItem("SavedQueryMenuCopy", Symbol.Copy);
-        copy.Click += (_, _) => WorkspaceView.CopyText(query.Sql);
+        copy.Click += (_, _) => AppClipboard.Copy(query.Sql, row);
         var menu = new MenuFlyout();
         menu.Items.Add(open);
         menu.Items.Add(copy);

@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using TablePro.App.Model;
@@ -6,7 +5,6 @@ using TablePro.App.Services;
 using TablePro.DataGrid;
 using TablePro.DataGrid.Model;
 using TablePro.Interop;
-using Windows.ApplicationModel.DataTransfer;
 
 namespace TablePro.App.Views;
 
@@ -385,17 +383,7 @@ public sealed partial class StructureView : UserControl
             return;
         }
 
-        var package = new DataPackage();
-        package.SetText(ddl);
-        try
-        {
-            Clipboard.SetContent(package);
-            Clipboard.Flush();
-        }
-        catch (COMException)
-        {
-            // Another program holds the clipboard open; pressing the button again copies once it lets go.
-        }
+        AppClipboard.Copy(ddl, (FrameworkElement)sender);
     }
 
     // A draft is dropped only once the user agrees, and the table is then read again as the server defines it now.

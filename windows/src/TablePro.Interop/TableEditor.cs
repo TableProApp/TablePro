@@ -238,7 +238,7 @@ public sealed class TableEditor : IDisposable
         [.. overlay.DeletedRows.Select(row => checked((long)row))],
         [.. overlay.Drafts.Select(draft => (IReadOnlyList<PendingCell>)[.. draft.Cells.Select(CellOf)])]);
 
-    private static PendingCell CellOf(Native.PendingCell cell) => new(PendingKindOf(cell.Kind), cell.Text);
+    private static PendingCell CellOf(Native.PendingCell cell) => new(PendingKindOf(cell.Kind), cell.Text, cell.Float);
 
     private static PendingKind PendingKindOf(Native.PendingKind kind) => kind switch
     {
