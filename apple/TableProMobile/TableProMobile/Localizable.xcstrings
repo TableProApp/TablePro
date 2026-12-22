@@ -2499,6 +2499,9 @@
     "A table named “%@” already exists." : {
 
     },
+    "A table privilege can be revoked only on a table named with its schema." : {
+
+    },
     "A table whose columns are all part of its key has nothing to update, so its rows are written as plain inserts." : {
 
     },
@@ -22582,6 +22585,9 @@
     "PostgreSQL has no %@ index type." : {
 
     },
+    "PostgreSQL would keep this privilege: %@ granted it, and a revoke removes only the grants of the role it runs as. Connect as that role, then revoke it." : {
+
+    },
     "PostHog derives an approximate location from your IP address. Nothing sent contains a hostname, username, password, query, or any data from your databases. You can change this in Settings." : {
 
     },
@@ -23805,6 +23811,9 @@
           }
         }
       }
+    },
+    "Read this role's grants again before revoking a table privilege, so its column grants are kept." : {
+
     },
     "read-only" : {
       "localizations" : {
@@ -26867,6 +26876,9 @@
       }
     },
     "Setup Guide" : {
+
+    },
+    "Several roles granted this privilege, %@, and a revoke removes only the grant of the role it runs as, so it cannot be revoked here. In a query tab, run the REVOKE as each of them." : {
 
     },
     "Shadows the SQL keyword '%@'" : {
@@ -38412,6 +38424,12 @@
           }
         }
       }
+    },
+    "You belong to more than one role that can revoke this privilege, and PostgreSQL could run the revoke as one that did not grant it, which keeps it. Connect as %@, which granted it, then revoke it." : {
+
+    },
+    "You belong to more than one role that can revoke this table privilege, and PostgreSQL could run the revoke as one that made a column grant of it. Connect as the table's owner, or as %@, which made the column grant, then revoke it." : {
+
     },
     "You were signed out because the server changed." : {
 
