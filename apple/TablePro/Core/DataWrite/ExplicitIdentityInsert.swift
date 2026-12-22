@@ -5,6 +5,7 @@
 
 import Foundation
 import TableProPluginKit
+import TableProSQLQuoting
 
 // An engine not listed has no form for an explicit identity value, so a write that needs one is refused.
 enum ExplicitIdentityInsert: Equatable {
@@ -74,7 +75,7 @@ enum ExplicitIdentityInsert: Equatable {
             var name = String(text[nameRange])
             if bareNamesMove, nameParts(name).count < 2 {
                 guard let schema else { return .unknown }
-                name = "\"" + schema.replacingOccurrences(of: "\"", with: "\"\"") + "\"." + name
+                name = SQLQuoting.identifier(schema) + "." + name
             }
             guard text[switchRange].uppercased() == "OFF" else { return .table(name) }
             guard case .table(let current) = holder else { return holder }
@@ -97,9 +98,9 @@ enum ExplicitIdentityInsert: Equatable {
     // Quoted parts exactly as written, plain parts folded, as both engines fold or ignore their case.
     private static func nameParts(_ name: String) -> [String] {
         var parts: [String] = []
-        var current = ""
-        var closing: Character?
-        var characters = Array(name)[...]
+        var current = String.UnicodeScalarView()
+        var closing: Unicode.Scalar?
+        var characters = Array(name.unicodeScalars)[...]
         while let character = characters.popFirst() {
             if let quote = closing {
                 if character != quote {
@@ -114,12 +115,12 @@ enum ExplicitIdentityInsert: Equatable {
             switch character {
             case "[": closing = "]"
             case "\"": closing = "\""
-            case ".": parts.append(current); current = ""
-            case _ where character.isWhitespace: continue
-            default: current.append(contentsOf: character.uppercased())
+            case ".": parts.append(String(current)); current = String.UnicodeScalarView()
+            case _ where character.properties.isWhitespace: continue
+            default: current.append(contentsOf: String(character).uppercased().unicodeScalars)
             }
         }
-        parts.append(current)
+        parts.append(String(current))
         return parts
     }
 

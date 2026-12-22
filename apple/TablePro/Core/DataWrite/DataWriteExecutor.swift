@@ -313,11 +313,8 @@ enum DataWriteExecutor {
                 throw reported
             // What ran stays written, or pending in a transaction only the user ends, so a plain failure would invite a retry.
             case .committed, .stillOpen:
-                guard !results.isEmpty else {
-                    // A refused ROLLBACK keeps even a statement that failed its check, so the error says to end it.
-                    guard ended.leftOpen, !(reported is WriteTransactionOutcomeError) else { throw reported }
-                    throw WriteTransactionOutcomeError(outcome: .stillOpen, underlying: reported)
-                }
+                // A refused ROLLBACK keeps even a statement that failed its check, so the error says to end it.
+                guard !results.isEmpty else { throw reported is WriteTransactionOutcomeError ? reported : ended.error(after: reported) }
                 throw DataWritePartialCommitError(
                     committed: results,
                     totalStatements: steps.count,
