@@ -241,6 +241,18 @@ enum CommandRegistry {
                 action, String(localized: "Move Tab to Connection…"), .connections,
                 key: .character("c", command: true, option: true, control: true)
             )
+        // Option extends Stop (Command-Period) to end the whole session without closing windows, and matches TablePlus.
+        case .disconnect:
+            Command(
+                action, String(localized: "Disconnect"), .connections,
+                key: .character(".", command: true, option: true)
+            )
+        // Control-Command keeps connection-scope commands together and avoids Option-Command-W (Close All Windows).
+        case .closeConnection:
+            Command(
+                action, String(localized: "Close Connection"), .connections,
+                key: .character("w", command: true, control: true)
+            )
         case .showServerDashboard:
             Command(
                 action, String(localized: "Server Dashboard"), .connections,

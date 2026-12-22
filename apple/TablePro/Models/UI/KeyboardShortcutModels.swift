@@ -10,6 +10,8 @@ enum ShortcutAction: String, Codable, CaseIterable, Identifiable {
     case openDatabase
     case switchConnection
     case moveTabToConnection
+    case disconnect
+    case closeConnection
     case showServerDashboard
     case showQueryInsights
     case commitTransaction

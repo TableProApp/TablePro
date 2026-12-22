@@ -81,6 +81,7 @@ struct ShortcutUniquenessTests {
         .showServerDashboard, .showQueryInsights, .exportResults,
         .fetchAllRows, .countRowsExactly, .toggleQueryParameters,
         .previousTerminalPrompt, .nextTerminalPrompt, .selectTerminalCommandOutput,
+        .disconnect, .closeConnection,
     ])
     func newlyRebindableCommandsAreListable(action: ShortcutAction) {
         #expect(!action.displayName.isEmpty)
@@ -105,5 +106,22 @@ struct ShortcutUniquenessTests {
     func restorePreviousValuesIsAGridCommand() {
         #expect(ShortcutAction.restorePreviousValues.context == .dataGrid)
         #expect(ShortcutAction.restorePreviousValues.category == .dataGrid)
+    }
+
+    @Test("Disconnect and Close Connection ship as global connection shortcuts")
+    func connectionLifecycleShortcuts() {
+        #expect(ShortcutAction.disconnect.category == .connections)
+        #expect(ShortcutAction.disconnect.context == .global)
+        #expect(
+            KeyboardSettings.default.shortcut(for: .disconnect)
+                == .character(".", command: true, option: true)
+        )
+
+        #expect(ShortcutAction.closeConnection.category == .connections)
+        #expect(ShortcutAction.closeConnection.context == .global)
+        #expect(
+            KeyboardSettings.default.shortcut(for: .closeConnection)
+                == .character("w", command: true, control: true)
+        )
     }
 }
