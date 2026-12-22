@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.XamlTypeInfo;
+using TablePro.Graphics;
 using Windows.Graphics;
 
 namespace TablePro.Testing;
@@ -73,6 +74,7 @@ internal static class WinUiApp
                 Application.Start(callback =>
                 {
                     var queue = DispatcherQueue.GetForCurrentThread();
+                    queue.WatchShutdown();
                     SynchronizationContext.SetSynchronizationContext(new DispatcherQueueSynchronizationContext(queue));
                     _ = new TestApp(window =>
                     {

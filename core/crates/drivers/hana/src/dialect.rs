@@ -50,6 +50,9 @@ impl SqlDialect for HanaDialect {
     fn data_types(&self) -> &'static [&'static str] {
         DATA_TYPES
     }
+    fn storage_limits_column_types(&self) -> bool {
+        true
+    }
     fn quote_identifier(&self, name: &str) -> String {
         format!("\"{}\"", name.replace('"', "\"\""))
     }

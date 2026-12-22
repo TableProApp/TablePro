@@ -18,15 +18,11 @@ internal enum ConnectionCloseAction {
     }
 
     // Every window hosting the connection, every tab in each: saving only the selected tab closed over the rest.
-    private static func saveEveryWindowsWork(
-        across coordinators: [MainContentCoordinator],
-        fallback: MainContentCoordinator?
-    ) async -> Bool {
-        let targets = coordinators.isEmpty ? [fallback].compactMap { $0 } : coordinators
-        for coordinator in targets {
+    private static func saveEveryWindowsWork(across coordinators: [MainContentCoordinator]) async -> Bool {
+        for coordinator in coordinators {
             guard await coordinator.commandActions?.saveEveryTabsWork() == true else { return false }
         }
-        return !targets.isEmpty
+        return !coordinators.isEmpty
     }
 
     private static func unsavedWorkMessage(across coordinators: [MainContentCoordinator]) -> String {
@@ -44,14 +40,17 @@ internal enum ConnectionCloseAction {
     }
 
     internal static func close(connectionId: UUID, registry: RunningWorkRegistry = .shared) async {
-        // Every window hosting the connection: a torn-off tab keeps its edits in its own coordinator.
-        let coordinators = WindowManager.shared.coordinators(for: connectionId)
-        let coordinator = coordinators.first ?? WindowManager.shared.coordinator(for: connectionId)
+        // Every window hosting the connection: a torn-off tab keeps its edits in its own coordinator. Read at each use,
+        // since a tab can be torn off while an alert waits.
+        func hostedCoordinators() -> [MainContentCoordinator] {
+            let hosted = WindowManager.shared.coordinators(for: connectionId)
+            return hosted.isEmpty ? [WindowManager.shared.coordinator(for: connectionId)].compactMap { $0 } : hosted
+        }
+        let coordinator = hostedCoordinators().first
         let hasSession = coordinator != nil
         // Read at each decision: the window stays editable while the alerts are awaited.
         let hasUnsavedWork = {
-            coordinators.contains { $0.hasAnyUnsavedWork() }
-                || (coordinators.isEmpty && coordinator?.hasAnyUnsavedWork() == true)
+            MainContentCoordinator.commitsEditsThenHasUnsavedWork(in: hostedCoordinators())
         }
 
         // Shown, then asked; a close that closes nothing puts the user back where they were.
@@ -75,17 +74,16 @@ internal enum ConnectionCloseAction {
         }
 
         if decision == .confirmUnsavedWork {
-            let targets = coordinators.isEmpty ? [coordinator].compactMap { $0 } : coordinators
             switch await AlertHelper.confirmSaveChanges(
                 message: RunningWorkPrompt.saveMessage(
-                    unsavedWorkMessage(across: targets),
+                    unsavedWorkMessage(across: hostedCoordinators()),
                     action: .close,
                     alsoStopping: namedWork ? [] : work
                 ),
                 window: reveal(connectionId: connectionId)
             ) {
             case .save:
-                guard await saveEveryWindowsWork(across: coordinators, fallback: coordinator) else {
+                guard await saveEveryWindowsWork(across: hostedCoordinators()) else {
                     restore()
                     return
                 }

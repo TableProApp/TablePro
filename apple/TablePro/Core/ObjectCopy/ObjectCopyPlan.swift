@@ -192,17 +192,22 @@ internal struct ObjectCopyStatementGroup: Sendable {
     // opening changed never outlives the object it was set for.
     internal let opening: [SyncStatement]
     internal let closing: [SyncStatement]
+    // The statement whose success means the table exists: a later index or comment in the group can still fail after
+    // an engine committed the CREATE.
+    internal let createsTableAt: Int?
 
     internal init(
         _ selection: ObjectCopySelection,
         _ statements: [SyncStatement],
         opening: [SyncStatement] = [],
-        closing: [SyncStatement] = []
+        closing: [SyncStatement] = [],
+        createsTableAt: Int? = nil
     ) {
         self.selection = selection
         self.statements = statements
         self.opening = opening
         self.closing = closing
+        self.createsTableAt = createsTableAt
     }
 
     internal var scriptStatements: [SyncStatement] {
@@ -354,7 +359,13 @@ internal struct ObjectCopyPlan: Sendable {
     }
 
     internal var tableCreationGroups: [ObjectCopyStatementGroup] {
-        tableSteps.map { ObjectCopyStatementGroup($0.selection, $0.sequenceStatements + $0.createStatements) }
+        tableSteps.map {
+            ObjectCopyStatementGroup(
+                $0.selection,
+                $0.sequenceStatements + $0.createStatements,
+                createsTableAt: $0.createStatements.isEmpty ? nil : $0.sequenceStatements.count
+            )
+        }
     }
 
     internal var definitionCreationGroups: [ObjectCopyStatementGroup] {
@@ -383,9 +394,20 @@ internal struct ObjectCopyPlan: Sendable {
     // An identity moves past keys only once they are in. A trigger would fire on the copy, and a materialized view
     // fills when created, so both wait for the rows too.
     internal var afterDataGroups: [ObjectCopyStatementGroup] {
-        dataSteps.filter { !$0.identityRestartStatements.isEmpty }
+        identityRestartGroups + afterDataDefinitionGroups
+    }
+
+    internal var identityRestartGroups: [ObjectCopyStatementGroup] {
+        restartGroups(for: dataSteps)
+    }
+
+    internal func restartGroups(for steps: [ObjectCopyTableStep]) -> [ObjectCopyStatementGroup] {
+        steps.filter { !$0.identityRestartStatements.isEmpty }
             .map { ObjectCopyStatementGroup($0.selection, $0.identityRestartStatements) }
-            + definitionSteps.filter(\.runsAfterData).map(\.creationGroup)
+    }
+
+    internal var afterDataDefinitionGroups: [ObjectCopyStatementGroup] {
+        definitionSteps.filter(\.runsAfterData).map(\.creationGroup)
     }
 
     internal var cleanupStatements: [SyncStatement] { cleanupGroups.flatMap(\.statements) }

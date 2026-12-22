@@ -227,7 +227,7 @@ public sealed partial class DataGridView
     {
         var data = _data;
         var cell = (FocusedRow, FocusedColumn);
-        DispatcherQueue.TryEnqueue(() =>
+        DispatcherQueue.TryEnqueueUi(() =>
         {
             if (!IsEditing && ReferenceEquals(data, _data) && cell == (FocusedRow, FocusedColumn))
             {

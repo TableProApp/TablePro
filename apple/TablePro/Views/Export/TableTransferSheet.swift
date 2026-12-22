@@ -106,7 +106,11 @@ struct TableTransferSheet: View {
             TransferProgressSheet(progress: transferProgress, onStop: { service.cancel() })
         } finished: {
             if case .finished(let result) = phase {
-                TransferResultView(result, onDone: { isPresented = false })
+                TransferResultView(
+                    result,
+                    onBack: result.returnsToForm ? { phase = .form } : nil,
+                    onDone: { isPresented = false }
+                )
             }
         }
         .background {
@@ -636,6 +640,7 @@ struct TableTransferSheet: View {
         } catch is PluginImportCancellationError {
             errorMessage = nil
             reportFinished(.cancelled, destination: destinationConnection, since: startedAt)
+            presentEnded(error: nil)
         } catch ExecutionGateError.cancelledByUser {
             errorMessage = nil
         } catch let refusal as ExecutionGateError {
@@ -646,7 +651,15 @@ struct TableTransferSheet: View {
                 .failed(reason: error.localizedDescription),
                 destination: destinationConnection,
                 since: startedAt)
+            presentEnded(error: error.localizedDescription)
         }
+    }
+
+    // Only when the copied tables left something to report; otherwise the form shows the error inline.
+    @MainActor
+    private func presentEnded(error: String?) {
+        guard !service.state.warnings.isEmpty else { return }
+        phase = .finished(TransferResults.transferEnded(error: error, warnings: service.state.warnings))
     }
 
     // Counted from the run, since the selection is the form's and could differ from what ran.

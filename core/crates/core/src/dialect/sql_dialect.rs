@@ -40,6 +40,13 @@ pub trait SqlDialect: Send + Sync + std::fmt::Debug {
         self.grammar().data_types()
     }
 
+    /// Whether how a table keeps its rows limits the types a new column
+    /// takes, as a SQLite STRICT table and a SAP HANA row table do, so
+    /// completion reads the table's storage before it offers them.
+    fn storage_limits_column_types(&self) -> bool {
+        false
+    }
+
     fn database_layout(&self) -> DatabaseLayout {
         DatabaseLayout::Single
     }

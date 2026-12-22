@@ -104,6 +104,23 @@ struct DamengSessionChangeTests {
         #expect(reach.writesSessionRows)
     }
 
+    @Test("A query whose code may fill a session temporary table holds rows, before DDL in the script and after it",
+          arguments: [
+              ("SELECT MOVEB FROM DUAL", true),
+              ("SELECT * FROM V", true),
+              ("SELECT L3B.FILL_GP(1) FROM DUAL", true),
+              ("CREATE TABLE X (ID INT); SELECT MOVEB FROM DUAL", true),
+              ("CREATE TABLE X (ID INT); SELECT L3B.FILL_GP(1) FROM DUAL", true),
+              ("CREATE OR REPLACE VIEW W AS SELECT MOVEB M FROM DUAL;\n/\nSELECT * FROM W", true),
+              ("SELECT L3B.FILL_GP FROM DUAL", true),
+              ("SELECT * FROM L3B.T", true),
+              ("CREATE TABLE X (ID INT); SELECT * FROM T", false),
+              ("SELECT * FROM T", false),
+          ])
+    func readsFillingRows(sql: String, writes: Bool) {
+        #expect(DamengSessionChange.reach(of: sql, in: Self.catalog, backslashEscapes: false).writesSessionRows == writes)
+    }
+
     @Test("A statement after DDL in the same script is read against what the DDL may have made")
     func scriptAfterDDL() {
         let empty = SQLSessionCodeCatalog(rows: [["S", "L3A"]])

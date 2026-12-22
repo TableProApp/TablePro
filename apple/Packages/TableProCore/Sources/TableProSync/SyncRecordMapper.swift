@@ -672,13 +672,28 @@ public enum SyncRecordMapper {
         zoneID: CKRecordZone.ID,
         schema: SyncWritableSchema = .production
     ) -> SyncRecordEdit {
-        edit(ConnectionSyncField.self, base: base, schema: schema) {
+        let baseFields = base?.fields(ConnectionSyncField.self)[.additionalFieldsJson] as? Data
+        return edit(ConnectionSyncField.self, base: base, schema: schema) {
             updateRecord($0, with: connection, schema: schema)
         } build: {
             toRecord(connection, zoneID: zoneID, schema: schema)
         } reread: {
             Self.connection(from: $0, readsProject: schema.writesProjects)
                 .map { toRecord($0, zoneID: zoneID, schema: schema) }
+        } settle: { merged, server in
+            // The edit wrote this device's driver fields whole; each unit it left alone takes the server's again.
+            guard base != nil else { return }
+            let fields = merged.fields(ConnectionSyncField.self, schema: schema)
+            let local = fields[.additionalFieldsJson] as? Data
+            let theirs = server.fields(ConnectionSyncField.self)[.additionalFieldsJson] as? Data
+            guard local != theirs, let units = DriverFieldUnits.merged(base: baseFields, local: local, server: theirs) else {
+                return
+            }
+            if units.isEmpty {
+                fields[.additionalFieldsJson] = nil
+            } else if let data = try? encoder.encode(units) {
+                fields[.additionalFieldsJson] = data as CKRecordValue
+            }
         }
     }
 
@@ -750,7 +765,8 @@ public enum SyncRecordMapper {
         schema: SyncWritableSchema = .production,
         update: (CKRecord) -> Void,
         build: () -> CKRecord,
-        reread: (CKRecord) -> CKRecord?
+        reread: (CKRecord) -> CKRecord?,
+        settle: ((_ merged: CKRecord, _ server: CKRecord) -> Void)? = nil
     ) -> SyncRecordEdit {
         let record: CKRecord
         if let copy = base?.copy() as? CKRecord {
@@ -759,6 +775,8 @@ public enum SyncRecordMapper {
         } else {
             record = build()
         }
-        return SyncRecordEdit(field, record: record, base: base, baseAsWritten: base.flatMap(reread), schema: schema)
+        return SyncRecordEdit(
+            field, record: record, base: base, baseAsWritten: base.flatMap(reread), schema: schema, settle: settle
+        )
     }
 }

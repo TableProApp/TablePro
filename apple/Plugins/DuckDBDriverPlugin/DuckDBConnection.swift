@@ -37,6 +37,7 @@ nonisolated enum DuckDBReleaseOutcome: Equatable {
     case holdsSessionObjects
     case holdsAttachedCatalogs
     case holdsChangedSettings
+    case holdsUnreplayableSearchPath
     case holdsOpenTransaction
     case stateUnreadable
 }
@@ -154,6 +155,8 @@ actor DuckDBConnectionActor {
     /// driver's own setup goes in here: what the user did to the session is deliberately not
     /// replayed, it is what stops a release happening at all.
     private var sessionSetup: [String] = []
+    // A path of several entries, set back after `sessionSetup`, whose `USE` restores only the first.
+    private var releasedSearchPath: String?
 
     /// The databases the connection attaches itself, which a reopen attaches again, so holding them
     /// is no reason to keep the file.
@@ -198,6 +201,7 @@ actor DuckDBConnectionActor {
         openSpec = spec
         isReleased = false
         sessionSetup = []
+        releasedSearchPath = nil
         hasOpenTransaction = false
         lastActivity = ContinuousClock.now
     }
@@ -249,6 +253,7 @@ actor DuckDBConnectionActor {
         closeHandle()
         openSpec = nil
         sessionSetup = []
+        releasedSearchPath = nil
         configuredAttachments = []
         attachmentsReadOnly = false
         baselineSettings = [:]
@@ -273,8 +278,14 @@ actor DuckDBConnectionActor {
         guard openDatabase.transferConnections.isEmpty else { return .notIdleYet }
 
         if let blocked = heldSessionState() { return blocked }
+        let searchPath: String?
+        switch searchPathReplay() {
+        case .replays(let statement): searchPath = statement
+        case .keepsFile(let blocked): return blocked
+        }
 
         closeHandle()
+        releasedSearchPath = searchPath
         isReleased = true
         Self.logger.info("Released the DuckDB file lock on \(spec.path, privacy: .private)")
         return .released
@@ -304,6 +315,9 @@ actor DuckDBConnectionActor {
         do {
             for statement in sessionSetup {
                 _ = try runSetup(statement)
+            }
+            if let releasedSearchPath {
+                _ = try runSetup(releasedSearchPath)
             }
             // The replay attaches the configured databases again, which may have changed while the file was released.
             if spec.guardsStoredSQL, let conn = connection {
@@ -933,6 +947,25 @@ actor DuckDBConnectionActor {
         if counts.catalogs > 1 { return .holdsAttachedCatalogs }
         guard let settings = try? readSettings() else { return .stateUnreadable }
         return settings == baselineSettings ? nil : .holdsChangedSettings
+    }
+
+    private enum SearchPathReplay {
+        case replays(String?)
+        case keepsFile(DuckDBReleaseOutcome)
+    }
+
+    /// The statement that sets the session's `search_path` back after a reopen, read now rather than from what the
+    /// driver followed: a path set any way at all is lost with the handle. It runs once here, on the file as it is, so
+    /// a path holding an entry dropped since keeps the file instead of failing every reopen. Setting the value DuckDB
+    /// reports changes nothing when it succeeds.
+    private func searchPathReplay() -> SearchPathReplay {
+        guard let result = try? runInternalQuery(DuckDBSchemaQueries.currentPosition) else {
+            return .keepsFile(.stateUnreadable)
+        }
+        let path = result.rows.first { $0[safe: 0]?.asText == "search_path" }?[safe: 1]?.asText
+        guard let statement = DuckDBSearchPath.restoreStatement(path) else { return .replays(nil) }
+        guard (try? runSetup(statement)) != nil else { return .keepsFile(.holdsUnreplayableSearchPath) }
+        return .replays(statement)
     }
 
     private func readHeldStateCounts() throws -> (catalogs: Int, sessionObjects: Int) {

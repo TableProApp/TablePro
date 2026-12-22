@@ -4,6 +4,7 @@ using Microsoft.UI.Dispatching;
 using Microsoft.UI.Input;
 using Microsoft.UI.Xaml.Hosting;
 using TablePro.Editor.Model;
+using TablePro.Graphics;
 using Windows.UI.ViewManagement;
 using static TerraFX.Interop.Windows.SPI;
 using static TerraFX.Interop.Windows.Windows;
@@ -127,7 +128,7 @@ public sealed partial class SqlEditor
     }
 
     // AccessibilitySettings.HighContrastChanged needs a CoreWindow, and this one fires for contrast themes too.
-    private void OnColorValuesChanged(UISettings sender, object args) => DispatcherQueue.TryEnqueue(RebuildBrushes);
+    private void OnColorValuesChanged(UISettings sender, object args) => DispatcherQueue.TryEnqueueUi(RebuildBrushes);
 
     private unsafe void ReadCaretSettings()
     {

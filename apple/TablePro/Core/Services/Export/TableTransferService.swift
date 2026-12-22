@@ -67,6 +67,10 @@ final class TableTransferService: ObservableObject {
     // its own view of the flag rather than a hop per statement.
     private let cancellationFlag = TransferCancellationFlag()
 
+    // The cap and unreadable-text warnings of the rows the destination kept, so a later failure that rolls its own
+    // table back still reports the tables before it.
+    private var committedTableWarnings: [String] = []
+
     private var isCancelled: Bool {
         get { cancellationFlag.isCancelled }
         set { cancellationFlag.isCancelled = newValue }
@@ -76,6 +80,8 @@ final class TableTransferService: ObservableObject {
     // before `transfer()` is reached, and a Stop pressed during that read has to survive into it.
     func prepareForRun() {
         isCancelled = false
+        // A retry that fails before `transfer` resets the state would show the last run's warnings with its error.
+        state.warnings = []
     }
 
     func cancel() {
@@ -202,19 +208,25 @@ final class TableTransferService: ObservableObject {
             countsUnreadableText: false
         )
         let unreadableText = UnreadableTextTally(databaseType: request.sourceType)
-        // The destination can be the user's own editor session, so the scopes close on every exit.
-        try await IdentityInsertSession.withSession(on: destinationDriver) { identityInsert in
-            let scopes = await openSessionScopes(
-                for: request, objects: rowObjects, sourceDriver: sourceDriver, destinationDriver: destinationDriver)
-            do {
-                try await transferEach(
-                    rowObjects, from: source, request: request, destinationDriver: destinationDriver,
-                    identityInsert: identityInsert, unreadableText: unreadableText)
-            } catch {
+        committedTableWarnings = []
+        do {
+            // The destination can be the user's own editor session, so the scopes close on every exit.
+            try await IdentityInsertSession.withSession(on: destinationDriver) { identityInsert in
+                let scopes = await openSessionScopes(
+                    for: request, objects: rowObjects, sourceDriver: sourceDriver, destinationDriver: destinationDriver)
+                do {
+                    try await transferEach(
+                        rowObjects, from: source, request: request, destinationDriver: destinationDriver,
+                        identityInsert: identityInsert, unreadableText: unreadableText)
+                } catch {
+                    await scopes?.close()
+                    throw error
+                }
                 await scopes?.close()
-                throw error
             }
-            await scopes?.close()
+        } catch {
+            state.warnings.append(contentsOf: committedTableWarnings)
+            throw error
         }
         state.warnings.append(contentsOf: source.cappedTableWarnings)
         state.warnings.append(contentsOf: unreadableText.warnings())
@@ -272,9 +284,16 @@ final class TableTransferService: ObservableObject {
                     unreadableText: unreadableText
                 )
             } catch {
+                // Only a rollback took this table's rows back. Unwrapped, joined or on an engine with no transactions,
+                // the destination keeps what it wrote.
+                if sink.transactionOutcome != .rolledBack {
+                    committedTableWarnings = source.cappedTableWarnings + unreadableText.warnings()
+                }
                 await sink.closeIdentityInsert()
                 throw error
             }
+            // Before the session setting closes: a failed OFF does not take back the rows already committed.
+            committedTableWarnings = source.cappedTableWarnings + unreadableText.warnings()
             try await sink.finishIdentityInsert()
         }
     }

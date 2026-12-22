@@ -96,6 +96,7 @@ struct DataGridTypedPopoverCloseTests {
 
         #expect(grid.owner.commits.isEmpty)
         #expect(grid.controller.editingState.poppedOutSession?.draft == #"{"a":"#)
+        #expect(grid.model.holdsUnstagedDraft)
     }
 
     @Test("A reload that puts another record under the cell stages nothing there; JSON moves to the value window")
@@ -138,10 +139,21 @@ struct DataGridTypedPopoverCloseTests {
 
         session.draft = "zz"
         #expect(!clickOutside(popover, in: grid))
+        #expect(grid.model.holdsRefusingPopover)
         session.draft = "41 42 43"
         #expect(clickOutside(popover, in: grid))
 
         #expect(grid.owner.committedValues == [.bytes(Data("ABC".utf8))])
+    }
+
+    @Test("An open array or vector editor holds a draft only once its value changed")
+    func ownDraftFollowsTheEdit() {
+        let grid = EditingGrid(rows: Self.values)
+        defer { grid.tearDown() }
+        #expect(!grid.model.holdsRefusingPopover)
+        grid.controller.editingState.typedPopoverHoldsOwnDraft = true
+        #expect(grid.model.holdsRefusingPopover)
+        #expect(grid.model.holdsUnstagedDraft)
     }
 
     @Test("Escape and Command-Period are Cancel; a click or another key is not")

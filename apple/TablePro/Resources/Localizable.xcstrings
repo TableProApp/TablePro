@@ -11558,6 +11558,10 @@
     "%1$@ takes %2$lld dimensions, and the value has %3$lld." : {
 
     },
+    "%1$@ The search path could not be set back to %2$@: %3$@" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "%1$@ through the SSH server %2$@" : {
 
     },
@@ -25443,6 +25447,10 @@
           }
         }
       }
+    },
+    "A table privilege can be revoked only on a table named with its schema." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "A table whose columns are all part of its key has nothing to update, so its rows are written as plain inserts." : {
       "extractionState" : "manual",
@@ -188421,6 +188429,10 @@
         }
       }
     },
+    "PostgreSQL would keep this privilege: %@ granted it, and a revoke removes only the grants of the role it runs as. Connect as that role, then revoke it." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "Pre-Connect Script" : {
       "localizations" : {
         "fr" : {
@@ -198096,6 +198108,10 @@
     },
     "Read these words to the owner or admin who confirms you, or let them take a photo of the code. They are the same on every device of your account." : {
 
+    },
+    "Read this role's grants again before revoking a table privilege, so its column grants are kept." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "Read-only" : {
       "extractionState" : "stale",
@@ -227446,6 +227462,10 @@
           }
         }
       }
+    },
+    "Several roles granted this privilege, %@, and a revoke removes only the grant of the role it runs as, so it cannot be revoked here. In a query tab, run the REVOKE as each of them." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "Shadows the SQL keyword “%@”" : {
       "localizations" : {
@@ -259213,6 +259233,9 @@
     "The connection changed after this was approved, so nothing ran. Ask again." : {
 
     },
+    "The connection closed before the server answered a statement for %@, so TablePro cannot tell whether it ran. Compare again to check the target." : {
+
+    },
     "The connection closed before the server answered the commit, so TablePro cannot tell whether the change was kept." : {
 
     },
@@ -274803,6 +274826,10 @@
         }
       }
     },
+    "This connection's search path names a schema that no longer exists, so reopening the file could not set it again." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "This connection's startup commands leave a transaction open, so rows added from Shortcuts could not be committed." : {
 
     },
@@ -284685,6 +284712,9 @@
         }
       }
     },
+    "Transfer failed" : {
+
+    },
     "Transfer failed: %@" : {
       "localizations" : {
         "fr" : {
@@ -284740,6 +284770,9 @@
           }
         }
       }
+    },
+    "Transfer stopped" : {
+
     },
     "Transfer Tables" : {
       "localizations" : {
@@ -302165,6 +302198,14 @@
           }
         }
       }
+    },
+    "You belong to more than one role that can revoke this privilege, and PostgreSQL could run the revoke as one that did not grant it, which keeps it. Connect as %@, which granted it, then revoke it." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "You belong to more than one role that can revoke this table privilege, and PostgreSQL could run the revoke as one that made a column grant of it. Connect as the table's owner, or as %@, which made the column grant, then revoke it." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "You can put it back from the Trash." : {
       "localizations" : {

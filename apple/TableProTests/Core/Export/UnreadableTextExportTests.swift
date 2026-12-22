@@ -149,6 +149,23 @@ struct UnreadableTextExportTests {
         #expect(other.unreadableTextWarnings == [UnreadableTextTally.warning(count: 2, table: "dbo.orders")])
     }
 
+    @Test("A column the format leaves out of its file is not counted, and one it writes still is")
+    func unwrittenColumnsAreNotCounted() async throws {
+        let leftOut = ExportDataSourceAdapter(driver: driver(.mssql), databaseType: .mssql)
+        let other = ExportDataSourceAdapter(driver: driver(.mssql), databaseType: .mssql)
+        var withoutNote = orders
+        withoutNote.unwrittenColumns = ["note"]
+        var withoutId = orders
+        withoutId.unwrittenColumns = ["id"]
+
+        let rows = try await drain(leftOut.streamRows(for: withoutNote))
+        _ = try await drain(other.streamRows(for: withoutId))
+
+        #expect(rows == UnreadableTextDriver.rows)
+        #expect(leftOut.unreadableTextWarnings.isEmpty)
+        #expect(other.unreadableTextWarnings == [UnreadableTextTally.warning(count: 2, table: "dbo.orders")])
+    }
+
     @Test("File > Export of a SQL Server table reports the count beside the format's own warnings")
     func exportServiceReportsTheCount() async throws {
         let format = DrainingFormat()

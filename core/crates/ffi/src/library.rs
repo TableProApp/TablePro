@@ -2235,6 +2235,55 @@ mod tests {
         });
     }
 
+    // A grant kept from before MotherDuck names the Mac's file again once the mode is local, and with a tunnel to a file
+    // on the SSH host it would reach that file, so a details write that changes only the mode is refused as a whole-library
+    // write is.
+    #[test]
+    fn a_details_write_that_sets_the_mode_back_to_local_gives_no_access_on_the_ssh_host() {
+        let (runtime, _dir, store) = runtime_and_store();
+        let mut stored = mac_duckdb("/home/me/old.duckdb", Some("motherduck"), "/Users/me/sales.duckdb");
+        let fields = &mut stored.details.additional_fields;
+        fields.insert(tablepro_storage::ALLOW_FILE_ACCESS_FIELD.to_owned(), "true".to_owned());
+        fields.insert(
+            tablepro_storage::FILE_ACCESS_PATH_FIELD.to_owned(),
+            "/Users/me/sales.duckdb".to_owned(),
+        );
+        stored.ssh = Some(remote_file_tunnel("/Users/me/sales.duckdb"));
+        let mut local = stored.clone();
+        local.id = Uuid::new_v4();
+        local.ssh = None;
+        let ids = [stored.id.to_string(), local.id.to_string()];
+        store.upsert_blocking(stored).unwrap();
+        store.upsert_blocking(local).unwrap();
+        let before = store.load_blocking().unwrap();
+        let library = library_over(store.clone(), &runtime);
+
+        runtime.block_on(async move {
+            let mut on_the_host = library.connection_details(ids[0].clone()).await.unwrap();
+            let mut here = library.connection_details(ids[1].clone()).await.unwrap();
+            for details in [&mut on_the_host, &mut here] {
+                details
+                    .additional_fields
+                    .insert("duckdbMode".to_owned(), "local".to_owned());
+            }
+
+            let refused = library
+                .set_connection_details(ids[0].clone(), on_the_host)
+                .await
+                .unwrap_err();
+            assert_eq!(refused.code(), "storage.connection_file_moved");
+            assert_eq!(store.load_blocking().unwrap(), before);
+            library.set_connection_details(ids[1].clone(), here).await.unwrap();
+            let held = store.load_blocking().unwrap();
+            let held = held.iter().find(|saved| saved.id.to_string() == ids[1]).unwrap();
+            assert_eq!(held.database, "/Users/me/sales.duckdb");
+            assert!(
+                held.allows_file_access(),
+                "the grant was for that file, with no tunnel to the SSH host"
+            );
+        });
+    }
+
     // The path names a file on the SSH host, so a form can take access away from it but never give it, also with the
     // tunnel the same save turns on.
     #[test]

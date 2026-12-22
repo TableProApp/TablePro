@@ -56,6 +56,8 @@ public enum RowImportRunner {
             if useTransaction {
                 try await sink.beginTransaction()
             }
+            // Outside the per-row handler, so under Skip and Continue a failed read stops the file, not each row.
+            try await sink.prepareRowWrites()
             if configuration.deleteExistingRows {
                 try await sink.deleteAllRowsFromTargetTable()
             }

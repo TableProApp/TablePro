@@ -87,6 +87,34 @@ nonisolated final class UnreadableTextTally: Sendable {
         })
     }
 
+    // A column the format leaves out of its file holds no value the file carries, so none of its values is counted.
+    func counting(
+        _ stream: AsyncThrowingStream<PluginExportStreamElement, Error>,
+        of object: PluginExportTable,
+        rewriteFor: RewriteForHeader? = nil
+    ) -> AsyncThrowingStream<PluginExportStreamElement, Error> {
+        counting(
+            stream,
+            table: Self.tableName(of: object),
+            rewriteFor: Self.leavingOut(object.unwrittenColumns, then: rewriteFor)
+        )
+    }
+
+    // Matched by bytes, as the format matches the names it leaves out.
+    static func leavingOut(_ unwritten: [String], then rewriteFor: RewriteForHeader?) -> RewriteForHeader? {
+        guard !unwritten.isEmpty else { return rewriteFor }
+        let names = Set(unwritten.map { Array($0.utf8) })
+        return { header in
+            let rewrite = rewriteFor?(header)
+            let skipped = Set(header.columns.indices.filter { names.contains(Array(header.columns[$0].utf8)) })
+            guard !skipped.isEmpty else { return rewrite }
+            return { column, value in
+                guard !skipped.contains(column) else { return .null }
+                return rewrite?(column, value) ?? value
+            }
+        }
+    }
+
     // Two schemas can each hold a table of one name, so a table is counted and named with the container it is in. A
     // part holding a dot is quoted, so `a.b` then `c` and `a` then `b.c` read, and count, as two tables.
     static func tableName(of table: PluginExportTable) -> String {

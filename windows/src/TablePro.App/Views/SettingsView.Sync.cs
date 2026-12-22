@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using TablePro.App.Model;
 using TablePro.App.Services;
+using TablePro.Graphics;
 using TablePro.Interop;
 using Windows.System;
 
@@ -379,7 +380,7 @@ public sealed partial class SettingsView
             return;
         }
 
-        _syncChoosing = DispatcherQueue.TryEnqueue(
+        _syncChoosing = DispatcherQueue.TryEnqueueUi(
             async () => await ChooseSyncProviderAsync(chosen).ConfigureAwait(true));
     }
 

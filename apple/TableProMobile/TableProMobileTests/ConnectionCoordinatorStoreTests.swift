@@ -228,16 +228,24 @@ struct ConnectionCoordinatorStoreTests {
         #expect(coordinator.connection.safeModeLevel == .readOnly)
     }
 
-    @Test("A redial rebuilds only the connection that changed")
-    func redialRebuildsOnlyItsOwnScreen() {
+    @Test("A redial rebuilds only the connection that changed, once AppState asks for it")
+    func redialRebuildsOnlyItsOwnScreen() async throws {
         let first = connection("A")
         let second = connection("B")
+        #expect(appState.addConnection(first))
+        #expect(appState.addConnection(second))
         let firstCoordinator = store.coordinator(for: first, appState: appState)
         let secondCoordinator = store.coordinator(for: second, appState: appState)
-        var rehosted = first
-        rehosted.host = "replica.example.com"
+        let before = appState.connections
+        let requests = appState.redialRequests
 
-        store.reconcile(from: [first, second], to: [rehosted, second])
+        #expect(appState.mutateConnection(first.id) { $0.host = "replica.example.com" } == .applied)
+        store.reconcile(from: before, to: appState.connections)
+        #expect(store.generation(for: first.id) == 0)
+        #expect(firstCoordinator.connection.host == "replica.example.com")
+        try await waitUntil { appState.redialRequests[first.id] == 1 }
+        store.redial(from: requests, to: appState.redialRequests)
+        let rehosted = try #require(appState.connections.first { $0.id == first.id })
 
         #expect(store.generation(for: first.id) == 1)
         #expect(store.coordinator(for: rehosted, appState: appState) !== firstCoordinator)
@@ -348,6 +356,11 @@ struct ConnectionCoordinatorStoreTests {
         let beforeSave = appState.connections
         let requestsBefore = appState.redialRequests
         _ = try #require(await form.save(appState: appState, secureStore: MockSecureStore()))
+        // A redial asked after the save lands after any the save asked for, as none of them has a session to end.
+        let sentinel = UUID()
+        appState.redialConnection(sentinel)
+        try await waitUntil { appState.redialRequests[sentinel] == 1 }
+        #expect(appState.redialRequests[original.id] == 1)
         store.redial(from: requestsBefore, to: appState.redialRequests)
         store.reconcile(from: beforeSave, to: appState.connections)
 
@@ -440,6 +453,7 @@ struct ConnectionCoordinatorStoreTests {
 
         store.holdRebuilds(true)
         store.reconcile(from: [original], to: [rehosted])
+        store.redial(from: [:], to: [original.id: 1])
 
         #expect(store.generation(for: original.id) == 0)
         #expect(store.coordinator(for: rehosted, appState: appState) === coordinator)
@@ -475,11 +489,47 @@ struct ConnectionCoordinatorStoreTests {
 
         store.holdRebuilds(true)
         store.reconcile(from: [original], to: [rehosted])
+        store.redial(from: [:], to: [original.id: 1])
         store.reconcile(from: [rehosted], to: [reported])
+        store.redial(from: [original.id: 1], to: [original.id: 2])
         store.holdRebuilds(true)
         store.holdRebuilds(false)
 
         #expect(store.generation(for: original.id) == 1)
+    }
+
+    @Test("A record that dials another way ends its session once, so a window that follows late keeps the one another window opened since")
+    func lateWindowKeepsTheNewSession() async throws {
+        let factory = StubDriverFactory()
+        let state = fixture.makeState(syncEnabled: false, driverFactory: factory)
+        let first = ConnectionCoordinatorStore(connectionManager: state.connectionManager)
+        let second = ConnectionCoordinatorStore(connectionManager: state.connectionManager)
+        let original = connection("A")
+        #expect(state.addConnection(original))
+        let oldDriver = MockDatabaseDriver()
+        let newDriver = MockDatabaseDriver()
+        factory.queue(oldDriver)
+        factory.queue(newDriver)
+        await first.coordinator(for: original, appState: state).connect()
+        _ = second.coordinator(for: original, appState: state)
+        let before = state.connections
+        let requests = state.redialRequests
+
+        #expect(state.mutateConnection(original.id) { $0.host = "replica.example.com" } == .applied)
+        try await waitUntil { state.redialRequests[original.id] == 1 }
+        #expect(state.connectionManager.session(for: original.id) == nil)
+        first.reconcile(from: before, to: state.connections)
+        first.redial(from: requests, to: state.redialRequests)
+        let rehosted = try #require(state.connections.first)
+        await first.coordinator(for: rehosted, appState: state).connect()
+        second.reconcile(from: before, to: state.connections)
+        // The rebuild that keeps the session schedules no drop, so nothing is left to land after these checks.
+        second.redial(from: requests, to: state.redialRequests)
+
+        let session = try #require(state.connectionManager.session(for: original.id))
+        #expect(session.driver as? MockDatabaseDriver === newDriver)
+        #expect(factory.dialed.map(\.host) == ["a.example.com", "replica.example.com"])
+        #expect(second.generation(for: original.id) == 1)
     }
 
     @Test("A connection deleted while its rebuild waits is not rebuilt")
@@ -491,6 +541,7 @@ struct ConnectionCoordinatorStoreTests {
 
         store.holdRebuilds(true)
         store.reconcile(from: [original], to: [rehosted])
+        store.redial(from: [:], to: [original.id: 1])
         store.reconcile(from: [rehosted], to: [])
         store.holdRebuilds(false)
 

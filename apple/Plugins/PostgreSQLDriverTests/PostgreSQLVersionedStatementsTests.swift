@@ -307,4 +307,39 @@ struct PostgreSQLVersionedStatementsTests {
         #expect(legacy.count == PostgreSQLRoleAttribute.allCases.count - 1)
         #expect(PostgreSQLVersionedStatements.roleAttributes(capabilities: Self.v96) == Set(PostgreSQLRoleAttribute.allCases))
     }
+
+    @Test(
+        "A default calls nextval when the name, bare, quoted or qualified, meets an opening parenthesis",
+        arguments: [
+            "nextval('s.orders_id_seq'::regclass)",
+            "NEXTVAL('orders_id_seq')",
+            #"pg_catalog."nextval"('orders_id_seq')"#,
+            "pg_catalog . nextval ('orders_id_seq')",
+            "nextval /* note */ ('orders_id_seq')",
+            "nextval -- note\n('orders_id_seq')",
+            "nextval('orders_id_seq') * 100",
+            "coalesce(NULL, nextval('orders_id_seq'))",
+            "@nextval('orders_id_seq'::regclass)",
+        ]
+    )
+    func defaultCallingNextval(_ expression: String) {
+        #expect(PostgreSQLVersionedStatements.callsNextval(expression))
+    }
+
+    @Test(
+        "A default that only mentions nextval in a literal, a comment or a longer name reads no sequence",
+        arguments: [
+            "current_setting('app.nextValue')::integer",
+            "'nextval(x)'",
+            "$$nextval(1)$$",
+            "0 /* nextval(seq) */",
+            "my_nextval('orders_id_seq')",
+            #""NEXTVAL"('orders_id_seq')"#,
+            "nextval_counter",
+            "0",
+        ]
+    )
+    func defaultNotCallingNextval(_ expression: String) {
+        #expect(!PostgreSQLVersionedStatements.callsNextval(expression))
+    }
 }

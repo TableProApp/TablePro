@@ -835,9 +835,9 @@ public sealed partial class DataGridView : UserControl, IGridWindow
 
     // UISettings calls back on its own thread; HighContrastChanged needs a CoreWindow (0x80070490).
     private void OnTextScaleChanged(UISettings sender, object args) =>
-        DispatcherQueue.TryEnqueue(() => ApplyTextScale(_settings.TextScaleFactor));
+        DispatcherQueue.TryEnqueueUi(() => ApplyTextScale(_settings.TextScaleFactor));
 
-    private void OnColorsChanged(UISettings sender, object args) => DispatcherQueue.TryEnqueue(RefreshTheme);
+    private void OnColorsChanged(UISettings sender, object args) => DispatcherQueue.TryEnqueueUi(RefreshTheme);
 
     private void OnXamlRootChanged(XamlRoot sender, XamlRootChangedEventArgs args) =>
         ApplyRasterizationScale(sender.RasterizationScale);
@@ -1071,7 +1071,7 @@ public sealed partial class DataGridView : UserControl, IGridWindow
             return;
         }
         _redrawQueued = true;
-        DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Normal, () =>
+        DispatcherQueue.TryEnqueueUi(DispatcherQueuePriority.Normal, () =>
         {
             _redrawQueued = false;
             InvalidateRows();

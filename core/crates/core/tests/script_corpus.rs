@@ -1321,6 +1321,53 @@ fn a_mysql_name_may_start_with_a_digit_where_no_number_reads() {
     assert_eq!(postgres, [ScriptTokenKind::Number]);
 }
 
+// `MY_LEX_USER_END` and `MY_LEX_HOSTNAME` in `sql/sql_lex.cc`: after `@` MySQL reads a run of ASCII letters, digits,
+// `.`, `_` and `$` as one variable or host, a quote as a quoted name, and a second `@` as a system variable.
+#[test]
+fn a_mysql_user_variable_is_one_word_its_dots_included() {
+    let kinds = |text: &str| -> Vec<(ScriptTokenKind, String)> {
+        plan(SqlGrammar::MySql, text)
+            .tokens(0..text.len())
+            .filter(|token| token.kind != ScriptTokenKind::Whitespace)
+            .map(|token| (token.kind, text[token.range.clone()].to_owned()))
+            .collect()
+    };
+    let word = |text: &str| (ScriptTokenKind::Word, text.to_owned());
+    let punct = |text: &str| (ScriptTokenKind::Punct, text.to_owned());
+
+    assert_eq!(kinds("@u.2"), [word("@u.2")]);
+    assert_eq!(kinds("@u.2e+2fa"), [word("@u.2e"), punct("+"), word("2fa")]);
+    assert_eq!(kinds("@a$b_1.c"), [word("@a$b_1.c")]);
+    assert_eq!(kinds("root@127.0.0.1"), [word("root"), word("@127.0.0.1")]);
+    assert_eq!(
+        kinds("@@session.x"),
+        [punct("@"), punct("@"), word("session"), punct("."), word("x")]
+    );
+    assert_eq!(
+        kinds("@`u`"),
+        [punct("@"), (ScriptTokenKind::QuotedIdentifier, "`u`".to_owned())]
+    );
+    assert_eq!(kinds("@caf\u{e9}"), [word("@caf"), word("\u{e9}")]);
+
+    // A dotted run of any length is read in one pass.
+    let long = format!("@t{}", ".1".repeat(50_000));
+    assert_eq!(kinds(&long), [word(&long)]);
+
+    let delimited = "DELIMITER $$\nSET @a = 1$$\nDELIMITER ;";
+    let variables: Vec<&str> = plan(SqlGrammar::MySql, delimited)
+        .tokens(0..delimited.len())
+        .filter(|token| delimited[token.range.clone()].starts_with('@'))
+        .map(|token| &delimited[token.range.clone()])
+        .collect();
+    assert_eq!(variables, ["@a"], "a delimiter ends the variable");
+
+    let postgres: Vec<ScriptTokenKind> = plan(SqlGrammar::PostgreSql, "@u.2")
+        .tokens(0..4)
+        .map(|token| token.kind)
+        .collect();
+    assert_eq!(postgres[0], ScriptTokenKind::Punct);
+}
+
 #[test]
 fn a_qualified_name_and_a_range_keep_their_dots() {
     let text = "SELECT t.a, a[1:2], 1..2 FROM t";

@@ -1430,6 +1430,9 @@
     "%1$@ on socket %2$@" : {
 
     },
+    "%1$@ The search path could not be set back to %2$@: %3$@" : {
+
+    },
     "%1$@ via %2$@" : {
       "localizations" : {
         "ko" : {
@@ -34966,6 +34969,9 @@
         }
       }
     },
+    "This connection's search path names a schema that no longer exists, so reopening the file could not set it again." : {
+
+    },
     "This cursor has already been closed." : {
 
     },
@@ -38504,6 +38510,9 @@
           }
         }
       }
+    },
+    "Your connections could not be saved, so this change was not made. Try again." : {
+
     },
     "Your Mac reaches the SSH server through these hosts from its ~/.ssh/config, and this device dials the same route with its own keys. Changing the SSH server or jump hosts above replaces it." : {
 

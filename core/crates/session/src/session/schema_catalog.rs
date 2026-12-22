@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use futures::FutureExt;
 use futures::future::{BoxFuture, Shared};
-use tablepro_core::meta::{ObjectInfo, ObjectScope, SchemaInfo};
+use tablepro_core::meta::{ObjectInfo, ObjectScope, SchemaInfo, TableStorage};
 use tablepro_core::{CallOptions, ColumnInfo, DriverError, TableRef};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
@@ -39,6 +39,7 @@ struct CatalogState {
     schemas: HashMap<(), Entry<SchemaInfo>>,
     objects: HashMap<ObjectScope, Entry<ObjectInfo>>,
     columns: HashMap<TableRef, Entry<ColumnInfo>>,
+    storage: HashMap<TableRef, Entry<TableStorage>>,
     watchers: HashMap<ObjectScope, watch::Sender<ObjectListSnapshot>>,
 }
 
@@ -146,6 +147,23 @@ impl CatalogItem for ColumnInfo {
     }
 }
 
+// One answer per table, held as a list of one so it shares the catalog's fetch and invalidation.
+impl CatalogItem for TableStorage {
+    type Key = TableRef;
+
+    fn entries(state: &mut CatalogState) -> &mut HashMap<TableRef, Entry<Self>> {
+        &mut state.storage
+    }
+
+    fn fetch(
+        lease: ConnectionLease,
+        table: TableRef,
+        options: CallOptions,
+    ) -> BoxFuture<'static, Result<Vec<Self>, DriverError>> {
+        Box::pin(async move { Ok(vec![lease.table_storage(&table, options).await?]) })
+    }
+}
+
 impl CatalogState {
     fn snapshot(&self, scope: &ObjectScope) -> ObjectListSnapshot {
         let Some(entry) = self.objects.get(scope) else {
@@ -179,6 +197,7 @@ impl SchemaCatalog {
 
     /// Read the schemas again, even when a list is cached.
     pub async fn refresh_schemas(&self) -> Fetched<SchemaInfo> {
+        self.storage_stale();
         self.refresh::<SchemaInfo>(()).await
     }
 
@@ -188,7 +207,14 @@ impl SchemaCatalog {
 
     /// Read the scope's objects again, even when a list is cached.
     pub async fn refresh_objects(&self, scope: ObjectScope) -> Fetched<ObjectInfo> {
+        self.storage_stale();
         self.refresh::<ObjectInfo>(scope).await
+    }
+
+    // A refresh asks for the server's state again, and a table it lists may have been made again as STRICT, so no
+    // storage read before it answers after it.
+    fn storage_stale(&self) {
+        mark_all_stale(&mut self.lock().storage);
     }
 
     pub async fn columns(&self, table: TableRef) -> Fetched<ColumnInfo> {
@@ -199,6 +225,12 @@ impl SchemaCatalog {
     /// in place for the next `columns`.
     pub async fn refresh_columns(&self, table: TableRef) -> Fetched<ColumnInfo> {
         self.refresh::<ColumnInfo>(table).await
+    }
+
+    /// How the table keeps its rows, as its name resolves on the server.
+    pub async fn table_storage(&self, table: TableRef) -> Result<TableStorage, Arc<OperationError>> {
+        let read = self.read::<TableStorage>(table).await?;
+        Ok(read.first().copied().unwrap_or_default())
     }
 
     /// The columns already read for a table, without asking the server.
@@ -216,6 +248,7 @@ impl SchemaCatalog {
         mark_all_stale(&mut state.schemas);
         mark_all_stale(&mut state.objects);
         mark_all_stale(&mut state.columns);
+        mark_all_stale(&mut state.storage);
         land(state.schemas.entry(()).or_default(), Arc::from(schemas));
         land(
             state.objects.entry(ObjectScope::DefaultSchema).or_default(),
@@ -227,17 +260,22 @@ impl SchemaCatalog {
     /// The table changed: its columns are read again on the next ask,
     /// and until then the old ones stay for whoever shows them.
     pub fn invalidate_table(&self, table: &TableRef) {
-        if let Some(entry) = self.lock().columns.get_mut(table) {
+        let mut state = self.lock();
+        if let Some(entry) = state.columns.get_mut(table) {
             entry.stale = true;
             entry.epoch += 1;
         }
+        // An unqualified name can resolve to another table once one is made or dropped, so every storage is read again.
+        mark_all_stale(&mut state.storage);
     }
 
     /// Something changed the schema without saying which tables: every
     /// table's columns are read again on the next ask, and until then
     /// the old ones stay.
     pub fn invalidate_columns(&self) {
-        mark_all_stale(&mut self.lock().columns);
+        let mut state = self.lock();
+        mark_all_stale(&mut state.columns);
+        mark_all_stale(&mut state.storage);
     }
 
     /// The scope's object list now and after every change. Subscribing
@@ -484,6 +522,50 @@ mod tests {
         let cached = harness.catalog.objects(sales()).await.unwrap();
         assert_eq!(names(&cached, |o| &o.name), ["orders"]);
         assert_eq!(CallCounters::get(&harness.connection.counters().list_objects), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn table_storage_is_read_once_until_a_refresh_or_a_change() {
+        let strict = TableStorage {
+            strict: true,
+            row_store: false,
+        };
+        let mut script = ConnectionScript::default();
+        script
+            .table_storage
+            .once(FakeReply::ok(TableStorage::default()))
+            .once(FakeReply::ok(strict))
+            .once(FakeReply::ok(TableStorage::default()));
+        script.list_objects.always(FakeReply::ok(vec![object("notes")]));
+        let harness = harness(script);
+        let notes = TableRef::unqualified("notes");
+        let reads = || CallCounters::get(&harness.connection.counters().table_storage);
+
+        assert_eq!(
+            harness.catalog.table_storage(notes.clone()).await.unwrap(),
+            TableStorage::default()
+        );
+        assert_eq!(
+            harness.catalog.table_storage(notes.clone()).await.unwrap(),
+            TableStorage::default()
+        );
+        assert_eq!(reads(), 1);
+
+        harness.catalog.refresh_objects(sales()).await.unwrap();
+        assert_eq!(
+            harness.catalog.table_storage(notes.clone()).await.unwrap(),
+            strict,
+            "made again as STRICT"
+        );
+        assert_eq!(reads(), 2);
+
+        harness.catalog.invalidate_table(&TableRef::unqualified("other"));
+        assert_eq!(
+            harness.catalog.table_storage(notes).await.unwrap(),
+            TableStorage::default(),
+            "an unqualified name may now resolve to another table"
+        );
+        assert_eq!(reads(), 3);
     }
 
     #[tokio::test(start_paused = true)]

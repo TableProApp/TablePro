@@ -80,20 +80,24 @@ extension DamengPluginDriver {
         }
     }
 
-    // What the catalog says the statement may run or keep, read once a minute per schema. A read the connection did
-    // not survive, a timeout and a Stop throw, so the statement's own reconnect or refusal follows; a read the server
-    // refused counts the statement as running code.
+    // What the catalog says the statement may run or keep, read again whenever the schema's change marker moves. A read
+    // the connection did not survive, a timeout and a Stop throw, so the statement's own reconnect or refusal follows;
+    // a read the server refused, or one the row limit cut, counts the statement as running code.
     func codeReach(of query: String, action: UInt64) async throws -> SQLCodeReach {
         let escapes = backslashEscapes
         guard DamengSessionChange.needsCatalog(for: query, backslashEscapes: escapes) else { return .none }
         let catalog: SQLSessionCodeCatalog?
         do {
             catalog = try await codeCatalog.catalog(forSchema: activeSchema) {
+                try await executeOnce(
+                    query: Self.codeCatalogMarkerQuery, parameters: [], rowCap: nil, action: action
+                ).rows.map { row in row.map(\.asText) }
+            } read: {
                 let result = try await executeOnce(
                     query: Self.codeCatalogQuery, parameters: [], rowCap: nil, action: action
                 )
-                guard !result.isTruncated else { throw CatalogTruncated() }
-                return result.rows.map { row in row.map(\.asText) }
+                guard !result.isTruncated else { return .truncated }
+                return .rows(result.rows.map { row in row.map(\.asText) })
             }
         } catch let error as DamengError where error.closedConnection || error.isTimeout {
             throw error
@@ -106,8 +110,6 @@ extension DamengPluginDriver {
         }
         return DamengSessionChange.reach(of: query, in: catalog, backslashEscapes: escapes)
     }
-
-    private struct CatalogTruncated: Error {}
 
     // A failed statement may have run its DDL before the error.
     func forgetCatalogIfChanged(by query: String) {

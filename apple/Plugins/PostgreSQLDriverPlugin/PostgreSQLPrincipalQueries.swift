@@ -135,31 +135,6 @@ nonisolated enum PostgreSQLPrincipalQueries {
         """
     }
 
-    // The sixth column says whether a table REVOKE from this session takes the grant along: it removes only the grants
-    // made by the role it runs as, the owner for the owner's members and a superuser, else the session's role.
-    static func columnGrants(role: String) -> String {
-        """
-        SELECT s.nspname, s.relname, s.attname, (s.acl).privilege_type, (s.acl).is_grantable,
-               (s.acl).grantor = CASE
-                   WHEN pg_catalog.pg_has_role(current_user, s.relowner, 'USAGE') THEN s.relowner
-                   ELSE (SELECT r.oid FROM pg_catalog.pg_roles r WHERE r.rolname = current_user)
-               END
-        FROM (
-            SELECT n.nspname, c.relname, c.relowner, a.attname, pg_catalog.aclexplode(a.attacl) AS acl
-            FROM pg_attribute a
-            JOIN pg_class c ON c.oid = a.attrelid
-            JOIN pg_namespace n ON n.oid = c.relnamespace
-            WHERE a.attacl IS NOT NULL
-              AND a.attnum > 0
-              AND NOT a.attisdropped
-              AND n.nspname NOT IN ('pg_catalog', 'information_schema')
-        ) s
-        JOIN pg_roles r ON r.oid = (s.acl).grantee
-        WHERE r.rolname = \(PostgreSQLObjectQueries.quoteLiteral(role))
-        ORDER BY s.nspname, s.relname, s.attname, (s.acl).privilege_type
-        """
-    }
-
     static func principals(includeBypassRLS: Bool) -> String {
         let bypassColumn = includeBypassRLS ? "r.rolbypassrls" : "false AS rolbypassrls"
         return """
@@ -187,51 +162,128 @@ nonisolated enum PostgreSQLPrincipalQueries {
         ORDER BY member.rolname, grantedRole.rolname
         """
 
-    static func databaseGrants(role: String) -> String {
+    // Each grant read carries, after its own columns, what a REVOKE of that one privilege from this session does to it: `taken`, `kept`
+    // or `undecided`. PostgreSQL runs a revoke on each object (for a table revoke, on each column too) as one grantor
+    // (acl.c, select_best_grantor): the owner for the owner and a superuser, else the first role in the session's
+    // inherited memberships, itself first, that owns the object or holds every privilege the statement names WITH GRANT
+    // OPTION there, else the session's role with no option, which removes nothing. Only the grants that grantor made go,
+    // silently. Which of several such roles comes first depends on the order the server walks memberships in, so a
+    // grant one of them made is `undecided`. The verdict is for a statement naming one privilege. The grantor's name
+    // comes last. Only the owner and the roles holding the option there can be that role, so only they are weighed.
+    // Keep apple/scripts/probes/postgres-revoke-grantor.sh in step.
+    private static func withRevokeFate(
+        columns: String,
+        objects: String,
+        owner: String,
+        options: String,
+        role: String,
+        orderBy: String
+    ) -> String {
         """
-        SELECT s.datname, (s.acl).privilege_type, (s.acl).is_grantable
+        SELECT \(columns),
+               CASE
+                   WHEN s.session_is_super OR s.session_role = s.\(owner) THEN
+                       CASE WHEN (s.acl).grantor = s.\(owner) THEN 'taken' ELSE 'kept' END
+                   WHEN s.session_role = ANY (s.pickers) THEN
+                       CASE WHEN (s.acl).grantor = s.session_role THEN 'taken' ELSE 'kept' END
+                   WHEN NOT COALESCE((s.acl).grantor = ANY (s.pickers), false) THEN 'kept'
+                   WHEN pg_catalog.array_length(s.pickers, 1) = 1 THEN 'taken'
+                   ELSE 'undecided'
+               END,
+               pg_catalog.pg_get_userbyid((s.acl).grantor)
         FROM (
-            SELECT d.datname, pg_catalog.aclexplode(d.datacl) AS acl
-            FROM pg_database d
-            WHERE d.datacl IS NOT NULL
-              AND NOT d.datistemplate
+            SELECT o.*, me.oid AS session_role, me.rolsuper AS session_is_super,
+                   (SELECT pg_catalog.array_agg(c.role)
+                    FROM (
+                        SELECT o.\(owner) AS role
+                        UNION
+                        SELECT item.grantee
+                        FROM pg_catalog.aclexplode(\(options)) item
+                        WHERE item.privilege_type = (o.acl).privilege_type AND item.is_grantable AND item.grantee <> 0
+                    ) c
+                    WHERE pg_catalog.pg_has_role(me.oid, c.role, 'USAGE')) AS pickers
+            FROM (
+        \(objects)
+            ) o
+            CROSS JOIN (SELECT r.oid, r.rolsuper FROM pg_catalog.pg_roles r WHERE r.rolname = current_user) me
         ) s
         JOIN pg_roles r ON r.oid = (s.acl).grantee
         WHERE r.rolname = \(PostgreSQLObjectQueries.quoteLiteral(role))
-        ORDER BY s.datname, (s.acl).privilege_type
+        ORDER BY \(orderBy)
         """
+    }
+
+    static func databaseGrants(role: String) -> String {
+        withRevokeFate(
+            columns: "s.datname, (s.acl).privilege_type, (s.acl).is_grantable",
+            objects: """
+                    SELECT d.datname, d.datdba, d.datacl, pg_catalog.aclexplode(d.datacl) AS acl
+                    FROM pg_database d
+                    WHERE d.datacl IS NOT NULL
+                      AND NOT d.datistemplate
+                """,
+            owner: "datdba",
+            options: "o.datacl",
+            role: role,
+            orderBy: "s.datname, (s.acl).privilege_type"
+        )
     }
 
     static func schemaGrants(role: String) -> String {
-        """
-        SELECT s.nspname, (s.acl).privilege_type, (s.acl).is_grantable
-        FROM (
-            SELECT n.nspname, pg_catalog.aclexplode(n.nspacl) AS acl
-            FROM pg_namespace n
-            WHERE n.nspacl IS NOT NULL
-              AND n.nspname NOT IN ('pg_catalog', 'information_schema')
-        ) s
-        JOIN pg_roles r ON r.oid = (s.acl).grantee
-        WHERE r.rolname = \(PostgreSQLObjectQueries.quoteLiteral(role))
-        ORDER BY s.nspname, (s.acl).privilege_type
-        """
+        withRevokeFate(
+            columns: "s.nspname, (s.acl).privilege_type, (s.acl).is_grantable",
+            objects: """
+                    SELECT n.nspname, n.nspowner, n.nspacl, pg_catalog.aclexplode(n.nspacl) AS acl
+                    FROM pg_namespace n
+                    WHERE n.nspacl IS NOT NULL
+                      AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+                """,
+            owner: "nspowner",
+            options: "o.nspacl",
+            role: role,
+            orderBy: "s.nspname, (s.acl).privilege_type"
+        )
     }
 
     static func tableGrants(role: String) -> String {
-        """
-        SELECT s.nspname, s.relname, (s.acl).privilege_type, (s.acl).is_grantable
-        FROM (
-            SELECT n.nspname, c.relname, pg_catalog.aclexplode(c.relacl) AS acl
-            FROM pg_class c
-            JOIN pg_namespace n ON n.oid = c.relnamespace
-            WHERE c.relacl IS NOT NULL
-              AND c.relkind IN ('r', 'v', 'm', 'p', 'f')
-              AND n.nspname NOT IN ('pg_catalog', 'information_schema')
-        ) s
-        JOIN pg_roles r ON r.oid = (s.acl).grantee
-        WHERE r.rolname = \(PostgreSQLObjectQueries.quoteLiteral(role))
-        ORDER BY s.nspname, s.relname, (s.acl).privilege_type
-        """
+        withRevokeFate(
+            columns: "s.nspname, s.relname, (s.acl).privilege_type, (s.acl).is_grantable",
+            objects: """
+                    SELECT n.nspname, c.relname, c.relowner, c.relacl, pg_catalog.aclexplode(c.relacl) AS acl
+                    FROM pg_class c
+                    JOIN pg_namespace n ON n.oid = c.relnamespace
+                    WHERE c.relacl IS NOT NULL
+                      AND c.relkind IN ('r', 'v', 'm', 'p', 'f')
+                      AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+                """,
+            owner: "relowner",
+            options: "o.relacl",
+            role: role,
+            orderBy: "s.nspname, s.relname, (s.acl).privilege_type"
+        )
+    }
+
+    // A table revoke reaches the column grants of its privilege too, its grantor picked from the table's options and
+    // the column's together.
+    static func columnGrants(role: String) -> String {
+        withRevokeFate(
+            columns: "s.nspname, s.relname, s.attname, (s.acl).privilege_type, (s.acl).is_grantable",
+            objects: """
+                    SELECT n.nspname, c.relname, c.relowner, c.relacl, a.attname, a.attacl,
+                           pg_catalog.aclexplode(a.attacl) AS acl
+                    FROM pg_attribute a
+                    JOIN pg_class c ON c.oid = a.attrelid
+                    JOIN pg_namespace n ON n.oid = c.relnamespace
+                    WHERE a.attacl IS NOT NULL
+                      AND a.attnum > 0
+                      AND NOT a.attisdropped
+                      AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+                """,
+            owner: "relowner",
+            options: "pg_catalog.array_cat(o.relacl, o.attacl)",
+            role: role,
+            orderBy: "s.nspname, s.relname, s.attname, (s.acl).privilege_type"
+        )
     }
 
     static func ownsObjects(role: String) -> String {

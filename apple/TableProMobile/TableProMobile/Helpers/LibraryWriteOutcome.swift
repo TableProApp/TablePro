@@ -8,6 +8,8 @@ nonisolated enum LibraryWriteOutcome: Equatable, Sendable {
     case invalidPlacement
     // A file or switch edit for a file the connection no longer opens, which the core refuses the same way.
     case fileMoved
+    // The library refused the write or the disk did, so the record stays as it was.
+    case notWritten
 
     var isSaved: Bool {
         self == .applied || self == .unchanged
@@ -25,6 +27,7 @@ nonisolated enum LibraryWriteFailure: Equatable, Sendable {
     case libraryUnavailable(LibraryItemKind)
     case invalidPlacement
     case fileMoved
+    case notWritten(LibraryItemKind)
 
     init?(_ outcome: LibraryWriteOutcome, kind: LibraryItemKind) {
         switch outcome {
@@ -38,6 +41,8 @@ nonisolated enum LibraryWriteFailure: Equatable, Sendable {
             self = .invalidPlacement
         case .fileMoved:
             self = .fileMoved
+        case .notWritten:
+            self = .notWritten(kind)
         }
     }
 
@@ -54,11 +59,11 @@ nonisolated enum LibraryWriteFailure: Equatable, Sendable {
             String(localized: "Group Deleted")
         case .removed(.tag):
             String(localized: "Tag Deleted")
-        case .libraryUnavailable(.connection), .fileMoved:
+        case .libraryUnavailable(.connection), .notWritten(.connection), .fileMoved:
             String(localized: "Connection Not Saved")
-        case .libraryUnavailable(.group), .invalidPlacement:
+        case .libraryUnavailable(.group), .notWritten(.group), .invalidPlacement:
             String(localized: "Group Not Saved")
-        case .libraryUnavailable(.tag):
+        case .libraryUnavailable(.tag), .notWritten(.tag):
             String(localized: "Tag Not Saved")
         }
     }
@@ -73,6 +78,8 @@ nonisolated enum LibraryWriteFailure: Equatable, Sendable {
             String(localized: "This tag no longer exists. It may have been removed from another device.")
         case .libraryUnavailable:
             String(localized: "Your connections could not be loaded, so this change was not saved.")
+        case .notWritten:
+            String(localized: "Your connections could not be saved, so this change was not made. Try again.")
         case .invalidPlacement:
             String(localized: "This group can't go inside the parent you chose. It may have changed on another device.")
         case .fileMoved:

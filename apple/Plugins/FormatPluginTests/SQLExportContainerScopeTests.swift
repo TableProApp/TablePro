@@ -585,6 +585,24 @@ struct SQLExportDependentObjectScopeTests {
         #expect(try #require(lines.firstIndex(of: "-- Table: p")) < #require(lines.firstIndex(of: "-- Table: q")))
     }
 
+    // The owner's foreign key to its reader is written after the rows, so it orders nothing.
+    @Test("An identity's owner with a foreign key to its reader is still created first, with no warning")
+    func ownerReferencingItsReaderIsCreatedFirst() async throws {
+        let source = ContainerCatalog("PostgreSQL")
+        let allocator = identity(of: "allocator", in: "s")
+        source.sequences = ["s.allocator": [allocator], "s.reader": [allocator]]
+        source.foreignKeys["s.allocator"] = [PluginForeignKeyInfo(
+            name: "allocator_reader_fk", column: "reader_id", referencedTable: "reader", referencedColumn: "id",
+            referencedSchema: "s"
+        )]
+        let (lines, warnings) = try await dump([item("reader", in: "s"), item("allocator", in: "s")], from: source)
+
+        #expect(warnings.isEmpty)
+        #expect(!lines.contains { $0.hasPrefix("-- Warning: ") })
+        #expect(try #require(lines.firstIndex(of: "-- Table: allocator")) < #require(lines.firstIndex(of: "-- Table: reader")))
+        #expect(lines.contains { $0.hasPrefix("ALTER TABLE") && $0.contains("allocator_reader_fk") })
+    }
+
     @Test("A MySQL dump creates its routines before the views that call them; PostgreSQL keeps views first",
           arguments: [("MySQL", true), ("MariaDB", true), ("PostgreSQL", false)])
     func routinesPrecedeViewsOnMySQL(databaseTypeId: String, routinesFirst: Bool) async throws {

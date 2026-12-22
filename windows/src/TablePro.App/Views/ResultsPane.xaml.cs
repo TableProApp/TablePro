@@ -6,6 +6,7 @@ using TablePro.App.Model;
 using TablePro.App.Services;
 using TablePro.DataGrid;
 using TablePro.DataGrid.Model;
+using TablePro.Graphics;
 using TablePro.Interop;
 using Windows.ApplicationModel.DataTransfer;
 
@@ -1144,7 +1145,7 @@ public sealed partial class ResultsPane : UserControl, IResultsView
         if (_leaving is not null)
         {
             // After the picker has taken the pick, since its list changes.
-            DispatcherQueue.TryEnqueue(LetGoOfLeaving);
+            DispatcherQueue.TryEnqueueUi(LetGoOfLeaving);
         }
     }
 
@@ -1212,7 +1213,7 @@ public sealed partial class ResultsPane : UserControl, IResultsView
     {
         if (!_messagesQueued)
         {
-            _messagesQueued = DispatcherQueue.TryEnqueue(ShowMessages);
+            _messagesQueued = DispatcherQueue.TryEnqueueUi(ShowMessages);
         }
     }
 

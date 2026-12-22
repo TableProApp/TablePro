@@ -1,5 +1,6 @@
 using Microsoft.UI.Dispatching;
 using TablePro.App.Model;
+using TablePro.Graphics;
 using TablePro.Interop;
 
 namespace TablePro.App.Services;
@@ -21,7 +22,7 @@ internal sealed partial class Workbench
     {
         ArgumentNullException.ThrowIfNull(queue);
         // Watched before the first read, so a change in between reads again after it.
-        _policyWatch = PolicyRegistry.Watch(next => queue.TryEnqueue(() => FollowPolicy(next)));
+        _policyWatch = PolicyRegistry.Watch(next => queue.TryEnqueueUi(() => FollowPolicy(next)));
         Take(PolicyRegistry.Read());
     }
 

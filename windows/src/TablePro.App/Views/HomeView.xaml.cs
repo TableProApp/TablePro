@@ -9,6 +9,7 @@ using Microsoft.UI.Xaml.Media;
 using TablePro.App.Model;
 using TablePro.App.Services;
 using Microsoft.Windows.Storage.Pickers;
+using TablePro.Graphics;
 using TablePro.Interop;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.System;
@@ -315,7 +316,7 @@ public sealed partial class HomeView : UserControl
         _reveal = null;
         void Settle(int passes)
         {
-            DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+            DispatcherQueue.TryEnqueueUi(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
             {
                 if (rebuild != _rebuild || _windowClosed)
                 {

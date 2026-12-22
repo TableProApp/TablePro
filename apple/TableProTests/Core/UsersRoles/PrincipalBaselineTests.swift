@@ -31,6 +31,43 @@ private final class ListedPrincipalDriver: PluginDriverStub, PluginPrincipalMana
     func generateRevokeSQL(changeSet: PluginPrincipalChangeSet) -> [String]? { nil }
 }
 
+// Its revoke basis is what the last grants read left, as the PostgreSQL driver's is.
+private final class RevokeBasisDriver: PluginDriverStub, PluginPrincipalManagement, @unchecked Sendable {
+    private let principals: [PluginPrincipalInfo]
+    private let lock = NSLock()
+    private var nextBasis: Data?
+    private var heldBasis: Data?
+
+    init(principals: [PluginPrincipalInfo], basis: Data?) {
+        self.principals = principals
+        nextBasis = basis
+    }
+
+    // What the next grants read finds.
+    func serverMoves(to basis: Data?) {
+        lock.withLock { nextBasis = basis }
+    }
+
+    func execute(query: String) async throws -> PluginQueryResult { .empty }
+    func fetchPrincipals() async throws -> [PluginPrincipalInfo] { principals }
+    func fetchPrivilegeCatalog() async throws -> PluginPrivilegeCatalog { PluginPrivilegeCatalog() }
+    func fetchGrants(for principal: PluginPrincipalRef) async throws -> [PluginGrantInfo] {
+        lock.withLock { heldBasis = nextBasis }
+        return []
+    }
+
+    func revokeBasis(for principal: PluginPrincipalRef) -> Data? {
+        lock.withLock { heldBasis }
+    }
+
+    func generateCreatePrincipalSQL(definition: PluginPrincipalDefinition) -> [String]? { nil }
+    func generateAlterPrincipalSQL(old: PluginPrincipalDefinition, new: PluginPrincipalDefinition) -> [String]? { nil }
+    func generateSetPasswordSQL(principal: PluginPrincipalRef, password: String) -> [String]? { nil }
+    func generateDropPrincipalSQL(principal: PluginPrincipalRef, options: PluginPrincipalDropOptions) -> [String]? { nil }
+    func generateGrantSQL(changeSet: PluginPrincipalChangeSet) -> [String]? { nil }
+    func generateRevokeSQL(changeSet: PluginPrincipalChangeSet) -> [String]? { nil }
+}
+
 struct PrincipalBaselineTests {
     private static let composed = "caf\u{E9}"
     private static let decomposed = "cafe\u{301}"
@@ -96,5 +133,31 @@ struct PrincipalBaselineTests {
             _ = try await baseline.check(on: ListedPrincipalDriver(principals: listed, database: Self.decomposed))
         }
         _ = try await baseline.check(on: ListedPrincipalDriver(principals: listed, database: Self.composed))
+    }
+
+    @Test("A save is outdated when what a revoke was generated from moved, though the grants read the same")
+    func movedRevokeBasisOutdatesTheReview() async throws {
+        let listed = [PluginPrincipalInfo(ref: user)]
+        let driver = RevokeBasisDriver(principals: listed, basis: Data([1]))
+        _ = try await driver.fetchGrants(for: user)
+        let review = PrincipalBaseline(principals: listed, grants: [user: []]).keepingRevokeBases(from: driver)
+
+        _ = try await review.check(on: driver)
+        driver.serverMoves(to: Data([2]))
+
+        await #expect(throws: PrincipalReviewOutdatedError.self) {
+            _ = try await review.check(on: driver)
+        }
+    }
+
+    @Test("A list's baseline keeps no revoke basis, so a moved one does not outdate it")
+    func listBaselineIgnoresTheRevokeBasis() async throws {
+        let listed = [PluginPrincipalInfo(ref: user)]
+        let driver = RevokeBasisDriver(principals: listed, basis: Data([1]))
+        let baseline = PrincipalBaseline(principals: listed, grants: [user: []])
+
+        driver.serverMoves(to: Data([2]))
+
+        _ = try await baseline.check(on: driver)
     }
 }

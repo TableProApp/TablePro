@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using Microsoft.UI.Dispatching;
+using TablePro.Graphics;
 using TablePro.Interop;
 
 namespace TablePro.App.Services;
@@ -67,7 +68,7 @@ internal sealed class McpBridge(DispatcherQueue queue, Func<MainWindow?> window)
     private bool OnUi(Func<Task<bool>> ask)
     {
         var answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        if (!queue.TryEnqueue(() => _ = AnswerAsync(ask, answer)))
+        if (!queue.TryEnqueueUi(() => _ = AnswerAsync(ask, answer), () => answer.TrySetResult(false)))
         {
             return false;
         }

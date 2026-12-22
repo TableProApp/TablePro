@@ -10,6 +10,7 @@ mod schema_info;
 mod table_estimate;
 mod table_info;
 mod table_ref;
+mod table_storage;
 
 pub use index_info::{IndexInfo, IndexKey};
 pub use object_definition::{EditorRefusal, ObjectDefinition};
@@ -20,3 +21,4 @@ pub use schema_info::{ObjectScope, SchemaInfo};
 pub use table_estimate::{RowCountEstimate, TableEstimate};
 pub use table_info::TableInfo;
 pub use table_ref::TableRef;
+pub use table_storage::TableStorage;

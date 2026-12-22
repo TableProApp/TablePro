@@ -638,6 +638,40 @@ struct CoreLibraryStoreTests {
         #expect(reopened.storeIsTrusted)
     }
 
+    @Test("The read a connection save makes first takes in a pass's write the core reports, and the save keeps it")
+    func aSaveReadsThePassFirst() async throws {
+        let storage = fixture.launch()
+        let alpha = connection("alpha")
+        var beta = connection("beta")
+        beta.sortOrder = 1
+        #expect(storage.saveConnections([alpha, beta]))
+        let engine = try fixture.core(reporting: true)
+        try await engine.library().renameConnection(id: alpha.id.uuidString, name: "renamed by a pull")
+
+        #expect(storage.readCoreWrites(onlyVerified: true))
+        #expect(storage.mutateConnections(ids: [beta.id]) { $0.name = "renamed here" })
+
+        #expect(storage.loadConnections().map(\.name) == ["renamed by a pull", "renamed here"])
+        #expect(storage.storeIsTrusted)
+        let reopened = fixture.launch()
+        #expect(reopened.loadConnections().map(\.name) == ["renamed by a pull", "renamed here"])
+    }
+
+    @Test("The read a connection save makes first leaves a write the core does not report for the pass's own read")
+    func aSaveLeavesAnUnreportedWrite() async throws {
+        let storage = fixture.launch()
+        #expect(storage.addConnection(connection("alpha")))
+        try await fixture.writeAsTheCore { $0.connections[0].connection.name = "renamed by a pull" }
+
+        #expect(!storage.readCoreWrites(onlyVerified: true))
+
+        #expect(storage.loadConnections().map(\.name) == ["alpha"])
+        #expect(storage.storeIsTrusted)
+        storage.readCoreWrites()
+        #expect(storage.loadConnections().map(\.name) == ["renamed by a pull"])
+        #expect(!storage.storeIsTrusted)
+    }
+
     @Test("A stop between the tag and the acknowledgement hands the same writes over again, and tagging them again changes nothing")
     func aTaggedWriteNotAcknowledgedComesAgainHarmlessly() async throws {
         let storage = fixture.launch()

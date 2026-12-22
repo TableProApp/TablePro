@@ -152,6 +152,7 @@ extension QueryExecutionCoordinator {
                                 // The sink path is byte-identical only where no post-fetch pass rewrites the rows: it
                                 // carries no `[[PluginCellValue]]` for an unloaded-value fold or a backward page to walk.
                                 allowsColumnSink: isTableTab && unloadedLayout == nil && !reversesRows,
+                                filling: isTableTab ? tabId : nil,
                                 capturingOutputInto: isTableTab ? nil : failureOutput
                             )
                         }

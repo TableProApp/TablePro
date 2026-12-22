@@ -226,6 +226,35 @@ struct AppStateSyncWiringTests {
         #expect(try secureStore.retrieve(forKey: "com.TablePro.password.\(held.id.uuidString)") == nil)
     }
 
+    @Test("A local edit the core took while the earlier build's files fell behind shows, as the library holds it")
+    func editHeldByTheCoreShows() throws {
+        let held = DatabaseConnection(name: "Held", type: .postgresql)
+        try JSONEncoder().encode([held]).write(to: fixture.connectionsFile)
+        _ = fixture.makeState(syncEnabled: false)
+        var document = try #require(
+            try JSONSerialization.jsonObject(with: Data(contentsOf: fixture.coreConnectionsFile)) as? [String: Any]
+        )
+        var entries = try #require(document["connections"] as? [[String: Any]])
+        entries[0]["auth_mode"] = "from_the_future"
+        document["connections"] = entries
+        try JSONSerialization.data(withJSONObject: document).write(to: fixture.coreConnectionsFile)
+        let group = UUID()
+        let groupsFile = fixture.libraryDirectory.appendingPathComponent("groups.json")
+        try Data(#"[{"id":"\#(group.uuidString)","name":7}]"#.utf8).write(to: groupsFile)
+        let state = fixture.makeState(syncEnabled: true, secureStore: MockSecureStore())
+        state.connectSync()
+        let mine = DatabaseConnection(name: "Mine", type: .postgresql)
+        #expect(state.addConnection(mine))
+        fixture.metadata.removalsPendingForUnreadableCopies = UnreadableCopies(connections: [held.id], groups: [group]).recordNames
+        try FileManager.default.removeItem(at: groupsFile)
+        try FileManager.default.createDirectory(at: groupsFile, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: groupsFile) }
+
+        #expect(state.mutateConnection(mine.id) { $0.name = "Renamed" } == .applied)
+
+        #expect(state.connections.first { $0.id == mine.id }?.name == "Renamed")
+    }
+
     @Test("A saved query made on the Mac reaches the saved queries and the file through the app's sync wiring")
     func pulledSavedQueryReachesTheLibrary() async {
         let folder = SavedQueryFolder(name: "Reports")
