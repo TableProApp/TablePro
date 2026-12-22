@@ -1306,6 +1306,7 @@ pub(crate) fn apply(
     saved: &mut SavedConnection,
 ) -> Result<(), StorageError> {
     let same_driver = saved.driver_id == record.driver_id;
+    let held_remote_access = saved.gives_access_on_ssh_host();
     let mode = match same_driver {
         true => TlsMode::edited(saved.tls.mode, tls.mode, offered_tls_modes(&record.driver_id)),
         false => tls.mode,
@@ -1331,6 +1332,10 @@ pub(crate) fn apply(
         })?;
     } else {
         saved.set_database_file(record.database.trim().to_owned());
+    }
+    // Access given for the local file does not follow it to the SSH host when this save turns that tunnel on.
+    if saved.gives_access_on_ssh_host() && !held_remote_access {
+        saved.set_allows_file_access(false);
     }
     saved.username = record.username.trim().to_owned();
     saved.auth_mode = match record.integrated_auth {
@@ -2048,6 +2053,32 @@ mod tests {
         assert!(!held.allows_file_access(), "given for the file before");
     }
 
+    // SQLite offers no access setting, so the DuckDB fields it kept from before refuse no tunnel to its file.
+    #[test]
+    fn a_whole_library_write_of_a_sqlite_entry_s_tunnel_ignores_the_duckdb_access_it_kept() {
+        let (runtime, _dir, store) = runtime_and_store();
+        let mut seed = mac_duckdb("/srv/old.sqlite", None, "/srv/old.sqlite");
+        seed.set_allows_file_access(true);
+        seed.driver_id = "sqlite".to_owned();
+        let mut tunnel = remote_file_tunnel("/srv/old.sqlite");
+        tunnel.enabled = false;
+        seed.ssh = Some(tunnel);
+
+        let written = write_each(
+            &runtime,
+            &store,
+            &seed,
+            &[|record| {
+                if let Some(ssh) = record.connection.ssh.as_mut() {
+                    ssh.enabled = Some(true);
+                }
+            }],
+        );
+
+        assert_eq!(written[0].0, Ok(()));
+        assert!(written[0].1.opens_file_on_ssh_host());
+    }
+
     // The access goes only to the file the connection opens, never to one on the SSH host, and a move takes it back.
     #[test]
     fn a_whole_library_write_gives_access_only_through_the_store_s_setters() {
@@ -2238,5 +2269,32 @@ mod tests {
             );
         }
         assert!(!taken.allows_file_access());
+    }
+
+    // Access given for the local file does not follow it to the SSH host; access the entry already held there stays.
+    #[test]
+    fn a_form_that_turns_the_tunnel_to_the_file_on_the_ssh_host_on_takes_back_the_local_access() {
+        let mut held = mac_duckdb("/home/me/sales.duckdb", None, "/home/me/sales.duckdb");
+        held.ssh = Some(remote_file_tunnel("/home/me/sales.duckdb"));
+        held.set_allows_file_access(true);
+        let mut local = held.clone();
+        if let Some(ssh) = local.ssh.as_mut() {
+            ssh.enabled = false;
+        }
+        let shown = ConnectionRecord {
+            edited_from: Some(held.database.clone()),
+            allows_file_access: None,
+            ..ConnectionRecord::from(&held)
+        };
+        let save = |stored: &SavedConnection| {
+            let mut saved = stored.clone();
+            apply(&shown, &stored.tls, None, shown.name.clone(), None, &mut saved).map(|()| saved)
+        };
+
+        let turned_on = save(&local).unwrap();
+        let kept = save(&held).unwrap();
+
+        assert!(turned_on.opens_file_on_ssh_host() && !turned_on.allows_file_access());
+        assert!(kept.allows_file_access());
     }
 }

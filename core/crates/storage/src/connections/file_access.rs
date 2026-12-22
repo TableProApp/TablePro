@@ -60,6 +60,11 @@ impl SavedConnection {
         self.ssh.as_ref().is_some_and(SavedSshConfig::opens_remote_file)
     }
 
+    // The Mac opens the file on the SSH host with the access this entry holds.
+    pub fn gives_access_on_ssh_host(&self) -> bool {
+        offers_file_access(&self.driver_id) && self.allows_file_access() && self.opens_file_on_ssh_host()
+    }
+
     // A write of every detail, as a whole-library or details write makes it, with the file a whole-library write names.
     // The file and the access in them change only through `set_database_file` and `set_allows_file_access`, so access
     // stays with the file it was given for, and neither changes for a connection the Mac opens elsewhere (core ADR

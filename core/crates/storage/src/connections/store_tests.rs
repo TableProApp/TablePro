@@ -2421,6 +2421,42 @@ fn a_form_gives_no_file_access_while_the_connection_opens_its_file_on_the_ssh_ho
     assert!(!file_access_of(&store, sales.id));
 }
 
+// Access given for the local file does not follow it to the SSH host; access an entry already held there stays.
+#[test]
+fn a_form_that_turns_the_tunnel_to_the_file_on_the_ssh_host_on_takes_back_the_local_access() {
+    let root = TempDir::new().expect("tempdir");
+    let store = store(&root);
+    let mut local = duckdb("sales");
+    local.set_allows_file_access(true);
+    let mut held = SavedConnection {
+        id: Uuid::new_v4(),
+        ..duckdb("orders")
+    };
+    held.ssh = Some(remote_file_tunnel(&held.database));
+    held.set_allows_file_access(true);
+    store.upsert_blocking(local.clone()).expect("upsert");
+    store.upsert_blocking(held.clone()).expect("upsert");
+
+    let tunnel = Some(remote_file_tunnel(&local.database));
+    store
+        .save_form_blocking(
+            SavedConnection {
+                ssh: tunnel,
+                ..local.clone()
+            },
+            None,
+        )
+        .expect("the tunnel");
+    let renamed = SavedConnection {
+        name: "renamed".to_owned(),
+        ..held.clone()
+    };
+    store.save_form_blocking(renamed, None).expect("a rename");
+
+    assert!(!file_access_of(&store, local.id));
+    assert!(file_access_of(&store, held.id));
+}
+
 // The form was filled before a sync brought the tunnel to the file on the SSH host, so it shows none to keep.
 #[test]
 fn a_form_filled_before_a_sync_brought_its_tunnel_keeps_the_tunnel_and_gives_no_access() {

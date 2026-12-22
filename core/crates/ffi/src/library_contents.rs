@@ -258,8 +258,7 @@ fn new_connection(id: Uuid, record: LibraryConnectionRecord) -> Result<SavedConn
 
 // Access for a file on the SSH host would reach the Mac, which opens that file; one the entry already held stays.
 fn refuse_access_on_ssh_host(saved: &SavedConnection, before: Option<&SavedConnection>) -> Result<(), CoreError> {
-    let gives = |saved: &SavedConnection| saved.allows_file_access() && saved.opens_file_on_ssh_host();
-    if gives(saved) && !before.is_some_and(gives) {
+    if saved.gives_access_on_ssh_host() && !before.is_some_and(SavedConnection::gives_access_on_ssh_host) {
         return Err(StorageError::ConnectionFileMoved { id: saved.id }.into());
     }
     Ok(())
