@@ -9,6 +9,12 @@ import os
 import TableProPluginKit
 import TableProSQLiteCore
 
+// Where a bounded read stops stepping: at the row past `rowCap`, or at the row whose bytes pass `byteLimit`.
+struct LibSQLReadBound: Sendable {
+    let rowCap: Int?
+    let byteLimit: Int?
+}
+
 struct LibSQLLocalFirstStep: Sendable {
     let result: Int32
     let names: [String]
@@ -153,7 +159,7 @@ actor SQLiteLocalBackend {
         )
     }
 
-    func streamQuery(_ query: String, into spill: PluginRowSpill) throws {
+    func streamQuery(_ query: String, into spill: PluginRowSpill, bound: LibSQLReadBound? = nil) throws {
         guard let db else {
             throw LibSQLError.notConnected
         }
@@ -174,6 +180,10 @@ actor SQLiteLocalBackend {
         ))
 
         var batch = PluginRowBatcher()
+        var budget = PluginReadBudget(byteLimit: bound?.byteLimit)
+        // One row past the cap tells the reader the result was cut.
+        let lastRow = bound?.rowCap.flatMap { $0 > 0 ? $0 + 1 : nil } ?? .max
+        var rowCount = 0
 
         var stepResult = firstStep.result
         while stepResult == SQLITE_ROW {
@@ -185,10 +195,19 @@ actor SQLiteLocalBackend {
                 return
             }
 
-            if batch.append(rowValues(of: statement, count: columnCount)) {
+            let row = rowValues(of: statement, count: columnCount)
+            budget.keep(row)
+            rowCount += 1
+            let isLast = budget.isSpent || rowCount >= lastRow
+            if batch.append(row) || isLast {
                 // Synchronous on the actor's thread: an await here would let another call reach the handle mid-statement.
                 guard spill.deliver(batch.rows) else { return }
                 batch.removeAll()
+            }
+            // The reader keeps nothing past this row, so the statement is finalized before another step can run.
+            if isLast {
+                spill.finish()
+                return
             }
             stepResult = sqlite3_step(statement)
         }

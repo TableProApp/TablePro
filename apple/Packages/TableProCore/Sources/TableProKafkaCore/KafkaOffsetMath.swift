@@ -136,6 +136,13 @@ public struct KafkaTailWalk<Record> {
         nextRange = (max(range.start, next), range.end)
     }
 
+    // The page reaches none of the older records: keeps the newest `count` and reads no further.
+    public mutating func finish(keepingNewest count: Int) {
+        records = Array(records.suffix(max(0, count)))
+        interrupted = []
+        nextRange = nil
+    }
+
     private mutating func plan(from end: Int64, down start: Int64) {
         let bottom = knownEmpty.raising(start, below: end)
         rangeLeft = rangeLeft.subtractingReportingOverflow(Self.width(from: bottom, to: end)).partialValue

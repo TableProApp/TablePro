@@ -96,10 +96,10 @@ impl LoginPlan {
         // Ends a Kerberos login still running on a blocking thread after
         // the caller has given up on it.
         config.handshake_timeout(Some(self.login_timeout));
-        // A varchar byte its code page leaves undefined reads as U+FFFD, which
-        // decode.rs turns into an undecodable cell. Strict decoding failed the
-        // whole read, and the error dropped the connection.
-        config.lossy_codepage_decoding(true);
+        // A lone surrogate, or a byte the code page leaves undefined, otherwise
+        // fails the whole read and the error drops the connection; a lossy
+        // decode reads it as U+FFFD, which a stored U+FFFD also reads as.
+        config.undecodable_strings_as_bytes(true);
         self.tls.apply(&mut config);
         config
     }
@@ -434,11 +434,13 @@ mod tests {
     }
 
     #[test]
-    fn a_byte_the_code_page_rejects_still_reads() {
+    fn text_its_encoding_rejects_still_reads() {
         let (plan, _, _) = plan("db.example");
         let config = plan.config("db.example", 1433);
 
-        assert!(config.get_lossy_codepage_decoding());
+        assert!(config.get_undecodable_strings_as_bytes());
+        assert!(!config.get_lossy_codepage_decoding());
+        assert!(!config.get_lossy_utf16_decoding());
     }
 
     #[test]

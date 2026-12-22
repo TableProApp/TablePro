@@ -296,6 +296,33 @@ struct PostgreSQLTableDDLTests {
         #expect(bounded.statement(table: "s.t").contains("MINVALUE 10\n  MAXVALUE 500\n"))
     }
 
+    // Measured on 18.7: RESTART WITH inside the identity clause sets the sequence in the step that creates it.
+    @Test("An identity sequence that moved restarts at its next value inside its identity clause; a fresh one does not")
+    func identityRestartsWhereItStood() throws {
+        var row: [String?] = [
+            "id", "a", "app.items_id_seq", "integer", "100", "5", "500", "1", "1", "f", "p", "p", "140", "t", "app",
+            "items_id_seq"
+        ]
+        let called = try #require(PostgreSQLTableDDL.IdentitySequence(row: row, capabilities: Self.modern))
+        #expect(!called.needsPositionRead)
+        #expect(called.statement(table: "app.items").hasSuffix("  CACHE 1\n  RESTART WITH 145\n);"))
+
+        row[12] = nil
+        var pending = try #require(PostgreSQLTableDDL.IdentitySequence(row: row, capabilities: Self.modern))
+        #expect(pending.needsPositionRead)
+        #expect(!pending.statement(table: "app.items").contains("RESTART"))
+        pending.position = PostgreSQLSequencePosition(lastValue: 100, isCalled: false)
+        #expect(!pending.statement(table: "app.items").contains("RESTART"))
+        pending.position = PostgreSQLSequencePosition(lastValue: 7, isCalled: false)
+        #expect(pending.statement(table: "app.items").hasSuffix("  RESTART WITH 7\n);"))
+        // At its bound with no CYCLE the next nextval fails, which a restart cannot say: the export's last step sets it.
+        pending.position = PostgreSQLSequencePosition(lastValue: 500, isCalled: true)
+        #expect(!pending.statement(table: "app.items").contains("RESTART"))
+
+        row[13] = "f"
+        #expect(try #require(PostgreSQLTableDDL.IdentitySequence(row: row, capabilities: Self.modern)).needsPositionRead == false)
+    }
+
     @Test("A catalog value that is not an integer writes no identity statement")
     func identityRejectsNonIntegers() {
         let row: [String?] = ["n", "a", "s.n_seq", "integer", "1; DROP TABLE t", "1", "10", "1", "1", "f", "p", "p"]

@@ -23,6 +23,9 @@ protocol DatabaseDriver: AnyObject, Sendable {
 
     var hasLostConnection: Bool { get }
 
+    // The table this session holds IDENTITY_INSERT for, as far as the texts sent through this driver tell.
+    var identityInsertHolder: ExplicitIdentityInsert.Holder { get }
+
     // The raw string the server reported, which version checks parse. What people read is `serverIdentity`.
     var serverVersion: String? { get }
 
@@ -502,6 +505,12 @@ protocol DatabaseDriver: AnyObject, Sendable {
     /// transaction over one the user already has open on the same session.
     func sessionTransactionState() async -> PluginSessionTransactionState
 
+    // What the session holds that its statements' text does not show, which a reconnect reports as lost.
+    var sessionHeldState: PluginSessionHeldState { get }
+
+    // What the startup commands left, which every new session gets again, is no loss.
+    func startupCommandsFinished()
+
     /// Reads and consumes what the session printed on the server since the last read.
     func fetchServerOutput() async throws -> PluginServerOutput
 
@@ -781,6 +790,10 @@ extension DatabaseDriver {
     }
 
     func sessionTransactionState() async -> PluginSessionTransactionState { .unknown }
+
+    var sessionHeldState: PluginSessionHeldState { [] }
+
+    func startupCommandsFinished() {}
 
     func fetchServerOutput() async throws -> PluginServerOutput { .none }
 
@@ -1154,6 +1167,8 @@ extension DatabaseDriver {
     var supportsTransactions: Bool { true }
 
     var hasLostConnection: Bool { false }
+
+    var identityInsertHolder: ExplicitIdentityInsert.Holder { .none }
 
     func cancelQuery() throws {
     }

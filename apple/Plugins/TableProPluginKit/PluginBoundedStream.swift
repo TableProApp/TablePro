@@ -3,8 +3,12 @@ import Foundation
 // What one read may still keep under `PluginStatementContext.resultByteLimit`. The row that crosses it is kept, and no
 // row after it.
 public struct PluginReadBudget: Sendable {
+    // Before a row is kept nothing says how large one is, so a first page stays small.
+    public static let firstPageRows = 16
+
     private let byteLimit: Int?
     private var bytes = 0
+    private var rows = 0
 
     public init(byteLimit: Int?) {
         self.byteLimit = byteLimit
@@ -15,6 +19,7 @@ public struct PluginReadBudget: Sendable {
     }
 
     public mutating func keep(_ row: PluginRow) {
+        rows += 1
         guard byteLimit != nil else { return }
         for cell in row {
             switch cell {
@@ -23,6 +28,26 @@ public struct PluginReadBudget: Sendable {
             case .bytes(let data): bytes += data.count
             }
         }
+    }
+
+    // For a driver that measures its own records before they become rows: the UTF-8 length of the text and the length
+    // of the binary values one holds.
+    public mutating func keep(rowOfBytes size: Int) {
+        rows += 1
+        bytes = bytes.addingReportingOverflow(max(0, size)).partialValue
+    }
+
+    // How many rows to ask a server for when its reply to each request arrives whole: `firstPageRows` before any row
+    // is kept, then what the bytes still left hold at the mean size of the rows kept so far, and one more, so the page
+    // reaches the row that crosses the limit. Never more than `maximum`, nor less than one.
+    public func nextPageSize(maximum: Int) -> Int {
+        let ceiling = max(1, maximum)
+        guard let byteLimit else { return ceiling }
+        guard rows > 0 else { return min(ceiling, Self.firstPageRows) }
+        guard bytes > 0 else { return ceiling }
+        let left = Double(max(0, byteLimit - bytes))
+        let estimate = (left / (Double(bytes) / Double(rows))).rounded(.up) + 1
+        return estimate < Double(ceiling) ? max(1, Int(estimate)) : ceiling
     }
 
     mutating func keepLeading(of rows: ArraySlice<PluginRow>) -> ArraySlice<PluginRow> {
@@ -146,6 +171,39 @@ public enum PluginBoundedStream {
         kept.exportDocuments = result.exportDocuments.map { Array($0.prefix(rows.count)) }
         kept.columnOrigins = result.columnOrigins
         return kept
+    }
+
+    // For a statement whose pages could come from different runs in different orders, such as an ORDER BY with ties,
+    // `random()` or rows written in between: asks `read(limit)` for the leading rows, and while they end neither the
+    // result, the cap nor the byte limit, runs it again from its first row for as many as the bytes left suggest, at
+    // least twice as many. Everything kept comes from one run. It runs where its caller runs, so `read` may hold the
+    // caller's state.
+    nonisolated(nonsending) public static func collectRerunning(
+        rowCap: Int?,
+        byteLimit: Int?,
+        read: (_ limit: Int) async throws -> PluginQueryResult
+    ) async throws -> PluginQueryResult {
+        let cap = rowLimit(rowCap)
+        // One row past the cap tells a cut result from one that had exactly that many.
+        let ceiling = cap.addingReportingOverflow(1).overflow ? Int.max : cap + 1
+        var limit = min(PluginReadBudget.firstPageRows, ceiling)
+        while true {
+            try Task.checkCancellation()
+            let run = try await read(limit)
+            var budget = PluginReadBudget(byteLimit: byteLimit)
+            var kept = 0
+            for row in run.rows {
+                kept += 1
+                budget.keep(row)
+                if budget.isSpent || kept > cap { break }
+            }
+            if budget.isSpent || kept > cap || run.rows.count < limit || limit >= ceiling {
+                return trimmed(run, rowCap: rowCap, byteLimit: byteLimit)
+            }
+            let doubled = limit.multipliedReportingOverflow(by: 2)
+            let wanted = kept.addingReportingOverflow(budget.nextPageSize(maximum: ceiling))
+            limit = min(ceiling, max(doubled.overflow ? .max : doubled.partialValue, wanted.overflow ? .max : wanted.partialValue))
+        }
     }
 
     private static func rowLimit(_ rowCap: Int?) -> Int {

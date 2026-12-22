@@ -19,6 +19,7 @@ struct KafkaBrowsePage: Sendable {
     let truncated: Bool
     // The read limit stopped a partition before it held its share of the page.
     var isIncomplete = false
+    var topicId = KafkaUUID.zero
 }
 
 // Kafka has no cross-partition order, server-side sort or skip, so a page is read per partition, merged and sliced here.
@@ -28,18 +29,22 @@ enum KafkaBrowseEngine {
     // A tail of aborted transactions would otherwise be read without bound; the page is cut short and says so instead.
     private static let tailWalkByteBudget = 256 * 1_024 * 1_024
 
+    // With `byteLimit` a partition holds only the records a page cut there reaches, and a page read back from the end
+    // comes newest first, the order it was read in.
     static func consume(
         _ query: KafkaConsumeQuery,
         cluster: KafkaCluster,
-        memory: KafkaEmptyRangeMemory
+        memory: KafkaEmptyRangeMemory,
+        byteLimit: Int? = nil
     ) async throws -> KafkaBrowsePage {
+        let reach = byteLimit.map { KafkaPageReach(skip: query.skip, byteLimit: $0) }
         do {
             let metadata = try await cluster.metadata(topics: [query.topic])
-            return try await consume(query, metadata: metadata, cluster: cluster, memory: memory)
+            return try await consume(query, metadata: metadata, cluster: cluster, memory: memory, reach: reach)
         } catch let error as KafkaError where error.reportsStaleLeaderEpoch {
             // The reads are pinned to the leader epochs the metadata named, and a leader moved on since it was read.
             let fresh = try await cluster.metadata(topics: [query.topic], refresh: true)
-            return try await consume(query, metadata: fresh, cluster: cluster, memory: memory)
+            return try await consume(query, metadata: fresh, cluster: cluster, memory: memory, reach: reach)
         }
     }
 
@@ -47,7 +52,8 @@ enum KafkaBrowseEngine {
         _ query: KafkaConsumeQuery,
         metadata: KafkaClusterMetadata,
         cluster: KafkaCluster,
-        memory: KafkaEmptyRangeMemory
+        memory: KafkaEmptyRangeMemory,
+        reach: KafkaPageReach?
     ) async throws -> KafkaBrowsePage {
         let topic: KafkaTopic
         do {
@@ -78,21 +84,29 @@ enum KafkaBrowseEngine {
             id: topic.topicId,
             epochs: epochs,
             earliest: window.floor,
-            latest: query.start == .newest ? window.tail : [:]
+            latest: query.start == .newest ? window.tail : [:],
+            browse: query.browse,
+            opensWindow: query.start == .newest
         )
-        var walks = tailWalks(of: window, wanted: wanted, visit: visit)
-        var firstPages = await KafkaFetchRequest.firstPages(
-            topic: query.topic,
-            targets: KafkaFetchWire.firstReads(
-                start: window.readsBackward ? walks.compactMapValues { $0.walk.nextRange?.start } : window.start,
-                tail: window.tail,
-                wanted: wanted,
-                partitionBytes: KafkaFetchRequest.defaultPartitionBudget,
-                leaderEpochs: epochs
-            ),
-            budget: KafkaFetchByteBudget(limit: KafkaFetchWire.firstPagesByteBudget),
-            cluster: cluster
-        )
+        // A scan cut to a byte limit let go of records an uncut page needs, so it is neither kept nor taken up.
+        let resumes = reach == nil
+        var walks = tailWalks(of: window, wanted: wanted, visit: visit, resumes: resumes)
+        // Every first reply is held until its partition's turn, past what a page cut at a byte limit keeps.
+        var firstPages: [Int32: KafkaFetchFirstPage] = [:]
+        if reach == nil {
+            firstPages = await KafkaFetchRequest.firstPages(
+                topic: query.topic,
+                targets: KafkaFetchWire.firstReads(
+                    start: window.readsBackward ? walks.compactMapValues { $0.walk.nextRange?.start } : window.start,
+                    tail: window.tail,
+                    wanted: wanted,
+                    partitionBytes: KafkaFetchRequest.defaultPartitionBudget,
+                    leaderEpochs: epochs
+                ),
+                budget: KafkaFetchByteBudget(limit: KafkaFetchWire.firstPagesByteBudget),
+                cluster: cluster
+            )
+        }
 
         // Each partition contributes at most `wanted` records, because the merge cannot know
         // in advance how the messages are distributed: one partition may hold the whole page.
@@ -110,6 +124,14 @@ enum KafkaBrowseEngine {
                 var pinned = true
                 while let range = tail.walk.nextRange {
                     try Task.checkCancellation()
+                    var rangeReach: KafkaPageReach?
+                    if let reach {
+                        guard let left = reach.after(tail.walk.records.reversed().lazy.map(\.leastRowBytes)) else {
+                            tail.walk.finish(keepingNewest: tail.walk.records.count)
+                            break
+                        }
+                        rangeReach = left
+                    }
                     let result = try await KafkaFetchRequest.fetch(
                         topic: query.topic,
                         partition: partition,
@@ -120,6 +142,7 @@ enum KafkaBrowseEngine {
                         byteBudget: walkBytesLeft,
                         leaderEpoch: epochs[partition],
                         firstPage: firstPages.removeValue(forKey: partition),
+                        reach: rangeReach,
                         cluster: cluster
                     )
                     if result.leaderEpoch == nil { pinned = false }
@@ -131,15 +154,20 @@ enum KafkaBrowseEngine {
                     walkBytesLeft = walkBytesLeft.map { $0 - result.bytesRead } ?? tailWalkByteBudget
                     if result.truncated { truncated = true }
                     tail.walk.absorb(result.records)
+                    if let reach, let reached = reach.reach(tail.walk.records.reversed().lazy.map(\.leastRowBytes)) {
+                        tail.walk.finish(keepingNewest: reached)
+                    }
                 }
                 let isStopped = tail.walk.nextRange != nil
-                memory.keep(
-                    interrupted: isStopped ? tail.walk : nil,
-                    for: tail.key,
-                    in: partition,
-                    during: visit,
-                    readAt: pinned ? epochs[partition] : nil
-                )
+                if resumes {
+                    memory.keep(
+                        interrupted: isStopped ? tail.walk : nil,
+                        for: tail.key,
+                        in: partition,
+                        during: visit,
+                        readAt: pinned ? epochs[partition] : nil
+                    )
+                }
                 if isStopped { isIncomplete = true }
                 collected.append(contentsOf: tail.walk.records)
                 continue
@@ -151,6 +179,7 @@ enum KafkaBrowseEngine {
                 maximumRecords: wanted,
                 leaderEpoch: epochs[partition],
                 firstPage: firstPages.removeValue(forKey: partition),
+                reach: reach,
                 cluster: cluster
             )
             collected.append(contentsOf: result.records)
@@ -162,10 +191,32 @@ enum KafkaBrowseEngine {
             skip: query.skip,
             limit: query.limit,
             readsBackward: window.readsBackward,
-            isIncomplete: isIncomplete
+            isIncomplete: isIncomplete,
+            inReadOrder: reach != nil
         )
         if isIncomplete || collected.count > query.skip + query.limit { truncated = true }
-        return KafkaBrowsePage(records: page, window: window, truncated: truncated, isIncomplete: isIncomplete)
+        return KafkaBrowsePage(
+            records: page, window: window, truncated: truncated, isIncomplete: isIncomplete, topicId: topic.topicId
+        )
+    }
+
+    // Where every partition of `topic` starts and ends now, for a page one about to read a window it recorded before again.
+    static func tail(of topic: String, cluster: KafkaCluster) async throws -> KafkaBrowsePaging.Tail {
+        let metadata = try await cluster.metadata(topics: [topic], refresh: true)
+        let found = try metadata.requireTopic(named: topic)
+        let epochs = Dictionary(found.partitions.compactMap { partition in
+            partition.leaderEpoch.map { (partition.index, $0) }
+        }) { first, _ in first }
+        let partitions = found.partitions.map(\.index)
+        let earliest = try await KafkaOffsetsRequest.listOffsets(
+            topic: topic, partitions: partitions, timestamp: KafkaOffsetsRequest.earliestTimestamp,
+            leaderEpochs: epochs, cluster: cluster
+        )
+        let latest = try await KafkaOffsetsRequest.listOffsets(
+            topic: topic, partitions: partitions, timestamp: KafkaOffsetsRequest.latestTimestamp,
+            leaderEpochs: epochs, cluster: cluster
+        )
+        return KafkaBrowsePaging.Tail(topicId: found.topicId, earliest: earliest, latest: latest)
     }
 
     private struct TailScan {
@@ -177,7 +228,8 @@ enum KafkaBrowseEngine {
     private static func tailWalks(
         of window: KafkaScanWindow,
         wanted: Int,
-        visit: KafkaEmptyRangeMemory.Visit
+        visit: KafkaEmptyRangeMemory.Visit,
+        resumes: Bool
     ) -> [Int32: TailScan] {
         guard window.readsBackward else { return [:] }
         var walks: [Int32: TailScan] = [:]
@@ -185,7 +237,7 @@ enum KafkaBrowseEngine {
             guard let end = window.tail[partition] else { continue }
             let floor = window.floor[partition] ?? start
             let key = KafkaTailScanKey(end: end, floor: floor, wanted: wanted)
-            if let resumed = visit.interruptedScan(in: partition, for: key) {
+            if resumes, let resumed = visit.interruptedScan(in: partition, for: key) {
                 walks[partition] = TailScan(walk: resumed, key: key, isResumed: true)
                 continue
             }

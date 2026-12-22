@@ -61,6 +61,8 @@ internal struct ObjectCopyTableStep: Identifiable, Sendable {
     // reports them.
     internal let rollsBack: Bool
     internal let columnChoices: ObjectCopyColumnChoices?
+    // Moves each identity the rows wrote keys into past them. Runs once the rows are in.
+    internal let identityRestartStatements: [SyncStatement]
 
     // Spelled out so the fields only a crossing or a same-connection copy sets can default.
     internal init(
@@ -86,10 +88,12 @@ internal struct ObjectCopyTableStep: Identifiable, Sendable {
         keyChecks: [ObjectCopyKeyCheck]? = [],
         rollsBack: Bool = true,
         columnChoices: ObjectCopyColumnChoices? = nil,
-        identityInsert: ObjectCopyIdentityInsert? = nil
+        identityInsert: ObjectCopyIdentityInsert? = nil,
+        identityRestartStatements: [SyncStatement] = []
     ) {
         self.columnChoices = columnChoices
         self.identityInsert = identityInsert
+        self.identityRestartStatements = identityRestartStatements
         self.keyChecks = keyChecks
         self.rollsBack = rollsBack
         self.selection = selection
@@ -370,9 +374,12 @@ internal struct ObjectCopyPlan: Sendable {
         request.wrapEachTableInTransaction && request.errorHandling == .stopAndRollback
     }
 
-    // A trigger would fire on the copy, and a materialized view fills when created, so both wait for the rows.
+    // An identity moves past keys only once they are in. A trigger would fire on the copy, and a materialized view
+    // fills when created, so both wait for the rows too.
     internal var afterDataGroups: [ObjectCopyStatementGroup] {
-        definitionSteps.filter(\.runsAfterData).map(\.creationGroup)
+        dataSteps.filter { !$0.identityRestartStatements.isEmpty }
+            .map { ObjectCopyStatementGroup($0.selection, $0.identityRestartStatements) }
+            + definitionSteps.filter(\.runsAfterData).map(\.creationGroup)
     }
 
     internal var cleanupStatements: [SyncStatement] { cleanupGroups.flatMap(\.statements) }

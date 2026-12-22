@@ -56,9 +56,13 @@ internal enum CrossEngineStructureTranslator {
         targetServerVersion: String? = nil,
         targetStringEscapes: SQLStringEscapes? = nil
     ) -> Result {
-        let snapshot = source == target || identityOptionEngines.contains(target)
-            ? snapshot
-            : snapshot.droppingIdentityOptions()
+        let snapshot = if source == target {
+            snapshot
+        } else if identityOptionEngines.contains(target) {
+            snapshot.droppingUnreadIdentityOptions()
+        } else {
+            snapshot.droppingIdentityOptions()
+        }
         let targetFamily = SQLTypeFamily.of(target)
         guard SQLTypeFamily.needsTranslation(from: source, to: target) else {
             let kinds = kinds(of: snapshot, family: targetFamily)

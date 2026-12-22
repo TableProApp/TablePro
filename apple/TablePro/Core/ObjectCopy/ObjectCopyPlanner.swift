@@ -537,7 +537,8 @@ internal struct ObjectCopyPlanner {
                 keyChecks: statements.keyChecks,
                 rollsBack: draft.rollsBack,
                 columnChoices: draft.columnChoices,
-                identityInsert: identityInserts[draft.selection.id]
+                identityInsert: identityInserts[draft.selection.id],
+                identityRestartStatements: draft.copiesData ? statements.identityRestart : []
             )
         }
     }
@@ -763,6 +764,7 @@ internal struct ObjectCopyPlanner {
                     to: targetNamespace,
                     schema: $0.targetSchema
                 ),
+                targetTable: $0.targetTable,
                 targetSchema: $0.targetSchema,
                 writesStructure: $0.writesStructure,
                 dropsFirst: $0.dropsFirst,
@@ -771,11 +773,11 @@ internal struct ObjectCopyPlanner {
                 // and TRUNCATE commits implicitly on engines that offer it without transactional
                 // DDL, so a promise of rollback has to be kept with DELETE.
                 clearsWithDelete: request.wrapEachTableInTransaction
-                    && request.errorHandling != .skipAndContinue
+                    && request.errorHandling != .skipAndContinue,
+                identityRestartColumns: $0.identityRestartColumns
             )
         }
-        guard inputs.contains(where: { $0.writesStructure || $0.dropsFirst || $0.emptiesFirst })
-        else { return [:] }
+        guard inputs.contains(where: \.needsTargetDriver) else { return [:] }
 
         return try await manager.withMetadataDriver(scope: targetScope(request, endpoint: targetEndpoint)) { driver in
             guard let plugin = CompareMetadataService.pluginDriver(from: driver) else {
@@ -814,6 +816,10 @@ internal struct ObjectCopyPlanner {
                         databaseType: driver.connection.type
                     )
                 }
+                ddl.identityRestart = ObjectCopyTableDDL.identityRestart(
+                    table: input.targetTable, schema: input.targetSchema,
+                    columns: input.identityRestartColumns, driver: plugin
+                )
                 result[input.id] = ddl
             }
             return result

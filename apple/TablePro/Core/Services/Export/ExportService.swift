@@ -58,9 +58,7 @@ struct ExportState {
     // Set when the row total came from the catalog's statistics.
     var rowTotalIsEstimate = false
 
-    /// What the export wrote, as opposed to what went wrong with it. Kept apart from `warnings`
-    /// because the success alert reads a non-empty `warnings` as a problem: it retitles itself,
-    /// takes the caution icon, and drops its "Do not show this again" checkbox.
+    // Kept apart from `warnings`: the success alert reads a non-empty `warnings` as a problem and drops its checkbox.
     var notes: [String] = []
 }
 
@@ -93,11 +91,7 @@ final class ExportService: ObservableObject {
         self.exportPlugin = exportPlugin
     }
 
-    /// Rows already in memory still need the engine that produced them: a SQL export has to quote
-    /// identifiers and escape literals the way that engine reads them back. The driver is asked for
-    /// nothing but those two pure functions here, so an installed handle is enough and no lease is
-    /// taken. It is optional only because a connection can be gone by the time the sheet runs, and
-    /// the formats that carry no SQL still export fine without one.
+    // The driver only quotes and escapes for rows already held, so no lease is taken; nil once the connection is gone.
     init(queryResultsDriver driver: DatabaseDriver?, databaseType: DatabaseType) {
         self.driver = driver
         self.databaseType = databaseType
@@ -129,7 +123,7 @@ final class ExportService: ObservableObject {
         PluginManager.shared.exportPlugin(forFormat: formatId)
     }
 
-    /// The one table a query export writes. `QueryExportOptions` says why it carries no structure.
+    // `QueryExportOptions` says why a query export carries no structure.
     private static func queryResultExportTable(
         named name: String,
         plugin: any ExportFormatPlugin
@@ -165,10 +159,7 @@ final class ExportService: ObservableObject {
         }
     }
 
-    /// The status line a plugin writes with `PluginExportProgress.setStatus`. Nothing observed it,
-    /// so "Compressing..." never reached a user in any export. The empty guard sits outside the hop
-    /// deliberately: the channel is seeded empty and `fetchTotalRowCount` may already have put its
-    /// own message in `statusMessage`.
+    // Outside the hop: the channel is seeded empty, and the row count may already have set `statusMessage`.
     private func observeStatus(on nsProgress: Progress) -> NSKeyValueObservation {
         nsProgress.observe(\.localizedAdditionalDescription) { [weak self] observed, _ in
             let status = observed.localizedAdditionalDescription ?? ""
@@ -217,10 +208,12 @@ final class ExportService: ObservableObject {
         try throwIfStopped()
 
         let safeModeIsReadOnly = ExecutionGateProvider.runsAtReadOnly(driver.connection.id)
+        let masking = maskingPolicy(for: driver)
         let dataSource = ExportDataSourceAdapter(
             driver: driver,
             databaseType: databaseType,
-            safeModeIsReadOnly: safeModeIsReadOnly
+            safeModeIsReadOnly: safeModeIsReadOnly,
+            maskingPolicy: masking
         )
 
         state.readsRows = !rowObjects.isEmpty
@@ -277,7 +270,7 @@ final class ExportService: ObservableObject {
         do {
             result = try await plugin.export(
                 tables: pluginTables,
-                dataSource: MaskingExportDataSource.wrapping(dataSource, policy: maskingPolicy(for: driver)),
+                dataSource: MaskingExportDataSource.wrapping(dataSource, policy: masking),
                 destination: url,
                 progress: progress
             )
@@ -290,7 +283,7 @@ final class ExportService: ObservableObject {
 
         state.processedRows = progress.processedRows
 
-        state.warnings = result.warnings + dataSource.cappedTableWarnings
+        state.warnings = result.warnings + dataSource.cappedTableWarnings + dataSource.unreadableTextWarnings
         state.notes = result.notes
     }
 
@@ -337,6 +330,7 @@ final class ExportService: ObservableObject {
             fillUnloaded: fillUnloaded
         )
         try await export(dataSource: dataSource, config: config, to: url)
+        state.warnings += dataSource.unreadableTextWarnings
     }
 
     func export(
@@ -446,11 +440,13 @@ final class ExportService: ObservableObject {
         )
         try throwIfStopped()
 
+        let masking = maskingPolicy(for: driver)
         let dataSource = StreamingQueryExportDataSource(
             query: LeadingRowsStatement.resolve(query, rowCap: nil, databaseType: databaseType).sql,
             driver: driver,
             databaseType: databaseType,
-            safeModeIsReadOnly: ExecutionGateProvider.runsAtReadOnly(driver.connection.id)
+            safeModeIsReadOnly: ExecutionGateProvider.runsAtReadOnly(driver.connection.id),
+            maskingPolicy: masking
         )
 
         let nsProgress = Progress(totalUnitCount: Int64(max(estimatedRows, 1)))
@@ -475,9 +471,7 @@ final class ExportService: ObservableObject {
         do {
             result = try await plugin.export(
                 tables: [exportTable],
-                dataSource: MaskingExportDataSource.wrapping(
-                    dataSource, policy: maskingPolicy(for: driver), streamsTables: false
-                ),
+                dataSource: MaskingExportDataSource.wrapping(dataSource, policy: masking, streamsTables: false),
                 destination: url,
                 progress: progress
             )
@@ -495,7 +489,7 @@ final class ExportService: ObservableObject {
             pagination: PaginationCapability.of(databaseType),
             driverCut: dataSource.driverRowCut
         )
-        state.warnings = result.warnings + [capWarning].compactMap { $0 }
+        state.warnings = result.warnings + [capWarning].compactMap { $0 } + dataSource.unreadableTextWarnings
         state.notes = result.notes
     }
 

@@ -166,9 +166,36 @@ struct IOSDriverFactoryLocalFileTests {
             type: .duckdb, port: 0, database: file.path, additionalFields: ["duckdbMode": mode]
         )
 
-        #expect(throws: LocalDatabaseFileError.unknownConnectionMode(mode)) {
+        #expect(throws: ConnectionError.connectionTypeNotSupported(mode)) {
             try factory.createDriver(for: connection, password: nil)
         }
+        #expect(IOSDriverFactory.refusal(for: connection) == .connectionTypeNotSupported(mode))
+    }
+
+    @Test("A Remote or MotherDuck connection opens neither its file nor a server here", arguments: [
+        ("remote", "Remote (Quack, experimental)"), ("motherduck", "MotherDuck")
+    ])
+    func serverModeOpensNoFile(mode: String, shown: String) async throws {
+        let file = documentsDirectory.appendingPathComponent("cube.duckdb")
+        try await createDuckDBFile(file)
+        let connection = DatabaseConnection(
+            type: .duckdb, port: 0, database: file.path, additionalFields: ["duckdbMode": mode]
+        )
+
+        #expect(IOSDriverFactory.refusal(for: connection) == .connectionTypeNotSupported(shown))
+        #expect(MacOnlyConnection.isMacOnly(connection))
+        #expect(throws: ConnectionError.connectionTypeNotSupported(shown)) {
+            try factory.createDriver(for: connection, password: nil)
+        }
+    }
+
+    @Test("A DuckDB connection with no mode, or an empty one, opens its file", arguments: [nil, "", "local"] as [String?])
+    func localModeIsNotRefused(mode: String?) {
+        let connection = DatabaseConnection(
+            type: .duckdb, port: 0, database: "/data/cube.duckdb",
+            additionalFields: mode.map { ["duckdbMode": $0] } ?? [:]
+        )
+        #expect(IOSDriverFactory.refusal(for: connection) == nil)
     }
 
     @Test("SQL reaches another file only on the file access was given for")

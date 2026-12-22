@@ -83,6 +83,7 @@ extension DatabaseManager {
                 failures.append(StartupCommandFailure(statement: statement, error: error))
             }
         }
+        driver.startupCommandsFinished()
         return failures
     }
 

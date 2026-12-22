@@ -85,18 +85,27 @@ struct TableQueryBuilder {
         unloadedValues: UnloadedValuePlan? = nil,
         limit: Int = 200,
         offset: Int = 0,
-        window: Bool = true
+        window: Bool = true,
+        browse: UUID? = nil
     ) -> String {
         if window, let pluginDriver {
             let targetColumns = selectColumns ?? columns
             let sortCols = SortColumnResolver.resolvedIndices(
                 for: sortState, displayColumns: columns, targetColumns: targetColumns
             )
-            if let result = pluginDriver.buildBrowseQuery(
-                table: tableName, schema: schemaName, sortColumns: sortCols,
-                columns: targetColumns, limit: limit, offset: offset
-            ) {
-                return result
+            let built = if let browse {
+                pluginDriver.buildBrowseQuery(
+                    table: tableName, schema: schemaName, sortColumns: sortCols,
+                    columns: targetColumns, limit: limit, offset: offset, browse: browse
+                )
+            } else {
+                pluginDriver.buildBrowseQuery(
+                    table: tableName, schema: schemaName, sortColumns: sortCols,
+                    columns: targetColumns, limit: limit, offset: offset
+                )
+            }
+            if let built {
+                return built
             }
         }
 

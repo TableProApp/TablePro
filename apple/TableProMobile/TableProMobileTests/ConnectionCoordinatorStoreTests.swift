@@ -346,10 +346,9 @@ struct ConnectionCoordinatorStoreTests {
         form.host = "replica.example.com"
         let reconnects = form.reconnectsAfterSave
         let beforeSave = appState.connections
-        let savedId = try #require(await form.save(appState: appState, secureStore: MockSecureStore()))
-        if reconnects {
-            store.invalidate(savedId)
-        }
+        let requestsBefore = appState.redialRequests
+        _ = try #require(await form.save(appState: appState, secureStore: MockSecureStore()))
+        store.redial(from: requestsBefore, to: appState.redialRequests)
         store.reconcile(from: beforeSave, to: appState.connections)
 
         #expect(reconnects)
@@ -360,6 +359,55 @@ struct ConnectionCoordinatorStoreTests {
 
         #expect(store.generation(for: original.id) == 1)
         #expect(store.coordinator(for: original, appState: appState) !== coordinator)
+    }
+
+    @Test("A password saved in one window rebuilds the open screen in every window")
+    func secretSaveRebuildsEveryWindow() async throws {
+        let original = connection("A")
+        #expect(appState.addConnection(original))
+        let other = ConnectionCoordinatorStore(connectionManager: appState.connectionManager)
+        let first = store.coordinator(for: original, appState: appState)
+        let second = other.coordinator(for: original, appState: appState)
+        let form = fixture.makeFormViewModel(editing: original)
+        form.password = "rotated"
+        let requestsBefore = appState.redialRequests
+
+        _ = try #require(await form.save(appState: appState, secureStore: MockSecureStore()))
+        try await waitUntil { appState.redialRequests[original.id] == 1 }
+        for window in [store, other] {
+            window.redial(from: requestsBefore, to: appState.redialRequests)
+        }
+
+        #expect(store.coordinator(for: original, appState: appState) !== first)
+        #expect(other.coordinator(for: original, appState: appState) !== second)
+    }
+
+    @Test("A window holding its rebuild when a redial lands rebuilds later without ending the session")
+    func heldRedialKeepsTheNewSession() {
+        let original = connection("A")
+        let coordinator = store.coordinator(for: original, appState: appState)
+        store.holdRebuilds(true)
+
+        store.redial(from: [:], to: [original.id: 1])
+        #expect(store.coordinator(for: original, appState: appState) === coordinator)
+        store.holdRebuilds(false)
+
+        #expect(store.generation(for: original.id) == 1)
+        #expect(store.coordinator(for: original, appState: appState) !== coordinator)
+    }
+
+    @Test("A path saved in its other spelling of é is a redial")
+    func otherSpellingRedials() {
+        let original = DatabaseConnection(name: "Cube", type: .duckdb, port: 0, database: "/data/caf\u{E9}.duckdb")
+        var respelled = original
+        respelled.database = "/data/cafe\u{301}.duckdb"
+        var regranted = original
+        regranted.additionalFields = ["duckdbFileAccessPath": "/data/cafe\u{301}.duckdb"]
+        var granted = original
+        granted.additionalFields = ["duckdbFileAccessPath": "/data/caf\u{E9}.duckdb"]
+
+        #expect(ConnectionRecordChange.changes(from: [original], to: [respelled]) == [.redialed(respelled)])
+        #expect(ConnectionRecordChange.changes(from: [granted], to: [regranted]) == [.redialed(regranted)])
     }
 
     @Test("A redial that syncs in under unsaved edits updates the screen in place and rebuilds it once they go")

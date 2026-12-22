@@ -7,6 +7,7 @@ struct DynamoDBReadStats: Sendable, Equatable {
     var readUnits: Double = 0
     var reportedReadUnits = false
     var reachedEnd = false
+    var reachedByteLimit = false
 }
 
 extension DynamoDBPluginDriver {
@@ -22,11 +23,13 @@ extension DynamoDBPluginDriver {
         schema: DynamoDBTableSchema?,
         offset: Int,
         limit: Int,
+        byteLimit: Int? = nil,
         fingerprint: String,
         session: Session,
         sink: (DynamoDBItem) throws -> Bool
     ) async throws -> DynamoDBReadStats {
         var stats = DynamoDBReadStats()
+        var budget = byteLimit.map { PluginReadBudget(byteLimit: $0) }
         guard plan.access != .nothing, limit > 0 else {
             stats.reachedEnd = true
             return stats
@@ -51,7 +54,9 @@ extension DynamoDBPluginDriver {
             if plan.access != .batchGet {
                 body["ReturnConsumedCapacity"] = .string("TOTAL")
                 if !plan.hasFilters, body["Limit"] == nil {
-                    let (wanted, overflowed) = max(offset - matched, 0).addingReportingOverflow(limit - stats.returned)
+                    let rowsLeft = limit - stats.returned
+                    let pageRows = budget?.nextPageSize(maximum: rowsLeft) ?? rowsLeft
+                    let (wanted, overflowed) = max(offset - matched, 0).addingReportingOverflow(pageRows)
                     body["Limit"] = .number(String(overflowed ? 1_000 : min(max(wanted, 1), 1_000)))
                 }
             }
@@ -66,6 +71,7 @@ extension DynamoDBPluginDriver {
                 if matched >= offset {
                     guard try sink(item) else { return stats }
                     stats.returned += 1
+                    budget?.keep(Self.gridCells(of: item))
                 }
                 matched += 1
                 let next = resumePoint(
@@ -77,10 +83,12 @@ extension DynamoDBPluginDriver {
                         next, table: plan.table, fingerprint: fingerprint, offset: matched, in: session.scope
                     )
                 }
-                if stats.returned >= limit {
+                let isSpent = budget?.isSpent == true
+                if stats.returned >= limit || isSpent {
                     stats.reachedEnd = isLastOfResponse
                         && page.lastEvaluatedKey == nil
                         && point.requestIndex == plan.requests.count - 1
+                    stats.reachedByteLimit = isSpent
                     return stats
                 }
             }
@@ -180,6 +188,11 @@ extension DynamoDBPluginDriver {
             let right = order.firstIndex { key in key.allSatisfy { rhs[$0.key] == $0.value } } ?? Int.max
             return left < right
         }
+    }
+
+    // The cells the item's attributes become in the grid, which is what a byte limit counts.
+    static func gridCells(of item: DynamoDBItem) -> PluginRow {
+        item.values.map { DynamoDBCellCodec.cell(for: $0) }
     }
 
     static func readUnits(in response: DynamoDBJSON) -> Double? {

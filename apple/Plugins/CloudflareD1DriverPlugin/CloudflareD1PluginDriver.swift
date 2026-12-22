@@ -203,7 +203,8 @@ nonisolated final class CloudflareD1PluginDriver: PluginDatabaseDriver, @uncheck
         return mapRawResult(payload, executionTime: executionTime)
     }
 
-    // One HTTP response carries the whole result, so a byte limit can only cut what is kept of it.
+    // One HTTP response carries the whole result, so a read under a byte limit asks for its leading rows, and again for
+    // more while they fall short of the limit. A statement with a limit of its own is read whole and cut.
     func executeUserQuery(
         query: String,
         rowCap: Int?,
@@ -213,6 +214,12 @@ nonisolated final class CloudflareD1PluginDriver: PluginDatabaseDriver, @uncheck
         guard let byteLimit = context.resultByteLimit, parameters?.isEmpty ?? true else {
             return try await PluginParameterBinder.withHostContext(context) {
                 try await executeUserQuery(query: query, rowCap: rowCap, parameters: parameters)
+            }
+        }
+        if let statement = SQLStatementRowLimit.boundableRead(query, grammar: Self.lexicalGrammar),
+           !SQLStatementRowLimit.hasExplicitRowLimit(statement, countsTop: false, grammar: Self.lexicalGrammar) {
+            return try await PluginBoundedStream.collectRerunning(rowCap: rowCap, byteLimit: byteLimit) { limit in
+                try await execute(query: SQLStatementRowLimit.appendingLimit(limit, to: statement))
             }
         }
         let sent = rowCap.flatMap {

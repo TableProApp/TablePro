@@ -163,7 +163,8 @@ public sealed partial class WorkspaceView : UserControl
         _tabManager.TabDetaching += OnTabDetaching;
         _tabManager.ContextMenuRequested += (item, point) =>
             ShowTabContextMenu(item, point);
-        _tabManager.RenameFinished += (_, _) => UpdateTearOut();
+        _tabManager.RenameFinished += (_, _) => TransfersChanged();
+        _tabManager.ClosingChanged += (_, _) => TransfersChanged();
         _tabManager.ConfirmCloseHeldRequested = ConfirmCloseHeldAsync;
     }
 
@@ -191,8 +192,7 @@ public sealed partial class WorkspaceView : UserControl
 
     public int TabCount => _tabManager.Count;
 
-    // A tab may leave a window that keeps another, or the window with the rail.
-    public bool CanMoveActiveTab => Host is { CanMoveTabs: true } && !EditingHeld && ActiveTab is not null && (Host is { IsPrimary: true } || TabCount > 1);
+    public bool CanMoveActiveTab => _tabManager.SelectedItem is { } item && CanMove(item);
 
     public ObservableCollection<ObjectNode> Objects { get; } = [];
 
@@ -1678,7 +1678,21 @@ public sealed partial class WorkspaceView : UserControl
 
     internal void UpdateTearOut() => _tabManager?.UpdateTearOut();
 
-    internal bool GivesUpTabs => _session is not null && !EditingHeld && !_tabManager.IsRenaming;
+    internal bool GivesUpTabs =>
+        _session is not null && !EditingHeld && !_tabManager.IsRenaming && !_tabManager.IsClosing;
+
+    // A tab may leave a window that keeps another, or the window with the rail.
+    private bool CanMove(TabViewItem item) =>
+        GivesUpTabs
+        && Host is { CanMoveTabs: true }
+        && _tabManager.ContentOf(item) is not null
+        && (Host is { IsPrimary: true } || TabCount > 1);
+
+    private void TransfersChanged()
+    {
+        UpdateTearOut();
+        CommandsChanged?.Invoke(this, EventArgs.Empty);
+    }
 
     internal bool EditingHeld => _editingHolders.Count > 0;
 
@@ -1776,16 +1790,17 @@ public sealed partial class WorkspaceView : UserControl
 
     private void OnSessionWriteRequested(object? sender, EventArgs e) => Host?.WriteSessionNow();
 
+    // The strip is shared, so the tab can be another connection's, whose workspace asks before it closes the tab.
     internal bool ShowTabContextMenu(Windows.Graphics.PointInt32 screenPoint)
     {
-        if (_tabManager.TabAt(screenPoint, out _) is not { } item)
+        if (_tabManager.TabAt(screenPoint, out _) is not { } item || HolderOf(item) is not { } holder)
         {
             return false;
         }
 
         var local = XamlRoot.CoordinateConverter.ConvertScreenToLocal(screenPoint);
         var point = XamlRoot.Content.TransformToVisual(item).TransformPoint(local);
-        ShowTabContextMenu(item, point);
+        holder.ShowTabContextMenu(item, point);
         return true;
     }
 
@@ -1797,7 +1812,7 @@ public sealed partial class WorkspaceView : UserControl
         _tabManager.ShowContextMenuFor(
             item,
             position,
-            CanMoveActiveTab,
+            CanMove,
             tab => Host?.MoveToNewWindow(tab),
             tab => _tabManager.CloseAsync(tab));
 

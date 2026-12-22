@@ -8,6 +8,8 @@ use gtk4::subclass::prelude::*;
 use sourceview5::subclass::prelude::*;
 use sourceview5::{CompletionCell, CompletionColumn, CompletionContext, CompletionProposal};
 
+use tablepro_core::sql_syntax::completion::{CatalogHome, casefold, matches_word};
+
 use super::fuzzy;
 use super::proposal_kind::ProposalKind;
 use super::saved_query_insertion::{insert_builtin_snippet, insert_saved_query};
@@ -21,7 +23,7 @@ const PRIORITY: i32 = 100;
 #[derive(Default)]
 pub struct SqlCompletionProvider {
     pub deps: OnceCell<ProviderDeps>,
-    pub home: std::cell::RefCell<super::catalog_read::CatalogHome>,
+    pub home: std::cell::RefCell<CatalogHome>,
     /// The session the window holds for the tab's database, whose catalog
     /// is that database's own.
     pub catalog_session: std::cell::RefCell<Option<std::sync::Arc<tablepro_session::Session>>>,
@@ -85,7 +87,7 @@ impl CompletionProviderImpl for SqlCompletionProvider {
             },
             CompletionColumn::TypedText => {
                 let text = proposal.shown_text(&word);
-                match fuzzy::highlight(&text, &fuzzy::casefold(&word)) {
+                match fuzzy::highlight(&text, &casefold(&word)) {
                     Some(attrs) => cell.set_text_with_attributes(&text, &attrs),
                     None => cell.set_text(Some(&text)),
                 }
@@ -105,7 +107,7 @@ impl CompletionProviderImpl for SqlCompletionProvider {
         let word = context.word();
         // The rows for the last word stay until the ranking for this one
         // lands, and one this word does not match is never inserted.
-        if !fuzzy::matches_word(proposal.label(), &word) {
+        if !matches_word(proposal.label(), &word) {
             return;
         }
         if let ProposalKind::Snippet(offered) = proposal.kind() {

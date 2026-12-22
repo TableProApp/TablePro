@@ -13,6 +13,7 @@ nonisolated final class MobileExportDataSource: PluginExportDataSource, @uncheck
     private let databaseType: DatabaseType
     private let readOnly: Bool
     private let skipsSnapshotStatements: Bool
+    private let unreadableText: UnreadableTextTally
 
     // `readOnly`: the connection runs at Read-Only. `skipsSnapshotStatements`: the rows are read on the session that
     // holds the user's transaction.
@@ -21,8 +22,10 @@ nonisolated final class MobileExportDataSource: PluginExportDataSource, @uncheck
         driver: any DatabaseDriver,
         databaseType: DatabaseType,
         readOnly: Bool,
-        skipsSnapshotStatements: Bool = false
+        skipsSnapshotStatements: Bool = false,
+        unreadableText: UnreadableTextTally = UnreadableTextTally(holdsUnreadableText: nil)
     ) {
+        self.unreadableText = unreadableText
         self.catalog = catalog
         self.driver = driver
         self.databaseType = databaseType
@@ -49,7 +52,7 @@ nonisolated final class MobileExportDataSource: PluginExportDataSource, @uncheck
 
     func streamExportRows(for object: PluginExportTable) -> AsyncThrowingStream<PluginExportStreamElement, Error> {
         if object.rowScope.isUnrestricted, let documents = catalog.streamExportRows(for: object) {
-            return documents
+            return unreadableText.counting(documents, table: UnreadableTextTally.tableName(of: object))
         }
         return streamQueriedRows(for: object, from: nil)
     }
@@ -82,7 +85,10 @@ nonisolated final class MobileExportDataSource: PluginExportDataSource, @uncheck
         } catch {
             return MobileExportStreams.failing(error)
         }
-        return PluginExportStreamElement.wrapping(rows.exportRows(query: query, readOnly: readOnly))
+        return unreadableText.counting(
+            PluginExportStreamElement.wrapping(rows.exportRows(query: query, readOnly: readOnly)),
+            table: UnreadableTextTally.tableName(of: object)
+        )
     }
 
     // The engine's own statement when it has one; otherwise every column of the object by its qualified name, narrowed
@@ -196,6 +202,10 @@ nonisolated final class MobileExportDataSource: PluginExportDataSource, @uncheck
 
     func fetchObjectDDL(_ object: PluginExportTable) async throws -> String {
         try await catalog.fetchObjectDDL(object)
+    }
+
+    func fetchSequence(_ object: PluginExportTable) async throws -> PluginSequenceInfo? {
+        try await catalog.fetchSequence(object)
     }
 
     func scriptText(for ddl: String) -> String {

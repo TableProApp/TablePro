@@ -9,14 +9,13 @@ use sourceview5::CompletionColumn;
 use sourceview5::prelude::*;
 use tablepro_core::dialect::SqlDialect;
 use tablepro_core::meta::ObjectInfo;
+use tablepro_core::sql_syntax::completion::{CatalogAnswer, CatalogHome, CompletionScope, analyze, casefold};
 use tablepro_core::sql_syntax::script::{LexicalSettings, text_offsets};
 use tablepro_core::sql_syntax::{ColumnSlot, SqlGrammar};
 use tablepro_session::Session;
+use tablepro_session::completion::read_catalog;
 use tablepro_session::runtime::Tasks;
 
-use super::catalog_read::{self, CatalogAnswer, CatalogHome};
-use super::completion_scope::{self, CompletionScope};
-use super::fuzzy;
 use super::proposal_kind::ProposalKind;
 use super::proposal_list::{Candidate, ProposalList, Ranking};
 use super::sql_completion_provider_imp as imp;
@@ -69,7 +68,7 @@ impl SqlCompletionProvider {
     /// ranking run on the runtime, so a schema of 50,000 tables never
     /// reaches the GTK thread as 50,000 objects.
     pub async fn proposals(&self, buffer: &gtk4::TextBuffer, word_start: i32, word: &str) -> gio::ListModel {
-        let needle = fuzzy::casefold(word);
+        let needle = casefold(word);
         let tasks = self.imp().deps.get().map(|deps| deps.tasks.clone());
         let Some(request) = self.request(buffer, word_start) else {
             return ProposalList::new(Ranking::new(Arc::from([]), &needle), tasks).upcast();
@@ -91,7 +90,7 @@ impl SqlCompletionProvider {
                 let blocking = tasks.clone();
                 tasks
                     .spawn_task(async move {
-                        let answer = catalog_read::read(session, request.scope.clone(), home).await;
+                        let answer = read_catalog(&session, request.scope.clone(), home).await;
                         blocking
                             .spawn_blocking_task(move || Ranking::new(request.candidates(&answer).into(), &ranked_for))
                             .await
@@ -111,7 +110,7 @@ impl SqlCompletionProvider {
     /// Narrow the list to the word now typed.
     pub fn refilter(&self, word: &str, model: &gio::ListModel) {
         if let Some(list) = model.downcast_ref::<ProposalList>() {
-            list.set_needle(&fuzzy::casefold(word));
+            list.set_needle(&casefold(word));
         }
     }
 
@@ -132,7 +131,7 @@ impl SqlCompletionProvider {
         let text = buffer.text(&start, &end, false);
         let cursor = usize::try_from(word_start - start.offset()).unwrap_or_default();
         let cursor = text_offsets::char_to_byte(&text, cursor);
-        let scope = completion_scope::analyze(&text, cursor, grammar, LexicalSettings::default_for(grammar))?;
+        let scope = analyze(&text, cursor, grammar, LexicalSettings::default_for(grammar))?;
         // Where a keyword can go, so can a statement. A command engine
         // has no catalog or keywords to complete, only its snippets.
         let offers_snippets = !grammar.is_sql() || matches!(scope, CompletionScope::General { .. });

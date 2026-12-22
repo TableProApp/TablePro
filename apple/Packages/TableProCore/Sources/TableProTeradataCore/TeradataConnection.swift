@@ -253,26 +253,26 @@ public final class TeradataConnection: @unchecked Sendable {
         return TeradataResultSet(columns: columns, rows: rows, activityCount: activityCount)
     }
 
-    // The reply that passes the cap ends the output on the server, so the rows past it are never fetched.
     public func execute(_ sql: String, rowCap: Int?) throws -> TeradataCappedResult {
-        guard let rowCap, rowCap > 0 else {
+        try execute(sql, rowCap: rowCap, byteLimit: nil)
+    }
+
+    // The reply that passes the cap, or holds the row whose bytes pass `byteLimit`, ends the output on the server, so
+    // the rows past it are never fetched.
+    public func execute(_ sql: String, rowCap: Int?, byteLimit: Int?) throws -> TeradataCappedResult {
+        var bound = TeradataReadBound(rowCap: rowCap, byteLimit: byteLimit)
+        guard bound.limitsRead else {
             return TeradataCappedResult(resultSet: try execute(sql), isTruncated: false)
         }
         var columns: [TeradataColumn] = []
         var rows: [[TeradataValue]] = []
-        var isTruncated = false
         let activityCount = try perform(sql, onColumns: { columns = $0 }, onRows: { batch in
-            guard rows.count + batch.count > rowCap else {
-                rows.append(contentsOf: batch)
-                return true
-            }
-            rows.append(contentsOf: batch.prefix(rowCap - rows.count))
-            isTruncated = true
-            return false
+            rows.append(contentsOf: bound.keep(of: batch))
+            return !bound.isReached
         })
         return TeradataCappedResult(
             resultSet: TeradataResultSet(columns: columns, rows: rows, activityCount: activityCount),
-            isTruncated: isTruncated)
+            isTruncated: bound.isReached)
     }
 
     // `onColumns` runs once before any rows, with none for a request that has no result set; false from `onRows` ends the output.
@@ -715,6 +715,51 @@ public final class TeradataConnection: @unchecked Sendable {
 
 public struct TeradataCappedResult: Sendable {
     public let resultSet: TeradataResultSet
-    // The answer held more rows than the cap, and its output was ended there.
+    // The answer held more rows than the cap, or more bytes than the limit, and its output was ended there.
     public let isTruncated: Bool
+}
+
+// No row past the cap, and the row whose bytes pass the limit is the last one kept. Bytes are those of the cells the
+// driver makes: a number counts as its text.
+struct TeradataReadBound {
+    private let rowCap: Int?
+    private let byteLimit: Int?
+    private var rows = 0
+    private var bytes = 0
+    private(set) var isReached = false
+
+    init(rowCap: Int?, byteLimit: Int?) {
+        self.rowCap = rowCap.flatMap { $0 > 0 ? $0 : nil }
+        self.byteLimit = byteLimit
+    }
+
+    var limitsRead: Bool { rowCap != nil || byteLimit != nil }
+
+    mutating func keep(of batch: [[TeradataValue]]) -> ArraySlice<[TeradataValue]> {
+        guard !isReached else { return [] }
+        for index in batch.indices {
+            if let rowCap, rows == rowCap {
+                isReached = true
+                return batch[..<index]
+            }
+            rows += 1
+            guard let byteLimit else { continue }
+            bytes += batch[index].reduce(0) { $0 + Self.size(of: $1) }
+            if bytes > byteLimit {
+                isReached = true
+                return batch[...index]
+            }
+        }
+        return batch[...]
+    }
+
+    static func size(of value: TeradataValue) -> Int {
+        switch value {
+        case .null: return 0
+        case .integer(let number): return String(number).utf8.count
+        case .double(let number): return String(number).utf8.count
+        case .text(let text): return text.utf8.count
+        case .bytes(let data): return data.count
+        }
+    }
 }

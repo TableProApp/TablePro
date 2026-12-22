@@ -48,7 +48,7 @@ pub(crate) async fn read(session: Arc<Session>, engine: String, text: String, ho
     }
     named.truncate(MAX_DESCRIBED_TABLES);
     let answer = read_catalog(
-        session.clone(),
+        &session,
         CompletionScope::General {
             tables_in_statement: named,
         },

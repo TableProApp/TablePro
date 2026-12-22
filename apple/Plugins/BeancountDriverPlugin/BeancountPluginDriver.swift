@@ -335,6 +335,29 @@ final class BeancountPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         }
     }
 
+    // The projection is SQLite in this process, so a read under a byte limit stops stepping at the row that passes it.
+    // BQL runs in rledger, which prints its whole answer as one JSON document and has no offset to page by, so that
+    // answer is read whole and cut after.
+    func executeUserQuery(
+        query: String,
+        rowCap: Int?,
+        parameters: [PluginCellValue]?,
+        context: PluginStatementContext
+    ) async throws -> PluginQueryResult {
+        guard let byteLimit = context.resultByteLimit, Self.extractBQLQuery(from: query) == nil else {
+            let result = try await PluginParameterBinder.withHostContext(context) {
+                try await executeUserQuery(query: query, rowCap: rowCap, parameters: parameters)
+            }
+            guard let byteLimit = context.resultByteLimit else { return result }
+            return PluginBoundedStream.trimmed(result, rowCap: rowCap, byteLimit: byteLimit)
+        }
+        let bounds = BeancountReadBounds(rowCap: rowCap, byteLimit: byteLimit)
+        let result = try await perform { [self] in
+            try executeSQLite(query: query, parameters: parameters ?? [], bounds: bounds)
+        }
+        return PluginBoundedStream.trimmed(result, rowCap: rowCap, byteLimit: byteLimit)
+    }
+
     func fetchRowCount(query: String) async throws -> Int {
         try await perform { [self] in
             if let bql = Self.extractBQLQuery(from: query) {
@@ -516,7 +539,11 @@ final class BeancountPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
 
     // MARK: - SQLite Projection
 
-    private func executeSQLite(query: String, parameters: [PluginCellValue]) throws -> PluginQueryResult {
+    private func executeSQLite(
+        query: String,
+        parameters: [PluginCellValue],
+        bounds: BeancountReadBounds? = nil
+    ) throws -> PluginQueryResult {
         guard Self.isReadOnlyQuery(query) else {
             throw BeancountDriverError.readOnly
         }
@@ -559,6 +586,7 @@ final class BeancountPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
 
             var rows: [[PluginCellValue]] = []
             var truncated = false
+            var budget = PluginReadBudget(byteLimit: bounds?.byteLimit)
 
             while true {
                 let step = sqlite3_step(statement)
@@ -570,7 +598,11 @@ final class BeancountPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
                     truncated = true
                     break
                 }
-                rows.append((0..<columnCount).map { Self.cellValue(statement: statement, column: $0) })
+                let row = (0..<columnCount).map { Self.cellValue(statement: statement, column: $0) }
+                rows.append(row)
+                guard let bounds else { continue }
+                budget.keep(row)
+                if budget.isSpent || bounds.rowLimit.map({ rows.count >= $0 }) == true { break }
             }
 
             return PluginQueryResult(
@@ -1258,5 +1290,16 @@ private let SQLITE_TRANSIENT = unsafeBitCast(-1, to: sqlite3_destructor_type.sel
 private extension Array {
     subscript(safe index: Int) -> Element? {
         indices.contains(index) ? self[index] : nil
+    }
+}
+
+// One row past the host's cap tells a cut result from one that ended there.
+private struct BeancountReadBounds {
+    let rowLimit: Int?
+    let byteLimit: Int
+
+    init(rowCap: Int?, byteLimit: Int) {
+        rowLimit = rowCap.flatMap { $0 > 0 ? min($0, Int.max - 1) + 1 : nil }
+        self.byteLimit = byteLimit
     }
 }

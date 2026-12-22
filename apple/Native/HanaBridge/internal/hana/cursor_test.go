@@ -341,14 +341,23 @@ func TestFetchForAnotherOperationLeavesTheCursorOpen(t *testing.T) {
 	}
 }
 
-func TestCursorRefusesParameters(t *testing.T) {
-	entry := connectedSession(t, newFakeServer(table(10)))
+func TestCursorWithParametersPreparesItsStatement(t *testing.T) {
+	server := newFakeServer(table(10))
+	entry := connectedSession(t, server)
 	request := cursorOver(selectAll+" WHERE ID = ?", 3)
 	request.Parameters = &[]cell{textCell("1")}
 
 	encoded, failure := entry.openCursor(1, request)
 
-	requireRefused(t, encoded, failure, kindInternal)
+	if failure == nil || !strings.Contains(failure.Message, errFakePrepare.Error()) {
+		t.Fatalf("the cursor answered %s and %v, want the prepare's failure", encoded, failure)
+	}
+	if prepared := server.prepared(); !slices.Equal(prepared, []string{request.SQL}) {
+		t.Fatalf("the server prepared %q", prepared)
+	}
+	if server.lastRows() != nil {
+		t.Fatal("the cursor ran the statement without its parameters")
+	}
 	requireSlotFree(t, entry, 2)
 }
 

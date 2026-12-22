@@ -6,6 +6,8 @@ nonisolated enum LibraryWriteOutcome: Equatable, Sendable {
     case missing
     case refused
     case invalidPlacement
+    // A file or switch edit for a file the connection no longer opens, which the core refuses the same way.
+    case fileMoved
 
     var isSaved: Bool {
         self == .applied || self == .unchanged
@@ -22,6 +24,7 @@ nonisolated enum LibraryWriteFailure: Equatable, Sendable {
     case removed(LibraryItemKind)
     case libraryUnavailable(LibraryItemKind)
     case invalidPlacement
+    case fileMoved
 
     init?(_ outcome: LibraryWriteOutcome, kind: LibraryItemKind) {
         switch outcome {
@@ -33,6 +36,8 @@ nonisolated enum LibraryWriteFailure: Equatable, Sendable {
             self = .libraryUnavailable(kind)
         case .invalidPlacement:
             self = .invalidPlacement
+        case .fileMoved:
+            self = .fileMoved
         }
     }
 
@@ -49,7 +54,7 @@ nonisolated enum LibraryWriteFailure: Equatable, Sendable {
             String(localized: "Group Deleted")
         case .removed(.tag):
             String(localized: "Tag Deleted")
-        case .libraryUnavailable(.connection):
+        case .libraryUnavailable(.connection), .fileMoved:
             String(localized: "Connection Not Saved")
         case .libraryUnavailable(.group), .invalidPlacement:
             String(localized: "Group Not Saved")
@@ -70,6 +75,8 @@ nonisolated enum LibraryWriteFailure: Equatable, Sendable {
             String(localized: "Your connections could not be loaded, so this change was not saved.")
         case .invalidPlacement:
             String(localized: "This group can't go inside the parent you chose. It may have changed on another device.")
+        case .fileMoved:
+            String(localized: "This connection no longer opens that file, so nothing was changed.")
         }
     }
 }

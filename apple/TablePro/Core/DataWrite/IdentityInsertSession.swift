@@ -17,7 +17,7 @@ internal enum SessionCloseLoss: Equatable, Sendable {
 // `SET IDENTITY_INSERT` for one lease, on the driver that writes its rows. The setting ends with the session and not
 // with the lease or a rollback, so a session that will not turn it off is closed before later work can take it.
 internal final class IdentityInsertSession: Sendable {
-    private static let logger = Logger(subsystem: "com.TablePro", category: "IdentityInsertSession")
+    fileprivate static let logger = Logger(subsystem: "com.TablePro", category: "IdentityInsertSession")
 
     private enum State: Equatable {
         case off
@@ -34,6 +34,11 @@ internal final class IdentityInsertSession: Sendable {
 
     private let state = OSAllocatedUnfairLock(initialState: State.off)
     private let settlement = OSAllocatedUnfairLock<Settlement?>(initialState: nil)
+    // How the last transaction on this session ended, so closing it after a confirmed COMMIT loses nothing.
+    private let transactionEnding = OSAllocatedUnfairLock<WriteTransactionOutcome?>(initialState: nil)
+    // The table the session held before this one took the setting, turned back on once this one lets it go. DM8 moves
+    // it without a word, and SQL Server takes it from the user when the table is the same one.
+    private let displaced = OSAllocatedUnfairLock<String?>(initialState: nil)
     private let driver: DatabaseDriver
 
     internal init(_ driver: DatabaseDriver) {
@@ -61,6 +66,10 @@ internal final class IdentityInsertSession: Sendable {
         }
     }
 
+    internal func record(_ outcome: WriteTransactionOutcome) {
+        transactionEnding.withLock { $0 = outcome }
+    }
+
     internal func isOn(for statements: ExplicitIdentityInsert.SessionStatements) -> Bool {
         state.withLock { $0 == .on(statements) }
     }
@@ -74,6 +83,9 @@ internal final class IdentityInsertSession: Sendable {
         guard !isOn(for: statements) else { return }
         try await turnOff()
         try Task.checkCancellation()
+        if case .table(let held) = driver.identityInsertHolder {
+            displaced.withLock { $0 = $0 ?? held }
+        }
         let driver = self.driver
         try await TaskCancellationShield.run {
             _ = try await driver.execute(query: statements.open, context: PluginStatementContext())
@@ -105,7 +117,17 @@ internal final class IdentityInsertSession: Sendable {
             try await turnOff()
         } catch {
             Self.logger.error("Turning IDENTITY_INSERT off failed: \(error.publicLogShape, privacy: .public)")
+            return
         }
+        await restoreDisplaced()
+    }
+
+    private func restoreDisplaced() async {
+        guard let held = displaced.withLock({ table -> String? in
+            defer { table = nil }
+            return table
+        }) else { return }
+        await driver.restoreIdentityInsert(.table(held))
     }
 
     // Tried once more, since a failed transaction can refuse an OFF that goes through after it ended. Settled once:
@@ -118,7 +140,7 @@ internal final class IdentityInsertSession: Sendable {
             settled = .open
         } else {
             Self.logger.error("IDENTITY_INSERT could not be turned off, so its session is closed")
-            settled = .closed(await driver.closingUnsettledSession())
+            settled = .closed(await driver.closingUnsettledSession(after: transactionEnding.withLock { $0 }))
         }
         settlement.withLock { $0 = settled }
         return settled
@@ -126,17 +148,33 @@ internal final class IdentityInsertSession: Sendable {
 }
 
 internal extension DatabaseDriver {
+    // Turns IDENTITY_INSERT back on for the table the session held before an app write moved it. On SQL Server the ON
+    // is for a table that already holds it or one the server refused to move, so it changes nothing there.
+    func restoreIdentityInsert(_ held: ExplicitIdentityInsert.Holder) async {
+        guard case .table(let table) = held, identityInsertHolder != held, status == .connected, !hasLostConnection
+        else { return }
+        do {
+            try await TaskCancellationShield.run {
+                _ = try await self.execute(query: "SET IDENTITY_INSERT \(table) ON", context: .hostCleanup)
+            }
+        } catch {
+            IdentityInsertSession.logger.error(
+                "Turning IDENTITY_INSERT back on for the session's table failed: \(error.publicLogShape, privacy: .public)"
+            )
+        }
+    }
+
     // For a session setting that will not go back. Asked of the host driver and not its plugin: the pool drops an entry
     // by the host driver's own status, and a session's connection is redialed once a check finds it gone. Nil when the
-    // session held no transaction.
+    // session held no transaction, or when `ending` says the server already answered the one that held the rows.
     @discardableResult
-    func closingUnsettledSession() async -> SessionCloseLoss? {
+    func closingUnsettledSession(after ending: WriteTransactionOutcome? = nil) async -> SessionCloseLoss? {
         let connectionId = connection.id
-        // Shielded, since SQL Server answers with a query that a stopped task may never send.
-        let held = (try? await TaskCancellationShield.run { await self.heldSessionTransactionState() }) ?? .unknown
+        let held = await shieldedSessionTransactionState()
         disconnect()
         await MainActor.run { DatabaseManager.shared.forgetVerification(for: connectionId) }
         guard supportsTransactions else { return nil }
+        if ending == .committed || ending == .rolledBack, !held.holdsUserTransaction { return nil }
         if held.holdsUserTransaction { return .rolledBack }
         return held == .unknown ? .unconfirmed : nil
     }

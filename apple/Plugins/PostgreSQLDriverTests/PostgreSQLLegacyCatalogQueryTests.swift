@@ -82,7 +82,10 @@ struct PostgreSQLLegacyCatalogQueryTests {
             PostgreSQLIndexQueries.schemaStandaloneIndexQuery(schema: hostile),
             PostgreSQLCommentStatements.schemaCatalogQuery(schema: hostile),
             PostgreSQLSchemaQueries.schemaDependentEnumTypes(schema: hostile),
-            PostgreSQLSequenceQueries.schemaDependentSequenceList(schema: hostile),
+            PostgreSQLSequenceQueries.exportReaders(schema: hostile, table: hostile),
+            PostgreSQLSequenceQueries.sequenceList(
+                schema: hostile, dependentOnTable: nil, source: .sequencesView, namedAnyOf: [hostile]
+            ),
             PostgreSQLTableListing.query(
                 schema: hostile, includeMaterializedViews: true, includeForeignTables: true
             ),
@@ -309,11 +312,21 @@ struct PostgreSQLSequenceQueryTests {
         }
     }
 
-    @Test("Each sequence's last value is its own statement, qualified and quoted")
-    func lastValueIsPerSequence() {
-        let sql = PostgreSQLSequenceQueries.lastValue(schema: "app", sequence: "we\"ird's")
-        #expect(sql == "SELECT CASE WHEN is_called THEN last_value END FROM \"app\".\"we\"\"ird's\"")
-        #expect(!sql.contains("UNION ALL"))
+    @Test("A position is read from the sequence itself, many in one statement, each tagged with its place")
+    func positionReadsTheRelation() {
+        #expect(PostgreSQLSequencePosition.query(schema: "app", sequence: "we\"ird's")
+            == "SELECT last_value, is_called FROM \"app\".\"we\"\"ird's\"")
+        #expect(PostgreSQLSequencePosition.query([(schema: "app", name: "a"), (schema: "o'ther", name: "b")]) == """
+            SELECT 0, last_value, is_called FROM "app"."a"
+            UNION ALL
+            SELECT 1, last_value, is_called FROM "o'ther"."b"
+            """)
+    }
+
+    @Test("pg_sequences leaves last_value NULL before the first nextval and after a RESTART, so a reader re-reads it")
+    func nullLastValueIsReadAgain() {
+        let sql = PostgreSQLSequenceQueries.sequenceList(schema: "app", dependentOnTable: nil, source: .sequencesView)
+        #expect(sql.contains("s.last_value IS NULL AND pg_catalog.has_sequence_privilege(c.oid, 'SELECT') AS needs_last_value_read"))
     }
 
     @Test("A server that reports 10 but carries no pg_sequences still lists its sequences")
@@ -387,15 +400,36 @@ struct PostgreSQLSequenceQueryTests {
         #expect(!definition.ddl.contains("setval"))
     }
 
-    @Test("Reading a last value clears the pending read")
-    func withLastValue() {
+    @Test("A position read clears the pending read; a pending restart is set as one, and a fresh sequence is not set")
+    func withPosition() {
         let definition = PostgreSQLSequenceDefinition(
-            name: "s", startValue: "1", minValue: "1", maxValue: "10", increment: "1",
+            name: "s", startValue: "1", minValue: "1", maxValue: "2000", increment: "1",
             cycles: false, lastValue: nil, needsLastValueRead: true
         )
-        let read = definition.withLastValue("4")
-        #expect(read.lastValue == "4")
-        #expect(!read.needsLastValueRead)
+        let called = definition.withPosition(PostgreSQLSequencePosition(lastValue: 4, isCalled: true))
+        #expect(called.lastValue == "4")
+        #expect(!called.needsLastValueRead)
+        #expect(called.ddl.hasSuffix("SELECT pg_catalog.setval('\"s\"', 4, true);"))
+
+        let pending = definition.withPosition(PostgreSQLSequencePosition(lastValue: 1_001, isCalled: false))
+        #expect(pending.position == PostgreSQLSequencePosition(lastValue: 1_001, isCalled: false))
+        #expect(pending.ddl.hasSuffix("SELECT pg_catalog.setval('\"s\"', 1001, false);"))
+
+        let fresh = definition.withPosition(PostgreSQLSequencePosition(lastValue: 1, isCalled: false))
+        #expect(!fresh.ddl.contains("setval"))
+        #expect(fresh.position == PostgreSQLSequencePosition(lastValue: 1, isCalled: false))
+        #expect(!definition.withPosition(nil).needsLastValueRead)
+    }
+
+    @Test("An export's sequence is created alone: the export sets its position, after a CREATE that may find it there")
+    func exportDDLLeavesThePositionOut() {
+        let definition = PostgreSQLSequenceDefinition(
+            name: "invoice_seq", startValue: "1000", minValue: "1", maxValue: "9223372036854775807",
+            increment: "5", cycles: false, lastValue: "1005", needsLastValueRead: false
+        )
+        #expect(definition.exportDDL(schema: "app")
+            == "CREATE SEQUENCE \"app\".\"invoice_seq\" INCREMENT BY 5 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1000;")
+        #expect(definition.position == PostgreSQLSequencePosition(lastValue: 1_005, isCalled: true))
     }
 }
 

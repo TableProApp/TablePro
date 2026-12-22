@@ -64,7 +64,9 @@ nonisolated enum PostgreSQLCreateTableSQL {
         inlinePK: Bool,
         capabilities: PostgreSQLCapabilities
     ) -> String {
-        var def = "\(PostgreSQLObjectQueries.quoteIdentifier(col.name)) \(PostgreSQLColumnClauses.type(for: col))"
+        let hasIdentity = capabilities.hasIdentityColumns
+        let type = PostgreSQLColumnClauses.type(for: col, hasIdentityColumns: hasIdentity)
+        var def = "\(PostgreSQLObjectQueries.quoteIdentifier(col.name)) \(type)"
         if let collation = PostgreSQLColumnClauses.collation(for: col) {
             def += " COLLATE \(collation)"
         }
@@ -75,11 +77,16 @@ nonisolated enum PostgreSQLCreateTableSQL {
             if inlinePK && col.isPrimaryKey { def += " PRIMARY KEY" }
             return def
         }
-        if !col.autoIncrement {
-            def += col.isNullable ? " NULL" : " NOT NULL"
-        }
-        if let defaultValue = PostgreSQLColumnClauses.defaultExpression(for: col) {
-            def += " DEFAULT \(defaultValue)"
+        if let identity = PostgreSQLColumnClauses.identityClause(for: col, hasIdentityColumns: hasIdentity) {
+            // NOT NULL is implied, and PostgreSQL refuses NULL or a default beside it.
+            def += " \(identity)"
+        } else {
+            if !col.autoIncrement {
+                def += col.isNullable ? " NULL" : " NOT NULL"
+            }
+            if let defaultValue = PostgreSQLColumnClauses.defaultExpression(for: col) {
+                def += " DEFAULT \(defaultValue)"
+            }
         }
         if inlinePK && col.isPrimaryKey {
             def += " PRIMARY KEY"

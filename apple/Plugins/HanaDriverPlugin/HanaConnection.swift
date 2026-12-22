@@ -108,11 +108,17 @@ final class HanaConnection: HanaSession, @unchecked Sendable {
 
     func stream(
         sql: String,
+        parameters: [HanaBridgeCell]?,
         cancellation: HanaOperationSlot,
         onHeader: @escaping @Sendable (HanaCursorHeader) -> Void,
         onBatch: @escaping @Sendable (HanaCursorBatch) -> Void
     ) async throws {
-        let request = HanaCursorRequest(sql: sql, timeoutSeconds: queryTimeoutSeconds, batchRows: Self.cursorBatchRows)
+        let request = HanaCursorRequest(
+            sql: sql,
+            parameters: parameters,
+            timeoutSeconds: queryTimeoutSeconds,
+            batchRows: Self.cursorBatchRows
+        )
         let requestJSON = try JSONEncoder().encode(request)
         // Every fetch stays in this one queue item. The cursor holds the helper's operation slot, so a read queued
         // between two fetches would wait on that slot while the next fetch waited behind it on this queue.

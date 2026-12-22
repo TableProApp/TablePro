@@ -277,6 +277,11 @@ nonisolated struct PluginTransferCatalog: MobileExportCatalog {
         try ExportCatalogItems.listed(object, in: try await listedEvents(object.databaseName), name: \.name)
     }
 
+    func fetchSequence(_ object: PluginExportTable) async throws -> PluginSequenceInfo? {
+        guard object.kind == .sequence else { return nil }
+        return try await matchedSequence(object)
+    }
+
     private func matchedSequence(_ object: PluginExportTable) async throws -> PluginSequenceInfo {
         try ExportCatalogItems.listed(object, in: try await listedSequences(object.databaseName), name: \.name)
     }

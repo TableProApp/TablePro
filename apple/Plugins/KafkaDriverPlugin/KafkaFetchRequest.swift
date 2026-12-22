@@ -40,6 +40,8 @@ enum KafkaFetchRequest {
     // that held no whole batch. `endOffset` stops the read there, so a tail window never reads past its anchor.
     // With `keepingNewest` the read runs to `endOffset` and holds only that many of the newest records it passed.
     // It gives up once the replies carried more than `byteBudget` bytes. With `leaderEpoch` every request is pinned to it.
+    // With `reach` it holds no record a page cut at a byte limit cannot reach: reading forward it stops at the first
+    // such record, and keeping the newest it lets go of the oldest.
     static func fetch(
         topic: String,
         partition: Int32,
@@ -50,6 +52,7 @@ enum KafkaFetchRequest {
         byteBudget: Int? = nil,
         leaderEpoch: Int32? = nil,
         firstPage: KafkaFetchFirstPage? = nil,
+        reach: KafkaPageReach? = nil,
         cluster: KafkaCluster
     ) async throws -> KafkaFetchResult {
         var firstPage = firstPage
@@ -62,8 +65,10 @@ enum KafkaFetchRequest {
         var bytesRead = 0
         var empty = KafkaEmptyRunTracker()
         var pinned = true
+        var tally = reach.map(KafkaPageReach.Tally.init)
+        var isReached = false
 
-        while keepingNewest != nil || collected.count < maximumRecords, let from = offset {
+        while keepingNewest != nil || (collected.count < maximumRecords && !isReached), let from = offset {
             if let endOffset, from >= endOffset { break }
             try Task.checkCancellation()
             let allowance = try KafkaCompression.fetchBudget(requesting: budget, after: decompression)
@@ -100,8 +105,8 @@ enum KafkaFetchRequest {
             if let byteBudget, bytesRead > byteBudget {
                 empty.close()
                 collected.append(contentsOf: endOffset.map { end in page.records.filter { $0.offset < end } } ?? page.records)
-                if let keepingNewest, collected.count > keepingNewest {
-                    collected.removeFirst(collected.count - keepingNewest)
+                if let keepingNewest {
+                    keepNewest(&collected, count: keepingNewest, reach: reach)
                 }
                 let afterRecords = page.records.last.flatMap { KafkaOffsetMath.offset(after: $0.offset) }
                 return KafkaFetchResult(
@@ -137,9 +142,24 @@ enum KafkaFetchRequest {
             }
 
             let kept = endOffset.map { end in page.records.filter { $0.offset < end } } ?? page.records
-            collected.append(contentsOf: kept)
-            if let keepingNewest, collected.count > keepingNewest {
-                collected.removeFirst(collected.count - keepingNewest)
+            var taken = kept.count
+            if keepingNewest == nil, var counting = tally {
+                for (index, record) in kept.enumerated() {
+                    guard counting.add(record.leastRowBytes) else { continue }
+                    taken = index + 1
+                    isReached = true
+                    break
+                }
+                tally = counting
+            }
+            collected.append(contentsOf: kept.prefix(taken))
+            if let keepingNewest {
+                keepNewest(&collected, count: keepingNewest, reach: reach)
+            }
+            if isReached {
+                sawTruncation = true
+                offset = collected.last.flatMap { KafkaOffsetMath.offset(after: $0.offset) }
+                break
             }
             let afterRecords = page.records.last.flatMap { KafkaOffsetMath.offset(after: $0.offset) }
             offset = afterRecords.map { max($0, page.nextOffset ?? $0) }
@@ -157,6 +177,15 @@ enum KafkaFetchRequest {
             records: collected, highWatermark: highWatermark, truncated: sawTruncation, nextOffset: offset,
             bytesRead: bytesRead, leaderEpoch: pinned ? leaderEpoch : nil, emptyRuns: empty.runs
         )
+    }
+
+    // `records` are in offset order, so the page reads them newest first.
+    private static func keepNewest(_ records: inout [KafkaRecord], count: Int, reach: KafkaPageReach?) {
+        var keep = min(records.count, max(0, count))
+        if let reach, let reached = reach.reach(records.reversed().lazy.map(\.leastRowBytes)) {
+            keep = min(keep, reached)
+        }
+        if keep < records.count { records.removeFirst(records.count - keep) }
     }
 
     // One request per leader for every partition's first page, the leaders read at once. It only saves round trips: a

@@ -1084,7 +1084,7 @@ targets:
       principalClass: DamengPlugin
     dependencies:
       - package: TableProCore
-        products: [TableProDamengCore, TableProTLSClientIdentity]
+        products: [TableProDamengCore, TableProSQLGrammar, TableProTLSClientIdentity]
     settings:
       base:
         HEADER_SEARCH_PATHS:

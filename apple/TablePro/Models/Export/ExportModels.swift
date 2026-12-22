@@ -8,18 +8,15 @@ import TableProPluginKit
 
 // MARK: - Export Mode
 
-/// What the export dialog starts with selected: named tables inside the current
-/// container, or every table of whole databases or schemas.
+// `scope` is the container the named tables live in, since `orders` exists in every schema and database. Nil where no
+// one container holds them all, which falls back to the current one. Names are kept by their bytes: a server keeps
+// apart two spellings String equates.
 enum ExportPreselection: Equatable {
-    /// `scope` is the container the named tables live in, carried because a bare name does not
-    /// identify a table: `orders` exists in every schema and every database on the server.
-    /// Nil where no single container holds them all, which falls back to the current one.
-    case tables(names: Set<String>, scope: DatabaseContainerRef?)
+    case tables(names: Set<CatalogName>, scope: DatabaseContainerRef?)
     case containers([DatabaseContainerRef])
 
-    /// The container the export dialog will list this row under. An engine that groups by database
-    /// draws no schema rows at all, and several of those still report a schema per table, so a
-    /// schema-shaped scope would match nothing there.
+    // An engine that groups by database draws no schema rows, and several of those still report a schema per table,
+    // so a schema-shaped scope would match nothing there.
     static func scope(
         for ref: DatabaseTreeTableRef,
         grouping: GroupingStrategy
@@ -30,13 +27,12 @@ enum ExportPreselection: Equatable {
         return .schema(database: ref.database, schema: schema)
     }
 
-    /// Carries a scope only when every row agrees on one, the same unanimity rule `scopedDatabase`
-    /// applies to a container preselection.
+    // A scope only when every row agrees on one, the rule `scopedDatabase` applies to containers.
     static func tables(
         fromSidebarSelection refs: Set<DatabaseTreeTableRef>,
         grouping: GroupingStrategy
     ) -> ExportPreselection {
-        let names = Set(refs.map(\.table.name))
+        let names = Set(refs.map { CatalogName($0.table.name) })
         let scopes = refs.map { scope(for: $0, grouping: grouping) }
         guard let first = scopes.first, scopes.allSatisfy({ $0 == first }) else {
             return .tables(names: names, scope: nil)
@@ -44,12 +40,9 @@ enum ExportPreselection: Equatable {
         return .tables(names: names, scope: first)
     }
 
-    /// `container` is the ref the dialog is listing, not its bare name. Matching on the name alone
-    /// compared a database name against schema names, so a preselected database selected nothing on
-    /// a schema-grouped engine and quietly matched an unrelated schema that happened to share a name.
-    ///
-    /// `kind` is what keeps a routine or trigger that shares a table's name out of a table
-    /// preselection. Selecting a whole container still takes every kind in it.
+    // `container` is the listed ref, not its bare name: a database name matched against schema names selected nothing
+    // on a schema-grouped engine. `kind` keeps a routine or trigger that shares a table's name out of a table
+    // preselection.
     func selects(
         object: String,
         kind: PluginExportObjectKind,
@@ -62,10 +55,9 @@ enum ExportPreselection: Equatable {
                 || kind == .sequence else {
                 return false
             }
-            guard names.contains(object) else { return false }
-            /// A named scope answers for itself. `isCurrentContainer` cannot: it is computed from
-            /// the engine's static default schema name, which is "" on the five engines that hang
-            /// tables off schemas, so it is false for every section on those.
+            guard names.contains(CatalogName(object)) else { return false }
+            // `isCurrentContainer` comes from the engine's default schema name, "" on engines that hang tables off
+            // schemas, so only a named scope answers there.
             guard let scope else { return isCurrentContainer }
             return scope.covers(container)
         case .containers(let refs):
@@ -75,7 +67,7 @@ enum ExportPreselection: Equatable {
 
     var singleTableName: String? {
         guard case .tables(let names, _) = self, names.count == 1 else { return nil }
-        return names.first
+        return names.first?.text
     }
 
     // A file-based engine's database is a path: `/path/to/shop.sqlite` exports as `shop.csv`.
@@ -94,15 +86,13 @@ enum ExportPreselection: Equatable {
         return refs.contains { $0.covers(container) }
     }
 
-    /// Whether a table preselection's scope reaches the given container. An unscoped preselection
-    /// reaches everything, which is the behaviour it had before it carried one.
+    // Only a scoped table preselection limits the containers it reaches.
     func scope(covers container: DatabaseContainerRef) -> Bool {
         guard case .tables(_, let scope) = self, let scope else { return true }
         return scope.covers(container)
     }
 
-    /// The schema the dialog should open expanded, so the section holding a preselected table is
-    /// the one on screen. Ticking the right row inside a collapsed section reads as nothing selected.
+    // The schema the dialog opens expanded: a ticked row inside a collapsed section reads as nothing selected.
     var scopedSchema: String? {
         guard case .tables(_, let scope) = self, scope?.kind == .schema else { return nil }
         return scope?.schema
@@ -113,28 +103,24 @@ enum ExportPreselection: Equatable {
         return refs.map(\.name)
     }
 
-    /// The one database this preselection is about, when every ref agrees on it. The export dialog
-    /// scopes itself to that database, so exporting a database other than the active one lists and
-    /// exports that database rather than the one the sidebar happens to be browsing.
+    // The dialog scopes itself to this database, so exporting one other than the active database lists that one.
     var scopedDatabase: String? {
         guard case .containers(let refs) = self, let first = refs.first else { return nil }
-        guard refs.allSatisfy({ $0.database == first.database }) else { return nil }
+        guard refs.allSatisfy({ CatalogName.same($0.database, first.database) }) else { return nil }
         return first.database
     }
 
-    /// The dialog can open a second connection to any database on the server, so a container in
-    /// another database is preselectable. It cannot on an engine whose database lives inside the
-    /// driver instance rather than on a server it reconnects to, which is what
-    /// `canReachOtherDatabases` reports; there, only the active database has anything to list.
+    // The dialog can open a second connection to any database on the server, except on an engine whose database lives
+    // inside the driver instance: there only the active database has anything to list.
     static func canPreselect(
         containers: [DatabaseContainerRef],
         activeDatabase: String?,
         canReachOtherDatabases: Bool
     ) -> Bool {
-        guard !containers.isEmpty else { return false }
-        guard containers.allSatisfy({ $0.database == containers[0].database }) else { return false }
+        guard let first = containers.first else { return false }
+        guard containers.allSatisfy({ CatalogName.same($0.database, first.database) }) else { return false }
         guard !canReachOtherDatabases else { return true }
-        return containers.allSatisfy { $0.database == activeDatabase }
+        return containers.allSatisfy { CatalogName.same($0.database, activeDatabase) }
     }
 }
 

@@ -416,10 +416,12 @@ actor DuckDBConnectionActor {
         return result
     }
 
+    // Returns whether the consumer stopped the read. The caller ends the stream, after any work the rows' consumer
+    // must not overtake.
     func streamQuery(
         _ query: String,
         continuation: AsyncThrowingStream<PluginStreamElement, Error>.Continuation
-    ) throws {
+    ) throws -> Bool {
         try ensureOpen()
         guard let conn = connection else {
             throw DuckDBPluginError.notConnected
@@ -431,7 +433,7 @@ actor DuckDBConnectionActor {
         defer { close(&opened, on: conn) }
         let cancelled = try streamResultRows(opened, continuation: continuation)
         try finish(&opened, on: conn)
-        Self.end(continuation, cancelled: cancelled)
+        return cancelled
     }
 
     // The state check, the BEGIN, the statement and the ROLLBACK share one actor turn, so nothing lands in between.
@@ -490,20 +492,21 @@ actor DuckDBConnectionActor {
         }
     }
 
+    // Returns whether the consumer stopped the read; the caller ends the stream, as `streamQuery`'s does.
     func streamReadOnly(
         _ query: String,
         reason: DuckDBReadOnlyStatement.Reason,
         continuation: AsyncThrowingStream<PluginStreamElement, Error>.Continuation
-    ) throws {
+    ) throws -> Bool {
         let conn = try readOnlyConnection()
-        try DuckDBReadOnlyStatement.run(on: conn, session: sessionTransactionState(), reason: reason) {
+        return try DuckDBReadOnlyStatement.run(on: conn, session: sessionTransactionState(), reason: reason) {
             var opened = try openResult(
                 query: query, parameters: [], connection: conn, unread: .abandon, session: .inTransaction
             )
             defer { close(&opened, on: conn) }
             let cancelled = try streamResultRows(opened, continuation: continuation)
             try finish(&opened, on: conn)
-            Self.end(continuation, cancelled: cancelled)
+            return cancelled
         }
     }
 
@@ -1418,16 +1421,6 @@ actor DuckDBConnectionActor {
             try finishUnreadRows(of: opened)
         }
         return cancelled
-    }
-
-    private static func end(
-        _ continuation: AsyncThrowingStream<PluginStreamElement, Error>.Continuation, cancelled: Bool
-    ) {
-        if cancelled {
-            continuation.finish(throwing: CancellationError())
-        } else {
-            continuation.finish()
-        }
     }
 
     // Returns false when `body` stopped the read before the result ended.

@@ -165,7 +165,8 @@ extension MainContentCoordinator {
                     restoredTabs[i].content.query = try QueryTab.buildBaseTableQuery(
                         tableName: tableName,
                         databaseType: connection.type,
-                        schemaName: restoredTabs[i].tableContext.schemaName
+                        schemaName: restoredTabs[i].tableContext.schemaName,
+                        browse: restoredTabs[i].id
                     )
                 } catch {
                     Self.lifecycleLogger.error(

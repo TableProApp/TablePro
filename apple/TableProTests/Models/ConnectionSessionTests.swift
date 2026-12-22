@@ -1,4 +1,3 @@
-
 import Foundation
 import TableProPluginKit
 import Testing
@@ -41,11 +40,9 @@ struct ConnectionSessionEquivalenceTests {
         var a = makeSession(id: id, database: "mydb")
         var b = makeSession(id: id, database: "mydb")
 
-        // lastActiveAt differs — this is a volatile field excluded from comparison
         a.lastActiveAt = Date(timeIntervalSince1970: 1_000)
         b.lastActiveAt = Date(timeIntervalSince1970: 2_000)
 
-        // lastError differs — excluded from comparison
         a.lastError = "something"
         b.lastError = nil
 
@@ -59,6 +56,28 @@ struct ConnectionSessionEquivalenceTests {
         let id = UUID()
         let a = makeSession(id: id, database: "db_a")
         let b = makeSession(id: id, database: "db_b")
+        #expect(!a.isContentViewEquivalent(to: b))
+    }
+
+    @Test("Returns false when the database differs only in how it is spelled")
+    func falseWhenDatabaseSpellingChanges() {
+        let id = UUID()
+        let a = makeSession(id: id, database: "/data/caf\u{E9}.duckdb", type: .duckdb)
+        let b = makeSession(id: id, database: "/data/cafe\u{301}.duckdb", type: .duckdb)
+        #expect(a.connection == b.connection)
+        #expect(!a.isContentViewEquivalent(to: b))
+    }
+
+    @Test("Returns false when a connection field differs only in how it is spelled")
+    func falseWhenFieldSpellingChanges() {
+        let id = UUID()
+        var a = makeSession(id: id, type: .duckdb)
+        var b = makeSession(id: id, type: .duckdb)
+
+        a.connection.additionalFields["duckdbFilePath"] = "/data/caf\u{E9}.duckdb"
+        b.connection.additionalFields["duckdbFilePath"] = "/data/cafe\u{301}.duckdb"
+
+        #expect(a.connection == b.connection)
         #expect(!a.isContentViewEquivalent(to: b))
     }
 

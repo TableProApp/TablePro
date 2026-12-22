@@ -56,7 +56,7 @@ internal struct RowImportBatchReport: Sendable {
 
     internal var rowsKept: Bool {
         switch transaction {
-        case .rolledBack, .endedByServer:
+        case .rolledBack, .endedByServer, .unconfirmed:
             return false
         case .untracked, .committed, .committedBeforeRollback, .endedByFile:
             return true

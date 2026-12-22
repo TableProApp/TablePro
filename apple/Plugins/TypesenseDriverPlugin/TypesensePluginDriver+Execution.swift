@@ -41,6 +41,92 @@ extension TypesensePluginDriver {
         return try await executeConsole(trimmed, connection: connection, length: length, startTime: startTime)
     }
 
+    // MARK: - Byte-Limited Reads
+
+    // An export under a byte limit is read a line at a time and keeps the line that crosses the limit. Anything else,
+    // a search included, is answered in one reply, which is read whole and cut. A search is not paged: its rows are
+    // rendered from the hits, and hits that render none would end the read early.
+    func executeUserQuery(
+        query: String,
+        rowCap: Int?,
+        parameters: [PluginCellValue]?,
+        context: PluginStatementContext
+    ) async throws -> PluginQueryResult {
+        try await PluginParameterBinder.withHostContext(context) {
+            guard let byteLimit = context.resultByteLimit else {
+                return try await executeUserQuery(query: query, rowCap: rowCap, parameters: parameters)
+            }
+            return try await executeBounded(query, parameters: parameters, rowCap: rowCap, byteLimit: byteLimit)
+        }
+    }
+
+    private func executeBounded(
+        _ query: String,
+        parameters: [PluginCellValue]?,
+        rowCap: Int?,
+        byteLimit: Int
+    ) async throws -> PluginQueryResult {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if parameters == nil, let connection = try? requireConnection(),
+           !TypesenseQueryBuilder.isTaggedQuery(trimmed), !TypesenseStatementGenerator.isTaggedStatement(trimmed),
+           let request = TypesenseConsoleParser.parse(trimmed),
+           request.method == "GET", TypesenseOperations.isExportPath(request.path),
+           let result = try await executeBoundedExport(
+               request.path, connection: connection, rowCap: rowCap, byteLimit: byteLimit, startTime: Date()
+           ) {
+            return result
+        }
+        let whole = try await executeUserQuery(query: query, rowCap: rowCap, parameters: parameters)
+        return PluginBoundedStream.trimmed(whole, rowCap: rowCap, byteLimit: byteLimit)
+    }
+
+    // An export answers JSONL for the whole collection, so it is read a line at a time and left once the limit is
+    // reached. The console shows fewer than two lines as JSON, so a second line is read before that is decided. Nil
+    // for a line that is not a JSON object: the console shows such a reply whole, so it is read whole.
+    private func executeBoundedExport(
+        _ path: String,
+        connection: TypesenseConnection,
+        rowCap: Int?,
+        byteLimit: Int,
+        startTime: Date
+    ) async throws -> PluginQueryResult? {
+        let cap = rowCap.flatMap { $0 > 0 ? $0 : nil } ?? PluginRowLimits.emergencyMax
+        var budget = PluginReadBudget(byteLimit: byteLimit)
+        var documents: [[String: Any]] = []
+        var unreadable = false
+        try await connection.streamLines(path: path) { document in
+            guard let document else {
+                unreadable = true
+                return false
+            }
+            documents.append(document)
+            budget.keep(rowOfBytes: Self.documentBytes(document))
+            return documents.count < 2 || (!budget.isSpent && documents.count <= cap)
+        }
+        if unreadable { return nil }
+        let result = documents.count < 2
+            ? renderConsoleResponse(
+                TypesenseResponse(statusCode: 200, json: documents.first, rawText: ""), length: .display,
+                startTime: startTime
+            )
+            : render(
+                documents: documents, columns: TypesenseSchema.unionColumns(fromDocuments: documents), fields: [:],
+                length: .display, startTime: startTime, isTruncated: budget.isSpent
+            )
+        return PluginBoundedStream.trimmed(result, rowCap: rowCap, byteLimit: byteLimit)
+    }
+
+    // The cells the grid shows for the document, as `PluginReadBudget` counts them.
+    private static func documentBytes(_ document: [String: Any]) -> Int {
+        TypesenseSchema.flatten(document, length: .display).values.reduce(0) { total, cell in
+            switch cell {
+            case .null: return total
+            case .text(let text): return total + text.utf8.count
+            case .bytes(let data): return total + data.count
+            }
+        }
+    }
+
     // MARK: - Search
 
     private func executeSearch(
@@ -207,7 +293,14 @@ extension TypesensePluginDriver {
             method: request.method, path: request.path, body: request.body
         )
         guard response.isSuccess else { throw connection.mapError(response, fallback: "Request failed") }
+        return renderConsoleResponse(response, length: length, startTime: startTime)
+    }
 
+    private func renderConsoleResponse(
+        _ response: TypesenseResponse,
+        length: TypesenseSchema.CellLength,
+        startTime: Date
+    ) -> PluginQueryResult {
         if let result = searchResult(in: response.json) {
             let documents = hits(in: result)
             let columns = TypesenseSchema.unionColumns(fromDocuments: documents)
@@ -241,7 +334,8 @@ extension TypesensePluginDriver {
         columns: [String],
         fields: [String: TypesenseField],
         length: TypesenseSchema.CellLength,
-        startTime: Date
+        startTime: Date,
+        isTruncated: Bool = false
     ) -> PluginQueryResult {
         guard !columns.isEmpty else {
             return PluginQueryResult(
@@ -249,7 +343,8 @@ extension TypesensePluginDriver {
                 columnTypeNames: ["json"],
                 rows: [],
                 rowsAffected: 0,
-                executionTime: Date().timeIntervalSince(startTime)
+                executionTime: Date().timeIntervalSince(startTime),
+                isTruncated: isTruncated
             )
         }
         return PluginQueryResult(
@@ -257,7 +352,8 @@ extension TypesensePluginDriver {
             columnTypeNames: TypesenseSchema.typeNames(for: columns, fields: fields),
             rows: TypesenseSchema.rows(for: documents, columns: columns, length: length),
             rowsAffected: 0,
-            executionTime: Date().timeIntervalSince(startTime)
+            executionTime: Date().timeIntervalSince(startTime),
+            isTruncated: isTruncated
         )
     }
 

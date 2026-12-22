@@ -62,6 +62,13 @@ internal enum TableDefinitionRenderer {
         return line
     }
 
+    // Options Oracle and SAP HANA never read stay out, and the kind shows, so ALWAYS against BY DEFAULT reads apart.
+    private static func identityAttribute(_ identity: PluginIdentityOptions?) -> String {
+        guard let identity else { return "AUTO_INCREMENT" }
+        let options = identity.seed.isEmpty && identity.increment.isEmpty ? "" : "(\(identity.seed),\(identity.increment))"
+        return "AUTO_INCREMENT\(options)" + (identity.kind.map { " GENERATED \($0.rawValue)" } ?? "")
+    }
+
     private static func columnAttributes(_ column: EditableColumnDefinition) -> String {
         var parts: [String] = []
         if column.unsigned { parts.append("UNSIGNED") }
@@ -70,7 +77,7 @@ internal enum TableDefinitionRenderer {
             parts.append("DEFAULT \(defaultValue)")
         }
         if column.autoIncrement {
-            parts.append(column.identity.map { "AUTO_INCREMENT(\($0.seed),\($0.increment))" } ?? "AUTO_INCREMENT")
+            parts.append(identityAttribute(column.identity))
         }
         if let onUpdate = column.onUpdate, !onUpdate.isEmpty { parts.append("ON UPDATE \(onUpdate)") }
         if let charset = column.charset, !charset.isEmpty { parts.append("CHARACTER SET \(charset)") }

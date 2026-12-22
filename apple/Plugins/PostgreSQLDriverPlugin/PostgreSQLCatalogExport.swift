@@ -287,7 +287,8 @@ nonisolated struct PostgreSQLCatalogExport: Sendable {
         async let identityRows = capabilities.hasIdentityColumns
             ? rowsByRelation(PostgreSQLTableDDL.identityQuery(schema: resolvedSchema, table: nil))
             : [:]
-        let (columns, constraints, identity) = try await (columnRows, constraintRows, identityRows)
+        let (columns, constraints, identityAnswer) = try await (columnRows, constraintRows, identityRows)
+        let identity = await identitySequences(identityAnswer)
         var scripts: [String: String] = [:]
         for (table, rows) in columns {
             let definitions = rows.compactMap { $0.first?.asText }
@@ -307,12 +308,34 @@ nonisolated struct PostgreSQLCatalogExport: Sendable {
                 definitions: definitions + (constraints[table] ?? []).compactMap { $0.first?.asText },
                 shape: shape,
                 partitions: [],
-                afterCreate: PostgreSQLTableDDL.identityStatements(
-                    (identity[table] ?? []).map { $0.map(\.asText) }, table: name, capabilities: capabilities
-                ) + PostgreSQLTableDDL.identityDefaults(deferred, table: name)
+                afterCreate: PostgreSQLTableDDL.identityStatements(identity[table] ?? [], table: name)
+                    + PostgreSQLTableDDL.identityDefaults(deferred, table: name)
             )
         }
         return scripts
+    }
+
+    // Each identity of each table, with the positions `pg_sequence_last_value` left NULL read in one statement.
+    private func identitySequences(
+        _ rows: [String: [[PluginCellValue]]]
+    ) async -> [String: [PostgreSQLTableDDL.IdentitySequence]] {
+        var sequences = rows.mapValues { tableRows in
+            tableRows.compactMap { PostgreSQLTableDDL.IdentitySequence(row: $0.map(\.asText), capabilities: capabilities) }
+        }
+        let unread = sequences.values.joined().filter(\.needsPositionRead).compactMap { sequence in
+            sequence.sequenceSchema.flatMap { schema in sequence.sequenceName.map { (schema: schema, name: $0) } }
+        }
+        guard !unread.isEmpty else { return sequences }
+        let positions = await positions(of: unread)
+        for (table, tableSequences) in sequences {
+            sequences[table] = tableSequences.map { sequence in
+                guard sequence.needsPositionRead, let name = sequence.sequenceName else { return sequence }
+                var read = sequence
+                read.position = positions[Array(name.utf8)]
+                return read
+            }
+        }
+        return sequences
     }
 
     // Each parent with its schema in INHERITS order, and every table below, keyed by the table's name.
@@ -398,20 +421,57 @@ nonisolated struct PostgreSQLCatalogExport: Sendable {
         guard includesSequencesCatalog else {
             throw PostgreSQLCatalogReadError(message: "This server has no pg_sequences to read every table's sequences from")
         }
-        let schemaName = schema ?? currentSchema
-        let grouped = try await rowsByRelation(PostgreSQLSequenceQueries.schemaDependentSequenceList(schema: schemaName))
+        return try await exportSequences(schema: schema ?? currentSchema, table: nil)
+    }
+
+    // A default may read a sequence of another schema, so each is read, keyed and qualified by its own schema.
+    private func exportSequences(schema: String, table: String?) async throws -> [String: [PluginSequenceInfo]] {
+        let readers = try await rowsByRelation(PostgreSQLSequenceQueries.exportReaders(schema: schema, table: table))
+        var named: [[UInt8]: (schema: String, names: [String])] = [:]
+        for row in readers.values.joined() {
+            guard let sequenceSchema = row[safe: 0]?.asText, let name = row[safe: 1]?.asText else { continue }
+            named[Array(sequenceSchema.utf8), default: (sequenceSchema, [])].names.append(name)
+        }
+        var definitions: [[UInt8]: [[UInt8]: PostgreSQLSequenceDefinition]] = [:]
+        for (key, entry) in named {
+            // Swift's String equates names the server keeps apart, so they are told apart by their bytes.
+            let names = Dictionary(entry.names.map { (Array($0.utf8), $0) }, uniquingKeysWith: { first, _ in first })
+                .sorted { $0.key.lexicographicallyPrecedes($1.key) }
+                .map(\.value)
+            let read = try await sequenceDefinitions(schema: entry.schema, dependentOnTable: nil, namedAnyOf: names)
+            definitions[key] = Dictionary(read.map { (Array($0.name.utf8), $0) }, uniquingKeysWith: { first, _ in first })
+        }
         var sequences: [String: [PluginSequenceInfo]] = [:]
-        for (relation, rows) in grouped {
-            sequences[relation] = PostgreSQLSequenceQueries.definitions(from: rows)
-                .filter { !$0.isIdentitySequence(of: relation) }
-                .map { Self.exportedSequence($0, schema: schemaName) }
+        for (relation, rows) in readers {
+            sequences[relation] = rows.compactMap { row in
+                guard let sequenceSchema = row[safe: 0]?.asText, let name = row[safe: 1]?.asText,
+                      let definition = definitions[Array(sequenceSchema.utf8)]?[Array(name.utf8)] else { return nil }
+                return Self.exportedSequence(
+                    definition,
+                    schema: sequenceSchema,
+                    readingColumns: PostgreSQLTextArray.values(row[safe: 2]?.asText)
+                )
+            }
         }
         return sequences
     }
 
-    // Qualified, since a dump of two schemas holds a sequence of one name in each.
-    private static func exportedSequence(_ definition: PostgreSQLSequenceDefinition, schema: String) -> PluginSequenceInfo {
-        PluginSequenceInfo(name: definition.name, ddl: definition.standaloneDDL(schema: schema), schema: schema)
+    private static func exportedSequence(
+        _ definition: PostgreSQLSequenceDefinition,
+        schema: String,
+        readingColumns: [String],
+        ddl: String? = nil
+    ) -> PluginSequenceInfo {
+        PluginSequenceInfo(
+            name: definition.name,
+            ddl: ddl ?? definition.exportDDL(schema: schema),
+            ownedByTable: definition.ownedByTable,
+            ownedByColumn: definition.ownedByColumn,
+            schema: schema,
+            isIdentity: definition.isIdentitySequence,
+            readingColumns: readingColumns,
+            position: definition.position.map { PluginSequencePosition(lastValue: $0.lastValue, isCalled: $0.isCalled) }
+        )
     }
 
     // MARK: - Sequences
@@ -422,10 +482,8 @@ nonisolated struct PostgreSQLCatalogExport: Sendable {
     }
 
     func fetchDependentSequencesForExport(table: String, schema: String?) async throws -> [PluginSequenceInfo] {
-        let schemaName = schema ?? currentSchema
-        return try await sequenceDefinitions(schema: schemaName, dependentOnTable: table)
-            .filter { !$0.isIdentitySequence(of: table) }
-            .map { Self.exportedSequence($0, schema: schemaName) }
+        // The read names the table by its exact bytes, so every row it returns is that table's.
+        try await exportSequences(schema: schema ?? currentSchema, table: table).values.flatMap { $0 }
     }
 
     // The sequences an export lists as objects of their own. An identity column's sequence is its table's, as pg_dump
@@ -435,10 +493,8 @@ nonisolated struct PostgreSQLCatalogExport: Sendable {
         let schemaName = schema ?? currentSchema
         let definitions = try await sequenceDefinitions(schema: schemaName, dependentOnTable: nil)
         return definitions.map { definition in
-            PluginSequenceInfo(
-                name: definition.name,
-                ddl: definition.identityNote(schema: schemaName) ?? definition.standaloneDDL(schema: schemaName),
-                schema: schemaName
+            Self.exportedSequence(
+                definition, schema: schemaName, readingColumns: [], ddl: definition.identityNote(schema: schemaName)
             )
         }
     }
@@ -471,33 +527,38 @@ nonisolated struct PostgreSQLCatalogExport: Sendable {
     private func sequenceDefinitions(
         schema: String,
         dependentOnTable table: String?,
-        named sequence: String? = nil
+        named sequence: String? = nil,
+        namedAnyOf names: [String]? = nil
     ) async throws -> [PostgreSQLSequenceDefinition] {
         let source = PostgreSQLSequenceQueries.source(hasSequencesCatalog: includesSequencesCatalog)
-        let listing = try await rows(
-            PostgreSQLSequenceQueries.sequenceList(schema: schema, dependentOnTable: table, source: source, named: sequence)
-        )
-        var definitions: [PostgreSQLSequenceDefinition] = []
-        for definition in PostgreSQLSequenceQueries.definitions(from: listing) {
-            guard definition.needsLastValueRead else {
-                definitions.append(definition)
-                continue
-            }
-            definitions.append(definition.withLastValue(await lastValue(schema: schema, sequence: definition.name)))
+        let listing = try await rows(PostgreSQLSequenceQueries.sequenceList(
+            schema: schema, dependentOnTable: table, source: source, named: sequence, namedAnyOf: names
+        ))
+        let definitions = PostgreSQLSequenceQueries.definitions(from: listing)
+        let unread = definitions.filter(\.needsLastValueRead).map { (schema: schema, name: $0.name) }
+        let positions = await positions(of: unread)
+        return definitions.map { definition in
+            guard definition.needsLastValueRead else { return definition }
+            return definition.withPosition(positions[Array(definition.name.utf8)])
         }
-        return definitions
     }
 
-    private func lastValue(schema: String, sequence: String) async -> String? {
-        do {
-            let query = PostgreSQLSequenceQueries.lastValue(schema: schema, sequence: sequence)
-            return try await rows(query).first?[safe: 0]?.asText
-        } catch {
-            Self.sequenceLogger.debug(
-                "Sequence last value unavailable for \(sequence, privacy: .private(mask: .hash)): \(error.localizedDescription)"
-            )
-            return nil
+    // One read for them all; a sequence dropped or revoked since the listing then costs only its own position.
+    private func positions(of sequences: [(schema: String, name: String)]) async -> [[UInt8]: PostgreSQLSequencePosition] {
+        guard !sequences.isEmpty else { return [:] }
+        var positions: [[UInt8]: PostgreSQLSequencePosition] = [:]
+        if sequences.count > 1, let answer = try? await rows(PostgreSQLSequencePosition.query(sequences)) {
+            for row in answer {
+                guard let index = row[safe: 0]?.asText.flatMap({ Int($0) }), sequences.indices.contains(index),
+                      let position = PostgreSQLSequencePosition(row: Array(row.dropFirst())) else { continue }
+                positions[Array(sequences[index].name.utf8)] = position
+            }
+            return positions
         }
+        for sequence in sequences {
+            positions[Array(sequence.name.utf8)] = await position(schema: sequence.schema, sequence: sequence.name)
+        }
+        return positions
     }
 
     // MARK: - Columns
@@ -640,6 +701,8 @@ nonisolated struct PostgreSQLCatalogExport: Sendable {
         let generatedIdx = tableNameOffset + 9
         let udtSchemaIdx = tableNameOffset + 10
         let domainNameIdx = tableNameOffset + 13
+        let identityStartIdx = tableNameOffset + 14
+        let identityIncrementIdx = tableNameOffset + 15
 
         guard row.count > typeIdx,
               let name = row[nameIdx].asText,
@@ -694,7 +757,15 @@ nonisolated struct PostgreSQLCatalogExport: Sendable {
             ddlDefault: columnDDL[name]?.defaultExpression,
             ddlGenerationExpression: columnDDL[name]?.generationExpression,
             ddlCollation: columnDDL[name]?.collation,
-            classificationTypeName: typeSpelling.classificationTypeName
+            classificationTypeName: typeSpelling.classificationTypeName,
+            columnCheck: nil,
+            identity: identityKind(attidentity).map { kind in
+                PluginIdentityOptions(
+                    seed: row.count > identityStartIdx ? row[identityStartIdx].asText ?? "" : "",
+                    increment: row.count > identityIncrementIdx ? row[identityIncrementIdx].asText ?? "" : "",
+                    kind: kind
+                )
+            }
         )
     }
 
@@ -775,7 +846,8 @@ nonisolated struct PostgreSQLCatalogExport: Sendable {
             ? rows(PostgreSQLTableDDL.identityQuery(schema: resolvedSchema, table: table))
             : []
 
-        let (cols, cons, identity) = try await (columnsResult, constraintsResult, identityResult)
+        let (cols, cons, identityAnswer) = try await (columnsResult, constraintsResult, identityResult)
+        let identity = await identitySequences([table: identityAnswer])[table] ?? []
         let shapeRows = await shapeResult
 
         // pg_attribute covers views too, which would otherwise come back as a `CREATE TABLE` of their columns.
@@ -799,7 +871,7 @@ nonisolated struct PostgreSQLCatalogExport: Sendable {
         let written = PostgreSQLTableDDL.columnDefinitions(columns, table: name, shape: shape, capabilities: capabilities)
         let parts = written.definitions + cons.compactMap { $0[0].asText }
         let afterCreate = written.afterCreate
-            + PostgreSQLTableDDL.identityStatements(identity.map { $0.map(\.asText) }, table: name, capabilities: capabilities)
+            + PostgreSQLTableDDL.identityStatements(identity, table: name)
             + PostgreSQLTableDDL.identityDefaults(columns, table: name)
         var partitions: [PostgreSQLTableDDL.Partition] = []
         var partitionIndexes: [String] = []

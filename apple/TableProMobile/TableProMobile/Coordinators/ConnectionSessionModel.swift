@@ -143,7 +143,7 @@ final class ConnectionSessionModel {
     }
 
     func adopt(_ record: DatabaseConnection) {
-        guard record.id == self.record.id, record != self.record else { return }
+        guard record.id == self.record.id, !record.isSameRecord(as: self.record) else { return }
         self.record = record
     }
 
