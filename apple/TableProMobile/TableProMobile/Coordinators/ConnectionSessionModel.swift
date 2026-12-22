@@ -143,20 +143,18 @@ final class ConnectionSessionModel {
         redialsToSwitchDatabase || record.type == .mysql || record.type == .mariadb || record.type == .tidb
     }
 
-    // While a row edit holds the connection its session stays the one the old record dialed, so a record that dials
-    // another way keeps the old dial until the redial the edit holds: no window runs that session under another engine
-    // or host, and its Safe Mode and the rest apply at once.
+    // While a row edit holds the connection its session stays the one the old record opened, so a record that dials
+    // another way waits whole for the redial the edit holds: every window names, labels and guards that session by the
+    // record it was opened with, never by another destination's.
     func adopt(_ record: DatabaseConnection) {
         guard record.id == self.record.id else { return }
-        var shown = record
         if appState.isHeldByEditor(connectionId), !record.dialsTheSameWay(as: self.record) {
             redialedRecord = record
-            shown = record.dialing(like: self.record)
-        } else {
-            redialedRecord = nil
+            return
         }
-        guard !shown.isSameRecord(as: self.record) else { return }
-        self.record = shown
+        redialedRecord = nil
+        guard !record.isSameRecord(as: self.record) else { return }
+        self.record = record
     }
 
     // The first window restores where the connection was; a later one finds the model there already.

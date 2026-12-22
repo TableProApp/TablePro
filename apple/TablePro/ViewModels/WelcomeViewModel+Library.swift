@@ -251,8 +251,9 @@ extension WelcomeViewModel {
     }
 
     func moveConnections(_ ids: [UUID], toGroup groupId: UUID?, before: UUID?, undoManager: UndoManager?) {
+        // Before the undo snapshot, so undoing the move restores nothing the pass pulled.
+        storage.readCoreWrites(onlyVerified: true)
         performUndoable(String(localized: "Move Connections"), undoManager: undoManager) {
-            storage.readCoreWrites(onlyVerified: true)
             guard storage.moveConnections(
                 ids,
                 toGroup: groupId,

@@ -512,7 +512,7 @@ struct ConnectionCoordinatorStoreTests {
         #expect(second.generation(for: original.id) == 1)
     }
 
-    @Test("A record that dials another way under a row edit keeps every window on the old session until the edit goes")
+    @Test("A record that dials another way under a row edit keeps every window on the old record and session until the edit goes")
     func redialWaitsForTheRowEdit() async throws {
         let factory = StubDriverFactory()
         let state = fixture.makeState(syncEnabled: false, driverFactory: factory)
@@ -544,7 +544,7 @@ struct ConnectionCoordinatorStoreTests {
         #expect(state.connectionManager.session(for: original.id) != nil)
         #expect(editing.connection.host == "a.example.com")
         #expect(following.connection.host == "a.example.com")
-        #expect(editing.connection.safeModeLevel == .readOnly)
+        #expect(editing.connection.safeModeLevel == original.safeModeLevel)
         #expect(second.coordinator(for: original, appState: state) === following)
 
         editing.isHeldByEditor = false
