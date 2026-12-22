@@ -128,7 +128,7 @@ internal struct ObjectCopyPlanner {
         var indexNamesByEndpoint: [String: Set<String>] = [:]
         for pass in passes {
             skipped += pass.skipped
-            let endpoint = pass.targetEndpoint.id
+            let endpoint = CatalogName(pass.targetEndpoint.id).exactKey
             var indexNames: Set<String>
             if let allocated = indexNamesByEndpoint[endpoint] {
                 indexNames = allocated
@@ -138,7 +138,7 @@ internal struct ObjectCopyPlanner {
                     endpoint: pass.targetEndpoint,
                     connection: connections.target,
                     targetObjects: pass.targetObjects,
-                    drafts: passes.filter { $0.targetEndpoint.id == endpoint }.flatMap(\.drafts)
+                    drafts: passes.filter { CatalogName($0.targetEndpoint.id).exactKey == endpoint }.flatMap(\.drafts)
                 )
             }
             tableSteps += try await buildTableSteps(
