@@ -80,6 +80,8 @@ nonisolated struct ConnectionFormEdits: Equatable, Sendable {
     var cloudflareD1: CloudflareD1Options?
     // Nil for anything but a DuckDB file this device can give access to.
     var duckDBAllowsFileAccess: Bool?
+    // A file picked again at the same path is a file edit: it replaces the bookmark the connection opens through.
+    var pickedFile: ConnectionFormViewModel.PendingDatabaseFile?
 
     // What the form added and removed lands on the tags the record holds now, in their order: a tag another device
     // added while the form was open stays, and one it removed stays removed.
@@ -97,6 +99,7 @@ nonisolated struct ConnectionFormEdits: Equatable, Sendable {
             Self.differs(field, from: opening, to: self)
         }
 
+        let isRetyped = changed(\.type) && base.type != type
         var connection = base
         if changed(\.name) { connection.name = name }
         if changed(\.type) { connection.type = type }
@@ -122,13 +125,13 @@ nonisolated struct ConnectionFormEdits: Equatable, Sendable {
         if changed(\.mongo) { applyMongoOptions(to: &connection, changedSince: opening?.mongo) }
         if changed(\.iam) { applyIAMOptions(to: &connection, changedSince: opening?.iam) }
         if changed(\.cloudflareD1) { applyCloudflareD1Options(to: &connection, changedSince: opening?.cloudflareD1) }
-        applyDuckDBFileAccess(to: &connection, changedSince: opening)
+        applyDuckDBFileAccess(to: &connection, changedSince: opening, retyped: isRetyped)
         return connection
     }
 
     private func isFileEdited(since opening: ConnectionFormEdits?) -> Bool {
         guard let opening else { return true }
-        return !StoredFilePath.sameText(opening.database, database)
+        return pickedFile != opening.pickedFile || !StoredFilePath.sameText(opening.database, database)
     }
 
     private func isFileAccessEdited(since opening: ConnectionFormEdits?) -> Bool {
@@ -144,7 +147,7 @@ nonisolated struct ConnectionFormEdits: Equatable, Sendable {
         let choosesFile = isFileEdited(since: opening)
         let isSwitchEdited = isFileAccessEdited(since: opening)
         guard DuckDBConnectionMode(fieldValue: current.additionalFields[DuckDBConnectionMode.fieldId]) == .local else {
-            return isSwitchEdited || (choosesFile && !opensFormFile)
+            return isSwitchEdited || choosesFile
         }
         return isSwitchEdited && !choosesFile && !opensFormFile
     }
@@ -160,11 +163,15 @@ nonisolated struct ConnectionFormEdits: Equatable, Sendable {
 
     // Another file chosen here takes the switch as the form shows it, for that file. A switch flipped for a file another
     // device has moved the connection from since leaves that device's choice, and so does an edit of neither.
-    private func applyDuckDBFileAccess(to connection: inout DatabaseConnection, changedSince opening: ConnectionFormEdits?) {
+    private func applyDuckDBFileAccess(
+        to connection: inout DatabaseConnection,
+        changedSince opening: ConnectionFormEdits?,
+        retyped: Bool
+    ) {
         guard connection.type == .duckdb else { return }
         let grant = FileBoundGrant.duckDBFileAccess
         // Only Local File opens here, and a mode kept from an earlier DuckDB life of the record would refuse it.
-        if let opening, opening.type != type {
+        if retyped {
             connection.additionalFields[DuckDBConnectionMode.fieldId] = nil
         }
         if opening?.type != type || isFileEdited(since: opening) {

@@ -25,8 +25,6 @@ nonisolated struct ConnectionFormSnapshot: Equatable, Sendable {
     var secrets: ConnectionFormSecrets
     var stagedCertificates: [CertificateRole: String]
     var removedStoredCertificates: Set<CertificateRole>
-    // A file picked again at the same path is an edit: it replaces the bookmark the connection opens through.
-    var pendingFile: ConnectionFormViewModel.PendingDatabaseFile?
 
     // The other spelling of é in a path can be another file, which `==` alone would read as this one.
     static func == (lhs: ConnectionFormSnapshot, rhs: ConnectionFormSnapshot) -> Bool {
@@ -35,7 +33,6 @@ nonisolated struct ConnectionFormSnapshot: Equatable, Sendable {
             && lhs.secrets == rhs.secrets
             && lhs.stagedCertificates == rhs.stagedCertificates
             && lhs.removedStoredCertificates == rhs.removedStoredCertificates
-            && lhs.pendingFile == rhs.pendingFile
     }
 }
 
@@ -45,8 +42,7 @@ extension ConnectionFormViewModel {
             edits: edits,
             secrets: secretsAfterSave,
             stagedCertificates: pendingCertificates,
-            removedStoredCertificates: removedCertificates.intersection(storedCertificateRoles),
-            pendingFile: pendingFile
+            removedStoredCertificates: removedCertificates.intersection(storedCertificateRoles)
         )
     }
 

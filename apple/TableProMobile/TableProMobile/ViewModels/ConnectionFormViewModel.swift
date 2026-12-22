@@ -370,7 +370,8 @@ final class ConnectionFormViewModel {
             mongo: mongoOptions,
             iam: iamOptions,
             cloudflareD1: cloudflareD1Options,
-            duckDBAllowsFileAccess: type == .duckdb && canAllowDuckDBFileAccess ? duckDBAllowsFileAccess : nil
+            duckDBAllowsFileAccess: type == .duckdb && canAllowDuckDBFileAccess ? duckDBAllowsFileAccess : nil,
+            pickedFile: pendingFile
         )
     }
 
@@ -1045,8 +1046,7 @@ final class ConnectionFormViewModel {
             edits: edits,
             secrets: storedSecrets,
             stagedCertificates: [:],
-            removedStoredCertificates: [],
-            pendingFile: pendingFile
+            removedStoredCertificates: []
         )
     }
 
