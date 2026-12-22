@@ -1405,6 +1405,13 @@ fn connect_request(
     if saved.opens_elsewhere() {
         return Err(crate::ui::error_text::config_message(&ConfigError::DuckDbNotAFile));
     }
+    // Access a sync took away since the form was filled stays off, as the save keeps it.
+    let target = match &valid.target {
+        RequestTarget::File(endpoint) if endpoint.allows_file_access() && !saved.allows_file_access() => {
+            RequestTarget::File(endpoint.clone().allowing_file_access(false))
+        }
+        target => target.clone(),
+    };
     Ok(ConnectRequest {
         connect_timeout: connection.connect_timeout(),
         metadata: ConnectionMetadata {
@@ -1413,7 +1420,7 @@ fn connect_request(
             driver_id: entry.id.clone(),
         },
         driver: entry.driver.clone(),
-        target: valid.target.clone(),
+        target,
         workspace_settings: WorkspaceSettings::workspace(form.safe_mode.blocks_writes())
             .with_editor_timeout(QueryTimeout::from_seconds(form.query_timeout_secs)),
         safe_mode: form.safe_mode,

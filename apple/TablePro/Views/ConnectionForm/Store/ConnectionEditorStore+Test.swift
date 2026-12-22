@@ -132,6 +132,8 @@ extension ConnectionEditorStore {
             ))
             return
         }
+        // The read can have taken in a pull that deleted the record, which ends what the form may test.
+        guard canTest else { return }
         let runId = UUID()
         let testId = UUID()
         let record = testRecord(testId: testId)

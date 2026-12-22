@@ -24,6 +24,11 @@ final class CoreLibraryStore {
         case noAnswer
     }
 
+    // The core took the write, and the earlier build's files did not: the library holds it, so it shows.
+    struct FilesBehind: Error {
+        let underlying: Error
+    }
+
     nonisolated private static let logger = Logger(subsystem: "com.TablePro", category: "CoreLibraryStore")
 
     // The codes a file the core cannot parse carries, as against one it cannot open or a newer build's.
@@ -253,7 +258,7 @@ final class CoreLibraryStore {
             let legacyHeld = mirror.unreadable
             if removingSecrets || !removed.connections.isDisjoint(with: legacyHeld.connections)
                 || !removed.groups.isDisjoint(with: legacyHeld.groups) || !removed.tags.isDisjoint(with: legacyHeld.tags) {
-                throw error
+                throw FilesBehind(underlying: error)
             }
         }
     }

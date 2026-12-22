@@ -720,6 +720,39 @@ fn a_local_file_is_tested_once_a_sync_took_away_the_tunnel_to_the_file_on_the_ss
     }
 }
 
+#[gtk4::test]
+fn a_test_keeps_file_access_off_once_a_sync_took_it_away() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let file = root.path().join("sales.duckdb");
+    std::fs::write(&file, b"").expect("a file");
+    let mut saved = SavedConnection {
+        driver_id: "duckdb".to_owned(),
+        database: file.to_str().expect("a text path").to_owned(),
+        ..shop()
+    };
+    saved.set_allows_file_access(true);
+    let harness = open(Options {
+        connector: FakeConnector::new([FakeEstablish::Connect(ConnectionScript::default())]),
+        saved: vec![saved.clone()],
+        mode: ConnectDialogMode::Edit(Box::new(saved.clone())),
+        ..Options::default()
+    });
+    let imp = harness.dialog.imp();
+    assert!(harness.dialog.form().allows_file_access);
+    harness
+        .store
+        .update_blocking(saved.id, |stored| stored.set_allows_file_access(false))
+        .expect("a sync");
+
+    imp.test_button.emit_clicked();
+    wait_until(WAIT, || harness.connector.calls().len() == 1).expect("the test connect");
+
+    match &harness.connector.calls()[0].request.target {
+        RequestTarget::File(endpoint) => assert!(!endpoint.allows_file_access(), "the sync turned it off"),
+        RequestTarget::Network { .. } => panic!("a network target"),
+    }
+}
+
 // The save chooser asked only about a file there when it closed; a free name must not replace one made later.
 #[gtk4::test]
 fn a_new_name_replaces_only_a_file_the_chooser_asked_about() {

@@ -150,6 +150,23 @@ final class ConnectionStorage {
         return true
     }
 
+    @discardableResult
+    private func persist(
+        _ connections: [DatabaseConnection],
+        byUser: Bool = true,
+        removingSecrets: Bool = false,
+        removingUnreadable removedIds: Set<UUID> = []
+    ) -> Bool {
+        guard var image = library.current() else { return false }
+        image.connections = connections
+        return library.commit(
+            image,
+            byUser: byUser,
+            removingSecrets: removingSecrets,
+            removingUnreadable: removedIds
+        )
+    }
+
     // Reads the stores again, so a change another build made to them since is taken in.
     func invalidateCache() {
         library.invalidate()
@@ -1341,73 +1358,5 @@ final class ConnectionStorage {
             }
         }
         return kept
-    }
-}
-
-extension ConnectionStorage {
-    // A person's save that meets a file a sync pass wrote since this Mac read it takes that write in, once the core
-    // vouches for it as its own, and lands on it: what the save changed wins, every record it left alone keeps what the
-    // pass pulled. Any other change, or a pass that keeps writing, leaves the save to rebuild from the trusted image as
-    // before.
-    @discardableResult
-    private func persist(
-        _ connections: [DatabaseConnection],
-        byUser: Bool = true,
-        removingSecrets: Bool = false,
-        removingUnreadable removedIds: Set<UUID> = []
-    ) -> Bool {
-        guard var image = library.current() else { return false }
-        var saving = connections
-        var base = image.connections
-        for _ in 0...Self.pulledRebaseLimit {
-            image.connections = saving
-            if library.commit(
-                image,
-                byUser: byUser,
-                removingSecrets: removingSecrets,
-                removingUnreadable: removedIds,
-                yieldingToNewerFile: byUser
-            ) {
-                return true
-            }
-            guard library.yieldedToNewerFile else { return false }
-            guard readCoreWrites(onlyVerified: true), let pulled = library.current() else {
-                return library.commit(image, byUser: byUser, removingSecrets: removingSecrets, removingUnreadable: removedIds)
-            }
-            guard let rebased = Self.rebased(saving, from: base, onto: pulled.connections) else {
-                Self.logger.error("Refused a connection save: a pull deleted a connection it changed")
-                return false
-            }
-            saving = rebased
-            base = pulled.connections
-            image = pulled
-        }
-        Self.logger.error("Refused a connection save: sync passes kept writing the library under it")
-        return false
-    }
-
-    private static let pulledRebaseLimit = 2
-
-    // Each record the save added, changed or removed since `base`, over the records as `pulled` holds them, compared
-    // byte for byte so a path saved in its other spelling of é stays an edit. Nil when the pull deleted one it changed.
-    nonisolated static func rebased(
-        _ saved: [DatabaseConnection],
-        from base: [DatabaseConnection],
-        onto pulled: [DatabaseConnection]
-    ) -> [DatabaseConnection]? {
-        let before = Dictionary(base.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let after = Dictionary(saved.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let edited = Set(saved.filter { record in
-            before[record.id].map { !record.isSameRecord(as: $0) } ?? false
-        }.map(\.id))
-        let pulledIds = Set(pulled.map(\.id))
-        guard edited.isSubset(of: pulledIds) else { return nil }
-        let removed = Set(before.keys).subtracting(after.keys)
-        var result = pulled.compactMap { record -> DatabaseConnection? in
-            guard !removed.contains(record.id) else { return nil }
-            return edited.contains(record.id) ? after[record.id] : record
-        }
-        result += saved.filter { before[$0.id] == nil && !pulledIds.contains($0.id) }
-        return result
     }
 }

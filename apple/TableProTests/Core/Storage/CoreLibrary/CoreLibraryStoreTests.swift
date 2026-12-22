@@ -638,21 +638,18 @@ struct CoreLibraryStoreTests {
         #expect(reopened.storeIsTrusted)
     }
 
-    @Test("A connection save after a sync pass wrote the library, before the Mac read it, keeps what the pass pulled")
-    func aSaveBeforeThePassIsReadKeepsThePull() async throws {
+    @Test("The read a connection save makes first takes in a pass's write the core reports, and the save keeps it")
+    func aSaveReadsThePassFirst() async throws {
         let storage = fixture.launch()
         let alpha = connection("alpha")
         var beta = connection("beta")
-        // Ranked already, so no read numbers the list and writes it over the pass before the save does.
         beta.sortOrder = 1
         #expect(storage.saveConnections([alpha, beta]))
         let engine = try fixture.core(reporting: true)
         try await engine.library().renameConnection(id: alpha.id.uuidString, name: "renamed by a pull")
 
-        var stale = storage.loadConnections()
-        #expect(stale.map(\.name) == ["alpha", "beta"])
-        stale[1].name = "renamed here"
-        #expect(storage.saveConnections(stale))
+        #expect(storage.readCoreWrites(onlyVerified: true))
+        #expect(storage.mutateConnections(ids: [beta.id]) { $0.name = "renamed here" })
 
         #expect(storage.loadConnections().map(\.name) == ["renamed by a pull", "renamed here"])
         #expect(storage.storeIsTrusted)
@@ -660,21 +657,19 @@ struct CoreLibraryStoreTests {
         #expect(reopened.loadConnections().map(\.name) == ["renamed by a pull", "renamed here"])
     }
 
-    @Test("A save landed on a pull keeps a path it saved in the other spelling of é, and is refused when the pull deleted what it changed")
-    func aRebaseKeepsSpellingsAndRefusesDeletedEdits() throws {
-        var file = DatabaseConnection(name: "Sales", type: .duckdb, additionalFields: ["duckdbFilePath": "/data/caf\u{E9}.duckdb"])
-        file.database = "/data/caf\u{E9}.duckdb"
-        let other = connection("other")
-        var respelled = file
-        respelled.additionalFields["duckdbFilePath"] = "/data/cafe\u{301}.duckdb"
-        var renamedElsewhere = other
-        renamedElsewhere.name = "renamed by a pull"
+    @Test("The read a connection save makes first leaves a write the core does not report for the pass's own read")
+    func aSaveLeavesAnUnreportedWrite() async throws {
+        let storage = fixture.launch()
+        #expect(storage.addConnection(connection("alpha")))
+        try await fixture.writeAsTheCore { $0.connections[0].connection.name = "renamed by a pull" }
 
-        let rebased = try #require(ConnectionStorage.rebased([respelled, other], from: [file, other], onto: [file, renamedElsewhere]))
+        #expect(!storage.readCoreWrites(onlyVerified: true))
 
-        #expect(rebased.map(\.name) == ["Sales", "renamed by a pull"])
-        #expect(rebased[0].additionalFields["duckdbFilePath"].map { Array($0.utf8) } == Array("/data/cafe\u{301}.duckdb".utf8))
-        #expect(ConnectionStorage.rebased([respelled, other], from: [file, other], onto: [renamedElsewhere]) == nil)
+        #expect(storage.loadConnections().map(\.name) == ["alpha"])
+        #expect(storage.storeIsTrusted)
+        storage.readCoreWrites()
+        #expect(storage.loadConnections().map(\.name) == ["renamed by a pull"])
+        #expect(!storage.storeIsTrusted)
     }
 
     @Test("A stop between the tag and the acknowledgement hands the same writes over again, and tagging them again changes nothing")

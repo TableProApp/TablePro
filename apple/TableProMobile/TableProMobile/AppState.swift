@@ -400,15 +400,22 @@ final class AppState {
 
     // A pulled change shown but not saved would make the next equal merge report it saved and move the token past it.
     // A local change whose save failed is in memory only, so an equal pull saves it again rather than skip it.
+    // `orHeldByTheCore` shows a write the core took while the earlier build's files fell behind, as the library holds it.
     @discardableResult
-    private func persist(connections: [DatabaseConnection], onlyIfSaved: Bool = false) -> Bool {
+    private func persist(
+        connections: [DatabaseConnection],
+        onlyIfSaved: Bool = false,
+        orHeldByTheCore: Bool = false
+    ) -> Bool {
         let heldKeys = PastedSSHKeyMigration.keysStillHeld(
             pastedSSHKeysAwaitingKeychain,
             by: connections,
             orUnreadable: library.unreadable.connections
         )
-        let saved = writeLibrary(libraryImage(connections: connections), keepingPastedSSHKeys: heldKeys, part: "connections")
-        guard saved || !onlyIfSaved else { return false }
+        let result = writeLibrary(libraryImage(connections: connections), keepingPastedSSHKeys: heldKeys, part: "connections")
+        let saved = result == .saved
+        let held = saved || (orHeldByTheCore && result == .filesBehind)
+        guard held || !onlyIfSaved else { return false }
         markLibraryPart(.connections, saved: saved)
         let previous = self.connections
         connectionsState = .loaded(connections)
@@ -418,12 +425,13 @@ final class AppState {
             recordConnectionStanding()
         }
         pruneLibraryPreferences()
-        return saved
+        return held
     }
 
     @discardableResult
     private func persist(groups: [ConnectionGroup], onlyIfSaved: Bool = false) -> Bool {
-        let saved = writeLibrary(libraryImage(groups: groups), keepingPastedSSHKeys: pastedSSHKeysAwaitingKeychain, part: "groups")
+        let result = writeLibrary(libraryImage(groups: groups), keepingPastedSSHKeys: pastedSSHKeysAwaitingKeychain, part: "groups")
+        let saved = result == .saved
         guard saved || !onlyIfSaved else { return false }
         markLibraryPart(.groups, saved: saved)
         groupsState = .loaded(groups)
@@ -433,7 +441,8 @@ final class AppState {
 
     @discardableResult
     private func persist(tags: [ConnectionTag], onlyIfSaved: Bool = false) -> Bool {
-        let saved = writeLibrary(libraryImage(tags: tags), keepingPastedSSHKeys: pastedSSHKeysAwaitingKeychain, part: "tags")
+        let result = writeLibrary(libraryImage(tags: tags), keepingPastedSSHKeys: pastedSSHKeysAwaitingKeychain, part: "tags")
+        let saved = result == .saved
         guard saved || !onlyIfSaved else { return false }
         markLibraryPart(.tags, saved: saved)
         tagsState = .loaded(tags)
@@ -442,15 +451,23 @@ final class AppState {
 
     @discardableResult
     private func persist(projects: [ConnectionProject], onlyIfSaved: Bool = false) -> Bool {
-        let saved = writeLibrary(
+        let result = writeLibrary(
             libraryImage(projects: projects),
             keepingPastedSSHKeys: pastedSSHKeysAwaitingKeychain,
             part: "projects"
         )
+        let saved = result == .saved
         guard saved || !onlyIfSaved else { return false }
         markLibraryPart(.projects, saved: saved)
         projectsState = .loaded(projects)
         return saved
+    }
+
+    private enum LibraryWriteResult {
+        case saved
+        // The core holds it and the earlier build's files are behind, so the next write tries them again.
+        case filesBehind
+        case failed
     }
 
     // Every write carries each removal a pull left waiting, since one write saves every part. Only a copy still kept
@@ -459,7 +476,7 @@ final class AppState {
         _ image: CoreLibraryStore.Library,
         keepingPastedSSHKeys heldKeys: [UUID: String],
         part: String
-    ) -> Bool {
+    ) -> LibraryWriteResult {
         let pending = pendingUnreadableRemovals
         let unreadable = library.unreadable
         let removed = UnreadableCopies(
@@ -469,15 +486,19 @@ final class AppState {
         )
         do {
             try library.write(image, keepingPastedSSHKeys: heldKeys, removingUnreadable: removed)
+        } catch let behind as CoreLibraryStore.FilesBehind {
+            let error = behind.underlying
+            Self.logger.error("Saved \(part, privacy: .public), and the earlier build's files are behind: \(LogRedaction.publicDescription(of: error), privacy: .public) \(error.localizedDescription, privacy: .private)")
+            return .filesBehind
         } catch {
             Self.logger.error("Failed to save \(part, privacy: .public): \(LogRedaction.publicDescription(of: error), privacy: .public) \(error.localizedDescription, privacy: .private)")
-            return false
+            return .failed
         }
         settleUnreadableRemovals(pending)
         // An earlier write that failed after its copy went still owes that connection's local state its purge.
         let live = Set(image.connections.map(\.id)).union(library.unreadable.connections)
         purgeRemovedUnreadable(pending.connections.subtracting(live))
-        return true
+        return .saved
     }
 
     var unreadableCopies: UnreadableCopies {
@@ -841,7 +862,7 @@ final class AppState {
             logUnreadableIdRefusal()
             return .refused
         }
-        guard persist(connections: change.connections, onlyIfSaved: true) else { return .notWritten }
+        guard persist(connections: change.connections, onlyIfSaved: true, orHeldByTheCore: true) else { return .notWritten }
         publishLibrary()
         let syncedIds = Set(change.connections.filter(\.participatesInSync).map(\.id))
         for id in change.changedConnectionIds where syncedIds.contains(id) {

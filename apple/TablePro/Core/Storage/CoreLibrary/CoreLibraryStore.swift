@@ -47,7 +47,6 @@ final class CoreLibraryStore {
     var lastLoadFailed: Bool { lastLoadFailure != nil }
     // False until a load answers, so nothing reads "trusted" for a store nobody verified.
     private(set) var isTrusted = false
-    private(set) var yieldedToNewerFile = false
     // The credential profiles have a seal of their own, as credentialProfiles.json had its own tag: a profile can name a
     // command, and no save but one over profiles TablePro wrote keeps them vouched for, a person's connection save included.
     private(set) var profilesTrusted = false
@@ -186,18 +185,13 @@ final class CoreLibraryStore {
 
     // False when the core did not take the write; nothing else is written then. `byUser` true is a person's save of
     // their connections, the one write that may vouch for the store again, as it did for connections.json.
-    // `yieldingToNewerFile` hands a person's save that meets a file changed since this store read it back to the caller,
-    // with `yieldedToNewerFile` set and the store as it was, so the caller can take in a pass's verified write and land
-    // the save on it instead of rebuilding over it.
     @discardableResult
     func commit(
         _ proposed: LibraryImage,
         byUser: Bool = true,
         removingSecrets: Bool = false,
-        removingUnreadable removedIds: Set<UUID> = [],
-        yieldingToNewerFile: Bool = false
+        removingUnreadable removedIds: Set<UUID> = []
     ) -> Bool {
-        yieldedToNewerFile = false
         guard current() != nil, !lastLoadFailed, let library else {
             Self.logger.error("Refused to write the connection library: it could not be read")
             return false
@@ -229,10 +223,6 @@ final class CoreLibraryStore {
             case .failed:
                 return false
             case .changed:
-                if yieldingToNewerFile, byUser, integrityKeyAnswered {
-                    yieldedToNewerFile = true
-                    return false
-                }
                 // The file changed since this store read it. Only a person's save goes on, rebuilding it from what this
                 // store read when it was trusted; anything else is refused, and the next read takes the file in.
                 isTrusted = false
