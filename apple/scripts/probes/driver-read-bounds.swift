@@ -103,7 +103,14 @@ for read in probe.reads {
     var line = "\(label): \(kept) of \(whole.rows.count) rows, \(bytes(bounded.rows)) bytes kept"
     line += ", \(bytes(bounded.rows.dropLast())) before the last, truncated \(bounded.isTruncated), \(seconds) s"
     print(line)
-    if !leading { failures.append("\(label): the cut read is not the leading rows of the whole one") }
+    if !leading {
+        failures.append("\(label): the cut read is not the leading rows of the whole one")
+        let differs = zip(whole.rows, bounded.rows).enumerated().first { $0.element.0 != $0.element.1 }?.offset ?? min(kept, whole.rows.count)
+        print("  columns \(whole.columns) and \(bounded.columns), first difference at row \(differs)")
+        if differs < kept, differs < whole.rows.count {
+            print("  whole \(whole.rows[differs])\n  cut   \(bounded.rows[differs])")
+        }
+    }
     if bounded.isTruncated != cut { failures.append("\(label): truncated is \(bounded.isTruncated), want \(cut)") }
     if bytes(bounded.rows.dropLast()) > probe.byteLimit {
         failures.append("\(label): kept rows past the one that crossed the limit")
