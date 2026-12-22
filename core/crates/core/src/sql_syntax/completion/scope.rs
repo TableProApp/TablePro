@@ -107,7 +107,8 @@ fn scope_after(
         return Some(tables.general());
     };
     if last.is_punct(".") {
-        return after_dot(rest, tables, returning_scope(rest, grammar, tables));
+        let statement = statement_span(before, after);
+        return after_dot(rest, tables, returning_scope(rest, grammar, tables), statement);
     }
     // Ahead of the relation words, since a column may be named `update`.
     if let Some(scope) = column_type_position(before, after, grammar) {
@@ -662,7 +663,12 @@ fn strip_qualified_name<'a, 'b>(lexemes: &'a [Lexeme<'b>]) -> Option<&'a [Lexeme
 
 // `name.` names a table's columns when the statement knows the name and a schema's objects otherwise; `a.b.` may be
 // either, and `a.b.c.` is table `b.c`. None after a string or a bracket.
-fn after_dot(rest: &[Lexeme<'_>], tables: &TableMap, returning: Returning) -> Option<CompletionScope> {
+fn after_dot(
+    rest: &[Lexeme<'_>],
+    tables: &TableMap,
+    returning: Returning,
+    statement: Range<usize>,
+) -> Option<CompletionScope> {
     let (name, rest) = rest.split_last()?;
     let name = name.identifier()?;
     if returning == Returning::Clause && name_before_dot(rest).is_none() {
@@ -685,7 +691,7 @@ fn after_dot(rest: &[Lexeme<'_>], tables: &TableMap, returning: Returning) -> Op
             {
                 Some(table) => CompletionScope::Columns { tables: vec![table] },
                 // A table of the outer statement, which RETURNING does not reach but under its own name.
-                None if tables.lookup(&name, &open).is_some() || tables.hides(&name, &open, statement_start(rest)) => {
+                None if tables.lookup(&name, &open).is_some() || tables.hides(&name, &open, &statement) => {
                     CompletionScope::Columns { tables: Vec::new() }
                 }
                 None => CompletionScope::Objects { schema: Some(name) },
@@ -697,7 +703,7 @@ fn after_dot(rest: &[Lexeme<'_>], tables: &TableMap, returning: Returning) -> Op
             },
             // The statement reads the table only under its alias, so the name reaches neither it nor a table of that
             // name in the default schema.
-            None if tables.hides(&name, &open_groups(rest), statement_start(rest)) => {
+            None if tables.hides(&name, &open_groups(rest), &statement) => {
                 CompletionScope::Columns { tables: Vec::new() }
             }
             None => CompletionScope::Objects { schema: Some(name) },
@@ -705,11 +711,12 @@ fn after_dot(rest: &[Lexeme<'_>], tables: &TableMap, returning: Returning) -> Op
     })
 }
 
-fn statement_start(before: &[Lexeme<'_>]) -> usize {
-    before
-        .iter()
-        .rposition(|lexeme| lexeme.kind == ScriptTokenKind::Semicolon)
-        .map_or(0, |at| at + 1)
+// The lexemes of the statement the caret is in, between the semicolons around it: a SQL Server batch holds several.
+fn statement_span(before: &[Lexeme<'_>], after: &[Lexeme<'_>]) -> Range<usize> {
+    let semicolon = |lexeme: &Lexeme<'_>| lexeme.kind == ScriptTokenKind::Semicolon;
+    let start = before.iter().rposition(semicolon).map_or(0, |at| at + 1);
+    let end = before.len() + after.iter().position(semicolon).unwrap_or(after.len());
+    start..end
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -767,18 +774,19 @@ fn relation_word(lexemes: &[Lexeme<'_>], index: usize, grammar: SqlGrammar) -> O
     }
 }
 
-// MySQL's STRAIGHT_JOIN joins after a FROM of its own query, and among SELECT's modifiers only orders the join.
+// MySQL's STRAIGHT_JOIN joins after a FROM of its own SELECT, and among SELECT's modifiers only orders the join.
 fn joins_straight(lexemes: &[Lexeme<'_>], index: usize, grammar: SqlGrammar) -> bool {
     let group = enclosing_group(lexemes, index);
     let after_dot = index
         .checked_sub(1)
         .and_then(|before| lexemes.get(before))
         .is_some_and(|before| before.is_punct("."));
-    grammar == SqlGrammar::MySql
-        && !after_dot
-        && (0..index)
-            .rev()
-            .any(|at| lexemes.get(at).is_some_and(|word| word.is_word("FROM")) && enclosing_group(lexemes, at) == group)
+    let nearest = (0..index).rev().find_map(|at| {
+        let lexeme = lexemes.get(at)?;
+        let starts = lexeme.is_word("FROM") || lexeme.is_word("SELECT");
+        (starts && enclosing_group(lexemes, at) == group).then_some(lexeme)
+    });
+    grammar == SqlGrammar::MySql && !after_dot && nearest.is_some_and(|word| word.is_word("FROM"))
 }
 
 // A FROM that ends `IS DISTINCT FROM` or sits in a call such as `EXTRACT(YEAR FROM created_at)` names no table.
@@ -1007,12 +1015,12 @@ impl TableMap {
     }
 
     // The statement reads a table of this name only under the alias it gave it after AS, in the query around the caret
-    // or one it sits in. `from` is where the statement starts in a SQL Server batch, which holds several.
-    fn hides(&self, name: &str, open: &[usize], from: usize) -> bool {
+    // or one it sits in.
+    fn hides(&self, name: &str, open: &[usize], statement: &Range<usize>) -> bool {
         let folded = name.to_lowercase();
         self.entries.iter().any(|entry| {
             !entry.name_reaches
-                && entry.at >= from
+                && statement.contains(&entry.at)
                 && entry.group.is_none_or(|group| open.contains(&group))
                 && entry.table.name.to_lowercase() == folded
         })
@@ -2340,6 +2348,13 @@ mod tests {
             "an alias in an earlier statement of the batch"
         );
         assert_eq!(
+            scope_in(SqlGrammar::MsSql, "SELECT orders.|; SELECT * FROM orders AS o"),
+            Some(CompletionScope::Objects {
+                schema: Some("orders".to_owned())
+            }),
+            "or a later one"
+        );
+        assert_eq!(
             scope("SELECT orders.| FROM customers WHERE EXISTS (SELECT 1 FROM orders AS o)"),
             Some(CompletionScope::Objects {
                 schema: Some("orders".to_owned())
@@ -2480,6 +2495,13 @@ mod tests {
             ),
             columns(vec![table(None, "products")]),
             "a column after a qualifier"
+        );
+        assert_eq!(
+            scope_in(
+                SqlGrammar::MySql,
+                "SELECT id FROM customers UNION ALL SELECT STRAIGHT_JOIN o.| FROM orders o"
+            ),
+            columns(vec![table(None, "orders")])
         );
         assert_eq!(
             scope_in(
