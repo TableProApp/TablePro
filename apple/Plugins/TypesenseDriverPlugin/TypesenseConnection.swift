@@ -7,7 +7,6 @@
 
 import Foundation
 import os
-import Security
 import TableProPluginKit
 
 internal enum TypesenseError: Error, LocalizedError {
@@ -47,21 +46,19 @@ internal struct TypesenseResponse {
     var isSuccess: Bool { (200 ..< 300).contains(statusCode) }
 }
 
-internal final class TypesenseConnection: NSObject, @unchecked Sendable {
+internal final class TypesenseConnection: @unchecked Sendable {
     private let lock = NSLock()
     private var _session: URLSession?
     // An export holds one response for as long as its consumer takes, and a paused read still counts toward the
     // resource limit, so it runs on a session that keeps the system default.
     private var _streamSession: URLSession?
-    private var _currentTask: URLSessionDataTask?
+    private let inFlight = PluginURLSessionTaskRegistry()
     private var _serverVersion: String?
     private let queryTimeout = HttpQueryTimeoutBox()
 
     private let baseURL: URL
     private let apiKey: String
-    private let skipTLSVerify: Bool
-    private let serverTrust: PluginServerTrust?
-    private var _trustRefusal: SSLHandshakeError?
+    private let tlsDelegate: PluginServerTrustDelegate
     private let connectTimeoutMilliseconds: Int
 
     private static let logger = Logger(subsystem: "com.TablePro", category: "TypesenseConnection")
@@ -78,9 +75,12 @@ internal final class TypesenseConnection: NSObject, @unchecked Sendable {
         }
         self.baseURL = url
         self.apiKey = config.additionalFields[TypesensePlugin.apiKeyFieldId] ?? config.password
-        self.skipTLSVerify = (config.additionalFields[TypesensePlugin.skipTLSVerifyFieldId] == "true")
+        let skipTLSVerify = (config.additionalFields[TypesensePlugin.skipTLSVerifyFieldId] == "true")
             || (config.ssl.isEnabled && !config.ssl.verifiesCertificate)
-        self.serverTrust = try skipTLSVerify ? nil : PluginServerTrust.make(for: config.ssl, serverName: config.tunneledServerName)
+        self.tlsDelegate = PluginServerTrustDelegate(
+            skipsVerification: skipTLSVerify,
+            serverTrust: try skipTLSVerify ? nil : PluginServerTrust.make(for: config.ssl, serverName: config.tunneledServerName)
+        )
         self.connectTimeoutMilliseconds = PluginConnectTimeout.milliseconds(
             in: config.additionalFields,
             default: Int(HttpQueryTimeout.sessionBootstrapRequestTimeout * 1_000)
@@ -99,10 +99,10 @@ internal final class TypesenseConnection: NSObject, @unchecked Sendable {
         let sessionConfig = URLSessionConfiguration.default
         sessionConfig.timeoutIntervalForRequest = connectTimeout
         sessionConfig.timeoutIntervalForResource = HttpQueryTimeout.sessionResourceTimeout
-        let session = URLSession(configuration: sessionConfig, delegate: self, delegateQueue: nil)
+        let session = URLSession(configuration: sessionConfig, delegate: tlsDelegate, delegateQueue: nil)
         // The session made its own copy of the configuration above.
         sessionConfig.timeoutIntervalForResource = URLSessionConfiguration.default.timeoutIntervalForResource
-        let streamSession = URLSession(configuration: sessionConfig, delegate: self, delegateQueue: nil)
+        let streamSession = URLSession(configuration: sessionConfig, delegate: tlsDelegate, delegateQueue: nil)
         lock.withLock {
             _session = session
             _streamSession = streamSession
@@ -121,9 +121,8 @@ internal final class TypesenseConnection: NSObject, @unchecked Sendable {
     }
 
     func disconnect() {
+        inFlight.cancelAll()
         lock.withLock {
-            _currentTask?.cancel()
-            _currentTask = nil
             _session?.finishTasksAndInvalidate()
             _session = nil
             _streamSession?.finishTasksAndInvalidate()
@@ -139,10 +138,7 @@ internal final class TypesenseConnection: NSObject, @unchecked Sendable {
     }
 
     func cancelCurrentRequest() {
-        lock.withLock {
-            _currentTask?.cancel()
-            _currentTask = nil
-        }
+        inFlight.cancelAll()
     }
 
     // MARK: - API Operations
@@ -304,13 +300,15 @@ internal final class TypesenseConnection: NSObject, @unchecked Sendable {
         through session: URLSession,
         taskBox: PluginURLSessionTaskBox?
     ) async throws -> (Data, URLResponse) {
-        try await withCheckedThrowingContinuation { continuation in
-            let task = session.dataTask(with: request) { [weak self] data, response, error in
-                taskBox?.finish()
-                self?.lock.withLock { self?._currentTask = nil }
+        let taskBox = taskBox ?? PluginURLSessionTaskBox()
+        inFlight.add(taskBox)
+        defer { inFlight.remove(taskBox) }
+        return try await withCheckedThrowingContinuation { continuation in
+            let task = session.dataTask(with: request) { [tlsDelegate] data, response, error in
+                taskBox.finish()
                 if let error {
                     if (error as? URLError)?.code == .cancelled {
-                        let refusal: Error? = self?.takeTrustRefusal()
+                        let refusal: Error? = tlsDelegate.takeRefusal()
                         continuation.resume(throwing: refusal ?? TypesenseError.requestCancelled)
                     } else {
                         continuation.resume(throwing: TypesenseError.connectionFailed(error.localizedDescription))
@@ -323,8 +321,7 @@ internal final class TypesenseConnection: NSObject, @unchecked Sendable {
                 }
                 continuation.resume(returning: (data, response))
             }
-            self.lock.withLock { self._currentTask = task }
-            taskBox?.set(task)
+            taskBox.set(task)
             task.resume()
         }
     }
@@ -361,52 +358,5 @@ internal final class TypesenseConnection: NSObject, @unchecked Sendable {
             return response.rawText.isEmpty ? nil : response.rawText
         }
         return json["message"] as? String
-    }
-}
-
-extension TypesenseConnection: URLSessionTaskDelegate {
-    func urlSession(
-        _ session: URLSession,
-        didReceive challenge: URLAuthenticationChallenge,
-        completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
-    ) {
-        guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
-              let trust = challenge.protectionSpace.serverTrust
-        else {
-            completionHandler(.performDefaultHandling, nil)
-            return
-        }
-        if skipTLSVerify {
-            completionHandler(.useCredential, URLCredential(trust: trust))
-            return
-        }
-        guard let serverTrust else {
-            completionHandler(.performDefaultHandling, nil)
-            return
-        }
-        if let refusal = serverTrust.refusal(of: trust, host: challenge.protectionSpace.host) {
-            lock.withLock { _trustRefusal = refusal }
-            completionHandler(.cancelAuthenticationChallenge, nil)
-            return
-        }
-        completionHandler(.useCredential, URLCredential(trust: trust))
-    }
-
-    private func takeTrustRefusal() -> SSLHandshakeError? {
-        lock.withLock {
-            defer { _trustRefusal = nil }
-            return _trustRefusal
-        }
-    }
-
-    // A redirect would carry the API key to wherever it points.
-    func urlSession(
-        _ session: URLSession,
-        task: URLSessionTask,
-        willPerformHTTPRedirection response: HTTPURLResponse,
-        newRequest request: URLRequest,
-        completionHandler: @escaping (URLRequest?) -> Void
-    ) {
-        completionHandler(nil)
     }
 }

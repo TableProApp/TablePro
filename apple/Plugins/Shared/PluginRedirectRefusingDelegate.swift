@@ -1,7 +1,7 @@
 import Foundation
 
 // URLSession repeats a driver's credential headers to wherever a redirect points. No engine a driver speaks to
-// redirects, so the redirect comes back as the response, as in DynamoDB, BigQuery, Spanner and Trino.
+// redirects, so the redirect comes back as the response, as in Spanner and Trino.
 nonisolated class PluginRedirectRefusingDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     func urlSession(
         _ session: URLSession,
