@@ -249,7 +249,7 @@ public sealed partial class SqlEditor : UserControl, IDisposable
             return;
         }
         _renderQueued = true;
-        DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Normal, Render);
+        DispatcherQueue.TryEnqueueUi(DispatcherQueuePriority.Normal, Render);
     }
 
     // For the gate harness, to time one frame on its own.

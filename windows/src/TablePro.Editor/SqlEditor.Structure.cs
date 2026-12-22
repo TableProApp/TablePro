@@ -1,5 +1,6 @@
 using Microsoft.UI.Dispatching;
 using TablePro.Editor.Model;
+using TablePro.Graphics;
 
 namespace TablePro.Editor;
 
@@ -238,7 +239,7 @@ public sealed partial class SqlEditor
         _ = Task.Run(() =>
         {
             var read = DocumentStructure.Analyze(text, version, lexer, structure);
-            queue.TryEnqueue(DispatcherQueuePriority.Low, () =>
+            queue.TryEnqueueUi(DispatcherQueuePriority.Low, () =>
             {
                 if (_analyzing == version)
                 {

@@ -12,6 +12,7 @@ using TablePro.DataGrid;
 using TablePro.DataGrid.Model;
 using TablePro.Editor;
 using TablePro.Editor.Model.Vim;
+using TablePro.Graphics;
 using TablePro.Interop;
 
 namespace TablePro.App.Views;
@@ -690,7 +691,7 @@ public sealed partial class QueryTabView
             return;
         }
 
-        _editQueued = DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
+        _editQueued = DispatcherQueue.TryEnqueueUi(DispatcherQueuePriority.Low, () =>
         {
             _editQueued = false;
             if (!_closed)

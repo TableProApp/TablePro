@@ -9,6 +9,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Printing;
 using TablePro.App.Services;
+using TablePro.Graphics;
 using Windows.Graphics.Printing;
 
 namespace TablePro.App.Views;
@@ -100,7 +101,7 @@ internal sealed class RecoveryKeyPrint
     {
         var task = args.Request.CreatePrintTask(_title, source => source.SetSource(_source));
         // Completed comes on a thread of the print system's; the document is the UI thread's.
-        task.Completed += (_, _) => _queue.TryEnqueue(End);
+        task.Completed += (_, _) => _queue.TryEnqueueUi(End);
     }
 
     private void End()

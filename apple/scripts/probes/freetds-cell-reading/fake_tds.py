@@ -153,7 +153,8 @@ def code_pages():
     # Sequences the system converter reads differently from SQL Server's code page (patches/freetds): 936's 0x80 is the
     # euro sign, the rest read as the server's private use characters or '?', so U+FFFD. A pair whose trail byte is one
     # of them, or that the next pair's lead byte completes, is still the character it is. The server reads a lead byte
-    # and any byte after it as one character, so a pair the converter refuses is one U+FFFD and the next byte stays.
+    # and any byte after it as one character, so a pair the converter refuses is one U+FFFD and the next byte stays,
+    # also when a read or a PLP chunk ends between them. The stream reads 4096 bytes at a time (TEMP_SIZE in stream.c).
     differing = [
         ("varchar Chinese_PRC_CI_AS 0x80", 0x0804, short_len, b"5\x80"),
         ("varchar Chinese_PRC_CI_AS 0xA2E3 0xA8BF", 0x0804, short_len, b"\xa2\xe3\xa8\xbf"),
@@ -167,6 +168,10 @@ def code_pages():
         ("varchar Korean_Wansung_CI_AS 0x8120 then A", 0x0412, short_len, b"\x81\x20A"),
         ("varchar Chinese_Taiwan_Stroke_CI_AS 0x8140 then A", 0x0404, short_len, b"\x81\x40A"),
         ("varchar(max) Chinese_PRC_CI_AS 0xA2E3 across chunks", 0x0804, plp_odd_chunks, b"x" * 1000 + b"\xa2\xe3"),
+        ("varchar(max) Chinese_Taiwan_Stroke_CI_AS 0x8140 across reads", 0x0404, plp, b"x" * 4095 + b"\x81\x40A"),
+        ("varchar(max) Chinese_Taiwan_Stroke_CI_AS 0x8140 across chunks", 0x0404, plp_odd_chunks, b"x" * 1000 + b"\x81\x40A"),
+        ("varchar(max) Chinese_Taiwan_Stroke_CI_AS 0x81 at the end", 0x0404, plp, b"A\x81"),
+        ("varchar(max) Chinese_PRC_CI_AS 0x8130 across chunks", 0x0804, plp_odd_chunks, b"x" * 1000 + b"\x81\x30A"),
         ("varchar Korean_Wansung_CI_AS 0xA2E8", 0x0412, short_len, "한".encode("cp949") + b"\xa2\xe8"),
         ("varchar Thai_CI_AS 0xDB 0xFC", 0x041E, short_len, "ก".encode("cp874") + b"\xdb\xfc" + "ข".encode("cp874")),
     ]

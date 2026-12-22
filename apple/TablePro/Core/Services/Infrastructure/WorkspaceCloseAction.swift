@@ -361,7 +361,7 @@ internal enum WorkspaceCloseAction {
         for coordinator in coordinators {
             let selected = coordinator.tabManager.selectedTabId
             guard tabs(in: container, of: coordinator).contains(where: { $0.id == selected }) else { continue }
-            coordinator.commitActiveGridEdit()
+            coordinator.commitStageableEdit()
         }
         return coordinators.flatMap { tabs(in: container, of: $0) }
     }

@@ -11558,6 +11558,10 @@
     "%1$@ takes %2$lld dimensions, and the value has %3$lld." : {
 
     },
+    "%1$@ The search path could not be set back to %2$@: %3$@" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "%1$@ through the SSH server %2$@" : {
 
     },
@@ -251098,6 +251102,9 @@
         }
       }
     },
+    "TablePro could not tell whether a transaction is open on this connection, so nothing was read or changed. Try again." : {
+
+    },
     "TablePro could not verify your license with the server. Connect to the internet, then check again." : {
 
     },
@@ -267554,6 +267561,9 @@
         }
       }
     },
+    "The save was stopped before the commit, so nothing was changed." : {
+
+    },
     "The save will fail: the rows listed below still reference rows this deletes, and their foreign key doesn't allow it." : {
 
     },
@@ -269935,6 +269945,9 @@
 
     },
     "The staged changes were cleared and the list was read again." : {
+
+    },
+    "The staged changes were cleared. Refresh the list once the transaction ends." : {
 
     },
     "The staged changes were cleared. The list could not be read again, so refresh it." : {
@@ -274127,6 +274140,9 @@
         }
       }
     },
+    "This connection holds table locks. Run UNLOCK TABLES, then save again." : {
+
+    },
     "This connection imports %@." : {
       "localizations" : {
         "fr" : {
@@ -274781,6 +274797,10 @@
           }
         }
       }
+    },
+    "This connection's search path names a schema that no longer exists, so reopening the file could not set it again." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "This connection's startup commands leave a transaction open, so rows added from Shortcuts could not be committed." : {
 

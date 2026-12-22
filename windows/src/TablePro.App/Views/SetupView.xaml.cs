@@ -9,6 +9,7 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using TablePro.App.Model;
 using TablePro.App.Services;
+using TablePro.Graphics;
 using TablePro.Interop;
 using Windows.UI.ViewManagement;
 
@@ -250,7 +251,7 @@ public sealed partial class SetupView : UserControl, IDisposable
         }
 
         // The step's items are laid out only after this pass, so the focus waits for it.
-        DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () => FocusList(list));
+        DispatcherQueue.TryEnqueueUi(DispatcherQueuePriority.Low, () => FocusList(list));
     }
 
     private void ShowPrimary(string? text, bool enabled)

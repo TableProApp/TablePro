@@ -241,6 +241,18 @@ enum CommandRegistry {
                 action, String(localized: "Move Tab to Connection…"), .connections,
                 key: .character("c", command: true, option: true, control: true)
             )
+        // Command-Period stops a query; Option widens it to the session.
+        case .disconnect:
+            Command(
+                action, String(localized: "Disconnect"), .connections,
+                key: .character(".", command: true, option: true)
+            )
+        // Not Option-Command-W, which macOS gives to Close All.
+        case .closeConnection:
+            Command(
+                action, String(localized: "Close Connection"), .connections,
+                key: .character("w", command: true, control: true)
+            )
         case .showServerDashboard:
             Command(
                 action, String(localized: "Server Dashboard"), .connections,

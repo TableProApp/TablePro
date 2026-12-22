@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using TablePro.App.Model;
 using TablePro.App.Services;
+using TablePro.Graphics;
 using TablePro.Interop;
 using Windows.System;
 
@@ -485,7 +486,7 @@ internal sealed class TabManager : IWorkspaceTabsView<TabViewItem>
     }
 
     internal void StartRenameSoon(TabViewItem item) =>
-        _ = _strip.DispatcherQueue.TryEnqueue(
+        _ = _strip.DispatcherQueue.TryEnqueueUi(
             Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => StartRename(item));
 
     internal void StartRename(TabViewItem item)

@@ -30,6 +30,7 @@ extension DataGridViewController {
         state.typedPopoverRow = heldRow(cell)
         state.typedPopoverPane = frame.pane.kind
         state.typedPopoverEdits = edits
+        state.typedPopoverHoldsOwnDraft = false
         state.typedPopoverSession = session
         state.typedPopoverSpill = spill
         state.typedPopoverDetach = detach
@@ -72,6 +73,7 @@ extension DataGridViewController {
         state.typedPopover = nil
         state.typedPopoverRow = nil
         state.typedPopoverEdits = false
+        state.typedPopoverHoldsOwnDraft = false
         state.typedPopoverSession = nil
         state.typedPopoverSpill = nil
         state.typedPopoverDetach = nil

@@ -7,6 +7,7 @@ using Microsoft.UI.Xaml.Controls.Primitives;
 using TablePro.App.Model;
 using TablePro.App.Services;
 using TablePro.DataGrid;
+using TablePro.Graphics;
 using TablePro.Interop;
 
 namespace TablePro.App.Views;
@@ -296,7 +297,7 @@ internal static class CellEditorFlyouts
             }
 
             queued = true;
-            request.Grid.DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
+            request.Grid.DispatcherQueue.TryEnqueueUi(DispatcherQueuePriority.Low, () =>
             {
                 if (request.IsCurrent())
                 {

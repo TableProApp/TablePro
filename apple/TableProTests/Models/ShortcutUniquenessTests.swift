@@ -81,6 +81,7 @@ struct ShortcutUniquenessTests {
         .showServerDashboard, .showQueryInsights, .exportResults,
         .fetchAllRows, .countRowsExactly, .toggleQueryParameters,
         .previousTerminalPrompt, .nextTerminalPrompt, .selectTerminalCommandOutput,
+        .disconnect, .closeConnection,
     ])
     func newlyRebindableCommandsAreListable(action: ShortcutAction) {
         #expect(!action.displayName.isEmpty)

@@ -6,6 +6,7 @@ using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using TablePro.App.Model;
 using TablePro.App.Services;
+using TablePro.Graphics;
 using TablePro.Interop;
 using Windows.System;
 
@@ -144,7 +145,7 @@ public sealed partial class SavedQueriesPane : UserControl
     // The tree sets each new row's state in a later pass, which can fold a row opened here (seen on Arm64).
     private void Settle(int rebuild, int passes)
     {
-        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        DispatcherQueue.TryEnqueueUi(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
         {
             if (rebuild != _rebuild)
             {
