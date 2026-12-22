@@ -1421,8 +1421,9 @@ final class LibPQPluginConnection: @unchecked Sendable {
         // first row rather than to this query's row transfer.
         let sentAt = Date()
 
-        // A cancel inside a transaction block aborts the block the user opened, so there the statement is read
-        // through a cursor, and where it cannot be the connection is drained instead.
+        // A cancel inside a transaction block aborts the block the user opened, and outside one it rolls back what the
+        // statement wrote through a function, so the statement is read through a cursor. Where it cannot be, a block is
+        // drained and a statement outside one is still cancelled.
         let cancelsOutput = cancelsAbandonedOutput(conn)
         let suppressCancel = !cancelsOutput
         finishAbandonedResults(conn, cancellingOutput: cancelsOutput)
@@ -1591,7 +1592,7 @@ final class LibPQPluginConnection: @unchecked Sendable {
         switch PQtransactionStatus(conn) {
         case PQTRANS_INTRANS where takesSavepoints == true:
             scope = .insideTransaction
-        case PQTRANS_IDLE where suppressServerSideCancel:
+        case PQTRANS_IDLE:
             scope = .ownTransaction
         default:
             return nil
@@ -1675,7 +1676,10 @@ final class LibPQPluginConnection: @unchecked Sendable {
         if let failure {
             guard PQstatus(conn) == CONNECTION_OK else { throw lostConnection(failure, on: conn, sent: true) }
             let cancelled = cancellationGate.isCancelled(generation)
-            if !declared, !cancelled {
+            // A DECLARE the server stopped, by statement_timeout, lock_timeout or an administrator's cancel, is not a
+            // refusal: running the statement again would wait out the same lock.
+            let stoppedByServer = failure.sqlState == "57014" || failure.sqlState == "55P03"
+            if !declared, !cancelled, !stoppedByServer {
                 guard undoCappedCursorRead(plan, conn: conn) else {
                     if cancellationGate.isCancelled(generation) { throw CancellationError() }
                     throw failure

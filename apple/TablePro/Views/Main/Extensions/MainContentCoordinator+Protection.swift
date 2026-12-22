@@ -122,10 +122,10 @@ extension MainContentCoordinator {
             || tabManager.tabs.contains { hasUnsavedWork(in: $0) }
     }
 
-    // False, with the popover left open, when its text would be lost: a close can still be cancelled.
+    // False, with the editor left open, when its text would be lost: a close can still be cancelled.
     @discardableResult
     func commitStageableEdit() -> Bool {
-        if let tab = tabManager.selectedTab, existingGridModel(forTab: tab.id)?.holdsRefusingPopover == true { return false }
+        if let tab = tabManager.selectedTab, existingGridModel(forTab: tab.id)?.holdsRefusedDraft == true { return false }
         commitActiveGridEdit()
         return true
     }

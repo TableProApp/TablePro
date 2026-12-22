@@ -142,7 +142,8 @@ nonisolated internal enum PostgreSQLVersionedStatements {
             guard !capabilities.hasRenameConstraint else { return nil }
             return String(localized: "Renaming a check constraint needs PostgreSQL 9.2 or later.")
         case .modifyColumn(let old, let new):
-            return identityRemovalRefusal(old: old, new: new) ?? identityAdditionRefusal(old: old, new: new)
+            return identityRemovalRefusal(old: old, new: new)
+                ?? identityAdditionRefusal(old: old, new: new, capabilities: capabilities)
         @unknown default:
             return nil
         }
@@ -199,18 +200,19 @@ nonisolated internal enum PostgreSQLVersionedStatements {
         return word.utf16.dropLast(7).allSatisfy { !SqlDollarQuote.isIdentifierContinuation($0) }
     }
 
-    // ADD GENERATED starts the identity at its seed, below the keys the column may hold, and a serial's own sequence
-    // stays owned by the column beside the identity's. A server before 10, or one whose version was not read, gets
-    // the same answer: the modify would still drop the serial's default.
-    static func identityAdditionRefusal(old: PluginColumnDefinition, new: PluginColumnDefinition) -> String? {
-        guard PostgreSQLColumnClauses.identityKind(of: old) == nil,
+    // A server before 10, or one whose version was not read, holds no identity column, and the modify would still
+    // drop the serial's default.
+    static func identityAdditionRefusal(
+        old: PluginColumnDefinition,
+        new: PluginColumnDefinition,
+        capabilities: PostgreSQLCapabilities
+    ) -> String? {
+        guard !capabilities.hasIdentityColumns,
+              PostgreSQLColumnClauses.identityKind(of: old) == nil,
               PostgreSQLColumnClauses.identityChange(old: old, new: new) != nil
         else { return nil }
         return String(
-            format: String(localized: """
-                Column %@ would become an identity column, which starts at its seed, below the keys it may hold. \
-                Change it in SQL instead.
-                """),
+            format: String(localized: "Column %@ would become an identity column, which needs PostgreSQL 10 or later."),
             new.name
         )
     }
