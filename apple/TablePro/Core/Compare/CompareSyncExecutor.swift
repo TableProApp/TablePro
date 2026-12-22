@@ -133,6 +133,11 @@ internal struct CompareSyncRunResult {
         outcomes.filter { $0.succeeded }.count
     }
 
+    // A statement the server ran though the driver reported it failed, as Oracle stores a unit with errors, counts too.
+    internal var ranStatementCount: Int {
+        outcomes.filter { $0.succeeded || $0.didExecute }.count
+    }
+
     // What the target kept, refusals included, which is what says whether the target was written at all. A session
     // setting writes nothing, and a rollback takes back everything but a table whose storage cannot roll back.
     internal var writtenStatementCount: Int {
@@ -366,7 +371,8 @@ internal actor CompareSyncExecutor {
         // reached the target has nothing left in it to warn about.
         let written = Set(outcomes.filter { $0.didExecute }.map { $0.statement.objectName })
         // Inside the run's transaction a lost statement went with the connection, except where storage cannot roll back.
-        let unknown = Set(outcomes.filter { $0.effectUnknown }.map { $0.statement.objectName })
+        let unknown = Set(outcomes.filter { $0.effectUnknown && $0.statement.sessionEffect == nil }
+            .map { $0.statement.objectName })
         let unconfirmed = usesTransaction ? unknown.intersection(nonTransactionalObjects) : unknown
         return CompareSyncRunResult(
             outcomes: outcomes,

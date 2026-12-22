@@ -167,6 +167,7 @@ final class ImportDataSinkAdapter: PluginImportDataSink, @unchecked Sendable {
         // of the run's list. The read comes before any delete, so a required one that fails leaves the rows in place.
         let needsColumns = Self.requiresTargetColumns(databaseType, writesIdentity: identityInsert != nil)
         var skippedFailure: (any Error)?
+        let heldTransaction = importControl?.run.snapshot.currentState.holdsTransaction == true
         let read: [ColumnInfo]? = if let knownTargetColumns {
             knownTargetColumns
         } else {
@@ -182,7 +183,7 @@ final class ImportDataSinkAdapter: PluginImportDataSink, @unchecked Sendable {
                 }
             }
         }
-        if let skippedFailure, await readEndedTransaction() { throw skippedFailure }
+        if let skippedFailure, await readEndedTransaction(heldBefore: heldTransaction) { throw skippedFailure }
         let values = ImportTargetValues(
             columns: (read ?? []).map {
                 (name: $0.name, typeName: $0.typeNameForClassification, isGenerated: $0.isGenerated)
@@ -206,8 +207,12 @@ final class ImportDataSinkAdapter: PluginImportDataSink, @unchecked Sendable {
 
     // A failed catalog read can end the transaction it ran in, as a deadlock victim's does. Rows written after it
     // would then commit one by one, so the import stops there instead.
-    private func readEndedTransaction() async -> Bool {
-        if let importControl { return importControl.transactionOutcome == .endedByServer }
+    // A sink that joined a batch's transaction owns none of it, so the run's own record of the session says so.
+    private func readEndedTransaction(heldBefore: Bool) async -> Bool {
+        if let importControl {
+            return importControl.transactionOutcome == .endedByServer
+                || (heldBefore && !importControl.run.snapshot.currentState.holdsTransaction)
+        }
         guard ownsTransaction.withLock({ $0 }) else { return false }
         return await sessionHoldsNoTransaction()
     }

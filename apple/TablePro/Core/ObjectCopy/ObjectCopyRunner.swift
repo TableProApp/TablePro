@@ -229,8 +229,15 @@ internal struct ObjectCopyRunner {
         //
         // Once the structure is in place this runs however the rows ended, a Stop and a failed table
         // included: a table that kept copied keys still needs its identity moved past them, Oracle's
-        // ALWAYS given back where the copy wrote BY DEFAULT, and its triggers.
-        let afterData = (restartedWithRows ? [] : plan.identityRestartGroups) + plan.afterDataDefinitionGroups
+        // ALWAYS given back where the copy wrote BY DEFAULT, and its triggers. After a stop, a table
+        // the rows never reached keeps its sequence, unless the copy created it BY DEFAULT.
+        let kept = Set(outcomes.filter { $0.rowsCopied > 0 }.map(\.id))
+        let restarts = restartedWithRows ? [] : plan.restartGroups(
+            for: cancelled || interrupted
+                ? plan.dataSteps.filter { kept.contains($0.id) || !$0.createStatements.isEmpty }
+                : plan.dataSteps
+        )
+        let afterData = restarts + plan.afterDataDefinitionGroups
         if !afterData.isEmpty {
             let result: DDLResult
             if cancelled || interrupted {
@@ -807,7 +814,8 @@ internal struct ObjectCopyRunner {
                 }
             }
             // Where DDL is transactional the restarts run before the commit, so one the account may not run takes the
-            // rows back with it rather than leaving copied keys ahead of the sequence.
+            // rows back with it rather than leaving copied keys ahead of the sequence. PostgreSQL's setval outlives a
+            // rollback, but it only moves a sequence forward, so a rolled-back run leaves a gap, never a collision.
             if usesTransaction, targetPlugin.supportsTransactionalDDL, !restartGroups.isEmpty {
                 result.restartedIdentities = true
                 if !result.stopped {

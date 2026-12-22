@@ -381,7 +381,11 @@ internal struct ObjectCopyPlan: Sendable {
     }
 
     internal var identityRestartGroups: [ObjectCopyStatementGroup] {
-        dataSteps.filter { !$0.identityRestartStatements.isEmpty }
+        restartGroups(for: dataSteps)
+    }
+
+    internal func restartGroups(for steps: [ObjectCopyTableStep]) -> [ObjectCopyStatementGroup] {
+        steps.filter { !$0.identityRestartStatements.isEmpty }
             .map { ObjectCopyStatementGroup($0.selection, $0.identityRestartStatements) }
     }
 

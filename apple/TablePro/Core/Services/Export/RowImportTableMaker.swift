@@ -127,8 +127,10 @@ internal struct RowImportTableMaker {
                 quoteIdentifier: driver?.quoteIdentifier,
                 rowDeleteStatement: driver?.rowDeleteStatement
             )
+            // The import opens the identity setting on every row import on these engines, so its sink reads too.
             let readsColumns = ImportDataSinkAdapter.requiresTargetColumns(
-                connection.type, writesIdentity: definition.columns.contains(where: \.autoIncrement)
+                connection.type,
+                writesIdentity: ExplicitIdentityInsert.style(for: connection.type) == .identityInsertSession
             )
             return .clear(table, sql: generator.deleteAllRowsStatement(), readsColumns: readsColumns)
         case .nameTakenWithDifferentColumns:

@@ -67,8 +67,8 @@ final class TableTransferService: ObservableObject {
     // its own view of the flag rather than a hop per statement.
     private let cancellationFlag = TransferCancellationFlag()
 
-    // The cap and unreadable-text warnings as they stood once the last table committed, so a later failure that
-    // rolls its own table back still reports the tables the destination kept.
+    // The cap and unreadable-text warnings of the rows the destination kept, so a later failure that rolls its own
+    // table back still reports the tables before it.
     private var committedTableWarnings: [String] = []
 
     private var isCancelled: Bool {
@@ -80,6 +80,8 @@ final class TableTransferService: ObservableObject {
     // before `transfer()` is reached, and a Stop pressed during that read has to survive into it.
     func prepareForRun() {
         isCancelled = false
+        // A retry that fails before `transfer` resets the state would show the last run's warnings with its error.
+        state.warnings = []
     }
 
     func cancel() {
@@ -222,11 +224,7 @@ final class TableTransferService: ObservableObject {
                 await scopes?.close()
             }
         } catch {
-            // The tables already copied keep their rows after a later one fails or is stopped. Unwrapped, the table
-            // that failed keeps the rows it wrote as well.
-            state.warnings.append(contentsOf: request.wrapInTransaction
-                ? committedTableWarnings
-                : source.cappedTableWarnings + unreadableText.warnings())
+            state.warnings.append(contentsOf: committedTableWarnings)
             throw error
         }
         state.warnings.append(contentsOf: source.cappedTableWarnings)
@@ -285,11 +283,17 @@ final class TableTransferService: ObservableObject {
                     unreadableText: unreadableText
                 )
             } catch {
+                // Only a rollback took this table's rows back. Unwrapped, joined or on an engine with no transactions,
+                // the destination keeps what it wrote.
+                if sink.transactionOutcome != .rolledBack {
+                    committedTableWarnings = source.cappedTableWarnings + unreadableText.warnings()
+                }
                 await sink.closeIdentityInsert()
                 throw error
             }
-            try await sink.finishIdentityInsert()
+            // Before the session setting closes: a failed OFF does not take back the rows already committed.
             committedTableWarnings = source.cappedTableWarnings + unreadableText.warnings()
+            try await sink.finishIdentityInsert()
         }
     }
 

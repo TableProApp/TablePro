@@ -319,6 +319,7 @@ struct PostgreSQLVersionedStatementsTests {
             "nextval -- note\n('orders_id_seq')",
             "nextval('orders_id_seq') * 100",
             "coalesce(NULL, nextval('orders_id_seq'))",
+            "@nextval('orders_id_seq'::regclass)",
         ]
     )
     func defaultCallingNextval(_ expression: String) {

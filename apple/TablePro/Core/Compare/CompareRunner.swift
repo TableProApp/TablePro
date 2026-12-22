@@ -184,18 +184,18 @@ internal struct CompareRunner {
                     )
                 }
                 // Set from what the target kept: a declined, stopped or rolled-back run must not flip the strip to written.
-                let mayHaveWritten = result.writtenStatementCount > 0 || result.transactionOutcome == .unconfirmed
-                    || result.isUnconfirmed
-                session.hasWrittenToTarget = session.hasWrittenToTarget || mayHaveWritten
+                let wrote = result.writtenStatementCount > 0 || result.transactionOutcome == .unconfirmed
+                // A lost reply may have written, but nothing confirmed it, so the strip names no applied statements.
+                session.hasWrittenToTarget = session.hasWrittenToTarget || wrote || result.isUnconfirmed
                 // The fence if the setup changed anyway: the result describes the pair it ran against.
                 guard session.isCurrent(setupGeneration) else {
                     Self.announceCatalogChange(in: target)
                     return
                 }
                 session.runResult = result
-                if mayHaveWritten {
+                if wrote {
                     session.lastAction = .applied(
-                        Date(), target: target.qualifiedDescription, statements: result.executedCount
+                        Date(), target: target.qualifiedDescription, statements: result.ranStatementCount
                     )
                 }
                 // The Apply sheet closed before the run, so the result is reported on the window.

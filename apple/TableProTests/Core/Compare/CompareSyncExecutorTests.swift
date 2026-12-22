@@ -112,6 +112,21 @@ struct CompareSyncExecutorTests {
         #expect(result.unconfirmedObjects == ["t"])
     }
 
+    @Test("A session setting whose reply was lost writes nothing, so the run is not unconfirmed")
+    func lostSessionSettingIsNotUnconfirmed() async throws {
+        let driver = RecordingDriver()
+        driver.transactionalDDLSupported = false
+        driver.lostReplyStatements = ["SET IDENTITY_INSERT t ON"]
+        let open = SyncStatement(
+            sql: "SET IDENTITY_INSERT t ON", objectName: "t", summary: "open",
+            sessionEffect: .opens(scope: "s", closingSQL: "SET IDENTITY_INSERT t OFF")
+        )
+
+        let result = try await run(statements: [open], driver: driver)
+
+        #expect(!result.isUnconfirmed)
+    }
+
     @Test("A reply lost inside the run's transaction is not unconfirmed, since the rollback took it")
     func lostReplyInsideTheTransactionIsSettled() async throws {
         let driver = RecordingDriver()

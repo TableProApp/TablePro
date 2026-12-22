@@ -183,7 +183,7 @@ nonisolated internal enum PostgreSQLVersionedStatements {
         while remaining.length > 0 {
             var cursor = SQLTokenCursor(remaining, grammar: grammar)
             while let token = cursor.next() {
-                guard token == .word("NEXTVAL") || token == .quotedIdentifier("nextval") else { continue }
+                guard token == .quotedIdentifier("nextval") || namesNextval(token) else { continue }
                 if cursor.peek()?.isSymbol(SQLTokenCursor.openParen) == true { return true }
             }
             // The cursor stops at a top-level `;`, which ends no default, so the text past it is read on its own.
@@ -191,6 +191,12 @@ nonisolated internal enum PostgreSQLVersionedStatements {
             remaining = remaining.substring(from: cursor.location + 1) as NSString
         }
         return false
+    }
+
+    // The cursor keeps a prefix operator such as `@` on the word after it, which PostgreSQL reads as a call still.
+    private static func namesNextval(_ token: SQLTokenCursor.Token) -> Bool {
+        guard case .word(let word) = token, word.hasSuffix("NEXTVAL") else { return false }
+        return word.utf16.dropLast(7).allSatisfy { !SqlDollarQuote.isIdentifierContinuation($0) }
     }
 
     // ADD GENERATED starts the identity at its seed, below the keys the column may hold, and a serial's own sequence
