@@ -197,6 +197,7 @@ public sealed class TableProCore : IDisposable
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(options);
+        Utf8Text.RequirePath(options.Path);
         var request = new Native.FileOpenRequest(options.Path, options.EngineId, options.ReadOnly, options.Create);
         var session = await CoreCall.RunAsync(token => _core.OpenFile(request, token), cancellationToken)
             .ConfigureAwait(false);

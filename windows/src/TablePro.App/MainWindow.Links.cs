@@ -29,6 +29,12 @@ public sealed partial class MainWindow
             return;
         }
 
+        foreach (var file in request.UnreadableFiles)
+        {
+            ShowHome();
+            _home?.ShowMessage(Strings.Format("PathNotText", file), InfoBarSeverity.Error);
+        }
+
         foreach (var file in request.Files)
         {
             try

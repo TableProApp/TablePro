@@ -134,8 +134,59 @@ internal sealed class EditedRows(ITableEditor editor, TableEdits edits, ResultSe
         return Apply(row, column, edit);
     }
 
-    // Each copy starts its key and the columns the server computes as a new row would, as on macOS.
-    public int DuplicateRows(IReadOnlyList<int> rows) => edits.DuplicateRows(rows);
+    // The core refuses every row picked when one's key or value cannot be read back exactly, so none is half copied.
+    public EditRefusal? DuplicateRows(IReadOnlyList<int> rows, out int last)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        last = -1;
+        if (CopyRefusal(rows) is { } copy)
+        {
+            return copy;
+        }
+
+        try
+        {
+            last = edits.DuplicateRows(rows);
+            return null;
+        }
+        catch (TableProException exception) when (exception.Code == "edit.not_copyable")
+        {
+            return EditRefusal.NotCopyable.Instance;
+        }
+        catch (TableProException exception)
+        {
+            return new EditRefusal.Invalid(exception.Error);
+        }
+    }
+
+    // A row whose key cannot be read back exactly cannot be named by the save, so the core refuses every row picked.
+    public EditRefusal? DeleteRows(IReadOnlyList<int> rows)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        try
+        {
+            edits.DeleteRows(rows);
+            return null;
+        }
+        catch (TableProException exception)
+        {
+            return new EditRefusal.Invalid(exception.Error);
+        }
+    }
+
+    public EditRefusal? RestoreRows(IReadOnlyList<int> rows)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        try
+        {
+            edits.RestoreRows(rows);
+            return null;
+        }
+        catch (TableProException exception)
+        {
+            return new EditRefusal.Invalid(exception.Error);
+        }
+    }
 
     // A data row copies only when its values do exactly; a new row holds what was typed.
     public EditRefusal? CopyRefusal(IReadOnlyList<int> rows)

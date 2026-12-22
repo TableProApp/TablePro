@@ -434,11 +434,12 @@ internal final class ObjectCopySession: ObservableObject {
               engineRefusal(to: target) != nil else { return nil }
         let tables = selectedObjects.filter(\.kind.carriesRows)
         guard !tables.isEmpty else { return nil }
-        let schemas = Set(tables.map { $0.schema ?? source.scope.schema })
+        // By bytes: a server keeps apart two spellings of a schema String equates.
+        let schemas = Set(tables.map { ($0.schema ?? source.scope.schema).map(CatalogName.init) })
         guard schemas.count == 1 else { return .spansSchemas }
         return .available(TableTransferLaunch(
-            tables: Set(tables.map(\.name)),
-            schema: schemas.first.flatMap { $0 },
+            tables: Set(tables.map { CatalogName($0.name) }),
+            schema: schemas.first.flatMap { $0?.text },
             sourceDatabase: source.scope.database,
             destination: target.scope
         ))

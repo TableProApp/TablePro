@@ -37,6 +37,22 @@ public sealed class ActivationRequestTests
     }
 
     [Fact]
+    public void AFileUriWhosePathHoldsALoneSurrogateIsRefusedByName()
+    {
+        // Built here, since a lone surrogate in a theory's arguments would reach the runner's report.
+        var escaped = "file:///C:/data/shop%ED%A0%80.sql";
+        var raw = "file:///C:/data/shop" + '\uD83D' + ".duckdb";
+        var text = "file:///C:/data/caf%C3%A9%EF%BF%BD.sql";
+
+        var request = ActivationRequest.FromArguments([escaped, raw, text]);
+
+        Assert.Equal([escaped, raw], request.UnreadableFiles);
+        Assert.Equal([Path.GetFullPath("C:/data/caf\u00E9\uFFFD.sql")], request.Files);
+        Assert.False(request.IsEmpty);
+        Assert.Null(ActivationRequest.WholePaths([escaped, raw], Path.GetFullPath(".")));
+    }
+
+    [Fact]
     public void ALaunchLineDropsTheProgramAndKeepsQuotedPathsWhole()
     {
         var request = ActivationRequest.FromCommandLine(

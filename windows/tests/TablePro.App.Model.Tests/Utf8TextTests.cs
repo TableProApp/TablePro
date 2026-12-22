@@ -1,3 +1,5 @@
+using TablePro.Interop;
+
 namespace TablePro.App.Model.Tests;
 
 // Built in each test, since a lone surrogate in a theory's arguments would reach the runner's report.

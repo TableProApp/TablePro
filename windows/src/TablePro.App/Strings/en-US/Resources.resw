@@ -1175,6 +1175,13 @@
   <data name="FieldNotAbsolute" xml:space="preserve">
     <value>Enter the full path, starting with a drive letter</value>
   </data>
+  <data name="Error_file_not_text" xml:space="preserve">
+    <value>The file's path is not valid UTF-8, so it cannot be opened or written here. Rename the file or its folder, then choose it again.</value>
+  </data>
+  <data name="Error_file_not_text_path" xml:space="preserve">
+    <value>{0} is not valid UTF-8, so it cannot be opened or written here. Rename the file or its folder, then choose it again.</value>
+    <comment>{0} is a file's path.</comment>
+  </data>
   <data name="PathNotText" xml:space="preserve">
     <value>{0} is not valid UTF-8, so a connection cannot name it. Rename the file or its folder, then choose it again.</value>
     <comment>{0} is a file's path, or a connection URL that names one.</comment>
@@ -2379,6 +2386,9 @@ New fingerprint: {2}</value>
   </data>
   <data name="EditCellReadOnly" xml:space="preserve">
     <value>This value cannot be edited here.</value>
+  </data>
+  <data name="EditRowsNotCopyable" xml:space="preserve">
+    <value>These rows cannot be duplicated, because a value they hold cannot be read back exactly.</value>
   </data>
   <data name="Error_edit_required" xml:space="preserve">
     <value>This column needs a value.</value>
@@ -5908,7 +5918,7 @@ New fingerprint: {2}</value>
     <value>Switching the database will discard all unsaved changes.</value>
   </data>
   <data name="ResultEditNotCopyable" xml:space="preserve">
-    <value>Rows of this result can't be duplicated, since some values were read as text that may not name them exactly.</value>
+    <value>Rows of this result can't be duplicated, since some values can't be read back exactly.</value>
   </data>
   <data name="ResultEditSaveUnknown" xml:space="preserve">
     <value>The save may have been written. Discard the changes to read the rows again before you save again.</value>

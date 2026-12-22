@@ -347,6 +347,25 @@ struct ConnectionDraftFileBoundGrantTests {
         }
     }
 
+    @Test("Drafts that differ only in how a key, a certificate or a binary is spelled are not the same draft")
+    func otherSpellingOfATunnelOrTLSFileIsAnotherDraft() {
+        var draft = loaded(duckDB([:]))
+        draft.ssh.privateKeyPath = "/keys/caf\u{E9}"
+        draft.ssl.caCertPath = "/certs/caf\u{E9}.pem"
+        draft.cloudflare.binaryPath = "/bin/caf\u{E9}"
+        var key = draft
+        key.ssh.privateKeyPath = "/keys/cafe\u{301}"
+        var certificate = draft
+        certificate.ssl.caCertPath = "/certs/cafe\u{301}.pem"
+        var binary = draft
+        binary.cloudflare.binaryPath = "/bin/cafe\u{301}"
+        #expect(draft.isSameDraft(as: draft))
+        for other in [key, certificate, binary] {
+            #expect(other == draft)
+            #expect(!other.isSameDraft(as: draft))
+        }
+    }
+
     @Test("A test of one spelling of a file is no test of the other")
     func otherSpellingIsAnotherTest() {
         let duckdb = traits(.duckdb)

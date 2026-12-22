@@ -5,6 +5,7 @@
 
 import Foundation
 import TableProConnectionLibrary
+import TableProSSHConfig
 
 extension ConnectionDraft {
     var fileBoundGrant: FileBoundGrant? { FileBoundGrant.of(typeId: type.rawValue) }
@@ -18,6 +19,17 @@ extension ConnectionDraft {
         self == other
             && StoredFilePath.sameText(database, other.database)
             && StoredFilePath.sameText(fieldValues, other.fieldValues)
+            && StoredFilePath.sameText(namedFiles, other.namedFiles)
+    }
+
+    // Every other file the draft names: sockets, the tunnel's keys and binaries, and the TLS files.
+    private var namedFiles: [String] {
+        var files = [localSocketPath, sshForwardUnixSocketPath]
+        files += [ssh.privateKeyPath, ssh.customAgentSocketPath, ssh.remoteFilePath] + ssh.jumpHosts.map(\.privateKeyPath)
+        files += ssh.profileSnapshot?.namedFiles ?? []
+        files += [ssl.caCertPath, ssl.clientCertPath, ssl.clientKeyPath]
+        files += [cloudflare.binaryPath, cloudSQLProxy.binaryPath, tunnelCommand.config.executablePath]
+        return files
     }
 
     // Every edit ends here, so picking, typing or pasting another file turns the setting off in the same step.

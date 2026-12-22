@@ -509,25 +509,32 @@ impl TableEditor {
         self.columns.iter().map(new_draft_cell).collect()
     }
 
-    // A copy of `row`: its key and the columns the server computes start as a new row's; the rest copy its value or
-    // its pending edit.
-    fn duplicate_cells(&self, rows: &ResultSet, read: &[ResultColumn], key: &RowKey) -> Vec<CellInput> {
+    // A copy of the data row at `row`, or of a new row: its key and the columns the server computes start as a new
+    // row's; the rest copy its pending edit or its value, and a value no copy names exactly refuses the whole copy.
+    fn duplicate_cells(
+        &self,
+        rows: &ResultSet,
+        read: &[ResultColumn],
+        row: Option<u64>,
+        key: &RowKey,
+    ) -> Result<Vec<CellInput>, CoreError> {
         let tracker = self.tracker();
-        let row = self.position_of(rows, read, key);
         self.columns
             .iter()
             .enumerate()
             .map(|(index, column)| {
                 if column.primary_key || !editable_in_new_row(column) {
-                    return new_draft_cell(column);
+                    return Ok(new_draft_cell(column));
                 }
                 if let Some(input) = tracker.pending_input(key, index) {
-                    return input;
+                    return Ok(input);
                 }
-                match row.and_then(|row| self.stored(rows, read, row, index)) {
-                    Some(value) => CellInput::Value(value),
-                    None => new_draft_cell(column),
-                }
+                let Some(row) = row else {
+                    return Ok(new_draft_cell(column));
+                };
+                copied_value(read, &self.columns, rows, row, index)
+                    .map(CellInput::Value)
+                    .ok_or_else(|| not_copyable(&column.name, row))
             })
             .collect()
     }
@@ -642,13 +649,17 @@ impl TableEditor {
         }
     }
 
-    // Whether a copy of the row holds its values exactly. PostgreSQL's server text for a float, a time or money may not
-    // name the stored value (core ADR 0015), so such a query result row is not duplicated; a table page's are typed.
+    // Whether a copy of the row holds its values exactly, as `duplicate_rows` refuses one that does not. PostgreSQL's
+    // server text for a float, a time or money may not name the stored value (core ADR 0015), and a value the driver
+    // could not decode names none, on a table page as in a query result; a pending edit is copied instead.
     pub fn copies_exactly(&self, rows: Arc<ResultSet>, row: u64) -> bool {
-        match &self.layout {
-            Layout::Page => true,
-            Layout::Result { read, .. } => copies_exactly(read, &self.columns, &rows, row),
-        }
+        let read = rows.result_columns();
+        // A row whose key cannot be read holds no edit, and `duplicate_rows` refuses it for its key.
+        let key = self.row_key(&rows, &read, row).ok();
+        let tracker = self.tracker();
+        copies_exactly(&read, &self.columns, &rows, row, |index| {
+            key.as_ref().is_some_and(|key| tracker.pending_input(key, index).is_some())
+        })
     }
 
     // The table a save writes, as the result's driver named it; None while a query result is locked.
@@ -851,16 +862,16 @@ impl TableEditor {
         let order = draft_ids(&self.tracker());
         let mut drafts = Vec::new();
         for place in places {
-            let key = if place < data_rows {
+            let (row, key) = if place < data_rows {
                 self.check_layout(&rows, &read)?;
-                self.row_key(&rows, &read, place)?
+                (Some(place), self.row_key(&rows, &read, place)?)
             } else {
                 match draft_at(&order, place - data_rows) {
-                    Some(id) => RowKey::Draft(id),
+                    Some(id) => (None, RowKey::Draft(id)),
                     None => continue,
                 }
             };
-            drafts.push(self.duplicate_cells(&rows, &read, &key));
+            drafts.push(self.duplicate_cells(&rows, &read, row, &key)?);
         }
         let mut tracker = self.tracker();
         let _ = tracker.apply(TrackerEdit::InsertDrafts { rows: drafts });
@@ -1170,18 +1181,52 @@ fn pending_cell(input: &CellInput) -> PendingCell {
     }
 }
 
-// The values a copy takes, as Duplicate copies them: every column but the key and what the server fills.
-fn copies_exactly(read: &[ResultColumn], columns: &[ColumnInfo], rows: &ResultSet, row: u64) -> bool {
+// The values a copy takes, as Duplicate copies them: every column but the key and what the server fills, each from its
+// pending edit where `edited` says the column has one.
+fn copies_exactly(
+    read: &[ResultColumn],
+    columns: &[ColumnInfo],
+    rows: &ResultSet,
+    row: u64,
+    edited: impl Fn(usize) -> bool,
+) -> bool {
     columns
         .iter()
         .enumerate()
         .filter(|(_, column)| !column.primary_key && editable_in_new_row(column))
-        .all(|(index, column)| match rows.stored_value(row, index) {
-            None | Some(Value::Null) => true,
-            Some(value) => read
-                .get(index)
-                .is_some_and(|read| value_for_column(&value, &read.column_type, &column.column_type).is_some()),
-        })
+        .all(|(index, _)| edited(index) || copied_value(read, columns, rows, row, index).is_some())
+}
+
+// The value a copy of `row` writes in column `index`, or None where none names the stored value exactly. A key matches
+// only what `stored_value` reads, but a copy also takes the text of a float or JSON value read typed, as typing it
+// would; server text a key could not match, and a value the driver could not decode, copy as nothing.
+fn copied_value(
+    read: &[ResultColumn],
+    columns: &[ColumnInfo],
+    rows: &ResultSet,
+    row: u64,
+    index: usize,
+) -> Option<Value> {
+    let column = columns.get(index)?;
+    let read_type = &read.get(index)?.column_type;
+    if let Some(value) = rows.stored_value(row, index) {
+        return value_for_column(&value, read_type, &column.column_type);
+    }
+    if matches!(rows.cell_kind(row, index)?, None | Some(ValueKind::Undecodable)) {
+        return None;
+    }
+    let text = rows.full_text(row, index)??;
+    match parse_edit_text(&text, column, EditContext::InsertDraft, Some(&rows.copy_value(row, index))) {
+        Ok(CellInput::Value(value)) if !value.is_null() => Some(value),
+        _ => None,
+    }
+}
+
+fn not_copyable(column: &str, row: u64) -> CoreError {
+    CoreError::failed(
+        "edit.not_copyable",
+        format!("the value of {column} in row {row} cannot be copied exactly"),
+    )
 }
 
 // A NUL cannot be in an identifier, so no key lookup by name ever lands on this column, and no statement names it.
@@ -1331,7 +1376,8 @@ fn build_error(error: tablepro_core::dml::BuildSqlError) -> CoreError {
 
 #[cfg(test)]
 mod tests {
-    use tablepro_core::column::{ColumnKind, ColumnType, FloatWidth, IntegerKind, IntegerWidth, ReadForm};
+    use tablepro_core::column::{ColumnKind, ColumnType, FloatWidth, IntegerKind, IntegerWidth, ReadForm, TextLength};
+    use tablepro_core::value::{UndecodableReason, UndecodedValue};
 
     use super::*;
     use crate::results::ResultStore;
@@ -1389,7 +1435,43 @@ mod tests {
         ]);
         let rows = ResultSet::new(0, store);
 
-        assert!(!copies_exactly(&read, &columns, &rows, 0));
-        assert!(copies_exactly(&read, &columns, &rows, 1));
+        assert!(!copies_exactly(&read, &columns, &rows, 0, |_| false));
+        assert!(copies_exactly(&read, &columns, &rows, 1, |_| false));
+    }
+
+    #[test]
+    fn a_typed_float_copies_by_its_text_and_an_undecodable_value_only_as_its_pending_edit() {
+        let columns = [
+            catalog("amount", ColumnKind::Float(FloatWidth::F64)),
+            catalog(
+                "note",
+                ColumnKind::Text {
+                    length: TextLength::Unbounded,
+                },
+            ),
+        ];
+        let read: Arc<[ResultColumn]> = columns
+            .iter()
+            .map(|column| ResultColumn::new(column.name.clone(), column.column_type.clone()))
+            .collect();
+        let undecodable = Value::Undecodable(Box::new(UndecodedValue {
+            type_name: "TEXT".to_owned(),
+            reason: UndecodableReason::InvalidEncoding,
+        }));
+        let store = Arc::new(ResultStore::new(read.clone()));
+        store.append_rows(vec![
+            vec![Value::Float64(0.1), Value::Text("kept".to_owned())],
+            vec![Value::Float64(2.5), undecodable],
+        ]);
+        let rows = ResultSet::new(0, store);
+
+        assert_eq!(copied_value(&read, &columns, &rows, 0, 0), Some(Value::Float64(0.1)));
+        assert!(copies_exactly(&read, &columns, &rows, 0, |_| false));
+        assert_eq!(copied_value(&read, &columns, &rows, 1, 1), None);
+        assert!(!copies_exactly(&read, &columns, &rows, 1, |_| false));
+        assert!(
+            copies_exactly(&read, &columns, &rows, 1, |index| index == 1),
+            "a pending edit is copied in its place"
+        );
     }
 }

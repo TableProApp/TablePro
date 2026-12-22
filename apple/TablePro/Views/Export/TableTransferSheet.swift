@@ -314,7 +314,7 @@ struct TableTransferSheet: View {
                 ExportObjectItem(
                     name: table.name,
                     kind: PluginExportObjectKind.from(tableType: table.type.rawValue),
-                    isSelected: launch.tables.contains(table.name)
+                    isSelected: launch.tables.contains(CatalogName(table.name))
                 )
             }
             .filter { $0.kind.carriesRows }
@@ -681,7 +681,7 @@ struct TableTransferSheet: View {
 
 // What the row copy starts from: the tables right-clicked in the sidebar, or the ones the object copy handed over.
 struct TableTransferLaunch: Hashable, Sendable {
-    var tables: Set<String> = []
+    var tables: Set<CatalogName> = []
     // Without it the sheet listed whichever schema the session was browsing and matched the bare names there.
     var schema: String?
     // The database the object copy read from; nil means the one the window is browsing.

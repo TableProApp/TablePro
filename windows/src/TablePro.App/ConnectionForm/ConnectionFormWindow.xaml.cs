@@ -387,7 +387,7 @@ public sealed partial class ConnectionFormWindow : Window
             {
                 SshExpander.IsExpanded = true;
             }
-            else if (error.Field is FormField.ClientKey)
+            else if (error.Field is FormField.CaFile or FormField.ClientCertificate or FormField.ClientKey)
             {
                 TlsExpander.IsExpanded = true;
             }
@@ -411,6 +411,8 @@ public sealed partial class ConnectionFormWindow : Window
         FormField.SshPort => SshPortBox,
         FormField.SshKey => SshKeyBox,
         FormField.JumpHosts => SshJumpHostsBox,
+        FormField.CaFile => CaFileBox,
+        FormField.ClientCertificate => ClientCertificateBox,
         FormField.ClientKey => ClientKeyBox,
         FormField.ConnectTimeout => ConnectTimeoutBox,
         _ => TimeoutBox,
@@ -418,12 +420,12 @@ public sealed partial class ConnectionFormWindow : Window
 
     private string Message(FieldError error) => (error.Field, error.Problem) switch
     {
+        (_, FieldProblem.NotText) => Strings.Format("PathNotText", Field(error.Field).Text),
         (FormField.ClientKey, _) => Strings.Get("FieldClientPair"),
         (FormField.JumpHosts, _) => Strings.Get("FieldJumpHosts"),
         (_, FieldProblem.Required) => Strings.Get("FieldRequired"),
         (_, FieldProblem.NotANumber) => Strings.Get("FieldNotANumber"),
         (_, FieldProblem.NotAbsolute) => Strings.Get("FieldNotAbsolute"),
-        (_, FieldProblem.NotText) => Strings.Format("PathNotText", Field(error.Field).Text),
         (FormField.Timeout, FieldProblem.OutOfRange) => Strings.Get("FieldTimeoutRange"),
         (FormField.ConnectTimeout, FieldProblem.OutOfRange) => Strings.Get("FieldConnectTimeoutRange"),
         _ => Strings.Get("FieldPortRange"),

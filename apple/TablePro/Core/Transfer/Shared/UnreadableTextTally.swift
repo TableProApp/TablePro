@@ -44,7 +44,7 @@ nonisolated final class UnreadableTextTally: Sendable {
         let found = count(in: rows, rewrite: rewrite)
         guard found > 0 else { return }
         counts.withLock { tables in
-            if let index = tables.firstIndex(where: { $0.table == table }) {
+            if let index = tables.firstIndex(where: { CatalogName.same($0.table, table) }) {
                 tables[index].count += found
             } else {
                 tables.append((table, found))
@@ -87,12 +87,19 @@ nonisolated final class UnreadableTextTally: Sendable {
         })
     }
 
-    // Two schemas can each hold a table of one name, so a table is counted and named with the container it is in.
+    // Two schemas can each hold a table of one name, so a table is counted and named with the container it is in. A
+    // part holding a dot is quoted, so `a.b` then `c` and `a` then `b.c` read, and count, as two tables.
     static func tableName(of table: PluginExportTable) -> String {
+        let name = namePart(table.name)
         guard let container = [table.schema, table.databaseName].compactMap({ $0 }).first(where: { !$0.isEmpty }) else {
-            return table.name
+            return name
         }
-        return "\(container).\(table.name)"
+        return "\(namePart(container)).\(name)"
+    }
+
+    private static func namePart(_ part: String) -> String {
+        guard part.utf8.contains(where: { $0 == UInt8(ascii: ".") || $0 == UInt8(ascii: "\"") }) else { return part }
+        return "\"" + part.replacingOccurrences(of: "\"", with: "\"\"", options: .literal) + "\""
     }
 
     // Explicit singular and plural keys: `String(localized:)` does not inflect.
