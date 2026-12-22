@@ -24,6 +24,25 @@ final class ProbeExportSource: PluginExportDataSource, @unchecked Sendable {
         driver.streamRows(query: "SELECT * FROM \(driver.quoteIdentifier(databaseName)).\(driver.quoteIdentifier(table))")
     }
 
+    // As the app's adapter reads them, so a parent's rows leave its children's out and a child waits for its parent.
+    func streamRows(
+        for object: PluginExportTable,
+        excludingDescendants descendants: [PluginExportTable]?
+    ) -> AsyncThrowingStream<PluginStreamElement, Error> {
+        let name = { (table: PluginExportTable) in
+            "\(self.driver.quoteIdentifier(table.databaseName)).\(self.driver.quoteIdentifier(table.name))"
+        }
+        guard let source = driver.rowSource(of: name(object), excludingDescendants: descendants?.map(name)) else {
+            return streamRows(table: object.name, databaseName: object.databaseName)
+        }
+        let condition = source.condition.map { " WHERE \($0)" } ?? ""
+        return driver.streamRows(query: "SELECT * FROM \(source.from)\(condition)")
+    }
+
+    func fetchAllTableInheritance(databaseName: String) async throws -> [String: PluginTableInheritance] {
+        try await driver.fetchAllTableInheritance(schema: databaseName)
+    }
+
     func execute(query: String) async throws -> PluginQueryResult { try await driver.execute(query: query) }
     func quoteIdentifier(_ identifier: String) -> String { driver.quoteIdentifier(identifier) }
     func escapeStringLiteral(_ value: String) -> String { driver.escapeStringLiteral(value) }
