@@ -171,8 +171,8 @@ struct ObjectCopyRowCopierTests {
         #expect(source.streamContexts.map { $0.callsUnlistedFunction } == [false])
     }
 
-    /// One multi-row INSERT per batch, not one per row: that is the whole reason the copy is
-    /// faster than exporting to a file and importing it back.
+    // One multi-row INSERT per batch, not one per row: that is the whole reason the copy is
+    // faster than exporting to a file and importing it back.
     @Test
     func rowsAreWrittenInBatchesRatherThanOneAtATime() async throws {
         let source = CopyDriver()
@@ -186,8 +186,8 @@ struct ObjectCopyRowCopierTests {
         #expect(target.executedQueries.allSatisfy { $0.hasPrefix("INSERT INTO `public`.`orders`") })
     }
 
-    /// The generator flattens its rows in row-major order, and the copier hands the same
-    /// sequence to the driver. If those two ever disagree, values land in the wrong columns.
+    // The generator flattens its rows in row-major order, and the copier hands the same
+    // sequence to the driver. If those two ever disagree, values land in the wrong columns.
     @Test
     func parametersArriveInPlaceholderOrder() async throws {
         let source = CopyDriver()
@@ -239,8 +239,8 @@ struct ObjectCopyRowCopierTests {
         #expect(target.executedQueries.isEmpty)
     }
 
-    /// A row of the wrong width means the source answered a different question from the one the
-    /// plan asked, and writing it would put values in the wrong columns.
+    // A row of the wrong width means the source answered a different question from the one the
+    // plan asked, and writing it would put values in the wrong columns.
     @Test
     func aMisalignedRowStopsTheTable() async {
         let source = CopyDriver()
@@ -271,9 +271,9 @@ struct ObjectCopyRowCopierTests {
 
     // MARK: - Batch bounds
 
-    /// A bind-parameter count is not a size: six rows of 400,000 characters sit well inside the row
-    /// cap and used to go out as one statement no server would take. The sizing arithmetic itself
-    /// moved to SQLWriteBatchBudgetTests, onto the type that now owns it.
+    // A bind-parameter count is not a size: six rows of 400,000 characters sit well inside the row
+    // cap and used to go out as one statement no server would take. The sizing arithmetic itself
+    // moved to SQLWriteBatchBudgetTests, onto the type that now owns it.
     @Test
     func aByteHeavyCopyIsSplitAcrossStatements() async throws {
         let source = CopyDriver()
@@ -294,8 +294,8 @@ struct ObjectCopyRowCopierTests {
         }
     }
 
-    /// A row over the budget on its own cannot be split, so it goes out alone rather than being
-    /// dropped or looping forever.
+    // A row over the budget on its own cannot be split, so it goes out alone rather than being
+    // dropped or looping forever.
     @Test
     func aRowOverTheBudgetIsStillWritten() async throws {
         let source = CopyDriver()
@@ -312,8 +312,8 @@ struct ObjectCopyRowCopierTests {
 
     // MARK: - Crossing engines
 
-    /// A `t` from PostgreSQL bound into a MySQL `TINYINT(1)` is 0 outside strict mode, so every
-    /// `true` in the table would arrive as `false` with nothing reported.
+    // A `t` from PostgreSQL bound into a MySQL `TINYINT(1)` is 0 outside strict mode, so every
+    // `true` in the table would arrive as `false` with nothing reported.
     @Test
     func valuesAreReshapedForTheTarget() async throws {
         let source = CopyDriver()
@@ -504,7 +504,7 @@ struct ObjectCopyRowCopierTests {
 
     // MARK: - The server-side path
 
-    /// One statement instead of a stream, and the source driver is never read from at all.
+    // One statement instead of a stream, and the source driver is never read from at all.
     @Test
     func aServerSideCopyRunsOneStatementAndReadsNothing() async throws {
         let source = CopyDriver()
@@ -527,10 +527,10 @@ struct ObjectCopyRowCopierTests {
         #expect(!outcome.cancelled)
     }
 
-    /// The server's own count and never the plan's estimate. `rowsAffected` cannot tell "the driver
-    /// reported nothing" from "the statement matched nothing", so standing the estimate in for zero
-    /// told the user a copy of an empty table had written however many rows a stale table statistic
-    /// had guessed at.
+    // The server's own count and never the plan's estimate. `rowsAffected` cannot tell "the driver
+    // reported nothing" from "the statement matched nothing", so standing the estimate in for zero
+    // told the user a copy of an empty table had written however many rows a stale table statistic
+    // had guessed at.
     @Test
     func theServerCountIsReportedRatherThanTheEstimate() async throws {
         let outcome = try await ObjectCopyRowCopier(

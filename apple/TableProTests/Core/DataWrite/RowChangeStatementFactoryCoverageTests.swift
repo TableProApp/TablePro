@@ -201,7 +201,7 @@ struct RowChangeStatementFactoryCoverageTests {
         #expect(driver.cellsHanded == rowCount * 2 * 2)
     }
 
-    /// The refusal RedisDriverTests' `collectionValueBesideTtlRefusesTheRow` pins for this edit.
+    // The refusal RedisDriverTests' `collectionValueBesideTtlRefusesTheRow` pins for this edit.
     @Test("A Redis Value edit on a list key refuses the save even beside a TTL edit it could write")
     func redisMixedEditRefusesTheValueItWouldDrop() {
         let reason = "The value of a list key cannot be edited in the grid. Change it with a command in the query editor."
@@ -412,7 +412,7 @@ struct RowChangeStatementFactoryCoverageTests {
         #expect(statements.map(\.keylessRowCount) == [nil])
     }
 
-    /// The PluginKit default puts every row a legacy driver wrote on its first statement, so that list is not a count.
+    // The PluginKit default puts every row a legacy driver wrote on its first statement, so that list is not a count.
     @Test("A driver statement that names several rows is not held to them")
     func driverStatementNamingSeveralRowsIsNotHeld() throws {
         let driver = LegacyStatementStubDriver(generator: DocumentStyleGenerator.statements)

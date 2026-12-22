@@ -15,12 +15,12 @@ import Foundation
 import TableProPluginKit
 import TableProSQLGrammar
 
-/// The statements that put deleted rows back, with what has to run around them outside the transaction.
+// The statements that put deleted rows back, with what has to run around them outside the transaction.
 struct RestoreStatements {
     let statements: [ParameterizedStatement]
     // One per statement.
     let lookups: [RowLookup?]
-    /// Run before the transaction opens and after it ends, on the same session: SQL Server's `IDENTITY_INSERT`.
+    // Run before the transaction opens and after it ends, on the same session: SQL Server's `IDENTITY_INSERT`.
     let prologue: [String]
     let epilogue: [String]
 
@@ -37,17 +37,17 @@ struct RestoreStatements {
     }
 }
 
-/// The statements for a set of row changes, by who wrote them.
+// The statements for a set of row changes, by who wrote them.
 enum RowWriteStatements {
-    /// The host's, each carrying the rows it should touch.
+    // The host's, each carrying the rows it should touch.
     case counted([AttributedStatement])
-    /// A driver's, held to a count only where the host can tell how many rows it should touch.
+    // A driver's, held to a count only where the host can tell how many rows it should touch.
     case driverWritten([DriverWrittenStatement])
 }
 
 struct DriverWrittenStatement {
     let statement: ParameterizedStatement
-    /// The rows a match without a primary key has to find, or nil when nothing vouches for the count.
+    // The rows a match without a primary key has to find, or nil when nothing vouches for the count.
     let keylessRowCount: Int?
     var kind: RowWriteKind?
     var lookup: RowLookup?
@@ -65,12 +65,12 @@ struct RowChangeStatementFactory {
     let primaryKeyColumns: [String]
     let generatedColumns: Set<String>
     let rowMatchPolicy: RowMatchPolicy
-    /// The type each column was read as, by column name, for a driver that writes a value through its column's type.
+    // The type each column was read as, by column name, for a driver that writes a value through its column's type.
     let columnTypeNames: [String: String]
     let databaseType: DatabaseType
     let pluginDriver: (any PluginDatabaseDriver)?
-    /// The `GENERATED ALWAYS` and SQL Server `IDENTITY` columns among `generatedColumns`, which a restore writes back
-    /// rather than leaving to the server. Nil when the source never said, as a record saved before it was kept.
+    // The `GENERATED ALWAYS` and SQL Server `IDENTITY` columns among `generatedColumns`, which a restore writes back
+    // rather than leaving to the server. Nil when the source never said, as a record saved before it was kept.
     let identityColumns: Set<String>?
     var holdsKeyedWritesToOneRow = false
     // From the result each row was read in; a driver that keeps none leaves it empty.
@@ -167,11 +167,11 @@ struct RowChangeStatementFactory {
         )
     }
 
-    /// A value staged for a column the server owns can never be written, however it got staged: the grid offers no
-    /// editor for one, but the set of such columns is empty until the table's schema arrives, and an edit made in
-    /// that window survives its arrival. Sending it fails on the server (SQL Server Msg 8102 for an `IDENTITY`), and a
-    /// generator that quietly drops it saves less than the user asked for, so the save is refused with the column
-    /// named instead.
+    // A value staged for a column the server owns can never be written, however it got staged: the grid offers no
+    // editor for one, but the set of such columns is empty until the table's schema arrives, and an edit made in
+    // that window survives its arrival. Sending it fails on the server (SQL Server Msg 8102 for an `IDENTITY`), and a
+    // generator that quietly drops it saves less than the user asked for, so the save is refused with the column
+    // named instead.
     private func refuseServerOwnedEdits(in changes: [RowChange]) throws {
         for change in changes where change.type == .update {
             guard let owned = change.cellChanges.first(where: { generatedColumns.contains($0.columnName) }) else {
@@ -188,7 +188,7 @@ struct RowChangeStatementFactory {
         }
     }
 
-    /// Where `SET c = DEFAULT` does not parse, the save is refused naming the column rather than sent to fail.
+    // Where `SET c = DEFAULT` does not parse, the save is refused naming the column rather than sent to fail.
     private func refuseDefaultOnUpdate(in changes: [RowChange]) throws {
         guard !CellExpressionVocabulary.updateTakesDefault(databaseType) else { return }
         for change in changes where change.type == .update {
@@ -206,9 +206,9 @@ struct RowChangeStatementFactory {
         }
     }
 
-    /// A cell marked as SQL is written unquoted, so its text has to be one this engine's vocabulary holds, spelled
-    /// exactly, whichever path staged it. A driver that writes its own statements has to say it reads the mark;
-    /// one that does not would bind the SQL as text.
+    // A cell marked as SQL is written unquoted, so its text has to be one this engine's vocabulary holds, spelled
+    // exactly, whichever path staged it. A driver that writes its own statements has to say it reads the mark;
+    // one that does not would bind the SQL as text.
     private func refuseUnwritableExpressions(
         in changes: [RowChange],
         insertedRowData: [RowID: [PluginCellValue]]
@@ -309,7 +309,7 @@ struct RowChangeStatementFactory {
         }
     }
 
-    /// A new row leaves every column the server owns to the server, whatever the row was staged with.
+    // A new row leaves every column the server owns to the server, whatever the row was staged with.
     private func leavingServerOwnedColumnsToTheServer(_ values: [PluginCellValue]) -> [PluginCellValue] {
         guard !generatedColumns.isEmpty else { return values }
         return values.enumerated().map { index, value in
@@ -409,14 +409,14 @@ struct RowChangeStatementFactory {
         return statements
     }
 
-    /// Restores a row the user deleted, keeping the identity it had.
-    ///
-    /// A plugin's ordinary insert is written for a row the user just added, so it is free to let
-    /// the server pick the key: MongoDB's drops `_id` on purpose. Replaying that to undo a delete
-    /// produces a different document rather than the one that went missing, so a driver with its
-    /// own statement generation has to answer this separately or say it cannot.
-    ///
-    /// `absentCells` names, by row index, the fields a row did not have, which stay missing.
+    // Restores a row the user deleted, keeping the identity it had.
+    //
+    // A plugin's ordinary insert is written for a row the user just added, so it is free to let
+    // the server pick the key: MongoDB's drops `_id` on purpose. Replaying that to undo a delete
+    // produces a different document rather than the one that went missing, so a driver with its
+    // own statement generation has to answer this separately or say it cannot.
+    //
+    // `absentCells` names, by row index, the fields a row did not have, which stay missing.
     func restoreStatements(
         rows: [[PluginCellValue]],
         absentCells: [Int: Set<Int>] = [:]
@@ -489,16 +489,16 @@ struct RowChangeStatementFactory {
         return context
     }
 
-    /// The columns a restored row is written with: every one but those the server computes, which refuse a value and
-    /// come back on their own. An identity column stays, because leaving it to the server re-keys the row.
+    // The columns a restored row is written with: every one but those the server computes, which refuse a value and
+    // come back on their own. An identity column stays, because leaving it to the server re-keys the row.
     private func restorableColumnIndices(keeping identity: Set<String>) -> [Int] {
         columns.indices.filter { !generatedColumns.contains(columns[$0]) || identity.contains(columns[$0]) }
     }
 
-    /// The identity columns a restored row carries its old value for. A value the server allocated cannot be left to
-    /// the server, because the row then comes back under a different one. When the source never said which
-    /// generated columns are identity, an allocated value cannot be told from a computed one, key or not, so a row
-    /// with any generated column is refused rather than guessed at.
+    // The identity columns a restored row carries its old value for. A value the server allocated cannot be left to
+    // the server, because the row then comes back under a different one. When the source never said which
+    // generated columns are identity, an allocated value cannot be told from a computed one, key or not, so a row
+    // with any generated column is refused rather than guessed at.
     private func identityColumnsToRestore() throws -> Set<String> {
         guard let identityColumns else {
             guard generatedColumns.isEmpty else {
@@ -509,10 +509,10 @@ struct RowChangeStatementFactory {
         return identityColumns.intersection(generatedColumns).intersection(columns)
     }
 
-    /// True when the engine's statements come from the plugin rather than from
-    /// `SQLStatementGenerator`, which is what decides whether the host may fall back.
-    ///
-    /// A driver that throws on the probe is refusing a change it owns, so it still owns the engine.
+    // True when the engine's statements come from the plugin rather than from
+    // `SQLStatementGenerator`, which is what decides whether the host may fall back.
+    //
+    // A driver that throws on the probe is refusing a change it owns, so it still owns the engine.
     var pluginOwnsStatementGeneration: Bool {
         guard let pluginDriver else { return false }
         if pluginDriver.capabilities.contains(.rowWrites) { return true }
@@ -680,15 +680,15 @@ struct RowChangeStatementFactory {
         }
     }
 
-    /// A save leaves the table unqualified, as it always has, except in a database attached beside the
-    /// opened file: no session can be pointed at one, so an unqualified name would reach the main file's
-    /// table of that name.
+    // A save leaves the table unqualified, as it always has, except in a database attached beside the
+    // opened file: no session can be pointed at one, so an unqualified name would reach the main file's
+    // table of that name.
     private var savedSchemaName: String? {
         PluginManager.shared.listsAttachedDatabases(for: databaseType) ? schemaName : nil
     }
 
-    /// A restore names the schema the record was saved against, because the connection may be pointed
-    /// at another one by the time the rows are asked for back.
+    // A restore names the schema the record was saved against, because the connection may be pointed
+    // at another one by the time the rows are asked for back.
     private func hostGenerator(
         schemaName: String? = nil,
         generatedColumns: Set<String>? = nil,
@@ -829,9 +829,9 @@ private extension PluginRowChange {
         return marked.isEmpty ? nil : marked
     }
 
-    /// The fields the row has none of once the change is written: the ones an update removes, or
-    /// the ones a new row leaves out. Nil when there are none, which is every engine but a
-    /// document store.
+    // The fields the row has none of once the change is written: the ones an update removes, or
+    // the ones a new row leaves out. Nil when there are none, which is every engine but a
+    // document store.
     static func absentColumns(after change: RowChange) -> Set<Int>? {
         let absent: Set<Int>
         switch change.type {
