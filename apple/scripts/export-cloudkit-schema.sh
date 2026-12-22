@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Refresh the checked-in snapshot of the Production CloudKit schema. When to run it:
-# .claude/rules/data-sync-storage.md.
+# .claude/rules/sync.md.
 #
 # Reads the management token from CLOUDKIT_MANAGEMENT_TOKEN, or from `xcrun cktool save-token --type management`.
 #

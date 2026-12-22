@@ -508,7 +508,7 @@ enum ToolApprovalState: Equatable, Sendable {
 }
 
 // The previous stable's synthesized form, with Reject written as a flagged `cancelled`, so that build still reads a
-// transcript this one saved (data-sync-storage.md: a storage format stays readable by the previous stable).
+// transcript this one saved (.claude/rules/storage.md: a storage format stays readable by the previous stable).
 extension ToolApprovalState: Codable {
     private enum CodingKeys: String, CodingKey {
         case approved, pending, denied, cancelled

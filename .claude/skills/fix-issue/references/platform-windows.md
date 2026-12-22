@@ -1,10 +1,10 @@
 # Platform: Windows
 
-The native Windows app. Every profile has these seven sections in this order, so a value is always in the same place.
+The native Windows app.
 
 ## Covers
 
-- A report from Windows 10 or 11, on x64 or Arm64. The issue form's Platform field lists no Windows yet, so the `platform-windows` label or the reporter's own words name it.
+- A report from Windows 10 or 11, on x64 or Arm64.
 - Code: `windows/`, the C# app on WinUI 3 with its interop library, the SQL editor and data grid controls and their tests (`windows/AGENTS.md`, Map).
 - The core: the app reaches it through `core/crates/ffi` (`tablepro-ffi`), and a fix lands in whichever core crate holds the cause (`core/AGENTS.md`).
 - A fix lands in one or more projects under `windows/src/` or crates under `core/crates/`; name them.
@@ -16,7 +16,7 @@ The native Windows app. Every profile has these seven sections in this order, so
 
 ## Done
 
-- `windows/AGENTS.md`, plus the root `AGENTS.md` principles and writing style it points to. The per-change checklist is its Every change section. Under Claude Code, `windows/CLAUDE.md` loads it once a file under `windows/` is read; read it by path anyway in Phase 0. Codex loads it only when started in `windows/`.
+- `windows/AGENTS.md`, plus the root `AGENTS.md`. The per-change checklist is its Every change section. `windows/docs/interop.md` too when the fix calls or changes the interop library.
 - A fix in a core crate also follows `core/AGENTS.md`, Every change.
 - The decisions in `windows/docs/decisions/` bind the app as the guide does: a fix that changes one says so and updates the record.
 
@@ -26,7 +26,6 @@ The native Windows app. Every profile has these seven sections in this order, so
 - The version floor is Windows 10 1809, build 17763: every Windows project sets `TargetPlatformMinVersion` and `SupportedOSPlatformVersion` to 10.0.17763.0.
 - The build catches only part of what lies above the floor. CA1416 fails a call whose projection carries a `SupportedOSPlatform` above 17763. In the Windows SDK projection only some types carry one, none from `UniversalApiContract` 11 on, and Windows App SDK types carry none (`references/research-windows.md`, Windows platform; `windows/docs/decisions/0001-toolchain-baseline.md`, Why runtime checks).
 - So an API above the floor gets a run-time check, and the plan names the fallback: `ApiInformation.IsApiContractPresent` or `IsTypePresent` for a Windows SDK API, the type's own check (`MicaController.IsSupported()`) for Windows App SDK behavior. Where CA1416 does fire, it accepts only `OperatingSystem.IsWindowsVersionAtLeast` as the guard, not `ApiInformation`.
-- The Windows App SDK, Windows SDK build tools, TerraFX, Community Toolkit and test package versions are in `windows/Directory.Packages.props`; the .NET SDK is in `windows/global.json`; the Windows SDK the projection comes from is the target framework, `net10.0-windows10.0.26100.0`.
 - Sources, the API ground truth and how to measure on a Windows runner: `references/research-windows.md`.
 
 ## Verify
@@ -39,12 +38,12 @@ Pass `--platform windows`, which a Windows shell (Git Bash, MSYS2, Cygwin) picks
 | `test <project> [filter]` | always, for each test project that covers what you changed |
 | `test` | before the pull request: every test project in the solution, as CI runs them |
 | `core [package] [filter]` | `core/crates/ffi` or a core crate changed; `tablepro-ffi` unless a package is named |
-| `bindings` | the FFI crate's exported API, its UniFFI items or `src/window_abi.rs` changed |
+| `bindings` | the FFI crate's exported API, its UniFFI items, `src/window_abi.rs` or `src/terminal_abi.rs` changed |
 | `app` | Windows only: anything under `windows/src/TablePro.App` changed, before `ui`; the Native AOT publish CI tests |
 | `ui [filter]` | Windows only: the change is visible in the app, or a flow the UI tests cover changed |
 
-- Pick tests by what you changed: `src/<Name>` has its tests in `tests/<Name>.Tests` where that folder exists. `TablePro.Graphics` is reached through `TablePro.DataGrid.Tests` and `TablePro.Editor.Tests`, `TablePro.Editor` through `TablePro.Editor.Tests` and the UI tests, and `TablePro.App` through the UI tests. A core crate has its tests in its own folder.
-- On macOS or Linux, `build`, `test`, `core` and `bindings` run. `app`, `ui`, `TablePro.DataGrid.Tests` and `TablePro.Editor.Tests` report INCONCLUSIVE there: the pull request's `windows / Windows (x64)` and `windows / Windows (Arm64)` jobs run them.
+- Pick tests by what you changed: `src/<Name>` has its tests in `tests/<Name>.Tests` where that folder exists. `TablePro.Graphics` is reached through `TablePro.DataGrid.Tests` and `TablePro.Editor.Tests`, and `TablePro.App` through the UI tests. A core crate has its tests in its own folder.
+- On macOS or Linux, `build`, `test`, `core` and `bindings` run. `app`, `ui`, `TablePro.DataGrid.Tests`, `TablePro.Editor.Tests` and `TablePro.Terminal.Tests` report INCONCLUSIVE there: the pull request's `windows / Windows (x64)` and `windows / Windows (Arm64)` jobs run them.
 - There is no lint step: `windows.yml` runs none. `build` is the lint, since `windows/Directory.Build.props` turns on the latest recommended analyzers and the `.editorconfig` style with warnings as errors.
 - Extra review pass: none beyond the security pass.
 - Traps and remedies: `references/verification-windows.md`.
@@ -65,6 +64,5 @@ Pass `--platform windows`, which a Windows shell (Git Bash, MSYS2, Cygwin) picks
 ## Ship
 
 - A change adds a fragment to each app that shows it: `windows/changelog.d/` for the Windows app, and the other app's own for a core change it shows too (`core/AGENTS.md`, Every change).
-- Commit scope `windows`, or `windows-<area>` for one area of the app.
 - Regenerated bindings ship in the same commit as the FFI change that made them (`windows/AGENTS.md`, Bindings).
 - A probe worth keeping becomes a test in the project it measures: `windows/tests/` for the .NET side, the crate's `tests/` for the core. A fact measured on a runner goes in the decision that relies on it, with the run id, as `windows/docs/decisions/0004-app-shell.md`, What the runner showed, does. A temporary branch or workflow never merges.

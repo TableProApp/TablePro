@@ -6,7 +6,7 @@ paths:
 
 # UI tests
 
-The UI plan holds end-to-end flows only. Swift Testing rules, isolation and shared helpers are in `.claude/rules/tests.md`.
+Swift Testing rules, isolation and shared helpers are in `.claude/rules/tests.md`.
 
 ## What earns a UI flow
 
@@ -17,7 +17,8 @@ The UI plan holds end-to-end flows only. Swift Testing rules, isolation and shar
 ## The UI plan
 
 - `apple/TestPlans/UI.xctestplan`: timeouts on, 180 s default and 300 s maximum per case, no code coverage, `retryOnFailure` with `maximumTestRepetitions` 2, so a failed case runs once more.
-- A case that passed only on the retry is a flake. Fix it in the same PR, or open an issue for it. `verify.sh` lists it and CI annotates it (`.claude/skills/fix-issue/references/verification-apple.md`, Reading CI).
+- A flow that fails only on the CI runner, for a reason you cannot establish, gets `XCTExpectFailure` with the reason and an issue link, not a guessed fix.
+- A case that passed only on the retry is a flake. Fix it in the same PR, or open an issue for it.
 - The plan has no language keys: `launchApp` passes them as launch arguments.
 
 ## The harness
@@ -40,7 +41,7 @@ The UI plan holds end-to-end flows only. Swift Testing rules, isolation and shar
 - A contextual menu item: `contextMenuItem(_:in:)`, which takes the hittable match. Never match a contextual menu by identifier or with `app.menus.firstMatch`.
 - Wait with `UITestPoll.until` or `waitToExist`, never `waitForExistence`, whose first check comes about a second late.
 - Wait for `isHittable` (`waitUntilHittable`) before clicking in a pane that animates open. The element exists while it slides in, the click goes nowhere, and nothing fails until later. Assert the click's own result before what it renders.
-- Scope every query to the window or sheet that owns the element. An app-rooted query walks the whole tree, which takes minutes beside a loaded grid, and can match a copy elsewhere: `app.buttons["OK"]` once matched the Touch Bar's. Windows and sheets are direct children, so use `window(_:in:)` or `children(matching:)`.
+- Scope every query to the window or sheet that owns the element. An app-rooted query walks the whole tree, which takes minutes beside a loaded grid, and can match a copy elsewhere, the Touch Bar's included. Windows and sheets are direct children, so use `window(_:in:)` or `children(matching:)`.
 - A link-styled SwiftUI button is not in `buttons`. Query `descendants(matching: .any)` by identifier and wait on `isHittable`.
 - A SwiftUI `Form` field has no title of its own. Give the leaf control an `.accessibilityIdentifier` and query that; the container rule is in `.claude/rules/ui-lifecycle.md`. Settings toggles are `Switch` elements, not checkboxes.
 - The SQL editor's identifier sits on the SwiftUI wrapper and never reaches the text view: use `editorTextView(in:)`. `typeQuery(_:in:)` retypes until the text arrives, since keys typed before the editor installs its monitor are lost.
@@ -57,14 +58,10 @@ The UI plan holds end-to-end flows only. Swift Testing rules, isolation and shar
 - A cell exists only while its column can be reached: on screen, one column either side, frozen, or holding the active cell. Scroll a column in before reading it.
 - A plain `clickHeader` sorts by that column alone and flips it on the next click; `clickHeader(_:modifiers: .option)` adds it as another key. A right-click opens the header or cell menu and never moves the selection.
 - `FixtureFile.rows` and `FixtureFile.execute` read and write the fixture database directly, to set up or check data without the UI.
-- Never call `click()` on a grid element. Rows and cells read as obscured by their columns, a row element has an empty frame so an offset click lands on the window's close button, and a header never becomes hittable. The app side is in `.claude/rules/data-grid.md`.
+- Never call `click()` on a grid element. Rows and cells read as obscured by their columns, a row element has an empty frame so an offset click lands on the window's close button, and a header never becomes hittable.
 - A point offset from the grid measures from its top edge, above the header. Take `dy` from a row's frame (`row.frame.midY - grid.frame.minY`); a small constant hits the header and opens the column menu.
 - `gridPoint` starts right of the object browser, which overlaps the grid on the 1024 pt runner.
 - Wait for `waitForClickableRows(in:)` before a coordinate click. A grid enters the tree before its query returns, and a point taken off an empty frame posts at infinity.
-
-## Known failures
-
-- A flow that fails only on the CI runner, for a reason you cannot establish, gets `XCTExpectFailure` with the reason and an issue link, not a guessed fix. The other known-failure forms are in `.claude/rules/tests.md`.
 
 ## Running on this Mac
 
