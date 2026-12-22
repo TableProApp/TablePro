@@ -373,12 +373,27 @@ struct ConnectionCoordinatorStoreTests {
         let requestsBefore = appState.redialRequests
 
         _ = try #require(await form.save(appState: appState, secureStore: MockSecureStore()))
+        try await waitUntil { appState.redialRequests[original.id] == 1 }
         for window in [store, other] {
             window.redial(from: requestsBefore, to: appState.redialRequests)
         }
 
         #expect(store.coordinator(for: original, appState: appState) !== first)
         #expect(other.coordinator(for: original, appState: appState) !== second)
+    }
+
+    @Test("A window holding its rebuild when a redial lands rebuilds later without ending the session")
+    func heldRedialKeepsTheNewSession() {
+        let original = connection("A")
+        let coordinator = store.coordinator(for: original, appState: appState)
+        store.holdRebuilds(true)
+
+        store.redial(from: [:], to: [original.id: 1])
+        #expect(store.coordinator(for: original, appState: appState) === coordinator)
+        store.holdRebuilds(false)
+
+        #expect(store.generation(for: original.id) == 1)
+        #expect(store.coordinator(for: original, appState: appState) !== coordinator)
     }
 
     @Test("A path saved in its other spelling of é is a redial")

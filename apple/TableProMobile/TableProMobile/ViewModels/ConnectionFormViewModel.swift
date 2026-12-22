@@ -306,8 +306,8 @@ final class ConnectionFormViewModel {
 
     // A Remote or MotherDuck connection from the Mac: the form shows no file, so a save keeps the one it holds.
     var duckDBConnectionTypeRefusal: ConnectionError? {
-        guard type == .duckdb, let existingConnection else { return nil }
-        return IOSDriverFactory.duckDBModeRefusal(for: existingConnection)
+        guard type == .duckdb, isEditing else { return nil }
+        return IOSDriverFactory.duckDBModeRefusal(for: buildConnection())
     }
 
     // Access is given to the file the connection names, so there has to be one, and the bookmark has to be for it.
@@ -639,7 +639,12 @@ final class ConnectionFormViewModel {
             if didStart { url.stopAccessingSecurityScopedResource() }
         }
         do {
-            adopt(url, pending: .bookmarked(try url.bookmarkData()))
+            let bookmark = try url.bookmarkData()
+            let replacesChoice = StoredFilePath.sameText(database, url.path)
+                && bookmarkStore.choice(for: connectionId) != FileBookmarkStore.Choice(bookmark: bookmark, chosenPath: url.path)
+            adopt(url, pending: .bookmarked(bookmark))
+            // Another file picked at the same path: the access was given to the one it replaces.
+            if replacesChoice { duckDBAllowsFileAccess = false }
         } catch {
             Self.logger.error("Bookmarking a DuckDB file failed: \(error.localizedDescription, privacy: .private)")
             fileError = LocalDatabaseFileError.accessDenied(fileName: url.lastPathComponent).localizedDescription

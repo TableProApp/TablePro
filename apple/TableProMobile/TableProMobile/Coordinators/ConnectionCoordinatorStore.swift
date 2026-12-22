@@ -67,10 +67,11 @@ final class ConnectionCoordinatorStore {
         }
     }
 
-    // `AppState.redialRequests`, which every window's store follows, so a session the save replaced reconnects in each.
+    // `AppState.redialRequests`, which every window's store follows. AppState ended the session already, so a rebuild
+    // here never ends the one another window opened since.
     func redial(from old: [UUID: Int], to new: [UUID: Int]) {
         for (id, count) in new where old[id] != count {
-            invalidate(id)
+            invalidate(id, droppingSession: false)
         }
     }
 

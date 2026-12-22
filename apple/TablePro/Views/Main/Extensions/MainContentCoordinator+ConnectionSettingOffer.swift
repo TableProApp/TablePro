@@ -17,15 +17,16 @@ extension ConnectionSettingOffer {
     }
 
     // A connection that no longer opens the file the person agreed to stays as it is. The access is given in the
-    // connection's own spelling of that file, which is the one it is checked against.
+    // connection's own spelling of that file, which is the one it is checked against. The same stored spelling is the
+    // same file, a `~/` path `namesSameFile` cannot place included.
     func turnOn(in connection: inout DatabaseConnection, for file: String?) {
         guard let boundGrant else {
             connection.additionalFields[fieldId] = "true"
             return
         }
-        guard let file, let opened = self.file(openedBy: connection), StoredFilePath.namesSameFile(opened, file) else {
-            return
-        }
+        guard let file, let opened = self.file(openedBy: connection),
+              StoredFilePath.sameText(opened, file) || StoredFilePath.namesSameFile(opened, file)
+        else { return }
         connection.additionalFields = boundGrant.setting(true, for: opened, in: connection.additionalFields)
     }
 }

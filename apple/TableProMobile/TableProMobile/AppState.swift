@@ -212,8 +212,16 @@ final class AppState {
         sessionRevisions[connectionId, default: 0]
     }
 
+    // The session ends here, once, before any window rebuilds: a window holding its rebuild would otherwise end the
+    // session another window opened since. An import holding the session finishes first.
     func redialConnection(_ connectionId: UUID) {
-        redialRequests[connectionId, default: 0] += 1
+        sessionTransactions.afterImport(connectionId) { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                await connectionManager.disconnect(connectionId)
+                redialRequests[connectionId, default: 0] += 1
+            }
+        }
     }
 
     func bumpSessionRevision(_ connectionId: UUID) {

@@ -76,6 +76,15 @@ struct ConnectionSettingOfferTests {
         #expect(connection.additionalFields["duckdbFileAccessPath"] == "/tmp/x.duckdb")
     }
 
+    @Test("A typed ~/ path the connection still opens gets the access, in that spelling")
+    func tildePathIsTheSameFile() {
+        var connection = duckDB("~/Data/cube.duckdb")
+        offer.turnOn(in: &connection, for: offer.file(openedBy: connection))
+
+        #expect(connection.additionalFields["duckdbAllowFileAccess"] == "true")
+        #expect(connection.additionalFields["duckdbFileAccessPath"] == "~/Data/cube.duckdb")
+    }
+
     @Test("A setting that is for no file in particular is turned on as before")
     func plainSettingIsTurnedOn() {
         var connection = duckDB(Self.file)

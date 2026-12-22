@@ -163,6 +163,10 @@ nonisolated struct ConnectionFormEdits: Equatable, Sendable {
     private func applyDuckDBFileAccess(to connection: inout DatabaseConnection, changedSince opening: ConnectionFormEdits?) {
         guard connection.type == .duckdb else { return }
         let grant = FileBoundGrant.duckDBFileAccess
+        // Only Local File opens here, and a mode kept from an earlier DuckDB life of the record would refuse it.
+        if let opening, opening.type != type {
+            connection.additionalFields[DuckDBConnectionMode.fieldId] = nil
+        }
         if opening?.type != type || isFileEdited(since: opening) {
             connection.additionalFields = grant.setting(
                 duckDBAllowsFileAccess ?? false, for: database, in: connection.additionalFields

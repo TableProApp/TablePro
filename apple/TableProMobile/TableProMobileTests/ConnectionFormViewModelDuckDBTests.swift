@@ -2,6 +2,7 @@ import Foundation
 import TableProConnectionLibrary
 @testable import TableProMobile
 import TableProModels
+import TableProTestSupport
 import Testing
 
 @MainActor
@@ -385,7 +386,6 @@ struct ConnectionFormViewModelDuckDBTests {
         let renaming = fixture.makeFormViewModel(editing: try #require(state.connections.first { $0.id == id }))
         renaming.name = "Renamed"
         _ = try #require(await renaming.save(appState: state, secureStore: MockSecureStore()))
-        #expect(state.redialRequests[id] == nil)
 
         try FileManager.default.removeItem(at: picked)
         try Data("other".utf8).write(to: picked)
@@ -395,7 +395,45 @@ struct ConnectionFormViewModelDuckDBTests {
         #expect(repicking.redialsAfterSave(over: current))
         _ = try #require(await repicking.save(appState: state, secureStore: MockSecureStore()))
 
+        try await waitUntil { state.redialRequests[id] != nil }
         #expect(state.redialRequests[id] == 1)
+    }
+
+    @Test("Another file picked at the same path starts with access off, and saves it off")
+    func replacementTurnsAccessOff() async throws {
+        let fixture = try AppStateFixture()
+        let picked = fixture.root.appendingPathComponent("picked.duckdb")
+        try Data().write(to: picked)
+        let state = fixture.makeState(syncEnabled: false)
+        let adding = fixture.makeFormViewModel()
+        adding.type = .duckdb
+        adding.handleDuckDBFilePicker(.success([picked]))
+        adding.duckDBAllowsFileAccess = true
+        let id = try #require(await adding.save(appState: state, secureStore: MockSecureStore()))
+
+        try FileManager.default.removeItem(at: picked)
+        try Data("other".utf8).write(to: picked)
+        let repicking = fixture.makeFormViewModel(editing: try #require(state.connections.first { $0.id == id }))
+        #expect(repicking.duckDBAllowsFileAccess)
+        repicking.handleDuckDBFilePicker(.success([picked]))
+        #expect(!repicking.duckDBAllowsFileAccess)
+        _ = try #require(await repicking.save(appState: state, secureStore: MockSecureStore()))
+
+        #expect(state.connections.first { $0.id == id }?.allowsDuckDBFileAccess == false)
+    }
+
+    @Test("A Remote connection switched to SQLite and back to DuckDB here opens its file as Local")
+    func switchingBackToDuckDBIsLocal() throws {
+        let fixture = try AppStateFixture()
+        let file = fixture.documentsFile("cube.duckdb")
+        let sqlite = DatabaseConnection(
+            name: "Cube", type: .sqlite, port: 0, database: file.path, additionalFields: ["duckdbMode": "remote"]
+        )
+        let vm = fixture.makeFormViewModel(editing: sqlite)
+        vm.type = .duckdb
+
+        #expect(vm.duckDBConnectionTypeRefusal == nil)
+        #expect(vm.applyingEdits(to: sqlite).additionalFields["duckdbMode"] == nil)
     }
 
     @Test("A pick at the old path, saved after another window moved the connection, keeps that window's session")
