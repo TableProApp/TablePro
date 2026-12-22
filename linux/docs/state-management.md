@@ -136,7 +136,7 @@ Events cross to the GTK thread through a channel. `BatchCollector` turns one bat
 - When the run ends, the first failure or timeout is selected, or else the first line. A failure's page offers Go to Error when the server named a position.
 - A result set's page is a read-only grid of the rows the run kept, under a `ResultLimitBanner` when the row limit, or the run's, cut it short.
 
-A finished run goes to `HistoryService::record` with the text that was run, `DELIMITER` and `GO` lines included, judged by the dialect of the session that ran it, not the window's current one ([storage.md](storage.md#what-goes-into-the-history)).
+A finished run goes to `HistoryService::record` with the text that was run, `DELIMITER` and `GO` lines included, judged by the dialect of the session that ran it, not the window's current one ([core/docs/storage.md](../../core/docs/storage.md#what-goes-into-the-history)).
 
 ### The tab's file
 
@@ -178,12 +178,12 @@ structure only for objects and dialects that support it.
 
 ## The query history dialog
 
-`HistoryDialog` reads the history a page of 100 at a time off the GTK thread, by the keyset [storage.md](storage.md#searching-the-history) describes.
+`HistoryDialog` reads the history a page of 100 at a time off the GTK thread, by the keyset [core/docs/storage.md](../../core/docs/storage.md#searching-the-history) describes.
 
 - `HistoryPaging` numbers each refresh. A page that lands for an older search is dropped, a new search drops the old cursor, and one next-page read runs at a time.
 - A refresh keeps the rows on screen until its first page lands, so typing never blanks the list, and a refresh that fails keeps them.
 - Pinning moves the row to where the history now lists it without reading again. A row that now sorts past the pages read comes back with its page.
-- Delete happens at once and offers Undo ([storage.md](storage.md#deleting-and-restoring)).
+- Delete happens at once and offers Undo ([core/docs/storage.md](../../core/docs/storage.md#deleting-and-restoring)).
 
 ## Naming
 

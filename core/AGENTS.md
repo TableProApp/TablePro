@@ -15,7 +15,7 @@ The Rust crates every platform's app builds on: the domain types and the driver 
 
 - `crates/core`, `crates/net`, `crates/ssh`, `crates/storage`, `crates/session`, `crates/ai`, `crates/mcp`, `crates/cloud-api`, `crates/account`, `crates/keys`, `crates/records`, `crates/sync`, `crates/sync-host`, `crates/cli`, `crates/terminal`: the libraries. `crates/ghostty-vt-sys`: libghostty-vt, which the terminal links ([ADR 0132](docs/decisions/0132-the-core-s-terminal-runs-on-libghostty-vt-built-from-source.md)). `crates/drivers/*`: one crate per engine. `crates/ffi`: the library the Windows and Apple apps load (`ARCHITECTURE.md`, Bindings). `crates/bindgen`: the Swift binding generator. `crates/test-fixtures`, `crates/test-support` and `crates/sync/testing`: test-only.
 - `ARCHITECTURE.md`: the crates, the graph, the platform seams and the driver layer. `docs/decisions/`: the cross-platform decisions.
-- The Linux docs hold the core's contracts for every app: `linux/docs/adding-drivers.md`, `linux/docs/drivers/`, `linux/docs/error-handling.md`, `linux/docs/testing.md` and `linux/docs/storage.md`.
+- `docs/` holds the core's contracts for every app: `docs/adding-drivers.md`, `docs/drivers/`, `docs/error-handling.md`, `docs/testing.md` and `docs/storage.md`.
 
 ## Commands
 

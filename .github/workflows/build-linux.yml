@@ -522,7 +522,7 @@ jobs:
           flatpak-builder-lint --exceptions --user-exceptions linux/build-aux/flatpak/lint-exceptions.json \
             manifest linux/build-aux/flatpak/app.tablepro.TablePro.Devel.json
 
-  # Each fixture starts its engine's default release (docs/testing.md, Server releases).
+  # Each fixture starts its engine's default release (core/docs/testing.md, Server releases).
   integration:
     name: Docker tests (${{ matrix.package }})
     if: ${{ !inputs.docs-only }}
@@ -600,7 +600,7 @@ jobs:
           name: junit-${{ matrix.package }}
           path: target/nextest/ci/junit.xml
 
-  # Nightly: each driver's whole suite again on every other release it supports (docs/testing.md, Server releases).
+  # Nightly: each driver's whole suite again on every other release it supports (core/docs/testing.md, Server releases).
   integration-releases:
     name: Docker tests (${{ matrix.package }}, ${{ matrix.release }})
     if: ${{ inputs.extended }}

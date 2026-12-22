@@ -59,5 +59,5 @@ Probes on `windows-2025` (runs 44241847132, 44242839754 and 44243471366):
 ## Consequences
 
 - Cassandra on Windows is 4.0, the older of the two releases the core's fixtures run; 5.0 stays covered on Linux.
-- The Linux suites' guide (`linux/docs/testing.md`, Value corpus) still names the corpus as Rust builders; it moves to the JSON files after Linux 0.1.0.
+- The Linux suites' guide (`core/docs/testing.md`, Value corpus) still names the corpus as Rust builders; it moves to the JSON files after Linux 0.1.0.
 - A new engine with a corpus adds its file to `corpus/`, a `ValueCorpus` variant, a class here and, unless it runs in process, a step in `live-servers.ps1`.

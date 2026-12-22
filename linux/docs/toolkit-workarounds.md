@@ -1,6 +1,6 @@
 # Toolkit workarounds
 
-The places the app steps around a GTK, libadwaita, GtkSourceView, IBus or gtk-rs defect. Each entry says what the defect is, where the code is, the versions it was seen in, the test that holds the workaround, and when it can go. Workarounds for a database client library are in [decisions/0005-supply-chain-policy.md](decisions/0005-supply-chain-policy.md) and the [driver pages](drivers/); the platform floor is in [decisions/0015-gnome-50-platform-floor.md](decisions/0015-gnome-50-platform-floor.md).
+The places the app steps around a GTK, libadwaita, GtkSourceView, IBus or gtk-rs defect. Each entry says what the defect is, where the code is, the versions it was seen in, the test that holds the workaround, and when it can go. Workarounds for a database client library are in [decisions/0005-supply-chain-policy.md](decisions/0005-supply-chain-policy.md) and the [driver pages](../../core/docs/drivers/); the platform floor is in [decisions/0015-gnome-50-platform-floor.md](decisions/0015-gnome-50-platform-floor.md).
 
 ## A tab dropped outside every window
 

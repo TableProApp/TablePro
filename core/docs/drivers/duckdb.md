@@ -1,6 +1,6 @@
 # DuckDB
 
-Driver id `duckdb`, crate `core/crates/drivers/duckdb`. It runs on the duckdb crate 1.20001.0 with `bundled`, so DuckDB 2.0.1 is compiled from the crate's sources into the app, with the `json` and `parquet` extensions linked in ([ADR 0025](../decisions/0025-bundled-duckdb.md), [ADR 0031](../decisions/0031-duckdb-2.md)). The contract it implements is in [adding-drivers.md](../adding-drivers.md).
+Driver id `duckdb`, crate `core/crates/drivers/duckdb`. It runs on the duckdb crate 1.20001.0 with `bundled`, so DuckDB 2.0.1 is compiled from the crate's sources into the app, with the `json` and `parquet` extensions linked in ([Linux ADR 0025](../../../linux/docs/decisions/0025-bundled-duckdb.md), [Linux ADR 0031](../../../linux/docs/decisions/0031-duckdb-2.md)). The contract it implements is in [adding-drivers.md](../adding-drivers.md).
 
 There is no network, login or TLS: the target is a `FileEndpoint`, an absolute path with a `FileOpenMode`. A file is a DuckDB database when it holds `DUCK` at byte 8, which is how a file opened from Files or the command line finds this driver; `.duckdb` and `.ddb` are its suffixes for the file chooser and an empty file. shared-mime-info has no DuckDB type, so the desktop entry does not list one.
 
@@ -21,7 +21,7 @@ The connect reads `version()`, which also proves the file opened. The app names 
 
 ### Which file a connection opens
 
-A synced connection made on a Mac names its file in the additional field `duckdbFilePath`, and `database` can hold another path, the one iOS opens. `SavedConnection::database` is the Mac's file then, so the app opens the file the Mac does, and the record's own value is kept beside it for the list on disk and for sync ([core ADR 0146](../../../core/docs/decisions/0146-a-duckdb-connection-opens-one-file-on-every-device.md)). A new file, from the form or Locate, goes through `SavedConnection::set_database_file`, which writes both, so Locate here moves the other devices. iOS writes `database` alone, which moves this app only when the record has no `duckdbFilePath`.
+A synced connection made on a Mac names its file in the additional field `duckdbFilePath`, and `database` can hold another path, the one iOS opens. `SavedConnection::database` is the Mac's file then, so the app opens the file the Mac does, and the record's own value is kept beside it for the list on disk and for sync ([core ADR 0146](../decisions/0146-a-duckdb-connection-opens-one-file-on-every-device.md)). A new file, from the form or Locate, goes through `SavedConnection::set_database_file`, which writes both, so Locate here moves the other devices. iOS writes `database` alone, which moves this app only when the record has no `duckdbFilePath`.
 
 A connection the Mac opens on a DuckDB server or in MotherDuck (`duckdbMode`) is refused as `ConfigError::DuckDbNotAFile`, whatever `database` still holds.
 

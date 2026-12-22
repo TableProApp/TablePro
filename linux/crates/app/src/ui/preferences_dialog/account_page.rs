@@ -2479,7 +2479,7 @@ mod tests {
         #[ignore = "requires a tablepro-cloud stack"]
         fn the_page_signs_in_through_the_browser_shows_the_account_and_signs_out() {
             let read = |name: &str| {
-                std::env::var(name).unwrap_or_else(|_| panic!("{name} is not set; see linux/docs/testing.md"))
+                std::env::var(name).unwrap_or_else(|_| panic!("{name} is not set; see core/docs/testing.md"))
             };
             let email = format!(
                 "linux-page-{}@{}",

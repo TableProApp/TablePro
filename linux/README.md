@@ -8,7 +8,7 @@ The first release is [0.1.0](https://github.com/TableProApp/TablePro/releases/ta
 
 ## Supported servers
 
-TablePro supports the server releases their vendors still support, and PostgreSQL back to 10. CI runs each driver's whole Docker suite on every release in the second column ([docs/testing.md](docs/testing.md#server-releases)).
+TablePro supports the server releases their vendors still support, and PostgreSQL back to 10. CI runs each driver's whole Docker suite on every release in the second column ([core/docs/testing.md](../core/docs/testing.md#server-releases)).
 
 | Engine | Tested releases | Not supported |
 |---|---|---|
@@ -517,7 +517,7 @@ worth knowing:
   or a CNAME usually does not.
 
 Under Flatpak the app brings its own Kerberos configuration and reads
-tickets from the KCM cache. [Kerberos inside Flatpak](docs/drivers/sql-server.md#kerberos-inside-flatpak)
+tickets from the KCM cache. [Kerberos inside Flatpak](../core/docs/drivers/sql-server.md#kerberos-inside-flatpak)
 says where the realm, the KDC and the tickets come from there.
 
 ## SQL Server with strict encryption
@@ -608,10 +608,10 @@ From the 30th day you use TablePro without a license, a toast asks whether you w
 | The work left, for Linux, Windows and the core | [ROADMAP.md](../ROADMAP.md) |
 | The 0.1.0 release criteria | [docs/releasing.md](docs/releasing.md#release-criteria) |
 | Contributing: dev workflow, lint, commits, PRs | [CONTRIBUTING.md](CONTRIBUTING.md) |
-| **Adding a database driver** | [docs/adding-drivers.md](docs/adding-drivers.md) |
+| **Adding a database driver** | [core/docs/adding-drivers.md](../core/docs/adding-drivers.md) |
 | State management: windows, sessions, background work | [docs/state-management.md](docs/state-management.md) |
 | Persistence: secrets, settings, files | [docs/storage.md](docs/storage.md) |
-| Error handling conventions | [docs/error-handling.md](docs/error-handling.md) |
+| Error handling conventions | [core/docs/error-handling.md](../core/docs/error-handling.md) |
 | Testing conventions and suites | [docs/testing.md](docs/testing.md) |
 | Saved passwords, SSH, Kerberos, logs and crash reports, for users | [docs/troubleshooting.md](docs/troubleshooting.md) |
 | Release setup, releases and packaging fixes | [docs/releasing.md](docs/releasing.md) |
