@@ -136,8 +136,10 @@ final class CoreLibraryStore {
     // The core's engine writes the library itself, so after its pass the file is read again when its digest moved. It
     // is tagged when the core reports that write as its own, made over a file this store vouched for; any other change
     // leaves it untrusted until a person's connection save rebuilds it.
+    // `onlyVerified` takes the file in only when the core reports it as its own write, as a pass's pull is, and leaves
+    // any other change for the pass's own read.
     @discardableResult
-    func readCoreWrites() -> Bool {
+    func readCoreWrites(onlyVerified: Bool = false) -> Bool {
         guard image != nil, !lastLoadFailed, let library else { return false }
         let landings = secretLandings.sequence
         let contents: LibraryContents
@@ -153,11 +155,13 @@ final class CoreLibraryStore {
             }
             return false
         }
+        let isOwnWrite = tagsTheCoresOwnWrite(digest)
+        guard isOwnWrite || !onlyVerified else { return false }
         landingsRead = landings
         readCount += 1
         let before = image
         let loaded: LibraryImage
-        if tagsTheCoresOwnWrite(digest) {
+        if isOwnWrite {
             let profilesWere = profilesTrusted
             loaded = adopt(contents, verdict: .trusted)
             profilesTrusted = profilesWere
@@ -183,7 +187,8 @@ final class CoreLibraryStore {
     // False when the core did not take the write; nothing else is written then. `byUser` true is a person's save of
     // their connections, the one write that may vouch for the store again, as it did for connections.json.
     // `yieldingToNewerFile` hands a person's save that meets a file changed since this store read it back to the caller,
-    // with `yieldedToNewerFile` set, so it reads that file in and lands the save on it instead of rebuilding over it.
+    // with `yieldedToNewerFile` set and the store as it was, so the caller can take in a pass's verified write and land
+    // the save on it instead of rebuilding over it.
     @discardableResult
     func commit(
         _ proposed: LibraryImage,
@@ -224,15 +229,15 @@ final class CoreLibraryStore {
             case .failed:
                 return false
             case .changed:
+                if yieldingToNewerFile, byUser, integrityKeyAnswered {
+                    yieldedToNewerFile = true
+                    return false
+                }
                 // The file changed since this store read it. Only a person's save goes on, rebuilding it from what this
                 // store read when it was trusted; anything else is refused, and the next read takes the file in.
                 isTrusted = false
                 guard byUser, integrityKeyAnswered else {
                     image = nil
-                    return false
-                }
-                if yieldingToNewerFile {
-                    yieldedToNewerFile = true
                     return false
                 }
                 return rebuild(next, change, keepingStoredValues: true, in: library)

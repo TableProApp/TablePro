@@ -642,7 +642,9 @@ struct CoreLibraryStoreTests {
     func aSaveBeforeThePassIsReadKeepsThePull() async throws {
         let storage = fixture.launch()
         let alpha = connection("alpha")
-        let beta = connection("beta")
+        var beta = connection("beta")
+        // Ranked already, so no read numbers the list and writes it over the pass before the save does.
+        beta.sortOrder = 1
         #expect(storage.saveConnections([alpha, beta]))
         let engine = try fixture.core(reporting: true)
         try await engine.library().renameConnection(id: alpha.id.uuidString, name: "renamed by a pull")
@@ -656,6 +658,23 @@ struct CoreLibraryStoreTests {
         #expect(storage.storeIsTrusted)
         let reopened = fixture.launch()
         #expect(reopened.loadConnections().map(\.name) == ["renamed by a pull", "renamed here"])
+    }
+
+    @Test("A save landed on a pull keeps a path it saved in the other spelling of é, and is refused when the pull deleted what it changed")
+    func aRebaseKeepsSpellingsAndRefusesDeletedEdits() throws {
+        var file = DatabaseConnection(name: "Sales", type: .duckdb, additionalFields: ["duckdbFilePath": "/data/caf\u{E9}.duckdb"])
+        file.database = "/data/caf\u{E9}.duckdb"
+        let other = connection("other")
+        var respelled = file
+        respelled.additionalFields["duckdbFilePath"] = "/data/cafe\u{301}.duckdb"
+        var renamedElsewhere = other
+        renamedElsewhere.name = "renamed by a pull"
+
+        let rebased = try #require(ConnectionStorage.rebased([respelled, other], from: [file, other], onto: [file, renamedElsewhere]))
+
+        #expect(rebased.map(\.name) == ["Sales", "renamed by a pull"])
+        #expect(rebased[0].additionalFields["duckdbFilePath"].map { Array($0.utf8) } == Array("/data/cafe\u{301}.duckdb".utf8))
+        #expect(ConnectionStorage.rebased([respelled, other], from: [file, other], onto: [renamedElsewhere]) == nil)
     }
 
     @Test("A stop between the tag and the acknowledgement hands the same writes over again, and tagging them again changes nothing")
