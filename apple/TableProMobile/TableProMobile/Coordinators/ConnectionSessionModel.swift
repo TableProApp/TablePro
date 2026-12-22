@@ -82,6 +82,7 @@ final class ConnectionSessionModel {
     // Why the last dial into the remembered database failed with no fallback; the next open starts from the saved one.
     @ObservationIgnored private var rememberedDialFailure: (any Error)?
     @ObservationIgnored private var scenes: [WeakScene] = []
+    @ObservationIgnored private var redialedRecord: DatabaseConnection?
 
     private let appState: AppState
     private static let logger = Logger(subsystem: "com.TablePro", category: "ConnectionSessionModel")
@@ -142,8 +143,16 @@ final class ConnectionSessionModel {
         redialsToSwitchDatabase || record.type == .mysql || record.type == .mariadb || record.type == .tidb
     }
 
+    // While a row edit holds the connection its session stays the one the old record dialed, so a record that dials
+    // another way waits for the redial the edit holds, and no window runs that session under another engine or host.
     func adopt(_ record: DatabaseConnection) {
-        guard record.id == self.record.id, !record.isSameRecord(as: self.record) else { return }
+        guard record.id == self.record.id else { return }
+        if appState.isHeldByEditor(connectionId), !record.dialsTheSameWay(as: self.record) {
+            redialedRecord = record
+            return
+        }
+        redialedRecord = nil
+        guard !record.isSameRecord(as: self.record) else { return }
         self.record = record
     }
 
@@ -276,6 +285,10 @@ final class ConnectionSessionModel {
 
     // The record changed how it dials, so the next window opens it again.
     func reset() {
+        if let redialedRecord {
+            self.redialedRecord = nil
+            record = redialedRecord
+        }
         let attempt = state.attempt
         // What failed was the old record's dial.
         if !redialsToSwitchDatabase {

@@ -1060,6 +1060,24 @@ struct AppStateLibraryTests {
         #expect(try secureStore.retrieve(forKey: ConnectionSecretKind.password.account(for: original.id)) == nil)
     }
 
+    @Test("A duplicate the library does not write adds no copy and no secrets, and says why")
+    func unwrittenDuplicateIsReported() throws {
+        let secureStore = MockSecureStore()
+        let state = makeState(syncEnabled: false, secureStore: secureStore)
+        let shown = DatabaseConnection(name: "Orders", type: .postgresql, host: "a.example.com", port: 5_432)
+        #expect(state.addConnection(shown))
+        try secureStore.store("secret", forKey: ConnectionSecretKind.password.account(for: shown.id))
+        let folder = fixture.coreConnectionsFile.deletingLastPathComponent()
+        try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: folder.path)
+        let outcome = state.duplicateConnection(shown.id)
+        try FileManager.default.setAttributes([.immutable: false], ofItemAtPath: folder.path)
+
+        #expect(outcome == .notWritten)
+        #expect(LibraryWriteFailure(outcome, kind: .connection) == .notWritten(.connection))
+        #expect(state.connections.map(\.id) == [shown.id])
+        #expect(LibraryWriteFailure(state.duplicateConnection(UUID()), kind: .connection) == .removed(.connection))
+    }
+
     @Test("Duplicate copies the record as stored now, with the secrets it holds now")
     func duplicateCopiesTheStoredRecord() throws {
         let secureStore = MockSecureStore()
