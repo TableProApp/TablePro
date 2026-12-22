@@ -1676,7 +1676,10 @@ final class LibPQPluginConnection: @unchecked Sendable {
         if let failure {
             guard PQstatus(conn) == CONNECTION_OK else { throw lostConnection(failure, on: conn, sent: true) }
             let cancelled = cancellationGate.isCancelled(generation)
-            if !declared, !cancelled {
+            // A DECLARE the server stopped, by statement_timeout, lock_timeout or an administrator's cancel, is not a
+            // refusal: running the statement again would wait out the same lock.
+            let stoppedByServer = failure.sqlState == "57014" || failure.sqlState == "55P03"
+            if !declared, !cancelled, !stoppedByServer {
                 guard undoCappedCursorRead(plan, conn: conn) else {
                     if cancellationGate.isCancelled(generation) { throw CancellationError() }
                     throw failure
