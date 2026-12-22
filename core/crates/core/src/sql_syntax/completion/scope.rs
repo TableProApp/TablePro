@@ -686,10 +686,11 @@ fn after_dot(
     });
     let upsert = matches!(grammar, SqlGrammar::PostgreSql | SqlGrammar::Sqlite)
         && name.eq_ignore_ascii_case("excluded")
-        && statement.branches.len() == 1
         && returning == Returning::Outside
         && updates_on_conflict;
-    let first = match (returning, upsert) {
+    // In a query inside DO UPDATE the proposed row is a correlated name, after that query's own tables.
+    let upsert_row = || upsert.then(|| tables.target(&open, &statement)).flatten();
+    let first = match (returning, upsert && statement.branches.len() == 1) {
         (_, true) => tables.target(&open, &statement),
         (Returning::Target, false) => tables.lookup(&name, &open, &statement, Reach::Target),
         _ => None,
@@ -726,7 +727,10 @@ fn after_dot(
                 None => CompletionScope::Objects { schema: Some(name) },
             }
         }
-        None => match tables.lookup(&name, &open, &statement, Reach::Branch) {
+        None => match tables
+            .lookup(&name, &open, &statement, Reach::Branch)
+            .or_else(upsert_row)
+        {
             Some(table) => CompletionScope::Columns {
                 tables: vec![table.clone()],
             },
@@ -2624,6 +2628,14 @@ mod tests {
             ),
             columns(vec![table(None, "src")]),
             "a query's own excluded"
+        );
+        assert_eq!(
+            scope_in(
+                SqlGrammar::Sqlite,
+                "INSERT INTO excluded AS e VALUES (1, 'new') ON CONFLICT (id) DO UPDATE SET v = (SELECT excluded.|)"
+            ),
+            columns(vec![table(None, "excluded")]),
+            "the proposed row in a correlated query"
         );
         assert_eq!(
             scope("UPDATE orders SET conflict = excluded.| FROM ledger AS excluded"),

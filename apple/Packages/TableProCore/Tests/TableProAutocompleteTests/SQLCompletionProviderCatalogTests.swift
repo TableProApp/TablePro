@@ -185,6 +185,16 @@ struct SQLCompletionProviderCatalogTests {
         #expect(catalog.columnReads.all == ["live.orders"])
     }
 
+    @Test("A table's name and schema come from the same reference")
+    func nameAndSchemaFromOneReference() async {
+        let catalog = StubCatalog(tables: ["Orders", "orders"], columns: ["orders": ["id"]])
+        let provider = SQLCompletionProvider(catalog: catalog, grammar: .engine("PostgreSQL"), vocabulary: .generic)
+        let text = "SELECT orders. FROM archive.\"Orders\" AS o JOIN live.orders ON true"
+        let session = await provider.completionSession(text: text, cursorPosition: 14)
+        #expect(Set(session.items.map(\.label)) == ["id"])
+        #expect(catalog.columnReads.all == ["live.orders"])
+    }
+
     @Test("A database and a dot offer its schemas")
     func databaseDotOffersSchemas() async {
         let catalog = StubCatalog(

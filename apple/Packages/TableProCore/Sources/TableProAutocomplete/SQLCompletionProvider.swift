@@ -159,12 +159,15 @@ public final class SQLCompletionProvider: Sendable {
                     let named = { (reference: TableReference) in
                         reference.tableName.caseInsensitiveCompare(tableName) == .orderedSame
                     }
-                    let schema = (context.tableReferences.first {
+                    let reference = context.tableReferences.first {
                         $0.alias?.caseInsensitiveCompare(dotPrefix) == .orderedSame
                     } ?? context.tableReferences.first {
                         named($0) && $0.alias == nil
-                    } ?? context.tableReferences.first(where: named))?.schema
-                    items = await catalog.columnCompletionItems(for: tableName, schema: schema)
+                    } ?? context.tableReferences.first(where: named)
+                    // The reference's own spelling, since `archive."Orders"` and `live.orders` differ on PostgreSQL.
+                    items = await catalog.columnCompletionItems(
+                        for: reference?.tableName ?? tableName, schema: reference?.schema
+                    )
                 }
             }
             if items.isEmpty {
