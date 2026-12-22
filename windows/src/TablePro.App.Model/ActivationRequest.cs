@@ -34,7 +34,7 @@ public sealed partial record ActivationRequest(IReadOnlyList<string> Links, IRea
             }
             else
             {
-                AddFile(files, argument);
+                AddFile(files, FileArgument(raw));
             }
         }
 
@@ -52,7 +52,7 @@ public sealed partial record ActivationRequest(IReadOnlyList<string> Links, IRea
         {
             var argument = raw.Trim().Trim('"').Trim();
             if (argument.Length > 0 && !argument.StartsWith('-') && FileUriPath(argument) is null && !IsLink(argument)
-                && !Path.IsPathFullyQualified(argument) && FullPath(argument, directory) is { } full)
+                && !Path.IsPathFullyQualified(argument) && FullPath(FileArgument(raw), directory) is { } full)
             {
                 whole.Add(full);
                 changed = true;
@@ -178,6 +178,13 @@ public sealed partial record ActivationRequest(IReadOnlyList<string> Links, IRea
         }
 
         return words;
+    }
+
+    // A file's name can start or end with a space or another blank, so only the quotes it cannot hold come off.
+    private static string FileArgument(string raw)
+    {
+        var outer = raw.Trim();
+        return outer.StartsWith('"') || outer.EndsWith('"') ? outer.Trim('"') : raw;
     }
 
     private static string? FileUriPath(string text) =>

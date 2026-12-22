@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use serde_json::Value;
 
 use crate::kind::Kind;
-use crate::move_marker::MoveMarker;
+use crate::move_marker::{MoveMarker, unit_digest};
 use crate::schema::{Role, Schema, Type, schema};
 use crate::settings::{self, Merge};
 
@@ -64,8 +64,9 @@ pub fn merge(kind: Kind, mode: Mode, sides: Sides<'_>) -> Merged {
 
 // The first meet after a move from iCloud whose service copy carries a move marker (0054, Moving between providers):
 // the base is the copy the marker names, known only by its members' digests, so a member counts as changed on a side
-// when its digest differs. A settings document merges whole here, not option by option. Kinds iCloud never carries
-// merge with no base.
+// when its digest differs. A connection's driver fields merge by unit where the marker holds the units' digests (core
+// ADR 0147). A settings document merges whole here, not option by option. Kinds iCloud never carries merge with no
+// base.
 pub fn merge_against_marker(
     kind: Kind,
     mode: Mode,
@@ -100,6 +101,8 @@ pub fn merge_against_marker(
                     theirs.cloned()
                 } else if marker.holds(&key, theirs) {
                     mine.cloned()
+                } else if let Some(merged) = by_marked_unit(&schema, mode, marker, &key, mine, theirs) {
+                    merged
                 } else if mode == Mode::Team {
                     contested.push(key.clone());
                     theirs.cloned()
@@ -233,6 +236,30 @@ fn fields(schema: &Schema, mode: Mode, base: Option<&Value>, local: &Value, serv
 // driver fields, so a file moved on one device and access given on another both stand (core ADR 0146).
 const FIELD_UNITS: [&[&str]; 2] = [&["duckdbFilePath"], &["duckdbAllowFileAccess", "duckdbFileAccessPath"]];
 
+// The member of a connection that merges by `FIELD_UNITS`.
+pub(crate) const DRIVER_FIELDS: &str = "additional_fields";
+
+// A connection's driver fields split into `FIELD_UNITS` and the rest, in that order. An absent member is empty units;
+// None is a member of another shape, which merges whole.
+pub(crate) type FieldUnits<'a> = [Vec<&'a Value>; FIELD_UNITS.len() + 1];
+
+pub(crate) fn field_units(entries: Option<&Value>) -> Option<FieldUnits<'_>> {
+    let mut units = FieldUnits::default();
+    let entries = match entries {
+        None => return Some(units),
+        Some(entries) => entries.as_array()?,
+    };
+    for entry in entries {
+        let id = entry_id(entry);
+        let unit = FIELD_UNITS
+            .iter()
+            .position(|unit| id.is_some_and(|id| unit.contains(&id)))
+            .unwrap_or(FIELD_UNITS.len());
+        units[unit].push(entry);
+    }
+    Some(units)
+}
+
 // None leaves the member to the rules for a whole member: it is not a connection's driver fields, or in Team mode a unit
 // both sides changed opens the question.
 fn by_unit(
@@ -243,20 +270,44 @@ fn by_unit(
     mine: Option<&Value>,
     theirs: Option<&Value>,
 ) -> Option<Option<Value>> {
-    let copies = [held, mine, theirs];
-    if schema.kind != Kind::Connection
-        || key != "additional_fields"
-        || copies.iter().flatten().any(|copy| !copy.is_array())
-    {
+    if schema.kind != Kind::Connection || key != DRIVER_FIELDS {
         return None;
     }
+    let held = field_units(held)?;
+    merge_units(mode, |index, side| side == held[index].as_slice(), mine, theirs)
+}
+
+// As `by_unit`, with the units of the copy the marker names known only by their digests. A marker from a build before
+// units has none, so the member merges whole.
+fn by_marked_unit(
+    schema: &Schema,
+    mode: Mode,
+    marker: &MoveMarker,
+    key: &str,
+    mine: Option<&Value>,
+    theirs: Option<&Value>,
+) -> Option<Option<Value>> {
+    if schema.kind != Kind::Connection || key != DRIVER_FIELDS {
+        return None;
+    }
+    let held = marker.units_of(key, FIELD_UNITS.len() + 1)?;
+    merge_units(mode, |index, side| unit_digest(side) == held[index], mine, theirs)
+}
+
+// Each unit takes the side that changed it from the base, as a whole member does.
+fn merge_units(
+    mode: Mode,
+    unchanged: impl Fn(usize, &[&Value]) -> bool,
+    mine: Option<&Value>,
+    theirs: Option<&Value>,
+) -> Option<Option<Value>> {
     let present = mine.is_some() || theirs.is_some();
-    let [held, mine, theirs] = copies.map(units);
+    let (mine, theirs) = (field_units(mine)?, field_units(theirs)?);
     let mut merged = Vec::new();
-    for ((held, mine), theirs) in held.iter().zip(&mine).zip(&theirs) {
-        let unit = if mine == held || mine == theirs {
+    for (index, (mine, theirs)) in mine.iter().zip(&theirs).enumerate() {
+        let unit = if mine == theirs || unchanged(index, mine) {
             theirs
-        } else if theirs == held {
+        } else if unchanged(index, theirs) {
             mine
         } else if mode == Mode::Team {
             return None;
@@ -267,19 +318,6 @@ fn by_unit(
     }
     merged.sort_by(|left, right| entry_id(left).cmp(&entry_id(right)));
     Some(present.then_some(Value::Array(merged)))
-}
-
-fn units(entries: Option<&Value>) -> [Vec<&Value>; 3] {
-    let mut units: [Vec<&Value>; 3] = Default::default();
-    for entry in entries.and_then(Value::as_array).into_iter().flatten() {
-        let id = entry_id(entry);
-        let unit = FIELD_UNITS
-            .iter()
-            .position(|unit| id.is_some_and(|id| unit.contains(&id)))
-            .unwrap_or(FIELD_UNITS.len());
-        units[unit].push(entry);
-    }
-    units
 }
 
 fn entry_id(entry: &Value) -> Option<&str> {
