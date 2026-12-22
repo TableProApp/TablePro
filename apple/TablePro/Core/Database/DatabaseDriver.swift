@@ -502,6 +502,9 @@ protocol DatabaseDriver: AnyObject, Sendable {
     /// transaction over one the user already has open on the same session.
     func sessionTransactionState() async -> PluginSessionTransactionState
 
+    // What the session holds that its statements' text does not show, which a reconnect reports as lost.
+    var sessionHeldState: PluginSessionHeldState { get }
+
     /// Reads and consumes what the session printed on the server since the last read.
     func fetchServerOutput() async throws -> PluginServerOutput
 
@@ -781,6 +784,8 @@ extension DatabaseDriver {
     }
 
     func sessionTransactionState() async -> PluginSessionTransactionState { .unknown }
+
+    var sessionHeldState: PluginSessionHeldState { [] }
 
     func fetchServerOutput() async throws -> PluginServerOutput { .none }
 

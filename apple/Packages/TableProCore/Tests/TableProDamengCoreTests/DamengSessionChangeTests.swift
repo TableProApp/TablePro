@@ -1,4 +1,5 @@
 import TableProDamengCore
+import TableProSQLGrammar
 import Testing
 
 struct DamengSessionChangeTests {
@@ -71,5 +72,52 @@ struct DamengSessionChangeTests {
     @Test("A call hidden from one reading of the backslash is still found")
     func everyReadingCounts() {
         #expect(Self.possible("SELECT '\\' || F() || '' FROM DUAL", backslashEscapes: nil) == [.schema, .textEscaping])
+    }
+
+    // Measured on DM8: MOVEB runs SET SCHEMA, TRG on T calls it, V selects it, GP keeps its rows for the session.
+    private static let catalog = SQLSessionCodeCatalog(rows: [
+        ["F", "MOVEB"], ["T", "T"], ["V", "V"], ["G", "GP"], ["U", "L3B"], ["S", "L3A"],
+    ])
+
+    @Test("The catalog finds code a script reaches in any of its statements, which the text alone cannot", arguments: [
+        "SELECT A FROM T WHERE B < MOVEB",
+        "UPDATE T SET A = MOVEB",
+        "SELECT 1 FROM DUAL; INSERT INTO T VALUES (1)",
+        "SELECT * FROM V",
+        "SELECT * FROM L3B.T",
+    ])
+    func catalogFindsCode(sql: String) {
+        #expect(DamengSessionChange.reach(of: sql, in: Self.catalog, backslashEscapes: false).runsCode)
+    }
+
+    @Test("A read of a triggered table and a name inside a literal run nothing")
+    func catalogFindsNothing() {
+        let reach = DamengSessionChange.reach(
+            of: "SELECT A, 'MOVEB' FROM T; SELECT * FROM GP", in: Self.catalog, backslashEscapes: false
+        )
+        #expect(reach == .none)
+    }
+
+    @Test("A write naming a session temporary table may leave rows only this session has")
+    func sessionRows() {
+        let reach = DamengSessionChange.reach(of: "INSERT INTO GP VALUES (1)", in: Self.catalog, backslashEscapes: nil)
+        #expect(reach.writesSessionRows)
+    }
+
+    @Test("A catalog that could not be read counts the script as running code")
+    func unreadCatalog() {
+        #expect(DamengSessionChange.reach(of: "SELECT 1", in: nil, backslashEscapes: false).runsCode)
+    }
+
+    @Test("DDL, a block and a call may change the catalog; reads, writes and SET do not", arguments: [
+        ("CREATE OR REPLACE FUNCTION F RETURN INT AS BEGIN RETURN 1; END;", true),
+        ("SELECT 1 FROM DUAL; DROP TRIGGER TRG", true),
+        ("BEGIN NULL; END;", true),
+        ("CALL P", true),
+        ("SELECT 1 FROM DUAL; UPDATE T SET A = 1", false),
+        ("SET SCHEMA L3B", false),
+    ])
+    func catalogChanges(sql: String, changes: Bool) {
+        #expect(DamengSessionChange.mayChangeCatalog(after: sql, backslashEscapes: false) == changes)
     }
 }

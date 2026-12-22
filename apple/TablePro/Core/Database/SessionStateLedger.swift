@@ -4,6 +4,7 @@
 //
 
 import Foundation
+import TableProPluginKit
 import TableProSQLGrammar
 
 // What the user's own statements set up on each session connection, as kinds only: a value a `SET` carried is kept
@@ -34,13 +35,15 @@ internal final class SessionStateLedger {
         entries[key] = state.isEmpty ? nil : Entry(driver: driver, state: state)
     }
 
+    // With what the driver itself saw the session take on, such as rows of a temporary table it found in the catalog.
     internal func state(for key: SessionTransactionTracker.Key, heldBy driver: DatabaseDriver) -> SQLSessionStateKinds {
-        guard let entry = entries[key], entry.driver === driver else { return [] }
-        return entry.state
+        let held = SQLSessionStateKinds(driver.sessionHeldState)
+        guard let entry = entries[key], entry.driver === driver else { return held }
+        return entry.state.union(held)
     }
 
     internal func state(heldBy driver: DatabaseDriver, for connectionId: UUID) -> SQLSessionStateKinds {
-        entries.reduce(into: SQLSessionStateKinds()) { state, item in
+        entries.reduce(into: SQLSessionStateKinds(driver.sessionHeldState)) { state, item in
             if item.key.connectionId == connectionId, item.value.driver === driver {
                 state.formUnion(item.value.state)
             }
@@ -145,9 +148,17 @@ extension SQLSessionDialect {
             self = .sqlite
         case .duckdb:
             self = .duckDB
-        case .redis, .teradata, .dameng, .other:
+        case .dameng:
+            self = .dameng
+        case .redis, .teradata, .other:
             return nil
         }
+    }
+}
+
+extension SQLSessionStateKinds {
+    init(_ held: PluginSessionHeldState) {
+        self = held.contains(.temporaryTableRows) ? .temporaryRows : []
     }
 }
 
@@ -162,6 +173,7 @@ extension SQLSessionStateKinds {
         if contains(.heldCursors) { names.append(String(localized: "cursors")) }
         if contains(.sessionLocks) { names.append(String(localized: "session locks")) }
         if contains(.listeners) { names.append(String(localized: "LISTEN registrations")) }
+        if contains(.temporaryRows) { names.append(String(localized: "temporary table rows")) }
         return names
     }
 }

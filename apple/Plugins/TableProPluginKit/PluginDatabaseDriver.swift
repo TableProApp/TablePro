@@ -320,6 +320,9 @@ public protocol PluginDatabaseDriver: AnyObject, Sendable {
     /// over one the user already has open. A driver that cannot ask keeps the `.unknown` default.
     func sessionTransactionState() async -> PluginSessionTransactionState
 
+    /// What the session holds beyond what the host reads from the statements it sent. Empty by default.
+    var sessionHeldState: PluginSessionHeldState { get }
+
     /// Reads and consumes what the session printed since the last read, which the app asks for after each statement
     /// the editor runs, on the same session. A driver whose engine prints nothing keeps the empty default.
     func fetchServerOutput() async throws -> PluginServerOutput
@@ -1127,8 +1130,6 @@ public extension PluginDatabaseDriver {
     func rollbackTransaction() async throws {
         _ = try await execute(query: "ROLLBACK")
     }
-
-    func sessionTransactionState() async -> PluginSessionTransactionState { .unknown }
 
     func fetchServerOutput() async throws -> PluginServerOutput { .none }
 

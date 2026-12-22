@@ -269,6 +269,10 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
     private let stateLock = NSLock()
     nonisolated(unsafe) private var _currentSchema: String = "main"
     nonisolated(unsafe) private var _currentDatabase: String?
+    // The catalog a `search_path` without one resolves in: the one the file opened as. Nil where that is unknown.
+    nonisolated(unsafe) private var _defaultCatalog: String?
+    // Set when a read after a moving statement failed, as it does in a transaction an error aborted.
+    nonisolated(unsafe) private var _positionUnread = false
     nonisolated(unsafe) private var _attachSetup: [String] = []
     nonisolated(unsafe) private var _connectionWarning: String?
 
@@ -713,6 +717,7 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
 
         stateLock.withLock {
             _currentDatabase = catalog
+            if position.catalog == nil { _defaultCatalog = catalog }
             if let schema = position.schema { _currentSchema = schema }
         }
     }
@@ -811,8 +816,45 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
         stateLock.withLock {
             _currentSchema = "main"
             _currentDatabase = nil
+            _defaultCatalog = nil
+            _positionUnread = false
             _attachSetup = []
         }
+    }
+
+    // Read whether the statement ran or failed: a script that fails after its `USE` stays where the `USE` put it.
+    private func followingPosition<T>(after query: String, _ run: () async throws -> T) async throws -> T {
+        let unread = stateLock.withLock { _positionUnread }
+        guard unread || DuckDBPositionMove.mayMove(after: query) else { return try await run() }
+        do {
+            let value = try await run()
+            await followPosition()
+            return value
+        } catch {
+            await followPosition()
+            throw error
+        }
+    }
+
+    // A one-part `search_path` resolves in the default catalog, which a remote session's position does not name, so
+    // there the catalog is left as it was.
+    private func followPosition() async {
+        guard let position = try? await readPosition() else {
+            stateLock.withLock { _positionUnread = true }
+            return
+        }
+        let catalog: String?
+        if let named = position.catalog {
+            catalog = await canonicalCatalogName(matching: named) ?? named
+        } else {
+            catalog = stateLock.withLock { _defaultCatalog }
+        }
+        stateLock.withLock {
+            if let catalog { _currentDatabase = catalog }
+            _currentSchema = position.schema ?? "main"
+            _positionUnread = false
+        }
+        await refreshSessionSetup()
     }
 
     // MARK: - Idle file-lock release
@@ -919,6 +961,11 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
     // MARK: - Query Execution
 
     func execute(query: String) async throws -> PluginQueryResult {
+        try await followingPosition(after: query) { try await executeOwn(query) }
+    }
+
+    // The driver's own statements, whose moves it records itself.
+    private func executeOwn(_ query: String) async throws -> PluginQueryResult {
         Self.queryResult(try await connectionActor.executeQuery(query))
     }
 
@@ -932,22 +979,26 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
         if !context.allowsServerCode, context.origin == .app, mode == .local {
             try await connectionActor.closeExternalAccess()
         }
-        guard let reason = DuckDBReadOnlyStatement.reason(for: context) else {
-            return Self.queryResult(try await connectionActor.executePrepared(
-                query, parameters: [], isUserStatement: context.isUserStatement
+        return try await followingPosition(after: query) {
+            guard let reason = DuckDBReadOnlyStatement.reason(for: context) else {
+                return Self.queryResult(try await connectionActor.executePrepared(
+                    query, parameters: [], isUserStatement: context.isUserStatement
+                ))
+            }
+            return Self.queryResult(try await connectionActor.executeReadOnly(
+                query, parameters: [], byteLimit: context.resultByteLimit, reason: reason,
+                isUserStatement: context.isUserStatement
             ))
         }
-        return Self.queryResult(try await connectionActor.executeReadOnly(
-            query, parameters: [], byteLimit: context.resultByteLimit, reason: reason,
-            isUserStatement: context.isUserStatement
-        ))
     }
 
     func executeParameterized(
         query: String,
         parameters: [PluginCellValue]
     ) async throws -> PluginQueryResult {
-        Self.queryResult(try await connectionActor.executePrepared(query, parameters: parameters, isUserStatement: true))
+        try await followingPosition(after: query) {
+            Self.queryResult(try await connectionActor.executePrepared(query, parameters: parameters, isUserStatement: true))
+        }
     }
 
     func executeParameterized(
@@ -958,14 +1009,18 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
         guard let reason = DuckDBReadOnlyStatement.reason(for: context) else {
             return try await executeParameterized(query: query, parameters: parameters)
         }
-        return Self.queryResult(try await connectionActor.executeReadOnly(
-            query, parameters: parameters, byteLimit: context.resultByteLimit, reason: reason, isUserStatement: true
-        ))
+        return try await followingPosition(after: query) {
+            Self.queryResult(try await connectionActor.executeReadOnly(
+                query, parameters: parameters, byteLimit: context.resultByteLimit, reason: reason, isUserStatement: true
+            ))
+        }
     }
 
     func executeBoundedQuery(query: String, rowCap: Int) async throws -> PluginQueryResult? {
         guard rowCap > 0 else { return nil }
-        return Self.queryResult(try await connectionActor.executeBounded(query, parameters: [], rowCap: rowCap))
+        return try await followingPosition(after: query) {
+            Self.queryResult(try await connectionActor.executeBounded(query, parameters: [], rowCap: rowCap))
+        }
     }
 
     // A context the read-only mode does not cover goes back to the host as PluginKit's default sends it.
@@ -981,19 +1036,25 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
             return try await executeBoundedQuery(query: query, rowCap: rowCap)
         }
         guard rowCap > 0 else { return nil }
-        return Self.queryResult(try await connectionActor.executeReadOnly(
-            query, parameters: [], rowCap: rowCap, byteLimit: context.resultByteLimit, reason: reason,
-            isUserStatement: true
-        ))
+        return try await followingPosition(after: query) {
+            Self.queryResult(try await connectionActor.executeReadOnly(
+                query, parameters: [], rowCap: rowCap, byteLimit: context.resultByteLimit, reason: reason,
+                isUserStatement: true
+            ))
+        }
     }
 
     func executeUserQuery(query: String, rowCap: Int?, parameters: [PluginCellValue]?) async throws -> PluginQueryResult {
-        guard let cap = rowCap, cap > 0 else {
-            return Self.queryResult(try await connectionActor.executePrepared(
-                query, parameters: parameters ?? [], isUserStatement: true
-            ))
+        try await followingPosition(after: query) {
+            guard let cap = rowCap, cap > 0 else {
+                return Self.queryResult(try await connectionActor.executePrepared(
+                    query, parameters: parameters ?? [], isUserStatement: true
+                ))
+            }
+            return Self.queryResult(
+                try await connectionActor.executeBounded(query, parameters: parameters ?? [], rowCap: cap)
+            )
         }
-        return Self.queryResult(try await connectionActor.executeBounded(query, parameters: parameters ?? [], rowCap: cap))
     }
 
     func executeUserQuery(
@@ -1006,10 +1067,12 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
             return try await executeUserQuery(query: query, rowCap: rowCap, parameters: parameters)
         }
         let cap = rowCap.flatMap { $0 > 0 ? $0 : nil }
-        return Self.queryResult(try await connectionActor.executeReadOnly(
-            query, parameters: parameters ?? [], rowCap: cap, byteLimit: context.resultByteLimit, reason: reason,
-            isUserStatement: true
-        ))
+        return try await followingPosition(after: query) {
+            Self.queryResult(try await connectionActor.executeReadOnly(
+                query, parameters: parameters ?? [], rowCap: cap, byteLimit: context.resultByteLimit, reason: reason,
+                isUserStatement: true
+            ))
+        }
     }
 
     var providesColumnBatchSink: Bool { true }
@@ -1024,16 +1087,18 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
         context: PluginStatementContext,
         into sink: PluginColumnBatchSink
     ) async throws -> PluginSinkedResult {
-        guard let reason = DuckDBReadOnlyStatement.reason(for: context) else {
-            return Self.sinkedResult(try await connectionActor.executeUserQuery(
-                query, parameters: parameters ?? [], rowCap: rowCap, into: sink
+        return try await followingPosition(after: query) {
+            guard let reason = DuckDBReadOnlyStatement.reason(for: context) else {
+                return Self.sinkedResult(try await connectionActor.executeUserQuery(
+                    query, parameters: parameters ?? [], rowCap: rowCap, into: sink
+                ))
+            }
+            let cap = rowCap.flatMap { $0 > 0 ? $0 : nil }
+            return Self.sinkedResult(try await connectionActor.executeReadOnly(
+                query, parameters: parameters ?? [], rowCap: cap, byteLimit: context.resultByteLimit, reason: reason,
+                isUserStatement: true, into: sink
             ))
         }
-        let cap = rowCap.flatMap { $0 > 0 ? $0 : nil }
-        return Self.sinkedResult(try await connectionActor.executeReadOnly(
-            query, parameters: parameters ?? [], rowCap: cap, byteLimit: context.resultByteLimit, reason: reason,
-            isUserStatement: true, into: sink
-        ))
     }
 
     private static func queryResult(_ rawResult: DuckDBRawResult) -> PluginQueryResult {
@@ -1070,7 +1135,10 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
         return AsyncThrowingStream(bufferingPolicy: .bufferingOldest(DuckDBBoundedStream.bufferedBatches)) { continuation in
             Task {
                 do {
-                    try await actor.streamQuery(query, continuation: continuation)
+                    let cancelled = try await self.followingPosition(after: query) {
+                        try await actor.streamQuery(query, continuation: continuation)
+                    }
+                    continuation.finish(throwing: cancelled ? CancellationError() : nil)
                 } catch {
                     continuation.finish(throwing: error)
                 }
@@ -1085,7 +1153,10 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
         return AsyncThrowingStream(bufferingPolicy: .bufferingOldest(DuckDBBoundedStream.bufferedBatches)) { continuation in
             Task {
                 do {
-                    try await actor.streamReadOnly(query, reason: reason, continuation: continuation)
+                    let cancelled = try await self.followingPosition(after: query) {
+                        try await actor.streamReadOnly(query, reason: reason, continuation: continuation)
+                    }
+                    continuation.finish(throwing: cancelled ? CancellationError() : nil)
                 } catch {
                     continuation.finish(throwing: error)
                 }
@@ -1328,8 +1399,11 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
     }
 
     func switchSchema(to schema: String) async throws {
-        _ = try await execute(query: DuckDBSchemaQueries.useSchema(schema, in: currentDatabase))
-        stateLock.withLock { _currentSchema = schema }
+        _ = try await executeOwn(DuckDBSchemaQueries.useSchema(schema, in: currentDatabase))
+        stateLock.withLock {
+            _currentSchema = schema
+            _positionUnread = false
+        }
         await refreshSessionSetup()
     }
 
@@ -1347,7 +1421,7 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
                 catalog: await canonicalCatalogName(matching: database) ?? database
             )
         }
-        _ = try await execute(query: DuckDBSchemaQueries.useDatabase(database))
+        _ = try await executeOwn(DuckDBSchemaQueries.useDatabase(database))
         let canonical = await canonicalCatalogName(matching: database) ?? database
         let landed = try? await readPosition()
         var landedSchema = landed?.schema
@@ -1355,7 +1429,7 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
         if !isOnCatalog || landedSchema?.lowercased() == canonical.lowercased() {
             do {
                 if await hasMainSchema(inCatalog: canonical) {
-                    _ = try await execute(query: DuckDBSchemaQueries.useSchema("main", in: canonical))
+                    _ = try await executeOwn(DuckDBSchemaQueries.useSchema("main", in: canonical))
                     landedSchema = "main"
                 } else if !isOnCatalog {
                     throw DuckDBPluginError.queryFailed(String(
@@ -1367,7 +1441,7 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
                 }
             } catch {
                 if let previousDatabase, !previousDatabase.isEmpty {
-                    _ = try? await execute(query: DuckDBSchemaQueries.useSchema(previousSchema, in: previousDatabase))
+                    _ = try? await executeOwn(DuckDBSchemaQueries.useSchema(previousSchema, in: previousDatabase))
                 }
                 throw error
             }
@@ -1375,17 +1449,18 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
         stateLock.withLock {
             _currentDatabase = canonical
             _currentSchema = landedSchema ?? "main"
+            _positionUnread = false
         }
         await refreshSessionSetup()
     }
 
     private func hasMainSchema(inCatalog catalog: String) async -> Bool {
-        let result = try? await execute(query: DuckDBSchemaQueries.schema("main", inCatalog: catalog))
+        let result = try? await executeOwn(DuckDBSchemaQueries.schema("main", inCatalog: catalog))
         return result?.rows.isEmpty == false
     }
 
     private func canonicalCatalogName(matching database: String) async -> String? {
-        guard let result = try? await execute(query: DuckDBSchemaQueries.listDatabases) else { return nil }
+        guard let result = try? await executeOwn(DuckDBSchemaQueries.listDatabases) else { return nil }
         let names = result.rows.compactMap { $0[safe: 0]?.asText }
         return names.first { $0 == database } ?? names.first { $0.lowercased() == database.lowercased() }
     }

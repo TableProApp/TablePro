@@ -2,6 +2,7 @@ import Foundation
 import os
 import TableProDamengCore
 import TableProPluginKit
+import TableProSQLGrammar
 
 extension DamengPluginDriver {
     static let streamBatchRows = 2_000
@@ -37,23 +38,33 @@ extension DamengPluginDriver {
         defer { connection.endAction(action) }
         for statement in statements.dropLast() {
             _ = try await executeWithReconnect(
-                query: statement, parameters: [], rowCap: nil, replay: replayPolicy(for: statement), action: action
+                query: statement,
+                parameters: [],
+                rowCap: nil,
+                replay: replayPolicy(for: statement),
+                followsCode: true,
+                action: action
             )
         }
         let source = statements.count > 1 ? last : query
         let replay = replayPolicy(for: source)
         try refuseWriteOutsideLostTransaction(replay)
         let held = transactionHold
-        let started = connection.statementsStarted
-        defer { if connection.statementsStarted != started { noteStatementRan(replay: replay) } }
+        var policy = replay
+        defer { forgetCatalogIfChanged(by: source) }
         let header = DamengStreamHeaderGate()
         do {
-            try await followingSession(source, replay: replay, action: action) {
+            let reach = try await codeReach(of: source, action: action)
+            if reach.runsCode { policy = .reportFailure }
+            try refuseWriteOutsideLostTransaction(policy)
+            let started = connection.statementsStarted
+            defer { if connection.statementsStarted != started { noteStatementRan(replay: policy, reach: reach) } }
+            try await followingSession(source, replay: policy, reach: reach, action: action) {
                 try await streamStatement(source, action: action, continuation: continuation, abort: abort, header: header)
             }
         } catch let error as DamengError where error.closedConnection && held == .open {
             throw transactionLost()
-        } catch let error as DamengError where !header.wasDelivered && mayReplay(error, policy: replay) {
+        } catch let error as DamengError where !header.wasDelivered && mayReplay(error, policy: policy) {
             try await reconnect()
             try await streamStatement(source, action: action, continuation: continuation, abort: abort, header: header)
         }

@@ -809,20 +809,31 @@ public final class OracleCoreConnection: @unchecked Sendable {
         }
     }
 
-    public func executeQuery(_ query: String) async throws -> OracleRawResult {
-        try await execute(OracleStatement(unsafeSQL: query), sql: query)
+    /// `followingSchema` reads the session's schema back after `query` whatever its text says, for a statement the
+    /// caller found may call a function, fire a trigger or read a view that moves it.
+    public func executeQuery(_ query: String, followingSchema: Bool = false) async throws -> OracleRawResult {
+        try await execute(OracleStatement(unsafeSQL: query), sql: query, followingSchema: followingSchema)
     }
 
     /// Runs `query` with `binds` bound to `:1` through `:n` in order, through the same gate, transaction role and
-    /// error mapping as ``executeQuery(_:)``.
-    public func executeQuery(_ query: String, binds: [OracleBindValue]) async throws -> OracleRawResult {
-        try await execute(OracleStatement(unsafeSQL: query, binds: OracleBindValue.bindings(for: binds)), sql: query)
+    /// error mapping as ``executeQuery(_:followingSchema:)``.
+    public func executeQuery(
+        _ query: String,
+        binds: [OracleBindValue],
+        followingSchema: Bool = false
+    ) async throws -> OracleRawResult {
+        try await execute(
+            OracleStatement(unsafeSQL: query, binds: OracleBindValue.bindings(for: binds)),
+            sql: query,
+            followingSchema: followingSchema
+        )
     }
 
     private func execute(
         _ statement: OracleStatement,
         sql query: String,
-        movingSchemaTo schema: String? = nil
+        movingSchemaTo schema: String? = nil,
+        followingSchema: Bool = false
     ) async throws -> OracleRawResult {
         let role = OracleTransactionRole(of: query)
         await queryGate.acquire()
@@ -847,7 +858,7 @@ public final class OracleCoreConnection: @unchecked Sendable {
             if let schema {
                 noteSchema(schema)
             } else {
-                await followSchema(after: query)
+                await followSchema(after: query, regardless: followingSchema)
             }
             await queryGate.release()
             return result
@@ -858,14 +869,18 @@ public final class OracleCoreConnection: @unchecked Sendable {
             let mapped = mapExecutionError(error)
             forgetSessionZonesIfChanged(by: query)
             await recordFailure(of: role)
-            await followSchema(after: query)
+            await followSchema(after: query, regardless: followingSchema)
             await queryGate.release()
             throw mapped
         }
     }
 
     // One gate turn for both, so no ping or other caller's statement becomes the session's previous statement.
-    public func executeDiscardingRows(_ statement: String, thenQuery followUp: String) async throws -> OracleRawResult {
+    public func executeDiscardingRows(
+        _ statement: String,
+        thenQuery followUp: String,
+        followingSchema: Bool = false
+    ) async throws -> OracleRawResult {
         let role = OracleTransactionRole(of: statement)
         await queryGate.acquire()
 
@@ -882,7 +897,7 @@ public final class OracleCoreConnection: @unchecked Sendable {
             let mapped = mapExecutionError(error)
             forgetSessionZonesIfChanged(by: statement)
             await recordFailure(of: role)
-            await followSchema(after: statement)
+            await followSchema(after: statement, regardless: followingSchema)
             await queryGate.release()
             throw mapped
         }
@@ -898,7 +913,7 @@ public final class OracleCoreConnection: @unchecked Sendable {
         }
         await recordSuccess(of: role, on: admitted.session)
         forgetSessionZonesIfChanged(by: statement)
-        await followSchema(after: statement)
+        await followSchema(after: statement, regardless: followingSchema)
         await queryGate.release()
         return try answer.get()
     }
@@ -1015,6 +1030,7 @@ public final class OracleCoreConnection: @unchecked Sendable {
         _ query: String,
         binds: [OracleBindValue],
         batching: OracleRowBatcher,
+        followingSchema: Bool = false,
         onElement: @escaping @Sendable (OracleStreamElement) async -> Void
     ) async throws {
         let statement = OracleStatement(unsafeSQL: query, binds: OracleBindValue.bindings(for: binds))
@@ -1040,13 +1056,13 @@ public final class OracleCoreConnection: @unchecked Sendable {
             }
             await recordSuccess(of: role, on: admitted.session)
             forgetSessionZonesIfChanged(by: query)
-            await followSchema(after: query)
+            await followSchema(after: query, regardless: followingSchema)
             await queryGate.release()
         } catch {
             let mapped = mapExecutionError(error)
             forgetSessionZonesIfChanged(by: query)
             await recordFailure(of: role)
-            await followSchema(after: query)
+            await followSchema(after: query, regardless: followingSchema)
             await queryGate.release()
             throw mapped
         }
@@ -1134,8 +1150,8 @@ public final class OracleCoreConnection: @unchecked Sendable {
 
     // Called under the query gate, so the answer is the one this statement left. A statement that failed can have moved
     // the schema before it did.
-    private func followSchema(after query: String) async {
-        guard OracleSessionSchema.mayMove(after: query),
+    private func followSchema(after query: String, regardless: Bool = false) async {
+        guard regardless || OracleSessionSchema.mayMove(after: query),
               let connection = state.withLock({ $0.schemaObserver != nil && $0.isConnected ? $0.nioConnection : nil })
         else { return }
         noteSchema(await readSchema(on: connection))

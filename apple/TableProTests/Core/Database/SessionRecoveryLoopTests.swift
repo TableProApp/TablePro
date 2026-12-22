@@ -428,6 +428,25 @@ struct SessionRecoveryLoopTests {
         await cleanUp(fixture)
     }
 
+    @Test("A recovery that replaces a driver holding temporary table rows only it saw refuses the next statement once")
+    func recoveryReportsRowsTheDriverSaw() async throws {
+        let fixture = makeFixture()
+        let manager = fixture.manager
+        fixture.driver.sessionTransactionStateToReturn = .idle
+        fixture.driver.sessionHeldState = .temporaryTableRows
+        #expect(manager.sessionStateLedger.state(heldBy: fixture.driver, for: fixture.id) == .temporaryRows)
+
+        try await recover(fixture)
+
+        let refusal = await nextStatementRefusal(fixture)
+        let expected = DatabaseManager.sessionLostMessage(
+            database: "app", loss: SessionLoss(transaction: false, state: .temporaryRows)
+        )
+        #expect(refusal?.localizedDescription.contains(expected) == true)
+        try await runNextStatement(fixture)
+        await cleanUp(fixture)
+    }
+
     @Test("A recovery that ends a transaction and what the session set up names both in one message")
     func recoveryReportsTransactionAndStateInOneMessage() async throws {
         let fixture = makeFixture()

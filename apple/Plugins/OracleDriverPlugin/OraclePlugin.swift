@@ -211,6 +211,7 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
         let bannerRelease: String?
     }
     let principalState = OSAllocatedUnfairLock(initialState: OraclePrincipalState())
+    let codeCatalog = SQLSessionCodeCatalogCache()
     #if !os(iOS)
     // The routine debugger runs on the Mac only.
     let debugState = OSAllocatedUnfairLock(initialState: OracleDebugState())
@@ -410,7 +411,9 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
 
     func execute(query: String) async throws -> PluginQueryResult {
         let startTime = Date()
-        let result = try await rawQuery(Self.sentText(of: query))
+        let follows = await mayRunSchemaMovingCode(query)
+        defer { forgetCodeCatalogIfChanged(by: query) }
+        let result = try await rawQuery(Self.sentText(of: query), followingSchema: follows)
         try await reportCompilationErrors(of: query)
         return pluginResult(of: query, result, executionTime: Date().timeIntervalSince(startTime))
     }
@@ -442,9 +445,13 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
         guard !statement.binds.isEmpty else { return try await execute(query: statement.sql) }
         guard let core else { throw OraclePluginError(core: .notConnected) }
         let startTime = Date()
+        let follows = await mayRunSchemaMovingCode(statement.sql)
+        defer { forgetCodeCatalogIfChanged(by: statement.sql) }
         let result: OracleRawResult
         do {
-            result = try await core.executeQuery(statement.sql, binds: statement.binds.map(\.oracleBindValue))
+            result = try await core.executeQuery(
+                statement.sql, binds: statement.binds.map(\.oracleBindValue), followingSchema: follows
+            )
         } catch let error as OracleCoreError {
             throw error.asPluginError
         }
@@ -567,10 +574,10 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
         throw OraclePluginError(core: .queryFailed(unit.compilationFailureMessage(errors: errors)))
     }
 
-    internal func rawQuery(_ query: String) async throws -> OracleRawResult {
+    internal func rawQuery(_ query: String, followingSchema: Bool = false) async throws -> OracleRawResult {
         guard let core else { throw OraclePluginError(core: .notConnected) }
         do {
-            return try await core.executeQuery(query)
+            return try await core.executeQuery(query, followingSchema: followingSchema)
         } catch let error as OracleCoreError {
             throw error.asPluginError
         }
@@ -634,7 +641,9 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
             // A plain `Task {}` is not a child of this one, so only the explicit cancel on abort stops oracle-nio.
             let streamTask = Task {
                 do {
-                    try await core.streamQuery(query, binds: binds, batching: batching, onElement: { element in
+                    let follows = await self.mayRunSchemaMovingCode(query)
+                    defer { self.forgetCodeCatalogIfChanged(by: query) }
+                    try await core.streamQuery(query, binds: binds, batching: batching, followingSchema: follows) { element in
                         switch element {
                         case .header(let columns):
                             continuation.yield(.header(PluginStreamHeader(
@@ -648,7 +657,7 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
                             // `execute`, which reports the count, and bounds only reads through this stream.
                             break
                         }
-                    })
+                    }
                     continuation.finish()
                 } catch let error as OracleCoreError {
                     continuation.finish(throwing: error.asPluginError)

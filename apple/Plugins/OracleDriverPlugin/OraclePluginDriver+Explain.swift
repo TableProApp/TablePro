@@ -64,11 +64,15 @@ nonisolated extension OraclePluginDriver {
             _ = try await core.executeQuery(gather)
         }
         let answer: Result<OracleRawResult, Error>
+        let bare = OracleExplainPlan.bare(statement)
+        let follows = await mayRunSchemaMovingCode(bare)
+        defer { forgetCodeCatalogIfChanged(by: bare) }
         do {
             answer = .success(
                 try await core.executeDiscardingRows(
-                    OracleExplainPlan.bare(statement),
-                    thenQuery: OracleExplainPlan.lastCursorPlanQuery
+                    bare,
+                    thenQuery: OracleExplainPlan.lastCursorPlanQuery,
+                    followingSchema: follows
                 )
             )
         } catch {
