@@ -228,12 +228,14 @@ struct PostgreSQLColumnClausesTests {
         let added = try #require(driver.generateModifyColumnSQL(
             table: "orders", schema: "app", oldColumn: serial, newColumn: always
         ))
-        #expect(added.components(separatedBy: ";\n") == [
+        let addedSteps = [
             #"ALTER TABLE "app"."orders" ALTER COLUMN "id" SET NOT NULL"#,
             #"ALTER TABLE "app"."orders" ALTER COLUMN "id" DROP DEFAULT"#,
             #"ALTER TABLE "app"."orders" ALTER COLUMN "id" ADD GENERATED ALWAYS AS IDENTITY"#
                 + " (START WITH 1000 INCREMENT BY 5)"
-        ])
+        ]
+        let restart = PostgreSQLColumnClauses.identityRestart(qualifiedTable: #""app"."orders""#, column: "id")
+        #expect(added == (addedSteps + [restart]).joined(separator: ";\n"))
 
         let removed = try #require(driver.generateModifyColumnSQL(
             table: "orders", schema: "app", oldColumn: always, newColumn: serial
@@ -243,24 +245,39 @@ struct PostgreSQLColumnClausesTests {
             #"ALTER TABLE "app"."orders" ALTER COLUMN "id" DROP NOT NULL"#,
             #"ALTER TABLE "app"."orders" ALTER COLUMN "id" SET DEFAULT nextval('orders_id_seq'::regclass)"#
         ])
+        #expect(PostgreSQLVersionedStatements.identityRemovalRefusal(old: always, new: serial) != nil)
+        let plain = identityColumn(nil, isNullable: true, defaultValue: "0", autoIncrement: false)
+        #expect(PostgreSQLVersionedStatements.identityRemovalRefusal(old: always, new: plain) == nil)
+    }
+
+    @Test("Before PostgreSQL 10 a modify adds no identity, which the server cannot hold")
+    func modifyAddsNoIdentityBeforeTen() {
+        let serial = identityColumn(nil, isNullable: true, defaultValue: "nextval('orders_id_seq'::regclass)",
+                                    autoIncrement: false)
+        #expect(PostgreSQLColumnClauses.identityChange(
+            old: serial, new: identityColumn(Self.always), hasIdentityColumns: false
+        ) == nil)
     }
 
     @Test("The restart names the identity's own sequence and moves it only forward, past keys in its bounds")
     func identityRestart() {
         let sql = PostgreSQLColumnClauses.identityRestart(qualifiedTable: #""app"."orders""#, column: #"Order"Id"#)
 
-        #expect(sql.hasPrefix("SELECT pg_catalog.setval(s.seqrelid, "))
-        #expect(sql.contains(#"pg_catalog.pg_get_serial_sequence('"app"."orders"', 'Order"Id')"#))
-        #expect(sql.contains(#"(SELECT pg_catalog.max(r."Order""Id") FROM "app"."orders" AS r WHERE"#))
-        #expect(sql.contains(#"(SELECT pg_catalog.min(r."Order""Id") FROM "app"."orders" AS r WHERE"#))
-        #expect(sql.contains(
-            #"r."Order""Id" OPERATOR(pg_catalog.>=) s.seqmin AND r."Order""Id" OPERATOR(pg_catalog.<=) s.seqmax"#
-        ))
-        #expect(sql.contains("GREATEST(e.edge, e.issued) ELSE LEAST(e.edge, e.issued)"))
-        #expect(sql.contains("AND e.edge IS NOT NULL"))
-        for bare in [" = ", " > ", " < ", " >= ", " <= "] {
-            #expect(!sql.contains(bare), "\(bare)")
-        }
+        #expect(sql.hasPrefix("DO $tablepro$\nDECLARE\n"))
+        #expect(sql.hasSuffix("\nEND\n$tablepro$"))
+        #expect(sql.contains(#"pg_catalog.pg_get_serial_sequence('"app"."orders"', 'Order"Id');"#))
+        #expect(sql.contains(#"CASE WHEN tp_increment > 0 THEN 'max' ELSE 'min' END, 'Order"Id',"#))
+        #expect(sql.contains("CASE WHEN tp_kind = 'p' THEN '' ELSE 'ONLY ' END, tp_table::regclass, 'Order\"Id')"))
+        #expect(sql.contains("INTO tp_key USING tp_min::pg_catalog.int8, tp_max::pg_catalog.int8;"))
+        #expect(sql.contains("IF (tp_increment > 0 AND tp_key >= tp_last) OR (tp_increment < 0 AND tp_key <= tp_last) THEN"))
+        #expect(sql.contains("EXECUTE format('SELECT last_value, is_called FROM %s', tp_seq) INTO tp_last, tp_called;"))
+    }
+
+    @Test("A name that holds the block's quote gets another")
+    func identityRestartQuoteAvoidsTheName() {
+        let sql = PostgreSQLColumnClauses.identityRestart(qualifiedTable: #""app"."$tablepro$""#, column: "id")
+        #expect(sql.hasPrefix("DO $tablepro1$\n"))
+        #expect(sql.hasSuffix("\n$tablepro1$"))
     }
 
     @Test("The driver restarts each auto-increment column it is given, identity or serial")

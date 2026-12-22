@@ -583,6 +583,18 @@ struct SQLExportDependentObjectScopeTests {
         #expect(try #require(lines.firstIndex(of: "-- Table: p")) < #require(lines.firstIndex(of: "-- Table: q")))
     }
 
+    @Test("A MySQL dump creates its routines before the views that call them; PostgreSQL keeps views first",
+          arguments: [("MySQL", true), ("MariaDB", true), ("PostgreSQL", false)])
+    func routinesPrecedeViewsOnMySQL(databaseTypeId: String, routinesFirst: Bool) async throws {
+        let source = ContainerCatalog(databaseTypeId)
+        let (lines, _) = try await dump(
+            [item("a_view", in: "sales", kind: .view), item("z_func", in: "sales", kind: .routine)], from: source
+        )
+        let view = try #require(lines.firstIndex { $0.hasPrefix("CREATE VIEW") })
+        let routine = try #require(lines.firstIndex { $0.hasPrefix("CREATE ROUTINE") })
+        #expect((routine < view) == routinesFirst)
+    }
+
     @Test("A sequence a table reads is created where it is missing and set in the same step")
     func readSequenceIsCreatedWhereMissing() async throws {
         let source = ContainerCatalog("PostgreSQL")
@@ -601,7 +613,8 @@ struct SQLExportDependentObjectScopeTests {
         ])
         let settle = blockLines(lines, containing: "FOR tp_schema")
         #expect(settle.contains { $0.contains("WHERE n.nspname = 'sales' AND c.relname = 'counter' AND c.relkind = 'S';") })
-        #expect(settle.contains("      tp_edge := 140;"))
+        #expect(settle.contains("      tp_key := 140;"))
+        #expect(settle.contains("  tp_tied pg_catalog.bool := true;"))
         #expect(settle.contains { $0.contains("VALUES ('sales', 'a', 'n')") })
     }
 
@@ -613,7 +626,10 @@ struct SQLExportDependentObjectScopeTests {
         let (lines, _) = try await dump([item("a", in: "sales", options: [false, false, true])], from: source)
 
         #expect(!lines.contains { $0.contains("CREATE SEQUENCE") })
-        #expect(blockLines(lines, containing: "FOR tp_schema").contains { $0.contains("VALUES ('sales', 'a', 'id')") })
+        let settle = blockLines(lines, containing: "FOR tp_schema")
+        #expect(settle.contains { $0.contains("VALUES ('sales', 'a', 'id')") })
+        // Only the target's own tie to the sequence lets the source's position move it.
+        #expect(settle.contains("  tp_tied pg_catalog.bool := false;"))
         #expect(!lines.contains { $0.hasPrefix("SELECT pg_catalog.setval") })
     }
 
@@ -629,7 +645,7 @@ struct SQLExportDependentObjectScopeTests {
         #expect(!lines.contains { $0.contains("DROP") || $0.contains("CREATE SEQUENCE") })
         let settle = blockLines(lines, containing: "tp_owner FROM pg_class")
         #expect(settle.contains("    WHERE n.nspname = 'sales' AND c.relname = 'a';"))
-        #expect(settle.contains("      tp_edge := 1001;"))
+        #expect(settle.contains("      tp_key := 1001;"))
     }
 
     @Test("A sequence the source could not place and no loaded row reads is left where the target has it")

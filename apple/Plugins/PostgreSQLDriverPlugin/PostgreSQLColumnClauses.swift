@@ -59,8 +59,12 @@ nonisolated enum PostgreSQLColumnClauses {
     }
 
     // After them, since ADD GENERATED needs the column NOT NULL and without a default.
-    static func identityChange(old: PluginColumnDefinition, new: PluginColumnDefinition) -> String? {
-        guard let kind = identityKind(of: new) else { return nil }
+    static func identityChange(
+        old: PluginColumnDefinition,
+        new: PluginColumnDefinition,
+        hasIdentityColumns: Bool = true
+    ) -> String? {
+        guard let kind = identityKind(of: new, hasIdentityColumns: hasIdentityColumns) else { return nil }
         guard let oldKind = identityKind(of: old) else {
             return identityClause(for: new).map { "ADD \($0)" }
         }
@@ -79,30 +83,61 @@ nonisolated enum PostgreSQLColumnClauses {
         return clauses.isEmpty ? nil : clauses.joined(separator: " ")
     }
 
-    // Past the largest key the table's own rows hold within the sequence's bounds and direction, never behind its last
-    // value, or its START before the first call, and nothing on a table with no such key. A partitioned table's rows
-    // sit in its partitions. Operators are named in pg_catalog, for a session path that lists another schema first.
+    // Past the largest key the table's own rows hold within the sequence's bounds and direction, and only when the next
+    // value would reach it, so a pending RESTART or a sequence already further keeps its place. A cycling sequence wraps
+    // past any key and is left alone. A partitioned table's rows sit in its partitions; an inheritance child's are its
+    // own. The names resolve on the session's path, and the rest runs on pg_catalog alone.
     static func identityRestart(qualifiedTable: String, column: String) -> String {
         let tableLiteral = PostgreSQLObjectQueries.quoteLiteral(qualifiedTable)
-        let relation = "\(tableLiteral)::pg_catalog.regclass"
-        let sequence = "pg_catalog.pg_get_serial_sequence(\(tableLiteral), "
-            + "\(PostgreSQLObjectQueries.quoteLiteral(column)))::pg_catalog.regclass"
-        let key = "r.\(PostgreSQLObjectQueries.quoteIdentifier(column))"
-        let ownRows = "(r.tableoid OPERATOR(pg_catalog.=) \(relation) OR (SELECT k.relkind FROM pg_catalog.pg_class k "
-            + "WHERE k.oid OPERATOR(pg_catalog.=) \(relation)) OPERATOR(pg_catalog.=) 'p')"
-        let inBounds = "\(key) OPERATOR(pg_catalog.>=) s.seqmin AND \(key) OPERATOR(pg_catalog.<=) s.seqmax"
-        func edge(_ aggregate: String) -> String {
-            "(SELECT pg_catalog.\(aggregate)(\(key)) FROM \(qualifiedTable) AS r WHERE \(ownRows) AND \(inBounds))"
+        let columnLiteral = PostgreSQLObjectQueries.quoteLiteral(column)
+        let body = [
+            "DECLARE",
+            "  tp_saved pg_catalog.text := pg_catalog.current_setting('search_path');",
+            "  tp_table pg_catalog.oid := \(tableLiteral)::pg_catalog.regclass;",
+            "  tp_seq pg_catalog.regclass := pg_catalog.pg_get_serial_sequence(\(tableLiteral), \(columnLiteral));",
+            "  tp_kind pg_catalog.\"char\";",
+            "  tp_increment pg_catalog.numeric;",
+            "  tp_min pg_catalog.numeric;",
+            "  tp_max pg_catalog.numeric;",
+            "  tp_cycles pg_catalog.bool;",
+            "  tp_last pg_catalog.numeric;",
+            "  tp_called pg_catalog.bool;",
+            "  tp_key pg_catalog.numeric;",
+            "BEGIN",
+            "  PERFORM pg_catalog.set_config('search_path', 'pg_catalog', true);",
+            "  IF tp_seq IS NOT NULL THEN",
+            "    SELECT relkind INTO tp_kind FROM pg_class WHERE oid = tp_table;",
+            "    IF current_setting('server_version_num')::int >= 100000 THEN",
+            "      EXECUTE 'SELECT seqincrement, seqmin, seqmax, seqcycle FROM pg_sequence WHERE seqrelid = $1'",
+            "        INTO tp_increment, tp_min, tp_max, tp_cycles USING tp_seq;",
+            "    ELSE",
+            "      EXECUTE format('SELECT increment_by, min_value, max_value, is_cycled FROM %s', tp_seq)",
+            "        INTO tp_increment, tp_min, tp_max, tp_cycles;",
+            "    END IF;",
+            "    IF NOT tp_cycles THEN",
+            "      EXECUTE format('SELECT last_value, is_called FROM %s', tp_seq) INTO tp_last, tp_called;",
+            "      EXECUTE format('SELECT %s(%I)::numeric FROM %s%s WHERE %I BETWEEN $1 AND $2',",
+            "          CASE WHEN tp_increment > 0 THEN 'max' ELSE 'min' END, \(columnLiteral),",
+            "          CASE WHEN tp_kind = 'p' THEN '' ELSE 'ONLY ' END, tp_table::regclass, \(columnLiteral))",
+            "        INTO tp_key USING tp_min::pg_catalog.int8, tp_max::pg_catalog.int8;",
+            "      IF tp_called THEN",
+            "        tp_last := tp_last + tp_increment;",
+            "      END IF;",
+            "      IF (tp_increment > 0 AND tp_key >= tp_last) OR (tp_increment < 0 AND tp_key <= tp_last) THEN",
+            "        PERFORM setval(tp_seq, tp_key::bigint, true);",
+            "      END IF;",
+            "    END IF;",
+            "  END IF;",
+            "  PERFORM set_config('search_path', tp_saved, true);",
+            "END"
+        ].joined(separator: "\n")
+        var tag = "$tablepro$"
+        var attempt = 0
+        while body.contains(tag) {
+            attempt += 1
+            tag = "$tablepro\(attempt)$"
         }
-        let ascending = "s.seqincrement OPERATOR(pg_catalog.>) 0"
-        return "SELECT pg_catalog.setval(s.seqrelid, "
-            + "CASE WHEN \(ascending) THEN GREATEST(e.edge, e.issued) ELSE LEAST(e.edge, e.issued) END) "
-            + "FROM pg_catalog.pg_sequence s CROSS JOIN LATERAL (SELECT "
-            + "CASE WHEN \(ascending) THEN \(edge("max")) ELSE \(edge("min")) END AS edge, "
-            + "pg_catalog.pg_sequence_last_value(s.seqrelid) AS issued) e "
-            + "WHERE s.seqrelid OPERATOR(pg_catalog.=) \(sequence) AND e.edge IS NOT NULL "
-            + "AND (e.issued IS NOT NULL OR CASE WHEN \(ascending) THEN e.edge OPERATOR(pg_catalog.>=) s.seqstart "
-            + "ELSE e.edge OPERATOR(pg_catalog.<=) s.seqstart END)"
+        return "DO \(tag)\n\(body)\n\(tag)"
     }
 
     /// The same choice for `ALTER COLUMN ... TYPE`, which takes no serial pseudo-type: a serial column

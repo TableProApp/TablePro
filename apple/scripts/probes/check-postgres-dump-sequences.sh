@@ -6,8 +6,8 @@
 # dumps the objects it names through the real export, once with each table's own reads and once with the schema-wide
 # reads, prepares a target database, restores the dump into it with ON_ERROR_STOP, and compares one query's answer.
 # Covers shared identity sequences across schemas and in one, pending restarts, restores without Drop, Data alone,
-# a default reading another schema's sequence, chosen identity sequences, CYCLE and descending sequences, and a
-# numeric key column. Cases that need identity columns are skipped before PostgreSQL 10.
+# a default reading another schema's sequence, chosen identity sequences, CYCLE and descending sequences, a numeric
+# key column, computed defaults, inheritance children, a stride and a foreign key against the identity order. Cases that need identity columns are skipped before PostgreSQL 10.
 #
 # Usage: scripts/probes/check-postgres-dump-sequences.sh [host] [port]
 # Environment: PGUSER (default the current user), PGPASSWORD, PSQL, PROBE_APPLE_ROOT (the apple/ folder to build,
@@ -245,6 +245,22 @@ check descending-fresh 90600 "CREATE SCHEMA s;
 CREATE SEQUENCE s.down INCREMENT -1 MINVALUE -100 MAXVALUE -1 START -1; SELECT setval('s.down', -40);
 CREATE TABLE s.t (id bigint DEFAULT nextval('s.down'));" "s.t:table:SDT" "CREATE SCHEMA s;" \
     "SELECT nextval('s.down')" -41
+check data-alone-leaves-an-unrelated-sequence 90600 "CREATE SCHEMA s; CREATE SEQUENCE s.counter;
+SELECT setval('s.counter', 140); CREATE TABLE s.t (id bigint DEFAULT nextval('s.counter'));
+INSERT INTO s.t VALUES (5);" "s.t:table:--T" "CREATE SCHEMA s; CREATE SEQUENCE s.counter; CREATE SEQUENCE s.other;
+CREATE TABLE s.t (id bigint DEFAULT nextval('s.other'));" "SELECT nextval('s.counter')" 1
+check inheritance-child-keys-stay-its-own 90600 "CREATE SCHEMA s; CREATE SEQUENCE s.counter; CREATE SEQUENCE s.own;
+CREATE TABLE s.parent (id bigint DEFAULT nextval('s.counter'));
+CREATE TABLE s.child () INHERITS (s.parent); ALTER TABLE s.child ALTER COLUMN id SET DEFAULT nextval('s.own');
+INSERT INTO s.parent DEFAULT VALUES; INSERT INTO s.parent DEFAULT VALUES; INSERT INTO s.child VALUES (900);" \
+    "s.parent:table:SDT,s.child:table:SDT" "CREATE SCHEMA s;" \
+    "SELECT nextval('s.counter') || ' ' || nextval('s.own')" "3 901"
+check computed-default-is-not-a-key 90600 "CREATE SCHEMA s; CREATE SEQUENCE s.counter MAXVALUE 100;
+CREATE TABLE s.t (id bigint DEFAULT nextval('s.counter') * 100); INSERT INTO s.t DEFAULT VALUES;" "s.t:table:SDT" \
+    "CREATE SCHEMA s;" "SELECT nextval('s.counter')" 2
+check stride-kept-past-a-lower-key 90600 "CREATE SCHEMA s; CREATE SEQUENCE s.counter INCREMENT 10;
+CREATE TABLE s.t (id bigint DEFAULT nextval('s.counter')); INSERT INTO s.t DEFAULT VALUES; INSERT INTO s.t VALUES (2);" \
+    "s.t:table:SDT" "CREATE SCHEMA s;" "SELECT nextval('s.counter')" 11
 
 IDENTITY="CREATE SCHEMA s; CREATE TABLE s.t (id int GENERATED ALWAYS AS IDENTITY, note text);"
 check identity-pending-restart 100000 "$IDENTITY INSERT INTO s.t (note) VALUES ('a');
@@ -272,6 +288,14 @@ check chosen-identity-sequence-alone 100000 "$IDENTITY ALTER TABLE s.t ALTER COL
     "s.t_id_seq:sequence:SD-" "$IDENTITY" "SELECT nextval(pg_get_serial_sequence('s.t', 'id'))" 1001
 check chosen-identity-sequence-with-owner 100000 "$IDENTITY ALTER TABLE s.t ALTER COLUMN id RESTART WITH 1001;" \
     "s.t_id_seq:sequence:SD-,s.t:table:SDT" "CREATE SCHEMA s;" "SELECT nextval(pg_get_serial_sequence('s.t', 'id'))" 1001
+check identity-keeps-its-called-state 100000 "$IDENTITY INSERT INTO s.t (note) VALUES ('a'), ('b'), ('c'), ('d'), ('e');" \
+    "s.t:table:SDT" "CREATE SCHEMA s;" "SELECT last_value || ' ' || is_called FROM s.t_id_seq" "5 t"
+check foreign-key-against-the-identity-order 100000 "CREATE SCHEMA s;
+CREATE TABLE s.allocator (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, reader_id bigint);
+CREATE TABLE s.reader (id bigint PRIMARY KEY DEFAULT nextval('s.allocator_id_seq'));
+ALTER TABLE s.allocator ADD FOREIGN KEY (reader_id) REFERENCES s.reader (id);
+INSERT INTO s.reader DEFAULT VALUES; INSERT INTO s.allocator (reader_id) VALUES (1);" \
+    "s.reader:table:SDT,s.allocator:table:SDT" "CREATE SCHEMA s;" "SELECT nextval('s.allocator_id_seq')" 3
 
 if [[ $failures -eq 0 ]]; then
     echo "OK"

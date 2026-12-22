@@ -137,7 +137,8 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
             let parents = try await prefetchTableInheritance(
                 tables: rowObjects, dataSource: dataSource, progress: progress, run: run)
             try await prefetchSequences(tables: rowObjects, progress: progress, run: run)
-            let sortedTables = topologicallySort(rowObjects, fkMap: fkMap, parents: parents, run: run)
+            let sortedTables = topologicallySort(
+                rowObjects, fkMap: fkMap, parents: parents, dataSource: dataSource, run: run)
             noteContainerSpan(of: tables, run: run)
             try writeDependencyCycleNote(to: writer, run: run)
             try writeSequenceCycleNote(to: writer, run: run)
@@ -642,6 +643,7 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
         _ tables: [PluginExportTable],
         fkMap: [String: [PluginForeignKeyInfo]],
         parents: [String: Set<String>],
+        dataSource: any PluginExportDataSource,
         run: ExportRun
     ) -> [PluginExportTable] {
         let byIdentifier = Dictionary(
@@ -658,16 +660,22 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
         }
         let nodes = tables.map { run.node(for: $0) }
         let foreignKeyOrdering = ForeignKeyTopologicalSort.order(nodes, foreignKeysByTable: sortKeys)
-        let ordering = sequenceKeys.isEmpty
+        var ordering = sequenceKeys.isEmpty
             ? foreignKeyOrdering
             : ForeignKeyTopologicalSort.order(nodes, foreignKeysByTable: sortKeys.merging(sequenceKeys) { $0 + $1 })
+        // Keys added after the rows order nothing a restore runs, so a cycle they make with the identity edges is not one.
+        if !sequenceKeys.isEmpty, !dataSource.tableDDLIncludesForeignKeys, !ordering.unorderedByCycle.isEmpty {
+            ordering = ForeignKeyTopologicalSort.order(nodes, foreignKeysByTable: sequenceKeys)
+        }
         func names(_ unordered: [ForeignKeyTopologicalSort.Table]) -> [String] {
             unordered.compactMap { byIdentifier[$0.identifier] }.map {
                 ForeignKeyTopologicalSort.Table(name: $0.name, schema: $0.containerName).identifier
             }
         }
         run.tablesUnorderedByCycle = names(foreignKeyOrdering.unorderedByCycle)
-        let foreignKeyCycle = Set(foreignKeyOrdering.unorderedByCycle.map(\.identifier))
+        let foreignKeyCycle = dataSource.tableDDLIncludesForeignKeys
+            ? Set(foreignKeyOrdering.unorderedByCycle.map(\.identifier))
+            : []
         run.tablesUnorderedBySequenceCycle = names(ordering.unorderedByCycle.filter { !foreignKeyCycle.contains($0.identifier) })
         return Self.placingParentsFirst(
             ordering.tables.compactMap { byIdentifier[$0.identifier] },
@@ -1176,9 +1184,14 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
         finishing: FinishingSteps? = nil
     ) async throws {
         let wanted = Set(kinds)
+        // MySQL and MariaDB refuse a view that calls a function not created yet, and check no routine body on creation.
+        let routinesFirst = SqlDialect.from(databaseTypeId: dataSource.databaseTypeId) == .mysql
+        func rank(_ kind: PluginExportObjectKind) -> Int {
+            routinesFirst && kind == .routine ? PluginExportObjectKind.view.dumpOrder * 2 - 1 : kind.dumpOrder * 2
+        }
         let targets = objects
             .filter { wanted.contains($0.kind) && optionValue($0, at: 0) }
-            .sorted { ($0.kind.dumpOrder, $0.name) < ($1.kind.dumpOrder, $1.name) }
+            .sorted { (rank($0.kind), $0.name) < (rank($1.kind), $1.name) }
         guard !targets.isEmpty else { return }
 
         for object in targets {
@@ -1464,6 +1477,8 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
         let owner: (table: String, column: String)?
         let position: PluginSequencePosition?
         var readers: [SequenceReader]
+        // One the dump creates or keeps; another, which only a Data-alone table reads, counts once the target ties it.
+        var isWritten: Bool
     }
 
     // Every sequence a written table or a chosen object names, with the columns whose rows the dump loads.
@@ -1474,7 +1489,7 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
     ) -> [SettledSequence] {
         var order: [PluginExportSpelling.ObjectKey] = []
         var settled: [PluginExportSpelling.ObjectKey: SettledSequence] = [:]
-        func note(_ sequence: PluginSequenceInfo, group: String, readers: [SequenceReader]) {
+        func note(_ sequence: PluginSequenceInfo, group: String, readers: [SequenceReader], isWritten: Bool) {
             let key = PluginExportSpelling.ObjectKey(group: sequence.schema ?? group, name: sequence.name)
             if settled[key] == nil {
                 order.append(key)
@@ -1483,10 +1498,11 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
                     : nil
                 settled[key] = SettledSequence(
                     schema: sequence.schema ?? group, name: sequence.name, owner: owner, position: sequence.position,
-                    readers: []
+                    readers: [], isWritten: false
                 )
             }
             settled[key]?.readers.append(contentsOf: readers)
+            if isWritten { settled[key]?.isWritten = true }
         }
         for table in tables where table.kind.carriesRows && (optionValue(table, at: 0) || optionValue(table, at: 2)) {
             guard case .success(let sequences)? = run.tableSequences[run.node(for: table).identifier] else { continue }
@@ -1495,21 +1511,23 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
                 let readers = optionValue(table, at: 2)
                     ? sequence.readingColumns.map { SequenceReader(schema: group, table: table.name, column: $0) }
                     : []
-                note(sequence, group: group, readers: readers)
+                note(sequence, group: group, readers: readers, isWritten: optionValue(table, at: 0))
             }
         }
         for object in definitionObjects where object.kind == .sequence && optionValue(object, at: 0) {
             guard let sequence = run.chosenSequences[Self.tableKey(object)] else { continue }
-            note(sequence, group: object.containerName ?? "", readers: [])
+            note(sequence, group: object.containerName ?? "", readers: [], isWritten: true)
         }
         // One the source could not place and no loaded row reads has nothing to settle.
         return order.compactMap { settled[$0] }.filter { $0.position != nil || !$0.readers.isEmpty }
     }
 
     // After the rows, the furthest in the sequence's direction of where the target stands, where the source stood and
-    // past every loaded key of a column the target ties to it. A cycling sequence keeps the position its creation set.
-    // The path is pg_catalog alone for the block, so regclass prints every name qualified and no user function shadows.
-    // Bounds go in as bigint, which an integer key compares with on its own index.
+    // past every loaded key of a column the target ties to it; on a tie, where the source stood. A column is tied by its
+    // identity or a default that is only the sequence's nextval, so a computed key never counts. An inheritance child's
+    // rows are its own; a partitioned table's sit in its partitions. A cycling sequence keeps the position its creation
+    // set. The path is pg_catalog alone for the block, so regclass prints every name qualified and no user function
+    // shadows. Bounds go in as bigint, which an integer key compares with on its own index.
     private static func settlingBlock(_ sequence: SettledSequence, dataSource: any PluginExportDataSource) -> String {
         func literal(_ text: String) -> String { "'\(dataSource.escapeStringLiteral(text))'" }
         let byName = "SELECT c.oid INTO tp_seq FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
@@ -1520,6 +1538,7 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
             "  tp_seq pg_catalog.oid;",
             "  tp_owner pg_catalog.oid;",
             "  tp_table pg_catalog.oid;",
+            "  tp_kind pg_catalog.\"char\";",
             "  tp_increment pg_catalog.numeric;",
             "  tp_min pg_catalog.numeric;",
             "  tp_max pg_catalog.numeric;",
@@ -1527,7 +1546,9 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
             "  tp_last pg_catalog.numeric;",
             "  tp_called pg_catalog.bool;",
             "  tp_next pg_catalog.numeric;",
+            "  tp_key pg_catalog.numeric;",
             "  tp_edge pg_catalog.numeric;",
+            "  tp_tied pg_catalog.bool := \(sequence.isWritten);",
             "  tp_moved pg_catalog.bool := false;",
             "  tp_schema pg_catalog.text;",
             "  tp_relation pg_catalog.text;",
@@ -1548,6 +1569,7 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
                 "      WHERE d.classid = 'pg_class'::regclass AND d.refclassid = 'pg_class'::regclass",
                 "        AND d.refobjid = tp_owner AND a.attname = \(literal(owner.column))",
                 "        AND d.deptype IN ('a', 'i') AND k.relkind = 'S';",
+                "    tp_tied := tp_tied OR tp_seq IS NOT NULL;",
                 "  END IF;"
             ]
         } else {
@@ -1566,16 +1588,6 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
             "      EXECUTE format('SELECT last_value, is_called FROM %s', tp_seq::regclass) INTO tp_last, tp_called;",
             "      tp_next := CASE WHEN tp_called THEN tp_last + tp_increment ELSE tp_last END;"
         ]
-        if let position = sequence.position {
-            let next = position.isCalled ? "\(position.lastValue) + tp_increment" : "\(position.lastValue)"
-            body += [
-                "      tp_edge := \(next);",
-                "      IF \(position.lastValue) BETWEEN tp_min AND tp_max",
-                "          AND ((tp_increment > 0 AND tp_edge > tp_next) OR (tp_increment < 0 AND tp_edge < tp_next)) THEN",
-                "        tp_last := \(position.lastValue); tp_called := \(position.isCalled); tp_next := tp_edge; tp_moved := true;",
-                "      END IF;"
-            ]
-        }
         if !sequence.readers.isEmpty {
             let values = sequence.readers
                 .map { "(\(literal($0.schema)), \(literal($0.table)), \(literal($0.column)))" }
@@ -1583,29 +1595,49 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
             body += [
                 "      FOR tp_schema, tp_relation, tp_column IN SELECT * FROM (VALUES \(values)) AS r LOOP",
                 "        tp_table := NULL;",
-                "        SELECT c.oid INTO tp_table FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace",
-                "          WHERE n.nspname = tp_schema AND c.relname = tp_relation;",
+                "        SELECT c.oid, c.relkind INTO tp_table, tp_kind FROM pg_class c JOIN pg_namespace n",
+                "          ON n.oid = c.relnamespace WHERE n.nspname = tp_schema AND c.relname = tp_relation;",
                 "        IF tp_table IS NOT NULL AND EXISTS (",
                 "          SELECT 1 FROM pg_attribute a JOIN pg_type t ON t.oid = a.atttypid",
                 "          WHERE a.attrelid = tp_table AND a.attname = tp_column AND NOT a.attisdropped",
                 "            AND t.typcategory = 'N'",
-                "            AND (EXISTS (SELECT 1 FROM pg_attrdef ad JOIN pg_depend d ON d.objid = ad.oid",
+                "            AND (EXISTS (SELECT 1 FROM pg_attrdef ad",
                 "                  WHERE ad.adrelid = a.attrelid AND ad.adnum = a.attnum",
-                "                    AND d.classid = 'pg_attrdef'::regclass AND d.refclassid = 'pg_class'::regclass",
-                "                    AND d.refobjid = tp_seq)",
+                "                    AND pg_get_expr(ad.adbin, ad.adrelid)",
+                "                      = 'nextval(''' || replace(tp_seq::regclass::text, '''', '''''') || '''::regclass)')",
                 "              OR EXISTS (SELECT 1 FROM pg_depend d",
                 "                  WHERE d.classid = 'pg_class'::regclass AND d.objid = tp_seq",
                 "                    AND d.refclassid = 'pg_class'::regclass AND d.refobjid = a.attrelid",
-                "                    AND d.refobjsubid = a.attnum AND d.deptype IN ('a', 'i')))) THEN",
-                "          EXECUTE format('SELECT %s(%I)::numeric FROM %s WHERE %I BETWEEN $1 AND $2',",
-                "              CASE WHEN tp_increment > 0 THEN 'max' ELSE 'min' END, tp_column, tp_table::regclass, tp_column)",
-                "            INTO tp_edge USING tp_min::pg_catalog.int8, tp_max::pg_catalog.int8;",
-                "          IF tp_edge IS NOT NULL AND ((tp_increment > 0 AND tp_edge + tp_increment > tp_next)",
-                "              OR (tp_increment < 0 AND tp_edge + tp_increment < tp_next)) THEN",
-                "            tp_last := tp_edge; tp_called := true; tp_next := tp_edge + tp_increment; tp_moved := true;",
+                "                    AND d.refobjsubid = a.attnum AND d.deptype = 'i'))) THEN",
+                "          tp_tied := true;",
+                "          EXECUTE format('SELECT %s(%I)::numeric FROM %s%s WHERE %I BETWEEN $1 AND $2',",
+                "              CASE WHEN tp_increment > 0 THEN 'max' ELSE 'min' END, tp_column,",
+                "              CASE WHEN tp_kind = 'p' THEN '' ELSE 'ONLY ' END, tp_table::regclass, tp_column)",
+                "            INTO tp_key USING tp_min::pg_catalog.int8, tp_max::pg_catalog.int8;",
+                "          IF tp_key IS NOT NULL AND (tp_edge IS NULL",
+                "              OR (tp_increment > 0 AND tp_key > tp_edge) OR (tp_increment < 0 AND tp_key < tp_edge)) THEN",
+                "            tp_edge := tp_key;",
                 "          END IF;",
                 "        END IF;",
                 "      END LOOP;"
+            ]
+        }
+        if let position = sequence.position {
+            let next = position.isCalled ? "\(position.lastValue) + tp_increment" : "\(position.lastValue)"
+            body += [
+                "      tp_key := \(next);",
+                "      IF tp_tied AND \(position.lastValue) BETWEEN tp_min AND tp_max",
+                "          AND ((tp_increment > 0 AND tp_key >= tp_next) OR (tp_increment < 0 AND tp_key <= tp_next)) THEN",
+                "        tp_last := \(position.lastValue); tp_called := \(position.isCalled); tp_next := tp_key; tp_moved := true;",
+                "      END IF;"
+            ]
+        }
+        if !sequence.readers.isEmpty {
+            body += [
+                "      IF tp_edge IS NOT NULL",
+                "          AND ((tp_increment > 0 AND tp_edge >= tp_next) OR (tp_increment < 0 AND tp_edge <= tp_next)) THEN",
+                "        tp_last := tp_edge; tp_called := true; tp_moved := true;",
+                "      END IF;"
             ]
         }
         body += [

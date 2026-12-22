@@ -477,6 +477,22 @@ struct PostgreSQLCatalogExportTests {
         #expect(recorder.reads.filter { $0.namesRelativeTo != nil } == [.init(statement: spelling, namesRelativeTo: "sales")])
     }
 
+    @Test("A column's identity carries its kind, start and increment from the column read")
+    func columnIdentityCarriesItsOptions() async throws {
+        let recorder = CatalogReadRecorder { statement in
+            guard statement.contains("cols.identity_start") else { return [] }
+            return [
+                [
+                    "id", "integer", "NO", nil, nil, nil, "int4", "YES", "a", "", "pg_catalog", nil, nil, nil, "1000", "5"
+                ].cells,
+                ["note", "text", "YES", nil, nil, nil, "text", "NO", "", "", "pg_catalog", nil, nil, nil, nil, nil].cells
+            ]
+        }
+        let columns = try await Self.catalog(recorder).fetchColumns(table: "orders", schema: "sales")
+
+        #expect(columns.map(\.identity) == [PluginIdentityOptions(seed: "1000", increment: "5", kind: .always), nil])
+    }
+
     @Test("All foreign keys group by their table")
     func allForeignKeysGroupByTable() async throws {
         let recorder = CatalogReadRecorder { _ in

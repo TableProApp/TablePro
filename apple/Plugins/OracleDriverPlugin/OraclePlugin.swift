@@ -1302,9 +1302,9 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
 extension OraclePluginDriver: PluginIdentityRestart {
     func identityRestartStatements(table: String, schema: String?, columns: [PluginColumnDefinition]) -> [String] {
         guard supportsIdentityColumns else { return [] }
-        let qt = oracleQualifiedTable(table, schema: schema)
+        let owner = effectiveSchema(schema)
         return columns.filter(\.autoIncrement).map {
-            OracleColumnStatements.identityRestart(qualifiedTable: qt, column: $0, quote: quoteIdentifier)
+            OracleColumnStatements.identityRestart(owner: owner, table: table, column: $0, quote: quoteIdentifier)
         }
     }
 }

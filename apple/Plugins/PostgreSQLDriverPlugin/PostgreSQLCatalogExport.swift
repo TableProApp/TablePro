@@ -434,7 +434,10 @@ nonisolated struct PostgreSQLCatalogExport: Sendable {
         }
         var definitions: [[UInt8]: [[UInt8]: PostgreSQLSequenceDefinition]] = [:]
         for (key, entry) in named {
-            let names = Array(Set(entry.names)).sorted()
+            // Swift's String equates names the server keeps apart, so they are told apart by their bytes.
+            let names = Dictionary(entry.names.map { (Array($0.utf8), $0) }, uniquingKeysWith: { first, _ in first })
+                .sorted { $0.key.lexicographicallyPrecedes($1.key) }
+                .map(\.value)
             let read = try await sequenceDefinitions(schema: entry.schema, dependentOnTable: nil, namedAnyOf: names)
             definitions[key] = Dictionary(read.map { (Array($0.name.utf8), $0) }, uniquingKeysWith: { first, _ in first })
         }

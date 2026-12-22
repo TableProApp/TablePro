@@ -862,8 +862,15 @@ class PostgreSQLPluginDriver: LibPQBackedDriver, @unchecked Sendable {
             }
         }
 
-        if let identity = PostgreSQLColumnClauses.identityChange(old: oldColumn, new: newColumn) {
+        let hasIdentityColumns = catalogCapabilities.hasIdentityColumns
+        if let identity = PostgreSQLColumnClauses.identityChange(
+            old: oldColumn, new: newColumn, hasIdentityColumns: hasIdentityColumns
+        ) {
             stmts.append("ALTER TABLE \(qt) ALTER COLUMN \(colName) \(identity)")
+            // A new identity starts at its seed, below the keys the column already holds.
+            if PostgreSQLColumnClauses.identityKind(of: oldColumn) == nil {
+                stmts.append(PostgreSQLColumnClauses.identityRestart(qualifiedTable: qt, column: newColumn.name))
+            }
         }
 
         if let generationStatement = pgGenerationChangeSQL(qt: qt, colName: colName, old: oldColumn, new: newColumn) {
@@ -953,7 +960,8 @@ class PostgreSQLPluginDriver: LibPQBackedDriver, @unchecked Sendable {
 extension PostgreSQLPluginDriver: PluginIdentityRestart {
     // A serial's sequence collides with the copied keys as an identity's does, and both are named the same way.
     func identityRestartStatements(table: String, schema: String?, columns: [PluginColumnDefinition]) -> [String] {
-        guard catalogCapabilities.hasSequencesCatalog else { return [] }
+        // The restart is a DO block, which came with 9.0.
+        guard catalogCapabilities.serverVersion >= 90_000 else { return [] }
         let qt = qualifiedTableName(table, schema: schema)
         return columns.filter(\.autoIncrement).map {
             PostgreSQLColumnClauses.identityRestart(qualifiedTable: qt, column: $0.name)

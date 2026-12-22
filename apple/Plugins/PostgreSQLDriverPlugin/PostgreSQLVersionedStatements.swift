@@ -140,6 +140,8 @@ nonisolated internal enum PostgreSQLVersionedStatements {
         case .renameCheckConstraint:
             guard !capabilities.hasRenameConstraint else { return nil }
             return String(localized: "Renaming a check constraint needs PostgreSQL 9.2 or later.")
+        case .modifyColumn(let old, let new):
+            return identityRemovalRefusal(old: old, new: new)
         @unknown default:
             return nil
         }
@@ -149,6 +151,21 @@ nonisolated internal enum PostgreSQLVersionedStatements {
         let operations = definition.columns.map(PluginSchemaOperation.addColumn)
             + definition.indexes.map(PluginSchemaOperation.addIndex)
         return operations.lazy.compactMap { refusal(for: $0, capabilities: capabilities) }.first
+    }
+
+    // DROP IDENTITY drops the identity's sequence, which a default written as the serial it was reads by name.
+    static func identityRemovalRefusal(old: PluginColumnDefinition, new: PluginColumnDefinition) -> String? {
+        guard PostgreSQLColumnClauses.identityRemoval(old: old, new: new) != nil,
+              let newDefault = PostgreSQLColumnClauses.defaultExpression(for: new),
+              newDefault.range(of: "nextval(", options: .caseInsensitive) != nil
+        else { return nil }
+        return String(
+            format: String(localized: """
+                Column %@ would lose its identity, which drops the identity's sequence, while its new default reads a \
+                sequence. Change it in SQL instead.
+                """),
+            new.name
+        )
     }
 
     static func columnRefusal(_ column: PluginColumnDefinition, capabilities: PostgreSQLCapabilities) -> String? {
