@@ -673,10 +673,15 @@ fn after_dot(
     let (name, rest) = rest.split_last()?;
     let name = name.identifier()?;
     let open = open_groups(rest);
-    // An upsert's `excluded` is the proposed row of the written table, whatever alias the table has.
+    // An upsert's `excluded` is the proposed row of the written table, whatever alias the table has, in the
+    // statement's own DO UPDATE and not in a query there that names its own `excluded`.
     let upsert = matches!(grammar, SqlGrammar::PostgreSql | SqlGrammar::Sqlite)
         && name.eq_ignore_ascii_case("excluded")
-        && rest.iter().any(|lexeme| lexeme.is_word("CONFLICT"));
+        && statement.branches.len() == 1
+        && rest
+            .iter()
+            .enumerate()
+            .any(|(at, lexeme)| lexeme.is_word("CONFLICT") && enclosing_group(rest, at).is_none());
     let first = match (returning, upsert) {
         (_, true) => tables.target(&open, &statement),
         (Returning::Target, false) => tables.lookup(&name, &open, &statement, Reach::Target),
@@ -823,13 +828,17 @@ fn opens_query(all: &[&Lexeme<'_>], at: usize) -> bool {
 fn branch_around(all: &[&Lexeme<'_>], anchor: usize, statement: Range<usize>) -> Range<usize> {
     // No grammar here reads MINUS as a set operator, and PostgreSQL takes it as a column name.
     const SET_OPERATORS: [&str; 3] = ["UNION", "INTERSECT", "EXCEPT"];
-    // `c.union`, `AS union` and `:union` name a column, a label and a parameter.
+    // `c.union`, `AS union` and `:union` name a column, a label and a parameter, and ClickHouse's `* EXCEPT (id)`
+    // leaves columns out.
     let set_operator = |at: usize| {
         let names = at
             .checked_sub(1)
             .and_then(|before| all.get(before))
             .is_some_and(|before| {
-                before.is_word("AS") || [".", ":", "@", "$", "#"].iter().any(|sigil| before.is_punct(sigil))
+                before.is_word("AS")
+                    || [".", ":", "@", "$", "#", "*"]
+                        .iter()
+                        .any(|sigil| before.is_punct(sigil))
             });
         !names && SET_OPERATORS.iter().any(|word| all[at].is_word(word))
     };
@@ -2600,6 +2609,19 @@ mod tests {
             ),
             columns(vec![table(None, "excluded")]),
             "an upsert's proposed row"
+        );
+        assert_eq!(
+            scope_in(
+                SqlGrammar::Sqlite,
+                "INSERT INTO t VALUES (1, 'x') ON CONFLICT (id) DO UPDATE SET val = (SELECT excluded.| FROM src AS excluded)"
+            ),
+            columns(vec![table(None, "src")]),
+            "a query's own excluded"
+        );
+        assert_eq!(
+            scope_in(SqlGrammar::ClickHouse, "SELECT a.|, * EXCEPT (id) FROM users AS a"),
+            columns(vec![table(None, "users")]),
+            "a column transformer"
         );
         assert_eq!(
             scope("SELECT u.| AS union FROM users u"),
