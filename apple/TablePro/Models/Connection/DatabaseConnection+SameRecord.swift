@@ -74,8 +74,9 @@ extension CloudSQLProxyMode {
 }
 
 extension TunnelCommandMode {
+    // A custom tunnel runs the first word of its command, so the command names a file too.
     var namedFiles: [String] {
         guard case .inline(let config) = self else { return [] }
-        return [config.executablePath]
+        return [config.executablePath, config.command]
     }
 }

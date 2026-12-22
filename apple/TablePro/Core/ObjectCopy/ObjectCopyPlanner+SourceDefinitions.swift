@@ -239,10 +239,23 @@ internal extension ObjectCopyPlanner {
     }
 
     // Case folded as the server folds an unquoted name, but by bytes otherwise: String equates two spellings of é
-    // the server keeps apart as two objects. Never across two spellings String equates, such as `K` and Kelvin
-    // `\u{212A}`, whose canonical form is `K`: those are two objects, not one in two cases.
+    // the server keeps apart as two objects. Scalar by scalar, so a difference is only ever a case pair, and never a
+    // scalar such as Kelvin `\u{212A}` that is another's canonical form: `\u{212A}EY` and `Key` both lowercase to
+    // `key`, yet they are two objects, not one in two cases.
     nonisolated static func sameFolded(_ lhs: String, _ rhs: String) -> Bool {
-        foldsAlike(lhs, rhs) && (CatalogName.same(lhs, rhs) || lhs != rhs)
+        if CatalogName.same(lhs, rhs) { return true }
+        let left = Array(lhs.unicodeScalars)
+        let right = Array(rhs.unicodeScalars)
+        guard left.count == right.count else { return false }
+        return zip(left, right).allSatisfy { pair in
+            pair.0 == pair.1 || (isCanonical(pair.0) && isCanonical(pair.1)
+                && CatalogName.same(String(pair.0).lowercased(), String(pair.1).lowercased()))
+        }
+    }
+
+    nonisolated private static func isCanonical(_ scalar: Unicode.Scalar) -> Bool {
+        let text = String(scalar)
+        return text.precomposedStringWithCanonicalMapping.unicodeScalars.elementsEqual(text.unicodeScalars)
     }
 
     // The fold alone, Kelvin and `K` included: what counts as a rival when asking whether a fold names one object.

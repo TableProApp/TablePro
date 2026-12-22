@@ -28,7 +28,11 @@ extension ConnectionDraft {
         files += [ssh.privateKeyPath, ssh.customAgentSocketPath, ssh.remoteFilePath] + ssh.jumpHosts.map(\.privateKeyPath)
         files += ssh.profileSnapshot?.namedFiles ?? []
         files += [ssl.caCertPath, ssl.clientCertPath, ssl.clientKeyPath]
-        files += [cloudflare.binaryPath, cloudSQLProxy.binaryPath, tunnelCommand.config.executablePath]
+        // A custom tunnel runs the first word of its command, so the command names a file too.
+        files += [
+            cloudflare.binaryPath, cloudSQLProxy.binaryPath, tunnelCommand.config.executablePath,
+            tunnelCommand.config.command,
+        ]
         return files
     }
 

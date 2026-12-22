@@ -1297,10 +1297,10 @@ extension ObjectCopyPlanner {
 
 // Two source scopes can land in one target schema, and each matched its target tables alone: two schemas each with
 // `orders`, copied into one, would both claim its `orders`, so Add rows mixed their rows and Replace dropped one
-// copy for the other. Every claim on such a table is refused, as neither scope's is the one meant.
+// copy for the other. Every claim on such a table is refused, as neither scope's is the one meant. One scope's two
+// Unicode spellings of a name are refused the same way, since a collation can make one table of them.
 extension ObjectCopyPlanner {
     private static func refuseSharedTargets(_ passes: inout [ScopePass]) {
-        guard passes.count > 1 else { return }
         var claims: [(scope: Int, key: String)] = []
         var owners: [(pass: Int, draft: Int)] = []
         for (passIndex, pass) in passes.enumerated() {

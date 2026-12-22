@@ -25,6 +25,12 @@ struct DatabaseConnectionSameRecordTests {
         clientKey.sslConfig.clientKeyPath = "/certs/cafe\u{301}.key"
 
         #expect(record.isSameRecord(as: record))
+        var tunnelRecord = record
+        tunnelRecord.tunnelCommandMode = .inline(TunnelCommandConfiguration(method: .custom, command: "/bin/caf\u{E9} --port 5432"))
+        var tunnelCommand = tunnelRecord
+        tunnelCommand.tunnelCommandMode = .inline(TunnelCommandConfiguration(method: .custom, command: "/bin/cafe\u{301} --port 5432"))
+        #expect(!tunnelCommand.isSameRecord(as: tunnelRecord), "a custom tunnel runs the first word of its command")
+
         for other in [key, jumpKey, clientKey] {
             #expect(other == record)
             #expect(!other.isSameRecord(as: record))

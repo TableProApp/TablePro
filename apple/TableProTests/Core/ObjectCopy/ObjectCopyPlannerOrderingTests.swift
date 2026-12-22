@@ -221,8 +221,25 @@ struct ObjectCopyPlannerOrderingTests {
         #expect(ObjectCopyPlanner.sharedClaims(claims) == [0, 2])
         #expect(ObjectCopyPlanner.sharedClaims([(scope: 0, key: orders), (scope: 1, key: other)]).isEmpty)
 
+        let composed = ObjectCopyPlanner.targetClaimKey(endpoint: "target", schema: "public", table: "caf\u{E9}")
+        let decomposed = ObjectCopyPlanner.targetClaimKey(endpoint: "target", schema: "public", table: "cafe\u{301}")
+        #expect(
+            ObjectCopyPlanner.sharedClaims([(scope: 0, key: composed), (scope: 0, key: decomposed)]) == [0, 1],
+            "a collation may make one table of two Unicode forms, even from one schema"
+        )
+        let lower = ObjectCopyPlanner.targetClaimKey(endpoint: "target", schema: "public", table: "orders")
+        #expect(ObjectCopyPlanner.sharedClaims([(scope: 0, key: upper), (scope: 0, key: lower)]).isEmpty)
+
         let elsewhere = ObjectCopyPlanner.targetClaimKey(endpoint: "target", schema: "sales", table: "orders")
         #expect(ObjectCopyPlanner.sharedClaims([(scope: 0, key: orders), (scope: 1, key: elsewhere)]).isEmpty)
+    }
+
+    @Test
+    func aFoldMatchesCaseOnly() {
+        #expect(ObjectCopyPlanner.sameFolded("Orders", "orders"))
+        #expect(ObjectCopyPlanner.sameFolded("CAFE\u{301}", "cafe\u{301}"))
+        #expect(!ObjectCopyPlanner.sameFolded("\u{212A}EY", "Key"), "Kelvin is not a capital K")
+        #expect(!ObjectCopyPlanner.sameFolded("caf\u{E9}", "cafe\u{301}"))
     }
 
     @Test
