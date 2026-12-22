@@ -1,6 +1,5 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
-using System.Runtime.InteropServices;
 using Microsoft.UI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -15,7 +14,6 @@ using TablePro.Editor.Model;
 using TablePro.Editor.Model.Vim;
 using TablePro.Graphics;
 using TablePro.Interop;
-using Windows.ApplicationModel.DataTransfer;
 using Windows.System;
 
 namespace TablePro.App.Views;
@@ -2631,7 +2629,7 @@ public sealed partial class WorkspaceView : UserControl
             menu.Items.Add(new MenuFlyoutSeparator());
         }
 
-        menu.Items.Add(ObjectMenuItem("ObjectMenuCopyName", Symbol.Copy, () => CopyText(entry.Name)));
+        menu.Items.Add(ObjectMenuItem("ObjectMenuCopyName", Symbol.Copy, () => AppClipboard.Copy(entry.Name, row)));
         AddChangeItems(menu, entry);
         AddMaintenanceItems(menu, entry);
         ShowMenu(menu, row, args);
@@ -2688,7 +2686,7 @@ public sealed partial class WorkspaceView : UserControl
                 menu.Items.Add(new MenuFlyoutSeparator());
             }
 
-            menu.Items.Add(ObjectMenuItem("ObjectMenuCopyName", Symbol.Copy, () => CopyText(schema)));
+            menu.Items.Add(ObjectMenuItem("ObjectMenuCopyName", Symbol.Copy, () => AppClipboard.Copy(schema, row)));
         }
 
         if (menu.Items.Count > 0)
@@ -2729,21 +2727,6 @@ public sealed partial class WorkspaceView : UserControl
         var item = new MenuFlyoutItem { Text = Strings.Get(text), Icon = new SymbolIcon(icon) };
         item.Click += (_, _) => invoke();
         return item;
-    }
-
-    internal static void CopyText(string text)
-    {
-        var package = new DataPackage();
-        package.SetText(text);
-        try
-        {
-            Clipboard.SetContent(package);
-            Clipboard.Flush();
-        }
-        catch (COMException)
-        {
-            // Another program holds the clipboard open; copying again works once it lets go.
-        }
     }
 
     // Each keystroke scans the catalog on the thread pool and stops the scan it replaces.
@@ -3159,7 +3142,8 @@ public sealed partial class WorkspaceView : UserControl
 
     private void OnFileAccessRequested(object? sender, EventArgs e) => FileAccessRequested?.Invoke(this, EventArgs.Empty);
 
-    private void OnCopyDetails(object sender, RoutedEventArgs e) => CopyText(_failureDetails);
+    private void OnCopyDetails(object sender, RoutedEventArgs e) =>
+        AppClipboard.Copy(_failureDetails, (FrameworkElement)sender);
 }
 
 internal sealed record BreadcrumbItem(string Label, TreeViewNode? TreeNode)

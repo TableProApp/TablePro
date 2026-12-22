@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using TablePro.App.Model;
 using TablePro.App.Services;
+using TablePro.Graphics;
 using TablePro.Interop;
 
 namespace TablePro.App.Views;
@@ -94,9 +95,11 @@ internal static class SharedLinkDialogs
             CloseButtonText = Strings.Get("Close"),
             DefaultButton = ContentDialogButton.Primary,
         };
-        if (await WindowDialogs.ShowWhenFreeAsync(dialog, owner).ConfigureAwait(true) == ContentDialogResult.Primary)
+        if (await WindowDialogs.ShowWhenFreeAsync(dialog, owner).ConfigureAwait(true) == ContentDialogResult.Primary
+            && !ClipboardText.TrySet(shared.Sql ?? string.Empty))
         {
-            WorkspaceView.CopyText(shared.Sql ?? string.Empty);
+            // The dialog closed with the press, so another says the SQL was not copied.
+            await TellAsync(owner, Strings.Get("GridCopyFailed")).ConfigureAwait(true);
         }
     }
 

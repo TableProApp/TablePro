@@ -322,7 +322,7 @@ internal sealed class SqlImportDialog
         }
         else if (_stage == Stage.Done)
         {
-            WorkspaceView.CopyText(_details);
+            AppClipboard.Copy(_details, _content);
         }
     }
 

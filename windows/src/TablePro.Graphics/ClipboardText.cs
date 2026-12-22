@@ -25,17 +25,18 @@ internal sealed record ClipboardRead(ClipboardReadKind Kind, string? Value = nul
 }
 
 // A program holding the clipboard open makes each call throw CLIPBRD_E_CANT_OPEN for a moment, so it is tried again.
-internal static class ClipboardText
+public static class ClipboardText
 {
     private const int Attempts = 5;
     private static readonly TimeSpan Pause = TimeSpan.FromMilliseconds(20);
 
     // False when the clipboard stayed held, and the text never reached it. Text kept out of history skips Win+V's
-    // list and other devices, for writes the user did not ask for as a copy.
-    public static bool TrySet(string text, bool inHistory = true) => TrySet(text, null, inHistory);
+    // list and other devices, for writes the user did not ask for as a copy. Text not kept goes when the app closes.
+    public static bool TrySet(string text, bool inHistory = true, bool keep = true) =>
+        TrySet(text, null, inHistory, keep);
 
     // Extra is a format of the app's own beside the text, as a grid copy's cells, which a paste prefers to the text.
-    public static bool TrySet(string text, (string Format, string Data)? extra, bool inHistory = true)
+    public static bool TrySet(string text, (string Format, string Data)? extra, bool inHistory = true, bool keep = true)
     {
         ArgumentNullException.ThrowIfNull(text);
         var package = new DataPackage();
@@ -58,13 +59,26 @@ internal static class ClipboardText
         }
 
         // Kept once the app has closed, as a copy is expected to be; the text is on the clipboard either way.
-        _ = Retry(Clipboard.Flush);
+        if (keep)
+        {
+            _ = Retry(Clipboard.Flush);
+        }
+
         return true;
+    }
+
+    // The clipboard reads a picture's stream only at the flush, so a picture whose flush failed was not copied.
+    public static bool TrySetPicture(RandomAccessStreamReference picture)
+    {
+        ArgumentNullException.ThrowIfNull(picture);
+        var package = new DataPackage();
+        package.SetBitmap(picture);
+        return Retry(() => Clipboard.SetContent(package)) && Retry(Clipboard.Flush);
     }
 
     // The data of format where the clipboard holds it, else its text, each refused past maxBytes of UTF-8 before more is
     // held: any program can put anything there. Failed when the clipboard or the program that filled it does not answer.
-    public static async Task<ClipboardRead> TryGetAsync(string format, long maxBytes)
+    internal static async Task<ClipboardRead> TryGetAsync(string format, long maxBytes)
     {
         ArgumentNullException.ThrowIfNull(format);
         DataPackageView? content = null;
@@ -140,7 +154,7 @@ internal static class ClipboardText
     }
 
     // Null when there is no text, or the clipboard or the program that put the text there does not answer.
-    public static async Task<string?> TryGetAsync()
+    internal static async Task<string?> TryGetAsync()
     {
         DataPackageView? content = null;
         if (!Retry(() => content = Clipboard.GetContent()) || content is null)

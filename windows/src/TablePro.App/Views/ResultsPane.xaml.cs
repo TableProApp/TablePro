@@ -8,7 +8,6 @@ using TablePro.DataGrid;
 using TablePro.DataGrid.Model;
 using TablePro.Graphics;
 using TablePro.Interop;
-using Windows.ApplicationModel.DataTransfer;
 
 namespace TablePro.App.Views;
 
@@ -1529,10 +1528,10 @@ public sealed partial class ResultsPane : UserControl, IResultsView
             ToolTipService.SetToolTip(copy, Strings.Format("SummaryCopy", title.Text));
             copy.Click += (_, _) =>
             {
-                var package = new DataPackage();
-                package.SetText(value);
-                Clipboard.SetContent(package);
-                Clipboard.Flush();
+                if (!ClipboardText.TrySet(value))
+                {
+                    Status(Strings.Get("GridCopyFailed"));
+                }
             };
             Grid.SetRow(title, row);
             Grid.SetRow(shown, row);

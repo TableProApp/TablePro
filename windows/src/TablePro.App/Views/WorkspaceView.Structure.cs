@@ -122,7 +122,7 @@ public sealed partial class WorkspaceView
         var menu = new MenuFlyout();
         menu.Items.Add(ObjectMenuItem("ObjectMenuShowStructure", Symbol.List, () => OpenTable(owner)?.ShowStructure()));
         menu.Items.Add(new MenuFlyoutSeparator());
-        menu.Items.Add(ObjectMenuItem("ObjectMenuCopyName", Symbol.Copy, () => CopyText(part.Title)));
+        menu.Items.Add(ObjectMenuItem("ObjectMenuCopyName", Symbol.Copy, () => AppClipboard.Copy(part.Title, row)));
         ShowMenu(menu, row, args);
     }
 }
