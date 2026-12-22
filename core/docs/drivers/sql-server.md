@@ -1,6 +1,6 @@
 # SQL Server
 
-Driver id `mssql`, crate `core/crates/drivers/mssql`. It runs on tiberius 0.13.0 from crates.io (`tds80`, `rustls`, `chrono`, `integrated-auth-gssapi` behind the crate's `kerberos` feature, and `winauth` on Windows) with a deadpool 0.13 pool. The integration suite runs against SQL Server 2022, and CI runs it again on 2017, 2019 and 2025 ([supported servers](../../README.md#supported-servers)). The contract it implements is in [adding-drivers.md](../adding-drivers.md).
+Driver id `mssql`, crate `core/crates/drivers/mssql`. It runs on tiberius 0.13.0 from crates.io (`tds80`, `rustls`, `chrono`, `integrated-auth-gssapi` behind the crate's `kerberos` feature, and `winauth` on Windows) with a deadpool 0.13 pool. The integration suite runs against SQL Server 2022, and CI runs it again on 2017, 2019 and 2025 ([supported servers](../../../linux/README.md#supported-servers)). The contract it implements is in [adding-drivers.md](../adding-drivers.md).
 
 The driver needs SQL Server 2016 or later: every column read joins `sys.masked_columns`, and dropping a table uses `DROP TABLE IF EXISTS`.
 
@@ -24,7 +24,7 @@ An Azure SQL gateway or an availability group listener can answer a login with a
 
 ## TLS
 
-A new connection starts on `VerifyFull`, as ODBC Driver 18, Microsoft.Data.SqlClient and SSMS do with `Encrypt=Mandatory` and `TrustServerCertificate=false` ([core ADR 0014](../../../core/docs/decisions/0014-tls-mode-of-a-new-connection.md)). A server with a certificate it made itself then reports `UnknownIssuer`, which its CA file or `Require` settles. There is no `Prefer`.
+A new connection starts on `VerifyFull`, as ODBC Driver 18, Microsoft.Data.SqlClient and SSMS do with `Encrypt=Mandatory` and `TrustServerCertificate=false` ([core ADR 0014](../decisions/0014-tls-mode-of-a-new-connection.md)). A server with a certificate it made itself then reports `UnknownIssuer`, which its CA file or `Require` settles. There is no `Prefer`.
 
 Up to `VerifyFull`, TLS is negotiated inside the TDS 7.4 pre-login exchange, after the server has said what encryption it supports. `Strict` is TDS 8.0: the TLS handshake comes first, with the ALPN protocol `tds/8.0`, and the pre-login and everything after it run inside it.
 
@@ -47,19 +47,19 @@ Up to `VerifyFull`, TLS is negotiated inside the TDS 7.4 pre-login exchange, aft
 
 - **Password**: a SQL Server login.
 - **Integrated (`AuthMode::Kerberos`)**: the driver sends no username or password. The calls block, so the login runs on Tokio's blocking pool and the login timeout ends it.
-  - Linux and macOS: only in a build with the `kerberos` feature, which links GSSAPI: MIT Kerberos (`libgssapi_krb5`) on Linux, the system's GSS framework on macOS. It uses the ticket the user already holds, for the SPN `MSSQLSvc/<host>:<port>` built from the host and port the user typed, never from a local SSH forward. The README's [SQL Server section](../../README.md#sql-server-with-windows-integrated-auth) has the realm and SPN rules.
-  - Windows: always, through SSPI and winauth 0.0.5, as the signed-in account. winauth asks SSPI for the NTLM package, so the login is NTLM even in a domain, and a domain that refuses NTLM refuses it. Kerberos on Windows is the next step of [core ADR 0005](../../../core/docs/decisions/0005-sql-server-transport.md). An SSPI failure reaches the driver as an I/O error with no I/O kind, and is reported as `IntegratedAuth`.
+  - Linux and macOS: only in a build with the `kerberos` feature, which links GSSAPI: MIT Kerberos (`libgssapi_krb5`) on Linux, the system's GSS framework on macOS. It uses the ticket the user already holds, for the SPN `MSSQLSvc/<host>:<port>` built from the host and port the user typed, never from a local SSH forward. The README's [SQL Server section](../../../linux/README.md#sql-server-with-windows-integrated-auth) has the realm and SPN rules.
+  - Windows: always, through SSPI and winauth 0.0.5, as the signed-in account. winauth asks SSPI for the NTLM package, so the login is NTLM even in a domain, and a domain that refuses NTLM refuses it. Kerberos on Windows is the next step of [core ADR 0005](../decisions/0005-sql-server-transport.md). An SSPI failure reaches the driver as an I/O error with no I/O kind, and is reported as `IntegratedAuth`.
 
 ### Kerberos inside Flatpak
 
 The sandbox has no `/etc/krb5.conf` of the host, and its `/tmp` is private, so a FILE ticket cache from `kinit` on the host is invisible:
 
-- A build with `-Dflatpak=true` and Kerberos installs `build-aux/flatpak/krb5.conf` into the app's `sysconfdir`, and the manifest points `KRB5_CONFIG` at it. It uses the KCM credential cache and sets no `default_realm`: the realm comes from the `_kerberos` TXT record of the computer's DNS domain or a parent of it, and the KDC from DNS SRV records.
+- A build with `-Dflatpak=true` and Kerberos installs `linux/build-aux/flatpak/krb5.conf` into the app's `sysconfdir`, and the manifest points `KRB5_CONFIG` at it. It uses the KCM credential cache and sets no `default_realm`: the realm comes from the `_kerberos` TXT record of the computer's DNS domain or a parent of it, and the KDC from DNS SRV records.
 - The manifest grants the KCM socket, `/run/.heim_org.h5l.kcm-socket`, so a host that keeps its tickets in KCM through `sssd-kcm`, as Fedora does by default, shares them with the app.
 - A FILE cache works only when `KRB5CCNAME` points at a file the sandbox can read, such as one under the home folder.
 - A KEYRING cache does not work: Flatpak blocks the kernel keyring calls.
 
-[ADR 0008](../decisions/0008-flatpak-sandbox-permissions.md) records why the sandbox gets these grants.
+[Linux ADR 0008](../../../linux/docs/decisions/0008-flatpak-sandbox-permissions.md) records why the sandbox gets these grants.
 
 ## Read-only
 

@@ -35,8 +35,8 @@ UI flows: `.claude/rules/ui-tests.md`. Running tests and reading verdicts: `.cla
 
 - TableProCore and TableProOracle targets run under `swift test`, in no plan: a plan target that depends on the `TableProPluginKit` package makes the app and plugins compile against that module instead of the resilient framework. A package joins the Unit plan only when nothing it builds depends on that package.
 - The test host gets no shell environment: a variable goes into the plan's environment entries or an in-process `setenv`. The Unit plan passes `DEVELOPER_DIR`, or a `/usr/bin` shim a test runs (`python3`) resolves through the Mac's selected Xcode.
-- **The Unit plan never retries and runs serially.** In-process parallelism starts every `TableProTests` suite at once and starves the main actor, so time limits kill cases and then the host. A new Xcode target entry carries `"parallelizable": false`; package targets carry no key. `-parallel-testing-enabled YES` turns it back on even where the `.xctestrun` says off.
-- **iOS tests have no plan and run with `-parallel-testing-enabled NO`** on one simulator: on the 3-core runner a second booted simulator killed runs with "(ipc/mig) server died". `apple/TableProMobile/project.yml` says `parallelizable: true`, which every run overrides.
+- **The Unit plan never retries and runs serially.** In-process parallelism starves the main actor, so time limits kill cases and then the host. A new Xcode target entry carries `"parallelizable": false`; package targets carry no key. `-parallel-testing-enabled YES` turns it back on even where the `.xctestrun` says off.
+- **iOS tests have no plan and run with `-parallel-testing-enabled NO`** on one simulator, since a second one kills runs on the CI runner. `apple/TableProMobile/project.yml` says `parallelizable: true`, which every run overrides.
 - Build for testing scheme-wide, or let `verify.sh` build. `build-for-testing -testPlan UI` alone links TableProMCP statically, and a Unit run on those products loads two copies: "expected error of type MCPProtocolError, but MCPProtocolError was thrown".
 
 ## Adding a test target

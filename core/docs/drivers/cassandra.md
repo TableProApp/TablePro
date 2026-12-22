@@ -1,12 +1,12 @@
 # Cassandra and ScyllaDB
 
-Driver id `cassandra`, crate `core/crates/drivers/cassandra`, shown as "Cassandra / ScyllaDB". It speaks the CQL native protocol through the `scylla` crate 1.9 with its default features off and `rustls-023` on, with the driver's own rustls config. The integration suite runs against Apache Cassandra 5.0 and ScyllaDB 2026.1, and CI runs it again on Cassandra 4.0 and ScyllaDB 2025.1 ([supported servers](../../README.md#supported-servers)). The contract it implements is in [adding-drivers.md](../adding-drivers.md).
+Driver id `cassandra`, crate `core/crates/drivers/cassandra`, shown as "Cassandra / ScyllaDB". It speaks the CQL native protocol through the `scylla` crate 1.9 with its default features off and `rustls-023` on, with the driver's own rustls config. The integration suite runs against Apache Cassandra 5.0 and ScyllaDB 2026.1, and CI runs it again on Cassandra 4.0 and ScyllaDB 2025.1 ([supported servers](../../../linux/README.md#supported-servers)). The contract it implements is in [adding-drivers.md](../adding-drivers.md).
 
 The default port is 9042. With TLS on, use the port the server encrypts: 9042 when it takes TLS only, 9142 when it keeps a separate TLS port.
 
 ## Reaching the node
 
-scylla dials a TCP address itself and takes no stream, while an SSH forward is a Unix socket. So each scylla session dials a loopback relay of its own ([ADR 0023](../decisions/0023-loopback-relay-for-cql.md)):
+scylla dials a TCP address itself and takes no stream, while an SSH forward is a Unix socket. So each scylla session dials a loopback relay of its own ([Linux ADR 0023](../../../linux/docs/decisions/0023-loopback-relay-for-cql.md)):
 
 - The relay listens on `127.0.0.1` on a port the kernel picks, for as long as the session lives.
 - It serves a connection only after `/proc/net/tcp` shows the connecting socket belongs to this user, or on Windows after `GetExtendedTcpTable` names this process as its owner, and carries it over a stream from `Transport::open`. Every byte to the server goes through the transport, direct, SSH or the tests' `FaultTransport`.
@@ -24,8 +24,8 @@ The session names itself to the server as TablePro with the app's version. The u
 
 ## TLS
 
-- A new connection starts on `Disable`, as cqlsh does ([core ADR 0014](../../../core/docs/decisions/0014-tls-mode-of-a-new-connection.md)).
-- `VerifyFull` trusts the system store plus the connection's CA file ([Trust](../../../core/ARCHITECTURE.md#trust)) and checks the certificate against `NetworkTarget::tls_server_name()`. scylla hands rustls the relay's address, so the driver's verifier checks the configured name instead (`tablepro_net::tls::FixedNameVerifier`). `Require` encrypts without checking the certificate.
+- A new connection starts on `Disable`, as cqlsh does ([core ADR 0014](../decisions/0014-tls-mode-of-a-new-connection.md)).
+- `VerifyFull` trusts the system store plus the connection's CA file ([Trust](../../ARCHITECTURE.md#trust)) and checks the certificate against `NetworkTarget::tls_server_name()`. scylla hands rustls the relay's address, so the driver's verifier checks the configured name instead (`tablepro_net::tls::FixedNameVerifier`). `Require` encrypts without checking the certificate.
 - A client certificate is sent when one is set. Both servers ask every client for one or none (`require_client_auth`), and still log the role in by its password.
 - With TLS off, a connect the node drops is checked with a TLS handshake of its own, which sends no credential, and is reported as `TlsFailure::ServerRequiresTls` when the node completes it.
 

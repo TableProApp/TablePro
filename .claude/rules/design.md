@@ -10,7 +10,7 @@ paths:
 
 ## Native means current
 
-- **Build in the design language of the newest macOS the app runs on:** Liquid Glass on macOS 26 and 27, through public API, held next to Apple's own apps on the same macOS. Default controls stacked in a grey form are not native, they are unfinished. A screen that would look at home on macOS 12 is not done.
+- **Build in the design language of the newest macOS the app runs on** (`apple/AGENTS.md`, Principles), through public API, held next to Apple's own apps on the same macOS.
 - **"Native only" is about how a view is built, not how much design goes into it.** Composing system controls with care (hierarchy, spacing, grouping, alignment, size) is expected, and so is a `ButtonStyle` or `ToggleStyle` that only combines system pieces. Never re-create a control from shapes, gestures or a web view, never imitate glass with a blur and an overlay, and never reach into a system view's subviews.
 - **Glass and system styles are chrome**, so the theme rule holds unchanged (`theme.md`, Content, never chrome): no slot and no `.tint` reaches them, and a theme colors only the content under them.
 
@@ -21,7 +21,7 @@ paths:
 - **No glass on content, no glass cards, no glass on glass.** A list filling a glass sidebar or inspector takes `.splitItemGlassBackground()`, never a material of its own.
 - **A floating bar has no divider and no background of its own.** It is a `safeAreaBar`, and the automatic scroll edge effect separates it from content (AppKit `NSScrollEdgeEffectStyle`, 26.1). At rest no content sits under it.
 - **Tabs or controls over the detail column's scrolling content sit in `SplitItemTopBar`:** the top accessory of the window's content split item (`NSSplitViewItemAccessoryViewController`), where AppKit draws the automatic edge. On macOS 27 a `safeAreaBar` draws no automatic edge under custom controls, so rows read through them.
-- **Tabs in a bar sit in a track,** the one shape a bar places: one view behind the run in a system fill (`EditorTabTrack`, `secondarySystemFill`), capsule corners, no stroke and no shadow. The run sits 2 pt inside it, so the glass selection is raised in it, and the + stays outside. The system window tab bar, Xcode's editor bar and the segmented control's tabs role all draw this track, and in light mode glass over white content has nothing to show against. It sits behind the tabs, not the bar, so the bar still has no background of its own.
+- **Tabs in a bar sit in a track,** the one shape a bar places: one view behind the run in a system fill (`EditorTabTrack`, `secondarySystemFill`), capsule corners, no stroke and no shadow. The run sits 2 pt inside it and the + stays outside. In light mode glass over white content has nothing else to show against. It sits behind the tabs, so the bar still has no background of its own.
 - **A split item accessory goes only on the window's own split view.** On a nested split view's item, and on the window's sidebar or inspector item over more than one scroll view, AppKit backs it with the hard edge: an opaque band over the glass, and a lighter one in a dark sheet. A bar there stacks above or below its content, as the sidebar's filter bar (`SidebarContainerViewController`), the trailing pane's header (`TrailingPaneHeaderView`) and the connection editor's tabs do.
 - **Status that isn't a control isn't glass:** plain text and a system progress indicator. A toolbar item that only reports is unbordered (`isBordered = false`, SwiftUI `.sharedBackgroundVisibility(.hidden)`).
 
@@ -38,7 +38,7 @@ paths:
 - **Primary flows use large controls.** Setup, onboarding and empty states use `.controlSize(.extraLarge)` (AppKit `controlSize = .extraLarge`), 36 pt on macOS 27. Everyday windows use the size their peers in Apple's apps use.
 - **One prominent action per view, on the trailing side, and it is the default button:** `.buttonStyle(.glassProminent)` with `.keyboardShortcut(.defaultAction)`, or in AppKit the `"\r"` key equivalent, which takes the prominent tint by itself. Secondary actions are `.glass` at the same size. Style marks the primary, not size, and capsule shapes stay automatic. A sheet's buttons sit in `DialogFooter`.
 - **A choice between a few options is a stack of large toggle buttons, not radio rows:** `ChoiceTiles`, each a `Toggle` with `.toggleStyle(.button)`, a `Label` with a symbol, a title and a detail line, `.buttonSizing(.flexible)` and `.buttonBorderShape(.roundedRectangle)`. The detail keeps the label color, since `.secondary` on the selected fill is blue on blue.
-- **A sheet's fields take their style from their count:** up to about four sit in a columns form (`.formStyle(.columns)`) with colon labels ("Name:") and bezeled fields, as Disk Utility's short dialogs do; a longer sheet is a grouped form with sections, as the connection editor is. Every text field shows a prompt ("Required", "Optional" or an example), since an empty grouped field has no edge. A fitted sheet is resizable and keeps the size it opened at (measured on macOS 27), so a sheet whose content loads after it opens gives `fittedSheet` a minimum height that holds the loaded content.
+- **Field style in a sheet follows the count:** up to about four sit in a columns form (`.formStyle(.columns)`) with colon labels ("Name:") and bezeled fields, as Disk Utility's short dialogs do; a longer sheet is a grouped form with sections, as the connection editor is. Every text field shows a prompt ("Required", "Optional" or an example), since an empty grouped field has no edge. A fitted sheet keeps the size it opened at, so a sheet whose content loads after it opens gives `fittedSheet` a minimum height that holds the loaded content.
 - **Read-only code is a `CodeViewer` with no bar of its own:** Edit > Copy and Find come from its text view, View > Zoom sizes it, and a pane showing an object's source registers it with `showsCode(_:)` so File > Save As exports it and File > Open in New Query Tab copies it into an editor.
 - **The control fits the choice:** a segmented picker for a mode (`.viewSwitcherStyle()` for switching views), a pop-up or menu for many options, a switch for on and off, a list with selection for items.
 - **Every empty, failed or unavailable state shows its next action** in a `ContentUnavailableView`, through `UnavailableStateView` until the deployment target reaches macOS 14.
@@ -58,7 +58,7 @@ paths:
 
 - **Corners follow their container:** `ConcentricRectangle` or `.rect(corners: .concentric(minimum:))` (26), and in AppKit `cornerConfiguration` with `.containerConcentric` (27). No fixed radius near a window's edge, no hand-drawn border.
 - **SF Symbols render hierarchical or monochrome.** A symbol effect such as `.drawOn` marks a state that changed, never decoration.
-- **Color only where it means something:** the accent on the primary action and the selection, drawn by the system, the color a user gave a connection, and the Support TablePro heart in `.systemPink` (`hierarchicalColor`), the sponsor color people know from GitHub, shown only to someone who has not paid. Nothing is told by color alone. No decorative color, gradients, drop shadows or capsule badges.
+- **Color only where it means something:** the accent on the primary action and the selection, drawn by the system, the color a user gave a connection, and the Support TablePro heart in `.systemPink` (`hierarchicalColor`), shown only to someone who has not paid. Nothing is told by color alone. No decorative color, gradients, drop shadows or capsule badges.
 - **Motion comes from the system:** glass morphing through `glassEffectID`, symbol effects, system transitions. Animate through `withMotion` or `.motionAnimation`, which read Reduce Motion and leave a crossfade or no motion under it.
 
 ## macOS 13 to 25
@@ -68,21 +68,19 @@ paths:
 - **The closest fallbacks:**
   - `.glassProminent` and `.glass`: `.borderedProminent` and `.bordered`.
   - `.controlSize(.extraLarge)`: `.large` on macOS 13, where it doesn't exist.
-  - `glassEffect` on a custom control: the system material in the same shape through `themeMaterial(_:_:in:)`, as `DiagramZoomToolbar` does. `GlassEffectContainer`: its content alone.
+  - `glassEffect` on a custom control: the system material in the same shape through `themeMaterial(_:_:in:)`. `GlassEffectContainer`: its content alone.
   - `safeAreaBar`: `safeAreaInset`.
   - `NSSplitViewItemAccessoryViewController`: the bar stacked above the content, in `SplitItemTopBar`.
   - A concentric shape: `RoundedRectangle(cornerRadius:style: .continuous)`, the one place a fixed radius stays.
   - `.buttonSizing(.flexible)`: the label at `.frame(maxWidth: .infinity)`.
   - `.presentationSizing(.fitted)`: the hosting controller's preferred content size.
   - A symbol effect newer than the OS: none.
-- **A macOS 27 API sits behind `#if SDK_MACOS_27` and `if #available(macOS 27.0, *)`** (`apple/CONTRIBUTING.md`, Xcode), as `.viewSwitcherStyle()` does.
+- **A macOS 27 API sits behind `#if SDK_MACOS_27` and `if #available(macOS 27.0, *)`** (`apple/CONTRIBUTING.md`, Xcode).
 
 ## How a screen gets made
 
 1. **Specimen first.** For a new or redone screen, put 2 to 4 variants of the candidate system controls side by side in a SwiftUI preview or a small test window, capture them in light and dark, and pick by looking.
 2. **Build the chosen variant** and check it on the real running window, not only a preview or an offscreen render.
 3. **Check every variant:** light, dark, a theme set and unset, the inactive window (`appearsActive`), Reduce Transparency, Increase Contrast (`colorSchemeContrast`) and, on macOS 27, Show Borders (`accessibilityShowBorders`). VoiceOver reads every control's name, value and state, a group of choice toggles is a contained element, focus lands on the first thing to do, and Return and Escape do what the buttons say.
-4. **Compare before review.** Put a screenshot next to the closest screen of one of Apple's apps on the same macOS (System Settings, Xcode, Games, Passwords, Journal, Preview, Setup Assistant) and fix what looks older, denser or flatter.
+4. **Compare before review.** Put a screenshot next to the closest screen of one of Apple's apps on the same macOS and fix what looks older, denser or flatter.
 5. **The PR carries** before and after screenshots in light and dark (`.claude/skills/fix-issue/SKILL.md`, Phase 6), the variants considered and why this one won, and the comparison.
-
-Review asks whether the screen would look at home in Apple's own apps on macOS 26 or 27. If not, it is not done.

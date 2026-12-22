@@ -1,6 +1,6 @@
 # Redis
 
-Driver id `redis`, crate `core/crates/drivers/redis`. It speaks RESP2 through redis-rs 1.7 with its default features off, `aio` and `tokio-comp` only, over a stream the driver opens with `Transport::open` and wraps in TLS itself. The integration suite runs against Redis 8.10, and CI runs it again on 7.4 ([supported servers](../../README.md#supported-servers)). Valkey answers the same commands; the driver names it from `INFO server`, and no suite runs on it. Redis has no SQL: how a key-value engine meets the contract is in [adding-drivers.md, Engines without SQL](../adding-drivers.md#engines-without-sql).
+Driver id `redis`, crate `core/crates/drivers/redis`. It speaks RESP2 through redis-rs 1.7 with its default features off, `aio` and `tokio-comp` only, over a stream the driver opens with `Transport::open` and wraps in TLS itself. The integration suite runs against Redis 8.10, and CI runs it again on 7.4 ([supported servers](../../../linux/README.md#supported-servers)). Valkey answers the same commands; the driver names it from `INFO server`, and no suite runs on it. Redis has no SQL: how a key-value engine meets the contract is in [adding-drivers.md, Engines without SQL](../adding-drivers.md#engines-without-sql).
 
 The default port is 6379. Cluster and Sentinel deployments are not supported: the driver talks to one server.
 
@@ -76,7 +76,7 @@ A key tab exports the rows it shows. An editor result's All Rows runs its comman
 
 ## Trust
 
-A new connection starts on `Disable`, as redis-cli does without `--tls` ([core ADR 0014](../../../core/docs/decisions/0014-tls-mode-of-a-new-connection.md)).
+A new connection starts on `Disable`, as redis-cli does without `--tls` ([core ADR 0014](../decisions/0014-tls-mode-of-a-new-connection.md)).
 
 TLS is rustls with aws-lc-rs from `tablepro_net::tls::build_client_config`, wrapped around the transport's stream with tokio-rustls, so an SSH forward carries it too. The certificate is checked against `tls_server_name()`, which the server name override can set on any route. A client certificate is presented when given; Redis does not map one to a user, and a server with `tls-auth-clients yes` refuses a client without one. Under TLS 1.3 that refusal arrives as an alert on the first read after the handshake, and the driver reports it as the TLS failure it is, not as a lost connection.
 

@@ -1,6 +1,6 @@
 # MongoDB
 
-Driver id `mongodb`, crate `core/crates/drivers/mongodb`. It speaks the wire protocol through the mongodb crate 3.9 with its default features off, `compat-3-3-0`, `bson-3`, `rustls-tls-aws-lc` and `dns-resolver`. The integration suite runs against MongoDB 8.0, and CI runs it again on 7.0 ([supported servers](../../README.md#supported-servers)). MongoDB has no SQL: how a document engine meets the contract is in [adding-drivers.md, Engines without SQL](../adding-drivers.md#engines-without-sql), and why collections open in the table tab is [ADR 0026](../decisions/0026-documents-in-the-table-tab.md).
+Driver id `mongodb`, crate `core/crates/drivers/mongodb`. It speaks the wire protocol through the mongodb crate 3.9 with its default features off, `compat-3-3-0`, `bson-3`, `rustls-tls-aws-lc` and `dns-resolver`. The integration suite runs against MongoDB 8.0, and CI runs it again on 7.0 ([supported servers](../../../linux/README.md#supported-servers)). MongoDB has no SQL: how a document engine meets the contract is in [adding-drivers.md, Engines without SQL](../adding-drivers.md#engines-without-sql), and why collections open in the table tab is [Linux ADR 0026](../../../linux/docs/decisions/0026-documents-in-the-table-tab.md).
 
 The default port is 27017.
 
@@ -54,7 +54,7 @@ A connection that has not read a collection's fields reads them before its first
 
 ## Pages, filters and saves
 
-A collection opens in the table tab, and every statement the tab builds is a mongosh call ([ADR 0026](../decisions/0026-documents-in-the-table-tab.md)), so the history and the Safe Mode dialog show text the editor can run:
+A collection opens in the table tab, and every statement the tab builds is a mongosh call ([Linux ADR 0026](../../../linux/docs/decisions/0026-documents-in-the-table-tab.md)), so the history and the Safe Mode dialog show text the editor can run:
 
 | What | Statement |
 |---|---|
@@ -106,7 +106,7 @@ Safe Mode reads statements the same way: Confirm Writes asks before every statem
 
 ## Trust
 
-A new connection starts on `Disable`, as mongosh does for `mongodb://`, and on `VerifyFull` with a DNS seed list, as it does for `mongodb+srv://` ([core ADR 0014](../../../core/docs/decisions/0014-tls-mode-of-a-new-connection.md)).
+A new connection starts on `Disable`, as mongosh does for `mongodb://`, and on `VerifyFull` with a DNS seed list, as it does for `mongodb+srv://` ([core ADR 0014](../decisions/0014-tls-mode-of-a-new-connection.md)).
 
 The crate has no system store of its own: given no CA file it trusts only the Mozilla roots compiled into it. So where the crate does TLS, the driver hands it a bundle: the system store and the connection's CA file as one PEM (`tablepro_net::tls::ca_bundle_pem`), and the client certificate and key as one more, written mode 0600 into a private directory and removed once the client is built, which is when the crate reads them. The crate checks each server's certificate under that server's own name, so the server name override applies only through SSH (`ServerNameOverride::SshForwardOnly`). Require mode skips the check of the certificate and its name.
 
