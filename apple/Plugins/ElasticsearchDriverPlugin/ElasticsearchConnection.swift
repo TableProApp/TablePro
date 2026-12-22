@@ -7,7 +7,6 @@
 
 import Foundation
 import os
-import Security
 import TableProElasticsearchCore
 import TableProPluginKit
 
@@ -68,11 +67,11 @@ internal struct ElasticsearchIndexInfo {
     let storeSize: String?
 }
 
-internal final class ElasticsearchConnection: NSObject, @unchecked Sendable {
+internal final class ElasticsearchConnection: @unchecked Sendable {
     private let config: DriverConnectionConfig
     private let lock = NSLock()
     private var _session: URLSession?
-    private var _currentTask: URLSessionDataTask?
+    private let inFlight = PluginURLSessionTaskRegistry()
     private var _serverVersion: String?
     private var _serverRelease: ElasticsearchServerRelease?
     private let queryTimeout = HttpQueryTimeoutBox()
@@ -81,9 +80,7 @@ internal final class ElasticsearchConnection: NSObject, @unchecked Sendable {
     private var _activeNode = 0
     private var _cancelGeneration = 0
     private let authHeader: String?
-    private let skipTLSVerify: Bool
-    private let serverTrust: PluginServerTrust?
-    private var _trustRefusal: SSLHandshakeError?
+    private let tlsDelegate: PluginServerTrustDelegate
     private let connectTimeoutMilliseconds: Int
 
     private static let logger = Logger(subsystem: "com.TablePro", category: "ElasticsearchConnection")
@@ -100,9 +97,12 @@ internal final class ElasticsearchConnection: NSObject, @unchecked Sendable {
             throw ElasticsearchError.connectionFailed("Invalid host: \(hosts)")
         }
         self.authHeader = Self.resolveAuthHeader(config: config)
-        self.skipTLSVerify = (config.additionalFields["esSkipTLSVerify"] == "true")
+        let skipTLSVerify = (config.additionalFields["esSkipTLSVerify"] == "true")
             || (config.ssl.isEnabled && !config.ssl.verifiesCertificate)
-        self.serverTrust = try skipTLSVerify ? nil : PluginServerTrust.make(for: config.ssl, serverName: config.tunneledServerName)
+        self.tlsDelegate = PluginServerTrustDelegate(
+            skipsVerification: skipTLSVerify,
+            serverTrust: try skipTLSVerify ? nil : PluginServerTrust.make(for: config.ssl, serverName: config.tunneledServerName)
+        )
         self.connectTimeoutMilliseconds = PluginConnectTimeout.milliseconds(
             in: config.additionalFields,
             default: Int(HttpQueryTimeout.sessionBootstrapRequestTimeout * 1_000)
@@ -121,7 +121,7 @@ internal final class ElasticsearchConnection: NSObject, @unchecked Sendable {
         let sessionConfig = URLSessionConfiguration.default
         sessionConfig.timeoutIntervalForRequest = connectTimeout
         sessionConfig.timeoutIntervalForResource = HttpQueryTimeout.sessionResourceTimeout
-        let session = URLSession(configuration: sessionConfig, delegate: self, delegateQueue: nil)
+        let session = URLSession(configuration: sessionConfig, delegate: tlsDelegate, delegateQueue: nil)
         lock.withLock { _session = session }
 
         do {
@@ -186,9 +186,8 @@ internal final class ElasticsearchConnection: NSObject, @unchecked Sendable {
     }
 
     func disconnect() {
+        inFlight.cancelAll()
         lock.withLock {
-            _currentTask?.cancel()
-            _currentTask = nil
             _session?.finishTasksAndInvalidate()
             _session = nil
         }
@@ -202,11 +201,9 @@ internal final class ElasticsearchConnection: NSObject, @unchecked Sendable {
     }
 
     func cancelCurrentRequest() {
-        lock.withLock {
-            _currentTask?.cancel()
-            _currentTask = nil
-            _cancelGeneration &+= 1
-        }
+        // Before the cancel, so a request that ends from it is not sent again to the next node.
+        lock.withLock { _cancelGeneration &+= 1 }
+        inFlight.cancelAll()
     }
 
     // MARK: - API Operations
@@ -427,13 +424,15 @@ internal final class ElasticsearchConnection: NSObject, @unchecked Sendable {
         through session: URLSession,
         taskBox: PluginURLSessionTaskBox?
     ) async throws -> (Data, URLResponse) {
-        try await withCheckedThrowingContinuation { continuation in
-            let task = session.dataTask(with: request) { [weak self] data, response, error in
-                taskBox?.finish()
-                self?.lock.withLock { self?._currentTask = nil }
+        let taskBox = taskBox ?? PluginURLSessionTaskBox()
+        inFlight.add(taskBox)
+        defer { inFlight.remove(taskBox) }
+        return try await withCheckedThrowingContinuation { continuation in
+            let task = session.dataTask(with: request) { [tlsDelegate] data, response, error in
+                taskBox.finish()
                 if let error {
                     if let urlError = error as? URLError, urlError.code == .cancelled {
-                        let refusal: Error? = self?.takeTrustRefusal()
+                        let refusal: Error? = tlsDelegate.takeRefusal()
                         continuation.resume(throwing: refusal ?? ElasticsearchError.requestCancelled)
                     } else if let urlError = error as? URLError {
                         continuation.resume(throwing: urlError)
@@ -448,8 +447,7 @@ internal final class ElasticsearchConnection: NSObject, @unchecked Sendable {
                 }
                 continuation.resume(returning: (data, response))
             }
-            self.lock.withLock { self._currentTask = task }
-            taskBox?.set(task)
+            taskBox.set(task)
             task.resume()
         }
     }
@@ -508,52 +506,5 @@ internal final class ElasticsearchConnection: NSObject, @unchecked Sendable {
             let credentials = "\(config.username):\(config.password)"
             return "Basic \(Data(credentials.utf8).base64EncodedString())"
         }
-    }
-}
-
-extension ElasticsearchConnection: URLSessionTaskDelegate {
-    func urlSession(
-        _ session: URLSession,
-        didReceive challenge: URLAuthenticationChallenge,
-        completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
-    ) {
-        guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
-              let trust = challenge.protectionSpace.serverTrust
-        else {
-            completionHandler(.performDefaultHandling, nil)
-            return
-        }
-        if skipTLSVerify {
-            completionHandler(.useCredential, URLCredential(trust: trust))
-            return
-        }
-        guard let serverTrust else {
-            completionHandler(.performDefaultHandling, nil)
-            return
-        }
-        if let refusal = serverTrust.refusal(of: trust, host: challenge.protectionSpace.host) {
-            lock.withLock { _trustRefusal = refusal }
-            completionHandler(.cancelAuthenticationChallenge, nil)
-            return
-        }
-        completionHandler(.useCredential, URLCredential(trust: trust))
-    }
-
-    private func takeTrustRefusal() -> SSLHandshakeError? {
-        lock.withLock {
-            defer { _trustRefusal = nil }
-            return _trustRefusal
-        }
-    }
-
-    // A redirect would carry the credentials to wherever it points.
-    func urlSession(
-        _ session: URLSession,
-        task: URLSessionTask,
-        willPerformHTTPRedirection response: HTTPURLResponse,
-        newRequest request: URLRequest,
-        completionHandler: @escaping (URLRequest?) -> Void
-    ) {
-        completionHandler(nil)
     }
 }

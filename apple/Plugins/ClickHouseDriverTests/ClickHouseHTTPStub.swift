@@ -120,7 +120,7 @@ struct ClickHouseStubServer {
         )
     }
 
-    private static func stubConfiguration() -> URLSessionConfiguration {
+    static func stubConfiguration() -> URLSessionConfiguration {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [ClickHouseHTTPStubProtocol.self]
         return configuration

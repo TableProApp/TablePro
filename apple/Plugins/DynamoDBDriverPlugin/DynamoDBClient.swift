@@ -12,7 +12,7 @@ protocol DynamoDBTransport: Sendable {
 /// URLSession follows a 307 to another host by default and sends the body and
 /// `X-Amz-Security-Token` along, which would carry a request past the rule that plain HTTP goes
 /// only to this Mac. DynamoDB never redirects, so a redirect is an error.
-final class DynamoDBURLSessionTransport: NSObject, DynamoDBTransport, URLSessionTaskDelegate, @unchecked Sendable {
+final class DynamoDBURLSessionTransport: DynamoDBTransport, @unchecked Sendable {
     private let lock = NSLock()
     private var connectRequestTimeout: TimeInterval?
     private lazy var session: URLSession = {
@@ -24,7 +24,7 @@ final class DynamoDBURLSessionTransport: NSObject, DynamoDBTransport, URLSession
         configuration.timeoutIntervalForResource = HttpQueryTimeout.sessionResourceTimeout
         configuration.urlCache = nil
         configuration.httpCookieStorage = nil
-        return URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
+        return URLSession(configuration: configuration, delegate: PluginRedirectRefusingDelegate(), delegateQueue: nil)
     }()
 
     func configureConnectTimeout(_ timeout: TimeInterval) {
@@ -41,16 +41,6 @@ final class DynamoDBURLSessionTransport: NSObject, DynamoDBTransport, URLSession
 
     func invalidate() {
         session.invalidateAndCancel()
-    }
-
-    func urlSession(
-        _ session: URLSession,
-        task: URLSessionTask,
-        willPerformHTTPRedirection response: HTTPURLResponse,
-        newRequest request: URLRequest,
-        completionHandler: @escaping (URLRequest?) -> Void
-    ) {
-        completionHandler(nil)
     }
 }
 
