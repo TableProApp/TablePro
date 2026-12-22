@@ -1055,7 +1055,7 @@ internal struct ObjectCopyPlanner {
             }
             // A trigger on a view held back here would be installed on whichever object the fold could not settle.
             let onHeldView = selection.kind == .trigger && ambiguousTargets.contains { held in
-                held.kind != .trigger && CatalogName.same(held.name, selection.owner)
+                (held.kind == .view || held.kind == .materializedView) && CatalogName.same(held.name, selection.owner)
             }
             if ambiguousTargets.contains(selection) || onHeldView {
                 let unverified = catalogUnread && !ambiguousInTarget.contains(selection)
