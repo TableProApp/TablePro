@@ -532,6 +532,113 @@ struct ConnectionCoordinatorStoreTests {
         #expect(second.generation(for: original.id) == 1)
     }
 
+    @Test("A record that dials another way under a row edit keeps every window on the old record and session until the edit goes")
+    func redialWaitsForTheRowEdit() async throws {
+        let factory = StubDriverFactory()
+        let state = fixture.makeState(syncEnabled: false, driverFactory: factory)
+        let first = ConnectionCoordinatorStore(connectionManager: state.connectionManager)
+        let second = ConnectionCoordinatorStore(connectionManager: state.connectionManager)
+        let original = connection("A")
+        #expect(state.addConnection(original))
+        factory.queue(MockDatabaseDriver())
+        let editing = first.coordinator(for: original, appState: state)
+        await editing.connect()
+        let following = second.coordinator(for: original, appState: state)
+        editing.isHeldByEditor = true
+        let before = state.connections
+        let requests = state.redialRequests
+
+        #expect(state.mutateConnection(original.id) {
+            $0.host = "replica.example.com"
+            $0.safeModeLevel = .readOnly
+        } == .applied)
+        for window in [first, second] {
+            window.reconcile(from: before, to: state.connections)
+        }
+        // A redial asked after the edit lands after any the edit let through.
+        let sentinel = UUID()
+        state.redialConnection(sentinel)
+        try await waitUntil { state.redialRequests[sentinel] == 1 }
+
+        #expect(state.redialRequests[original.id] == nil)
+        #expect(state.connectionManager.session(for: original.id) != nil)
+        #expect(editing.connection.host == "a.example.com")
+        #expect(following.connection.host == "a.example.com")
+        #expect(editing.connection.safeModeLevel == original.safeModeLevel)
+        #expect(second.coordinator(for: original, appState: state) === following)
+        #expect(second.presentedRecord(for: original.id, in: state.connections)?.host == "a.example.com")
+
+        editing.isHeldByEditor = false
+        try await waitUntil { state.redialRequests[original.id] == 1 }
+        #expect(state.connectionManager.session(for: original.id) == nil)
+        for window in [first, second] {
+            window.redial(from: requests, to: state.redialRequests)
+        }
+        let rehosted = try #require(state.connections.first)
+
+        #expect(first.coordinator(for: rehosted, appState: state).connection.host == "replica.example.com")
+        #expect(second.coordinator(for: rehosted, appState: state).connection.host == "replica.example.com")
+        #expect(second.generation(for: original.id) == 1)
+        #expect(second.presentedRecord(for: original.id, in: state.connections)?.host == "replica.example.com")
+    }
+
+    @Test("A file replaced at the same path under a row edit ends the session once the edit goes")
+    func sameRecordRedialWaitsForTheRowEdit() async throws {
+        let factory = StubDriverFactory()
+        let state = fixture.makeState(syncEnabled: false, driverFactory: factory)
+        let store = ConnectionCoordinatorStore(connectionManager: state.connectionManager)
+        let original = connection("A")
+        #expect(state.addConnection(original))
+        factory.queue(MockDatabaseDriver())
+        let editing = store.coordinator(for: original, appState: state)
+        await editing.connect()
+        editing.isHeldByEditor = true
+
+        state.redialConnection(original.id)
+        state.redialConnection(original.id)
+        let sentinel = UUID()
+        state.redialConnection(sentinel)
+        try await waitUntil { state.redialRequests[sentinel] == 1 }
+        #expect(state.redialRequests[original.id] == nil)
+        #expect(state.connectionManager.session(for: original.id) != nil)
+
+        editing.isHeldByEditor = false
+        try await waitUntil { state.redialRequests[original.id] == 1 }
+        #expect(state.connectionManager.session(for: original.id) == nil)
+    }
+
+    @Test("A window closed under a row edit lets the redial it held run")
+    func closedWindowReleasesTheHeldRedial() async throws {
+        let original = connection("A")
+        #expect(appState.addConnection(original))
+        let editing = store.coordinator(for: original, appState: appState)
+        editing.isHeldByEditor = true
+
+        appState.redialConnection(original.id)
+        #expect(appState.isHeldByEditor(original.id))
+        store.retireAll()
+
+        #expect(!appState.isHeldByEditor(original.id))
+        try await waitUntil { appState.redialRequests[original.id] == 1 }
+    }
+
+    @Test("A connection deleted while a row edit holds its redial is not redialed")
+    func deletionDropsTheHeldRedial() async throws {
+        let original = connection("A")
+        #expect(appState.addConnection(original))
+        let editing = store.coordinator(for: original, appState: appState)
+        editing.isHeldByEditor = true
+
+        appState.redialConnection(original.id)
+        appState.removeConnections([original.id])
+        editing.isHeldByEditor = false
+        let sentinel = UUID()
+        appState.redialConnection(sentinel)
+        try await waitUntil { appState.redialRequests[sentinel] == 1 }
+
+        #expect(appState.redialRequests[original.id] == nil)
+    }
+
     @Test("A connection deleted while its rebuild waits is not rebuilt")
     func deletionDropsHeldRebuild() {
         let original = connection("A")

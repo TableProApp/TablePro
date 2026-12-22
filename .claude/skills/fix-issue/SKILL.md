@@ -127,7 +127,7 @@ Fix every real finding without asking, pre-existing behavior included (Phase 1, 
 ## Phase 6: Ship
 
 1. **Stage explicit paths**, never `git add -A`, `.` or a directory, and compare `git -C <tree> diff --cached --stat` with what you changed.
-2. **Run `scripts/check-banned-words.sh --staged`**, and the same script over the PR body file.
+2. **Read the staged text and the PR body** against `AGENTS.md`, Principles, Writing.
 3. **Commit, then push, in separate calls**, after `git -C <tree> branch --show-current` in a call of its own. The PR title becomes the squash commit subject; its format and types are in the top comment of `.github/pull_request_template.md`. Never override the git identity. If SSH fails: `git -c credential.helper='!gh auth git-credential' push https://github.com/TableProApp/TablePro.git <branch>`.
 4. **Open the PR, ready for review**: `gh pr create --repo TableProApp/TablePro --base <base> --head <branch> --title "<subject>" --body-file <file>`, where `<base>` is the profile's pull request base. The body follows `.github/pull_request_template.md` and reads in under a minute. It is not a log: no investigation story, no review history, no list of every test run.
 5. **Screenshots**, only when the change is visible: before and after, light and dark, from an isolated build captured the way the profile's Screen section says. Look at each one before using it. Attach with `gh pr create --attach './after.png#After'` and reference it as `![After](./after.png)`.
@@ -142,7 +142,7 @@ Watch the checks until they finish. `gh pr checks <n> --repo TableProApp/TablePr
 - A merge conflict: `git -C <tree> fetch origin <base> && git -C <tree> merge origin/<base>`, resolve, re-run the profile's first step (the base may have added files), re-verify, push. Never rebase or force-push.
 - A check that is not this PR's (red on the base branch too, a runner fault), or one still queued after 45 minutes with no job started: leave it and report it.
 
-Stop after two rounds of CI fixes. Never merge the PR.
+Stop after two rounds of CI fixes. Merging follows the root `AGENTS.md`, Commits and PRs.
 
 ## Phase 8: Report
 
