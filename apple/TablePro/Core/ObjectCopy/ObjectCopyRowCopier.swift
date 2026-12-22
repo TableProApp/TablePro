@@ -63,13 +63,15 @@ internal struct ObjectCopyRowCopier: Sendable {
         to targetDriver: any PluginDatabaseDriver,
         readContext: PluginStatementContext? = nil,
         identityInsert: IdentityInsertSession? = nil,
+        afterBatch: (@Sendable () async throws -> Void)? = nil,
         onProgress: @Sendable (Int) -> Void
     ) async throws -> Outcome {
         let scopes = await openSessionScopes(source: sourceDriver, target: targetDriver)
         do {
             let outcome = try await allowingIdentityValues(in: identityInsert) {
                 try await transfer(
-                    from: sourceDriver, to: targetDriver, readContext: readContext, onProgress: onProgress
+                    from: sourceDriver, to: targetDriver, readContext: readContext, afterBatch: afterBatch,
+                    onProgress: onProgress
                 )
             }
             await scopes?.close()
@@ -115,6 +117,7 @@ internal struct ObjectCopyRowCopier: Sendable {
         from sourceDriver: any PluginDatabaseDriver,
         to targetDriver: any PluginDatabaseDriver,
         readContext: PluginStatementContext?,
+        afterBatch: (@Sendable () async throws -> Void)?,
         onProgress: @Sendable (Int) -> Void
     ) async throws -> Outcome {
         if let statement = step.serverSideInsert {
@@ -141,7 +144,7 @@ internal struct ObjectCopyRowCopier: Sendable {
             Outcome(inserted: inserted, cancelled: cancelled, rowCut: rowCut, unreadableValues: unreadable)
         }
         func written(_ batch: [[PluginCellValue]]) async throws {
-            inserted += try await write(batch, generator: generator, driver: targetDriver)
+            inserted += try await write(batch, generator: generator, driver: targetDriver, afterBatch: afterBatch)
             unreadable += unreadableText.count(in: batch)
             onProgress(inserted)
         }
@@ -216,7 +219,8 @@ internal struct ObjectCopyRowCopier: Sendable {
     private func write(
         _ batch: [[PluginCellValue]],
         generator: SQLStatementGenerator,
-        driver: any PluginDatabaseDriver
+        driver: any PluginDatabaseDriver,
+        afterBatch: (@Sendable () async throws -> Void)?
     ) async throws -> Int {
         guard !batch.isEmpty else { return 0 }
         guard let statement = generator.insertStatement(columns: step.columns, rows: batch) else {
@@ -232,6 +236,8 @@ internal struct ObjectCopyRowCopier: Sendable {
             parameters: statement.parameters.map(PluginDriverAdapter.cellValue(for:)),
             context: statement.context
         )
+        // Counted once it is kept: a batch whose commit fails is not.
+        try await afterBatch?()
         return batch.count
     }
 

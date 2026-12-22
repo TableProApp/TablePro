@@ -13,6 +13,12 @@ internal extension DatabaseDriver {
         guard supportsTransactions else { return .unknown }
         return await sessionTransactionState()
     }
+
+    // For a read that decides who owns a write: a Stop during it makes FreeTDS answer unknown, and the app then sends a
+    // BEGIN that nests inside the user's transaction.
+    func shieldedSessionTransactionState() async -> PluginSessionTransactionState {
+        (try? await TaskCancellationShield.run { await self.heldSessionTransactionState() }) ?? .unknown
+    }
 }
 
 /// The one reading of a session's state that every app-owned writer on the session route shares.

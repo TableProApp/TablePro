@@ -39,6 +39,8 @@ private final class DDLRecordingDriver: PluginDriverStub, @unchecked Sendable {
         if failing.contains(query) { throw StatementFailure() }
         return PluginQueryResult(columns: [], columnTypeNames: [], rows: [], rowsAffected: 0, executionTime: 0)
     }
+
+    func disconnect() { record("disconnect") }
 }
 
 private final class SourceTableDriver: PluginDriverStub, @unchecked Sendable {
@@ -308,6 +310,24 @@ struct ObjectCopyDDLSessionTests {
 
         #expect(result.failedCount == 1)
         #expect(driver.events == [saveMode, setMode, createProcedure, restoreMode])
+    }
+
+    @Test("Settings that will not go back stop the copy, are reported on the object, and close the session", arguments: [
+        false, true
+    ])
+    func unrestoredSettingsStopTheCopy(createFails: Bool) async throws {
+        let driver = DDLRecordingDriver(failing: createFails ? [restoreMode, createProcedure] : [restoreMode])
+        let first = definitionStep(.procedure, "add_c", create: createProcedure, scope: creationScope)
+        let second = definitionStep(.trigger, "stamp", create: createTrigger, scope: creationScope)
+
+        let adapter = PluginDriverAdapter(connection: TestFixtures.makeConnection(type: .mysql), pluginDriver: driver)
+        try await adapter.connect()
+        let runner = ObjectCopyRunner(manager: TargetOnlyProvider(driver: adapter), gate: AlwaysAllowGate())
+        let result = try await runner.run(plan(definitions: [first, second]), progress: ObjectCopyProgress(progress: Progress()))
+
+        #expect(result.failedCount == 1)
+        #expect(result.firstError?.contains("could not be put back") == true)
+        #expect(driver.events == [saveMode, setMode, createProcedure, restoreMode, "disconnect"])
     }
 
     @Test("Settings that fail to apply leave the routine to be created as before")

@@ -200868,6 +200868,9 @@
         }
       }
     },
+    "Refresh the table to see whether the change was saved before you save again." : {
+
+    },
     "Refreshed %@" : {
 
     },
@@ -250394,6 +250397,9 @@
         }
       }
     },
+    "TablePro cannot tell whether the rows were inserted." : {
+
+    },
     "TablePro cannot tell whether this connection holds an open transaction, so it stays connected. Try again once its work is done, or disconnect in TablePro." : {
 
     },
@@ -259180,6 +259186,15 @@
 
     },
     "The connection changed after this was approved, so nothing ran. Ask again." : {
+
+    },
+    "The connection closed before the server answered the commit, so TablePro cannot tell whether the change was kept." : {
+
+    },
+    "The connection closed before the server answered the commit, so TablePro cannot tell whether the import was kept." : {
+
+    },
+    "The connection closed before the server answered the commit, so TablePro cannot tell whether the save was kept." : {
 
     },
     "The connection closed." : {
@@ -268401,6 +268416,9 @@
     "The server refused the request. Try again in a moment." : {
 
     },
+    "The server refused the rollback, so the transaction is still open on this connection. Roll it back before you go on." : {
+
+    },
     "The server rejected TablePro's credential." : {
       "localizations" : {
         "fr" : {
@@ -268836,6 +268854,9 @@
       }
     },
     "The session that held this transaction has ended." : {
+
+    },
+    "The session's settings could not be put back after this object, so TablePro closed the connection and stopped the copy: %@" : {
 
     },
     "The settings it was created with could not be read, so it gets the target's own." : {

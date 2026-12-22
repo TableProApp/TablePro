@@ -207,11 +207,14 @@ struct CompareSyncExecutorSettleTests {
         let host = try await host(driver)
         let statements = script()
 
-        let commitFailure = try await Task {
-            try await apply(statements, on: driver, host: host).commitFailure
+        let (commitFailure, outcome, written) = try await Task {
+            let result = try await apply(statements, on: driver, host: host)
+            return (result.commitFailure, result.transactionOutcome, result.writtenStatementCount)
         }.value
 
         #expect(commitFailure == IdentityInsertSessionClosedError().localizedDescription)
         #expect(driver.events == [Self.on, Self.insert, Self.off, Self.off, "disconnect"])
+        #expect(outcome == .rolledBack)
+        #expect(written == 0)
     }
 }

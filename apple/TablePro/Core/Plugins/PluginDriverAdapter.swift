@@ -36,6 +36,7 @@ final class PluginDriverAdapter: DatabaseDriver, SchemaSwitchable, DatabaseRepor
         // Only a yes is kept, so the driver's own code is not asked again on every read.
         var buildsBrowseQueries = false
         var databaseMoves = 0
+        var identityInsertHolder = ExplicitIdentityInsert.Holder.none
     }
 
     let connection: DatabaseConnection
@@ -173,6 +174,7 @@ final class PluginDriverAdapter: DatabaseDriver, SchemaSwitchable, DatabaseRepor
             let generation = state.nextConnectGeneration
             state.status = .connecting
             state.connectionWarning = nil
+            state.identityInsertHolder = .none
             state.signInServerVersion = nil
             state.signInServerIdentity = nil
             state.connectAttempt = ConnectAttempt(generation: generation, gate: gate, deadline: connectionDeadline.instant)
@@ -448,6 +450,12 @@ final class PluginDriverAdapter: DatabaseDriver, SchemaSwitchable, DatabaseRepor
     // failed or cancelled one counts too. The host compares it with the count where it last placed the driver.
     var databaseMoves: Int { state.withLock { $0.databaseMoves } }
 
+    var identityInsertHolder: ExplicitIdentityInsert.Holder { state.withLock { $0.identityInsertHolder } }
+
+    func updateIdentityInsertHolder(_ change: @Sendable (ExplicitIdentityInsert.Holder) -> ExplicitIdentityInsert.Holder) {
+        state.withLock { $0.identityInsertHolder = change($0.identityInsertHolder) }
+    }
+
     // The door every text takes to the plugin: a NUL is refused, and one that may move the database is counted.
     func admit(_ statement: String) throws {
         try StatementTextValidator.validate(statement)
@@ -473,8 +481,8 @@ final class PluginDriverAdapter: DatabaseDriver, SchemaSwitchable, DatabaseRepor
     // a driver that only cancels a query already running.
     func execute(query: String) async throws -> QueryResult {
         try admit(query)
-        let pluginResult = try await pluginDriver.execute(query: query, context: statementContext(query))
-        return mapQueryResult(pluginResult)
+        let context = statementContext(query)
+        return mapQueryResult(try await noteIdentityInsert(after: [query]) { try await pluginDriver.execute(query: query, context: context) })
     }
 
     @concurrent
@@ -534,7 +542,11 @@ final class PluginDriverAdapter: DatabaseDriver, SchemaSwitchable, DatabaseRepor
     private func executeBatch(query: String, rowCap: Int?, cellValues: [PluginCellValue]?) async throws -> QueryBatchResult? {
         try admit(query)
         try Task.checkCancellation()
-        return try await pluginDriver.executeBatch(query: query, rowCap: rowCap, parameters: cellValues).map(mapBatchResult)
+        let batch = try await noteIdentityInsert(after: [query]) {
+            try await pluginDriver.executeBatch(query: query, rowCap: rowCap, parameters: cellValues)
+        }
+        if batch?.errors.isEmpty == false { noteIdentityInsertUnknown(after: query) }
+        return batch.map(mapBatchResult)
     }
 
     var supportsStatementBatches: Bool {
@@ -559,11 +571,22 @@ final class PluginDriverAdapter: DatabaseDriver, SchemaSwitchable, DatabaseRepor
         guard !items.isEmpty else { return refusal.map { [.failed($0)] } }
         noteDatabaseMoves(items.map(\.query))
         try Task.checkCancellation()
-        guard let answered = try await pluginDriver.executeStatements(items) else { return nil }
+        let answered: [PluginBatchStatementOutcome]?
+        do {
+            answered = try await pluginDriver.executeStatements(items)
+        } catch {
+            items.forEach { noteIdentityInsertUnknown(after: $0.query) }
+            throw error
+        }
+        guard let answered else { return nil }
         var outcomes: [BatchedStatementOutcome] = []
-        for answer in answered.prefix(items.count) {
+        for (item, answer) in zip(items, answered) {
             outcomes.append(BatchedStatementOutcome(answer))
-            guard outcomes.last?.succeeded == true else { return outcomes }
+            guard outcomes.last?.succeeded == true else {
+                noteIdentityInsertUnknown(after: item.query)
+                return outcomes
+            }
+            noteIdentityInsert([item.query])
         }
         guard outcomes.count == items.count else {
             return outcomes + [.failed(DatabaseError.queryFailed(
@@ -1323,8 +1346,7 @@ extension PluginDriverAdapter {
         try refuseUnenforcedPolicy(context)
         let described = statementContext(query, approvedAs: context)
         if described.isUserStatement { try Task.checkCancellation() }
-        let pluginResult = try await pluginDriver.execute(query: query, context: described)
-        return mapQueryResult(pluginResult)
+        return mapQueryResult(try await noteIdentityInsert(after: [query]) { try await pluginDriver.execute(query: query, context: described) })
     }
 
     var runsReadOnlyStatements: Bool {
@@ -1359,7 +1381,9 @@ extension PluginDriverAdapter {
         try refuseUnenforcedPolicy(context)
         let described = statementContext(query, approvedAs: context, parameterKinds: parameterKinds).asUserStatement
         try Task.checkCancellation()
-        let pluginResult = try await pluginDriver.executeParameterized(query: query, parameters: cellValues, context: described)
+        let pluginResult = try await noteIdentityInsert(after: [query]) {
+            try await pluginDriver.executeParameterized(query: query, parameters: cellValues, context: described)
+        }
         return mapQueryResult(pluginResult)
     }
 
@@ -1390,9 +1414,9 @@ extension PluginDriverAdapter {
         try refuseUnenforcedPolicy(context)
         let described = statementContext(query, approvedAs: context, parameterKinds: parameterKinds).asUserStatement
         try Task.checkCancellation()
-        let pluginResult = try await pluginDriver.executeUserQuery(
-            query: query, rowCap: rowCap, parameters: cellValues, context: described
-        )
+        let pluginResult = try await noteIdentityInsert(after: [query]) {
+            try await pluginDriver.executeUserQuery(query: query, rowCap: rowCap, parameters: cellValues, context: described)
+        }
         return mapQueryResult(pluginResult)
     }
 

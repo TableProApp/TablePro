@@ -260,14 +260,24 @@ internal final class RowGenerationLiveSource: RowGenerationDataSource {
             try await sink.commitTransaction()
             return written
         } catch {
+            var underlying: (any Error)? = error is PluginImportCancellationError || error is CancellationError
+                ? nil : error
             do {
                 try await sink.rollbackTransaction()
             } catch {
+                // Still open on a connection the app cannot close: the rows wait in it, and the user has to end it.
                 logger.warning("Generate Rows rollback failed: \(error.publicLogShape, privacy: .public)")
+                underlying = error
             }
-            let kept = sink.transactionOutcome == .rolledBack ? 0 : written
-            let underlying: (any Error)? = error is PluginImportCancellationError ? nil : error
-            throw RowGenerationWriteError(underlying: underlying, keptRows: kept)
+            // Counted from what the transaction kept: a server that ended it, as for a deadlock victim, took them all.
+            switch sink.transactionOutcome {
+            case .rolledBack, .endedByServer:
+                throw RowGenerationWriteError(underlying: underlying, keptRows: 0)
+            case .unconfirmed:
+                throw RowGenerationWriteError(underlying: underlying, keptRows: 0, unconfirmedRows: written)
+            case .untracked, .committed, .committedBeforeRollback, .endedByFile:
+                throw RowGenerationWriteError(underlying: underlying, keptRows: written)
+            }
         }
     }
 
@@ -282,7 +292,8 @@ internal final class RowGenerationLiveSource: RowGenerationDataSource {
         case .success(let inserted): kept = inserted
         case .failure(let failure): kept = failure.keptRows
         }
-        if kept > 0 {
+        let mayHaveChanged = if case .failure(let failure) = result { failure.unconfirmedRows > 0 } else { false }
+        if kept > 0 || mayHaveChanged {
             AppCommands.shared.objectChanged.send(
                 DatabaseObjectChange(connectionId: connection.id, scope: scope, name: tableName, kind: .rows)
             )
@@ -290,15 +301,18 @@ internal final class RowGenerationLiveSource: RowGenerationDataSource {
         // A cancelled run is left out of history and notifications, as a cancelled import is: they stopped it.
         if case .failure(let failure) = result, failure.isCancellation { return }
         let failureMessage: String? = if case .failure(let failure) = result { failure.errorDescription } else { nil }
+        // A lost COMMIT may have kept every row it sent, so history gives no count rather than none.
+        let unconfirmed = if case .failure(let failure) = result { failure.unconfirmedRows } else { 0 }
+        let summary = unconfirmed > 0 ? "\(unconfirmed) sent, commit unconfirmed" : "\(kept) inserted"
         await historyRecorder.record(QueryHistoryRecordRequest(
-            query: "-- Generate \(rowCount) rows into \(tableName) (\(kept) inserted)",
+            query: "-- Generate \(rowCount) rows into \(tableName) (\(summary))",
             connectionId: connection.id,
             databaseName: scope.database,
             databaseType: connection.type,
             schemaName: scope.schema,
             source: .dataImport,
             executionTime: Date().timeIntervalSince(startedAt),
-            rowCount: kept,
+            rowCount: unconfirmed > 0 ? -1 : kept,
             wasSuccessful: failureMessage == nil,
             errorMessage: failureMessage
         ))

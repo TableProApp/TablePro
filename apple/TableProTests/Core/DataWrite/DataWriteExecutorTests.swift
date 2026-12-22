@@ -22,7 +22,9 @@ private final class CountingDriver: PluginDriverStub, @unchecked Sendable {
     let failFrom: Int?
     let rollbackFails: Bool
     /// What the session answers when the executor asks what it is already holding.
-    let sessionState: PluginSessionTransactionState
+    private(set) var sessionState: PluginSessionTransactionState
+    // What the session reports once BEGIN opened a transaction, for a ROLLBACK the server refuses and keeps it open.
+    let stateAfterBegin: PluginSessionTransactionState?
     // From the COMMIT on every call fails and the state reads unknown, as SQL Server answers once the connection is gone.
     let losesConnectionOnCommit: Bool
     private var isConnectionLost = false
@@ -44,8 +46,10 @@ private final class CountingDriver: PluginDriverStub, @unchecked Sendable {
         failFrom: Int? = nil,
         rollbackFails: Bool = false,
         sessionState: PluginSessionTransactionState = .idle,
+        stateAfterBegin: PluginSessionTransactionState? = nil,
         losesConnectionOnCommit: Bool = false
     ) {
+        self.stateAfterBegin = stateAfterBegin
         self.losesConnectionOnCommit = losesConnectionOnCommit
         self.affectedRows = affectedRows
         self.transactional = transactional
@@ -92,7 +96,10 @@ private final class CountingDriver: PluginDriverStub, @unchecked Sendable {
         trace.append("close \(scope.purpose)")
     }
 
-    func beginTransaction(mode: PluginTransactionAccessMode) async throws { trace.append("BEGIN") }
+    func beginTransaction(mode: PluginTransactionAccessMode) async throws {
+        trace.append("BEGIN")
+        if let stateAfterBegin { sessionState = stateAfterBegin }
+    }
 
     func commitTransaction() async throws {
         trace.append("COMMIT")
@@ -476,18 +483,19 @@ struct DataWriteExecutorTests {
         #expect(counting.trace.last == "disconnect")
     }
 
-    @Test("A save whose COMMIT went unanswered says it cannot confirm the rows, not that they were written")
+    @Test("A save whose COMMIT went unanswered says it cannot confirm the rows, and sends nothing after the close")
     func lostCommitIsUnconfirmed() async throws {
         let counting = CountingDriver(affectedRows: 1, losesConnectionOnCommit: true)
         let host = driver(counting)
         try await host.connect()
 
-        let error = await #expect(throws: IdentityInsertSessionClosedError.self) {
+        let error = await #expect(throws: DataWritePartialCommitError.self) {
             try await DataWriteExecutor.run(identityPlan, commitMode: .automatic, on: host)
         }
 
-        #expect(error?.loss == .unconfirmed)
+        #expect(error?.disposition == .unconfirmed)
         #expect(counting.trace.last == "disconnect")
+        #expect(!counting.trace.contains("SET IDENTITY_INSERT [dbo].[t] OFF"))
     }
 
     @Test("A session that never took IDENTITY_INSERT stays open, with the user's transaction in it")
@@ -567,10 +575,8 @@ struct DataWriteExecutorTests {
         }
     }
 
-    /// A rollback that fails leaves the committed extent unknown, which is the same problem as
-    /// having no transaction at all.
-    @Test("A failed rollback is reported as a partial commit")
-    func failedRollbackIsPartial() async throws {
+    @Test("A refused ROLLBACK on a session that reports no transaction left nothing committed")
+    func refusedRollbackTheServerEnded() async throws {
         let counting = CountingDriver(affectedRows: 1, failOnStatement: 2, rollbackFails: true)
 
         do {
@@ -578,9 +584,65 @@ struct DataWriteExecutorTests {
                 plan(expectedRowCount: 1, statementCount: 3), commitMode: .automatic, on: driver(counting)
             )
             Issue.record("expected the run to throw")
-        } catch let error as DataWritePartialCommitError {
-            #expect(error.committed.count == 1)
+        } catch is DataWritePartialCommitError {
+            Issue.record("the server ended the transaction, so the first statement went with it")
+        } catch {
+            #expect(error is CountingDriver.Failure)
+            #expect(counting.didRollBack)
         }
+    }
+
+    @MainActor @Test("A refused ROLLBACK after the first statement failed its row check says the transaction is open")
+    func refusedRollbackAfterAFailedCheckIsReported() async throws {
+        let counting = CountingDriver(affectedRows: 2, rollbackFails: true, stateAfterBegin: .inTransaction)
+        let connection = TestFixtures.makeConnection(type: .sqlite)
+        let host = PluginDriverAdapter(connection: connection, pluginDriver: counting)
+        DatabaseManager.shared.injectSession(ConnectionSession(connection: connection, driver: host), for: connection.id)
+        defer { DatabaseManager.shared.removeSession(for: connection.id) }
+
+        let error = await #expect(throws: WriteTransactionOutcomeError.self) {
+            try await DataWriteExecutor.run(plan(expectedRowCount: 1), commitMode: .automatic, on: host)
+        }
+
+        #expect(error?.outcome == .stillOpen)
+        #expect(error?.underlying as? DataWriteError == .tooManyRowsAffectedInSessionTransaction(table: "t", expected: 1, actual: 2))
+        #expect(counting.didCommit == false)
+        #expect(!counting.trace.contains("disconnect"))
+    }
+
+    @Test("A COMMIT and a ROLLBACK both unanswered report the save as unconfirmed, never written")
+    func lostCommitAndRollbackIsUnconfirmed() async throws {
+        let counting = CountingDriver(affectedRows: 1, losesConnectionOnCommit: true)
+        let host = driver(counting)
+        try await host.connect()
+
+        let error = await #expect(throws: DataWritePartialCommitError.self) {
+            try await DataWriteExecutor.run(plan(expectedRowCount: 1), commitMode: .automatic, on: host)
+        }
+
+        #expect(error?.disposition == .unconfirmed)
+        #expect(counting.trace.contains("disconnect"))
+    }
+
+    @Test("A save that takes IDENTITY_INSERT on Dameng turns it back on for the table the user had set it on")
+    func saveRestoresTheUsersIdentityInsertTable() async throws {
+        let counting = CountingDriver(affectedRows: 1)
+        let host = PluginDriverAdapter(connection: TestFixtures.makeConnection(type: .dameng), pluginDriver: counting)
+        try await host.connect()
+        _ = try await host.execute(query: "SET IDENTITY_INSERT \"S\".\"A\" ON")
+        let plan = DataWritePlan(
+            scope: DatabaseScope(connectionId: UUID(), database: "shop", schema: nil),
+            databaseType: .dameng,
+            steps: plan(expectedRowCount: 1).steps,
+            prologue: ["SET IDENTITY_INSERT \"S\".\"T\" ON"],
+            epilogue: ["SET IDENTITY_INSERT \"S\".\"T\" OFF"],
+            prologueIsRequired: true
+        )
+
+        _ = try await DataWriteExecutor.run(plan, commitMode: .automatic, on: host)
+
+        #expect(counting.trace.last == "SET IDENTITY_INSERT \"S\".\"A\" ON")
+        #expect(host.identityInsertHolder == .table("\"S\".\"A\""))
     }
 
     @Test("A statement whose row count carries no meaning is not held to one")

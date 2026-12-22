@@ -420,7 +420,12 @@ final class TableTransferService: ObservableObject {
         )
 
         if request.wrapInTransaction {
-            try await sink.beginTransaction()
+            do {
+                try await sink.beginTransaction()
+            } catch is CancellationError {
+                // A Stop during BEGIN, which the owner rolled back: the sheet reports it as a stop.
+                throw PluginImportCancellationError()
+            }
         }
         let written = TransferRowCount()
         let startingCount = state.transferredRows
@@ -440,6 +445,8 @@ final class TableTransferService: ObservableObject {
         }
         var wroteAnything = false
         do {
+            // A Stop during BEGIN, which is shielded, lands before the delete.
+            try checkCancellation()
             if request.deleteExistingRows {
                 try await sink.deleteAllRowsFromTargetTable()
                 // The delete is the destructive half. A Stop arriving while it ran, or while an
@@ -463,9 +470,16 @@ final class TableTransferService: ObservableObject {
             if request.wrapInTransaction {
                 do {
                     try await sink.rollbackTransaction()
-                } catch {
-                    Self.logger.warning("Rollback after a failed transfer also failed: \(error.localizedDescription)")
+                } catch let rollbackError {
+                    // The transaction outlived the Stop or the failure on a connection the app cannot close.
+                    Self.logger.warning("Rollback after a failed transfer also failed: \(rollbackError.publicLogShape, privacy: .public)")
+                    state.errorMessage = rollbackError.localizedDescription
+                    throw TableTransferError.transferFailed(rollbackError.localizedDescription)
                 }
+            }
+            if let outcome = error as? WriteTransactionOutcomeError {
+                state.errorMessage = outcome.localizedDescription
+                throw TableTransferError.transferFailed(outcome.localizedDescription)
             }
             // A Stop stays a stop, so the sheet reports it as cancelled rather than as a failure.
             if isCancelled || error is PluginImportCancellationError || error is CancellationError {
