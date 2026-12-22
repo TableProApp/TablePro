@@ -667,7 +667,7 @@ fn after_dot(
     rest: &[Lexeme<'_>],
     tables: &TableMap,
     returning: Returning,
-    statement: Range<usize>,
+    statement: QuerySpan,
 ) -> Option<CompletionScope> {
     let (name, rest) = rest.split_last()?;
     let name = name.identifier()?;
@@ -716,7 +716,6 @@ fn after_dot(
     })
 }
 
-// The lexemes of the statement the caret is in, between the semicolons around it: a SQL Server batch holds several.
 // How deep the query that names the entry sits among those around the caret, None for a query the caret is not in.
 fn depth_of(entry: &TableEntry, open: &[usize]) -> Option<usize> {
     match entry.group {
@@ -725,11 +724,58 @@ fn depth_of(entry: &TableEntry, open: &[usize]) -> Option<usize> {
     }
 }
 
-fn statement_span(before: &[Lexeme<'_>], after: &[Lexeme<'_>]) -> Range<usize> {
+// Where the caret's query reads its tables: the statement between the semicolons around it, as a SQL Server batch
+// holds several, and within it the branch of a UNION, INTERSECT or EXCEPT the caret is in.
+struct QuerySpan {
+    statement: Range<usize>,
+    branch: Range<usize>,
+}
+
+fn statement_span(before: &[Lexeme<'_>], after: &[Lexeme<'_>]) -> QuerySpan {
+    const SET_OPERATORS: [&str; 4] = ["UNION", "INTERSECT", "EXCEPT", "MINUS"];
     let semicolon = |lexeme: &Lexeme<'_>| lexeme.kind == ScriptTokenKind::Semicolon;
     let start = before.iter().rposition(semicolon).map_or(0, |at| at + 1);
     let end = before.len() + after.iter().position(semicolon).unwrap_or(after.len());
-    start..end
+    let set_operator = |lexeme: &Lexeme<'_>| SET_OPERATORS.iter().any(|word| lexeme.is_word(word));
+    let mut depth = 0_usize;
+    let mut branch_start = start;
+    for at in (start..before.len()).rev() {
+        let lexeme = &before[at];
+        match lexeme.kind {
+            ScriptTokenKind::CloseParen => depth += 1,
+            ScriptTokenKind::OpenParen if depth == 0 => {
+                branch_start = at + 1;
+                break;
+            }
+            ScriptTokenKind::OpenParen => depth -= 1,
+            _ if depth == 0 && set_operator(lexeme) => {
+                branch_start = at + 1;
+                break;
+            }
+            _ => {}
+        }
+    }
+    let mut depth = 0_usize;
+    let mut branch_end = end;
+    for (offset, lexeme) in after.iter().enumerate().take(end - before.len()) {
+        match lexeme.kind {
+            ScriptTokenKind::OpenParen => depth += 1,
+            ScriptTokenKind::CloseParen if depth == 0 => {
+                branch_end = before.len() + offset;
+                break;
+            }
+            ScriptTokenKind::CloseParen => depth -= 1,
+            _ if depth == 0 && set_operator(lexeme) => {
+                branch_end = before.len() + offset;
+                break;
+            }
+            _ => {}
+        }
+    }
+    QuerySpan {
+        statement: start..end,
+        branch: branch_start..branch_end,
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -999,29 +1045,36 @@ impl TableMap {
 
     // As written first, then ignoring case, the way an unquoted name is read, from the innermost query around the
     // caret that names it. `open` holds the `(` around the caret, outermost first.
-    // From the innermost query around the caret that names it: there an alias or a name no alias hides as written,
-    // then ignoring case, the way an unquoted name is read, then a table's own name behind an alias without AS.
+    // A name as written before one ignoring case, the way an unquoted name is read; then the innermost query around the
+    // caret that names it; there an alias before a table's own name behind an alias without AS.
     fn lookup(&self, name: &str, open: &[usize]) -> Option<&TableRef> {
         let folded = name.to_lowercase();
+        // A quoted `"C"` is not `c`, so a name as written wins at any depth over one that only folds to it.
         let rank = |entry: &TableEntry| {
             if entry.key == name {
                 Some(0)
-            } else if entry.key.to_lowercase() == folded {
+            } else if entry.name_reaches && entry.table.name == name {
                 Some(1)
+            } else if entry.key.to_lowercase() == folded {
+                Some(2)
             } else {
-                (entry.name_reaches && entry.table.name.to_lowercase() == folded).then_some(2)
+                (entry.name_reaches && entry.table.name.to_lowercase() == folded).then_some(3)
             }
         };
-        let mut found: Option<(usize, u8, &TableRef)> = None;
+        let mut found: Option<(bool, usize, u8, &TableRef)> = None;
         for entry in &self.entries {
             let (Some(rank), Some(depth)) = (rank(entry), depth_of(entry, open)) else {
                 continue;
             };
-            if found.is_none_or(|(best, best_rank, _)| depth > best || (depth == best && rank < best_rank)) {
-                found = Some((depth, rank, &entry.table));
+            let exact = rank < 2;
+            let better = found.is_none_or(|(best_exact, best, best_rank, _)| {
+                (exact, depth, std::cmp::Reverse(rank)) > (best_exact, best, std::cmp::Reverse(best_rank))
+            });
+            if better {
+                found = Some((exact, depth, rank, &entry.table));
             }
         }
-        found.map(|(_, _, table)| table)
+        found.map(|(_, _, _, table)| table)
     }
 
     // A reference from a query the caret is not in, as in text still being written.
@@ -1049,13 +1102,15 @@ impl TableMap {
 
     // The statement reads a table of this name only under the alias it gave it after AS, in the query around the caret
     // or one it sits in.
-    fn hides(&self, name: &str, open: &[usize], statement: &Range<usize>) -> bool {
+    fn hides(&self, name: &str, open: &[usize], span: &QuerySpan) -> bool {
         let folded = name.to_lowercase();
+        let innermost = open.last().copied();
         self.entries.iter().any(|entry| {
-            !entry.name_reaches
-                && statement.contains(&entry.at)
-                && entry.group.is_none_or(|group| open.contains(&group))
-                && entry.table.name.to_lowercase() == folded
+            let reaches = match entry.group == innermost {
+                true => span.branch.contains(&entry.at),
+                false => span.statement.contains(&entry.at) && entry.group.is_none_or(|group| open.contains(&group)),
+            };
+            !entry.name_reaches && reaches && entry.table.name.to_lowercase() == folded
         })
     }
 
@@ -2375,6 +2430,18 @@ mod tests {
                 schema: Some("orders".to_owned())
             }),
             "an alias in an earlier statement of the batch"
+        );
+        assert_eq!(
+            scope("SELECT o.id FROM orders AS o UNION ALL SELECT orders.|"),
+            Some(CompletionScope::Objects {
+                schema: Some("orders".to_owned())
+            }),
+            "an alias in another branch of a UNION"
+        );
+        assert_eq!(
+            scope("SELECT * FROM customers AS c WHERE EXISTS (SELECT 1 FROM orders AS \"C\" WHERE c.|)"),
+            columns(vec![table(None, "customers")]),
+            "a quoted alias that only folds to the name"
         );
         assert_eq!(
             scope_in(SqlGrammar::MsSql, "SELECT orders.|; SELECT * FROM orders AS o"),
