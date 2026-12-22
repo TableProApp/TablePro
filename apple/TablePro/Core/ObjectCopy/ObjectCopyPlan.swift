@@ -410,6 +410,27 @@ internal struct ObjectCopyPlan: Sendable {
         definitionSteps.filter(\.runsAfterData).map(\.creationGroup)
     }
 
+    // The tables `created` lacks though their step creates them. Under Skip and continue the CREATE can fail on a
+    // table the server takes for the same name, `orders` beside `Orders` on SQLite, and the rows would go there.
+    internal func uncreatedTables(created: Set<String>) -> Set<String> {
+        Set(tableSteps.filter { !$0.createStatements.isEmpty && !created.contains($0.id) }.map(\.id))
+    }
+
+    // The triggers on those tables, matched by the source's own names: the trigger's owner and schema are the
+    // table's as one catalog lists them, though MySQL names the schema on a trigger and not on its table.
+    internal func triggers(onTables ids: Set<String>) -> [ObjectCopyDefinitionStep] {
+        let tables = tableSteps.filter { ids.contains($0.id) }.map(\.selection)
+        guard !tables.isEmpty else { return [] }
+        return definitionSteps.filter { step in
+            guard step.selection.kind == .trigger, let owner = step.selection.owner else { return false }
+            return tables.contains { table in
+                CatalogName.same(table.name, owner)
+                    && (table.schema == nil || step.selection.schema == nil
+                        || CatalogName.same(table.schema, step.selection.schema))
+            }
+        }
+    }
+
     internal var cleanupStatements: [SyncStatement] { cleanupGroups.flatMap(\.statements) }
     internal var creationStatements: [SyncStatement] { creationGroups.flatMap(\.scriptStatements) }
     internal var afterDataStatements: [SyncStatement] { afterDataGroups.flatMap(\.scriptStatements) }

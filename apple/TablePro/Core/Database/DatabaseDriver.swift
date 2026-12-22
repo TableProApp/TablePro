@@ -251,6 +251,8 @@ protocol DatabaseDriver: AnyObject, Sendable {
     func generateDropTriggerSQL(name: String, table: String, schema: String?) -> String?
     var triggerEditUsesReplace: Bool { get }
     var supportsTransactionalDDL: Bool { get }
+    // False where a function and a procedure of one name are two objects, as on MySQL.
+    var routinesShareOneNamespace: Bool { get }
 
     var unsupportedStructureColumnFields: Set<StructureColumnField> { get }
     var unsupportedIndexTypes: Set<String> { get }
@@ -846,6 +848,7 @@ extension DatabaseDriver {
     func generateDropTriggerSQL(name: String, table: String, schema: String?) -> String? { nil }
     var triggerEditUsesReplace: Bool { false }
     var supportsTransactionalDDL: Bool { false }
+    var routinesShareOneNamespace: Bool { true }
 
     var unsupportedStructureColumnFields: Set<StructureColumnField> { [] }
     var unsupportedIndexTypes: Set<String> { [] }

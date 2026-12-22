@@ -218,9 +218,14 @@ internal struct ObjectCopyRunner {
             interrupted = result.stopped
         }
 
+        // Under Skip and continue a table whose own CREATE failed gets no rows, restart or trigger: the server may
+        // have refused it for a table it already holds under that name, which nobody chose to write to.
+        let uncreated = plan.uncreatedTables(created: created)
         var restartedWithRows = false
         if !cancelled, !interrupted, request.content.includesData {
-            let dataOutcomes = try await runData(plan, skipping: uncleared, request: request, progress: progress)
+            let dataOutcomes = try await runData(
+                plan, skipping: uncleared.union(uncreated), request: request, progress: progress
+            )
             outcomes += dataOutcomes.outcomes
             cancelled = cancelled || dataOutcomes.cancelled
             rowsCopied = dataOutcomes.rowsCopied
@@ -249,7 +254,7 @@ internal struct ObjectCopyRunner {
                 ? plan.dataSteps.filter {
                     kept.contains($0.id) || (!$0.createStatements.isEmpty && created.contains($0.id))
                 }
-                : plan.dataSteps
+                : plan.dataSteps.filter { !uncreated.contains($0.id) }
         )
         // The repairs run past a Stop, also one pressed while they run, since the rows they repair are in.
         var repairFailed = false
@@ -274,7 +279,15 @@ internal struct ObjectCopyRunner {
         }
         // Every repair is tried, but a failed one still stops the definitions unless the run skips failures.
         let stopsAtRepair = repairFailed && request.errorHandling != .skipAndContinue
-        let afterData = finishingInterrupted || stopsAtRepair ? [] : plan.afterDataDefinitionGroups
+        let finishes = !finishingInterrupted && !stopsAtRepair
+        let orphaned = Set(plan.triggers(onTables: uncreated).map(\.id))
+        let afterData = finishes ? plan.afterDataDefinitionGroups.filter { !orphaned.contains($0.selection.id) } : []
+        // Failed rather than left unreported, so a trigger whose DROP ran is not counted as copied.
+        if finishes {
+            outcomes += plan.definitionSteps.filter { orphaned.contains($0.id) }.map {
+                ObjectCopyObjectOutcome(selection: $0.selection, rowsCopied: 0, error: Self.tableNotCreated)
+            }
+        }
         if !afterData.isEmpty {
             let result = try await runDDL(afterData, request: request, progress: progress)
             outcomes += result.outcomes
@@ -1180,4 +1193,7 @@ internal struct ObjectCopyRunner {
     nonisolated private static let digestCharacterLimit = 10_000
     nonisolated private static let noSourceDriver = String(localized: "The source driver cannot stream rows.")
     nonisolated private static let noTargetDriver = String(localized: "The target driver cannot be written to.")
+    nonisolated private static let tableNotCreated = String(
+        localized: "Its table could not be created, so this trigger was left out."
+    )
 }

@@ -904,4 +904,43 @@ struct ObjectCopyTransactionTests {
             "target insert",
         ])
     }
+
+    private func trigger(on table: String) -> ObjectCopyDefinitionStep {
+        ObjectCopyDefinitionStep(
+            selection: ObjectCopySelection(kind: .trigger, name: "\(table)_audit", schema: nil, owner: table),
+            dropStatements: [],
+            createStatements: [SyncStatement(sql: "CREATE TRIGGER \(table)_audit", objectName: table, summary: "trigger")]
+        )
+    }
+
+    /// A CREATE the server refuses because it already holds a table it takes for that name, `orders` beside
+    /// `Orders` on SQLite, would send the rows into that table. A failed index leaves its table in place.
+    @Test("Under Skip and continue a table whose CREATE failed gets no rows, restart or trigger, and one whose index failed does")
+    func failedCreateGetsNoRows() async throws {
+        let log = CopyEventLog()
+        let steps = [createdStep("orders"), createdStep("lines", indexed: true)]
+        let plan = ObjectCopyPlan(
+            request: request(steps.map(\.selection), content: .structureAndData, errorHandling: .skipAndContinue),
+            createsDatabase: false,
+            tableSteps: steps,
+            definitionSteps: [trigger(on: "orders"), trigger(on: "lines")],
+            keysInside: ObjectCopyKeysInside(created: false, rows: false)
+        )
+
+        let result = try await run(
+            plan,
+            source: RecordingCopyDriver("source", log: log),
+            target: RecordingCopyDriver("target", log: log, failing: ["CREATE TABLE orders", "CREATE INDEX lines_id"])
+        )
+
+        let events = log.events
+        #expect(!events.contains("source SELECT id FROM orders"))
+        #expect(!events.contains("target \(Self.restart("orders"))"))
+        #expect(!events.contains("target CREATE TRIGGER orders_audit"))
+        #expect(events.contains("source SELECT id FROM lines"))
+        #expect(events.contains("target \(Self.restart("lines"))"))
+        #expect(events.contains("target CREATE TRIGGER lines_audit"))
+        #expect(result.rowsCopied == 1)
+        #expect(Set(result.failures.map { $0.outcome.selection.name }) == ["orders", "lines", "orders_audit"])
+    }
 }

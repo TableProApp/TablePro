@@ -30,4 +30,51 @@ extension ObjectCopyPlanner {
         }
         return shared
     }
+
+    // A view, routine or trigger's target claim: the family the target keeps it in, its name, signature and owner,
+    // folded as `targetClaimKey` folds a table. Two scopes that land in one schema each matched or created its `v`.
+    nonisolated static func definitionClaimKey(
+        endpoint: String, schema: String?, selection: ObjectCopySelection, routinesShareOneNamespace: Bool
+    ) -> String {
+        [
+            CatalogName(endpoint).exactKey,
+            CatalogName(schema ?? "").exactKey,
+            family(of: selection.kind, routinesShareOneNamespace: routinesShareOneNamespace),
+            selection.name.lowercased(),
+            (selection.signature ?? "").lowercased(),
+            (selection.owner ?? "").lowercased(),
+        ].joined(separator: "\u{1F}")
+    }
+
+    // The target triggers on a replaced table that no step puts back: dropping a table drops its triggers.
+    nonisolated static func removedTriggers(
+        on table: String,
+        schema: String?,
+        in target: ObjectCopyTargetObjects,
+        recreated: Set<ObjectCopySelection>
+    ) -> [ObjectCopySelection] {
+        // By bytes while the target holds the table so spelled: PostgreSQL keeps `Orders` and `orders` apart.
+        let spelledSo = target.all.contains { $0.kind == .table && CatalogName.same($0.name, table) }
+        return target.all.filter { object in
+            guard object.kind == .trigger, let owner = object.owner,
+                  spelledSo ? CatalogName.same(owner, table) : sameFolded(owner, table)
+            else { return false }
+            let sameSchema = schema == nil || object.schema == nil || CatalogName.same(object.schema, schema)
+            return sameSchema && !recreated.contains(object)
+        }
+    }
+
+    // What the review says about a replaced table's triggers: those it removes, or that it may remove some.
+    nonisolated static func triggerRemovalNote(removing triggers: [ObjectCopySelection], unlisted: Bool) -> String? {
+        if !triggers.isEmpty {
+            return String(
+                format: String(localized: "Replacing it removes its triggers in the target, which this copy does not put back: %@."),
+                triggers.map(\.name).joined(separator: ", ")
+            )
+        }
+        guard unlisted else { return nil }
+        return String(
+            localized: "The target's triggers could not be listed, so replacing it may remove triggers this copy does not put back."
+        )
+    }
 }
