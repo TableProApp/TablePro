@@ -89,7 +89,7 @@ final class LibPQDriverCore: @unchecked Sendable {
 
     // Redshift and CockroachDB pass false: CockroachDB drops a SET LOCAL sent outside an explicit transaction (v25.2),
     // and Redshift was never measured with one. Neither has user-defined operators, so their catalog SQL names
-    // pg_catalog on every function call instead (apple/scripts/ci/check-postgresql-qualified-calls.py).
+    // pg_catalog on every function call instead.
     init(
         config: DriverConnectionConfig,
         schemaFallbackQueries: [String] = PostgreSQLSchemaQueries.schemaFallbackQueries,
