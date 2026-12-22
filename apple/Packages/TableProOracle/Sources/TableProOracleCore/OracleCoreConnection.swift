@@ -741,8 +741,8 @@ public final class OracleCoreConnection: @unchecked Sendable {
     }
 
     // Before the statement runs: one the channel drops under may have applied all the same.
-    private func noteRan(_ role: OracleTransactionRole, reach: OracleStatementReach) {
-        state.withLock { $0.hold.statementRan(role, reach: reach) }
+    private func noteRan(_ sql: String, reach: OracleStatementReach) {
+        state.withLock { $0.hold.statementRan(sql, reach: reach) }
     }
 
     private func readServerOutput(
@@ -888,7 +888,7 @@ public final class OracleCoreConnection: @unchecked Sendable {
             let connection = try await reconnectedConnection()
             noteStatement()
             let admitted = try admit(role)
-            if !isSessionSetup { noteRan(role, reach: reach) }
+            if !isSessionSetup { noteRan(query, reach: reach) }
             let result = try await withQueryDeadline { [self] in
                 let zones = await sessionZones(on: connection)
                 let regions = await timeZoneRegions(on: connection)
@@ -938,7 +938,7 @@ public final class OracleCoreConnection: @unchecked Sendable {
             connection = try await reconnectedConnection()
             noteStatement()
             admitted = try admit(role)
-            noteRan(role, reach: reach)
+            noteRan(statement, reach: reach)
             try await withQueryDeadline { [self] in
                 try await discardRows(OracleStatement(unsafeSQL: statement), options: admitted.options, on: connection)
             }
@@ -1095,7 +1095,7 @@ public final class OracleCoreConnection: @unchecked Sendable {
             let connection = try await reconnectedConnection()
             noteStatement()
             let admitted = try admit(role)
-            noteRan(role, reach: reach)
+            noteRan(query, reach: reach)
             try await withQueryDeadline { [self] in
                 let zones = await sessionZones(on: connection)
                 let regions = await timeZoneRegions(on: connection)

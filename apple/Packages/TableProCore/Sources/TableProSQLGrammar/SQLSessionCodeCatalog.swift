@@ -125,7 +125,9 @@ public struct SQLSessionCodeCatalog: Sendable, Equatable {
     // What moves when the current schema's own objects, the triggers that reach its tables or the database, the session
     // temporary tables or the users change: a count catches a create or a drop, and LAST_DDL_TIME a replace. One row
     // each, tagged, read before every statement that may reach code, so it names the owner and never scans the
-    // dictionary's other schemas.
+    // dictionary's other schemas. LAST_DDL_TIME keeps whole seconds, so a replace in the second the catalog was read
+    // leaves the marker as it was: while the newest DDL is that recent, the `R` row carries the server's clock to the
+    // microsecond, and no two markers match.
     public static func markerQuery(forDatabaseTypeId typeId: String, systemSchemas: [String]) -> String {
         let current = "SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA')"
         let isDameng = typeId == "Dameng"
@@ -138,17 +140,30 @@ public struct SQLSessionCodeCatalog: Sendable, Equatable {
                 SELECT OBJECT_NAME FROM SYS.ALL_OBJECTS WHERE OBJECT_TYPE = 'SCH') u
               """
             : "SYS.ALL_USERS u"
+        let triggers = """
+            SYS.ALL_TRIGGERS g, SYS.ALL_OBJECTS o
+             WHERE o.OWNER = g.OWNER AND o.OBJECT_NAME = g.TRIGGER_NAME AND o.OBJECT_TYPE = 'TRIGGER'
+               AND (g.TABLE_OWNER = \(current) OR g.BASE_OBJECT_TYPE NOT IN ('TABLE', 'VIEW'))
+            """
+        let temporary = """
+            SYS.ALL_TABLES t, SYS.ALL_OBJECTS o
+             WHERE o.OWNER = t.OWNER AND o.OBJECT_NAME = t.TABLE_NAME AND o.OBJECT_TYPE = 'TABLE'
+               AND t.TEMPORARY = 'Y' AND t.DURATION = 'SYS$SESSION'\(userOwned)
+            """
+        let recent = "o.LAST_DDL_TIME >= SYSDATE - 1 / 86400"
         return """
             SELECT 'O', COUNT(*), MAX(o.LAST_DDL_TIME) FROM SYS.ALL_OBJECTS o WHERE o.OWNER = \(current)
             UNION ALL
-            SELECT 'T', COUNT(*), MAX(o.LAST_DDL_TIME) FROM SYS.ALL_TRIGGERS g, SYS.ALL_OBJECTS o
-             WHERE o.OWNER = g.OWNER AND o.OBJECT_NAME = g.TRIGGER_NAME AND o.OBJECT_TYPE = 'TRIGGER'
-               AND (g.TABLE_OWNER = \(current) OR g.BASE_OBJECT_TYPE NOT IN ('TABLE', 'VIEW'))
+            SELECT 'T', COUNT(*), MAX(o.LAST_DDL_TIME) FROM \(triggers)
             UNION ALL
-            SELECT 'G', COUNT(*), CAST(NULL AS DATE) FROM SYS.ALL_TABLES t
-             WHERE t.TEMPORARY = 'Y' AND t.DURATION = 'SYS$SESSION'\(userOwned)
+            SELECT 'G', COUNT(*), MAX(o.LAST_DDL_TIME) FROM \(temporary)
             UNION ALL
             SELECT 'U', COUNT(*), CAST(NULL AS DATE) FROM \(users)\(excluded)
+            UNION ALL
+            SELECT 'R', CASE WHEN EXISTS (SELECT 1 FROM SYS.ALL_OBJECTS o WHERE o.OWNER = \(current) AND \(recent))
+                  OR EXISTS (SELECT 1 FROM \(triggers) AND \(recent))
+                  OR EXISTS (SELECT 1 FROM \(temporary) AND \(recent))
+                THEN TO_NUMBER(TO_CHAR(SYSTIMESTAMP, 'HH24MISSFF6')) ELSE 0 END, CAST(NULL AS DATE)\(isDameng ? "" : " FROM SYS.DUAL")
             """
     }
 
@@ -167,16 +182,17 @@ public struct SQLSessionCodeCatalog: Sendable, Equatable {
         }
         // A procedure or block may fill a temporary table its text never names, as may code a write sets off.
         let writes = scan.headsRead
-            ? readCallsCode(scan, statement, grammar: grammar)
+            ? readCallsCode(scan)
             : runsCode || !scan.headsKnownWrite || !scan.names.isDisjoint(with: sessionTemporary)
         return SQLCodeReach(runsCode: runsCode, writesSessionRows: writes)
     }
 
     // A function a query calls can fill a temporary table through an autonomous transaction, and so can a view over
-    // one. Another schema's code counts once called, so a read of that schema's table does not.
-    private func readCallsCode(_ scan: SQLSessionCodeScan, _ statement: String, grammar: SQLLexicalGrammar) -> Bool {
+    // one. Nobody read another schema's objects, and a function there needs no parentheses when it takes no arguments,
+    // so any name qualified by one counts, a table there too.
+    private func readCallsCode(_ scan: SQLSessionCodeScan) -> Bool {
         !scan.names.isDisjoint(with: code) || !scan.names.isDisjoint(with: views)
-            || (!scan.names.isDisjoint(with: otherSchemas) && Self.callsUnlistedFunction(statement, grammar: grammar))
+            || !scan.names.isDisjoint(with: otherSchemas)
     }
 
     // Oracle and DM8 share the built-ins this reads. A type that takes a length, as in a CAST, is no call.
@@ -210,7 +226,7 @@ public struct SQLSessionCodeCatalog: Sendable, Equatable {
             return SQLCodeReach(runsCode: true, writesSessionRows: false)
         }
         guard scan.headsRead else { return SQLCodeReach(runsCode: true, writesSessionRows: true) }
-        let writes = change.createdCode || readCallsCode(scan, statement, grammar: grammar)
+        let writes = change.createdCode || readCallsCode(scan)
             || Self.callsUnlistedFunction(statement, grammar: grammar)
         return SQLCodeReach(runsCode: true, writesSessionRows: writes)
     }

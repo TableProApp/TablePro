@@ -80,13 +80,14 @@ struct SQLSessionCodeCatalogTests {
         #expect(reach(sql).writesSessionRows == writes)
     }
 
-    @Test("A read that calls code the catalog lists, or code in another schema, may fill a temporary table", arguments: [
+    @Test("A read that calls code the catalog lists, or names anything in another schema, may fill a temporary table",
+          arguments: [
         ("SELECT moveb FROM dual", true),
         ("SELECT * FROM v", true),
         ("SELECT l3b.fill_report(1) FROM dual", true),
         ("SELECT \"L3B\".\"FILL\"() FROM dual", true),
-        ("SELECT * FROM l3b.orders", false),
-        ("SELECT count(*), upper(a) FROM l3b.orders", false),
+        ("SELECT l3b.fill_report FROM dual", true),
+        ("SELECT * FROM l3b.orders", true),
         ("SELECT * FROM gp", false),
         ("SELECT fill_report(1) FROM orders", false),
     ])
@@ -141,7 +142,9 @@ struct SQLSessionCodeCatalogTests {
         #expect(dameng.contains("OBJECT_TYPE = 'SCH'"))
         #expect(dameng.contains("NOT IN ('SYS', 'CTISYS')"))
         #expect(!dameng.contains("DUAL"))
-        #expect(!oracle.contains("DUAL"))
+        #expect(oracle.contains("FROM SYS.DUAL"))
+        #expect(oracle.contains("SYSTIMESTAMP, 'HH24MISSFF6'"))
+        #expect(dameng.contains("SYSTIMESTAMP, 'HH24MISSFF6'"))
     }
 
     @Test("A WITH list counts as the statement it belongs to", arguments: [

@@ -25,9 +25,19 @@ struct OracleSessionHold: Sendable, Equatable {
     private(set) var schemaUnknown = false
 
     // A query that calls code may set package state, so only a plain one leaves the session as a redial would make it.
-    mutating func statementRan(_ role: OracleTransactionRole, reach: OracleStatementReach) {
-        if role != .query || reach.followsSchema || reach.fillsSessionRows { ranBeyondReads = true }
+    // A query that locks rows opens a transaction the role does not see: the driver never commits a query, so the locks
+    // stay with the session until the user ends it.
+    mutating func statementRan(_ sql: String, reach: OracleStatementReach) {
+        let role = OracleTransactionRole(of: sql)
+        if role != .query || reach.followsSchema || reach.fillsSessionRows || Self.mayLockRows(sql) {
+            ranBeyondReads = true
+        }
         if reach.fillsSessionRows { holdsTemporaryRows = true }
+    }
+
+    // Read in comments and literals too: a needless report costs a reconnect, and a missed one drops the user's locks.
+    static func mayLockRows(_ sql: String) -> Bool {
+        sql.range(of: #"\bFOR\s+UPDATE\b"#, options: [.regularExpression, .caseInsensitive]) != nil
     }
 
     mutating func schemaRead(_ schema: String?) {

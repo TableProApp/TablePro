@@ -577,9 +577,16 @@ impl Connection for SqliteConnection {
     ) -> Result<StreamSummary, DriverError> {
         self.ensure_open()?;
         // Read-only at open, so user SQL that writes is refused by
-        // SQLite itself for the whole read. A stop that lands during the
-        // open stops the read once it is open, and the close waits for the
-        // open, so no half-made connection is dropped with its file open.
+        // SQLite itself for the whole read. A read stopped before it
+        // starts opens nothing. One stopped during the open answers at
+        // once and leaves the open running, and the close waits for it,
+        // so no half-made connection is dropped with its file open.
+        if options.cancel().is_cancelled() {
+            return Err(DriverError::Cancelled);
+        }
+        if options.deadline().is_some_and(|deadline| deadline <= Instant::now()) {
+            return Err(stopped_before_running(Some(StopReason::DeadlineElapsed)));
+        }
         let (standalone, close) = SqliteStandalone::opening(open_standalone(self.options(true), self.path.clone()));
         let flag = InterruptFlag::new();
         let stop = Arc::new(SqliteStop::new(flag.clone()));
@@ -593,7 +600,13 @@ impl Connection for SqliteConnection {
                 stop,
                 move |held, request| async move {
                     let mut sink = sink;
-                    let result = match held.connection().await {
+                    // A stop during the open answers at once: the open goes on, and the close waits for it.
+                    let opened = tokio::select! {
+                        biased;
+                        opened = held.connection() => opened,
+                        () = request.requested() => Err(stopped_before_running(request.reason())),
+                    };
+                    let result = match opened {
                         // A statement too short for the progress handler would run to its end and read as done.
                         Ok(_) if request.is_requested() => Err(stopped_before_running(request.reason())),
                         Ok(mut connection) => match flag.install(&mut connection, lock_timeout).await {

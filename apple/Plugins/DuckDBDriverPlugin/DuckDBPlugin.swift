@@ -1426,7 +1426,7 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
     // read back. The catalog is canonicalised against `duckdb_databases()`, whose `database_name` the metadata reads
     // compare exactly. A one-part `USE` reads the name as a schema of the current catalog first, so a schema named
     // like an attached database would keep the connection where it was: a landing off the catalog is redone onto its
-    // `main`, and one that cannot be is undone before the throw, with every entry of the path it left.
+    // `main`, and one that cannot be is undone before the throw, with every entry of the path it left that can still be set.
     func switchDatabase(to database: String) async throws {
         let (previousDatabase, previousSchema) = stateLock.withLock { (_currentDatabase, _currentSchema) }
         let previousPath = try? await readPositionSettings()["search_path"]
@@ -1457,8 +1457,19 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
                 if let previousDatabase, !previousDatabase.isEmpty {
                     _ = try? await executeOwn(DuckDBSchemaQueries.useSchema(previousSchema, in: previousDatabase))
                 }
-                if let restore = DuckDBSearchPath.restoreStatement(previousPath) {
-                    _ = try? await executeOwn(restore)
+                // A path naming a dropped schema cannot be set again, so the switch says the path changed.
+                if let previousPath, let restore = DuckDBSearchPath.restoreStatement(previousPath) {
+                    do {
+                        _ = try await executeOwn(restore)
+                    } catch let restoreError {
+                        stateLock.withLock { _positionUnread = true }
+                        throw DuckDBPluginError.queryFailed(String(
+                            format: String(
+                                localized: "%1$@ The search path could not be set back to %2$@: %3$@"
+                            ),
+                            error.localizedDescription, previousPath, restoreError.localizedDescription
+                        ))
+                    }
                 }
                 throw error
             }

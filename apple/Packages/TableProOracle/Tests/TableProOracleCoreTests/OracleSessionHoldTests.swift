@@ -5,7 +5,7 @@ struct OracleSessionHoldTests {
     @Test("A session that ran plain queries alone may be redialed unnoticed")
     func plainReads() {
         var hold = OracleSessionHold()
-        hold.statementRan(OracleTransactionRole(of: "SELECT * FROM orders"), reach: .none)
+        hold.statementRan("SELECT * FROM orders", reach: .none)
         hold.schemaRead("HR")
 
         #expect(hold.allowsUnnoticedRedial)
@@ -19,10 +19,12 @@ struct OracleSessionHoldTests {
         "BEGIN pkg.init; END;",
         "CALL pkg.init()",
         "COMMIT",
+        "SELECT * FROM orders WHERE id = 1 FOR UPDATE",
+        "select id from orders for\n  update of status nowait",
     ])
     func beyondReads(sql: String) {
         var hold = OracleSessionHold()
-        hold.statementRan(OracleTransactionRole(of: sql), reach: .none)
+        hold.statementRan(sql, reach: .none)
 
         #expect(!hold.allowsUnnoticedRedial)
     }
@@ -30,9 +32,9 @@ struct OracleSessionHoldTests {
     @Test("A query that calls code may set package state, and one whose code fills a temporary table holds rows")
     func queriesCallingCode() {
         var follows = OracleSessionHold()
-        follows.statementRan(.query, reach: OracleStatementReach(followsSchema: true))
+        follows.statementRan("SELECT f(1) FROM DUAL", reach: OracleStatementReach(followsSchema: true))
         var fills = OracleSessionHold()
-        fills.statementRan(.query, reach: OracleStatementReach(fillsSessionRows: true))
+        fills.statementRan("SELECT f(1) FROM DUAL", reach: OracleStatementReach(fillsSessionRows: true))
 
         #expect(!follows.allowsUnnoticedRedial)
         #expect(!follows.holdsTemporaryRows)
@@ -53,7 +55,7 @@ struct OracleSessionHoldTests {
     @Test("Rows the startup commands wrote are no loss to the host, but the commands still keep the redial out")
     func startupCommands() {
         var hold = OracleSessionHold()
-        hold.statementRan(OracleTransactionRole(of: "INSERT INTO gtt VALUES (1)"), reach: OracleStatementReach(fillsSessionRows: true))
+        hold.statementRan("INSERT INTO gtt VALUES (1)", reach: OracleStatementReach(fillsSessionRows: true))
         hold.startupCommandsFinished()
 
         #expect(!hold.holdsTemporaryRows)

@@ -112,8 +112,10 @@ struct DamengSessionChangeTests {
               ("CREATE TABLE X (ID INT); SELECT MOVEB FROM DUAL", true),
               ("CREATE TABLE X (ID INT); SELECT L3B.FILL_GP(1) FROM DUAL", true),
               ("CREATE OR REPLACE VIEW W AS SELECT MOVEB M FROM DUAL;\n/\nSELECT * FROM W", true),
-              ("SELECT * FROM L3B.T", false),
+              ("SELECT L3B.FILL_GP FROM DUAL", true),
+              ("SELECT * FROM L3B.T", true),
               ("CREATE TABLE X (ID INT); SELECT * FROM T", false),
+              ("SELECT * FROM T", false),
           ])
     func readsFillingRows(sql: String, writes: Bool) {
         #expect(DamengSessionChange.reach(of: sql, in: Self.catalog, backslashEscapes: false).writesSessionRows == writes)

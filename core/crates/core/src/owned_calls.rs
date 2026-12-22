@@ -321,11 +321,9 @@ impl<R, T> Settled<R, T> {
 }
 
 /// The close goes on its own tracked task, so it keeps running after the
-/// call has answered. The call waits for it until `answer_by`: the stop
-/// plus the grace, or the deadline plus the grace. A call that was never
-/// stopped and has no deadline waits for the close to end, unless its
-/// caller or a shutdown stops it meanwhile, which leaves the close the
-/// grace from then.
+/// call has answered. The call waits for it until `answer_by`, the stop or
+/// the deadline plus the grace, or until the grace after its caller or a
+/// shutdown stops it meanwhile, whichever comes first.
 async fn wait_for_close(
     tracker: &TaskTracker,
     close: Closing,
@@ -340,14 +338,23 @@ async fn wait_for_close(
         let _ = closed.send(());
     });
     let mut done = std::pin::pin!(done);
-    if let Some(answer_by) = answer_by {
-        let _ = tokio::time::timeout_at(answer_by, &mut done).await;
-        return;
-    }
+    let bound = async {
+        match answer_by {
+            Some(at) => tokio::time::sleep_until(at).await,
+            None => std::future::pending().await,
+        }
+    };
+    let stopped = async {
+        tokio::select! {
+            () = caller.cancelled() => {}
+            () = shutdown.cancelled() => {}
+        }
+        tokio::time::sleep(grace).await;
+    };
     tokio::select! {
         _ = &mut done => {}
-        () = caller.cancelled() => { let _ = tokio::time::timeout(grace, &mut done).await; }
-        () = shutdown.cancelled() => { let _ = tokio::time::timeout(grace, &mut done).await; }
+        () = bound => {}
+        () = stopped => {}
     }
 }
 
@@ -1143,5 +1150,34 @@ mod tests {
         assert!(ended_at(&ended).is_none(), "the close ended sooner than it takes");
         calls.shutdown().await;
         assert!(ended_at(&ended).is_some(), "a shutdown left a call's close running");
+    }
+    #[tokio::test(start_paused = true)]
+    async fn a_stop_after_the_read_bounds_the_wait_for_its_close() {
+        let grace = Duration::from_millis(100);
+        let calls = OwnedCalls::new(grace);
+        let (connection, _abandon, _discarded) = Connection::new();
+        let (engine, _sent) = Engine::new(StopDelivery::InBand);
+        let cancel = CancellationToken::new();
+        let started = Instant::now();
+        cancel_after(&cancel, Duration::from_millis(10));
+        let (close, ended) = closing(Duration::from_secs(600));
+
+        let answer = calls
+            .run_read_then_close(
+                options(Some(started + Duration::from_secs(1800)), &cancel),
+                connection,
+                engine,
+                |resource, _stop| async move { (resource, Ok(3)) },
+                close,
+            )
+            .await;
+        let returned = Instant::now();
+
+        assert_eq!(answer.expect("the answer"), 3);
+        assert!(ended_at(&ended).is_none(), "the close ended sooner than it takes");
+        assert!(
+            returned - started <= Duration::from_millis(10) + grace,
+            "the read waited on its close past the stop plus the grace"
+        );
     }
 }
