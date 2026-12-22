@@ -143,6 +143,22 @@ struct ConnectionFormEditsTests {
         #expect(saved.sshConfiguration?.macAgentSocketPath == "/tmp/agent.sock")
     }
 
+    @Test("A key path picked again in another Unicode form is saved, as it can name another file")
+    func respelledKeyPathIsSaved() {
+        var ssh = SSHConfiguration(host: "bastion.example.com", port: 22, username: "deploy")
+        ssh.authMethod = .privateKey
+        ssh.privateKeyPath = "/keys/caf\u{E9}"
+        var snapshot = storedConnection()
+        snapshot.sshEnabled = true
+        snapshot.sshConfiguration = ssh
+        let viewModel = ConnectionFormViewModel(editing: snapshot)
+
+        viewModel.sshKeyPath = "/keys/cafe\u{301}"
+        let saved = viewModel.applyingEdits(to: snapshot)
+
+        #expect(saved.sshConfiguration?.privateKeyPath.map { Array($0.utf8) } == Array("/keys/cafe\u{301}".utf8))
+    }
+
     @Test("A tunnel the Mac left without a port keeps it unset when another field is edited")
     func sshEditKeepsUnsetPort() {
         var snapshot = storedConnection()

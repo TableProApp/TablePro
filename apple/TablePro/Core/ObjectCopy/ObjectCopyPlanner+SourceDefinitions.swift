@@ -244,6 +244,8 @@ internal extension ObjectCopyPlanner {
     // `key`, yet they are two objects, not one in two cases.
     nonisolated static func sameFolded(_ lhs: String, _ rhs: String) -> Bool {
         if CatalogName.same(lhs, rhs) { return true }
+        // The whole name folds alike first, as `foldsAlike` and the overlap check compare it, so the three agree.
+        guard foldsAlike(lhs, rhs) else { return false }
         let left = Array(lhs.unicodeScalars)
         let right = Array(rhs.unicodeScalars)
         guard left.count == right.count else { return false }
