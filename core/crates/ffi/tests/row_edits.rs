@@ -788,3 +788,75 @@ async fn a_float_set_to_null_is_an_edit_a_duplicate_copies() {
     assert!(!restored, "typing the value back is no edit");
     assert_eq!(counts, (Some("2".to_owned()), Some("0".to_owned())));
 }
+
+// A relaunch puts a duplicate back from the session file as a new row and its cells' edits, on a fresh read.
+#[tokio::test]
+async fn a_duplicated_float_in_a_column_of_no_declared_type_is_restored_as_a_real() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("loose.sqlite");
+    let core = core(dir.path());
+    let (session, editor, shown) = table_page(
+        &core,
+        &path,
+        "CREATE TABLE loose (id INTEGER PRIMARY KEY, v); INSERT INTO loose VALUES (1, 1.5)",
+        "loose",
+    )
+    .await;
+    editor.duplicate_rows(shown.clone(), vec![0]).unwrap();
+    let copied = editor.overlay(shown).drafts[0].cells[1].clone();
+    session.close().await.unwrap();
+
+    let session = core.open_file(file(&path, false), None).await.unwrap();
+    let table = TableName {
+        schema: None,
+        name: "loose".to_owned(),
+    };
+    let editor = session.table_editor(table.clone(), false, None).await.unwrap();
+    let shown = page_of(&session, table).await;
+    editor.insert_row().unwrap();
+    editor
+        .set_cell(
+            shown.clone(),
+            1,
+            1,
+            CellEdit::Float {
+                text: copied.text.clone(),
+            },
+        )
+        .unwrap();
+    editor.insert_row().unwrap();
+    set(&editor, &shown, 2, 1, text(&copied.text));
+    let refused = editor
+        .check(
+            1,
+            CellEdit::Float {
+                text: "1.50".to_owned(),
+            },
+            true,
+        )
+        .unwrap_err();
+    let outcome = editor.save(shown, false, None).await.unwrap();
+    let stored = run(&session, "SELECT typeof(v), v FROM loose WHERE id > 1 ORDER BY id")
+        .await
+        .unwrap();
+    let rows: Vec<_> = (0..stored.row_count())
+        .map(|row| (stored.cell_text(row, 0).unwrap(), stored.cell_text(row, 1).unwrap()))
+        .collect();
+    session.close().await.unwrap();
+
+    assert!(
+        copied.float,
+        "the overlay says its text alone would not put the double back"
+    );
+    assert_eq!(copied.text, "1.5");
+    assert_eq!(refused.code(), "edit.invalid_float");
+    assert_eq!(outcome, RowSaveOutcome::Saved { rows: Some(2) });
+    assert_eq!(
+        rows,
+        [
+            (Some("real".to_owned()), Some("1.5".to_owned())),
+            (Some("text".to_owned()), Some("1.5".to_owned())),
+        ],
+        "the same text typed binds as text"
+    );
+}

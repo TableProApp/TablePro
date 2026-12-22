@@ -38,6 +38,9 @@ public abstract record CellEdit
     {
         public static ServerDefault Instance { get; } = new();
     }
+
+    // A pending cell's double put back by its text, which as Text a column of no declared type would keep as TEXT.
+    public sealed record Float(string Value) : CellEdit;
 }
 
 // A saved row's key and a server-filled column lock; Labels: an enum's or a SET's; NeedsOffset: typed times need one.
@@ -92,7 +95,8 @@ public enum PendingKind
     Default,
 }
 
-public sealed record PendingCell(PendingKind Kind, string Text);
+// Float: a double in a column of no declared type, which only CellEdit.Float puts back as one.
+public sealed record PendingCell(PendingKind Kind, string Text, bool Float = false);
 
 // One pending cell of a data row, by its place in the result set shown.
 public sealed record OverlayCell(long Row, int Column, PendingCell Cell);

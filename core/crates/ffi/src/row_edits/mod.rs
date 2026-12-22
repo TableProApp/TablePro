@@ -45,6 +45,9 @@ pub enum CellEdit {
     Null,
     // The server's value: an insert leaves the column out, an update sets it to DEFAULT.
     Default,
+    // The double this text names, as `PendingCell::float` marks one. In a column of no declared type text binds as
+    // text, so a REAL that went back as typed would come back as TEXT; any other column parses it as typed.
+    Float { text: String },
 }
 
 // Why no row of the table, of the page or of the query result can be changed.
@@ -125,6 +128,8 @@ pub struct PendingCell {
     pub kind: PendingKind,
     // The whole value as text, empty for NULL and DEFAULT.
     pub text: String,
+    // A double in a column of no declared type, which its text would put back as TEXT: `CellEdit::Float` keeps it.
+    pub float: bool,
 }
 
 // One pending cell of a data row, by its place in the result set.
@@ -463,6 +468,10 @@ impl TableEditor {
             CellEdit::Null if column.nullable => CellInput::Value(Value::Null),
             CellEdit::Null => return Err(parse_error(EditParseError::Required)),
             CellEdit::Default => CellInput::Default,
+            CellEdit::Float { text } if column.column_type.dynamic_storage => exact_float(text)
+                .map(|value| CellInput::Value(Value::Float64(value)))
+                .ok_or_else(|| parse_error(EditParseError::InvalidFloat))?,
+            CellEdit::Float { text } => parse_edit_text(text, column, context, read).map_err(parse_error)?,
         };
         Ok(input)
     }
@@ -766,7 +775,11 @@ impl TableEditor {
             .into_iter()
             .filter_map(|id| tracker.draft_inputs(id))
             .map(|cells| OverlayRow {
-                cells: cells.iter().map(pending_cell).collect(),
+                cells: cells
+                    .iter()
+                    .enumerate()
+                    .map(|(index, input)| pending_cell(input, self.columns.get(index)))
+                    .collect(),
             })
             .collect();
         let read = rows.result_columns();
@@ -793,7 +806,7 @@ impl TableEditor {
                     cells.push(OverlayCell {
                         row,
                         column: column as u32,
-                        cell: pending_cell(&input),
+                        cell: pending_cell(&input, self.columns.get(column)),
                     });
                 }
             }
@@ -1165,21 +1178,36 @@ fn draft_at(order: &[u64], index: u64) -> Option<u64> {
     order.get(usize::try_from(index).ok()?).copied()
 }
 
-fn pending_cell(input: &CellInput) -> PendingCell {
+fn pending_cell(input: &CellInput, column: Option<&ColumnInfo>) -> PendingCell {
     match input {
         CellInput::Value(Value::Null) => PendingCell {
             kind: PendingKind::Null,
             text: String::new(),
+            float: false,
         },
         CellInput::Value(value) => PendingCell {
             kind: PendingKind::Value,
             text: value_to_text(value).unwrap_or_default(),
+            float: matches!(value, Value::Float64(_))
+                && column.is_some_and(|column| column.column_type.dynamic_storage),
         },
         CellInput::Default | CellInput::Expression(_) => PendingCell {
             kind: PendingKind::Default,
             text: String::new(),
+            float: false,
         },
     }
+}
+
+// The double `value_to_text` wrote as this text, and no other text: Rust prints a finite double's shortest round trip.
+fn exact_float(text: &str) -> Option<f64> {
+    let value = match text {
+        "NaN" => f64::NAN,
+        "Infinity" => f64::INFINITY,
+        "-Infinity" => f64::NEG_INFINITY,
+        _ => text.parse::<f64>().ok().filter(|value| value.is_finite())?,
+    };
+    (value_to_text(&Value::Float64(value)).as_deref() == Some(text)).then_some(value)
 }
 
 // The values a copy takes, as Duplicate copies them: every column but the key and what the server fills, each from its
@@ -1457,11 +1485,45 @@ mod tests {
 
     #[test]
     fn pending_cell_keeps_default_and_null_apart() {
-        assert_eq!(pending_cell(&CellInput::Value(Value::Null)).kind, PendingKind::Null);
-        assert_eq!(pending_cell(&CellInput::Default).kind, PendingKind::Default);
-        let value = pending_cell(&CellInput::Value(Value::Int(7)));
+        assert_eq!(
+            pending_cell(&CellInput::Value(Value::Null), None).kind,
+            PendingKind::Null
+        );
+        assert_eq!(pending_cell(&CellInput::Default, None).kind, PendingKind::Default);
+        let value = pending_cell(&CellInput::Value(Value::Int(7)), None);
         assert_eq!(value.kind, PendingKind::Value);
         assert_eq!(value.text, "7");
+    }
+
+    #[test]
+    fn only_a_double_in_a_column_of_no_declared_type_is_marked_as_a_float() {
+        let typed = catalog("ratio", ColumnKind::Float(FloatWidth::F64));
+        let mut loose = catalog("v", ColumnKind::Other);
+        loose.column_type.dynamic_storage = true;
+        let double = CellInput::Value(Value::Float64(1.5));
+
+        assert!(pending_cell(&double, Some(&loose)).float);
+        assert!(
+            !pending_cell(&double, Some(&typed)).float,
+            "a REAL column parses the text as the same double"
+        );
+        assert!(!pending_cell(&CellInput::Value(Value::Text("1.5".to_owned())), Some(&loose)).float);
+    }
+
+    #[test]
+    fn a_float_edit_takes_only_the_text_a_double_prints_as() {
+        assert_eq!(exact_float("1.5"), Some(1.5));
+        assert_eq!(exact_float("0.1"), Some(0.1));
+        assert_eq!(exact_float("-Infinity"), Some(f64::NEG_INFINITY));
+        assert!(exact_float("NaN").is_some_and(f64::is_nan));
+        assert_eq!(
+            exact_float("1.50"),
+            None,
+            "another spelling could name a value no copy held"
+        );
+        assert_eq!(exact_float("1e3"), None);
+        assert_eq!(exact_float("inf"), None);
+        assert_eq!(exact_float("abc"), None);
     }
 
     #[test]

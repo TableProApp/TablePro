@@ -31,4 +31,34 @@ struct SQLExportNationalLiteralTests {
         let row = encoder(databaseTypeId: "PostgreSQL").render([.text("日本"), .text("2026-10-20"), .text("7")])
         #expect(row == "  ('日本', '2026-10-20', 7)")
     }
+
+    // In one VALUES list SQL Server converts the bytes beside N'a' to nvarchar; each literal cast to sql_variant keeps
+    // its own type.
+    @Test("A SQL Server sql_variant literal is cast to sql_variant, NULL stays bare")
+    func sqlServerVariantKeepsEachLiteralsType() {
+        let encoder = SQLExportRowValueEncoder(
+            columns: ["v", "n"],
+            columnTypeNames: ["sql_variant", "nvarchar"],
+            excludedColumnNames: [],
+            databaseTypeId: "SQL Server",
+            escapeStringLiteral: { $0.replacingOccurrences(of: "'", with: "''") }
+        )
+
+        #expect(encoder.render([.text("a"), .text("a")]) == "  (CAST(N'a' AS SQL_VARIANT), N'a')")
+        #expect(encoder.render([.bytes(Data([0x00, 0xFF])), .null]) == "  (CAST(0x00FF AS SQL_VARIANT), NULL)")
+        #expect(encoder.render([.null, .null]) == "  (NULL, NULL)")
+    }
+
+    @Test("Another engine's sql_variant-named column is written as it was")
+    func otherEnginesDoNotCastToVariant() {
+        let encoder = SQLExportRowValueEncoder(
+            columns: ["v"],
+            columnTypeNames: ["SQL_VARIANT"],
+            excludedColumnNames: [],
+            databaseTypeId: "PostgreSQL",
+            escapeStringLiteral: { $0 }
+        )
+
+        #expect(encoder.render([.text("a")]) == "  ('a')")
+    }
 }

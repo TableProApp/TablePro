@@ -43,6 +43,69 @@ public sealed class SessionRecoveryTests : IDisposable
         Assert.DoesNotContain("\"uncertain\"", File.ReadAllText(store.Path), StringComparison.Ordinal);
     }
 
+    // The core marks a copy of 1.5 in loose (id INTEGER PRIMARY KEY, v) as a float; its ffi test reads typeof(v).
+    [Fact]
+    public void ACopiedFloatComesBackFromTheSessionFileAsAFloat()
+    {
+        var store = new SessionStore(Path.Combine(_directory, "session.json"));
+        var edits = NewEdits(1);
+        var copy = edits.AddRow();
+        edits.SetCell(copy, 2, new CellEdit.Float("1.5"));
+
+        store.Save(WithTab(new SessionTab
+        {
+            Kind = TabKind.Table, Title = "loose", Table = "loose", Edits = SavedEdits.From(edits, Page("1")),
+        }));
+        var loaded = Assert.Single(store.Load().Connections).Tabs[0].Edits!;
+        var restoring = NewEdits(1);
+        List<CellEdit> sent = [];
+        var (restored, _, waiting) = loaded.RestoreTo(restoring, Page("1"), (row, column, edit) =>
+        {
+            sent.Add(edit);
+            return Typed(restoring)(row, column, edit);
+        });
+
+        Assert.Equal(new SavedCell { Kind = "Float", Text = "1.5" }, Assert.Single(loaded.Rows).Cells["note"]);
+        Assert.Equal(1, restored);
+        Assert.Null(waiting);
+        Assert.Equal<CellEdit>([new CellEdit.Float("1.5")], sent);
+    }
+
+    // A file from before the float kind holds only text cells, which still go back as typed.
+    [Fact]
+    public void ASessionFileWithoutTheFloatKindStillRestoresItsText()
+    {
+        var path = Path.Combine(_directory, "session.json");
+        File.WriteAllText(path, """
+            {
+              "connections": [
+                {
+                  "filePath": "C:\\data\\loose.sqlite",
+                  "tabs": [
+                    {
+                      "kind": "Table",
+                      "title": "loose",
+                      "table": "loose",
+                      "edits": { "rows": [ { "cells": { "note": { "kind": "Text", "text": "1.5" } } } ] }
+                    }
+                  ]
+                }
+              ]
+            }
+            """);
+        var loaded = Assert.Single(new SessionStore(path).Load().Connections).Tabs[0].Edits!;
+        var restoring = NewEdits(1);
+        List<CellEdit> sent = [];
+
+        loaded.RestoreTo(restoring, Page("1"), (row, column, edit) =>
+        {
+            sent.Add(edit);
+            return Typed(restoring)(row, column, edit);
+        });
+
+        Assert.Equal<CellEdit>([new CellEdit.Text("1.5")], sent);
+    }
+
     [Fact]
     public void ATabWithNothingPendingWritesNoneOfIt()
     {
