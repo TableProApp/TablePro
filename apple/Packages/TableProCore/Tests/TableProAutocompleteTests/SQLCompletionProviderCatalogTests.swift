@@ -173,6 +173,18 @@ struct SQLCompletionProviderCatalogTests {
         let session = await provider.completionSession(text: text, cursorPosition: 15)
         #expect(Set(session.items.map(\.label)) == ["id"])
         #expect(catalog.columnReads.all == ["public.order"])
+
+        let aliased = StubCatalog(tables: ["orders"], columns: ["orders": ["id"]])
+        let reads = SQLCompletionProvider(catalog: aliased, grammar: .engine("PostgreSQL"), vocabulary: .generic)
+        for (text, schema) in [
+            ("SELECT o. FROM archive.orders o JOIN public.orders ON true", "archive"),
+            ("SELECT orders. FROM archive.orders o JOIN public.orders ON true", "public"),
+            ("SELECT orders. FROM public.orders WHERE EXISTS (SELECT 1 FROM archive.orders AS orders)", "public"),
+        ] {
+            let dot = (text as NSString).range(of: ". FROM").location + 1
+            _ = await reads.completionSession(text: text, cursorPosition: dot)
+            #expect(aliased.columnReads.all.last == "\(schema).orders", "\(text)")
+        }
     }
 
     @Test("A database and a dot offer its schemas")

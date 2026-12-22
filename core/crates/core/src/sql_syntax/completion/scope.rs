@@ -675,18 +675,23 @@ fn after_dot(rest: &[Lexeme<'_>], tables: &TableMap, returning: Returning) -> Op
             tables: vec![TableRef::new(Some(schema), name)],
         },
         Some((qualifier, _)) => CompletionScope::Qualified { qualifier, name },
+        // Only the subquery's own tables, then the changed table by its own name, reach a name in SQLite's RETURNING.
+        None if returning == Returning::Subquery => CompletionScope::Columns {
+            tables: tables
+                .lookup_inside(&name, &open_groups(rest))
+                .cloned()
+                .or_else(|| tables.written_as(&name))
+                .into_iter()
+                .collect(),
+        },
         None => match tables.lookup(&name, &open_groups(rest)) {
             Some(table) => CompletionScope::Columns {
                 tables: vec![table.clone()],
             },
             // The statement reads the table only under its alias, so the name reaches neither it nor a table of that
             // name in the default schema.
-            None => match tables.written_as(&name).filter(|_| returning == Returning::Subquery) {
-                // A subquery in SQLite's RETURNING still reads the changed table by its own name.
-                Some(table) => CompletionScope::Columns { tables: vec![table] },
-                None if tables.hides(&name) => CompletionScope::Columns { tables: Vec::new() },
-                None => CompletionScope::Objects { schema: Some(name) },
-            },
+            None if tables.hides(&name) => CompletionScope::Columns { tables: Vec::new() },
+            None => CompletionScope::Objects { schema: Some(name) },
         },
     })
 }
@@ -960,6 +965,18 @@ impl TableMap {
                     .iter()
                     .find(|entry| entry.key.to_lowercase() == folded || by_name(entry))
                     .map(|entry| &entry.table)
+            })
+    }
+
+    // A reference from a query around the caret, never the statement's top.
+    fn lookup_inside(&self, name: &str, open: &[usize]) -> Option<&TableRef> {
+        let folded = name.to_lowercase();
+        let inside = |entry: &TableEntry| entry.group.is_some_and(|group| open.contains(&group));
+        self.nearest(open, |entry| inside(entry) && entry.key.to_lowercase() == folded)
+            .or_else(|| {
+                self.nearest(open, |entry| {
+                    inside(entry) && entry.name_reaches && entry.table.name.to_lowercase() == folded
+                })
             })
     }
 
@@ -2363,6 +2380,15 @@ mod tests {
             sqlite("UPDATE orders AS o SET total = 3 RETURNING (SELECT orders.|)"),
             columns(vec![table(None, "orders")]),
             "and the changed table by its own name"
+        );
+        assert_eq!(
+            sqlite("UPDATE orders AS o SET id = 1 FROM ledger AS orders RETURNING (SELECT orders.|)"),
+            columns(vec![table(None, "orders")]),
+            "never an outer alias"
+        );
+        assert_eq!(
+            sqlite("UPDATE orders AS o SET total = 3 RETURNING (SELECT o.|)"),
+            columns(Vec::new())
         );
         assert_eq!(
             sqlite("UPDATE orders AS o SET total = ? RETURNING orders.|"),

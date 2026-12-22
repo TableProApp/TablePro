@@ -874,7 +874,7 @@ public final class SQLContextAnalyzer: Sendable {
     // Words an alias is followed by, so a word before one of them is the alias and not a clause of its own.
     private static let aliasFollowers: Set<String> = [
         "WHERE", "ORDER", "GROUP", "HAVING", "LIMIT", "JOIN", "INNER", "LEFT", "RIGHT", "FULL", "CROSS", "NATURAL",
-        "ON", "USING", "UNION", "WINDOW", "SET",
+        "ON", "USING", "UNION", "WINDOW", "SET", "INDEXED", "NOT", "FORCE", "USE", "IGNORE", "WITH",
     ]
 
     // The word after a table that starts a clause, a join's USING, MySQL's index hints and PARTITION, SQLite's
