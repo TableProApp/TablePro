@@ -458,6 +458,11 @@ internal struct ObjectCopyPlanner {
         let targetMatches = Dictionary(targetPairing.pairs, uniquingKeysWith: { first, _ in first })
         let ambiguousTargets = Set(targetPairing.ambiguous)
         for selection in scope.objects.filter({ $0.kind.carriesRows }) {
+            // First, so the reason names the ambiguity and its triggers are left out with it.
+            if ambiguousTargets.contains(selection) {
+                skipped.append(ObjectCopySkip(selection: selection, reason: Self.ambiguousInTarget))
+                continue
+            }
             guard let read = sourceMatches[selection] else {
                 skipped.append(ObjectCopySkip(selection: selection, reason: Self.missingInSource))
                 continue
@@ -477,10 +482,6 @@ internal struct ObjectCopyPlanner {
         let targetServerVersion = manager.driver(for: request.target.connectionId)?.serverVersion
         for selection in scope.objects {
             guard let read = reads.removeValue(forKey: selection), let snapshot = read.sourceSnapshot else { continue }
-            if ambiguousTargets.contains(selection) {
-                skipped.append(ObjectCopySkip(selection: selection, reason: Self.ambiguousInTarget))
-                continue
-            }
             let targetRead = targetMatches[selection]
             let existsInTarget = targetRead != nil
             if existsInTarget, request.existingPolicy == .skip {
@@ -1025,12 +1026,13 @@ internal struct ObjectCopyPlanner {
             )
         )
         var targetMatch = targetObjects.matched(selections)
-        var unsettled = Self.ambiguousInTarget
+        let ambiguousInTarget = Set(targetMatch.ambiguous)
+        var catalogUnread = false
         // A folded pair is kept only while no unselected source object folds to the same name, which only the
         // whole source catalog can say; read it only when a pair needed the fold.
         if !ObjectCopyTargetObjects.allExact(targetMatch.matches) {
             let sourceObjects = try? await catalog.objects(in: sourceEndpoint, connection: connection, complete: true)
-            if sourceObjects == nil { unsettled = Self.foldUnverified }
+            catalogUnread = sourceObjects == nil
             targetMatch = targetObjects.matched(selections, rivals: sourceObjects)
         }
         let existingTargets = targetMatch.matches
@@ -1052,7 +1054,10 @@ internal struct ObjectCopyPlanner {
                 definition = runnable
             }
             if ambiguousTargets.contains(selection) {
-                skipped.append(ObjectCopySkip(selection: selection, reason: unsettled))
+                let unverified = catalogUnread && !ambiguousInTarget.contains(selection)
+                skipped.append(ObjectCopySkip(
+                    selection: selection, reason: unverified ? Self.foldUnverified : Self.ambiguousInTarget
+                ))
                 continue
             }
             let existing = existingTargets[selection]
@@ -1276,7 +1281,9 @@ internal struct ObjectCopyPlanner {
         guard request.destination.createsDatabase else { return endpoint.scope }
         return DatabaseScope(connectionId: endpoint.connectionId, database: "", schema: nil)
     }
+}
 
+extension ObjectCopyPlanner {
     // Exact spelling first, and a folded match only when it is one to one. PostgreSQL allows quoted `Orders` and
     // `orders` side by side, and folding first resolved both selections to whichever the driver listed first.
     private func matches(
