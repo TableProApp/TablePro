@@ -381,6 +381,14 @@ internal final class ObjectCopySession: ObservableObject {
         }
     }
 
+    // With the reasons, as a refusal such as two schemas claiming one target table is otherwise only on the review
+    // screen this message stands in for. The first few, so the message stays readable.
+    nonisolated internal static func emptyPlanMessage(skipped: [ObjectCopySkip]) -> String {
+        let lead = String(localized: "Nothing is left to copy once the target is taken into account.")
+        let reasons = skipped.prefix(5).map { String(format: "%@: %@", $0.selection.name, $0.reason) }
+        return ([lead] + reasons).joined(separator: "\n")
+    }
+
     // The catalog read is the only caller in the app, and it is the one thing a test cannot drive
     // without a live connection.
     internal func applyPreselectionForTesting() {
@@ -476,9 +484,7 @@ internal final class ObjectCopySession: ObservableObject {
                 let built = try await planner.plan(request)
                 guard !Task.isCancelled else { return }
                 guard !built.isEmpty || built.awaitsColumnPairing else {
-                    self.errorMessage = String(
-                        localized: "Nothing is left to copy once the target is taken into account."
-                    )
+                    self.errorMessage = Self.emptyPlanMessage(skipped: built.skipped)
                     self.step = .configuring
                     return
                 }

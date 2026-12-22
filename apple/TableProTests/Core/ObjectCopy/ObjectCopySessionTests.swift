@@ -299,6 +299,13 @@ final class ObjectCopySessionTests: XCTestCase {
         XCTAssertTrue(subject.selectedObjectIds.isEmpty, "a dropped Kelvin table is not stood in for by K")
     }
 
+    func testAnEmptyPlanNamesWhatWasLeftOutAndWhy() {
+        let orders = ObjectCopySelection(kind: .table, name: "orders", schema: "a")
+        let message = ObjectCopySession.emptyPlanMessage(skipped: [ObjectCopySkip(selection: orders, reason: "Taken.")])
+
+        XCTAssertTrue(message.hasSuffix("\norders: Taken."), message)
+    }
+
     func testAPreselectionThatMatchesNothingSelectsNothing() {
         let subject = session(preselection: .objects([
             ObjectCopySelection(kind: .table, name: "gone", schema: nil)
