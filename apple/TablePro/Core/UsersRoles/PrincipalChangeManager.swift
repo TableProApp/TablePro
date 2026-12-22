@@ -437,6 +437,12 @@ final class PrincipalChangeManager: ObservableObject {
     }
 
     private func setAlterDraft(_ draft: PrincipalAlterDraft?, for ref: PluginPrincipalRef) {
+        var draft = draft
+        // Undo restores a draft from before a refresh, which the account as listed now may already satisfy.
+        if let staged = draft, let original = principals.first(where: { $0.ref == ref }) {
+            let definition = Self.definition(from: original)
+            if staged.applied(to: definition) == definition { draft = nil }
+        }
         let previous = pendingAlters[ref]
         guard draft != previous else { return }
         pendingAlters[ref] = draft

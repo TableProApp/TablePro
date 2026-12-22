@@ -402,7 +402,13 @@ extension UsersRolesViewModel {
             review = .empty
             changeManager.discardChanges()
             await load(forceReload: true)
-            applyFailure = error.report(listReadAgain: loadError == nil)
+            let report = error.report(listReadAgain: loadError == nil)
+            // A list read in another place closes the review sheet, and the report must still be read.
+            if isReviewOpen {
+                applyFailure = report
+            } else {
+                actionError = report
+            }
         } catch {
             applyFailure = GatedOperationFailure(error).message
         }

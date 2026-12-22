@@ -519,6 +519,20 @@ struct PrincipalChangeManagerTests {
         #expect(manager.changeCount == 0)
     }
 
+    @Test("Undo brings back no alter the refreshed account already holds")
+    func undoneAlterTheServerHoldsStagesNothing() {
+        let manager = PrincipalChangeManager()
+        manager.load(principals: [PluginPrincipalInfo(ref: alice)], catalog: catalog)
+        manager.stageAlter(PluginPrincipalDefinition(ref: alice, connectionLimit: 5), for: alice)
+        manager.stageAlter(PluginPrincipalDefinition(ref: alice, canLogin: false, connectionLimit: 5), for: alice)
+        manager.reload(principals: [PluginPrincipalInfo(ref: alice, connectionLimit: 5)], catalog: catalog)
+
+        manager.undoManager.undo()
+
+        #expect(manager.pendingAlters.isEmpty)
+        #expect(manager.changeCount == 0)
+    }
+
     @Test("The membership sheet edits a staged create through its draft, password kept")
     func stagedCreateMembership() {
         let carol = PluginPrincipalRef(name: "carol")

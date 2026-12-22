@@ -43,6 +43,7 @@ private final class StatefulPrincipalDriver: PluginDriverStub, PluginPrincipalMa
         var readHold: (reached: AsyncGate, release: AsyncGate)?
         var database: String?
         var refusal: String?
+        var databaseAfterFailure: String?
         var events: [String] = []
         var executed: [String] = []
     }
@@ -106,6 +107,8 @@ private final class StatefulPrincipalDriver: PluginDriverStub, PluginPrincipalMa
         lock.withLock { state.database }
     }
     func refuseStatements(_ reason: String?) { lock.withLock { state.refusal = reason } }
+    // Another tab's USE lands between the failed statement and the list read after it.
+    func moveDatabase(afterFailureTo database: String) { lock.withLock { state.databaseAfterFailure = database } }
     func principalStatementsRefusal() async throws -> String? {
         lock.withLock { state.refusal }
     }
@@ -123,6 +126,7 @@ private final class StatefulPrincipalDriver: PluginDriverStub, PluginPrincipalMa
         let failure: String? = lock.withLock {
             state.events.append("execute")
             if let failure = state.failure, query.hasPrefix(failure.prefix) {
+                if let moved = state.databaseAfterFailure { state.database = moved }
                 return failure.message
             }
             state.executed.append(query)
@@ -734,6 +738,26 @@ struct PrincipalSaveRecoveryTests {
             #expect(report.hasPrefix("user V owns objects\n"))
             #expect(report.hasSuffix("Ran:\n\(maskedPassword)\nFailed:\nDROP USER V"))
             #expect(!report.contains("s3cret"))
+        }
+    }
+
+    @Test("A part-way batch whose list read lands in another database still shows what ran")
+    func partWayReportOutlivesTheReviewSheet() async throws {
+        let driver = StatefulPrincipalDriver()
+        driver.moveDatabase("A")
+        try await withPrincipals(driver) { viewModel, _ in
+            await viewModel.load()
+            viewModel.setPassword("s3cret", for: user)
+            viewModel.changeManager.stageDrop(owner, options: PluginPrincipalDropOptions())
+            await viewModel.requestApply()
+            driver.fail(statementsStartingWith: "DROP USER", with: "user V owns objects")
+            driver.moveDatabase(afterFailureTo: "B")
+
+            await viewModel.executePendingChanges(gate: AlwaysAllowGate())
+
+            #expect(viewModel.activeSheet == nil)
+            let report = try #require(viewModel.actionError)
+            #expect(report.hasSuffix("Ran:\n\(maskedPassword)\nFailed:\nDROP USER V"))
         }
     }
 
