@@ -353,8 +353,8 @@ internal struct ObjectCopyTableDDL: Sendable {
         columns: [PluginColumnDefinition],
         driver: any PluginDatabaseDriver
     ) -> [SyncStatement] {
-        guard !columns.isEmpty else { return [] }
-        return driver.identityRestartStatements(table: table, schema: schema, columns: columns).map {
+        guard !columns.isEmpty, let restart = driver as? any PluginIdentityRestart else { return [] }
+        return restart.identityRestartStatements(table: table, schema: schema, columns: columns).map {
             SyncStatement(
                 sql: $0,
                 objectName: table,

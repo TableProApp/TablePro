@@ -19,7 +19,7 @@ private final class TruncatingEngineDriver: PluginDriverStub, @unchecked Sendabl
     }
 }
 
-private final class RestartingDriver: PluginDriverStub, @unchecked Sendable {
+private final class RestartingDriver: PluginDriverStub, PluginIdentityRestart, @unchecked Sendable {
     func identityRestartStatements(table: String, schema: String?, columns: [PluginColumnDefinition]) -> [String] {
         columns.map { "RESTART \(schema ?? "").\(table).\($0.name)" }
     }

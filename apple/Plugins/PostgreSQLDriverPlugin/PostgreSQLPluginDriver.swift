@@ -887,15 +887,6 @@ class PostgreSQLPluginDriver: LibPQBackedDriver, @unchecked Sendable {
         "ALTER TABLE \(qualifiedTableName(table, schema: schema)) DROP COLUMN \(quoteIdentifier(columnName))"
     }
 
-    // A serial's sequence collides with the copied keys as an identity's does, and both are named the same way.
-    func identityRestartStatements(table: String, schema: String?, columns: [PluginColumnDefinition]) -> [String] {
-        guard catalogCapabilities.hasSequencesCatalog else { return [] }
-        let qt = qualifiedTableName(table, schema: schema)
-        return columns.filter(\.autoIncrement).map {
-            PostgreSQLColumnClauses.identityRestart(qualifiedTable: qt, column: $0.name)
-        }
-    }
-
     func generateAddIndexSQL(table: String, schema: String?, index: PluginIndexDefinition) -> String? {
         guard schemaOperationRefusal(.addIndex(index)) == nil else { return nil }
         return PostgreSQLIndexClauses.createStatement(for: index, qualifiedTable: qualifiedTableName(table, schema: schema))
@@ -956,5 +947,16 @@ class PostgreSQLPluginDriver: LibPQBackedDriver, @unchecked Sendable {
             stmts.append("ALTER TABLE \(qt) ADD PRIMARY KEY (\(cols))")
         }
         return stmts.isEmpty ? nil : stmts
+    }
+}
+
+extension PostgreSQLPluginDriver: PluginIdentityRestart {
+    // A serial's sequence collides with the copied keys as an identity's does, and both are named the same way.
+    func identityRestartStatements(table: String, schema: String?, columns: [PluginColumnDefinition]) -> [String] {
+        guard catalogCapabilities.hasSequencesCatalog else { return [] }
+        let qt = qualifiedTableName(table, schema: schema)
+        return columns.filter(\.autoIncrement).map {
+            PostgreSQLColumnClauses.identityRestart(qualifiedTable: qt, column: $0.name)
+        }
     }
 }

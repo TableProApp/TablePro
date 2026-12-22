@@ -89984,6 +89984,10 @@
         }
       }
     },
+    "Defaults of %@ read each other's identity sequences, so one of their CREATE TABLE statements will not restore. They are written in the order they were listed." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "Definer" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
