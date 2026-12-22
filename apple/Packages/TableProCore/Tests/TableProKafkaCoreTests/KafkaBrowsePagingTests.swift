@@ -149,10 +149,11 @@ struct KafkaBrowsePagingTests {
     }
 
     @Test("A tab's name in a statement is its id, the same on every page")
-    func browseNameIsTheTab() {
+    func browseNameIsTheTab() throws {
         let id = UUID()
+        let again = try #require(UUID(uuidString: id.uuidString))
         #expect(KafkaBrowsePaging.name(of: id) == id.uuidString.lowercased())
-        #expect(KafkaBrowsePaging.name(of: id) == KafkaBrowsePaging.name(of: id))
+        #expect(KafkaBrowsePaging.name(of: again) == KafkaBrowsePaging.name(of: id))
     }
 }
 

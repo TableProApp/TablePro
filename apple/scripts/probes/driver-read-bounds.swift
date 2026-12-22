@@ -1,5 +1,5 @@
-// A read under a byte limit returns the leading rows of the same read without one, and says it was cut only when
-// it was. Runs against any driver bundle and a live server described by a JSON file:
+// A read under a byte limit returns the leading rows of the same read without one, up to and with the row that crosses
+// the limit, and says it was cut only when it was. Runs against any driver bundle and a live server described by a JSON file:
 // {"bundle": "$PRODUCTS/RedisDriverPlugin.tableplugin", "host": "127.0.0.1", "port": 6379, "username": "",
 //  "password": "", "database": "", "fields": {}, "byteLimit": 262144,
 //  "setup": ["DEL big", "..."], "reads": [{"query": "LRANGE big 0 -1"}, {"query": "SMEMBERS s", "unordered": true},
@@ -98,7 +98,9 @@ for read in probe.reads {
     } else {
         leading = kept <= whole.rows.count && Array(whole.rows.prefix(kept)) == bounded.rows
     }
-    let cut = kept < whole.rows.count || whole.isTruncated
+    // The row that crosses the limit marks a read cut even when it is the last one.
+    let crossed = bytes(bounded.rows) > probe.byteLimit
+    let cut = kept < whole.rows.count || whole.isTruncated || crossed
     let label = statement.count > 60 ? String(statement.prefix(60)) + "..." : statement
     var line = "\(label): \(kept) of \(whole.rows.count) rows, \(bytes(bounded.rows)) bytes kept"
     line += ", \(bytes(bounded.rows.dropLast())) before the last, truncated \(bounded.isTruncated), \(seconds) s"
@@ -112,6 +114,9 @@ for read in probe.reads {
         }
     }
     if bounded.isTruncated != cut { failures.append("\(label): truncated is \(bounded.isTruncated), want \(cut)") }
+    if kept < whole.rows.count, !crossed {
+        failures.append("\(label): stopped at \(bytes(bounded.rows)) bytes, before the limit")
+    }
     if bytes(bounded.rows.dropLast()) > probe.byteLimit {
         failures.append("\(label): kept rows past the one that crossed the limit")
     }

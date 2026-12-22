@@ -341,8 +341,8 @@ final class SurrealDBPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
 
     // MARK: - Reads under a byte limit
 
-    // The RPC reply carries the last statement's whole result, so a read under a byte limit asks for pages of its
-    // SELECT. Any other text runs once and is cut after.
+    // The RPC reply carries the last statement's whole result, so a read under a byte limit asks for the leading rows of
+    // its SELECT. Any other text runs once and is cut after.
     func executeUserQuery(
         query: String,
         rowCap: Int?,
@@ -357,7 +357,7 @@ final class SurrealDBPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         let variables = Self.variables(parameters ?? [])
         if let select = SurrealPagedSelect(query),
            let paged = try await readPages(of: select, variables: variables, rowCap: rowCap, byteLimit: byteLimit) {
-            return PluginBoundedStream.trimmed(paged, rowCap: rowCap, byteLimit: byteLimit)
+            return paged
         }
         let started = Date()
         let results = try await run(query, variables: variables)
@@ -366,52 +366,36 @@ final class SurrealDBPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         return PluginBoundedStream.trimmed(whole, rowCap: rowCap, byteLimit: byteLimit)
     }
 
-    private static let pageRows = 10_000
-
-    // The rows of every page are flattened together once, since a schemaless page can hold fields an earlier one did
-    // not. Nil when the server refuses the first page, so the text runs as written and reports its own error.
+    // The SELECT runs inside one that takes its leading rows, and again for more while they fall short of the limit,
+    // so every row kept comes from one run. Nil when the server refuses the first run, so the text runs as written and
+    // reports its own error.
     private func readPages(
         of select: SurrealPagedSelect,
         variables: [(key: String, value: SurrealValue)],
         rowCap: Int?,
         byteLimit: Int
     ) async throws -> PluginQueryResult? {
-        let started = Date()
-        let cap = rowCap.flatMap { $0 > 0 ? min($0, Int.max - 1) : nil }
-        var budget = PluginReadBudget(byteLimit: byteLimit)
-        var records: [SurrealValue] = []
-        var stopped = false
-        while !stopped {
-            try Task.checkCancellation()
-            // One row past the cap tells a cut result from one that had exactly that many.
-            let room = cap.map { $0 + 1 - records.count } ?? Self.pageRows
-            let limit = max(1, min(budget.nextPageSize(maximum: Self.pageRows), room))
+        var refused = false
+        var runs = 0
+        let result = try await PluginBoundedStream.collectRerunning(rowCap: rowCap, byteLimit: byteLimit) { limit in
+            let started = Date()
             let scope = currentScope()
             let results = try await client.query(
-                select.page(limit: limit, start: records.count),
-                variables: variables,
-                namespace: scope.namespace,
-                database: scope.database
+                select.page(limit: limit), variables: variables, namespace: scope.namespace, database: scope.database
             )
+            runs += 1
             if let failure = SurrealRPCClient.firstFailure(results) {
-                guard !records.isEmpty else { return nil }
+                guard runs > 1 else {
+                    refused = true
+                    return .empty
+                }
                 throw failure
             }
-            let page = Self.records(in: results.last?.value ?? SurrealValue.null)
-            let measured = SurrealRowFlattener.flatten(.array(page), length: .display).rows
-            for (record, row) in zip(page, measured) {
-                records.append(record)
-                budget.keep(row)
-                if budget.isSpent || cap.map({ records.count > $0 }) == true {
-                    stopped = true
-                    break
-                }
-            }
-            if page.count < limit { break }
+            let value = SurrealValue.array(Self.records(in: results.last?.value ?? SurrealValue.null))
+            learnKinds(from: value)
+            return Self.result(of: value, elapsed: Date().timeIntervalSince(started), length: .display)
         }
-        let value = SurrealValue.array(records)
-        learnKinds(from: value)
-        return Self.result(of: value, elapsed: Date().timeIntervalSince(started), length: .display, isTruncated: stopped)
+        return refused ? nil : result
     }
 
     private func run(_ query: String, variables: [(key: String, value: SurrealValue)]) async throws -> [SurrealStatementResult] {

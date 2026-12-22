@@ -63,7 +63,7 @@ guard firstA == Array(30 ..< 40), secondA == Array(20 ..< 30) else {
 guard firstB == Array(35 ..< 45), secondB == Array(25 ..< 35) else {
     throw ProbeFailure(description: "Tab B read \(firstB) then \(secondB)")
 }
-print("PASS: tab A pages \(firstA.first!)...\(secondA.first!), tab B pages \(firstB.first!)...\(secondB.first!)")
+print("PASS: tab A pages 30..<40 then 20..<30, tab B pages 35..<45 then 25..<35")
 
 let limited = try await driver.executeUserQuery(
     query: "CONSUME \"\(topic)\" FROM NEWEST LIMIT 40",

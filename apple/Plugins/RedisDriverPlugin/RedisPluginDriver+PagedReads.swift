@@ -53,7 +53,6 @@ extension RedisPluginDriver {
     private enum HashPart {
         case pairs
         case flat
-        case fields
         case values
     }
 
@@ -131,12 +130,14 @@ extension RedisPluginDriver {
                 "SSCAN", key: args[1].bytes, name: name, entryWidth: 1,
                 rows: { RedisReplyGrid.generic(.array($0)).rows }, within: bounds, connection: conn
             )
+        // NOVALUES (Redis 7.4) leaves the values on the server; an older server refuses it and HKEYS runs as typed.
         case "HKEYS" where args.count == 2:
-            collector = try await readHash(args[1].bytes, part: .fields, name: name, within: bounds, connection: conn)
+            collector = try await readByCursor(
+                "HSCAN", key: args[1].bytes, options: ["NOVALUES"], name: name, entryWidth: 1,
+                rows: { RedisReplyGrid.generic(.array($0)).rows }, within: bounds, connection: conn
+            )
         case "HVALS" where args.count == 2:
             collector = try await readHash(args[1].bytes, part: .values, name: name, within: bounds, connection: conn)
-        case "MGET" where args.count > 1:
-            collector = try await readValues(of: args.dropFirst(), name: name, within: bounds, connection: conn)
         default:
             return nil
         }
@@ -299,8 +300,6 @@ extension RedisPluginDriver {
                 return RedisReplyGrid.hash(.array(entries)).rows
             case .flat:
                 return RedisReplyGrid.generic(.array(entries)).rows
-            case .fields:
-                return RedisReplyGrid.generic(.array(stride(from: 0, to: entries.count, by: 2).map { entries[$0] })).rows
             case .values:
                 return RedisReplyGrid.generic(.array(stride(from: 1, to: entries.count, by: 2).map { entries[$0] })).rows
             }
@@ -311,6 +310,7 @@ extension RedisPluginDriver {
     private func readByCursor(
         _ command: String,
         key: Data,
+        options: [String] = [],
         name: String,
         entryWidth: Int,
         rows: ([RedisReply]) -> [PluginRow],
@@ -324,7 +324,7 @@ extension RedisPluginDriver {
         repeat {
             try Task.checkCancellation()
             let count = collector.nextPieceSize(ceiling: Self.maxPieceRows)
-            let args = [command.redisArgument, key] + [cursor, "COUNT", String(count)].asRedisArguments
+            let args = [command.redisArgument, key] + ([cursor, "COUNT", String(count)] + options).asRedisArguments
             guard let reply = try await sendPiece(args, name: name, isFirst: isFirst, connection: conn) else { return nil }
             isFirst = false
             cursor = Self.scanCursor(of: reply)
@@ -351,27 +351,6 @@ extension RedisPluginDriver {
 
     // MARK: - Keys
 
-    private func readValues(
-        of keys: ArraySlice<RedisArgument>,
-        name: String,
-        within bounds: RedisReadBounds,
-        connection conn: any RedisCommandChannel
-    ) async throws -> RedisPieceCollector? {
-        var collector = RedisPieceCollector(bounds)
-        var rest = keys
-        var isFirst = true
-        while !rest.isEmpty {
-            try Task.checkCancellation()
-            let batch = rest.prefix(collector.nextPieceSize(ceiling: Self.maxPieceRows))
-            rest = rest.dropFirst(batch.count)
-            let args = ["MGET".redisArgument] + batch.map(\.bytes)
-            guard let reply = try await sendPiece(args, name: name, isFirst: isFirst, connection: conn) else { return nil }
-            isFirst = false
-            guard collector.keep(RedisReplyGrid.generic(reply).rows) else { break }
-        }
-        return collector
-    }
-
     // KEYS names every match in one reply; SCAN walks them a page at a time and may name a key twice.
     private func readKeysByScan(
         pattern: String,
@@ -382,7 +361,8 @@ extension RedisPluginDriver {
         let cap = bounds.rowCap ?? PluginRowLimits.emergencyMax
         var budget = PluginReadBudget(byteLimit: bounds.byteLimit)
         var rows: [PluginRow] = []
-        var seen = Set<String>()
+        // Keys are byte strings, and String equality would merge a composed and a decomposed spelling.
+        var seen = Set<Data>()
         var cursor = RedisClusterCursor.start
         var isFirst = true
         var isCut = false
@@ -400,7 +380,7 @@ extension RedisPluginDriver {
             isFirst = false
             cursor = page.cursor
             missedKeys = missedKeys || page.isIncomplete
-            let fresh = page.keys.filter { seen.insert($0).inserted }
+            let fresh = page.keys.filter { seen.insert(Data($0.utf8)).inserted }
             let room = cap - rows.count
             isCut = fresh.count > room
             if try await keepKeySummaries(of: fresh.prefix(room), into: &rows, budget: &budget, connection: conn) {

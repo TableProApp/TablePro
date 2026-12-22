@@ -217,6 +217,38 @@ public enum PluginBoundedStream {
         return trimmed(whole, rowCap: rowCap, byteLimit: byteLimit)
     }
 
+    // For a statement whose pages could come from different runs in different orders, such as an ORDER BY with ties,
+    // `random()` or rows written in between: asks `read(limit)` for the leading rows, and while they end neither the
+    // result, the cap nor the byte limit, runs it again from its first row for as many as the bytes left suggest, at
+    // least twice as many. Everything kept comes from one run.
+    public static func collectRerunning(
+        rowCap: Int?,
+        byteLimit: Int?,
+        read: (_ limit: Int) async throws -> PluginQueryResult
+    ) async throws -> PluginQueryResult {
+        let cap = rowLimit(rowCap)
+        // One row past the cap tells a cut result from one that had exactly that many.
+        let ceiling = cap.addingReportingOverflow(1).overflow ? Int.max : cap + 1
+        var limit = min(PluginReadBudget.firstPageRows, ceiling)
+        while true {
+            try Task.checkCancellation()
+            let run = try await read(limit)
+            var budget = PluginReadBudget(byteLimit: byteLimit)
+            var kept = 0
+            for row in run.rows {
+                kept += 1
+                budget.keep(row)
+                if budget.isSpent || kept > cap { break }
+            }
+            if budget.isSpent || kept > cap || run.rows.count < limit || limit >= ceiling {
+                return trimmed(run, rowCap: rowCap, byteLimit: byteLimit)
+            }
+            let doubled = limit.multipliedReportingOverflow(by: 2)
+            let wanted = kept.addingReportingOverflow(budget.nextPageSize(maximum: ceiling))
+            limit = min(ceiling, max(doubled.overflow ? .max : doubled.partialValue, wanted.overflow ? .max : wanted.partialValue))
+        }
+    }
+
     private static func rowLimit(_ rowCap: Int?) -> Int {
         rowCap.flatMap { $0 > 0 ? $0 : nil } ?? PluginRowLimits.emergencyMax
     }

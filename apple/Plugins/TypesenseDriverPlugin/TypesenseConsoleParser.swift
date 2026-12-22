@@ -93,8 +93,17 @@ struct TypesenseSearchPaging: Equatable {
         if numbers["offset"] != nil, numbers["page"] != nil { return nil }
         if numbers["limit"] != nil, numbers["per_page"] != nil { return nil }
         let count = numbers["limit"] ?? numbers["per_page"] ?? Self.defaultCount
-        let offset = numbers["offset"] ?? (max(numbers["page"] ?? 1, 1) - 1) * count
-        guard count > 0, count <= TypesenseQueryBuilder.maxHitsPerRequest, offset >= 0 else { return nil }
+        guard count > 0, count <= TypesenseQueryBuilder.maxHitsPerRequest else { return nil }
+        let offset: Int
+        if let given = numbers["offset"] {
+            offset = given
+        } else {
+            let (skipped, overflowed) = (max(numbers["page"] ?? 1, 1) - 1).multipliedReportingOverflow(by: count)
+            guard !overflowed else { return nil }
+            offset = skipped
+        }
+        // Each page starts inside the window, so once its end fits in an Int no later page offset overflows.
+        guard offset >= 0, !offset.addingReportingOverflow(count).overflow else { return nil }
         self.offset = offset
         self.count = count
         self.route = route

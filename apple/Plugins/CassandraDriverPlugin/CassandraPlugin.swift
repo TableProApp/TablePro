@@ -562,11 +562,16 @@ internal final class CassandraPluginDriver: PluginDatabaseDriver, @unchecked Sen
         }
         let cql = stripTrailingSemicolon(query)
         return PluginRowStream.makeBounded { continuation, abort in
+            // Begun before the wait for the connection, as `runPrepared` begins it, so a Stop during that wait reaches
+            // the statement.
+            let cancellation = parameters.map { _ in self.activeBrowse.begin(consumerLeft: { abort.isAborted }) }
             let streamTask = Task {
+                defer { if let cancellation { self.activeBrowse.end(cancellation) } }
                 do {
-                    if let parameters {
+                    if let parameters, let cancellation {
                         try await self.connectionActor.streamPrepared(
-                            cql, parameters: parameters, consistency: consistency, abort: abort, continuation: continuation
+                            cql, parameters: parameters, consistency: consistency, abort: abort,
+                            cancellation: cancellation, continuation: continuation
                         )
                     } else {
                         try await self.connectionActor.streamQuery(

@@ -302,7 +302,8 @@ final class LibSQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
 
     // MARK: - Streaming
 
-    // A server answers each request whole, so a read under a byte limit asks it for pages. A local read stops stepping.
+    // A server answers each request whole, so a read under a byte limit asks it for its leading rows, and again for more
+    // while they fall short of the limit. A local read stops stepping.
     func executeUserQuery(
         query: String,
         rowCap: Int?,
@@ -322,13 +323,10 @@ final class LibSQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
                 startedAt: Date()
             )
         }
-        // A statement without a limit of its own is asked for in pages, so no reply holds more than the read keeps.
         if let statement = SQLStatementRowLimit.boundableRead(query, grammar: Self.lexicalGrammar),
            !SQLStatementRowLimit.hasExplicitRowLimit(statement, countsTop: false, grammar: Self.lexicalGrammar) {
-            return try await PluginBoundedStream.collectPages(
-                rowCap: rowCap, byteLimit: byteLimit, maximumPage: Self.remotePageRows
-            ) { limit, offset in
-                try await execute(query: "\(SQLStatementRowLimit.appendingLimit(limit, to: statement)) OFFSET \(offset)")
+            return try await PluginBoundedStream.collectRerunning(rowCap: rowCap, byteLimit: byteLimit) { limit in
+                try await execute(query: SQLStatementRowLimit.appendingLimit(limit, to: statement))
             }
         }
         let sent = rowCap.flatMap {
@@ -337,8 +335,6 @@ final class LibSQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         let result = try await execute(query: sent ?? query)
         return PluginBoundedStream.trimmed(result, rowCap: rowCap, byteLimit: byteLimit)
     }
-
-    private static let remotePageRows = 10_000
 
     // A server answers a pipeline request with the whole result, so a remote read carries its own limit. A local
     // read stops stepping once the reader has its rows.

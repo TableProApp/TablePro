@@ -175,6 +175,8 @@ struct ElasticsearchSearchPagingTests {
         ("GET", "/docs/_search", #"{"size":0}"#),
         ("GET", "/docs/_search", #"{"size":"many"}"#),
         ("GET", "/docs/_search", #"{"from":5,"search_after":[1]}"#),
+        ("POST", "/docs/_search", #"{"sort":[{"n":"asc"}],"search_after":[3]}"#),
+        ("GET", "/docs/_search?source=%7B%22size%22%3A5%7D&source_content_type=application/json", nil),
         ("GET", "/docs/_search", "not json"),
         ("GET", "/docs/_count", nil),
         ("GET", "/_msearch", nil),

@@ -31,12 +31,12 @@ struct BigtableRowPagerTests {
         let ranges = (body["rows"] as? [String: Any])?["rowRanges"] as? [[String: Any]]
         let after = (ranges?.first?["startKeyOpen"] as? String)
             .flatMap { Data(base64Encoded: $0) }
-            .map { String(decoding: $0, as: UTF8.self) }
+            .flatMap { String(bytes: $0, encoding: .utf8) }
         return reply(Array(table.filter { key in after.map { key > $0 } ?? true }.prefix(limit)))
     }
 
     private static func keys(_ rows: [BigtableRow]?) -> [String]? {
-        rows?.map { String(decoding: $0.key, as: UTF8.self) }
+        rows?.map { String(bytes: $0.key, encoding: .utf8) ?? "" }
     }
 
     @Test("Each page continues past the last key, and a page short of its limit ends the read")

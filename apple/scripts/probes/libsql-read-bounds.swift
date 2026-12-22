@@ -1,4 +1,5 @@
-// A read under a byte limit stops at the row that crosses it: a local file stops stepping, a server is asked for pages.
+// A read under a byte limit stops at the row that crosses it: a local file stops stepping, a server is asked for the
+// leading rows, and again for more while they fall short.
 // swiftc -F "$PRODUCTS" -framework TableProPluginKit -Xlinker -rpath -Xlinker "$PRODUCTS" libsql-read-bounds.swift -o /tmp/libsql-bounds
 // /tmp/libsql-bounds "$PRODUCTS/LibSQLDriverPlugin.tableplugin" /tmp/bounds.db [http://127.0.0.1:8080]
 
@@ -77,6 +78,15 @@ if CommandLine.arguments.count == 4 {
     guard whole.rows.count == 10, !whole.isTruncated else {
         throw ProbeFailure(description: "Remote short read kept \(whole.rows.count) rows")
     }
-    print("PASS: remote read came in pages, \(ids.count) rows in \(String(format: "%.3f", pagedTime)) s")
+    // Each run of a random order differs, so rows taken from two runs would repeat some and miss others.
+    let (shuffled, _) = try await boundedRead(remote, "SELECT id FROM events ORDER BY random()", byteLimit: byteLimit)
+    let drawn = shuffled.rows.compactMap { row -> String? in
+        guard case .text(let id) = row.first else { return nil }
+        return id
+    }
+    guard drawn.count == 1_000, Set(drawn).count == drawn.count, shuffled.isTruncated else {
+        throw ProbeFailure(description: "Remote random read kept \(drawn.count) rows, \(Set(drawn).count) distinct")
+    }
+    print("PASS: remote read kept the leading \(ids.count) rows in \(String(format: "%.3f", pagedTime)) s")
     remote.disconnect()
 }

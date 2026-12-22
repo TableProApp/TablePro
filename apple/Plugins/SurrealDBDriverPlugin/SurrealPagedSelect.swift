@@ -1,27 +1,30 @@
-//
-//  SurrealPagedSelect.swift
-//  SurrealDBDriverPlugin
-//
-
 import Foundation
 
-// Text that runs USE statements, then one SELECT. Each page runs it again with the SELECT inside one that takes a page
-// of its rows, so a limit, order or FETCH of its own holds as written. Any other statement could write, and a page
-// would run it again.
+// Text that runs USE statements, then one SELECT. Each run puts the SELECT inside one that takes its leading rows, so a
+// limit, order or FETCH of its own holds as written. Any other statement could write, and a second run would repeat it.
 struct SurrealPagedSelect {
     private let prefix: String
     private let select: String
 
     init?(_ text: String) {
         guard let statements = Self.statements(in: text), let last = statements.last, last.keyword == "SELECT",
-              statements.dropLast().allSatisfy({ $0.keyword == "USE" }) else { return nil }
+              statements.dropLast().allSatisfy({ $0.keyword == "USE" }),
+              !Self.changesUnderAnOuterSelect(last.text) else { return nil }
         prefix = statements.dropLast().map { $0.text + ";\n" }.joined()
         select = last.text
     }
 
     // The line break ends a line comment the SELECT may close with.
-    func page(limit: Int, start: Int) -> String {
-        prefix + "SELECT * FROM (" + select + "\n) LIMIT \(max(1, limit)) START \(max(0, start));"
+    func page(limit: Int) -> String {
+        prefix + "SELECT * FROM (" + select + "\n) LIMIT \(max(1, limit));"
+    }
+
+    // An outer SELECT fetches the records a `SELECT VALUE` returns ids of, reads the one value `ONLY` returns as a
+    // target, and selects from a plan an EXPLAIN returns. A word inside a string counts too, which only sends more text
+    // down the whole path.
+    private static func changesUnderAnOuterSelect(_ select: String) -> Bool {
+        let words = select.uppercased().split { !isWordScalar($0.unicodeScalars.first ?? " ") }
+        return words.dropFirst().first == "VALUE" || words.contains("ONLY") || words.contains("EXPLAIN")
     }
 
     private struct Statement {

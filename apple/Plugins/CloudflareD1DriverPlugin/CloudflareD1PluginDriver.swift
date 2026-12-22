@@ -203,8 +203,8 @@ nonisolated final class CloudflareD1PluginDriver: PluginDatabaseDriver, @uncheck
         return mapRawResult(payload, executionTime: executionTime)
     }
 
-    // One HTTP response carries the whole result, so a read under a byte limit asks for pages. A statement with a limit
-    // of its own is read whole and cut.
+    // One HTTP response carries the whole result, so a read under a byte limit asks for its leading rows, and again for
+    // more while they fall short of the limit. A statement with a limit of its own is read whole and cut.
     func executeUserQuery(
         query: String,
         rowCap: Int?,
@@ -218,10 +218,8 @@ nonisolated final class CloudflareD1PluginDriver: PluginDatabaseDriver, @uncheck
         }
         if let statement = SQLStatementRowLimit.boundableRead(query, grammar: Self.lexicalGrammar),
            !SQLStatementRowLimit.hasExplicitRowLimit(statement, countsTop: false, grammar: Self.lexicalGrammar) {
-            return try await PluginBoundedStream.collectPages(
-                rowCap: rowCap, byteLimit: byteLimit, maximumPage: Self.pageRows
-            ) { limit, offset in
-                try await execute(query: "\(SQLStatementRowLimit.appendingLimit(limit, to: statement)) OFFSET \(offset)")
+            return try await PluginBoundedStream.collectRerunning(rowCap: rowCap, byteLimit: byteLimit) { limit in
+                try await execute(query: SQLStatementRowLimit.appendingLimit(limit, to: statement))
             }
         }
         let sent = rowCap.flatMap {
@@ -230,8 +228,6 @@ nonisolated final class CloudflareD1PluginDriver: PluginDatabaseDriver, @uncheck
         let result = try await execute(query: sent ?? query)
         return PluginBoundedStream.trimmed(result, rowCap: rowCap, byteLimit: byteLimit)
     }
-
-    private static let pageRows = 10_000
 
     /// D1 fails a result over 50 MB from 2026-11-04 and answers each request with the whole result, so a read that
     /// names no limit is sent with one: one row past the cap, which tells a trimmed result from a complete one.

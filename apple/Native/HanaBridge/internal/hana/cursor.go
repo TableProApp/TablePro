@@ -233,6 +233,10 @@ func openPrepared(conn *sql.Conn, op *operation, request executeRequest) (opened
 		envelope, err := runPrepared(statement, op, request.rowLimit(), plan)
 		return openedStatement{header: envelope}, joinCleanupFailure(err, statement.Close())
 	}
+	// A stop can arrive while the statement is prepared and its values converted.
+	if op.stopped() {
+		return openedStatement{}, joinCleanupFailure(errOperationStopped, statement.Close())
+	}
 	rows, err := statement.QueryContext(context.Background(), plan.arguments...)
 	if err != nil {
 		return openedStatement{}, joinCleanupFailure(err, statement.Close())
@@ -252,7 +256,9 @@ func openInTransaction(conn *sql.Conn, op *operation, request executeRequest, pl
 	statement, err := transaction.PrepareContext(context.Background(), request.SQL)
 	if err == nil {
 		var rows *sql.Rows
-		if rows, err = statement.QueryContext(context.Background(), plan.arguments...); err == nil {
+		if op.stopped() {
+			err = errOperationStopped
+		} else if rows, err = statement.QueryContext(context.Background(), plan.arguments...); err == nil {
 			return openRows(readHandles{rows: rows, statement: statement, transaction: transaction})
 		}
 		err = joinCleanupFailure(err, statement.Close())

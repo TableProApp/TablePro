@@ -17,7 +17,8 @@ public struct ElasticsearchSearchPaging {
     private let body: [String: Any]
 
     // Nil for anything else, which the server answers in one reply: another endpoint, a scroll, a search whose `from`
-    // or `size` is not a number, or one of `wholeReadKeys`.
+    // or `size` is not a number, one of `wholeReadKeys`, a `source` query parameter, or a `search_after` with no
+    // point in time.
     public init?(method: String, path: String, body: String?) {
         let verb = method.uppercased()
         guard verb == "GET" || verb == "POST" else { return nil }
@@ -44,7 +45,8 @@ public struct ElasticsearchSearchPaging {
                 let name = item.split(separator: "=", maxSplits: 1).first.map(String.init) ?? ""
                 let value = item.split(separator: "=", maxSplits: 1).dropFirst().first.map(String.init) ?? ""
                 switch name {
-                case "scroll":
+                // The server prefers a body to `source`, so the body each page sends would drop the query.
+                case "scroll", "source":
                     return nil
                 case "from":
                     guard let number = Int(value) else { return nil }
@@ -61,6 +63,9 @@ public struct ElasticsearchSearchPaging {
         let searchAfter = object["search_after"] != nil
         // The server refuses `from` beside `search_after`, so such a search is left for it to answer.
         if searchAfter, from > 0 { return nil }
+        // Only a point in time adds the `_shard_doc` tiebreaker; without it hits that tie on the last sort values
+        // would be skipped between pages.
+        if searchAfter, !(object["pit"] is [String: Any]) { return nil }
 
         self.from = from
         self.size = size

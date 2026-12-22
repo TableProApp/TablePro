@@ -50,8 +50,8 @@ public struct InfluxBoundedFluxCSV {
 
 // A 2.x InfluxQL body asked for with `chunked=true`, one JSON object per line, read only until its rows pass a row or
 // byte limit. The series kept are decoded together once the read ends, so the grid is the one `decodeV1JSON` builds
-// from those rows. A row is measured by its tag and field values alone: a series name column, which only the whole
-// result decides on, never makes the read stop early.
+// from those rows. While reading, a row is measured by its tag and field values alone: a series name column, which
+// only the whole result decides on, never makes the read stop early. `finish` measures the grid again with it.
 public struct InfluxBoundedV1Chunks {
     public private(set) var isFull = false
 
@@ -79,7 +79,16 @@ public struct InfluxBoundedV1Chunks {
 
     public mutating func finish() throws -> InfluxResultTable {
         if !isFull, let line = lines.finish() { try keep(line) }
-        return try InfluxResponseDecoder.v1Table(series, budget: .sparse(bytes: bytesRead))
+        var table = try InfluxResponseDecoder.v1Table(series, budget: .sparse(bytes: bytesRead))
+        var bytes = 0
+        for index in table.rows.indices {
+            bytes += table.rows[index].reduce(0) { $0 + ($1?.utf8.count ?? 0) }
+            guard bytes > byteLimit else { continue }
+            table.rows.removeSubrange((index + 1)...)
+            isFull = true
+            break
+        }
+        return table
     }
 
     private mutating func keep(_ line: Data) throws {

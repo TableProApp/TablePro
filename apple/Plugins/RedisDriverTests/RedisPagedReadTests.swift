@@ -129,16 +129,36 @@ struct RedisPagedReadTests {
         #expect(result.rows.last == [.text("m16"), .text("2")])
     }
 
-    @Test("MGET asks for its keys in batches")
-    func valuesReadInBatches() async throws {
-        let keys = (0 ..< 20).map { "k\($0)" }
+    @Test("HKEYS walks HSCAN with NOVALUES and keeps a field the cursor returns twice once")
+    func hashFieldsReadByCursorWithoutValues() async throws {
         let channel = StubRedisChannel([
-            Self.strings(Array(repeating: "v", count: 16)),
-            Self.strings(Array(repeating: "v", count: 4)),
+            Self.cursorReply("7", ["a", "b"]),
+            Self.cursorReply("0", ["b", "c"]),
         ])
+        let result = try await Self.read("HKEYS h", on: channel)
+        #expect(channel.sentCommands == [
+            ["HSCAN", "h", "0", "COUNT", "16", "NOVALUES"],
+            ["HSCAN", "h", "7", "COUNT", "1000", "NOVALUES"],
+        ])
+        #expect(result.columns == ["result"])
+        #expect(result.rows == [[.text("a")], [.text("b")], [.text("c")]])
+        #expect(!result.isTruncated)
+    }
+
+    @Test("A server older than Redis 7.4 refuses NOVALUES, so HKEYS runs as typed")
+    func refusedNoValuesFallsBack() async throws {
+        let channel = StubRedisChannel([.error("ERR syntax error"), Self.strings(["a", "b"])])
+        let result = try await Self.read("HKEYS h", on: channel)
+        #expect(channel.sentCommands == [["HSCAN", "h", "0", "COUNT", "16", "NOVALUES"], ["HKEYS", "h"]])
+        #expect(result.rows == [[.text("a")], [.text("b")]])
+    }
+
+    @Test("MGET is sent whole, so its keys are read at one point in time")
+    func valuesReadWhole() async throws {
+        let keys = (0 ..< 20).map { "k\($0)" }
+        let channel = StubRedisChannel([Self.strings(Array(repeating: "v", count: 20))])
         let result = try await Self.read("MGET " + keys.joined(separator: " "), on: channel)
-        let batches: [[String]] = [["MGET"] + keys.prefix(16), ["MGET"] + keys.suffix(4)]
-        #expect(channel.sentCommands == batches)
+        #expect(channel.sentCommands == [["MGET"] + keys])
         #expect(result.rows.count == 20)
     }
 
@@ -158,6 +178,18 @@ struct RedisPagedReadTests {
         #expect(channel.pipelineSizes == [4, 2])
         #expect(result.rows.map { $0[0] } == [.text("a"), .text("b"), .text("c")])
         #expect(result.isTruncated)
+    }
+
+    @Test("KEYS keeps a composed and a decomposed spelling as two keys")
+    func keysDedupeByBytes() async throws {
+        let composed = "caf\u{E9}"
+        let decomposed = "cafe\u{301}"
+        let channel = StubRedisChannel([Self.cursorReply("0", [composed, decomposed])])
+        let result = try await Self.read("KEYS caf*", on: channel)
+        #expect(channel.pipelineSizes == [4])
+        let names = result.rows.compactMap { $0.first?.asText.map { Array($0.utf8) } }
+        #expect(names == [Array(composed.utf8), Array(decomposed.utf8)])
+        #expect(!result.isTruncated)
     }
 
     @Test("KEYS runs as typed when the server refuses SCAN")

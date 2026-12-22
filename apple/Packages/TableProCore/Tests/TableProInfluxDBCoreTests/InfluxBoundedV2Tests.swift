@@ -125,6 +125,30 @@ struct InfluxBoundedV2Tests {
         ])
     }
 
+    @Test("An InfluxQL read over several measurements counts the name cell each row gets")
+    func chunkMeasurementNames() throws {
+        let first = String(repeating: "a", count: 40)
+        let second = String(repeating: "b", count: 40)
+        func line(_ name: String, _ points: String) -> String {
+            #"{"results":[{"statement_id":0,"series":[{"name":"\#(name)","columns":["time","v"],"#
+                + #""values":[\#(points)]}]}]}"# + "\n"
+        }
+        let body = Data((
+            line(first, #"["2024-10-27T03:30:00Z",1],["2024-10-27T03:31:00Z",2]"#)
+                + line(second, #"["2024-10-27T03:30:00Z",3],["2024-10-27T03:31:00Z",4]"#)
+        ).utf8)
+        // A point is a 20 byte time and a one byte value, 84 bytes for all four, and 61 with its name.
+        var reader = InfluxBoundedV1Chunks(rowLimit: 100, byteLimit: 100)
+        try reader.consume(body)
+        let table = try reader.finish()
+        #expect(reader.isFull)
+        #expect(table.columns == ["name", "time", "v"])
+        #expect(table.rows == [
+            [first, "2024-10-27T03:30:00Z", "1"],
+            [first, "2024-10-27T03:31:00Z", "2"],
+        ])
+    }
+
     @Test("An InfluxQL read fills its row limit only when a point goes past it")
     func chunkRowLimit() throws {
         var exact = InfluxBoundedV1Chunks(rowLimit: 3, byteLimit: 10_000)

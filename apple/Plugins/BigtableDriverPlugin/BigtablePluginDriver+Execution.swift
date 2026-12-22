@@ -150,7 +150,8 @@ extension BigtablePluginDriver {
     }
 
     // Under a byte limit the rows come in pages sized by what the limit has left, and the page holding the row that
-    // passes it is the last one asked for. A body the pager cannot continue is read in one request.
+    // passes it is the last one asked for. A body the pager cannot continue is read in one request, and only its rows up
+    // to the one that passes the limit are kept.
     private func readRows(
         table: String,
         body: sending [String: Any]?,
@@ -160,7 +161,11 @@ extension BigtablePluginDriver {
     ) async throws -> [BigtableRow] {
         guard var spent = budget, let body, var pager = BigtableRowPager(client: client, table: table, body: body) else {
             let rows = try await client.readRows(table: table, body: body)
-            for row in rows { budget?.keep(rowOfBytes: BigtableRowSet.byteCount(of: row)) }
+            guard budget != nil else { return rows }
+            for index in rows.indices {
+                budget?.keep(rowOfBytes: BigtableRowSet.byteCount(of: rows[index]))
+                if budget?.isSpent == true { return Array(rows[...index]) }
+            }
             return rows
         }
         defer { budget = spent }

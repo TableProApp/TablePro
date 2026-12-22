@@ -205,6 +205,66 @@ struct PluginReadByteLimitTests {
         #expect(!result.isTruncated)
     }
 
+    // A server whose every run of the statement returns its rows in another order, recording each run's limit.
+    private final class ReorderingServer: @unchecked Sendable {
+        let rows: [PluginRow]
+        private(set) var asked: [Int] = []
+
+        init(count: Int) {
+            rows = (0 ..< count).map { [.text(String(format: "r%03d", $0)), .bytes(Data([1, 2]))] }
+        }
+
+        func run(_ index: Int) -> [PluginRow] {
+            guard !rows.isEmpty else { return [] }
+            let turn = index % rows.count
+            return Array(rows[turn...] + rows[..<turn])
+        }
+
+        func collect(rowCap: Int?, byteLimit: Int?) async throws -> PluginQueryResult {
+            try await PluginBoundedStream.collectRerunning(rowCap: rowCap, byteLimit: byteLimit) { limit in
+                let rows = Array(self.run(self.asked.count).prefix(limit))
+                self.asked.append(limit)
+                return PluginQueryResult(columns: ["a", "b"], columnTypeNames: ["TEXT", "BLOB"], rows: rows, rowsAffected: 0, executionTime: 0)
+            }
+        }
+    }
+
+    @Test("A statement run again for more rows keeps the rows of its last run only, up to the row that crosses")
+    func rerunKeepsOneRun() async throws {
+        let server = ReorderingServer(count: 200)
+        let result = try await server.collect(rowCap: nil, byteLimit: 100)
+        #expect(server.asked == [PluginReadBudget.firstPageRows, 32])
+        #expect(result.rows == Array(server.run(1).prefix(17)))
+        #expect(result.isTruncated)
+        #expect(result.columns == ["a", "b"])
+    }
+
+    @Test("A rerun stops one row past the cap, and a run shorter than its limit ends a whole answer")
+    func rerunStopsAtTheCap() async throws {
+        let capped = ReorderingServer(count: 50)
+        let cut = try await capped.collect(rowCap: 10, byteLimit: 1_000)
+        #expect(cut.rows.count == 10)
+        #expect(cut.isTruncated)
+        #expect(capped.asked == [11])
+
+        let exact = ReorderingServer(count: 10)
+        let whole = try await exact.collect(rowCap: 10, byteLimit: 1_000)
+        #expect(whole.rows.count == 10)
+        #expect(!whole.isTruncated)
+
+        let short = ReorderingServer(count: 20)
+        let all = try await short.collect(rowCap: nil, byteLimit: 1_000)
+        #expect(all.rows == short.run(1))
+        #expect(!all.isTruncated)
+        #expect(short.asked == [16, 168])
+
+        let empty = ReorderingServer(count: 0)
+        let none = try await empty.collect(rowCap: nil, byteLimit: 10)
+        #expect(none.rows.isEmpty)
+        #expect(none.columns == ["a", "b"])
+        #expect(empty.asked == [16])
+    }
+
     @Test("A driver that knows batches without a context still gets one sent with it")
     func batchContextFallsBack() async throws {
         let driver = BatchDriver()

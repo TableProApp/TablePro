@@ -1036,12 +1036,14 @@ actor CassandraConnectionActor {
         try streamPages(of: statement, on: session, consistency: consistency, abort: abort, continuation: continuation)
     }
 
-    // `streamQuery` for a statement with values, bound as `executePrepared` binds them.
+    // `streamQuery` for a statement with values, bound as `executePrepared` binds them. The prepare and every page wait
+    // as `executePrepared` waits, so a Stop through `cancellation` frees the actor before the server answers.
     func streamPrepared(
         _ cql: String,
         parameters: [PluginCellValue],
         consistency: CassandraConsistency?,
         abort: PluginStreamAbort,
+        cancellation: CassandraCancellation,
         continuation: AsyncThrowingStream<PluginStreamElement, Error>.Continuation
     ) throws {
         guard let session else {
@@ -1050,8 +1052,9 @@ actor CassandraConnectionActor {
 
         guard !abort.isAborted else { return }
         forgetBrowseStateUnlessRead(cql)
+        try cancellation.check()
 
-        let prepared = try prepare(cql, on: session)
+        let prepared = try prepare(cql, on: session, cancellation: cancellation)
         defer { cass_prepared_free(prepared) }
 
         guard let statement = cass_prepared_bind(prepared) else {
@@ -1061,14 +1064,20 @@ actor CassandraConnectionActor {
 
         try CassandraStatementBinder.bind(parameters, to: statement, prepared: prepared)
         guard !abort.isAborted else { return }
-        try streamPages(of: statement, on: session, consistency: consistency, abort: abort, continuation: continuation)
+        try cancellation.check()
+        try streamPages(
+            of: statement, on: session, consistency: consistency, abort: abort, cancellation: cancellation,
+            continuation: continuation
+        )
     }
 
+    // Without `cancellation` each page blocks until the server answers.
     private func streamPages(
         of statement: OpaquePointer,
         on session: OpaquePointer,
         consistency: CassandraConsistency?,
         abort: PluginStreamAbort,
+        cancellation: CassandraCancellation? = nil,
         continuation: AsyncThrowingStream<PluginStreamElement, Error>.Continuation
     ) throws {
         let pageSize: Int32 = 5_000
@@ -1086,7 +1095,12 @@ actor CassandraConnectionActor {
                 throw CassandraPluginError.queryFailed("Failed to execute query")
             }
 
-            cass_future_wait(future)
+            do {
+                try wait(for: future, cancellation: cancellation)
+            } catch {
+                cass_future_free(future)
+                throw error
+            }
             let rc = cass_future_error_code(future)
 
             if rc != CASS_OK {

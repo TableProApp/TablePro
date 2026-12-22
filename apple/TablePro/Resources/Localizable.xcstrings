@@ -47385,6 +47385,10 @@
         }
       }
     },
+    "BROWSE needs the name of a browse." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "Browse Table" : {
       "localizations" : {
         "fr" : {

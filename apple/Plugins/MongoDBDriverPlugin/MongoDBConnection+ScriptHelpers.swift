@@ -390,8 +390,8 @@ nonisolated extension MongoDBConnection {
         return identifier
     }
 
-    // The document whose BSON passes `byteLimit` is the last one kept. With `sizesBatches` each getMore asks for what
-    // the bytes left would hold, so a stop leaves at most that batch unread when the cursor is destroyed.
+    // The document whose grid row passes `byteLimit` is the last one kept. With `sizesBatches` each getMore asks for
+    // what the bytes left would hold, so a stop leaves at most that batch unread when the cursor is destroyed.
     private func iterateCursorJson(
         _ cursor: OpaquePointer,
         cap: Int,
@@ -407,6 +407,7 @@ nonisolated extension MongoDBConnection {
         var pointer: OpaquePointer?
         var truncated = false
         var budget = byteLimit.map { PluginReadBudget(byteLimit: $0) }
+        let reader = byteLimit.map { _ in MongoBsonDocumentReader() }
 
         while true {
             if sizesBatches, let budget {
@@ -416,9 +417,8 @@ nonisolated extension MongoDBConnection {
             guard mongoc_cursor_next(cursor, &pointer) else { break }
             try checkCancelled()
             if let document = pointer {
-                let stored = MongoLibbsonCodec.storedBytes(of: document)
-                budget?.keep(rowOfBytes: stored.count)
-                documents.append(.bson(stored))
+                if let reader { budget?.keep(gridRow(of: document, reader: reader)) }
+                documents.append(.bson(MongoLibbsonCodec.storedBytes(of: document)))
             }
             if documents.count >= ceiling {
                 truncated = true
@@ -436,6 +436,22 @@ nonisolated extension MongoDBConnection {
             throw makeError(error)
         }
         return MongoScriptDocumentBatch(documents: documents, isTruncated: truncated)
+    }
+
+    // The cells the grid builds of one document, which the host measures. The stored BSON also holds field names, type
+    // markers and framing, and a date or a number takes more bytes as text than as BSON. A document the reader refuses
+    // never reaches the grid, so it takes none of the budget.
+    private func gridRow(of document: OpaquePointer, reader: MongoBsonDocumentReader) -> PluginRow {
+        guard let read = reader.read(document) else { return [] }
+        let documents = [read.dictionary]
+        let columns = BsonDocumentFlattener.unionColumns(from: documents)
+        let kinds = BsonDocumentFlattener.columnKinds(
+            for: columns, documents: documents, representation: uuidRepresentation
+        )
+        return BsonDocumentFlattener.flatten(
+            documents: documents, columns: columns, kinds: kinds,
+            representation: uuidRepresentation, stored: [read.canonical]
+        ).first ?? []
     }
 }
 #endif

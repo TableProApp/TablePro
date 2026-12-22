@@ -51,9 +51,9 @@ public struct KafkaPageReach: Sendable, Equatable {
     }
 }
 
-extension KafkaRecord {
+public extension KafkaRecord {
     // Every byte of the key, the value and the headers reaches the row the grid shows, as text or as bytes.
-    public var leastRowBytes: Int {
+    var leastRowBytes: Int {
         headers.reduce((key?.count ?? 0) + (value?.count ?? 0)) { total, header in
             total + header.key.utf8.count + (header.value?.count ?? 0)
         }
