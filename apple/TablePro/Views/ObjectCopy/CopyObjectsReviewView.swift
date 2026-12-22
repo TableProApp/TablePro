@@ -223,7 +223,7 @@ internal struct CopyObjectsReviewView: View {
                 Text("Left out")
                     .font(.subheadline.weight(.medium))
                 ForEach(plan.skipped) { skip in
-                    Text(verbatim: "\(skip.selection.displayName): \(skip.reason)")
+                    Text(verbatim: skip.listed)
                         .font(.callout)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
