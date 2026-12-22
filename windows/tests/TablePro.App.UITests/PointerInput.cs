@@ -35,7 +35,7 @@ internal static partial class PointerInput
 
     public static bool IsVisible(IntPtr window) => IsWindowVisible(window) != 0;
 
-    // TabView makes its tabs a caption region only while they tear out, so the window's hit test says whether they do.
+    // A click on a caption reaches the window as a non-client message, not as XAML input.
     public static bool HitsCaption(IntPtr window, Point point)
     {
         var position = (nint)(uint)(((point.Y & 0xFFFF) << 16) | (point.X & 0xFFFF));

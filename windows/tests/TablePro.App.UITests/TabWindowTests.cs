@@ -1,4 +1,5 @@
 using System.Drawing;
+using System.Globalization;
 using System.Text.Json;
 using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Definitions;
@@ -13,11 +14,15 @@ public sealed partial class ShellTests
 {
     private const string SampleWindow = "Chinook (Sample) - TablePro";
 
-    // A save that outlasts the checks, so the close still waits, and stays well under the core's 60-second bound.
-    private const string SlowArtistRename =
-        "CREATE TRIGGER slow_artist_rename AFTER UPDATE OF Name ON Artist BEGIN "
-        + "SELECT COUNT(*) FROM (WITH RECURSIVE slowdown(n) AS "
-        + "(SELECT 1 UNION ALL SELECT n + 1 FROM slowdown WHERE n < 150000000) SELECT n FROM slowdown); END;";
+    private static string CountUpTo(long count) => string.Create(
+        CultureInfo.InvariantCulture,
+        $"SELECT COUNT(*) FROM (WITH RECURSIVE slowdown(n) AS "
+        + $"(SELECT 1 UNION ALL SELECT n + 1 FROM slowdown WHERE n < {count}) SELECT n FROM slowdown)");
+
+    private const long ProbeCount = 20_000_000;
+
+    // Past the checks made while the close waits, and well under the core's 60-second statement bound.
+    private const double SaveMilliseconds = 30_000;
 
     private static readonly TimeSpan SlowSave = TimeSpan.FromMinutes(3);
 
@@ -52,44 +57,42 @@ public sealed partial class ShellTests
     {
         using var app = AppSession.Relaunch(AppSession.NewDataFolder(theme), theme, maximize: false);
         SaveArtistSlowly(app);
-        var tabs = app.Find("Tabs");
-        var handle = app.Window.Properties.NativeWindowHandle.Value;
-        var first = Tab(tabs, "Query 1")!;
-        Assert.True(
-            PointerInput.HitsCaption(handle, Center(first.BoundingRectangle)), "Tabs did not tear out during a save.");
-
         CloseArtist(app);
-        Assert.True(
-            Retry.WhileTrue(
-                () => PointerInput.HitsCaption(handle, Center(first.BoundingRectangle)),
-                TimeSpan.FromSeconds(5),
-                throwOnTimeout: false).Success,
-            "Tabs still tore out while the Artist tab closed.");
-        var start = Center(first.BoundingRectangle);
-        app.DragOnce(app.Window, start, new Point(start.X + 40, start.Y + 300));
-        Assert.False(app.HasWindow(SampleWindow), "Query 1 tore out while the Artist tab closed.");
-        Assert.NotNull(Tab(tabs, "Artist"));
+        var tabs = app.Find("Tabs");
 
+        // The whole title bar is a caption region, so without tear-out the drag moves the window instead.
+        var placed = app.Window.BoundingRectangle;
+        app.Drag(
+            app.Window,
+            () => Center(Tab(tabs, "Query 1")!.BoundingRectangle),
+            () => Center(Tab(tabs, "Query 1")!.BoundingRectangle) + new Size(40, 150),
+            () => app.HasWindow(SampleWindow) || app.Window.BoundingRectangle.Top != placed.Top);
+        Assert.False(app.HasWindow(SampleWindow), "Query 1 tore out while the Artist tab closed.");
+        Assert.NotNull(Tab(tabs, "Query 1"));
+        app.Window.Patterns.Transform.Pattern.Move(placed.Left, placed.Top);
+
+        // The drag was made while the close still waited for the save.
+        Assert.NotNull(Tab(tabs, "Artist"));
         Assert.True(
             Retry.WhileFalse(() => Tab(tabs, "Artist") is null, SlowSave, throwOnTimeout: false).Success,
             "The Artist tab did not close after its save.");
         Assert.NotNull(Tab(tabs, "Query 1"));
         Assert.False(app.HasWindow(SampleWindow));
 
-        // Tear-out comes back once the close is over.
+        // The same drag tears a tab out once the close is over.
         app.Chord(() => Tab(tabs, "Query 2") is not null, VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_T);
         var second = Tab(tabs, "Query 2")!;
-        app.Drag(app.Window, () => Center(second.BoundingRectangle), () =>
-        {
-            var from = Center(second.BoundingRectangle);
-            return new Point(from.X + 40, from.Y + 300);
-        }, () => app.HasWindow(SampleWindow));
+        app.Drag(
+            app.Window,
+            () => Center(second.BoundingRectangle),
+            () => Center(second.BoundingRectangle) + new Size(40, 150),
+            () => app.HasWindow(SampleWindow));
         var torn = app.WaitForWindow(SampleWindow);
-        Assert.NotNull(
-            Retry.WhileNull(() => Tab(app.Find("Tabs", torn), "Query 2"), AppSession.Wait, throwOnTimeout: false).Result);
+        var tornTabs = app.Find("Tabs", torn);
+        Assert.NotNull(Retry.WhileNull(() => Tab(tornTabs, "Query 2"), AppSession.Wait, throwOnTimeout: false).Result);
     }
 
-    // A right-click on a tab that tears out reaches the front connection, which is not always the tab's.
+    // A tab's right-click comes through the title bar's caption to the front connection, which is not always the tab's.
     [Theory]
     [MemberData(nameof(Themes))]
     public void AnotherConnectionsTabMenuMovesItAndAsksAboutItsTransaction(string theme)
@@ -122,7 +125,7 @@ public sealed partial class ShellTests
 
         var tab = Tab(app.Find("Tabs"), "FirstQuery")!;
         var handle = app.Window.Properties.NativeWindowHandle.Value;
-        Assert.True(PointerInput.HitsCaption(handle, Center(tab.BoundingRectangle)), "The tabs did not tear out.");
+        Assert.True(PointerInput.HitsCaption(handle, Center(tab.BoundingRectangle)), "The tab is not in the caption.");
         app.RightClick(tab, () => app.TryFindMenuItem("Move to new window") is not null);
         Assert.True(app.FindMenuItem("Move to new window").IsEnabled);
         app.FindMenuItem("Close tab").Patterns.Invoke.Pattern.Invoke();
@@ -468,16 +471,34 @@ public sealed partial class ShellTests
         AppSession.WaitForText(app.Find("TableStatus"), text => text.Contains(" of 3,503", StringComparison.Ordinal));
     }
 
-    // Saves a rename that the trigger holds for a while.
+    // Saves a rename that a trigger holds, sized from a probe count, since runners differ several times in speed.
     private static void SaveArtistSlowly(AppSession app)
     {
         const string Renamed = "AC/DC (slow save)";
         app.OpenSampleFromHelp();
         var tree = app.Find("ObjectTree");
         app.FindByName("Artist", tree);
-        app.TypeInto("Query 1", SlowArtistRename);
+        var status = app.Find("QueryStatus");
+        app.TypeInto("Query 1", CountUpTo(ProbeCount) + ";");
+        static bool Counted(string text) => text.StartsWith("Rows: 1 ", StringComparison.Ordinal);
         app.Chord(
-            () => AppSession.TextOf(app.Find("QueryStatus")).StartsWith("Done", StringComparison.Ordinal),
+            () => AppSession.TextOf(status) is var text && (text == "Running..." || Counted(text)),
+            VirtualKeyShort.CONTROL,
+            VirtualKeyShort.ENTER);
+        var probed = string.Empty;
+        Assert.True(
+            Retry.WhileFalse(
+                () => Counted(probed = AppSession.TextOf(status)),
+                TimeSpan.FromMinutes(2),
+                throwOnTimeout: false).Success,
+            $"The probe count did not finish: {probed}");
+        var taken = Math.Max(1, double.Parse(
+            string.Concat(probed[probed.LastIndexOf('·')..].Where(char.IsAsciiDigit)), CultureInfo.InvariantCulture));
+        var count = (long)Math.Clamp(ProbeCount * SaveMilliseconds / taken, 1_000_000, 2_000_000_000);
+        app.TypeInto("Query 1", "CREATE TRIGGER slow_artist_rename AFTER UPDATE OF Name ON Artist BEGIN "
+            + CountUpTo(count) + "; END;");
+        app.Chord(
+            () => AppSession.TextOf(status).StartsWith("Done", StringComparison.Ordinal),
             VirtualKeyShort.CONTROL,
             VirtualKeyShort.ENTER);
 
@@ -492,15 +513,15 @@ public sealed partial class ShellTests
         Assert.Equal(Renamed, app.WaitForCell(grid, 0, 1, value => value == Renamed));
         Assert.Equal("edited", ItemStatusOf(grid, 0, 1));
 
-        var status = app.Find("TableStatus");
+        var saving = app.Find("TableStatus");
         app.Chord(
-            () => app.TryFind("SaveReviewStatements") is not null || AppSession.TextOf(status) == "Saving changes...",
+            () => app.TryFind("SaveReviewStatements") is not null || AppSession.TextOf(saving) == "Saving changes...",
             VirtualKeyShort.CONTROL,
             VirtualKeyShort.KEY_S);
         if (app.TryFind("SaveReviewStatements") is not null)
         {
             app.PressDialogButton();
-            AppSession.WaitForText(status, value => value == "Saving changes...");
+            AppSession.WaitForText(saving, value => value == "Saving changes...");
         }
     }
 
