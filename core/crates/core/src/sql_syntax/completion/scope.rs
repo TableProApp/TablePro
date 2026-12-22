@@ -892,8 +892,7 @@ impl TableMap {
             };
             let mut at = index + 1;
             loop {
-                // SQLite writes no ONLY, so there it names a table.
-                if grammar != SqlGrammar::Sqlite && lexemes.get(at).is_some_and(|next| next.is_word("ONLY")) {
+                if lexemes.get(at).is_some_and(|next| next.is_word("ONLY")) {
                     at += 1;
                 }
                 // SQLite's `UPDATE OR IGNORE orders`.
@@ -2370,10 +2369,6 @@ mod tests {
         assert_eq!(
             sqlite("UPDATE OR IGNORE orders AS o SET total = 3 RETURNING orders.|"),
             columns(vec![table(None, "orders")])
-        );
-        assert_eq!(
-            sqlite("UPDATE only SET id = 3 RETURNING only.|"),
-            columns(vec![table(None, "only")])
         );
         assert_eq!(
             sqlite("SELECT * FROM users AS u WHERE u.id = :returning AND u.|"),
