@@ -33,7 +33,6 @@ internal enum ConnectionDisconnectAction {
         steps: Steps = Steps()
     ) async {
         let work = registry.items(in: .connection(connectionId))
-        var discardsEdits = false
         // D-21: edits a disconnect would drop get Save, Don't Save, Cancel. False keeps the connection.
         func resolvesUnsavedWork(alsoStopping work: [RunningWork]) async -> Bool {
             let message = RunningWorkPrompt.saveMessage(
@@ -47,7 +46,6 @@ internal enum ConnectionDisconnectAction {
             case .save:
                 return await steps.save(connectionId)
             case .dontSave:
-                discardsEdits = true
                 return true
             }
         }
@@ -63,8 +61,6 @@ internal enum ConnectionDisconnectAction {
         }
         // Read after the Save: one under Manual Commit lands in a held transaction.
         guard await steps.endTransaction(connectionId, connectionName, presentingWindow) != .cancelled else { return }
-        // An edit made since keeps the connection. Saving it now could join a transaction just answered with Roll Back.
-        guard discardsEdits || !steps.hasUnsavedWork(connectionId) else { return }
         // Stopped only once every answer is in and any commit landed.
         registry.cancel(work)
         await steps.end(connectionId)
