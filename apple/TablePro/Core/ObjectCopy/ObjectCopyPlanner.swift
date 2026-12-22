@@ -141,10 +141,17 @@ internal struct ObjectCopyPlanner {
             ))
         }
         Self.refuseSharedDefinitions(&pendingByPass, passes: passes, skipped: &skipped)
+        // A trigger its table's DROP removes is not dropped on its own: a DROP the server refuses then leaves both.
+        let droppedWithTable = Set(passes.flatMap { pass in
+            pass.drafts.filter(\.dropsFirst).flatMap { draft in
+                Self.removedTriggers(on: draft.targetTable, schema: draft.targetSchema, in: pass.targetObjects, recreated: [])
+            }
+        })
         var recreated: Set<ObjectCopySelection> = []
         for (pass, pending) in zip(passes, pendingByPass) {
             let built = try await buildDefinitionSteps(
-                request, pending: pending, targetEndpoint: pass.targetEndpoint, skipped: &skipped
+                request, pending: pending, targetEndpoint: pass.targetEndpoint,
+                droppedWithTable: droppedWithTable, skipped: &skipped
             )
             definitionSteps += built.steps
             recreated.formUnion(built.recreated)
@@ -1112,6 +1119,7 @@ internal struct ObjectCopyPlanner {
         _ request: ObjectCopyRequest,
         pending: [PendingDefinition],
         targetEndpoint: DatabaseEndpoint,
+        droppedWithTable: Set<ObjectCopySelection> = [],
         skipped: inout [ObjectCopySkip]
     ) async throws -> (steps: [ObjectCopyDefinitionStep], recreated: Set<ObjectCopySelection>) {
         guard !pending.isEmpty else { return ([], []) }
@@ -1131,8 +1139,8 @@ internal struct ObjectCopyPlanner {
                 targetCarriesIndexes: targetIndexedKinds.contains(item.selection.kind),
                 // Dropped as the kind the target actually holds. A source view over a target
                 // materialized view emitted `DROP VIEW`, which those engines refuse.
-                drop: item.target.map { target in
-                    CompareObjectResult(
+                drop: item.target.flatMap { target in
+                    droppedWithTable.contains(target) ? nil : CompareObjectResult(
                         identity: CompareObjectIdentity(
                             kind: target.kind,
                             schema: targetSchema ?? target.schema,

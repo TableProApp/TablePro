@@ -363,9 +363,18 @@ internal struct ObjectCopyPlan: Sendable {
             ObjectCopyStatementGroup(
                 $0.selection,
                 $0.sequenceStatements + $0.createStatements,
-                createsTableAt: $0.createStatements.isEmpty ? nil : $0.sequenceStatements.count
+                createsTableAt: $0.createStatements.isEmpty
+                    ? nil : $0.sequenceStatements.count + Self.createTableIndex(in: $0.createStatements)
             )
         }
+    }
+
+    // DuckDB writes a table's auto-increment sequences ahead of its CREATE TABLE, so the first statement is not it.
+    nonisolated internal static func createTableIndex(in statements: [SyncStatement]) -> Int {
+        statements.firstIndex { statement in
+            let words = statement.sql.split(whereSeparator: \.isWhitespace).prefix(4).map { $0.uppercased() }
+            return words.first == "CREATE" && words.contains("TABLE")
+        } ?? 0
     }
 
     internal var definitionCreationGroups: [ObjectCopyStatementGroup] {

@@ -963,4 +963,45 @@ struct ObjectCopyTransactionTests {
 
         #expect(orphaned.map { $0.selection.name } == ["Orders_audit"])
     }
+
+    /// DuckDB writes the sequence an auto-increment column defaults from ahead of the CREATE TABLE.
+    @Test("A sequence that runs before a failed CREATE TABLE does not count the table as created")
+    func sequenceBeforeFailedCreateIsNotTheTable() async throws {
+        let log = CopyEventLog()
+        let step = ObjectCopyTableStep(
+            selection: ObjectCopySelection(kind: .table, name: "orders", schema: nil),
+            dropStatements: [],
+            sequenceStatements: [],
+            createStatements: [
+                SyncStatement(sql: "CREATE SEQUENCE orders_id_seq", objectName: "orders", summary: "sequence"),
+                SyncStatement(sql: "CREATE TABLE orders", objectName: "orders", summary: "create"),
+            ],
+            truncateStatements: [],
+            columns: ["id"],
+            primaryKeyColumns: ["id"],
+            sourceQuery: "SELECT id FROM orders",
+            targetTable: "orders",
+            targetSchema: nil,
+            estimatedRows: nil,
+            copiesData: true,
+            copiesIdentityColumn: false,
+            note: nil
+        )
+        let plan = ObjectCopyPlan(
+            request: request([step.selection], content: .structureAndData, errorHandling: .skipAndContinue),
+            createsDatabase: false,
+            tableSteps: [step],
+            definitionSteps: [],
+            keysInside: ObjectCopyKeysInside(created: false, rows: false)
+        )
+
+        _ = try await run(
+            plan,
+            source: RecordingCopyDriver("source", log: log),
+            target: RecordingCopyDriver("target", log: log, failing: ["CREATE TABLE orders"])
+        )
+
+        #expect(log.events.contains("target CREATE SEQUENCE orders_id_seq"))
+        #expect(!log.events.contains("source SELECT id FROM orders"))
+    }
 }
