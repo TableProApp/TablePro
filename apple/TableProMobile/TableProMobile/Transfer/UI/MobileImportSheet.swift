@@ -389,13 +389,14 @@ struct MobileRowImportSheet: View {
             .listRowSeparator(.hidden)
             switch model.destination {
             case .existingTable:
+                // Tagged by bytes: String tags would make two tables whose names differ only in Unicode form one choice.
                 Picker("Import into", selection: Binding(
-                    get: { model.targetTable },
-                    set: { table in Task { await model.selectTable(table) } }
+                    get: { model.targetTable.map { CatalogName($0) } },
+                    set: { table in Task { await model.selectTable(table?.text) } }
                 )) {
-                    Text("Select a table…").tag(String?.none)
-                    ForEach(model.tables) { table in
-                        Text(verbatim: table.name).tag(String?.some(table.name))
+                    Text("Select a table…").tag(CatalogName?.none)
+                    ForEach(model.tables.map { CatalogName($0.name) }, id: \.self) { table in
+                        Text(verbatim: table.text).tag(CatalogName?.some(table))
                     }
                 }
                 .pickerStyle(.menu)

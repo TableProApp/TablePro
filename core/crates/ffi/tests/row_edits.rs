@@ -640,3 +640,151 @@ async fn duplicated_rows_follow_the_data_in_the_order_they_were_picked() {
     assert_eq!(names, ["", "Ada", "Grace"]);
     assert_eq!(overlay.drafts[2].cells[2].text, "46");
 }
+
+// A table file seeded by `sql`, open, with its editor and the page a table tab reads.
+async fn table_page(
+    core: &Core,
+    path: &Path,
+    sql: &str,
+    name: &str,
+) -> (Arc<DatabaseSession>, Arc<TableEditor>, Arc<ResultSet>) {
+    let create = FileOpenRequest {
+        create: true,
+        ..file(path, false)
+    };
+    let session = core.open_file(create, None).await.unwrap();
+    run(&session, sql).await;
+    let table = TableName {
+        schema: None,
+        name: name.to_owned(),
+    };
+    let editor = session.table_editor(table.clone(), false, None).await.unwrap();
+    let shown = page_of(&session, table).await;
+    (session, editor, shown)
+}
+
+#[tokio::test]
+async fn a_later_row_whose_key_cannot_be_read_refuses_duplicate_and_delete_for_every_row_picked() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("tags.sqlite");
+    let core = core(dir.path());
+    // SQLite keeps TEXT that is not UTF-8, which the driver reads as undecodable.
+    let (session, editor, shown) = table_page(
+        &core,
+        &path,
+        "CREATE TABLE tags (k TEXT PRIMARY KEY, v TEXT); \
+         INSERT INTO tags VALUES ('a', 'x'), (CAST(X'FF' AS TEXT), 'y')",
+        "tags",
+    )
+    .await;
+
+    let lock = editor.lock_for(shown.clone());
+    let duplicate = editor.duplicate_rows(shown.clone(), vec![0, 1]).unwrap_err();
+    let delete = editor.delete_rows(shown.clone(), vec![0, 1]).unwrap_err();
+    let refused = editor.pending();
+    editor.delete_rows(shown.clone(), vec![0]).unwrap();
+    let overlay = editor.overlay(shown);
+    session.close().await.unwrap();
+
+    assert_eq!(lock, None, "the first row's key reads, so the page is not locked");
+    assert_eq!(duplicate.code(), "edit.key_unreadable");
+    assert_eq!(delete.code(), "edit.key_unreadable");
+    assert!(
+        !refused.has_changes,
+        "a refused row leaves the rows picked with it as they were"
+    );
+    assert_eq!(overlay.deleted_rows, [0]);
+}
+
+#[tokio::test]
+async fn a_value_the_driver_could_not_decode_is_not_duplicated_until_it_is_edited() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("notes.sqlite");
+    let core = core(dir.path());
+    let (session, editor, shown) = table_page(
+        &core,
+        &path,
+        "CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT, score REAL); \
+         INSERT INTO notes VALUES (1, 'fine', 1.5), (2, CAST(X'FF' AS TEXT), 2.5)",
+        "notes",
+    )
+    .await;
+
+    let readable = editor.copies_exactly(shown.clone(), 0);
+    let unreadable = editor.copies_exactly(shown.clone(), 1);
+    let refused = editor.duplicate_rows(shown.clone(), vec![0, 1]).unwrap_err();
+    let after_refusal = editor.pending();
+    set(&editor, &shown, 1, 1, text("typed"));
+    let edited = editor.copies_exactly(shown.clone(), 1);
+    editor.duplicate_rows(shown.clone(), vec![0, 1]).unwrap();
+    let overlay = editor.overlay(shown);
+    session.close().await.unwrap();
+
+    assert!(readable);
+    assert!(!unreadable);
+    assert_eq!(refused.code(), "edit.not_copyable");
+    assert!(!after_refusal.has_changes, "a refused copy adds no row");
+    assert!(edited, "the pending edit is copied in place of the value");
+    // A REAL is copied too, which no key could match exactly.
+    let copies: Vec<Vec<&str>> = overlay
+        .drafts
+        .iter()
+        .map(|draft| draft.cells.iter().skip(1).map(|cell| cell.text.as_str()).collect())
+        .collect();
+    assert_eq!(copies, [["fine", "1.5"], ["typed", "2.5"]]);
+}
+
+#[tokio::test]
+async fn a_float_in_a_column_of_no_declared_type_is_duplicated_as_a_real() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("loose.sqlite");
+    let core = core(dir.path());
+    let (session, editor, shown) = table_page(
+        &core,
+        &path,
+        "CREATE TABLE loose (id INTEGER PRIMARY KEY, v); \
+         INSERT INTO loose VALUES (1, 1.5), (2, 2)",
+        "loose",
+    )
+    .await;
+
+    let float = editor.copies_exactly(shown.clone(), 0);
+    editor.duplicate_rows(shown.clone(), vec![0]).unwrap();
+    let outcome = editor.save(shown, false, None).await.unwrap();
+    let stored = run(&session, "SELECT typeof(v), v FROM loose WHERE id > 2")
+        .await
+        .unwrap();
+    let copy = (stored.cell_text(0, 0).unwrap(), stored.cell_text(0, 1).unwrap());
+    session.close().await.unwrap();
+
+    assert!(float);
+    assert_eq!(outcome, RowSaveOutcome::Saved { rows: Some(1) });
+    assert_eq!(copy, (Some("real".to_owned()), Some("1.5".to_owned())));
+}
+
+#[tokio::test]
+async fn a_float_set_to_null_is_an_edit_a_duplicate_copies() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("measured.sqlite");
+    let core = core(dir.path());
+    let (session, editor, shown) = table_page(
+        &core,
+        &path,
+        "CREATE TABLE measured (id INTEGER PRIMARY KEY, v REAL); \
+         INSERT INTO measured VALUES (1, 1.5)",
+        "measured",
+    )
+    .await;
+
+    set(&editor, &shown, 0, 1, CellEdit::Null);
+    let restored = editor.set_cell(shown.clone(), 0, 1, text("1.5")).unwrap().has_changes;
+    set(&editor, &shown, 0, 1, CellEdit::Null);
+    editor.duplicate_rows(shown.clone(), vec![0]).unwrap();
+    editor.save(shown, false, None).await.unwrap();
+    let stored = run(&session, "SELECT count(*), count(v) FROM measured").await.unwrap();
+    let counts = (stored.cell_text(0, 0).unwrap(), stored.cell_text(0, 1).unwrap());
+    session.close().await.unwrap();
+
+    assert!(!restored, "typing the value back is no edit");
+    assert_eq!(counts, (Some("2".to_owned()), Some("0".to_owned())));
+}

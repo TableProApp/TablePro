@@ -221,6 +221,12 @@ internal struct ObjectCopySkip: Identifiable, Sendable {
     internal let reason: String
 
     internal var id: String { selection.id }
+
+    // Schema-qualified, with the owner or signature: two refused `orders` differ only in their schema.
+    internal var listed: String {
+        let schema = selection.schema.flatMap { $0.isEmpty ? nil : $0 + "." } ?? ""
+        return String(format: "%@%@: %@", schema, selection.displayName, reason)
+    }
 }
 
 internal struct ObjectCopyPartialNote: Identifiable, Sendable {

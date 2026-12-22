@@ -86,7 +86,7 @@ public abstract record EditRefusal
     // A query result the app refuses before it asks the core, as one read inside a transaction.
     public sealed record ResultBlocked(ResultEditBlock Block) : EditRefusal;
 
-    // A row whose values were read as text that may not name them, so a copy could change them.
+    // A row holding a value no copy names exactly, as text that may not name it or one the driver could not decode.
     public sealed record NotCopyable : EditRefusal
     {
         public static NotCopyable Instance { get; } = new();
@@ -993,8 +993,7 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard
             return refused;
         }
 
-        last = Rows(Edits!).DuplicateRows(rows);
-        return null;
+        return Rows(Edits!).DuplicateRows(rows, out last);
     }
 
     // A new row goes at once; a data row is marked for the save to delete.
@@ -1006,8 +1005,7 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard
             return refused;
         }
 
-        Edits!.DeleteRows(rows);
-        return null;
+        return Rows(Edits!).DeleteRows(rows);
     }
 
     public EditRefusal? RestoreRows(IReadOnlyList<int> rows)
@@ -1018,8 +1016,7 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard
             return refused;
         }
 
-        Edits!.RestoreRows(rows);
-        return null;
+        return Rows(Edits!).RestoreRows(rows);
     }
 
     public bool CanCopyAs(CopyAs format) => RowsClipboard.CanCopy(format, Edits, ShownRows, _session);

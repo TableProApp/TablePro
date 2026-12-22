@@ -1,4 +1,5 @@
 import Foundation
+import TableProRedisCore
 
 nonisolated internal struct RedisScanPage: Equatable, Sendable {
     static let startCursor = "0"
@@ -48,7 +49,7 @@ nonisolated internal enum RedisKeyspaceReads {
     /// repeats included, because it bounds the round trips rather than the size of the list.
     static func keys(sending send: Send) async throws -> [String] {
         var keys: [String] = []
-        var seen = Set<String>()
+        var seen = RedisNameSet()
         var received = 0
         var cursor = RedisScanPage.startCursor
         repeat {
@@ -56,7 +57,7 @@ nonisolated internal enum RedisKeyspaceReads {
             let page = try RedisScanPage(reply: reply, command: "SCAN")
             cursor = page.cursor
             received += page.elements.count
-            for key in page.elements where seen.insert(key).inserted {
+            for key in page.elements where seen.insert(key) {
                 keys.append(key)
             }
         } while cursor != RedisScanPage.startCursor && received < keyLimit

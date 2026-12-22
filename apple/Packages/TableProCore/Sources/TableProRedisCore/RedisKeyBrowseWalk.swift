@@ -26,7 +26,7 @@ nonisolated public struct RedisKeyBrowseWalk: Sendable {
     public private(set) var isComplete = false
     /// The offset of the page the walk last served. The same page asked for again is a reload, which starts over.
     public var servedOffset: Int?
-    private var seen: Set<String> = []
+    private var seen = RedisNameSet()
     private var loadStart = 0
 
     public init(scope: Scope) {
@@ -46,7 +46,7 @@ nonisolated public struct RedisKeyBrowseWalk: Sendable {
 
     /// One SCAN reply. The server answers the start cursor once the walk is over.
     public mutating func absorb(keys page: [String], nextCursor: String) {
-        for key in page where seen.insert(key).inserted {
+        for key in page where seen.insert(key) {
             keys.append(key)
         }
         cursor = nextCursor

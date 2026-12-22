@@ -29,6 +29,12 @@ public sealed partial class MainWindow
             return;
         }
 
+        foreach (var file in request.UnreadableFiles)
+        {
+            ShowHome();
+            _home?.ShowMessage(Strings.Format("PathNotText", file), InfoBarSeverity.Error);
+        }
+
         foreach (var file in request.Files)
         {
             try
@@ -122,7 +128,12 @@ public sealed partial class MainWindow
     internal static bool OnlyStartsMcp(ActivationRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
-        return !request.IsEmpty && request.Files.Count == 0 && request.Links.All(link =>
+        if (request.IsEmpty || request.Files.Count > 0 || request.UnreadableFiles.Count > 0)
+        {
+            return false;
+        }
+
+        return request.Links.All(link =>
         {
             try
             {
@@ -298,10 +309,11 @@ public sealed partial class MainWindow
             {
                 problem = Strings.Get("Error_url_unknown_scheme");
             }
-            else if (engine.DefaultPort is null && !Utf8Text.CanEncode(link))
+            else if (!Utf8Text.CanEncode(link))
             {
-                // The core parsed the lone surrogate as U+FFFD, so the path it gave back names another file.
-                problem = Strings.Format("PathNotText", link);
+                // The core parses a lone surrogate as U+FFFD, so a path the URL names, a file engine's database or a server's
+                // TLS file, would come back as another file. The URL is not shown, as it can hold a password.
+                problem = Strings.Get("UrlNotText");
             }
             else if (engine.DefaultPort is null && LinkedFile.IsOnDrive(parsed.Database) && !OnNetworkDrive(parsed.Database))
             {

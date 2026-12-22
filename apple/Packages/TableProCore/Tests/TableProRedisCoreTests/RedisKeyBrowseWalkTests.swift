@@ -29,6 +29,18 @@ struct RedisKeyBrowseWalkTests {
         #expect(walk.keys == ["a", "b", "c"])
     }
 
+    @Test("Two keys whose names differ only in Unicode form are both listed")
+    func unicodeSpellingsStayApart() {
+        let composed = "caf\u{E9}"
+        let decomposed = "cafe\u{301}"
+        var walk = RedisKeyBrowseWalk(scope: Self.scope)
+        walk.absorb(keys: [composed, decomposed, composed], nextCursor: "0")
+        walk.finishLoad()
+        #expect(walk.keys.count == 2)
+        #expect(walk.keys.contains { $0.utf8.elementsEqual(composed.utf8) })
+        #expect(walk.keys.contains { $0.utf8.elementsEqual(decomposed.utf8) })
+    }
+
     @Test("The walk asks for more only while the server may hold more and the page is not full")
     func needsKeys() {
         var walk = RedisKeyBrowseWalk(scope: Self.scope)

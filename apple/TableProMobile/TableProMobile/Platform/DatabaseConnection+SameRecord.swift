@@ -4,11 +4,34 @@ import TableProModels
 
 nonisolated extension DatabaseConnection {
     // `==` reads two spellings of é in a file path, which can be two files, as one, so a record that changed only so
-    // would read as unchanged. Every file and the access given to it are in these two.
+    // would read as unchanged. The database file and the access given to it are in the first two; the tunnel's keys
+    // and the TLS files are in `namedFiles`.
     func isSameRecord(as other: DatabaseConnection) -> Bool {
         self == other
             && StoredFilePath.sameText(database, other.database)
             && StoredFilePath.sameText(additionalFields, other.additionalFields)
+            && StoredFilePath.sameText(namedFiles, other.namedFiles)
+    }
+
+    private var namedFiles: [String?] {
+        tunnelFiles + (sslConfiguration?.namedFiles ?? [])
+    }
+
+    var tunnelFiles: [String?] {
+        sshConfiguration?.namedFiles ?? []
+    }
+}
+
+// The files a tunnel or TLS setting names, compared by bytes where `==` would read two spellings of é as one file.
+nonisolated extension SSHConfiguration {
+    var namedFiles: [String?] {
+        [privateKeyPath, macAgentSocketPath, macRemoteFilePath] + jumpHosts.map(\.macPrivateKeyPath)
+    }
+}
+
+nonisolated extension SSLConfiguration {
+    var namedFiles: [String?] {
+        [caCertificatePath, clientCertificatePath, clientKeyPath]
     }
 }
 

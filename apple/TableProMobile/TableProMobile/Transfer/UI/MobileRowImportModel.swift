@@ -37,7 +37,8 @@ final class MobileRowImportModel {
         self.runner = runner
         self.tables = tables.filter { $0.type.allowsRowEditing }
         self.readTable = readTable
-        let preset = presetTable.flatMap { name in tables.contains { $0.name == name } ? name : nil }
+        // By bytes: a server keeps apart two spellings of a table name String equates.
+        let preset = presetTable.flatMap { name in tables.contains { CatalogName.same($0.name, name) } ? name : nil }
         self.targetTable = preset
         self.destination = .existingTable
         let base = runner.sourceURL.deletingPathExtension().lastPathComponent
@@ -62,7 +63,7 @@ final class MobileRowImportModel {
     }
 
     func selectTable(_ table: String?) async {
-        guard table != targetTable else { return }
+        guard !CatalogName.same(table, targetTable) else { return }
         targetTable = table
         mapping.clear()
         matchKeys = []
@@ -128,7 +129,7 @@ final class MobileRowImportModel {
     private func applyTable(_ table: String, columns: [ColumnInfo], indexes: [IndexInfo]) {
         let names = columns.map(\.name)
         let saved = mappingStore.overrides(for: mappingKey(table))
-        mapping.load(fields: fields.map(\.name), columns: names, saved: saved, keepingChoices: mappedTable == table)
+        mapping.load(fields: fields.map(\.name), columns: names, saved: saved, keepingChoices: CatalogName.same(mappedTable, table))
         mappedTable = table
         matchKeys = ImportMatchKey.options(columns: columns, indexes: indexes)
         if let matchKey, matchKeys.contains(matchKey) { return }
@@ -142,7 +143,7 @@ final class MobileRowImportModel {
     }
 
     private func rememberMapping() {
-        guard destination == .existingTable, let table = targetTable, mappedTable == table else { return }
+        guard destination == .existingTable, let table = targetTable, CatalogName.same(mappedTable, table) else { return }
         mappingStore.remember(mapping.overrides, fields: mapping.fields, for: mappingKey(table))
     }
 
@@ -177,7 +178,7 @@ final class MobileRowImportModel {
         }
         switch destination {
         case .existingTable:
-            return targetTable != nil && mappedTable == targetTable && mapping.hasMappedField
+            return targetTable != nil && CatalogName.same(mappedTable, targetTable) && mapping.hasMappedField
         case .newTable:
             return !trimmedNewTableName.isEmpty && newTable.hasNamedColumn
         }

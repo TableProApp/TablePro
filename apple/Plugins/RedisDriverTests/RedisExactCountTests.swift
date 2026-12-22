@@ -73,6 +73,15 @@ struct RedisExactCountTests {
         ])
     }
 
+    @Test("Two keys whose names differ only in Unicode form count as two")
+    func unicodeSpellingsCountApart() async throws {
+        let channel = StubRedisChannel([
+            .array([.string("0"), .array([.string("caf\u{E9}"), .string("cafe\u{301}"), .string("caf\u{E9}")])])
+        ])
+
+        #expect(try await channel.countKeys(pattern: nil, type: nil) == 2)
+    }
+
     @Test("The count reads the filters the way the browse does")
     func countScopeMatchesBrowse() throws {
         let builder = RedisQueryBuilder()
