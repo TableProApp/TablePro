@@ -139,11 +139,6 @@ internal sealed class EditedRows(ITableEditor editor, TableEdits edits, ResultSe
     {
         ArgumentNullException.ThrowIfNull(rows);
         last = -1;
-        if (CopyRefusal(rows) is { } copy)
-        {
-            return copy;
-        }
-
         try
         {
             last = edits.DuplicateRows(rows);

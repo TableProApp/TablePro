@@ -18,19 +18,24 @@ nonisolated extension DatabaseConnection {
     }
 
     var tunnelFiles: [String?] {
-        [
-            sshConfiguration?.privateKeyPath,
-            sshConfiguration?.macAgentSocketPath,
-            sshConfiguration?.macRemoteFilePath
-        ] + (sshConfiguration?.jumpHosts ?? []).map(\.macPrivateKeyPath)
+        sshConfiguration?.namedFiles ?? []
     }
 
     var tlsFiles: [String?] {
-        [
-            sslConfiguration?.caCertificatePath,
-            sslConfiguration?.clientCertificatePath,
-            sslConfiguration?.clientKeyPath
-        ]
+        sslConfiguration?.namedFiles ?? []
+    }
+}
+
+// The files a tunnel or TLS setting names, compared by bytes where `==` would read two spellings of é as one file.
+nonisolated extension SSHConfiguration {
+    var namedFiles: [String?] {
+        [privateKeyPath, macAgentSocketPath, macRemoteFilePath] + jumpHosts.map(\.macPrivateKeyPath)
+    }
+}
+
+nonisolated extension SSLConfiguration {
+    var namedFiles: [String?] {
+        [caCertificatePath, clientCertificatePath, clientKeyPath]
     }
 }
 

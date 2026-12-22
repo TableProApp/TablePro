@@ -364,7 +364,7 @@ internal final class ObjectCopySession: ObservableObject {
     // The sidebar knows the kind and the name; it does not know a routine's argument list. So the
     // match uses what both sides can agree on and leaves everything else unselected.
     private static func preselectionKey(_ selection: ObjectCopySelection) -> String {
-        "\(selection.kind.rawValue)\u{1F}\(selection.name.lowercased())"
+        "\(selection.kind.rawValue)\u{1F}\(CatalogName(selection.name.lowercased()).exactKey)"
     }
 
     // The catalog read is the only caller in the app, and it is the one thing a test cannot drive

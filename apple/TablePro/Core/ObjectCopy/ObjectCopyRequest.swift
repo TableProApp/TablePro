@@ -105,9 +105,10 @@ internal struct ObjectCopySelection: Hashable, Identifiable, Sendable {
         self.owner = owner
     }
 
+    // By bytes: a server keeps apart two spellings of a name String equates, so a set of ids must too.
     internal var id: String {
         [kind.rawValue, schema ?? "", name, signature ?? "", owner ?? ""]
-            .map { $0.replacingOccurrences(of: "\u{1F}", with: "\u{1F}\u{1F}", options: .literal) }
+            .map { CatalogName($0).exactKey.replacingOccurrences(of: "\u{1F}", with: "\u{1F}\u{1F}", options: .literal) }
             .joined(separator: "\u{1F}")
     }
 
