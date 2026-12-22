@@ -133,11 +133,6 @@ internal struct CompareSyncRunResult {
         outcomes.filter { $0.succeeded }.count
     }
 
-    // A statement the server ran though the driver reported it failed, as Oracle stores a unit with errors, counts too.
-    internal var ranStatementCount: Int {
-        outcomes.filter { $0.succeeded || $0.didExecute }.count
-    }
-
     // What the target kept, refusals included, which is what says whether the target was written at all. A session
     // setting writes nothing, and a rollback takes back everything but a table whose storage cannot roll back.
     internal var writtenStatementCount: Int {

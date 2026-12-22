@@ -231,16 +231,18 @@ internal struct ObjectCopyRunner {
         // included: a table that kept copied keys still needs its identity moved past them, Oracle's
         // ALWAYS given back where the copy wrote BY DEFAULT, and its triggers. After a stop, a table
         // the rows never reached keeps its sequence, unless the copy created it BY DEFAULT.
+        // A Stop during the last server-side copy leaves the rows committed and no later table to notice it.
+        let finishingInterrupted = cancelled || interrupted || progress.isCancelled || Task.isCancelled
         let kept = Set(outcomes.filter { $0.rowsCopied > 0 }.map(\.id))
         let restarts = restartedWithRows ? [] : plan.restartGroups(
-            for: cancelled || interrupted
+            for: finishingInterrupted
                 ? plan.dataSteps.filter { kept.contains($0.id) || !$0.createStatements.isEmpty }
                 : plan.dataSteps
         )
         let afterData = restarts + plan.afterDataDefinitionGroups
         if !afterData.isEmpty {
             let result: DDLResult
-            if cancelled || interrupted {
+            if finishingInterrupted {
                 // Off the stopped task, so the lease and each statement are not refused as cancelled. A lease that
                 // fails here is reported beside what the rows already did, which a retry has to know.
                 let runner = self

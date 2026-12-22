@@ -195,7 +195,7 @@ internal struct CompareRunner {
                 session.runResult = result
                 if wrote {
                     session.lastAction = .applied(
-                        Date(), target: target.qualifiedDescription, statements: result.ranStatementCount
+                        Date(), target: target.qualifiedDescription, statements: result.writtenStatementCount
                     )
                 }
                 // The Apply sheet closed before the run, so the result is reported on the window.

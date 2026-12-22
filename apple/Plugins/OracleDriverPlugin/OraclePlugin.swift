@@ -581,7 +581,9 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
         guard let unit = OraclePLSQLUnit.definition(in: query) else { return }
         let errors: [OracleCompilationError]
         do {
-            errors = try await rawQuery(unit.errorsQuery).rows.compactMap(OracleCompilationError.init(row:))
+            // Off the caller's task: a Stop arriving now would hide that the unit is already stored.
+            let read = try await Task { try await self.rawQuery(unit.errorsQuery) }.value
+            errors = read.rows.compactMap(OracleCompilationError.init(row:))
         } catch var failure as OraclePluginError {
             // The unit was stored before this read failed.
             failure.statementRanOnServer = true
