@@ -352,23 +352,31 @@ internal final class ObjectCopySession: ObservableObject {
         case .wholeScope:
             selectedObjectIds = Set(availableObjects.map(\.id))
         case .objects(let objects):
-            selectedObjectIds = Set(objects.flatMap { Self.matches(for: $0, in: availableObjects) }.map(\.id))
+            let byKind = Dictionary(grouping: availableObjects, by: \.kind)
+            let indexes = byKind.mapValues { NameIndex($0) }
+            selectedObjectIds = Set(objects.flatMap { indexes[$0.kind]?.matches(for: $0.name) ?? [] }.map(\.id))
         }
     }
 
     // The sidebar knows the kind and the name; it does not know a routine's argument list. So the
     // match uses what both sides can agree on and leaves everything else unselected. The name's own
     // bytes first, and a case-folded match only while it names one spelling: PostgreSQL holds quoted
-    // `K` and `\u{212A}` (Kelvin) side by side, and both fold to `k`.
-    private static func matches(
-        for wanted: ObjectCopySelection,
-        in available: [ObjectCopySelection]
-    ) -> [ObjectCopySelection] {
-        let sameKind = available.filter { $0.kind == wanted.kind }
-        let exact = sameKind.filter { CatalogName.same($0.name, wanted.name) }
-        guard exact.isEmpty else { return exact }
-        let folded = sameKind.filter { ObjectCopyPlanner.sameFolded($0.name, wanted.name) }
-        return Set(folded.map { CatalogName($0.name) }).count == 1 ? folded : []
+    // `K` and `\u{212A}` (Kelvin) side by side, and both fold to `k`. Indexed once, as a sidebar can
+    // hand over thousands of tables.
+    private struct NameIndex {
+        let exact: [String: [ObjectCopySelection]]
+        let folded: [String: [ObjectCopySelection]]
+
+        init(_ objects: [ObjectCopySelection]) {
+            exact = Dictionary(grouping: objects) { CatalogName($0.name).exactKey }
+            folded = Dictionary(grouping: objects) { CatalogName($0.name.lowercased()).exactKey }
+        }
+
+        func matches(for name: String) -> [ObjectCopySelection] {
+            if let found = exact[CatalogName(name).exactKey] { return found }
+            let candidates = folded[CatalogName(name.lowercased()).exactKey] ?? []
+            return Set(candidates.map { CatalogName($0.name) }).count == 1 ? candidates : []
+        }
     }
 
     // The catalog read is the only caller in the app, and it is the one thing a test cannot drive

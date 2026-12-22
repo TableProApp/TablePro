@@ -438,8 +438,10 @@ internal struct ObjectCopyPlanner {
         skipped: inout [ObjectCopySkip]
     ) -> [ObjectCopyTableDraft] {
         var reads: [ObjectCopySelection: TableStructureRead] = [:]
+        let sourceMatches = matches(scope.objects, in: sourceReads)
+        let targetMatches = matches(scope.objects, in: targetReads)
         for selection in scope.objects.filter({ $0.kind.carriesRows }) {
-            guard let read = match(selection, in: sourceReads) else {
+            guard let read = sourceMatches[selection] else {
                 skipped.append(ObjectCopySkip(selection: selection, reason: Self.missingInSource))
                 continue
             }
@@ -458,7 +460,7 @@ internal struct ObjectCopyPlanner {
         let targetServerVersion = manager.driver(for: request.target.connectionId)?.serverVersion
         for selection in scope.objects {
             guard let read = reads.removeValue(forKey: selection), let snapshot = read.sourceSnapshot else { continue }
-            let targetRead = match(selection, in: targetReads)
+            let targetRead = targetMatches[selection]
             let existsInTarget = targetRead != nil
             if existsInTarget, request.existingPolicy == .skip {
                 skipped.append(ObjectCopySkip(selection: selection, reason: Self.alreadyThere))
@@ -1239,14 +1241,16 @@ internal struct ObjectCopyPlanner {
         return DatabaseScope(connectionId: endpoint.connectionId, database: "", schema: nil)
     }
 
-    // Exact spelling first, and a folded match only when it is unambiguous. PostgreSQL allows
-    // quoted `Orders` and `orders` side by side, and folding first resolved both selections to
-    // whichever the driver happened to list first.
-    private func match(_ selection: ObjectCopySelection, in reads: [TableStructureRead]) -> TableStructureRead? {
-        // By bytes: String equates two spellings of é the server keeps apart as two tables.
-        if let exact = reads.first(where: { CatalogName.same($0.table.name, selection.name) }) { return exact }
-        let folded = reads.filter { Self.sameFolded($0.table.name, selection.name) }
-        return folded.count == 1 ? folded[0] : nil
+    // Exact spelling first, and a folded match only when it is one to one. PostgreSQL allows quoted `Orders` and
+    // `orders` side by side, and folding first resolved both selections to whichever the driver listed first.
+    private func matches(
+        _ selections: [ObjectCopySelection],
+        in reads: [TableStructureRead]
+    ) -> [ObjectCopySelection: TableStructureRead] {
+        let paired = Self.pairedByName(
+            selections.filter { $0.kind.carriesRows }, reads, name: \.table.name, fits: { _, _ in true }
+        )
+        return Dictionary(paired, uniquingKeysWith: { first, _ in first })
     }
 
     // Read from inside the scoped-driver closures, which run off the main actor.

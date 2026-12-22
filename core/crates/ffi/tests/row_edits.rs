@@ -777,11 +777,14 @@ async fn a_float_set_to_null_is_an_edit_a_duplicate_copies() {
     .await;
 
     set(&editor, &shown, 0, 1, CellEdit::Null);
+    let restored = editor.set_cell(shown.clone(), 0, 1, text("1.5")).unwrap().has_changes;
+    set(&editor, &shown, 0, 1, CellEdit::Null);
     editor.duplicate_rows(shown.clone(), vec![0]).unwrap();
     editor.save(shown, false, None).await.unwrap();
     let stored = run(&session, "SELECT count(*), count(v) FROM measured").await.unwrap();
     let counts = (stored.cell_text(0, 0).unwrap(), stored.cell_text(0, 1).unwrap());
     session.close().await.unwrap();
 
+    assert!(!restored, "typing the value back is no edit");
     assert_eq!(counts, (Some("2".to_owned()), Some("0".to_owned())));
 }

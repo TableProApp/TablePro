@@ -125,6 +125,23 @@ struct ObjectCopyPlannerOrderingTests {
         #expect(ordered.first?.name.utf8.elementsEqual("caf\u{E9}".utf8) == true)
     }
 
+    /// PostgreSQL holds quoted `K` and Kelvin `\u{212A}` side by side; both fold to `k`.
+    @Test
+    func aFoldedMatchPairsOnlyOneToOne() {
+        let letter = selection("K")
+        let kelvin = selection("\u{212A}")
+
+        let intoOne = ObjectCopyPlanner.pairedByName([letter, kelvin], ["K"], name: { $0 }, fits: { _, _ in true })
+        #expect(intoOne.map(\.0) == [letter], "the Kelvin table does not land in K")
+
+        let both = ObjectCopyPlanner.pairedByName([kelvin], ["K", "\u{212A}"], name: { $0 }, fits: { _, _ in true })
+        #expect(both.count == 1)
+        #expect(both.first?.1.utf8.elementsEqual("\u{212A}".utf8) == true)
+
+        let folded = ObjectCopyPlanner.pairedByName([selection("Orders")], ["orders"], name: { $0 }, fits: { _, _ in true })
+        #expect(folded.map(\.1) == ["orders"], "a case fold still pairs one to one")
+    }
+
     @Test
     func twoSpellingsOfASchemaAreTwoNamespaces() {
         #expect(!ObjectCopyNamespace.isSame("caf\u{E9}", "cafe\u{301}"))

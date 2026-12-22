@@ -828,8 +828,11 @@ impl TableEditor {
             TrackerEdit::Cell {
                 row_key,
                 col: index,
-                // A float or JSON value has no exact typed read, but it is not NULL: a NULL set over it is an edit.
-                original: original.unwrap_or_else(|| rows.copy_value(row, index)),
+                // A float or JSON value has no exact typed read, but it is not NULL: a NULL set over it is an edit,
+                // and its typed copy, where one names it, lets typing it back drop the edit.
+                original: original
+                    .or_else(|| copied_value(&read, &self.columns, &rows, row, index))
+                    .unwrap_or_else(|| rows.copy_value(row, index)),
                 value,
             }
         } else {

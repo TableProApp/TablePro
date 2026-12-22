@@ -87,9 +87,8 @@ internal extension ObjectCopyPlanner {
 
         let viewSelections = selections.filter { $0.kind == .view || $0.kind == .materializedView }
         if !viewSelections.isEmpty {
-            for read in try await CompareMetadataService.readViewDefinitions(views, schema: schema, using: plugin) {
-                guard let selection = viewSelections.first(where: { Self.sameFolded($0.name, read.name) })
-                else { continue }
+            let found = try await CompareMetadataService.readViewDefinitions(views, schema: schema, using: plugin)
+            for (selection, read) in pairedByName(viewSelections, found, name: \.name, fits: { _, _ in true }) {
                 reads[selection.id] = read
             }
         }
@@ -97,14 +96,13 @@ internal extension ObjectCopyPlanner {
         let routines = selections.filter { $0.kind == .procedure || $0.kind == .function }
         if !routines.isEmpty {
             do {
-                for read in try await CompareMetadataService.readRoutineDefinitions(
+                let found = try await CompareMetadataService.readRoutineDefinitions(
                     schema: schema, endpointName: endpointName, readsCreationScopes: true, using: plugin
-                ) {
-                    guard let selection = routines.first(where: {
-                        $0.kind == read.kind
-                            && Self.sameFolded($0.name, read.name)
-                            && CatalogName.same($0.signature ?? "", read.signature ?? "")
-                    }) else { continue }
+                )
+                let paired = pairedByName(routines, found, name: \.name) { selection, read in
+                    selection.kind == read.kind && CatalogName.same(selection.signature ?? "", read.signature ?? "")
+                }
+                for (selection, read) in paired {
                     reads[selection.id] = read
                 }
             } catch {
@@ -115,17 +113,17 @@ internal extension ObjectCopyPlanner {
         let triggers = selections.filter { $0.kind == .trigger }
         if !triggers.isEmpty {
             do {
-                for read in try await CompareMetadataService.readTriggerDefinitions(
+                let found = try await CompareMetadataService.readTriggerDefinitions(
                     tables: triggerTables,
                     schema: schema,
                     endpointName: endpointName,
                     readsCreationScopes: true,
                     using: plugin
-                ) {
-                    guard let selection = triggers.first(where: {
-                        Self.sameFolded($0.name, read.name)
-                            && ($0.owner.map { Self.sameFolded($0, read.signature ?? "") } ?? true)
-                    }) else { continue }
+                )
+                let paired = pairedByName(triggers, found, name: \.name) { selection, read in
+                    selection.owner.map { Self.sameFolded($0, read.signature ?? "") } ?? true
+                }
+                for (selection, read) in paired {
                     reads[selection.id] = read
                 }
             } catch {
@@ -133,6 +131,54 @@ internal extension ObjectCopyPlanner {
             }
         }
         return reads
+    }
+
+    // Each selection takes the read spelled with its own bytes, then a case-folded one only where the pairing is one
+    // to one: PostgreSQL holds quoted `K` and `\u{212A}` (Kelvin) side by side, both fold to `k`, and a fold that
+    // reached both would put one object's definition, or rows, in the other.
+    nonisolated static func pairedByName<Read>(
+        _ selections: [ObjectCopySelection],
+        _ reads: [Read],
+        name: (Read) -> String,
+        fits: (ObjectCopySelection, Read) -> Bool
+    ) -> [(ObjectCopySelection, Read)] {
+        var pairs: [(ObjectCopySelection, Read)] = []
+        var paired = [Bool](repeating: false, count: selections.count)
+        var exact: [String: [Int]] = [:]
+        for (index, selection) in selections.enumerated() {
+            exact[CatalogName(selection.name).exactKey, default: []].append(index)
+        }
+        var unread: [Int] = []
+        for (readIndex, read) in reads.enumerated() {
+            let candidates = exact[CatalogName(name(read)).exactKey] ?? []
+            guard let index = candidates.first(where: { !paired[$0] && fits(selections[$0], read) }) else {
+                unread.append(readIndex)
+                continue
+            }
+            pairs.append((selections[index], read))
+            paired[index] = true
+        }
+        var folded: [String: [Int]] = [:]
+        for index in selections.indices where !paired[index] {
+            folded[foldedKey(selections[index].name), default: []].append(index)
+        }
+        var foldedReads: [String: [Int]] = [:]
+        for readIndex in unread {
+            foldedReads[foldedKey(name(reads[readIndex])), default: []].append(readIndex)
+        }
+        for (key, open) in folded {
+            for index in open {
+                let candidates = (foldedReads[key] ?? []).filter { fits(selections[index], reads[$0]) }
+                guard candidates.count == 1, let readIndex = candidates.first,
+                      open.filter({ fits(selections[$0], reads[readIndex]) }).count == 1 else { continue }
+                pairs.append((selections[index], reads[readIndex]))
+            }
+        }
+        return pairs
+    }
+
+    nonisolated private static func foldedKey(_ name: String) -> String {
+        CatalogName(name.lowercased()).exactKey
     }
 
     // Case folded as the server folds an unquoted name, but by bytes otherwise: String equates two spellings of é
