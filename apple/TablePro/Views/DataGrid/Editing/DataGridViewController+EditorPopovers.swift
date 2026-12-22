@@ -13,6 +13,7 @@ extension DataGridViewController {
     func presentTypedPopover<Content: View>(
         for cell: DataGridEditCell,
         edits: Bool,
+        keepsOwnDraft: Bool = false,
         session: ValueEditSession? = nil,
         spill: ((String) -> Void)? = nil,
         contentSize: NSSize? = nil,
@@ -30,6 +31,7 @@ extension DataGridViewController {
         state.typedPopoverRow = heldRow(cell)
         state.typedPopoverPane = frame.pane.kind
         state.typedPopoverEdits = edits
+        state.typedPopoverKeepsOwnDraft = keepsOwnDraft
         state.typedPopoverSession = session
         state.typedPopoverSpill = spill
         state.typedPopoverDetach = detach
@@ -72,6 +74,7 @@ extension DataGridViewController {
         state.typedPopover = nil
         state.typedPopoverRow = nil
         state.typedPopoverEdits = false
+        state.typedPopoverKeepsOwnDraft = false
         state.typedPopoverSession = nil
         state.typedPopoverSpill = nil
         state.typedPopoverDetach = nil
