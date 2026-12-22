@@ -454,6 +454,26 @@ struct PrincipalChangeManagerTests {
         #expect(!manager.isGranted("CREATE", scope: app, for: alice), "Undo of another account's step was lost")
     }
 
+    @Test("An account replaced by one spelled in the other normalization takes the work staged for the first with it")
+    func replacedSpellingDropsTheWork() {
+        let nfc = PluginPrincipalRef(name: "Caf\u{E9}")
+        let nfd = PluginPrincipalRef(name: "Cafe\u{301}")
+        let manager = PrincipalChangeManager()
+        manager.load(principals: [PluginPrincipalInfo(ref: alice), PluginPrincipalInfo(ref: nfc)], catalog: catalog)
+        manager.loadGrants([], for: nfc)
+        manager.setGranted(true, privilege: "CONNECT", scope: app, for: nfc)
+        manager.stageSetPassword("s3cret", for: nfc)
+        manager.stageAlter(PluginPrincipalDefinition(ref: nfc, connectionLimit: 3), for: nfc)
+
+        manager.reload(principals: [PluginPrincipalInfo(ref: alice), PluginPrincipalInfo(ref: nfd)], catalog: catalog)
+
+        #expect(manager.pendingChanges().isEmpty)
+        for _ in 0..<10 where manager.undoManager.canUndo {
+            manager.undoManager.undo()
+        }
+        #expect(manager.pendingChanges().isEmpty)
+    }
+
     @Test("Undoing the removal of a staged create adds nothing once the name is live")
     func removedCreateStaysRemoved() {
         let carol = PluginPrincipalRef(name: "carol")

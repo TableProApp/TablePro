@@ -42,6 +42,7 @@ private final class StatefulPrincipalDriver: PluginDriverStub, PluginPrincipalMa
         var failure: (prefix: String, message: String)?
         var readHold: (reached: AsyncGate, release: AsyncGate)?
         var database: String?
+        var refusal: String?
         var events: [String] = []
         var executed: [String] = []
     }
@@ -103,6 +104,10 @@ private final class StatefulPrincipalDriver: PluginDriverStub, PluginPrincipalMa
 
     func principalDatabase() async throws -> String? {
         lock.withLock { state.database }
+    }
+    func refuseStatements(_ reason: String?) { lock.withLock { state.refusal = reason } }
+    func principalStatementsRefusal() async throws -> String? {
+        lock.withLock { state.refusal }
     }
     func fail(statementsStartingWith prefix: String, with message: String) {
         lock.withLock { state.failure = (prefix, message) }
@@ -588,6 +593,81 @@ struct PrincipalSaveRecoveryTests {
             await viewModel.loadGrants(for: owner)
             #expect(viewModel.grantsError == moved)
             #expect(!viewModel.changeManager.hasLoadedGrants(for: owner))
+        }
+    }
+
+    @Test("A session that cannot take the statements refuses the review and the save before any read")
+    func refusedSessionReadsNothing() async throws {
+        let driver = StatefulPrincipalDriver()
+        let reason = "IMPLICIT_TRANSACTIONS is on"
+        try await withPrincipals(driver) { viewModel, _ in
+            await viewModel.load()
+            viewModel.setPassword("s3cret", for: user)
+            await viewModel.requestApply()
+            #expect(viewModel.previewSQL == [maskedPassword])
+
+            driver.refuseStatements(reason)
+            let reads = driver.events.count
+            await viewModel.executePendingChanges(gate: AlwaysAllowGate())
+            #expect(driver.executed.isEmpty)
+            #expect(driver.events.count == reads)
+            #expect(viewModel.applyFailure?.contains(reason) == true)
+            #expect(viewModel.hasChanges)
+
+            viewModel.activeSheet = nil
+            await viewModel.requestApply()
+            #expect(viewModel.activeSheet == nil)
+            #expect(driver.events.count == reads)
+            #expect(viewModel.actionError?.contains(reason) == true)
+        }
+    }
+
+    @Test("A refresh in another database closes a sheet opened on the first")
+    func movedRefreshClosesTheSheet() async throws {
+        let driver = StatefulPrincipalDriver()
+        driver.moveDatabase("A")
+        try await withPrincipals(driver) { viewModel, _ in
+            await viewModel.load()
+            viewModel.activeSheet = .changePassword(user)
+            driver.moveDatabase("B")
+
+            await viewModel.load(forceReload: true)
+
+            #expect(viewModel.activeSheet == nil)
+        }
+    }
+
+    @Test("A review whose staged work the server took away says so and opens nothing")
+    func rebaseThatLeavesNothingSaysSo() async throws {
+        let driver = StatefulPrincipalDriver()
+        try await withPrincipals(driver) { viewModel, _ in
+            await viewModel.load()
+            viewModel.setPassword("s3cret", for: owner)
+            driver.dropOnServer(owner)
+
+            await viewModel.requestApply()
+
+            #expect(viewModel.activeSheet == nil)
+            #expect(!viewModel.hasChanges)
+            #expect(viewModel.actionError?.contains("none of the staged changes") == true)
+            #expect(driver.executed.isEmpty)
+        }
+    }
+
+    @Test("Grants read for an account with nothing staged leave the open review valid")
+    func grantsReadAfterTheReviewKeepIt() async throws {
+        let driver = StatefulPrincipalDriver()
+        try await withPrincipals(driver) { viewModel, _ in
+            await viewModel.load()
+            viewModel.setPassword("s3cret", for: user)
+            await viewModel.requestApply()
+            #expect(!viewModel.changeManager.hasLoadedGrants(for: owner))
+
+            await viewModel.loadGrants(for: owner)
+            await viewModel.executePendingChanges(gate: AlwaysAllowGate())
+
+            #expect(viewModel.applyFailure == nil)
+            #expect(driver.executed.count == 1)
         }
     }
 

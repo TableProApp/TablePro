@@ -20,8 +20,8 @@ class PostgreSQLPluginDriver: LibPQBackedDriver, @unchecked Sendable {
     private var catalogPresence: PostgreSQLCatalogPresence?
     let sessionFacts = OSAllocatedUnfairLock(initialState: PostgreSQLSessionFacts.unknown)
     private let listingDegradeReported = OSAllocatedUnfairLock(initialState: false)
-    // Each grantee's grants as last read, for the column grants a table revoke takes along. Keyed by the name's bytes:
-    // NFC and NFD spellings are two roles.
+    // Each grantee's column grants a table revoke from this session takes along, as last read. Keyed by the name's
+    // bytes: NFC and NFD spellings are two roles.
     let heldPrincipalGrants = OSAllocatedUnfairLock(initialState: [[UInt8]: [PluginGrantInfo]]())
 
     var sessionLexicalState: PluginSessionLexicalState? { core.sessionLexicalState }

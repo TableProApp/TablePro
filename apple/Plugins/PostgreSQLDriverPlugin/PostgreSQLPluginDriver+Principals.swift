@@ -58,9 +58,9 @@ extension PostgreSQLPluginDriver: PluginPrincipalManagement {
     }
 
     func fetchGrants(for principal: PluginPrincipalRef) async throws -> [PluginGrantInfo] {
-        let grants = try await exportCatalog.fetchGrants(for: principal)
-        heldPrincipalGrants.withLock { $0[Array(principal.name.utf8)] = grants }
-        return grants
+        let read = try await exportCatalog.fetchGrantsAndColumnsTakenAlong(for: principal)
+        heldPrincipalGrants.withLock { $0[Array(principal.name.utf8)] = read.takenAlong }
+        return read.grants
     }
 
     func principalDatabase() async throws -> String? {

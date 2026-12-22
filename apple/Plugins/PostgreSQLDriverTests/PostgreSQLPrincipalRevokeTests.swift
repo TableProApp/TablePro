@@ -75,6 +75,29 @@ struct PostgreSQLPrincipalRevokeTests {
         #expect(statements == ["REVOKE SELECT ON TABLE \"Sales\".\"Caf\u{E9}\" FROM \"Report\"\"er\""])
     }
 
+    @Test("Two spellings of a column the table revoke takes along come back as two grants")
+    func normalizationSpellingsOfAColumnAreTwoGrants() {
+        let held = [
+            PluginGrantInfo(privilege: "SELECT", scope: Self.column("Caf\u{E9}")),
+            PluginGrantInfo(privilege: "SELECT", scope: Self.column("Cafe\u{301}"))
+        ]
+
+        let statements = Self.revoke([PluginGrantInfo(privilege: "SELECT", scope: Self.table())], held: held)
+
+        #expect(statements?.map { Array($0.utf8) } == [
+            "REVOKE SELECT ON TABLE \"Sales\".\"Order Lines\" FROM \"Report\"\"er\"",
+            "GRANT SELECT (\"Caf\u{E9}\") ON TABLE \"Sales\".\"Order Lines\" TO \"Report\"\"er\"",
+            "GRANT SELECT (\"Cafe\u{301}\") ON TABLE \"Sales\".\"Order Lines\" TO \"Report\"\"er\""
+        ].map { Array($0.utf8) })
+    }
+
+    @Test("The column grants read for a revoke say which ones a table revoke from this session takes along")
+    func columnGrantsReadNamesTheRevokingRole() {
+        let sql = PostgreSQLPrincipalQueries.columnGrants(role: "r")
+        #expect(sql.contains("(s.acl).grantor = CASE"))
+        #expect(sql.contains("pg_catalog.pg_has_role(current_user, s.relowner, 'USAGE') THEN s.relowner"))
+    }
+
     @Test("A column grant the same change revokes is not granted back")
     func columnRevokedInTheSameChangeStaysRevoked() {
         let held = [

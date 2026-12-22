@@ -80,16 +80,21 @@ final class PrincipalChangeManager: ObservableObject {
         listScope = scope
 
         let liveRefs = Set(principals.map(\.ref))
+        let liveAccounts = Set(principals.map { PrincipalAccount($0.ref) })
         // Another admin created an account under a name staged for creation: it is theirs, and none of the passwords,
         // grants or attributes staged for the new one were meant for it.
         let taken = Set(pendingCreates.map(\.ref)).intersection(liveRefs)
         pendingCreates.removeAll { taken.contains($0.ref) }
-        for ref in taken {
+        // An account replaced by one whose name differs only in its bytes is another account to the server, though
+        // `PluginPrincipalRef` equates the two.
+        let replaced = wasLive.filter { liveRefs.contains($0) && !liveAccounts.contains(PrincipalAccount($0)) }
+        for ref in taken.union(replaced) {
             grantDeltas[ref] = nil
             pendingPasswords[ref] = nil
             pendingAlters[ref] = nil
+            pendingDrops[ref] = nil
         }
-        for ref in liveRefs.symmetricDifference(wasLive) {
+        for ref in liveRefs.symmetricDifference(wasLive).union(replaced) {
             if let target = undoTargets.removeValue(forKey: ref) {
                 undoManager.removeAllActions(withTarget: target)
             }
@@ -124,7 +129,8 @@ final class PrincipalChangeManager: ObservableObject {
         baselineKeys[principal] = Self.keys(from: grants)
         grantDeltas[principal]?.rebase(onto: baselineKeys[principal] ?? [])
         invalidateClosures()
-        recomputeChangeCount()
+        // Grants of an account with nothing staged change no statement, so an open review stays valid.
+        recomputeChangeCount(advancesRevision: grantDeltas[principal] != nil)
     }
 
     func hasLoadedGrants(for principal: PluginPrincipalRef) -> Bool {
@@ -645,8 +651,8 @@ final class PrincipalChangeManager: ObservableObject {
         )
     }
 
-    private func recomputeChangeCount() {
-        revision &+= 1
+    private func recomputeChangeCount(advancesRevision: Bool = true) {
+        if advancesRevision { revision &+= 1 }
         let isLive = { (ref: PluginPrincipalRef) in self.pendingDrops[ref] == nil }
         let grantChanges = grantDeltas.reduce(0) { isLive($1.key) ? $0 + $1.value.count : $0 }
         changeCount = pendingCreates.count

@@ -47,7 +47,7 @@ struct PrincipalBaseline: Equatable {
     }
 }
 
-private struct PrincipalAccount: Hashable {
+struct PrincipalAccount: Hashable {
     let name: CatalogName
     let host: CatalogName?
 

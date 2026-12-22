@@ -180,7 +180,10 @@ extension UsersRolesViewModel {
         var owning: [PluginPrincipalInfo] = []
         for target in targets {
             do {
-                if try await loader.ownsObjects(target.ref) {
+                let owns = try await loader.ownsObjects(target.ref)
+                // A list read in another place came in during the read, and its accounts are not these.
+                guard self.loader?.scope == loader.scope else { return }
+                if owns {
                     owning.append(target)
                 } else {
                     changeManager.stageDrop(target.ref, options: PluginPrincipalDropOptions())
@@ -258,7 +261,18 @@ extension UsersRolesViewModel {
             return
         }
         // Reading the server takes a moment, and the changes can be discarded or another sheet opened in it.
-        guard hasChanges, activeSheet == nil else { return }
+        guard hasChanges else {
+            if reviewNotice != nil {
+                actionError = String(
+                    localized: """
+                        Users and roles changed on the server since the list was read. The list was read again, and \
+                        none of the staged changes are left to apply.
+                        """
+                )
+            }
+            return
+        }
+        guard activeSheet == nil else { return }
 
         applyFailure = failure
         activeSheet = .review

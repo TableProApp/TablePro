@@ -42,7 +42,8 @@ extension DatabaseManager {
             return PrincipalListLoader.Snapshot(
                 principals: try await session.principals.fetchPrincipals(),
                 catalog: try await session.principals.fetchPrivilegeCatalog(),
-                scope: scope
+                scope: scope,
+                driver: session.principals
             )
         }
     }
@@ -70,7 +71,17 @@ extension DatabaseManager {
         grants: [PluginPrincipalRef: [PluginGrantInfo]]
     ) {
         try await withPrincipalTurn(connectionId: connectionId) { session in
-            (session.principals, try await expected.check(on: session.principals, readingGrantsOf: unloaded))
+            try await Self.refuseIfSessionCannotTake(session.principals)
+            return (session.principals, try await expected.check(on: session.principals, readingGrantsOf: unloaded))
+        }
+    }
+
+    // First in the turn, since a reason such as IMPLICIT_TRANSACTIONS also holds the reads after it open.
+    private static func refuseIfSessionCannotTake(
+        _ principals: any PluginDatabaseDriver & PluginPrincipalManagement
+    ) async throws {
+        if let reason = try await principals.principalStatementsRefusal() {
+            throw DatabaseError.queryFailed(reason)
         }
     }
 
@@ -83,6 +94,7 @@ extension DatabaseManager {
         guard !review.statements.isEmpty else { return }
         // An engine that cannot roll these back commits the session's open transaction before the first one runs.
         try await withPrincipalTurn(connectionId: connectionId) { session in
+            try await Self.refuseIfSessionCannotTake(session.principals)
             if !session.principals.rollsBackPrincipalStatements,
                let notice = await session.driver.heldSessionTransactionState().openTransactionNotice {
                 throw DatabaseError.queryFailed(notice)
@@ -106,6 +118,7 @@ extension DatabaseManager {
         if let denial = authorization.denialError { throw denial }
 
         try await withPrincipalTurn(connectionId: connectionId, writes: true) { session in
+            try await Self.refuseIfSessionCannotTake(session.principals)
             // The wait for a person has no limit, so the server must still hold what the review was generated from.
             do {
                 _ = try await review.baseline.check(on: session.principals)

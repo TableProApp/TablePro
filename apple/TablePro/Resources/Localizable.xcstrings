@@ -128256,6 +128256,10 @@
         }
       }
     },
+    "IMPLICIT_TRANSACTIONS is on for this connection, so these statements would wait in a transaction nothing commits. Run SET IMPLICIT_TRANSACTIONS OFF, then save again." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "import" : {
 
     },
@@ -293462,6 +293466,9 @@
           }
         }
       }
+    },
+    "Users and roles changed on the server since the list was read. The list was read again, and none of the staged changes are left to apply." : {
+
     },
     "Users and roles changed on the server since the list was read. The list was read again, and these statements apply the staged changes to it." : {
 

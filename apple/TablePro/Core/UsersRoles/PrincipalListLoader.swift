@@ -8,6 +8,8 @@ struct PrincipalListLoader: Sendable {
         let principals: [PluginPrincipalInfo]
         let catalog: PluginPrivilegeCatalog
         let scope: PrincipalListScope
+        // The turn can reconnect before it reads, so the reads after it go through the driver it read with.
+        let driver: any PluginDatabaseDriver & PluginPrincipalManagement
     }
 
     let connectionId: UUID

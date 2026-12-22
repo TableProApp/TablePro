@@ -230,7 +230,7 @@ final class UsersRolesViewModel: ObservableObject {
             let snapshot = try await PrincipalListLoader.load(connectionId: connectionId, databaseManager: databaseManager)
             // The list on screen keeps its own reads until this one is in.
             let next = PrincipalListLoader(
-                connectionId: connectionId, scope: snapshot.scope, driver: driver, databaseManager: databaseManager
+                connectionId: connectionId, scope: snapshot.scope, driver: snapshot.driver, databaseManager: databaseManager
             )
             let databases = try await next.databases()
             let connectedPrincipal = try await next.currentPrincipal()
@@ -264,6 +264,8 @@ final class UsersRolesViewModel: ObservableObject {
             changeManager.load(principals: snapshot.principals, catalog: snapshot.catalog, scope: snapshot.scope)
         }
         if moved {
+            // A sheet opened on the old list names an account of the old place, which may share a name with one here.
+            activeSheet = nil
             review = .empty
             selectedScopes = []
             scopeFilter = ""

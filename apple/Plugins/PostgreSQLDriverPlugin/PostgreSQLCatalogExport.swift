@@ -933,13 +933,23 @@ nonisolated struct PostgreSQLCatalogExport: Sendable {
     }
 
     func fetchGrants(for principal: PluginPrincipalRef) async throws -> [PluginGrantInfo] {
+        try await fetchGrantsAndColumnsTakenAlong(for: principal).grants
+    }
+
+    // `takenAlong`: the column grants a table REVOKE from this session would remove with the table grant.
+    func fetchGrantsAndColumnsTakenAlong(
+        for principal: PluginPrincipalRef
+    ) async throws -> (grants: [PluginGrantInfo], takenAlong: [PluginGrantInfo]) {
         let role = principal.name
         let database = try await currentDatabaseName()
         let databaseGrants = try await fetchDatabaseGrants(role: role)
         let schemaGrants = try await fetchSchemaGrants(role: role, database: database)
         let tableGrants = try await fetchTableGrants(role: role, database: database)
         let columnGrants = try await fetchColumnGrants(role: role, database: database)
-        return databaseGrants + schemaGrants + tableGrants + columnGrants
+        return (
+            databaseGrants + schemaGrants + tableGrants + columnGrants.map(\.grant),
+            columnGrants.filter(\.takenByTableRevoke).map(\.grant)
+        )
     }
 
     func currentDatabaseName() async throws -> String {
@@ -973,8 +983,12 @@ nonisolated struct PostgreSQLCatalogExport: Sendable {
     private static func regrantStatements(_ grants: [PluginGrantInfo], builder: PluginGrantSQLBuilder) -> [String] {
         var groups: [[PluginGrantInfo]] = []
         for grant in grants {
-            if let index = groups.firstIndex(where: {
-                $0[0].isGrantable == grant.isGrantable && sameTable($0[0].scope, grant.scope)
+            // The builder merges columns `String` equates, and PostgreSQL keeps NFC and NFD spellings apart.
+            if let index = groups.firstIndex(where: { group in
+                group[0].isGrantable == grant.isGrantable && sameTable(group[0].scope, grant.scope)
+                    && !group.contains {
+                        $0.scope.columnName == grant.scope.columnName && !sameName($0.scope.columnName, grant.scope.columnName)
+                    }
             }) {
                 groups[index].append(grant)
             } else {
@@ -1085,17 +1099,21 @@ nonisolated struct PostgreSQLCatalogExport: Sendable {
         }
     }
 
-    private func fetchColumnGrants(role: String, database: String) async throws -> [PluginGrantInfo] {
-        try await rows(PostgreSQLPrincipalQueries.columnGrants(role: role)).compactMap { row -> PluginGrantInfo? in
+    private func fetchColumnGrants(
+        role: String,
+        database: String
+    ) async throws -> [(grant: PluginGrantInfo, takenByTableRevoke: Bool)] {
+        try await rows(PostgreSQLPrincipalQueries.columnGrants(role: role)).compactMap { row in
             guard let schema = row[safe: 0]?.asText,
                   let table = row[safe: 1]?.asText,
                   let column = row[safe: 2]?.asText,
                   let privilege = row[safe: 3]?.asText else { return nil }
-            return PluginGrantInfo(
+            let grant = PluginGrantInfo(
                 privilege: privilege,
                 scope: .column(database: database, schema: schema, table: table, column: column),
                 isGrantable: PostgreSQLCatalogBoolean.isTrue(row[safe: 4]?.asText)
             )
+            return (grant, PostgreSQLCatalogBoolean.isTrue(row[safe: 5]?.asText))
         }
     }
 
