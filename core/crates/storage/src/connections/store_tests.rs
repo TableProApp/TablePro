@@ -2385,6 +2385,110 @@ fn file_access_is_not_given_while_the_connection_opens_its_file_on_the_ssh_host(
     assert!(tunnel_off.allows_file_access());
 }
 
+fn remote_file_tunnel(path: &str) -> SavedSshConfig {
+    let mut ssh = SavedSshConfig::new("db.example.com", SavedSshAuth::Agent);
+    ssh.remote_file.path = Some(path.to_owned());
+    ssh
+}
+
+fn left_alone(saved: &SavedConnection, access: Option<bool>) -> FileEdit {
+    FileEdit {
+        from: Some(saved.database.clone()),
+        file: saved.database.clone(),
+        access,
+    }
+}
+
+#[test]
+fn a_form_gives_no_file_access_while_the_connection_opens_its_file_on_the_ssh_host() {
+    let root = TempDir::new().expect("tempdir");
+    let store = store(&root);
+    let mut sales = duckdb("sales");
+    sales.ssh = Some(remote_file_tunnel(&sales.database));
+    store.upsert_blocking(sales.clone()).expect("upsert");
+    let before = store.load_blocking().expect("load");
+
+    let given = store.save_form_blocking(sales.clone(), Some(left_alone(&sales, Some(true))));
+
+    assert!(
+        matches!(given, Err(StorageError::ConnectionFileMoved { .. })),
+        "{given:?}"
+    );
+    assert_eq!(store.load_blocking().expect("load"), before);
+    store
+        .save_form_blocking(sales.clone(), Some(left_alone(&sales, Some(false))))
+        .expect("access taken away");
+    assert!(!file_access_of(&store, sales.id));
+}
+
+// Access given for the local file does not follow it to the SSH host; access an entry already held there stays.
+#[test]
+fn a_form_that_turns_the_tunnel_to_the_file_on_the_ssh_host_on_takes_back_the_local_access() {
+    let root = TempDir::new().expect("tempdir");
+    let store = store(&root);
+    let mut local = duckdb("sales");
+    local.set_allows_file_access(true);
+    let mut held = SavedConnection {
+        id: Uuid::new_v4(),
+        ..duckdb("orders")
+    };
+    held.ssh = Some(remote_file_tunnel(&held.database));
+    held.set_allows_file_access(true);
+    store.upsert_blocking(local.clone()).expect("upsert");
+    store.upsert_blocking(held.clone()).expect("upsert");
+
+    let tunnel = Some(remote_file_tunnel(&local.database));
+    store
+        .save_form_blocking(
+            SavedConnection {
+                ssh: tunnel,
+                ..local.clone()
+            },
+            None,
+        )
+        .expect("the tunnel");
+    let renamed = SavedConnection {
+        name: "renamed".to_owned(),
+        ..held.clone()
+    };
+    store.save_form_blocking(renamed, None).expect("a rename");
+
+    assert!(!file_access_of(&store, local.id));
+    assert!(file_access_of(&store, held.id));
+}
+
+// The form was filled before a sync brought the tunnel to the file on the SSH host, so it shows none to keep.
+#[test]
+fn a_form_filled_before_a_sync_brought_its_tunnel_keeps_the_tunnel_and_gives_no_access() {
+    let root = TempDir::new().expect("tempdir");
+    let store = store(&root);
+    let sales = duckdb("sales");
+    store.upsert_blocking(sales.clone()).expect("upsert");
+    let form = sales.clone();
+    store
+        .update_blocking(sales.id, |saved| saved.ssh = Some(remote_file_tunnel(&sales.database)))
+        .expect("the sync");
+    let before = store.load_blocking().expect("load");
+
+    let given = store.save_form_blocking(form.clone(), Some(left_alone(&form, Some(true))));
+    let renamed = SavedConnection {
+        name: "renamed".to_owned(),
+        ..form.clone()
+    };
+    store
+        .save_form_blocking(renamed, Some(left_alone(&form, None)))
+        .expect("a rename");
+
+    assert!(
+        matches!(given, Err(StorageError::ConnectionFileMoved { .. })),
+        "{given:?}"
+    );
+    let held = store.load_blocking().expect("load")[0].clone();
+    assert_eq!(held.name, "renamed");
+    assert_eq!(held.ssh, before[0].ssh);
+    assert!(!held.allows_file_access());
+}
+
 #[test]
 fn a_duckdb_connection_imported_into_a_new_list_starts_without_file_access() {
     let root = TempDir::new().expect("tempdir");

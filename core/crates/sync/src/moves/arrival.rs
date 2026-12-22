@@ -190,11 +190,16 @@ impl Arrival {
             let Some(base) = in_zone(&change.key).and_then(|named| icloud.bases.get(&named)) else {
                 continue;
             };
-            let (ChangeTag::CloudKit(system_fields), Some(fields)) = (&base.tag, &base.fields) else {
+            let (ChangeTag::CloudKit(system_fields), Some(fields), Some(kind)) =
+                (&base.tag, &base.fields, change.key.kind.known())
+            else {
                 continue;
             };
             if let Value::Object(members) = patch {
-                members.insert(MEMBER.to_owned(), MoveMarker::of(fields, system_fields).to_value());
+                members.insert(
+                    MEMBER.to_owned(),
+                    MoveMarker::of(kind, fields, system_fields).to_value(),
+                );
             }
         }
     }

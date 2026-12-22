@@ -573,6 +573,71 @@ fn duckdb_in_motherduck_is_never_tested_as_its_old_file() {
     assert!(!imp.testing.get());
 }
 
+// The path names a file on the SSH host, and the local file of the same name is another database. The tunnel came by
+// sync after the form was filled, so only the list knows it.
+#[gtk4::test]
+fn duckdb_on_the_ssh_host_is_never_tested_as_a_local_file() {
+    let mut saved = SavedConnection {
+        driver_id: "duckdb".to_owned(),
+        database: "/srv/sales.duckdb".to_owned(),
+        ..shop()
+    };
+    saved.set_allows_file_access(true);
+    let harness = open(Options {
+        saved: vec![saved.clone()],
+        mode: ConnectDialogMode::Edit(Box::new(saved.clone())),
+        ..Options::default()
+    });
+    let imp = harness.dialog.imp();
+    harness
+        .store
+        .update_blocking(saved.id, |stored| {
+            let mut ssh =
+                tablepro_storage::SavedSshConfig::new("db.example.com", tablepro_storage::SavedSshAuth::Agent);
+            ssh.remote_file.path = Some(stored.database.clone());
+            stored.ssh = Some(ssh);
+        })
+        .expect("a sync");
+
+    imp.test_button.emit_clicked();
+
+    assert_eq!(
+        imp.toasts.borrow().as_slice(),
+        [crate::ui::error_text::config_message(&ConfigError::RemoteFileOverSsh)]
+    );
+    assert!(!imp.testing.get());
+}
+
+// A save keeps the file a sync moved the entry to, so a test of the file the form shows would answer for another one.
+#[gtk4::test]
+fn a_form_left_on_a_file_a_sync_moved_the_entry_off_is_not_tested() {
+    let saved = SavedConnection {
+        driver_id: "sqlite".to_owned(),
+        database: "/srv/sales.sqlite3".to_owned(),
+        ..shop()
+    };
+    let harness = open(Options {
+        saved: vec![saved.clone()],
+        mode: ConnectDialogMode::Edit(Box::new(saved.clone())),
+        ..Options::default()
+    });
+    let imp = harness.dialog.imp();
+    harness
+        .store
+        .update_blocking(saved.id, |stored| {
+            stored.set_database_file("/srv/moved.sqlite3".to_owned())
+        })
+        .expect("a sync");
+
+    imp.test_button.emit_clicked();
+
+    assert_eq!(
+        imp.toasts.borrow().as_slice(),
+        ["This connection no longer opens that file, so nothing was changed."]
+    );
+    assert!(!imp.testing.get());
+}
+
 // The save chooser asked only about a file there when it closed; a free name must not replace one made later.
 #[gtk4::test]
 fn a_new_name_replaces_only_a_file_the_chooser_asked_about() {
