@@ -15,7 +15,7 @@ extension ObjectCopyPlanner {
     )
     nonisolated static let alreadyThere = String(localized: "Already in the target.")
     nonisolated static let sharedTarget = String(
-        localized: "A table from another source schema lands on the same target table."
+        localized: "Another selected table lands on the same target table."
     )
     nonisolated static let ambiguousInTarget = String(
         localized: "The target or the source has more than one object whose name differs from this one only in case or Unicode form."

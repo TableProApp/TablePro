@@ -15,15 +15,16 @@ extension ObjectCopyPlanner {
             .joined(separator: "\u{1F}")
     }
 
-    // The claims whose key another claim shares: one from another scope, or one in the same scope spelled in
-    // another Unicode form. Within a scope a case difference alone is two tables the source already keeps apart.
-    nonisolated static func sharedClaims(_ claims: [(scope: Int, key: String)]) -> Set<Int> {
+    // The claims whose key another claim shares: one from another scope, or one in the same scope whose table is
+    // not the same name in another case. Within a scope a case difference alone is two tables the source already
+    // keeps apart; a Unicode form, Kelvin `\u{212A}` beside `K` say, is one a collation can make one table of.
+    nonisolated static func sharedClaims(_ claims: [(scope: Int, key: String, table: String)]) -> Set<Int> {
         let grouped = Dictionary(grouping: claims.indices) { claims[$0].key }
         var shared: Set<Int> = []
         for indices in grouped.values where indices.count > 1 {
             let scopes = Set(indices.map { claims[$0].scope })
-            let spellings = Set(indices.map { CatalogName(claims[$0].key).exactKey })
-            if scopes.count > 1 || spellings.count > 1 {
+            let first = claims[indices[0]].table
+            if scopes.count > 1 || indices.contains(where: { !sameFolded(claims[$0].table, first) }) {
                 shared.formUnion(indices)
             }
         }

@@ -1301,13 +1301,13 @@ extension ObjectCopyPlanner {
 // Unicode spellings of a name are refused the same way, since a collation can make one table of them.
 extension ObjectCopyPlanner {
     private static func refuseSharedTargets(_ passes: inout [ScopePass]) {
-        var claims: [(scope: Int, key: String)] = []
+        var claims: [(scope: Int, key: String, table: String)] = []
         var owners: [(pass: Int, draft: Int)] = []
         for (passIndex, pass) in passes.enumerated() {
             for (draftIndex, draft) in pass.drafts.enumerated() {
                 claims.append((passIndex, targetClaimKey(
                     endpoint: pass.targetEndpoint.id, schema: draft.targetSchema, table: draft.targetTable
-                )))
+                ), draft.targetTable))
                 owners.append((passIndex, draftIndex))
             }
         }

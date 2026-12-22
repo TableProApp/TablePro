@@ -369,12 +369,13 @@ internal final class ObjectCopySession: ObservableObject {
 
         init(_ objects: [ObjectCopySelection]) {
             exact = Dictionary(grouping: objects) { CatalogName($0.name).exactKey }
-            folded = Dictionary(grouping: objects) { CatalogName($0.name.lowercased()).exactKey }
+            // By String, which compares by canonical form, so CAFÉ and a decomposed café are both candidates.
+            folded = Dictionary(grouping: objects) { $0.name.lowercased() }
         }
 
         func matches(for name: String) -> [ObjectCopySelection] {
             if let found = exact[CatalogName(name).exactKey] { return found }
-            let candidates = folded[CatalogName(name.lowercased()).exactKey] ?? []
+            let candidates = folded[name.lowercased()] ?? []
             guard Set(candidates.map { CatalogName($0.name) }).count == 1,
                   let only = candidates.first, ObjectCopyPlanner.sameFolded(only.name, name) else { return [] }
             return candidates

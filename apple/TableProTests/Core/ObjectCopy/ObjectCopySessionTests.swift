@@ -289,6 +289,19 @@ final class ObjectCopySessionTests: XCTestCase {
         XCTAssertTrue(subject.selectedObjectIds.isEmpty)
     }
 
+    func testAFoldedPreselectionWeighsEveryUnicodeForm() {
+        let subject = session(preselection: .objects([
+            ObjectCopySelection(kind: .table, name: "caf\u{E9}", schema: nil)
+        ]))
+        subject.availableObjects = [
+            ObjectCopySelection(kind: .table, name: "CAF\u{C9}", schema: nil),
+            ObjectCopySelection(kind: .table, name: "cafe\u{301}", schema: nil)
+        ]
+        subject.applyPreselectionForTesting()
+
+        XCTAssertTrue(subject.selectedObjectIds.isEmpty)
+    }
+
     func testAPreselectionOfKelvinDoesNotFallBackToTheLetterK() {
         let subject = session(preselection: .objects([
             ObjectCopySelection(kind: .table, name: "\u{212A}", schema: nil)

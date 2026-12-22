@@ -212,26 +212,20 @@ struct ObjectCopyPlannerOrderingTests {
 
     @Test
     func twoScopesClaimingOneTargetTableAreBothRefused() {
-        let orders = ObjectCopyPlanner.targetClaimKey(endpoint: "target", schema: "public", table: "orders")
-        let upper = ObjectCopyPlanner.targetClaimKey(endpoint: "target", schema: "public", table: "Orders")
-        let other = ObjectCopyPlanner.targetClaimKey(endpoint: "target", schema: "public", table: "items")
-        #expect(orders == upper, "a folding server puts Orders and orders in one table")
+        func claim(_ scope: Int, _ table: String, schema: String = "public") -> (scope: Int, key: String, table: String) {
+            (scope, ObjectCopyPlanner.targetClaimKey(endpoint: "target", schema: schema, table: table), table)
+        }
+        #expect(claim(0, "orders").key == claim(0, "Orders").key, "a folding server puts Orders and orders in one table")
 
-        let claims = [(scope: 0, key: orders), (scope: 0, key: other), (scope: 1, key: upper)]
-        #expect(ObjectCopyPlanner.sharedClaims(claims) == [0, 2])
-        #expect(ObjectCopyPlanner.sharedClaims([(scope: 0, key: orders), (scope: 1, key: other)]).isEmpty)
-
-        let composed = ObjectCopyPlanner.targetClaimKey(endpoint: "target", schema: "public", table: "caf\u{E9}")
-        let decomposed = ObjectCopyPlanner.targetClaimKey(endpoint: "target", schema: "public", table: "cafe\u{301}")
+        #expect(ObjectCopyPlanner.sharedClaims([claim(0, "orders"), claim(0, "items"), claim(1, "Orders")]) == [0, 2])
+        #expect(ObjectCopyPlanner.sharedClaims([claim(0, "orders"), claim(1, "items")]).isEmpty)
         #expect(
-            ObjectCopyPlanner.sharedClaims([(scope: 0, key: composed), (scope: 0, key: decomposed)]) == [0, 1],
+            ObjectCopyPlanner.sharedClaims([claim(0, "caf\u{E9}"), claim(0, "cafe\u{301}")]) == [0, 1],
             "a collation may make one table of two Unicode forms, even from one schema"
         )
-        let lower = ObjectCopyPlanner.targetClaimKey(endpoint: "target", schema: "public", table: "orders")
-        #expect(ObjectCopyPlanner.sharedClaims([(scope: 0, key: upper), (scope: 0, key: lower)]).isEmpty)
-
-        let elsewhere = ObjectCopyPlanner.targetClaimKey(endpoint: "target", schema: "sales", table: "orders")
-        #expect(ObjectCopyPlanner.sharedClaims([(scope: 0, key: orders), (scope: 1, key: elsewhere)]).isEmpty)
+        #expect(ObjectCopyPlanner.sharedClaims([claim(0, "\u{212A}"), claim(0, "K")]) == [0, 1], "nor is Kelvin a K")
+        #expect(ObjectCopyPlanner.sharedClaims([claim(0, "Orders"), claim(0, "orders")]).isEmpty)
+        #expect(ObjectCopyPlanner.sharedClaims([claim(0, "orders"), claim(1, "orders", schema: "sales")]).isEmpty)
     }
 
     @Test
