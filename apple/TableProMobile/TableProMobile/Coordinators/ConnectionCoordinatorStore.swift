@@ -154,7 +154,7 @@ nonisolated extension DatabaseConnection {
             && (!sshEnabled || tunnelSignsInTheSameWay(as: other))
             && (!sshEnabled || StoredFilePath.sameText(tunnelFiles, other.tunnelFiles))
             && sslDialed == other.sslDialed
-            && (!sslEnabled || StoredFilePath.sameText(tlsFiles, other.tlsFiles))
+            && StoredFilePath.sameText(sslDialed.files, other.sslDialed.files)
             && StoredFilePath.sameText(dialedFields, other.dialedFields)
             && isSample == other.isSample
     }
@@ -173,5 +173,12 @@ nonisolated extension DatabaseConnection {
     // Compared as the driver dials, so a change that dials the same way keeps the session.
     private var sslDialed: DriverSSLConfiguration {
         DriverSSLConfiguration(sslEnabled: sslEnabled, configuration: sslConfiguration)
+    }
+}
+
+nonisolated private extension DriverSSLConfiguration {
+    // Compared by bytes, as `==` reads two spellings of é in a path, which can be two files, as one.
+    var files: [String?] {
+        mode == .disable ? [] : [caCertificatePath, clientCertificatePath, clientKeyPath]
     }
 }

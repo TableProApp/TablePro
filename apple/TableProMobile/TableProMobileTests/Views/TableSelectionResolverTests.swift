@@ -23,6 +23,16 @@ struct TableSelectionResolverTests {
         #expect(resolved.name.utf8.elementsEqual("cafe\u{301}".utf8))
     }
 
+    @Test("A selection is kept only while the catalog holds its own spelling, not another Unicode form of it")
+    func selectionIsKeptByBytes() {
+        let composed = Self.table("caf\u{E9}")
+        let decomposed = Self.table("cafe\u{301}")
+        #expect(composed != decomposed)
+        #expect(Set([composed, decomposed]).count == 2)
+        #expect(TableSelectionResolver.keeping(decomposed, in: [composed]) == nil)
+        #expect(TableSelectionResolver.keeping(decomposed, in: [composed, decomposed]) == decomposed)
+    }
+
     @Test("No pending name selects nothing")
     func noPendingNameSelectsNothing() {
         #expect(TableSelectionResolver.resolve(pendingName: nil, in: Self.catalog) == nil)

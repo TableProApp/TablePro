@@ -761,3 +761,27 @@ async fn a_float_in_a_column_of_no_declared_type_is_duplicated_as_a_real() {
     assert_eq!(outcome, RowSaveOutcome::Saved { rows: Some(1) });
     assert_eq!(copy, (Some("real".to_owned()), Some("1.5".to_owned())));
 }
+
+#[tokio::test]
+async fn a_float_set_to_null_is_an_edit_a_duplicate_copies() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("measured.sqlite");
+    let core = core(dir.path());
+    let (session, editor, shown) = table_page(
+        &core,
+        &path,
+        "CREATE TABLE measured (id INTEGER PRIMARY KEY, v REAL); \
+         INSERT INTO measured VALUES (1, 1.5)",
+        "measured",
+    )
+    .await;
+
+    set(&editor, &shown, 0, 1, CellEdit::Null);
+    editor.duplicate_rows(shown.clone(), vec![0]).unwrap();
+    editor.save(shown, false, None).await.unwrap();
+    let stored = run(&session, "SELECT count(*), count(v) FROM measured").await.unwrap();
+    let counts = (stored.cell_text(0, 0).unwrap(), stored.cell_text(0, 1).unwrap());
+    session.close().await.unwrap();
+
+    assert_eq!(counts, (Some("2".to_owned()), Some("0".to_owned())));
+}

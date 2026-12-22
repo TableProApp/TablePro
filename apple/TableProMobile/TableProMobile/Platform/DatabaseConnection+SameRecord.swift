@@ -14,15 +14,11 @@ nonisolated extension DatabaseConnection {
     }
 
     private var namedFiles: [String?] {
-        tunnelFiles + tlsFiles
+        tunnelFiles + (sslConfiguration?.namedFiles ?? [])
     }
 
     var tunnelFiles: [String?] {
         sshConfiguration?.namedFiles ?? []
-    }
-
-    var tlsFiles: [String?] {
-        sslConfiguration?.namedFiles ?? []
     }
 }
 
