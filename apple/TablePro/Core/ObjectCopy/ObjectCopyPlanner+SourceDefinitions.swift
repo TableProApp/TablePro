@@ -181,26 +181,29 @@ internal extension ObjectCopyPlanner {
             pairedReads[readIndex] = true
         }
         // Unique across the whole catalog, not only what the exact pass left: with `Foo` and `foo` both in the
-        // target, `FOO` names neither. `rivals` are names the other side holds unselected, so a folded match also
-        // needs one spelling there: Kelvin selected beside an unselected `K` does not land in the target's `K`.
+        // target, `FOO` names neither. `rivals` are objects the other side holds unselected, so a folded match also
+        // needs one claimant there: Kelvin selected beside an unselected `K` does not land in the target's `K`.
+        // Grouped by String, which hashes by canonical form, so a group also holds café composed beside café
+        // decomposed and Kelvin beside `k`: a server whose collation equates them sees one name.
         var foldedSelections: [String: [Int]] = [:]
         for index in selections.indices {
-            foldedSelections[foldedKey(selections[index].name), default: []].append(index)
+            foldedSelections[selections[index].name.lowercased(), default: []].append(index)
         }
         var foldedReads: [String: [Int]] = [:]
         for readIndex in reads.indices {
-            foldedReads[foldedKey(name(reads[readIndex])), default: []].append(readIndex)
+            foldedReads[name(reads[readIndex]).lowercased(), default: []].append(readIndex)
         }
         var foldedRivals: [String: [ObjectCopySelection]] = [:]
         for rival in rivals ?? [] {
-            foldedRivals[foldedKey(rival.name), default: []].append(rival)
+            foldedRivals[rival.name.lowercased(), default: []].append(rival)
         }
         for (key, group) in foldedSelections {
             for index in group where !pairedSelections[index] {
                 let selection = selections[index]
-                // Unique within the whole folded group before any spelling is ruled out: with `k` and `K` in the
-                // target, Kelvin names neither, though String rules out `K` for being Kelvin's canonical form.
-                // So `fits` folds loosely, and `accepts` rules on the one candidate left.
+                // Unique within the whole group before any spelling is ruled out: with `k` and `K` in the target,
+                // Kelvin names neither, though String rules out `K` for being Kelvin's canonical form. So `fits`
+                // folds loosely, and `accepts` and `sameFolded` rule on the one candidate left. A selection that
+                // reached a candidate and settled none is not absent, so it is not created over or written into.
                 let candidates = (foldedReads[key] ?? []).filter { fits(selection, reads[$0], false) }
                 guard !candidates.isEmpty else { continue }
                 guard rivals != nil, candidates.count == 1, let readIndex = candidates.first, !pairedReads[readIndex],
@@ -224,17 +227,6 @@ internal extension ObjectCopyPlanner {
                 pairedSelections[index] = true
             }
         }
-        // A read String equates with an unpaired selection, café composed beside café decomposed, may be the same
-        // table to a server whose collation equates them: not absent, so not created over or written into.
-        // Keyed by String, which hashes by canonical form.
-        let equated = Dictionary(grouping: reads.indices) { name(reads[$0]).lowercased() }
-        let held = Set(ambiguous)
-        for (index, selection) in selections.enumerated() where !pairedSelections[index] && !held.contains(selection) {
-            let twins = equated[selection.name.lowercased()] ?? []
-            if twins.contains(where: { fits(selection, reads[$0], false) }) {
-                ambiguous.append(selection)
-            }
-        }
         return (pairs, ambiguous)
     }
 
@@ -244,10 +236,6 @@ internal extension ObjectCopyPlanner {
         [selection.name, selection.signature ?? "", selection.owner ?? ""]
             .map { CatalogName($0).exactKey }
             .joined(separator: "\u{1F}")
-    }
-
-    nonisolated private static func foldedKey(_ name: String) -> String {
-        CatalogName(name.lowercased()).exactKey
     }
 
     // Case folded as the server folds an unquoted name, but by bytes otherwise: String equates two spellings of é

@@ -77,7 +77,7 @@ struct RedisKeySummaryJsonTests {
     @Test("a hash preview keeps two fields whose names differ only in Unicode form")
     func hashKeepsUnicodeSpellingsApart() {
         let json = RedisKeySummary.jsonObject(flatPairs: ["caf\u{E9}", "1", "cafe\u{301}", "2", "a", "3", "a", "4"])
-        #expect(json == "{\"a\":\"4\",\"caf\u{E9}\":\"1\",\"cafe\u{301}\":\"2\"}")
+        #expect(Array(json.utf8) == Array("{\"a\":\"4\",\"caf\u{E9}\":\"1\",\"cafe\u{301}\":\"2\"}".utf8))
     }
 
     @Test("a stream preview keeps two fields whose names differ only in Unicode form")
@@ -85,7 +85,7 @@ struct RedisKeySummaryJsonTests {
         let json = RedisKeySummary.jsonStreamEntries([
             (id: "1-1", flatFields: ["caf\u{E9}", "1", "cafe\u{301}", "2"])
         ])
-        #expect(json == "[[\"1-1\",{\"caf\u{E9}\":\"1\",\"cafe\u{301}\":\"2\"}]]")
+        #expect(Array(json.utf8) == Array("[[\"1-1\",{\"caf\u{E9}\":\"1\",\"cafe\u{301}\":\"2\"}]]".utf8))
     }
 
     @Test("a list preview parses back to the same ordered elements")

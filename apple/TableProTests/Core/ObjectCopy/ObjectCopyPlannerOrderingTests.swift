@@ -201,6 +201,11 @@ struct ObjectCopyPlannerOrderingTests {
         let onDecomposed = ObjectCopyTargetObjects([selection("audit", kind: .trigger, owner: "cafe\u{301}")])
         #expect(onDecomposed.matched([onComposed]).ambiguous == [onComposed], "nor a trigger on the other spelling")
 
+        let upperAndTwin = ObjectCopyPlanner.pairing(
+            [selection("caf\u{E9}")], ["CAF\u{C9}", "cafe\u{301}"], name: { $0 }
+        )
+        #expect(upperAndTwin.pairs.isEmpty, "CAFÉ is not the one café meant while a decomposed café is there too")
+
         let unknown = ObjectCopyPlanner.pairing([selection("Orders")], ["orders"], name: { $0 }, rivals: nil)
         #expect(unknown.pairs.isEmpty && unknown.ambiguous.count == 1, "an unread source catalog settles no fold")
     }
