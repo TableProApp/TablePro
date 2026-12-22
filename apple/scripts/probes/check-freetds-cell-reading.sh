@@ -15,7 +15,7 @@
 #     Code page 936 reads as SQL Server reads it, 0x80 as the euro sign, and so do the few 936, 949 and 874 sequences
 #     the system converter reads as another character (patches/freetds/freetds-server-code-pages.patch). In 932,
 #     936, 949 and 950 a lead byte and the byte after it that the converter refuses are one U+FFFD, as the server
-#     reads them as one character.
+#     reads them as one character, also when a read or a PLP chunk ends between them.
 #   - dbvarianttype names the type of the value a sql_variant holds, -1 for a NULL, and dbdata gives that value as a
 #     column of that type holds it, a value after a text one included (patches/freetds/freetds-variant-type.patch).
 #   - dbconvert writes a datetimeoffset as its local wall clock with no offset. dbanydatecrack returns the
@@ -145,6 +145,10 @@ cell varchar Japanese_CI_AS 0x8120 then A: '�A'
 cell varchar Korean_Wansung_CI_AS 0x8120 then A: '�A'
 cell varchar Chinese_Taiwan_Stroke_CI_AS 0x8140 then A: '�A'
 cell varchar(max) Chinese_PRC_CI_AS 0xA2E3 across chunks: 1003 bytes, ends 'xxx�'
+cell varchar(max) Chinese_Taiwan_Stroke_CI_AS 0x8140 across reads: 4099 bytes, ends 'xx�A'
+cell varchar(max) Chinese_Taiwan_Stroke_CI_AS 0x8140 across chunks: 1004 bytes, ends 'xx�A'
+cell varchar(max) Chinese_Taiwan_Stroke_CI_AS 0x81 at the end: 'A�'
+cell varchar(max) Chinese_PRC_CI_AS 0x8130 across chunks: 1004 bytes, ends 'xx�A'
 cell varchar Korean_Wansung_CI_AS 0xA2E8: '한�'
 cell varchar Thai_CI_AS 0xDB 0xFC: 'ก��ข'
 dto +05:30: type=43 dbconvert='Jan  2 2024  3:04:05:1234567AM'

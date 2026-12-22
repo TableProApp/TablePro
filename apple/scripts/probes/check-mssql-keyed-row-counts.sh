@@ -15,6 +15,9 @@
 #     host refuses the change: code page 932 reads 0xEEEF and 0xFA40 as U+2170. It finds both on a session left at
 #     SET ROWCOUNT 1 too, and the session is still at 1 afterwards. On a session at SET IMPLICIT_TRANSACTIONS ON the
 #     lookup opens no transaction, and the session is still at ON afterwards.
+#   - A keyless write counts the rows its own match finds and writes only when it finds one, so with two rows alike
+#     and no lookup ahead of it the update and the delete count 0 and change nothing. Inside an open transaction it
+#     holds back no insert from another session (MSSQLSingleRowWrite).
 #
 # So this builds a harness from the real Plugins/MSSQLDriverPlugin sources, the TableProCore package and the shipped
 # Libs/libsybdb.a, writes each statement with MSSQLStatementGenerator, runs it through MSSQLPluginDriver, and fails
@@ -244,6 +247,55 @@ enum Check {
         _ = try await driver.execute(query: "DROP TABLE dbo.rc_j")
     }
 
+    // The statements run without their lookups, as a row stored after a lookup would meet them.
+    static func checkSingleRowWrite(_ driver: MSSQLPluginDriver) async throws {
+        _ = try await driver.execute(query: "IF OBJECT_ID(N'dbo.rc_s') IS NOT NULL DROP TABLE dbo.rc_s")
+        _ = try await driver.execute(query: "CREATE TABLE dbo.rc_s (id INT NULL, a INT NULL)")
+        _ = try await driver.execute(query: "INSERT INTO dbo.rc_s VALUES (1, 1), (1, 1), (2, 1)")
+        let generator = MSSQLStatementGenerator(qualifiedTable: "[dbo].[rc_s]", columns: columns, primaryKeyColumns: [])
+        func keyless(_ change: PluginRowChange) throws -> PluginRowWrite {
+            let writes = try generator.rowWrites(
+                for: [change], insertedRowData: [:],
+                deletedRowIndices: change.type == .delete ? [0] : [], insertedRowIndices: []
+            )
+            guard let write = writes.first else { throw CocoaError(.featureUnsupported) }
+            return write
+        }
+        func toNine(id: String) -> PluginRowChange {
+            PluginRowChange(
+                rowIndex: 0, type: .update,
+                cellChanges: [(columnIndex: 1, columnName: "a", oldValue: .text("1"), newValue: .text("9"))],
+                originalRow: [.text(id), .text("1")]
+            )
+        }
+        let twinsUpdated = try await count(try keyless(toNine(id: "1")), on: driver)
+        let twinsDeleted = try await count(try keyless(delete(id: "1")), on: driver)
+        let twins = try await driver.execute(query: "SELECT COUNT(*) FROM dbo.rc_s WHERE id = 1 AND a = 1")
+        expect(twinsUpdated == 0 && twinsDeleted == 0 && twins.rows.first?.first?.asText == "2",
+               "a keyless write over two rows alike counts 0 and changes nothing",
+               "updated \(twinsUpdated), deleted \(twinsDeleted)")
+
+        let other = try await connect(database)
+        _ = try await driver.execute(query: "BEGIN TRANSACTION")
+        let singleCount = try await count(try keyless(toNine(id: "2")), on: driver)
+        var inserted = true
+        do {
+            _ = try await other.execute(query: "SET LOCK_TIMEOUT 5000; INSERT INTO dbo.rc_s VALUES (3, 1)")
+        } catch {
+            inserted = false
+        }
+        _ = try await driver.execute(query: "ROLLBACK TRANSACTION")
+        other.disconnect()
+        expect(singleCount == 1, "a keyless update of the one row its match finds counts 1", "got \(singleCount)")
+        expect(inserted, "another session inserts while a keyless write's transaction is open")
+        let gone = try await count(
+            try keyless(PluginRowChange(rowIndex: 0, type: .delete, cellChanges: [], originalRow: [.text("2"), .text("1")])),
+            on: driver
+        )
+        expect(gone == 1, "a keyless delete of the one row its match finds counts 1", "got \(gone)")
+        _ = try await driver.execute(query: "DROP TABLE dbo.rc_s")
+    }
+
     static func run(_ driver: MSSQLPluginDriver) async throws {
         try await reset(driver, trigger: nil)
         try await checkCounts(driver, "no trigger")
@@ -277,6 +329,7 @@ enum Check {
         _ = try await driver.execute(query: "DROP TABLE dbo.rc_k")
 
         try await checkRowsReadAlike(driver)
+        try await checkSingleRowWrite(driver)
 
         let audit = "INSERT INTO dbo.rc_audit SELECT id FROM inserted UNION ALL SELECT id FROM deleted"
         try await reset(driver, trigger: "CREATE TRIGGER dbo.rc_trg ON dbo.rc_t AFTER UPDATE, DELETE AS \(audit)")

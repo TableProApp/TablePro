@@ -166,6 +166,12 @@ struct SQLUnfilteredWriteTests {
         #expect(first("DELETE FROM [t] UPDATE [t] SET [a] = 1 WHERE [id] = 1", Self.sqlServer) == .delete)
         #expect(first("SET NOCOUNT OFF; UPDATE TOP (1) [t] SET [a] = ? WHERE [a] = ?", Self.sqlServer) == nil)
         #expect(first("DELETE TOP (1) FROM [t] WHERE [a] IS NULL", Self.sqlServer) == nil)
+        #expect(first("UPDATE [m] SET [a] = ? FROM (SELECT * FROM [t] WHERE [a] = ?) AS [m] WHERE [m].[n] = 1", Self.sqlServer)
+            == nil)
+        #expect(first("UPDATE [m] SET [a] = ? FROM (SELECT * FROM [t] WHERE [a] = ?) AS [m]", Self.sqlServer) == .update)
+        #expect(first("DELETE [m] FROM (SELECT * FROM [t] WHERE [a] IS NULL) AS [m] WHERE [m].[n] = 1", Self.sqlServer)
+            == nil)
+        #expect(first("DELETE [m] FROM (SELECT * FROM [t] WHERE [a] IS NULL) AS [m]", Self.sqlServer) == .delete)
         #expect(first("UPDATE [t] SET [a] = 1 -- WHERE [id] = 1", Self.sqlServer) == .update)
         #expect(first("UPDATE STATISTICS [t]", Self.sqlServer) == nil)
     }

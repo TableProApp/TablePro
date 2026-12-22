@@ -160,7 +160,24 @@
  
  		/* iconv success, return */
  		if (irreversible != (size_t) - 1) {
-@@ -732,6 +870,11 @@ tds_iconv(TDSSOCKET * tds, TDSICONV * conv, TDS_ICONV_DIRECTION io,
+@@ -681,6 +819,16 @@ tds_iconv(TDSSOCKET * tds, TDSICONV * conv, TDS_ICONV_DIRECTION io,
+ 		incomplete = conv_errno == EINVAL && io == to_client && inbuf && !suppress->einval;
+ 		if (incomplete)
+ 			conv_errno = EILSEQ;
++
++		/*
++		 * A refused lead byte is skipped with its trail byte (below), which has not arrived when it ends input that is
++		 * not the last: the macOS converter refuses 950's 81 to A0 alone. Reported as incomplete, the caller keeps it.
++		 */
++		if (conv_errno == EILSEQ && io == to_client && inbuf && suppress->einval && *inbytesleft == 1
++		    && double_byte_lead(from->charset.canonic, (unsigned char) **inbuf)) {
++			conv_errno = EINVAL;
++			break;
++		}
+ 
+ 		if (conv_errno == EILSEQ)
+ 			eilseq_raised = true;
+@@ -732,6 +880,11 @@ tds_iconv(TDSSOCKET * tds, TDSICONV * conv, TDS_ICONV_DIRECTION io,
  		if (incomplete) {
  			*inbuf += *inbytesleft;
  			*inbytesleft = 0;
@@ -172,7 +189,7 @@
  		} else {
  			one_character = skip_one_input_sequence(to->cd, &from->charset, inbuf, inbytesleft);
  			if (!one_character) {
-@@ -1260,7 +1403,8 @@ collate2charset(TDSCONNECTION * conn, TDS_UCHAR collate[5])
+@@ -1260,7 +1413,8 @@ collate2charset(TDSCONNECTION * conn, TDS_UCHAR collate[5])
  		break;
  	case 0x1004:
  	case 0x804:		/* 0x20804 */

@@ -23,6 +23,7 @@ mod query_plan;
 mod read_only;
 mod round_trip;
 mod sessions;
+mod single_row_write;
 mod strict;
 mod support;
 mod tls;
