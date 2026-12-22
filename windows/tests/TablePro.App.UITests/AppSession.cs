@@ -180,6 +180,14 @@ internal sealed class AppSession : IDisposable
             "The drag",
             window);
 
+    // Once, for a drag that must change nothing, so there is nothing to see land.
+    public void DragOnce(Window window, System.Drawing.Point start, System.Drawing.Point end)
+    {
+        Front(window);
+        Uncovered(start, "The drag");
+        Drag(start, end);
+    }
+
     public void DragThrough(Window window, Func<System.Drawing.Point> start, Func<System.Drawing.Point> via,
         Func<bool> reachedVia, Func<System.Drawing.Point> end, Func<bool> landed)
     {

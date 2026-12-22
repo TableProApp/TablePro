@@ -2,6 +2,7 @@ using System.Drawing;
 using System.Text.Json;
 using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Definitions;
+using FlaUI.Core.Input;
 using FlaUI.Core.Tools;
 using FlaUI.Core.WindowsAPI;
 
@@ -11,6 +12,132 @@ namespace TablePro.App.UITests;
 public sealed partial class ShellTests
 {
     private const string SampleWindow = "Chinook (Sample) - TablePro";
+
+    // Holds a save of an artist's name for 10 to 20 seconds, and with it the close of its tab, which waits for the save.
+    private const string SlowArtistRename =
+        "CREATE TRIGGER slow_artist_rename AFTER UPDATE OF Name ON Artist BEGIN "
+        + "SELECT COUNT(*) FROM (WITH RECURSIVE slowdown(n) AS "
+        + "(SELECT 1 UNION ALL SELECT n + 1 FROM slowdown WHERE n < 150000000) SELECT n FROM slowdown); END;";
+
+    private static readonly TimeSpan SlowSave = TimeSpan.FromMinutes(3);
+
+    // The close would end after the tab left, and dispose what the new window shows.
+    [Theory]
+    [MemberData(nameof(Themes))]
+    public void ATabThatIsClosingDoesNotMoveToANewWindow(string theme)
+    {
+        using var app = AppSession.Launch(theme);
+        SaveArtistSlowly(app);
+        CloseArtist(app);
+        var tabs = app.Find("Tabs");
+
+        Assert.False(MoveTabEnabled(app), "Move tab to new window stayed on while the tab closed.");
+        app.RightClick(Tab(tabs, "Artist")!, () => app.TryFindMenuItem("Move to new window") is not null);
+        Assert.False(app.FindMenuItem("Move to new window").IsEnabled);
+        app.Chord(() => app.TryFindMenuItem("Move to new window") is null, VirtualKeyShort.ESCAPE);
+        // Both were read while the close still waited for the save.
+        Assert.NotNull(Tab(tabs, "Artist"));
+
+        Assert.True(
+            Retry.WhileFalse(() => Tab(tabs, "Artist") is null, SlowSave, throwOnTimeout: false).Success,
+            "The Artist tab did not close after its save.");
+        Assert.False(app.HasWindow(SampleWindow));
+        Assert.True(MoveTabEnabled(app), "Move tab to new window stayed off after the close.");
+    }
+
+    // A tab torn out meanwhile left the window that the close then emptied, with no tab to take one back.
+    [Theory]
+    [MemberData(nameof(Themes))]
+    public void NoTabTearsOutWhileAnotherTabCloses(string theme)
+    {
+        using var app = AppSession.Relaunch(AppSession.NewDataFolder(theme), theme, maximize: false);
+        SaveArtistSlowly(app);
+        var tabs = app.Find("Tabs");
+        var handle = app.Window.Properties.NativeWindowHandle.Value;
+        var first = Tab(tabs, "Query 1")!;
+        Assert.True(
+            PointerInput.HitsCaption(handle, Center(first.BoundingRectangle)), "Tabs did not tear out during a save.");
+
+        CloseArtist(app);
+        Assert.True(
+            Retry.WhileTrue(
+                () => PointerInput.HitsCaption(handle, Center(first.BoundingRectangle)),
+                TimeSpan.FromSeconds(5),
+                throwOnTimeout: false).Success,
+            "Tabs still tore out while the Artist tab closed.");
+        var start = Center(first.BoundingRectangle);
+        app.DragOnce(app.Window, start, new Point(start.X + 40, start.Y + 300));
+        Assert.False(app.HasWindow(SampleWindow), "Query 1 tore out while the Artist tab closed.");
+        Assert.NotNull(Tab(tabs, "Artist"));
+
+        Assert.True(
+            Retry.WhileFalse(() => Tab(tabs, "Artist") is null, SlowSave, throwOnTimeout: false).Success,
+            "The Artist tab did not close after its save.");
+        Assert.NotNull(Tab(tabs, "Query 1"));
+        Assert.False(app.HasWindow(SampleWindow));
+
+        // Tear-out comes back once the close is over.
+        app.Chord(() => Tab(tabs, "Query 2") is not null, VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_T);
+        var second = Tab(tabs, "Query 2")!;
+        app.Drag(app.Window, () => Center(second.BoundingRectangle), () =>
+        {
+            var from = Center(second.BoundingRectangle);
+            return new Point(from.X + 40, from.Y + 300);
+        }, () => app.HasWindow(SampleWindow));
+        var torn = app.WaitForWindow(SampleWindow);
+        Assert.NotNull(
+            Retry.WhileNull(() => Tab(app.Find("Tabs", torn), "Query 2"), AppSession.Wait, throwOnTimeout: false).Result);
+    }
+
+    // A right-click on a tab that tears out reaches the front connection, which is not always the tab's.
+    [Theory]
+    [MemberData(nameof(Themes))]
+    public void AnotherConnectionsTabMenuMovesItAndAsksAboutItsTransaction(string theme)
+    {
+        var folder = AppSession.NewDataFolder(theme);
+        var first = AppSession.SampleDatabase(folder);
+        var second = Path.Combine(folder, "second.sqlite");
+        File.Copy(first, second);
+        var state = new
+        {
+            connections = new[]
+            {
+                new { filePath = first, name = "First", engineId = "sqlite",
+                    tabs = new[] { new { kind = "Query", title = "FirstQuery", sql = "BEGIN" } } },
+                new { filePath = second, name = "Second", engineId = "sqlite",
+                    tabs = new[] { new { kind = "Query", title = "SecondQuery", sql = "SELECT 2" } } },
+            },
+            front = 0,
+        };
+        File.WriteAllText(Path.Combine(folder, "session.json"), JsonSerializer.Serialize(state));
+        using var app = AppSession.Relaunch(folder, theme);
+        app.Find("SqlEditor");
+        app.Chord(
+            () => app.TryFind("CommitButton") is { IsOffscreen: false },
+            VirtualKeyShort.CONTROL,
+            VirtualKeyShort.ENTER);
+        app.Find("Rail_Second").Patterns.SelectionItem.Pattern.Select();
+        Assert.True(Retry.WhileFalse(() => AppSession.EditorText(app.Find("SqlEditor")) == "SELECT 2",
+            AppSession.Wait, throwOnTimeout: false).Success);
+
+        var tab = Tab(app.Find("Tabs"), "FirstQuery")!;
+        var handle = app.Window.Properties.NativeWindowHandle.Value;
+        Assert.True(PointerInput.HitsCaption(handle, Center(tab.BoundingRectangle)), "The tabs did not tear out.");
+        app.RightClick(tab, () => app.TryFindMenuItem("Move to new window") is not null);
+        Assert.True(app.FindMenuItem("Move to new window").IsEnabled);
+        app.FindMenuItem("Close tab").Patterns.Invoke.Pattern.Invoke();
+        // Its own workspace closes it, which asks about the transaction first.
+        Assert.NotNull(
+            Retry.WhileNull(() => app.TryFind("PrimaryButton"), AppSession.Wait, throwOnTimeout: false).Result);
+        app.CloseDialog();
+        Assert.NotNull(Tab(app.Find("Tabs"), "FirstQuery"));
+
+        Assert.True(Retry.WhileFalse(() => AppSession.Holds(
+            () => app.Find("Rail_First").Patterns.SelectionItem.Pattern.IsSelected.Value),
+            AppSession.Wait, throwOnTimeout: false).Success);
+        app.Find("RollBackButton").AsButton().Invoke();
+        app.PressDialogButton();
+    }
 
     [Theory]
     [MemberData(nameof(Themes))]
@@ -339,6 +466,61 @@ public sealed partial class ShellTests
         var track = app.FindByName("Track", app.Find("ObjectTree"));
         app.Click(track, () => app.TryFind("TableStatus") is not null);
         AppSession.WaitForText(app.Find("TableStatus"), text => text.Contains(" of 3,503", StringComparison.Ordinal));
+    }
+
+    // Saves a rename that the trigger holds for a while.
+    private static void SaveArtistSlowly(AppSession app)
+    {
+        const string Renamed = "AC/DC (slow save)";
+        app.OpenSampleFromHelp();
+        var tree = app.Find("ObjectTree");
+        app.FindByName("Artist", tree);
+        app.TypeInto("Query 1", SlowArtistRename);
+        app.Chord(
+            () => AppSession.TextOf(app.Find("QueryStatus")).StartsWith("Done", StringComparison.Ordinal),
+            VirtualKeyShort.CONTROL,
+            VirtualKeyShort.ENTER);
+
+        app.Click(app.FindByName("Artist", tree), () => app.TryFind("TableStatus") is not null);
+        AppSession.WaitForText(
+            app.Find("TableStatus"), value => value.StartsWith("Rows: 275", StringComparison.Ordinal));
+        var grid = app.Find("ResultsGrid");
+        app.Click(CellOf(grid, 0, 1));
+        app.Chord(() => GridEditor(grid) is not null, VirtualKeyShort.F2);
+        Keyboard.Type(Renamed);
+        app.Chord(() => GridEditor(grid) is null, VirtualKeyShort.RETURN);
+        Assert.Equal(Renamed, app.WaitForCell(grid, 0, 1, value => value == Renamed));
+        Assert.Equal("edited", ItemStatusOf(grid, 0, 1));
+
+        var status = app.Find("TableStatus");
+        app.Chord(
+            () => app.TryFind("SaveReviewStatements") is not null || AppSession.TextOf(status) == "Saving changes...",
+            VirtualKeyShort.CONTROL,
+            VirtualKeyShort.KEY_S);
+        if (app.TryFind("SaveReviewStatements") is not null)
+        {
+            app.PressDialogButton();
+            AppSession.WaitForText(status, value => value == "Saving changes...");
+        }
+    }
+
+    // The close waits for the save, so the tab stays in the strip until it ends.
+    private static void CloseArtist(AppSession app)
+    {
+        app.Click(app.Find("FileMenu"), () => app.TryFindMenuItem("Close tab") is not null);
+        app.FindMenuItem("Close tab").Patterns.Invoke.Pattern.Invoke();
+        Assert.True(
+            Retry.WhileTrue(
+                () => app.TryFindMenuItem("Close tab") is not null, AppSession.Wait, throwOnTimeout: false).Success,
+            "The File menu stayed open.");
+    }
+
+    private static bool MoveTabEnabled(AppSession app)
+    {
+        app.Click(app.Find("FileMenu"), () => app.TryFindMenuItem("Move tab to new window") is not null);
+        var enabled = app.FindMenuItem("Move tab to new window").IsEnabled;
+        app.Chord(() => app.TryFindMenuItem("Move tab to new window") is null, VirtualKeyShort.ESCAPE);
+        return enabled;
     }
 
     private static AutomationElement? Tab(AutomationElement tabs, string name) =>

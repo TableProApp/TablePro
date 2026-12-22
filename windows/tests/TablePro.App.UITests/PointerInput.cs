@@ -12,6 +12,10 @@ internal static partial class PointerInput
     private const uint Absolute = 0x8000;
     private const int ScreenWidth = 0;
     private const int ScreenHeight = 1;
+    private const uint NonClientHitTest = 0x0084;
+    private const nuint Caption = 2;
+    private const uint AbortIfHung = 0x0002;
+    private const uint HitTestTimeout = 5000;
 
     public static void Move(Point point)
     {
@@ -30,6 +34,19 @@ internal static partial class PointerInput
     public static bool Exists(IntPtr window) => IsWindow(window) != 0;
 
     public static bool IsVisible(IntPtr window) => IsWindowVisible(window) != 0;
+
+    // TabView makes its tabs a caption region only while they tear out, so the window's hit test says whether they do.
+    public static bool HitsCaption(IntPtr window, Point point)
+    {
+        var position = (nint)(uint)(((point.Y & 0xFFFF) << 16) | (point.X & 0xFFFF));
+        if (SendMessageTimeoutW(window, NonClientHitTest, 0, position, AbortIfHung, HitTestTimeout, out var hit) == 0)
+        {
+            throw new InvalidOperationException(
+                $"The window did not answer its hit test (error {Marshal.GetLastPInvokeError()}).");
+        }
+
+        return hit == Caption;
+    }
 
     private static void Send(MouseInput mouse)
     {
@@ -51,6 +68,10 @@ internal static partial class PointerInput
 
     [LibraryImport("user32.dll")]
     private static partial int IsWindowVisible(IntPtr window);
+
+    [LibraryImport("user32.dll", SetLastError = true)]
+    private static partial nint SendMessageTimeoutW(
+        IntPtr window, uint message, nuint wParam, nint lParam, uint flags, uint timeout, out nuint result);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct Input

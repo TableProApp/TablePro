@@ -27,9 +27,12 @@ internal sealed class TabManager : IWorkspaceTabsView<TabViewItem>
         _owner = owner;
         _tabs = new WorkspaceTabs<TabViewItem>(this);
         _tabs.Emptied += (_, _) => Emptied?.Invoke(this, EventArgs.Empty);
+        _tabs.ClosingChanged += (_, _) => ClosingChanged?.Invoke(this, EventArgs.Empty);
     }
 
     internal event EventHandler? Emptied;
+
+    internal event EventHandler? ClosingChanged;
 
     internal event EventHandler? CommandsChanged;
 
@@ -48,6 +51,8 @@ internal sealed class TabManager : IWorkspaceTabsView<TabViewItem>
     internal int ClosedCount => _tabs.ClosedCount;
 
     internal bool AnyRunning => _tabs.AnyRunning;
+
+    internal bool IsClosing => _tabs.IsClosing;
 
     internal TabViewItem? SelectedItem
     {
@@ -409,10 +414,16 @@ internal sealed class TabManager : IWorkspaceTabsView<TabViewItem>
     internal void ShowContextMenuFor(
         TabViewItem item,
         Windows.Foundation.Point? position,
-        bool canMove,
-        Action<TabViewItem>? onMove,
+        Func<TabViewItem, bool> canMove,
+        Action<TabViewItem> onMove,
         Func<TabViewItem, Task>? onClose)
     {
+        // The menu takes the focus, which ends another tab's rename anyway; ended first, it no longer holds Move back.
+        if (_renaming is { } renaming && !ReferenceEquals(renaming.Item, item))
+        {
+            FinishRename(commit: true, focus: false);
+        }
+
         _strip.SelectedItem = item;
         var menu = new MenuFlyout();
         if (ContentOf(item) is QueryTabView { CanRename: true })
@@ -439,9 +450,19 @@ internal sealed class TabManager : IWorkspaceTabsView<TabViewItem>
         {
             Text = Strings.Get("MenuMoveToNewWindow"),
             Icon = new SymbolIcon(Symbol.NewWindow),
-            IsEnabled = canMove,
+            IsEnabled = canMove(item),
         };
-        move.Click += (_, _) => onMove?.Invoke(item);
+        move.Click += (_, _) =>
+        {
+            if (canMove(item))
+            {
+                onMove(item);
+            }
+        };
+        // A close that starts or ends while the menu is open changes whether the tab can move.
+        void RefreshMove(object? sender, EventArgs e) => move.IsEnabled = canMove(item);
+        ClosingChanged += RefreshMove;
+        menu.Closed += (_, _) => ClosingChanged -= RefreshMove;
         var close = new MenuFlyoutItem { Text = Strings.Get("MenuCloseThisTab"), Icon = new SymbolIcon(Symbol.Cancel) };
         close.Click += async (_, _) =>
         {

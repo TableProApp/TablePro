@@ -60,7 +60,13 @@ public sealed class WorkspaceTabs<TItem>
     // The user closed the last tab; a window a tab was moved into closes with it.
     public event EventHandler? Emptied;
 
+    // Raised as a close or discard starts and once it ended, a closed tab already out of the strip.
+    public event EventHandler? ClosingChanged;
+
     public int ClosedCount => _closed.Count;
+
+    // A tab leaving the window meanwhile could leave it empty with no replacement, or take content the close disposes.
+    public bool IsClosing => _closing.Count > 0;
 
     // A second request while the first is closing the tab, or asking about its transaction, does nothing.
     public async Task CloseAsync(TItem item)
@@ -71,8 +77,10 @@ public sealed class WorkspaceTabs<TItem>
             return;
         }
 
+        var removed = false;
         try
         {
+            ClosingChanged?.Invoke(this, EventArgs.Empty);
             if (_view.ContentOf(item) is { } content)
             {
                 if (WorkspaceNotices.Holds(content.Transaction)
@@ -99,16 +107,14 @@ public sealed class WorkspaceTabs<TItem>
 
                 await content.CloseAsync().ConfigureAwait(true);
             }
+
+            _view.Remove(item);
+            removed = true;
         }
         finally
         {
             _closing.Remove(item);
-        }
-
-        _view.Remove(item);
-        if (_view.Items.Count == 0)
-        {
-            Emptied?.Invoke(this, EventArgs.Empty);
+            EndClosing(removed);
         }
     }
 
@@ -122,22 +128,22 @@ public sealed class WorkspaceTabs<TItem>
             return;
         }
 
+        var removed = false;
         try
         {
+            ClosingChanged?.Invoke(this, EventArgs.Empty);
             if (_view.ContentOf(item) is { } content)
             {
                 await content.CloseAsync().ConfigureAwait(true);
             }
+
+            _view.Remove(item);
+            removed = true;
         }
         finally
         {
             _closing.Remove(item);
-        }
-
-        _view.Remove(item);
-        if (_view.Items.Count == 0)
-        {
-            Emptied?.Invoke(this, EventArgs.Empty);
+            EndClosing(removed);
         }
     }
 
@@ -223,6 +229,22 @@ public sealed class WorkspaceTabs<TItem>
         foreach (var tab in _view.Items.Select(_view.ContentOf).OfType<IWorkspaceTab>().ToList())
         {
             await tab.CloseAsync().ConfigureAwait(true);
+        }
+    }
+
+    // A window a tab was moved into still closes with its last tab when a listener to the end throws.
+    private void EndClosing(bool removed)
+    {
+        try
+        {
+            ClosingChanged?.Invoke(this, EventArgs.Empty);
+        }
+        finally
+        {
+            if (removed && _view.Items.Count == 0)
+            {
+                Emptied?.Invoke(this, EventArgs.Empty);
+            }
         }
     }
 
