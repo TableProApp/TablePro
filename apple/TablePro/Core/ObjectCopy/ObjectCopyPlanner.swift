@@ -274,7 +274,7 @@ internal struct ObjectCopyPlanner {
 
     // What one scope read and decided, held until every scope has been drafted.
     private struct ScopePass {
-        let scope: Scope
+        var scope: Scope
         let sourceEndpoint: DatabaseEndpoint
         // The engine's own namespace, not the endpoint's schema. MySQL reports no schema on a
         // table while its foreign keys carry the database name, so ordering by the schema alone
@@ -1304,31 +1304,28 @@ extension ObjectCopyPlanner {
             dropped[owners[index].pass, default: []].insert(owners[index].draft)
         }
         for (passIndex, draftIndexes) in dropped {
+            var refusedTables: [String] = []
             for draftIndex in draftIndexes.sorted() {
-                passes[passIndex].skipped.append(ObjectCopySkip(
-                    selection: passes[passIndex].drafts[draftIndex].selection, reason: sharedTarget
-                ))
+                let selection = passes[passIndex].drafts[draftIndex].selection
+                refusedTables.append(selection.name)
+                passes[passIndex].skipped.append(ObjectCopySkip(selection: selection, reason: sharedTarget))
             }
             passes[passIndex].drafts = passes[passIndex].drafts.enumerated()
                 .filter { !draftIndexes.contains($0.offset) }
                 .map(\.element)
+            // A trigger on a refused table would be created on a table the copy never writes.
+            let scope = passes[passIndex].scope
+            let orphaned = scope.objects.filter { object in
+                object.kind == .trigger && object.owner.map { owner in
+                    refusedTables.contains { CatalogName.same($0, owner) }
+                } == true
+            }
+            guard !orphaned.isEmpty else { continue }
+            passes[passIndex].skipped += orphaned.map { ObjectCopySkip(selection: $0, reason: sharedTarget) }
+            passes[passIndex].scope = Scope(
+                namespace: scope.namespace, objects: scope.objects.filter { !orphaned.contains($0) }
+            )
         }
-    }
-
-    // Case folded: a server that folds names puts `Orders` and `orders` in one table, and refusing both on one that
-    // does not costs a copy, never a table.
-    nonisolated static func targetClaimKey(endpoint: String, schema: String?, table: String) -> String {
-        [endpoint, schema ?? "", table.lowercased()].map { CatalogName($0).exactKey }.joined(separator: "\u{1F}")
-    }
-
-    // The claims whose key a claim from another scope shares.
-    nonisolated static func sharedClaims(_ claims: [(scope: Int, key: String)]) -> Set<Int> {
-        let grouped = Dictionary(grouping: claims.indices) { claims[$0].key }
-        var shared: Set<Int> = []
-        for indices in grouped.values where Set(indices.map { claims[$0].scope }).count > 1 {
-            shared.formUnion(indices)
-        }
-        return shared
     }
 }
 
