@@ -22,7 +22,7 @@ internal struct ObjectCopyObjectOutcome: Identifiable, Sendable {
     internal let selection: ObjectCopySelection
     internal let rowsCopied: Int
     internal let error: String?
-    internal var warning: String?
+    internal var warnings: [String] = []
 
     internal var id: String { selection.id }
     internal var succeeded: Bool { error == nil }
@@ -34,10 +34,10 @@ internal struct ObjectCopyRunResult: Sendable {
     internal let cancelled: Bool
     internal let createdDatabase: String?
 
-    /// The copy ran on a connection whose session already held a transaction, so what it wrote is
-    /// pending inside it and only the user can commit or roll it back. It reaches the target through
-    /// `withMetadataDriver`, which is a pooled connection of its own on most engines and the
-    /// connection's own session driver on the engines that opt out of pooling.
+    // The copy ran on a connection whose session already held a transaction, so what it wrote is
+    // pending inside it and only the user can commit or roll it back. It reaches the target through
+    // `withMetadataDriver`, which is a pooled connection of its own on most engines and the
+    // connection's own session driver on the engines that opt out of pooling.
     internal let pendingInSessionTransaction: Bool
 
     internal init(
@@ -54,9 +54,9 @@ internal struct ObjectCopyRunResult: Sendable {
         self.pendingInSessionTransaction = pendingInSessionTransaction
     }
 
-    /// Counted by object rather than by outcome. A table copied with its structure and its rows
-    /// produces one outcome for each phase, and reporting "2 objects" for one table is how a
-    /// summary comes to overstate what the run did.
+    // Counted by object rather than by outcome. A table copied with its structure and its rows
+    // produces one outcome for each phase, and reporting "2 objects" for one table is how a
+    // summary comes to overstate what the run did.
     internal var failedCount: Int {
         Set(outcomes.filter { $0.error != nil }.map(\.id)).count
     }
@@ -68,15 +68,15 @@ internal struct ObjectCopyRunResult: Sendable {
 
     internal var firstError: String? { outcomes.compactMap(\.error).first }
 
-    internal var warnings: [String] { outcomes.compactMap(\.warning) }
+    internal var warnings: [String] { outcomes.flatMap(\.warnings) }
 
-    /// Every failure, each with an identity of its own.
-    ///
-    /// One object fails once per phase it reaches, so a table whose `CREATE` failed under Skip and
-    /// Continue fails again in the data phase with "relation does not exist", and both outcomes
-    /// carry the selection's id. Listed by that id a SwiftUI `ForEach` saw a duplicate identifier
-    /// and dropped one of the two messages the user needs. The position is what tells them apart,
-    /// which is also the order they happened in.
+    // Every failure, each with an identity of its own.
+    //
+    // One object fails once per phase it reaches, so a table whose `CREATE` failed under Skip and
+    // Continue fails again in the data phase with "relation does not exist", and both outcomes
+    // carry the selection's id. Listed by that id a SwiftUI `ForEach` saw a duplicate identifier
+    // and dropped one of the two messages the user needs. The position is what tells them apart,
+    // which is also the order they happened in.
     internal var failures: [ObjectCopyFailure] {
         outcomes.enumerated()
             .filter { $0.element.error != nil }
@@ -104,16 +104,16 @@ internal struct ObjectCopyRunner {
         self.gate = gate
     }
 
-    /// Who owns the transaction this phase's statements run inside, asked of the target driver
-    /// inside the same lease that runs them so nothing can open one between the answer and the
-    /// first statement.
-    ///
-    /// The copy reaches its target through `withMetadataDriver`, which is a pooled connection of its
-    /// own on most engines and the connection's own session driver on the engines that opt out of
-    /// pooling (DuckDB, PGlite). On those the session can already hold the user's transaction, and a
-    /// `BEGIN` of the copy's own aborts it on DuckDB while a `COMMIT` of its own commits their
-    /// pending work. `DataWriteExecutor`, `DatabaseManager+Principals` and
-    /// `StructureRebuildPlanRunner` ask the same question for the same reason.
+    // Who owns the transaction this phase's statements run inside, asked of the target driver
+    // inside the same lease that runs them so nothing can open one between the answer and the
+    // first statement.
+    //
+    // The copy reaches its target through `withMetadataDriver`, which is a pooled connection of its
+    // own on most engines and the connection's own session driver on the engines that opt out of
+    // pooling (DuckDB, PGlite). On those the session can already hold the user's transaction, and a
+    // `BEGIN` of the copy's own aborts it on DuckDB while a `COMMIT` of its own commits their
+    // pending work. `DataWriteExecutor`, `DatabaseManager+Principals` and
+    // `StructureRebuildPlanRunner` ask the same question for the same reason.
     nonisolated private static func transactionOwner(of driver: DatabaseDriver) async -> WriteTransactionOwner {
         // `.automatic`: a pooled lease is closed while idle, which would roll a held copy back after it reported success.
         WriteTransactionOwner.resolve(
@@ -176,13 +176,13 @@ internal struct ObjectCopyRunner {
             )
         }
 
-        /// Torn down before anything is built, and children first, so a foreign key is gone before
-        /// the table it points at and a trigger before the table that owns it. One parent-first
-        /// pass had every DROP rejected by the constraint below it.
-        ///
-        /// Both phases run under one `withMetadataDriver` call, in a transaction or with foreign
-        /// key checks off. Split across two calls, a Stop between them or a failing first CREATE
-        /// left every later object dropped with nothing put back.
+        // Torn down before anything is built, and children first, so a foreign key is gone before
+        // the table it points at and a trigger before the table that owns it. One parent-first
+        // pass had every DROP rejected by the constraint below it.
+        //
+        // Both phases run under one `withMetadataDriver` call, in a transaction or with foreign
+        // key checks off. Split across two calls, a Stop between them or a failing first CREATE
+        // left every later object dropped with nothing put back.
         if !(plan.schemaStatements + plan.cleanupStatements + plan.creationStatements).isEmpty {
             let result = try await runStructure(plan, request: request, progress: progress)
             outcomes += result.outcomes
@@ -191,14 +191,14 @@ internal struct ObjectCopyRunner {
             if result.stopped { return finished() }
         }
 
-        /// Every table the copy will append to is emptied before any of them is filled, children
-        /// first. Clearing each one immediately before its own rows meant the first parent DELETE
-        /// met child rows that were still there, and a cascading key took rows out of tables the
-        /// user had not selected.
-        ///
-        /// A run that promises a rollback empties them inside the data phase's own transaction
-        /// instead, because a DELETE that has already committed cannot be taken back by anything
-        /// that fails afterwards. Only a run that promises nothing clears here.
+        // Every table the copy will append to is emptied before any of them is filled, children
+        // first. Clearing each one immediately before its own rows meant the first parent DELETE
+        // met child rows that were still there, and a cascading key took rows out of tables the
+        // user had not selected.
+        //
+        // A run that promises a rollback empties them inside the data phase's own transaction
+        // instead, because a DELETE that has already committed cannot be taken back by anything
+        // that fails afterwards. Only a run that promises nothing clears here.
         var uncleared: Set<String> = []
         if !cancelled, !plan.clearGroups.isEmpty, !plan.clearsInsideDataTransaction {
             let result = try await runDDL(plan.clearGroups, request: request, progress: progress)
@@ -220,9 +220,9 @@ internal struct ObjectCopyRunner {
             if dataOutcomes.stopped { return finished() }
         }
 
-        /// A trigger fires on the rows the copy writes, so it goes in once they are in. Installed
-        /// with the rest of the DDL, duplicating a database with an audit trigger produced a
-        /// second audit row for every row copied.
+        // A trigger fires on the rows the copy writes, so it goes in once they are in. Installed
+        // with the rest of the DDL, duplicating a database with an audit trigger produced a
+        // second audit row for every row copied.
         if !cancelled, !plan.afterDataGroups.isEmpty {
             let result = try await runDDL(plan.afterDataGroups, request: request, progress: progress)
             outcomes += result.outcomes
@@ -245,18 +245,18 @@ internal struct ObjectCopyRunner {
     private struct DDLResult {
         var outcomes: [ObjectCopyObjectOutcome] = []
         var cancelled = false
-        /// True when the run must not go on to the rows, because the tables they need are missing.
+        // True when the run must not go on to the rows, because the tables they need are missing.
         var stopped = false
-        /// True when the phase ran inside a transaction the session already held.
+        // True when the phase ran inside a transaction the session already held.
         var joinedSessionTransaction = false
     }
 
-    /// Every drop and every create, in one scoped call, wrapped where the engine allows it.
-    ///
-    /// A replacement is destructive only in the moment between its DROP and its CREATE, so the two
-    /// have to be one unit as far as the engine can make them: a transaction where DDL is
-    /// transactional and the run promises a rollback, and otherwise at least one connection lease
-    /// with foreign key checks off so the ordering cannot fail half way.
+    // Every drop and every create, in one scoped call, wrapped where the engine allows it.
+    //
+    // A replacement is destructive only in the moment between its DROP and its CREATE, so the two
+    // have to be one unit as far as the engine can make them: a transaction where DDL is
+    // transactional and the run promises a rollback, and otherwise at least one connection lease
+    // with foreign key checks off so the ordering cannot fail half way.
     private func runStructure(
         _ plan: ObjectCopyPlan,
         request: ObjectCopyRequest,
@@ -309,8 +309,8 @@ internal struct ObjectCopyRunner {
                 if usesTransaction { try? await plugin.rollbackTransaction() }
                 throw error
             }
-            /// Outside the write scope, because a routine or trigger records the session's
-            /// `sql_mode`: it gets its own creation settings, or else the target's.
+            // Outside the write scope, because a routine or trigger records the session's
+            // `sql_mode`: it gets its own creation settings, or else the target's.
             if !result.stopped {
                 let definitions = await Self.execute(
                     definitionGroups, on: plugin, errorHandling: errorHandling, committingEach: committingEach,
@@ -337,20 +337,20 @@ internal struct ObjectCopyRunner {
         }
     }
 
-    /// What is left of a phase whose transaction was rolled back: the failures, and nothing else.
-    ///
-    /// Each object appended its own outcome as it ran, so a phase that stopped on the eighth table
-    /// carried seven successes into a result the rollback had already undone. The summary then
-    /// reported seven objects copied over a target where nothing was written.
+    // What is left of a phase whose transaction was rolled back: the failures, and nothing else.
+    //
+    // Each object appended its own outcome as it ran, so a phase that stopped on the eighth table
+    // carried seven successes into a result the rollback had already undone. The summary then
+    // reported seven objects copied over a target where nothing was written.
     nonisolated private static func withoutSuccesses(_ result: DDLResult) -> DDLResult {
         var rolled = result
         rolled.outcomes = result.outcomes.filter { $0.error != nil }
         return rolled
     }
 
-    /// The schemas, drops and tables, under the target's write scope on a same-engine copy: a
-    /// `CREATE TABLE` read from the source can carry a default, such as MySQL's `'0000-00-00'`, that
-    /// the target session's own mode refuses. The scope never outlives this lease.
+    // The schemas, drops and tables, under the target's write scope on a same-engine copy: a
+    // `CREATE TABLE` read from the source can carry a default, such as MySQL's `'0000-00-00'`, that
+    // the target session's own mode refuses. The scope never outlives this lease.
     nonisolated private static func executeTableDDL(
         schemaStatements: [SyncStatement],
         groups: [ObjectCopyStatementGroup],
@@ -365,9 +365,9 @@ internal struct ObjectCopyRunner {
             ? await VerbatimTransferScopes.open(writing: SessionScopeHandle(driver))
             : nil
         do {
-            /// Ahead of everything, and it throws rather than being attributed to an object: no
-            /// table, view or routine can be created if the schema naming it is not there, so
-            /// carrying on would report every one of them as its own failure for one cause.
+            // Ahead of everything, and it throws rather than being attributed to an object: no
+            // table, view or routine can be created if the schema naming it is not there, so
+            // carrying on would report every one of them as its own failure for one cause.
             for statement in schemaStatements {
                 try await executeStatement(statement.sql, on: driver, committingEach: family)
             }
@@ -446,8 +446,8 @@ internal struct ObjectCopyRunner {
         return result
     }
 
-    /// True once any opening statement ran, so the closing puts back what it changed. One that fails
-    /// leaves the object to be created under the session's own settings, as it was before these.
+    // True once any opening statement ran, so the closing puts back what it changed. One that fails
+    // leaves the object to be created under the session's own settings, as it was before these.
     nonisolated private static func openSettings(
         of group: ObjectCopyStatementGroup,
         on driver: any PluginDatabaseDriver
@@ -467,8 +467,8 @@ internal struct ObjectCopyRunner {
         return ranAny
     }
 
-    /// Parents already come first, but a cycle, a self reference whose child row comes first, or a
-    /// source row that already breaks a key is written only with the target's checks off.
+    // Parents already come first, but a cycle, a self reference whose child row comes first, or a
+    // source row that already breaks a key is written only with the target's checks off.
     nonisolated private static func withForeignKeysRelaxed<T>(
         on plugin: any PluginDatabaseDriver,
         when relaxes: Bool,
@@ -501,8 +501,8 @@ internal struct ObjectCopyRunner {
         }
     }
 
-    /// Each statement shielded like a rollback: the connection goes back to the pool after this
-    /// lease, and a setting left behind would apply to whatever leases it next.
+    // Each statement shielded like a rollback: the connection goes back to the pool after this
+    // lease, and a setting left behind would apply to whatever leases it next.
     nonisolated private static func closeSettings(
         of group: ObjectCopyStatementGroup,
         on driver: any PluginDatabaseDriver
@@ -550,33 +550,47 @@ internal struct ObjectCopyRunner {
         var outcomes: [ObjectCopyObjectOutcome] = []
         var cancelled = false
         var stopped = false
-        /// True when the rows went into a transaction the session already held.
+        // True when the rows went into a transaction the session already held.
         var joinedSessionTransaction = false
-        /// Every row written, a stopped or failed table's included. A rollback takes the count back
-        /// with the rows; a target that opened no transaction keeps both, and leaving them out
-        /// would send a retry over them.
+        // Every row written, a stopped or failed table's included. A rollback takes the count back
+        // with the rows; a target that opened no transaction keeps both, and leaving them out
+        // would send a retry over them.
         var rowsCopied = 0
 
-        mutating func recordCopy(of step: ObjectCopyTableStep, inserted: Int, rowCut: Int? = nil) {
+        mutating func recordCopy(
+            of step: ObjectCopyTableStep,
+            inserted: Int,
+            rowCut: Int? = nil,
+            unreadableValues: Int = 0
+        ) {
             rowsCopied += inserted
+            let cut = rowCut.map { [StreamRowCutWarning.text(table: step.selection.qualifiedName, limit: $0)] } ?? []
             outcomes.append(ObjectCopyObjectOutcome(
                 selection: step.selection,
                 rowsCopied: inserted,
                 error: nil,
-                warning: rowCut.map { StreamRowCutWarning.text(table: step.selection.qualifiedName, limit: $0) }
+                warnings: cut + Self.unreadableTextWarnings(unreadableValues, in: step)
             ))
         }
 
-        /// Stop reaching the driver mid-stream is the user stopping, not the copy failing, and the
-        /// two produce different notifications.
-        mutating func recordStop(of step: ObjectCopyTableStep, inserted: Int, progress: ObjectCopyProgress) {
+        private static func unreadableTextWarnings(_ count: Int, in step: ObjectCopyTableStep) -> [String] {
+            count > 0 ? [UnreadableTextTally.warning(count: count, table: step.selection.qualifiedName)] : []
+        }
+
+        // A stop mid-stream is the user stopping, not the copy failing, and the two produce different notifications.
+        mutating func recordStop(
+            of step: ObjectCopyTableStep,
+            inserted: Int,
+            unreadableValues: Int = 0,
+            progress: ObjectCopyProgress
+        ) {
             cancelled = true
             stopped = true
-            if inserted > 0 { recordCopy(of: step, inserted: inserted) }
+            if inserted > 0 { recordCopy(of: step, inserted: inserted, unreadableValues: unreadableValues) }
             progress.setRowsForCurrentObject(0, completedBefore: rowsCopied)
         }
 
-        /// False when the run stops here.
+        // False when the run stops here. A rollback that takes the written rows back rebuilds the outcome without the warning.
         mutating func recordFailure(
             of step: ObjectCopyTableStep,
             _ error: any Error,
@@ -586,11 +600,15 @@ internal struct ObjectCopyRunner {
             ObjectCopyRunner.logger.error(
                 "Copy rows failed for \(step.qualifiedTargetName, privacy: .private(mask: .hash)): \(error.publicLogShape, privacy: .public)"
             )
-            let written = (error as? ObjectCopyRowCopier.PartialFailure)?.written ?? 0
+            let partial = error as? ObjectCopyRowCopier.PartialFailure
+            let written = partial?.written ?? 0
             rowsCopied += written
             progress.setRowsForCurrentObject(0, completedBefore: rowsCopied)
             outcomes.append(ObjectCopyObjectOutcome(
-                selection: step.selection, rowsCopied: written, error: error.localizedDescription
+                selection: step.selection,
+                rowsCopied: written,
+                error: error.localizedDescription,
+                warnings: Self.unreadableTextWarnings(partial?.unreadableValues ?? 0, in: step)
             ))
             guard errorHandling == .skipAndContinue else {
                 stopped = true
@@ -623,16 +641,16 @@ internal struct ObjectCopyRunner {
         }
     }
 
-    /// Every clear and every row, in one transaction on the target.
-    ///
-    /// Emptying a table is reversible only while the transaction that emptied it is still open, so
-    /// the clears cannot run in a phase of their own once the run has promised a rollback. They
-    /// still all run before any table is filled, which is what keeps a cascading foreign key from
-    /// taking rows out of a table the user never selected.
-    ///
-    /// The rows relax the target's checks only here, where a failure takes every one of them back:
-    /// committed table by table, a cycle's first table would keep rows pointing at a second that
-    /// then failed.
+    // Every clear and every row, in one transaction on the target.
+    //
+    // Emptying a table is reversible only while the transaction that emptied it is still open, so
+    // the clears cannot run in a phase of their own once the run has promised a rollback. They
+    // still all run before any table is filled, which is what keeps a cascading foreign key from
+    // taking rows out of a table the user never selected.
+    //
+    // The rows relax the target's checks only here, where a failure takes every one of them back:
+    // committed table by table, a cycle's first table would keep rows pointing at a second that
+    // then failed.
     private func runInOneTransaction(
         _ plan: ObjectCopyPlan,
         request: ObjectCopyRequest,
@@ -648,9 +666,9 @@ internal struct ObjectCopyRunner {
         let errorHandling = request.errorHandling
         let relaxesRows = plan.keysInside.rows
 
-        /// A lease this phase cannot take is a run-level failure with no object to pin it on, and
-        /// it is thrown for the same reason the DDL phases throw it: swallowed into a stopped
-        /// result it left the sheet reporting a copy that did nothing and saying nothing about why.
+        // A lease this phase cannot take is a run-level failure with no object to pin it on, and
+        // it is thrown for the same reason the DDL phases throw it: swallowed into a stopped
+        // result it left the sheet reporting a copy that did nothing and saying nothing about why.
         return try await withRowTarget(request.target.scope) { targetDriver, identityInsert in
             guard let targetPlugin = CompareMetadataService.pluginDriver(from: targetDriver) else {
                 throw ObjectCopyError.refused(Self.noTargetDriver)
@@ -704,8 +722,8 @@ internal struct ObjectCopyRunner {
 
             guard usesTransaction else { return result }
             guard result.stopped else {
-                /// A commit that fails leaves the transaction open, and the clears are inside it,
-                /// so it is rolled back rather than left for the lease to decide.
+                // A commit that fails leaves the transaction open, and the clears are inside it,
+                // so it is rolled back rather than left for the lease to decide.
                 do {
                     try await targetPlugin.commitTransaction()
                 } catch {
@@ -715,9 +733,9 @@ internal struct ObjectCopyRunner {
                 return result
             }
             try? await targetPlugin.rollbackTransaction()
-            /// Nothing may be reported as copied that the rollback took back, and no such table as
-            /// done. A table the engine keeps through a ROLLBACK still holds its rows, and leaving
-            /// them out would send a retry over them.
+            // Nothing may be reported as copied that the rollback took back, and no such table as
+            // done. A table the engine keeps through a ROLLBACK still holds its rows, and leaving
+            // them out would send a retry over them.
             let kept = Set(steps.filter { !$0.rollsBack }.map(\.id))
             result.outcomes = result.outcomes.compactMap { outcome in
                 if kept.contains(outcome.id) { return outcome }
@@ -729,9 +747,9 @@ internal struct ObjectCopyRunner {
         }
     }
 
-    /// Every table streamed into a target driver the caller already holds, so one transaction can
-    /// span all of them. The source is leased per table, because only the target's lease has to
-    /// outlive the loop.
+    // Every table streamed into a target driver the caller already holds, so one transaction can
+    // span all of them. The source is leased per table, because only the target's lease has to
+    // outlive the loop.
     nonisolated private static func stream(
         _ steps: [ObjectCopyTableStep],
         from sourceScope: DatabaseScope,
@@ -773,10 +791,14 @@ internal struct ObjectCopyRunner {
                     }
                 }
                 guard !outcome.cancelled else {
-                    result.recordStop(of: step, inserted: outcome.inserted, progress: progress)
+                    result.recordStop(
+                        of: step, inserted: outcome.inserted, unreadableValues: outcome.unreadableValues, progress: progress
+                    )
                     break
                 }
-                result.recordCopy(of: step, inserted: outcome.inserted, rowCut: outcome.rowCut)
+                result.recordCopy(
+                    of: step, inserted: outcome.inserted, rowCut: outcome.rowCut, unreadableValues: outcome.unreadableValues
+                )
             } catch is CancellationError {
                 result.recordStop(of: step, inserted: 0, progress: progress)
                 break
@@ -787,10 +809,10 @@ internal struct ObjectCopyRunner {
         return result
     }
 
-    /// Each batch commits as it is written, so a failure keeps what ran before it, and the target's
-    /// checks stay on: past a stop or a skipped failure a child's parent rows can be missing. Both
-    /// scopes are open at once, which the planner has already established is safe: two scopes on
-    /// one connection are refused unless both route to the pool.
+    // Each batch commits as it is written, so a failure keeps what ran before it, and the target's
+    // checks stay on: past a stop or a skipped failure a child's parent rows can be missing. Both
+    // scopes are open at once, which the planner has already established is safe: two scopes on
+    // one connection are refused unless both route to the pool.
     private func runIndependentTables(
         _ steps: [ObjectCopyTableStep],
         request: ObjectCopyRequest,
@@ -819,10 +841,14 @@ internal struct ObjectCopyRunner {
                 result.joinedSessionTransaction =
                     result.joinedSessionTransaction || copied.joinedSessionTransaction
                 guard !outcome.cancelled else {
-                    result.recordStop(of: step, inserted: outcome.inserted, progress: progress)
+                    result.recordStop(
+                        of: step, inserted: outcome.inserted, unreadableValues: outcome.unreadableValues, progress: progress
+                    )
                     break
                 }
-                result.recordCopy(of: step, inserted: outcome.inserted, rowCut: outcome.rowCut)
+                result.recordCopy(
+                    of: step, inserted: outcome.inserted, rowCut: outcome.rowCut, unreadableValues: outcome.unreadableValues
+                )
             } catch is CancellationError {
                 result.recordStop(of: step, inserted: 0, progress: progress)
                 break
@@ -835,7 +861,7 @@ internal struct ObjectCopyRunner {
         return result
     }
 
-    /// One table's rows, and whether they went into a transaction the session already held.
+    // One table's rows, and whether they went into a transaction the session already held.
     private struct CopiedRows: Sendable {
         let outcome: ObjectCopyRowCopier.Outcome
         let joinedSessionTransaction: Bool
@@ -856,8 +882,8 @@ internal struct ObjectCopyRunner {
         )
         let family = TransactionEngineFamily.of(targetType)
 
-        /// The injected manager on both sides. Reaching for the singleton on the target bypassed
-        /// the caller's own connections and routing, which is the whole point of injecting one.
+        // The injected manager on both sides. Reaching for the singleton on the target bypassed
+        // the caller's own connections and routing, which is the whole point of injecting one.
         let manager = self.manager
         // Target first, as `runInOneTransaction` takes them: two copies taking the two leases in
         // opposite orders could each hold the one the other waits for.
@@ -930,7 +956,7 @@ internal struct ObjectCopyRunner {
         return true
     }
 
-    /// Stops at the first key that fails, since the rollback that follows takes back every table.
+    // Stops at the first key that fails, since the rollback that follows takes back every table.
     nonisolated private static func checkKeys(
         of steps: [ObjectCopyTableStep],
         on driver: any PluginDatabaseDriver,

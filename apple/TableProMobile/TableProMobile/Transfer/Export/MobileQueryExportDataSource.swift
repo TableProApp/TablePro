@@ -16,6 +16,7 @@ nonisolated final class MobileQueryExportDataSource: PluginExportDataSource, @un
     private let readOnly: Bool
     private let skipsSnapshotStatements: Bool
     private let columnCatalog: Result<any MobileExportCatalog, any Error>?
+    private let unreadableText: UnreadableTextTally
 
     init(
         query: String,
@@ -23,9 +24,11 @@ nonisolated final class MobileQueryExportDataSource: PluginExportDataSource, @un
         databaseType: DatabaseType,
         readOnly: Bool,
         skipsSnapshotStatements: Bool = false,
-        columnCatalog: Result<any MobileExportCatalog, any Error>? = nil
+        columnCatalog: Result<any MobileExportCatalog, any Error>? = nil,
+        unreadableText: UnreadableTextTally = UnreadableTextTally(holdsUnreadableText: nil)
     ) {
         self.columnCatalog = columnCatalog
+        self.unreadableText = unreadableText
         self.query = query
         self.driver = driver
         self.databaseType = databaseType
@@ -41,7 +44,7 @@ nonisolated final class MobileQueryExportDataSource: PluginExportDataSource, @un
         guard let rows = driver as? any ExportRowStreaming else {
             return MobileExportStreams.failing(DatabaseDriverCapabilityError.unsupported(.exportRows))
         }
-        return rows.exportRows(query: query, readOnly: readOnly)
+        return unreadableText.counting(rows.exportRows(query: query, readOnly: readOnly), table: table)
     }
 
     func fetchApproximateRowCount(table: String, databaseName: String) async throws -> Int? {

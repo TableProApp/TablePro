@@ -90,7 +90,9 @@ final class DataBrowserViewModel {
     var hasPrimaryKeys: Bool { columnDetails.contains(where: \.isPrimaryKey) }
 
     var canLocateRows: Bool {
-        RowLocator.canLocate(identity: rowIdentity, columns: columns, columnDetails: columnDetails)
+        RowLocator.canLocate(
+            identity: rowIdentity, columns: columns, columnDetails: columnDetails, databaseType: databaseType
+        )
     }
 
     private var rowIdentity: RowIdentity { RowLocator.identity(of: session?.driver) }
@@ -241,7 +243,9 @@ final class DataBrowserViewModel {
             }
 
             // A full value read by key would return another row's value where the key is not unique.
-            let pkColumns = rowIdentity == .keyColumns ? columnDetails.filter(\.isPrimaryKey).map(\.name) : []
+            let readsByKey = rowIdentity == .keyColumns
+                && RowLocator.keyIdentifiesRows(columnDetails, databaseType: databaseType)
+            let pkColumns = readsByKey ? columnDetails.filter(\.isPrimaryKey).map(\.name) : []
             let lazyContext = pkColumns.isEmpty ? nil : LazyContext(table: table.name, primaryKeyColumns: pkColumns)
             let driver = session.driver
             let builder = driver as? any DriverQueryBuilding
@@ -760,7 +764,7 @@ final class DataBrowserViewModel {
         guard rows.indices.contains(index) else { return nil }
         return RowLocator.locate(
             cells: rows[index].cells, columns: columns, columnDetails: columnDetails, identity: rowIdentity,
-            documentLocator: rows[index].locator
+            databaseType: databaseType, documentLocator: rows[index].locator
         )
     }
 

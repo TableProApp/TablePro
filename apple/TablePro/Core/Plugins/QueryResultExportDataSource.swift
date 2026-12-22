@@ -18,13 +18,11 @@ final class QueryResultExportDataSource: PluginExportDataSource, @unchecked Send
     // Row index to the row, for rows holding values the page left on the server.
     private let unloadedRows: [Int: UnloadedRow]
     private let fillUnloaded: UnloadedValueFill?
+    private let unreadableText: UnreadableTextTally
 
     private static let filledChunkSize = 50
 
-    /// How this engine quotes an identifier and escapes a literal, resolved once from the driver
-    /// when there is one and from the engine's declared dialect when there is not. There is no
-    /// third answer: writing ANSI for an engine that is not ANSI produces a dump that either will
-    /// not parse or, worse, parses and rewrites the data.
+    // From the driver, else the engine's dialect: ANSI for an engine that is not ANSI writes a dump that rewrites data.
     private let quoteIdentifierFn: (String) -> String
     private let escapeStringFn: (String) -> String
     let lexicalFeatures: SQLLexicalFeatures
@@ -38,12 +36,14 @@ final class QueryResultExportDataSource: PluginExportDataSource, @unchecked Send
         exportDocuments: [PluginExportDocument?] = [],
         unloadedRows: [Int: UnloadedRow] = [:],
         fillUnloaded: UnloadedValueFill? = nil,
+        unreadableText: UnreadableTextTally = UnreadableTextTally(holdsUnreadableText: nil),
         databaseTypeId: String,
         quoteIdentifier: @escaping (String) -> String,
         escapeStringLiteral: @escaping (String) -> String,
         lexicalFeatures: SQLLexicalFeatures = []
     ) {
         self.databaseTypeId = databaseTypeId
+        self.unreadableText = unreadableText
         self.columns = columns
         self.columnTypeNames = columnTypeNames
         self.rows = rows
@@ -82,6 +82,7 @@ final class QueryResultExportDataSource: PluginExportDataSource, @unchecked Send
             exportDocuments: exportDocuments,
             unloadedRows: unloadedRows,
             fillUnloaded: fillUnloaded.map { Self.masking($0, by: tableRows.masks) },
+            unreadableText: UnreadableTextTally(databaseType: databaseType),
             databaseTypeId: databaseType.rawValue,
             quoteIdentifier: quoting.quoteIdentifier,
             escapeStringLiteral: quoting.escapeStringLiteral,
@@ -157,7 +158,16 @@ final class QueryResultExportDataSource: PluginExportDataSource, @unchecked Send
         )
     }
 
+    // The rows are masked already, so the count is of what the format writes. A result has no table to name.
+    var unreadableTextWarnings: [String] {
+        unreadableText.warnings(namingTables: false)
+    }
+
     func streamRows(table: String, databaseName: String) -> AsyncThrowingStream<PluginStreamElement, Error> {
+        unreadableText.counting(heldRows(), table: table)
+    }
+
+    private func heldRows() -> AsyncThrowingStream<PluginStreamElement, Error> {
         let columns = self.columns
         let columnTypeNames = self.columnTypeNames
         let snapshot = self.rows

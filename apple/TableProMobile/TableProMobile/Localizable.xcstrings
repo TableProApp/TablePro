@@ -1296,6 +1296,9 @@
         }
       }
     },
+    "%@: 1 value holds text the server sent in a form that could not be read. U+FFFD stands in for the unreadable part." : {
+
+    },
     "%@.%@" : {
       "localizations" : {
         "en" : {
@@ -1516,6 +1519,9 @@
     "%1$@: %2$@" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
+    },
+    "%1$@: %2$lld values hold text the server sent in a form that could not be read. U+FFFD stands in for the unreadable part." : {
+
     },
     "%1$lld-%2$lld of %3$lld" : {
       "localizations" : {
@@ -1858,6 +1864,9 @@
         }
       }
     },
+    "%lld values hold text the server sent in a form that could not be read. U+FFFD stands in for the unreadable part." : {
+
+    },
     "^[%lld Row](inflect: true) Selected" : {
 
     },
@@ -2128,6 +2137,9 @@
 
     },
     "1 saved query was not imported." : {
+
+    },
+    "1 value holds text the server sent in a form that could not be read. U+FFFD stands in for the unreadable part." : {
 
     },
     "30 seconds" : {

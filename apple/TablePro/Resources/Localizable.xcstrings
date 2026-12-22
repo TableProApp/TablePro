@@ -6429,6 +6429,10 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "%@ is a sql_variant, which holds at most 4,000 characters or 8,000 bytes." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "%@ is a system collection. Its fields cannot be renamed or removed." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -9549,6 +9553,9 @@
         }
       }
     },
+    "%@: 1 value holds text the server sent in a form that could not be read. U+FFFD stands in for the unreadable part." : {
+
+    },
     "%@: decimal places run from 0 to 10." : {
 
     },
@@ -12237,6 +12244,9 @@
           }
         }
       }
+    },
+    "%1$@: %2$lld values hold text the server sent in a form that could not be read. U+FFFD stands in for the unreadable part." : {
+
     },
     "%1$@: more than one source column is mapped to %2$@." : {
       "localizations" : {
@@ -18052,6 +18062,9 @@
     "%lld Team Library conflicts" : {
 
     },
+    "%lld values hold text the server sent in a form that could not be read. U+FFFD stands in for the unreadable part." : {
+
+    },
     "%lld-%lld of ^[%lld row](inflect: true)" : {
       "localizations" : {
         "fr" : {
@@ -20589,6 +20602,9 @@
 
     },
     "1 Team Library conflict" : {
+
+    },
+    "1 value holds text the server sent in a form that could not be read. U+FFFD stands in for the unreadable part." : {
 
     },
     "1 visible row" : {
@@ -26020,6 +26036,9 @@
     "A value holds a NUL character, which a command line cannot carry." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
+    },
+    "A value holds a type of its own that the save did not record, so the row cannot be restored exactly." : {
+
     },
     "A value holds text the server sent in a form that could not be read, so the row cannot be restored exactly." : {
 
@@ -62983,6 +63002,9 @@
     "Column %@ has a type, default, generation expression or check that is not one SQL expression." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
+    },
+    "Column %@ holds values of several types that read as the same text, so this table cannot be compared." : {
+
     },
     "Column %@ is a generated column, which needs PostgreSQL 12 or later." : {
       "extractionState" : "manual",
@@ -185429,6 +185451,9 @@
         }
       }
     },
+    "Per export, how many values hold text the server sent in a form that could not be read" : {
+
+    },
     "per second" : {
       "localizations" : {
         "fr" : {
@@ -263162,6 +263187,10 @@
           }
         }
       }
+    },
+    "The key %@ is a sql_variant, whose text does not say which value it holds, so the row cannot be found." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "The key %1$@ matched %2$@ rows, so the row was not written." : {
 

@@ -36,15 +36,15 @@ struct RowWriteRoutingTests {
     @Test("Every-column identity locates a row only when every cell holds its full value")
     func everyColumnNeedsExactCells() {
         let exact = RowLocator.locate(
-            cells: [.text("1"), .null], columns: columns, columnDetails: columns, identity: .everyColumn
+            cells: [.text("1"), .null], columns: columns, columnDetails: columns, identity: .everyColumn, databaseType: .clickhouse
         )
         let cut = RowLocator.locate(
             cells: [.text("1"), .truncatedText(prefix: "a", totalBytes: 9_000, ref: nil)],
-            columns: columns, columnDetails: columns, identity: .everyColumn
+            columns: columns, columnDetails: columns, identity: .everyColumn, databaseType: .clickhouse
         )
         let binary = RowLocator.locate(
             cells: [.text("1"), .binary(byteCount: 4, ref: nil)],
-            columns: columns, columnDetails: columns, identity: .everyColumn
+            columns: columns, columnDetails: columns, identity: .everyColumn, databaseType: .clickhouse
         )
 
         #expect(exact?.row == ["1", nil])
@@ -60,22 +60,42 @@ struct RowWriteRoutingTests {
         let read = columns + [total]
         let located = RowLocator.locate(
             cells: [.text("1"), .text("signup"), .truncatedText(prefix: "9", totalBytes: 9_000, ref: nil)],
-            columns: read, columnDetails: read, identity: .everyColumn
+            columns: read, columnDetails: read, identity: .everyColumn, databaseType: .clickhouse
         )
 
         #expect(located?.row == ["1", "signup"])
         #expect(located?.columnNames(of: read) == ["id", "name"])
-        #expect(!RowLocator.canLocate(identity: .everyColumn, columns: [total], columnDetails: read))
+        #expect(!RowLocator.canLocate(
+            identity: .everyColumn, columns: [total], columnDetails: read, databaseType: .clickhouse
+        ))
     }
 
     @Test("Key-column identity still needs a plain-text key, as before")
     func keyColumnsNeedTextKeys() {
         let located = RowLocator.locate(
             cells: [.text("1"), .truncatedText(prefix: "a", totalBytes: 9_000, ref: nil)],
-            columns: columns, columnDetails: columns, identity: .keyColumns
+            columns: columns, columnDetails: columns, identity: .keyColumns, databaseType: .mssql
         )
 
         #expect(located?.keyValues?.map { $0.value } == ["1"])
+    }
+
+    @Test("A SQL Server sql_variant key does not locate a row, since its text does not say which value it holds")
+    func variantKeyDoesNotLocate() {
+        let variantKey = [
+            ColumnInfo(name: "id", typeName: "sql_variant", isPrimaryKey: true, isNullable: false, ordinalPosition: 0),
+            ColumnInfo(name: "name", typeName: "nvarchar", ordinalPosition: 1)
+        ]
+        func located(_ type: DatabaseType) -> RowLocator? {
+            RowLocator.locate(
+                cells: [.text("1"), .text("a")], columns: variantKey, columnDetails: variantKey, identity: .keyColumns,
+                databaseType: type
+            )
+        }
+
+        #expect(located(.mssql) == nil)
+        #expect(!RowLocator.canLocate(identity: .keyColumns, columns: variantKey, columnDetails: variantKey, databaseType: .mssql))
+        #expect(located(.sqlite)?.keyValues?.map { $0.value } == ["1"])
     }
 
     @Test("A row edit on an engine that writes its own rows goes to its writer with the row as read")
