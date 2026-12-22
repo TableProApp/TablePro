@@ -4,7 +4,7 @@ Codex loads the skill through `.agents/skills/fix-issue` and the project guide f
 
 ## Rules and tracking
 
-- Codex loads the root `AGENTS.md` of the checkout it started in, and a platform guide only when started in its folder. The tree's guides and rules come from `SKILL.md` Phase 2 (Rules read): read the guide the profile's Done section names.
+- Codex loads the root `AGENTS.md` of the checkout it started in, and a platform guide only when started in its folder. Read the tree's copies yourself (`SKILL.md`, Phase 2, Rules read).
 - Keep progress in `plan.md`, and in the plan or goal tool your session offers, if any.
 - Ask with `request_user_input`, recommendation first, only for the cases in Autonomy.
 
@@ -35,4 +35,4 @@ Spawn `adversarial_reviewer` over the diff pinned to commit SHAs captured before
 
 ## Images
 
-Look at screenshots and video frames with `view_image`. The profile's Screen section names the tools that launch, drive and capture the app.
+Look at screenshots and video frames with `view_image`.

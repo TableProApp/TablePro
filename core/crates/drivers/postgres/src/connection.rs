@@ -13,9 +13,9 @@ use tablepro_core::meta::{
 use tablepro_core::statement::Statement;
 use tablepro_core::{
     CallOptions, CommitResolution, CommitToken, Connection, DriverError, EditorSession, EditorSessionOptions,
-    ErrorCategory, ForeignKeyInfo, LinkState, LinkWatch, LivenessPolicy, LossPhase, OwnedCalls, QueryResult,
-    ReadStatement, ResultSink, RowLimit, ServerInfo, StreamSummary, TimeoutPhase, WorkspaceSettings, WriteAtomicity,
-    WriteBatch, WriteKind, WriteLedger, WriteReport, bridged_sink,
+    ErrorCategory, ForeignKeyInfo, LinkState, LinkWatch, LivenessPolicy, LoginTimeout, LossPhase, OwnedCalls,
+    QueryResult, ReadStatement, ResultSink, RowLimit, ServerInfo, StreamSummary, TimeoutPhase, WorkspaceSettings,
+    WriteAtomicity, WriteBatch, WriteKind, WriteLedger, WriteReport, bridged_sink,
 };
 use tokio::time::Instant;
 use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
@@ -193,8 +193,7 @@ impl PgConnection {
             Ok(value) => return Ok(value),
             Err(error) => self.endpoint.explain(error).await,
         };
-        // A save reports its outcome around what stopped it.
-        if !suspects_link(error.cause()) {
+        if !suspects_link(&error) {
             return Err(error);
         }
         let lost = match stop.progress() {
@@ -202,7 +201,7 @@ impl PgConnection {
             StopProgress::Delivered => false,
             StopProgress::NotSent | StopProgress::NothingToStop => {
                 let checked = self.endpoint.check(self.liveness().cancel_grace, &self.tracker).await;
-                checked.is_err_and(|failure| means_link_lost(&failure))
+                checked.is_err_and(|failure| failure.means_link_lost())
             }
         };
         if !lost {
@@ -254,21 +253,10 @@ impl Drop for Asking {
     }
 }
 
-/// A failure that may mean the route is gone rather than one statement:
-/// a lost connection, a transport error, or a timeout the server never
-/// acknowledged.
+/// A call may log in for its pool, so a login nobody answered is the
+/// route's silence too. A save reports its outcome around what stopped it.
 fn suspects_link(error: &DriverError) -> bool {
-    match error {
-        DriverError::ConnectionLost { .. } | DriverError::Transport(_) => true,
-        DriverError::Timeout {
-            server_cancelled: false,
-            phase,
-        } => matches!(
-            phase,
-            TimeoutPhase::Statement | TimeoutPhase::Probe | TimeoutPhase::Login
-        ),
-        _ => false,
-    }
+    error.cause().suspects_link(LoginTimeout::SuspectsLink)
 }
 
 /// A database is created or dropped outside any transaction, so each
@@ -278,13 +266,6 @@ fn atomicity(kind: WriteKind) -> WriteAtomicity {
         WriteKind::RowChanges | WriteKind::SchemaChanges => WriteAtomicity::Transactional,
         WriteKind::DatabaseChanges => WriteAtomicity::StatementByStatement,
     }
-}
-
-fn means_link_lost(error: &DriverError) -> bool {
-    matches!(
-        error.category(),
-        ErrorCategory::Network | ErrorCategory::ConnectionLost | ErrorCategory::Timeout
-    )
 }
 
 #[async_trait]
@@ -642,5 +623,40 @@ mod tests {
         );
         assert_eq!(atomicity(WriteKind::SchemaChanges), WriteAtomicity::Transactional);
         assert_eq!(atomicity(WriteKind::RowChanges), WriteAtomicity::Transactional);
+    }
+
+    #[test]
+    fn only_route_failures_are_suspected() {
+        assert!(suspects_link(&DriverError::ConnectionLost {
+            during: LossPhase::Statement
+        }));
+        assert!(suspects_link(&DriverError::Timeout {
+            phase: TimeoutPhase::Statement,
+            server_cancelled: false
+        }));
+        assert!(!suspects_link(&DriverError::Timeout {
+            phase: TimeoutPhase::Statement,
+            server_cancelled: true
+        }));
+        assert!(!suspects_link(&DriverError::Cancelled));
+        assert!(!suspects_link(&DriverError::server("refused")));
+    }
+
+    #[test]
+    fn a_login_timeout_suspects_the_link() {
+        assert!(suspects_link(&DriverError::Timeout {
+            phase: TimeoutPhase::Login,
+            server_cancelled: false
+        }));
+    }
+
+    #[test]
+    fn a_save_the_link_cut_short_suspects_it() {
+        assert!(suspects_link(&DriverError::RolledBack {
+            statement_index: 0,
+            source: Box::new(DriverError::ConnectionLost {
+                during: LossPhase::Statement
+            }),
+        }));
     }
 }

@@ -4,7 +4,7 @@ Read this when a `verify.sh` verdict needs interpreting for the Linux app, or be
 
 ## Why the wrapper, always
 
-Cargo prints one "test result:" line per test binary and never adds them up, three of the app crate's test binaries print no counts at all, and Meson prints only the failing tests. The wrapper sums the counts, treats a harness-free binary as one case, copies Meson's `testlog.txt` into the log before the next run overwrites it, and runs Cargo through `meson devenv` so it reuses the tree's build instead of starting a second one in `linux/target/`.
+It sums the counts Cargo prints per test binary, keeps Meson's `testlog.txt`, and runs Cargo through `meson devenv` so it reuses the tree's build instead of starting a second one.
 
 ## Setup and build
 
@@ -18,7 +18,6 @@ Cargo prints one "test result:" line per test binary and never adds them up, thr
 
 - **A filter that matches nothing passes.** `cargo test -p <package> <filter>` exits 0 with "0 passed", and `meson test --suite <unknown>` exits 0 with "No suitable tests defined". The wrapper reports a filter that matched no test as `INCONCLUSIVE`; check the executed count anyway.
 - **Harness-free tests ignore the filter.** `startup`, `logging` and `i18n_catalog` in the app crate are `harness = false`: they run whatever the filter says, print nothing on success and count as one case each.
-- **Exit 101 is both a compile error and a test failure.** The wrapper tells them apart by whether any test binary ran.
 - **Widget tests need `GTK_A11Y=test` and `GSK_RENDERER=cairo`.** Meson's `gtk` suite sets them and `meson devenv` does not; the wrapper adds them for the `tablepro` package. Without the test backend GTK records no accessible properties and the accessibility helpers fail.
 - **No display**: GTK fails to initialise ("Failed to initialize GTK", exit 101). Run inside the desktop session; without one the wrapper uses `xvfb-run` when it is installed, as CI does. Unsetting `DISPLAY` and `WAYLAND_DISPLAY` is not enough to reproduce it, since GDK falls back to `wayland-0`.
 - **Tests that need a container are ignored** with `#[ignore = "requires docker"]` and run only through `docker <package>`, which CI runs per package: `tablepro-driver-postgres`, `tablepro-driver-mysql`, `tablepro-driver-mssql`, `tablepro-driver-clickhouse`, `tablepro-ssh` and `tablepro-test-fixtures`. SQL Server publishes no arm64 image, so on an arm64 machine the MSSQL tests need x86 emulation and are otherwise CI's to run.
@@ -29,7 +28,7 @@ Cargo prints one "test result:" line per test binary and never adds them up, thr
 
 - **`lint` covers the whole workspace**, not the files you pass: rustfmt in check mode, then clippy with `-D warnings` with and without default features. The second run compiles the code behind `#[cfg(not(feature = "kerberos"))]`, which the default build never sees.
 - **A bare `#[ignore]` fails clippy**: every ignore carries its reason.
-- **`unwrap`, `expect` and `panic!` are denied** in the workspace lints, and `clippy.toml` allows them in tests only. The app crate has its own `clippy.toml` with methods it forbids, each with the reason.
+- **The app crate has its own `clippy.toml`** with methods it forbids, each with the reason.
 
 ## Translations and data
 

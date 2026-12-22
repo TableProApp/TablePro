@@ -1,6 +1,6 @@
 # Research sources: Linux
 
-Where to find the correct behavior for the Linux app, and what counts as evidence for it. The method is in the research brief (`references/lanes.md`); this file is the sources.
+The method is in the research brief (`references/lanes.md`); this file is the sources.
 
 ## GNOME platform
 
@@ -25,23 +25,17 @@ The source is the crate as compiled, not a web page.
 
 A Linux user describing how something "should" work is usually describing one of these. None of them is a GTK app, so they answer what capability users expect, never how it should look.
 
-| Client | Why read it | Where |
-| --- | --- | --- |
-| DBeaver | The default database client on Linux; widest driver and dialect coverage | `github.com/dbeaver/dbeaver` |
-| DataGrip | Deepest SQL tooling; take the capability, not the interaction | `jetbrains.com/datagrip` |
-| Beekeeper Studio | Open source, ships Linux builds | `github.com/beekeeper-studio/beekeeper-studio` |
-| DbGate | Open source, cross-engine | `github.com/dbgate/dbgate` |
-| pgAdmin 4 | The PostgreSQL reference tool | `github.com/pgadmin-org/pgadmin4` |
-| DB Browser for SQLite | The SQLite reference tool | `github.com/sqlitebrowser/sqlitebrowser` |
+- **DBeaver**: the default database client on Linux, the widest driver and dialect coverage. `github.com/dbeaver/dbeaver`.
+- **DataGrip**: the deepest SQL tooling; take the capability, not the interaction. `jetbrains.com/datagrip`.
+- Open source, cross-engine: **Beekeeper Studio** (`github.com/beekeeper-studio/beekeeper-studio`) and **DbGate** (`github.com/dbgate/dbgate`).
+- One engine's reference tool: **pgAdmin 4** (`github.com/pgadmin-org/pgadmin4`) and **DB Browser for SQLite** (`github.com/sqlitebrowser/sqlitebrowser`).
 
 For how a surface should look and behave, read GNOME applications built on the same stack:
 
-| Application | Read it for | Where |
-| --- | --- | --- |
-| libadwaita demo | One page per pattern, in its `demo` folder | `gitlab.gnome.org/GNOME/libadwaita` |
-| GNOME Text Editor | A GtkSourceView editor with tabs, a sidebar and search | `gitlab.gnome.org/GNOME/gnome-text-editor` |
-| GNOME Builder | Panes, a source editor, search and trees at IDE scale | `gitlab.gnome.org/GNOME/gnome-builder` |
-| Loupe, Snapshot, Fractal | Rust apps with the same Meson and Cargo shape | `gitlab.gnome.org/GNOME/loupe`, `gitlab.gnome.org/GNOME/snapshot`, `gitlab.gnome.org/World/fractal` |
-| Nautilus | Sidebars, column views and selection mode | `gitlab.gnome.org/GNOME/nautilus` |
+- **libadwaita demo**, one page per pattern in its `demo` folder: `gitlab.gnome.org/GNOME/libadwaita`.
+- **GNOME Text Editor**, a GtkSourceView editor with tabs, a sidebar and search: `gitlab.gnome.org/GNOME/gnome-text-editor`.
+- **GNOME Builder**, panes, a source editor, search and trees at IDE scale: `gitlab.gnome.org/GNOME/gnome-builder`.
+- **Nautilus**, sidebars, column views and selection mode: `gitlab.gnome.org/GNOME/nautilus`.
+- **Loupe**, **Snapshot** and **Fractal**, Rust apps with the same Meson and Cargo shape: `gitlab.gnome.org/GNOME/loupe`, `gitlab.gnome.org/GNOME/snapshot`, `gitlab.gnome.org/World/fractal`.
 
 None of these can be run from here, so every claim about one is confirmed from a source you read or marked inferred.
