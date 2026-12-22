@@ -8541,7 +8541,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
@@ -8649,7 +8649,7 @@ dependencies = [
 [[package]]
 name = "tiberius"
 version = "0.13.0"
-source = "git+https://github.com/tiberius-rs/tiberius?rev=35605c90adb38cc107d35c3432fd2643d9d6e1e6#35605c90adb38cc107d35c3432fd2643d9d6e1e6"
+source = "git+https://github.com/TableProApp/tiberius?rev=2f83a1ddc1fa11440f885493148f245e5a98fce8#2f83a1ddc1fa11440f885493148f245e5a98fce8"
 dependencies = [
  "async-trait",
  "asynchronous-codec",
@@ -8684,7 +8684,7 @@ dependencies = [
 [[package]]
 name = "tiberius-macros"
 version = "0.1.0"
-source = "git+https://github.com/tiberius-rs/tiberius?rev=35605c90adb38cc107d35c3432fd2643d9d6e1e6#35605c90adb38cc107d35c3432fd2643d9d6e1e6"
+source = "git+https://github.com/TableProApp/tiberius?rev=2f83a1ddc1fa11440f885493148f245e5a98fce8#2f83a1ddc1fa11440f885493148f245e5a98fce8"
 dependencies = [
  "proc-macro2",
  "quote",
