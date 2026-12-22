@@ -879,7 +879,7 @@ public final class SQLContextAnalyzer: Sendable {
 
     // The word after a table that starts a clause, a join's USING, MySQL's index hints and PARTITION, SQLite's
     // INDEXED BY or SQL Server's table hints, where an alias without AS could stand. A word only some engines read as
-    // a clause counts only where the text goes on as that clause does, since SQLite takes `FROM orders pivot`.
+    // a clause counts only where the text goes on as that clause does, since SQLite takes `FROM orders qualify`.
     private static func startsClauseAfterTable(_ word: String, next: String?, grammar: SQLLexicalGrammar) -> Bool {
         let next = next?.uppercased()
         let goesOn = next.map { !aliasFollowers.contains($0) } ?? false
@@ -891,7 +891,6 @@ public final class SQLContextAnalyzer: Sendable {
              "FETCH", "FOR", "STRAIGHT_JOIN", "TABLESAMPLE", "QUALIFY":
             return goesOn
         case "MINUS": return next == "SELECT" || next == "("
-        case "PIVOT", "UNPIVOT": return next == "(" || next == "INCLUDE" || next == "EXCLUDE"
         case "CONNECT": return next == "BY"
         case "START": return next == "WITH"
         case "FORCE", "USE", "IGNORE": return next == "INDEX" || next == "KEY"

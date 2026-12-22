@@ -685,7 +685,7 @@ fn after_dot(rest: &[Lexeme<'_>], tables: &TableMap, returning: Returning) -> Op
             {
                 Some(table) => CompletionScope::Columns { tables: vec![table] },
                 // A table of the outer statement, which RETURNING does not reach but under its own name.
-                None if tables.lookup(&name, &open).is_some() || tables.hides(&name) => {
+                None if tables.lookup(&name, &open).is_some() || tables.hides(&name, &open, statement_start(rest)) => {
                     CompletionScope::Columns { tables: Vec::new() }
                 }
                 None => CompletionScope::Objects { schema: Some(name) },
@@ -697,10 +697,19 @@ fn after_dot(rest: &[Lexeme<'_>], tables: &TableMap, returning: Returning) -> Op
             },
             // The statement reads the table only under its alias, so the name reaches neither it nor a table of that
             // name in the default schema.
-            None if tables.hides(&name) => CompletionScope::Columns { tables: Vec::new() },
+            None if tables.hides(&name, &open_groups(rest), statement_start(rest)) => {
+                CompletionScope::Columns { tables: Vec::new() }
+            }
             None => CompletionScope::Objects { schema: Some(name) },
         },
     })
+}
+
+fn statement_start(before: &[Lexeme<'_>]) -> usize {
+    before
+        .iter()
+        .rposition(|lexeme| lexeme.kind == ScriptTokenKind::Semicolon)
+        .map_or(0, |at| at + 1)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -715,11 +724,13 @@ enum Returning {
 // A call or a grouped expression in the clause keeps it; a subquery reads its own tables first.
 fn returning_scope(before: &[Lexeme<'_>], grammar: SqlGrammar, tables: &TableMap) -> Returning {
     let clause = before.iter().enumerate().any(|(at, lexeme)| {
-        // `:returning`, `@returning` and `$returning` name a parameter.
+        // `:returning`, `@returning`, `$returning` and `#returning` name a parameter.
         let parameter = at
             .checked_sub(1)
             .and_then(|sigil| before.get(sigil))
-            .is_some_and(|sigil| sigil.end == lexeme.start && [":", "@", "$"].iter().any(|text| sigil.is_punct(text)));
+            .is_some_and(|sigil| {
+                sigil.end == lexeme.start && [":", "@", "$", "#"].iter().any(|text| sigil.is_punct(text))
+            });
         lexeme.is_word("RETURNING") && !parameter && enclosing_group(before, at).is_none()
     });
     if grammar != SqlGrammar::Sqlite || !clause || !tables.writes() {
@@ -756,14 +767,18 @@ fn relation_word(lexemes: &[Lexeme<'_>], index: usize, grammar: SqlGrammar) -> O
     }
 }
 
-// MySQL's STRAIGHT_JOIN joins after a table, and after SELECT and its other modifiers only orders the join.
+// MySQL's STRAIGHT_JOIN joins after a FROM of its own query, and among SELECT's modifiers only orders the join.
 fn joins_straight(lexemes: &[Lexeme<'_>], index: usize, grammar: SqlGrammar) -> bool {
-    const SELECT_MODIFIERS: [&str; 5] = ["SELECT", "ALL", "DISTINCT", "DISTINCTROW", "HIGH_PRIORITY"];
+    let group = enclosing_group(lexemes, index);
+    let after_dot = index
+        .checked_sub(1)
+        .and_then(|before| lexemes.get(before))
+        .is_some_and(|before| before.is_punct("."));
     grammar == SqlGrammar::MySql
-        && index
-            .checked_sub(1)
-            .and_then(|before| lexemes.get(before))
-            .is_some_and(|before| !before.is_punct(".") && !SELECT_MODIFIERS.iter().any(|word| before.is_word(word)))
+        && !after_dot
+        && (0..index)
+            .rev()
+            .any(|at| lexemes.get(at).is_some_and(|word| word.is_word("FROM")) && enclosing_group(lexemes, at) == group)
 }
 
 // A FROM that ends `IS DISTINCT FROM` or sits in a call such as `EXTRACT(YEAR FROM created_at)` names no table.
@@ -876,6 +891,8 @@ struct TableEntry {
     group: Option<usize>,
     // The table the statement writes, which SQLite's RETURNING reads.
     target: bool,
+    // Where the relation word that names it stands.
+    at: usize,
     // Whether the table's own name still reaches it. Every engine hides it behind an alias, but a word read as an
     // alias without AS may be a clause this reading does not know, such as MySQL's `LOCK IN SHARE MODE`, so only an
     // alias after AS hides it.
@@ -936,6 +953,7 @@ impl TableMap {
                             .is_some_and(|before| before.is_word("DELETE"));
                     let target = group.is_none() && (matches!(keyword, "UPDATE" | "INTO") || deletes);
                     map.insert(TableEntry {
+                        at: index,
                         name_reaches: alias.is_none() || !explicit,
                         key: alias.unwrap_or_else(|| table.name.clone()),
                         table,
@@ -988,12 +1006,16 @@ impl TableMap {
             })
     }
 
-    // The statement reads a table of this name only under the alias it gave it after AS.
-    fn hides(&self, name: &str) -> bool {
+    // The statement reads a table of this name only under the alias it gave it after AS, in the query around the caret
+    // or one it sits in. `from` is where the statement starts in a SQL Server batch, which holds several.
+    fn hides(&self, name: &str, open: &[usize], from: usize) -> bool {
         let folded = name.to_lowercase();
-        self.entries
-            .iter()
-            .any(|entry| !entry.name_reaches && entry.table.name.to_lowercase() == folded)
+        self.entries.iter().any(|entry| {
+            !entry.name_reaches
+                && entry.at >= from
+                && entry.group.is_none_or(|group| open.contains(&group))
+                && entry.table.name.to_lowercase() == folded
+        })
     }
 
     fn writes(&self) -> bool {
@@ -2311,6 +2333,20 @@ mod tests {
             "a word read as an alias without AS may be a clause"
         );
         assert_eq!(
+            scope_in(SqlGrammar::MsSql, "SELECT * FROM orders AS o; SELECT orders.|"),
+            Some(CompletionScope::Objects {
+                schema: Some("orders".to_owned())
+            }),
+            "an alias in an earlier statement of the batch"
+        );
+        assert_eq!(
+            scope("SELECT orders.| FROM customers WHERE EXISTS (SELECT 1 FROM orders AS o)"),
+            Some(CompletionScope::Objects {
+                schema: Some("orders".to_owned())
+            }),
+            "an alias in a query the caret is not in"
+        );
+        assert_eq!(
             scope_in(SqlGrammar::MySql, "SELECT orders.| FROM orders LOCK IN SHARE MODE"),
             columns(vec![table(None, "orders")])
         );
@@ -2401,6 +2437,11 @@ mod tests {
             })
         );
         assert_eq!(
+            sqlite("UPDATE orders AS o SET total = #returning WHERE o.|"),
+            columns(vec![table(None, "orders")]),
+            "a parameter is no RETURNING"
+        );
+        assert_eq!(
             sqlite("UPDATE orders AS o SET total = ? RETURNING orders.|"),
             columns(vec![table(None, "orders")]),
             "after a positional parameter"
@@ -2439,6 +2480,13 @@ mod tests {
             ),
             columns(vec![table(None, "products")]),
             "a column after a qualifier"
+        );
+        assert_eq!(
+            scope_in(
+                SqlGrammar::MySql,
+                "SELECT SQL_BIG_RESULT STRAIGHT_JOIN o.| FROM orders o"
+            ),
+            columns(vec![table(None, "orders")])
         );
         assert_eq!(
             scope_in(SqlGrammar::MySql, "SELECT STRAIGHT_JOIN o.| FROM orders o"),
