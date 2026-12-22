@@ -125,15 +125,20 @@ final class SQLiteAgentLoopback: @unchecked Sendable {
         _ = fcntl(agentInput, F_SETNOSIGPIPE, 1)
         let agentOutput = fromAgent.fileHandleForReading.fileDescriptor
 
+        let outputEnded = DispatchSemaphore(value: 0)
         Thread.detachNewThread { [self] in
             relayToAgent(from: client, to: agentInput)
             toAgent.fileHandleForWriting.closeFile()
-            Darwin.close(client)
+            shutdown(client, SHUT_RDWR)
             counters.withLock { $0.clientClosed = true }
+            // Closed once neither thread uses it: another test's connection can take the number the moment it is free.
+            outputEnded.wait()
+            Darwin.close(client)
         }
         Thread.detachNewThread { [self] in
             relayToClient(from: agentOutput, to: client)
             shutdown(client, SHUT_RDWR)
+            outputEnded.signal()
         }
     }
 
