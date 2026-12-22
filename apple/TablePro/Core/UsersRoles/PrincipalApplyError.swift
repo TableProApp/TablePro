@@ -34,31 +34,22 @@ struct PrincipalApplyError: LocalizedError {
     }
 
     // Some of the batch may be on the server, so what is staged no longer says what is left to do.
+    // A transaction left open can still be committed, so what ran in it counts as run.
     var mayHaveChangedServer: Bool {
         switch disposition {
         case .rolledBack:
             false
-        case .applied:
+        case .applied, .leftOpen:
             !ran.isEmpty || failedMayHaveRun
         case .unconfirmed:
             true
-        // The rollback the report asks for leaves the server as it was, so the staged work stays for the next Save.
-        case .leftOpen:
-            false
         }
     }
 
     // Written once the list was read again, so it names only what the user can see.
     func report(listReadAgain: Bool) -> String {
         guard mayHaveChangedServer else {
-            guard disposition == .leftOpen else { return reason }
-            let note = String(
-                localized: """
-                    The server refused the rollback, so the transaction is still open on this connection. Roll it back \
-                    before you go on.
-                    """
-            )
-            return "\(reason)\n\(note)"
+            return disposition == .leftOpen ? "\(reason)\n\(Self.leftOpenNote)" : reason
         }
         var lines = [reason, outcome(listReadAgain: listReadAgain)]
         if !ran.isEmpty {
@@ -78,8 +69,10 @@ struct PrincipalApplyError: LocalizedError {
 
     private func outcome(listReadAgain: Bool) -> String {
         let kept: String = switch disposition {
-        case .rolledBack, .applied, .leftOpen:
+        case .rolledBack, .applied:
             String(localized: "The statements that ran stay on the server.")
+        case .leftOpen:
+            Self.leftOpenNote
         case .unconfirmed:
             String(
                 localized: """
@@ -92,5 +85,14 @@ struct PrincipalApplyError: LocalizedError {
             ? String(localized: "The staged changes were cleared and the list was read again.")
             : String(localized: "The staged changes were cleared. The list could not be read again, so refresh it.")
         return "\(kept) \(cleared)"
+    }
+
+    private static var leftOpenNote: String {
+        String(
+            localized: """
+                The server refused the rollback, so the transaction is still open on this connection. Roll it back \
+                before you go on.
+                """
+        )
     }
 }
