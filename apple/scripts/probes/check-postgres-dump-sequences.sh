@@ -7,11 +7,13 @@
 # reads, prepares a target database, restores the dump into it with ON_ERROR_STOP, and compares one query's answer.
 # Covers shared identity sequences across schemas and in one, pending restarts, restores without Drop, Data alone,
 # a default reading another schema's sequence, chosen identity sequences, CYCLE and descending sequences, a numeric
-# key column, computed defaults, inheritance children, a stride and a foreign key against the identity order. Cases that need identity columns are skipped before PostgreSQL 10.
+# key column, computed defaults, inheritance children, a stride and a foreign key against the identity order. Cases
+# that need identity columns are skipped before PostgreSQL 10.
 #
 # Usage: scripts/probes/check-postgres-dump-sequences.sh [host] [port]
 # Environment: PGUSER (default the current user), PGPASSWORD, PSQL, PROBE_APPLE_ROOT (the apple/ folder to build,
-# default this checkout's). Creates and drops the databases tablepro_sequences_source and tablepro_sequences_target,
+# default this checkout's), PROBE_CASES (a comma list of the cases to run, default all), PROBE_KEEP (1 keeps the dumps
+# and prints where). Creates and drops the databases tablepro_sequences_source and tablepro_sequences_target,
 # which must not exist yet.
 # Prints OK, or BUG with each case that failed. Exits 0, 1 on a failed case, 2 when it cannot run.
 set -euo pipefail
@@ -35,7 +37,11 @@ cleanup() {
                 > /dev/null 2>&1 || true
         done
     fi
-    rm -rf "$WORK"
+    if [[ "${PROBE_KEEP:-}" == 1 ]]; then
+        echo "Dumps kept in $WORK"
+    else
+        rm -rf "$WORK"
+    fi
 }
 trap cleanup EXIT
 
@@ -118,6 +124,7 @@ failures=0
 # An expected answer of `warning: text` passes when the export warns with that text instead.
 check() {
     local name="$1" lowest="$2" source="$3" spec="$4" target="$5" query="$6" expected="$7"
+    [[ -z "${PROBE_CASES:-}" || ",$PROBE_CASES," == *",$name,"* ]] || return 0
     if (( VERSION < lowest )); then
         echo "skip  $name (needs $lowest)"
         return
@@ -289,7 +296,7 @@ check chosen-identity-sequence-alone 100000 "$IDENTITY ALTER TABLE s.t ALTER COL
 check chosen-identity-sequence-with-owner 100000 "$IDENTITY ALTER TABLE s.t ALTER COLUMN id RESTART WITH 1001;" \
     "s.t_id_seq:sequence:SD-,s.t:table:SDT" "CREATE SCHEMA s;" "SELECT nextval(pg_get_serial_sequence('s.t', 'id'))" 1001
 check identity-keeps-its-called-state 100000 "$IDENTITY INSERT INTO s.t (note) VALUES ('a'), ('b'), ('c'), ('d'), ('e');" \
-    "s.t:table:SDT" "CREATE SCHEMA s;" "SELECT last_value || ' ' || is_called FROM s.t_id_seq" "5 t"
+    "s.t:table:SDT" "CREATE SCHEMA s;" "SELECT last_value || ' ' || is_called FROM s.t_id_seq" "5 true"
 check foreign-key-against-the-identity-order 100000 "CREATE SCHEMA s;
 CREATE TABLE s.allocator (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, reader_id bigint);
 CREATE TABLE s.reader (id bigint PRIMARY KEY DEFAULT nextval('s.allocator_id_seq'));
