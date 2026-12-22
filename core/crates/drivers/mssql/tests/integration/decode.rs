@@ -3,9 +3,11 @@
 
 use chrono::DateTime;
 use tablepro_core::value::{OffsetTimestamp, SqlDecimal, Temporal, UndecodableReason};
-use tablepro_core::{Connection, Value};
+use tablepro_core::{Connection, DriverError, ResultEvent, RunEnd, ServerCode, Value};
 
-use crate::support::{browse, columns, connect, dbo, insert_one, rows, run_ok, scalar, session, setup, start, write};
+use crate::support::{
+    browse, columns, connect, dbo, insert_one, rows, run, run_ok, scalar, session, setup, start, write,
+};
 
 fn decimal(text: &str) -> Value {
     Value::Decimal(text.parse::<SqlDecimal>().expect("a decimal"))
@@ -245,4 +247,127 @@ async fn a_byte_the_code_page_rejects_reads_as_undecodable() {
         "{stored:?}"
     );
     assert_eq!(scalar(connection.as_ref(), "SELECT 1").await, Value::Int(1));
+}
+
+/// Text in many scripts, so each code page meets bytes it defines and
+/// characters it lacks. U+FFFD is text to a `*_UTF8` collation and a `?` to
+/// every other.
+const EVERY_SCRIPT: &str = "Aa0 éèÆøßÑ ½¢£¥ ╬░ Ωαβ Жж ąčę ğış אב بت กข 中文 日本語 한국어 €™…‰ \u{FFFD}";
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn every_collation_reads_varchar_as_the_server_converts_it() {
+    let fixture = start().await;
+    let connection = connect(&fixture, false).await;
+    // Every SQL collation, since each has a sort id of its own on the wire, and
+    // one Windows collation per language and code page, the two its wire
+    // collation carries. A `*_UTF8` varchar arrives as nvarchar unless it sits
+    // in a sql_variant.
+    let collations = rows(
+        connection.as_ref(),
+        "SELECT MIN(name) FROM fn_helpcollations() WHERE COLLATIONPROPERTY(name, 'CodePage') <> 0 \
+         GROUP BY CASE WHEN name LIKE 'SQL[_]%' THEN name ELSE CONCAT(CONVERT(int, \
+         COLLATIONPROPERTY(name, 'LCID')) & 65535, '/', COLLATIONPROPERTY(name, 'CodePage')) END",
+    )
+    .await;
+    assert!(collations.len() > 100, "{} collations", collations.len());
+
+    let mut differ = Vec::new();
+    for collation in collations.iter().map(|row| text(&row[0])) {
+        let value = format!("CAST(N'{EVERY_SCRIPT}' COLLATE {collation} AS varchar(400))");
+        let row = rows(
+            connection.as_ref(),
+            &format!("SELECT {value}, CAST({value} AS nvarchar(400)), CAST({value} AS sql_variant)"),
+        )
+        .await
+        .remove(0);
+        let server = Value::Text(text(&row[1]));
+        if row[0] != server || row[2] != server {
+            differ.push(format!("{collation}: {row:?}"));
+        }
+    }
+
+    assert!(differ.is_empty(), "{}", differ.join("\n"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn a_lone_surrogate_reads_as_undecodable_and_the_connection_stays() {
+    let fixture = start().await;
+    let connection = connect(&fixture, false).await;
+    setup(
+        connection.as_ref(),
+        &[
+            "CREATE TABLE dbo.ucs2 (id int PRIMARY KEY, nv nvarchar(10), nmax nvarchar(max), nc nchar(2), \
+             nt ntext, variant sql_variant, stored nvarchar(10))",
+            "INSERT INTO dbo.ucs2 VALUES (1, NCHAR(0xD800) + N'x', N'y' + NCHAR(0xDC00), NCHAR(0xD800), \
+             NCHAR(0xDBFF), CAST(NCHAR(0xDFFF) AS sql_variant), NCHAR(0xFFFD))",
+        ],
+    )
+    .await;
+    let invalid = |value: &Value| matches!(value, Value::Undecodable(undecoded) if undecoded.reason == UndecodableReason::InvalidEncoding);
+
+    let browsed = browse(connection.as_ref(), &dbo("ucs2")).await.remove(0);
+    let editor = session(connection.as_ref()).await;
+    let ran = run_ok(editor.as_ref(), "SELECT * FROM dbo.ucs2").await.rows().remove(0);
+
+    for row in [&browsed, &ran] {
+        assert!(row[1..6].iter().all(invalid), "{row:?}");
+        assert_eq!(row[6], Value::Text("\u{FFFD}".to_owned()));
+    }
+    assert_eq!(scalar(connection.as_ref(), "SELECT 1").await, Value::Int(1));
+    assert_eq!(
+        run_ok(editor.as_ref(), "SELECT 2").await.rows(),
+        vec![vec![Value::Int(2)]]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn a_message_or_name_with_a_lone_surrogate_reads_as_the_server_sent_it() {
+    let fixture = start().await;
+    let connection = connect(&fixture, false).await;
+    let editor = session(connection.as_ref()).await;
+
+    let (summary, events) = run(
+        editor.as_ref(),
+        "DECLARE @v nvarchar(10) = NCHAR(0xD800) + N'x'; PRINT @v; SELECT CAST(@v AS int)",
+    )
+    .await;
+
+    let notices: Vec<String> = events
+        .all()
+        .into_iter()
+        .filter_map(|event| match event {
+            ResultEvent::Notice(notice) => Some(notice.message),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(notices, ["\u{FFFD}x"]);
+    let RunEnd::Failed(DriverError::Server(diagnostics)) = &summary.end else {
+        panic!("not the server's error: {:?}", summary.end);
+    };
+    assert!(
+        matches!(diagnostics.code, Some(ServerCode::Tds { number: 245, .. })),
+        "{diagnostics:?}"
+    );
+
+    let named = run_ok(
+        editor.as_ref(),
+        "DECLARE @s nvarchar(100) = N'SELECT 1 AS [a' + NCHAR(0xD800) + N']'; EXEC(@s)",
+    )
+    .await;
+    let columns: Vec<String> = named
+        .all()
+        .into_iter()
+        .filter_map(|event| match event {
+            ResultEvent::ResultSetStarted { columns } => {
+                Some(columns.iter().map(|column| column.name.clone()).collect::<Vec<_>>())
+            }
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    assert_eq!(columns, ["a\u{FFFD}"]);
+    assert_eq!(named.rows(), vec![vec![Value::Int(1)]]);
 }
