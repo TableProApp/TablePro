@@ -12,12 +12,22 @@ nonisolated enum PluginConnectTimeout {
         {
             return milliseconds
         }
-        if let rawSeconds = additionalFields["connectTimeoutSeconds"],
-           let milliseconds = parsedMilliseconds(rawSeconds, multiplier: 1_000)
-        {
-            return milliseconds
-        }
-        return defaultMilliseconds
+        return configuredMilliseconds(in: additionalFields, default: defaultMilliseconds)
+    }
+
+    // The whole timeout the user set. `connectTimeoutMilliseconds` holds only what the first connect has left of it, so
+    // a driver that signs in again later on its own starts from this.
+    static func configuredMilliseconds(
+        in additionalFields: [String: String],
+        key: String = "connectTimeoutSeconds",
+        default defaultMilliseconds: Int
+    ) -> Int {
+        guard let rawSeconds = additionalFields[key] else { return defaultMilliseconds }
+        return parsedMilliseconds(rawSeconds, multiplier: 1_000) ?? defaultMilliseconds
+    }
+
+    static func clamped(_ milliseconds: Int) -> Int {
+        min(max(milliseconds, 1), maximumMilliseconds)
     }
 
     static func seconds(
@@ -31,8 +41,8 @@ nonisolated enum PluginConnectTimeout {
     private static func parsedMilliseconds(_ rawValue: String, multiplier: Double) -> Int? {
         let trimmed = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let value = Double(trimmed), value.isFinite else { return nil }
-        let milliseconds = min(value * multiplier, Double(maximumMilliseconds))
-        return max(1, Int(milliseconds.rounded(.towardZero)))
+        // Bounded as a Double first: converting one outside Int's range traps.
+        return Int(min(max(value * multiplier, 1), Double(maximumMilliseconds)))
     }
 }
 
