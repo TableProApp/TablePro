@@ -154,11 +154,14 @@ public final class SQLCompletionProvider: Sendable {
                     }
                 }
                 if let tableName = await catalog.resolveAlias(dotPrefix, in: context.tableReferences) {
-                    // The reference the prefix names: by its alias, or by the name of a table that has none.
+                    // The reference the prefix names: by its alias, then by the name of a table that has none, as the
+                    // catalog resolved it.
                     let named = context.tableReferences.first {
                         $0.alias?.caseInsensitiveCompare(dotPrefix) == .orderedSame
                     } ?? context.tableReferences.first {
                         $0.alias == nil && $0.tableName.caseInsensitiveCompare(tableName) == .orderedSame
+                    } ?? context.tableReferences.first {
+                        $0.tableName.caseInsensitiveCompare(tableName) == .orderedSame
                     }
                     let schema = named?.schema
                     items = await catalog.columnCompletionItems(for: tableName, schema: schema)

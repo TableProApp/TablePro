@@ -138,13 +138,11 @@ actor QueryCompletionCatalog: SQLCompletionCatalog {
         }) {
             return listedTable(named: reference.tableName, schema: reference.schema)?.name ?? reference.tableName
         }
-        // An alias hides its table's own name, as every engine reads it.
-        if let reference = references.first(where: { $0.alias == nil && Self.matches($0.tableName, aliasOrName) }) {
+        // A table with no alias first, since an engine reads a table that has one by its alias only. One with an alias
+        // still answers: the analyzer may take a clause it does not know for an alias.
+        if let reference = references.first(where: { $0.alias == nil && Self.matches($0.tableName, aliasOrName) })
+            ?? references.first(where: { Self.matches($0.tableName, aliasOrName) }) {
             return listedTable(named: reference.tableName, schema: reference.schema)?.name ?? reference.tableName
-        }
-        // The statement reads that table only under its alias, so the name reaches no table of that name elsewhere.
-        if references.contains(where: { Self.matches($0.tableName, aliasOrName) }) {
-            return nil
         }
         return listedTable(named: aliasOrName, schema: nil)?.name
     }

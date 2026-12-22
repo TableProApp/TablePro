@@ -94,12 +94,6 @@ public struct TableReference: Hashable, Sendable {
         alias ?? tableName
     }
 
-    // SQLite is case-insensitive, so the table's own spelling needs no quote to be read back.
-    func namedByTable() -> TableReference {
-        guard alias != nil, derivedColumns == nil else { return self }
-        return TableReference(tableName: tableName, alias: nil, schema: schema)
-    }
-
     public var isDerived: Bool {
         derivedColumns != nil
     }
@@ -400,11 +394,6 @@ public final class SQLContextAnalyzer: Sendable {
             currentFunction: currentFunction
         )
 
-        if grammar.readsReturningByTableName, Self.isInReturning(clauseText as NSString) {
-            let written = Self.derivedTableParser.targetTable(in: tokens, cursor: clauseEnd)
-            tableReferences = written.map { [$0.namedByTable()] } ?? tableReferences.map { $0.namedByTable() }
-        }
-
         let isCastTarget = endsWithCastOperator(text.code, before: clauseEnd)
         let comparisonColumn = comparisonTarget(in: text, before: clauseEnd)
         let outputAliases = resolution.clause == .orderBy
@@ -444,28 +433,6 @@ public final class SQLContextAnalyzer: Sendable {
                 && Self.isInUserVariable(text.code, endingAt: cursor)
         )
     }
-
-    // RETURNING ends a SQLite statement, so a RETURNING outside every parenthesis of the query the caret is in holds
-    // the caret, in a call or a CASE too.
-    private static func isInReturning(_ code: NSString) -> Bool {
-        let range = NSRange(location: 0, length: code.length)
-        var holds = false
-        returningRegex.enumerateMatches(in: code as String, range: range) { match, _, stop in
-            guard let match else { return }
-            var depth = 0
-            for at in 0..<match.range.location {
-                let unit = code.character(at: at)
-                if unit == openParen { depth += 1 } else if unit == closeParen { depth = max(0, depth - 1) }
-            }
-            if depth == 0 {
-                holds = true
-                stop.pointee = true
-            }
-        }
-        return holds
-    }
-
-    private static let returningRegex = compileRegex("(?i)\\bRETURNING\\b")
 
     // MySQL reads `@` and the run of ASCII letters, digits, `.`, `_` and `$` after it as one variable (sql_lex.cc,
     // MY_LEX_HOSTNAME), so the `u.` of `@u.2` qualifies nothing. `@@` starts a system variable instead.
@@ -938,7 +905,10 @@ public final class SQLContextAnalyzer: Sendable {
         var at = end
         while at < code.length, isWhitespace(code.character(at: at)) { at += 1 }
         guard at < code.length else { return nil }
-        if code.character(at: at) == openParen { return "(" }
+        let first = code.character(at: at)
+        if first == openParen { return "(" }
+        // A quoted name, as the backtick-quoted table after STRAIGHT_JOIN.
+        if first == doubleQuote || first == backtick || first == openBracket { return "\"" }
         let start = at
         while at < code.length, SQLTokenBoundary.isIdentifierChar(code.character(at: at)) { at += 1 }
         return at > start ? code.substring(with: NSRange(location: start, length: at - start)) : nil

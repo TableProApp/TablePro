@@ -57,10 +57,10 @@ struct StubCatalog: SQLCompletionCatalog {
         if let match = references.first(where: { $0.alias?.lowercased() == name }) {
             return match.tableName
         }
-        if let match = references.first(where: { $0.alias == nil && $0.tableName.lowercased() == name }) {
+        if let match = references.first(where: { $0.alias == nil && $0.tableName.lowercased() == name })
+            ?? references.first(where: { $0.tableName.lowercased() == name }) {
             return match.tableName
         }
-        if references.contains(where: { $0.tableName.lowercased() == name }) { return nil }
         return tables.first { $0.lowercased() == name }
     }
 
@@ -165,7 +165,7 @@ struct SQLCompletionProviderCatalogTests {
         #expect(system.context.isInsideUserVariable == false)
     }
 
-    @Test("An alias hides its table's own name, so a dot after it picks the unaliased table of that name")
+    @Test("A table's own name picks the table of that name with no alias first")
     func aliasHidesItsTablesName() async {
         let catalog = StubCatalog(tables: ["order"], columns: ["order": ["id"]])
         let provider = SQLCompletionProvider(catalog: catalog, grammar: .engine("PostgreSQL"), vocabulary: .generic)
@@ -173,9 +173,6 @@ struct SQLCompletionProviderCatalogTests {
         let session = await provider.completionSession(text: text, cursorPosition: 15)
         #expect(Set(session.items.map(\.label)) == ["id"])
         #expect(catalog.columnReads.all == ["public.order"])
-        #expect(StubCatalog(tables: [], columns: [:]).resolveAlias(
-            "orders", in: [TableReference(tableName: "orders", alias: "o")]
-        ) == nil)
     }
 
     @Test("A database and a dot offer its schemas")

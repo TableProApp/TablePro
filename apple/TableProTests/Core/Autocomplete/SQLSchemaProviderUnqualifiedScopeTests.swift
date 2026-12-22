@@ -128,10 +128,7 @@ struct SQLSchemaProviderUnqualifiedScopeTests {
         #expect(await provider.resolveAlias("timesheet", in: []) == nil)
         #expect(await provider.resolveAlias("users", in: []) == "users")
         #expect(await provider.resolveAlias("t", in: [reference]) == "timesheet")
-        #expect(await provider.resolveAlias("timesheet", in: [reference]) == nil, "the alias hides the table's own name")
-        let hiddenUsers = TableReference(tableName: "users", alias: "u", schema: "archive")
-        #expect(await provider.resolveAlias("users", in: [hiddenUsers]) == nil, "nor does the default schema's users answer")
-        #expect(await provider.resolveAlias("timesheet", in: [TableReference(tableName: "timesheet", alias: nil)]) == "timesheet")
+        #expect(await provider.resolveAlias("timesheet", in: [reference]) == "timesheet")
     }
 
     @Test("The engine's implicit schema, not the browsed one, is what a bare name reaches")

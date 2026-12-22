@@ -104,7 +104,6 @@ struct QueryCompletionCatalogTests {
         #expect(await catalog.resolveAlias("ORDERS", in: [TableReference(tableName: "orders", alias: nil)]) == "Orders")
         #expect(await catalog.resolveAlias("orders", in: []) == "Orders")
         #expect(await catalog.resolveAlias("missing", in: []) == nil)
-        #expect(await catalog.resolveAlias("orders", in: aliased) == nil, "an alias hides its table's own name")
 
         let items = await catalog.columnCompletionItems(for: "orders", schema: nil)
         #expect(labels(items) == ["id"])

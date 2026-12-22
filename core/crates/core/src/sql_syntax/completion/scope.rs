@@ -665,7 +665,7 @@ fn strip_qualified_name<'a, 'b>(lexemes: &'a [Lexeme<'b>]) -> Option<&'a [Lexeme
 fn after_dot(rest: &[Lexeme<'_>], tables: &TableMap, by_table_name: bool) -> Option<CompletionScope> {
     let (name, rest) = rest.split_last()?;
     let name = name.identifier()?;
-    if by_table_name && name_before_dot(rest).is_none() {
+    if by_table_name && tables.writes() && name_before_dot(rest).is_none() {
         return Some(CompletionScope::Columns {
             tables: tables.written_as(&name).into_iter().collect(),
         });
@@ -698,10 +698,14 @@ fn reads_returning_by_table_name(before: &[Lexeme<'_>], grammar: SqlGrammar) -> 
     };
     grammar == SqlGrammar::Sqlite
         && !open_groups(before).into_iter().any(opens_query)
-        && before
-            .iter()
-            .enumerate()
-            .any(|(at, lexeme)| lexeme.is_word("RETURNING") && enclosing_group(before, at).is_none())
+        && before.iter().enumerate().any(|(at, lexeme)| {
+            // `:returning` names a parameter.
+            let parameter = at
+                .checked_sub(1)
+                .and_then(|sigil| before.get(sigil))
+                .is_some_and(|sigil| sigil.kind == ScriptTokenKind::Punct);
+            lexeme.is_word("RETURNING") && !parameter && enclosing_group(before, at).is_none()
+        })
 }
 
 fn name_before_dot<'s, 'a>(lexemes: &'s [Lexeme<'a>]) -> Option<(String, &'s [Lexeme<'a>])> {
@@ -731,7 +735,7 @@ fn joins_straight(lexemes: &[Lexeme<'_>], index: usize, grammar: SqlGrammar) -> 
         && index
             .checked_sub(1)
             .and_then(|before| lexemes.get(before))
-            .is_some_and(|before| !SELECT_MODIFIERS.iter().any(|word| before.is_word(word)))
+            .is_some_and(|before| !before.is_punct(".") && !SELECT_MODIFIERS.iter().any(|word| before.is_word(word)))
 }
 
 // A FROM that ends `IS DISTINCT FROM` or sits in a call such as `EXTRACT(YEAR FROM created_at)` names no table.
@@ -844,6 +848,10 @@ struct TableEntry {
     group: Option<usize>,
     // The table the statement writes, which SQLite's RETURNING reads.
     target: bool,
+    // Whether the table's own name still reaches it. Every engine hides it behind an alias, but a word read as an
+    // alias without AS may be a clause this reading does not know, such as MySQL's `LOCK IN SHARE MODE`, so only an
+    // alias after AS hides it.
+    name_reaches: bool,
 }
 
 impl TableMap {
@@ -856,7 +864,8 @@ impl TableMap {
             };
             let mut at = index + 1;
             loop {
-                if lexemes.get(at).is_some_and(|next| next.is_word("ONLY")) {
+                // SQLite writes no ONLY, so there it names a table.
+                if grammar != SqlGrammar::Sqlite && lexemes.get(at).is_some_and(|next| next.is_word("ONLY")) {
                     at += 1;
                 }
                 // SQLite's `UPDATE OR IGNORE orders`.
@@ -886,6 +895,7 @@ impl TableMap {
                 {
                     at = after_group(lexemes, at + 1);
                 }
+                let explicit = lexemes.get(at).is_some_and(|word| word.is_word("AS"));
                 let (alias, next) = alias_at(lexemes, at, grammar);
                 at = next;
                 if let Some(table) = table {
@@ -897,6 +907,7 @@ impl TableMap {
                             .is_some_and(|before| before.is_word("DELETE"));
                     let target = group.is_none() && (matches!(keyword, "UPDATE" | "INTO") || deletes);
                     map.insert(TableEntry {
+                        name_reaches: alias.is_none() || !explicit,
                         key: alias.unwrap_or_else(|| table.name.clone()),
                         table,
                         group,
@@ -913,32 +924,39 @@ impl TableMap {
         map
     }
 
-    // An alias hides the table's own name, so `orders.` after `FROM orders o` names nothing the statement reads: the
-    // key is the alias when there is one.
+    // The key is the alias when there is one.
     fn insert(&mut self, entry: TableEntry) {
         self.entries.push(entry);
     }
 
     // As written first, then ignoring case, the way an unquoted name is read, from the innermost query around the
     // caret that names it. `open` holds the `(` around the caret, outermost first.
+    // An alias, or a name no alias after AS hides, before a table's own name behind an alias without AS.
     fn lookup(&self, name: &str, open: &[usize]) -> Option<&TableRef> {
         let folded = name.to_lowercase();
-        self.nearest(open, |key| key == name)
-            .or_else(|| self.nearest(open, |key| key.to_lowercase() == folded))
+        let by_name = |entry: &TableEntry| entry.name_reaches && entry.table.name.to_lowercase() == folded;
+        self.nearest(open, |entry| entry.key == name)
+            .or_else(|| self.nearest(open, |entry| entry.key.to_lowercase() == folded))
+            .or_else(|| self.nearest(open, by_name))
             // A reference from a query the caret is not in, as in text still being written.
             .or_else(|| {
                 self.entries
                     .iter()
-                    .find(|entry| entry.key.to_lowercase() == folded)
+                    .find(|entry| entry.key.to_lowercase() == folded || by_name(entry))
                     .map(|entry| &entry.table)
             })
     }
 
+    // The statement reads a table of this name only under the alias it gave it after AS.
     fn hides(&self, name: &str) -> bool {
         let folded = name.to_lowercase();
         self.entries
             .iter()
-            .any(|entry| entry.table.name.to_lowercase() == folded)
+            .any(|entry| !entry.name_reaches && entry.table.name.to_lowercase() == folded)
+    }
+
+    fn writes(&self) -> bool {
+        self.entries.iter().any(|entry| entry.target)
     }
 
     // The table the statement writes, by its own name whatever its alias.
@@ -950,9 +968,9 @@ impl TableMap {
             .map(|entry| entry.table.clone())
     }
 
-    fn nearest(&self, open: &[usize], named: impl Fn(&str) -> bool) -> Option<&TableRef> {
+    fn nearest(&self, open: &[usize], named: impl Fn(&TableEntry) -> bool) -> Option<&TableRef> {
         let mut found: Option<(usize, &TableRef)> = None;
-        for entry in self.entries.iter().filter(|entry| named(&entry.key)) {
+        for entry in self.entries.iter().filter(|entry| named(entry)) {
             let depth = match entry.group {
                 None => 0,
                 Some(group) => match open.iter().position(|&at| at == group) {
@@ -2236,18 +2254,32 @@ mod tests {
     }
 
     #[test]
-    fn an_alias_hides_its_tables_own_name() {
+    fn an_alias_after_as_hides_its_tables_own_name() {
         assert_eq!(
             scope("SELECT \"order\".| FROM archive.order AS old_order JOIN public.\"order\" ON true"),
             columns(vec![table(Some("public"), "order")])
         );
         assert_eq!(
-            scope("SELECT orders.| FROM archive.orders o"),
+            scope("SELECT orders.| FROM archive.orders AS o"),
             columns(Vec::new()),
             "nor a table of that name in the default schema"
         );
         assert_eq!(
-            scope("SELECT audit.| FROM archive.orders o"),
+            scope("SELECT orders.| FROM archive.orders o"),
+            columns(vec![table(Some("archive"), "orders")]),
+            "a word read as an alias without AS may be a clause"
+        );
+        assert_eq!(
+            scope_in(SqlGrammar::MySql, "SELECT orders.| FROM orders LOCK IN SHARE MODE"),
+            columns(vec![table(None, "orders")])
+        );
+        assert_eq!(
+            scope("SELECT o.| FROM archive.orders o JOIN o ON true"),
+            columns(vec![table(Some("archive"), "orders")]),
+            "an alias before a table's own name"
+        );
+        assert_eq!(
+            scope("SELECT audit.| FROM archive.orders AS o"),
             Some(CompletionScope::Objects {
                 schema: Some("audit".to_owned())
             })
@@ -2298,6 +2330,15 @@ mod tests {
             columns(vec![table(None, "orders")])
         );
         assert_eq!(
+            sqlite("UPDATE only SET id = 3 RETURNING only.|"),
+            columns(vec![table(None, "only")])
+        );
+        assert_eq!(
+            sqlite("SELECT * FROM users AS u WHERE u.id = :returning AND u.|"),
+            columns(vec![table(None, "users")]),
+            "a parameter is no RETURNING"
+        );
+        assert_eq!(
             sqlite("UPDATE orders AS o SET total = 3 RETURNING (SELECT l.| FROM ledger l)"),
             columns(vec![table(None, "ledger")]),
             "a subquery reads its own tables"
@@ -2324,6 +2365,14 @@ mod tests {
 
     #[test]
     fn a_straight_join_joins_and_is_no_alias() {
+        assert_eq!(
+            scope_in(
+                SqlGrammar::MySql,
+                "SELECT t.straight_join label, label.| FROM t JOIN products label ON true"
+            ),
+            columns(vec![table(None, "products")]),
+            "a column after a qualifier"
+        );
         assert_eq!(
             scope_in(SqlGrammar::MySql, "SELECT STRAIGHT_JOIN o.| FROM orders o"),
             columns(vec![table(None, "orders")]),
