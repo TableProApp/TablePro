@@ -104,6 +104,28 @@ struct DamengSessionChangeTests {
         #expect(reach.writesSessionRows)
     }
 
+    @Test("A statement after DDL in the same script is read against what the DDL may have made")
+    func scriptAfterDDL() {
+        let empty = SQLSessionCodeCatalog(rows: [["S", "L3A"]])
+        let created = DamengSessionChange.reach(
+            of: "CREATE GLOBAL TEMPORARY TABLE GP2 (ID INT) ON COMMIT PRESERVE ROWS; INSERT INTO GP2 VALUES (1)",
+            in: empty,
+            backslashEscapes: false
+        )
+        let function = DamengSessionChange.reach(
+            of: "CREATE OR REPLACE FUNCTION MOVEC RETURN INT AS BEGIN RETURN 1; END;\n/\nSELECT MOVEC FROM DUAL",
+            in: empty,
+            backslashEscapes: false
+        )
+        let reads = DamengSessionChange.reach(
+            of: "SELECT 1 FROM DUAL; SELECT 2 FROM DUAL", in: empty, backslashEscapes: false
+        )
+
+        #expect(created == SQLCodeReach(runsCode: true, writesSessionRows: true))
+        #expect(function.runsCode)
+        #expect(reads == .none)
+    }
+
     @Test("A catalog that could not be read counts the script as running code")
     func unreadCatalog() {
         #expect(DamengSessionChange.reach(of: "SELECT 1", in: nil, backslashEscapes: false).runsCode)

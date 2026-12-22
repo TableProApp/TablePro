@@ -79,8 +79,8 @@ extension DamengPluginDriver {
     }
 
     // What the catalog says the statement may run or keep, read once a minute per schema. A read the connection did
-    // not survive throws, so the statement's own reconnect follows; any other failure counts the statement as running
-    // code.
+    // not survive, a timeout and a Stop throw, so the statement's own reconnect or refusal follows; a read the server
+    // refused counts the statement as running code.
     func codeReach(of query: String, action: UInt64) async throws -> SQLCodeReach {
         let escapes = backslashEscapes
         let catalog: SQLSessionCodeCatalog?
@@ -92,7 +92,9 @@ extension DamengPluginDriver {
                 guard !result.isTruncated else { throw CatalogTruncated() }
                 return result.rows.map { row in row.map(\.asText) }
             }
-        } catch let error as DamengError where error.closedConnection {
+        } catch let error as DamengError where error.closedConnection || error.isTimeout {
+            throw error
+        } catch let error as DamengStatementCancelled {
             throw error
         } catch is CancellationError {
             throw CancellationError()

@@ -54,18 +54,40 @@ extension DamengPluginDriver {
         defer { forgetCatalogIfChanged(by: source) }
         let header = DamengStreamHeaderGate()
         do {
-            let reach = try await codeReach(of: source, action: action)
-            if reach.runsCode { policy = .reportFailure }
-            try refuseWriteOutsideLostTransaction(policy)
-            let started = connection.statementsStarted
-            defer { if connection.statementsStarted != started { noteStatementRan(replay: policy, reach: reach) } }
-            try await followingSession(source, replay: policy, reach: reach, action: action) {
-                try await streamStatement(source, action: action, continuation: continuation, abort: abort, header: header)
-            }
+            try await streamFollowingCode(
+                source, replay: replay, policy: &policy, action: action, continuation: continuation, abort: abort,
+                header: header
+            )
         } catch let error as DamengError where error.closedConnection && held == .open {
             throw transactionLost()
         } catch let error as DamengError where !header.wasDelivered && mayReplay(error, policy: policy) {
             try await reconnect()
+            // The rebuilt session reads its own catalog: the first attempt may have died before it could.
+            try await streamFollowingCode(
+                source, replay: replay, policy: &policy, action: action, continuation: continuation, abort: abort,
+                header: header
+            )
+        }
+    }
+
+    // `policy` keeps what the catalog made of the statement for the caller's decision to run it again.
+    private func streamFollowingCode(
+        _ source: String,
+        replay: DamengReplayPolicy,
+        policy: inout DamengReplayPolicy,
+        action: UInt64,
+        continuation: AsyncThrowingStream<PluginStreamElement, Error>.Continuation,
+        abort: PluginStreamAbort,
+        header: DamengStreamHeaderGate
+    ) async throws {
+        policy = replay
+        let reach = try await codeReach(of: source, action: action)
+        if reach.runsCode { policy = .reportFailure }
+        let effective = policy
+        try refuseWriteOutsideLostTransaction(effective)
+        let started = connection.statementsStarted
+        defer { if connection.statementsStarted != started { noteStatementRan(replay: effective, reach: reach) } }
+        try await followingSession(source, replay: effective, reach: reach, action: action) {
             try await streamStatement(source, action: action, continuation: continuation, abort: abort, header: header)
         }
     }

@@ -13,6 +13,9 @@ struct DuckDBPositionMoveTests {
         "RESET ALL",
         "SELECT 1; USE s2",
         "DETACH other",
+        "USE\u{00A0}s2",
+        "USE\u{200B}s2",
+        "SELECT 1;\u{3000}SET schema = 's2'",
     ])
     func moves(sql: String) {
         #expect(DuckDBPositionMove.mayMove(after: sql))

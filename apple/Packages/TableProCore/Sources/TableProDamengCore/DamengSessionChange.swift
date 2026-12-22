@@ -85,15 +85,29 @@ public struct DamengSessionChange: OptionSet, Sendable {
         backslashEscapes: Bool?
     ) -> SQLCodeReach {
         let readings = DamengStatementClassifier.lexicalReadings(backslashEscapes: backslashEscapes)
-        return DamengScriptSplitter.statements(in: script, backslashEscapes: backslashEscapes == true)
-            .reduce(SQLCodeReach.none) { found, statement in
-                readings.distinct(for: statement).reduce(found) { found, grammar in
-                    found.union(
-                        catalog?.reach(of: statement, grammar: grammar)
-                            ?? SQLSessionCodeCatalog.unreadReach(of: statement, grammar: grammar)
-                    )
+        var found = SQLCodeReach.none
+        // The catalog was read before the script, so what a statement in it created or dropped is not in it.
+        var catalogChanged = false
+        var createdSessionTable = false
+        for statement in DamengScriptSplitter.statements(in: script, backslashEscapes: backslashEscapes == true) {
+            for grammar in readings.distinct(for: statement) {
+                guard let catalog else {
+                    found = found.union(SQLSessionCodeCatalog.unreadReach(of: statement, grammar: grammar))
+                    continue
                 }
+                found = found.union(
+                    catalogChanged
+                        ? catalog.reachAfterCatalogChange(
+                            of: statement, grammar: grammar, createdSessionTable: createdSessionTable
+                        )
+                        : catalog.reach(of: statement, grammar: grammar)
+                )
+                if SQLSessionCodeCatalog.createsSessionTable(statement, grammar: grammar) { createdSessionTable = true }
             }
+            let head = DamengStatementClassifier.firstKeyword(statement)
+            if SQLSessionCodeCatalog.mayChange(afterStatementHeadedBy: head) { catalogChanged = true }
+        }
+        return found
     }
 
     // Whether the schema's `SQLSessionCodeCatalog` has to be read again after the script.

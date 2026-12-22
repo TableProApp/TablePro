@@ -9,11 +9,12 @@ public struct SQLSessionCodeCatalog: Sendable, Equatable {
     public let schema: String?
     // Functions, packages and DM8 classes in the schema, and synonyms there or public that reach one.
     let code: Set<String>
-    // Tables and views a trigger fires on, and synonyms in the schema that reach one.
+    // Tables and views a trigger fires on, and synonyms in the schema or public that reach one.
     let triggered: Set<String>
-    // Views over a function, a package, a type or another view, and synonyms in the schema that reach a view.
+    // Views over a function, a package, a type or another view, and synonyms in the schema or public that reach a view.
     let views: Set<String>
-    // Global temporary tables whose rows last for the session.
+    // Global temporary tables whose rows last for the session, in any schema the session can write to, and synonyms
+    // that reach one.
     let sessionTemporary: Set<String>
     // Users and DM8 schemas outside the system ones: a name qualified by one reaches objects nobody read.
     let schemas: Set<String>
@@ -41,14 +42,18 @@ public struct SQLSessionCodeCatalog: Sendable, Equatable {
     }
 
     // Owners are named, since an object called ALL_OBJECTS in the schema would otherwise answer instead. DM8 keeps a
-    // schema apart from its user and has no SYS.DUAL. `systemSchemas` are left out of the `U` rows: a query that
-    // names SYS would otherwise read the schema again after every run.
+    // schema apart from its user and has no SYS.DUAL. `systemSchemas` are left out of the `U` rows, and their views,
+    // triggered tables and temporary tables out of the public synonyms: every catalog query names them, and none
+    // reaches code that moves the schema. Their packages stay, since DBMS_SQL can run any statement.
     public static func query(forDatabaseTypeId typeId: String, systemSchemas: [String]) -> String {
         let current = "SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA')"
         let isDameng = typeId == "Dameng"
         let codeTypes = isDameng ? "'FUNCTION', 'PACKAGE', 'CLASS'" : "'FUNCTION', 'PACKAGE'"
-        let literals = systemSchemas.map { SQLQuoting.stringLiteral($0) }
-        let excluded = literals.isEmpty ? "" : " WHERE u.USERNAME NOT IN (\(literals.joined(separator: ", ")))"
+        let literals = systemSchemas.map { SQLQuoting.stringLiteral($0) }.joined(separator: ", ")
+        let excluded = literals.isEmpty ? "" : " WHERE u.USERNAME NOT IN (\(literals))"
+        let userOwned = { (column: String) in literals.isEmpty ? "" : " AND \(column) NOT IN (\(literals))" }
+        // DM8 names its own with `##`, such as the ##PLAN_TABLE in SYSDBA that the public PLAN_TABLE reaches.
+        let sessionTable = "t.TEMPORARY = 'Y' AND t.DURATION = 'SYS$SESSION' AND t.TABLE_NAME NOT LIKE '##%'"
         let schemaRows = isDameng
             ? """
               SELECT 'U', u.USERNAME FROM (SELECT USERNAME FROM SYS.ALL_USERS UNION
@@ -74,7 +79,8 @@ public struct SQLSessionCodeCatalog: Sendable, Equatable {
              WHERE g.TABLE_OWNER = \(current) AND g.BASE_OBJECT_TYPE IN ('TABLE', 'VIEW')
             UNION ALL
             SELECT 'T', s.SYNONYM_NAME FROM SYS.ALL_SYNONYMS s
-             WHERE s.OWNER = \(current) AND EXISTS (SELECT 1 FROM SYS.ALL_TRIGGERS g
+             WHERE s.OWNER IN (\(current), 'PUBLIC')\(userOwned("s.TABLE_OWNER"))
+               AND EXISTS (SELECT 1 FROM SYS.ALL_TRIGGERS g
                     WHERE g.TABLE_OWNER = s.TABLE_OWNER AND g.TABLE_NAME = s.TABLE_NAME)
             UNION ALL
             SELECT 'D', g.TRIGGER_NAME FROM SYS.ALL_TRIGGERS g
@@ -85,12 +91,17 @@ public struct SQLSessionCodeCatalog: Sendable, Equatable {
                AND d.REFERENCED_TYPE IN (\(codeTypes), 'TYPE', 'VIEW', 'SYNONYM')
             UNION ALL
             SELECT 'V', s.SYNONYM_NAME FROM SYS.ALL_SYNONYMS s
-             WHERE s.OWNER = \(current)
+             WHERE s.OWNER IN (\(current), 'PUBLIC')\(userOwned("s.TABLE_OWNER"))
                AND (s.DB_LINK IS NOT NULL OR EXISTS (SELECT 1 FROM SYS.ALL_OBJECTS t WHERE t.OWNER = s.TABLE_OWNER
                     AND t.OBJECT_NAME = s.TABLE_NAME AND t.OBJECT_TYPE IN ('VIEW', 'SYNONYM')))
             UNION ALL
             SELECT 'G', t.TABLE_NAME FROM SYS.ALL_TABLES t
-             WHERE t.OWNER = \(current) AND t.TEMPORARY = 'Y' AND t.DURATION = 'SYS$SESSION'
+             WHERE \(sessionTable)\(userOwned("t.OWNER"))
+            UNION ALL
+            SELECT 'G', s.SYNONYM_NAME FROM SYS.ALL_SYNONYMS s
+             WHERE s.OWNER IN (\(current), 'PUBLIC')\(userOwned("s.TABLE_OWNER"))
+               AND EXISTS (SELECT 1 FROM SYS.ALL_TABLES t
+                    WHERE t.OWNER = s.TABLE_OWNER AND t.TABLE_NAME = s.TABLE_NAME AND \(sessionTable))
             UNION ALL
             \(schemaRows)
             """
@@ -113,6 +124,24 @@ public struct SQLSessionCodeCatalog: Sendable, Equatable {
     private func writesSessionRows(_ scan: SQLSessionCodeScan, runsCode: Bool) -> Bool {
         guard !sessionTemporary.isEmpty, !scan.headsRead else { return false }
         return runsCode || !scan.headsKnownWrite || !scan.names.isDisjoint(with: sessionTemporary)
+    }
+
+    // A statement after DDL in the same script, which may have made code or a temporary table this catalog lacks.
+    public func reachAfterCatalogChange(
+        of statement: String,
+        grammar: SQLLexicalGrammar,
+        createdSessionTable: Bool
+    ) -> SQLCodeReach {
+        let reads = SQLSessionCodeScan(statement, grammar: grammar).headsRead
+        return SQLCodeReach(
+            runsCode: true, writesSessionRows: !reads && (createdSessionTable || !sessionTemporary.isEmpty)
+        )
+    }
+
+    // A temporary table only ON COMMIT PRESERVE ROWS keeps rows past the transaction.
+    public static func createsSessionTable(_ statement: String, grammar: SQLLexicalGrammar) -> Bool {
+        let scan = SQLSessionCodeScan(statement, grammar: grammar)
+        return scan.head == "CREATE" && scan.names.isSuperset(of: ["TEMPORARY", "PRESERVE", "ROWS"])
     }
 
     // Without a catalog the statement is taken to run code, and a write to fill a temporary table.
@@ -248,7 +277,7 @@ public final class SQLSessionCodeCatalogCache: @unchecked Sendable {
         let catalog = SQLSessionCodeCatalog(rows: try await read())
         guard let key = catalog.schema ?? schema else { return catalog }
         lock.withLock {
-            if generation == started { entries[key.uppercased()] = Entry(catalog: catalog, age: age) }
+            if generation == started { entries[key] = Entry(catalog: catalog, age: age) }
         }
         return catalog
     }
@@ -262,7 +291,7 @@ public final class SQLSessionCodeCatalogCache: @unchecked Sendable {
 
     private func cached(forSchema schema: String) -> SQLSessionCodeCatalog? {
         lock.withLock {
-            guard let entry = entries[schema.uppercased()], entry.age() < lifetime else { return nil }
+            guard let entry = entries[schema], entry.age() < lifetime else { return nil }
             return entry.catalog
         }
     }

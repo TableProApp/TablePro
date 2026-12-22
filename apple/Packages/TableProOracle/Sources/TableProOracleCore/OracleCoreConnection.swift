@@ -809,18 +809,26 @@ public final class OracleCoreConnection: @unchecked Sendable {
         }
     }
 
+    public func executeQuery(_ query: String) async throws -> OracleRawResult {
+        try await executeQuery(query, followingSchema: false)
+    }
+
     /// `followingSchema` reads the session's schema back after `query` whatever its text says, for a statement the
     /// caller found may call a function, fire a trigger or read a view that moves it.
-    public func executeQuery(_ query: String, followingSchema: Bool = false) async throws -> OracleRawResult {
+    public func executeQuery(_ query: String, followingSchema: Bool) async throws -> OracleRawResult {
         try await execute(OracleStatement(unsafeSQL: query), sql: query, followingSchema: followingSchema)
     }
 
     /// Runs `query` with `binds` bound to `:1` through `:n` in order, through the same gate, transaction role and
-    /// error mapping as ``executeQuery(_:followingSchema:)``.
+    /// error mapping as ``executeQuery(_:)``.
+    public func executeQuery(_ query: String, binds: [OracleBindValue]) async throws -> OracleRawResult {
+        try await executeQuery(query, binds: binds, followingSchema: false)
+    }
+
     public func executeQuery(
         _ query: String,
         binds: [OracleBindValue],
-        followingSchema: Bool = false
+        followingSchema: Bool
     ) async throws -> OracleRawResult {
         try await execute(
             OracleStatement(unsafeSQL: query, binds: OracleBindValue.bindings(for: binds)),

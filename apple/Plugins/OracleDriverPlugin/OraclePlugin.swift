@@ -411,7 +411,7 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
 
     func execute(query: String) async throws -> PluginQueryResult {
         let startTime = Date()
-        let follows = await mayRunSchemaMovingCode(query)
+        let follows = try await mayRunSchemaMovingCode(query)
         defer { forgetCodeCatalogIfChanged(by: query) }
         let result = try await rawQuery(Self.sentText(of: query), followingSchema: follows)
         try await reportCompilationErrors(of: query)
@@ -445,7 +445,7 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
         guard !statement.binds.isEmpty else { return try await execute(query: statement.sql) }
         guard let core else { throw OraclePluginError(core: .notConnected) }
         let startTime = Date()
-        let follows = await mayRunSchemaMovingCode(statement.sql)
+        let follows = try await mayRunSchemaMovingCode(statement.sql)
         defer { forgetCodeCatalogIfChanged(by: statement.sql) }
         let result: OracleRawResult
         do {
@@ -641,7 +641,7 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
             // A plain `Task {}` is not a child of this one, so only the explicit cancel on abort stops oracle-nio.
             let streamTask = Task {
                 do {
-                    let follows = await self.mayRunSchemaMovingCode(query)
+                    let follows = try await self.mayRunSchemaMovingCode(query)
                     defer { self.forgetCodeCatalogIfChanged(by: query) }
                     try await core.streamQuery(query, binds: binds, batching: batching, followingSchema: follows) { element in
                         switch element {

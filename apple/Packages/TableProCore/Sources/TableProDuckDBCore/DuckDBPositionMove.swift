@@ -27,9 +27,10 @@ public enum DuckDBPositionMove {
         return false
     }
 
-    // A digit or `$` continues a DuckDB name, so `SET1` is no `SET`.
+    // A digit or `$` continues a DuckDB name, so `SET1` is no `SET`. Any other unit ends the word: DuckDB reads some
+    // non-ASCII spaces as spaces, and a name split there only costs a read.
     private static func isWordUnit(_ unit: UInt16) -> Bool {
         (0x41...0x5A).contains(unit) || (0x61...0x7A).contains(unit) || (0x30...0x39).contains(unit)
-            || unit == 0x5F || unit == 0x24 || unit >= 0x80
+            || unit == 0x5F || unit == 0x24
     }
 }

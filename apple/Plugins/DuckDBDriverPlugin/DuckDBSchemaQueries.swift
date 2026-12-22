@@ -334,6 +334,11 @@ nonisolated enum DuckDBSchemaQueries {
         return "USE \(quoteIdentifier(database)).\(quoteIdentifier(schema))"
     }
 
+    // The value as `duckdb_settings()` reported it, quotes and all.
+    static func setSearchPath(_ searchPath: String) -> String {
+        "SET search_path = \(quoteLiteral(searchPath))"
+    }
+
     static func quoteIdentifier(_ name: String) -> String {
         SQLQuoting.identifier(name)
     }

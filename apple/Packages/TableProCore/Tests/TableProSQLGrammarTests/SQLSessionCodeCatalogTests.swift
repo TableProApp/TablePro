@@ -123,6 +123,46 @@ struct SQLSessionCodeCatalogTests {
         #expect(oracle.contains("NOT IN ('SYS', 'O''NE')"))
         #expect(!oracle.contains("'CLASS'"))
     }
+
+    @Test("Views, triggered tables and temporary tables are listed through public synonyms and in other schemas")
+    func queryReachesPublicSynonyms() {
+        let query = SQLSessionCodeCatalog.query(forDatabaseTypeId: "Oracle", systemSchemas: ["SYS"])
+        let publicOwners = "s.OWNER IN (SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA'), 'PUBLIC')"
+
+        #expect(query.components(separatedBy: publicOwners).count - 1 == 4)
+        #expect(query.contains("WHERE t.TEMPORARY = 'Y' AND t.DURATION = 'SYS$SESSION' AND t.TABLE_NAME NOT LIKE '##%'"
+            + " AND t.OWNER NOT IN ('SYS')"))
+    }
+
+    @Test("Statements after DDL in a script count as running code and may fill a table the DDL created")
+    func afterCatalogChange() {
+        let empty = SQLSessionCodeCatalog(rows: [["S", "L3APP"]])
+
+        let created = empty.reachAfterCatalogChange(
+            of: "INSERT INTO gp VALUES (1)", grammar: Self.grammar, createdSessionTable: true
+        )
+        let plain = empty.reachAfterCatalogChange(
+            of: "INSERT INTO orders VALUES (1)", grammar: Self.grammar, createdSessionTable: false
+        )
+        let read = Self.catalog.reachAfterCatalogChange(
+            of: "SELECT * FROM gp", grammar: Self.grammar, createdSessionTable: true
+        )
+
+        #expect(created == SQLCodeReach(runsCode: true, writesSessionRows: true))
+        #expect(plain == SQLCodeReach(runsCode: true, writesSessionRows: false))
+        #expect(read == SQLCodeReach(runsCode: true, writesSessionRows: false))
+    }
+
+    @Test("Only a temporary table that preserves its rows on commit keeps them for the session", arguments: [
+        ("CREATE GLOBAL TEMPORARY TABLE gp (id INT) ON COMMIT PRESERVE ROWS", true),
+        ("create global temporary table gp (id int) on commit preserve rows", true),
+        ("CREATE GLOBAL TEMPORARY TABLE gt (id INT) ON COMMIT DELETE ROWS", false),
+        ("CREATE TABLE preserve_rows (temporary INT)", false),
+        ("INSERT INTO gp VALUES ('TEMPORARY PRESERVE ROWS')", false),
+    ])
+    func sessionTables(sql: String, creates: Bool) {
+        #expect(SQLSessionCodeCatalog.createsSessionTable(sql, grammar: Self.grammar) == creates)
+    }
 }
 
 struct SQLSessionCodeCatalogCacheTests {
@@ -143,7 +183,7 @@ struct SQLSessionCodeCatalogCacheTests {
         let cache = SQLSessionCodeCatalogCache(lifetime: .seconds(3_600))
 
         _ = try await cache.catalog(forSchema: "HR") { reads.read(schema: "HR") }
-        _ = try await cache.catalog(forSchema: "hr") { reads.read(schema: "HR") }
+        _ = try await cache.catalog(forSchema: "HR") { reads.read(schema: "HR") }
         #expect(reads.total == 1)
         _ = try await cache.catalog(forSchema: "SALES") { reads.read(schema: "SALES") }
         #expect(reads.total == 2)
@@ -151,6 +191,18 @@ struct SQLSessionCodeCatalogCacheTests {
         cache.forgetAll()
         _ = try await cache.catalog(forSchema: "HR") { reads.read(schema: "HR") }
         #expect(reads.total == 3)
+    }
+
+    @Test("A quoted lower-case schema is another schema than its upper-case spelling")
+    func quotedSchemasStayApart() async throws {
+        let reads = Reads()
+        let cache = SQLSessionCodeCatalogCache(lifetime: .seconds(3_600))
+
+        _ = try await cache.catalog(forSchema: "HR") { reads.read(schema: "HR") }
+        let quoted = try await cache.catalog(forSchema: "hr") { reads.read(schema: "hr") }
+
+        #expect(quoted.schema == "hr")
+        #expect(reads.total == 2)
     }
 
     @Test("A catalog read for an unknown schema is kept under the one the session reported")

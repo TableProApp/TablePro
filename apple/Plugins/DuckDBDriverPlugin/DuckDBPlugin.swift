@@ -273,10 +273,14 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
     nonisolated(unsafe) private var _defaultCatalog: String?
     // Set when a read after a moving statement failed, as it does in a transaction an error aborted.
     nonisolated(unsafe) private var _positionUnread = false
+    // A `search_path` of more than one schema, which the one `USE` the session replay runs would cut to its first.
+    nonisolated(unsafe) private var _searchPath: String?
     nonisolated(unsafe) private var _attachSetup: [String] = []
     nonisolated(unsafe) private var _connectionWarning: String?
 
     private static let logger = Logger(subsystem: "com.TablePro", category: "DuckDBPluginDriver")
+    // Both remote modes open `:memory:` before they attach, and DuckDB names that catalog `memory`.
+    private static let inMemoryCatalog = "memory"
 
     var currentSchema: String? {
         stateLock.lock()
@@ -548,6 +552,7 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
                         stateLock.withLock {
                             _currentSchema = "main"
                             _currentDatabase = plan.alias
+                            _defaultCatalog = Self.inMemoryCatalog
                         }
                     }
                 },
@@ -640,6 +645,7 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
                         stateLock.withLock {
                             _currentDatabase = position.catalog
                             _currentSchema = position.schema
+                            _defaultCatalog = Self.inMemoryCatalog
                         }
                     }
                 },
@@ -768,13 +774,17 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
     }
 
     private func readPosition() async throws -> DuckDBPositionParser.Position {
+        DuckDBPositionParser.parse(settings: try await readPositionSettings())
+    }
+
+    private func readPositionSettings() async throws -> [String: String] {
         let result = try await connectionActor.executeQuery(DuckDBSchemaQueries.currentPosition)
         var settings: [String: String] = [:]
         for row in result.rows {
             guard let name = row[safe: 0]?.asText, let value = row[safe: 1]?.asText else { continue }
             settings[name] = value
         }
-        return DuckDBPositionParser.parse(settings: settings)
+        return settings
     }
 
     private func enableExtensionAutoloading() async {
@@ -818,6 +828,7 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
             _currentDatabase = nil
             _defaultCatalog = nil
             _positionUnread = false
+            _searchPath = nil
             _attachSetup = []
         }
     }
@@ -836,22 +847,29 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
         }
     }
 
-    // A one-part `search_path` resolves in the default catalog, which a remote session's position does not name, so
-    // there the catalog is left as it was.
+    // A `search_path` without a catalog resolves in the default one. The names keep the caller's spelling, which the
+    // metadata reads would compare exactly against the catalog's.
     private func followPosition() async {
-        guard let position = try? await readPosition() else {
+        guard let settings = try? await readPositionSettings() else {
             stateLock.withLock { _positionUnread = true }
             return
         }
+        let position = DuckDBPositionParser.parse(settings: settings)
         let catalog: String?
         if let named = position.catalog {
             catalog = await canonicalCatalogName(matching: named) ?? named
         } else {
-            catalog = stateLock.withLock { _defaultCatalog }
+            catalog = stateLock.withLock { _defaultCatalog ?? _currentDatabase }
         }
+        var schema = position.schema ?? "main"
+        if let catalog, let canonical = await canonicalSchemaName(matching: schema, inCatalog: catalog) {
+            schema = canonical
+        }
+        let searchPath = settings["search_path"].flatMap { $0.contains(",") ? $0 : nil }
         stateLock.withLock {
             if let catalog { _currentDatabase = catalog }
-            _currentSchema = position.schema ?? "main"
+            _currentSchema = schema
+            _searchPath = searchPath
             _positionUnread = false
         }
         await refreshSessionSetup()
@@ -880,6 +898,9 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
         statements += attachSetup
         if let database, !database.isEmpty {
             statements.append(DuckDBSchemaQueries.useSchema(schema, in: database))
+        }
+        if let searchPath = stateLock.withLock({ _searchPath }) {
+            statements.append(DuckDBSchemaQueries.setSearchPath(searchPath))
         }
         await connectionActor.setSessionSetup(statements)
     }
@@ -1403,6 +1424,7 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
         stateLock.withLock {
             _currentSchema = schema
             _positionUnread = false
+            _searchPath = nil
         }
         await refreshSessionSetup()
     }
@@ -1450,6 +1472,7 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
             _currentDatabase = canonical
             _currentSchema = landedSchema ?? "main"
             _positionUnread = false
+            _searchPath = nil
         }
         await refreshSessionSetup()
     }
@@ -1457,6 +1480,14 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
     private func hasMainSchema(inCatalog catalog: String) async -> Bool {
         let result = try? await executeOwn(DuckDBSchemaQueries.schema("main", inCatalog: catalog))
         return result?.rows.isEmpty == false
+    }
+
+    private func canonicalSchemaName(matching schema: String, inCatalog catalog: String) async -> String? {
+        guard let result = try? await connectionActor.executePrepared(
+            DuckDBSchemaQueries.listSchemas, parameters: [.text(catalog)], isUserStatement: false
+        ) else { return nil }
+        let names = result.rows.compactMap { $0[safe: 0]?.asText }
+        return names.first { $0 == schema } ?? names.first { $0.lowercased() == schema.lowercased() }
     }
 
     private func canonicalCatalogName(matching database: String) async -> String? {

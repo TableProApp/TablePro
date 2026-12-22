@@ -17,17 +17,18 @@ nonisolated extension OraclePluginDriver {
     )
 
     // Whether the statement may call a function, fire a trigger or read a view that moves the schema, by the catalog of
-    // the schema it runs in. A catalog that cannot be read leaves every statement read back.
-    func mayRunSchemaMovingCode(_ query: String) async -> Bool {
-        let catalog: SQLSessionCodeCatalog?
+    // the schema it runs in. Only a read the server refused leaves the session usable; a timeout, a Stop or a lost
+    // connection is the statement's failure too, so it never runs on a session redialed under it.
+    func mayRunSchemaMovingCode(_ query: String) async throws -> Bool {
+        let catalog: SQLSessionCodeCatalog
         do {
             catalog = try await codeCatalog.catalog(forSchema: currentSchema) {
                 try await rawQuery(Self.codeCatalogQuery).rows.map { row in row.map(\.stringValue) }
             }
-        } catch {
-            catalog = nil
+        } catch let error as OraclePluginError {
+            guard case .queryFailed = error.core else { throw error }
+            return true
         }
-        guard let catalog else { return true }
         return Self.statementReadings.distinct(for: query).contains { grammar in
             catalog.reach(of: query, grammar: grammar).runsCode
         }
