@@ -669,9 +669,11 @@ struct CoreLibraryStoreTests {
 
         #expect(!storage.mutateConnections(ids: [beta.id]) { $0.name = "renamed here" })
         #expect(!storage.updateSafeModeLevel(.readOnly, for: alpha.id))
-        #expect(fixture.launch().loadConnections().map(\.name) == ["renamed by a pull", "beta"])
+        let held = try await engine.library().libraryContents()
+        #expect(held.connections.map(\.connection.name) == ["renamed by a pull", "beta"])
 
         storage.readCoreWrites()
+        #expect(storage.storeIsTrusted)
         #expect(storage.mutateConnections(ids: [beta.id]) { $0.name = "renamed here" })
         #expect(storage.loadConnections().map(\.name) == ["renamed by a pull", "renamed here"])
         #expect(storage.storeIsTrusted)

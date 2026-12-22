@@ -42,7 +42,8 @@ final class ConnectionCoordinatorStore {
     }
 
     func presentedRecord(for id: UUID, in connections: [DatabaseConnection]) -> DatabaseConnection? {
-        connections.first { $0.id == id } ?? coordinators[id]?.connection ?? removedRecords[id]
+        if let held = coordinators[id], held.holdsRedialedRecord { return held.connection }
+        return connections.first { $0.id == id } ?? coordinators[id]?.connection ?? removedRecords[id]
     }
 
     func discardRemovedRecords() {

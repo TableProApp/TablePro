@@ -55,6 +55,8 @@ final class ConnectionSessionModels {
 @MainActor @Observable
 final class ConnectionSessionModel {
     private(set) var record: DatabaseConnection
+    // The library's record while a row edit holds its redial; the screen follows it, so it is observed.
+    private var redialedRecord: DatabaseConnection?
 
     // Written only by `enter(_:)`, which refuses a step of an attempt the state no longer holds.
     private(set) var state: ConnectionSessionState = .notConnected {
@@ -82,7 +84,6 @@ final class ConnectionSessionModel {
     // Why the last dial into the remembered database failed with no fallback; the next open starts from the saved one.
     @ObservationIgnored private var rememberedDialFailure: (any Error)?
     @ObservationIgnored private var scenes: [WeakScene] = []
-    @ObservationIgnored private var redialedRecord: DatabaseConnection?
 
     private let appState: AppState
     private static let logger = Logger(subsystem: "com.TablePro", category: "ConnectionSessionModel")
@@ -142,6 +143,8 @@ final class ConnectionSessionModel {
     private var dialsRememberedDatabase: Bool {
         redialsToSwitchDatabase || record.type == .mysql || record.type == .mariadb || record.type == .tidb
     }
+
+    var holdsRedialedRecord: Bool { redialedRecord != nil }
 
     // While a row edit holds the connection its session stays the one the old record opened, so a record that dials
     // another way waits whole for the redial the edit holds: every window names, labels and guards that session by the

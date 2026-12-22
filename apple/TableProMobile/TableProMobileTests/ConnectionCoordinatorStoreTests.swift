@@ -546,6 +546,7 @@ struct ConnectionCoordinatorStoreTests {
         #expect(following.connection.host == "a.example.com")
         #expect(editing.connection.safeModeLevel == original.safeModeLevel)
         #expect(second.coordinator(for: original, appState: state) === following)
+        #expect(second.presentedRecord(for: original.id, in: state.connections)?.host == "a.example.com")
 
         editing.isHeldByEditor = false
         try await waitUntil { state.redialRequests[original.id] == 1 }
@@ -558,6 +559,7 @@ struct ConnectionCoordinatorStoreTests {
         #expect(first.coordinator(for: rehosted, appState: state).connection.host == "replica.example.com")
         #expect(second.coordinator(for: rehosted, appState: state).connection.host == "replica.example.com")
         #expect(second.generation(for: original.id) == 1)
+        #expect(second.presentedRecord(for: original.id, in: state.connections)?.host == "replica.example.com")
     }
 
     @Test("A file replaced at the same path under a row edit ends the session once the edit goes")
