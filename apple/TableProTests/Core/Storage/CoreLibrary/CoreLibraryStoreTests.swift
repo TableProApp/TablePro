@@ -657,6 +657,28 @@ struct CoreLibraryStoreTests {
         #expect(reopened.loadConnections().map(\.name) == ["renamed by a pull", "renamed here"])
     }
 
+    @Test("A person's save over a pass's write that has not been read is refused, and the pull stays")
+    func aSaveOverAnUnreadPassIsRefused() async throws {
+        let storage = fixture.launch()
+        let alpha = connection("alpha")
+        var beta = connection("beta")
+        beta.sortOrder = 1
+        #expect(storage.saveConnections([alpha, beta]))
+        let engine = try fixture.core(reporting: true)
+        try await engine.library().renameConnection(id: alpha.id.uuidString, name: "renamed by a pull")
+
+        #expect(!storage.mutateConnections(ids: [beta.id]) { $0.name = "renamed here" })
+        #expect(!storage.updateSafeModeLevel(.readOnly, for: alpha.id))
+        let held = try await engine.library().libraryContents()
+        #expect(held.connections.map(\.connection.name) == ["renamed by a pull", "beta"])
+
+        storage.readCoreWrites()
+        #expect(storage.storeIsTrusted)
+        #expect(storage.mutateConnections(ids: [beta.id]) { $0.name = "renamed here" })
+        #expect(storage.loadConnections().map(\.name) == ["renamed by a pull", "renamed here"])
+        #expect(storage.storeIsTrusted)
+    }
+
     @Test("The read a connection save makes first leaves a write the core does not report for the pass's own read")
     func aSaveLeavesAnUnreportedWrite() async throws {
         let storage = fixture.launch()
