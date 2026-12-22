@@ -377,6 +377,7 @@ final class KafkaPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     // MARK: - Statement dispatch
 
     // `movesWindow` is false when the driver changed what runs or the read is not the grid's, so a browse's window stays.
+    // A read moves it only when the host says it fills the grid the statement's browse belongs to.
     private func run(
         _ statement: KafkaStatement,
         movesWindow: Bool,
@@ -389,7 +390,10 @@ final class KafkaPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         switch statement {
         case .consume(let query):
             return try await runConsume(
-                query, movesWindow: movesWindow, refusesIncomplete: refusesIncomplete, byteLimit: context.resultByteLimit
+                query,
+                movesWindow: movesWindow && KafkaBrowsePaging.fills(query, gridBrowse: context.browse),
+                refusesIncomplete: refusesIncomplete,
+                byteLimit: context.resultByteLimit
             )
         case .produce(let query):
             return try await runProduce(query)
@@ -420,6 +424,8 @@ final class KafkaPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         if movesWindow, paging.resumes(query) {
             read = paging.resolved(query, tail: try await KafkaBrowseEngine.tail(of: query.topic, cluster: cluster))
         }
+        // A read that leaves the window also leaves the browse's held scan alone: it reads as no browse at all.
+        if !movesWindow { read.browse = nil }
         try paging.requireReachable(read)
         let page = try await KafkaBrowseEngine.consume(read, cluster: cluster, memory: memory, byteLimit: byteLimit)
         if movesWindow {

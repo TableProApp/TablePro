@@ -344,11 +344,11 @@ fn candidates(
         _ => name.to_owned(),
     };
     let mut proposals = Vec::new();
-    if let CompletionScope::ColumnType(slot) = scope {
+    if let CompletionScope::ColumnType { slot, .. } = scope {
         // The engine's types, as SAP HANA reads SQL Server's grammar with types of its own.
         let types = dialect.map_or_else(|| grammar.data_types(), |dialect| dialect.data_types());
         let keep_case = grammar.data_types_keep_case();
-        let offered: Vec<&str> = slot.types(grammar, types).collect();
+        let offered: Vec<&str> = slot.stored_as(answer.table_storage).types(grammar, types).collect();
         proposals.extend(
             offered
                 .iter()
@@ -512,6 +512,7 @@ mod tests {
                     Arc::from([column("id"), column("total")]),
                 ),
             ],
+            ..CatalogAnswer::default()
         }
     }
 
@@ -658,7 +659,10 @@ mod tests {
         assert!(!labels.contains(&"ids"));
     }
 
-    const NEW_COLUMN_TYPE: CompletionScope = CompletionScope::ColumnType(ColumnSlot::NEW);
+    const NEW_COLUMN_TYPE: CompletionScope = CompletionScope::ColumnType {
+        slot: ColumnSlot::NEW,
+        table: None,
+    };
 
     #[test]
     fn a_column_type_offers_text_and_varchar_ahead_of_keywords() {

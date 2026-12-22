@@ -26,6 +26,10 @@ public struct PluginExportTable: Sendable {
     /// Which rows and columns of this object to write. Unrestricted unless the user narrowed it.
     public let rowScope: PluginExportRowScope
 
+    /// Columns a format reads with the rows and leaves out of its file, such as SQL's generated columns. Set by the
+    /// format on the copy it streams, so the host counts none of their values in the file's warnings.
+    public var unwrittenColumns: [String] = []
+
     public init(
         name: String,
         databaseName: String,

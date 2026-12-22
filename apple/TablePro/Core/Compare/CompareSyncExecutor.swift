@@ -58,18 +58,23 @@ internal struct SyncStatementOutcome: Identifiable {
     // changed more rows than it was built for has already changed them by the time it is refused.
     internal let didExecute: Bool
 
+    // The connection went before the reply did, so the server may have run it or not.
+    internal let effectUnknown: Bool
+
     internal init(
         id: UUID,
         statement: SyncStatement,
         error: String?,
         wasSkipped: Bool,
-        didExecute: Bool = false
+        didExecute: Bool = false,
+        effectUnknown: Bool = false
     ) {
         self.id = id
         self.statement = statement
         self.error = error
         self.wasSkipped = wasSkipped
         self.didExecute = didExecute
+        self.effectUnknown = effectUnknown
     }
 
     internal var succeeded: Bool {
@@ -93,6 +98,9 @@ internal struct CompareSyncRunResult {
     // Tables whose storage cannot roll back, so a rolled-back run still left their rows written.
     internal let nonTransactionalObjects: [String]
 
+    // Objects a statement whose reply was lost may have written: unwrapped, or in storage that cannot roll back.
+    internal let unconfirmedObjects: [String]
+
     // Set when the run joined a transaction the session already held: that transaction's state once the run ended.
     internal let joinedSessionTransaction: PluginSessionTransactionState?
 
@@ -106,6 +114,7 @@ internal struct CompareSyncRunResult {
         commitFailure: String? = nil,
         rollbackFailure: String? = nil,
         nonTransactionalObjects: [String] = [],
+        unconfirmedObjects: [String] = [],
         joinedSessionTransaction: PluginSessionTransactionState? = nil,
         transactionOutcome: WriteTransactionOutcome? = nil
     ) {
@@ -115,6 +124,7 @@ internal struct CompareSyncRunResult {
         self.commitFailure = commitFailure
         self.rollbackFailure = rollbackFailure
         self.nonTransactionalObjects = nonTransactionalObjects
+        self.unconfirmedObjects = unconfirmedObjects
         self.joinedSessionTransaction = joinedSessionTransaction
         self.transactionOutcome = transactionOutcome ?? (rolledBack ? .rolledBack : .committed)
     }
@@ -138,6 +148,10 @@ internal struct CompareSyncRunResult {
 
     internal var heldBackCount: Int {
         outcomes.filter { $0.wasSkipped }.count
+    }
+
+    internal var isUnconfirmed: Bool {
+        !unconfirmedObjects.isEmpty
     }
 
     internal var rollbackLeftWritesInPlace: Bool {
@@ -284,9 +298,12 @@ internal actor CompareSyncExecutor {
                 ))
             } catch {
                 Self.logger.error("Sync statement failed: \(error.publicLogShape, privacy: .public)")
+                // A driver can fail a statement the server already ran, and a lost connection leaves it unknown.
+                let ran = didExecute || (error as? any PluginDriverError)?.statementRanOnServer == true
+                let lostReply = !ran && (CommitOutcomeDiagnosis.isConnectionLoss(error) || host.hasLostConnection)
                 outcomes.append(SyncStatementOutcome(
                     id: statement.id, statement: statement,
-                    error: error.localizedDescription, wasSkipped: false, didExecute: didExecute
+                    error: error.localizedDescription, wasSkipped: false, didExecute: ran, effectUnknown: lostReply
                 ))
                 if settings.errorHandling != .skipAndContinue {
                     stopped = true
@@ -348,6 +365,10 @@ internal actor CompareSyncExecutor {
         // Named from what ran, not from what the script mentioned: a table whose statements never
         // reached the target has nothing left in it to warn about.
         let written = Set(outcomes.filter { $0.didExecute }.map { $0.statement.objectName })
+        // Inside the run's transaction a lost statement went with the connection, except where storage cannot roll back.
+        let unknown = Set(outcomes.filter { $0.effectUnknown && $0.statement.sessionEffect == nil }
+            .map { $0.statement.objectName })
+        let unconfirmed = usesTransaction ? unknown.intersection(nonTransactionalObjects) : unknown
         return CompareSyncRunResult(
             outcomes: outcomes,
             rolledBack: outcome == .rolledBack,
@@ -355,6 +376,7 @@ internal actor CompareSyncExecutor {
             commitFailure: commitFailure,
             rollbackFailure: rollbackFailure,
             nonTransactionalObjects: nonTransactionalObjects.intersection(written).sorted(),
+            unconfirmedObjects: unconfirmed.sorted(),
             joinedSessionTransaction: joined,
             transactionOutcome: outcome
         )

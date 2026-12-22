@@ -6,6 +6,7 @@
 import Foundation
 import TableProPluginKit
 import TableProPostgreSQLCore
+import TableProSQLGrammar
 
 nonisolated internal struct PostgreSQLSessionFacts: Sendable, Equatable {
     static let probeQuery = "SELECT pg_catalog.current_database(), pg_catalog.current_setting('server_version_num')"
@@ -157,7 +158,7 @@ nonisolated internal enum PostgreSQLVersionedStatements {
     static func identityRemovalRefusal(old: PluginColumnDefinition, new: PluginColumnDefinition) -> String? {
         guard PostgreSQLColumnClauses.identityRemoval(old: old, new: new) != nil,
               let newDefault = PostgreSQLColumnClauses.defaultExpression(for: new),
-              newDefault.range(of: "nextval", options: .caseInsensitive) != nil
+              callsNextval(newDefault)
         else { return nil }
         return String(
             format: String(localized: """
@@ -166,6 +167,36 @@ nonisolated internal enum PostgreSQLVersionedStatements {
                 """),
             new.name
         )
+    }
+
+    // A call is the name `nextval`, bare, quoted or schema-qualified, followed by `(` past any comment. The word in a
+    // literal, or inside a longer name, reads no sequence. A quoted name is case-sensitive, so only `"nextval"` counts.
+    // Every reading of the backslash setting is tried, since the refusal is the safe answer when one finds a call.
+    static func callsNextval(_ expression: String) -> Bool {
+        SQLLexicalReadings.resolve(databaseTypeId: "PostgreSQL", declared: nil, session: nil).all.contains { grammar in
+            callsNextval(expression as NSString, grammar: grammar)
+        }
+    }
+
+    private static func callsNextval(_ expression: NSString, grammar: SQLLexicalGrammar) -> Bool {
+        var remaining = expression
+        while remaining.length > 0 {
+            var cursor = SQLTokenCursor(remaining, grammar: grammar)
+            while let token = cursor.next() {
+                guard token == .quotedIdentifier("nextval") || namesNextval(token) else { continue }
+                if cursor.peek()?.isSymbol(SQLTokenCursor.openParen) == true { return true }
+            }
+            // The cursor stops at a top-level `;`, which ends no default, so the text past it is read on its own.
+            guard cursor.location < remaining.length else { return false }
+            remaining = remaining.substring(from: cursor.location + 1) as NSString
+        }
+        return false
+    }
+
+    // The cursor keeps a prefix operator such as `@` on the word after it, which PostgreSQL reads as a call still.
+    private static func namesNextval(_ token: SQLTokenCursor.Token) -> Bool {
+        guard case .word(let word) = token, word.hasSuffix("NEXTVAL") else { return false }
+        return word.utf16.dropLast(7).allSatisfy { !SqlDollarQuote.isIdentifierContinuation($0) }
     }
 
     // ADD GENERATED starts the identity at its seed, below the keys the column may hold, and a serial's own sequence

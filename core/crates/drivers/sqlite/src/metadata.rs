@@ -15,7 +15,7 @@ use tablepro_core::ddl::{
 };
 use tablepro_core::meta::{
     EngineRowId, IndexInfo, IndexKey, ObjectDefinition, ObjectInfo, ObjectKind, ObjectScope, RowCountEstimate,
-    RowIdentity, SchemaInfo, TableEstimate, TableInfo, TableRef,
+    RowIdentity, SchemaInfo, TableEstimate, TableInfo, TableRef, TableStorage,
 };
 use tablepro_core::sql_syntax::{SqlGrammar, qualify_created_name, terminated};
 use tablepro_core::{
@@ -747,6 +747,24 @@ pub(crate) async fn table_estimate(
             heap_blocks: None,
         },
         None => unknown,
+    })
+}
+
+/// A table that is not there keeps nothing a column's type depends on.
+pub(crate) async fn table_storage(
+    connection: &mut SqlxConnection,
+    table: &TableRef,
+) -> Result<TableStorage, DriverError> {
+    let schema = table.schema.as_deref().filter(|schema| !schema.is_empty());
+    let strict: Option<i64> = sqlx::query_scalar(catalog::TABLE_STORAGE_SQL)
+        .bind(table.name.as_str())
+        .bind(schema)
+        .fetch_optional(&mut *connection)
+        .await
+        .map_err(map_error)?;
+    Ok(TableStorage {
+        strict: strict.is_some_and(|strict| strict != 0),
+        row_store: false,
     })
 }
 

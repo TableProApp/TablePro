@@ -169,8 +169,8 @@ struct Request {
 
 impl Request {
     fn candidates(&self, answer: &CatalogAnswer) -> Vec<Candidate> {
-        if let CompletionScope::ColumnType(slot) = self.scope {
-            return self.column_types(slot);
+        if let CompletionScope::ColumnType { slot, .. } = self.scope {
+            return self.column_types(slot.stored_as(answer.table_storage));
         }
         let mut proposals = Vec::new();
         let mut columns: HashSet<&str> = HashSet::new();
@@ -364,7 +364,10 @@ mod tests {
 
     #[test]
     fn a_column_type_offers_text_and_varchar() {
-        let labels = labels_for(CompletionScope::ColumnType(ColumnSlot::NEW));
+        let labels = labels_for(CompletionScope::ColumnType {
+            slot: ColumnSlot::NEW,
+            table: None,
+        });
 
         assert!(labels.contains(&"TEXT".to_owned()));
         assert!(labels.contains(&"VARCHAR".to_owned()));
@@ -381,7 +384,10 @@ mod tests {
     #[test]
     fn clickhouse_column_types_keep_case_and_dedupe_keywords() {
         let request = Request {
-            scope: CompletionScope::ColumnType(ColumnSlot::NEW),
+            scope: CompletionScope::ColumnType {
+                slot: ColumnSlot::NEW,
+                table: None,
+            },
             grammar: SqlGrammar::ClickHouse,
             session: None,
             dialect: None,
@@ -403,8 +409,14 @@ mod tests {
 
     #[test]
     fn a_changed_column_is_not_offered_a_serial_type() {
-        let changed = labels_for(CompletionScope::ColumnType(ColumnSlot::CHANGED));
-        let added = labels_for(CompletionScope::ColumnType(ColumnSlot::NEW));
+        let changed = labels_for(CompletionScope::ColumnType {
+            slot: ColumnSlot::CHANGED,
+            table: None,
+        });
+        let added = labels_for(CompletionScope::ColumnType {
+            slot: ColumnSlot::NEW,
+            table: None,
+        });
 
         for serial in ["SERIAL", "BIGSERIAL", "SMALLSERIAL"] {
             assert!(!changed.iter().any(|label| label == serial), "{serial}");
@@ -413,25 +425,50 @@ mod tests {
         assert!(changed.iter().any(|label| label == "INTEGER"));
     }
 
-    #[test]
-    fn a_strict_sqlite_column_is_offered_only_the_types_it_takes() {
+    fn sqlite_types(slot: ColumnSlot, answer: &CatalogAnswer) -> Vec<String> {
         let request = Request {
-            scope: CompletionScope::ColumnType(ColumnSlot {
-                strict: true,
-                ..ColumnSlot::NEW
-            }),
+            scope: CompletionScope::ColumnType {
+                slot,
+                table: Some(tablepro_core::TableRef::unqualified("notes")),
+            },
             grammar: SqlGrammar::Sqlite,
             session: None,
             dialect: None,
             snippets: Vec::new(),
         };
-        let types: Vec<String> = request
-            .candidates(&CatalogAnswer::default())
+        request
+            .candidates(answer)
             .into_iter()
             .filter(|candidate| matches!(candidate.kind, ProposalKind::DataType { .. }))
             .map(|candidate| candidate.label)
-            .collect();
+            .collect()
+    }
 
-        assert_eq!(types, ["ANY", "BLOB", "INT", "INTEGER", "REAL", "TEXT"]);
+    #[test]
+    fn a_strict_sqlite_column_is_offered_only_the_types_it_takes() {
+        let strict = ColumnSlot {
+            strict: true,
+            ..ColumnSlot::NEW
+        };
+        assert_eq!(
+            sqlite_types(strict, &CatalogAnswer::default()),
+            ["ANY", "BLOB", "INT", "INTEGER", "REAL", "TEXT"]
+        );
+    }
+
+    #[test]
+    fn a_column_added_to_a_strict_table_is_offered_only_the_types_it_takes() {
+        let answer = CatalogAnswer {
+            table_storage: tablepro_core::meta::TableStorage {
+                strict: true,
+                row_store: false,
+            },
+            ..CatalogAnswer::default()
+        };
+        assert_eq!(
+            sqlite_types(ColumnSlot::NEW, &answer),
+            ["ANY", "BLOB", "INT", "INTEGER", "REAL", "TEXT"]
+        );
+        assert!(sqlite_types(ColumnSlot::NEW, &CatalogAnswer::default()).contains(&"VARCHAR".to_owned()));
     }
 }

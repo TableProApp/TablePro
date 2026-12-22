@@ -8,6 +8,7 @@ nonisolated private let bridgingLogger = Logger(subsystem: "com.TablePro.OracleD
 
 nonisolated struct OraclePluginError: Error, PluginDriverError {
     let core: OracleCoreError
+    var statementRanOnServer = false
 
     var pluginErrorMessage: String {
         core.errorDescription ?? String(localized: "Query execution failed")

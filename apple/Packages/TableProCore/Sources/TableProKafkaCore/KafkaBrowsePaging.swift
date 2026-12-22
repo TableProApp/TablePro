@@ -38,6 +38,12 @@ public final class KafkaBrowsePaging: @unchecked Sendable {
         browse.uuidString.lowercased()
     }
 
+    // Whether a read moves the window its statement names: only the read of the grid that browse belongs to does. The
+    // same text run from History, a query tab or an export carries the browse too, and would move that grid's pages.
+    public static func fills(_ query: KafkaConsumeQuery, gridBrowse: UUID?) -> Bool {
+        query.browse == gridBrowse.map(name(of:))
+    }
+
     public static func firstPage(topic: String, limit: Int, browse: String? = nil) -> String {
         "CONSUME \(KafkaQL.quote(topic)) FROM NEWEST LIMIT \(max(1, limit)) SKIP 0" + clause(browse)
     }

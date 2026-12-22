@@ -46,6 +46,21 @@ struct KafkaBrowsePagingTests {
         }
     }
 
+    @Test("Only the read of the grid a browse belongs to moves its window")
+    func onlyTheGridsReadFillsItsBrowse() throws {
+        let grid = UUID()
+        let statement = try Self.query(
+            KafkaBrowsePaging.firstPage(topic: "orders", limit: 100, browse: KafkaBrowsePaging.name(of: grid))
+        )
+
+        #expect(KafkaBrowsePaging.fills(statement, gridBrowse: grid))
+        // The same text run from History or a query tab, and another grid's read of it.
+        #expect(!KafkaBrowsePaging.fills(statement, gridBrowse: nil))
+        #expect(!KafkaBrowsePaging.fills(statement, gridBrowse: UUID()))
+        // A statement naming no browse has no window to move.
+        #expect(KafkaBrowsePaging.fills(try Self.query("CONSUME orders FROM NEWEST LIMIT 10"), gridBrowse: nil))
+    }
+
     @Test("Page one reads the newest messages, and the pages after it read back from where page one ended")
     func laterPagesReadPageOnesWindow() throws {
         let paging = KafkaBrowsePaging()

@@ -13,6 +13,9 @@ public protocol PluginDriverError: LocalizedError, Sendable {
     // A connection field (a toggle) whose being on would have let the statement run, so the host can offer to turn it
     // on and reconnect. Nil for every other failure.
     var enablingConnectionFieldId: String? { get }
+    // True when the server ran the statement before the driver reported this failure about it, as Oracle stores a
+    // unit with compilation errors. The host then counts the statement as run.
+    var statementRanOnServer: Bool { get }
 }
 
 public extension PluginDriverError {
@@ -20,6 +23,7 @@ public extension PluginDriverError {
     var pluginSqlState: String? { nil }
     var pluginErrorDetail: String? { nil }
     var enablingConnectionFieldId: String? { nil }
+    var statementRanOnServer: Bool { false }
 
     // A server's own text can end in a caret line under the statement (libpq does), so the SQLSTATE goes on a line of
     // its own there, and a detail the text already carries is not added twice.

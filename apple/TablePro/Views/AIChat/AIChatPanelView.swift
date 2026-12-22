@@ -120,7 +120,7 @@ struct AIChatPanelView: View {
             Text(String(localized: "Answers can be wrong. Check a query before you run it."))
         } actions: {
             VStack(spacing: 8) {
-                ForEach(AssistantSuggestions.prompts(tables: viewModel.tableMentions.names), id: \.self) { prompt in
+                ForEach(AssistantSuggestions.prompts(tables: viewModel.tableMentions.baseTableNames), id: \.self) { prompt in
                     Button {
                         viewModel.inputText = prompt
                         viewModel.composerDraft.focusRequest &+= 1

@@ -108,7 +108,7 @@ final class ExportDataSourceAdapter: PluginExportDataSource, @unchecked Sendable
     ) -> AsyncThrowingStream<PluginExportStreamElement, Error> {
         unreadableText.counting(
             rows,
-            table: UnreadableTextTally.tableName(of: object),
+            of: object,
             rewriteFor: UnreadableTextTally.masked(by: maskingPolicy, table: object.name)
         )
     }
