@@ -4,6 +4,8 @@ import TableProSQLQuoting
 public enum MSSQLPrincipalQueries {
     public static let currentDatabase = "SELECT DB_NAME()"
     public static let currentLogin = "SELECT SUSER_SNAME()"
+    // Bit 2 of `@@OPTIONS` is IMPLICIT_TRANSACTIONS. Through `sp_executesql`, so the user's next `@@ROWCOUNT` is theirs.
+    public static let implicitTransactions = "EXEC sp_executesql N'SELECT @@OPTIONS & 2'"
 
     // Every database view is read through the database the list was loaded on, which the session may have left since.
     // ##...## logins are certificate logins the server creates for itself.

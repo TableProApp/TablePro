@@ -34,6 +34,14 @@ struct OraclePrincipalQueriesTests {
         #expect(!OraclePrincipalQueries.searchObjects(matching: "x", limit: 5, release: release11g).contains("ORACLE_MAINTAINED"))
     }
 
+    // USERENV has no CON_NAME before 12.1, and 11g answers ORA-02003 for it.
+    @Test func testContainerNameIsReadFromTwelveOn() {
+        #expect(OraclePrincipalQueries.containerName(release: release19c)
+            == "SELECT SYS_CONTEXT('USERENV', 'CON_NAME') FROM SYS.DUAL")
+        #expect(OraclePrincipalQueries.containerName(release: OracleServerRelease(major: 12, update: 1)) != nil)
+        #expect(OraclePrincipalQueries.containerName(release: release11g) == nil)
+    }
+
     @Test func testGranteeIsALiteral() {
         #expect(OraclePrincipalQueries.systemPrivileges(grantee: "O'BRIEN", access: .dba).contains("GRANTEE = 'O''BRIEN'"))
         #expect(OraclePrincipalQueries.columns(owner: "HR", table: "IT'S").contains("TABLE_NAME = 'IT''S'"))

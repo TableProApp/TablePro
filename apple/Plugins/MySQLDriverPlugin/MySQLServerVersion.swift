@@ -228,6 +228,19 @@ nonisolated internal enum MySQLServerVersion {
         !isLegacy(below: (5, 0, 3), banner: banner, flavor: flavor)
     }
 
+    // Roles arrived with `mysql.role_edges` in MySQL 8.0.0 and `mysql.roles_mapping` in MariaDB 10.0.5. The other
+    // flavors' role tables are not read.
+    static func hasRoles(banner: String?, flavor: MySQLServerFlavor) -> Bool {
+        switch flavor {
+        case .mysql:
+            return isAtLeast((8, 0, 0), banner: banner)
+        case .mariadb:
+            return isAtLeast((10, 0, 5), banner: banner)
+        case .tidb, .oceanbase, .databend, .starrocks:
+            return false
+        }
+    }
+
     /// Before 5.5 the server sends an error message in the charset of its error language and ignores
     /// `character_set_results` (MySQL 4.1 manual, "Character Set for Error Messages"). Measured EUC-KR
     /// with `--language=korean` on 4.1.22, 5.0.96 and 5.1.73, and UTF-8 on 5.5.61.

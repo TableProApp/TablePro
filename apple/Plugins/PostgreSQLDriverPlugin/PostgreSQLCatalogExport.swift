@@ -1005,13 +1005,23 @@ nonisolated struct PostgreSQLCatalogExport: Sendable {
     }
 
     func fetchGrants(for principal: PluginPrincipalRef) async throws -> [PluginGrantInfo] {
+        try await fetchGrantsAndColumnsTakenAlong(for: principal).grants
+    }
+
+    // `takenAlong`: the column grants a table REVOKE from this session would remove with the table grant.
+    func fetchGrantsAndColumnsTakenAlong(
+        for principal: PluginPrincipalRef
+    ) async throws -> (grants: [PluginGrantInfo], takenAlong: [PluginGrantInfo]) {
         let role = principal.name
         let database = try await currentDatabaseName()
         let databaseGrants = try await fetchDatabaseGrants(role: role)
         let schemaGrants = try await fetchSchemaGrants(role: role, database: database)
         let tableGrants = try await fetchTableGrants(role: role, database: database)
         let columnGrants = try await fetchColumnGrants(role: role, database: database)
-        return databaseGrants + schemaGrants + tableGrants + columnGrants
+        return (
+            databaseGrants + schemaGrants + tableGrants + columnGrants.map(\.grant),
+            columnGrants.filter(\.takenByTableRevoke).map(\.grant)
+        )
     }
 
     func currentDatabaseName() async throws -> String {
@@ -1022,8 +1032,69 @@ nonisolated struct PostgreSQLCatalogExport: Sendable {
         grantBuilder(for: changeSet.principal).grantStatements(changeSet.grantsToAdd)
     }
 
-    static func generateRevokeSQL(changeSet: PluginPrincipalChangeSet) -> [String]? {
-        grantBuilder(for: changeSet.principal).revokeStatements(changeSet.grantsToRemove)
+    // A table REVOKE also takes that privilege off each of the grantee's columns of the table, so every column grant
+    // `held` lists of a revoked table privilege is granted back, less those this change revokes. Without `held` a table
+    // revoke is refused, since what it would take along is unknown.
+    static func generateRevokeSQL(changeSet: PluginPrincipalChangeSet, held: [PluginGrantInfo]?) -> [String]? {
+        let revoked = changeSet.grantsToRemove
+        let tableRevokes = revoked.filter { $0.scope.tableName != nil && $0.scope.columnName == nil }
+        // An unqualified table is whichever the search path finds, so no held column grant can be matched to it.
+        if !tableRevokes.isEmpty, held == nil || tableRevokes.contains(where: { $0.scope.schemaName == nil }) {
+            return nil
+        }
+        let regranted = (held ?? []).filter { grant in
+            grant.scope.columnName != nil
+                && tableRevokes.contains { samePrivilege($0, grant) && sameTable($0.scope, grant.scope) }
+                && !revoked.contains { samePrivilege($0, grant) && sameColumn($0.scope, grant.scope) }
+        }
+        let builder = grantBuilder(for: changeSet.principal)
+        return builder.revokeStatements(revoked) + regrantStatements(regranted, builder: builder)
+    }
+
+    // One statement per table and grant option: the builder's group carries one option for every grant in it.
+    private static func regrantStatements(_ grants: [PluginGrantInfo], builder: PluginGrantSQLBuilder) -> [String] {
+        var groups: [[PluginGrantInfo]] = []
+        for grant in grants {
+            // The builder merges columns `String` equates, and PostgreSQL keeps NFC and NFD spellings apart.
+            if let index = groups.firstIndex(where: { group in
+                group[0].isGrantable == grant.isGrantable && sameTable(group[0].scope, grant.scope)
+                    && !group.contains {
+                        $0.scope.columnName == grant.scope.columnName && !sameName($0.scope.columnName, grant.scope.columnName)
+                    }
+            }) {
+                groups[index].append(grant)
+            } else {
+                groups.append([grant])
+            }
+        }
+        return groups.flatMap { builder.grantStatements($0) }
+    }
+
+    private static func samePrivilege(_ lhs: PluginGrantInfo, _ rhs: PluginGrantInfo) -> Bool {
+        guard let privilege = PluginPrivilegeName.sanitized(lhs.privilege) else { return false }
+        return privilege == PluginPrivilegeName.sanitized(rhs.privilege)
+    }
+
+    private static func sameTable(_ lhs: PluginPrivilegeScope, _ rhs: PluginPrivilegeScope) -> Bool {
+        sameName(lhs.databaseName, rhs.databaseName)
+            && sameName(lhs.schemaName, rhs.schemaName)
+            && sameName(lhs.tableName, rhs.tableName)
+    }
+
+    private static func sameColumn(_ lhs: PluginPrivilegeScope, _ rhs: PluginPrivilegeScope) -> Bool {
+        lhs.columnName != nil && sameTable(lhs, rhs) && sameName(lhs.columnName, rhs.columnName)
+    }
+
+    // Byte for byte: PostgreSQL keeps NFC and NFD spellings of a name apart, and Swift's == equates them.
+    private static func sameName(_ lhs: String?, _ rhs: String?) -> Bool {
+        switch (lhs, rhs) {
+        case (nil, nil):
+            true
+        case let (lhs?, rhs?):
+            lhs.utf8.elementsEqual(rhs.utf8)
+        default:
+            false
+        }
     }
 
     private static func grantBuilder(for principal: PluginPrincipalRef) -> PluginGrantSQLBuilder {
@@ -1100,17 +1171,21 @@ nonisolated struct PostgreSQLCatalogExport: Sendable {
         }
     }
 
-    private func fetchColumnGrants(role: String, database: String) async throws -> [PluginGrantInfo] {
-        try await rows(PostgreSQLPrincipalQueries.columnGrants(role: role)).compactMap { row -> PluginGrantInfo? in
+    private func fetchColumnGrants(
+        role: String,
+        database: String
+    ) async throws -> [(grant: PluginGrantInfo, takenByTableRevoke: Bool)] {
+        try await rows(PostgreSQLPrincipalQueries.columnGrants(role: role)).compactMap { row in
             guard let schema = row[safe: 0]?.asText,
                   let table = row[safe: 1]?.asText,
                   let column = row[safe: 2]?.asText,
                   let privilege = row[safe: 3]?.asText else { return nil }
-            return PluginGrantInfo(
+            let grant = PluginGrantInfo(
                 privilege: privilege,
                 scope: .column(database: database, schema: schema, table: table, column: column),
                 isGrantable: PostgreSQLCatalogBoolean.isTrue(row[safe: 4]?.asText)
             )
+            return (grant, PostgreSQLCatalogBoolean.isTrue(row[safe: 5]?.asText))
         }
     }
 

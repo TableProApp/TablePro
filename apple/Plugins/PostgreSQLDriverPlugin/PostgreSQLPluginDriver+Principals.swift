@@ -4,6 +4,7 @@
 //
 
 import Foundation
+import os
 import TableProPluginKit
 import TableProPostgreSQLCore
 
@@ -57,7 +58,14 @@ extension PostgreSQLPluginDriver: PluginPrincipalManagement {
     }
 
     func fetchGrants(for principal: PluginPrincipalRef) async throws -> [PluginGrantInfo] {
-        try await exportCatalog.fetchGrants(for: principal)
+        let read = try await exportCatalog.fetchGrantsAndColumnsTakenAlong(for: principal)
+        heldPrincipalGrants.withLock { $0[Array(principal.name.utf8)] = read.takenAlong }
+        return read.grants
+    }
+
+    func principalDatabase() async throws -> String? {
+        let database = try await exportCatalog.currentDatabaseName()
+        return database.isEmpty ? nil : database
     }
 
     func fetchGrantableChildren(of scope: PluginPrivilegeScope) async throws -> [PluginPrivilegeScope] {

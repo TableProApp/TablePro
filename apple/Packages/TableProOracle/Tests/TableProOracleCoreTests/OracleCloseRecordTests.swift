@@ -54,6 +54,54 @@ struct OracleCloseRecordTests {
         #expect(!record.allowsSessionSetupReplay)
     }
 
+    // A password change whose reply never came: the app has to hear the session is gone, or it reads the change as done.
+    @Test(arguments: [
+        OracleDisconnectReason.transportError, .channelAlreadyClosed, .fatalProtocolError,
+        .queryTimedOut, .pingTimedOut, .wedgedStatement
+    ])
+    func testAChannelTakenFromALiveSessionReadsAsLost(_ reason: OracleDisconnectReason) {
+        var record = OracleCloseRecord()
+        record.record(reason)
+
+        #expect(record.reportsLostSession(hasConnected: true, isConnected: false))
+    }
+
+    @Test func testAReconnectEndsTheLoss() {
+        var record = OracleCloseRecord()
+        record.record(.transportError)
+        record.clearOnConnect()
+
+        #expect(!record.reportsLostSession(hasConnected: true, isConnected: true))
+        #expect(!record.reportsLostSession(hasConnected: true, isConnected: false))
+    }
+
+    @Test(arguments: [
+        OracleDisconnectReason.userRequested, .queryCancelled, .connectTimedOut, .connectCancelled, .abandonedLoginAttempt
+    ])
+    func testACloseTheAppAskedForIsNoLoss(_ reason: OracleDisconnectReason) {
+        var record = OracleCloseRecord()
+        record.record(reason)
+
+        #expect(!record.reportsLostSession(hasConnected: true, isConnected: false))
+    }
+
+    @Test func testATeardownAfterTheDropIsNoLoss() {
+        var record = OracleCloseRecord()
+        record.record(.transportError)
+        record.record(.userRequested)
+
+        #expect(!record.reportsLostSession(hasConnected: true, isConnected: false))
+    }
+
+    @Test func testNoLossBeforeTheFirstSessionOrWhileConnected() {
+        var record = OracleCloseRecord()
+        record.record(.transportError)
+
+        #expect(!record.reportsLostSession(hasConnected: false, isConnected: false))
+        #expect(!record.reportsLostSession(hasConnected: true, isConnected: true))
+        #expect(!OracleCloseRecord().reportsLostSession(hasConnected: true, isConnected: false))
+    }
+
     /// A connect clears the reason so the next failure reads its own, and leaves `isFinished`
     /// alone: the plugin never reuses a connection the app disconnected.
     @Test func testConnectingClearsTheReasonButNotTheTeardown() {

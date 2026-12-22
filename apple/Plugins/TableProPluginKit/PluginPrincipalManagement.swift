@@ -7,6 +7,9 @@ public protocol PluginPrincipalManagement: AnyObject, Sendable {
     var restrictsGrantBrowsingToCurrentDatabase: Bool { get }
     var supportsGrantableScopeSearch: Bool { get }
     var rollsBackPrincipalStatements: Bool { get }
+    // Whether `sessionTransactionState()` answers on this connection, so `.unknown` means the probe failed and the
+    // session may hold a transaction.
+    var reportsSessionTransactionState: Bool { get }
 
     func fetchPrincipals() async throws -> [PluginPrincipalInfo]
     func fetchPrivilegeCatalog() async throws -> PluginPrivilegeCatalog
@@ -15,6 +18,12 @@ public protocol PluginPrincipalManagement: AnyObject, Sendable {
     func searchGrantableScopes(matching query: String, limit: Int) async throws -> [PluginPrivilegeScope]
     func currentPrincipalRef() async throws -> PluginPrincipalRef?
     func principalOwnsObjects(_ principal: PluginPrincipalRef) async throws -> Bool
+    // The database or container the session reads and writes principals and grants in, where that decides which ones it
+    // finds. Nil where they belong to the server.
+    func principalDatabase() async throws -> String?
+    // Why the session cannot take principal statements now, read before anything else in the turn that would run them:
+    // a setting under which they would wait in a transaction nothing commits. Nil when it can.
+    func principalStatementsRefusal() async throws -> String?
 
     func privilegeCascades(
         from ancestor: PluginPrivilegeScope,
@@ -42,9 +51,12 @@ public extension PluginPrincipalManagement {
     var restrictsGrantBrowsingToCurrentDatabase: Bool { false }
     var supportsGrantableScopeSearch: Bool { false }
     var rollsBackPrincipalStatements: Bool { false }
+    var reportsSessionTransactionState: Bool { true }
 
     func currentPrincipalRef() async throws -> PluginPrincipalRef? { nil }
     func principalOwnsObjects(_ principal: PluginPrincipalRef) async throws -> Bool { false }
+    func principalDatabase() async throws -> String? { nil }
+    func principalStatementsRefusal() async throws -> String? { nil }
 
     func fetchGrantableChildren(
         of scope: PluginPrivilegeScope

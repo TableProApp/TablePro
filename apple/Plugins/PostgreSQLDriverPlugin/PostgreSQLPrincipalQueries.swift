@@ -135,11 +135,17 @@ nonisolated enum PostgreSQLPrincipalQueries {
         """
     }
 
+    // The sixth column says whether a table REVOKE from this session takes the grant along: it removes only the grants
+    // made by the role it runs as, the owner for the owner's members and a superuser, else the session's role.
     static func columnGrants(role: String) -> String {
         """
-        SELECT s.nspname, s.relname, s.attname, (s.acl).privilege_type, (s.acl).is_grantable
+        SELECT s.nspname, s.relname, s.attname, (s.acl).privilege_type, (s.acl).is_grantable,
+               (s.acl).grantor = CASE
+                   WHEN pg_catalog.pg_has_role(current_user, s.relowner, 'USAGE') THEN s.relowner
+                   ELSE (SELECT r.oid FROM pg_catalog.pg_roles r WHERE r.rolname = current_user)
+               END
         FROM (
-            SELECT n.nspname, c.relname, a.attname, pg_catalog.aclexplode(a.attacl) AS acl
+            SELECT n.nspname, c.relname, c.relowner, a.attname, pg_catalog.aclexplode(a.attacl) AS acl
             FROM pg_attribute a
             JOIN pg_class c ON c.oid = a.attrelid
             JOIN pg_namespace n ON n.oid = c.relnamespace

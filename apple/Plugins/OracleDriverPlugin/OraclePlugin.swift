@@ -234,6 +234,7 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
     }
 
     var connectionWarning: String? { core?.loginWarning }
+    var hasLostConnection: Bool { core?.hasLostConnection ?? false }
     var supportsSchemas: Bool { true }
     var supportsTransactions: Bool { true }
 

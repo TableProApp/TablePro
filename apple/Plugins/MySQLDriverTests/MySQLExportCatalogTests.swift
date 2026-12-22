@@ -444,9 +444,116 @@ struct MySQLExportCatalogTests {
 
         let principals = try await makeCatalog(server).principals()
 
-        #expect(await server.sent == ["SELECT User, Host, max_user_connections FROM mysql.user ORDER BY User, Host"])
+        #expect(await server.sent == [
+            "SELECT User, Host, max_user_connections FROM mysql.user ORDER BY User, Host",
+            Self.roleEdges
+        ])
         #expect(principals.map(\.ref.host) == ["%", "%"])
         #expect(principals.map(\.connectionLimit) == [nil, 5])
+    }
+
+    private static let users = "SELECT User, Host, max_user_connections FROM mysql.user ORDER BY User, Host"
+    private static let roleEdges = "SELECT FROM_USER, FROM_HOST, TO_USER, TO_HOST FROM mysql.role_edges"
+    private static let rolesMapping = "SELECT User, Host, Role FROM mysql.roles_mapping"
+
+    private static func roleCatalog(
+        _ server: ScriptedServer,
+        flavor: MySQLServerFlavor = .mysql,
+        banner: String = "8.4.0"
+    ) -> MySQLExportCatalog {
+        MySQLExportCatalog(
+            banner: banner,
+            flavor: flavor,
+            activeDatabase: "shop",
+            quote: { mysqlQuoteIdentifier($0) },
+            run: { try await server.answer($0) },
+            schemaNamesAreCaseSensitive: { false },
+            settlesBlindness: { $0 is RefusedStatement }
+        )
+    }
+
+    @Test("Role grants are read from role_edges on MySQL 8 and roles_mapping on MariaDB, and nowhere else")
+    func roleGrantsQueryFollowsTheServer() {
+        #expect(MySQLExportCatalog.roleGrantsQuery(banner: "8.0.0", flavor: .mysql) == Self.roleEdges)
+        #expect(MySQLExportCatalog.roleGrantsQuery(banner: "5.7.44", flavor: .mysql) == nil)
+        #expect(MySQLExportCatalog.roleGrantsQuery(banner: "10.0.5-MariaDB", flavor: .mariadb) == Self.rolesMapping)
+        #expect(MySQLExportCatalog.roleGrantsQuery(banner: "10.0.4-MariaDB", flavor: .mariadb) == nil)
+        #expect(MySQLExportCatalog.roleGrantsQuery(banner: "8.0.11-TiDB-v8.5.1", flavor: .tidb(version: nil)) == nil)
+    }
+
+    @Test("A MySQL role keeps its host, and each grantee's roles come sorted")
+    func mysqlRoleEdgesKeepTheRoleHost() {
+        let memberships = MySQLExportCatalog.roleMemberships(fromRows: [
+            ["reporting", "%", "app", "10.0.0.%"],
+            ["audit", "localhost", "app", "10.0.0.%"],
+            ["reporting", "%", "app", "%"]
+        ], flavor: .mysql)
+
+        #expect(memberships[MySQLExportCatalog.AccountKey(name: "app", host: "10.0.0.%")] == ["audit@localhost", "reporting@%"])
+        #expect(memberships[MySQLExportCatalog.AccountKey(name: "app", host: "%")] == ["reporting@%"])
+    }
+
+    @Test("A MariaDB role has no host, and a role granted to a role lists under that role")
+    func mariadbRolesMapping() {
+        let memberships = MySQLExportCatalog.roleMemberships(fromRows: [
+            ["app", "%", "reporting"],
+            ["reporting", "", "reader"]
+        ], flavor: .mariadb)
+
+        #expect(memberships[MySQLExportCatalog.AccountKey(name: "app", host: "%")] == ["reporting"])
+        #expect(memberships[MySQLExportCatalog.AccountKey(name: "reporting", host: "")] == ["reader"])
+    }
+
+    @Test("A role granted to a MySQL role lists under that role's own account")
+    func mysqlRoleGrantedToARole() {
+        let memberships = MySQLExportCatalog.roleMemberships(fromRows: [
+            ["reader", "%", "reporting", "%"]
+        ], flavor: .mysql)
+
+        #expect(memberships[MySQLExportCatalog.AccountKey(name: "reporting", host: "%")] == ["reader@%"])
+    }
+
+    @Test("Two grantees whose names differ only in Unicode normalization keep their own roles")
+    func normalizationSpellingsAreTwoGrantees() async throws {
+        let composed = "Jos\u{E9}"
+        let decomposed = "Jose\u{301}"
+        let server = ScriptedServer(replies: [
+            Self.users: [[.text(composed), "%", "0"], [.text(decomposed), "%", "0"]],
+            Self.roleEdges: [["reporting", "%", .text(decomposed), "%"]]
+        ])
+
+        let principals = try await Self.roleCatalog(server).principals()
+
+        #expect(principals.map { $0.ref.name.utf8.count } == [composed.utf8.count, decomposed.utf8.count])
+        #expect(principals.map(\.memberOf) == [[], ["reporting@%"]])
+    }
+
+    @Test("A role read the server refuses leaves the list without memberships")
+    func refusedRoleReadKeepsTheList() async throws {
+        let server = ScriptedServer(replies: [Self.users: [["app", "%", "0"]]], refusals: [Self.roleEdges: 1])
+
+        let principals = try await Self.roleCatalog(server).principals()
+
+        #expect(principals.map(\.ref.name) == ["app"])
+        #expect(principals.map(\.memberOf) == [[]])
+    }
+
+    @Test("A role read that fails for another reason fails the list")
+    func failedRoleReadFailsTheList() async {
+        let server = ScriptedServer(replies: [Self.users: [["app", "%", "0"]]], refusals: [Self.roleEdges: 1])
+        let catalog = MySQLExportCatalog(
+            banner: "8.4.0",
+            flavor: .mysql,
+            activeDatabase: "shop",
+            quote: { mysqlQuoteIdentifier($0) },
+            run: { try await server.answer($0) },
+            schemaNamesAreCaseSensitive: { false },
+            settlesBlindness: { _ in false }
+        )
+
+        await #expect(throws: RefusedStatement.self) {
+            try await catalog.principals()
+        }
     }
 
     @Test("Grants are read for the quoted account and written back as GRANT statements")

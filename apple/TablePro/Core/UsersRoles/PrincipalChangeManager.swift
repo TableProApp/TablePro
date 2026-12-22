@@ -13,14 +13,19 @@ final class PrincipalChangeManager: ObservableObject {
     @Published private(set) var pendingCreates: [PluginPrincipalDefinition] = []
     @Published private(set) var pendingDrops: [PluginPrincipalRef: PluginPrincipalDropOptions] = [:]
     @Published private(set) var pendingPasswords: [PluginPrincipalRef: String] = [:]
-    @Published private(set) var pendingAlters: [PluginPrincipalRef: PluginPrincipalDefinition] = [:]
+    @Published private(set) var pendingAlters: [PluginPrincipalRef: PrincipalAlterDraft] = [:]
+
+    // Where the list was read; every baseline carries it, so a review and a save check the session is still there.
+    @Published private(set) var listScope = PrincipalListScope(database: nil)
 
     @Published private(set) var changeCount = 0
+    // Moves with every change to the staged work, so a review can tell it was made from what is staged now.
+    private(set) var revision = 0
     @Published private(set) var grantClosureVersion = 0
 
-    /// `groupsByEvent` is off: with it on, NSUndoManager coalesces every registration made in the
-    /// same run-loop event into one group, so undo granularity would depend on how fast the user
-    /// clicked. Each mutation opens and closes its own group instead.
+    // `groupsByEvent` is off: with it on, NSUndoManager coalesces every registration made in the
+    // same run-loop event into one group, so undo granularity would depend on how fast the user
+    // clicked. Each mutation opens and closes its own group instead.
     let undoManager: UndoManager = {
         let manager = UndoManager()
         manager.groupsByEvent = false
@@ -30,6 +35,11 @@ final class PrincipalChangeManager: ObservableObject {
 
     @Published private var baselineKeys: [PluginPrincipalRef: Set<PrincipalGrantKey>] = [:]
 
+    // One per account, so a reload can forget the undo steps of an account that appeared or went: undoing one would
+    // stage work on an account it was never staged for.
+    private final class UndoTarget {}
+    private var undoTargets: [PluginPrincipalRef: UndoTarget] = [:]
+
     @Published private var closureCache: [PluginPrincipalRef: Set<PluginPrivilegeScope>] = [:]
 
     @Published var cascades: (PluginPrivilegeScope, PluginPrivilegeScope) -> Bool = { _, _ in false }
@@ -38,9 +48,14 @@ final class PrincipalChangeManager: ObservableObject {
 
     // MARK: - Loading
 
-    func load(principals: [PluginPrincipalInfo], catalog: PluginPrivilegeCatalog) {
+    func load(
+        principals: [PluginPrincipalInfo],
+        catalog: PluginPrivilegeCatalog,
+        scope: PrincipalListScope = PrincipalListScope(database: nil)
+    ) {
         self.principals = principals
         self.catalog = catalog
+        listScope = scope
         baselineGrants = [:]
         baselineKeys = [:]
         grantDeltas = [:]
@@ -49,16 +64,41 @@ final class PrincipalChangeManager: ObservableObject {
         pendingPasswords = [:]
         pendingAlters = [:]
         undoManager.removeAllActions()
+        undoTargets = [:]
         invalidateClosures()
         recomputeChangeCount()
     }
 
-    func reload(principals: [PluginPrincipalInfo], catalog: PluginPrivilegeCatalog) {
+    func reload(
+        principals: [PluginPrincipalInfo],
+        catalog: PluginPrivilegeCatalog,
+        scope: PrincipalListScope = PrincipalListScope(database: nil)
+    ) {
+        let wasLive = Set(self.principals.map(\.ref))
         self.principals = principals
         self.catalog = catalog
+        listScope = scope
 
         let liveRefs = Set(principals.map(\.ref))
-        pendingCreates = pendingCreates.filter { !liveRefs.contains($0.ref) }
+        let liveAccounts = Set(principals.map { PrincipalAccount($0.ref) })
+        // Another admin created an account under a name staged for creation: it is theirs, and none of the passwords,
+        // grants or attributes staged for the new one were meant for it.
+        let taken = Set(pendingCreates.map(\.ref)).intersection(liveRefs)
+        pendingCreates.removeAll { taken.contains($0.ref) }
+        // An account replaced by one whose name differs only in its bytes is another account to the server, though
+        // `PluginPrincipalRef` equates the two.
+        let replaced = wasLive.filter { liveRefs.contains($0) && !liveAccounts.contains(PrincipalAccount($0)) }
+        for ref in taken.union(replaced) {
+            grantDeltas[ref] = nil
+            pendingPasswords[ref] = nil
+            pendingAlters[ref] = nil
+            pendingDrops[ref] = nil
+        }
+        for ref in liveRefs.symmetricDifference(wasLive).union(replaced) {
+            if let target = undoTargets.removeValue(forKey: ref) {
+                undoManager.removeAllActions(withTarget: target)
+            }
+        }
 
         let createdRefs = Set(pendingCreates.map(\.ref))
         let retained = liveRefs.union(createdRefs)
@@ -73,7 +113,12 @@ final class PrincipalChangeManager: ObservableObject {
         grantDeltas = grantDeltas.filter { retained.contains($0.key) && !$0.value.isEmpty }
         pendingDrops = pendingDrops.filter { liveRefs.contains($0.key) }
         pendingPasswords = pendingPasswords.filter { retained.contains($0.key) }
-        pendingAlters = pendingAlters.filter { liveRefs.contains($0.key) }
+        // A draft holds only the fields the user changed, replayed over the account as the server holds it now.
+        pendingAlters = pendingAlters.filter { ref, draft in
+            guard let original = principals.first(where: { $0.ref == ref }) else { return false }
+            let definition = Self.definition(from: original)
+            return draft.applied(to: definition) != definition
+        }
 
         invalidateClosures()
         recomputeChangeCount()
@@ -84,7 +129,8 @@ final class PrincipalChangeManager: ObservableObject {
         baselineKeys[principal] = Self.keys(from: grants)
         grantDeltas[principal]?.rebase(onto: baselineKeys[principal] ?? [])
         invalidateClosures()
-        recomputeChangeCount()
+        // Grants of an account with nothing staged change no statement, so an open review stays valid.
+        recomputeChangeCount(advancesRevision: grantDeltas[principal] != nil)
     }
 
     func hasLoadedGrants(for principal: PluginPrincipalRef) -> Bool {
@@ -226,7 +272,7 @@ final class PrincipalChangeManager: ObservableObject {
         invalidateClosures()
         recomputeChangeCount()
 
-        registerUndo(actionName: actionName) { manager in
+        registerUndo(for: principal, actionName: actionName) { manager in
             manager.applyDelta(
                 previous,
                 for: principal,
@@ -261,6 +307,7 @@ final class PrincipalChangeManager: ObservableObject {
     }
 
     func stageCreate(_ definition: PluginPrincipalDefinition) {
+        guard !isListedOrStaged(definition.ref) else { return }
         pendingCreates.append(definition)
         baselineGrants[definition.ref] = []
         baselineKeys[definition.ref] = []
@@ -268,6 +315,7 @@ final class PrincipalChangeManager: ObservableObject {
         recomputeChangeCount()
 
         registerUndo(
+            for: definition.ref,
             actionName: String(format: String(localized: "Create %@"), definition.ref.displayName)
         ) { manager in
             manager.unstageCreate(definition.ref)
@@ -290,6 +338,7 @@ final class PrincipalChangeManager: ObservableObject {
         recomputeChangeCount()
 
         registerUndo(
+            for: ref,
             actionName: String(format: String(localized: "Remove %@"), ref.displayName)
         ) { manager in
             manager.restoreCreate(definition, delta: delta, password: password)
@@ -301,6 +350,8 @@ final class PrincipalChangeManager: ObservableObject {
         delta: PrincipalGrantDelta?,
         password: String?
     ) {
+        // The account went live after the create was removed, so bringing the create back would make a second one.
+        guard !isListedOrStaged(definition.ref) else { return }
         stageCreate(definition)
         if let delta {
             grantDeltas[definition.ref] = delta
@@ -318,6 +369,7 @@ final class PrincipalChangeManager: ObservableObject {
         recomputeChangeCount()
 
         registerUndo(
+            for: ref,
             actionName: String(format: String(localized: "Drop %@"), ref.displayName)
         ) { manager in
             manager.unstageDrop(ref)
@@ -328,7 +380,7 @@ final class PrincipalChangeManager: ObservableObject {
         guard let options = pendingDrops.removeValue(forKey: ref) else { return }
         recomputeChangeCount()
 
-        registerUndo { manager in
+        registerUndo(for: ref) { manager in
             manager.stageDrop(ref, options: options)
         }
     }
@@ -339,6 +391,7 @@ final class PrincipalChangeManager: ObservableObject {
         recomputeChangeCount()
 
         registerUndo(
+            for: ref,
             actionName: String(
                 format: String(localized: "Change Password for %@"),
                 ref.displayName
@@ -356,7 +409,7 @@ final class PrincipalChangeManager: ObservableObject {
         guard let previous = pendingPasswords.removeValue(forKey: ref) else { return }
         recomputeChangeCount()
 
-        registerUndo { manager in
+        registerUndo(for: ref) { manager in
             manager.stageSetPassword(previous, for: ref)
         }
     }
@@ -372,36 +425,47 @@ final class PrincipalChangeManager: ObservableObject {
             pendingCreates[index] = folded
             recomputeChangeCount()
 
-            registerUndo(actionName: String(localized: "Change Attributes")) { manager in
+            registerUndo(for: ref, actionName: String(localized: "Change Attributes")) { manager in
                 manager.stageAlter(previous, for: ref)
             }
             return
         }
 
-        let previous = pendingAlters[ref]
+        guard let original = principals.first(where: { $0.ref == ref }) else { return }
+        let draft = PrincipalAlterDraft(from: Self.definition(from: original), to: definition)
+        setAlterDraft(draft.isEmpty ? nil : draft, for: ref)
+    }
 
-        if let original = principals.first(where: { $0.ref == ref }),
-           definition == Self.definition(from: original) {
-            pendingAlters.removeValue(forKey: ref)
-        } else {
-            pendingAlters[ref] = definition
+    private func setAlterDraft(_ draft: PrincipalAlterDraft?, for ref: PluginPrincipalRef) {
+        var draft = draft
+        // Undo restores a draft from before a refresh, which the account as listed now may already satisfy.
+        if let staged = draft, let original = principals.first(where: { $0.ref == ref }) {
+            let definition = Self.definition(from: original)
+            if staged.applied(to: definition) == definition { draft = nil }
         }
-        guard pendingAlters[ref] != previous else { return }
+        let previous = pendingAlters[ref]
+        guard draft != previous else { return }
+        pendingAlters[ref] = draft
         recomputeChangeCount()
 
-        registerUndo(actionName: String(localized: "Change Attributes")) { manager in
-            if let previous {
-                manager.stageAlter(previous, for: ref)
-            } else {
-                manager.unstageAlter(ref)
-            }
+        registerUndo(for: ref, actionName: String(localized: "Change Attributes")) { manager in
+            manager.setAlterDraft(previous, for: ref)
         }
     }
 
-    /// The attribute forms carry no password field, so every edit they stage arrives with none. A
-    /// fold that took it wholesale replaced the staged `CREATE USER ... IDENTIFIED BY` with a
-    /// passwordless one, and the only way to give a new account a connection limit is through this
-    /// fold, so the account the user thought they had given a password had none.
+    // What the attribute form and the membership sheet start from: the staged create, or the account as listed with
+    // the staged edits over it.
+    func draftDefinition(for ref: PluginPrincipalRef) -> PluginPrincipalDefinition? {
+        if let create = pendingCreates.first(where: { $0.ref == ref }) { return create }
+        guard let original = principals.first(where: { $0.ref == ref }) else { return nil }
+        let definition = Self.definition(from: original)
+        return pendingAlters[ref]?.applied(to: definition) ?? definition
+    }
+
+    // The attribute forms carry no password field, so every edit they stage arrives with none. A
+    // fold that took it wholesale replaced the staged `CREATE USER ... IDENTIFIED BY` with a
+    // passwordless one, and the only way to give a new account a connection limit is through this
+    // fold, so the account the user thought they had given a password had none.
     private static func folding(
         _ definition: PluginPrincipalDefinition,
         into staged: PluginPrincipalDefinition
@@ -411,12 +475,8 @@ final class PrincipalChangeManager: ObservableObject {
     }
 
     func unstageAlter(_ ref: PluginPrincipalRef) {
-        guard let previous = pendingAlters.removeValue(forKey: ref) else { return }
-        recomputeChangeCount()
-
-        registerUndo { manager in
-            manager.stageAlter(previous, for: ref)
-        }
+        guard pendingAlters[ref] != nil else { return }
+        setAlterDraft(nil, for: ref)
     }
 
     func discardChanges() {
@@ -426,6 +486,7 @@ final class PrincipalChangeManager: ObservableObject {
         pendingPasswords = [:]
         pendingAlters = [:]
         undoManager.removeAllActions()
+        undoTargets = [:]
         invalidateClosures()
         recomputeChangeCount()
     }
@@ -466,7 +527,8 @@ final class PrincipalChangeManager: ObservableObject {
     private func baseline(grantsOf grantees: Set<PluginPrincipalRef>) -> PrincipalBaseline {
         PrincipalBaseline(
             principals: principals,
-            grants: Dictionary(uniqueKeysWithValues: grantees.map { ($0, baselineGrants[$0] ?? []) })
+            grants: Dictionary(uniqueKeysWithValues: grantees.map { ($0, baselineGrants[$0] ?? []) }),
+            scope: listScope
         )
     }
 
@@ -474,11 +536,13 @@ final class PrincipalChangeManager: ObservableObject {
     func pendingChanges() -> [PrincipalChange] {
         var changes: [PrincipalChange] = pendingCreates.map { .create($0) }
 
-        changes += pendingAlters.compactMap { ref, definition in
+        changes += pendingAlters.compactMap { ref, draft in
             guard pendingDrops[ref] == nil,
                   let original = principals.first(where: { $0.ref == ref })
             else { return nil }
-            return .alter(old: Self.definition(from: original), new: definition)
+            let old = Self.definition(from: original)
+            let new = draft.applied(to: old)
+            return old == new ? nil : .alter(old: old, new: new)
         }
         changes += pendingPasswords.compactMap { ref, password in
             guard pendingDrops[ref] == nil else { return nil }
@@ -555,9 +619,14 @@ final class PrincipalChangeManager: ObservableObject {
 
     // MARK: - Bookkeeping
 
-    /// While the manager is undoing or redoing, NSUndoManager has already opened a group for the
-    /// inverse registration, so opening another would nest a group inside it.
+    private func isListedOrStaged(_ ref: PluginPrincipalRef) -> Bool {
+        principals.contains { $0.ref == ref } || pendingCreates.contains { $0.ref == ref }
+    }
+
+    // While the manager is undoing or redoing, NSUndoManager has already opened a group for the inverse registration,
+    // so opening another would nest a group inside it.
     private func registerUndo(
+        for ref: PluginPrincipalRef,
         actionName: String? = nil,
         _ body: @escaping (PrincipalChangeManager) -> Void
     ) {
@@ -568,7 +637,12 @@ final class PrincipalChangeManager: ObservableObject {
         if let actionName {
             undoManager.setActionName(actionName)
         }
-        undoManager.registerUndo(withTarget: self, handler: body)
+        let target = undoTargets[ref] ?? UndoTarget()
+        undoTargets[ref] = target
+        undoManager.registerUndo(withTarget: target) { [weak self] _ in
+            guard let self else { return }
+            body(self)
+        }
         if opensGroup {
             undoManager.endUndoGrouping()
         }
@@ -583,7 +657,8 @@ final class PrincipalChangeManager: ObservableObject {
         )
     }
 
-    private func recomputeChangeCount() {
+    private func recomputeChangeCount(advancesRevision: Bool = true) {
+        if advancesRevision { revision &+= 1 }
         let isLive = { (ref: PluginPrincipalRef) in self.pendingDrops[ref] == nil }
         let grantChanges = grantDeltas.reduce(0) { isLive($1.key) ? $0 + $1.value.count : $0 }
         changeCount = pendingCreates.count
