@@ -154,9 +154,13 @@ public final class SQLCompletionProvider: Sendable {
                     }
                 }
                 if let tableName = await catalog.resolveAlias(dotPrefix, in: context.tableReferences) {
-                    let schema = context.tableReferences.first {
+                    // The reference the alias names, as the catalog resolved it, so `FROM archive.order a JOIN
+                    // live.order b` reads `b.` from live.
+                    let schema = (context.tableReferences.first {
+                        $0.alias?.caseInsensitiveCompare(dotPrefix) == .orderedSame
+                    } ?? context.tableReferences.first {
                         $0.tableName.caseInsensitiveCompare(tableName) == .orderedSame
-                    }?.schema
+                    })?.schema
                     items = await catalog.columnCompletionItems(for: tableName, schema: schema)
                 }
             }

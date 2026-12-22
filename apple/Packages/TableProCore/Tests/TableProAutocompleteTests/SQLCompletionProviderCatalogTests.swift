@@ -21,6 +21,8 @@ struct StubCatalog: SQLCompletionCatalog {
     // Runs where the provider reads the table list, which is where the request runs.
     var onTableRead: (@Sendable () -> Void)?
     let keyReads = KeyReads()
+    // Each table whose columns were asked for, as `schema.table`.
+    let columnReads = KeyReads()
 
     final class KeyReads: @unchecked Sendable {
         private let lock = NSLock()
@@ -62,7 +64,8 @@ struct StubCatalog: SQLCompletionCatalog {
     }
 
     func columnCompletionItems(for tableName: String, schema: String?) -> [SQLCompletionItem] {
-        (columns[tableName.lowercased()] ?? []).map { SQLCompletionItem.column($0, dataType: nil, tableName: tableName) }
+        columnReads.record("\(schema ?? "").\(tableName)")
+        return (columns[tableName.lowercased()] ?? []).map { SQLCompletionItem.column($0, dataType: nil, tableName: tableName) }
     }
 
     func tableCompletionItems() -> [SQLCompletionItem] {
@@ -159,6 +162,17 @@ struct SQLCompletionProviderCatalogTests {
         #expect(Set(column.items.map(\.label)) == ["id", "name"])
         let system = await provider.completionSession(text: "SELECT @@session.", cursorPosition: 17)
         #expect(system.context.isInsideUserVariable == false)
+    }
+
+    // `FROM app.order a` names a table since MySQL and PostgreSQL read a keyword after a qualifier as a name.
+    @Test("An alias reads its own table's schema when two tables share a name")
+    func aliasReadsItsOwnSchema() async {
+        let catalog = StubCatalog(tables: ["order"], columns: ["order": ["id"]])
+        let provider = SQLCompletionProvider(catalog: catalog, grammar: .engine("PostgreSQL"), vocabulary: .generic)
+        let text = "SELECT b. FROM archive.order a JOIN live.order b ON true"
+        let session = await provider.completionSession(text: text, cursorPosition: 9)
+        #expect(Set(session.items.map(\.label)) == ["id"])
+        #expect(catalog.columnReads.all == ["live.order"])
     }
 
     @Test("A database and a dot offer its schemas")

@@ -691,13 +691,13 @@ fn after_dot(
             {
                 Some(table) => CompletionScope::Columns { tables: vec![table] },
                 // A table of the outer statement, which RETURNING does not reach but under its own name.
-                None if tables.lookup(&name, &open).is_some() || tables.hides(&name, &open, &statement) => {
+                None if tables.lookup(&name, &open, &statement).is_some() || tables.hides(&name, &open, &statement) => {
                     CompletionScope::Columns { tables: Vec::new() }
                 }
                 None => CompletionScope::Objects { schema: Some(name) },
             }
         }
-        None => match tables.lookup(&name, &open_groups(rest)) {
+        None => match tables.lookup(&name, &open_groups(rest), &statement) {
             Some(table) => CompletionScope::Columns {
                 tables: vec![table.clone()],
             },
@@ -729,6 +729,16 @@ fn depth_of(entry: &TableEntry, open: &[usize]) -> Option<usize> {
 struct QuerySpan {
     statement: Range<usize>,
     branch: Range<usize>,
+}
+
+impl QuerySpan {
+    // An entry of the caret's own query in its branch, or of a query around it in the statement.
+    fn reaches(&self, entry: &TableEntry, open: &[usize]) -> bool {
+        match entry.group == open.last().copied() {
+            true => self.branch.contains(&entry.at),
+            false => self.statement.contains(&entry.at) && entry.group.is_none_or(|group| open.contains(&group)),
+        }
+    }
 }
 
 fn statement_span(before: &[Lexeme<'_>], after: &[Lexeme<'_>]) -> QuerySpan {
@@ -1047,7 +1057,7 @@ impl TableMap {
     // caret that names it. `open` holds the `(` around the caret, outermost first.
     // A name as written before one ignoring case, the way an unquoted name is read; then the innermost query around the
     // caret that names it; there an alias before a table's own name behind an alias without AS.
-    fn lookup(&self, name: &str, open: &[usize]) -> Option<&TableRef> {
+    fn lookup(&self, name: &str, open: &[usize], span: &QuerySpan) -> Option<&TableRef> {
         let folded = name.to_lowercase();
         // A quoted `"C"` is not `c`, so a name as written wins at any depth over one that only folds to it.
         let rank = |entry: &TableEntry| {
@@ -1066,6 +1076,9 @@ impl TableMap {
             let (Some(rank), Some(depth)) = (rank(entry), depth_of(entry, open)) else {
                 continue;
             };
+            if !span.reaches(entry, open) {
+                continue;
+            }
             let exact = rank < 2;
             let better = found.is_none_or(|(best_exact, best, best_rank, _)| {
                 (exact, depth, std::cmp::Reverse(rank)) > (best_exact, best, std::cmp::Reverse(best_rank))
@@ -1104,14 +1117,9 @@ impl TableMap {
     // or one it sits in.
     fn hides(&self, name: &str, open: &[usize], span: &QuerySpan) -> bool {
         let folded = name.to_lowercase();
-        let innermost = open.last().copied();
-        self.entries.iter().any(|entry| {
-            let reaches = match entry.group == innermost {
-                true => span.branch.contains(&entry.at),
-                false => span.statement.contains(&entry.at) && entry.group.is_none_or(|group| open.contains(&group)),
-            };
-            !entry.name_reaches && reaches && entry.table.name.to_lowercase() == folded
-        })
+        self.entries
+            .iter()
+            .any(|entry| !entry.name_reaches && span.reaches(entry, open) && entry.table.name.to_lowercase() == folded)
     }
 
     fn writes(&self) -> bool {
@@ -2437,6 +2445,11 @@ mod tests {
                 schema: Some("orders".to_owned())
             }),
             "an alias in another branch of a UNION"
+        );
+        assert_eq!(
+            scope("SELECT orders.| FROM archive.orders AS o UNION ALL SELECT id FROM live.orders"),
+            columns(Vec::new()),
+            "nor a table of another branch"
         );
         assert_eq!(
             scope("SELECT * FROM customers AS c WHERE EXISTS (SELECT 1 FROM orders AS \"C\" WHERE c.|)"),
