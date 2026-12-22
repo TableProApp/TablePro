@@ -185,13 +185,14 @@ internal struct ObjectCopyRunner {
         // Both phases run under one `withMetadataDriver` call, in a transaction or with foreign
         // key checks off. Split across two calls, a Stop between them or a failing first CREATE
         // left every later object dropped with nothing put back.
+        //
         // A structure phase that stopped skips the rows but not the repairs: Oracle commits each CREATE, so a table made
         // BY DEFAULT ON NULL to take an ALWAYS identity's keys would keep BY DEFAULT.
         var interrupted = false
         if !(plan.schemaStatements + plan.cleanupStatements + plan.creationStatements).isEmpty {
             let result = try await runStructure(plan, request: request, progress: progress)
             outcomes += result.outcomes
-            created = Set(result.outcomes.filter { $0.error == nil }.map(\.id))
+            created = result.createdTables
             cancelled = cancelled || result.cancelled
             pendingInSessionTransaction = pendingInSessionTransaction || result.joinedSessionTransaction
             interrupted = result.stopped
@@ -300,6 +301,8 @@ internal struct ObjectCopyRunner {
         var stopped = false
         // True when the phase ran inside a transaction the session already held.
         var joinedSessionTransaction = false
+        // Tables whose CREATE ran, whatever their group's later statements did. A DROP alone puts none here.
+        var createdTables: Set<String> = []
         // A creation setting would not go back, so the session is closed once the phase's transaction has ended.
         var unsettledSession = false
     }
@@ -424,6 +427,7 @@ internal struct ObjectCopyRunner {
     nonisolated private static func withoutSuccesses(_ result: DDLResult) -> DDLResult {
         var rolled = result
         rolled.outcomes = result.outcomes.filter { $0.error != nil }
+        rolled.createdTables = []
         return rolled
     }
 
@@ -502,8 +506,9 @@ internal struct ObjectCopyRunner {
             progress.startObject(group.selection.qualifiedName)
             let opened = await openSettings(of: group, on: driver)
             do {
-                for statement in group.statements {
+                for (index, statement) in group.statements.enumerated() {
                     try await executeStatement(statement.sql, on: driver, committingEach: family)
+                    if index == group.createsTableAt { result.createdTables.insert(group.selection.id) }
                 }
                 if opened, let failure = await closeSettings(of: group, on: driver) {
                     // Every object after it would be stored with the source's settings.

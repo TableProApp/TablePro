@@ -567,29 +567,30 @@ struct ObjectCopyTransactionTests {
         #expect(!log.events.contains("target \(Self.restart("lines"))"))
     }
 
-    // Oracle commits each CREATE, so a table made BY DEFAULT ON NULL for an ALWAYS identity stays so unless repaired.
-    @Test("A structure phase that stops still repairs the identity of each table it created, and copies no rows")
-    func stoppedStructureRepairsCreatedTables() async throws {
+    private func createdStep(_ table: String, drops: Bool = false, indexed: Bool = false) -> ObjectCopyTableStep {
+        let create = [SyncStatement(sql: "CREATE TABLE \(table)", objectName: table, summary: "create")]
+        let index = [SyncStatement(sql: "CREATE INDEX \(table)_id", objectName: table, summary: "index")]
+        return ObjectCopyTableStep(
+            selection: ObjectCopySelection(kind: .table, name: table, schema: nil),
+            dropStatements: drops ? [SyncStatement(sql: "DROP TABLE \(table)", objectName: table, summary: "drop")] : [],
+            sequenceStatements: [],
+            createStatements: indexed ? create + index : create,
+            truncateStatements: [],
+            columns: ["id"],
+            primaryKeyColumns: ["id"],
+            sourceQuery: "SELECT id FROM \(table)",
+            targetTable: table,
+            targetSchema: nil,
+            estimatedRows: nil,
+            copiesData: true,
+            copiesIdentityColumn: false,
+            note: nil,
+            identityRestartStatements: [SyncStatement(sql: Self.restart(table), objectName: table, summary: "restart")]
+        )
+    }
+
+    private func runStoppedStructure(_ steps: [ObjectCopyTableStep], failing: Set<String>) async throws -> [String] {
         let log = CopyEventLog()
-        let steps = ["orders", "lines"].map { table in
-            ObjectCopyTableStep(
-                selection: ObjectCopySelection(kind: .table, name: table, schema: nil),
-                dropStatements: [],
-                sequenceStatements: [],
-                createStatements: [SyncStatement(sql: "CREATE TABLE \(table)", objectName: table, summary: "create")],
-                truncateStatements: [],
-                columns: ["id"],
-                primaryKeyColumns: ["id"],
-                sourceQuery: "SELECT id FROM \(table)",
-                targetTable: table,
-                targetSchema: nil,
-                estimatedRows: nil,
-                copiesData: true,
-                copiesIdentityColumn: false,
-                note: nil,
-                identityRestartStatements: [SyncStatement(sql: Self.restart(table), objectName: table, summary: "restart")]
-            )
-        }
         let plan = ObjectCopyPlan(
             request: request(steps.map(\.selection), content: .structureAndData, errorHandling: .stopAndCommit),
             createsDatabase: false,
@@ -597,17 +598,38 @@ struct ObjectCopyTransactionTests {
             definitionSteps: [],
             keysInside: ObjectCopyKeysInside(created: false, rows: false)
         )
-
         let result = try await run(
-            plan,
-            source: RecordingCopyDriver("source", log: log),
-            target: RecordingCopyDriver("target", log: log, failing: ["CREATE TABLE lines"])
+            plan, source: RecordingCopyDriver("source", log: log), target: RecordingCopyDriver("target", log: log, failing: failing)
+        )
+        #expect(result.failures.count == 1)
+        #expect(!log.events.contains("target insert"))
+        return log.events
+    }
+
+    // Oracle commits each CREATE, so a table made BY DEFAULT ON NULL for an ALWAYS identity stays so unless repaired.
+    @Test("A structure phase that stops still repairs the identity of each table it created, and copies no rows")
+    func stoppedStructureRepairsCreatedTables() async throws {
+        let events = try await runStoppedStructure(
+            [createdStep("orders"), createdStep("lines")], failing: ["CREATE TABLE lines"]
         )
 
-        #expect(result.failures.count == 1)
-        #expect(log.events.last == "target \(Self.restart("orders"))")
-        #expect(!log.events.contains("target \(Self.restart("lines"))"))
-        #expect(!log.events.contains("target insert"))
+        #expect(events.last == "target \(Self.restart("orders"))")
+        #expect(!events.contains("target \(Self.restart("lines"))"))
+    }
+
+    @Test("A table whose index fails after its CREATE is still repaired")
+    func failedIndexStillRepairsTheTable() async throws {
+        let events = try await runStoppedStructure([createdStep("orders", indexed: true)], failing: ["CREATE INDEX orders_id"])
+
+        #expect(events.last == "target \(Self.restart("orders"))")
+    }
+
+    @Test("A replaced table whose CREATE fails after its DROP gets no repair")
+    func droppedTableIsNotRepaired() async throws {
+        let events = try await runStoppedStructure([createdStep("orders", drops: true)], failing: ["CREATE TABLE orders"])
+
+        #expect(events.contains("target DROP TABLE orders"))
+        #expect(!events.contains("target \(Self.restart("orders"))"))
     }
 
     /// PostgreSQL commits an aborted transaction as a ROLLBACK, so a table wrapped in one lost

@@ -192,17 +192,22 @@ internal struct ObjectCopyStatementGroup: Sendable {
     // opening changed never outlives the object it was set for.
     internal let opening: [SyncStatement]
     internal let closing: [SyncStatement]
+    // The statement whose success means the table exists: a later index or comment in the group can still fail after
+    // an engine committed the CREATE.
+    internal let createsTableAt: Int?
 
     internal init(
         _ selection: ObjectCopySelection,
         _ statements: [SyncStatement],
         opening: [SyncStatement] = [],
-        closing: [SyncStatement] = []
+        closing: [SyncStatement] = [],
+        createsTableAt: Int? = nil
     ) {
         self.selection = selection
         self.statements = statements
         self.opening = opening
         self.closing = closing
+        self.createsTableAt = createsTableAt
     }
 
     internal var scriptStatements: [SyncStatement] {
@@ -348,7 +353,13 @@ internal struct ObjectCopyPlan: Sendable {
     }
 
     internal var tableCreationGroups: [ObjectCopyStatementGroup] {
-        tableSteps.map { ObjectCopyStatementGroup($0.selection, $0.sequenceStatements + $0.createStatements) }
+        tableSteps.map {
+            ObjectCopyStatementGroup(
+                $0.selection,
+                $0.sequenceStatements + $0.createStatements,
+                createsTableAt: $0.createStatements.isEmpty ? nil : $0.sequenceStatements.count
+            )
+        }
     }
 
     internal var definitionCreationGroups: [ObjectCopyStatementGroup] {
