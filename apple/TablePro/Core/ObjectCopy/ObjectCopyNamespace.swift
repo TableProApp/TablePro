@@ -41,8 +41,9 @@ internal enum ObjectCopyNamespace {
 
     /// Whether two endpoints put their objects in the same namespace, which is what decides
     /// whether a definition written against the source resolves the same way in the target.
+    /// Case folded, but by bytes otherwise: String equates two spellings of é the server keeps apart.
     internal static func isSame(_ lhs: String?, _ rhs: String?) -> Bool {
-        (lhs ?? "").lowercased() == (rhs ?? "").lowercased()
+        CatalogName.same((lhs ?? "").lowercased(), (rhs ?? "").lowercased())
     }
 }
 

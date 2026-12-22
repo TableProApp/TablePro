@@ -108,6 +108,29 @@ struct ObjectCopyPlannerOrderingTests {
         #expect(ordered.map(\.qualifiedName) == ["core.users", "app.orders"])
     }
 
+    /// Two tables whose names differ only in Unicode form are two nodes: the child of the first goes after it, and
+    /// the second is no stand-in for either.
+    @Test
+    func twoSpellingsOfATableAreTwoNodes() {
+        let composed = selection("caf\u{E9}")
+        let decomposed = selection("cafe\u{301}")
+        let reads: [ObjectCopySelection: TableStructureRead] = [
+            decomposed: read("cafe\u{301}", referencing: ["caf\u{E9}"]),
+            composed: read("caf\u{E9}")
+        ]
+
+        let ordered = parentsFirst([decomposed, composed], reads: reads)
+
+        #expect(ordered.count == 2)
+        #expect(ordered.first?.name.utf8.elementsEqual("caf\u{E9}".utf8) == true)
+    }
+
+    @Test
+    func twoSpellingsOfASchemaAreTwoNamespaces() {
+        #expect(!ObjectCopyNamespace.isSame("caf\u{E9}", "cafe\u{301}"))
+        #expect(ObjectCopyNamespace.isSame("Public", "public"))
+    }
+
     /// A case-sensitive MySQL server holds `Shop` and `shop` side by side, so a key into `shop` is
     /// no edge in `Shop`. Without one the tie-break puts `buildings` first.
     @Test

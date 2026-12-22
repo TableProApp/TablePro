@@ -859,13 +859,12 @@ internal struct ObjectCopyPlanner {
         schema: String? = nil
     ) -> TableStructureSnapshot {
         let placedSchema = schema ?? targetSchema
-        let source = (sourceSchema ?? "").lowercased()
         // Hoisted out of the map: it names neither the key nor the snapshot, so a copy that stays
         // in one namespace has nothing to move and can say so once instead of per foreign key.
-        let movesReferences = source != (targetSchema ?? "").lowercased()
+        let movesReferences = !ObjectCopyNamespace.isSame(sourceSchema, targetSchema)
         let foreignKeys = !movesReferences ? snapshot.foreignKeys : snapshot.foreignKeys.map { key in
-            let referenced = (key.referencedSchema ?? "").lowercased()
-            guard referenced.isEmpty || referenced == source else { return key }
+            let referenced = key.referencedSchema ?? ""
+            guard referenced.isEmpty || ObjectCopyNamespace.isSame(referenced, sourceSchema) else { return key }
             var moved = key
             moved.referencedSchema = targetSchema
             return moved
@@ -1111,8 +1110,10 @@ internal struct ObjectCopyPlanner {
                     && Self.sameFolded(selection.name, read.table.name)
             }
         }
-        let triggerTables = Set(selections.filter { $0.kind == .trigger }.compactMap(\.owner))
-            .union(sourceReads.map(\.table.name))
+        // By bytes, so two owners whose names differ only in Unicode form are both read.
+        var seenOwners: Set<CatalogName> = []
+        let triggerTables = (selections.filter { $0.kind == .trigger }.compactMap(\.owner) + sourceReads.map(\.table.name))
+            .filter { seenOwners.insert(CatalogName($0)).inserted }
         let schema = sourceEndpoint.schema
         let endpointName = sourceEndpoint.qualifiedDescription
         try await manager.ensureConnected(connection)
@@ -1123,7 +1124,7 @@ internal struct ObjectCopyPlanner {
             return try await Self.sourceDefinitionReads(
                 for: selections,
                 views: views,
-                triggerTables: Array(triggerTables),
+                triggerTables: triggerTables,
                 schema: schema,
                 endpointName: endpointName,
                 using: plugin
@@ -1149,7 +1150,7 @@ internal struct ObjectCopyPlanner {
                 guard let read = reads[selection] else { continue }
                 let node = sortNode(selection, read: read, namespace: scope.namespace)
                 nodes.append(node)
-                foreignKeysByTable[node.identifier] = read.foreignKeys
+                foreignKeysByTable[node.identifier] = read.foreignKeys.map(exactReference)
                 bySortKey[node.identifier] = selection
             }
         }
@@ -1192,8 +1193,9 @@ internal struct ObjectCopyPlanner {
             _ keys: [PluginForeignKeyInfo], from node: ForeignKeyTopologicalSort.Table, _ tables: Set<String>
         ) -> Bool {
             keys.allSatisfy { key in
-                tables.contains(ForeignKeyTopologicalSort.Table(
-                    name: key.referencedTable, schema: key.referencedSchema ?? node.schema
+                let reference = exactReference(key)
+                return tables.contains(ForeignKeyTopologicalSort.Table(
+                    name: reference.referencedTable, schema: reference.referencedSchema ?? node.schema
                 ).identifier)
             }
         }
@@ -1207,14 +1209,6 @@ internal struct ObjectCopyPlanner {
                 created.contains($0.selection) && pointsWithin($0.keys, from: $0.node, filled)
             }
         )
-    }
-
-    nonisolated private static func sortNode(
-        _ selection: ObjectCopySelection,
-        read: TableStructureRead,
-        namespace: String?
-    ) -> ForeignKeyTopologicalSort.Table {
-        ForeignKeyTopologicalSort.Table(name: read.table.name, schema: read.table.schema ?? selection.schema ?? namespace)
     }
 
     // A view selects from a table, a routine calls a view, and a trigger hangs off a table, so the
@@ -1275,4 +1269,33 @@ internal struct ObjectCopyPlanner {
         localized: "The target driver cannot generate statements."
     )
     nonisolated private static let noSourceDriver = String(localized: "The source driver cannot be read.")
+}
+
+// The dependency graph's nodes and the keys between them.
+extension ObjectCopyPlanner {
+    nonisolated private static func sortNode(
+        _ selection: ObjectCopySelection,
+        read: TableStructureRead,
+        namespace: String?
+    ) -> ForeignKeyTopologicalSort.Table {
+        let schema = read.table.schema ?? selection.schema ?? namespace
+        return ForeignKeyTopologicalSort.Table(
+            name: CatalogName(read.table.name).exactKey, schema: schema.map { CatalogName($0).exactKey }
+        )
+    }
+
+    // The graph keys nodes by a String identifier, which equates two spellings of é the server keeps apart as two
+    // tables, so nodes and the keys pointing at them name tables by `exactKey`. An ASCII name stays as it is.
+    nonisolated private static func exactReference(_ key: PluginForeignKeyInfo) -> PluginForeignKeyInfo {
+        PluginForeignKeyInfo(
+            name: key.name,
+            column: key.column,
+            referencedTable: CatalogName(key.referencedTable).exactKey,
+            referencedColumn: key.referencedColumn,
+            referencedDatabase: key.referencedDatabase,
+            referencedSchema: key.referencedSchema.map { CatalogName($0).exactKey },
+            onDelete: key.onDelete,
+            onUpdate: key.onUpdate
+        )
+    }
 }
