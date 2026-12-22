@@ -208,6 +208,8 @@ internal struct SQLRowToStatementConverter {
     private func rowMatch(storedValues: [PluginCellValue]) -> String? {
         guard primaryKeyColumns.isEmpty || keyColumnsPresent || matchesEveryColumn else { return nil }
         if keyColumnsPresent, !matchesEveryColumn {
+            // A SQL Server sql_variant key holding the integer 1 and one holding N'1' write the same literal.
+            guard !primaryKeyColumns.contains(where: rowMatchPolicy.excludedColumns.contains) else { return nil }
             let conditions = primaryKeyColumns.compactMap { key -> String? in
                 guard let index = columns.firstIndex(of: key), storedValues.indices.contains(index),
                       !storedValues[index].isNull,

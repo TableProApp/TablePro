@@ -92,12 +92,15 @@ struct RowWriteOperationBuilderTests {
         #expect(!text.contains("unreadableText"))
     }
 
-    @Test("A save that wrote a sql_variant value is not rewound, since its text would come back as another type")
+    @Test("A row with a sql_variant value is not rewound, since its text does not say which type the value holds")
     func typedValueIsNotRewound() throws {
         let variantEdit = cellEdit(column: "name", index: 1, from: "Ada", to: "1")
         let otherEdit = cellEdit(column: "updated_at", index: 2, from: "2026-01-01", to: "2026-02-01")
-        let typeNames = ["id": "int", "name": "sql_variant", "updated_at": "datetime2"]
-        func record(_ databaseType: DatabaseType, _ operations: [RowWriteOperation]) -> RewindRecord {
+        let variantTypeNames = ["id": "int", "name": "sql_variant", "updated_at": "datetime2"]
+        let plainTypeNames = ["id": "int", "name": "nvarchar", "updated_at": "datetime2"]
+        func record(
+            _ databaseType: DatabaseType, _ operations: [RowWriteOperation], typeNames: [String: String]? = nil
+        ) -> RewindRecord {
             RewindRecord(
                 id: UUID(),
                 historyId: nil,
@@ -107,7 +110,7 @@ struct RowWriteOperationBuilderTests {
                 capturedAt: Date(timeIntervalSince1970: 0),
                 generatedColumns: [],
                 identityColumns: [],
-                columnTypeNames: typeNames,
+                columnTypeNames: typeNames ?? variantTypeNames,
                 operations: operations,
                 writtenThroughView: nil
             )
@@ -118,7 +121,8 @@ struct RowWriteOperationBuilderTests {
         let postgres = try #require(operations(changes: [variantEdit], databaseType: .postgresql).first)
 
         #expect(record(.mssql, [variant]).refusal(of: variant) == .typedValue)
-        #expect(record(.mssql, [other]).refusal(of: other) == nil)
+        #expect(record(.mssql, [other]).refusal(of: other) == .typedValue)
+        #expect(record(.mssql, [other], typeNames: plainTypeNames).refusal(of: other) == nil)
         #expect(record(.postgresql, [postgres]).refusal(of: postgres) == nil)
     }
 

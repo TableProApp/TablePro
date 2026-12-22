@@ -710,6 +710,15 @@ struct SQLRowToStatementConverterTests {
         #expect(converter.generateUpdates(rows: plain([["a", "x"]])) == "UPDATE [Enterprise_App_Approved] SET [Shape] = N'x' WHERE [code] = N'a';")
     }
 
+    @Test("A key the match cannot compare, such as a sql_variant, writes no UPDATE")
+    func keyedUpdateIsNotWrittenWhenTheKeyCannotBeCompared() throws {
+        let converter = try mssqlConverter(
+            columns: ["id", "Name"], primaryKeyColumns: ["id"], unwritableColumns: [],
+            rowMatchPolicy: RowMatchPolicy(excludedColumns: ["id"])
+        )
+        #expect(converter.generateUpdates(rows: plain([["1", "A"]])) == "")
+    }
+
     @Test("KingbaseES copies binary INSERT and UPDATE values as bytea, including empty bytes")
     func kingbaseBinaryStatements() throws {
         let converter = try makeConverter(

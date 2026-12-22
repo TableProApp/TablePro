@@ -14,7 +14,6 @@
 #   - A keyless write's lookup finds both of two rows that read as the same text and hold different bytes, so the
 #     host refuses the change: code page 932 reads 0xEEEF and 0xFA40 as U+2170. It finds both on a session left at
 #     SET ROWCOUNT 1 too, and the session is still at 1 afterwards.
-#   - A row stored between the lookup and the keyless write is written too, and the count of 2 shows it.
 #
 # So this builds a harness from the real Plugins/MSSQLDriverPlugin sources, the TableProCore package and the shipped
 # Libs/libsybdb.a, writes each statement with MSSQLStatementGenerator, runs it through MSSQLPluginDriver, and fails
@@ -234,11 +233,6 @@ enum Check {
                    "keyless rows reading alike at SET ROWCOUNT 1: the lookup for id \(id) finds \(expected)",
                    "found \(limited.count)")
             expect(after.count == 1, "the session is still at SET ROWCOUNT 1 after the lookup", "read \(after.count)")
-            guard id == "2", let write = writes.first else { continue }
-            _ = try await driver.execute(query: "INSERT INTO dbo.rc_j VALUES (2, 0xEEEF)")
-            let raced = try await count(write, on: driver)
-            expect(raced == 2, "a row stored between the lookup and the keyless write is written and counted",
-                   "got \(raced)")
         }
         _ = try await driver.execute(query: "DROP TABLE dbo.rc_j")
     }

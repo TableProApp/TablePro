@@ -10,11 +10,10 @@ import TableProSQLQuoting
 
 // The INSERT, UPDATE and DELETE statements a grid save sends to SQL Server, with `?` placeholders.
 //
-// A table with no primary key is matched on every column. Two rows can match the same text and still differ, as code
-// page 932's 0xEEEF and 0xFA40 both read as U+2170, so the host counts the rows the match finds first and refuses the
-// change unless it finds one. The write has no `TOP (1)`: a row stored between that count and the write is then
-// written too, and the host refuses the count of two and rolls the save back. A match with a column left out can pick
-// a different row, so such a change is refused too.
+// A table with no primary key is matched on every column and bounded with `TOP (1)`. Two rows can match the same text
+// and still differ, as code page 932's 0xEEEF and 0xFA40 both read as U+2170, so the host counts the rows the match
+// finds first and refuses the change unless it finds one. A match with a column left out can pick a different row, so
+// such a change is refused too.
 struct MSSQLStatementGenerator {
     let qualifiedTable: String
     let columns: [String]
@@ -65,7 +64,7 @@ struct MSSQLStatementGenerator {
         return writes
     }
 
-    /// The statements alone, for a host that asks without a context. With no context there is nothing to refuse.
+    // The statements alone, for a host that asks without a context. With no context there is nothing to refuse.
     func statements(
         for changes: [PluginRowChange],
         insertedRowData: [Int: [PluginCellValue]],
@@ -133,15 +132,19 @@ struct MSSQLStatementGenerator {
 
         guard let match = try rowMatch(originalRow: originalRow, rowIndex: change.rowIndex) else { return nil }
         parameters.append(contentsOf: match.parameters)
-        let sql = "UPDATE \(qualifiedTable) SET \(assignments.joined(separator: ", ")) WHERE \(match.sql)"
+        let sql = "UPDATE \(topClause)\(qualifiedTable) SET \(assignments.joined(separator: ", ")) WHERE \(match.sql)"
         return (statement: countReported(sql, parameters: parameters), parameters: parameters)
     }
 
     func deleteStatement(for change: PluginRowChange) throws -> (statement: String, parameters: [PluginCellValue])? {
         guard let originalRow = change.originalRow,
               let match = try rowMatch(originalRow: originalRow, rowIndex: change.rowIndex) else { return nil }
-        let sql = "DELETE FROM \(qualifiedTable) WHERE \(match.sql)"
+        let sql = "DELETE \(topClause)FROM \(qualifiedTable) WHERE \(match.sql)"
         return (statement: countReported(sql, parameters: match.parameters), parameters: match.parameters)
+    }
+
+    private var topClause: String {
+        primaryKeyColumns.isEmpty ? "TOP (1) " : ""
     }
 
     // A session left at `SET ROWCOUNT 1` returns one of two matching rows. Inside `sp_executesql` the reset reverts when
@@ -177,11 +180,11 @@ struct MSSQLStatementGenerator {
         return placeholder
     }
 
-    /// The app holds every update and delete to the row it matched, and under `SET NOCOUNT ON` the server reports no
-    /// count. A SET inside `sp_executesql` reverts when the call returns. A bound statement already runs in one, so
-    /// only an unbound one, such as a keyless row whose every column is NULL, is given its own. Measured on SQL Server
-    /// 2022: the count is the rows matched, a row already holding the value included, and leaves out rows a trigger
-    /// writes (`scripts/probes/check-mssql-keyed-row-counts.sh`).
+    // The app holds every update and delete to the row it matched, and under `SET NOCOUNT ON` the server reports no
+    // count. A SET inside `sp_executesql` reverts when the call returns. A bound statement already runs in one, so
+    // only an unbound one, such as a keyless row whose every column is NULL, is given its own. Measured on SQL Server
+    // 2022: the count is the rows matched, a row already holding the value included, and leaves out rows a trigger
+    // writes (`scripts/probes/check-mssql-keyed-row-counts.sh`).
     private func countReported(_ sql: String, parameters: [PluginCellValue]) -> String {
         let counted = "SET NOCOUNT OFF; \(sql)"
         guard parameters.isEmpty else { return counted }
@@ -235,8 +238,8 @@ struct MSSQLStatementGenerator {
             ?? context.columnTypeNames.first { $0.key.caseInsensitiveCompare(column) == .orderedSame }?.value
     }
 
-    /// SQL Server refuses `=` on `ntext`, `text`, `image` and `xml` (Msg 402), `sql_variant` (206) and the spatial
-    /// types (403). Cast to the type the value is bound as, each compares exactly (measured on SQL Server 2022).
+    // SQL Server refuses `=` on `ntext`, `text`, `image` and `xml` (Msg 402), `sql_variant` (206) and the spatial
+    // types (403). Cast to the type the value is bound as, each compares exactly (measured on SQL Server 2022).
     private func keylessExpression(for column: String, value: PluginCellValue) -> String {
         guard context.rowMatchTextColumns.contains(column) else { return Self.quote(column) }
         let target = value.asBytes == nil ? "NVARCHAR(MAX)" : "VARBINARY(MAX)"

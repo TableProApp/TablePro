@@ -401,17 +401,12 @@ extension RowWriteOperation {
         }
     }
 
-    // The value it restores would be written from its text, so a sql_variant integer would come back as a string.
-    func restoresTypedValue(databaseType: DatabaseType, columnTypeNames: [String: String]?) -> Bool {
+    // A restore writes a value from its text, so a sql_variant integer would come back as a string, and the check that
+    // the row still holds what the save wrote reads the integer 1 and N'1' as the same text.
+    func holdsTypedValue(databaseType: DatabaseType, columnTypeNames: [String: String]?) -> Bool {
         let prefixes = PluginMetadataRegistry.shared.snapshot(for: databaseType)?.schema.typedValueTypePrefixes ?? []
         guard !prefixes.isEmpty, let columnTypeNames else { return false }
-        let restored: [String]
-        switch kind {
-        case .update: restored = writtenColumns + primaryKeyColumns
-        case .delete: restored = columns
-        case .insert: restored = primaryKeyColumns
-        }
-        return restored.contains { column in
+        return columns.contains { column in
             guard let typeName = columnTypeNames[column]?.uppercased() else { return false }
             return prefixes.contains { typeName.hasPrefix($0) }
         }
