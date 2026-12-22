@@ -47,7 +47,7 @@ TablePro là TablePlus mà tôi luôn muốn có: native, nhanh, mã nguồn m�
 
 TablePro là ứng dụng quản lý cơ sở dữ liệu miễn phí, mã nguồn mở, với giao diện native riêng cho từng nền tảng. Duyệt dữ liệu, viết truy vấn và sửa hàng trong cơ sở dữ liệu SQL và NoSQL.
 
-Ứng dụng Apple dùng Swift và framework native. Linux dùng Rust, GTK 4 và libadwaita. Windows dùng C# và WinUI 3, hiện đang phát triển. Linux và Windows dùng lõi Rust chung; ứng dụng Swift chưa dùng lõi này.
+Ứng dụng Apple dùng Swift và framework native. Linux dùng Rust, GTK 4 và libadwaita. Windows dùng C# và WinUI 3, hiện đang phát triển. Linux và Windows dùng lõi Rust chung; các ứng dụng Apple đang chuyển sang lõi này.
 
 ## Vì sao chọn TablePro
 
@@ -68,7 +68,7 @@ TablePro là mảnh thứ tư còn thiếu: native trên từng nền tảng, đ
 | Linux, amd64 / arm64 | Ổn định | [Ubuntu PPA, Fedora COPR hoặc kho Flatpak](https://docs.tablepro.app/linux/install) |
 | Windows | Đang phát triển | [Mã nguồn và hướng dẫn build](windows/AGENTS.md#commands) |
 
-Gói native trên Linux cần thư viện GNOME 50: Ubuntu 26.04 / 26.10 dùng `ppa:tablepro/tablepro`, Fedora 44 / 45 dùng `@tablepro/tablepro`. Các bản phân phối khác dùng kho Flatpak beta. Xem [hướng dẫn cài Linux](https://docs.tablepro.app/linux/install) để cài đặt và cập nhật. Các gói cũng có trên [GitHub Releases](https://github.com/TableProApp/TablePro/releases).
+Gói native trên Linux cần thư viện GNOME 50: Ubuntu 26.04 / 26.10 dùng `ppa:tablepro/tablepro`, Fedora 44 / 45 dùng `@tablepro/tablepro`. Các bản phân phối khác dùng kho Flatpak. Xem [hướng dẫn cài Linux](https://docs.tablepro.app/linux/install) để cài đặt và cập nhật. Các gói cũng có trên [GitHub Releases](https://github.com/TableProApp/TablePro/releases).
 
 ## Cơ sở dữ liệu hỗ trợ
 

@@ -47,7 +47,7 @@ TablePro 是我心目中的 TablePlus:原生、快速、开源。
 
 TablePro 是免费的开源数据库客户端，每个平台都有原生应用。可以浏览数据、编写查询，以及编辑 SQL 和 NoSQL 数据库中的行。
 
-Apple 应用使用 Swift 和原生框架。Linux 使用 Rust、GTK 4 和 libadwaita。Windows 使用 C# 和 WinUI 3，目前正在开发。Linux 和 Windows 基于共享的 Rust 核心；Swift 应用尚未使用该核心。
+Apple 应用使用 Swift 和原生框架。Linux 使用 Rust、GTK 4 和 libadwaita。Windows 使用 C# 和 WinUI 3，目前正在开发。Linux 和 Windows 基于共享的 Rust 核心；Apple 应用正在迁移到该核心。
 
 ## 为什么选 TablePro
 
@@ -65,10 +65,10 @@ TablePro 补上缺失的第四类:每个平台都原生、多数据库、开源�
 |---|---|---|
 | macOS 13+ | 稳定版 | `brew install --cask tablepro` 或 [GitHub Releases](https://github.com/TableProApp/TablePro/releases) |
 | iPhone / iPad，iOS / iPadOS 18+ | 稳定版 | [iPhone 和 iPad 指南](https://docs.tablepro.app/ios) |
-| Linux，amd64 / arm64 | 公开测试版 | [Ubuntu 测试版 PPA、Fedora 测试版 COPR 或测试版 Flatpak 仓库](https://docs.tablepro.app/linux/install) |
+| Linux，amd64 / arm64 | 稳定版 | [Ubuntu PPA、Fedora COPR 或 Flatpak 仓库](https://docs.tablepro.app/linux/install) |
 | Windows | 开发中 | [源码与构建指南](windows/AGENTS.md#commands) |
 
-Linux 原生安装包需要 GNOME 50 库：Ubuntu 26.04 / 26.10 使用 `ppa:tablepro/tablepro-beta`，Fedora 44 / 45 使用 `@tablepro/tablepro-beta`。其他发行版使用测试版 Flatpak 仓库。安装和更新步骤见 [Linux 安装指南](https://docs.tablepro.app/linux/install)。安装包也可从 [GitHub Releases](https://github.com/TableProApp/TablePro/releases) 获取。
+Linux 原生安装包需要 GNOME 50 库：Ubuntu 26.04 / 26.10 使用 `ppa:tablepro/tablepro`，Fedora 44 / 45 使用 `@tablepro/tablepro`。其他发行版使用 Flatpak 仓库。安装和更新步骤见 [Linux 安装指南](https://docs.tablepro.app/linux/install)。安装包也可从 [GitHub Releases](https://github.com/TableProApp/TablePro/releases) 获取。
 
 ## 支持的数据库
 

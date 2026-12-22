@@ -47,7 +47,7 @@ TablePro는 제가 바라던 TablePlus의 모습입니다. 네이티브이고 �
 
 TablePro는 플랫폼마다 네이티브 앱을 제공하는 무료 오픈 소스 데이터베이스 클라이언트입니다. SQL과 NoSQL 데이터베이스에서 데이터를 탐색하고, 쿼리를 작성하고, 행을 편집할 수 있습니다.
 
-Apple 앱은 Swift와 네이티브 프레임워크를 사용합니다. Linux는 Rust, GTK 4, libadwaita를 사용합니다. Windows는 C#과 WinUI 3를 사용하며 개발 중입니다. Linux와 Windows는 공유 Rust 코어를 기반으로 하며, Swift 앱은 아직 이 코어를 사용하지 않습니다.
+Apple 앱은 Swift와 네이티브 프레임워크를 사용합니다. Linux는 Rust, GTK 4, libadwaita를 사용합니다. Windows는 C#과 WinUI 3를 사용하며 개발 중입니다. Linux와 Windows는 공유 Rust 코어를 기반으로 하며, Apple 앱도 이 코어로 옮겨 가는 중입니다.
 
 ## TablePro를 선택하는 이유
 
@@ -68,7 +68,7 @@ TablePro는 네 번째 선택지입니다. 모든 플랫폼에서 네이티브�
 | Linux, amd64 / arm64 | 안정 버전 | [Ubuntu PPA, Fedora COPR 또는 Flatpak 저장소](https://docs.tablepro.app/linux/install) |
 | Windows | 개발 중 | [소스 및 빌드 가이드](windows/AGENTS.md#commands) |
 
-Linux 네이티브 패키지에는 GNOME 50 라이브러리가 필요합니다. Ubuntu 26.04 / 26.10은 `ppa:tablepro/tablepro`를, Fedora 44 / 45는 `@tablepro/tablepro`를 사용합니다. 다른 배포판은 베타 Flatpak 저장소를 사용합니다. 설치와 업데이트는 [Linux 설치 가이드](https://docs.tablepro.app/linux/install)를 따르세요. 패키지는 [GitHub Releases](https://github.com/TableProApp/TablePro/releases)에서도 받을 수 있습니다.
+Linux 네이티브 패키지에는 GNOME 50 라이브러리가 필요합니다. Ubuntu 26.04 / 26.10은 `ppa:tablepro/tablepro`를, Fedora 44 / 45는 `@tablepro/tablepro`를 사용합니다. 다른 배포판은 Flatpak 저장소를 사용합니다. 설치와 업데이트는 [Linux 설치 가이드](https://docs.tablepro.app/linux/install)를 따르세요. 패키지는 [GitHub Releases](https://github.com/TableProApp/TablePro/releases)에서도 받을 수 있습니다.
 
 ## 지원 데이터베이스
 
