@@ -13,18 +13,29 @@ private struct WrittenStatement {
     let parameters: [PluginCellValue]
 }
 
+private struct BitTableReadFailure: Error {}
+
 private final class BitTableDriver: PluginDriverStub, @unchecked Sendable {
     private let lock = NSLock()
     private var written: [WrittenStatement] = []
     private var fetches = 0
+    private var executed: [String] = []
+    var failsColumnRead = false
 
     var statements: [WrittenStatement] { lock.withLock { written } }
     var columnFetches: Int { lock.withLock { fetches } }
+    var executedQueries: [String] { lock.withLock { executed } }
 
     func quoteIdentifier(_ name: String) -> String { "`\(name)`" }
 
+    func execute(query: String) async throws -> PluginQueryResult {
+        lock.withLock { executed.append(query) }
+        return .empty
+    }
+
     func fetchColumns(table: String, schema: String?) async throws -> [PluginColumnInfo] {
         lock.withLock { fetches += 1 }
+        if failsColumnRead { throw BitTableReadFailure() }
         return [
             PluginColumnInfo(name: "id", dataType: "int", isNullable: false, isPrimaryKey: true),
             PluginColumnInfo(name: "flags", dataType: "bit(8)"),
@@ -59,6 +70,33 @@ struct ImportDataSinkAdapterBitColumnTests {
             sourceFields: Set(Self.mapping.keys),
             rowWriting: rowWriting
         )
+    }
+
+    // The columns are required on MySQL, so a read that fails must fail before the rows are gone.
+    @Test("Delete existing rows reads the columns first, and a failed read deletes nothing")
+    func failedColumnReadDeletesNothing() async throws {
+        let driver = BitTableDriver()
+        driver.failsColumnRead = true
+        let target = sink(on: driver)
+
+        await #expect(throws: (any Error).self) { try await target.prepareRowWrites() }
+        await #expect(throws: (any Error).self) { try await target.deleteAllRowsFromTargetTable() }
+
+        #expect(!driver.executedQueries.contains { $0.uppercased().hasPrefix("DELETE") })
+    }
+
+    @Test("The columns are read once, before the delete, and the rows reuse that read")
+    func columnReadPrecedesTheDelete() async throws {
+        let driver = BitTableDriver()
+        let target = sink(on: driver)
+
+        try await target.prepareRowWrites()
+        #expect(driver.columnFetches == 1)
+        try await target.deleteAllRowsFromTargetTable()
+        try await target.insertRows([["id": .text("1"), "flags": .text("5"), "name": .text("a")]])
+
+        #expect(driver.columnFetches == 1)
+        #expect(driver.executedQueries.contains { $0.uppercased().hasPrefix("DELETE") })
     }
 
     @Test

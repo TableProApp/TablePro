@@ -184,7 +184,11 @@ struct ObjectCopyTransactionTests {
     }
 
     private func dataStep(
-        _ table: String, clears: Bool = false, keyChecks: [ObjectCopyKeyCheck] = [], rollsBack: Bool = true
+        _ table: String,
+        clears: Bool = false,
+        keyChecks: [ObjectCopyKeyCheck] = [],
+        rollsBack: Bool = true,
+        restarts: Bool = false
     ) -> ObjectCopyTableStep {
         ObjectCopyTableStep(
             selection: ObjectCopySelection(kind: .table, name: table, schema: nil),
@@ -204,9 +208,14 @@ struct ObjectCopyTransactionTests {
             copiesIdentityColumn: false,
             note: nil,
             keyChecks: keyChecks,
-            rollsBack: rollsBack
+            rollsBack: rollsBack,
+            identityRestartStatements: restarts
+                ? [SyncStatement(sql: Self.restart(table), objectName: table, summary: "restart")]
+                : []
         )
     }
+
+    private static func restart(_ table: String) -> String { "RESTART \(table)" }
 
     private func dataPlan(
         _ steps: [ObjectCopyTableStep],
@@ -478,6 +487,77 @@ struct ObjectCopyTransactionTests {
             "target close relaxedForeignKeys",
             "target commit",
         ])
+    }
+
+    // MARK: - After the rows
+
+    /// After the commit, a role that may write keys but not move the sequence left them ahead of it.
+    @Test("Under Stop and roll back the identity restarts run inside the rows' transaction")
+    func restartsRunBeforeTheRowsCommit() async throws {
+        let log = CopyEventLog()
+
+        _ = try await run(
+            dataPlan([dataStep("orders", restarts: true)]),
+            source: RecordingCopyDriver("source", log: log),
+            target: RecordingCopyDriver("target", log: log)
+        )
+
+        #expect(log.events == [
+            "target begin",
+            "target open relaxedForeignKeys",
+            "source SELECT id FROM orders",
+            "target insert",
+            "target close relaxedForeignKeys",
+            "target \(Self.restart("orders"))",
+            "target commit",
+        ])
+    }
+
+    @Test("A restart the target refuses takes the rows back with it")
+    func refusedRestartRollsTheRowsBack() async throws {
+        let log = CopyEventLog()
+
+        let result = try await run(
+            dataPlan([dataStep("orders", restarts: true)]),
+            source: RecordingCopyDriver("source", log: log),
+            target: RecordingCopyDriver("target", log: log, failing: [Self.restart("orders")])
+        )
+
+        #expect(result.rowsCopied == 0)
+        #expect(result.failures.count == 1)
+        #expect(log.events.last == "target rollback")
+        #expect(log.events.filter { $0 == "target \(Self.restart("orders"))" }.count == 1)
+    }
+
+    /// A table that kept copied keys still hands them out next unless its identity moves past them.
+    @Test("A later table's failure still restarts the identity of a table whose rows were kept")
+    func failedRunStillRestartsKeptTables() async throws {
+        let log = CopyEventLog()
+
+        let result = try await run(
+            dataPlan([dataStep("orders", restarts: true), dataStep("lines")], errorHandling: .stopAndCommit),
+            source: RecordingCopyDriver("source", log: log),
+            target: RecordingCopyDriver("target", log: log, failsInsertsAfter: 1)
+        )
+
+        #expect(result.failures.count == 1)
+        #expect(log.events.last == "target \(Self.restart("orders"))")
+    }
+
+    @Test("A stopped run still restarts the identity of a table whose rows were kept")
+    func stoppedRunStillRestartsKeptTables() async throws {
+        let log = CopyEventLog()
+
+        let result = try await Task {
+            try await run(
+                dataPlan([dataStep("orders", restarts: true), dataStep("lines")], errorHandling: .stopAndCommit),
+                source: RecordingCopyDriver("source", log: log),
+                target: RecordingCopyDriver("target", log: log, cancelsOnInsert: true)
+            )
+        }.value
+
+        #expect(result.cancelled)
+        #expect(log.events.last == "target \(Self.restart("orders"))")
     }
 
     /// PostgreSQL commits an aborted transaction as a ROLLBACK, so a table wrapped in one lost

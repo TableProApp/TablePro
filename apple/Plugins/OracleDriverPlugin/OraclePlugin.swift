@@ -581,7 +581,10 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
         guard let unit = OraclePLSQLUnit.definition(in: query) else { return }
         let errors = try await rawQuery(unit.errorsQuery).rows.compactMap(OracleCompilationError.init(row:))
         guard !errors.isEmpty else { return }
-        throw OraclePluginError(core: .queryFailed(unit.compilationFailureMessage(errors: errors)))
+        // The server stored the unit, so the statement ran though it failed.
+        throw OraclePluginError(
+            core: .queryFailed(unit.compilationFailureMessage(errors: errors)), statementRanOnServer: true
+        )
     }
 
     internal func rawQuery(_ query: String, followingSchema: Bool = false) async throws -> OracleRawResult {

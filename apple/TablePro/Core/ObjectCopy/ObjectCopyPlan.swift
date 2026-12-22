@@ -377,9 +377,16 @@ internal struct ObjectCopyPlan: Sendable {
     // An identity moves past keys only once they are in. A trigger would fire on the copy, and a materialized view
     // fills when created, so both wait for the rows too.
     internal var afterDataGroups: [ObjectCopyStatementGroup] {
+        identityRestartGroups + afterDataDefinitionGroups
+    }
+
+    internal var identityRestartGroups: [ObjectCopyStatementGroup] {
         dataSteps.filter { !$0.identityRestartStatements.isEmpty }
             .map { ObjectCopyStatementGroup($0.selection, $0.identityRestartStatements) }
-            + definitionSteps.filter(\.runsAfterData).map(\.creationGroup)
+    }
+
+    internal var afterDataDefinitionGroups: [ObjectCopyStatementGroup] {
+        definitionSteps.filter(\.runsAfterData).map(\.creationGroup)
     }
 
     internal var cleanupStatements: [SyncStatement] { cleanupGroups.flatMap(\.statements) }

@@ -200,6 +200,7 @@ internal struct ObjectCopyRunner {
         // instead, because a DELETE that has already committed cannot be taken back by anything
         // that fails afterwards. Only a run that promises nothing clears here.
         var uncleared: Set<String> = []
+        var interrupted = false
         if !cancelled, !plan.clearGroups.isEmpty, !plan.clearsInsideDataTransaction {
             let result = try await runDDL(plan.clearGroups, request: request, progress: progress)
             let failures = result.outcomes.filter { $0.error != nil }
@@ -208,23 +209,39 @@ internal struct ObjectCopyRunner {
             uncleared = Set(failures.map(\.id))
             cancelled = cancelled || result.cancelled
             pendingInSessionTransaction = pendingInSessionTransaction || result.joinedSessionTransaction
-            if result.stopped { return finished() }
+            interrupted = result.stopped
         }
 
-        if !cancelled, request.content.includesData {
+        var restartedWithRows = false
+        if !cancelled, !interrupted, request.content.includesData {
             let dataOutcomes = try await runData(plan, skipping: uncleared, request: request, progress: progress)
             outcomes += dataOutcomes.outcomes
             cancelled = cancelled || dataOutcomes.cancelled
             rowsCopied = dataOutcomes.rowsCopied
             pendingInSessionTransaction = pendingInSessionTransaction || dataOutcomes.joinedSessionTransaction
-            if dataOutcomes.stopped { return finished() }
+            interrupted = dataOutcomes.stopped
+            restartedWithRows = dataOutcomes.restartedIdentities
         }
 
         // A trigger fires on the rows the copy writes, so it goes in once they are in. Installed
         // with the rest of the DDL, duplicating a database with an audit trigger produced a
         // second audit row for every row copied.
-        if !cancelled, !plan.afterDataGroups.isEmpty {
-            let result = try await runDDL(plan.afterDataGroups, request: request, progress: progress)
+        //
+        // Once the structure is in place this runs however the rows ended, a Stop and a failed table
+        // included: a table that kept copied keys still needs its identity moved past them, Oracle's
+        // ALWAYS given back where the copy wrote BY DEFAULT, and its triggers.
+        let afterData = (restartedWithRows ? [] : plan.identityRestartGroups) + plan.afterDataDefinitionGroups
+        if !afterData.isEmpty {
+            let result: DDLResult
+            if cancelled || interrupted {
+                // Off the stopped task, so the lease and each statement are not refused as cancelled.
+                let runner = self
+                result = try await Task {
+                    try await runner.runDDL(afterData, request: request, progress: progress, finishingInterrupted: true)
+                }.value
+            } else {
+                result = try await runDDL(afterData, request: request, progress: progress)
+            }
             outcomes += result.outcomes
             cancelled = cancelled || result.cancelled
             pendingInSessionTransaction = pendingInSessionTransaction || result.joinedSessionTransaction
@@ -438,11 +455,12 @@ internal struct ObjectCopyRunner {
         on driver: any PluginDatabaseDriver,
         errorHandling: ImportErrorHandling,
         committingEach family: TransactionEngineFamily?,
-        progress: ObjectCopyProgress
+        progress: ObjectCopyProgress,
+        honorsStop: Bool = true
     ) async -> DDLResult {
         var result = DDLResult()
         for group in groups where !group.statements.isEmpty {
-            if progress.isCancelled || Task.isCancelled {
+            if honorsStop, progress.isCancelled || Task.isCancelled {
                 result.cancelled = true
                 result.stopped = true
                 break
@@ -576,15 +594,17 @@ internal struct ObjectCopyRunner {
         )
     }
 
+    // `finishingInterrupted`: the rows already stopped, so every group runs, past a Stop and past a failed one.
     private func runDDL(
         _ groups: [ObjectCopyStatementGroup],
         request: ObjectCopyRequest,
-        progress: ObjectCopyProgress
+        progress: ObjectCopyProgress,
+        finishingInterrupted: Bool = false
     ) async throws -> DDLResult {
         let runnable = groups.filter { !$0.statements.isEmpty }
         guard !runnable.isEmpty else { return DDLResult() }
 
-        let errorHandling = request.errorHandling
+        let errorHandling = finishingInterrupted ? .skipAndContinue : request.errorHandling
         let family = TransactionEngineFamily.of(request.target.databaseType)
         return try await manager.withMetadataDriver(scope: request.target.scope) { driver in
             guard let plugin = CompareMetadataService.pluginDriver(from: driver) else {
@@ -593,7 +613,8 @@ internal struct ObjectCopyRunner {
             let owner = await Self.transactionOwner(of: driver)
             var result = await Self.execute(
                 runnable, on: plugin, errorHandling: errorHandling,
-                committingEach: Self.standaloneFamily(family, owner: owner), progress: progress
+                committingEach: Self.standaloneFamily(family, owner: owner), progress: progress,
+                honorsStop: !finishingInterrupted
             )
             result.joinedSessionTransaction = owner == .session
             await Self.closeIfUnsettled(result.unsettledSession, on: driver, after: nil)
@@ -609,6 +630,8 @@ internal struct ObjectCopyRunner {
         var stopped = false
         // True when the rows went into a transaction the session already held.
         var joinedSessionTransaction = false
+        // True when the identity restarts ran inside the rows' transaction, so they are not run again after it.
+        var restartedIdentities = false
         // Every row written, a stopped or failed table's included. A rollback takes the count back
         // with the rows; a target that opened no transaction keeps both, and leaving them out
         // would send a retry over them.
@@ -722,6 +745,7 @@ internal struct ObjectCopyRunner {
         let sourceIsReadOnly = ExecutionGateProvider.runsAtReadOnly(request.source.connectionId)
         let errorHandling = request.errorHandling
         let relaxesRows = plan.keysInside.rows
+        let restartGroups = plan.identityRestartGroups
 
         // A lease this phase cannot take is a run-level failure with no object to pin it on, and
         // it is thrown for the same reason the DDL phases throw it: swallowed into a stopped
@@ -780,6 +804,20 @@ internal struct ObjectCopyRunner {
                     if relaxed, !result.stopped {
                         await Self.checkKeys(of: steps, on: targetPlugin, into: &result, progress: progress)
                     }
+                }
+            }
+            // Where DDL is transactional the restarts run before the commit, so one the account may not run takes the
+            // rows back with it rather than leaving copied keys ahead of the sequence.
+            if usesTransaction, targetPlugin.supportsTransactionalDDL, !restartGroups.isEmpty {
+                result.restartedIdentities = true
+                if !result.stopped {
+                    let restarted = await Self.execute(
+                        restartGroups, on: targetPlugin, errorHandling: errorHandling, committingEach: nil,
+                        progress: progress
+                    )
+                    result.outcomes += restarted.outcomes.filter { $0.error != nil }
+                    result.cancelled = result.cancelled || restarted.cancelled
+                    result.stopped = restarted.stopped
                 }
             }
 

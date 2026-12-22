@@ -185,6 +185,7 @@ internal struct CompareRunner {
                 }
                 // Set from what the target kept: a declined, stopped or rolled-back run must not flip the strip to written.
                 let mayHaveWritten = result.writtenStatementCount > 0 || result.transactionOutcome == .unconfirmed
+                    || result.isUnconfirmed
                 session.hasWrittenToTarget = session.hasWrittenToTarget || mayHaveWritten
                 // The fence if the setup changed anyway: the result describes the pair it ran against.
                 guard session.isCurrent(setupGeneration) else {

@@ -67,6 +67,10 @@ final class TableTransferService: ObservableObject {
     // its own view of the flag rather than a hop per statement.
     private let cancellationFlag = TransferCancellationFlag()
 
+    // The cap and unreadable-text warnings as they stood once the last table committed, so a later failure that
+    // rolls its own table back still reports the tables the destination kept.
+    private var committedTableWarnings: [String] = []
+
     private var isCancelled: Bool {
         get { cancellationFlag.isCancelled }
         set { cancellationFlag.isCancelled = newValue }
@@ -201,19 +205,29 @@ final class TableTransferService: ObservableObject {
             countsUnreadableText: false
         )
         let unreadableText = UnreadableTextTally(databaseType: request.sourceType)
-        // The destination can be the user's own editor session, so the scopes close on every exit.
-        try await IdentityInsertSession.withSession(on: destinationDriver) { identityInsert in
-            let scopes = await openSessionScopes(
-                for: request, objects: rowObjects, sourceDriver: sourceDriver, destinationDriver: destinationDriver)
-            do {
-                try await transferEach(
-                    rowObjects, from: source, request: request, destinationDriver: destinationDriver,
-                    identityInsert: identityInsert, unreadableText: unreadableText)
-            } catch {
+        committedTableWarnings = []
+        do {
+            // The destination can be the user's own editor session, so the scopes close on every exit.
+            try await IdentityInsertSession.withSession(on: destinationDriver) { identityInsert in
+                let scopes = await openSessionScopes(
+                    for: request, objects: rowObjects, sourceDriver: sourceDriver, destinationDriver: destinationDriver)
+                do {
+                    try await transferEach(
+                        rowObjects, from: source, request: request, destinationDriver: destinationDriver,
+                        identityInsert: identityInsert, unreadableText: unreadableText)
+                } catch {
+                    await scopes?.close()
+                    throw error
+                }
                 await scopes?.close()
-                throw error
             }
-            await scopes?.close()
+        } catch {
+            // The tables already copied keep their rows after a later one fails or is stopped. Unwrapped, the table
+            // that failed keeps the rows it wrote as well.
+            state.warnings.append(contentsOf: request.wrapInTransaction
+                ? committedTableWarnings
+                : source.cappedTableWarnings + unreadableText.warnings())
+            throw error
         }
         state.warnings.append(contentsOf: source.cappedTableWarnings)
         state.warnings.append(contentsOf: unreadableText.warnings())
@@ -275,6 +289,7 @@ final class TableTransferService: ObservableObject {
                 throw error
             }
             try await sink.finishIdentityInsert()
+            committedTableWarnings = source.cappedTableWarnings + unreadableText.warnings()
         }
     }
 

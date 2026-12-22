@@ -211,7 +211,12 @@ internal struct CompareApplySheetView: View {
                 Spacer(minLength: 0)
             }
 
-            if result.rollbackLeftWritesInPlace {
+            if result.isUnconfirmed {
+                noticeLabel(
+                    CompareSyncSession.unconfirmedRunMessage(result),
+                    systemImage: "exclamationmark.triangle.fill"
+                )
+            } else if result.rollbackLeftWritesInPlace {
                 noticeLabel(
                     String(
                         format: String(

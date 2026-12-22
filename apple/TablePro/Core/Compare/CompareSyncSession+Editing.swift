@@ -63,6 +63,10 @@ internal extension CompareSyncSession {
             )
             return
         }
+        if result.isUnconfirmed {
+            errorMessage = Self.unconfirmedRunMessage(result)
+            return
+        }
         if result.rollbackLeftWritesInPlace {
             errorMessage = String(
                 format: String(
@@ -98,6 +102,15 @@ internal extension CompareSyncSession {
                 result.failedCount
             )
         }
+    }
+
+    static func unconfirmedRunMessage(_ result: CompareSyncRunResult) -> String {
+        String(
+            format: String(
+                localized: "The connection closed before the server answered a statement for %@, so TablePro cannot tell whether it ran. Compare again to check the target."
+            ),
+            ListFormatter.localizedString(byJoining: result.unconfirmedObjects)
+        )
     }
 
     // MARK: - Key columns

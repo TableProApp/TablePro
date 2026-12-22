@@ -162,13 +162,11 @@ final class ImportDataSinkAdapter: PluginImportDataSink, @unchecked Sendable {
         guard let targetTable else {
             throw PluginImportError.importFailed("No target table configured for row import")
         }
-        // A BIT family and Oracle write wrong values without the types; elsewhere the import goes on as it did before
-        // the types were read, and the error stays out of the run's list.
-        let family = SQLTypeFamily.of(databaseType)
-        // Without the identity columns a transfer sends INSERTs the target refuses. An import reads them after its
-        // delete, so one that cannot goes on without IDENTITY_INSERT, as it did before, rather than stop there.
-        let needsColumns = family.readsBitsAsDecimal || family == .oracle
-            || (identityInsert != nil && importControl == nil && ExplicitIdentityInsert.style(for: databaseType) != nil)
+        // A BIT family and Oracle write wrong values without the types, and SQL Server and Dameng send INSERTs the
+        // target refuses without the identity columns. Elsewhere the import goes on untyped, with the error kept out
+        // of the run's list. The read comes before any delete, so a required one that fails leaves the rows in place.
+        let needsColumns = Self.requiresTargetColumns(databaseType, writesIdentity: identityInsert != nil)
+        var skippedFailure: (any Error)?
         let read: [ColumnInfo]? = if let knownTargetColumns {
             knownTargetColumns
         } else {
@@ -179,10 +177,12 @@ final class ImportDataSinkAdapter: PluginImportDataSink, @unchecked Sendable {
                     Self.logger.warning(
                         "Import writes untyped values: the target's columns could not be read: \(error.localizedDescription, privacy: .private)"
                     )
+                    skippedFailure = error
                     return nil
                 }
             }
         }
+        if let skippedFailure, await readEndedTransaction() { throw skippedFailure }
         let values = ImportTargetValues(
             columns: (read ?? []).map {
                 (name: $0.name, typeName: $0.typeNameForClassification, isGenerated: $0.isGenerated)
@@ -194,6 +194,22 @@ final class ImportDataSinkAdapter: PluginImportDataSink, @unchecked Sendable {
         identityColumns.withLock { $0 = alwaysGenerated.intersection(mappedColumns) }
         targetValues.withLock { $0 = values }
         return values
+    }
+
+    // Whether the rows need the target's columns read first: a BIT family and Oracle bind by type, and an engine that
+    // opens the identity column per session needs to know which column that is.
+    static func requiresTargetColumns(_ databaseType: DatabaseType, writesIdentity: Bool) -> Bool {
+        let family = SQLTypeFamily.of(databaseType)
+        return family.readsBitsAsDecimal || family == .oracle
+            || (writesIdentity && ExplicitIdentityInsert.style(for: databaseType) != nil)
+    }
+
+    // A failed catalog read can end the transaction it ran in, as a deadlock victim's does. Rows written after it
+    // would then commit one by one, so the import stops there instead.
+    private func readEndedTransaction() async -> Bool {
+        if let importControl { return importControl.transactionOutcome == .endedByServer }
+        guard ownsTransaction.withLock({ $0 }) else { return false }
+        return await sessionHoldsNoTransaction()
     }
 
     private func writingTarget() async throws -> ImportRowWriter.Target? {
@@ -228,6 +244,13 @@ final class ImportDataSinkAdapter: PluginImportDataSink, @unchecked Sendable {
 
     // Before anything is deleted, so a read that fails stops the transfer while the target still has its rows.
     func readTargetColumns() async throws {
+        _ = try await targetColumnValues()
+    }
+
+    // Once per file, inside the import's transaction and before Delete existing rows or the first row, so the read
+    // runs through the import's own session gate and outside any per-row Skip and Continue.
+    func prepareRowWrites() async throws {
+        guard rowGenerator != nil else { return }
         _ = try await targetColumnValues()
     }
 
@@ -490,6 +513,8 @@ final class ImportDataSinkAdapter: PluginImportDataSink, @unchecked Sendable {
             throw PluginImportError.importFailed("No target table configured for row import")
         }
         let statement = try rowWriter.clearingStatement(using: rowGenerator.importStatements)
+        // A caller that did not prepare the rows still reads the columns while the target holds its rows.
+        _ = try await targetColumnValues()
         try await importedData(writes: true, deletes: true) {
             _ = try await self.driver.execute(query: statement)
         }

@@ -9,10 +9,18 @@ import Testing
 
 @testable import TablePro
 
+private struct StoredWithErrors: PluginDriverError {
+    var pluginErrorMessage: String { "created with compilation errors" }
+    var statementRanOnServer: Bool { true }
+}
+
 private final class RecordingDriver: PluginDriverStub, @unchecked Sendable {
     var executed: [String] = []
     var transactionEvents: [String] = []
     var failingStatements: Set<String> = []
+    // Statements whose failure arrives after the server ran them, or with the connection gone.
+    var ranThenFailingStatements: Set<String> = []
+    var lostReplyStatements: Set<String> = []
     var transactionsSupported = true
     var transactionalDDLSupported = true
     var declaredCapabilities: PluginCapabilities = []
@@ -26,6 +34,8 @@ private final class RecordingDriver: PluginDriverStub, @unchecked Sendable {
         if failingStatements.contains(query) {
             throw CompareSyncError.unsupportedOperation("boom")
         }
+        if ranThenFailingStatements.contains(query) { throw StoredWithErrors() }
+        if lostReplyStatements.contains(query) { throw DatabaseError.notConnected }
         return PluginQueryResult(columns: [], columnTypeNames: [], rows: [], rowsAffected: 0, executionTime: 0)
     }
 
@@ -72,6 +82,45 @@ struct CompareSyncExecutorTests {
             host: PluginDriverAdapter(connection: TestFixtures.makeConnection(type: databaseType), pluginDriver: driver),
             progress: Progress()
         )
+    }
+
+    // MARK: - Uncertain effects
+
+    @Test("A statement the server ran before the driver failed it counts as written")
+    func ranThenFailedStatementCountsAsWritten() async throws {
+        let driver = RecordingDriver()
+        driver.transactionalDDLSupported = false
+        driver.ranThenFailingStatements = ["CREATE PROCEDURE p"]
+
+        let result = try await run(statements: [statement("CREATE PROCEDURE p")], driver: driver)
+
+        #expect(result.outcomes.first?.didExecute == true)
+        #expect(result.writtenStatementCount == 1)
+        #expect(!result.isUnconfirmed)
+    }
+
+    @Test("A reply lost with the connection leaves an unwrapped run unconfirmed for the object it wrote")
+    func lostReplyIsUnconfirmedWhenUnwrapped() async throws {
+        let driver = RecordingDriver()
+        driver.transactionalDDLSupported = false
+        driver.lostReplyStatements = ["ALTER TABLE t ADD c int"]
+
+        let result = try await run(statements: [statement("ALTER TABLE t ADD c int")], driver: driver)
+
+        #expect(result.outcomes.first?.didExecute == false)
+        #expect(result.outcomes.first?.effectUnknown == true)
+        #expect(result.unconfirmedObjects == ["t"])
+    }
+
+    @Test("A reply lost inside the run's transaction is not unconfirmed, since the rollback took it")
+    func lostReplyInsideTheTransactionIsSettled() async throws {
+        let driver = RecordingDriver()
+        driver.lostReplyStatements = ["ALTER TABLE t ADD c int"]
+
+        let result = try await run(statements: [statement("ALTER TABLE t ADD c int")], driver: driver)
+
+        #expect(result.outcomes.first?.effectUnknown == true)
+        #expect(!result.isUnconfirmed)
     }
 
     // MARK: - Statement text
