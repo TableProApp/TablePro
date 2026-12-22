@@ -72,10 +72,11 @@ internal struct ObjectCopyRunResult: Sendable {
 
     // Every failure, each with an identity of its own.
     //
-    // One object can fail once per phase it reaches, a table's clear and then a trigger on it say, and
-    // both outcomes carry the selection's id. Listed by that id a SwiftUI `ForEach` saw a duplicate
-    // identifier and dropped one of the two messages the user needs. The position is what tells them
-    // apart, which is also the order they happened in.
+    // One object fails once per phase it reaches, so a table whose `CREATE` failed under Skip and
+    // Continue fails again in the data phase with "relation does not exist", and both outcomes
+    // carry the selection's id. Listed by that id a SwiftUI `ForEach` saw a duplicate identifier
+    // and dropped one of the two messages the user needs. The position is what tells them apart,
+    // which is also the order they happened in.
     internal var failures: [ObjectCopyFailure] {
         outcomes.enumerated()
             .filter { $0.element.error != nil }
@@ -182,12 +183,8 @@ internal struct ObjectCopyRunner {
         // Both phases run under one `withMetadataDriver` call, in a transaction or with foreign
         // key checks off. Split across two calls, a Stop between them or a failing first CREATE
         // left every later object dropped with nothing put back.
-        // A table whose CREATE failed gets no rows: under Skip and continue the CREATE can fail on a table the
-        // target already holds under a name its collation equates, and the rows would land in that table.
-        var unbuilt: Set<String> = []
         if !(plan.schemaStatements + plan.cleanupStatements + plan.creationStatements).isEmpty {
             let result = try await runStructure(plan, request: request, progress: progress)
-            unbuilt = Set(result.outcomes.filter { $0.error != nil }.map(\.id))
             outcomes += result.outcomes
             cancelled = cancelled || result.cancelled
             pendingInSessionTransaction = pendingInSessionTransaction || result.joinedSessionTransaction
@@ -215,9 +212,7 @@ internal struct ObjectCopyRunner {
         }
 
         if !cancelled, request.content.includesData {
-            let dataOutcomes = try await runData(
-                plan, skipping: uncleared.union(unbuilt), request: request, progress: progress
-            )
+            let dataOutcomes = try await runData(plan, skipping: uncleared, request: request, progress: progress)
             outcomes += dataOutcomes.outcomes
             cancelled = cancelled || dataOutcomes.cancelled
             rowsCopied = dataOutcomes.rowsCopied
