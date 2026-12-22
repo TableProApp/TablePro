@@ -249,6 +249,7 @@ internal struct ObjectCopyRunner {
                 : plan.dataSteps
         )
         // The repairs run past a Stop, also one pressed while they run, since the rows they repair are in.
+        var repairFailed = false
         if !restarts.isEmpty {
             // Off the stopped task, so the lease and each statement are not refused as cancelled. A lease that
             // fails here is reported beside what the rows already did, which a retry has to know.
@@ -259,6 +260,7 @@ internal struct ObjectCopyRunner {
                 }.value
                 outcomes += result.outcomes
                 pendingInSessionTransaction = pendingInSessionTransaction || result.joinedSessionTransaction
+                repairFailed = result.outcomes.contains { $0.error != nil }
             } catch {
                 Self.logger.error("Finishing a stopped copy failed: \(error.publicLogShape, privacy: .public)")
                 outcomes += restarts.map {
@@ -267,7 +269,9 @@ internal struct ObjectCopyRunner {
                 return finished()
             }
         }
-        let afterData = finishingInterrupted ? [] : plan.afterDataDefinitionGroups
+        // Every repair is tried, but a failed one still stops the definitions unless the run skips failures.
+        let stopsAtRepair = repairFailed && request.errorHandling != .skipAndContinue
+        let afterData = finishingInterrupted || stopsAtRepair ? [] : plan.afterDataDefinitionGroups
         if !afterData.isEmpty {
             let result = try await runDDL(afterData, request: request, progress: progress)
             outcomes += result.outcomes
