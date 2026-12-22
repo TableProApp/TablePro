@@ -37023,6 +37023,9 @@
         }
       }
     },
+    "Another selected object lands on the same target object." : {
+
+    },
     "Another selected row adds the same query." : {
 
     },
@@ -136938,6 +136941,9 @@
         }
       }
     },
+    "Its table could not be created, so this trigger was left out." : {
+
+    },
     "Its tables, views and functions are dropped with it." : {
       "localizations" : {
         "fr" : {
@@ -136988,6 +136994,9 @@
     "Its uncommitted work rolls back when it ends." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
+    },
+    "Its view is left out, as another selected object lands on the same target object." : {
+
     },
     "Its WHERE clause is not supported here, so it covers every row." : {
       "localizations" : {
@@ -205627,6 +205636,9 @@
     "Replaces your other devices' version with yours" : {
 
     },
+    "Replacing it removes its triggers in the target, which this copy does not put back: %@." : {
+
+    },
     "Replacing the whole database is not offered. Write its children one at a time." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -271049,6 +271061,9 @@
         }
       }
     },
+    "The target's list of these objects could not be read, so it is unclear whether the target already has it." : {
+
+    },
     "The target's object is dropped and built again from the source." : {
       "localizations" : {
         "fr" : {
@@ -271068,6 +271083,9 @@
           }
         }
       }
+    },
+    "The target's triggers could not be listed, so replacing it may remove triggers this copy does not put back." : {
+
     },
     "The team key needs to be rotated first." : {
 
