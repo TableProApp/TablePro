@@ -416,24 +416,19 @@ internal struct ObjectCopyPlan: Sendable {
         Set(tableSteps.filter { !$0.createStatements.isEmpty && !created.contains($0.id) }.map(\.id))
     }
 
-    // The triggers on those tables. An owner folded to one of them counts unless it is another table of the copy
-    // spelled so: SQLite keeps a trigger's `ON orders` beside table `Orders`, PostgreSQL two tables of those names.
+    // The triggers on those tables, matched by the source's own spelling, which one catalog gives both: a fold
+    // could reach a case-distinct table the copy never selected, whose trigger the cleanup may have dropped.
     // MySQL names the schema on a trigger and not on its table, so a missing schema matches either.
     internal func triggers(onTables ids: Set<String>) -> [ObjectCopyDefinitionStep] {
         let tables = tableSteps.filter { ids.contains($0.id) }.map(\.selection)
         guard !tables.isEmpty else { return [] }
-        let others = tableSteps.filter { !ids.contains($0.id) }.map(\.selection)
-        func sameSchema(_ table: ObjectCopySelection, _ trigger: ObjectCopySelection) -> Bool {
-            table.schema == nil || trigger.schema == nil || CatalogName.same(table.schema, trigger.schema)
-        }
         return definitionSteps.filter { step in
             guard step.selection.kind == .trigger, let owner = step.selection.owner else { return false }
-            let exact = tables.contains { CatalogName.same($0.name, owner) && sameSchema($0, step.selection) }
-            guard !exact else { return true }
-            let folded = tables.contains {
-                ObjectCopyPlanner.foldsAlike($0.name, owner) && sameSchema($0, step.selection)
+            return tables.contains { table in
+                CatalogName.same(table.name, owner)
+                    && (table.schema == nil || step.selection.schema == nil
+                        || CatalogName.same(table.schema, step.selection.schema))
             }
-            return folded && !others.contains { CatalogName.same($0.name, owner) && sameSchema($0, step.selection) }
         }
     }
 

@@ -944,24 +944,23 @@ struct ObjectCopyTransactionTests {
         #expect(Set(result.failures.map { $0.outcome.selection.name }) == ["orders", "lines", "orders_audit"])
     }
 
-    @Test("A trigger whose owner folds to a table whose CREATE failed is left out, unless it names another table exactly")
-    func foldedOwnerFollowsTheFailedTable() {
-        let steps = [createdStep("orders"), createdStep("Lines"), createdStep("lines")]
-        let onOrders = ObjectCopyDefinitionStep(
-            selection: ObjectCopySelection(kind: .trigger, name: "audit", schema: nil, owner: "ORDERS"),
+    @Test("Only a trigger on the failed table's own spelling is left out, not one on a case-distinct table")
+    func exactOwnerFollowsTheFailedTable() {
+        let steps = [createdStep("Orders"), createdStep("lines")]
+        let onLower = ObjectCopyDefinitionStep(
+            selection: ObjectCopySelection(kind: .trigger, name: "audit", schema: nil, owner: "orders"),
             dropStatements: [],
-            createStatements: [SyncStatement(sql: "CREATE TRIGGER audit", objectName: "ORDERS", summary: "trigger")]
+            createStatements: [SyncStatement(sql: "CREATE TRIGGER audit", objectName: "orders", summary: "trigger")]
         )
         let plan = ObjectCopyPlan(
             request: request(steps.map(\.selection), content: .structureAndData, errorHandling: .skipAndContinue),
             createsDatabase: false,
             tableSteps: steps,
-            definitionSteps: [onOrders, trigger(on: "lines")]
+            definitionSteps: [onLower, trigger(on: "Orders"), trigger(on: "lines")]
         )
 
-        // `Lines` failed too, and `lines_audit` folds to it, but names the created `lines` exactly.
-        let orphaned = plan.triggers(onTables: plan.uncreatedTables(created: [steps[2].id]))
+        let orphaned = plan.triggers(onTables: plan.uncreatedTables(created: [steps[1].id]))
 
-        #expect(orphaned.map { $0.selection.name } == ["audit"])
+        #expect(orphaned.map { $0.selection.name } == ["Orders_audit"])
     }
 }

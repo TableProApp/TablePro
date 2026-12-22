@@ -1313,7 +1313,7 @@ extension ObjectCopyPlanner {
                 .filter { $0.kind == .view || $0.kind == .materializedView }
             var left = items
             for (offset, item) in pending[passIndex].enumerated() where item.selection.kind == .trigger {
-                if views.contains(where: { foldsAlike($0.name, item.selection.owner ?? "") }) { left.insert(offset) }
+                if views.contains(where: { CatalogName.same($0.name, item.selection.owner) }) { left.insert(offset) }
             }
             for offset in left.sorted() {
                 skipped.append(ObjectCopySkip(
