@@ -142,6 +142,7 @@ nonisolated internal enum PostgreSQLVersionedStatements {
             return String(localized: "Renaming a check constraint needs PostgreSQL 9.2 or later.")
         case .modifyColumn(let old, let new):
             return identityRemovalRefusal(old: old, new: new)
+                ?? identityAdditionRefusal(old: old, new: new, capabilities: capabilities)
         @unknown default:
             return nil
         }
@@ -163,6 +164,26 @@ nonisolated internal enum PostgreSQLVersionedStatements {
             format: String(localized: """
                 Column %@ would lose its identity, which drops the identity's sequence, while its new default reads a \
                 sequence. Change it in SQL instead.
+                """),
+            new.name
+        )
+    }
+
+    // ADD GENERATED starts the identity at its seed, below the keys the column may hold, and a serial's own sequence
+    // stays owned by the column beside the identity's.
+    static func identityAdditionRefusal(
+        old: PluginColumnDefinition,
+        new: PluginColumnDefinition,
+        capabilities: PostgreSQLCapabilities
+    ) -> String? {
+        guard PostgreSQLColumnClauses.identityKind(of: old) == nil,
+              PostgreSQLColumnClauses.identityChange(old: old, new: new, hasIdentityColumns: capabilities.hasIdentityColumns)
+                != nil
+        else { return nil }
+        return String(
+            format: String(localized: """
+                Column %@ would become an identity column, which starts at its seed, below the keys it may hold. \
+                Change it in SQL instead.
                 """),
             new.name
         )

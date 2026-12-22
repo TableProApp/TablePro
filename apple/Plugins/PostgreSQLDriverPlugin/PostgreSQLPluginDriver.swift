@@ -867,10 +867,6 @@ class PostgreSQLPluginDriver: LibPQBackedDriver, @unchecked Sendable {
             old: oldColumn, new: newColumn, hasIdentityColumns: hasIdentityColumns
         ) {
             stmts.append("ALTER TABLE \(qt) ALTER COLUMN \(colName) \(identity)")
-            // A new identity starts at its seed, below the keys the column already holds.
-            if PostgreSQLColumnClauses.identityKind(of: oldColumn) == nil {
-                stmts.append(PostgreSQLColumnClauses.identityRestart(qualifiedTable: qt, column: newColumn.name))
-            }
         }
 
         if let generationStatement = pgGenerationChangeSQL(qt: qt, colName: colName, old: oldColumn, new: newColumn) {

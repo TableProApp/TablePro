@@ -7,14 +7,13 @@
 # reads, prepares a target database, restores the dump into it with ON_ERROR_STOP, and compares one query's answer.
 # Covers shared identity sequences across schemas and in one, pending restarts, restores without Drop, Data alone,
 # a default reading another schema's sequence, chosen identity sequences, CYCLE and descending sequences, a numeric
-# key column, computed defaults, inheritance children, a stride and a foreign key against the identity order. Cases
-# that need identity columns are skipped before PostgreSQL 10.
+# key column, computed defaults, inheritance children and a stride. Cases that need identity columns are skipped before
+# PostgreSQL 10.
 #
 # Usage: scripts/probes/check-postgres-dump-sequences.sh [host] [port]
 # Environment: PGUSER (default the current user), PGPASSWORD, PSQL, PROBE_APPLE_ROOT (the apple/ folder to build,
 # default this checkout's), PROBE_CASES (a comma list of the cases to run, default all), PROBE_KEEP (1 keeps the dumps
-# and prints where). Creates and drops the databases tablepro_sequences_source and tablepro_sequences_target,
-# which must not exist yet.
+# and prints where). Creates and drops a source and a target database named for the run.
 # Prints OK, or BUG with each case that failed. Exits 0, 1 on a failed case, 2 when it cannot run.
 set -euo pipefail
 
@@ -23,8 +22,9 @@ PROBES="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 HOST="${1:-127.0.0.1}"
 PORT="${2:-5432}"
 USER_NAME="${PGUSER:-$(id -un)}"
-SOURCE=tablepro_sequences_source
-TARGET=tablepro_sequences_target
+# Named for the run, so a second run against the same server never drops this one's databases.
+SOURCE="tablepro_sequences_source_$$_$RANDOM"
+TARGET="tablepro_sequences_target_$$_$RANDOM"
 PSQL="${PSQL:-$(command -v psql || true)}"
 [[ -n "$PSQL" ]] || { echo "FAIL: psql not found; set PSQL" >&2; exit 2; }
 
@@ -297,12 +297,6 @@ check chosen-identity-sequence-with-owner 100000 "$IDENTITY ALTER TABLE s.t ALTE
     "s.t_id_seq:sequence:SD-,s.t:table:SDT" "CREATE SCHEMA s;" "SELECT nextval(pg_get_serial_sequence('s.t', 'id'))" 1001
 check identity-keeps-its-called-state 100000 "$IDENTITY INSERT INTO s.t (note) VALUES ('a'), ('b'), ('c'), ('d'), ('e');" \
     "s.t:table:SDT" "CREATE SCHEMA s;" "SELECT last_value || ' ' || is_called FROM s.t_id_seq" "5 true"
-check foreign-key-against-the-identity-order 100000 "CREATE SCHEMA s;
-CREATE TABLE s.allocator (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, reader_id bigint);
-CREATE TABLE s.reader (id bigint PRIMARY KEY DEFAULT nextval('s.allocator_id_seq'));
-ALTER TABLE s.allocator ADD FOREIGN KEY (reader_id) REFERENCES s.reader (id);
-INSERT INTO s.reader DEFAULT VALUES; INSERT INTO s.allocator (reader_id) VALUES (1);" \
-    "s.reader:table:SDT,s.allocator:table:SDT" "CREATE SCHEMA s;" "SELECT nextval('s.allocator_id_seq')" 3
 
 if [[ $failures -eq 0 ]]; then
     echo "OK"

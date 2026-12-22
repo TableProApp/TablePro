@@ -18,7 +18,13 @@ nonisolated enum PostgreSQLColumnClauses {
         guard column.autoIncrement, identityKind(of: column, hasIdentityColumns: hasIdentityColumns) == nil else {
             return declared
         }
-        return bigIntegerSpellings.contains(declared.uppercased()) ? "BIGSERIAL" : "SERIAL"
+        let spelling = declared.uppercased()
+        return bigIntegerSpellings.contains(spelling) || isNumeric(spelling) ? "BIGSERIAL" : "SERIAL"
+    }
+
+    // A sequence counts in bigint, so a NUMERIC key, such as one from Oracle's NUMBER, keeps that range.
+    private static func isNumeric(_ spelling: String) -> Bool {
+        ["NUMERIC", "DECIMAL", "NUMBER"].contains { spelling == $0 || spelling.hasPrefix($0 + "(") }
     }
 
     // Nil for a serial: an auto-increment column with no kind read, any one on a server before 10, which has no

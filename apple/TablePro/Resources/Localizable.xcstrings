@@ -62996,6 +62996,10 @@
         }
       }
     },
+    "Column %@ would become an identity column, which starts at its seed, below the keys it may hold. Change it in SQL instead." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "Column %@ would lose its identity, which drops the identity's sequence, while its new default reads a sequence. Change it in SQL instead." : {
       "extractionState" : "manual",
       "generatesSymbol" : false

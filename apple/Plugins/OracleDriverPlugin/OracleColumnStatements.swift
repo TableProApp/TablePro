@@ -5,6 +5,7 @@
 
 import Foundation
 import TableProPluginKit
+import TableProSQLQuoting
 
 /// The `ALTER TABLE` that turns one column into another.
 ///

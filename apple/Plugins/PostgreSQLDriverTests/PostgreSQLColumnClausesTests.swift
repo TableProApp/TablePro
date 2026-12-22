@@ -160,9 +160,11 @@ struct PostgreSQLColumnClausesTests {
         #expect(PostgreSQLColumnClauses.identityClause(for: oldServer, hasIdentityColumns: false) == nil)
         #expect(PostgreSQLColumnClauses.identityClause(for: identityColumn(Self.always, autoIncrement: false)) == nil)
         // PostgreSQL refuses an identity on any type but smallint, integer and bigint.
-        let number = identityColumn(Self.always, dataType: "NUMERIC(10)")
-        #expect(PostgreSQLColumnClauses.type(for: number) == "SERIAL")
-        #expect(PostgreSQLColumnClauses.identityClause(for: number) == nil)
+        for spelling in ["NUMERIC(10)", "NUMERIC", "numeric(38,0)", "DECIMAL(18)"] {
+            let number = identityColumn(Self.always, dataType: spelling)
+            #expect(PostgreSQLColumnClauses.type(for: number) == "BIGSERIAL")
+            #expect(PostgreSQLColumnClauses.identityClause(for: number) == nil)
+        }
     }
 
     private static let optionCases: [(PluginIdentityOptions, String?)] = [
@@ -228,14 +230,12 @@ struct PostgreSQLColumnClausesTests {
         let added = try #require(driver.generateModifyColumnSQL(
             table: "orders", schema: "app", oldColumn: serial, newColumn: always
         ))
-        let addedSteps = [
+        #expect(added.components(separatedBy: ";\n") == [
             #"ALTER TABLE "app"."orders" ALTER COLUMN "id" SET NOT NULL"#,
             #"ALTER TABLE "app"."orders" ALTER COLUMN "id" DROP DEFAULT"#,
             #"ALTER TABLE "app"."orders" ALTER COLUMN "id" ADD GENERATED ALWAYS AS IDENTITY"#
                 + " (START WITH 1000 INCREMENT BY 5)"
-        ]
-        let restart = PostgreSQLColumnClauses.identityRestart(qualifiedTable: #""app"."orders""#, column: "id")
-        #expect(added == (addedSteps + [restart]).joined(separator: ";\n"))
+        ])
 
         let removed = try #require(driver.generateModifyColumnSQL(
             table: "orders", schema: "app", oldColumn: always, newColumn: serial
@@ -248,6 +248,15 @@ struct PostgreSQLColumnClausesTests {
         #expect(PostgreSQLVersionedStatements.identityRemovalRefusal(old: always, new: serial) != nil)
         let plain = identityColumn(nil, isNullable: true, defaultValue: "0", autoIncrement: false)
         #expect(PostgreSQLVersionedStatements.identityRemovalRefusal(old: always, new: plain) == nil)
+
+        let modern = PostgreSQLCapabilities(serverVersion: 170_011)
+        #expect(PostgreSQLVersionedStatements.refusal(for: .modifyColumn(old: serial, new: always), capabilities: modern)
+            != nil)
+        #expect(PostgreSQLVersionedStatements.refusal(for: .modifyColumn(old: always, new: always), capabilities: modern)
+            == nil)
+        #expect(PostgreSQLVersionedStatements.refusal(
+            for: .modifyColumn(old: serial, new: always), capabilities: PostgreSQLCapabilities(serverVersion: 90_600)
+        ) == nil)
     }
 
     @Test("Before PostgreSQL 10 a modify adds no identity, which the server cannot hold")

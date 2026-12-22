@@ -138,7 +138,7 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
                 tables: rowObjects, dataSource: dataSource, progress: progress, run: run)
             try await prefetchSequences(tables: rowObjects, progress: progress, run: run)
             let sortedTables = topologicallySort(
-                rowObjects, fkMap: fkMap, parents: parents, dataSource: dataSource, run: run)
+                rowObjects, fkMap: fkMap, parents: parents, run: run)
             noteContainerSpan(of: tables, run: run)
             try writeDependencyCycleNote(to: writer, run: run)
             try writeSequenceCycleNote(to: writer, run: run)
@@ -643,7 +643,6 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
         _ tables: [PluginExportTable],
         fkMap: [String: [PluginForeignKeyInfo]],
         parents: [String: Set<String>],
-        dataSource: any PluginExportDataSource,
         run: ExportRun
     ) -> [PluginExportTable] {
         let byIdentifier = Dictionary(
@@ -660,22 +659,16 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
         }
         let nodes = tables.map { run.node(for: $0) }
         let foreignKeyOrdering = ForeignKeyTopologicalSort.order(nodes, foreignKeysByTable: sortKeys)
-        var ordering = sequenceKeys.isEmpty
+        let ordering = sequenceKeys.isEmpty
             ? foreignKeyOrdering
             : ForeignKeyTopologicalSort.order(nodes, foreignKeysByTable: sortKeys.merging(sequenceKeys) { $0 + $1 })
-        // Keys added after the rows order nothing a restore runs, so a cycle they make with the identity edges is not one.
-        if !sequenceKeys.isEmpty, !dataSource.tableDDLIncludesForeignKeys, !ordering.unorderedByCycle.isEmpty {
-            ordering = ForeignKeyTopologicalSort.order(nodes, foreignKeysByTable: sequenceKeys)
-        }
         func names(_ unordered: [ForeignKeyTopologicalSort.Table]) -> [String] {
             unordered.compactMap { byIdentifier[$0.identifier] }.map {
                 ForeignKeyTopologicalSort.Table(name: $0.name, schema: $0.containerName).identifier
             }
         }
         run.tablesUnorderedByCycle = names(foreignKeyOrdering.unorderedByCycle)
-        let foreignKeyCycle = dataSource.tableDDLIncludesForeignKeys
-            ? Set(foreignKeyOrdering.unorderedByCycle.map(\.identifier))
-            : []
+        let foreignKeyCycle = Set(foreignKeyOrdering.unorderedByCycle.map(\.identifier))
         run.tablesUnorderedBySequenceCycle = names(ordering.unorderedByCycle.filter { !foreignKeyCycle.contains($0.identifier) })
         return Self.placingParentsFirst(
             ordering.tables.compactMap { byIdentifier[$0.identifier] },
@@ -974,9 +967,10 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
         let databaseTypeId = dataSource.databaseTypeId
         let created = Set(tables.filter { optionValue($0, at: 0) }.map(Self.tableKey))
 
-        for table in tables where optionValue(table, at: 0) {
+        for table in tables where optionValue(table, at: 0) || optionValue(table, at: 2) {
+            let creates = optionValue(table, at: 0)
             switch run.tableSequences[run.node(for: table).identifier] {
-            case .success(let sequences)?:
+            case .success(let sequences)? where creates:
                 for seq in sequences {
                     let key = dependentKey(named: seq.name, schema: seq.schema, of: table)
                     guard run.emittedSequences.insert(key).inserted else { continue }
@@ -991,14 +985,16 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
                     let create = Self.sequenceCreation(seq.ddl, ref: ref, position: seq.position, dataSource: dataSource)
                     try writer.write("\(create)\(statementEnd)\n")
                 }
+            // Data alone still settles what its columns read, so a read that failed leaves them where the target has them.
             case .failure(let error)?:
                 let sanitizedName = PluginExportUtilities.sanitizeForSQLComment(table.name)
                 run.noteDependentObjectFailure(sanitizedName)
                 let warning = "Warning: failed to fetch dependent sequences for \(sanitizedName): \(error)"
                 try writer.write("-- \(PluginExportUtilities.sanitizeForSQLComment(warning))\n\n")
-            case nil:
+            default:
                 break
             }
+            guard creates else { continue }
 
             do {
                 let enumTypes = try await run.groupReads.dependentTypes(for: table)
@@ -1055,8 +1051,13 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
             return setval.map { terminated(ddl) + "\nSELECT \($0);" } ?? ddl
         }
         let body = terminated(ddl) + (setval.map { "\nPERFORM \($0);" } ?? "")
-        let tag = dollarTag(for: body)
-        return "DO \(tag) BEGIN\n\(body)\nEXCEPTION WHEN duplicate_table THEN NULL;\nEND \(tag);"
+        // A table or view of the name raises the same error, and leaves the dump with no sequence to settle.
+        let relkind = "(SELECT c.relkind FROM pg_catalog.pg_class c "
+            + "WHERE c.oid OPERATOR(pg_catalog.=) '\(dataSource.escapeStringLiteral(ref))'::pg_catalog.regclass)"
+        let handler = "EXCEPTION WHEN duplicate_table THEN\n"
+            + "IF \(relkind) OPERATOR(pg_catalog.<>) 'S' THEN RAISE; END IF;"
+        let tag = dollarTag(for: body + handler)
+        return "DO \(tag) BEGIN\n\(body)\n\(handler)\nEND \(tag);"
     }
 
     // PostgreSQL has no CREATE TYPE IF NOT EXISTS.
@@ -1569,7 +1570,6 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
                 "      WHERE d.classid = 'pg_class'::regclass AND d.refclassid = 'pg_class'::regclass",
                 "        AND d.refobjid = tp_owner AND a.attname = \(literal(owner.column))",
                 "        AND d.deptype IN ('a', 'i') AND k.relkind = 'S';",
-                "    tp_tied := tp_tied OR tp_seq IS NOT NULL;",
                 "  END IF;"
             ]
         } else {

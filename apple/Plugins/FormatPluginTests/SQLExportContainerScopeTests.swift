@@ -29,6 +29,7 @@ private final class ContainerCatalog: PluginExportDataSource, @unchecked Sendabl
     var columns: [String: [PluginColumnInfo]] = [:]
     var foreignKeys: [String: [PluginForeignKeyInfo]] = [:]
     var unreadableDefinitions: Set<String> = []
+    var unreadableSequences: Set<String> = []
 
     init(_ databaseTypeId: String) {
         self.databaseTypeId = databaseTypeId
@@ -88,7 +89,8 @@ private final class ContainerCatalog: PluginExportDataSource, @unchecked Sendabl
     func dropStatement(for object: PluginExportTable) -> String? { driverDrops[object.name] }
 
     func fetchDependentSequences(table: String, databaseName: String) async throws -> [PluginSequenceInfo] {
-        sequences["\(databaseName).\(table)"] ?? []
+        if unreadableSequences.contains("\(databaseName).\(table)") { throw PluginObjectSourceError.unsupported(table) }
+        return sequences["\(databaseName).\(table)"] ?? []
     }
 
     func fetchDependentTypes(table: String, databaseName: String) async throws -> [PluginEnumTypeInfo] {
@@ -608,7 +610,9 @@ struct SQLExportDependentObjectScopeTests {
             "DO $tablepro$ BEGIN",
             "CREATE SEQUENCE \"sales\".\"counter\" START WITH 5;",
             "PERFORM pg_catalog.setval('\"sales\".\"counter\"', 140, false);",
-            "EXCEPTION WHEN duplicate_table THEN NULL;",
+            "EXCEPTION WHEN duplicate_table THEN",
+            "IF (SELECT c.relkind FROM pg_catalog.pg_class c WHERE c.oid OPERATOR(pg_catalog.=) "
+                + "'\"sales\".\"counter\"'::pg_catalog.regclass) OPERATOR(pg_catalog.<>) 'S' THEN RAISE; END IF;",
             "END $tablepro$;",
         ])
         let settle = blockLines(lines, containing: "FOR tp_schema")
@@ -630,7 +634,18 @@ struct SQLExportDependentObjectScopeTests {
         #expect(settle.contains { $0.contains("VALUES ('sales', 'a', 'id')") })
         // Only the target's own tie to the sequence lets the source's position move it.
         #expect(settle.contains("  tp_tied pg_catalog.bool := false;"))
+        #expect(settle.filter { $0.contains("tp_tied :=") } == ["          tp_tied := true;"])
         #expect(!lines.contains { $0.hasPrefix("SELECT pg_catalog.setval") })
+    }
+
+    @Test("A table loaded as data alone warns when its sequences could not be read")
+    func dataAloneWarnsOfAnUnreadSequence() async throws {
+        let source = ContainerCatalog("PostgreSQL")
+        source.unreadableSequences = ["sales.a"]
+        let (lines, warnings) = try await dump([item("a", in: "sales", options: [false, false, true])], from: source)
+
+        #expect(lines.contains { $0.hasPrefix("-- Warning: failed to fetch dependent sequences for a") })
+        #expect(!warnings.isEmpty)
     }
 
     @Test("A chosen identity sequence is never dropped or created: its owner's DDL makes it, and its position is settled")
