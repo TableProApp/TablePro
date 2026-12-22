@@ -656,7 +656,7 @@ struct ConnectionListView: View {
         if !connection.isSample {
             Button {
                 ConnectionListTips.connectionMenuUsed()
-                appState.duplicateConnection(connection)
+                appState.duplicateConnection(connection.id)
             } label: {
                 Label("Duplicate", systemImage: "doc.on.doc")
             }

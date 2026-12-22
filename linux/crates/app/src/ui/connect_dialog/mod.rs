@@ -1380,27 +1380,38 @@ fn connect_request(
     filled_from: Option<&SavedConnection>,
     stored: Option<&SavedConnection>,
 ) -> Result<ConnectRequest, String> {
-    let stored = stored.filter(|stored| stored.driver_id == connection.driver_id);
+    let file = form.file_edit(valid, filled_from);
+    let refused = |error| {
+        crate::ui::error_text::saved_connection_error_message(
+            &crate::services::saved_connection_error::SavedConnectionError::Storage(error),
+        )
+    };
+    // The entry a save would write, so a test refuses what the save refuses and answers for the file and the tunnel
+    // the save keeps, also after a sync since the form was filled changed them or the engine.
+    let saved = match stored {
+        Some(stored) => stored.with_form(connection.clone(), file.clone()).map_err(refused)?,
+        None => connection.clone(),
+    };
     // A form left on its file tests that one, while a save keeps the file a sync moved the entry to since.
-    if let (Some(edit), Some(stored)) = (form.file_edit(valid, filled_from), stored)
-        && edit.from.as_deref() == Some(edit.file.as_str())
-        && stored.database != edit.file
-    {
-        return Err(crate::ui::error_text::saved_connection_error_message(
-            &crate::services::saved_connection_error::SavedConnectionError::Storage(
-                tablepro_storage::StorageError::ConnectionFileMoved { id: stored.id },
-            ),
-        ));
+    if file.as_ref().is_some_and(|edit| saved.database != edit.file) {
+        return Err(refused(tablepro_storage::StorageError::ConnectionFileMoved {
+            id: saved.id,
+        }));
     }
-    // As a saved connect refuses them, also when a sync since the form was filled moved the file to the SSH host or
-    // off the Mac: the local path of the same name would open another database, with its access.
-    let now = [Some(connection), stored];
-    if now.iter().flatten().any(|entry| entry.opens_file_on_ssh_host()) {
+    // As a saved connect refuses them: the local path of the same name would open another database, with its access.
+    if saved.opens_file_on_ssh_host() {
         return Err(crate::ui::error_text::config_message(&ConfigError::RemoteFileOverSsh));
     }
-    if now.iter().flatten().any(|entry| entry.opens_elsewhere()) {
+    if saved.opens_elsewhere() {
         return Err(crate::ui::error_text::config_message(&ConfigError::DuckDbNotAFile));
     }
+    // Access a sync took away since the form was filled stays off, as the save keeps it.
+    let target = match &valid.target {
+        RequestTarget::File(endpoint) if endpoint.allows_file_access() && !saved.allows_file_access() => {
+            RequestTarget::File(endpoint.clone().allowing_file_access(false))
+        }
+        target => target.clone(),
+    };
     Ok(ConnectRequest {
         connect_timeout: connection.connect_timeout(),
         metadata: ConnectionMetadata {
@@ -1409,7 +1420,7 @@ fn connect_request(
             driver_id: entry.id.clone(),
         },
         driver: entry.driver.clone(),
-        target: valid.target.clone(),
+        target,
         workspace_settings: WorkspaceSettings::workspace(form.safe_mode.blocks_writes())
             .with_editor_timeout(QueryTimeout::from_seconds(form.query_timeout_secs)),
         safe_mode: form.safe_mode,
