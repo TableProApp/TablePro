@@ -14,21 +14,23 @@ internal sealed class CredentialDialogs(FrameworkElement owner) : ICredentialPro
     public Task<CredentialAnswer?> PromptAsync(CredentialPrompt prompt, CancellationToken cancellationToken)
     {
         var completion = new TaskCompletionSource<CredentialAnswer?>(TaskCreationOptions.RunContinuationsAsynchronously);
-        if (!owner.DispatcherQueue.TryEnqueue(async () =>
-        {
-            try
+        if (!owner.DispatcherQueue.TryEnqueueUi(
+            async () =>
             {
-                completion.TrySetResult(await ShowAsync(prompt, cancellationToken).ConfigureAwait(true));
-            }
-            catch (OperationCanceledException)
-            {
-                completion.TrySetCanceled(cancellationToken);
-            }
-            catch (Exception exception)
-            {
-                completion.TrySetException(exception);
-            }
-        }))
+                try
+                {
+                    completion.TrySetResult(await ShowAsync(prompt, cancellationToken).ConfigureAwait(true));
+                }
+                catch (OperationCanceledException)
+                {
+                    completion.TrySetCanceled(cancellationToken);
+                }
+                catch (Exception exception)
+                {
+                    completion.TrySetException(exception);
+                }
+            },
+            () => completion.TrySetResult(null)))
         {
             completion.TrySetResult(null);
         }
