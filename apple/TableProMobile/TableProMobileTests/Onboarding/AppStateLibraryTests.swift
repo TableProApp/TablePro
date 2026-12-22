@@ -763,7 +763,7 @@ struct AppStateLibraryTests {
         viewModel.newDatabaseName = "scratch"
         viewModel.createNewDatabase()
 
-        await viewModel.testConnection()
+        await viewModel.testConnection(appState: state)
         #expect(viewModel.testResult?.success == true)
         #expect(!FileManager.default.fileExists(atPath: fixture.documentsFile("scratch.db").path))
 
@@ -783,7 +783,7 @@ struct AppStateLibraryTests {
         viewModel.newDatabaseName = "analytics"
         viewModel.createNewDatabase()
 
-        await viewModel.testConnection()
+        await viewModel.testConnection(appState: state)
 
         #expect(viewModel.testResult?.success == true)
         #expect(try FileManager.default.contentsOfDirectory(atPath: fixture.documentsDirectory.path).isEmpty)
@@ -1044,4 +1044,47 @@ struct AppStateLibraryTests {
 @MainActor
 private final class WidgetWriteCounter {
     var total = 0
+
+    @Test("A save the library does not write leaves the record and its secrets as they were, and says so")
+    func unwrittenSaveWritesNoSecret() async throws {
+        let secureStore = MockSecureStore()
+        let state = makeState(syncEnabled: false, secureStore: secureStore)
+        let original = DatabaseConnection(name: "Orders", type: .postgresql, host: "a.example.com", port: 5_432)
+        #expect(state.addConnection(original))
+        let form = fixture.makeFormViewModel(editing: original)
+        form.host = "b.example.com"
+        form.password = "for-b"
+        let locked = [fixture.libraryDirectory, fixture.coreConnectionsFile.deletingLastPathComponent()]
+        for directory in locked {
+            try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: directory.path)
+        }
+        defer {
+            for directory in locked {
+                try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: directory.path)
+            }
+        }
+
+        let saved = await form.save(appState: state, secureStore: secureStore)
+
+        #expect(saved == nil)
+        #expect(form.saveFailure == .notWritten(.connection))
+        #expect(state.connections.first?.host == "a.example.com")
+        #expect(try secureStore.retrieve(forKey: ConnectionSecretKind.password.account(for: original.id)) == nil)
+    }
+
+    @Test("Duplicate copies the record as stored now, with the secrets it holds now")
+    func duplicateCopiesTheStoredRecord() throws {
+        let secureStore = MockSecureStore()
+        let state = makeState(syncEnabled: false, secureStore: secureStore)
+        let shown = DatabaseConnection(name: "Orders", type: .postgresql, host: "a.example.com", port: 5_432)
+        #expect(state.addConnection(shown))
+        #expect(state.mutateConnection(shown.id) { $0.host = "b.example.com" } == .applied)
+        try secureStore.store("for-b", forKey: ConnectionSecretKind.password.account(for: shown.id))
+
+        #expect(state.duplicateConnection(shown.id) == .applied)
+
+        let copy = try #require(state.connections.first { $0.id != shown.id })
+        #expect(copy.host == "b.example.com")
+        #expect(try secureStore.retrieve(forKey: ConnectionSecretKind.password.account(for: copy.id)) == "for-b")
+    }
 }

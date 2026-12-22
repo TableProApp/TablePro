@@ -150,23 +150,6 @@ final class ConnectionStorage {
         return true
     }
 
-    @discardableResult
-    private func persist(
-        _ connections: [DatabaseConnection],
-        byUser: Bool = true,
-        removingSecrets: Bool = false,
-        removingUnreadable removedIds: Set<UUID> = []
-    ) -> Bool {
-        guard var image = library.current() else { return false }
-        image.connections = connections
-        return library.commit(
-            image,
-            byUser: byUser,
-            removingSecrets: removingSecrets,
-            removingUnreadable: removedIds
-        )
-    }
-
     // Reads the stores again, so a change another build made to them since is taken in.
     func invalidateCache() {
         library.invalidate()
@@ -1355,5 +1338,58 @@ final class ConnectionStorage {
             }
         }
         return kept
+    }
+}
+
+extension ConnectionStorage {
+    // A person's save that meets a file a sync pass wrote since this Mac read it reads that file in, as the pass's own
+    // read would, and lands on it: what the save changed wins, every record it left alone keeps what the pass pulled.
+    // Rebuilding the library from the image read before the pass would drop the pulled change.
+    @discardableResult
+    private func persist(
+        _ connections: [DatabaseConnection],
+        byUser: Bool = true,
+        removingSecrets: Bool = false,
+        removingUnreadable removedIds: Set<UUID> = []
+    ) -> Bool {
+        guard var image = library.current() else { return false }
+        let base = image.connections
+        image.connections = connections
+        let written = library.commit(
+            image,
+            byUser: byUser,
+            removingSecrets: removingSecrets,
+            removingUnreadable: removedIds,
+            yieldingToNewerFile: byUser
+        )
+        guard !written, library.yieldedToNewerFile else { return written }
+        readCoreWrites()
+        guard var pulled = library.current() else { return false }
+        pulled.connections = Self.rebased(connections, from: base, onto: pulled.connections)
+        return library.commit(
+            pulled,
+            byUser: byUser,
+            removingSecrets: removingSecrets,
+            removingUnreadable: removedIds
+        )
+    }
+
+    // Each record the save added, changed or removed since `base`, over the records as `pulled` holds them.
+    nonisolated static func rebased(
+        _ saved: [DatabaseConnection],
+        from base: [DatabaseConnection],
+        onto pulled: [DatabaseConnection]
+    ) -> [DatabaseConnection] {
+        let before = Dictionary(base.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let after = Dictionary(saved.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let removed = Set(before.keys).subtracting(after.keys)
+        var result = pulled.compactMap { record -> DatabaseConnection? in
+            guard !removed.contains(record.id) else { return nil }
+            guard let edited = after[record.id], edited != before[record.id] else { return record }
+            return edited
+        }
+        let present = Set(result.map(\.id))
+        result += saved.filter { before[$0.id] == nil && !present.contains($0.id) }
+        return result
     }
 }

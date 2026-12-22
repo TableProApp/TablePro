@@ -213,14 +213,25 @@ final class AppState {
     }
 
     // The session ends here, once, before any window rebuilds: a window holding its rebuild would otherwise end the
-    // session another window opened since. An import holding the session finishes first.
-    func redialConnection(_ connectionId: UUID) {
+    // session another window opened since. An import holding the session finishes first. A record that dials another
+    // way also drops the dial in flight, which was for the old record.
+    func redialConnection(_ connectionId: UUID, droppingDial: Bool = false) {
         sessionTransactions.afterImport(connectionId) { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self else { return }
+                if droppingDial {
+                    sessionModels.existing(connectionId)?.reset()
+                }
                 await connectionManager.disconnect(connectionId)
                 redialRequests[connectionId, default: 0] += 1
             }
+        }
+    }
+
+    // Every window follows a record that dials another way, whoever changed it: a save here, another window or a pull.
+    private func redialConnections(changedFrom old: [DatabaseConnection], to new: [DatabaseConnection]) {
+        for case .redialed(let record) in ConnectionRecordChange.changes(from: old, to: new) {
+            redialConnection(record.id, droppingDial: true)
         }
     }
 
@@ -399,7 +410,9 @@ final class AppState {
         let saved = writeLibrary(libraryImage(connections: connections), keepingPastedSSHKeys: heldKeys, part: "connections")
         guard saved || !onlyIfSaved else { return false }
         markLibraryPart(.connections, saved: saved)
+        let previous = self.connections
         connectionsState = .loaded(connections)
+        redialConnections(changedFrom: previous, to: connections)
         pastedSSHKeysAwaitingKeychain = heldKeys
         if saved {
             recordConnectionStanding()
@@ -705,15 +718,19 @@ final class AppState {
 
     @discardableResult
     func addConnection(_ connection: DatabaseConnection) -> Bool {
-        apply(ConnectionLibraryEditing.adding(connection, to: connections, groups: groups))
+        addingConnection(connection) == .applied
     }
 
     // What the person makes lands in the project they are looking at. An import and the sample name their own.
     @discardableResult
-    func addConnectionToActiveProject(_ connection: DatabaseConnection) -> Bool {
+    func addConnectionToActiveProject(_ connection: DatabaseConnection) -> LibraryWriteOutcome {
         var placed = connection
         placed.projectId = activeProjectId
-        return addConnection(placed)
+        return addingConnection(placed)
+    }
+
+    private func addingConnection(_ connection: DatabaseConnection) -> LibraryWriteOutcome {
+        apply(ConnectionLibraryEditing.adding(connection, to: connections, groups: groups))
     }
 
     // `movesFileAway` reads the record as stored now, which another window or device can have moved to another file.
@@ -733,7 +750,7 @@ final class AppState {
             groups: groups,
             mutate
         ) else { return .missing }
-        return apply(change) ? .applied : .unchanged
+        return apply(change)
     }
 
     func reorderConnections(_ orderedIds: [UUID]) {
@@ -756,7 +773,9 @@ final class AppState {
 
     func setFavorite(_ ids: Set<UUID>, isFavorite: Bool) {
         let previousOrder = libraryPreferences.favoritesOrder
-        guard apply(ConnectionLibraryEditing.settingFavorite(ids, to: isFavorite, in: connections)) else { return }
+        guard apply(ConnectionLibraryEditing.settingFavorite(ids, to: isFavorite, in: connections)) == .applied else {
+            return
+        }
         guard isFavorite else {
             libraryPreferences.setFavoritesOrder(LibraryOrdering.favoritesOrder(previousOrder, removing: ids))
             return
@@ -775,16 +794,24 @@ final class AppState {
         ))
     }
 
-    func duplicateConnection(_ connection: DatabaseConnection) {
-        guard !refuseWriteIfNotReady() else { return }
+    // The record as stored now, which another window or device can have changed since the list showed it, so the
+    // copy and the secrets it takes are of one connection. They are copied once the copy is saved, so a copy that was
+    // not saved leaves none behind.
+    @discardableResult
+    func duplicateConnection(_ id: UUID) -> LibraryWriteOutcome {
+        guard !refuseWriteIfNotReady() else { return .refused }
+        guard let stored = connections.first(where: { $0.id == id }) else { return .missing }
         let result = ConnectionLibraryEditing.duplicating(
-            connection,
-            named: String(format: String(localized: "%@ Copy"), connection.name),
+            stored,
+            named: String(format: String(localized: "%@ Copy"), stored.name),
             in: connections,
             validGroupIds: validGroupIds
         )
-        ConnectionSecrets(secureStore: secureStore).copy(from: connection.id, to: result.copy.id)
-        apply(result.change)
+        let outcome = apply(result.change)
+        if outcome == .applied {
+            ConnectionSecrets(secureStore: secureStore).copy(from: stored.id, to: result.copy.id)
+        }
+        return outcome
     }
 
     func removeConnections(_ ids: Set<UUID>) {
@@ -804,22 +831,24 @@ final class AppState {
         syncCoordinator.scheduleSyncAfterChange()
     }
 
+    // A record that was not written is not shown either, so nothing written after it, a secret, a bookmark or a
+    // redial, can land for a record the disk does not hold.
     @discardableResult
-    private func apply(_ change: ConnectionLibraryChange) -> Bool {
-        guard !refuseWriteIfNotReady() else { return false }
-        guard !change.changedConnectionIds.isEmpty else { return false }
+    private func apply(_ change: ConnectionLibraryChange) -> LibraryWriteOutcome {
+        guard !refuseWriteIfNotReady() else { return .refused }
+        guard !change.changedConnectionIds.isEmpty else { return .unchanged }
         guard library.unreadable.connections.isDisjoint(with: change.changedConnectionIds) else {
             logUnreadableIdRefusal()
-            return false
+            return .refused
         }
-        persist(connections: change.connections)
+        guard persist(connections: change.connections, onlyIfSaved: true) else { return .notWritten }
         publishLibrary()
         let syncedIds = Set(change.connections.filter(\.participatesInSync).map(\.id))
         for id in change.changedConnectionIds where syncedIds.contains(id) {
             syncCoordinator.markDirty(id)
         }
         syncCoordinator.scheduleSyncAfterChange()
-        return true
+        return .applied
     }
 
     private var localState: ConnectionLocalState {

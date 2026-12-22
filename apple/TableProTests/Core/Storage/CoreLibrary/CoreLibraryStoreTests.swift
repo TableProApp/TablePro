@@ -638,6 +638,26 @@ struct CoreLibraryStoreTests {
         #expect(reopened.storeIsTrusted)
     }
 
+    @Test("A connection save after a sync pass wrote the library, before the Mac read it, keeps what the pass pulled")
+    func aSaveBeforeThePassIsReadKeepsThePull() async throws {
+        let storage = fixture.launch()
+        let alpha = connection("alpha")
+        let beta = connection("beta")
+        #expect(storage.saveConnections([alpha, beta]))
+        let engine = try fixture.core(reporting: true)
+        try await engine.library().renameConnection(id: alpha.id.uuidString, name: "renamed by a pull")
+
+        var stale = storage.loadConnections()
+        #expect(stale.map(\.name) == ["alpha", "beta"])
+        stale[1].name = "renamed here"
+        #expect(storage.saveConnections(stale))
+
+        #expect(storage.loadConnections().map(\.name) == ["renamed by a pull", "renamed here"])
+        #expect(storage.storeIsTrusted)
+        let reopened = fixture.launch()
+        #expect(reopened.loadConnections().map(\.name) == ["renamed by a pull", "renamed here"])
+    }
+
     @Test("A stop between the tag and the acknowledgement hands the same writes over again, and tagging them again changes nothing")
     func aTaggedWriteNotAcknowledgedComesAgainHarmlessly() async throws {
         let storage = fixture.launch()

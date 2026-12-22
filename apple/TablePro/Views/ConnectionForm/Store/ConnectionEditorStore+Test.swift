@@ -7,6 +7,7 @@ import AppKit
 import Combine
 import Foundation
 import os
+import TableProConnectionLibrary
 import TableProPluginKit
 import TableProSSHConfig
 import TableProSSHTransport
@@ -118,6 +119,19 @@ extension ConnectionEditorStore {
         // The person sees what Test signs in without before it starts.
         clearSecretsReadingAsMissing()
         guard canTest else { return }
+        // Before any secret is written for the test: it would answer for a file the save does not keep.
+        if testsAFileTheSaveDrops() {
+            cancelTest()
+            lastTestedFingerprint = ConnectionEditorEngine.testFingerprint(draft, traits, originalTraits: originalTraits, context)
+            testState = .failed(ConnectionTestFailure(
+                step: .other,
+                message: ConnectionEditorSaveError.fileMoved.errorDescription ?? "",
+                recoverySuggestion: nil,
+                recoveryAction: nil,
+                testedConnection: nil
+            ))
+            return
+        }
         let runId = UUID()
         let testId = UUID()
         let record = testRecord(testId: testId)
@@ -148,6 +162,24 @@ extension ConnectionEditorStore {
             await self?.runTest(context)
         }
         testRun = run
+    }
+
+    // A save merges the form's edits over the record as stored now, which another window or device can have moved to
+    // another file, another engine or a server since this window loaded it, while Test dials the record it loaded.
+    func testsAFileTheSaveDrops() -> Bool {
+        guard !isNew, traits.connectionMode == .fileBased,
+              let fresh = storage.loadConnection(id: connectionId)
+        else { return false }
+        let saving = ConnectionEditorEngine.normalized(draft, traits, context)
+        let edits = ConnectionEditorEngine.edits(saving, traits, originalTraits: originalTraits, context)
+        if edits.movesFileAway(from: fresh, since: baselineEdits) { return true }
+        let tested = testRecord(testId: connectionId)
+        let saved = enforcingInvariants(edits.applied(to: fresh, since: baselineEdits)).record
+        guard saved.type == tested.type else { return true }
+        if let grant = FileBoundGrant.all.first(where: { $0.typeId == tested.type.rawValue }) {
+            return !StoredFilePath.sameText(saved.openedFile(of: grant), tested.openedFile(of: grant))
+        }
+        return !StoredFilePath.sameText(saved.database, tested.database)
     }
 
     func cancelTest() {

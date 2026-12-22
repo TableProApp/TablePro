@@ -47,6 +47,7 @@ final class CoreLibraryStore {
     var lastLoadFailed: Bool { lastLoadFailure != nil }
     // False until a load answers, so nothing reads "trusted" for a store nobody verified.
     private(set) var isTrusted = false
+    private(set) var yieldedToNewerFile = false
     // The credential profiles have a seal of their own, as credentialProfiles.json had its own tag: a profile can name a
     // command, and no save but one over profiles TablePro wrote keeps them vouched for, a person's connection save included.
     private(set) var profilesTrusted = false
@@ -181,13 +182,17 @@ final class CoreLibraryStore {
 
     // False when the core did not take the write; nothing else is written then. `byUser` true is a person's save of
     // their connections, the one write that may vouch for the store again, as it did for connections.json.
+    // `yieldingToNewerFile` hands a person's save that meets a file changed since this store read it back to the caller,
+    // with `yieldedToNewerFile` set, so it reads that file in and lands the save on it instead of rebuilding over it.
     @discardableResult
     func commit(
         _ proposed: LibraryImage,
         byUser: Bool = true,
         removingSecrets: Bool = false,
-        removingUnreadable removedIds: Set<UUID> = []
+        removingUnreadable removedIds: Set<UUID> = [],
+        yieldingToNewerFile: Bool = false
     ) -> Bool {
+        yieldedToNewerFile = false
         guard current() != nil, !lastLoadFailed, let library else {
             Self.logger.error("Refused to write the connection library: it could not be read")
             return false
@@ -224,6 +229,10 @@ final class CoreLibraryStore {
                 isTrusted = false
                 guard byUser, integrityKeyAnswered else {
                     image = nil
+                    return false
+                }
+                if yieldingToNewerFile {
+                    yieldedToNewerFile = true
                     return false
                 }
                 return rebuild(next, change, keepingStoredValues: true, in: library)
