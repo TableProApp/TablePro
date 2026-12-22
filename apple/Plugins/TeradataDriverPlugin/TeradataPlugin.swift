@@ -135,6 +135,7 @@ final class TeradataPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     private let reportedVersion = OSAllocatedUnfairLock<String?>(initialState: nil)
 
     static let logger = Logger(subsystem: "com.TablePro", category: "TeradataPluginDriver")
+    private static let defaultConnectTimeoutMilliseconds = 20_000
 
     var serverVersion: String? { reportedVersion.withLock { $0 } }
 
@@ -184,9 +185,10 @@ final class TeradataPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
                 for: config.ssl,
                 tunneled: config.additionalFields["preTunnelHost"]?.isEmpty == false
             ),
-            connectTimeoutMilliseconds: TeradataConnectTimeout(
-                additionalFields: config.additionalFields
-            ).milliseconds)
+            connectTimeoutMilliseconds: PluginConnectTimeout.milliseconds(
+                in: config.additionalFields,
+                default: Self.defaultConnectTimeoutMilliseconds
+            ))
         let connection = TeradataAsyncConnection(config: coreConfig)
         do {
             try await connection.connect()

@@ -64,7 +64,7 @@ final class DamengConnection: @unchecked Sendable {
             throw DamengError(message: String(localized: "The Dameng port must be between 1 and 65535."))
         }
         let attempt = invalidateAttempts()
-        let timeout = min(max(timeoutMilliseconds, 1), DamengConnectTimeout.maximumMilliseconds)
+        let timeout = PluginConnectTimeout.clamped(timeoutMilliseconds)
         let gate = DamengConnectGate()
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
