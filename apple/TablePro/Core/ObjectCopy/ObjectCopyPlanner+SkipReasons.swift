@@ -18,7 +18,7 @@ extension ObjectCopyPlanner {
         localized: "Another selected table lands on the same target table."
     )
     nonisolated static let ambiguousInTarget = String(
-        localized: "The target or the source has more than one object whose name differs from this one only in case or Unicode form."
+        localized: "An object whose name differs from this one only in case or Unicode form makes it unclear which target object this is."
     )
     nonisolated static let foldUnverified = String(
         localized: "The target has an object whose name differs from this one only in case, and the source's catalog could not be read to tell whether it is this one."
