@@ -107,11 +107,14 @@ internal struct ObjectCopyPlanner {
                 drafts: drafts,
                 skipped: tableSkips
             ))
-            Self.dropTriggers(
-                on: tableSkips.filter { $0.reason == Self.ambiguousInTarget }.map(\.selection.name),
-                in: &passes[passes.count - 1], reason: Self.ambiguousInTarget
-            )
         }
+        Self.dropTriggers(
+            on: passes.flatMap { pass in
+                pass.skipped.filter { $0.reason == Self.ambiguousInTarget }
+                    .map { (namespace: pass.sourceNamespace, table: $0.selection.name) }
+            },
+            in: &passes, reason: Self.ambiguousInTarget
+        )
         Self.refuseSharedTargets(&passes)
         let parentsFirst = Self.orderAcrossScopes(&passes)
         let drafts = passes.flatMap(\.drafts)
@@ -1307,65 +1310,39 @@ extension ObjectCopyPlanner {
         for index in refused {
             dropped[owners[index].pass, default: []].insert(owners[index].draft)
         }
+        var refusedTables: [(namespace: String?, table: String)] = []
         for (passIndex, draftIndexes) in dropped {
-            var refusedTables: [String] = []
             for draftIndex in draftIndexes.sorted() {
                 let selection = passes[passIndex].drafts[draftIndex].selection
-                refusedTables.append(selection.name)
+                refusedTables.append((passes[passIndex].sourceNamespace, selection.name))
                 passes[passIndex].skipped.append(ObjectCopySkip(selection: selection, reason: sharedTarget))
             }
             passes[passIndex].drafts = passes[passIndex].drafts.enumerated()
                 .filter { !draftIndexes.contains($0.offset) }
                 .map(\.element)
-            dropTriggers(on: refusedTables, in: &passes[passIndex], reason: sharedTarget)
         }
+        dropTriggers(on: refusedTables, in: &passes, reason: sharedTarget)
     }
 
     // A trigger on a refused table would be created on a table the copy never writes, and a folded owner could
-    // pair it with, and so drop, a trigger on another table of the target.
-    private static func dropTriggers(on tables: [String], in pass: inout ScopePass, reason: String) {
+    // pair it with, and so drop, a trigger on another table of the target. Across every pass, by the engine's own
+    // namespace: MySQL lists a table with no schema and its trigger under the database's name, two passes.
+    private static func dropTriggers(
+        on tables: [(namespace: String?, table: String)], in passes: inout [ScopePass], reason: String
+    ) {
         guard !tables.isEmpty else { return }
-        let scope = pass.scope
-        let orphaned = scope.objects.filter { object in
-            object.kind == .trigger && object.owner.map { owner in tables.contains { CatalogName.same($0, owner) } } == true
+        for index in passes.indices {
+            let namespace = passes[index].sourceNamespace
+            let scope = passes[index].scope
+            let orphaned = scope.objects.filter { object in
+                guard object.kind == .trigger, let owner = object.owner else { return false }
+                return tables.contains { CatalogName.same($0.namespace, namespace) && CatalogName.same($0.table, owner) }
+            }
+            guard !orphaned.isEmpty else { continue }
+            passes[index].skipped += orphaned.map { ObjectCopySkip(selection: $0, reason: reason) }
+            passes[index].scope = Scope(namespace: scope.namespace, objects: scope.objects.filter { !orphaned.contains($0) })
         }
-        guard !orphaned.isEmpty else { return }
-        pass.skipped += orphaned.map { ObjectCopySkip(selection: $0, reason: reason) }
-        pass.scope = Scope(namespace: scope.namespace, objects: scope.objects.filter { !orphaned.contains($0) })
     }
-}
-
-// The reasons a plan gives for an object it leaves out.
-extension ObjectCopyPlanner {
-    // Read from inside the scoped-driver closures, which run off the main actor.
-    nonisolated private static let missingInSource = String(localized: "Not found in the source.")
-    nonisolated private static let unreadable = String(localized: "Its structure could not be read.")
-    nonisolated private static let targetUnreadable = String(
-        localized: "The target has it, but its structure could not be read."
-    )
-    nonisolated private static let alreadyThere = String(localized: "Already in the target.")
-    nonisolated private static let sharedTarget = String(
-        localized: "A table from another source schema lands on the same target table."
-    )
-    nonisolated private static let ambiguousInTarget = String(
-        localized: "The target or the source has more than one object whose name differs from this one only in case or Unicode form."
-    )
-    nonisolated private static let foldUnverified = String(
-        localized: "The target has an object whose name differs from this one only in case, and the source's catalog could not be read to tell whether it is this one."
-    )
-    nonisolated private static let creationSettingsUnreadable = String(
-        localized: "The settings it was created with could not be read, so it gets the target's own."
-    )
-    nonisolated internal static let noDefinition = String(
-        localized: "The source reports no definition for it."
-    )
-    nonisolated private static let structureOnlyObject = String(
-        localized: "Views, routines and triggers hold no rows, so a data-only copy leaves them out."
-    )
-    nonisolated private static let noTargetDriver = String(
-        localized: "The target driver cannot generate statements."
-    )
-    nonisolated private static let noSourceDriver = String(localized: "The source driver cannot be read.")
 }
 
 // The dependency graph's nodes and the keys between them.
