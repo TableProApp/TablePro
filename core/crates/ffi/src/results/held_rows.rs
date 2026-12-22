@@ -94,6 +94,7 @@ impl Pending {
         static NULL: PendingCell = PendingCell {
             kind: PendingKind::Null,
             text: String::new(),
+            float: false,
         };
         let row = self.drafts.get(usize::try_from(draft).ok()?)?;
         Some(row.get(column).unwrap_or(&NULL))

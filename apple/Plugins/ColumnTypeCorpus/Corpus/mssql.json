@@ -304,10 +304,7 @@
         {"sql": "CAST(0x00FF7F80 AS VARBINARY(10))", "cell": "0x00FF7F80"},
         {"sql": "CAST(0x AS VARBINARY(10))", "cell": "0x"}
       ],
-      "edit": {"text": "x", "cell": "x"},
-      "known": {
-        "sql": {"defect": "the dump writes each value as N'...' or 0x... in one VALUES list, so bytes restore as nvarchar (#5229)", "matches": "the replayed dump reads"}
-      }
+      "edit": {"text": "x", "cell": "x"}
     },
     {
       "type": "ROWVERSION",
