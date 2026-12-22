@@ -8,12 +8,13 @@ import TableProMSSQLCore
 import TableProPluginKit
 import TableProSQLQuoting
 
-/// The INSERT, UPDATE and DELETE statements a grid save sends to SQL Server, with `?` placeholders.
-///
-/// A table with no primary key is matched on every column and bounded with `TOP (1)`. Two rows can match the same
-/// text and still differ, as code page 932's 0xEEEF and 0xFA40 both read as U+2170, so the host counts the rows the
-/// match finds first and refuses the change unless it finds one. A match with a column left out can pick a different
-/// row, so such a change is refused too.
+// The INSERT, UPDATE and DELETE statements a grid save sends to SQL Server, with `?` placeholders.
+//
+// A table with no primary key is matched on every column. Two rows can match the same text and still differ, as code
+// page 932's 0xEEEF and 0xFA40 both read as U+2170, so the host counts the rows the match finds first and refuses the
+// change unless it finds one. The write has no `TOP (1)`: a row stored between that count and the write is then
+// written too, and the host refuses the count of two and rolls the save back. A match with a column left out can pick
+// a different row, so such a change is refused too.
 struct MSSQLStatementGenerator {
     let qualifiedTable: String
     let columns: [String]
@@ -132,30 +133,38 @@ struct MSSQLStatementGenerator {
 
         guard let match = try rowMatch(originalRow: originalRow, rowIndex: change.rowIndex) else { return nil }
         parameters.append(contentsOf: match.parameters)
-        let sql = "UPDATE \(topClause)\(qualifiedTable) SET \(assignments.joined(separator: ", ")) WHERE \(match.sql)"
+        let sql = "UPDATE \(qualifiedTable) SET \(assignments.joined(separator: ", ")) WHERE \(match.sql)"
         return (statement: countReported(sql, parameters: parameters), parameters: parameters)
     }
 
     func deleteStatement(for change: PluginRowChange) throws -> (statement: String, parameters: [PluginCellValue])? {
         guard let originalRow = change.originalRow,
               let match = try rowMatch(originalRow: originalRow, rowIndex: change.rowIndex) else { return nil }
-        let sql = "DELETE \(topClause)FROM \(qualifiedTable) WHERE \(match.sql)"
+        let sql = "DELETE FROM \(qualifiedTable) WHERE \(match.sql)"
         return (statement: countReported(sql, parameters: match.parameters), parameters: match.parameters)
     }
 
-    private var topClause: String {
-        primaryKeyColumns.isEmpty ? "TOP (1) " : ""
-    }
-
+    // A session left at `SET ROWCOUNT 1` returns one of two matching rows. Inside `sp_executesql` the reset reverts when
+    // the call returns, measured on SQL Server 2022.
     private func keylessLookup(for change: PluginRowChange) throws -> PluginRowLookup? {
         guard primaryKeyColumns.isEmpty, let originalRow = change.originalRow,
               let match = try rowMatch(originalRow: originalRow, rowIndex: change.rowIndex) else { return nil }
+        let query = "SET ROWCOUNT 0; SELECT TOP (2) 1 FROM \(qualifiedTable) WHERE \(match.sql)"
+        let bound = MSSQLParameterBatch.spExecuteSql(query: query, parameters: match.parameters.map(Self.parameter))
         return PluginRowLookup(
-            query: "SELECT TOP (2) 1 FROM \(qualifiedTable) WHERE \(match.sql)",
-            parameters: match.parameters,
+            query: bound.isEmpty ? "EXEC sp_executesql \(MSSQLStringLiteral.quoted(query))" : bound.executeSqlText,
+            parameters: [],
             rowCount: 1,
             pinsRows: false
         )
+    }
+
+    private static func parameter(_ value: PluginCellValue) -> MSSQLParameter {
+        switch value {
+        case .null: return .null
+        case .text(let text): return .text(text)
+        case .bytes(let data): return .bytes(data)
+        }
     }
 
     private func placeholder(for column: String, value: PluginCellValue, rowIndex: Int) throws -> String {
@@ -196,6 +205,10 @@ struct MSSQLStatementGenerator {
             }
             if isKeyless, context.rowMatchExcludedColumns.contains(column) {
                 throw PluginRowWriteRefusal(rowIndex: rowIndex, reason: Self.unmatchableReason(column))
+            }
+            // The integer 1 and the string N'1' are two keys that read as the same text.
+            if !isKeyless, let typeName = typeName(of: column), MSSQLVariantValue.isVariant(typeName: typeName) {
+                throw PluginRowWriteRefusal(rowIndex: rowIndex, reason: Self.variantKeyReason(column))
             }
             let value = originalRow[index]
             if let text = value.asText, !MSSQLRowMatch.identifiesRow(text) {
@@ -252,6 +265,13 @@ struct MSSQLStatementGenerator {
     private static func variantTooLongReason(_ column: String) -> String {
         String(
             format: String(localized: "%@ is a sql_variant, which holds at most 4,000 characters or 8,000 bytes."),
+            column
+        )
+    }
+
+    private static func variantKeyReason(_ column: String) -> String {
+        String(
+            format: String(localized: "The key %@ is a sql_variant, whose text does not say which value it holds, so the row cannot be found."),
             column
         )
     }

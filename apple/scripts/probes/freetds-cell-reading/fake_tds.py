@@ -152,7 +152,8 @@ def code_pages():
         values += encode(data)
     # Sequences the system converter reads differently from SQL Server's code page (patches/freetds): 936's 0x80 is the
     # euro sign, the rest read as the server's private use characters or '?', so U+FFFD. A pair whose trail byte is one
-    # of them, or that the next pair's lead byte completes, is still the character it is.
+    # of them, or that the next pair's lead byte completes, is still the character it is. The server reads a lead byte
+    # and any byte after it as one character, so a pair the converter refuses is one U+FFFD and the next byte stays.
     differing = [
         ("varchar Chinese_PRC_CI_AS 0x80", 0x0804, short_len, b"5\x80"),
         ("varchar Chinese_PRC_CI_AS 0xA2E3 0xA8BF", 0x0804, short_len, b"\xa2\xe3\xa8\xbf"),
@@ -160,6 +161,11 @@ def code_pages():
         ("varchar Chinese_PRC_CI_AS trail 0x80", 0x0804, short_len, b"\x81\x80"),
         ("varchar Chinese_PRC_CI_AS 0xA2 0xE3 across characters", 0x0804, short_len, "阿恪皑俊".encode("cp936")),
         ("varchar Chinese_PRC_CI_AS four bytes", 0x0804, short_len, b"\x81\x30\x81\x30"),
+        ("varchar Chinese_PRC_CI_AS 0xFEA2 then A", 0x0804, short_len, b"\xfe\xa2A"),
+        ("varchar Chinese_PRC_CI_AS 0x8130 then A", 0x0804, short_len, b"\x81\x30A"),
+        ("varchar Japanese_CI_AS 0x8120 then A", 0x0411, short_len, b"\x81\x20A"),
+        ("varchar Korean_Wansung_CI_AS 0x8120 then A", 0x0412, short_len, b"\x81\x20A"),
+        ("varchar Chinese_Taiwan_Stroke_CI_AS 0x8140 then A", 0x0404, short_len, b"\x81\x40A"),
         ("varchar(max) Chinese_PRC_CI_AS 0xA2E3 across chunks", 0x0804, plp_odd_chunks, b"x" * 1000 + b"\xa2\xe3"),
         ("varchar Korean_Wansung_CI_AS 0xA2E8", 0x0412, short_len, "한".encode("cp949") + b"\xa2\xe8"),
         ("varchar Thai_CI_AS 0xDB 0xFC", 0x041E, short_len, "ก".encode("cp874") + b"\xdb\xfc" + "ข".encode("cp874")),

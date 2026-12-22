@@ -263142,6 +263142,10 @@
         }
       }
     },
+    "The key %@ is a sql_variant, whose text does not say which value it holds, so the row cannot be found." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "The key %1$@ matched %2$@ rows, so the row was not written." : {
 
     },

@@ -87,6 +87,14 @@ nonisolated final class UnreadableTextTally: Sendable {
         })
     }
 
+    // Two schemas can each hold a table of one name, so a table is counted and named with the container it is in.
+    static func tableName(of table: PluginExportTable) -> String {
+        guard let container = [table.schema, table.databaseName].compactMap({ $0 }).first(where: { !$0.isEmpty }) else {
+            return table.name
+        }
+        return "\(container).\(table.name)"
+    }
+
     // Explicit singular and plural keys: `String(localized:)` does not inflect.
     static func warning(count: Int, table: String? = nil) -> String {
         switch (table, count == 1) {

@@ -276,6 +276,31 @@ struct TableTransferServiceTests {
         #expect(service.state.warnings.contains(UnreadableTextTally.warning(count: 1, table: "people")))
     }
 
+    @MainActor @Test("Unreadable text in a column the mapping leaves out never reaches the destination, so it is not counted")
+    func unmappedUnreadableTextIsNotCounted() async throws {
+        let source = TransferStubDriver(header: ["id", "note"], rows: [[.text("1"), .text("a\u{FFFD}b")]])
+        let destination = TransferStubDriver(columns: ["id", "note"])
+        let request = TableTransferService.Request(
+            objects: [ExportObjectItem(name: "people", kind: .table, isSelected: true)],
+            sourceType: .mssql,
+            destinationType: .mysql,
+            columnMapping: ["people": ["id": "id"]],
+            sourceColumns: ["people": ["id", "note"]],
+            wrapInTransaction: false
+        )
+
+        let service = TableTransferService()
+        try await service.transfer(
+            request: request,
+            sourceDriver: adapter(source, type: .mssql),
+            destinationDriver: adapter(destination, type: .mysql)
+        )
+
+        #expect(destination.executedParameters.last?.contains(.text("1")) == true)
+        #expect(destination.executedParameters.last?.contains(.text("a\u{FFFD}b")) == false)
+        #expect(!service.state.warnings.contains { $0.contains("could not be read") })
+    }
+
     // PostgreSQL reads a bit string as its digits; bound to a MySQL BIT as a number, 00000101 would store 101. A fresh
     // session's stream header names the bit column `unknown`, so only the catalog says what it is.
     @MainActor @Test("A PostgreSQL bit string transferred to a MySQL BIT arrives as its number")

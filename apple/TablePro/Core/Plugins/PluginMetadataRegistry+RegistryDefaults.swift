@@ -366,7 +366,8 @@ extension PluginMetadataRegistry {
                     structureColumnFields: [.name, .type, .nullable, .defaultValue, .autoIncrement, .comment],
                     rowMatchExcludedTypePrefixes: Self.mssqlRowMatchExcludedTypePrefixes,
                     rowMatchTextTypePrefixes: Self.mssqlRowMatchTextTypePrefixes,
-                    readsUnreadableTextAsReplacement: true
+                    readsUnreadableTextAsReplacement: true,
+                    typedValueTypePrefixes: Self.mssqlRowMatchExcludedTypePrefixes
                 ),
                 editor: PluginMetadataSnapshot.EditorConfig(
                     sqlDialect: mssqlDialect,

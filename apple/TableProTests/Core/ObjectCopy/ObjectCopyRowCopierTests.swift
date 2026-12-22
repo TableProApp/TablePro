@@ -21,6 +21,8 @@ private final class CopyDriver: PluginDriverStub, @unchecked Sendable {
     var quote: (String) -> String = { "`\($0)`" }
     var declaredParameterStyle: ParameterStyle = .questionMark
     var transactionEvents: [String] = []
+    // The INSERTs it takes before refusing the rest; nil takes every one.
+    var acceptedStatements: Int?
 
     var parameterStyle: ParameterStyle { declaredParameterStyle }
 
@@ -30,6 +32,9 @@ private final class CopyDriver: PluginDriverStub, @unchecked Sendable {
     }
 
     func executeParameterized(query: String, parameters: [PluginCellValue]) async throws -> PluginQueryResult {
+        if let acceptedStatements, executedParameters.count >= acceptedStatements {
+            throw DatabaseError.queryFailed("The target refused the INSERT")
+        }
         executedQueries.append(query)
         executedParameters.append(parameters)
         return PluginQueryResult(columns: [], columnTypeNames: [], rows: [], rowsAffected: 0, executionTime: 0)
@@ -133,6 +138,24 @@ struct ObjectCopyRowCopierTests {
         #expect(outcome.inserted == 3)
         #expect(target.executedParameters.flatMap { $0 }.contains(.text("a\u{FFFD}b")))
         #expect(outcome.unreadableValues == (sourceType == .mssql ? 2 : 0))
+    }
+
+    @Test("A table that fails after a batch was written still carries that batch's count of unreadable values")
+    func aPartialFailureKeepsTheCount() async throws {
+        let source = CopyDriver()
+        // 1,000 rows fill the first INSERT, so the last row goes into a second one.
+        source.streamed = [[.text("a"), .text("a\u{FFFD}b")], [.text("b"), .text("\u{FFFD}")]] + rows(999)
+        let target = CopyDriver()
+        target.acceptedStatements = 1
+
+        do {
+            _ = try await ObjectCopyRowCopier(step: step(), sourceDatabaseType: .mssql, targetDatabaseType: .mysql)
+                .copy(from: source, to: target) { _ in }
+            Issue.record("The refused second INSERT must fail the table")
+        } catch let failure as ObjectCopyRowCopier.PartialFailure {
+            #expect(failure.written == 1_000)
+            #expect(failure.unreadableValues == 2)
+        }
     }
 
     // A source session holding a transaction runs the copy's SELECT in it at Read-Only, which needs the call check.

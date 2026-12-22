@@ -1,6 +1,6 @@
 --- a/src/tds/iconv.c
 +++ b/src/tds/iconv.c
-@@ -65,6 +65,75 @@ static void tds_iconv_info_close(TDSICONV * char_conv);
+@@ -65,6 +65,94 @@ static void tds_iconv_info_close(TDSICONV * char_conv);
  #define TDS_ICONV_ENCODING_TABLES
  #include <freetds/encodings.h>
  
@@ -40,20 +40,39 @@
 +}
 +
 +/*
-+ * The bytes ahead of the first sequence in server_readings, which a lead byte of 0x81 to 0xFE starts in 936 and 949,
-+ * and that entry. A lead byte the input ends on waits for the rest, so nothing is found past it.
++ * SQL Server reads a lead byte and whatever byte follows it as one character, measured on SQL Server 2022: in 936
++ * 81 30 41 reads as '?' and 'A', and FE A2 41 as U+E469 and 'A'; 81 20 41 reads as one character and 'A' in 932, 949
++ * and 950 too.
++ */
++static bool
++double_byte_lead(int charset, unsigned char byte)
++{
++	switch (charset) {
++	case TDS_CHARSET_CP932:
++		return (byte >= 0x81 && byte <= 0x9f) || (byte >= 0xe0 && byte <= 0xfc);
++	case TDS_CHARSET_CP936:
++	case TDS_CHARSET_CP949:
++	case TDS_CHARSET_CP950:
++		return byte >= 0x81 && byte <= 0xfe;
++	default:
++		return false;
++	}
++}
++
++/*
++ * The bytes ahead of the first sequence in server_readings, and that entry. A lead byte the input ends on waits for
++ * the rest, so nothing is found past it.
 + */
 +static size_t
 +server_reading_ahead(int charset, const unsigned char *input, size_t length, const char **reading, size_t *sequence_length)
 +{
-+	const bool double_byte = charset == TDS_CHARSET_CP936 || charset == TDS_CHARSET_CP949;
 +	size_t at = 0, i, n;
 +	unsigned int sequence;
 +
 +	while (at < length) {
 +		sequence = input[at];
 +		n = 1;
-+		if (double_byte && sequence >= 0x81 && sequence <= 0xfe) {
++		if (double_byte_lead(charset, (unsigned char) sequence)) {
 +			if (at + 1 >= length)
 +				break;
 +			sequence = sequence << 8 | input[at + 1];
@@ -76,7 +95,7 @@
  /* this will contain real iconv names */
  static const char *iconv_names[TDS_VECTOR_SIZE(canonic_charsets)];
  static bool iconv_initialized = false;
-@@ -610,6 +679,9 @@ tds_iconv(TDSSOCKET * tds, TDSICONV * conv, TDS_ICONV_DIRECTION io,
+@@ -610,6 +698,9 @@ tds_iconv(TDSSOCKET * tds, TDSICONV * conv, TDS_ICONV_DIRECTION io,
  	bool eilseq_raised = false;
  	bool incomplete;
  	bool deferred = false;
@@ -86,7 +105,7 @@
  	int conv_errno;
  	/* cast away const-ness */
  	TDS_ERRNO_MESSAGE_FLAGS *suppress = (TDS_ERRNO_MESSAGE_FLAGS*) &conv->suppress;
-@@ -658,7 +730,54 @@ tds_iconv(TDSSOCKET * tds, TDSICONV * conv, TDS_ICONV_DIRECTION io,
+@@ -658,7 +749,54 @@ tds_iconv(TDSSOCKET * tds, TDSICONV * conv, TDS_ICONV_DIRECTION io,
  	 */
  	for (;;) {
  		conv_errno = 0;
@@ -141,7 +160,19 @@
  
  		/* iconv success, return */
  		if (irreversible != (size_t) - 1) {
-@@ -1260,7 +1379,8 @@ collate2charset(TDSCONNECTION * conn, TDS_UCHAR collate[5])
+@@ -732,6 +870,11 @@ tds_iconv(TDSSOCKET * tds, TDSICONV * conv, TDS_ICONV_DIRECTION io,
+ 		if (incomplete) {
+ 			*inbuf += *inbytesleft;
+ 			*inbytesleft = 0;
++		} else if (io == to_client && *inbytesleft >= 2
++			   && double_byte_lead(from->charset.canonic, (unsigned char) **inbuf)) {
++			/* Skipping the lead byte alone would read its trail byte as the start of the next character. */
++			*inbuf += 2;
++			*inbytesleft -= 2;
+ 		} else {
+ 			one_character = skip_one_input_sequence(to->cd, &from->charset, inbuf, inbytesleft);
+ 			if (!one_character) {
+@@ -1260,7 +1403,8 @@ collate2charset(TDSCONNECTION * conn, TDS_UCHAR collate[5])
  		break;
  	case 0x1004:
  	case 0x804:		/* 0x20804 */

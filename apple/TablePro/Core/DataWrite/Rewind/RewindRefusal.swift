@@ -34,6 +34,7 @@ enum RewindRefusal: String, Codable, Sendable, Equatable, CaseIterable {
     case deletedThroughView
     case rowLeftView
     case unreadableText
+    case typedValue
 
     var explanation: String {
         switch self {
@@ -59,6 +60,8 @@ enum RewindRefusal: String, Codable, Sendable, Equatable, CaseIterable {
             return String(localized: "The row no longer shows through the view, so it cannot be checked before writing.")
         case .unreadableText:
             return String(localized: "A value holds text the server sent in a form that could not be read, so the row cannot be restored exactly.")
+        case .typedValue:
+            return String(localized: "A value holds a type of its own that the save did not record, so the row cannot be restored exactly.")
         }
     }
 }

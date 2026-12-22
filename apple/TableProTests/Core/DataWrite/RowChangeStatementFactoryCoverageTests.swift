@@ -357,6 +357,27 @@ struct RowChangeStatementFactoryCoverageTests {
         #expect(steps.allSatisfy { $0.matchesRowsWithoutKey && $0.countsMatchedRows })
     }
 
+    @Test("A keyless driver statement with a lookup is still held to its one row")
+    func keylessLookupKeepsTheOneRowHold() throws {
+        let driver = RowWriteStubDriver { changes, _, _, _ in
+            changes.map {
+                PluginRowWrite(
+                    statement: "updateOne(\($0.rowIndex))",
+                    rowIndices: [$0.rowIndex],
+                    lookup: PluginRowLookup(query: "findTwo(\($0.rowIndex))", parameters: [], rowCount: 1, pinsRows: false),
+                    expectedRowCount: 1
+                )
+            }
+        }
+        let written = try factory(primaryKeyColumns: [], databaseType: .mssql, driver: driver)
+            .rowWriteStatements(for: [nameEdit()])
+
+        let steps = DataWriteStep.rowWrites(written, tableName: "items", primaryKeyColumns: [])
+
+        #expect(steps.map(\.expectedRowCount) == [1])
+        #expect(steps.allSatisfy { $0.matchesRowsWithoutKey && $0.lookup != nil })
+    }
+
     @Test("A driver's keyed statement through a view is held to its one row")
     func buildRowWritesHoldsAKeyedDriverStatementThroughAView() throws {
         let manager = DataChangeManager()

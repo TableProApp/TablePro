@@ -78,6 +78,19 @@ struct RowWriteRoutingTests {
         #expect(located?.keyValues?.map { $0.value } == ["1"])
     }
 
+    @Test("A sql_variant key does not locate a row, since its text does not say which value it holds")
+    func variantKeyDoesNotLocate() {
+        let variantKey = [
+            ColumnInfo(name: "id", typeName: "sql_variant", isPrimaryKey: true, isNullable: false, ordinalPosition: 0),
+            ColumnInfo(name: "name", typeName: "nvarchar", ordinalPosition: 1)
+        ]
+        let located = RowLocator.locate(
+            cells: [.text("1"), .text("a")], columns: variantKey, columnDetails: variantKey, identity: .keyColumns
+        )
+
+        #expect(located == nil)
+    }
+
     @Test("A row edit on an engine that writes its own rows goes to its writer with the row as read")
     func rowDetailSavesThroughTheWriter() async throws {
         let plugin = StubPluginDriver()

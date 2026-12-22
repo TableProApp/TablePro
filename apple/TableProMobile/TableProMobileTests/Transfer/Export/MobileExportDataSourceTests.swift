@@ -44,6 +44,29 @@ struct MobileExportDataSourceTests {
         #expect(read.rows == [[.text("1"), .bytes(blob), .null]])
     }
 
+    @Test("SQL Server tables of one name in two schemas are counted and named apart")
+    func unreadableTextIsNamedBySchema() async throws {
+        let driver = RecordingTransferDriver()
+        let header = PluginStreamHeader(columns: ["id", "note"], columnTypeNames: ["int", "varchar"])
+        driver.scriptedRows["SELECT * FROM \"sales\".\"orders\""] = (header, [[.text("1"), .text("a\u{FFFD}b")]])
+        driver.scriptedRows["SELECT * FROM \"archive\".\"orders\""] = (
+            header, [[.text("1"), .text("\u{FFFD}")], [.text("2"), .text("\u{FFFD}")]]
+        )
+        let unreadableText = UnreadableTextTally(databaseType: .mssql)
+        let source = MobileExportDataSource(
+            catalog: StubExportCatalog(), driver: driver, databaseType: .mssql, readOnly: false,
+            unreadableText: unreadableText
+        )
+
+        _ = try await collect(source.streamRows(for: table("orders", schema: "sales")))
+        _ = try await collect(source.streamRows(for: table("orders", schema: "archive")))
+
+        #expect(unreadableText.warnings() == [
+            UnreadableTextTally.warning(count: 1, table: "sales.orders"),
+            UnreadableTextTally.warning(count: 2, table: "archive.orders")
+        ])
+    }
+
     @Test("Read-Only reads every row through the driver's read-only mode")
     func readOnlyReachesTheDriver() async throws {
         let driver = RecordingTransferDriver()

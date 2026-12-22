@@ -13,7 +13,9 @@
 #     and C1 control characters (build-freetds.sh). A byte the code page leaves undefined, or a lead byte a value
 #     ends on, reads as U+FFFD, so a save never finds a row by it (patches/freetds/freetds-replacement-character.patch).
 #     Code page 936 reads as SQL Server reads it, 0x80 as the euro sign, and so do the few 936, 949 and 874 sequences
-#     the system converter reads as another character (patches/freetds/freetds-server-code-pages.patch).
+#     the system converter reads as another character (patches/freetds/freetds-server-code-pages.patch). In 932,
+#     936, 949 and 950 a lead byte and the byte after it that the converter refuses are one U+FFFD, as the server
+#     reads them as one character.
 #   - dbvarianttype names the type of the value a sql_variant holds, -1 for a NULL, and dbdata gives that value as a
 #     column of that type holds it, a value after a text one included (patches/freetds/freetds-variant-type.patch).
 #   - dbconvert writes a datetimeoffset as its local wall clock with no offset. dbanydatecrack returns the
@@ -136,7 +138,12 @@ cell varchar Chinese_PRC_CI_AS 0xA2E3 0xA8BF: '��'
 cell varchar Chinese_PRC_CI_AS among characters: '价格€�中'
 cell varchar Chinese_PRC_CI_AS trail 0x80: '亐'
 cell varchar Chinese_PRC_CI_AS 0xA2 0xE3 across characters: '阿恪皑俊'
-cell varchar Chinese_PRC_CI_AS four bytes: '�0�'
+cell varchar Chinese_PRC_CI_AS four bytes: '��'
+cell varchar Chinese_PRC_CI_AS 0xFEA2 then A: '�A'
+cell varchar Chinese_PRC_CI_AS 0x8130 then A: '�A'
+cell varchar Japanese_CI_AS 0x8120 then A: '�A'
+cell varchar Korean_Wansung_CI_AS 0x8120 then A: '�A'
+cell varchar Chinese_Taiwan_Stroke_CI_AS 0x8140 then A: '�A'
 cell varchar(max) Chinese_PRC_CI_AS 0xA2E3 across chunks: 1003 bytes, ends 'xxx�'
 cell varchar Korean_Wansung_CI_AS 0xA2E8: '한�'
 cell varchar Thai_CI_AS 0xDB 0xFC: 'ก��ข'

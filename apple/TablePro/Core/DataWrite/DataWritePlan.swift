@@ -401,6 +401,22 @@ extension RowWriteOperation {
         }
     }
 
+    // The value it restores would be written from its text, so a sql_variant integer would come back as a string.
+    func restoresTypedValue(databaseType: DatabaseType, columnTypeNames: [String: String]?) -> Bool {
+        let prefixes = PluginMetadataRegistry.shared.snapshot(for: databaseType)?.schema.typedValueTypePrefixes ?? []
+        guard !prefixes.isEmpty, let columnTypeNames else { return false }
+        let restored: [String]
+        switch kind {
+        case .update: restored = writtenColumns + primaryKeyColumns
+        case .delete: restored = columns
+        case .insert: restored = primaryKeyColumns
+        }
+        return restored.contains { column in
+            guard let typeName = columnTypeNames[column]?.uppercased() else { return false }
+            return prefixes.contains { typeName.hasPrefix($0) }
+        }
+    }
+
     // An edit that keeps its key is rewound by that key over the columns it wrote; nil is the whole row.
     private var columnsRewindReads: Set<Int>? {
         guard kind == .update, let preImage, let postImage else { return nil }

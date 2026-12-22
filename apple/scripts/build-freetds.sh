@@ -69,6 +69,7 @@ tar xz -C "$BUILD_DIR" -f "$TARBALL"
 #
 # Code page 936 reads through CP936, not GB18030, and the few sequences the system converter reads
 # differently from SQL Server read as the server does: 936's 0x80 as the euro sign, the rest as U+FFFD.
+# A refused lead byte in 932, 936, 949 and 950 is skipped with the byte after it, as the server reads them.
 #
 # db-lib has no call that names the type of the value a sql_variant holds, which dbconvert needs, and
 # read a value after a text one through the text's converter. Upstream has neither.

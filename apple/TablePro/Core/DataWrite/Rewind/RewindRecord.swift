@@ -44,6 +44,10 @@ struct RewindRecord: Codable, Sendable, Identifiable, Equatable {
            operation.holdsUnreadableText(databaseType: databaseType) {
             return .unreadableText
         }
+        if operation.refusal == nil,
+           operation.restoresTypedValue(databaseType: databaseType, columnTypeNames: columnTypeNames) {
+            return .typedValue
+        }
         return operation.refusal
     }
 

@@ -564,14 +564,17 @@ internal struct ObjectCopyRunner {
             unreadableValues: Int = 0
         ) {
             rowsCopied += inserted
-            let table = step.selection.qualifiedName
-            var warnings = rowCut.map { [StreamRowCutWarning.text(table: table, limit: $0)] } ?? []
-            if unreadableValues > 0 {
-                warnings.append(UnreadableTextTally.warning(count: unreadableValues, table: table))
-            }
+            let cut = rowCut.map { [StreamRowCutWarning.text(table: step.selection.qualifiedName, limit: $0)] } ?? []
             outcomes.append(ObjectCopyObjectOutcome(
-                selection: step.selection, rowsCopied: inserted, error: nil, warnings: warnings
+                selection: step.selection,
+                rowsCopied: inserted,
+                error: nil,
+                warnings: cut + Self.unreadableTextWarnings(unreadableValues, in: step)
             ))
+        }
+
+        private static func unreadableTextWarnings(_ count: Int, in step: ObjectCopyTableStep) -> [String] {
+            count > 0 ? [UnreadableTextTally.warning(count: count, table: step.selection.qualifiedName)] : []
         }
 
         // A stop mid-stream is the user stopping, not the copy failing, and the two produce different notifications.
@@ -587,7 +590,7 @@ internal struct ObjectCopyRunner {
             progress.setRowsForCurrentObject(0, completedBefore: rowsCopied)
         }
 
-        /// False when the run stops here.
+        // False when the run stops here. A rollback that takes the written rows back rebuilds the outcome without the warning.
         mutating func recordFailure(
             of step: ObjectCopyTableStep,
             _ error: any Error,
@@ -597,11 +600,15 @@ internal struct ObjectCopyRunner {
             ObjectCopyRunner.logger.error(
                 "Copy rows failed for \(step.qualifiedTargetName, privacy: .private(mask: .hash)): \(error.publicLogShape, privacy: .public)"
             )
-            let written = (error as? ObjectCopyRowCopier.PartialFailure)?.written ?? 0
+            let partial = error as? ObjectCopyRowCopier.PartialFailure
+            let written = partial?.written ?? 0
             rowsCopied += written
             progress.setRowsForCurrentObject(0, completedBefore: rowsCopied)
             outcomes.append(ObjectCopyObjectOutcome(
-                selection: step.selection, rowsCopied: written, error: error.localizedDescription
+                selection: step.selection,
+                rowsCopied: written,
+                error: error.localizedDescription,
+                warnings: Self.unreadableTextWarnings(partial?.unreadableValues ?? 0, in: step)
             ))
             guard errorHandling == .skipAndContinue else {
                 stopped = true

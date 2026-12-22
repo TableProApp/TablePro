@@ -42,10 +42,11 @@ internal struct ObjectCopyRowCopier: Sendable {
         internal var unreadableValues = 0
     }
 
-    /// A table that failed after some of its batches were written. Outside a transaction those stay
-    /// in the target, and a count that left them out would send a retry over them.
+    // Outside a transaction the batches a table wrote before failing stay in the target, and a count that left them out
+    // would send a retry over them. So do the U+FFFD values in them.
     internal struct PartialFailure: LocalizedError {
         internal let written: Int
+        internal let unreadableValues: Int
         internal let underlying: any Error
 
         internal var errorDescription: String? { underlying.localizedDescription }
@@ -167,7 +168,7 @@ internal struct ObjectCopyRowCopier: Sendable {
         } catch is CancellationError {
             return outcome(cancelled: true)
         } catch where inserted > 0 {
-            throw PartialFailure(written: inserted, underlying: error)
+            throw PartialFailure(written: inserted, unreadableValues: unreadable, underlying: error)
         }
     }
 

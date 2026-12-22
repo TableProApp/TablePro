@@ -594,7 +594,7 @@ struct RowChangeStatementFactory {
         return writes.map { write in
             DriverWrittenStatement(
                 statement: ParameterizedStatement(sql: write.statement, parameters: write.parameters.map(\.asAny)),
-                keylessRowCount: write.lookup == nil ? keylessRowCount(of: write, keyed: keyed) : nil,
+                keylessRowCount: keylessRowCount(of: write, keyed: keyed),
                 kind: write.rowIndices.first.flatMap(keyed.writeKind(ofRowIndex:)),
                 lookup: write.lookup.map(RowLookup.init),
                 keyedRowCount: write.lookup == nil && holdsKeyedWritesToOneRow
@@ -662,8 +662,9 @@ struct RowChangeStatementFactory {
         }
     }
 
-    /// A keyless match can find nothing and still succeed, so it is held to its row where the engine's count is real.
-    /// Only a statement naming one row: the default `generateRowWrites` puts every row on its first statement.
+    // A keyless match can find nothing and still succeed, so it is held to its row where the engine's count is real,
+    // a lookup that found the row included. Only a statement naming one row: the default `generateRowWrites` puts every
+    // row on its first statement.
     private func keylessRowCount(of write: PluginRowWrite, keyed: PluginKeyedChanges) -> Int? {
         primaryKeyColumns.isEmpty ? oneRowCount(of: write, keyed: keyed) : nil
     }

@@ -76,7 +76,21 @@ struct UnreadableTextExportTests {
         let rows = try await drain(adapter.streamRows(for: orders))
 
         #expect(rows == UnreadableTextDriver.rows)
-        #expect(adapter.unreadableTextWarnings == [UnreadableTextTally.warning(count: 2, table: "orders")])
+        #expect(adapter.unreadableTextWarnings == [UnreadableTextTally.warning(count: 2, table: "dbo.orders")])
+    }
+
+    @Test("Tables of one name in two schemas are counted and named apart, whichever way their rows are asked for")
+    func sameNameInTwoSchemasStaysApart() async throws {
+        let adapter = ExportDataSourceAdapter(driver: driver(.mssql), databaseType: .mssql)
+        let sales = PluginExportTable(name: "orders", databaseName: "sales", tableType: "table", schema: "sales", kind: .table)
+
+        _ = try await drain(adapter.streamRows(for: sales))
+        _ = try await drain(adapter.streamRows(table: "orders", databaseName: "archive"))
+
+        #expect(adapter.unreadableTextWarnings == [
+            UnreadableTextTally.warning(count: 2, table: "sales.orders"),
+            UnreadableTextTally.warning(count: 2, table: "archive.orders")
+        ])
     }
 
     @Test("U+FFFD from an engine that reads every byte is real text, so nothing is reported")
@@ -103,7 +117,7 @@ struct UnreadableTextExportTests {
         _ = try await drain(other.streamRows(for: orders))
 
         #expect(masked.unreadableTextWarnings.isEmpty)
-        #expect(other.unreadableTextWarnings == [UnreadableTextTally.warning(count: 2, table: "orders")])
+        #expect(other.unreadableTextWarnings == [UnreadableTextTally.warning(count: 2, table: "dbo.orders")])
     }
 
     @Test("File > Export of a SQL Server table reports the count beside the format's own warnings")
@@ -121,7 +135,7 @@ struct UnreadableTextExportTests {
         )
 
         #expect(format.written == UnreadableTextDriver.rows)
-        #expect(service.state.warnings == [UnreadableTextTally.warning(count: 2, table: "orders")])
+        #expect(service.state.warnings == [UnreadableTextTally.warning(count: 2, table: "dbo.orders")])
     }
 
     @Test("A query export run again counts the whole result, with no table to name")

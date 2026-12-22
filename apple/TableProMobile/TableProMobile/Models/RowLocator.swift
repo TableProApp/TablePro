@@ -1,6 +1,7 @@
 import Foundation
 import TableProDatabase
 import TableProModels
+import TableProMSSQLCore
 
 nonisolated struct RowLocator: Sendable {
     let row: [String?]
@@ -48,7 +49,9 @@ nonisolated struct RowLocator: Sendable {
             guard !keyColumns.isEmpty else { return nil }
             var values: [(column: String, value: String)] = []
             for key in keyColumns {
-                guard let index = columns.firstIndex(where: { $0.name == key.name }),
+                // A sql_variant key holding the integer 1 and one holding N'1' read as the same text.
+                guard !MSSQLVariantValue.isVariant(typeName: key.typeName),
+                      let index = columns.firstIndex(where: { $0.name == key.name }),
                       index < cells.count,
                       let value = cells[index].keyText(column: key.name) else { return nil }
                 values.append((column: key.name, value: value))

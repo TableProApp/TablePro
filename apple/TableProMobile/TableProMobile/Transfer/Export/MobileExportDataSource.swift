@@ -52,7 +52,7 @@ nonisolated final class MobileExportDataSource: PluginExportDataSource, @uncheck
 
     func streamExportRows(for object: PluginExportTable) -> AsyncThrowingStream<PluginExportStreamElement, Error> {
         if object.rowScope.isUnrestricted, let documents = catalog.streamExportRows(for: object) {
-            return unreadableText.counting(documents, table: object.name)
+            return unreadableText.counting(documents, table: UnreadableTextTally.tableName(of: object))
         }
         return streamQueriedRows(for: object, from: nil)
     }
@@ -86,7 +86,8 @@ nonisolated final class MobileExportDataSource: PluginExportDataSource, @uncheck
             return MobileExportStreams.failing(error)
         }
         return unreadableText.counting(
-            PluginExportStreamElement.wrapping(rows.exportRows(query: query, readOnly: readOnly)), table: object.name
+            PluginExportStreamElement.wrapping(rows.exportRows(query: query, readOnly: readOnly)),
+            table: UnreadableTextTally.tableName(of: object)
         )
     }
 

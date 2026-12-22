@@ -35,11 +35,15 @@ final class ExportDataSourceAdapter: PluginExportDataSource, @unchecked Sendable
         driver: DatabaseDriver,
         databaseType: DatabaseType,
         safeModeIsReadOnly: Bool = false,
-        maskingPolicy: MaskingPolicy = .none
+        maskingPolicy: MaskingPolicy = .none,
+        countsUnreadableText: Bool = true
     ) {
         self.safeModeIsReadOnly = safeModeIsReadOnly
         self.maskingPolicy = maskingPolicy
-        self.unreadableText = UnreadableTextTally(databaseType: databaseType)
+        // A transfer turns it off and counts only the values its column mapping writes.
+        self.unreadableText = countsUnreadableText
+            ? UnreadableTextTally(databaseType: databaseType)
+            : UnreadableTextTally(holdsUnreadableText: nil)
         let snapshot = PluginMetadataRegistry.shared.snapshot(for: databaseType)
         self.supportsCascadeDrop = snapshot?.capabilities.supportsCascadeDrop ?? false
         self.lexicalFeatures = SQLLexicalResolver.executionFeatures(for: databaseType, session: driver.sessionLexicalState)
@@ -89,14 +93,24 @@ final class ExportDataSourceAdapter: PluginExportDataSource, @unchecked Sendable
     }
 
     func streamExportRows(table: String, databaseName: String) -> AsyncThrowingStream<PluginExportStreamElement, Error> {
-        countingUnreadableText(in: wholeTableRows(table: table, databaseName: databaseName), table: table)
+        countingUnreadableText(
+            in: wholeTableRows(table: table, databaseName: databaseName),
+            of: PluginExportTable(
+                name: table, databaseName: databaseName, tableType: "table", schema: exportSchema(for: databaseName), kind: .table
+            )
+        )
     }
 
+    // The masking layer looks a table up by its bare name, so the masks the count follows are found the same way.
     private func countingUnreadableText(
         in rows: AsyncThrowingStream<PluginExportStreamElement, Error>,
-        table: String
+        of object: PluginExportTable
     ) -> AsyncThrowingStream<PluginExportStreamElement, Error> {
-        unreadableText.counting(rows, table: table, rewriteFor: UnreadableTextTally.masked(by: maskingPolicy, table: table))
+        unreadableText.counting(
+            rows,
+            table: UnreadableTextTally.tableName(of: object),
+            rewriteFor: UnreadableTextTally.masked(by: maskingPolicy, table: object.name)
+        )
     }
 
     private func wholeTableRows(table: String, databaseName: String) -> AsyncThrowingStream<PluginExportStreamElement, Error> {
@@ -190,7 +204,7 @@ final class ExportDataSourceAdapter: PluginExportDataSource, @unchecked Sendable
         for object: PluginExportTable,
         from source: PluginRowSource?
     ) -> AsyncThrowingStream<PluginExportStreamElement, Error> {
-        countingUnreadableText(in: scopedRows(for: object, from: source), table: object.name)
+        countingUnreadableText(in: scopedRows(for: object, from: source), of: object)
     }
 
     // `source` replaces the table's name after FROM, and with it the driver's own export query.
