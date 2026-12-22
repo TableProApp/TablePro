@@ -83,28 +83,40 @@ extension RedisPluginDriver {
         )
     }
 
-    // Stops between pipelines, so no reply is left on the connection unread.
     private func readKeySummaries(
         of keys: [String],
         within bounds: RedisReadBounds,
         connection conn: any RedisCommandChannel
     ) async throws -> [PluginRow] {
-        let wanted = bounds.rowCap.map { Array(keys.prefix($0)) } ?? keys
+        let wanted = bounds.rowCap.map { keys.prefix($0) } ?? keys[...]
         var rows: [PluginRow] = []
         var budget = PluginReadBudget(byteLimit: bounds.byteLimit)
-        for start in stride(from: 0, to: wanted.count, by: Self.keySummaryBatchSize) {
+        _ = try await keepKeySummaries(of: wanted, into: &rows, budget: &budget, connection: conn)
+        return rows
+    }
+
+    // Stops between pipelines, so no reply is left on the connection unread. True once the budget is spent.
+    func keepKeySummaries(
+        of keys: ArraySlice<String>,
+        into rows: inout [PluginRow],
+        budget: inout PluginReadBudget,
+        connection conn: any RedisCommandChannel
+    ) async throws -> Bool {
+        var rest = keys
+        while !rest.isEmpty {
             try Task.checkCancellation()
-            let batch = Array(wanted[start ..< min(start + Self.keySummaryBatchSize, wanted.count)])
+            let batch = Array(rest.prefix(budget.nextPageSize(maximum: Self.keySummaryBatchSize)))
+            rest = rest.dropFirst(batch.count)
             let summaries = try await summarizeKeys(
                 batch, connection: conn, stringByteLimit: RedisStringPreview.byteLimit
             )
             for row in summaries {
                 rows.append(row)
                 budget.keep(row)
-                if budget.isSpent { return rows }
+                if budget.isSpent { return true }
             }
         }
-        return rows
+        return false
     }
 
     // A nil byte limit reads every string whole, which only an export wants.

@@ -86,11 +86,12 @@ nonisolated final class MongoScriptRuntime: @unchecked Sendable {
         statement: String,
         database: String,
         valueCeiling: Int,
+        byteCeiling: Int? = nil,
         access: MongoScriptAccess,
         shell: Shell = .app,
         admit: @escaping @Sendable () throws -> Void
     ) async throws -> MongoScriptStatementResult {
-        let engine = try engine(startingAt: database, valueCeiling: valueCeiling, shell: shell)
+        let engine = try engine(startingAt: database, valueCeiling: valueCeiling, byteCeiling: byteCeiling, shell: shell)
         connection.beginScriptRun()
 
         let gate = MongoScriptResumeGate()
@@ -174,7 +175,9 @@ nonisolated final class MongoScriptRuntime: @unchecked Sendable {
         access: MongoScriptAccess,
         shell: Shell = .app
     ) async throws -> MongoScriptExport {
-        let engine = try engine(startingAt: database, valueCeiling: PluginRowLimits.emergencyMax, shell: shell)
+        let engine = try engine(
+            startingAt: database, valueCeiling: PluginRowLimits.emergencyMax, byteCeiling: nil, shell: shell
+        )
         connection.beginScriptRun()
         return try await withCheckedThrowingContinuation { continuation in
             engine.queue.async {
@@ -238,7 +241,12 @@ nonisolated final class MongoScriptRuntime: @unchecked Sendable {
     /// included. Both are single-threaded by construction: the cursor registry is a plain
     /// dictionary and a `JSContext` may only be entered from one thread at a time, so preparing an
     /// engine from the caller's thread would race the statement running on it.
-    private func engine(startingAt database: String, valueCeiling: Int, shell: Shell) throws -> Engine {
+    private func engine(
+        startingAt database: String,
+        valueCeiling: Int,
+        byteCeiling: Int?,
+        shell: Shell
+    ) throws -> Engine {
         lock.lock()
         let existing = shell == .app ? engines[.app].flatMap { $0.isPoisoned ? nil : $0 } : nil
         if existing == nil {
@@ -248,12 +256,12 @@ nonisolated final class MongoScriptRuntime: @unchecked Sendable {
         lock.unlock()
 
         if let existing {
-            existing.queue.sync { existing.host.prepare(valueCeiling: valueCeiling) }
+            existing.queue.sync { existing.host.prepare(valueCeiling: valueCeiling, byteCeiling: byteCeiling) }
             return existing
         }
 
         let built = try makeEngine(
-            database: database, valueCeiling: valueCeiling, generation: requestedGeneration
+            database: database, valueCeiling: valueCeiling, byteCeiling: byteCeiling, generation: requestedGeneration
         )
         lock.lock()
         engines[shell] = built
@@ -299,9 +307,9 @@ nonisolated final class MongoScriptRuntime: @unchecked Sendable {
         rebindDatabase(switched)
     }
 
-    private func makeEngine(database: String, valueCeiling: Int, generation: Int) throws -> Engine {
+    private func makeEngine(database: String, valueCeiling: Int, byteCeiling: Int?, generation: Int) throws -> Engine {
         let host = MongoScriptHost(
-            connection: connection, database: database, valueCeiling: valueCeiling
+            connection: connection, database: database, valueCeiling: valueCeiling, byteCeiling: byteCeiling
         )
         let queue = DispatchQueue(
             label: "com.TablePro.mongodb.script.\(generation)", qos: .userInitiated

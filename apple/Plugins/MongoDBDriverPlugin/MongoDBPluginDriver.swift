@@ -269,6 +269,7 @@ nonisolated final class MongoDBPluginDriver: PluginDatabaseDriver, @unchecked Se
                     statement: MongoShellCommandLine.rewrite(statement),
                     database: currentDb,
                     valueCeiling: ceiling,
+                    byteCeiling: context.resultByteLimit,
                     access: MongoScriptAccess(context),
                     shell: MongoScriptRuntime.Shell(context),
                     admit: { [statementTickets] in try statementTickets.admit(ticket) {} }

@@ -104,16 +104,18 @@ struct RedisKeyBrowseValueTests {
         let result = try await Self.summaries(of: keys, rowCap: nil, byteLimit: 10)
         #expect(result.rows.map { $0[0] } == keys.prefix(6).map(PluginCellValue.text))
         #expect(result.isTruncated)
-        #expect(result.pipelineSizes == [RedisPluginDriver.keySummaryBatchSize * 2])
+        #expect(result.pipelineSizes == [PluginReadBudget.firstPageRows * 2])
     }
 
-    @Test("A read inside its byte limit takes every batch")
+    @Test("A read inside its byte limit starts with a small batch, then takes full ones")
     func byteLimitNotReached() async throws {
         let keys = (0 ..< 250).map { "k\($0)" }
         let result = try await Self.summaries(of: keys, rowCap: nil, byteLimit: 10_000)
         #expect(result.rows.count == 250)
         #expect(!result.isTruncated)
-        #expect(result.pipelineSizes == [RedisPluginDriver.keySummaryBatchSize * 2, 100])
+        let first = PluginReadBudget.firstPageRows
+        let full = RedisPluginDriver.keySummaryBatchSize
+        #expect(result.pipelineSizes == [first * 2, full * 2, (250 - first - full) * 2])
     }
 
     @Test("A capped read with a byte limit summarizes only the keys it may show")
@@ -129,7 +131,7 @@ struct RedisKeyBrowseValueTests {
     private static func summaries(
         of keys: [String], rowCap: Int?, byteLimit: Int
     ) async throws -> (rows: [[PluginCellValue]], isTruncated: Bool, pipelineSizes: [Int]) {
-        let channel = StubRedisChannel([.array(keys.map(RedisReply.string))])
+        let channel = StubRedisChannel([scanReply(keys)])
         let operation = try RedisCommandParser.parse("KEYS *")
         let bounds = RedisReadBounds(rowCap: rowCap, byteLimit: byteLimit)
         let result = try await RedisReadBounds.$current.withValue(bounds) {
@@ -196,7 +198,7 @@ struct RedisReadLimitTests {
     func stoppedListingLeavesTheConnection() async throws {
         let keys = (0 ..< 250).map { "k\($0)" }
         let (server, driver) = try await Self.connected(answering: [
-            "KEYS": Self.bulkArray(keys),
+            "SCAN": "*2\r\n$1\r\n0\r\n" + Self.bulkArray(keys),
             "GET": "$5\r\nafter\r\n"
         ])
         defer {
@@ -209,7 +211,8 @@ struct RedisReadLimitTests {
         )
         #expect(listing.rows.count == 1)
         #expect(listing.isTruncated)
-        #expect(server.commands.filter { $0.first == "TYPE" }.count == 100)
+        #expect(server.commands.filter { $0.first == "TYPE" }.count == PluginReadBudget.firstPageRows)
+        #expect(!server.commands.contains { $0.first == "KEYS" })
 
         let next = try await driver.executeUserQuery(
             query: "GET key", rowCap: nil, parameters: nil, context: PluginStatementContext()
@@ -217,10 +220,12 @@ struct RedisReadLimitTests {
         #expect(next.rows == [[.text("key"), .text("after")]])
     }
 
-    @Test("A reply that arrives whole is cut at the byte limit")
-    func singleReplyIsCut() async throws {
+    @Test("A hash read in pieces stops at the piece that spends the limit and leaves the connection for the next command")
+    func piecedHashLeavesTheConnection() async throws {
+        let pairs = (0 ..< 16).flatMap { ["f\($0)", "v\($0)"] }
         let (server, driver) = try await Self.connected(answering: [
-            "HGETALL": Self.bulkArray(["a", "1111", "b", "2222", "c", "3333"])
+            "HSCAN": "*2\r\n$1\r\n9\r\n" + Self.bulkArray(pairs),
+            "GET": "$5\r\nafter\r\n"
         ])
         defer {
             driver.disconnect()
@@ -228,13 +233,37 @@ struct RedisReadLimitTests {
         }
 
         let limited = try await driver.executeUserQuery(
-            query: "HGETALL h", rowCap: nil, parameters: nil, context: Self.context(byteLimit: 5)
+            query: "HGETALL h", rowCap: nil, parameters: nil, context: Self.context(byteLimit: 1)
         )
-        #expect(limited.rows.map { $0[0] } == [.text("a"), .text("b")])
+        #expect(limited.rows == [[.text("f0"), .text("v0")]])
+        #expect(limited.isTruncated)
+        #expect(server.commands.filter { $0.first == "HSCAN" } == [["HSCAN", "h", "0", "COUNT", "16"]])
+        #expect(!server.commands.contains { $0.first == "HGETALL" })
+
+        let next = try await driver.executeUserQuery(
+            query: "GET key", rowCap: nil, parameters: nil, context: PluginStatementContext()
+        )
+        #expect(next.rows == [[.text("key"), .text("after")]])
+    }
+
+    @Test("A reply with no paged form arrives whole and is cut at the byte limit")
+    func singleReplyIsCut() async throws {
+        let (server, driver) = try await Self.connected(answering: [
+            "SUNION": Self.bulkArray(["aaaa", "bbbb", "cccc"])
+        ])
+        defer {
+            driver.disconnect()
+            server.close()
+        }
+
+        let limited = try await driver.executeUserQuery(
+            query: "SUNION s1 s2", rowCap: nil, parameters: nil, context: Self.context(byteLimit: 5)
+        )
+        #expect(limited.rows.map { $0[0] } == [.text("aaaa"), .text("bbbb")])
         #expect(limited.isTruncated)
 
         let whole = try await driver.executeUserQuery(
-            query: "HGETALL h", rowCap: nil, parameters: nil, context: PluginStatementContext()
+            query: "SUNION s1 s2", rowCap: nil, parameters: nil, context: PluginStatementContext()
         )
         #expect(whole.rows.count == 3)
         #expect(!whole.isTruncated)

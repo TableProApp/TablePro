@@ -47,6 +47,8 @@ protocol RedisCommandChannel: AnyObject, Sendable {
     /// True when keys live on different nodes by hash slot, so one command over several keys can
     /// be applied on some nodes and refused on others.
     var partitionsKeyspace: Bool { get }
+    // The user's MULTI block is open, so the next command the session sends is queued rather than run.
+    var holdsOpenBlock: Bool { get }
 
     func connect(reportingStage report: @escaping ConnectionStageReporter) async throws
     /// Adopts the provisionally opened channel after all required bootstrap probes have consumed
@@ -104,6 +106,7 @@ extension RedisCommandChannel {
     var supportsDatabaseSelection: Bool { true }
     var supportsTransactions: Bool { true }
     var partitionsKeyspace: Bool { false }
+    var holdsOpenBlock: Bool { false }
 
     func databaseForNextCommand() -> Int { currentDatabase() }
 

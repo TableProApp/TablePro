@@ -173,7 +173,8 @@ nonisolated extension MongoDBConnection {
         collection: String,
         filter: String,
         options: MongoScriptCursorOptions,
-        limit: Int
+        limit: Int,
+        byteLimit: Int? = nil
     ) throws -> MongoScriptDocumentBatch {
         try checkCancelled()
 
@@ -182,7 +183,9 @@ nonisolated extension MongoDBConnection {
         }
         defer { bson_destroy(filterBson) }
 
-        let optionsJson = options.findOptionsJson(limit: limit, timeoutMS: queryTimeoutMS)
+        let optionsJson = options.findOptionsJson(
+            limit: limit, timeoutMS: queryTimeoutMS, firstBatch: byteLimit.map { _ in PluginReadBudget.firstPageRows }
+        )
         guard let optsBson = jsonToBson(optionsJson) else {
             throw MongoDBError(code: 0, message: MongoScriptText.invalidDocument(optionsJson))
         }
@@ -206,7 +209,9 @@ nonisolated extension MongoDBConnection {
         }
         defer { mongoc_cursor_destroy(cursor) }
 
-        return try iterateCursorJson(cursor, cap: limit)
+        return try iterateCursorJson(
+            cursor, cap: limit, byteLimit: byteLimit, sizesBatches: byteLimit != nil && options.batchSize == nil
+        )
     }
 
     func scriptAggregate(
@@ -215,7 +220,8 @@ nonisolated extension MongoDBConnection {
         collection: String,
         pipeline: String,
         options: MongoScriptCursorOptions,
-        limit: Int
+        limit: Int,
+        byteLimit: Int? = nil
     ) throws -> MongoScriptDocumentBatch {
         try checkCancelled()
 
@@ -224,7 +230,9 @@ nonisolated extension MongoDBConnection {
         }
         defer { bson_destroy(pipelineBson) }
 
-        let optionsJson = options.aggregateOptionsJson(timeoutMS: queryTimeoutMS)
+        let optionsJson = options.aggregateOptionsJson(
+            timeoutMS: queryTimeoutMS, firstBatch: byteLimit.map { _ in PluginReadBudget.firstPageRows }
+        )
         let optsBson = optionsJson.map { jsonToBson($0) } ?? nil
         defer { if let optsBson { bson_destroy(optsBson) } }
 
@@ -240,7 +248,9 @@ nonisolated extension MongoDBConnection {
         }
         defer { mongoc_cursor_destroy(cursor) }
 
-        return try iterateCursorJson(cursor, cap: limit)
+        return try iterateCursorJson(
+            cursor, cap: limit, byteLimit: byteLimit, sizesBatches: byteLimit != nil && options.batchSize == nil
+        )
     }
 
     /// Inserts documents, returning each `_id` as Extended JSON.
@@ -380,7 +390,14 @@ nonisolated extension MongoDBConnection {
         return identifier
     }
 
-    private func iterateCursorJson(_ cursor: OpaquePointer, cap: Int) throws -> MongoScriptDocumentBatch {
+    // The document whose BSON passes `byteLimit` is the last one kept. With `sizesBatches` each getMore asks for what
+    // the bytes left would hold, so a stop leaves at most that batch unread when the cursor is destroyed.
+    private func iterateCursorJson(
+        _ cursor: OpaquePointer,
+        cap: Int,
+        byteLimit: Int? = nil,
+        sizesBatches: Bool = false
+    ) throws -> MongoScriptDocumentBatch {
         try checkCancelled()
 
         let interval = MongoReadTrace.signposter.beginInterval("Cursor read")
@@ -389,15 +406,27 @@ nonisolated extension MongoDBConnection {
         var documents: [MongoScriptDocumentBatch.Document] = []
         var pointer: OpaquePointer?
         var truncated = false
+        var budget = byteLimit.map { PluginReadBudget(byteLimit: $0) }
 
-        while mongoc_cursor_next(cursor, &pointer) {
+        while true {
+            if sizesBatches, let budget {
+                let rows = budget.nextPageSize(maximum: ceiling - documents.count)
+                mongoc_cursor_set_batch_size(cursor, UInt32(clamping: rows))
+            }
+            guard mongoc_cursor_next(cursor, &pointer) else { break }
             try checkCancelled()
             if let document = pointer {
-                documents.append(.bson(MongoLibbsonCodec.storedBytes(of: document)))
+                let stored = MongoLibbsonCodec.storedBytes(of: document)
+                budget?.keep(rowOfBytes: stored.count)
+                documents.append(.bson(stored))
             }
             if documents.count >= ceiling {
                 truncated = true
                 logger.warning("MongoDB script result truncated at \(ceiling) documents")
+                break
+            }
+            if budget?.isSpent == true {
+                truncated = true
                 break
             }
         }

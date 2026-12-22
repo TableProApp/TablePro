@@ -56,6 +56,8 @@ final class RedisSentinelChannel: RedisCommandChannel, @unchecked Sendable {
 
     var isConnected: Bool { current?.isConnected ?? false }
 
+    var holdsOpenBlock: Bool { current?.holdsOpenBlock ?? false }
+
     func pubSubConnection() -> RedisPluginConnection? { current }
 
     private var current: RedisPluginConnection? {

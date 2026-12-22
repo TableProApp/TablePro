@@ -402,11 +402,20 @@ internal final class CassandraPluginDriver: PluginDatabaseDriver, @unchecked Sen
         if let browse = CassandraBrowseStatement.parse(query) {
             return try await runBrowse(browse, consistency: consistency)
         }
+        return try await runPrepared(query, parameters: parameters, consistency: consistency)
+    }
+
+    private func runPrepared(
+        _ query: String,
+        parameters: [PluginCellValue],
+        consistency: CassandraConsistency?,
+        byteLimit: Int? = nil
+    ) async throws -> PluginQueryResult {
         // Begun before the wait for the connection, so a Stop during that wait reaches the statement.
         let cancellation = activeBrowse.begin()
         defer { activeBrowse.end(cancellation) }
         let rawResult = try await connectionActor.executePrepared(
-            query, parameters: parameters, consistency: consistency, cancellation: cancellation
+            query, parameters: parameters, consistency: consistency, byteLimit: byteLimit, cancellation: cancellation
         )
         if let refusal = CassandraRowWriter.unappliedWriteRefusal(
             statement: query, columns: rawResult.columns, rows: rawResult.rows
@@ -419,6 +428,7 @@ internal final class CassandraPluginDriver: PluginDatabaseDriver, @unchecked Sen
             rows: rawResult.rows,
             rowsAffected: rawResult.rowsAffected,
             executionTime: rawResult.executionTime,
+            isTruncated: rawResult.isTruncated,
             statusMessage: consistency?.statusMessage(columns: rawResult.columns)
         )
     }
@@ -451,9 +461,9 @@ internal final class CassandraPluginDriver: PluginDatabaseDriver, @unchecked Sen
         parameters: [PluginCellValue]?,
         context: PluginStatementContext
     ) async throws -> PluginQueryResult {
-        if let byteLimit = context.resultByteLimit, parameters?.isEmpty ?? true {
+        if let byteLimit = context.resultByteLimit {
             let cap = rowCap.flatMap { $0 > 0 ? $0 : nil } ?? PluginRowLimits.emergencyMax
-            return try await boundedRead(query, rowCap: cap, byteLimit: byteLimit)
+            return try await boundedRead(query, parameters: parameters, rowCap: cap, byteLimit: byteLimit)
         }
         return try await PluginParameterBinder.withHostContext(context) {
             try await executeUserQuery(query: query, rowCap: rowCap, parameters: parameters)
@@ -466,7 +476,12 @@ internal final class CassandraPluginDriver: PluginDatabaseDriver, @unchecked Sen
         try await boundedRead(query, rowCap: rowCap, byteLimit: nil)
     }
 
-    private func boundedRead(_ query: String, rowCap: Int, byteLimit: Int?) async throws -> PluginQueryResult {
+    private func boundedRead(
+        _ query: String,
+        parameters: [PluginCellValue]? = nil,
+        rowCap: Int,
+        byteLimit: Int?
+    ) async throws -> PluginQueryResult {
         if let command = try CassandraShellCommand.parse(query) {
             return try run(command)
         }
@@ -476,16 +491,22 @@ internal final class CassandraPluginDriver: PluginDatabaseDriver, @unchecked Sen
                 browse.cappedAt(rowCap: rowCap), consistency: consistency, rowCap: rowCap, byteLimit: byteLimit
             )
         }
+        let values = parameters.flatMap { $0.isEmpty ? nil : $0 }
         let bounded: PluginQueryResult
         do {
             bounded = try await PluginBoundedStream.collect(
-                streamRows(query: query, consistency: consistency),
+                streamRows(query: query, parameters: values, consistency: consistency),
                 rowCap: max(rowCap, 1),
                 byteLimit: byteLimit,
                 startedAt: Date()
             )
         } catch let error as CassandraPluginError where error.refusesPaging {
-            let whole = try await runStatement(query, consistency: consistency, byteLimit: byteLimit)
+            let whole: PluginQueryResult
+            if let values {
+                whole = try await runPrepared(query, parameters: values, consistency: consistency, byteLimit: byteLimit)
+            } else {
+                whole = try await runStatement(query, consistency: consistency, byteLimit: byteLimit)
+            }
             let exceedsCap = whole.rows.count > rowCap
             return PluginQueryResult(
                 columns: whole.columns,
@@ -533,6 +554,7 @@ internal final class CassandraPluginDriver: PluginDatabaseDriver, @unchecked Sen
 
     private func streamRows(
         query: String,
+        parameters: [PluginCellValue]? = nil,
         consistency: CassandraConsistency?
     ) -> AsyncThrowingStream<PluginStreamElement, Error> {
         if let browse = CassandraBrowseStatement.parse(query) {
@@ -542,9 +564,15 @@ internal final class CassandraPluginDriver: PluginDatabaseDriver, @unchecked Sen
         return PluginRowStream.makeBounded { continuation, abort in
             let streamTask = Task {
                 do {
-                    try await self.connectionActor.streamQuery(
-                        cql, consistency: consistency, abort: abort, continuation: continuation
-                    )
+                    if let parameters {
+                        try await self.connectionActor.streamPrepared(
+                            cql, parameters: parameters, consistency: consistency, abort: abort, continuation: continuation
+                        )
+                    } else {
+                        try await self.connectionActor.streamQuery(
+                            cql, consistency: consistency, abort: abort, continuation: continuation
+                        )
+                    }
                     continuation.finish()
                 } catch {
                     continuation.finish(throwing: error)

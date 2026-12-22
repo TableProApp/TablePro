@@ -4,14 +4,15 @@ import (
 	"context"
 	"database/sql"
 	"sync/atomic"
+
+	hdb "github.com/SAP/go-hdb/driver"
 )
 
 const (
-	defaultCursorBatchRows  = 1_000
-	maxCursorBatchRows      = 100_000
-	cursorBatchBytes        = 4 << 20
-	noCursorMessage         = "no cursor is open for this operation"
-	cursorParametersMessage = "a cursor takes no parameters"
+	defaultCursorBatchRows = 1_000
+	maxCursorBatchRows     = 100_000
+	cursorBatchBytes       = 4 << 20
+	noCursorMessage        = "no cursor is open for this operation"
 )
 
 type cursorRequest struct {
@@ -28,10 +29,42 @@ func (r cursorRequest) batchRows() int {
 
 type cursor struct {
 	op       *operation
-	rows     *sql.Rows
+	handles  readHandles
 	reader   *resultReader
 	maxRows  int
 	maxBytes int
+}
+
+func (c *cursor) close(err error) error {
+	return c.handles.close(err, c.op.stopped())
+}
+
+// What a cursor's rows are read through. A prepared statement cannot close while its rows are open, and the
+// transaction a large object is bound in ends with them, as runInTransaction ends it.
+type readHandles struct {
+	rows        *sql.Rows
+	statement   *sql.Stmt
+	transaction *sql.Tx
+}
+
+func (h readHandles) close(err error, stopped bool) error {
+	err = joinCleanupFailure(err, h.rows.Close())
+	if h.statement != nil {
+		err = joinCleanupFailure(err, h.statement.Close())
+	}
+	if h.transaction == nil {
+		return err
+	}
+	if err != nil || stopped {
+		if rollbackErr := h.transaction.Rollback(); rollbackErr != nil {
+			return unsettledTransaction(err, rollbackErr)
+		}
+		return err
+	}
+	if commitErr := h.transaction.Commit(); commitErr != nil {
+		return unsettledTransaction(nil, commitErr)
+	}
+	return nil
 }
 
 func (c *cursor) nextBatch() (*rowBatch, error) {
@@ -43,14 +76,11 @@ func (c *cursor) nextBatch() (*rowBatch, error) {
 
 type openedStatement struct {
 	header  *resultEnvelope
-	rows    *sql.Rows
+	handles readHandles
 	columns []columnInfo
 }
 
 func (s *session) openCursor(operationID uint64, request cursorRequest) ([]byte, *bridgeError) {
-	if request.hasParameters() {
-		return nil, internalError(cursorParametersMessage)
-	}
 	// Once the result exists a stop sends no CANCEL SESSION: it would mostly reach an idle session, and a refused
 	// cancel severs the session. The row loop polls the stop flag, and the forced sever covers an unanswered fetch.
 	var resultReady atomic.Bool
@@ -63,11 +93,11 @@ func (s *session) openCursor(operationID uint64, request cursorRequest) ([]byte,
 		return nil, failure
 	}
 	op.stopAfter(secondsDuration(request.TimeoutSeconds))
-	opened, err := openStatement(conn, op, request.SQL)
+	opened, err := openStatement(conn, op, request.executeRequest)
 	if err != nil {
 		return nil, s.endOperation(op, err)
 	}
-	if opened.rows == nil {
+	if opened.handles.rows == nil {
 		s.slot.finish(op)
 		opened.header.sessionLost = s.currentState() == sessionLost
 		return appendCursorOpenedJSON(nil, opened.header, &rowBatch{done: true}), nil
@@ -77,8 +107,8 @@ func (s *session) openCursor(operationID uint64, request cursorRequest) ([]byte,
 	op.disarmDeadline()
 	current := &cursor{
 		op:       op,
-		rows:     opened.rows,
-		reader:   &resultReader{rows: opened.rows, columns: opened.columns, op: op},
+		handles:  opened.handles,
+		reader:   &resultReader{rows: opened.handles.rows, columns: opened.columns, op: op},
 		maxRows:  request.batchRows(),
 		maxBytes: cursorBatchBytes,
 	}
@@ -107,7 +137,7 @@ func (s *session) closeCursor(operationID uint64) ([]byte, *bridgeError) {
 	if failure != nil {
 		return nil, failure
 	}
-	_, err := runUnderWatchdog(cancelDeadline, s.loseConnection, current.rows.Close)
+	_, err := runUnderWatchdog(cancelDeadline, s.loseConnection, func() error { return current.close(nil) })
 	if isConnectionFailure(err) {
 		s.loseConnection()
 	}
@@ -123,7 +153,7 @@ func (s *session) advance(current *cursor) (*rowBatch, *bridgeError) {
 		}
 		err = errSlotClosed
 	}
-	err = joinCleanupFailure(err, current.rows.Close())
+	err = current.close(err)
 	if failure := s.endOperation(current.op, err); failure != nil {
 		return nil, failure
 	}
@@ -164,28 +194,86 @@ func (s *session) park(current *cursor) bool {
 	return true
 }
 
-func openStatement(conn *sql.Conn, op *operation, statement string) (openedStatement, error) {
+func openStatement(conn *sql.Conn, op *operation, request executeRequest) (openedStatement, error) {
 	if op.stopped() {
 		return openedStatement{}, errOperationStopped
 	}
-	if routesToExec(statement) {
-		envelope, err := runCountingStatement(conn, statement)
+	if request.hasParameters() {
+		return openPrepared(conn, op, request)
+	}
+	if routesToExec(request.SQL) {
+		envelope, err := runCountingStatement(conn, request.SQL)
 		return openedStatement{header: envelope}, err
 	}
-	rows, err := conn.QueryContext(context.Background(), statement)
+	rows, err := conn.QueryContext(context.Background(), request.SQL)
 	if err != nil {
 		return openedStatement{}, err
 	}
-	found, err := moveToFirstResultSet(rows)
+	return openRows(readHandles{rows: rows})
+}
+
+// Binds as runParameterized does, keeping the statement open with its rows.
+func openPrepared(conn *sql.Conn, op *operation, request executeRequest) (openedStatement, error) {
+	var metadata hdb.StmtMetadata
+	statement, err := conn.PrepareContext(hdb.WithStmtMetadata(context.Background(), &metadata), request.SQL)
+	if err != nil {
+		return openedStatement{}, err
+	}
+	plan, failure := planPreparedStatement(metadata, *request.Parameters)
+	if failure != nil {
+		return openedStatement{}, joinCleanupFailure(failure, statement.Close())
+	}
+	if plan.bindsLob {
+		if err := joinCleanupFailure(nil, statement.Close()); err != nil {
+			return openedStatement{}, err
+		}
+		return openInTransaction(conn, op, request, plan)
+	}
+	if !plan.returnsRows {
+		envelope, err := runPrepared(statement, op, request.rowLimit(), plan)
+		return openedStatement{header: envelope}, joinCleanupFailure(err, statement.Close())
+	}
+	rows, err := statement.QueryContext(context.Background(), plan.arguments...)
+	if err != nil {
+		return openedStatement{}, joinCleanupFailure(err, statement.Close())
+	}
+	return openRows(readHandles{rows: rows, statement: statement})
+}
+
+func openInTransaction(conn *sql.Conn, op *operation, request executeRequest, plan preparedPlan) (openedStatement, error) {
+	if !plan.returnsRows {
+		envelope, err := runInTransaction(conn, op, request, plan)
+		return openedStatement{header: envelope}, err
+	}
+	transaction, err := conn.BeginTx(context.Background(), nil)
+	if err != nil {
+		return openedStatement{}, err
+	}
+	statement, err := transaction.PrepareContext(context.Background(), request.SQL)
+	if err == nil {
+		var rows *sql.Rows
+		if rows, err = statement.QueryContext(context.Background(), plan.arguments...); err == nil {
+			return openRows(readHandles{rows: rows, statement: statement, transaction: transaction})
+		}
+		err = joinCleanupFailure(err, statement.Close())
+	}
+	if rollbackErr := transaction.Rollback(); rollbackErr != nil {
+		return openedStatement{}, unsettledTransaction(err, rollbackErr)
+	}
+	return openedStatement{}, err
+}
+
+func openRows(handles readHandles) (openedStatement, error) {
+	found, err := moveToFirstResultSet(handles.rows)
 	var columns []columnInfo
 	if err == nil && found {
-		columns, err = describeColumns(rows)
+		columns, err = describeColumns(handles.rows)
 	}
 	if err != nil || !found {
-		if err = joinCleanupFailure(err, rows.Close()); err != nil {
+		if err = handles.close(err, false); err != nil {
 			return openedStatement{}, err
 		}
 		return openedStatement{header: affectedRowsEnvelope(0)}, nil
 	}
-	return openedStatement{header: tabularEnvelope(columns), rows: rows, columns: columns}, nil
+	return openedStatement{header: tabularEnvelope(columns), handles: handles, columns: columns}, nil
 }

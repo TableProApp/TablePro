@@ -49,9 +49,10 @@ func (t fakeTable) nameOf(index int) string {
 type fakeServer struct {
 	table fakeTable
 
-	mu     sync.Mutex
-	opened []*fakeRows
-	execs  []string
+	mu       sync.Mutex
+	opened   []*fakeRows
+	execs    []string
+	prepares []string
 }
 
 func newFakeServer(table fakeTable) *fakeServer {
@@ -89,6 +90,18 @@ func (f *fakeServer) recordExec(statement string) {
 	f.execs = append(f.execs, statement)
 }
 
+func (f *fakeServer) recordPrepare(statement string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.prepares = append(f.prepares, statement)
+}
+
+func (f *fakeServer) prepared() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.prepares...)
+}
+
 func (f *fakeServer) executed() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -105,8 +118,11 @@ type fakeConn struct {
 	server *fakeServer
 }
 
-func (c *fakeConn) Prepare(string) (driver.Stmt, error) {
-	return nil, errors.New("the fake server prepares no statements")
+var errFakePrepare = errors.New("the fake server prepares no statements")
+
+func (c *fakeConn) Prepare(statement string) (driver.Stmt, error) {
+	c.server.recordPrepare(statement)
+	return nil, errFakePrepare
 }
 
 func (c *fakeConn) Close() error {
