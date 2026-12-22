@@ -63,17 +63,20 @@ internal extension CompareSyncSession {
             )
             return
         }
-        if result.isUnconfirmed {
-            errorMessage = Self.unconfirmedRunMessage(result)
-            return
-        }
+        // Both can hold at once: one table kept its rows for certain and another may have.
+        let unconfirmed = result.isUnconfirmed ? Self.unconfirmedRunMessage(result) : nil
         if result.rollbackLeftWritesInPlace {
-            errorMessage = String(
+            let kept = String(
                 format: String(
                     localized: "The run was rolled back, but %@ cannot roll back, so the rows already written there stay. Compare again to see where the target stands."
                 ),
                 ListFormatter.localizedString(byJoining: result.nonTransactionalObjects)
             )
+            errorMessage = [kept, unconfirmed].compactMap { $0 }.joined(separator: "\n\n")
+            return
+        }
+        if let unconfirmed {
+            errorMessage = unconfirmed
             return
         }
         if let commitFailure = result.commitFailure {

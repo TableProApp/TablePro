@@ -241,11 +241,20 @@ internal struct ObjectCopyRunner {
         if !afterData.isEmpty {
             let result: DDLResult
             if cancelled || interrupted {
-                // Off the stopped task, so the lease and each statement are not refused as cancelled.
+                // Off the stopped task, so the lease and each statement are not refused as cancelled. A lease that
+                // fails here is reported beside what the rows already did, which a retry has to know.
                 let runner = self
-                result = try await Task {
-                    try await runner.runDDL(afterData, request: request, progress: progress, finishingInterrupted: true)
-                }.value
+                do {
+                    result = try await Task {
+                        try await runner.runDDL(afterData, request: request, progress: progress, finishingInterrupted: true)
+                    }.value
+                } catch {
+                    Self.logger.error("Finishing a stopped copy failed: \(error.publicLogShape, privacy: .public)")
+                    outcomes += afterData.map {
+                        ObjectCopyObjectOutcome(selection: $0.selection, rowsCopied: 0, error: error.localizedDescription)
+                    }
+                    return finished()
+                }
             } else {
                 result = try await runDDL(afterData, request: request, progress: progress)
             }

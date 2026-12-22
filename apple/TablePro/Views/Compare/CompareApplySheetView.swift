@@ -216,7 +216,8 @@ internal struct CompareApplySheetView: View {
                     CompareSyncSession.unconfirmedRunMessage(result),
                     systemImage: "exclamationmark.triangle.fill"
                 )
-            } else if result.rollbackLeftWritesInPlace {
+            }
+            if result.rollbackLeftWritesInPlace {
                 noticeLabel(
                     String(
                         format: String(
@@ -227,6 +228,8 @@ internal struct CompareApplySheetView: View {
                     ),
                     systemImage: "exclamationmark.triangle.fill"
                 )
+            } else if result.isUnconfirmed {
+                EmptyView()
             } else if result.rolledBack {
                 noticeLabel(
                     String(format: String(localized: "The run was rolled back. %@ is unchanged."), targetName),

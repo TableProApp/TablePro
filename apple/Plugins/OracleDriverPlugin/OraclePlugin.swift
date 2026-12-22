@@ -579,7 +579,14 @@ nonisolated final class OraclePluginDriver: PluginDatabaseDriver, @unchecked Sen
     // `ALL_ERRORS`. A unit the header does not name, or one that compiled, adds nothing.
     func reportCompilationErrors(of query: String) async throws {
         guard let unit = OraclePLSQLUnit.definition(in: query) else { return }
-        let errors = try await rawQuery(unit.errorsQuery).rows.compactMap(OracleCompilationError.init(row:))
+        let errors: [OracleCompilationError]
+        do {
+            errors = try await rawQuery(unit.errorsQuery).rows.compactMap(OracleCompilationError.init(row:))
+        } catch var failure as OraclePluginError {
+            // The unit was stored before this read failed.
+            failure.statementRanOnServer = true
+            throw failure
+        }
         guard !errors.isEmpty else { return }
         // The server stored the unit, so the statement ran though it failed.
         throw OraclePluginError(

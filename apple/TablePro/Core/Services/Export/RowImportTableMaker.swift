@@ -179,18 +179,22 @@ internal struct RowImportTableMaker {
     private func runOnLeasedDriver(
         _ sql: String, scope: DatabaseScope, table: TableScope, clearing: Bool, readsColumns: Bool, run: ImportRun?
     ) async throws {
+        let route = DatabaseManager.shared.executionRoute(for: scope)
+        // The import's own read of the columns comes after this clear, so a read that would fail fails here first,
+        // while the table still holds its rows. Admitted on its own, so a Stop during the read lands before the clear.
+        if readsColumns {
+            if let run { _ = try await run.admit(.data) }
+            defer { run?.release() }
+            try await DatabaseManager.shared.withScopedDriver(scope: scope, route: route, cancellation: .untracked) { driver in
+                _ = try await driver.fetchColumns(table: table.table, schema: table.schema)
+            }
+        }
         if let run { _ = try await run.admit(.data) }
         defer { run?.release() }
-        let route = DatabaseManager.shared.executionRoute(for: scope)
         let refusesOpenTransaction = !route.isPooled
         try await DatabaseManager.shared.withScopedDriver(
             scope: scope, route: route, cancellation: .protectedWrite
         ) { driver in
-            // The import's own read of the columns comes after this clear, so a read that would fail fails here first,
-            // while the table still holds its rows.
-            if readsColumns {
-                _ = try await driver.fetchColumns(table: table.table, schema: table.schema)
-            }
             if let run {
                 try await Self.executePreparation(
                     sql, table: table, clearing: clearing, refusesOpenTransaction: refusesOpenTransaction,
