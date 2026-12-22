@@ -706,12 +706,25 @@ fn after_dot(
             None if tables.hides(&name, &open_groups(rest), &statement) => {
                 CompletionScope::Columns { tables: Vec::new() }
             }
-            None => CompletionScope::Objects { schema: Some(name) },
+            None => match tables.lookup_anywhere(&name) {
+                Some(table) => CompletionScope::Columns {
+                    tables: vec![table.clone()],
+                },
+                None => CompletionScope::Objects { schema: Some(name) },
+            },
         },
     })
 }
 
 // The lexemes of the statement the caret is in, between the semicolons around it: a SQL Server batch holds several.
+// How deep the query that names the entry sits among those around the caret, None for a query the caret is not in.
+fn depth_of(entry: &TableEntry, open: &[usize]) -> Option<usize> {
+    match entry.group {
+        None => Some(0),
+        Some(group) => open.iter().position(|&at| at == group).map(|at| at + 1),
+    }
+}
+
 fn statement_span(before: &[Lexeme<'_>], after: &[Lexeme<'_>]) -> Range<usize> {
     let semicolon = |lexeme: &Lexeme<'_>| lexeme.kind == ScriptTokenKind::Semicolon;
     let start = before.iter().rposition(semicolon).map_or(0, |at| at + 1);
@@ -986,20 +999,40 @@ impl TableMap {
 
     // As written first, then ignoring case, the way an unquoted name is read, from the innermost query around the
     // caret that names it. `open` holds the `(` around the caret, outermost first.
-    // An alias, or a name no alias after AS hides, before a table's own name behind an alias without AS.
+    // From the innermost query around the caret that names it: there an alias or a name no alias hides as written,
+    // then ignoring case, the way an unquoted name is read, then a table's own name behind an alias without AS.
     fn lookup(&self, name: &str, open: &[usize]) -> Option<&TableRef> {
         let folded = name.to_lowercase();
-        let by_name = |entry: &TableEntry| entry.name_reaches && entry.table.name.to_lowercase() == folded;
-        self.nearest(open, |entry| entry.key == name)
-            .or_else(|| self.nearest(open, |entry| entry.key.to_lowercase() == folded))
-            .or_else(|| self.nearest(open, by_name))
-            // A reference from a query the caret is not in, as in text still being written.
-            .or_else(|| {
-                self.entries
-                    .iter()
-                    .find(|entry| entry.key.to_lowercase() == folded || by_name(entry))
-                    .map(|entry| &entry.table)
+        let rank = |entry: &TableEntry| {
+            if entry.key == name {
+                Some(0)
+            } else if entry.key.to_lowercase() == folded {
+                Some(1)
+            } else {
+                (entry.name_reaches && entry.table.name.to_lowercase() == folded).then_some(2)
+            }
+        };
+        let mut found: Option<(usize, u8, &TableRef)> = None;
+        for entry in &self.entries {
+            let (Some(rank), Some(depth)) = (rank(entry), depth_of(entry, open)) else {
+                continue;
+            };
+            if found.is_none_or(|(best, best_rank, _)| depth > best || (depth == best && rank < best_rank)) {
+                found = Some((depth, rank, &entry.table));
+            }
+        }
+        found.map(|(_, _, table)| table)
+    }
+
+    // A reference from a query the caret is not in, as in text still being written.
+    fn lookup_anywhere(&self, name: &str) -> Option<&TableRef> {
+        let folded = name.to_lowercase();
+        self.entries
+            .iter()
+            .find(|entry| {
+                entry.key.to_lowercase() == folded || (entry.name_reaches && entry.table.name.to_lowercase() == folded)
             })
+            .map(|entry| &entry.table)
     }
 
     // A reference from a query around the caret, never the statement's top.
@@ -1042,12 +1075,8 @@ impl TableMap {
     fn nearest(&self, open: &[usize], named: impl Fn(&TableEntry) -> bool) -> Option<&TableRef> {
         let mut found: Option<(usize, &TableRef)> = None;
         for entry in self.entries.iter().filter(|entry| named(entry)) {
-            let depth = match entry.group {
-                None => 0,
-                Some(group) => match open.iter().position(|&at| at == group) {
-                    Some(at) => at + 1,
-                    None => continue,
-                },
+            let Some(depth) = depth_of(entry, open) else {
+                continue;
             };
             if found.is_none_or(|(best, _)| depth > best) {
                 found = Some((depth, &entry.table));
@@ -2360,6 +2389,19 @@ mod tests {
                 schema: Some("orders".to_owned())
             }),
             "an alias in a query the caret is not in"
+        );
+        assert_eq!(
+            scope("SELECT orders.| FROM archive.orders AS o WHERE EXISTS (SELECT 1 FROM live.orders)"),
+            columns(Vec::new()),
+            "never a table of a query the caret is not in"
+        );
+        assert_eq!(
+            scope_in(
+                SqlGrammar::MySql,
+                "SELECT * FROM customers orders WHERE EXISTS (SELECT orders.| FROM orders LOCK IN SHARE MODE)"
+            ),
+            columns(vec![table(None, "orders")]),
+            "the inner query's table before an outer alias"
         );
         assert_eq!(
             scope_in(SqlGrammar::MySql, "SELECT orders.| FROM orders LOCK IN SHARE MODE"),
