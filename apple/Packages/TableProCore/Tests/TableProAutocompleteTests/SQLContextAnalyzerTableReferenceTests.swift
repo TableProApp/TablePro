@@ -82,10 +82,35 @@ struct SQLContextAnalyzerTableReferenceTests {
             ("SELECT * FROM customers JOIN archive.orders FORCE INDEX (by_total) ON true", "MySQL"),
             ("SELECT * FROM customers JOIN main.orders INDEXED BY by_total ON true", "SQLite"),
             ("SELECT * FROM customers JOIN dbo.orders WITH (NOLOCK) ON 1 = 1", "SQL Server"),
+            ("SELECT * FROM customers CROSS JOIN orders ORDER BY customers.id", "PostgreSQL"),
+            ("SELECT * FROM customers CROSS JOIN orders LIMIT 5", "SQLite"),
+            ("SELECT * FROM orders PARTITION (p0) WHERE true", "MySQL"),
+            ("SELECT * FROM orders FORCE INDEX (by_total)", "MySQL"),
         ]
         for (statement, engine) in cases {
             let references = analyzer.tableReferences(in: statement, grammar: .engine(engine))
-            #expect(references.contains { $0.tableName == "orders" && $0.alias == nil }, "\(engine)")
+            #expect(references.contains { $0.tableName == "orders" && $0.alias == nil }, "\(statement)")
         }
+        let aliased = [
+            "SELECT * FROM main.orders AS indexed",
+            "SELECT * FROM main.orders force",
+            "SELECT * FROM customers JOIN main.orders AS indexed ON true",
+            "SELECT * FROM customers JOIN main.orders force ON true",
+        ]
+        for statement in aliased {
+            let references = analyzer.tableReferences(in: statement, grammar: .engine("SQLite"))
+            #expect(references.contains { $0.tableName == "orders" && $0.alias != nil }, "\(statement)")
+        }
+    }
+
+    // On SQLite 3.54 `UPDATE orders AS o SET total = 3 RETURNING orders.id` runs and `RETURNING o.id` fails.
+    @Test("SQLite's RETURNING names the changed table by its own name, not its alias")
+    func sqliteReturningReadsTheTableName() {
+        let text = "UPDATE orders AS o SET total = 3 RETURNING "
+        let length = (text as NSString).length
+        let sqlite = analyzer.analyze(query: text, cursorPosition: length, grammar: .engine("SQLite"))
+        #expect(sqlite.tableReferences.contains { $0.tableName == "orders" && $0.alias == nil })
+        let postgres = analyzer.analyze(query: text, cursorPosition: length, grammar: .engine("PostgreSQL"))
+        #expect(postgres.tableReferences.contains { $0.tableName == "orders" && $0.alias == "o" })
     }
 }

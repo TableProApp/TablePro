@@ -106,7 +106,7 @@ fn scope_after(
         return Some(tables.general());
     };
     if last.is_punct(".") {
-        return after_dot(rest, tables);
+        return after_dot(rest, tables, reads_returning_by_table_name(rest, grammar));
     }
     // Ahead of the relation words, since a column may be named `update`.
     if let Some(scope) = column_type_position(before, after, grammar) {
@@ -661,9 +661,14 @@ fn strip_qualified_name<'a, 'b>(lexemes: &'a [Lexeme<'b>]) -> Option<&'a [Lexeme
 
 // `name.` names a table's columns when the statement knows the name and a schema's objects otherwise; `a.b.` may be
 // either, and `a.b.c.` is table `b.c`. None after a string or a bracket.
-fn after_dot(rest: &[Lexeme<'_>], tables: &TableMap) -> Option<CompletionScope> {
+fn after_dot(rest: &[Lexeme<'_>], tables: &TableMap, by_table_name: bool) -> Option<CompletionScope> {
     let (name, rest) = rest.split_last()?;
     let name = name.identifier()?;
+    if by_table_name && name_before_dot(rest).is_none() {
+        return Some(CompletionScope::Columns {
+            tables: tables.named(&name).into_iter().collect(),
+        });
+    }
     Some(match name_before_dot(rest) {
         Some((schema, rest)) if name_before_dot(rest).is_some() => CompletionScope::Columns {
             tables: vec![TableRef::new(Some(schema), name)],
@@ -679,6 +684,14 @@ fn after_dot(rest: &[Lexeme<'_>], tables: &TableMap) -> Option<CompletionScope> 
             None => CompletionScope::Objects { schema: Some(name) },
         },
     })
+}
+
+// SQLite's RETURNING reads the changed table by its own name and not by its alias: on SQLite 3.54
+// `UPDATE orders AS o SET total = 3 RETURNING orders.id` runs and `RETURNING o.id` fails.
+fn reads_returning_by_table_name(before: &[Lexeme<'_>], grammar: SqlGrammar) -> bool {
+    grammar == SqlGrammar::Sqlite
+        && open_groups(before).is_empty()
+        && before.iter().any(|lexeme| lexeme.is_word("RETURNING"))
 }
 
 fn name_before_dot<'s, 'a>(lexemes: &'s [Lexeme<'a>]) -> Option<(String, &'s [Lexeme<'a>])> {
@@ -837,6 +850,12 @@ impl TableMap {
                         Some(table)
                     }
                 };
+                // MySQL's `orders PARTITION (p0) o` names partitions before the alias.
+                if lexemes.get(at).is_some_and(|word| word.is_word("PARTITION"))
+                    && lexemes.get(at + 1).is_some_and(Lexeme::opens_group)
+                {
+                    at = after_group(lexemes, at + 1);
+                }
                 let (alias, next) = alias_at(lexemes, at, grammar);
                 at = next;
                 if let Some(table) = table {
@@ -874,10 +893,16 @@ impl TableMap {
     }
 
     fn hides(&self, name: &str) -> bool {
+        self.named(name).is_some()
+    }
+
+    // The table whose own name this is, whatever its alias.
+    fn named(&self, name: &str) -> Option<TableRef> {
         let folded = name.to_lowercase();
         self.entries
             .iter()
-            .any(|entry| entry.table.name.to_lowercase() == folded)
+            .find(|entry| entry.table.name.to_lowercase() == folded)
+            .map(|entry| entry.table.clone())
     }
 
     fn nearest(&self, open: &[usize], named: impl Fn(&str) -> bool) -> Option<&TableRef> {
@@ -2184,6 +2209,41 @@ mod tests {
         assert_eq!(
             scope("SELECT | FROM orders o JOIN orders ON true"),
             general(vec![table(None, "orders")])
+        );
+    }
+
+    #[test]
+    fn sqlites_returning_names_the_changed_table_by_its_own_name() {
+        let sqlite = |marked: &str| scope_in(SqlGrammar::Sqlite, marked);
+        assert_eq!(
+            sqlite("UPDATE orders AS o SET total = 3 RETURNING orders.|"),
+            columns(vec![table(None, "orders")])
+        );
+        assert_eq!(
+            sqlite("UPDATE orders AS o SET total = 3 RETURNING o.|"),
+            columns(Vec::new())
+        );
+        assert_eq!(
+            sqlite("UPDATE orders AS o SET total = 3 WHERE o.|"),
+            columns(vec![table(None, "orders")])
+        );
+        assert_eq!(
+            scope("UPDATE orders AS o SET total = 3 RETURNING o.|"),
+            columns(vec![table(None, "orders")]),
+            "PostgreSQL reads the alias there"
+        );
+    }
+
+    #[test]
+    fn a_mysql_partition_list_comes_before_the_alias() {
+        let mysql = |marked: &str| scope_in(SqlGrammar::MySql, marked);
+        assert_eq!(
+            mysql("SELECT orders.| FROM orders PARTITION (p0)"),
+            columns(vec![table(None, "orders")])
+        );
+        assert_eq!(
+            mysql("SELECT o.| FROM orders PARTITION (p0, p1) AS o"),
+            columns(vec![table(None, "orders")])
         );
     }
 

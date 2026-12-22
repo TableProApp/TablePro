@@ -14,4 +14,10 @@ extension SQLLexicalGrammar {
     var takesKeywordAfterQualifier: Bool {
         contains(.executableComments) || contains(.escapeStringPrefix)
     }
+
+    // `$name(...)` marks SQLite's scanner. Its RETURNING reads the changed table by its own name and not by its alias:
+    // on SQLite 3.54 `UPDATE orders AS o SET total = 3 RETURNING orders.id` runs and `RETURNING o.id` fails.
+    var readsReturningByTableName: Bool {
+        contains(.parenthesizedParameterNames)
+    }
 }

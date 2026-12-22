@@ -94,6 +94,12 @@ public struct TableReference: Hashable, Sendable {
         alias ?? tableName
     }
 
+    // SQLite is case-insensitive, so the table's own spelling needs no quote to be read back.
+    func namedByTable() -> TableReference {
+        guard alias != nil, derivedColumns == nil else { return self }
+        return TableReference(tableName: tableName, alias: nil, schema: schema)
+    }
+
     public var isDerived: Bool {
         derivedColumns != nil
     }
@@ -393,6 +399,10 @@ public final class SQLContextAnalyzer: Sendable {
             dotPrefix: dotPrefix,
             currentFunction: currentFunction
         )
+
+        if resolution.clause == .returning, grammar.readsReturningByTableName {
+            tableReferences = tableReferences.map { $0.namedByTable() }
+        }
 
         let isCastTarget = endsWithCastOperator(text.code, before: clauseEnd)
         let comparisonColumn = comparisonTarget(in: text, before: clauseEnd)
@@ -864,16 +874,47 @@ public final class SQLContextAnalyzer: Sendable {
     }
 
     // A quoted alias is a name whatever it spells; a bare keyword is the next clause.
-    // Words that follow a table where an alias could stand: a join's USING, MySQL's index hints, SQLite's INDEXED BY
-    // and SQL Server's table hints.
-    private static let clausesAfterTable: Set<String> = ["USING", "FORCE", "USE", "IGNORE", "INDEXED", "NOT", "WITH"]
-
     private static func aliasName(_ raw: String) -> String? {
         let name = unquoted(raw)
         guard !name.isEmpty else { return nil }
-        let word = name.uppercased()
-        guard isQuoted(raw) || !(tableRefKeywords.contains(word) || clausesAfterTable.contains(word)) else { return nil }
+        guard isQuoted(raw) || !tableRefKeywords.contains(name.uppercased()) else { return nil }
         return name
+    }
+
+    // The word after a table that starts a clause, a join's USING, MySQL's index hints and PARTITION, SQLite's
+    // INDEXED BY or SQL Server's table hints, where an alias without AS could stand.
+    private static func startsClauseAfterTable(_ word: String, next: String?) -> Bool {
+        let next = next?.uppercased()
+        switch word.uppercased() {
+        case "ORDER", "GROUP", "HAVING", "LIMIT", "OFFSET", "UNION", "INTERSECT", "EXCEPT", "RETURNING", "WINDOW",
+             "FETCH", "FOR", "USING", "WHERE", "ON":
+            return true
+        case "FORCE", "USE", "IGNORE": return next == "INDEX" || next == "KEY"
+        case "INDEXED": return next == "BY"
+        case "NOT": return next == "INDEXED"
+        case "WITH", "PARTITION": return next == "("
+        default: return false
+        }
+    }
+
+    // The word or `(` that follows `end` in `code`.
+    private static func token(after end: Int, in code: NSString) -> String? {
+        var at = end
+        while at < code.length, isWhitespace(code.character(at: at)) { at += 1 }
+        guard at < code.length else { return nil }
+        if code.character(at: at) == openParen { return "(" }
+        let start = at
+        while at < code.length, SQLTokenBoundary.isIdentifierChar(code.character(at: at)) { at += 1 }
+        return at > start ? code.substring(with: NSRange(location: start, length: at - start)) : nil
+    }
+
+    // An alias after AS is the user's whatever its word; one without AS is no alias where it starts a clause.
+    private static func alias(_ range: NSRange, afterAS: Bool, in text: LexedStatement) -> String? {
+        let raw = text.original.substring(with: range)
+        if !afterAS, !isQuoted(raw), startsClauseAfterTable(raw, next: token(after: NSMaxRange(range), in: text.code)) {
+            return nil
+        }
+        return aliasName(raw)
     }
 
     private struct PathSegment {
@@ -958,9 +999,13 @@ public final class SQLContextAnalyzer: Sendable {
                 if match.numberOfRanges > 2 {
                     let aliasNSRange = match.range(at: 2)
                     if aliasNSRange.location != NSNotFound {
-                        let raw = text.original.substring(with: aliasNSRange)
-                        alias = Self.aliasName(raw)
-                        isAliasQuoted = Self.isQuoted(raw)
+                        let between = NSRange(
+                            location: NSMaxRange(pathRange), length: aliasNSRange.location - NSMaxRange(pathRange)
+                        )
+                        let afterAS = text.code.substring(with: between)
+                            .trimmingCharacters(in: .whitespacesAndNewlines).uppercased() == "AS"
+                        alias = Self.alias(aliasNSRange, afterAS: afterAS, in: text)
+                        isAliasQuoted = Self.isQuoted(text.original.substring(with: aliasNSRange))
                     }
                 }
 
@@ -1068,12 +1113,12 @@ public final class SQLContextAnalyzer: Sendable {
         var isAliasQuoted = false
         if tokens.count >= 2 {
             var candidate = tokens[1]
-            if text.original.substring(with: candidate).uppercased() == "AS", tokens.count >= 3 {
+            let afterAS = text.original.substring(with: candidate).uppercased() == "AS" && tokens.count >= 3
+            if afterAS {
                 candidate = tokens[2]
             }
-            let raw = text.original.substring(with: candidate)
-            alias = Self.aliasName(raw)
-            isAliasQuoted = Self.isQuoted(raw)
+            alias = Self.alias(candidate, afterAS: afterAS, in: text)
+            isAliasQuoted = Self.isQuoted(text.original.substring(with: candidate))
         }
 
         return TableReference(
