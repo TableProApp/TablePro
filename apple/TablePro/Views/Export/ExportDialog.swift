@@ -790,7 +790,7 @@ struct ExportDialog: View {
         guard preselection.scopedDatabase == nil else { return }
         let dbName = connection.database
         // The preload builds only database containers, so a schema-scoped preselection would be read against the wrong one.
-        guard preselection.scope(covers: .database(dbName)) else { return }
+        guard preselection.everyScopeCovers(.database(dbName)) else { return }
         // Sequences arrive with the tree, as sequences where the format writes them.
         let objectItems = sidebarTables.filter { $0.type != .sequence }.map { table in
             let kind = PluginExportObjectKind.from(tableType: table.type.rawValue)

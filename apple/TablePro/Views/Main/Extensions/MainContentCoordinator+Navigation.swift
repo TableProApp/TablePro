@@ -494,7 +494,7 @@ extension MainContentCoordinator {
     }
 
     /// The schema the sidebar lists, which a cross-database tab can leave the shared driver off.
-    private var browseSchemaName: String? {
+    var browseSchemaName: String? {
         DatabaseManager.shared.session(for: connectionId)?.browseSchema
             ?? (DatabaseManager.shared.driver(for: connectionId) as? SchemaSwitchable)?.currentSchema
     }

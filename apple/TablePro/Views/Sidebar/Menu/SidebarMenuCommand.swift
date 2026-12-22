@@ -25,7 +25,7 @@ internal enum SidebarMenuCommand: Equatable {
     case showStructure(DatabaseTreeTableRef)
     case showERDiagram
     case copyTableNames([String])
-    case exportTables(names: Set<CatalogName>, ref: DatabaseTreeTableRef)
+    case exportTables(targets: Set<DatabaseTreeTableRef>, ref: DatabaseTreeTableRef)
     case transferTables(names: Set<CatalogName>, ref: DatabaseTreeTableRef)
     case importTables(formatId: String, ref: DatabaseTreeTableRef)
     case generateRows(DatabaseTreeTableRef)

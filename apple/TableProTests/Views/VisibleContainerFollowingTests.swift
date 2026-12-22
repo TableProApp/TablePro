@@ -17,9 +17,10 @@ import Testing
 @MainActor
 struct VisibleContainerFollowingTests {
     private func withConnectedCoordinator(
+        type: DatabaseType = .mysql,
         _ body: (MainContentCoordinator, QueryTabManager, DatabaseConnection) async throws -> Void
     ) async throws {
-        let connection = TestFixtures.makeConnection(database: "db_a", type: .mysql)
+        let connection = TestFixtures.makeConnection(database: "db_a", type: type)
         let driver = PluginDriverAdapter(connection: connection, pluginDriver: SwitchingDriverStub())
         var session = ConnectionSession(connection: connection, driver: driver)
         session.status = .connected
@@ -86,7 +87,7 @@ struct VisibleContainerFollowingTests {
 
     @Test("Exporting tables of two schemas goes to the one database that holds them")
     func exportFollowsTablesOfTwoSchemas() async throws {
-        try await withConnectedCoordinator { coordinator, _, _ in
+        try await withConnectedCoordinator(type: .mssql) { coordinator, _, _ in
             let refs = ["sales", "audit"].map { schema in
                 DatabaseTreeTableRef(database: "db_b", schema: schema, table: TestFixtures.makeTableInfo(name: "orders"))
             }
@@ -95,6 +96,21 @@ struct VisibleContainerFollowingTests {
             await coordinator.openExportDialogForSelection().value
 
             #expect(coordinator.browseDatabaseName == "db_b")
+            #expect(coordinator.exportPreselection?.tableScopes == [
+                .schema(database: "db_b", schema: "sales"), .schema(database: "db_b", schema: "audit")
+            ])
+        }
+    }
+
+    @Test("Tables selected in several databases preselect only those of the browsed one")
+    func exportOfSeveralDatabasesStaysInTheBrowsedOne() async throws {
+        try await withConnectedCoordinator { coordinator, _, _ in
+            let refs = ["db_a", "db_b"].map { database in
+                DatabaseTreeTableRef(database: database, schema: nil, table: TestFixtures.makeTableInfo(name: "orders"))
+            }
+            coordinator.windowSidebarState.pick(tables: Set(refs), rowCount: 2)
+
+            #expect(coordinator.selectedTablesForExport == [refs[0]])
         }
     }
 

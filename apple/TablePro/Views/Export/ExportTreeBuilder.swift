@@ -299,7 +299,7 @@ struct ExportTreeBuilder {
             items.append(ExportDatabaseItem(
                 name: dbName,
                 objects: objectItems,
-                isExpanded: isCurrentDB || preselection.containerNames.contains { CatalogName.same($0, dbName) }
+                isExpanded: isCurrentDB || preselectionNames(.database(dbName))
             ))
         }
         items.sort { item1, item2 in
@@ -343,8 +343,12 @@ struct ExportTreeBuilder {
     }
 
     private func preselectionNames(_ schema: String) -> Bool {
-        preselection.containerNames.contains { CatalogName.same($0, schema) }
-            || CatalogName.same(preselection.scopedSchema, schema)
+        preselectionNames(.schema(database: exportDatabaseName, schema: schema))
+    }
+
+    private func preselectionNames(_ container: DatabaseContainerRef) -> Bool {
+        preselection.containerNames.contains { CatalogName.same($0, container.name) }
+            || preselection.tableScopes.contains(container)
     }
 
     /// Exporting a whole database or schema selects every kind in it, so none of it can wait for

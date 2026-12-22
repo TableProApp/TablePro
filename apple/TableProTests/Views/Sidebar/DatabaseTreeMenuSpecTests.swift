@@ -453,7 +453,7 @@ struct DatabaseTreeMenuSpecTests {
 
         #expect(issued.contains(.truncateTables(targets: [elsewhere], ref: elsewhere)))
         #expect(issued.contains(.dropTables(targets: [elsewhere], ref: elsewhere)))
-        #expect(issued.contains(.exportTables(names: ["orders"], ref: elsewhere)))
+        #expect(issued.contains(.exportTables(targets: [elsewhere], ref: elsewhere)))
     }
 
     @Test("A table menu narrows a cross-database selection to the clicked row's own database")
@@ -865,8 +865,8 @@ struct DatabaseTreeMenuSpecTests {
     }
 
     // A bare name exists in every schema, so exporting `reporting.orders` once ticked `public.orders`.
-    @Test("Export and the row transfer carry only the clicked row's schema")
-    func exportAndTransferStayInTheClickedSchema() {
+    @Test("Export carries every selected table with its schema, the row transfer only the clicked row's schema")
+    func exportCarriesEverySchemaAndTransferStaysInOne() {
         let clicked = DatabaseTreeTableRef(
             database: "app", schema: "reporting",
             table: TableInfo(name: "orders", type: .table, rowCount: nil, schema: "reporting")
@@ -879,15 +879,28 @@ struct DatabaseTreeMenuSpecTests {
             for: context(clicked: .table(clicked), selectedTables: [clicked, elsewhere], canCopyObjects: false)
         ))
 
-        #expect(issued.contains(.exportTables(names: ["orders"], ref: clicked)))
+        #expect(issued.contains(.exportTables(targets: [clicked, elsewhere], ref: clicked)))
         #expect(issued.contains(.transferTables(names: ["orders"], ref: clicked)))
-        #expect(!issued.contains { command in
-            if case .exportTables(let names, _) = command { return names.contains("users") }
-            return false
-        })
     }
 
-    @Test("Export keeps both spellings of a table name, and only the clicked spelling of its schema")
+    @Test("A command stays in the clicked spelling of its database")
+    func commandsStayInTheClickedDatabaseSpelling() {
+        func ref(_ database: String) -> DatabaseTreeTableRef {
+            DatabaseTreeTableRef(
+                database: database, schema: nil,
+                table: TableInfo(name: "orders", type: .table, rowCount: nil, schema: nil)
+            )
+        }
+        let clicked = ref("caf\u{E9}")
+        let issued = commands(DatabaseTreeMenuSpec.sections(
+            for: context(clicked: .table(clicked), selectedTables: [clicked, ref("cafe\u{301}")])
+        ))
+
+        #expect(issued.contains(.exportTables(targets: [clicked], ref: clicked)))
+        #expect(issued.contains(.truncateTables(targets: [clicked], ref: clicked)))
+    }
+
+    @Test("Export keeps both spellings of a table name and of a schema")
     func exportKeepsNamesByBytes() {
         func ref(_ schema: String, _ table: String) -> DatabaseTreeTableRef {
             DatabaseTreeTableRef(
@@ -902,9 +915,13 @@ struct DatabaseTreeMenuSpecTests {
             for: context(clicked: .table(clicked), selectedTables: [clicked, twin, otherSchema], canCopyObjects: false)
         ))
 
-        #expect(issued.contains(.exportTables(
-            names: [CatalogName("caf\u{E9}"), CatalogName("cafe\u{301}")], ref: clicked
-        )))
+        let exported = issued.compactMap { command -> Set<DatabaseTreeTableRef>? in
+            guard case .exportTables(let targets, _) = command else { return nil }
+            return targets
+        }.first ?? []
+        #expect(Set(exported.map { CatalogName($0.table.name) }) == [
+            CatalogName("caf\u{E9}"), CatalogName("cafe\u{301}"), CatalogName("orders")
+        ])
     }
 
     @Test("Truncate is withheld when the selection also holds a view")
