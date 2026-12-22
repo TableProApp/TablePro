@@ -107,7 +107,7 @@ fn scope_after(
         return Some(tables.general());
     };
     if last.is_punct(".") {
-        return after_dot(rest, tables, reads_returning_by_table_name(rest, grammar));
+        return after_dot(rest, tables, returning_scope(rest, grammar, tables));
     }
     // Ahead of the relation words, since a column may be named `update`.
     if let Some(scope) = column_type_position(before, after, grammar) {
@@ -662,10 +662,10 @@ fn strip_qualified_name<'a, 'b>(lexemes: &'a [Lexeme<'b>]) -> Option<&'a [Lexeme
 
 // `name.` names a table's columns when the statement knows the name and a schema's objects otherwise; `a.b.` may be
 // either, and `a.b.c.` is table `b.c`. None after a string or a bracket.
-fn after_dot(rest: &[Lexeme<'_>], tables: &TableMap, by_table_name: bool) -> Option<CompletionScope> {
+fn after_dot(rest: &[Lexeme<'_>], tables: &TableMap, returning: Returning) -> Option<CompletionScope> {
     let (name, rest) = rest.split_last()?;
     let name = name.identifier()?;
-    if by_table_name && tables.writes() && name_before_dot(rest).is_none() {
+    if returning == Returning::Clause && name_before_dot(rest).is_none() {
         return Some(CompletionScope::Columns {
             tables: tables.written_as(&name).into_iter().collect(),
         });
@@ -681,31 +681,47 @@ fn after_dot(rest: &[Lexeme<'_>], tables: &TableMap, by_table_name: bool) -> Opt
             },
             // The statement reads the table only under its alias, so the name reaches neither it nor a table of that
             // name in the default schema.
-            None if tables.hides(&name) => CompletionScope::Columns { tables: Vec::new() },
-            None => CompletionScope::Objects { schema: Some(name) },
+            None => match tables.written_as(&name).filter(|_| returning == Returning::Subquery) {
+                // A subquery in SQLite's RETURNING still reads the changed table by its own name.
+                Some(table) => CompletionScope::Columns { tables: vec![table] },
+                None if tables.hides(&name) => CompletionScope::Columns { tables: Vec::new() },
+                None => CompletionScope::Objects { schema: Some(name) },
+            },
         },
     })
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Returning {
+    Outside,
+    Clause,
+    Subquery,
+}
+
 // SQLite's RETURNING reads the changed table by its own name and not by its alias: on SQLite 3.54
 // `UPDATE orders AS o SET total = 3 RETURNING orders.id` runs and `RETURNING o.id` fails.
-// A call or a grouped expression in the clause keeps it; a subquery reads its own tables.
-fn reads_returning_by_table_name(before: &[Lexeme<'_>], grammar: SqlGrammar) -> bool {
+// A call or a grouped expression in the clause keeps it; a subquery reads its own tables first.
+fn returning_scope(before: &[Lexeme<'_>], grammar: SqlGrammar, tables: &TableMap) -> Returning {
+    let clause = before.iter().enumerate().any(|(at, lexeme)| {
+        // `:returning`, `@returning` and `$returning` name a parameter.
+        let parameter = at
+            .checked_sub(1)
+            .and_then(|sigil| before.get(sigil))
+            .is_some_and(|sigil| sigil.end == lexeme.start && [":", "@", "$"].iter().any(|text| sigil.is_punct(text)));
+        lexeme.is_word("RETURNING") && !parameter && enclosing_group(before, at).is_none()
+    });
+    if grammar != SqlGrammar::Sqlite || !clause || !tables.writes() {
+        return Returning::Outside;
+    }
     let opens_query = |open: usize| {
         before
             .get(open + 1)
             .is_some_and(|first| QUERY_WORDS.iter().any(|word| first.is_word(word)))
     };
-    grammar == SqlGrammar::Sqlite
-        && !open_groups(before).into_iter().any(opens_query)
-        && before.iter().enumerate().any(|(at, lexeme)| {
-            // `:returning` names a parameter.
-            let parameter = at
-                .checked_sub(1)
-                .and_then(|sigil| before.get(sigil))
-                .is_some_and(|sigil| sigil.kind == ScriptTokenKind::Punct);
-            lexeme.is_word("RETURNING") && !parameter && enclosing_group(before, at).is_none()
-        })
+    match open_groups(before).into_iter().any(opens_query) {
+        true => Returning::Subquery,
+        false => Returning::Clause,
+    }
 }
 
 fn name_before_dot<'s, 'a>(lexemes: &'s [Lexeme<'a>]) -> Option<(String, &'s [Lexeme<'a>])> {
@@ -2342,6 +2358,16 @@ mod tests {
             sqlite("UPDATE orders AS o SET total = 3 RETURNING (SELECT l.| FROM ledger l)"),
             columns(vec![table(None, "ledger")]),
             "a subquery reads its own tables"
+        );
+        assert_eq!(
+            sqlite("UPDATE orders AS o SET total = 3 RETURNING (SELECT orders.|)"),
+            columns(vec![table(None, "orders")]),
+            "and the changed table by its own name"
+        );
+        assert_eq!(
+            sqlite("UPDATE orders AS o SET total = ? RETURNING orders.|"),
+            columns(vec![table(None, "orders")]),
+            "after a positional parameter"
         );
         assert_eq!(
             scope("UPDATE orders AS o SET total = 3 RETURNING o.|"),

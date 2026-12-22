@@ -884,10 +884,12 @@ public final class SQLContextAnalyzer: Sendable {
         let next = next?.uppercased()
         let goesOn = next.map { !aliasFollowers.contains($0) } ?? false
         switch word.uppercased() {
-        case "ORDER", "GROUP", "HAVING", "LIMIT", "OFFSET", "UNION", "INTERSECT", "EXCEPT", "RETURNING", "WINDOW",
-             "FETCH", "FOR", "USING", "WHERE", "ON":
+        case "USING", "WHERE", "ON":
             return true
-        case "STRAIGHT_JOIN", "TABLESAMPLE", "QUALIFY": return goesOn
+        // SQLite takes `JOIN orders offset ON true`.
+        case "ORDER", "GROUP", "HAVING", "LIMIT", "OFFSET", "UNION", "INTERSECT", "EXCEPT", "RETURNING", "WINDOW",
+             "FETCH", "FOR", "STRAIGHT_JOIN", "TABLESAMPLE", "QUALIFY":
+            return goesOn
         case "MINUS": return next == "SELECT" || next == "("
         case "PIVOT", "UNPIVOT": return next == "(" || next == "INCLUDE" || next == "EXCLUDE"
         case "CONNECT": return next == "BY"
