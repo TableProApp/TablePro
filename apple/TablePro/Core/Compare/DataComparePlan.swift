@@ -22,9 +22,11 @@ internal struct CompareColumn: Hashable, Sendable {
     internal let collation: String?
     internal let isGeneratedOnTarget: Bool
     internal let targetIdentity: IdentityKind?
-    /// Each side's engine family, since a PostgreSQL `bit` is a bit string and a MySQL `BIT` is not.
+    // Each side's engine family, since a PostgreSQL `bit` is a bit string and a MySQL `BIT` is not.
     internal let sourceFamily: SQLTypeFamily?
     internal let targetFamily: SQLTypeFamily?
+    // A value on either side holds a type its text leaves out, so two values that read alike can differ.
+    internal let holdsTypedValues: Bool
 
     internal init(
         name: String,
@@ -34,7 +36,8 @@ internal struct CompareColumn: Hashable, Sendable {
         isGeneratedOnTarget: Bool = false,
         targetIdentity: IdentityKind? = nil,
         sourceFamily: SQLTypeFamily? = nil,
-        targetFamily: SQLTypeFamily? = nil
+        targetFamily: SQLTypeFamily? = nil,
+        holdsTypedValues: Bool = false
     ) {
         self.name = name
         self.sourceType = sourceType
@@ -44,6 +47,7 @@ internal struct CompareColumn: Hashable, Sendable {
         self.targetIdentity = targetIdentity
         self.sourceFamily = sourceFamily
         self.targetFamily = targetFamily
+        self.holdsTypedValues = holdsTypedValues
     }
 
     internal var sourceColumnType: ColumnType? {
@@ -204,6 +208,15 @@ internal extension DataComparePlan {
             return String(
                 format: String(localized: "Key column %@ is not present on both sides. Choose a different key."),
                 missing.joined(separator: ", ")
+            )
+        }
+        let typedKeys = plan.keyColumns.filter { plan.column(named: $0)?.holdsTypedValues == true }
+        guard typedKeys.isEmpty else {
+            return String(
+                format: String(
+                    localized: "Key column %@ holds values of several types that read as the same text. Choose a different key."
+                ),
+                typedKeys.joined(separator: ", ")
             )
         }
         if plan.writeColumns.isEmpty {

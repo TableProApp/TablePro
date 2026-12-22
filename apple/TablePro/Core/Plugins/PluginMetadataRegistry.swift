@@ -697,6 +697,11 @@ final class PluginMetadataRegistry: @unchecked Sendable {
         return snapshots[primary]
     }
 
+    func holdsTypedValues(typeName: String?, databaseType: DatabaseType) -> Bool {
+        guard let typeName = typeName?.uppercased() else { return false }
+        return snapshot(for: databaseType)?.schema.typedValueTypePrefixes.contains { typeName.hasPrefix($0) } == true
+    }
+
     func typeId(forUrlScheme scheme: String) -> String? {
         lock.lock()
         defer { lock.unlock() }

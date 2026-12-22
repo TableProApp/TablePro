@@ -147,12 +147,13 @@ struct MSSQLStatementGenerator {
         primaryKeyColumns.isEmpty ? "TOP (1) " : ""
     }
 
-    // A session left at `SET ROWCOUNT 1` returns one of two matching rows. Inside `sp_executesql` the reset reverts when
-    // the call returns, measured on SQL Server 2022.
+    // A session left at `SET ROWCOUNT 1` returns one of two matching rows, and one at `SET IMPLICIT_TRANSACTIONS ON`
+    // opens a transaction on the read, before the save decides who owns it. Inside `sp_executesql` both resets revert
+    // when the call returns, measured on SQL Server 2022.
     private func keylessLookup(for change: PluginRowChange) throws -> PluginRowLookup? {
         guard primaryKeyColumns.isEmpty, let originalRow = change.originalRow,
               let match = try rowMatch(originalRow: originalRow, rowIndex: change.rowIndex) else { return nil }
-        let query = "SET ROWCOUNT 0; SELECT TOP (2) 1 FROM \(qualifiedTable) WHERE \(match.sql)"
+        let query = "SET ROWCOUNT 0; SET IMPLICIT_TRANSACTIONS OFF; SELECT TOP (2) 1 FROM \(qualifiedTable) WHERE \(match.sql)"
         let bound = MSSQLParameterBatch.spExecuteSql(query: query, parameters: match.parameters.map(Self.parameter))
         return PluginRowLookup(
             query: bound.isEmpty ? "EXEC sp_executesql \(MSSQLStringLiteral.quoted(query))" : bound.executeSqlText,
