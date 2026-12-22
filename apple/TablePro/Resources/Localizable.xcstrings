@@ -25422,9 +25422,6 @@
         }
       }
     },
-    "A table from another source schema lands on the same target table." : {
-
-    },
     "A table name is 3 to 255 characters of letters, digits, underscore, hyphen and period." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
