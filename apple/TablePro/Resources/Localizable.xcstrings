@@ -251098,6 +251098,9 @@
         }
       }
     },
+    "TablePro could not tell whether a transaction is open on this connection, so nothing was read or changed. Try again." : {
+
+    },
     "TablePro could not verify your license with the server. Connect to the internet, then check again." : {
 
     },
@@ -267554,6 +267557,9 @@
         }
       }
     },
+    "The save was stopped before the commit, so nothing was changed." : {
+
+    },
     "The save will fail: the rows listed below still reference rows this deletes, and their foreign key doesn't allow it." : {
 
     },
@@ -269935,6 +269941,9 @@
 
     },
     "The staged changes were cleared and the list was read again." : {
+
+    },
+    "The staged changes were cleared. Refresh the list once the transaction ends." : {
 
     },
     "The staged changes were cleared. The list could not be read again, so refresh it." : {
@@ -274126,6 +274135,9 @@
           }
         }
       }
+    },
+    "This connection holds table locks. Run UNLOCK TABLES, then save again." : {
+
     },
     "This connection imports %@." : {
       "localizations" : {

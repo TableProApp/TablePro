@@ -89,6 +89,29 @@ struct PrincipalApplyOpenTransactionTests {
         #expect(driver.executedQueries.isEmpty)
     }
 
+    @Test("An apply on a session holding table locks runs nothing")
+    func refusedWhileLocksAreHeld() async throws {
+        let driver = TransactionHoldingPrincipalDriver(rollsBack: false, state: .holdsSessionLocks)
+        #expect(try await apply(driver, type: .mysql) is DatabaseError)
+        #expect(driver.executedQueries.isEmpty)
+    }
+
+    @Test("What ran in a transaction the server would not roll back counts as run, since it can still be committed")
+    func leftOpenWorkCountsAsRun() {
+        let ran = PrincipalApplyError(
+            disposition: .leftOpen, reason: "deadlock", ran: ["ALTER USER U"], failed: "DROP USER V",
+            failedMayHaveRun: false, notRun: []
+        )
+        #expect(ran.mayHaveChangedServer)
+        #expect(ran.report(listReadAgain: true).contains("still open on this connection"))
+
+        let nothingRan = PrincipalApplyError(
+            disposition: .leftOpen, reason: "deadlock", ran: [], failed: "ALTER USER U", failedMayHaveRun: false, notRun: []
+        )
+        #expect(!nothingRan.mayHaveChangedServer)
+        #expect(nothingRan.report(listReadAgain: false).hasPrefix("deadlock\n"))
+    }
+
     @Test("A driver that cannot report its transactions saves as before")
     func unreportedStateRuns() async throws {
         let driver = TransactionHoldingPrincipalDriver(rollsBack: false, state: .unknown, reportsState: false)
