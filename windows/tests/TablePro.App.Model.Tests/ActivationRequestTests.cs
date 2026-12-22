@@ -43,9 +43,11 @@ public sealed class ActivationRequestTests
         var escaped = "file:///C:/data/shop%ED%A0%80.sql";
         var raw = "file:///C:/data/shop" + '\uD83D' + ".duckdb";
         var text = Path.GetFullPath("caf\u00E9\uFFFD.sql");
+        // Uri's AbsoluteUri escapes the % of the U+FFFD it holds again, which names a file called café%EF%BF%BD.sql.
+        var textUri = new Uri(Path.GetFullPath("caf\u00E9.sql")).AbsoluteUri[..^".sql".Length] + "%EF%BF%BD.sql";
         var fragment = new Uri(Path.GetFullPath("report.sql")).AbsoluteUri + "#%FF";
 
-        var request = ActivationRequest.FromArguments([escaped + "?token=secret", raw, new Uri(text).AbsoluteUri, fragment]);
+        var request = ActivationRequest.FromArguments([escaped + "?token=secret", raw, textUri, fragment]);
 
         Assert.Equal([escaped, raw], request.UnreadableFiles);
         Assert.Equal([text, Path.GetFullPath("report.sql")], request.Files);
