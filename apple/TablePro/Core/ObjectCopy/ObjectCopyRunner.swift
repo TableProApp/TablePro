@@ -243,26 +243,35 @@ internal struct ObjectCopyRunner {
                 ? plan.dataSteps.filter { kept.contains($0.id) || !$0.createStatements.isEmpty }
                 : plan.dataSteps
         )
-        let afterData = restarts + (stopped ? [] : plan.afterDataDefinitionGroups)
+        // Only the repairs run past a Stop. The definitions honor one, between each and before the first.
+        if finishingInterrupted, !restarts.isEmpty {
+            // Off the stopped task, so the lease and each statement are not refused as cancelled. A lease that
+            // fails here is reported beside what the rows already did, which a retry has to know.
+            let runner = self
+            do {
+                let result = try await Task {
+                    try await runner.runDDL(restarts, request: request, progress: progress, finishingInterrupted: true)
+                }.value
+                outcomes += result.outcomes
+                pendingInSessionTransaction = pendingInSessionTransaction || result.joinedSessionTransaction
+            } catch {
+                Self.logger.error("Finishing a stopped copy failed: \(error.publicLogShape, privacy: .public)")
+                outcomes += restarts.map {
+                    ObjectCopyObjectOutcome(selection: $0.selection, rowsCopied: 0, error: error.localizedDescription)
+                }
+                return finished()
+            }
+        }
+        let afterData = (finishingInterrupted ? [] : restarts) + (stopped ? [] : plan.afterDataDefinitionGroups)
         if !afterData.isEmpty {
             let result: DDLResult
-            if finishingInterrupted {
-                // Off the stopped task, so the lease and each statement are not refused as cancelled. A lease that
-                // fails here is reported beside what the rows already did, which a retry has to know.
-                let runner = self
-                do {
-                    result = try await Task {
-                        try await runner.runDDL(afterData, request: request, progress: progress, finishingInterrupted: true)
-                    }.value
-                } catch {
-                    Self.logger.error("Finishing a stopped copy failed: \(error.publicLogShape, privacy: .public)")
-                    outcomes += afterData.map {
-                        ObjectCopyObjectOutcome(selection: $0.selection, rowsCopied: 0, error: error.localizedDescription)
-                    }
-                    return finished()
-                }
-            } else {
+            do {
                 result = try await runDDL(afterData, request: request, progress: progress)
+            } catch where finishingInterrupted {
+                outcomes += afterData.map {
+                    ObjectCopyObjectOutcome(selection: $0.selection, rowsCopied: 0, error: error.localizedDescription)
+                }
+                return finished()
             }
             outcomes += result.outcomes
             cancelled = cancelled || result.cancelled

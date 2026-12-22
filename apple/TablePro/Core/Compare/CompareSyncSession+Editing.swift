@@ -75,15 +75,13 @@ internal extension CompareSyncSession {
             errorMessage = [kept, unconfirmed].compactMap { $0 }.joined(separator: "\n\n")
             return
         }
-        if let unconfirmed {
-            errorMessage = unconfirmed
-            return
-        }
-        if let commitFailure = result.commitFailure {
-            errorMessage = String(
-                format: String(localized: "The statements ran but the transaction could not be committed: %@"),
-                commitFailure
+        let commitMessage = result.commitFailure.map {
+            String(
+                format: String(localized: "The statements ran but the transaction could not be committed: %@"), $0
             )
+        }
+        if unconfirmed != nil || commitMessage != nil {
+            errorMessage = [unconfirmed, commitMessage].compactMap { $0 }.joined(separator: "\n\n")
             return
         }
         guard result.failedCount > 0 else { return }
