@@ -989,8 +989,10 @@ internal struct ObjectCopyRunner {
                     try await Self.commitRows(on: targetPlugin, host: targetDriver, committingEach: committingEach)
                 } catch let commitError {
                     Self.logger.error("Committing the rows before a copy failure failed: \(commitError.publicLogShape, privacy: .public)")
+                    let partial = error as? ObjectCopyRowCopier.PartialFailure
                     throw ObjectCopyRowCopier.PartialFailure(
-                        written: (error as? ObjectCopyRowCopier.PartialFailure)?.written ?? 0,
+                        written: partial?.written ?? 0,
+                        unreadableValues: partial?.unreadableValues ?? 0,
                         underlying: ObjectCopyError.refused(
                             "\(error.localizedDescription)\n\n\(commitError.localizedDescription)"
                         )
