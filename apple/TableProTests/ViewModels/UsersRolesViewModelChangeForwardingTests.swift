@@ -13,7 +13,7 @@ import Testing
 
 @testable import TablePro
 
-/// Lists one schema under any database, so a lazy expand has something to load.
+// Lists one schema under any database, so a lazy expand has something to load.
 private final class ScopeTreeDriverStub: PluginDriverStub, PluginPrincipalManagement, @unchecked Sendable {
     func execute(query: String) async throws -> PluginQueryResult {
         PluginQueryResult(columns: [], columnTypeNames: [], rows: [], rowsAffected: 0, executionTime: 0)
@@ -152,8 +152,8 @@ struct UsersRolesViewModelChangeForwardingTests {
         #expect(viewModel.privilegeTree.mode == .searchResults)
     }
 
-    /// A structure change makes the outline call `reloadData()`, which collapses every row. A lazy
-    /// expand fills in one node, so it reports that node and leaves the structure alone.
+    // A structure change makes the outline call `reloadData()`, which collapses every row. A lazy
+    // expand fills in one node, so it reports that node and leaves the structure alone.
     @Test("A lazy expand reports its node without a structure change")
     func lazyExpandLeavesTheStructureAlone() async throws {
         let viewModel = makeViewModel()

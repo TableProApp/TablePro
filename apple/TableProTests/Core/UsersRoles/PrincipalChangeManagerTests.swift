@@ -178,9 +178,9 @@ struct PrincipalChangeManagerTests {
         #expect(definition.canLogin == false)
     }
 
-    /// The attribute forms carry no password field, so every edit they stage arrives with none.
-    /// Taking it wholesale left a `CREATE USER` with no `IDENTIFIED BY`, and the fold is the only
-    /// way a new account gets a connection limit at all.
+    // The attribute forms carry no password field, so every edit they stage arrives with none.
+    // Taking it wholesale left a `CREATE USER` with no `IDENTIFIED BY`, and the fold is the only
+    // way a new account gets a connection limit at all.
     @Test("An attribute edit folded into a staged create keeps the create's password")
     func foldKeepsTheStagedPassword() {
         let carol = PluginPrincipalRef(name: "carol")

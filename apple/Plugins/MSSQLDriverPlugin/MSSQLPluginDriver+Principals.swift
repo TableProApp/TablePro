@@ -98,6 +98,19 @@ extension MSSQLPluginDriver: PluginPrincipalManagement {
         try await exportCatalog.names(MSSQLPrincipalQueries.currentDatabase).first
     }
 
+    // Under IMPLICIT_TRANSACTIONS the reads that check a review open a transaction, and the batch would wait in it
+    // after its own COMMIT.
+    func principalStatementsRefusal() async throws -> String? {
+        let flag = try await exportCatalog.names(MSSQLPrincipalQueries.implicitTransactions).first
+        guard let flag, let bits = Int(flag.trimmingCharacters(in: .whitespaces)), bits != 0 else { return nil }
+        return String(
+            localized: """
+                IMPLICIT_TRANSACTIONS is on for this connection, so these statements would wait in a transaction \
+                nothing commits. Run SET IMPLICIT_TRANSACTIONS OFF, then save again.
+                """
+        )
+    }
+
     // MARK: - Statements
 
     func generateCreatePrincipalSQL(definition: PluginPrincipalDefinition) -> [String]? {

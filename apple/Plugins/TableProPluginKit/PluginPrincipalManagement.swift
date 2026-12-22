@@ -21,6 +21,9 @@ public protocol PluginPrincipalManagement: AnyObject, Sendable {
     // The database or container the session reads and writes principals and grants in, where that decides which ones it
     // finds. Nil where they belong to the server.
     func principalDatabase() async throws -> String?
+    // Why the session cannot take principal statements now, read before anything else in the turn that would run them:
+    // a setting under which they would wait in a transaction nothing commits. Nil when it can.
+    func principalStatementsRefusal() async throws -> String?
 
     func privilegeCascades(
         from ancestor: PluginPrivilegeScope,
@@ -53,6 +56,7 @@ public extension PluginPrincipalManagement {
     func currentPrincipalRef() async throws -> PluginPrincipalRef? { nil }
     func principalOwnsObjects(_ principal: PluginPrincipalRef) async throws -> Bool { false }
     func principalDatabase() async throws -> String? { nil }
+    func principalStatementsRefusal() async throws -> String? { nil }
 
     func fetchGrantableChildren(
         of scope: PluginPrivilegeScope

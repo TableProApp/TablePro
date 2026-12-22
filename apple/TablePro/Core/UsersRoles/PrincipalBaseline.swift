@@ -53,7 +53,7 @@ private struct PrincipalAccount: Hashable {
 
     init(_ ref: PluginPrincipalRef) {
         name = CatalogName(ref.name)
-        host = ref.host.map(CatalogName.init)
+        host = ref.host.map { CatalogName($0) }
     }
 }
 
@@ -89,9 +89,9 @@ private struct PrincipalEntry: Hashable {
         attributes = info.attributes
             .map { Attribute(key: $0.key, label: $0.label, isEnabled: $0.isEnabled) }
             .sorted { ($0.key, $0.label) < ($1.key, $1.label) }
-        memberOf = info.memberOf.map(CatalogName.init).sorted()
+        memberOf = info.memberOf.map { CatalogName($0) }.sorted()
         connectionLimit = info.connectionLimit
-        comment = info.comment.map(CatalogName.init)
+        comment = info.comment.map { CatalogName($0) }
     }
 }
 
@@ -114,9 +114,9 @@ private struct GrantEntry: Hashable {
         case let .schema(database, schema):
             [CatalogName(database), CatalogName(schema)]
         case let .table(database, schema, table):
-            [CatalogName(database), schema.map(CatalogName.init), CatalogName(table)]
+            [CatalogName(database), schema.map { CatalogName($0) }, CatalogName(table)]
         case let .column(database, schema, table, column):
-            [CatalogName(database), schema.map(CatalogName.init), CatalogName(table), CatalogName(column)]
+            [CatalogName(database), schema.map { CatalogName($0) }, CatalogName(table), CatalogName(column)]
         @unknown default:
             []
         }

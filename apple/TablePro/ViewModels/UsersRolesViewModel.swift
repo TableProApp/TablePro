@@ -68,6 +68,8 @@ final class UsersRolesViewModel: ObservableObject {
 
     nonisolated static let logger = Logger(subsystem: "com.TablePro", category: "UsersRolesViewModel")
     static let scopeSearchLimit = 200
+    // Another admin working the same accounts can keep the list moving; past this the review says so instead.
+    static let reviewRebaseLimit = 3
 
     let connectionId: UUID
     let databaseType: DatabaseType

@@ -23,9 +23,9 @@ final class PrincipalChangeManager: ObservableObject {
     private(set) var revision = 0
     @Published private(set) var grantClosureVersion = 0
 
-    /// `groupsByEvent` is off: with it on, NSUndoManager coalesces every registration made in the
-    /// same run-loop event into one group, so undo granularity would depend on how fast the user
-    /// clicked. Each mutation opens and closes its own group instead.
+    // `groupsByEvent` is off: with it on, NSUndoManager coalesces every registration made in the
+    // same run-loop event into one group, so undo granularity would depend on how fast the user
+    // clicked. Each mutation opens and closes its own group instead.
     let undoManager: UndoManager = {
         let manager = UndoManager()
         manager.groupsByEvent = false
@@ -450,10 +450,10 @@ final class PrincipalChangeManager: ObservableObject {
         return pendingAlters[ref]?.applied(to: definition) ?? definition
     }
 
-    /// The attribute forms carry no password field, so every edit they stage arrives with none. A
-    /// fold that took it wholesale replaced the staged `CREATE USER ... IDENTIFIED BY` with a
-    /// passwordless one, and the only way to give a new account a connection limit is through this
-    /// fold, so the account the user thought they had given a password had none.
+    // The attribute forms carry no password field, so every edit they stage arrives with none. A
+    // fold that took it wholesale replaced the staged `CREATE USER ... IDENTIFIED BY` with a
+    // passwordless one, and the only way to give a new account a connection limit is through this
+    // fold, so the account the user thought they had given a password had none.
     private static func folding(
         _ definition: PluginPrincipalDefinition,
         into staged: PluginPrincipalDefinition

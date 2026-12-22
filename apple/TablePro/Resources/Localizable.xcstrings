@@ -114535,6 +114535,12 @@
         }
       }
     },
+    "Failed, and may have run:" : {
+
+    },
+    "Failed:" : {
+
+    },
     "Failed: %@" : {
       "localizations" : {
         "fr" : {
@@ -171415,6 +171421,9 @@
         }
       }
     },
+    "Not run:" : {
+
+    },
     "Not Searched" : {
       "localizations" : {
         "fr" : {
@@ -196729,6 +196738,9 @@
           }
         }
       }
+    },
+    "Ran:" : {
+
     },
     "Range" : {
       "localizations" : {
@@ -259370,6 +259382,9 @@
         }
       }
     },
+    "The connection moved from %1$@ to %2$@, so the users and roles were read again in %2$@. The changes staged in %1$@ were cleared." : {
+
+    },
     "The connection moved to another database or schema after this call was approved, so it did not run. Propose it again to run it where the connection is now." : {
 
     },
@@ -269830,6 +269845,15 @@
         }
       }
     },
+    "The staged changes changed after this review was made. Nothing was applied. Review them again." : {
+
+    },
+    "The staged changes were cleared and the list was read again." : {
+
+    },
+    "The staged changes were cleared. The list could not be read again, so refresh it." : {
+
+    },
     "The staged changes were edited after this script was prepared. Save again to review the new script." : {
       "localizations" : {
         "fr" : {
@@ -270105,6 +270129,9 @@
           }
         }
       }
+    },
+    "The statements that ran stay on the server." : {
+
     },
     "The string or comment that starts on line %lld is longer than the import reads." : {
       "extractionState" : "manual",
@@ -273156,6 +273183,9 @@
           }
         }
       }
+    },
+    "These users and roles were read in %1$@, and the connection is now in %2$@. Nothing was read or changed. Switch back to %1$@, or refresh to work in %2$@." : {
+
     },
     "They Don't Match" : {
 
@@ -293433,6 +293463,9 @@
         }
       }
     },
+    "Users and roles changed on the server since the list was read. The list was read again, and these statements apply the staged changes to it." : {
+
+    },
     "Users and roles, sorted by name" : {
       "localizations" : {
         "fr" : {
@@ -293474,6 +293507,9 @@
       }
     },
     "Users, roles or their privileges changed on the server since the list was read. Nothing was applied. Refresh, then review the changes again." : {
+
+    },
+    "Users, roles or their privileges changed on the server since this review was made. Nothing was applied. Review the changes again to see them against the list as it is now." : {
 
     },
     "Uses another copy" : {
@@ -297929,6 +297965,9 @@
           }
         }
       }
+    },
+    "What ran is inside the transaction already open on this connection. Commit it to keep it, or roll it back to discard it." : {
+
     },
     "What ran it" : {
       "localizations" : {

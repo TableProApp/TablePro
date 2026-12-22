@@ -50,7 +50,7 @@ struct PrincipalApplyError: LocalizedError {
     private func outcome(listReadAgain: Bool) -> String {
         let kept: String = switch disposition {
         case .rolledBack, .applied:
-            String(localized: "This connection does not roll back user and role changes, so what ran stays on the server.")
+            String(localized: "The statements that ran stay on the server.")
         case .pendingInSessionTransaction:
             String(
                 localized: """
