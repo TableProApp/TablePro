@@ -422,7 +422,7 @@ internal struct ObjectCopyPlanner {
         default: family = selection.kind.rawValue
         }
         return [family, selection.name, selection.signature ?? "", selection.owner ?? ""]
-            .map { $0.lowercased() }
+            .map { CatalogName($0.lowercased()).exactKey }
             .joined(separator: "\u{1F}")
     }
 
@@ -699,7 +699,7 @@ internal struct ObjectCopyPlanner {
                         table: input.table, schema: input.schema
                     )) ?? []
                     for sequence in found
-                    where claimedSequences.insert(sequence.name.lowercased()).inserted {
+                    where claimedSequences.insert(CatalogName(sequence.name.lowercased()).exactKey).inserted {
                         sequences += SQLStatementScanner.allStatements(
                             in: sequence.ddl, grammar: driver.connection.type.lexicalGrammar
                         )
@@ -1108,7 +1108,7 @@ internal struct ObjectCopyPlanner {
         let views = sourceReads.filter { read in
             selections.contains { selection in
                 (selection.kind == .view || selection.kind == .materializedView)
-                    && selection.name.lowercased() == read.table.name.lowercased()
+                    && Self.sameFolded(selection.name, read.table.name)
             }
         }
         let triggerTables = Set(selections.filter { $0.kind == .trigger }.compactMap(\.owner))
@@ -1251,7 +1251,7 @@ internal struct ObjectCopyPlanner {
     private func match(_ selection: ObjectCopySelection, in reads: [TableStructureRead]) -> TableStructureRead? {
         // By bytes: String equates two spellings of é the server keeps apart as two tables.
         if let exact = reads.first(where: { CatalogName.same($0.table.name, selection.name) }) { return exact }
-        let folded = reads.filter { CatalogName.same($0.table.name.lowercased(), selection.name.lowercased()) }
+        let folded = reads.filter { Self.sameFolded($0.table.name, selection.name) }
         return folded.count == 1 ? folded[0] : nil
     }
 

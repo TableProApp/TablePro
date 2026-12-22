@@ -88,7 +88,7 @@ internal extension ObjectCopyPlanner {
         let viewSelections = selections.filter { $0.kind == .view || $0.kind == .materializedView }
         if !viewSelections.isEmpty {
             for read in try await CompareMetadataService.readViewDefinitions(views, schema: schema, using: plugin) {
-                guard let selection = viewSelections.first(where: { $0.name.lowercased() == read.name.lowercased() })
+                guard let selection = viewSelections.first(where: { Self.sameFolded($0.name, read.name) })
                 else { continue }
                 reads[selection.id] = read
             }
@@ -102,8 +102,8 @@ internal extension ObjectCopyPlanner {
                 ) {
                     guard let selection = routines.first(where: {
                         $0.kind == read.kind
-                            && $0.name.lowercased() == read.name.lowercased()
-                            && ($0.signature ?? "") == (read.signature ?? "")
+                            && Self.sameFolded($0.name, read.name)
+                            && CatalogName.same($0.signature ?? "", read.signature ?? "")
                     }) else { continue }
                     reads[selection.id] = read
                 }
@@ -123,8 +123,8 @@ internal extension ObjectCopyPlanner {
                     using: plugin
                 ) {
                     guard let selection = triggers.first(where: {
-                        $0.name.lowercased() == read.name.lowercased()
-                            && ($0.owner.map { $0.lowercased() == (read.signature ?? "").lowercased() } ?? true)
+                        Self.sameFolded($0.name, read.name)
+                            && ($0.owner.map { Self.sameFolded($0, read.signature ?? "") } ?? true)
                     }) else { continue }
                     reads[selection.id] = read
                 }
@@ -133,6 +133,12 @@ internal extension ObjectCopyPlanner {
             }
         }
         return reads
+    }
+
+    // Case folded as the server folds an unquoted name, but by bytes otherwise: String equates two spellings of é
+    // the server keeps apart as two objects.
+    nonisolated static func sameFolded(_ lhs: String, _ rhs: String) -> Bool {
+        CatalogName.same(lhs.lowercased(), rhs.lowercased())
     }
 
     /// The source tables a same-engine copy builds its `CREATE TABLE` from, read under the source's

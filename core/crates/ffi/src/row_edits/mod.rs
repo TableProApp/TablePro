@@ -1218,18 +1218,16 @@ fn copied_value(
     if kind == ValueKind::Undecodable {
         return None;
     }
-    // Text typed into a column of no declared type binds as text, so a REAL would come back as TEXT: a float keeps
-    // the double it was read as, and any other value there has no copy that keeps its storage class.
-    if column.column_type.dynamic_storage {
-        return (kind == ValueKind::Float).then(|| rows.copy_value(row, index));
-    }
     let typed = match kind {
         ValueKind::Float => matches!(column.column_type.kind, ColumnKind::Float(_)),
         ValueKind::Json => matches!(column.column_type.kind, ColumnKind::Json { .. }),
         _ => false,
     };
     if !typed {
-        return None;
+        // Text typed into a column of no declared type binds as text, so a REAL would come back as TEXT: a float
+        // keeps the double it was read as, and any other value there has no copy that keeps its storage class.
+        let untyped = column.column_type.dynamic_storage && kind == ValueKind::Float;
+        return untyped.then(|| rows.copy_value(row, index));
     }
     let text = rows.full_text(row, index)??;
     match parse_edit_text(
@@ -1398,7 +1396,7 @@ fn build_error(error: tablepro_core::dml::BuildSqlError) -> CoreError {
 #[cfg(test)]
 mod tests {
     use tablepro_core::column::{ColumnKind, ColumnType, FloatWidth, IntegerKind, IntegerWidth, ReadForm, TextLength};
-    use tablepro_core::value::{UndecodableReason, UndecodedValue};
+    use tablepro_core::value::{JsonText, UndecodableReason, UndecodedValue};
 
     use super::*;
     use crate::results::ResultStore;
@@ -1516,5 +1514,24 @@ mod tests {
 
         assert_eq!(copied_value(&read, &columns, &rows, 0, 0), None);
         assert!(!copies_exactly(&read, &columns, &rows, 0, |_| false));
+    }
+
+    // PostgreSQL and MySQL mark a JSON column as stored at the width of each value.
+    #[test]
+    fn a_json_value_in_a_column_of_dynamic_width_copies_by_its_text() {
+        let mut document = catalog("doc", ColumnKind::Json { binary: true });
+        document.column_type.dynamic_storage = true;
+        let columns = [document];
+        let read: Arc<[ResultColumn]> = columns
+            .iter()
+            .map(|column| ResultColumn::new(column.name.clone(), column.column_type.clone()))
+            .collect();
+        let json = JsonText::parse(r#"{"a":1}"#.to_owned()).unwrap();
+        let store = Arc::new(ResultStore::new(read.clone()));
+        store.append_rows(vec![vec![Value::Json(json)]]);
+        let rows = ResultSet::new(0, store);
+
+        assert!(copied_value(&read, &columns, &rows, 0, 0).is_some());
+        assert!(copies_exactly(&read, &columns, &rows, 0, |_| false));
     }
 }
