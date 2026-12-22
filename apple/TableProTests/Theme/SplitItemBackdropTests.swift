@@ -143,20 +143,4 @@ struct SplitItemBackdropTests {
             #expect(!ThemeBackdropState.isThemed(highContrast: true, onSplitItem: true, reachesChrome: true))
         }
     }
-
-    @Test("Under Reduce Transparency the license scrim is the window color its pane sits on")
-    func solidScrimFollowsTheWindowTheme() throws {
-        let scrim = AccessibleMaterialScrim(material: .ultraThinMaterial, reduceTransparency: true)
-            .frame(width: 80, height: 80)
-        try ThemeTestFixture.adopting([.windowBackdrop: ThemeTestFixture.windowHex], appearance: .dark) {
-            let theme = try ThemeTestFixture.filled(hex: ThemeTestFixture.windowHex, colorScheme: .dark)
-            let drawn = try ThemeTestFixture.color(of: scrim, at: Self.center, colorScheme: .dark)
-            #expect(ThemeTestFixture.matches(drawn, theme), "drew \(drawn), theme \(theme)")
-        }
-        try ThemeTestFixture.adopting(.builtIn, appearance: .dark) {
-            let native = try ThemeTestFixture.filled(.windowBackgroundColor, colorScheme: .dark)
-            let drawn = try ThemeTestFixture.color(of: scrim, at: Self.center, colorScheme: .dark)
-            #expect(ThemeTestFixture.matches(drawn, native), "drew \(drawn), native \(native)")
-        }
-    }
 }

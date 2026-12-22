@@ -59,19 +59,3 @@ public enum ThemeResolver {
         return found
     }
 }
-
-/// The list a slot offers. A theme only fits the slot whose appearance it declares, and the theme
-/// the slot already holds stays listed so the user can always see and re-pick their own choice.
-public enum ThemeSlotValidation {
-    public static func fits(_ appearance: ThemeAppearance, slot: ThemeAppearance) -> Bool {
-        appearance == slot
-    }
-
-    public static func eligibleThemes(
-        _ themes: [ThemeDefinition],
-        slot: ThemeAppearance,
-        keeping selectedId: String?
-    ) -> [ThemeDefinition] {
-        themes.filter { fits($0.appearance, slot: slot) || $0.id == selectedId }
-    }
-}

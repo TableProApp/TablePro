@@ -139,7 +139,7 @@ struct DataGridTypedPopoverCloseTests {
 
         session.draft = "zz"
         #expect(!clickOutside(popover, in: grid))
-        #expect(grid.model.holdsRefusingPopover)
+        #expect(grid.model.holdsRefusedDraft)
         session.draft = "41 42 43"
         #expect(clickOutside(popover, in: grid))
 
@@ -150,9 +150,9 @@ struct DataGridTypedPopoverCloseTests {
     func ownDraftFollowsTheEdit() {
         let grid = EditingGrid(rows: Self.values)
         defer { grid.tearDown() }
-        #expect(!grid.model.holdsRefusingPopover)
+        #expect(!grid.model.holdsRefusedDraft)
         grid.controller.editingState.typedPopoverHoldsOwnDraft = true
-        #expect(grid.model.holdsRefusingPopover)
+        #expect(grid.model.holdsRefusedDraft)
         #expect(grid.model.holdsUnstagedDraft)
     }
 

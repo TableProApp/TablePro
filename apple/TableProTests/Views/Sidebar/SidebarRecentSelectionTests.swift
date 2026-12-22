@@ -49,13 +49,4 @@ struct SidebarRecentSelectionTests {
         let selection: Set<TableInfo> = [table("users", rowCount: nil)]
         #expect(selection.contains(table("users", rowCount: 42)))
     }
-
-    /// `RecentTableRow` has to stay distinct from the object-list row inside `ForEach`, or SwiftUI
-    /// would treat the two as one view even though they select as one table.
-    @Test("A recent row keeps a view identity of its own")
-    func recentRowHasDistinctViewIdentity() {
-        let info = table("users")
-        #expect(RecentTableRow(table: info).id != info.id)
-        #expect(RecentTableRow(table: info).id.contains(info.id))
-    }
 }

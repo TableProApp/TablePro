@@ -13,7 +13,7 @@ import AppKit
 final class DataTabGridMountStub: DataGridMountedView {
     var isEditing = false
     var holdsUnstagedDraft = false
-    var holdsRefusingPopover = false
+    var holdsRefusedDraft = false
     // The first visible row and its offset, as a scrolled grid reports them.
     var sample: (row: Int, offset: CGFloat)?
     private(set) var changes: [DataGridChange] = []
