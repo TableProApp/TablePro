@@ -82,15 +82,15 @@ struct SQLSessionCodeCatalogTests {
 
     @Test("A read that calls code the catalog lists, or names anything in another schema, may fill a temporary table",
           arguments: [
-        ("SELECT moveb FROM dual", true),
-        ("SELECT * FROM v", true),
-        ("SELECT l3b.fill_report(1) FROM dual", true),
-        ("SELECT \"L3B\".\"FILL\"() FROM dual", true),
-        ("SELECT l3b.fill_report FROM dual", true),
-        ("SELECT * FROM l3b.orders", true),
-        ("SELECT * FROM gp", false),
-        ("SELECT fill_report(1) FROM orders", false),
-    ])
+              ("SELECT moveb FROM dual", true),
+              ("SELECT * FROM v", true),
+              ("SELECT l3b.fill_report(1) FROM dual", true),
+              ("SELECT \"L3B\".\"FILL\"() FROM dual", true),
+              ("SELECT l3b.fill_report FROM dual", true),
+              ("SELECT * FROM l3b.orders", true),
+              ("SELECT * FROM gp", false),
+              ("SELECT fill_report(1) FROM orders", false),
+          ])
     func readsCallingCode(sql: String, writes: Bool) {
         #expect(reach(sql).writesSessionRows == writes)
     }
