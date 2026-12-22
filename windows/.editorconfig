@@ -32,6 +32,6 @@ dotnet_naming_symbols.private_fields.applicable_accessibilities = private
 dotnet_naming_style.underscore_camel.required_prefix = _
 dotnet_naming_style.underscore_camel.capitalization = camel_case
 
-# The UniFFI and csbindgen output: regenerated, never edited (windows/AGENTS.md, Bindings).
+# The UniFFI and csbindgen output: regenerated, never edited (windows/CONTRIBUTING.md, Change the core's API).
 [src/TablePro.Interop/Generated/**.cs]
 generated_code = true

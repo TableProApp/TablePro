@@ -172,7 +172,7 @@ Each boundary error has a stable `code()`, such as `driver.timeout` or `ssh.host
 - What a screen shows that holds no word crosses as tags and numbers, and each app words it ([0122](docs/decisions/0122-a-screen-s-states-counts-and-codes-live-in-the-core-and-each-app-words-them.md)): `resolve_pane_state`, `PendingSummary.changes`, `QueryRun::outcome_summary`, `duration_display`, `transfer_outcome`, the History pane's filter (`history_pane_filter_default`, `history_pane_filter_is_default`, `history_pane_search`), `safe_mode_axes` and `safe_mode_for_tile`, and `keymap_action_context` and `keymap_conflicts`, all in `src/ui_model.rs`, `src/history_filter.rs` and `src/keymap.rs` over `tablepro_core::ui_model`.
 - A secret crosses as the `SecretString` custom type, a `String` to the app, so Rust holds it in `secrecy` from the lift and wipes it on drop. Still plain: the serialized buffer UniFFI frees for a record, enum, option or callback answer that carries one; for a secret going to the app (`HostSecrets::store` and `store_item`, `HostSyncedSecrets::store`, `ParsedConnectionUrl.password`), the `String` lowered and its buffer; the device keys, account keys and anchor items `HostDeviceStore` loads and stores, which cross as plain bytes, wrapped in `Zeroizing` only once back in Rust; every string the app holds, which the generated C# records also print in full. The blob Credential Manager hands back is wiped before `CredFree`.
 
-How the bindings are generated, and where they live: `windows/AGENTS.md`, Bindings, for C#, and `apple/AGENTS.md`, Repository map, for Swift.
+How the bindings are generated, and where they live: `windows/CONTRIBUTING.md`, Change the core's API, for C#, and `apple/scripts/build-core.sh` for Swift.
 
 ## Sync
 

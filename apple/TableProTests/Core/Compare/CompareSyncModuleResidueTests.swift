@@ -4,7 +4,7 @@ import Foundation
 import TableProConnectionLibrary
 import Testing
 
-// An off module leaves nothing behind (apple/AGENTS.md, Scope). No URL, AppleScript or MCP request opens Compare & Sync,
+// An off module leaves nothing behind (apple/AGENTS.md, Where a feature belongs). No URL, AppleScript or MCP request opens Compare & Sync,
 // so the menu bar and the Welcome connection menu are every way in.
 @MainActor
 struct CompareSyncModuleResidueTests {

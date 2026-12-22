@@ -442,7 +442,7 @@ platform_step() {
             if [ -z "$tool" ]; then
                 STATUS=INCONCLUSIVE
                 note "cause: no uniffi-bindgen-cs $wanted here${found:+ (found: $found)}. Nothing was run."
-                note "  install it with the command in windows/AGENTS.md, Bindings, or name one with UNIFFI_BINDGEN_CS"
+                note "  install it with the command in windows/CONTRIBUTING.md, or name one with UNIFFI_BINDGEN_CS"
                 emit "" 2
             fi
             log="$(new_log bindings)"

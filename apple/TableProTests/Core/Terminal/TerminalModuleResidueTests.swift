@@ -4,7 +4,7 @@ import Foundation
 import Testing
 import UserNotifications
 
-// An off module leaves nothing behind (apple/AGENTS.md, Scope): no terminal command in the menu bar, no Keyboard row,
+// An off module leaves nothing behind (apple/AGENTS.md, Where a feature belongs): no terminal command in the menu bar, no Keyboard row,
 // no registry entry and no subscription.
 @MainActor
 struct TerminalModuleResidueTests {

@@ -1,6 +1,6 @@
 import SwiftUI
 
-// This switch is the only way a module turns on (apple/AGENTS.md, Scope), and only module rows observe the settings.
+// This switch is the only way a module turns on (apple/AGENTS.md, Where a feature belongs), and only module rows observe the settings.
 struct ModuleToggleRow: View {
     let module: AppModule
     @ObservedObject private var settings: AppModuleSettings

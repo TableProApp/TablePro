@@ -1,6 +1,6 @@
 # Contributing to TablePro for macOS and iOS
 
-This file covers the macOS and iOS apps in `apple/`, and every command in it runs from `apple/`. [`AGENTS.md`](AGENTS.md) holds the invariants and the rules every change meets; where this file and it disagree, it wins. What both apps share, branch naming and pull requests among it, is in the root [`CONTRIBUTING.md`](../CONTRIBUTING.md). The docs site lives in [TableProApp/docs](https://github.com/TableProApp/docs), and releasing is in [`RELEASING.md`](RELEASING.md). The Linux app has its own setup and rules in [`linux/CONTRIBUTING.md`](../linux/CONTRIBUTING.md).
+How to set up, build and test the Mac app and the iPhone and iPad app. Run the commands from `apple/`. What a change needs is in [`AGENTS.md`](AGENTS.md), and branches and pull requests are in the root [`CONTRIBUTING.md`](../CONTRIBUTING.md).
 
 ## Setup
 
@@ -48,11 +48,11 @@ A free personal team works. Debug builds sign against `TablePro/TablePro.Debug.e
 xcodebuild -project TablePro.xcodeproj -scheme TablePro -configuration Debug build -skipPackagePluginValidation
 ```
 
-Xcode and the command line both write the app to `~/Library/Developer/Xcode/DerivedData/TablePro-*/Build/Products/Debug/TablePro.app`. When to regenerate the project, and why never to pass `SWIFT_VERSION=`: [`AGENTS.md`](AGENTS.md), Commands and Repository map. Debug builds sign with the team from `TABLEPRO_DEVELOPMENT_TEAM`, and a plugin in the user plugins folder must carry the same team as the running app.
+Xcode and the command line both write the app to `~/Library/Developer/Xcode/DerivedData/TablePro-*/Build/Products/Debug/TablePro.app`. Run `scripts/generate-project.sh` after you add, move or delete a file. Don't pass `SWIFT_VERSION=`. Debug builds sign with the team from `TABLEPRO_DEVELOPMENT_TEAM`, and a plugin in the user plugins folder must carry the same team as the running app.
 
 ### Every plugin
 
-The app scheme compiles only the plugins the app embeds. The `AllPlugins` aggregate compiles all of them; when to run it is in `.claude/rules/plugin-system.md`, Building.
+The app scheme compiles only the plugins the app embeds. The `AllPlugins` aggregate compiles all of them. Run it after a change under `Plugins/`.
 
 ```bash
 xcodebuild build -project TablePro.xcodeproj -scheme AllPlugins -destination 'platform=macOS' -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO
@@ -87,7 +87,7 @@ The disk image opens to the window `scripts/release/dmg.DS_Store` describes, a f
 
 From the repository root, prefer `.claude/skills/fix-issue/scripts/verify.sh test <Suite>` ([`AGENTS.md`](AGENTS.md), Commands): it finds the target that declares the suite and fails a run that executed nothing. Where a test goes and how to write one: `.claude/rules/tests.md`; UI flows: `.claude/rules/ui-tests.md`.
 
-The raw equivalents, in order: a suite in the Unit plan, a UI flow (needs Automation Mode: `.claude/skills/fix-issue/references/verification-apple.md`, INCONCLUSIVE), a TableProCore or TableProOracle suite (no Xcode plan lists those two packages), and the iOS app:
+The raw equivalents, in order: a suite in the Unit plan, a UI flow (needs Automation Mode: `sudo automationmodetool enable-automationmode-without-authentication`), a TableProCore or TableProOracle suite (no Xcode plan lists those two packages), and the iOS app:
 
 ```bash
 xcodebuild -project TablePro.xcodeproj -scheme TablePro test -testPlan Unit -skipPackagePluginValidation -only-testing:<Target>/<Suite>
@@ -105,22 +105,13 @@ xcodebuild -project TableProMobile/TableProMobile.xcodeproj -scheme TableProMobi
 
 ## Code style
 
-`.swiftlint.yml` is the source of truth. Run `swiftlint lint --strict <changed .swift files>`; CI lints all of `apple/` the same way on every pull request, and nothing lints during an Xcode build. Formatting the linter leaves to you:
+SwiftLint decides, with `.swiftlint.yml`. Run `swiftlint lint --strict <changed .swift files>`, as CI does. Xcode doesn't lint while it builds. Beyond that, indent with 4 spaces, wrap at 120 characters, put wrapped arguments on their own lines, leave out trailing commas, and write `self.` only where the compiler wants it.
 
-| Rule | Value |
-|---|---|
-| Indentation | 4 spaces |
-| Line length | Wrap at 120 |
-| Braces | K&R |
-| Wrapped arguments | One per line |
-| Trailing commas | None |
-| `self.` | Only where the compiler needs it |
-
-Logging, storage and localization: [`AGENTS.md`](AGENTS.md), Invariants that apply everywhere and Every change.
+Logging, storage and strings: [`AGENTS.md`](AGENTS.md).
 
 ## Architecture
 
-The architecture is in the area rules under `.claude/rules/`, and its invariants in [`AGENTS.md`](AGENTS.md), Invariants that apply everywhere.
+[`AGENTS.md`](AGENTS.md) says what goes where. The rules for one area, such as storage or the data grid, are in `.claude/rules/`. [`docs/storage.md`](docs/storage.md) lists where the apps keep their data.
 
 | Dependency | Source | Purpose |
 |---|---|---|
@@ -137,11 +128,11 @@ The architecture is in the area rules under `.claude/rules/`, and its invariants
 
 ## Adding a database driver
 
-A new engine ships as a registry plugin: a `.tableplugin` bundle under `Plugins/` that implements `DriverPlugin` and `PluginDatabaseDriver` from `TableProPluginKit`, with a target in `project.yml`. The checklist is in `.claude/rules/plugin-system.md`, Structure. Guides: [Plugin Development](https://docs.tablepro.app/development/plugin-development) and [Plugin Registry](https://docs.tablepro.app/development/plugin-registry).
+A new engine ships as a registry plugin: a `.tableplugin` bundle under `Plugins/` that implements `DriverPlugin` and `PluginDatabaseDriver` from `TableProPluginKit`, with a target in `project.yml`. The steps are in `.claude/rules/plugin-system.md`, Adding a driver. Guide: [Write a driver](https://docs.tablepro.app/developers/driver-plugin).
 
 ## Translating
 
-Translate through Xcode's export and import, one XLIFF file per language. Never edit `Localizable.xcstrings` by hand: Xcode is the only tool that writes it, so a translation diff holds your language and nothing else.
+Translate through Xcode's export and import, one XLIFF file per language. Don't edit `Localizable.xcstrings` by hand, so the diff has your language and nothing else.
 
 ```bash
 xcodebuild -exportLocalizations -project TablePro.xcodeproj -scheme TablePro \
@@ -151,7 +142,7 @@ xcodebuild -importLocalizations -project TablePro.xcodeproj -localizationPath Lo
 scripts/localization.py status              # what is translated, per language
 ```
 
-The export builds the app first, so run `scripts/download-libs.sh` and `scripts/generate-project.sh` once before it. Pass an existing language code to fill gaps, or a new one to start a language. Commit the catalog, not the export: `Localization/` is ignored. The iPhone and iPad app has its own catalogs, one for the app and one for its widget: run the same commands on `TableProMobile/TableProMobile.xcodeproj` with the `TableProMobile` scheme, and `status` with `--target ios` or `--target widget`. Plugin and package strings, and strings a command-line build added: [`AGENTS.md`](AGENTS.md), Every change 3.
+The export builds the app first, so run `scripts/download-libs.sh` and `scripts/generate-project.sh` once before it. Pass an existing language code to fill gaps, or a new one to start a language. Commit the catalog, not the export: `Localization/` is ignored. The iPhone and iPad app has its own catalogs, one for the app and one for its widget: run the same commands on `TableProMobile/TableProMobile.xcodeproj` with the `TableProMobile` scheme, and `status` with `--target ios` or `--target widget`. Plugin and package strings, and strings a command-line build added: [`AGENTS.md`](AGENTS.md), Every change.
 
 ## Troubleshooting
 

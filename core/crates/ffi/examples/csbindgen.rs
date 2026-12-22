@@ -1,4 +1,4 @@
-// The GenerateBindings target runs it (windows/AGENTS.md, Bindings).
+// The GenerateBindings target runs it (windows/CONTRIBUTING.md, Change the core's API).
 
 use std::error::Error;
 
