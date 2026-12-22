@@ -356,11 +356,13 @@ struct ConnectionCoordinatorStoreTests {
         let beforeSave = appState.connections
         let requestsBefore = appState.redialRequests
         _ = try #require(await form.save(appState: appState, secureStore: MockSecureStore()))
-        try await waitUntil { appState.redialRequests[original.id] == 1 }
+        // A redial asked after the save lands after any the save asked for, as none of them has a session to end.
+        let sentinel = UUID()
+        appState.redialConnection(sentinel)
+        try await waitUntil { appState.redialRequests[sentinel] == 1 }
+        #expect(appState.redialRequests[original.id] == 1)
         store.redial(from: requestsBefore, to: appState.redialRequests)
         store.reconcile(from: beforeSave, to: appState.connections)
-        try await Task.sleep(for: .milliseconds(50))
-        #expect(appState.redialRequests[original.id] == 1)
 
         #expect(reconnects)
         #expect(store.generation(for: original.id) == 0)
@@ -501,12 +503,13 @@ struct ConnectionCoordinatorStoreTests {
         let rehosted = try #require(state.connections.first)
         await first.coordinator(for: rehosted, appState: state).connect()
         second.reconcile(from: before, to: state.connections)
+        // The rebuild that keeps the session schedules no drop, so nothing is left to land after these checks.
         second.redial(from: requests, to: state.redialRequests)
-        try await Task.sleep(for: .milliseconds(50))
 
         let session = try #require(state.connectionManager.session(for: original.id))
         #expect(session.driver as? MockDatabaseDriver === newDriver)
         #expect(factory.dialed.map(\.host) == ["a.example.com", "replica.example.com"])
+        #expect(second.generation(for: original.id) == 1)
     }
 
     @Test("A connection deleted while its rebuild waits is not rebuilt")

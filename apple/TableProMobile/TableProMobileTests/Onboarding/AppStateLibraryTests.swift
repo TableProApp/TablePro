@@ -1039,11 +1039,6 @@ struct AppStateLibraryTests {
         #expect(try store.retrieve(forKey: "com.TablePro.sshkeydata.\(ids[1].uuidString)") == legacyKey(for: ids[1]))
         #expect(metadata.dirtyIds(for: .connection).isEmpty)
     }
-}
-
-@MainActor
-private final class WidgetWriteCounter {
-    var total = 0
 
     @Test("A save the library does not write leaves the record and its secrets as they were, and says so")
     func unwrittenSaveWritesNoSecret() async throws {
@@ -1054,17 +1049,10 @@ private final class WidgetWriteCounter {
         let form = fixture.makeFormViewModel(editing: original)
         form.host = "b.example.com"
         form.password = "for-b"
-        let locked = [fixture.libraryDirectory, fixture.coreConnectionsFile.deletingLastPathComponent()]
-        for directory in locked {
-            try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: directory.path)
-        }
-        defer {
-            for directory in locked {
-                try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: directory.path)
-            }
-        }
-
+        let folder = fixture.coreConnectionsFile.deletingLastPathComponent()
+        try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: folder.path)
         let saved = await form.save(appState: state, secureStore: secureStore)
+        try FileManager.default.setAttributes([.immutable: false], ofItemAtPath: folder.path)
 
         #expect(saved == nil)
         #expect(form.saveFailure == .notWritten(.connection))
@@ -1087,4 +1075,9 @@ private final class WidgetWriteCounter {
         #expect(copy.host == "b.example.com")
         #expect(try secureStore.retrieve(forKey: ConnectionSecretKind.password.account(for: copy.id)) == "for-b")
     }
+}
+
+@MainActor
+private final class WidgetWriteCounter {
+    var total = 0
 }

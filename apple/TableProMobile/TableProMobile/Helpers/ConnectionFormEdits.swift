@@ -149,14 +149,16 @@ nonisolated struct ConnectionFormEdits: Equatable, Sendable {
     // Whether saving over `current` would drop a file or switch edit: the record opens another file by now, or none, as
     // after a move to Remote on another device. The core refuses that save as `storage.connection_file_moved`.
     func movesFileAway(from current: DatabaseConnection, changedSince opening: ConnectionFormEdits?) -> Bool {
-        guard let opening, type == .duckdb else { return false }
+        guard let opening, type.isLocalFile else { return false }
         let opensFormFile = StoredFilePath.sameText(current.database, database)
         let choosesFile = isFileEdited(since: opening)
         let isSwitchEdited = isFileAccessEdited(since: opening)
-        // Another device retyped the record the form opened as DuckDB, so the file or switch would land on another engine.
-        guard current.type == .duckdb else {
-            return opening.type == .duckdb && (choosesFile || isSwitchEdited)
+        // Another device retyped the record the form opened under this engine, so the file or switch would land on
+        // another one.
+        guard current.type == type else {
+            return opening.type == type && (choosesFile || isSwitchEdited)
         }
+        guard type == .duckdb else { return false }
         // Also for a form retyped to DuckDB: another device can have made the record a Remote DuckDB one meanwhile.
         guard DuckDBConnectionMode(fieldValue: current.additionalFields[DuckDBConnectionMode.fieldId]) == .local else {
             return isSwitchEdited || choosesFile
