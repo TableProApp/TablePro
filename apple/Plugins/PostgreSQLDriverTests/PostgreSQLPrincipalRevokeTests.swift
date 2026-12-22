@@ -121,7 +121,8 @@ struct PostgreSQLPrincipalRevokeTests {
         ]
         for (sql, owner, options) in reads {
             #expect(sql.contains("WHEN s.session_is_super OR s.session_role = s.\(owner) THEN"))
-            #expect(sql.contains("pg_catalog.pg_has_role(me.oid, k.oid, 'USAGE')"))
+            #expect(sql.contains("WHERE pg_catalog.pg_has_role(me.oid, c.role, 'USAGE')"))
+            #expect(sql.contains("SELECT o.\(owner) AS role"))
             #expect(sql.contains("pg_catalog.aclexplode(\(options)) item"))
             #expect(sql.contains("ELSE 'undecided'"))
         }
@@ -139,6 +140,34 @@ struct PostgreSQLPrincipalRevokeTests {
         #expect(kept.refusal?.contains("\"Owner\"") == true)
         #expect(undecided.statements == nil)
         #expect(undecided.refusal != kept.refusal)
+    }
+
+    @Test("A privilege several roles granted names them all, since no one role's revoke takes it")
+    func privilegeSeveralRolesGrantedNamesThemAll() {
+        let grant = PluginGrantInfo(privilege: "SELECT", scope: Self.table())
+        let basis = PostgreSQLRevokeBasis(
+            taken: [PostgreSQLRevokeBasis.Held(grant: grant, grantor: "Ana")],
+            kept: [PostgreSQLRevokeBasis.Held(grant: grant, grantor: "Ben")]
+        )
+
+        let plan = PostgreSQLCatalogExport.revokePlan(
+            changeSet: PluginPrincipalChangeSet(principal: Self.grantee, grantsToRemove: [grant]),
+            held: basis
+        )
+
+        #expect(plan.statements == nil)
+        #expect(plan.refusal?.contains("\"Ana\", \"Ben\"") == true)
+    }
+
+    @Test("Many tables revoked at once go one statement each, in the order staged")
+    func manyTablesKeepTheirOrder() {
+        let grants = (0..<300).map { PluginGrantInfo(privilege: "SELECT", scope: Self.table("T\($0)")) }
+
+        let statements = Self.revoke(grants, held: [])
+
+        #expect(statements?.count == 300)
+        #expect(statements?.first == "REVOKE SELECT ON TABLE \"Sales\".\"T0\" FROM \"Report\"\"er\"")
+        #expect(statements?.last == "REVOKE SELECT ON TABLE \"Sales\".\"T299\" FROM \"Report\"\"er\"")
     }
 
     @Test("Database and schema privileges go one per statement")

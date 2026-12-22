@@ -13,6 +13,11 @@ db="tprg_$suffix"
 o="tprg_${suffix}_o" u="tprg_${suffix}_u" x="tprg_${suffix}_x" y="tprg_${suffix}_y" g="tprg_${suffix}_g"
 roles=("$o" "$u" "$x" "$y" "$g")
 superuser=$(psql -X -At -d postgres -c 'SELECT current_user')
+# One case sets a membership's INHERIT option, which PostgreSQL 16 added.
+if (( $(psql -X -At -d postgres -c 'SHOW server_version_num') < 160000 )); then
+    echo "The probe needs PostgreSQL 16 or later." >&2
+    exit 1
+fi
 
 taken_names=$(psql -X -At -d postgres -c "SELECT count(*) FROM pg_roles WHERE rolname LIKE 'tprg\\_${suffix}\\_%'
     UNION ALL SELECT count(*) FROM pg_database WHERE datname = '$db'" | paste -sd+ - | bc)

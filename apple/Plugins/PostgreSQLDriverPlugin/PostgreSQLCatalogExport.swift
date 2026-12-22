@@ -1085,6 +1085,21 @@ nonisolated struct PostgreSQLCatalogExport: Sendable {
             ))
         }
         let kept = basis.kept.filter(revokes)
+        let alsoTaken = basis.taken.filter { held in
+            revokes(held) && kept.contains { samePrivilege($0.grant, held.grant) && sameTarget($0.grant.scope, held.grant.scope) }
+        }
+        if !alsoTaken.isEmpty {
+            // No one role's revoke takes them all, so naming one role would only send the person round to the next.
+            return .refused(String(
+                format: String(
+                    localized: """
+                        Several roles granted this privilege, %@, and a revoke removes only the grant of the role it runs \
+                        as. Connect as each of them in turn and revoke it.
+                        """
+                ),
+                grantorNames(alsoTaken + kept)
+            ))
+        }
         if !kept.isEmpty {
             return .refused(String(
                 format: String(
@@ -1127,24 +1142,37 @@ nonisolated struct PostgreSQLCatalogExport: Sendable {
     }
 
     // The grants one statement can name: one privilege on one object at one level, columns of one table together, and
-    // for a GRANT one grant option. A grant named twice goes once.
+    // for a GRANT one grant option. A grant named twice goes once. Groups keep the order their first grant came in.
     private static func onePrivilegeGroups(_ grants: [PluginGrantInfo], apartByOption: Bool) -> [[PluginGrantInfo]] {
+        struct Key: Hashable {
+            let isGrantable: Bool?
+            let privilege: String?
+            let level: Int
+            // By bytes: PostgreSQL keeps NFC and NFD spellings apart.
+            let object: [[UInt8]?]
+        }
         var groups: [[PluginGrantInfo]] = []
+        var groupsByKey: [Key: [Int]] = [:]
         for grant in grants {
-            if let index = groups.firstIndex(where: { group in
-                (!apartByOption || group[0].isGrantable == grant.isGrantable)
-                    && samePrivilege(group[0], grant)
-                    && level(of: group[0].scope) == level(of: grant.scope)
-                    && sameTable(group[0].scope, grant.scope)
-                    // The builder merges columns `String` equates, and PostgreSQL keeps NFC and NFD spellings apart.
-                    && !group.contains {
-                        $0.scope.columnName == grant.scope.columnName && !sameName($0.scope.columnName, grant.scope.columnName)
-                    }
-            }) {
-                if !groups[index].contains(where: { sameTarget($0.scope, grant.scope) }) {
-                    groups[index].append(grant)
+            let scope = grant.scope
+            let key = Key(
+                isGrantable: apartByOption ? grant.isGrantable : nil,
+                privilege: PluginPrivilegeName.sanitized(grant.privilege),
+                level: level(of: scope),
+                object: [scope.databaseName, scope.schemaName, scope.tableName].map { $0.map { Array($0.utf8) } }
+            )
+            // The builder merges columns `String` equates, so a column spelled the other way opens a group of its own.
+            let open = groupsByKey[key, default: []].first { index in
+                !groups[index].contains {
+                    $0.scope.columnName == scope.columnName && !sameName($0.scope.columnName, scope.columnName)
+                }
+            }
+            if let open {
+                if !groups[open].contains(where: { sameName($0.scope.columnName, scope.columnName) }) {
+                    groups[open].append(grant)
                 }
             } else {
+                groupsByKey[key, default: []].append(groups.count)
                 groups.append([grant])
             }
         }
