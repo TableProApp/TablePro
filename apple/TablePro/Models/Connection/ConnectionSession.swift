@@ -134,7 +134,7 @@ struct ConnectionSession: Identifiable {
             && status == other.status
             && liveness == other.liveness
             && recovery == other.recovery
-            && connection == other.connection
+            && connection.isSameRecord(as: other.connection)
             && pendingTruncates == other.pendingTruncates
             && pendingDeletes == other.pendingDeletes
             && tableOperationOptions == other.tableOperationOptions

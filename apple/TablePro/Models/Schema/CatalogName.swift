@@ -7,7 +7,7 @@ import Foundation
 
 // A server keeps apart names Swift's String equates (NFC and NFD spellings), so a name read from the catalog keys and
 // matches by its UTF-8 bytes.
-struct CatalogName: Hashable, Sendable, Comparable, CustomStringConvertible, ExpressibleByStringInterpolation {
+nonisolated struct CatalogName: Hashable, Sendable, Comparable, CustomStringConvertible, ExpressibleByStringInterpolation {
     let text: String
 
     init(_ text: String) {
@@ -95,28 +95,15 @@ struct CatalogName: Hashable, Sendable, Comparable, CustomStringConvertible, Exp
     }
 }
 
-extension Dictionary where Key == String {
+nonisolated extension Dictionary where Key == String {
     // A String-keyed answer holds each spelling once, so its keys stay distinct by bytes.
     var keyedByCatalogName: [CatalogName: Value] {
         [CatalogName: Value](uniqueKeysWithValues: map { (CatalogName($0.key), $0.value) })
     }
 }
 
-extension Dictionary where Key == CatalogName {
+nonisolated extension Dictionary where Key == CatalogName {
     subscript(catalogName name: String) -> Value? {
         self[CatalogName(name)]
-    }
-}
-
-extension DatabaseScope {
-    // A scope's own == leaves its names to String, which equates two schemas a server keeps apart.
-    struct CatalogKey: Hashable, Sendable {
-        let connectionId: UUID
-        let database: CatalogName
-        let schema: CatalogName?
-    }
-
-    var catalogKey: CatalogKey {
-        CatalogKey(connectionId: connectionId, database: CatalogName(database), schema: schema.map { CatalogName($0) })
     }
 }

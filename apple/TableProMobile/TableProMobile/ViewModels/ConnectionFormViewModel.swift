@@ -251,7 +251,7 @@ final class ConnectionFormViewModel {
             return !database.isEmpty
         }
         if type == .duckdb {
-            return duckDBInMemory || !database.isEmpty
+            return duckDBConnectionTypeRefusal != nil || duckDBInMemory || !database.isEmpty
         }
         if type == .mongodb {
             return mongoHostsIssue == nil && !hasJumpHostWithoutHost
@@ -302,6 +302,12 @@ final class ConnectionFormViewModel {
 
     var isFileBased: Bool {
         type.isLocalFile
+    }
+
+    // A Remote or MotherDuck connection from the Mac: the form shows no file, so a save keeps the one it holds.
+    var duckDBConnectionTypeRefusal: ConnectionError? {
+        guard type == .duckdb, isEditing else { return nil }
+        return IOSDriverFactory.duckDBModeRefusal(for: buildConnection())
     }
 
     // Access is given to the file the connection names, so there has to be one, and the bookmark has to be for it.
@@ -587,6 +593,11 @@ final class ConnectionFormViewModel {
         database = ""
         pendingFile = nil
         duckDBInMemory = false
+        // A Remote or MotherDuck form hides the file, so coming back to that type keeps the one the record holds.
+        if let existingConnection, existingConnection.type == type,
+           IOSDriverFactory.duckDBModeRefusal(for: existingConnection) != nil {
+            database = existingConnection.database
+        }
     }
 
     private func onDuckDBInMemoryChange() {
@@ -633,7 +644,12 @@ final class ConnectionFormViewModel {
             if didStart { url.stopAccessingSecurityScopedResource() }
         }
         do {
-            adopt(url, pending: .bookmarked(try url.bookmarkData()))
+            let bookmark = try url.bookmarkData()
+            let replacesChoice = StoredFilePath.sameText(database, url.path)
+                && bookmarkStore.choice(for: connectionId) != FileBookmarkStore.Choice(bookmark: bookmark, chosenPath: url.path)
+            adopt(url, pending: .bookmarked(bookmark))
+            // Another file picked at the same path: the access was given to the one it replaces.
+            if replacesChoice { duckDBAllowsFileAccess = false }
         } catch {
             Self.logger.error("Bookmarking a DuckDB file failed: \(error.localizedDescription, privacy: .private)")
             fileError = LocalDatabaseFileError.accessDenied(fileName: url.lastPathComponent).localizedDescription
@@ -778,6 +794,10 @@ final class ConnectionFormViewModel {
         }
 
         do {
+            // Before the scratch file: a refused connection creates nothing.
+            if let refusal = IOSDriverFactory.refusal(for: testConn) {
+                throw refusal
+            }
             if let scratchPath = try await scratchDatabasePath(in: scratchDirectory) {
                 testConn.database = scratchPath
             }
@@ -841,11 +861,19 @@ final class ConnectionFormViewModel {
 
     // MARK: - Save
 
+    // A record that dials another way redials every window itself. One that dials the same way, with a secret changed
+    // or its file chosen again at the same path, is redialed here, in every window that holds it.
     func save(appState: AppState, secureStore: any SecureStore) async -> UUID? {
         guard !isSaving else { return nil }
         isSaving = true
         defer { isSaving = false }
 
+        let stored = appState.connections.first { $0.id == connectionId }
+        if isEditing, let stored, edits.movesFileAway(from: stored, changedSince: openingEdits) {
+            saveFailure = .fileMoved
+            return nil
+        }
+        let changesSecrets = reconnectsAfterSave
         guard await createPendingDatabaseFile() else { return nil }
         let draft = buildConnection()
         let outcome = writeToLibrary(draft, appState: appState)
@@ -855,11 +883,24 @@ final class ConnectionFormViewModel {
             return nil
         }
         createdFileURL = nil
-        settleBookmark(in: appState.connections.first { $0.id == connectionId })
+        let saved = appState.connections.first { $0.id == connectionId }
+        let replacedBookmark = settleBookmark(in: saved)
         let storedEverySecret = storeSecrets(appState: appState, secureStore: secureStore)
         advanceBaselineToSavedState()
+        let recordRedials = stored.flatMap { before in saved.map { !$0.dialsTheSameWay(as: before) } } ?? false
+        if isEditing, !recordRedials, replacedBookmark || (changesSecrets && storedEverySecret) {
+            appState.redialConnection(connectionId)
+        }
         guard storedEverySecret else { return nil }
         return connectionId
+    }
+
+    // A file picked again at the path the saved record names replaces the bookmark its session opened.
+    func replacesBookmark(over current: DatabaseConnection) -> Bool {
+        guard case .bookmarked(let bookmark) = pendingFile, type == .duckdb, current.type == .duckdb,
+              StoredFilePath.sameText(applyingEdits(to: current).database, database)
+        else { return false }
+        return bookmarkStore.choice(for: connectionId) != FileBookmarkStore.Choice(bookmark: bookmark, chosenPath: database)
     }
 
     func applyingEdits(to current: DatabaseConnection) -> DatabaseConnection {
@@ -880,7 +921,9 @@ final class ConnectionFormViewModel {
             addedNewConnection = true
             return .applied
         }
-        return appState.mutateConnection(draft.id) { $0 = applyingEdits(to: $0) }
+        return appState.mutateConnection(draft.id, refusingIf: { edits.movesFileAway(from: $0, changedSince: openingEdits) }) {
+            $0 = applyingEdits(to: $0)
+        }
     }
 
     private func createPendingDatabaseFile() async -> Bool {
@@ -898,20 +941,24 @@ final class ConnectionFormViewModel {
         return true
     }
 
-    // Against the record as saved, which keeps a file another window or device chose since this form opened.
-    private func settleBookmark(in saved: DatabaseConnection?) {
+    // Against the record as saved, which keeps a file another window or device chose since this form opened. True when
+    // the bookmark the connection opens through is another one now; a file in Documents or in memory opens none.
+    private func settleBookmark(in saved: DatabaseConnection?) -> Bool {
         let isFileEdited = pendingFile != nil || openingEdits.map {
-            $0.type != type || !$0.database.utf8.elementsEqual(database.utf8)
+            $0.type != type || !StoredFilePath.sameText($0.database, database)
         } ?? true
-        guard isFileEdited, let saved else { return }
+        guard isFileEdited, let saved else { return false }
         guard saved.type == .duckdb else {
             bookmarkStore.delete(for: connectionId)
-            return
+            return false
         }
-        guard saved.database.utf8.elementsEqual(database.utf8) else { return }
+        guard StoredFilePath.sameText(saved.database, database) else { return false }
         switch pendingFile {
         case .bookmarked(let bookmark):
+            let replaces = bookmarkStore.choice(for: connectionId)
+                != FileBookmarkStore.Choice(bookmark: bookmark, chosenPath: database)
             bookmarkStore.save(bookmark, for: connectionId, chosenAs: database)
+            return replaces
         case .documentsFile, .newDocumentsFile:
             bookmarkStore.delete(for: connectionId)
         case nil:
@@ -919,6 +966,7 @@ final class ConnectionFormViewModel {
                 bookmarkStore.delete(for: connectionId)
             }
         }
+        return false
     }
 
     private func discardCreatedFile() {
@@ -1002,7 +1050,8 @@ final class ConnectionFormViewModel {
             edits: edits,
             secrets: storedSecrets,
             stagedCertificates: [:],
-            removedStoredCertificates: []
+            removedStoredCertificates: [],
+            pendingFile: pendingFile
         )
     }
 

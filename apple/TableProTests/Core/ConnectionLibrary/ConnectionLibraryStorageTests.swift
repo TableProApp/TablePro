@@ -20,8 +20,8 @@ struct ConnectionLibraryStorageTests {
     private let appEvents: AppEvents
     private let storage: ConnectionStorage
     private let groupStorage: GroupStorage
-    /// The system keychain is out of reach in a test host, so a store stamped through it reads back
-    /// untrusted and the migration's trust assertion would turn on the environment.
+    // The system keychain is out of reach in a test host, so a store stamped through it reads back
+    // untrusted and the migration's trust assertion would turn on the environment.
     private let integrity: ConnectionStoreIntegrity
 
     init() throws {
@@ -87,6 +87,39 @@ struct ConnectionLibraryStorageTests {
         #expect(storage.mutateConnections(ids: [prod.id]) { $0.name = "Prod" })
 
         #expect(announcements == 0)
+        subscription.cancel()
+    }
+
+    @Test("A mutation that only respells the file a setting was given for is saved")
+    func respelledFileAccessPathIsSaved() {
+        let composed = "/data/caf\u{E9}.duckdb"
+        let decomposed = "/data/cafe\u{301}.duckdb"
+        let sales = DatabaseConnection(
+            name: "Sales",
+            type: .duckdb,
+            additionalFields: [
+                "duckdbFilePath": decomposed,
+                "duckdbMode": "local",
+                "duckdbAllowFileAccess": "true",
+                "duckdbFileAccessPath": composed
+            ]
+        )
+        storage.addConnection(sales)
+        var announcements: [UUID?] = []
+        let subscription = appEvents.connectionUpdated.sink { announcements.append($0) }
+
+        #expect(storage.mutateConnections(ids: [sales.id]) { $0.additionalFields["duckdbFileAccessPath"] = decomposed })
+
+        let reopened = ConnectionStorage(
+            fileURL: fileURL,
+            userDefaults: defaults,
+            syncJournal: SyncJournalRecorder().journal,
+            appEvents: AppEvents(),
+            integrity: integrity
+        )
+        let stored = reopened.loadConnection(id: sales.id)?.additionalFields["duckdbFileAccessPath"]
+        #expect(stored.map { Array($0.utf8) } == Array(decomposed.utf8))
+        #expect(announcements == [sales.id])
         subscription.cancel()
     }
 

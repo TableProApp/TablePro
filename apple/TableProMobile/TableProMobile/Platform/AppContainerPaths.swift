@@ -62,25 +62,6 @@ nonisolated struct AppContainerPaths: Sendable {
         return components.count > documentsComponents.count && components.starts(with: documentsComponents)
     }
 
-    // By bytes, as a file-bound grant compares them, once the system's /private alias is taken off. Two spellings of é
-    // can be two files, and a relative path is no file at all.
-    static func namesSameFile(_ path: String, _ other: String) -> Bool {
-        guard let path = withoutPrivateAlias(path), let other = withoutPrivateAlias(other) else { return false }
-        return path.elementsEqual(other)
-    }
-
-    private static func withoutPrivateAlias(_ path: String) -> Substring.UTF8View? {
-        let bytes = path.utf8
-        guard bytes.first == UInt8(ascii: "/") else { return nil }
-        for aliased in ["/private/var", "/private/tmp"] {
-            let rest = bytes.dropFirst(aliased.utf8.count)
-            if bytes.starts(with: aliased.utf8), rest.isEmpty || rest.first == UInt8(ascii: "/") {
-                return bytes.dropFirst("/private".utf8.count)
-            }
-        }
-        return bytes[...]
-    }
-
     private func containerReference(in components: [String]) -> ContainerReference? {
         guard documentsComponents.count >= 3 else { return nil }
         let family = documentsComponents.dropLast(2)

@@ -347,4 +347,73 @@ struct ConnectionFormEditsMergeTests {
         edited.name = "Renamed"
         #expect(Self.edits(edited).applied(to: base, since: nil) == Self.edits(edited).applied(to: base))
     }
+
+    // MARK: - A file another writer moved
+
+    private static func localDuckDB(_ file: String) -> DatabaseConnection {
+        DatabaseConnection(name: "Sales", type: .duckdb, additionalFields: ["duckdbFilePath": file, "duckdbMode": "local"])
+    }
+
+    private static func allowed(_ connection: DatabaseConnection) -> DatabaseConnection {
+        var allowed = connection
+        allowed.additionalFields["duckdbAllowFileAccess"] = "true"
+        allowed.additionalFields["duckdbFileAccessPath"] = connection.additionalFields["duckdbFilePath"]
+        return allowed
+    }
+
+    private static func moved(_ stored: DatabaseConnection, to file: String) -> DatabaseConnection {
+        var moved = stored
+        moved.additionalFields["duckdbFilePath"] = file
+        return moved
+    }
+
+    @Test("Turning the switch on for a file another writer moved the connection off moves the file away")
+    func switchOnAfterAMoveMovesTheFileAway() {
+        let stored = Self.localDuckDB("/data/a.duckdb")
+        let fresh = Self.moved(stored, to: "/data/b.duckdb")
+        #expect(Self.edits(Self.allowed(stored)).movesFileAway(from: fresh, since: Self.edits(stored)))
+    }
+
+    @Test("Turning the switch on after another writer moved the connection to a server moves the file away")
+    func switchOnAfterAMoveToRemoteMovesTheFileAway() {
+        let stored = Self.localDuckDB("/data/a.duckdb")
+        var fresh = stored
+        fresh.additionalFields["duckdbMode"] = "remote"
+        #expect(Self.edits(Self.allowed(stored)).movesFileAway(from: fresh, since: Self.edits(stored)))
+    }
+
+    @Test("Turning the switch on after another writer moved the connection to the other spelling of its file moves the file away")
+    func switchOnAfterARespellingMovesTheFileAway() {
+        let stored = Self.localDuckDB("/data/caf\u{E9}.duckdb")
+        let fresh = Self.moved(stored, to: "/data/cafe\u{301}.duckdb")
+        #expect(fresh == stored)
+        #expect(Self.edits(Self.allowed(stored)).movesFileAway(from: fresh, since: Self.edits(stored)))
+    }
+
+    @Test("A rename while another writer moved the file leaves the file and the switch alone")
+    func renameAfterAMoveKeepsTheFile() {
+        let stored = Self.localDuckDB("/data/a.duckdb")
+        var renamed = stored
+        renamed.name = "Renamed"
+        #expect(!Self.edits(renamed).movesFileAway(from: Self.moved(stored, to: "/data/b.duckdb"), since: Self.edits(stored)))
+    }
+
+    @Test("A file picked here, switch and all, wins over the one another writer moved to")
+    func pickedFileKeepsTheFile() {
+        let stored = Self.localDuckDB("/data/a.duckdb")
+        let picked = Self.allowed(Self.moved(stored, to: "/data/c.duckdb"))
+        #expect(!Self.edits(picked).movesFileAway(from: Self.moved(stored, to: "/data/b.duckdb"), since: Self.edits(stored)))
+    }
+
+    @Test("Turning the switch on over a record nobody else changed keeps the file")
+    func switchOnOverAnUnchangedRecordKeepsTheFile() {
+        let stored = Self.localDuckDB("/data/a.duckdb")
+        #expect(!Self.edits(Self.allowed(stored)).movesFileAway(from: stored, since: Self.edits(stored)))
+    }
+
+    @Test("Without a baseline nothing moves the file away")
+    func noBaselineKeepsTheFile() {
+        let stored = Self.localDuckDB("/data/a.duckdb")
+        #expect(!Self.edits(Self.allowed(stored)).movesFileAway(from: Self.moved(stored, to: "/data/b.duckdb"), since: nil))
+    }
 }

@@ -80581,6 +80581,9 @@
         }
       }
     },
+    "Couldn't Save" : {
+
+    },
     "Couldn't Save “%@”" : {
       "localizations" : {
         "fr" : {
@@ -259131,6 +259134,9 @@
     "The connection closed." : {
 
     },
+    "The connection could not be saved, so %@ is still off." : {
+
+    },
     "The connection failed while Spanner was committing, so the changes may have been saved. Check the data before running it again." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -274169,6 +274175,9 @@
         }
       }
     },
+    "This connection no longer opens that file, so nothing was changed." : {
+
+    },
     "This connection reaches its database through a transport only TablePro speaks, so a client here would not reach the same database." : {
 
     },
@@ -274572,6 +274581,10 @@
           }
         }
       }
+    },
+    "This connection's Connection Type is “%@”, which TablePro on iPhone and iPad can't open." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "This connection's database cannot be searched table by table." : {
       "localizations" : {

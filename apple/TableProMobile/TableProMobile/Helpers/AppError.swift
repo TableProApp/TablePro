@@ -56,7 +56,8 @@ nonisolated extension AppError {
     // The device refuses these before any network work, so a second attempt fails the same way.
     var canRetry: Bool {
         switch underlying as? ConnectionError {
-        case .driverNotFound?, .localSocketNotSupported?, .kerberosNotSupported?, .sslModeNotSupported?:
+        case .driverNotFound?, .localSocketNotSupported?, .kerberosNotSupported?, .sslModeNotSupported?,
+             .connectionTypeNotSupported?:
             return false
         default:
             return true
@@ -276,6 +277,14 @@ nonisolated enum ErrorClassifier {
                 title: String(localized: "Kerberos Unavailable"),
                 message: error.localizedDescription,
                 recovery: String(localized: "Open it on the Mac, or change it there to sign in with a password."),
+                underlying: error
+            )
+        case .connectionTypeNotSupported:
+            return AppError(
+                category: .config,
+                title: String(localized: "Connection Type Unavailable"),
+                message: error.localizedDescription,
+                recovery: String(localized: "Open it in TablePro on the Mac, or change its Connection Type there to Local File."),
                 underlying: error
             )
         case .sslModeNotSupported:
