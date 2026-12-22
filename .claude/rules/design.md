@@ -2,8 +2,8 @@
 paths:
   - "apple/TablePro/Views/**/*"
   - "apple/TablePro/Theme/**/*"
-  - "apple/TablePro/Core/Services/Infrastructure/*Window*"
-  - "apple/TablePro/Core/Services/Infrastructure/Toolbar/**/*"
+  - "apple/TablePro/Core/Windows/**/*Window*"
+  - "apple/TablePro/Core/Windows/Toolbar/**/*"
 ---
 
 # Design

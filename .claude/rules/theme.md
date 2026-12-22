@@ -2,7 +2,7 @@
 paths:
   - "apple/TablePro/Theme/**/*"
   - "apple/TablePro/Views/**/*"
-  - "apple/TablePro/Core/Services/Infrastructure/*Window*"
+  - "apple/TablePro/Core/Windows/**/*Window*"
   - "apple/Packages/TableProCore/Sources/TableProTheme/**/*"
 ---
 

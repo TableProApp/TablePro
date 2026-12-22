@@ -84,7 +84,7 @@ targets:
       - ../Plugins/MySQLDriverPlugin/MySQLLocalSocket.swift
       - ../Plugins/Shared/PluginQueryTimeout.swift
       # The toolbar glyph rule both apps follow on and before the 26 releases.
-      - ../TablePro/Core/Services/Infrastructure/Toolbar/ToolbarSymbols.swift
+      - ../TablePro/Core/Windows/Toolbar/ToolbarSymbols.swift
       # Animations that follow Reduce Motion, the same in both apps.
       - ../TablePro/Theme/MotionAccessibility.swift
       # A connection's environment, stored in additionalFields and read the same in both apps.

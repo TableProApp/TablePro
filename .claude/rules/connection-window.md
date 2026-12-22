@@ -1,8 +1,11 @@
 ---
 paths:
-  - "apple/TablePro/Core/Services/Infrastructure/**/*"
+  - "apple/TablePro/Core/Windows/**/*"
+  - "apple/TablePro/Core/App/**/*"
+  - "apple/TablePro/Core/Prompts/**/*"
+  - "apple/TablePro/Core/Links/**/*"
   - "apple/TablePro/Models/Connection/**/*"
-  - "apple/TablePro/Core/Database/DatabaseManager*.swift"
+  - "apple/TablePro/Core/Database/Session/DatabaseManager*.swift"
   - "apple/Packages/TableProCore/Sources/TableProDatabase/**/*"
   - "apple/TablePro/Views/Main/**/*"
 ---

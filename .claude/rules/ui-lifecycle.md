@@ -2,7 +2,8 @@
 paths:
   - "apple/TablePro/Views/**/*"
   - "apple/TablePro/ViewModels/**/*"
-  - "apple/TablePro/Core/Services/Infrastructure/**/*"
+  - "apple/TablePro/Core/Windows/**/*"
+  - "apple/TablePro/Core/Prompts/**/*"
   - "apple/Packages/TableProEditor/**/*"
 ---
 

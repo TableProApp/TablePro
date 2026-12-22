@@ -1,7 +1,7 @@
 ---
 paths:
   - "apple/TablePro/**/*Split*.swift"
-  - "apple/TablePro/Core/Services/Infrastructure/WorkspacePane*.swift"
+  - "apple/TablePro/Core/Windows/Workspace/WorkspacePane*.swift"
 ---
 
 # Split views
