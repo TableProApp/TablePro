@@ -262,6 +262,33 @@ final class ObjectCopySessionTests: XCTestCase {
         XCTAssertEqual(subject.selectedObjects.map(\.name), ["orders"])
     }
 
+    func testAPreselectionTakesTheExactSpellingBeforeACaseFoldedOne() {
+        let subject = session(preselection: .objects([
+            ObjectCopySelection(kind: .table, name: "\u{212A}", schema: nil)
+        ]))
+        subject.availableObjects = [
+            ObjectCopySelection(kind: .table, name: "K", schema: nil),
+            ObjectCopySelection(kind: .table, name: "\u{212A}", schema: nil)
+        ]
+        subject.applyPreselectionForTesting()
+
+        XCTAssertEqual(subject.selectedObjects.count, 1)
+        XCTAssertTrue(subject.selectedObjects.first?.name.utf8.elementsEqual("\u{212A}".utf8) == true)
+    }
+
+    func testACaseFoldedPreselectionThatNamesTwoSpellingsSelectsNothing() {
+        let subject = session(preselection: .objects([
+            ObjectCopySelection(kind: .table, name: "k", schema: nil)
+        ]))
+        subject.availableObjects = [
+            ObjectCopySelection(kind: .table, name: "K", schema: nil),
+            ObjectCopySelection(kind: .table, name: "\u{212A}", schema: nil)
+        ]
+        subject.applyPreselectionForTesting()
+
+        XCTAssertTrue(subject.selectedObjectIds.isEmpty)
+    }
+
     func testAPreselectionThatMatchesNothingSelectsNothing() {
         let subject = session(preselection: .objects([
             ObjectCopySelection(kind: .table, name: "gone", schema: nil)

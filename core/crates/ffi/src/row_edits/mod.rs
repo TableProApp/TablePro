@@ -1219,9 +1219,13 @@ fn copied_value(
     if kind == ValueKind::Undecodable {
         return None;
     }
+    // A document store's JSON column has no declared type, and its text is extended JSON, where a document holding
+    // only `$numberLong` would save as a number: only a JSON type the server declared copies by its text.
     let typed = match kind {
         ValueKind::Float => matches!(column.column_type.kind, ColumnKind::Float(_)),
-        ValueKind::Json => matches!(column.column_type.kind, ColumnKind::Json { .. }),
+        ValueKind::Json => {
+            matches!(column.column_type.kind, ColumnKind::Json { .. }) && column.column_type.catalog.is_some()
+        }
         _ => false,
     };
     if !typed {
@@ -1231,14 +1235,25 @@ fn copied_value(
         return untyped.then(|| rows.copy_value(row, index));
     }
     let text = rows.full_text(row, index)??;
-    match parse_edit_text(
-        &text,
-        column,
-        EditContext::InsertDraft,
-        Some(&rows.copy_value(row, index)),
-    ) {
-        Ok(CellInput::Value(value)) if !value.is_null() => Some(value),
+    let read_value = rows.copy_value(row, index);
+    match parse_edit_text(&text, column, EditContext::InsertDraft, Some(&read_value)) {
+        Ok(CellInput::Value(value)) if !value.is_null() => {
+            (kind != ValueKind::Float || same_double(&value, &read_value)).then_some(value)
+        }
         _ => None,
+    }
+}
+
+// Whether a float parsed from its text is the double it was read as, bit for bit: text names no NaN's sign or
+// payload, and a width the column no longer has can round.
+fn same_double(parsed: &Value, read: &Value) -> bool {
+    let Value::Float64(read) = read else {
+        return false;
+    };
+    match parsed {
+        Value::Float32(parsed) => f64::from(*parsed).to_bits() == read.to_bits(),
+        Value::Float64(parsed) => parsed.to_bits() == read.to_bits(),
+        _ => false,
     }
 }
 
@@ -1396,7 +1411,9 @@ fn build_error(error: tablepro_core::dml::BuildSqlError) -> CoreError {
 
 #[cfg(test)]
 mod tests {
-    use tablepro_core::column::{ColumnKind, ColumnType, FloatWidth, IntegerKind, IntegerWidth, ReadForm, TextLength};
+    use tablepro_core::column::{
+        CatalogType, ColumnKind, ColumnType, FloatWidth, IntegerKind, IntegerWidth, ReadForm, SqlTypeExpr, TextLength,
+    };
     use tablepro_core::value::{JsonText, UndecodableReason, UndecodedValue};
 
     use super::*;
@@ -1522,6 +1539,11 @@ mod tests {
     fn a_json_value_in_a_column_of_dynamic_width_copies_by_its_text() {
         let mut document = catalog("doc", ColumnKind::Json { binary: true });
         document.column_type.dynamic_storage = true;
+        document.column_type.catalog = Some(CatalogType {
+            declaration: SqlTypeExpr::from_catalog_text("jsonb"),
+            cast_target: SqlTypeExpr::from_catalog_text("jsonb"),
+        });
+        let undeclared = catalog("doc", ColumnKind::Json { binary: false });
         let columns = [document];
         let read: Arc<[ResultColumn]> = columns
             .iter()
@@ -1534,5 +1556,25 @@ mod tests {
 
         assert!(copied_value(&read, &columns, &rows, 0, 0).is_some());
         assert!(copies_exactly(&read, &columns, &rows, 0, |_| false));
+        assert_eq!(
+            copied_value(&read, &[undeclared], &rows, 0, 0),
+            None,
+            "a document store's JSON has no declared type, and its text can name another type"
+        );
+    }
+
+    #[test]
+    fn a_float_whose_text_names_other_bits_is_not_copied() {
+        let columns = [catalog("ratio", ColumnKind::Float(FloatWidth::F64))];
+        let read: Arc<[ResultColumn]> = columns
+            .iter()
+            .map(|column| ResultColumn::new(column.name.clone(), column.column_type.clone()))
+            .collect();
+        let store = Arc::new(ResultStore::new(read.clone()));
+        store.append_rows(vec![vec![Value::Float64(-f64::NAN)]]);
+        let rows = ResultSet::new(0, store);
+
+        assert_eq!(copied_value(&read, &columns, &rows, 0, 0), None);
+        assert!(!copies_exactly(&read, &columns, &rows, 0, |_| false));
     }
 }
