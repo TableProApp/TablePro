@@ -30,9 +30,9 @@ struct CompareTableKindClassifierTests {
         }
     }
 
-    /// PostgreSQL reports PARTITIONED TABLE for an ordinary, directly queryable table. Matching the
-    /// literal string TABLE would have silently dropped it from every comparison, which is why the
-    /// rule is subtractive.
+    // PostgreSQL reports PARTITIONED TABLE for an ordinary, directly queryable table. Matching the
+    // literal string TABLE would have silently dropped it from every comparison, which is why the
+    // rule is subtractive.
     @Test
     func partitionedAndForeignTablesStillCompareAsTables() {
         for spelling in ["TABLE", "BASE TABLE", "PARTITIONED TABLE", "FOREIGN TABLE", "LOCAL TEMPORARY"] {
@@ -79,8 +79,8 @@ struct DataComparePlanColumnTests {
         )
     }
 
-    /// MySQL rejects an explicit value for a generated column outright and PostgreSQL rejects it
-    /// for a stored one, so it is read and compared but never written.
+    // MySQL rejects an explicit value for a generated column outright and PostgreSQL rejects it
+    // for a stored one, so it is read and compared but never written.
     @Test
     func generatedColumnsAreReadButNotWritten() {
         let plan = plan(generated: ["line_total"])
@@ -89,8 +89,8 @@ struct DataComparePlanColumnTests {
         #expect(plan.writeColumns == ["id", "total"])
     }
 
-    /// An identity column the target always generates takes its value on insert only through the
-    /// engine's override, and never through an UPDATE.
+    // An identity column the target always generates takes its value on insert only through the
+    // engine's override, and never through an UPDATE.
     @Test
     func anAlwaysIdentityColumnIsInsertedButNeverUpdated() {
         let plan = plan(generated: [], identity: ["id": .always])
@@ -135,5 +135,28 @@ struct DataComparePlanColumnTests {
     @Test
     func aKeyMissingFromTheSharedColumnsIsNotComparable() {
         #expect(DataComparePlan.unavailableReason(for: plan(generated: [], keys: ["tenant_id"])) != nil)
+    }
+
+    @Test(arguments: ["id", "payload"])
+    func aColumnWhoseValuesHoldTheirOwnTypeIsNotComparable(typedColumn: String) {
+        let typed = DataComparePlan(
+            table: "orders",
+            schema: "dbo",
+            columns: ["id", "payload"].map { name in
+                CompareColumn(name: name, sourceType: "int", targetType: "int", holdsTypedValues: name == typedColumn)
+            },
+            scope: DataTableScope(keyColumns: ["id"]),
+            isEnabled: true
+        )
+
+        #expect(DataComparePlan.unavailableReason(for: typed) != nil)
+        #expect(DataComparePlan.unavailableReason(for: plan(generated: [])) == nil)
+    }
+
+    @Test
+    func onlyTheEngineThatListsTheTypeHoldsTypedValues() {
+        #expect(PluginMetadataRegistry.shared.holdsTypedValues(typeName: "sql_variant", databaseType: .mssql))
+        #expect(!PluginMetadataRegistry.shared.holdsTypedValues(typeName: "nvarchar", databaseType: .mssql))
+        #expect(!PluginMetadataRegistry.shared.holdsTypedValues(typeName: "SQL_VARIANT", databaseType: .sqlite))
     }
 }

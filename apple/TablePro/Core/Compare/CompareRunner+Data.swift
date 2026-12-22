@@ -17,11 +17,11 @@ import Foundation
 import TableProPluginKit
 
 internal extension CompareRunner {
-    /// Lists the tables the two sides share, without reading a row.
-    ///
-    /// The guard is `hasLoadedDataPlans` rather than an empty list, because two sides that share no
-    /// table produce an empty list from a load that did happen, and a caller on a validation pass
-    /// would reload it forever.
+    // Lists the tables the two sides share, without reading a row.
+    //
+    // The guard is `hasLoadedDataPlans` rather than an empty list, because two sides that share no
+    // table produce an empty list from a load that did happen, and a caller on a validation pass
+    // would reload it forever.
     func loadDataPlans() {
         guard session.mode == .data, session.canCompare, !session.hasLoadedDataPlans else { return }
         session.errorMessage = nil
@@ -53,9 +53,9 @@ internal extension CompareRunner {
             throw CompareSyncError.unsupportedOperation(refusal.comparisonMessage)
         }
 
-        /// The metadata is read again on every explicit Compare, never reused from the preload.
-        /// A table's key can have been dropped since, and a stale key still merges the two row
-        /// streams and still addresses the UPDATE and DELETE it generates.
+        // The metadata is read again on every explicit Compare, never reused from the preload.
+        // A table's key can have been dropped since, and a stale key still merges the two row
+        // streams and still addresses the UPDATE and DELETE it generates.
         let read = try await buildPlans(context)
         guard session.ownsAnswer(claim) else { throw CancellationError() }
         adopt(read)
@@ -163,8 +163,8 @@ internal extension CompareRunner {
 
     // MARK: - Plans
 
-    /// Everything one read of the two sides produced, so the caller publishes all of it behind one
-    /// ownership check.
+    // Everything one read of the two sides produced, so the caller publishes all of it behind one
+    // ownership check.
     struct DataPlanRead {
         let plans: [DataComparePlan]
         let sourceSnapshots: [String: TableStructureSnapshot]
@@ -263,7 +263,12 @@ internal extension CompareRunner {
                 isGeneratedOnTarget: targetColumn.isGenerated,
                 targetIdentity: targetColumn.identityKind,
                 sourceFamily: SQLTypeFamily.of(context.source.databaseType),
-                targetFamily: SQLTypeFamily.of(context.target.databaseType)
+                targetFamily: SQLTypeFamily.of(context.target.databaseType),
+                holdsTypedValues: PluginMetadataRegistry.shared.holdsTypedValues(
+                    typeName: column.typeNameForClassification, databaseType: context.source.databaseType
+                ) || PluginMetadataRegistry.shared.holdsTypedValues(
+                    typeName: targetColumn.typeNameForClassification, databaseType: context.target.databaseType
+                )
             )
         }
         let primaryKey = read.columns

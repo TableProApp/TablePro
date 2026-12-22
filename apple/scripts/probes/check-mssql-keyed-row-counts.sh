@@ -11,6 +11,10 @@
 #   - A session left at SET NOCOUNT ON still reports the count, through the SET NOCOUNT OFF the statement carries.
 #   - Rows an AFTER trigger writes are not added, with or without SET NOCOUNT ON inside the trigger, and an
 #     INSTEAD OF trigger leaves the statement's own count.
+#   - A keyless write's lookup finds both of two rows that read as the same text and hold different bytes, so the
+#     host refuses the change: code page 932 reads 0xEEEF and 0xFA40 as U+2170. It finds both on a session left at
+#     SET ROWCOUNT 1 too, and the session is still at 1 afterwards. On a session at SET IMPLICIT_TRANSACTIONS ON the
+#     lookup opens no transaction, and the session is still at ON afterwards.
 #
 # So this builds a harness from the real Plugins/MSSQLDriverPlugin sources, the TableProCore package and the shipped
 # Libs/libsybdb.a, writes each statement with MSSQLStatementGenerator, runs it through MSSQLPluginDriver, and fails
@@ -197,6 +201,49 @@ enum Check {
         expect(keylessCount == 1, "\(label): a keyless update writing the value the row holds counts 1", "got \(keylessCount)")
     }
 
+    static func checkRowsReadAlike(_ driver: MSSQLPluginDriver) async throws {
+        _ = try await driver.execute(query: "IF OBJECT_ID(N'dbo.rc_j') IS NOT NULL DROP TABLE dbo.rc_j")
+        _ = try await driver.execute(query: "CREATE TABLE dbo.rc_j (id INT NULL, a VARCHAR(10) COLLATE Japanese_BIN2 NULL)")
+        _ = try await driver.execute(query: "INSERT INTO dbo.rc_j VALUES (1, 0xEEEF), (1, 0xFA40), (2, 0xEEEF)")
+        var generator = MSSQLStatementGenerator(qualifiedTable: "[dbo].[rc_j]", columns: columns, primaryKeyColumns: [])
+        generator.context.columnTypeNames = ["id": "int", "a": "varchar"]
+        for (id, expected) in [("1", 2), ("2", 1)] {
+            let read = try await driver.execute(query: "SELECT TOP (1) a FROM dbo.rc_j WHERE id = \(id)")
+            let text = read.rows.first?.first ?? .null
+            expect(text.asText == "\u{2170}", "id \(id) reads as U+2170", "got \(String(describing: text.asText))")
+            let change = PluginRowChange(
+                rowIndex: 0, type: .update,
+                cellChanges: [(columnIndex: 1, columnName: "a", oldValue: text, newValue: .text("x"))],
+                originalRow: [.text(id), text]
+            )
+            let writes = try generator.rowWrites(
+                for: [change], insertedRowData: [:], deletedRowIndices: [], insertedRowIndices: []
+            )
+            guard let lookup = writes.first?.lookup else {
+                expect(false, "a keyless update carries a lookup")
+                continue
+            }
+            let found = try await driver.execute(query: lookup.query).rows
+            expect(lookup.rowCount == 1 && lookup.parameters.isEmpty && found.count == expected,
+                   "keyless rows reading alike: the lookup for id \(id) finds \(expected)", "found \(found.count)")
+            _ = try await driver.execute(query: "SET ROWCOUNT 1")
+            let limited = try await driver.execute(query: lookup.query).rows
+            let after = try await driver.execute(query: "SELECT id FROM dbo.rc_j").rows
+            _ = try await driver.execute(query: "SET ROWCOUNT 0")
+            expect(limited.count == expected,
+                   "keyless rows reading alike at SET ROWCOUNT 1: the lookup for id \(id) finds \(expected)",
+                   "found \(limited.count)")
+            expect(after.count == 1, "the session is still at SET ROWCOUNT 1 after the lookup", "read \(after.count)")
+            _ = try await driver.execute(query: "SET IMPLICIT_TRANSACTIONS ON")
+            _ = try await driver.execute(query: lookup.query)
+            let state = try await driver.execute(query: "SELECT @@TRANCOUNT, @@OPTIONS & 2").rows.first?.map(\.asText)
+            _ = try await driver.execute(query: "IF @@TRANCOUNT > 0 ROLLBACK; SET IMPLICIT_TRANSACTIONS OFF")
+            expect(state == ["0", "2"], "the lookup opens no implicit transaction for id \(id)",
+                   "read \(String(describing: state))")
+        }
+        _ = try await driver.execute(query: "DROP TABLE dbo.rc_j")
+    }
+
     static func run(_ driver: MSSQLPluginDriver) async throws {
         try await reset(driver, trigger: nil)
         try await checkCounts(driver, "no trigger")
@@ -228,6 +275,8 @@ enum Check {
         expect(unboundCount == 1, "a statement binding nothing counts 1 under SET NOCOUNT ON", "got \(unboundCount)")
         _ = try await driver.execute(query: "SET NOCOUNT OFF")
         _ = try await driver.execute(query: "DROP TABLE dbo.rc_k")
+
+        try await checkRowsReadAlike(driver)
 
         let audit = "INSERT INTO dbo.rc_audit SELECT id FROM inserted UNION ALL SELECT id FROM deleted"
         try await reset(driver, trigger: "CREATE TRIGGER dbo.rc_trg ON dbo.rc_t AFTER UPDATE, DELETE AS \(audit)")

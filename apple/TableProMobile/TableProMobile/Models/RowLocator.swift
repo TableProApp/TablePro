@@ -1,6 +1,7 @@
 import Foundation
 import TableProDatabase
 import TableProModels
+import TableProMSSQLCore
 
 nonisolated struct RowLocator: Sendable {
     let row: [String?]
@@ -18,14 +19,22 @@ nonisolated struct RowLocator: Sendable {
         (driver as? any DriverRowWriting)?.rowIdentity ?? .keyColumns
     }
 
-    static func canLocate(identity: RowIdentity, columns: [ColumnInfo], columnDetails: [ColumnInfo]) -> Bool {
+    static func canLocate(
+        identity: RowIdentity, columns: [ColumnInfo], columnDetails: [ColumnInfo], databaseType: DatabaseType
+    ) -> Bool {
         switch identity {
         case .keyColumns:
-            return columnDetails.contains(where: \.isPrimaryKey)
+            return columnDetails.contains(where: \.isPrimaryKey) && keyIdentifiesRows(columnDetails, databaseType: databaseType)
         case .everyColumn:
             let generated = generatedNames(columnDetails)
             return columns.contains { !generated.contains($0.name) }
         }
+    }
+
+    // A SQL Server sql_variant key holding the integer 1 and one holding N'1' read as the same text.
+    static func keyIdentifiesRows(_ columnDetails: [ColumnInfo], databaseType: DatabaseType) -> Bool {
+        databaseType != .mssql
+            || !columnDetails.contains { $0.isPrimaryKey && MSSQLVariantValue.isVariant(typeName: $0.typeName) }
     }
 
     // A MATERIALIZED or ALIAS value changes with its sources, so a row is matched on what it stores.
@@ -39,13 +48,14 @@ nonisolated struct RowLocator: Sendable {
         columns: [ColumnInfo],
         columnDetails: [ColumnInfo],
         identity: RowIdentity,
+        databaseType: DatabaseType,
         documentLocator: String? = nil
     ) -> RowLocator? {
         let row = Row(cells: cells).legacyValues
         switch identity {
         case .keyColumns:
             let keyColumns = columnDetails.filter(\.isPrimaryKey)
-            guard !keyColumns.isEmpty else { return nil }
+            guard !keyColumns.isEmpty, keyIdentifiesRows(columnDetails, databaseType: databaseType) else { return nil }
             var values: [(column: String, value: String)] = []
             for key in keyColumns {
                 guard let index = columns.firstIndex(where: { $0.name == key.name }),

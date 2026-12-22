@@ -228,6 +228,23 @@ struct ClipboardExporterFidelityTests {
         #expect(insert(["1", "a", "b"], .mssql).hasPrefix("INSERT INTO [t] ([id], [zip], [note])"))
     }
 
+    @Test("a SQL Server INSERT keeps U+FFFD as read and says first how many values hold it")
+    func unreadableTextIsCounted() {
+        let rows: [[String?]] = [["1", "a\u{FFFD}b", "\u{FFFD}"], ["2", "x", nil]]
+        let mssql = ClipboardExporter.exportRows(
+            columns: columns, rows: rows, format: .sqlInsert, tableName: "t", databaseType: .mssql, driver: nil
+        )
+        let lines = mssql.components(separatedBy: "\n")
+        #expect(lines.first == "-- " + UnreadableTextTally.warning(count: 2))
+        #expect(lines.count == 3)
+        #expect(lines[1].contains("a\u{FFFD}b"))
+        #expect(insert(["1", "a\u{FFFD}", nil], .mssql).hasPrefix("-- " + UnreadableTextTally.warning(count: 1)))
+        #expect(insert(["1", "a\u{FFFD}", nil], .postgresql).hasPrefix("INSERT INTO"))
+        #expect(!ClipboardExporter.exportRows(
+            columns: columns, rows: rows, format: .csv, tableName: "t", databaseType: .mssql, driver: nil
+        ).contains("--"))
+    }
+
     @Test("MySQL escapes a backslash, ANSI dialects do not")
     func literalEscaping() {
         #expect(insert(["1", #"a\b"#, "c"], .mysql).contains(#"'a\\b'"#))
