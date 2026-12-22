@@ -19,48 +19,49 @@ private struct CountingBudget: FirebaseReadBudget {
     }
 }
 
-private final class PageLog: @unchecked Sendable {
-    var requests: [(offset: Int, limit: Int)] = []
-}
-
 struct FirebaseReadWindowTests {
-    private func fill(
+    // `total` rows read from `start` the way a browse in key order reads them, each page from the row after the last
+    // one. `asked` holds the size of each page.
+    private func browse(
         total: Int,
         start: Int = 0,
         limit: Int?,
         rowCap: Int? = nil,
         byteLimit: Int = 1_000_000
-    ) async throws -> (window: FirebaseReadWindow<Int, CountingBudget>, log: PageLog) {
+    ) -> (window: FirebaseReadWindow<Int, CountingBudget>, asked: [Int]) {
         var window = FirebaseReadWindow<Int, CountingBudget>(
             limit: limit, rowCap: rowCap, pageCeiling: 1_000, budget: CountingBudget(limit: byteLimit)
         )
-        let log = PageLog()
-        try await window.fill(from: start, read: { offset, limit in
-            log.requests.append((offset, limit))
-            return Array(offset ..< min(offset + limit, total))
-        }, bytes: { _ in 10 })
-        return (window, log)
+        var asked: [Int] = []
+        var next = start
+        while !window.isFinished {
+            let size = window.nextPageSize
+            asked.append(size)
+            let page = Array(next ..< min(next + size, total))
+            window.absorb(page, asked: size) { _ in 10 }
+            next += page.count
+        }
+        return (window, asked)
     }
 
     @Test("The row whose bytes pass the limit is the last one read")
-    func byteLimitKeepsTheCrossingRow() async throws {
-        let read = try await fill(total: 100, limit: nil, byteLimit: 25)
+    func byteLimitKeepsTheCrossingRow() {
+        let read = browse(total: 100, limit: nil, byteLimit: 25)
         #expect(read.window.items == [0, 1, 2])
         #expect(read.window.reachedByteLimit)
-        #expect(read.log.requests.count == 1)
+        #expect(read.asked.count == 1)
     }
 
-    @Test("Pages follow the offset, stay inside the read's own limit and read one row past the cap")
-    func pages() async throws {
-        let own = try await fill(total: 100, start: 30, limit: 6)
+    @Test("Pages stay inside the read's own limit and read one row past the cap")
+    func pages() {
+        let own = browse(total: 100, start: 30, limit: 6)
         #expect(own.window.items == Array(30 ..< 36))
-        #expect(own.log.requests.map { $0.offset } == [30, 34])
-        #expect(own.log.requests.map { $0.limit } == [4, 2])
+        #expect(own.asked == [4, 2])
 
-        let capped = try await fill(total: 100, limit: nil, rowCap: 5)
+        let capped = browse(total: 100, limit: nil, rowCap: 5)
         #expect(capped.window.items == Array(0 ..< 6))
 
-        let short = try await fill(total: 5, limit: nil)
+        let short = browse(total: 5, limit: nil)
         #expect(short.window.items == Array(0 ..< 5))
         #expect(!short.window.reachedByteLimit)
     }
@@ -68,43 +69,6 @@ struct FirebaseReadWindowTests {
 
 struct FirestoreReadPagingTests {
     private static let root = "projects/p/databases/(default)/documents"
-
-    @Test("A query pages by its own offset and limit and keeps the rest of its body")
-    func queryPages() throws {
-        let body = try FirebaseJSON.parse(
-            #"{"structuredQuery":{"from":[{"collectionId":"users"}],"offset":5,"limit":200},"readTime":"2026-01-01T00:00:00Z"}"#
-        )
-        let paging = try #require(FirestoreQueryPaging(body: body))
-        #expect(paging.offset == 5)
-        #expect(paging.limit == 200)
-        let page = paging.body(offset: 21, limit: 16)
-        #expect(page["structuredQuery"]?["offset"] == .int(21))
-        #expect(page["structuredQuery"]?["limit"] == .int(16))
-        #expect(page["structuredQuery"]?["from"] == body["structuredQuery"]?["from"])
-        #expect(page["readTime"] == body["readTime"])
-        #expect(paging.body(offset: 0, limit: 16)["structuredQuery"]?["offset"] == nil)
-    }
-
-    @Test("A query without a window reads from the start with no limit of its own")
-    func openQuery() throws {
-        let paging = try #require(FirestoreQueryPaging(
-            body: try FirebaseJSON.parse(#"{"structuredQuery":{"from":[{"collectionId":"users"}]}}"#)
-        ))
-        #expect(paging.offset == 0)
-        #expect(paging.limit == nil)
-    }
-
-    @Test("A query the server answers in one reply is not paged", arguments: [
-        #"{"structuredQuery":{"findNearest":{"limit":5}}}"#,
-        #"{"structuredQuery":{"limit":0}}"#,
-        #"{"structuredQuery":{"limit":"many"}}"#,
-        #"{"structuredQuery":{}, "newTransaction":{"readOnly":{}}}"#,
-        #"{"structuredQuery":{}, "explainOptions":{"analyze":true}}"#,
-        #"{"structuredAggregationQuery":{}}"#,
-    ])
-    func wholeReads(text: String) throws {
-        #expect(FirestoreQueryPaging(body: try FirebaseJSON.parse(text)) == nil)
-    }
 
     @Test("A page in name order starts after the last document it read")
     func startsAfterTheLastDocument() throws {

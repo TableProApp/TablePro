@@ -19,61 +19,60 @@ private struct CountingBudget: QdrantReadBudget {
     }
 }
 
-private final class PageLog: @unchecked Sendable {
-    var requests: [(offset: Int, limit: Int)] = []
-}
-
-// `total` points read from `start` the way a browse reads them, each `pointBytes` long.
-private func fill(
+// `total` points read from `start` the way a scroll reads them, each page from the point after the last one, each
+// `pointBytes` long. `asked` holds the size of each page.
+private func scroll(
     total: Int,
     start: Int = 0,
     limit: Int?,
     rowCap: Int? = nil,
     byteLimit: Int = 1_000_000,
     pointBytes: Int = 10
-) async throws -> (items: [Int], log: PageLog, reachedByteLimit: Bool) {
+) -> (items: [Int], asked: [Int], reachedByteLimit: Bool) {
     var window = QdrantReadWindow<Int, CountingBudget>(
         limit: limit, rowCap: rowCap, pageCeiling: 1_000, budget: CountingBudget(limit: byteLimit)
     )
-    let log = PageLog()
-    try await window.fill(from: start, read: { offset, limit in
-        log.requests.append((offset, limit))
-        return Array(offset ..< min(offset + limit, total))
-    }, bytes: { _ in pointBytes })
-    return (window.items, log, window.reachedByteLimit)
+    var asked: [Int] = []
+    var next = start
+    while !window.isFinished {
+        let size = window.nextPageSize
+        asked.append(size)
+        let page = Array(next ..< min(next + size, total))
+        window.absorb(page, asked: size) { _ in pointBytes }
+        next += page.count
+    }
+    return (window.items, asked, window.reachedByteLimit)
 }
 
 struct QdrantReadWindowTests {
     @Test("The point whose bytes pass the limit is the last one read")
-    func byteLimitKeepsTheCrossingPoint() async throws {
-        let read = try await fill(total: 100, limit: 100, byteLimit: 25)
+    func byteLimitKeepsTheCrossingPoint() {
+        let read = scroll(total: 100, limit: 100, byteLimit: 25)
         #expect(read.items == [0, 1, 2])
         #expect(read.reachedByteLimit)
-        #expect(read.log.requests.count == 1)
+        #expect(read.asked.count == 1)
     }
 
-    @Test("Each page starts where the last one ended and never asks past the read's own limit")
-    func pagesFollowTheOffset() async throws {
-        let read = try await fill(total: 100, start: 40, limit: 10)
+    @Test("A page never asks past the read's own limit")
+    func pagesStayInsideTheLimit() {
+        let read = scroll(total: 100, start: 40, limit: 10)
         #expect(read.items == Array(40 ..< 50))
-        #expect(read.log.requests.map { $0.offset } == [40, 44, 48])
-        #expect(read.log.requests.map { $0.limit } == [4, 4, 2])
+        #expect(read.asked == [4, 4, 2])
         #expect(!read.reachedByteLimit)
     }
 
     @Test("A cap reads one point past it, and a read without a limit stops at a short page")
-    func capAndShortPage() async throws {
-        let capped = try await fill(total: 100, limit: nil, rowCap: 5)
+    func capAndShortPage() {
+        let capped = scroll(total: 100, limit: nil, rowCap: 5)
         #expect(capped.items == Array(0 ..< 6))
-        let short = try await fill(total: 6, limit: nil)
+        let short = scroll(total: 6, limit: nil)
         #expect(short.items == Array(0 ..< 6))
-        #expect(short.log.requests.count == 2)
+        #expect(short.asked.count == 2)
     }
 
     @Test("A limit of zero reads nothing")
-    func zeroLimit() async throws {
-        let read = try await fill(total: 100, limit: 0)
-        #expect(read.log.requests.isEmpty)
+    func zeroLimit() {
+        #expect(scroll(total: 100, limit: 0).asked.isEmpty)
     }
 }
 

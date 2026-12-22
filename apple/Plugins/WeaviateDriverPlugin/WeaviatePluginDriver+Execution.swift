@@ -261,7 +261,7 @@ extension WeaviatePluginDriver {
         }
         let shown = Array(objects.prefix(kept.rows.count))
         if shown.isEmpty, let last {
-            return renderJSON(last, started: started)
+            return PluginBoundedStream.trimmed(renderJSON(last, started: started), rowCap: rowCap, byteLimit: byteLimit)
         }
         return await renderReturnedColumns(shown, started: started, isTruncated: kept.isTruncated)
     }
@@ -293,7 +293,7 @@ extension WeaviatePluginDriver {
             if after?.isEmpty ?? true { window.finish() }
         }
         if window.items.isEmpty, let last {
-            return renderJSON(last, started: started)
+            return PluginBoundedStream.trimmed(renderJSON(last, started: started), rowCap: rowCap, byteLimit: byteLimit)
         }
         let result = await renderReturnedColumns(window.items, started: started, isTruncated: window.reachedByteLimit)
         return PluginBoundedStream.trimmed(result, rowCap: rowCap, byteLimit: byteLimit)

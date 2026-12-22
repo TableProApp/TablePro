@@ -48,20 +48,6 @@ public struct QdrantReadWindow<Item, Budget: QdrantReadBudget> {
     public mutating func finish() {
         isFinished = true
     }
-
-    // Pages of `read(offset, limit)` from `start`, for a server that applies an offset to each request.
-    public mutating func fill(
-        from start: Int,
-        read: (_ offset: Int, _ limit: Int) async throws -> [Item],
-        bytes: (Item) -> Int
-    ) async throws {
-        while !isFinished {
-            try Task.checkCancellation()
-            let asked = nextPageSize
-            let page = try await read(start + items.count, asked)
-            absorb(page, asked: asked, bytes: bytes)
-        }
-    }
 }
 
 // A console `scroll` read a page at a time: its own limit, and the body for any page of it. Each answer names the id

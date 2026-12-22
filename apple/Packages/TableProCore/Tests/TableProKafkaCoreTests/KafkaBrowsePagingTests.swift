@@ -21,10 +21,12 @@ struct KafkaBrowsePagingTests {
         on paging: KafkaBrowsePaging,
         ends: [Int32: Int64],
         isIncomplete: Bool = false,
-        topicId: KafkaUUID = .zero
+        topicId: KafkaUUID = .zero,
+        earliest: [Int32: Int64]? = nil
     ) throws -> KafkaConsumeQuery {
         let sent = try query(text)
-        let read = paging.resumes(sent) ? paging.resolved(sent, tail: .init(topicId: topicId, latest: ends)) : sent
+        let tail = KafkaBrowsePaging.Tail(topicId: topicId, earliest: earliest ?? ends.mapValues { _ in 0 }, latest: ends)
+        let read = paging.resumes(sent) ? paging.resolved(sent, tail: tail) : sent
         let measured = if case .tail(let kept) = read.start { kept } else { ends }
         paging.record(sent, ends: measured, isIncomplete: isIncomplete, topicId: topicId)
         return read
@@ -157,6 +159,23 @@ struct KafkaBrowsePagingTests {
         let repartitioned = KafkaBrowsePaging()
         try Self.run(Self.pageOne, on: repartitioned, ends: [0: 500], isIncomplete: true)
         #expect(try Self.run(Self.pageOne, on: repartitioned, ends: [0: 600, 1: 10]).start == .newest)
+
+        let expired = KafkaBrowsePaging()
+        try Self.run(Self.pageOne, on: expired, ends: [0: 500, 1: 0], isIncomplete: true)
+        #expect(try Self.run(Self.pageOne, on: expired, ends: [0: 900, 1: 0], earliest: [0: 600, 1: 0]).start == .newest)
+
+        let emptyPartition = KafkaBrowsePaging()
+        try Self.run(Self.pageOne, on: emptyPartition, ends: [0: 500, 1: 0], isIncomplete: true)
+        let resumed = try Self.run(Self.pageOne, on: emptyPartition, ends: [0: 900, 1: 0], isIncomplete: true)
+        #expect(resumed.start == .tail([0: 500, 1: 0]))
+
+        // A read of page one that never records leaves the window, and what it refuses, as they were.
+        let failed = KafkaBrowsePaging()
+        try Self.run(Self.pageOne, on: failed, ends: [0: 500], isIncomplete: true)
+        let stale = KafkaBrowsePaging.Tail(topicId: .zero, earliest: [0: 0], latest: [0: 20])
+        #expect(failed.resolved(try Self.query(Self.pageOne), tail: stale).start == .newest)
+        #expect(try Self.query(Self.page(100, of: failed)).start == .tail([0: 500]))
+        #expect(try Self.isRefused(Self.page(200, of: failed), on: failed))
 
         let held = KafkaBrowsePaging()
         try Self.run(Self.pageOne, on: held, ends: [0: 500], isIncomplete: true, topicId: first)

@@ -317,7 +317,9 @@ final class SurrealDBPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     func executeParameterized(query: String, parameters: [PluginCellValue]) async throws -> PluginQueryResult {
         guard !parameters.isEmpty else { return try await execute(query: query) }
 
-        let variables = Self.variables(parameters)
+        let variables = parameters.enumerated().map { index, cell in
+            (key: "p\(index)", value: SurrealCellCoder.value(from: cell))
+        }
         let scope = currentScope()
         let started = Date()
         let results = try await client.query(
@@ -333,88 +335,19 @@ final class SurrealDBPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         return Self.result(from: results, elapsed: Date().timeIntervalSince(started), length: .display)
     }
 
-    private static func variables(_ parameters: [PluginCellValue]) -> [(key: String, value: SurrealValue)] {
-        parameters.enumerated().map { index, cell in
-            (key: "p\(index)", value: SurrealCellCoder.value(from: cell))
-        }
-    }
-
-    // MARK: - Reads under a byte limit
-
-    // The RPC reply carries the last statement's whole result, so a read under a byte limit asks for the leading rows of
-    // its SELECT. Any other text runs once and is cut after.
+    // The RPC reply carries the last statement's whole result, so a read under a byte limit is cut after it. It runs
+    // once: a rerun would repeat any stored function the text calls, and one can write.
     func executeUserQuery(
         query: String,
         rowCap: Int?,
         parameters: [PluginCellValue]?,
         context: PluginStatementContext
     ) async throws -> PluginQueryResult {
-        guard let byteLimit = context.resultByteLimit else {
-            return try await PluginParameterBinder.withHostContext(context) {
-                try await executeUserQuery(query: query, rowCap: rowCap, parameters: parameters)
-            }
+        let result = try await PluginParameterBinder.withHostContext(context) {
+            try await executeUserQuery(query: query, rowCap: rowCap, parameters: parameters)
         }
-        let variables = Self.variables(parameters ?? [])
-        if let select = SurrealPagedSelect(query),
-           let paged = try await readPages(of: select, variables: variables, rowCap: rowCap, byteLimit: byteLimit) {
-            return paged
-        }
-        let started = Date()
-        let results = try await run(query, variables: variables)
-        results.forEach { learnKinds(from: $0.value) }
-        let whole = Self.result(from: results, elapsed: Date().timeIntervalSince(started), length: .display)
-        return PluginBoundedStream.trimmed(whole, rowCap: rowCap, byteLimit: byteLimit)
-    }
-
-    // The SELECT runs inside one that takes its leading rows, and again for more while they fall short of the limit,
-    // so every row kept comes from one run. Nil when the server refuses the first run, so the text runs as written and
-    // reports its own error.
-    private func readPages(
-        of select: SurrealPagedSelect,
-        variables: [(key: String, value: SurrealValue)],
-        rowCap: Int?,
-        byteLimit: Int
-    ) async throws -> PluginQueryResult? {
-        var refused = false
-        var runs = 0
-        let result = try await PluginBoundedStream.collectRerunning(rowCap: rowCap, byteLimit: byteLimit) { limit in
-            let started = Date()
-            let scope = currentScope()
-            let results = try await client.query(
-                select.page(limit: limit), variables: variables, namespace: scope.namespace, database: scope.database
-            )
-            runs += 1
-            if let failure = SurrealRPCClient.firstFailure(results) {
-                guard runs > 1 else {
-                    refused = true
-                    return .empty
-                }
-                throw failure
-            }
-            let value = SurrealValue.array(Self.records(in: results.last?.value ?? SurrealValue.null))
-            learnKinds(from: value)
-            return Self.result(of: value, elapsed: Date().timeIntervalSince(started), length: .display)
-        }
-        return refused ? nil : result
-    }
-
-    private func run(_ query: String, variables: [(key: String, value: SurrealValue)]) async throws -> [SurrealStatementResult] {
-        let scope = currentScope()
-        let results = try await client.query(
-            query, variables: variables, namespace: scope.namespace, database: scope.database
-        )
-        if let failure = SurrealRPCClient.firstFailure(results) {
-            throw failure
-        }
-        return results
-    }
-
-    private static func records(in value: SurrealValue) -> [SurrealValue] {
-        switch value {
-        case let .array(items): return items
-        case .null, .none: return []
-        default: return [value]
-        }
+        guard let byteLimit = context.resultByteLimit else { return result }
+        return PluginBoundedStream.trimmed(result, rowCap: rowCap, byteLimit: byteLimit)
     }
 
     static func result(
@@ -431,26 +364,17 @@ final class SurrealDBPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
                 executionTime: elapsed
             )
         }
-        return result(of: last.value, elapsed: elapsed, length: length)
-    }
 
-    private static func result(
-        of value: SurrealValue,
-        elapsed: TimeInterval,
-        length: SurrealTextLength,
-        isTruncated: Bool = false
-    ) -> PluginQueryResult {
-        let flattened = SurrealRowFlattener.flatten(value, length: length)
-        let affected = rowsAffected(value)
+        let flattened = SurrealRowFlattener.flatten(last.value, length: length)
+        let affected = rowsAffected(last.value)
         var result = PluginQueryResult(
             columns: flattened.columns,
             columnTypeNames: flattened.columnTypeNames,
             rows: flattened.rows,
             rowsAffected: affected,
-            executionTime: elapsed,
-            isTruncated: isTruncated
+            executionTime: elapsed
         )
-        result.rowLocators = SurrealRowFlattener.rowLocators(value)
+        result.rowLocators = SurrealRowFlattener.rowLocators(last.value)
         return result
     }
 

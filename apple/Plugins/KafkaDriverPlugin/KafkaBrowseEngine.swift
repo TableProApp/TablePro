@@ -200,21 +200,23 @@ enum KafkaBrowseEngine {
         )
     }
 
-    // Where every partition of `topic` ends now, for a page one about to read a window it recorded before again.
+    // Where every partition of `topic` starts and ends now, for a page one about to read a window it recorded before again.
     static func tail(of topic: String, cluster: KafkaCluster) async throws -> KafkaBrowsePaging.Tail {
         let metadata = try await cluster.metadata(topics: [topic], refresh: true)
         let found = try metadata.requireTopic(named: topic)
         let epochs = Dictionary(found.partitions.compactMap { partition in
             partition.leaderEpoch.map { (partition.index, $0) }
         }) { first, _ in first }
-        let latest = try await KafkaOffsetsRequest.listOffsets(
-            topic: topic,
-            partitions: found.partitions.map(\.index),
-            timestamp: KafkaOffsetsRequest.latestTimestamp,
-            leaderEpochs: epochs,
-            cluster: cluster
+        let partitions = found.partitions.map(\.index)
+        let earliest = try await KafkaOffsetsRequest.listOffsets(
+            topic: topic, partitions: partitions, timestamp: KafkaOffsetsRequest.earliestTimestamp,
+            leaderEpochs: epochs, cluster: cluster
         )
-        return KafkaBrowsePaging.Tail(topicId: found.topicId, latest: latest)
+        let latest = try await KafkaOffsetsRequest.listOffsets(
+            topic: topic, partitions: partitions, timestamp: KafkaOffsetsRequest.latestTimestamp,
+            leaderEpochs: epochs, cluster: cluster
+        )
+        return KafkaBrowsePaging.Tail(topicId: found.topicId, earliest: earliest, latest: latest)
     }
 
     private struct TailScan {

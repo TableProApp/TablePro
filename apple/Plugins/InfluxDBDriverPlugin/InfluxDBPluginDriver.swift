@@ -220,8 +220,7 @@ internal final class InfluxDBPluginDriver: PluginDatabaseDriver, @unchecked Send
 
     func queryRequest(
         _ statement: InfluxStatement,
-        streamed: Bool = false,
-        chunkSize: Int = InfluxRequests.influxQLChunkSize
+        streamed: Bool = false
     ) async throws -> (connection: InfluxDBConnection, server: InfluxServerInfo, request: InfluxRequest) {
         let (connection, server) = try requireConnection()
         let (database, organization) = lock.withLock { (self.database, self.organization) }
@@ -245,8 +244,7 @@ internal final class InfluxDBPluginDriver: PluginDatabaseDriver, @unchecked Send
             organization: organization,
             generation: server.generation,
             credentials: connection.credentials,
-            streamed: streamed,
-            chunkSize: chunkSize
+            streamed: streamed
         )
         return (connection, server, request)
     }

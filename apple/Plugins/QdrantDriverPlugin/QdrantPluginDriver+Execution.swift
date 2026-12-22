@@ -50,8 +50,8 @@ extension QdrantPluginDriver {
 
     // MARK: - Byte-Limited Reads
 
-    // A browse or a scroll under a byte limit is read a page at a time and stops at the point that crosses it. Any
-    // other request is answered in one reply, which is read whole and cut.
+    // A plain scroll under a byte limit is read a page at a time by the id each answer names next, and stops at the
+    // point that crosses it. Any other request is answered in one reply, which is read whole and cut.
     func executeUserQuery(
         query: String,
         rowCap: Int?,
@@ -73,64 +73,15 @@ extension QdrantPluginDriver {
         byteLimit: Int
     ) async throws -> PluginQueryResult {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        if parameters == nil, let client = try? requireClient() {
-            let started = Date()
-            if let request = QdrantBrowseQuery.parse(trimmed) {
-                return try await boundedBrowse(
-                    request, client: client, rowCap: rowCap, byteLimit: byteLimit, started: started
-                )
-            }
-            if QdrantInsertCheck.decode(trimmed) == nil,
-               let request = QdrantConsoleParser.parse(trimmed),
-               let paging = QdrantScrollPaging(request) {
-                return try await boundedScroll(
-                    request, paging: paging, client: client, rowCap: rowCap, byteLimit: byteLimit, started: started
-                )
-            }
+        if parameters == nil, let client = try? requireClient(), QdrantInsertCheck.decode(trimmed) == nil,
+           let request = QdrantConsoleParser.parse(trimmed),
+           let paging = QdrantScrollPaging(request) {
+            return try await boundedScroll(
+                request, paging: paging, client: client, rowCap: rowCap, byteLimit: byteLimit, started: Date()
+            )
         }
         let whole = try await executeUserQuery(query: query, rowCap: rowCap, parameters: parameters)
         return PluginBoundedStream.trimmed(whole, rowCap: rowCap, byteLimit: byteLimit)
-    }
-
-    private func boundedBrowse(
-        _ request: QdrantBrowseRequest,
-        client: QdrantClient,
-        rowCap: Int?,
-        byteLimit: Int,
-        started: Date
-    ) async throws -> PluginQueryResult {
-        let collection = try await collection(request.collection)
-        let filter = try QdrantFilterBuilder.filter(request.filters, logicMode: request.logicMode)
-        let plan = try QdrantSortPlan.resolve(request.sorts)
-        let measured = QdrantSchema.columns(for: collection).map(\.name)
-        var window = QdrantReadWindow<QdrantPoint, PluginReadBudget>(
-            limit: request.limit, rowCap: rowCap, pageCeiling: QdrantClient.walkBatchSize,
-            budget: PluginReadBudget(byteLimit: byteLimit)
-        )
-        let paging = self.paging
-        try await window.fill(from: request.offset, read: { offset, limit in
-            switch plan {
-            case .byID:
-                return try await client.pointPage(
-                    collection: request.collection, filter: filter, offset: offset, limit: limit
-                )
-            case .byPayload(let column, let key, let ascending):
-                return try await client.sortedPage(
-                    collection: request.collection, filter: filter, column: column, key: key, ascending: ascending,
-                    offset: offset, limit: limit, cache: paging
-                )
-            }
-        }, bytes: { point in point.cellBytes(columns: measured) })
-        let points = window.items
-        let typed = collection.including(points, addingKeys: false)
-        if typed != collection {
-            remember(typed)
-        }
-        let columns = QdrantSchema.columns(for: typed).map(\.name)
-        let result = render(
-            points, columns: columns, collection: typed, started: started, isTruncated: window.reachedByteLimit
-        )
-        return PluginBoundedStream.trimmed(result, rowCap: rowCap, byteLimit: byteLimit)
     }
 
     private func boundedScroll(

@@ -12,13 +12,15 @@ public final class KafkaBrowsePaging: @unchecked Sendable {
         var used: Int
     }
 
-    // Where each partition of a topic ends now, and the topic's id, zero from a broker before 2.8.
+    // Where each partition of a topic starts and ends now, and the topic's id, zero from a broker before 2.8.
     public struct Tail: Sendable {
         public let topicId: KafkaUUID
+        public let earliest: [Int32: Int64]
         public let latest: [Int32: Int64]
 
-        public init(topicId: KafkaUUID, latest: [Int32: Int64]) {
+        public init(topicId: KafkaUUID, earliest: [Int32: Int64], latest: [Int32: Int64]) {
             self.topicId = topicId
+            self.earliest = earliest
             self.latest = latest
         }
     }
@@ -63,19 +65,21 @@ public final class KafkaBrowsePaging: @unchecked Sendable {
 
     // Page one of a browse whose last page one stopped at the read limit reads that window again, so its scan goes on
     // where it stopped instead of starting over at ends a busy topic moved. New ends come once a page one completes.
-    // A window the topic no longer holds, recreated under another id, with other partitions or ending below it, is
-    // dropped and page one measures new ends.
+    // A window the topic no longer holds, recreated under another id, with other partitions, ending below it or with
+    // retention past its ends, is read as page one measuring new ends; the window stays until that read records them.
     public func resolved(_ query: KafkaConsumeQuery, tail: Tail) -> KafkaConsumeQuery {
         guard Self.isPageOne(query), let name = query.browse else { return query }
         return lock.withLock {
             guard let window = windows[name], Self.resumes(window, query) else { return query }
             let sameTopic = window.topicId.isZero || tail.topicId.isZero || window.topicId == tail.topicId
+            // A partition empty below its end holds nothing to read, which is only stale once every partition does.
             let stillHeld = Set(window.ends.keys) == Set(tail.latest.keys)
-                && window.ends.allSatisfy { partition, end in tail.latest[partition].map { end <= $0 } ?? false }
-            guard sameTopic, stillHeld else {
-                windows[name] = nil
-                return query
-            }
+                && window.ends.allSatisfy { partition, end in
+                    guard let earliest = tail.earliest[partition], let latest = tail.latest[partition] else { return false }
+                    return end <= latest && earliest <= end
+                }
+                && window.ends.contains { partition, end in tail.earliest[partition].map { $0 < end } ?? false }
+            guard sameTopic, stillHeld else { return query }
             var resumed = query
             resumed.start = .tail(window.ends)
             return resumed

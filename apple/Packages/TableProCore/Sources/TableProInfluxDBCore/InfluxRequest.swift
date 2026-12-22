@@ -78,8 +78,6 @@ public enum InfluxRequests {
     public static let bucketPageSize = 100
     // 2.x's own default for `chunked=true`.
     public static let influxQLChunkSize = 10_000
-    // A read under a byte limit stops between lines, so each line holds fewer points than it would for a grid page.
-    public static let boundedInfluxQLChunkSize = 1_000
 
     // 3.x with auth on refuses an anonymous `/ping`. Before the version is known the token goes out as `Token`.
     public static func ping(credentials: InfluxCredentials, generation: InfluxGeneration? = nil) -> InfluxRequest {
@@ -161,8 +159,7 @@ public enum InfluxRequests {
         organization: String,
         generation: InfluxGeneration,
         credentials: InfluxCredentials,
-        streamed: Bool = false,
-        chunkSize: Int = InfluxRequests.influxQLChunkSize
+        streamed: Bool = false
     ) throws -> InfluxRequest {
         var headers = authHeaders(credentials, generation: generation)
         switch (generation, statement.language) {
@@ -200,7 +197,7 @@ public enum InfluxRequests {
             if let retentionPolicy, !retentionPolicy.isEmpty { form.append(InfluxQueryItem("rp", retentionPolicy)) }
             if streamed {
                 form.append(InfluxQueryItem("chunked", "true"))
-                form.append(InfluxQueryItem("chunk_size", String(max(1, chunkSize))))
+                form.append(InfluxQueryItem("chunk_size", String(influxQLChunkSize)))
             }
             return InfluxRequest(
                 method: "POST",

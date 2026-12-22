@@ -20,8 +20,8 @@ extension InfluxDBPluginDriver {
         }
     }
 
-    // Flux and InfluxQL on 2.x name their columns by the union of every table or series, so a read cut short has the
-    // columns of the tables or series it read.
+    // InfluxQL on 2.x names its columns by the union of every series, so it comes whole. A Flux read cut short has the
+    // columns of the tables it read.
     func executeUserQuery(
         query: String,
         rowCap: Int?,
@@ -46,43 +46,35 @@ extension InfluxDBPluginDriver {
         case (.v3, _):
             return try await boundedCSVRead(statement, rowLimit: rowLimit, byteLimit: byteLimit)
         case (_, .flux):
-            var reader = InfluxBoundedFluxCSV(rowLimit: rowLimit, byteLimit: byteLimit)
-            return try await boundedRead(statement, isFull: { reader.isFull }, consume: { try reader.consume($0) }) {
-                try reader.finish()
-            }
+            return try await boundedFluxRead(statement, rowLimit: rowLimit, byteLimit: byteLimit)
         default:
-            var reader = InfluxBoundedV1Chunks(rowLimit: rowLimit, byteLimit: byteLimit)
-            return try await boundedRead(statement, isFull: { reader.isFull }, consume: { try reader.consume($0) }) {
-                try reader.finish()
-            }
+            return PluginBoundedStream.trimmed(try await execute(query: query), rowCap: rowCap, byteLimit: byteLimit)
         }
     }
 
-    // `streamed` asks 2.x InfluxQL for chunks, so its body arrives a line at a time; Flux streams its CSV either way.
-    private func boundedRead(
+    // Flux streams its CSV whether or not the request asks for chunks.
+    private func boundedFluxRead(
         _ statement: InfluxStatement,
-        isFull: () -> Bool,
-        consume: (Data) throws -> Void,
-        finish: () throws -> InfluxResultTable
+        rowLimit: Int,
+        byteLimit: Int
     ) async throws -> PluginQueryResult {
         let started = Date()
-        let (connection, _, request) = try await queryRequest(
-            statement, streamed: true, chunkSize: InfluxRequests.boundedInfluxQLChunkSize
-        )
+        let (connection, _, request) = try await queryRequest(statement)
+        var reader = InfluxBoundedFluxCSV(rowLimit: rowLimit, byteLimit: byteLimit)
         do {
             try await connection.stream(request) { chunk in
-                try consume(chunk)
-                if isFull() { throw InfluxReadIsFull() }
+                try reader.consume(chunk)
+                if reader.isFull { throw InfluxReadIsFull() }
             }
         } catch is InfluxReadIsFull {}
-        let table = try finish()
+        let table = try reader.finish()
         return PluginQueryResult(
             columns: table.columns,
             columnTypeNames: table.typeNames,
             rows: Self.cells(table.rows),
             rowsAffected: 0,
             timing: PluginQueryTiming(total: Date().timeIntervalSince(started)),
-            isTruncated: isFull(),
+            isTruncated: reader.isFull,
             columnMeta: Self.columnMeta(columns: table.columns, typeNames: table.typeNames)
         )
     }

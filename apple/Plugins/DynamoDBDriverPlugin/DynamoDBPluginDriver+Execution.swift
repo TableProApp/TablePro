@@ -26,7 +26,9 @@ extension DynamoDBPluginDriver {
                 return try await executeUserQuery(query: query, rowCap: rowCap, parameters: parameters)
             }
             let cap = rowCap.flatMap { $0 > 0 ? $0 : nil } ?? PluginRowLimits.emergencyMax
-            return try await runStatement(query, parameters: parameters ?? [], rowCap: cap, byteLimit: byteLimit)
+            // A sorted read and an API call other than Scan or Query come back whole, so they are cut here.
+            let result = try await runStatement(query, parameters: parameters ?? [], rowCap: cap, byteLimit: byteLimit)
+            return PluginBoundedStream.trimmed(result, rowCap: rowCap, byteLimit: byteLimit)
         }
     }
 
@@ -104,10 +106,9 @@ extension DynamoDBPluginDriver {
             items.append(item)
             return true
         }
-        let (ordered, isCut) = order(items, by: plan.unsatisfiedOrder, isComplete: window.offset == 0 && stats.reachedEnd)
+        let ordered = order(items, by: plan.unsatisfiedOrder, isComplete: window.offset == 0 && stats.reachedEnd)
             .truncated(to: wanted)
-            .cut(toBytes: byteLimit)
-        let isTruncated = items.count > wanted || stats.reachedByteLimit || isCut
+        let isTruncated = items.count > wanted || stats.reachedByteLimit
         rememberTypes(of: ordered.items, table: schema.name, schema: schema, session: session)
         var visibleStats = stats
         visibleStats.returned = ordered.items.count
@@ -132,19 +133,6 @@ extension DynamoDBPluginDriver {
 
         func truncated(to count: Int) -> OrderedItems {
             OrderedItems(items: Array(items.prefix(max(count, 0))), note: note)
-        }
-
-        // A client-side sort needs the rows up to the cap, so that read does not stop at the byte limit and the sorted
-        // rows are cut here, as `PluginBoundedStream.trimmed` would cut them. Cut before the status counts them.
-        func cut(toBytes byteLimit: Int?) -> (ordered: OrderedItems, isCut: Bool) {
-            var budget = PluginReadBudget(byteLimit: byteLimit)
-            var kept = 0
-            for item in items {
-                guard !budget.isSpent else { break }
-                budget.keep(DynamoDBPluginDriver.gridCells(of: item))
-                kept += 1
-            }
-            return (truncated(to: kept), budget.isSpent)
         }
     }
 
@@ -225,10 +213,9 @@ extension DynamoDBPluginDriver {
             items.append(item)
             return true
         }
-        let (ordered, isCut) = order(items, by: window.order, isComplete: window.offset == 0 && stats.reachedEnd)
+        let ordered = order(items, by: window.order, isComplete: window.offset == 0 && stats.reachedEnd)
             .truncated(to: wanted)
-            .cut(toBytes: byteLimit)
-        let isTruncated = items.count > wanted || stats.reachedByteLimit || isCut
+        let isTruncated = items.count > wanted || stats.reachedByteLimit
         var visibleStats = stats
         visibleStats.returned = ordered.items.count
         return Self.queryResult(
@@ -343,10 +330,9 @@ extension DynamoDBPluginDriver {
             }
             nextToken = followingToken
         }
-        let (ordered, isCut) = order(items, by: clientOrder, isComplete: window.offset == 0 && stats.reachedEnd)
+        let ordered = order(items, by: clientOrder, isComplete: window.offset == 0 && stats.reachedEnd)
             .truncated(to: wanted)
-            .cut(toBytes: byteLimit)
-        let isTruncated = items.count > wanted || stats.reachedByteLimit || isCut
+        let isTruncated = items.count > wanted || stats.reachedByteLimit
         stats.returned = ordered.items.count
         stats.scanned = stats.returned
         if let target {

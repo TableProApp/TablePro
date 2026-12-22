@@ -43,11 +43,6 @@ public enum InfluxResponseDecoder {
     // InfluxQL over `/query` (1.x and the 2.x compatibility API). Every series of every statement lands in one grid: a
     // GROUP BY tag set becomes leading tag columns, and a `name` column comes first when the series name varies.
     public static func decodeV1JSON(_ data: Data) throws -> InfluxResultTable {
-        try v1Table(v1Series(data), budget: .sparse(of: data))
-    }
-
-    // Every series of every statement in a v1 body, or the error the server gave instead.
-    static func v1Series(_ data: Data) throws -> [[String: Any]] {
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw InfluxError.malformedResponse(preview(of: data))
         }
@@ -58,10 +53,7 @@ public enum InfluxResponseDecoder {
         if let error = results.lazy.compactMap({ $0["error"] as? String }).first {
             throw InfluxError.query(error)
         }
-        return results.flatMap { $0["series"] as? [[String: Any]] ?? [] }
-    }
-
-    static func v1Table(_ series: [[String: Any]], budget: CellBudget) throws -> InfluxResultTable {
+        let series = results.flatMap { $0["series"] as? [[String: Any]] ?? [] }
         guard !series.isEmpty else { return .empty }
 
         let includesName = Set(series.compactMap { $0["name"] as? String }).count > 1
@@ -90,7 +82,7 @@ public enum InfluxResponseDecoder {
         )
         let tagRange = offset ..< offset + tagKeys.count
         let seriesValues = series.map { $0["values"] as? [[Any]] ?? [] }
-        try budget.check(rows: seriesValues.reduce(0) { $0 + $1.count }, columns: columns.count)
+        try CellBudget.sparse(of: data).check(rows: seriesValues.reduce(0) { $0 + $1.count }, columns: columns.count)
 
         var rows: [[String?]] = []
         var jsonTypes = [String?](repeating: nil, count: columns.count)
