@@ -207,8 +207,8 @@ final class DataGridViewController: NSViewController, DataGridMountedView {
     var holdsUnstagedDraft: Bool { editingState.poppedOutSession?.isEdited == true || holdsRefusingPopover }
     var holdsRefusingPopover: Bool {
         let state = editingState
-        if state.typedPopoverKeepsOwnDraft { return state.typedPopover != nil }
-        return state.typedPopoverSession?.holdsUnstageableDraft == true && state.typedPopoverSpill == nil
+        return state.typedPopoverHoldsOwnDraft
+            || state.typedPopoverSession?.holdsUnstageableDraft == true && state.typedPopoverSpill == nil
     }
 
     // An open context menu acts on the row ids it was built from, which a reload hands to other rows.

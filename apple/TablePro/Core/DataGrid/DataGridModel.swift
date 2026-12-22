@@ -18,8 +18,8 @@ protocol DataGridMountedView: AnyObject {
     var isEditing: Bool { get }
     // Text in a detached value window or a refusing popover that is not staged.
     var holdsUnstagedDraft: Bool { get }
-    // A commit would close the popover and lose its text: hex that does not parse, or an array or vector editor, which
-    // stages only from its own Save.
+    // A commit would close the popover and lose its text: hex that does not parse, or an edit in an array or vector
+    // editor, which stages only from its own Done.
     var holdsRefusingPopover: Bool { get }
     // A viewer, the value filter or the foreign key preview: a reload closes or repoints each of them.
     var holdsTransientUI: Bool { get }

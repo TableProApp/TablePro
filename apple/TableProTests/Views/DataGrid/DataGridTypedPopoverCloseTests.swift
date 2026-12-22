@@ -146,6 +146,16 @@ struct DataGridTypedPopoverCloseTests {
         #expect(grid.owner.committedValues == [.bytes(Data("ABC".utf8))])
     }
 
+    @Test("An open array or vector editor holds a draft only once its value changed")
+    func ownDraftFollowsTheEdit() {
+        let grid = EditingGrid(rows: Self.values)
+        defer { grid.tearDown() }
+        #expect(!grid.model.holdsRefusingPopover)
+        grid.controller.editingState.typedPopoverHoldsOwnDraft = true
+        #expect(grid.model.holdsRefusingPopover)
+        #expect(grid.model.holdsUnstagedDraft)
+    }
+
     @Test("Escape and Command-Period are Cancel; a click or another key is not")
     func cancelEvents() throws {
         func key(_ characters: String, _ flags: NSEvent.ModifierFlags = []) -> NSEvent? {

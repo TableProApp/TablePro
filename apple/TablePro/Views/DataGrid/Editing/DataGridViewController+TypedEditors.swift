@@ -333,7 +333,7 @@ extension DataGridViewController {
         let elementEditor = columnType.arrayElementEditor ?? .scalar
         let commit = enteredTextCommit(for: cell)
         let heading = editorHeading(for: cell)
-        presentTypedPopover(for: cell, edits: true, keepsOwnDraft: true, behavior: .applicationDefined) { dismiss in
+        presentTypedPopover(for: cell, edits: true, behavior: .applicationDefined) { dismiss in
             ArrayValueEditorView(
                 literal: literal,
                 heading: heading,
@@ -341,6 +341,7 @@ extension DataGridViewController {
                 isNullable: isNullable,
                 delimiter: delimiter,
                 elementEditor: elementEditor,
+                onEditedChange: { [weak self] in self?.editingState.typedPopoverHoldsOwnDraft = $0 },
                 onCommit: { commit($0) },
                 onDismiss: dismiss
             )
@@ -357,13 +358,13 @@ extension DataGridViewController {
         presentTypedPopover(
             for: cell,
             edits: isEditable,
-            keepsOwnDraft: isEditable,
             behavior: isEditable ? .applicationDefined : .semitransient
         ) { dismiss in
             VectorValueView(
                 literal: literal,
                 expectedDimensions: expectedDimensions,
                 isEditable: isEditable,
+                onEditedChange: { [weak self] in self?.editingState.typedPopoverHoldsOwnDraft = $0 },
                 onCommit: { commit($0) },
                 onDismiss: dismiss
             )

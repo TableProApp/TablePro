@@ -22,8 +22,8 @@ final class DataGridEditingState {
     var typedPopoverRow: DataGridHeldRow?
     var typedPopoverPane: DataGridPane.Kind = .main
     var typedPopoverEdits = false
-    // An array or vector editor: its draft lives in the view and is staged only by its own Save.
-    var typedPopoverKeepsOwnDraft = false
+    // An array or vector editor with an edit: the draft lives in the view, and only its own Done stages it.
+    var typedPopoverHoldsOwnDraft = false
     // What the typed editor holds; a close stages it, Cancel and Escape drop it.
     var typedPopoverSession: ValueEditSession?
     // Where a draft that cannot be staged goes when the grid closes the popover itself, so the text is never lost.
