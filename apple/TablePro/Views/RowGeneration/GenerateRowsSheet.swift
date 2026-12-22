@@ -181,6 +181,11 @@ internal struct GenerateRowsResultView: View {
                     .textSelection(.enabled)
                 keptText(kept)
                     .foregroundStyle(.secondary)
+            case .unconfirmed(let message, _):
+                Text(message)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .textSelection(.enabled)
             }
         }
         .padding(40)
@@ -191,7 +196,7 @@ internal struct GenerateRowsResultView: View {
         switch outcome {
         case .inserted: "checkmark.circle"
         case .cancelled: "stop.circle"
-        case .failed: "exclamationmark.triangle"
+        case .failed, .unconfirmed: "exclamationmark.triangle"
         }
     }
 
@@ -203,6 +208,8 @@ internal struct GenerateRowsResultView: View {
             Text("Stopped.")
         case .failed:
             Text("The rows could not be inserted.")
+        case .unconfirmed:
+            Text("TablePro cannot tell whether the rows were inserted.")
         }
     }
 

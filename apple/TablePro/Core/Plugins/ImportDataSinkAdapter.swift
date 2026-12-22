@@ -11,6 +11,8 @@ internal enum ImportTransactionOutcome: Equatable, Sendable {
     case committedBeforeRollback
     case endedByServer
     case endedByFile
+    // The connection went before the server answered the COMMIT.
+    case unconfirmed
 }
 
 final class ImportDataSinkAdapter: PluginImportDataSink, @unchecked Sendable {
@@ -37,7 +39,7 @@ final class ImportDataSinkAdapter: PluginImportDataSink, @unchecked Sendable {
     private let tableEditDialect: TableEditDialect?
     private let nameHazards = OSAllocatedUnfairLock<[String]>(initialState: [])
     private let ownsTransaction = OSAllocatedUnfairLock(initialState: false)
-    private let leavesTransactionOpen = OSAllocatedUnfairLock(initialState: false)
+    private let transaction = OSAllocatedUnfairLock<AppWriteTransaction?>(initialState: nil)
     private let disabledForeignKeys = OSAllocatedUnfairLock(initialState: false)
     private let joinsTransaction: Bool
     private let commitMode: ConnectionCommitMode
@@ -48,6 +50,7 @@ final class ImportDataSinkAdapter: PluginImportDataSink, @unchecked Sendable {
             case committed
             case rolledBack
             case endedByServer
+            case unconfirmed
         }
 
         var hasCommittedEarly = false
@@ -162,9 +165,10 @@ final class ImportDataSinkAdapter: PluginImportDataSink, @unchecked Sendable {
         // A BIT family and Oracle write wrong values without the types; elsewhere the import goes on as it did before
         // the types were read, and the error stays out of the run's list.
         let family = SQLTypeFamily.of(databaseType)
-        // Without the identity columns a transfer sends INSERTs the target refuses.
+        // Without the identity columns a transfer sends INSERTs the target refuses. An import reads them after its
+        // delete, so one that cannot goes on without IDENTITY_INSERT, as it did before, rather than stop there.
         let needsColumns = family.readsBitsAsDecimal || family == .oracle
-            || (identityInsert != nil && ExplicitIdentityInsert.style(for: databaseType) != nil)
+            || (identityInsert != nil && importControl == nil && ExplicitIdentityInsert.style(for: databaseType) != nil)
         let read: [ColumnInfo]? = if let knownTargetColumns {
             knownTargetColumns
         } else {
@@ -283,6 +287,8 @@ final class ImportDataSinkAdapter: PluginImportDataSink, @unchecked Sendable {
                 return .rolledBack
             case .endedByServer:
                 return .endedByServer
+            case .unconfirmed:
+                return .unconfirmed
             case nil:
                 return .untracked
             }
@@ -492,49 +498,64 @@ final class ImportDataSinkAdapter: PluginImportDataSink, @unchecked Sendable {
     func beginTransaction() async throws {
         if let importControl { return try await importControl.begin() }
         guard !joinsTransaction else { return }
-        let state = await driver.heldSessionTransactionState()
         if commitMode == .manual {
+            let state = await driver.shieldedSessionTransactionState()
             guard !disabledForeignKeys.withLock({ $0 }) else { throw ManualCommitForeignKeyRefusal() }
             try ManualCommit.refuseUnheldWrite(supportsTransactions: driver.supportsTransactions, sessionState: state)
         }
-        let owner = WriteTransactionOwner.resolve(
-            supportsTransactions: driver.supportsTransactions,
-            sessionState: state,
-            commitMode: commitMode
-        )
-        ownsTransaction.withLock { $0 = owner.sendsBegin }
-        leavesTransactionOpen.withLock { $0 = owner.sendsBegin && !owner.commitsAtEnd }
         transactionRecord.withLock { $0 = TransactionRecord() }
-        guard owner.sendsBegin else { return }
-        try await driver.beginTransaction(mode: .readWrite)
-        if owner == .held { ManualCommit.turnHold?.mark(true) }
+        let identityInsert = self.identityInsert
+        let opened = try await AppWriteTransaction.begin(
+            on: .host(driver),
+            commitMode: commitMode,
+            isStopped: isCancelled,
+            onEnd: identityInsert.map { session in { @Sendable outcome in session.record(outcome) } }
+        )
+        transaction.withLock { $0 = opened }
+        ownsTransaction.withLock { $0 = opened.isOpen }
     }
 
+    // Manual Commit leaves the imported rows pending in the transaction the user commits.
     func commitTransaction() async throws {
         if let importControl { return try await importControl.commit() }
-        guard ownsTransaction.withLock({ $0 }) else { return }
-        // Manual Commit: the imported rows stay pending in the transaction the user commits.
-        guard !leavesTransactionOpen.withLock({ $0 }) else {
-            ownsTransaction.withLock { $0 = false }
-            return
-        }
-        try await driver.commitTransaction()
-        ownsTransaction.withLock { $0 = false }
-        transactionRecord.withLock { $0.ending = .committed }
+        // One already ended was reported by the call that ended it.
+        guard let opened = transaction.withLock({ $0 }), opened.ending == nil else { return }
+        let ended = await opened.commit()
+        record(Self.ending(of: ended.outcome))
+        try ended.check()
     }
 
     func rollbackTransaction() async throws {
         if let importControl { return try await importControl.rollback() }
-        guard ownsTransaction.withLock({ $0 }) else { return }
-        guard await !sessionHoldsNoTransaction() else {
-            ownsTransaction.withLock { $0 = false }
-            transactionRecord.withLock { $0.ending = .endedByServer }
+        guard let opened = transaction.withLock({ $0 }), opened.ending == nil else { return }
+        if opened.isOpen, await sessionHoldsNoTransaction() {
             Self.logger.info("Import transaction was already ended by the server; no rollback sent")
+            _ = opened.endedByServer()
+            record(.endedByServer)
             return
         }
-        try await driver.rollbackTransaction()
-        ownsTransaction.withLock { $0 = false }
-        transactionRecord.withLock { $0.ending = .rolledBack }
+        let ended = await opened.rollback()
+        record(Self.ending(of: ended.outcome))
+        if ended.leftOpen { throw WriteTransactionOutcomeError(outcome: .stillOpen, underlying: ended.failure) }
+    }
+
+    // What became of a transaction this sink opened; one it joined or never opened stays untracked.
+    private func record(_ ending: TransactionRecord.Ending?) {
+        let owned = ownsTransaction.withLock { owned in
+            defer { owned = false }
+            return owned
+        }
+        guard owned else { return }
+        transactionRecord.withLock { $0.ending = ending }
+    }
+
+    private static func ending(of outcome: WriteTransactionOutcome) -> TransactionRecord.Ending? {
+        switch outcome {
+        case .committed: .committed
+        case .rolledBack: .rolledBack
+        case .unconfirmed: .unconfirmed
+        case .stillOpen: nil
+        }
     }
 
     // After a success only; the session state is asked only where DDL commits, since SQL Server answers with a query.

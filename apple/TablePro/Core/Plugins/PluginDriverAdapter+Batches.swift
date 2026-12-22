@@ -34,9 +34,11 @@ extension PluginDriverAdapter {
         try refuseUnenforcedPolicy(context)
         let described = statementContext(query, approvedAs: context, parameterKinds: parameterKinds).asUserStatement
         try Task.checkCancellation()
-        return try await pluginDriver.executeBatch(
-            query: query, rowCap: rowCap, parameters: cellValues, context: described
-        ).map(mapBatchResult)
+        let batch = try await noteIdentityInsert(after: [query]) {
+            try await pluginDriver.executeBatch(query: query, rowCap: rowCap, parameters: cellValues, context: described)
+        }
+        if batch?.errors.isEmpty == false { noteIdentityInsertUnknown(after: query) }
+        return batch.map(mapBatchResult)
     }
 
     func mapBatchResult(_ batch: PluginBatchResult) -> QueryBatchResult {

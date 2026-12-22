@@ -26,6 +26,8 @@ internal protocol RowGenerationDataSource: AnyObject {
 internal struct RowGenerationWriteError: LocalizedError {
     internal let underlying: (any Error)?
     internal let keptRows: Int
+    // Sent before a COMMIT whose answer never came, so they may or may not be in the table.
+    internal var unconfirmedRows = 0
 
     internal var isCancellation: Bool { underlying == nil }
     internal var errorDescription: String? { underlying?.localizedDescription }
@@ -35,6 +37,7 @@ internal enum RowGenerationOutcome: Equatable {
     case inserted(Int)
     case cancelled(keptRows: Int)
     case failed(message: String, keptRows: Int)
+    case unconfirmed(message: String, rows: Int)
 }
 
 internal enum RowGenerationPhase: Equatable {
@@ -246,9 +249,13 @@ internal final class RowGenerationSession: ObservableObject, Identifiable {
                 phase = .configuring
                 return
             } catch let failure as RowGenerationWriteError {
-                outcome = failure.isCancellation
-                    ? .cancelled(keptRows: failure.keptRows)
-                    : .failed(message: failure.errorDescription ?? "", keptRows: failure.keptRows)
+                outcome = if failure.unconfirmedRows > 0 {
+                    .unconfirmed(message: failure.errorDescription ?? "", rows: failure.unconfirmedRows)
+                } else if failure.isCancellation {
+                    .cancelled(keptRows: failure.keptRows)
+                } else {
+                    .failed(message: failure.errorDescription ?? "", keptRows: failure.keptRows)
+                }
             } catch {
                 outcome = .failed(message: error.localizedDescription, keptRows: 0)
             }
@@ -265,6 +272,8 @@ internal final class RowGenerationSession: ObservableObject, Identifiable {
         switch outcome {
         case .inserted(let count): kept = count
         case .cancelled(let count), .failed(_, let count): kept = count
+        // Moved past as if kept: a gap costs nothing, a second run over rows that stayed collides.
+        case .unconfirmed(_, let count): kept = count
         }
         guard kept > 0, let table else { return }
         lastRunSeed = seed

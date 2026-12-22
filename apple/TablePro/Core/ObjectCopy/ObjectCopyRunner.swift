@@ -118,7 +118,7 @@ internal struct ObjectCopyRunner {
         // `.automatic`: a pooled lease is closed while idle, which would roll a held copy back after it reported success.
         WriteTransactionOwner.resolve(
             supportsTransactions: driver.supportsTransactions,
-            sessionState: await driver.heldSessionTransactionState(),
+            sessionState: await driver.shieldedSessionTransactionState(),
             commitMode: .automatic
         )
     }
@@ -249,6 +249,8 @@ internal struct ObjectCopyRunner {
         var stopped = false
         // True when the phase ran inside a transaction the session already held.
         var joinedSessionTransaction = false
+        // A creation setting would not go back, so the session is closed once the phase's transaction has ended.
+        var unsettledSession = false
     }
 
     // Every drop and every create, in one scoped call, wrapped where the engine allows it.
@@ -282,11 +284,15 @@ internal struct ObjectCopyRunner {
             guard let plugin = CompareMetadataService.pluginDriver(from: driver) else {
                 throw ObjectCopyError.refused(Self.noTargetDriver)
             }
-            let owner = await Self.transactionOwner(of: driver)
             // The other two settings keep what ran, and PostgreSQL commits an aborted transaction as a ROLLBACK.
-            let usesTransaction = hasCleanup && errorHandling == .stopAndRollback
-                && plugin.supportsTransactionalDDL && owner.sendsBegin && owner.commitsAtEnd
-            if usesTransaction { try await plugin.beginTransaction(mode: .readWrite) }
+            let transaction = try await AppWriteTransaction.begin(
+                on: .plugin(plugin, host: driver),
+                commitMode: .automatic,
+                wraps: hasCleanup && errorHandling == .stopAndRollback && plugin.supportsTransactionalDDL,
+                isStopped: { progress.isCancelled }
+            )
+            let owner = transaction.owner
+            let usesTransaction = transaction.isOpen
             let committingEach = usesTransaction ? nil : Self.standaloneFamily(family, owner: owner)
 
             var result: DDLResult
@@ -306,8 +312,7 @@ internal struct ObjectCopyRunner {
                 }
             } catch {
                 // The pool never ends a transaction, so the next lease would inherit an aborted one.
-                if usesTransaction { try? await plugin.rollbackTransaction() }
-                throw error
+                throw await transaction.rollback().error(after: error)
             }
             // Outside the write scope, because a routine or trigger records the session's
             // `sql_mode`: it gets its own creation settings, or else the target's.
@@ -319,22 +324,45 @@ internal struct ObjectCopyRunner {
                 result.outcomes += definitions.outcomes
                 result.cancelled = definitions.cancelled
                 result.stopped = definitions.stopped
+                result.unsettledSession = result.unsettledSession || definitions.unsettledSession
             }
             result.joinedSessionTransaction = owner == .session
 
+            let ended = await transaction.finish(keeping: !result.stopped)
+            await Self.closeIfUnsettled(result.unsettledSession, on: driver, after: ended.outcome)
             guard usesTransaction else { return result }
-            guard result.stopped else {
-                do {
-                    try await plugin.commitTransaction()
-                } catch {
-                    try? await plugin.rollbackTransaction()
-                    throw error
-                }
-                return result
-            }
-            try? await plugin.rollbackTransaction()
-            return Self.withoutSuccesses(result)
+            return try Self.settled(result, by: ended)
         }
+    }
+
+    // What a phase that wrapped its work in a transaction reports once it ended.
+    nonisolated private static func settled(_ result: DDLResult, by ended: WriteTransactionEnding) throws -> DDLResult {
+        var result = result
+        switch ended.outcome {
+        case .committed:
+            return result
+        case .rolledBack:
+            if ended.wasStopped {
+                result.cancelled = true
+                result.stopped = true
+            } else if !result.stopped {
+                throw ended.failure ?? CancellationError()
+            }
+            return Self.withoutSuccesses(result)
+        case .stillOpen, .unconfirmed:
+            throw WriteTransactionOutcomeError(outcome: ended.outcome, underlying: ended.failure)
+        }
+    }
+
+    // A pooled connection still holding a creation setting would hand it to the next lease's objects.
+    nonisolated private static func closeIfUnsettled(
+        _ unsettled: Bool,
+        on driver: DatabaseDriver,
+        after ending: WriteTransactionOutcome?
+    ) async {
+        guard unsettled else { return }
+        logger.error("A copy session keeps a creation setting it could not put back, so the session is closed")
+        await driver.closingUnsettledSession(after: ending)
     }
 
     // What is left of a phase whose transaction was rolled back: the failures, and nothing else.
@@ -425,12 +453,27 @@ internal struct ObjectCopyRunner {
                 for statement in group.statements {
                     try await executeStatement(statement.sql, on: driver, committingEach: family)
                 }
-                if opened { await closeSettings(of: group, on: driver) }
+                if opened, let failure = await closeSettings(of: group, on: driver) {
+                    // Every object after it would be stored with the source's settings.
+                    result.outcomes.append(ObjectCopyObjectOutcome(
+                        selection: group.selection, rowsCopied: 0, error: settingsNotRestored(failure)
+                    ))
+                    result.unsettledSession = true
+                    result.stopped = true
+                    break
+                }
                 result.outcomes.append(ObjectCopyObjectOutcome(
                     selection: group.selection, rowsCopied: 0, error: nil
                 ))
             } catch {
-                if opened { await closeSettings(of: group, on: driver) }
+                if opened, let failure = await closeSettings(of: group, on: driver) {
+                    result.outcomes.append(ObjectCopyObjectOutcome(
+                        selection: group.selection, rowsCopied: 0, error: settingsNotRestored(failure)
+                    ))
+                    result.unsettledSession = true
+                    result.stopped = true
+                    break
+                }
                 logger.error(
                     "Copy DDL failed for \(group.selection.qualifiedName, privacy: .private(mask: .hash)): \(error.publicLogShape, privacy: .public)"
                 )
@@ -502,11 +545,13 @@ internal struct ObjectCopyRunner {
     }
 
     // Each statement shielded like a rollback: the connection goes back to the pool after this
-    // lease, and a setting left behind would apply to whatever leases it next.
+    // lease, and a setting left behind would apply to whatever leases it next. Answers the first
+    // statement that failed.
     nonisolated private static func closeSettings(
         of group: ObjectCopyStatementGroup,
         on driver: any PluginDatabaseDriver
-    ) async {
+    ) async -> (any Error)? {
+        var firstFailure: (any Error)?
         for statement in group.closing {
             do {
                 try await TaskCancellationShield.run {
@@ -516,8 +561,19 @@ internal struct ObjectCopyRunner {
                 logger.error(
                     "Restoring settings after \(group.selection.qualifiedName, privacy: .private(mask: .hash)) failed: \(error.publicLogShape, privacy: .public)"
                 )
+                firstFailure = firstFailure ?? error
             }
         }
+        return firstFailure
+    }
+
+    nonisolated private static func settingsNotRestored(_ failure: any Error) -> String {
+        String(
+            format: String(
+                localized: "The session's settings could not be put back after this object, so TablePro closed the connection and stopped the copy: %@"
+            ),
+            failure.localizedDescription
+        )
     }
 
     private func runDDL(
@@ -540,6 +596,7 @@ internal struct ObjectCopyRunner {
                 committingEach: Self.standaloneFamily(family, owner: owner), progress: progress
             )
             result.joinedSessionTransaction = owner == .session
+            await Self.closeIfUnsettled(result.unsettledSession, on: driver, after: nil)
             return result
         }
     }
@@ -673,9 +730,14 @@ internal struct ObjectCopyRunner {
             guard let targetPlugin = CompareMetadataService.pluginDriver(from: targetDriver) else {
                 throw ObjectCopyError.refused(Self.noTargetDriver)
             }
-            let owner = await Self.transactionOwner(of: targetDriver)
-            let usesTransaction = owner.sendsBegin && owner.commitsAtEnd
-            if usesTransaction { try await targetPlugin.beginTransaction(mode: .readWrite) }
+            let transaction = try await AppWriteTransaction.begin(
+                on: .plugin(targetPlugin, host: targetDriver),
+                commitMode: .automatic,
+                isStopped: { progress.isCancelled },
+                onEnd: { identityInsert.record($0) }
+            )
+            let owner = transaction.owner
+            let usesTransaction = transaction.isOpen
 
             var result = DataResult()
             result.joinedSessionTransaction = owner == .session
@@ -688,6 +750,7 @@ internal struct ObjectCopyRunner {
             result.outcomes += cleared.outcomes.filter { $0.error != nil }
             result.cancelled = cleared.cancelled
             result.stopped = cleared.stopped
+            let clearsUnsettled = cleared.unsettledSession
 
             if !result.stopped {
                 // Every table here was just created, so the checks cost nothing yet. One the account
@@ -720,19 +783,23 @@ internal struct ObjectCopyRunner {
                 }
             }
 
+            let ended = await transaction.finish(keeping: !result.stopped)
+            await Self.closeIfUnsettled(clearsUnsettled, on: targetDriver, after: ended.outcome)
             guard usesTransaction else { return result }
-            guard result.stopped else {
-                // A commit that fails leaves the transaction open, and the clears are inside it,
-                // so it is rolled back rather than left for the lease to decide.
-                do {
-                    try await targetPlugin.commitTransaction()
-                } catch {
-                    try? await targetPlugin.rollbackTransaction()
-                    throw error
-                }
+            switch ended.outcome {
+            case .committed:
                 return result
+            case .rolledBack:
+                if ended.wasStopped {
+                    result.cancelled = true
+                    result.stopped = true
+                } else if !result.stopped {
+                    // A commit the server refused took the clears with it.
+                    throw ended.failure ?? CancellationError()
+                }
+            case .stillOpen, .unconfirmed:
+                throw WriteTransactionOutcomeError(outcome: ended.outcome, underlying: ended.failure)
             }
-            try? await targetPlugin.rollbackTransaction()
             // Nothing may be reported as copied that the rollback took back, and no such table as
             // done. A table the engine keeps through a ROLLBACK still holds its rows, and leaving
             // them out would send a retry over them.
@@ -893,6 +960,10 @@ internal struct ObjectCopyRunner {
             }
             let owner = await Self.transactionOwner(of: targetDriver)
             let committingEach = Self.standaloneFamily(family, owner: owner)
+            // A Teradata ANSI session keeps every batch pending, and a Stop during a later INSERT aborts all of them.
+            let afterBatch: (@Sendable () async throws -> Void)? = committingEach.map { family in
+                { @Sendable in try await Self.commitRows(on: targetPlugin, host: targetDriver, committingEach: family) }
+            }
             let copied: CopiedRows
             do {
                 copied = try await manager.withMetadataDriver(
@@ -904,7 +975,8 @@ internal struct ObjectCopyRunner {
                     let readContext = sourceDriver.readOnlyRunContext(safeModeIsReadOnly: sourceIsReadOnly)
                     let outcome = try await BulkReadTimeout.lifted(on: [sourceDriver]) {
                         try await copier.copy(
-                            from: sourcePlugin, to: targetPlugin, readContext: readContext, identityInsert: identityInsert
+                            from: sourcePlugin, to: targetPlugin, readContext: readContext,
+                            identityInsert: identityInsert, afterBatch: afterBatch
                         ) { rows in
                             progress.setRowsForCurrentObject(rows, completedBefore: completedBefore)
                         }
@@ -914,13 +986,21 @@ internal struct ObjectCopyRunner {
             } catch {
                 // A failed table keeps the rows written before the failure, as it reports them.
                 do {
-                    try await Self.commitRows(on: targetPlugin, committingEach: committingEach)
+                    try await Self.commitRows(on: targetPlugin, host: targetDriver, committingEach: committingEach)
                 } catch let commitError {
                     Self.logger.error("Committing the rows before a copy failure failed: \(commitError.publicLogShape, privacy: .public)")
+                    let partial = error as? ObjectCopyRowCopier.PartialFailure
+                    throw ObjectCopyRowCopier.PartialFailure(
+                        written: partial?.written ?? 0,
+                        unreadableValues: partial?.unreadableValues ?? 0,
+                        underlying: ObjectCopyError.refused(
+                            "\(error.localizedDescription)\n\n\(commitError.localizedDescription)"
+                        )
+                    )
                 }
                 throw error
             }
-            try await Self.commitRows(on: targetPlugin, committingEach: committingEach)
+            try await Self.commitRows(on: targetPlugin, host: targetDriver, committingEach: committingEach)
             return copied
         }
     }
@@ -928,13 +1008,19 @@ internal struct ObjectCopyRunner {
     // A commit that fails is rolled back: a pooled connection would otherwise carry the rows into its next lease.
     nonisolated private static func commitRows(
         on plugin: any PluginDatabaseDriver,
+        host: DatabaseDriver,
         committingEach family: TransactionEngineFamily?
     ) async throws {
         guard let family else { return }
         do {
             try await AppDefinitionCommit.commitIfOpen(on: plugin, family: family)
         } catch {
-            _ = try? await TaskCancellationShield.run { try await plugin.rollbackTransaction() }
+            do {
+                try await TaskCancellationShield.run { try await plugin.rollbackTransaction() }
+            } catch let rollbackError {
+                logger.error("Rolling back after a failed commit failed: \(rollbackError.publicLogShape, privacy: .public)")
+                _ = await host.closeIfPooled()
+            }
             throw error
         }
     }

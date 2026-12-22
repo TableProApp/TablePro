@@ -54,6 +54,8 @@ struct DataWritePartialCommitError: LocalizedError {
         case written
         /// Pending inside a transaction the user already had open, which the app must not end.
         case pendingInSessionTransaction
+        // The connection went before the server answered the COMMIT.
+        case unconfirmed
     }
 
     let committed: [DataWriteStepResult]
@@ -82,6 +84,8 @@ struct DataWritePartialCommitError: LocalizedError {
                 ),
                 committed.count, totalStatements
             )
+        case .unconfirmed:
+            return String(localized: "The connection closed before the server answered the commit, so TablePro cannot tell whether the save was kept.")
         }
     }
 
@@ -93,9 +97,14 @@ struct DataWritePartialCommitError: LocalizedError {
             )
         case .pendingInSessionTransaction:
             return String(localized: "Roll the transaction back to discard them, or commit it to keep them.")
+        case .unconfirmed:
+            return String(localized: "Refresh the table to see whether the change was saved before you save again.")
         }
     }
 }
+
+// The COMMIT's answer never came; its own error is the transaction's settled failure.
+private struct DataWriteUnconfirmedCommit: Error {}
 
 enum DataWriteExecutor {
     nonisolated private static let logger = Logger(subsystem: "com.TablePro", category: "DataWriteExecutor")
@@ -109,13 +118,32 @@ enum DataWriteExecutor {
         on driver: DatabaseDriver,
         context: PluginStatementContext? = nil
     ) async throws -> DataWriteRun {
+        // A save that writes an identity value takes IDENTITY_INSERT, which DM8 moves off the user's table silently.
+        let heldIdentityInsert = driver.identityInsertHolder
+        do {
+            let run = try await runSteps(plan, mode: mode, commitMode: commitMode, on: driver, context: context)
+            await driver.restoreIdentityInsert(heldIdentityInsert)
+            return run
+        } catch {
+            await driver.restoreIdentityInsert(heldIdentityInsert)
+            throw error
+        }
+    }
+
+    nonisolated private static func runSteps(
+        _ plan: DataWritePlan,
+        mode: PluginTransactionAccessMode,
+        commitMode: ConnectionCommitMode,
+        on driver: DatabaseDriver,
+        context: PluginStatementContext?
+    ) async throws -> DataWriteRun {
         let steps = plan.steps.filter { !$0.statement.sql.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         guard !steps.isEmpty || !plan.prologue.isEmpty else { return DataWriteRun(results: [], sideStatements: []) }
 
         // A write Manual Commit can't hold would commit with no Commit pressed, so it is refused before anything runs.
         if commitMode == .manual {
             guard plan.prologue.isEmpty, plan.epilogue.isEmpty else { throw ManualCommitSessionOptionsRefusal() }
-            let state = await driver.heldSessionTransactionState()
+            let state = await driver.shieldedSessionTransactionState()
             try ManualCommit.refuseUnheldWrite(supportsTransactions: driver.supportsTransactions, sessionState: state)
         }
 
@@ -137,12 +165,12 @@ enum DataWriteExecutor {
         // Inside the user's transaction the pragma does nothing, and PostgreSQL would put a SET LOCAL value
         // back session-wide, past the transaction: there the toggles run as they always did.
         var preserved: PluginSessionScope?
-        if !plan.prologue.isEmpty, !(await driver.heldSessionTransactionState()).holdsUserTransaction {
+        if !plan.prologue.isEmpty, !(await driver.shieldedSessionTransactionState()).holdsUserTransaction {
             preserved = await openPreservingScope(on: driver)
         }
 
         // What closing the session did to its transaction, when a setting the plan depends on would not go back.
-        func drainEpilogue() async -> SessionCloseLoss? {
+        func drainEpilogue(after ending: WriteTransactionOutcome? = nil) async -> SessionCloseLoss? {
             var isSettled = true
             for statement in plan.epilogue {
                 do {
@@ -161,7 +189,7 @@ enum DataWriteExecutor {
             await closePreservingScope(preserved, on: driver)
             // A server that took no setting has none to keep, and closing would roll the user's own work back.
             guard !isSettled, plan.prologueIsRequired, settingWasTaken else { return nil }
-            return await driver.closingUnsettledSession()
+            return await driver.closingUnsettledSession(after: ending)
         }
 
         for statement in plan.prologue {
@@ -188,11 +216,14 @@ enum DataWriteExecutor {
         }
 
         // Asked inside the lease that runs the statements, so nothing opens a transaction before the first write.
-        let owner = WriteTransactionOwner.resolve(
-            supportsTransactions: driver.supportsTransactions,
-            sessionState: await driver.heldSessionTransactionState(),
-            commitMode: commitMode
-        )
+        var transaction: AppWriteTransaction
+        do {
+            transaction = try await AppWriteTransaction.begin(on: .host(driver), commitMode: commitMode, mode: mode)
+        } catch {
+            if let loss = await drainEpilogue() { throw IdentityInsertSessionClosedError(loss: loss, firstFailure: error) }
+            throw error
+        }
+        let owner = transaction.owner
         var results: [DataWriteStepResult] = []
         let engineCountsMatchedRows = DataWriteRowCounts.countsMatchedRows(for: plan.databaseType)
         // A delete earlier in the save can cascade to a row a later update edits, which then matches nothing.
@@ -202,11 +233,6 @@ enum DataWriteExecutor {
         var lastSegmentClosed = false
 
         do {
-            if owner.sendsBegin {
-                try await driver.beginTransaction(mode: mode)
-                if owner == .held { ManualCommit.turnHold?.mark(true) }
-            }
-
             for (index, step) in steps.enumerated() {
                 let start = Date()
                 var statement = step.statement
@@ -244,56 +270,89 @@ enum DataWriteExecutor {
                 }
 
                 if closesSegments, endsSegment[index] {
-                    try await TaskCancellationShield.run { try await driver.commitTransaction() }
+                    try Self.settled(await transaction.commit())
                     committedCount = results.count
                     lastSegmentClosed = index == steps.count - 1
                     if !lastSegmentClosed {
-                        try await driver.beginTransaction(mode: mode)
+                        transaction = try await AppWriteTransaction.begin(
+                            on: .host(driver), commitMode: commitMode, mode: mode
+                        )
                     }
                 }
             }
 
             // Teradata mode answers an END TRANSACTION with no BT open with an error.
-            if owner.commitsAtEnd, !lastSegmentClosed {
-                try await driver.commitTransaction()
+            if !lastSegmentClosed {
+                try Self.settled(await transaction.commit())
             }
         } catch {
-            var rollbackSucceeded = owner.canRollBack
-            if owner.canRollBack {
-                do {
-                    try await driver.rollbackTransaction()
-                    if owner == .held { ManualCommit.turnHold?.mark(false) }
-                } catch {
-                    rollbackSucceeded = false
-                    logger.error("Rollback failed: \(error.publicLogShape, privacy: .public)")
-                }
+            let ended = await transaction.rollback()
+            // A connection the owner closed took the session's settings with it, and nothing more goes through it.
+            if !ended.closedConnection, let loss = await drainEpilogue(after: ended.outcome) {
+                throw IdentityInsertSessionClosedError(loss: loss, firstFailure: error)
             }
-            if let loss = await drainEpilogue() { throw IdentityInsertSessionClosedError(loss: loss, firstFailure: error) }
-
-            if committedCount > 0 {
+            let reported = error is DataWriteUnconfirmedCommit ? (ended.failure ?? error) : error
+            switch ended.outcome {
+            case .unconfirmed:
                 throw DataWritePartialCommitError(
-                    committed: rollbackSucceeded ? Array(results.prefix(committedCount)) : results,
+                    committed: Array(results.prefix(committedCount)),
+                    totalStatements: steps.count,
+                    engine: plan.databaseType.rawValue,
+                    disposition: .unconfirmed,
+                    underlying: reported
+                )
+            case .rolledBack where committedCount > 0:
+                throw DataWritePartialCommitError(
+                    committed: Array(results.prefix(committedCount)),
                     totalStatements: steps.count,
                     engine: plan.databaseType.rawValue,
                     disposition: .written,
-                    underlying: error
+                    underlying: reported
                 )
-            }
+            case .rolledBack:
+                throw reported
             // What ran stays written, or pending in a transaction only the user ends, so a plain failure would invite a retry.
-            if !rollbackSucceeded, !results.isEmpty {
+            case .committed, .stillOpen:
+                guard !results.isEmpty else { throw Self.failure(reported, keptBy: ended) }
                 throw DataWritePartialCommitError(
                     committed: results,
                     totalStatements: steps.count,
                     engine: plan.databaseType.rawValue,
-                    disposition: owner == .session || owner == .held ? .pendingInSessionTransaction : .written,
-                    underlying: error
+                    disposition: ended.outcome == .stillOpen && committedCount == 0 ? .pendingInSessionTransaction : .written,
+                    underlying: reported
                 )
             }
-            throw error
         }
 
-        if let loss = await drainEpilogue() { throw IdentityInsertSessionClosedError(loss: loss) }
+        if let loss = await drainEpilogue(after: transaction.ending?.outcome) { throw IdentityInsertSessionClosedError(loss: loss) }
         return DataWriteRun(results: results, sideStatements: sideStatements)
+    }
+
+    // A COMMIT that did not keep the work ends the save as a failure; the catch reads the transaction's settled outcome.
+    // A refused ROLLBACK keeps even a statement that failed its row check, so the error says to end the transaction.
+    private static func failure(_ error: any Error, keptBy ended: WriteTransactionEnding) -> any Error {
+        guard ended.leftOpen, !(error is WriteTransactionOutcomeError) else { return error }
+        guard case .tooManyRowsAffected(let table, let expected, let actual) = error as? DataWriteError else {
+            return ended.error(after: error)
+        }
+        return ended.error(after: DataWriteError.tooManyRowsAffectedInSessionTransaction(
+            table: table, expected: expected, actual: actual
+        ))
+    }
+
+    private static func settled(_ ending: WriteTransactionEnding) throws {
+        switch ending.outcome {
+        case .committed:
+            return
+        case .stillOpen:
+            // Refused COMMIT and ROLLBACK on the user's session: the save is pending in a transaction they have to end.
+            if ending.leftOpen { throw WriteTransactionOutcomeError(outcome: .stillOpen, underlying: ending.failure) }
+        case .rolledBack:
+            if ending.wasStopped { throw CancellationError() }
+            throw ending.failure ?? CancellationError()
+        case .unconfirmed:
+            throw DataWriteUnconfirmedCommit()
+        }
     }
 
     private static func execute(
@@ -329,7 +388,7 @@ enum DataWriteExecutor {
     private static func refuseDefinitions(on driver: DatabaseDriver, commitMode: ConnectionCommitMode) async throws {
         let owner = WriteTransactionOwner.resolve(
             supportsTransactions: driver.supportsTransactions,
-            sessionState: await driver.heldSessionTransactionState(),
+            sessionState: await driver.shieldedSessionTransactionState(),
             commitMode: commitMode
         )
         switch owner {
