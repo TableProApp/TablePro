@@ -280,8 +280,8 @@ struct PostgreSQLColumnClausesTests {
         #expect(sql.contains(#"CASE WHEN tp_increment > 0 THEN 'max' ELSE 'min' END, 'Order"Id',"#))
         #expect(sql.contains("CASE WHEN tp_kind = 'p' THEN '' ELSE 'ONLY ' END, tp_table::regclass, 'Order\"Id')"))
         #expect(sql.contains("INTO tp_key USING tp_min::pg_catalog.int8, tp_max::pg_catalog.int8;"))
-        #expect(sql.contains("IF (tp_increment > 0 AND tp_key >= tp_last) OR (tp_increment < 0 AND tp_key <= tp_last) THEN"))
-        #expect(sql.contains("EXECUTE format('SELECT last_value, is_called FROM %s', tp_seq) INTO tp_last, tp_called;"))
+        #expect(sql.contains("AND ((tp_increment > 0 AND tp_key >= tp_last) OR (tp_increment < 0 AND tp_key <= tp_last)) THEN"))
+        #expect(sql.contains("EXECUTE pg_catalog.format('SELECT last_value, is_called FROM %s', tp_seq) INTO tp_last, tp_called;"))
     }
 
     @Test("A name that holds the block's quote gets another")

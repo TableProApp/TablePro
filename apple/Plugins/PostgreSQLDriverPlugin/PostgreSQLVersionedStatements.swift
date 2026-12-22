@@ -157,7 +157,7 @@ nonisolated internal enum PostgreSQLVersionedStatements {
     static func identityRemovalRefusal(old: PluginColumnDefinition, new: PluginColumnDefinition) -> String? {
         guard PostgreSQLColumnClauses.identityRemoval(old: old, new: new) != nil,
               let newDefault = PostgreSQLColumnClauses.defaultExpression(for: new),
-              newDefault.range(of: "nextval(", options: .caseInsensitive) != nil
+              newDefault.range(of: "nextval", options: .caseInsensitive) != nil
         else { return nil }
         return String(
             format: String(localized: """
