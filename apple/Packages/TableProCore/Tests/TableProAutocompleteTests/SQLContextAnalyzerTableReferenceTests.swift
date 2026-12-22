@@ -106,6 +106,7 @@ struct SQLContextAnalyzerTableReferenceTests {
             "SELECT qualify.id FROM orders qualify INDEXED BY by_id",
             "SELECT qualify.id FROM orders qualify EXCEPT SELECT 2",
             "UPDATE t SET v = qualify.id FROM orders qualify RETURNING v",
+            "SELECT qualify.id FROM orders qualify TABLESAMPLE SYSTEM (10)",
         ]
         for statement in aliased {
             let references = analyzer.tableReferences(in: statement, grammar: .engine("SQLite"))
