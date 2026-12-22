@@ -44,6 +44,8 @@ internal struct WriteTransactionEnding: Sendable {
 
     // For a commit: throws unless the work was committed or joined a transaction someone else ends.
     internal func check() throws {
+        // A transaction a Stop could not roll back outranks the Stop.
+        if leftOpen { throw WriteTransactionOutcomeError(outcome: .stillOpen, underlying: failure) }
         if wasStopped { throw CancellationError() }
         switch outcome {
         case .committed:

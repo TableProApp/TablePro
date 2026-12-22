@@ -299,26 +299,34 @@ struct IdentityInsertSessionTests {
     }
 
     private func holder(_ texts: [String], _ start: ExplicitIdentityInsert.Holder) -> ExplicitIdentityInsert.Holder {
-        ExplicitIdentityInsert.holder(after: texts, from: start, grammar: DatabaseType.mssql.lexicalGrammar)
+        ExplicitIdentityInsert.holder(after: texts, from: start)
     }
 
-    @Test("The holder follows the last switch a text runs, quoted names included")
+    @Test("The holder follows a text that is one switch, quoted names included")
     func holderReading() {
         #expect(holder(["set identity_insert dbo.a on"], .none) == .table("dbo.a"))
-        #expect(holder(["SET IDENTITY_INSERT [dbo].[a b] ON; SET IDENTITY_INSERT [dbo].[a b] OFF"], .none) == .none)
+        #expect(holder(["SET IDENTITY_INSERT [dbo].[a b] ON;"], .none) == .table("[dbo].[a b]"))
         #expect(holder(["SET IDENTITY_INSERT \"S\".\"T\" OFF"], .table("s.t")) == .none)
         #expect(holder(["SET IDENTITY_INSERT b OFF"], .table("a")) == .table("a"))
         #expect(holder(["SELECT 1"], .table("a")) == .table("a"))
-        #expect(holder(["EXEC sp_toggle_identity_insert 'a'"], .table("a")) == .unknown)
     }
 
-    @Test("A switch in a comment or a string is not read as one the session ran", arguments: [
+    @Test("A switch that may not have run leaves the setting unknown", arguments: [
         "SELECT 'SET IDENTITY_INSERT dbo.orders ON'",
         "-- SET IDENTITY_INSERT dbo.orders ON\nSELECT 1",
         "EXECUTE IMMEDIATE 'SET IDENTITY_INSERT \"S\".\"T\" ON'",
+        "IF 1 = 0 SET IDENTITY_INSERT dbo.orders ON",
+        "SET IDENTITY_INSERT dbo.orders ON; INSERT INTO dbo.orders (id) VALUES (1)",
+        "EXEC sp_toggle_identity_insert 'a'",
     ])
-    func holderIgnoresTextThatDoesNotRun(text: String) {
+    func holderIgnoresTextThatMayNotRun(text: String) {
         #expect(holder([text], .table("a")) == .unknown)
+    }
+
+    @Test("An OFF for the held table under another spelling leaves the setting unknown")
+    func holderCannotTellASchemaApart() {
+        #expect(holder(["SET IDENTITY_INSERT people OFF"], .table("dbo.people")) == .unknown)
+        #expect(holder(["SET IDENTITY_INSERT [ab] OFF"], .table("[a b]")) == .table("[a b]"))
     }
 
     @Test("A name with a statement break in it is never read as a table to turn back on")

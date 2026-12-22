@@ -253,8 +253,6 @@ internal actor CompareSyncExecutor {
             ? nil : TransactionEngineFamily.of(host.connection.type)
 
         var outcomes = skipped
-        // A reply lost with its connection: the server may have run the statement, and nothing wraps it.
-        var mayHaveRun = false
         var openScopes: [(scope: String, closingSQL: String)] = []
         var completed: Int64 = 0
         var stopped = false
@@ -286,10 +284,6 @@ internal actor CompareSyncExecutor {
                 ))
             } catch {
                 Self.logger.error("Sync statement failed: \(error.publicLogShape, privacy: .public)")
-                if !didExecute, statement.sessionEffect == nil,
-                   CommitOutcomeDiagnosis.isConnectionLoss(error) || host.hasLostConnection {
-                    mayHaveRun = true
-                }
                 outcomes.append(SyncStatementOutcome(
                     id: statement.id, statement: statement,
                     error: error.localizedDescription, wasSkipped: false, didExecute: didExecute
@@ -337,26 +331,32 @@ internal actor CompareSyncExecutor {
         var joined: PluginSessionTransactionState? = owner == .session
             ? await driver.sessionTransactionState()
             : nil
+        var outcome = ended.outcome
         if case .closed(let loss) = await settleSessionScopes(stillOpen, on: driver, host: host, after: ended.outcome) {
             joined = nil
             if let loss, commitFailure == nil, rollbackFailure == nil {
                 commitFailure = IdentityInsertSessionClosedError(loss: loss).localizedDescription
+            }
+            // Closing the session ended the transaction the run joined, with the rows in it.
+            switch loss {
+            case .rolledBack?: outcome = .rolledBack
+            case .unconfirmed?: outcome = .unconfirmed
+            case nil: break
             }
         }
 
         // Named from what ran, not from what the script mentioned: a table whose statements never
         // reached the target has nothing left in it to warn about.
         let written = Set(outcomes.filter { $0.didExecute }.map { $0.statement.objectName })
-        let unwrapped = !usesTransaction && owner != .session
         return CompareSyncRunResult(
             outcomes: outcomes,
-            rolledBack: ended.outcome == .rolledBack,
+            rolledBack: outcome == .rolledBack,
             cancelled: cancelled,
             commitFailure: commitFailure,
             rollbackFailure: rollbackFailure,
             nonTransactionalObjects: nonTransactionalObjects.intersection(written).sorted(),
             joinedSessionTransaction: joined,
-            transactionOutcome: unwrapped && mayHaveRun ? .unconfirmed : ended.outcome
+            transactionOutcome: outcome
         )
     }
 

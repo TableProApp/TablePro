@@ -452,7 +452,7 @@ final class PluginDriverAdapter: DatabaseDriver, SchemaSwitchable, DatabaseRepor
 
     var identityInsertHolder: ExplicitIdentityInsert.Holder { state.withLock { $0.identityInsertHolder } }
 
-    func updateIdentityInsertHolder(_ change: (ExplicitIdentityInsert.Holder) -> ExplicitIdentityInsert.Holder) {
+    func updateIdentityInsertHolder(_ change: @Sendable (ExplicitIdentityInsert.Holder) -> ExplicitIdentityInsert.Holder) {
         state.withLock { $0.identityInsertHolder = change($0.identityInsertHolder) }
     }
 

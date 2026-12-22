@@ -547,6 +547,8 @@ final class ImportService: ObservableObject {
         )
         do {
             try await sink.prepareImportRun()
+            // An identity write needs the target's columns, read before the plugin deletes the existing rows.
+            if identityInsert != nil { try await sink.readTargetColumns() }
             return .imported(try await plugin.performImport(source: source, sink: sink, progress: progress))
         } catch is PluginImportCancellationError {
             run.stop(.rollBack)
@@ -579,11 +581,16 @@ final class ImportService: ObservableObject {
         case .rolledBack: session.record(.rolledBack)
         case .untracked, .committedBeforeRollback, .endedByServer, .endedByFile, .unconfirmed: break
         }
-        try? await sink.withImportSession { await session.close() }
-        guard case .closed(let loss?) = await session.settle() else { return nil }
-        let closed = IdentityInsertSessionClosedError(loss: loss)
-        run.record { $0.recordCleanupError(closed); $0.uncertainHistory = true }
-        return closed
+        func settle() async -> IdentityInsertSessionClosedError? {
+            await session.close()
+            guard case .closed(let loss?) = await session.settle() else { return nil }
+            let closed = IdentityInsertSessionClosedError(loss: loss)
+            run.record { $0.recordCleanupError(closed); $0.uncertainHistory = true }
+            return closed
+        }
+        // Inside the session, so a Pause during a refused OFF waits for the retry, the close and its ledger entry.
+        if let settled = try? await sink.withImportSession({ await settle() }) { return settled }
+        return await settle()
     }
 
     internal func finishOwner(_ owner: ImportDataSinkAdapter, commit: Bool) async -> (any Error)? {
@@ -732,6 +739,7 @@ final class ImportService: ObservableObject {
         var failure: (any Error)?
         do {
             try await sink.prepareImportRun()
+            if identityInsert != nil { try await sink.readTargetColumns() }
             sessionScope = try await sink.withImportSession { await self.openPreservingScope(on: driver) }
             result = try await plugin.performImport(source: source, sink: sink, progress: progress)
             try await sink.importCheckpoint()

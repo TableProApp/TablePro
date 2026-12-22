@@ -5,7 +5,6 @@
 
 import Foundation
 import TableProPluginKit
-import TableProSQLGrammar
 
 // An engine not listed has no form for an explicit identity value, so a write that needs one is refused.
 enum ExplicitIdentityInsert: Equatable {
@@ -57,47 +56,54 @@ enum ExplicitIdentityInsert: Equatable {
         text.range(of: "IDENTITY_INSERT", options: .caseInsensitive) != nil
     }
 
-    // Only a switch in code counts. One in a string may be dynamic SQL the server runs or text it never runs, and a
-    // mention no switch accounts for may be a procedure that flips it, so either leaves the setting unknown.
-    static func holder(after texts: [String], from start: Holder, grammar: SQLLexicalGrammar) -> Holder {
+    // Only a text that is one switch counts. Anywhere else, in a branch, a string, a comment or beside other
+    // statements, it may or may not have run, so the setting is then unknown.
+    static func holder(after texts: [String], from start: Holder) -> Holder {
         texts.reduce(start) { holder, text in
             guard mentions(text) else { return holder }
-            let source = text as NSString
-            let code = SQLCodeProjection.code(of: text, grammar: grammar) as NSString
-            let matches = switchPattern?.matches(in: text, range: NSRange(location: 0, length: source.length)) ?? []
-            let mentionCount = text.uppercased().components(separatedBy: "IDENTITY_INSERT").count - 1
-            guard !matches.isEmpty, matches.count == mentionCount else { return .unknown }
-            var held = holder
-            for match in matches {
-                let keyword = NSRange(location: match.range.location, length: 3)
-                let onOff = match.range(at: 2)
-                guard code.substring(with: keyword).uppercased() == "SET",
-                      code.substring(with: onOff) == source.substring(with: onOff) else { return .unknown }
-                let name = source.substring(with: match.range(at: 1))
-                if source.substring(with: onOff).uppercased() != "OFF" {
-                    held = .table(name)
-                } else if case .table(let current) = held, sameTable(current, name) {
-                    held = .none
-                }
-            }
-            return held
+            let range = NSRange(location: 0, length: (text as NSString).length)
+            guard let match = switchStatement?.firstMatch(in: text, range: range),
+                  let nameRange = Range(match.range(at: 1), in: text),
+                  let switchRange = Range(match.range(at: 2), in: text) else { return .unknown }
+            let name = String(text[nameRange])
+            guard text[switchRange].uppercased() == "OFF" else { return .table(name) }
+            guard case .table(let current) = holder else { return holder }
+            let (held, named) = (nameParts(current), nameParts(name))
+            if held == named { return .none }
+            // The same table spelled with another schema, or another schema's table: this reading cannot tell.
+            return held.last == named.last ? .unknown : holder
         }
     }
 
     // A name is quoted or plain parts joined by dots, never a `;`, since a restore sends it again.
-    private static let switchPattern: NSRegularExpression? = {
+    private static let switchStatement: NSRegularExpression? = {
         let part = #"(?:\[[^\]\n;]*\]|"[^"\n;]*"|[\w$#@]+)"#
         return try? NSRegularExpression(
-            pattern: #"\bSET\s+IDENTITY_INSERT\s+("# + part + #"(?:\s*\.\s*"# + part + #")*)\s+(ON|OFF)\b"#,
+            pattern: #"\A\s*SET\s+IDENTITY_INSERT\s+("# + part + #"(?:\s*\.\s*"# + part + #")*)\s+(ON|OFF)\s*;?\s*\z"#,
             options: .caseInsensitive
         )
     }()
 
-    private static func sameTable(_ lhs: String, _ rhs: String) -> Bool {
-        func bare(_ name: String) -> String {
-            name.filter { !"[]\"".contains($0) && !$0.isWhitespace }.lowercased()
+    // Unquoted, and case folded as both engines' default collation compares names.
+    private static func nameParts(_ name: String) -> [String] {
+        var parts: [String] = []
+        var current = ""
+        var closing: Character?
+        for character in name {
+            if let quote = closing {
+                if character == quote { closing = nil } else { current.append(character) }
+                continue
+            }
+            switch character {
+            case "[": closing = "]"
+            case "\"": closing = "\""
+            case ".": parts.append(current); current = ""
+            case _ where character.isWhitespace: continue
+            default: current.append(character)
+            }
         }
-        return bare(lhs) == bare(rhs)
+        parts.append(current)
+        return parts.map { $0.lowercased() }
     }
 
     // For a table the app is about to create. The other drivers write an auto-increment column that takes a value.

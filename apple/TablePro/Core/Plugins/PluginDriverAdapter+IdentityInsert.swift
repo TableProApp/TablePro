@@ -4,7 +4,6 @@
 //
 
 import Foundation
-import TableProSQLGrammar
 
 // The table this session holds IDENTITY_INSERT for, so an app write that moves it can put it back.
 extension PluginDriverAdapter {
@@ -28,8 +27,7 @@ extension PluginDriverAdapter {
 
     func noteIdentityInsert(_ texts: [String]) {
         guard tracksIdentityInsert else { return }
-        let grammar = SQLLexicalResolver.readings(for: connection.type, session: pluginDriver.sessionLexicalState).execution
-        updateIdentityInsertHolder { ExplicitIdentityInsert.holder(after: texts, from: $0, grammar: grammar) }
+        updateIdentityInsertHolder { ExplicitIdentityInsert.holder(after: texts, from: $0) }
     }
 
     func noteIdentityInsertUnknown(after text: String) {

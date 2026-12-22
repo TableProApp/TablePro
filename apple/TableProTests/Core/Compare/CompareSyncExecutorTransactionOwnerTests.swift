@@ -20,8 +20,6 @@ private final class SessionStateDriver: PluginDriverStub, @unchecked Sendable {
     // Teradata ANSI: any request opens a transaction that only COMMIT or ROLLBACK ends.
     var opensImplicitly = false
     var afterExecute: ((String) -> Void)?
-    // The statement reaches the server, and its reply goes with the connection.
-    var lostReplies: Set<String> = []
 
     init(state: PluginSessionTransactionState) {
         self.state = state
@@ -36,7 +34,6 @@ private final class SessionStateDriver: PluginDriverStub, @unchecked Sendable {
         events.append(query)
         if opensImplicitly, state == .idle { state = .inTransaction }
         defer { afterExecute?(query) }
-        if lostReplies.contains(query) { throw RollbackRefused() }
         if failing.contains(query) {
             if abortsOnFailure, state == .inTransaction { state = .abortedTransaction }
             throw CompareSyncError.unsupportedOperation("duplicate key value violates unique constraint")
@@ -103,17 +100,6 @@ struct CompareSyncExecutorTransactionOwnerTests {
             host: PluginDriverAdapter(connection: TestFixtures.makeConnection(type: type), pluginDriver: driver),
             progress: progress
         )
-    }
-
-    @Test("An unwrapped statement whose reply went with the connection leaves the run unconfirmed")
-    func aLostReplyOutsideATransactionIsUnconfirmed() async throws {
-        let driver = SessionStateDriver(state: .idle)
-        driver.lostReplies = ["INSERT A;"]
-
-        let result = try await apply(["INSERT A;"], on: driver, errorHandling: .skipAndContinue, wraps: false)
-
-        #expect(driver.events == ["INSERT A;"])
-        #expect(result.transactionOutcome == .unconfirmed)
     }
 
     @Test("A run stopped before it starts sends no BEGIN and runs nothing")

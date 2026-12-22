@@ -210,8 +210,8 @@ internal struct CompareRunner {
                         outcome: .succeeded(OperationSummary(statementCount: result.executedCount))
                     )
                 }
-                // The script describes work the target already had; a second Apply would run it again.
-                if mayHaveWritten { session.markAppliedAndStale() }
+                // Even a run that reports nothing written may have changed the target, so it compares again first.
+                session.markAppliedAndStale()
                 Self.announceCatalogChange(in: target)
             } catch is CancellationError {
                 Self.announceCatalogChange(in: target)

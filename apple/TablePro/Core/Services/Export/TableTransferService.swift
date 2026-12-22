@@ -471,7 +471,7 @@ final class TableTransferService: ObservableObject {
                     throw TableTransferError.transferFailed(rollbackError.localizedDescription)
                 }
             }
-            if let outcome = error as? WriteTransactionOutcomeError, outcome.outcome == .unconfirmed {
+            if let outcome = error as? WriteTransactionOutcomeError {
                 state.errorMessage = outcome.localizedDescription
                 throw TableTransferError.transferFailed(outcome.localizedDescription)
             }
