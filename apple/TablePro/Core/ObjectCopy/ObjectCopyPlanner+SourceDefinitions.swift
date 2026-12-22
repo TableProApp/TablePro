@@ -144,6 +144,7 @@ internal extension ObjectCopyPlanner {
         _ selections: [ObjectCopySelection],
         _ reads: [Read],
         name: (Read) -> String,
+        rivals: [String] = [],
         fits: (ObjectCopySelection, Read, _ exactly: Bool) -> Bool = { _, _, _ in true }
     ) -> [(ObjectCopySelection, Read)] {
         var pairs: [(ObjectCopySelection, Read)] = []
@@ -162,7 +163,8 @@ internal extension ObjectCopyPlanner {
             pairedReads[readIndex] = true
         }
         // Unique across the whole catalog, not only what the exact pass left: with `Foo` and `foo` both in the
-        // target, `FOO` names neither.
+        // target, `FOO` names neither. `rivals` are names the other side holds unselected, so a folded match also
+        // needs one spelling there: Kelvin selected beside an unselected `K` does not land in the target's `K`.
         var foldedSelections: [String: [Int]] = [:]
         for index in selections.indices {
             foldedSelections[foldedKey(selections[index].name), default: []].append(index)
@@ -171,11 +173,19 @@ internal extension ObjectCopyPlanner {
         for readIndex in reads.indices {
             foldedReads[foldedKey(name(reads[readIndex])), default: []].append(readIndex)
         }
+        var foldedRivals: [String: Set<String>] = [:]
+        for rival in rivals {
+            foldedRivals[foldedKey(rival), default: []].insert(CatalogName(rival).exactKey)
+        }
         for (key, group) in foldedSelections {
             for index in group where !pairedSelections[index] {
                 let candidates = (foldedReads[key] ?? []).filter { fits(selections[index], reads[$0], false) }
-                guard candidates.count == 1, let readIndex = candidates.first, !pairedReads[readIndex],
-                      group.filter({ fits(selections[$0], reads[readIndex], false) }).count == 1 else { continue }
+                guard candidates.count == 1, let readIndex = candidates.first, !pairedReads[readIndex] else { continue }
+                var spellings = foldedRivals[key] ?? []
+                for other in group where fits(selections[other], reads[readIndex], false) {
+                    spellings.insert(CatalogName(selections[other].name).exactKey)
+                }
+                guard spellings.count == 1 else { continue }
                 pairs.append((selections[index], reads[readIndex]))
                 pairedReads[readIndex] = true
             }
@@ -249,22 +259,25 @@ internal extension ObjectCopyPlanner {
     }
 }
 
-// The objects a target holds, looked up by their own spelling first and by `objectKey`'s case fold only while one
+// The objects a target holds, matched by their own spelling first and by `objectKey`'s case fold only while one
 // object answers it: a Replace that dropped the folded match could drop an object nobody chose.
 internal struct ObjectCopyTargetObjects: Sendable {
     let all: [ObjectCopySelection]
-    private let exact: [String: ObjectCopySelection]
-    private let folded: [String: [ObjectCopySelection]]
 
     init(_ objects: [ObjectCopySelection]) {
         all = objects
-        exact = Dictionary(objects.map { (ObjectCopyPlanner.exactObjectKey(for: $0), $0) }, uniquingKeysWith: { first, _ in first })
-        folded = Dictionary(grouping: objects) { ObjectCopyPlanner.objectKey(for: $0) }
     }
 
-    subscript(selection: ObjectCopySelection) -> ObjectCopySelection? {
-        if let found = exact[ObjectCopyPlanner.exactObjectKey(for: selection)] { return found }
-        guard let candidates = folded[ObjectCopyPlanner.objectKey(for: selection)], candidates.count == 1 else { return nil }
-        return candidates[0]
+    // Paired as a group, as `pairedByName` pairs tables, so one target object never answers two selections.
+    func matched(
+        _ selections: [ObjectCopySelection],
+        rivals: [String]
+    ) -> [ObjectCopySelection: ObjectCopySelection] {
+        let paired = ObjectCopyPlanner.pairedByName(selections, all, name: \.name, rivals: rivals) { selection, object, exactly in
+            exactly
+                ? ObjectCopyPlanner.exactObjectKey(for: selection) == ObjectCopyPlanner.exactObjectKey(for: object)
+                : ObjectCopyPlanner.objectKey(for: selection) == ObjectCopyPlanner.objectKey(for: object)
+        }
+        return Dictionary(paired, uniquingKeysWith: { first, _ in first })
     }
 }

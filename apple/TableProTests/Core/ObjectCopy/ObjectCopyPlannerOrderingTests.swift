@@ -152,6 +152,9 @@ struct ObjectCopyPlannerOrderingTests {
             exactly ? CatalogName.same(selection.owner, read.1) : ObjectCopyPlanner.sameFolded(selection.owner ?? "", read.1)
         }
         #expect(owners.map(\.1.1) == ["orders"], "the trigger on the table selected, not the other spelling's")
+
+        let beside = ObjectCopyPlanner.pairedByName([kelvin], ["K"], name: { $0 }, rivals: ["K", "\u{212A}"])
+        #expect(beside.isEmpty, "Kelvin beside an unselected K in the source does not land in the target's K")
     }
 
     @Test

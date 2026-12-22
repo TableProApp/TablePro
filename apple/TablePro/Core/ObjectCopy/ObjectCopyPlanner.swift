@@ -443,7 +443,7 @@ internal struct ObjectCopyPlanner {
     ) -> [ObjectCopyTableDraft] {
         var reads: [ObjectCopySelection: TableStructureRead] = [:]
         let sourceMatches = matches(scope.objects, in: sourceReads)
-        let targetMatches = matches(scope.objects, in: targetReads)
+        let targetMatches = matches(scope.objects, in: targetReads, rivals: sourceReads.map(\.table.name))
         for selection in scope.objects.filter({ $0.kind.carriesRows }) {
             guard let read = sourceMatches[selection] else {
                 skipped.append(ObjectCopySkip(selection: selection, reason: Self.missingInSource))
@@ -705,7 +705,7 @@ internal struct ObjectCopyPlanner {
                         table: input.table, schema: input.schema
                     )) ?? []
                     for sequence in found
-                    where claimedSequences.insert(CatalogName(sequence.name.lowercased()).exactKey).inserted {
+                    where claimedSequences.insert(CatalogName(sequence.name).exactKey).inserted {
                         sequences += SQLStatementScanner.allStatements(
                             in: sequence.ddl, grammar: driver.connection.type.lexicalGrammar
                         )
@@ -1007,6 +1007,7 @@ internal struct ObjectCopyPlanner {
                 for: request.target.databaseType, connectionId: request.target.connectionId
             )
         )
+        let existingTargets = targetObjects.matched(selections, rivals: definitionReads.values.map(\.name))
         var pending: [(
             selection: ObjectCopySelection, definition: String, read: RoutineSourceRead, target: ObjectCopySelection?
         )] = []
@@ -1023,7 +1024,7 @@ internal struct ObjectCopyPlanner {
             case .runnable(let runnable):
                 definition = runnable
             }
-            let existing = targetObjects[selection]
+            let existing = existingTargets[selection]
             // Add rows promises the target's structure is kept, and these objects hold no rows at
             // all, so replacing one would be pure destruction with nothing to gain by it.
             if existing != nil, request.existingPolicy != .replace {
@@ -1249,9 +1250,12 @@ internal struct ObjectCopyPlanner {
     // `orders` side by side, and folding first resolved both selections to whichever the driver listed first.
     private func matches(
         _ selections: [ObjectCopySelection],
-        in reads: [TableStructureRead]
+        in reads: [TableStructureRead],
+        rivals: [String] = []
     ) -> [ObjectCopySelection: TableStructureRead] {
-        let paired = Self.pairedByName(selections.filter { $0.kind.carriesRows }, reads, name: \.table.name)
+        let paired = Self.pairedByName(
+            selections.filter { $0.kind.carriesRows }, reads, name: \.table.name, rivals: rivals
+        )
         return Dictionary(paired, uniquingKeysWith: { first, _ in first })
     }
 

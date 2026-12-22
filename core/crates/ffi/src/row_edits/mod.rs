@@ -16,7 +16,7 @@ use tablepro_core::meta::{RowIdentity, TableRef};
 use tablepro_core::save::{ChangeSet, SavePlan, plan_save};
 use tablepro_core::sql_syntax::StatementAccess;
 use tablepro_core::statement::Statement;
-use tablepro_core::value::same_value;
+use tablepro_core::value::{UndecodableReason, UndecodedValue, same_value};
 use tablepro_core::{
     CommitResolution, DriverError, ErrorCategory, SafeModeLevel, Value, WriteGate, WriteKind, WriteReport,
 };
@@ -828,11 +828,7 @@ impl TableEditor {
             TrackerEdit::Cell {
                 row_key,
                 col: index,
-                // A float or JSON value has no exact typed read, but it is not NULL: a NULL set over it is an edit,
-                // and its typed copy, where one names it, lets typing it back drop the edit.
-                original: original
-                    .or_else(|| copied_value(&read, &self.columns, &rows, row, index))
-                    .unwrap_or_else(|| rows.copy_value(row, index)),
+                original: original.unwrap_or_else(|| unread_original(&read, &self.columns, &rows, row, index)),
                 value,
             }
         } else {
@@ -1260,6 +1256,23 @@ fn same_double(parsed: &Value, read: &Value) -> bool {
     }
 }
 
+// The original of an edit to a cell `stored` has no typed read for. A float or JSON value is not NULL, so a NULL set
+// over it is an edit: its exact copy where one names it, so typing it back drops the edit, the double it was read as
+// for a float, and otherwise a value equal to no edit, as its text may spell another type's (a document's `{}`).
+fn unread_original(read: &[ResultColumn], columns: &[ColumnInfo], rows: &ResultSet, row: u64, index: usize) -> Value {
+    if let Some(value) = copied_value(read, columns, rows, row, index) {
+        return value;
+    }
+    match rows.cell_kind(row, index).flatten() {
+        None => Value::Null,
+        Some(ValueKind::Float) => rows.copy_value(row, index),
+        Some(_) => Value::Undecodable(Box::new(UndecodedValue {
+            type_name: String::new(),
+            reason: UndecodableReason::UnsupportedType,
+        })),
+    }
+}
+
 fn not_copyable(column: &str, row: u64) -> CoreError {
     CoreError::failed(
         "edit.not_copyable",
@@ -1417,7 +1430,7 @@ mod tests {
     use tablepro_core::column::{
         CatalogType, ColumnKind, ColumnType, FloatWidth, IntegerKind, IntegerWidth, ReadForm, SqlTypeExpr, TextLength,
     };
-    use tablepro_core::value::{JsonText, UndecodableReason, UndecodedValue};
+    use tablepro_core::value::JsonText;
 
     use super::*;
     use crate::results::ResultStore;
