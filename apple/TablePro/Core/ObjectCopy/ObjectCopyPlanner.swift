@@ -1123,7 +1123,7 @@ internal struct ObjectCopyPlanner {
         let views = sourceReads.filter { read in
             selections.contains { selection in
                 (selection.kind == .view || selection.kind == .materializedView)
-                    && Self.sameFolded(selection.name, read.table.name)
+                    && Self.foldsAlike(selection.name, read.table.name)
             }
         }
         // By bytes, so two owners whose names differ only in Unicode form are both read.

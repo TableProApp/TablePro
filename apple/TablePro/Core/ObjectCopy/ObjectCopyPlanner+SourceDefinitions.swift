@@ -120,11 +120,13 @@ internal extension ObjectCopyPlanner {
                     readsCreationScopes: true,
                     using: plugin
                 )
-                let paired = pairedByName(triggers, found, name: \.name) { selection, read, exactly in
+                let paired = pairedByName(triggers, found, name: \.name, accepts: { selection, read in
+                    selection.owner.map { Self.sameFolded($0, read.signature ?? "") } ?? true
+                }) { selection, read, exactly in
                     selection.owner.map { owner in
                         exactly
                             ? CatalogName.same(owner, read.signature ?? "")
-                            : Self.sameFolded(owner, read.signature ?? "")
+                            : Self.foldsAlike(owner, read.signature ?? "")
                     } ?? true
                 }
                 for (selection, read) in paired {
@@ -145,6 +147,7 @@ internal extension ObjectCopyPlanner {
         _ reads: [Read],
         name: (Read) -> String,
         rivals: [ObjectCopySelection] = [],
+        accepts: (ObjectCopySelection, Read) -> Bool = { _, _ in true },
         fits: (ObjectCopySelection, Read, _ exactly: Bool) -> Bool = { _, _, _ in true }
     ) -> [(ObjectCopySelection, Read)] {
         var pairs: [(ObjectCopySelection, Read)] = []
@@ -182,9 +185,11 @@ internal extension ObjectCopyPlanner {
                 let selection = selections[index]
                 // Unique within the whole folded group before any spelling is ruled out: with `k` and `K` in the
                 // target, Kelvin names neither, though String rules out `K` for being Kelvin's canonical form.
+                // So `fits` folds loosely, and `accepts` rules on the one candidate left.
                 let candidates = (foldedReads[key] ?? []).filter { fits(selection, reads[$0], false) }
                 guard candidates.count == 1, let readIndex = candidates.first, !pairedReads[readIndex],
-                      sameFolded(selection.name, name(reads[readIndex])) else { continue }
+                      sameFolded(selection.name, name(reads[readIndex])), accepts(selection, reads[readIndex])
+                else { continue }
                 // Whole identities, so two triggers named alike on `Orders` and `orders` are two claimants.
                 let claimants = group.map { selections[$0] }.filter { fits($0, reads[readIndex], false) }
                 var identities = Set(claimants.map(identity))
@@ -215,7 +220,12 @@ internal extension ObjectCopyPlanner {
     // the server keeps apart as two objects. Never across two spellings String equates, such as `K` and Kelvin
     // `\u{212A}`, whose canonical form is `K`: those are two objects, not one in two cases.
     nonisolated static func sameFolded(_ lhs: String, _ rhs: String) -> Bool {
-        CatalogName.same(lhs.lowercased(), rhs.lowercased()) && (CatalogName.same(lhs, rhs) || lhs != rhs)
+        foldsAlike(lhs, rhs) && (CatalogName.same(lhs, rhs) || lhs != rhs)
+    }
+
+    // The fold alone, Kelvin and `K` included: what counts as a rival when asking whether a fold names one object.
+    nonisolated static func foldsAlike(_ lhs: String, _ rhs: String) -> Bool {
+        CatalogName.same(lhs.lowercased(), rhs.lowercased())
     }
 
     /// The source tables a same-engine copy builds its `CREATE TABLE` from, read under the source's
@@ -288,12 +298,16 @@ internal struct ObjectCopyTargetObjects: Sendable {
         _ selections: [ObjectCopySelection],
         rivals: [ObjectCopySelection] = []
     ) -> [ObjectCopySelection: ObjectCopySelection] {
-        let paired = ObjectCopyPlanner.pairedByName(selections, all, name: \.name, rivals: rivals) { selection, object, exactly in
+        let paired = ObjectCopyPlanner.pairedByName(
+            selections, all, name: \.name, rivals: rivals,
+            accepts: { selection, object in
+                ObjectCopyPlanner.sameFolded(selection.signature ?? "", object.signature ?? "")
+                    && ObjectCopyPlanner.sameFolded(selection.owner ?? "", object.owner ?? "")
+            }
+        ) { selection, object, exactly in
             exactly
                 ? ObjectCopyPlanner.exactObjectKey(for: selection) == ObjectCopyPlanner.exactObjectKey(for: object)
                 : ObjectCopyPlanner.objectKey(for: selection) == ObjectCopyPlanner.objectKey(for: object)
-                    && ObjectCopyPlanner.sameFolded(selection.signature ?? "", object.signature ?? "")
-                    && ObjectCopyPlanner.sameFolded(selection.owner ?? "", object.owner ?? "")
         }
         return Dictionary(paired, uniquingKeysWith: { first, _ in first })
     }

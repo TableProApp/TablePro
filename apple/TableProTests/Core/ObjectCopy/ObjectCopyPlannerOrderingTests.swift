@@ -176,12 +176,18 @@ struct ObjectCopyPlannerOrderingTests {
         #expect(targets.matched([kelvinOwner]).isEmpty, "a trigger on Kelvin does not stand for the trigger on K")
         let lowerOwner = selection("audit", kind: .trigger, owner: "k")
         #expect(targets.matched([lowerOwner]).count == 1, "a trigger on k still finds the one on K")
+
+        let twoOwners = ObjectCopyTargetObjects([
+            selection("audit", kind: .trigger, owner: "K"), selection("audit", kind: .trigger, owner: "k")
+        ])
+        #expect(twoOwners.matched([kelvinOwner]).isEmpty, "a trigger on Kelvin names neither the one on K nor on k")
     }
 
     @Test
     func twoSpellingsOfASchemaAreTwoNamespaces() {
         #expect(!ObjectCopyNamespace.isSame("caf\u{E9}", "cafe\u{301}"))
         #expect(ObjectCopyNamespace.isSame("Public", "public"))
+        #expect(!ObjectCopyNamespace.isSame("K", "\u{212A}"), "PostgreSQL holds quoted K and Kelvin as two schemas")
     }
 
     /// A case-sensitive MySQL server holds `Shop` and `shop` side by side, so a key into `shop` is
