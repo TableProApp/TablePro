@@ -647,6 +647,17 @@ extension DatabaseDriver {
         return PluginStatementContext(enforcesReadOnly: true)
     }
 
+    // What a grid tab's own read carries: Read-Only's context when it applies, and the tab it fills, so a driver that
+    // pages per browse moves only that tab's pages. Nil for a read that is neither, which keeps the calls it always made.
+    func runContext(safeModeIsReadOnly: Bool, filling browse: UUID?) -> PluginStatementContext? {
+        var context = readOnlyRunContext(safeModeIsReadOnly: safeModeIsReadOnly)
+        if let browse {
+            context = context ?? PluginStatementContext()
+            context?.browse = browse
+        }
+        return context
+    }
+
     func executeRead(query: String) async throws -> QueryResult {
         try await execute(query: query)
     }

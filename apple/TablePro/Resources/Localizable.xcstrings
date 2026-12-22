@@ -25444,6 +25444,10 @@
         }
       }
     },
+    "A table privilege can be revoked only on a table named with its schema." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "A table whose columns are all part of its key has nothing to update, so its rows are written as plain inserts." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -198091,6 +198095,10 @@
     "Read these words to the owner or admin who confirms you, or let them take a photo of the code. They are the same on every device of your account." : {
 
     },
+    "Read this role's grants again before revoking a table privilege, so its column grants are kept." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "Read-only" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -302144,6 +302152,10 @@
           }
         }
       }
+    },
+    "You belong to more than one role that can revoke this table privilege, and PostgreSQL could run the revoke as one that made a column grant of it. Revoke those column grants first, or save as the table's owner." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "You can put it back from the Trash." : {
       "localizations" : {

@@ -1005,13 +1005,13 @@ nonisolated struct PostgreSQLCatalogExport: Sendable {
     }
 
     func fetchGrants(for principal: PluginPrincipalRef) async throws -> [PluginGrantInfo] {
-        try await fetchGrantsAndColumnsTakenAlong(for: principal).grants
+        try await fetchGrantsAndRevokeBasis(for: principal).grants
     }
 
-    // `takenAlong`: the column grants a table REVOKE from this session would remove with the table grant.
-    func fetchGrantsAndColumnsTakenAlong(
+    // `basis`: what a table REVOKE from this session would do to each column grant read.
+    func fetchGrantsAndRevokeBasis(
         for principal: PluginPrincipalRef
-    ) async throws -> (grants: [PluginGrantInfo], takenAlong: [PluginGrantInfo]) {
+    ) async throws -> (grants: [PluginGrantInfo], basis: PostgreSQLRevokeBasis) {
         let role = principal.name
         let database = try await currentDatabaseName()
         let databaseGrants = try await fetchDatabaseGrants(role: role)
@@ -1020,7 +1020,10 @@ nonisolated struct PostgreSQLCatalogExport: Sendable {
         let columnGrants = try await fetchColumnGrants(role: role, database: database)
         return (
             databaseGrants + schemaGrants + tableGrants + columnGrants.map(\.grant),
-            columnGrants.filter(\.takenByTableRevoke).map(\.grant)
+            PostgreSQLRevokeBasis(
+                takenAlong: columnGrants.filter { $0.byTableRevoke == .taken }.map(\.grant),
+                undecided: columnGrants.filter { $0.byTableRevoke == .undecided }.map(\.grant)
+            )
         )
     }
 
@@ -1032,32 +1035,69 @@ nonisolated struct PostgreSQLCatalogExport: Sendable {
         grantBuilder(for: changeSet.principal).grantStatements(changeSet.grantsToAdd)
     }
 
-    // A table REVOKE also takes that privilege off each of the grantee's columns of the table, so every column grant
-    // `held` lists of a revoked table privilege is granted back, less those this change revokes. Without `held` a table
-    // revoke is refused, since what it would take along is unknown.
-    static func generateRevokeSQL(changeSet: PluginPrincipalChangeSet, held: [PluginGrantInfo]?) -> [String]? {
+    static func generateRevokeSQL(changeSet: PluginPrincipalChangeSet, held: PostgreSQLRevokeBasis?) -> [String]? {
+        revokePlan(changeSet: changeSet, held: held).statements
+    }
+
+    // A table REVOKE also takes that privilege off each of the grantee's columns, but only the column grants made by the
+    // role PostgreSQL runs it as, so each one `held` lists as taken along is granted back, less those this change
+    // revokes. Each table privilege goes in a statement of its own, as does each privilege granted back: PostgreSQL
+    // picks that role per column for every privilege the statement names together, and `held` was read for one.
+    // Without `held` a table revoke is refused, since what it would take along is unknown, and so is one whose role
+    // `held` cannot name.
+    static func revokePlan(changeSet: PluginPrincipalChangeSet, held: PostgreSQLRevokeBasis?) -> PostgreSQLRevokePlan {
         let revoked = changeSet.grantsToRemove
         let tableRevokes = revoked.filter { $0.scope.tableName != nil && $0.scope.columnName == nil }
-        // An unqualified table is whichever the search path finds, so no held column grant can be matched to it.
-        if !tableRevokes.isEmpty, held == nil || tableRevokes.contains(where: { $0.scope.schemaName == nil }) {
-            return nil
+        if !tableRevokes.isEmpty {
+            // An unqualified table is whichever the search path finds, so no held column grant can be matched to it.
+            if tableRevokes.contains(where: { $0.scope.schemaName == nil }) {
+                return .refused(String(
+                    localized: "A table privilege can be revoked only on a table named with its schema."
+                ))
+            }
+            guard held != nil else {
+                return .refused(String(
+                    localized: "Read this role's grants again before revoking a table privilege, so its column grants are kept."
+                ))
+            }
         }
-        let regranted = (held ?? []).filter { grant in
+        let takenAlong = held?.takenAlong ?? []
+        let undecided = held?.undecided ?? []
+        func goesWithTableRevoke(_ grant: PluginGrantInfo) -> Bool {
             grant.scope.columnName != nil
                 && tableRevokes.contains { samePrivilege($0, grant) && sameTable($0.scope, grant.scope) }
                 && !revoked.contains { samePrivilege($0, grant) && sameColumn($0.scope, grant.scope) }
         }
+        if undecided.contains(where: goesWithTableRevoke) {
+            return .refused(String(
+                localized: """
+                    You belong to more than one role that can revoke this table privilege, and PostgreSQL could run the \
+                    revoke as one that made a column grant of it. Revoke those column grants first, or save as the \
+                    table's owner.
+                    """
+            ))
+        }
         let builder = grantBuilder(for: changeSet.principal)
-        return builder.revokeStatements(revoked) + regrantStatements(regranted, builder: builder)
+        var singles: [PluginGrantInfo] = []
+        for grant in tableRevokes where !singles.contains(where: { samePrivilege($0, grant) && sameTable($0.scope, grant.scope) }) {
+            singles.append(grant)
+        }
+        let others = revoked.filter { $0.scope.tableName == nil || $0.scope.columnName != nil }
+        return .statements(
+            singles.flatMap { builder.revokeStatements([$0]) }
+                + builder.revokeStatements(others)
+                + regrantStatements(takenAlong.filter(goesWithTableRevoke), builder: builder)
+        )
     }
 
-    // One statement per table and grant option: the builder's group carries one option for every grant in it.
+    // One statement per table, privilege and grant option.
     private static func regrantStatements(_ grants: [PluginGrantInfo], builder: PluginGrantSQLBuilder) -> [String] {
         var groups: [[PluginGrantInfo]] = []
         for grant in grants {
             // The builder merges columns `String` equates, and PostgreSQL keeps NFC and NFD spellings apart.
             if let index = groups.firstIndex(where: { group in
-                group[0].isGrantable == grant.isGrantable && sameTable(group[0].scope, grant.scope)
+                group[0].isGrantable == grant.isGrantable && samePrivilege(group[0], grant)
+                    && sameTable(group[0].scope, grant.scope)
                     && !group.contains {
                         $0.scope.columnName == grant.scope.columnName && !sameName($0.scope.columnName, grant.scope.columnName)
                     }
@@ -1171,10 +1211,17 @@ nonisolated struct PostgreSQLCatalogExport: Sendable {
         }
     }
 
+    // What `PostgreSQLPrincipalQueries.columnGrants` says a table revoke from this session does to a column grant.
+    enum ColumnGrantFate: String {
+        case taken
+        case kept
+        case undecided
+    }
+
     private func fetchColumnGrants(
         role: String,
         database: String
-    ) async throws -> [(grant: PluginGrantInfo, takenByTableRevoke: Bool)] {
+    ) async throws -> [(grant: PluginGrantInfo, byTableRevoke: ColumnGrantFate)] {
         try await rows(PostgreSQLPrincipalQueries.columnGrants(role: role)).compactMap { row in
             guard let schema = row[safe: 0]?.asText,
                   let table = row[safe: 1]?.asText,
@@ -1185,7 +1232,7 @@ nonisolated struct PostgreSQLCatalogExport: Sendable {
                 scope: .column(database: database, schema: schema, table: table, column: column),
                 isGrantable: PostgreSQLCatalogBoolean.isTrue(row[safe: 4]?.asText)
             )
-            return (grant, PostgreSQLCatalogBoolean.isTrue(row[safe: 5]?.asText))
+            return (grant, ColumnGrantFate(rawValue: row[safe: 5]?.asText ?? "") ?? .undecided)
         }
     }
 

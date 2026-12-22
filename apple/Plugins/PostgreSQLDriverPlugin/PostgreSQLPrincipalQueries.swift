@@ -135,17 +135,27 @@ nonisolated enum PostgreSQLPrincipalQueries {
         """
     }
 
-    // The sixth column says whether a table REVOKE from this session takes the grant along: it removes only the grants
-    // made by the role it runs as, the owner for the owner's members and a superuser, else the session's role.
+    // The sixth column says what a table REVOKE of that privilege from this session does to the grant: `taken`,
+    // `kept` or `undecided`. PostgreSQL runs it per column as one grantor (acl.c, select_best_grantor): the owner for the
+    // owner and a superuser, else the first role in the session's inherited memberships, itself first, that owns the
+    // table or holds the privilege WITH GRANT OPTION on the table or the column, else the session's role with no option,
+    // which removes nothing. Only the grants that grantor made go. Which of several such roles comes first depends on
+    // the order the server walks memberships in, so a grant one of them made is `undecided`.
+    // Keep apple/scripts/probes/postgres-revoke-grantor.sh in step.
     static func columnGrants(role: String) -> String {
         """
         SELECT s.nspname, s.relname, s.attname, (s.acl).privilege_type, (s.acl).is_grantable,
-               (s.acl).grantor = CASE
-                   WHEN pg_catalog.pg_has_role(current_user, s.relowner, 'USAGE') THEN s.relowner
-                   ELSE (SELECT r.oid FROM pg_catalog.pg_roles r WHERE r.rolname = current_user)
+               CASE
+                   WHEN me.rolsuper OR me.oid = s.relowner THEN
+                       CASE WHEN (s.acl).grantor = s.relowner THEN 'taken' ELSE 'kept' END
+                   WHEN me.oid = ANY (pick.roles) THEN
+                       CASE WHEN (s.acl).grantor = me.oid THEN 'taken' ELSE 'kept' END
+                   WHEN NOT COALESCE((s.acl).grantor = ANY (pick.roles), false) THEN 'kept'
+                   WHEN pg_catalog.array_length(pick.roles, 1) = 1 THEN 'taken'
+                   ELSE 'undecided'
                END
         FROM (
-            SELECT n.nspname, c.relname, c.relowner, a.attname, pg_catalog.aclexplode(a.attacl) AS acl
+            SELECT n.nspname, c.relname, c.relowner, c.relacl, a.attname, a.attacl, pg_catalog.aclexplode(a.attacl) AS acl
             FROM pg_attribute a
             JOIN pg_class c ON c.oid = a.attrelid
             JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -154,6 +164,17 @@ nonisolated enum PostgreSQLPrincipalQueries {
               AND NOT a.attisdropped
               AND n.nspname NOT IN ('pg_catalog', 'information_schema')
         ) s
+        CROSS JOIN (SELECT r.oid, r.rolsuper FROM pg_catalog.pg_roles r WHERE r.rolname = current_user) me
+        CROSS JOIN LATERAL (
+            SELECT pg_catalog.array_agg(k.oid) AS roles
+            FROM pg_catalog.pg_roles k
+            WHERE pg_catalog.pg_has_role(me.oid, k.oid, 'USAGE')
+              AND (k.oid = s.relowner OR EXISTS (
+                  SELECT 1
+                  FROM pg_catalog.aclexplode(pg_catalog.array_cat(s.relacl, s.attacl)) item
+                  WHERE item.grantee = k.oid AND item.privilege_type = (s.acl).privilege_type AND item.is_grantable
+              ))
+        ) pick
         JOIN pg_roles r ON r.oid = (s.acl).grantee
         WHERE r.rolname = \(PostgreSQLObjectQueries.quoteLiteral(role))
         ORDER BY s.nspname, s.relname, s.attname, (s.acl).privilege_type

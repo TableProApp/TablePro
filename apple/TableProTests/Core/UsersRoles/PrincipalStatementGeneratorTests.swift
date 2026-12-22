@@ -48,8 +48,15 @@ private final class MockPrincipalDriver: PluginPrincipalManagement, @unchecked S
         ["GRANT TO \(changeSet.principal.name)"]
     }
 
+    var revokeResult: [String]? = ["REVOKE FROM alice"]
+    var refusal: String?
+
     func generateRevokeSQL(changeSet: PluginPrincipalChangeSet) -> [String]? {
-        ["REVOKE FROM \(changeSet.principal.name)"]
+        revokeResult
+    }
+
+    func revokeRefusal(changeSet: PluginPrincipalChangeSet) -> String? {
+        refusal
     }
 }
 
@@ -143,5 +150,22 @@ struct PrincipalStatementGeneratorTests {
 
         #expect(script.text == "CREATE ROLE alice;\n\nALTER ROLE alice PASSWORD;")
         #expect(!script.hidesPasswords)
+    }
+
+    @Test("A revoke the driver refuses fails with the driver's reason")
+    func refusedRevokeCarriesTheReason() {
+        let driver = MockPrincipalDriver()
+        driver.revokeResult = nil
+        driver.refusal = "Revoke the column grants first."
+        let change = PrincipalChange.modifyGrants(PluginPrincipalChangeSet(
+            principal: alice,
+            grantsToRemove: [PluginGrantInfo(privilege: "SELECT", scope: .table(database: "app", schema: "s", table: "t"))]
+        ))
+
+        #expect {
+            _ = try PrincipalStatementGenerator(driver: driver).generate(changes: [change])
+        } throws: { error in
+            error.localizedDescription.contains("Revoke the column grants first.")
+        }
     }
 }

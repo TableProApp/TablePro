@@ -13,11 +13,23 @@ struct PostgreSQLPrincipalRevokeTests {
         .column(database: "shop", schema: "Sales", table: table, column: name)
     }
 
-    private static func revoke(_ grants: [PluginGrantInfo], held: [PluginGrantInfo]?) -> [String]? {
-        PostgreSQLCatalogExport.generateRevokeSQL(
+    private static func plan(
+        _ grants: [PluginGrantInfo],
+        held: [PluginGrantInfo]?,
+        undecided: [PluginGrantInfo] = []
+    ) -> PostgreSQLRevokePlan {
+        PostgreSQLCatalogExport.revokePlan(
             changeSet: PluginPrincipalChangeSet(principal: grantee, grantsToRemove: grants),
-            held: held
+            held: held.map { PostgreSQLRevokeBasis(takenAlong: $0, undecided: undecided) }
         )
+    }
+
+    private static func revoke(
+        _ grants: [PluginGrantInfo],
+        held: [PluginGrantInfo]?,
+        undecided: [PluginGrantInfo] = []
+    ) -> [String]? {
+        plan(grants, held: held, undecided: undecided).statements
     }
 
     @Test("A table revoke grants back the column grant of the same privilege it takes along")
@@ -48,7 +60,8 @@ struct PostgreSQLPrincipalRevokeTests {
         ], held: held)
 
         #expect(statements == [
-            "REVOKE SELECT, UPDATE ON TABLE \"Sales\".\"Order Lines\" FROM \"Report\"\"er\"",
+            "REVOKE SELECT ON TABLE \"Sales\".\"Order Lines\" FROM \"Report\"\"er\"",
+            "REVOKE UPDATE ON TABLE \"Sales\".\"Order Lines\" FROM \"Report\"\"er\"",
             "GRANT SELECT (\"Qty\") ON TABLE \"Sales\".\"Order Lines\" TO \"Report\"\"er\"",
             "GRANT UPDATE (\"Unit Price\") ON TABLE \"Sales\".\"Order Lines\" TO \"Report\"\"er\" WITH GRANT OPTION"
         ])
@@ -91,11 +104,84 @@ struct PostgreSQLPrincipalRevokeTests {
         ].map { Array($0.utf8) })
     }
 
-    @Test("The column grants read for a revoke say which ones a table revoke from this session takes along")
-    func columnGrantsReadNamesTheRevokingRole() {
+    @Test("The column grants read for a revoke weigh every role the session inherits a grant option from")
+    func columnGrantsReadWeighsInheritedGrantors() {
         let sql = PostgreSQLPrincipalQueries.columnGrants(role: "r")
-        #expect(sql.contains("(s.acl).grantor = CASE"))
-        #expect(sql.contains("pg_catalog.pg_has_role(current_user, s.relowner, 'USAGE') THEN s.relowner"))
+        #expect(sql.contains("WHEN me.rolsuper OR me.oid = s.relowner THEN"))
+        #expect(sql.contains("pg_catalog.pg_has_role(me.oid, k.oid, 'USAGE')"))
+        #expect(sql.contains("pg_catalog.aclexplode(pg_catalog.array_cat(s.relacl, s.attacl))"))
+        #expect(sql.contains("ELSE 'undecided'"))
+    }
+
+    @Test("A table revoke whose column grant could go either way is refused, with the reason")
+    func undecidedColumnGrantRefusesTheTableRevoke() {
+        let undecided = [PluginGrantInfo(privilege: "SELECT", scope: Self.column("Qty"))]
+
+        let plan = Self.plan([PluginGrantInfo(privilege: "SELECT", scope: Self.table())], held: [], undecided: undecided)
+
+        #expect(plan.statements == nil)
+        #expect(plan.refusal?.isEmpty == false)
+    }
+
+    @Test("An undecided column grant of another privilege, or one the change revokes itself, refuses nothing")
+    func undecidedGrantOutsideTheRevokeIsFine() {
+        let undecided = [
+            PluginGrantInfo(privilege: "UPDATE", scope: Self.column("Qty")),
+            PluginGrantInfo(privilege: "SELECT", scope: Self.column("Unit Price"))
+        ]
+
+        let statements = Self.revoke([
+            PluginGrantInfo(privilege: "SELECT", scope: Self.table()),
+            PluginGrantInfo(privilege: "SELECT", scope: Self.column("Unit Price"))
+        ], held: [], undecided: undecided)
+
+        #expect(statements == [
+            "REVOKE SELECT ON TABLE \"Sales\".\"Order Lines\" FROM \"Report\"\"er\"",
+            "REVOKE SELECT (\"Unit Price\") ON TABLE \"Sales\".\"Order Lines\" FROM \"Report\"\"er\""
+        ])
+    }
+
+    @Test("Column grants of two privileges come back in a statement each")
+    func regrantsGoOnePrivilegeAtATime() {
+        let held = [
+            PluginGrantInfo(privilege: "SELECT", scope: Self.column("Qty")),
+            PluginGrantInfo(privilege: "UPDATE", scope: Self.column("Qty")),
+            PluginGrantInfo(privilege: "SELECT", scope: Self.column("Unit Price"))
+        ]
+
+        let statements = Self.revoke([
+            PluginGrantInfo(privilege: "SELECT", scope: Self.table()),
+            PluginGrantInfo(privilege: "UPDATE", scope: Self.table())
+        ], held: held)
+
+        #expect(statements == [
+            "REVOKE SELECT ON TABLE \"Sales\".\"Order Lines\" FROM \"Report\"\"er\"",
+            "REVOKE UPDATE ON TABLE \"Sales\".\"Order Lines\" FROM \"Report\"\"er\"",
+            "GRANT SELECT (\"Qty\", \"Unit Price\") ON TABLE \"Sales\".\"Order Lines\" TO \"Report\"\"er\"",
+            "GRANT UPDATE (\"Qty\") ON TABLE \"Sales\".\"Order Lines\" TO \"Report\"\"er\""
+        ])
+    }
+
+    @Test("A table privilege staged twice is revoked once")
+    func tablePrivilegeStagedTwiceIsRevokedOnce() {
+        let statements = Self.revoke([
+            PluginGrantInfo(privilege: "SELECT", scope: Self.table()),
+            PluginGrantInfo(privilege: "select", scope: Self.table(), isGrantable: true)
+        ], held: [])
+
+        #expect(statements == ["REVOKE SELECT ON TABLE \"Sales\".\"Order Lines\" FROM \"Report\"\"er\""])
+    }
+
+    @Test("The bytes a review keeps tell a taken grant from an undecided one, and NFC from NFD")
+    func basisFingerprintTellsGrantsApart() {
+        let composed = PluginGrantInfo(privilege: "SELECT", scope: Self.column("Caf\u{E9}"))
+        let decomposed = PluginGrantInfo(privilege: "SELECT", scope: Self.column("Cafe\u{301}"))
+
+        let taken = PostgreSQLRevokeBasis(takenAlong: [composed]).fingerprint
+        #expect(taken == PostgreSQLRevokeBasis(takenAlong: [composed]).fingerprint)
+        #expect(taken != PostgreSQLRevokeBasis(undecided: [composed]).fingerprint)
+        #expect(taken != PostgreSQLRevokeBasis(takenAlong: [decomposed]).fingerprint)
+        #expect(taken != PostgreSQLRevokeBasis().fingerprint)
     }
 
     @Test("A column grant the same change revokes is not granted back")
@@ -111,14 +197,18 @@ struct PostgreSQLPrincipalRevokeTests {
         ], held: held)
 
         #expect(statements == [
-            "REVOKE SELECT, SELECT (\"Qty\") ON TABLE \"Sales\".\"Order Lines\" FROM \"Report\"\"er\"",
+            "REVOKE SELECT ON TABLE \"Sales\".\"Order Lines\" FROM \"Report\"\"er\"",
+            "REVOKE SELECT (\"Qty\") ON TABLE \"Sales\".\"Order Lines\" FROM \"Report\"\"er\"",
             "GRANT SELECT (\"Unit Price\") ON TABLE \"Sales\".\"Order Lines\" TO \"Report\"\"er\""
         ])
     }
 
     @Test("A table revoke for a grantee whose grants were never read is refused")
     func tableRevokeWithoutHeldGrantsIsRefused() {
-        #expect(Self.revoke([PluginGrantInfo(privilege: "SELECT", scope: Self.table())], held: nil) == nil)
+        let plan = Self.plan([PluginGrantInfo(privilege: "SELECT", scope: Self.table())], held: nil)
+
+        #expect(plan.statements == nil)
+        #expect(plan.refusal?.isEmpty == false)
     }
 
     @Test("A table revoke that names no schema is refused")
