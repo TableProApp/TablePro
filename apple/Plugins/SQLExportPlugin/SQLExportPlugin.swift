@@ -985,10 +985,18 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
                     let create = Self.sequenceCreation(seq.ddl, ref: ref, position: seq.position, dataSource: dataSource)
                     try writer.write("\(create)\(statementEnd)\n")
                 }
-            // Data alone still settles what its columns read, so a read that failed leaves them where the target has them.
             case .failure(let error)?:
                 let sanitizedName = PluginExportUtilities.sanitizeForSQLComment(table.name)
-                run.noteDependentObjectFailure(sanitizedName)
+                if creates {
+                    run.noteDependentObjectFailure(sanitizedName)
+                } else {
+                    // Data alone creates nothing, but the sequences it would have settled stay where the target has them.
+                    run.metadataWarnings.append(String(
+                        format: String(localized: """
+                            Could not read the sequences %@ reads, so they may stay behind its restored keys.
+                            """),
+                        sanitizedName))
+                }
                 let warning = "Warning: failed to fetch dependent sequences for \(sanitizedName): \(error)"
                 try writer.write("-- \(PluginExportUtilities.sanitizeForSQLComment(warning))\n\n")
             default:
@@ -1570,6 +1578,7 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
                 "      WHERE d.classid = 'pg_class'::regclass AND d.refclassid = 'pg_class'::regclass",
                 "        AND d.refobjid = tp_owner AND a.attname = \(literal(owner.column))",
                 "        AND d.deptype IN ('a', 'i') AND k.relkind = 'S';",
+                "    tp_tied := tp_tied OR tp_seq IS NOT NULL;",
                 "  END IF;"
             ]
         } else {

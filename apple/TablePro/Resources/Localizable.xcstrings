@@ -75765,6 +75765,10 @@
         }
       }
     },
+    "Could not read the sequences %@ reads, so they may stay behind its restored keys." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "Could not read the server response. Try again in a moment." : {
       "localizations" : {
         "fr" : {

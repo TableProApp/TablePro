@@ -5,6 +5,7 @@
 
 import Foundation
 import TableProPluginKit
+import TableProPostgreSQLCore
 import Testing
 
 struct PostgreSQLColumnClausesTests {
@@ -254,9 +255,10 @@ struct PostgreSQLColumnClausesTests {
             != nil)
         #expect(PostgreSQLVersionedStatements.refusal(for: .modifyColumn(old: always, new: always), capabilities: modern)
             == nil)
+        // A server that cannot hold the identity would still lose the serial's default.
         #expect(PostgreSQLVersionedStatements.refusal(
             for: .modifyColumn(old: serial, new: always), capabilities: PostgreSQLCapabilities(serverVersion: 90_600)
-        ) == nil)
+        ) != nil)
     }
 
     @Test("Before PostgreSQL 10 a modify adds no identity, which the server cannot hold")

@@ -550,7 +550,7 @@ struct SQLExportDependentObjectScopeTests {
     private func blockLines(_ lines: [String], containing text: String) -> [String] {
         guard let index = lines.firstIndex(where: { $0.contains(text) }),
               let start = lines[...index].lastIndex(where: { $0.hasPrefix("DO ") }),
-              let end = lines[index...].firstIndex(where: { $0.hasPrefix("END ") }) else { return [] }
+              let end = lines[index...].firstIndex(where: { $0.hasPrefix("END ") || $0 == "END" }) else { return [] }
         return Array(lines[start...end])
     }
 
@@ -634,7 +634,6 @@ struct SQLExportDependentObjectScopeTests {
         #expect(settle.contains { $0.contains("VALUES ('sales', 'a', 'id')") })
         // Only the target's own tie to the sequence lets the source's position move it.
         #expect(settle.contains("  tp_tied pg_catalog.bool := false;"))
-        #expect(settle.filter { $0.contains("tp_tied :=") } == ["          tp_tied := true;"])
         #expect(!lines.contains { $0.hasPrefix("SELECT pg_catalog.setval") })
     }
 
@@ -645,7 +644,7 @@ struct SQLExportDependentObjectScopeTests {
         let (lines, warnings) = try await dump([item("a", in: "sales", options: [false, false, true])], from: source)
 
         #expect(lines.contains { $0.hasPrefix("-- Warning: failed to fetch dependent sequences for a") })
-        #expect(!warnings.isEmpty)
+        #expect(warnings == ["Could not read the sequences a reads, so they may stay behind its restored keys."])
     }
 
     @Test("A chosen identity sequence is never dropped or created: its owner's DDL makes it, and its position is settled")
