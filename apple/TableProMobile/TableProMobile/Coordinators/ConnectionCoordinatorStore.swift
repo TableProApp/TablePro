@@ -57,6 +57,16 @@ final class ConnectionCoordinatorStore {
         rebuild(id, droppingSession: droppingSession)
     }
 
+    // A closed window lets go of every connection it showed, an unsaved row edit's hold on a redial included.
+    func retireAll() {
+        let retired = coordinators.values
+        coordinators.removeAll()
+        heldRebuilds.removeAll()
+        for coordinator in retired {
+            coordinator.retire()
+        }
+    }
+
     func holdRebuilds(_ isHolding: Bool) {
         isHoldingRebuilds = isHolding
         guard !isHolding else { return }
@@ -154,6 +164,28 @@ nonisolated extension DatabaseConnection {
             && sslDialed == other.sslDialed
             && StoredFilePath.sameText(dialedFields, other.dialedFields)
             && isSample == other.isSample
+    }
+
+    // This record with `other`'s dial, for a session `other` opened that stays until its redial: what the record says
+    // about everything else, its Safe Mode first, applies to that session at once.
+    func dialing(like other: DatabaseConnection) -> DatabaseConnection {
+        var kept = self
+        kept.type = other.type
+        kept.host = other.host
+        kept.port = other.port
+        kept.username = other.username
+        kept.database = other.database
+        kept.sshEnabled = other.sshEnabled
+        kept.sshConfiguration = other.sshConfiguration
+        kept.sshProfileId = other.sshProfileId
+        kept.sshRoute = other.sshRoute
+        kept.sslEnabled = other.sslEnabled
+        kept.sslConfiguration = other.sslConfiguration
+        kept.isSample = other.isSample
+        var fields = other.dialedFields
+        fields[ConnectionEnvironment.fieldKey] = additionalFields[ConnectionEnvironment.fieldKey]
+        kept.additionalFields = fields
+        return kept
     }
 
     // The environment labels the record and no driver reads it.

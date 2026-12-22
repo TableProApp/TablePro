@@ -144,16 +144,19 @@ final class ConnectionSessionModel {
     }
 
     // While a row edit holds the connection its session stays the one the old record dialed, so a record that dials
-    // another way waits for the redial the edit holds, and no window runs that session under another engine or host.
+    // another way keeps the old dial until the redial the edit holds: no window runs that session under another engine
+    // or host, and its Safe Mode and the rest apply at once.
     func adopt(_ record: DatabaseConnection) {
         guard record.id == self.record.id else { return }
+        var shown = record
         if appState.isHeldByEditor(connectionId), !record.dialsTheSameWay(as: self.record) {
             redialedRecord = record
-            return
+            shown = record.dialing(like: self.record)
+        } else {
+            redialedRecord = nil
         }
-        redialedRecord = nil
-        guard !record.isSameRecord(as: self.record) else { return }
-        self.record = record
+        guard !shown.isSameRecord(as: self.record) else { return }
+        self.record = shown
     }
 
     // The first window restores where the connection was; a later one finds the model there already.

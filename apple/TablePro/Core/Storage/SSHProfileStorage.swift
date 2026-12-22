@@ -120,6 +120,7 @@ final class SSHProfileStorage {
                 .map { $0.id }
         )
         return storage.mutateConnections(ids: linked, byUser: byUser) { connection in
+            guard connection.isLinked(toSSHProfile: profile.id) else { return }
             connection = profile.applied(to: connection)
         }
     }
@@ -142,7 +143,7 @@ final class SSHProfileStorage {
             Self.logger.error("Refusing to unlink from SSH profile \(profile.id.uuidString, privacy: .public): the connections could not be read")
             return false
         }
-        let linked = storage.loadConnections().filter { $0.isLinked(toSSHProfile: profile.id) }
+        let linked = storage.connectionsToChange().filter { $0.isLinked(toSSHProfile: profile.id) }
         guard !linked.isEmpty else { return true }
 
         guard let secrets = readSecrets(for: profile.id) else {
@@ -155,6 +156,7 @@ final class SSHProfileStorage {
         }
 
         let converted = storage.mutateConnections(ids: Set(linked.map { $0.id }), byUser: byUser) { connection in
+            guard connection.isLinked(toSSHProfile: profile.id) else { return }
             let current = profile.applied(to: connection)
             guard case .profile(_, let config) = current.sshTunnelMode else { return }
             connection = current

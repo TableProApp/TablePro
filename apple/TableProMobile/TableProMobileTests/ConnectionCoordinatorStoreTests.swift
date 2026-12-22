@@ -528,7 +528,10 @@ struct ConnectionCoordinatorStoreTests {
         let before = state.connections
         let requests = state.redialRequests
 
-        #expect(state.mutateConnection(original.id) { $0.host = "replica.example.com" } == .applied)
+        #expect(state.mutateConnection(original.id) {
+            $0.host = "replica.example.com"
+            $0.safeModeLevel = .readOnly
+        } == .applied)
         for window in [first, second] {
             window.reconcile(from: before, to: state.connections)
         }
@@ -541,6 +544,7 @@ struct ConnectionCoordinatorStoreTests {
         #expect(state.connectionManager.session(for: original.id) != nil)
         #expect(editing.connection.host == "a.example.com")
         #expect(following.connection.host == "a.example.com")
+        #expect(editing.connection.safeModeLevel == .readOnly)
         #expect(second.coordinator(for: original, appState: state) === following)
 
         editing.isHeldByEditor = false
@@ -579,6 +583,21 @@ struct ConnectionCoordinatorStoreTests {
         editing.isHeldByEditor = false
         try await waitUntil { state.redialRequests[original.id] == 1 }
         #expect(state.connectionManager.session(for: original.id) == nil)
+    }
+
+    @Test("A window closed under a row edit lets the redial it held run")
+    func closedWindowReleasesTheHeldRedial() async throws {
+        let original = connection("A")
+        #expect(appState.addConnection(original))
+        let editing = store.coordinator(for: original, appState: appState)
+        editing.isHeldByEditor = true
+
+        appState.redialConnection(original.id)
+        #expect(appState.isHeldByEditor(original.id))
+        store.retireAll()
+
+        #expect(!appState.isHeldByEditor(original.id))
+        try await waitUntil { appState.redialRequests[original.id] == 1 }
     }
 
     @Test("A connection deleted while a row edit holds its redial is not redialed")

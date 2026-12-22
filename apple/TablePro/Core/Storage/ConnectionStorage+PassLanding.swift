@@ -16,7 +16,8 @@ extension ConnectionStorage {
         _ saving: [DatabaseConnection],
         madeFrom base: [DatabaseConnection]
     ) -> (saving: [DatabaseConnection], base: [DatabaseConnection])? {
-        guard readCoreWrites(onlyVerified: true) else { return (saving, base) }
+        // A save naming one id twice goes on to the core's refusal, which the landing would hide.
+        guard Set(saving.map(\.id)).count == saving.count, readCoreWrites(onlyVerified: true) else { return (saving, base) }
         let pulled = loadConnections()
         guard !lastLoadFailed else { return nil }
         guard let landed = Self.landing(saving, madeFrom: base, on: pulled) else {
