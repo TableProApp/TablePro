@@ -14,12 +14,22 @@ o="tprg_${suffix}_o" u="tprg_${suffix}_u" x="tprg_${suffix}_x" y="tprg_${suffix}
 roles=("$o" "$u" "$x" "$y" "$g")
 superuser=$(psql -X -At -d postgres -c 'SELECT current_user')
 
+taken_names=$(psql -X -At -d postgres -c "SELECT count(*) FROM pg_roles WHERE rolname LIKE 'tprg\\_${suffix}\\_%'
+    UNION ALL SELECT count(*) FROM pg_database WHERE datname = '$db'" | paste -sd+ - | bc)
+if [[ "$taken_names" != 0 ]]; then
+    echo "The names for suffix $suffix are in use. Run the probe again." >&2
+    exit 1
+fi
+# Only what this run made goes.
+made_db=0
 cleanup() {
-    psql -X -q -d postgres -c "DROP DATABASE IF EXISTS $db" >/dev/null 2>&1 || true
-    for role in "${roles[@]}"; do psql -X -q -d postgres -c "DROP ROLE IF EXISTS $role" >/dev/null 2>&1 || true; done
+    if [[ $made_db == 1 ]]; then psql -X -q -d postgres -c "DROP DATABASE IF EXISTS $db" >/dev/null 2>&1 || true; fi
+    for role in ${made_roles[@]+"${made_roles[@]}"}; do psql -X -q -d postgres -c "DROP ROLE IF EXISTS $role" >/dev/null 2>&1 || true; done
 }
+made_roles=()
 trap cleanup EXIT
 psql -X -q -d postgres -c "CREATE DATABASE $db"
+made_db=1
 run() { psql -X -q -v ON_ERROR_STOP=1 -d "$db" "$@"; }
 
 # The grant reads as the driver sends them (withRevokeFate), labelled per grant. Keep them in step.
@@ -34,17 +44,19 @@ SELECT $1 || ' by ' || pg_catalog.pg_get_userbyid((s.acl).grantor),
            WHEN NOT COALESCE((s.acl).grantor = ANY (s.pickers), false) THEN 'kept'
            WHEN pg_catalog.array_length(s.pickers, 1) = 1 THEN 'taken'
            ELSE 'undecided'
-       END
+       END,
+       pg_catalog.pg_get_userbyid((s.acl).grantor)
 FROM (
     SELECT o.*, me.oid AS session_role, me.rolsuper AS session_is_super,
-           (SELECT pg_catalog.array_agg(k.oid)
-            FROM pg_catalog.pg_roles k
-            WHERE pg_catalog.pg_has_role(me.oid, k.oid, 'USAGE')
-              AND (k.oid = o.$3 OR EXISTS (
-                  SELECT 1
-                  FROM pg_catalog.aclexplode($4) item
-                  WHERE item.grantee = k.oid AND item.privilege_type = (o.acl).privilege_type AND item.is_grantable
-              ))) AS pickers
+           (SELECT pg_catalog.array_agg(c.role)
+            FROM (
+                SELECT o.$3 AS role
+                UNION
+                SELECT item.grantee
+                FROM pg_catalog.aclexplode($4) item
+                WHERE item.privilege_type = (o.acl).privilege_type AND item.is_grantable AND item.grantee <> 0
+            ) c
+            WHERE pg_catalog.pg_has_role(me.oid, c.role, 'USAGE')) AS pickers
     FROM ($2) o
     CROSS JOIN (SELECT r.oid, r.rolsuper FROM pg_catalog.pg_roles r WHERE r.rolname = current_user) me
 ) s
@@ -73,10 +85,10 @@ failures=0
 check() {
     local name=$1 setup=$2 as=$3 revoke=$4 expected=${5:-}
     run -c "DROP TABLE IF EXISTS t" >/dev/null
-    for role in "${roles[@]}"; do
-        run -c "DO \$\$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '$role') THEN EXECUTE 'DROP OWNED BY $role CASCADE'; EXECUTE 'DROP ROLE $role'; END IF; END \$\$" >/dev/null
-        run -c "CREATE ROLE $role"
-    done
+    # The roles are this run's own, made again so no membership or grant of the last case stays.
+    for role in ${made_roles[@]+"${made_roles[@]}"}; do run -c "DROP OWNED BY $role CASCADE" -c "DROP ROLE $role" >/dev/null; done
+    made_roles=()
+    for role in "${roles[@]}"; do run -c "CREATE ROLE $role"; made_roles+=("$role"); done
     run -c "CREATE TABLE t (a int, b int)" -c "ALTER TABLE t OWNER TO $o" -c "$setup"
     local marked before after taken undecided gone
     marked=$(run -At -F '|' -c "SET ROLE $as" -c "$TABLE_GRANTS" -c "$COLUMN_GRANTS")

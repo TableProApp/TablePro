@@ -162,13 +162,14 @@ nonisolated enum PostgreSQLPrincipalQueries {
         ORDER BY member.rolname, grantedRole.rolname
         """
 
-    // Each grant read carries, last, what a REVOKE of that one privilege from this session does to it: `taken`, `kept`
+    // Each grant read carries, after its own columns, what a REVOKE of that one privilege from this session does to it: `taken`, `kept`
     // or `undecided`. PostgreSQL runs a revoke on each object (for a table revoke, on each column too) as one grantor
     // (acl.c, select_best_grantor): the owner for the owner and a superuser, else the first role in the session's
     // inherited memberships, itself first, that owns the object or holds every privilege the statement names WITH GRANT
     // OPTION there, else the session's role with no option, which removes nothing. Only the grants that grantor made go,
     // silently. Which of several such roles comes first depends on the order the server walks memberships in, so a
-    // grant one of them made is `undecided`. The verdict is for a statement naming one privilege.
+    // grant one of them made is `undecided`. The verdict is for a statement naming one privilege. The grantor's name
+    // comes last. Only the owner and the roles holding the option there can be that role, so only they are weighed.
     // Keep apple/scripts/probes/postgres-revoke-grantor.sh in step.
     private static func withRevokeFate(
         columns: String,
@@ -188,17 +189,19 @@ nonisolated enum PostgreSQLPrincipalQueries {
                    WHEN NOT COALESCE((s.acl).grantor = ANY (s.pickers), false) THEN 'kept'
                    WHEN pg_catalog.array_length(s.pickers, 1) = 1 THEN 'taken'
                    ELSE 'undecided'
-               END
+               END,
+               pg_catalog.pg_get_userbyid((s.acl).grantor)
         FROM (
             SELECT o.*, me.oid AS session_role, me.rolsuper AS session_is_super,
-                   (SELECT pg_catalog.array_agg(k.oid)
-                    FROM pg_catalog.pg_roles k
-                    WHERE pg_catalog.pg_has_role(me.oid, k.oid, 'USAGE')
-                      AND (k.oid = o.\(owner) OR EXISTS (
-                          SELECT 1
-                          FROM pg_catalog.aclexplode(\(options)) item
-                          WHERE item.grantee = k.oid AND item.privilege_type = (o.acl).privilege_type AND item.is_grantable
-                      ))) AS pickers
+                   (SELECT pg_catalog.array_agg(c.role)
+                    FROM (
+                        SELECT o.\(owner) AS role
+                        UNION
+                        SELECT item.grantee
+                        FROM pg_catalog.aclexplode(\(options)) item
+                        WHERE item.privilege_type = (o.acl).privilege_type AND item.is_grantable AND item.grantee <> 0
+                    ) c
+                    WHERE pg_catalog.pg_has_role(me.oid, c.role, 'USAGE')) AS pickers
             FROM (
         \(objects)
             ) o

@@ -9,13 +9,19 @@ import TableProPluginKit
 // What a REVOKE of one privilege from this session does to each of one grantee's grants, as `fetchGrants(for:)` last read
 // it: PostgreSQL removes only the grants made by the role it runs the statement as.
 nonisolated struct PostgreSQLRevokeBasis: Equatable, Sendable {
+    struct Held: Equatable, Sendable {
+        let grant: PluginGrantInfo
+        // The role that made the grant, by name.
+        let grantor: String
+    }
+
     // Removed. A column grant here also goes with a table revoke of its privilege, so it is granted back.
-    var taken: [PluginGrantInfo] = []
+    var taken: [Held] = []
     // Left in place, since another role made them, so a revoke of one is refused.
-    var kept: [PluginGrantInfo] = []
+    var kept: [Held] = []
     // Removed or kept depending on which of several roles PostgreSQL runs the revoke as, so a revoke that reaches one
     // is refused.
-    var undecided: [PluginGrantInfo] = []
+    var undecided: [Held] = []
 
     // What a review keeps: a read that differs in any list outdates the statements generated from this one. Names go
     // in as their bytes, since PostgreSQL keeps NFC and NFD spellings apart.
@@ -32,7 +38,8 @@ nonisolated struct PostgreSQLRevokeBasis: Equatable, Sendable {
     }
 
     // Each field ends in a zero byte, which no catalog name holds, so two grants never read as one.
-    private static func fields(of grant: PluginGrantInfo) -> [UInt8] {
+    private static func fields(of held: Held) -> [UInt8] {
+        let grant = held.grant
         let names: [String?] = switch grant.scope {
         case let .column(database, schema, table, column):
             [database, schema, table, column]
@@ -47,6 +54,7 @@ nonisolated struct PostgreSQLRevokeBasis: Equatable, Sendable {
         }
         // The count keeps a schema grant apart from a table grant whose names run on from it.
         var bytes = Array(grant.privilege.utf8) + [0, grant.isGrantable ? 1 : 0, UInt8(names.count), 0]
+            + Array(held.grantor.utf8) + [0]
         for name in names {
             // A missing name and an empty one stay apart.
             bytes += name.map { [1] + Array($0.utf8) } ?? [2]

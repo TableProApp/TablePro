@@ -21,8 +21,14 @@ struct PostgreSQLPrincipalRevokeTests {
     ) -> PostgreSQLRevokePlan {
         PostgreSQLCatalogExport.revokePlan(
             changeSet: PluginPrincipalChangeSet(principal: grantee, grantsToRemove: grants),
-            held: held.map { PostgreSQLRevokeBasis(taken: $0, kept: kept, undecided: undecided) }
+            held: held.map {
+                PostgreSQLRevokeBasis(taken: $0.map(Self.byOwner), kept: kept.map(Self.byOwner), undecided: undecided.map(Self.byOwner))
+            }
         )
+    }
+
+    private static func byOwner(_ grant: PluginGrantInfo) -> PostgreSQLRevokeBasis.Held {
+        PostgreSQLRevokeBasis.Held(grant: grant, grantor: "Owner")
     }
 
     private static func revoke(
@@ -130,7 +136,7 @@ struct PostgreSQLPrincipalRevokeTests {
         let undecided = Self.plan([PluginGrantInfo(privilege: "SELECT", scope: Self.table())], held: [], undecided: [tableGrant])
 
         #expect(kept.statements == nil)
-        #expect(kept.refusal?.isEmpty == false)
+        #expect(kept.refusal?.contains("\"Owner\"") == true)
         #expect(undecided.statements == nil)
         #expect(undecided.refusal != kept.refusal)
     }
@@ -160,22 +166,26 @@ struct PostgreSQLPrincipalRevokeTests {
         #expect(plan.refusal?.isEmpty == false)
     }
 
-    @Test("An undecided column grant of another privilege, or one the change revokes itself, refuses nothing")
-    func undecidedGrantOutsideTheRevokeIsFine() {
+    @Test("An undecided grant of another privilege refuses nothing")
+    func undecidedGrantOfAnotherPrivilegeIsFine() {
         let undecided = [
             PluginGrantInfo(privilege: "UPDATE", scope: Self.column("Qty")),
-            PluginGrantInfo(privilege: "SELECT", scope: Self.column("Unit Price"))
+            PluginGrantInfo(privilege: "UPDATE", scope: Self.table())
         ]
 
-        let statements = Self.revoke([
-            PluginGrantInfo(privilege: "SELECT", scope: Self.table()),
-            PluginGrantInfo(privilege: "SELECT", scope: Self.column("Unit Price"))
-        ], held: [], undecided: undecided)
+        let statements = Self.revoke([PluginGrantInfo(privilege: "SELECT", scope: Self.table())], held: [], undecided: undecided)
 
-        #expect(statements == [
-            "REVOKE SELECT ON TABLE \"Sales\".\"Order Lines\" FROM \"Report\"\"er\"",
-            "REVOKE SELECT (\"Unit Price\") ON TABLE \"Sales\".\"Order Lines\" FROM \"Report\"\"er\""
-        ])
+        #expect(statements == ["REVOKE SELECT ON TABLE \"Sales\".\"Order Lines\" FROM \"Report\"\"er\""])
+    }
+
+    @Test("A column revoke of an undecided grant is refused, as the server may keep it")
+    func columnRevokeOfAnUndecidedGrantIsRefused() {
+        let column = PluginGrantInfo(privilege: "SELECT", scope: Self.column("Unit Price"))
+
+        let plan = Self.plan([column], held: [], undecided: [column])
+
+        #expect(plan.statements == nil)
+        #expect(plan.refusal?.contains("\"Owner\"") == true)
     }
 
     @Test("Column grants of two privileges come back in a statement each")
@@ -209,16 +219,17 @@ struct PostgreSQLPrincipalRevokeTests {
         #expect(statements == ["REVOKE SELECT ON TABLE \"Sales\".\"Order Lines\" FROM \"Report\"\"er\""])
     }
 
-    @Test("The bytes a review keeps tell a taken grant from an undecided one, and NFC from NFD")
+    @Test("The bytes a review keeps tell a taken grant from a kept or undecided one, NFC from NFD, and its grantor")
     func basisFingerprintTellsGrantsApart() {
         let composed = PluginGrantInfo(privilege: "SELECT", scope: Self.column("Caf\u{E9}"))
         let decomposed = PluginGrantInfo(privilege: "SELECT", scope: Self.column("Cafe\u{301}"))
 
-        let taken = PostgreSQLRevokeBasis(taken: [composed]).fingerprint
-        #expect(taken == PostgreSQLRevokeBasis(taken: [composed]).fingerprint)
-        #expect(taken != PostgreSQLRevokeBasis(undecided: [composed]).fingerprint)
-        #expect(taken != PostgreSQLRevokeBasis(taken: [decomposed]).fingerprint)
-        #expect(taken != PostgreSQLRevokeBasis(kept: [composed]).fingerprint)
+        let taken = PostgreSQLRevokeBasis(taken: [Self.byOwner(composed)]).fingerprint
+        #expect(taken == PostgreSQLRevokeBasis(taken: [Self.byOwner(composed)]).fingerprint)
+        #expect(taken != PostgreSQLRevokeBasis(undecided: [Self.byOwner(composed)]).fingerprint)
+        #expect(taken != PostgreSQLRevokeBasis(taken: [Self.byOwner(decomposed)]).fingerprint)
+        #expect(taken != PostgreSQLRevokeBasis(kept: [Self.byOwner(composed)]).fingerprint)
+        #expect(taken != PostgreSQLRevokeBasis(taken: [PostgreSQLRevokeBasis.Held(grant: composed, grantor: "Other")]).fingerprint)
         #expect(taken != PostgreSQLRevokeBasis().fingerprint)
     }
 
