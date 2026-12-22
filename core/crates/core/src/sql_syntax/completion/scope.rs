@@ -706,7 +706,7 @@ fn after_dot(
             None if tables.hides(&name, &open_groups(rest), &statement) => {
                 CompletionScope::Columns { tables: Vec::new() }
             }
-            None => match tables.lookup_anywhere(&name) {
+            None => match tables.lookup_anywhere(&name, &statement) {
                 Some(table) => CompletionScope::Columns {
                     tables: vec![table.clone()],
                 },
@@ -733,6 +733,14 @@ struct QuerySpan {
 }
 
 impl QuerySpan {
+    // An entry in the branch of its own level around the caret, or in a query beside the caret within the top branch.
+    fn near(&self, entry: &TableEntry) -> bool {
+        match self.branches.iter().find(|(level, _)| *level == entry.group) {
+            Some((_, branch)) => branch.contains(&entry.at),
+            None => self.branches.first().is_some_and(|(_, top)| top.contains(&entry.at)),
+        }
+    }
+
     // An entry in the branch of its query level that holds the caret.
     fn reaches(&self, entry: &TableEntry, open: &[usize]) -> bool {
         match self.branches.iter().find(|(level, _)| *level == entry.group) {
@@ -789,8 +797,8 @@ fn branch_around(all: &[&Lexeme<'_>], anchor: usize, statement: Range<usize>) ->
     let mut depth = 0_usize;
     let mut inside_expressions = 0_usize;
     let mut branch_start = statement.start;
-    for at in (statement.start..anchor).rev() {
-        match all[at].kind {
+    for (at, lexeme) in all.iter().enumerate().take(anchor).skip(statement.start).rev() {
+        match lexeme.kind {
             ScriptTokenKind::CloseParen => depth += 1,
             ScriptTokenKind::OpenParen if depth == 0 && !opens_query(all, at) => inside_expressions += 1,
             ScriptTokenKind::OpenParen if depth == 0 => {
@@ -807,8 +815,8 @@ fn branch_around(all: &[&Lexeme<'_>], anchor: usize, statement: Range<usize>) ->
     }
     let mut depth = 0_usize;
     let mut branch_end = statement.end;
-    for at in anchor..statement.end {
-        match all[at].kind {
+    for (at, lexeme) in all.iter().enumerate().take(statement.end).skip(anchor) {
+        match lexeme.kind {
             ScriptTokenKind::OpenParen => depth += 1,
             ScriptTokenKind::CloseParen if depth == 0 && inside_expressions > 0 => inside_expressions -= 1,
             ScriptTokenKind::CloseParen if depth == 0 => {
@@ -1129,10 +1137,12 @@ impl TableMap {
     }
 
     // A reference from a query the caret is not in, as in text still being written.
-    fn lookup_anywhere(&self, name: &str) -> Option<&TableRef> {
+    // It stays in the caret's statement and branch, so another branch's alias never answers.
+    fn lookup_anywhere(&self, name: &str, span: &QuerySpan) -> Option<&TableRef> {
         let folded = name.to_lowercase();
         self.entries
             .iter()
+            .filter(|entry| span.near(entry))
             .find(|entry| {
                 entry.key.to_lowercase() == folded || (entry.name_reaches && entry.table.name.to_lowercase() == folded)
             })
@@ -2507,6 +2517,16 @@ mod tests {
             scope("SELECT a.id FROM archive.order AS a UNION ALL SELECT (SELECT a.|) FROM live.orders AS a"),
             columns(vec![table(Some("live"), "orders")]),
             "an outer query's alias from the caret's branch"
+        );
+        assert_eq!(
+            scope_in(
+                SqlGrammar::MySql,
+                "SELECT s.id FROM a STRAIGHT_JOIN orders s ON true UNION ALL SELECT * FROM t WHERE s.|"
+            ),
+            Some(CompletionScope::Objects {
+                schema: Some("s".to_owned())
+            }),
+            "never an alias from another branch"
         );
         assert_eq!(
             scope("SELECT orders.| FROM archive.orders AS o UNION ALL SELECT id FROM live.orders"),

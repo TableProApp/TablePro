@@ -875,7 +875,7 @@ public final class SQLContextAnalyzer: Sendable {
     private static let aliasFollowers: Set<String> = [
         "WHERE", "ORDER", "GROUP", "HAVING", "LIMIT", "JOIN", "INNER", "LEFT", "RIGHT", "FULL", "CROSS", "NATURAL",
         "ON", "USING", "UNION", "EXCEPT", "INTERSECT", "MINUS", "WINDOW", "SET", "RETURNING", "OFFSET", "FETCH",
-        "FOR", "TABLESAMPLE", "INDEXED", "NOT", "FORCE", "USE", "IGNORE", "WITH",
+        "FOR", "TABLESAMPLE", "STRAIGHT_JOIN", "INDEXED", "NOT", "FORCE", "USE", "IGNORE", "WITH",
     ]
 
     // The word after a table that starts a clause, a join's USING, MySQL's index hints and PARTITION, SQLite's
