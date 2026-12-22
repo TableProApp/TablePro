@@ -674,14 +674,21 @@ fn after_dot(
     let name = name.identifier()?;
     let open = open_groups(rest);
     // An upsert's `excluded` is the proposed row of the written table, whatever alias the table has, in the
-    // statement's own DO UPDATE and not in a query there that names its own `excluded`.
+    // statement's own DO UPDATE and not in a query there that names its own `excluded`, nor in RETURNING.
+    let top_word = |at: usize, word: &str| {
+        rest.get(at)
+            .is_some_and(|lexeme| lexeme.is_word(word) && enclosing_group(rest, at).is_none())
+    };
+    let updates_on_conflict = (1..rest.len()).any(|at| {
+        top_word(at - 1, "ON")
+            && top_word(at, "CONFLICT")
+            && (at + 1..rest.len()).any(|then| top_word(then, "DO") && top_word(then + 1, "UPDATE"))
+    });
     let upsert = matches!(grammar, SqlGrammar::PostgreSql | SqlGrammar::Sqlite)
         && name.eq_ignore_ascii_case("excluded")
         && statement.branches.len() == 1
-        && rest
-            .iter()
-            .enumerate()
-            .any(|(at, lexeme)| lexeme.is_word("CONFLICT") && enclosing_group(rest, at).is_none());
+        && returning == Returning::Outside
+        && updates_on_conflict;
     let first = match (returning, upsert) {
         (_, true) => tables.target(&open, &statement),
         (Returning::Target, false) => tables.lookup(&name, &open, &statement, Reach::Target),
@@ -2617,6 +2624,11 @@ mod tests {
             ),
             columns(vec![table(None, "src")]),
             "a query's own excluded"
+        );
+        assert_eq!(
+            scope("UPDATE orders SET conflict = excluded.| FROM ledger AS excluded"),
+            columns(vec![table(None, "ledger")]),
+            "a column named conflict"
         );
         assert_eq!(
             scope_in(SqlGrammar::ClickHouse, "SELECT a.|, * EXCEPT (id) FROM users AS a"),
