@@ -605,7 +605,7 @@ struct DataWriteExecutorTests {
         }
 
         #expect(error?.outcome == .stillOpen)
-        #expect(error?.underlying as? DataWriteError == .tooManyRowsAffected(table: "t", expected: 1, actual: 2))
+        #expect(error?.underlying as? DataWriteError == .tooManyRowsAffectedInSessionTransaction(table: "t", expected: 1, actual: 2))
         #expect(counting.didCommit == false)
         #expect(!counting.trace.contains("disconnect"))
     }

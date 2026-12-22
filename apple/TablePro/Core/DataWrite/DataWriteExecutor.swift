@@ -313,8 +313,7 @@ enum DataWriteExecutor {
                 throw reported
             // What ran stays written, or pending in a transaction only the user ends, so a plain failure would invite a retry.
             case .committed, .stillOpen:
-                // A refused ROLLBACK keeps even a statement that failed its check, so the error says to end it.
-                guard !results.isEmpty else { throw reported is WriteTransactionOutcomeError ? reported : ended.error(after: reported) }
+                guard !results.isEmpty else { throw Self.failure(reported, keptBy: ended) }
                 throw DataWritePartialCommitError(
                     committed: results,
                     totalStatements: steps.count,
@@ -330,6 +329,17 @@ enum DataWriteExecutor {
     }
 
     // A COMMIT that did not keep the work ends the save as a failure; the catch reads the transaction's settled outcome.
+    // A refused ROLLBACK keeps even a statement that failed its row check, so the error says to end the transaction.
+    private static func failure(_ error: any Error, keptBy ended: WriteTransactionEnding) -> any Error {
+        guard ended.leftOpen, !(error is WriteTransactionOutcomeError) else { return error }
+        guard case .tooManyRowsAffected(let table, let expected, let actual) = error as? DataWriteError else {
+            return ended.error(after: error)
+        }
+        return ended.error(after: DataWriteError.tooManyRowsAffectedInSessionTransaction(
+            table: table, expected: expected, actual: actual
+        ))
+    }
+
     private static func settled(_ ending: WriteTransactionEnding) throws {
         switch ending.outcome {
         case .committed:

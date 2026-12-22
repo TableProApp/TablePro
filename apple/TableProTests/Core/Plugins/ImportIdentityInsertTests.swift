@@ -12,15 +12,18 @@ private final class IdentityTableDriver: PluginDriverStub, @unchecked Sendable {
     private let lock = NSLock()
     private var log: [String] = []
     private let kind: IdentityKind
+    private let columnsFail: Bool
 
-    init(kind: IdentityKind = .always) {
+    init(kind: IdentityKind = .always, columnsFail: Bool = false) {
         self.kind = kind
+        self.columnsFail = columnsFail
     }
 
     var events: [String] { lock.withLock { log } }
 
     func fetchColumns(table: String, schema: String?) async throws -> [PluginColumnInfo] {
-        [PluginColumnInfo(name: "id", dataType: "int", identityKind: kind), PluginColumnInfo(name: "name", dataType: "text")]
+        if columnsFail { throw PluginImportError.importFailed("catalog") }
+        return [PluginColumnInfo(name: "id", dataType: "int", identityKind: kind), PluginColumnInfo(name: "name", dataType: "text")]
     }
 
     func execute(query: String) async throws -> PluginQueryResult {
@@ -101,6 +104,26 @@ struct ImportIdentityInsertTests {
         try await write([[Self.named]], to: driver, type: .mssql, holdsSession: false)
 
         #expect(kinds(driver) == ["INSERT"])
+    }
+
+    @Test("A column read that fails stops an import before it deletes the existing rows", arguments: [
+        DatabaseType.mssql, .dameng
+    ])
+    func failedColumnReadKeepsTheRows(type: DatabaseType) async throws {
+        let driver = IdentityTableDriver(columnsFail: true)
+        let adapter = PluginDriverAdapter(connection: TestFixtures.makeConnection(type: type), pluginDriver: driver)
+
+        await #expect(throws: PluginImportError.self) {
+            try await IdentityInsertSession.withSession(on: adapter) { session in
+                let sink = ImportDataSinkAdapter(
+                    driver: adapter, databaseType: type, targetTable: "people",
+                    columnMapping: ["id": "id", "name": "name"], sourceFields: ["id", "name"], identityInsert: session
+                )
+                try await sink.deleteAllRowsFromTargetTable()
+            }
+        }
+
+        #expect(driver.events.isEmpty)
     }
 
     @Test("PostgreSQL's form goes into the INSERT of a GENERATED ALWAYS column only", arguments: [
