@@ -469,15 +469,15 @@ enum TriggerEditing {
             _ = try await driver.execute(query: sql)
             return
         }
-        try await driver.beginTransaction(mode: .readWrite)
+        // A refused ROLLBACK would leave the old trigger dropped inside a transaction the next lease inherits.
+        let transaction = try await AppWriteTransaction.begin(on: .host(driver), commitMode: .automatic)
         do {
             if let dropSQL { _ = try await driver.execute(query: dropSQL) }
             _ = try await driver.execute(query: sql)
-            try await driver.commitTransaction()
         } catch {
-            try? await driver.rollbackTransaction()
-            throw error
+            throw await transaction.rollback().error(after: error)
         }
+        try await transaction.commit().check()
     }
 
     static func runDropThenCreate(driver: DatabaseDriver, dropSQL: String, sql: String, rollback: String) async throws {

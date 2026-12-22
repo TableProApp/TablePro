@@ -36,6 +36,7 @@ final class PluginDriverAdapter: DatabaseDriver, SchemaSwitchable, DatabaseRepor
         // Only a yes is kept, so the driver's own code is not asked again on every read.
         var buildsBrowseQueries = false
         var databaseMoves = 0
+        var identityInsertHolder = ExplicitIdentityInsert.Holder.none
     }
 
     let connection: DatabaseConnection
@@ -173,6 +174,7 @@ final class PluginDriverAdapter: DatabaseDriver, SchemaSwitchable, DatabaseRepor
             let generation = state.nextConnectGeneration
             state.status = .connecting
             state.connectionWarning = nil
+            state.identityInsertHolder = .none
             state.signInServerVersion = nil
             state.signInServerIdentity = nil
             state.connectAttempt = ConnectAttempt(generation: generation, gate: gate, deadline: connectionDeadline.instant)
@@ -448,10 +450,19 @@ final class PluginDriverAdapter: DatabaseDriver, SchemaSwitchable, DatabaseRepor
     // failed or cancelled one counts too. The host compares it with the count where it last placed the driver.
     var databaseMoves: Int { state.withLock { $0.databaseMoves } }
 
+    var identityInsertHolder: ExplicitIdentityInsert.Holder { state.withLock { $0.identityInsertHolder } }
+
     // The door every text takes to the plugin: a NUL is refused, and one that may move the database is counted.
     func admit(_ statement: String) throws {
         try StatementTextValidator.validate(statement)
         noteDatabaseMoves([statement])
+        noteIdentityInsert([statement])
+    }
+
+    // Read as the text goes out, so a switch the server refused still counts: a restore built on it fails and says so.
+    func noteIdentityInsert(_ texts: [String]) {
+        guard ExplicitIdentityInsert.style(for: connection.type) == .identityInsertSession else { return }
+        state.withLock { $0.identityInsertHolder = ExplicitIdentityInsert.holder(after: texts, from: $0.identityInsertHolder) }
     }
 
     // An engine the classifier has no reading for is not ruled out, unless no statement can move its database at all.
@@ -558,6 +569,7 @@ final class PluginDriverAdapter: DatabaseDriver, SchemaSwitchable, DatabaseRepor
         }
         guard !items.isEmpty else { return refusal.map { [.failed($0)] } }
         noteDatabaseMoves(items.map(\.query))
+        noteIdentityInsert(items.map(\.query))
         try Task.checkCancellation()
         guard let answered = try await pluginDriver.executeStatements(items) else { return nil }
         var outcomes: [BatchedStatementOutcome] = []

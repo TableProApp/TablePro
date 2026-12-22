@@ -244,6 +244,75 @@ struct IdentityInsertSessionTests {
         #expect(error?.loss == .unconfirmed)
     }
 
+    @Test("A COMMIT the server answered is remembered, so an OFF lost after it reports nothing lost")
+    func committedThenLostConnection() async throws {
+        let driver = IdentityDriver()
+        let adapter = try await adapter(driver)
+
+        try await IdentityInsertSession.withSession(on: adapter) { session in
+            try await session.turnOn(orders)
+            session.record(.committed)
+            driver.loseConnection()
+        }
+
+        #expect(driver.events.last == "disconnect")
+    }
+
+    @Test(
+        "A table the session already held is turned back on once this one lets the setting go",
+        arguments: [ExplicitIdentityInsert.sessionStatements(for: "people"), ExplicitIdentityInsert.sessionStatements(for: "orders")]
+    )
+    func restoresTheDisplacedTable(held: ExplicitIdentityInsert.SessionStatements) async throws {
+        let driver = IdentityDriver()
+        let adapter = try await adapter(driver)
+        _ = try await adapter.execute(query: held.open)
+
+        try await IdentityInsertSession.withSession(on: adapter) { try await $0.turnOn(orders) }
+
+        #expect(driver.events == [held.open, orders.open, orders.close, held.open])
+        #expect(adapter.identityInsertHolder == .table(held == people ? "people" : "orders"))
+    }
+
+    @Test("A table the user turned off before the copy is not turned back on")
+    func noRestoreAfterTheUsersOff() async throws {
+        let driver = IdentityDriver()
+        let adapter = try await adapter(driver)
+        _ = try await adapter.execute(query: people.open)
+        _ = try await adapter.execute(query: people.close)
+
+        try await IdentityInsertSession.withSession(on: adapter) { try await $0.turnOn(orders) }
+
+        #expect(driver.events == [people.open, people.close, orders.open, orders.close])
+    }
+
+    @Test("A session the setting will not leave is closed with nothing turned back on")
+    func noRestoreOnAClosedSession() async throws {
+        let driver = IdentityDriver(refusedOffs: .max)
+        let adapter = try await adapter(driver)
+        _ = try await adapter.execute(query: people.open)
+
+        _ = try? await IdentityInsertSession.withSession(on: adapter) { try await $0.turnOn(orders) }
+
+        #expect(driver.events == [people.open, orders.open, orders.close, "disconnect"])
+    }
+
+    @Test("The holder follows the last switch a text names, quoted names and Dameng's literal block included")
+    func holderReading() {
+        let holder = ExplicitIdentityInsert.holder
+        #expect(holder(["set identity_insert dbo.a on"], .none) == .table("dbo.a"))
+        #expect(holder(["SET IDENTITY_INSERT [dbo].[a b] ON; SET IDENTITY_INSERT [dbo].[a b] OFF"], .none) == .none)
+        #expect(holder(["SET IDENTITY_INSERT \"S\".\"T\" OFF"], .table("s.t")) == .none)
+        #expect(holder(["SET IDENTITY_INSERT b OFF"], .table("a")) == .table("a"))
+        #expect(holder(["EXECUTE IMMEDIATE 'SET IDENTITY_INSERT \"S\".\"T\" ON'"], .none) == .table("\"S\".\"T\""))
+        #expect(holder(["SELECT 1"], .table("a")) == .table("a"))
+        #expect(holder(["EXEC sp_toggle_identity_insert 'a'"], .table("a")) == .unknown)
+    }
+
+    @Test("A name with a statement break in it is never read as a table to turn back on")
+    func holderRefusesABrokenName() {
+        #expect(ExplicitIdentityInsert.holder(["SET IDENTITY_INSERT [a;DROP TABLE t] ON"], .none) == .unknown)
+    }
+
     @MainActor @Test("The pool opens a new connection after the one that kept the setting")
     func closedSessionLeavesThePool() async throws {
         let connection = TestFixtures.makeConnection(database: "app", type: .mssql)

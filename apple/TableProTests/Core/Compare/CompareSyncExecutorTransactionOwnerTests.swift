@@ -16,6 +16,10 @@ private final class SessionStateDriver: PluginDriverStub, @unchecked Sendable {
     var failing: Set<String> = []
     var abortsOnFailure = false
     var rollbackError: (any Error)?
+    var commitError: (any Error)?
+    // Teradata ANSI: any request opens a transaction that only COMMIT or ROLLBACK ends.
+    var opensImplicitly = false
+    var afterExecute: ((String) -> Void)?
 
     init(state: PluginSessionTransactionState) {
         self.state = state
@@ -28,6 +32,8 @@ private final class SessionStateDriver: PluginDriverStub, @unchecked Sendable {
 
     func execute(query: String) async throws -> PluginQueryResult {
         events.append(query)
+        if opensImplicitly, state == .idle { state = .inTransaction }
+        defer { afterExecute?(query) }
         if failing.contains(query) {
             if abortsOnFailure, state == .inTransaction { state = .abortedTransaction }
             throw CompareSyncError.unsupportedOperation("duplicate key value violates unique constraint")
@@ -42,6 +48,7 @@ private final class SessionStateDriver: PluginDriverStub, @unchecked Sendable {
 
     func commitTransaction() async throws {
         events.append("COMMIT")
+        if let commitError { throw commitError }
         state = .idle
     }
 
@@ -56,6 +63,10 @@ private struct RollbackRefused: Error, LocalizedError {
     var errorDescription: String? { "server closed the connection unexpectedly" }
 }
 
+private struct CommitRefused: Error, LocalizedError {
+    var errorDescription: String? { "could not serialize access" }
+}
+
 struct CompareSyncExecutorTransactionOwnerTests {
     private let target = DatabaseEndpoint(
         scope: DatabaseScope(connectionId: UUID(), database: "app", schema: nil),
@@ -68,20 +79,26 @@ struct CompareSyncExecutorTransactionOwnerTests {
     private func apply(
         _ sql: [String],
         on driver: SessionStateDriver,
-        errorHandling: ImportErrorHandling = .stopAndRollback
+        errorHandling: ImportErrorHandling = .stopAndRollback,
+        wraps: Bool = true,
+        databaseType: DatabaseType? = nil,
+        progress: Progress = Progress()
     ) async throws -> CompareSyncRunResult {
         var settings = CompareSyncExecutionSettings()
         settings.errorHandling = errorHandling
+        settings.wrapInTransaction = wraps
+        let type = databaseType ?? target.databaseType
         return try await CompareSyncExecutor(gate: AlwaysAllowGate()).apply(
             statements: sql.map { SyncStatement(sql: $0, objectName: "t", summary: $0) },
             mode: .data,
             settings: settings,
-            target: target,
-            driver: driver,
-            host: PluginDriverAdapter(
-                connection: TestFixtures.makeConnection(type: target.databaseType), pluginDriver: driver
+            target: DatabaseEndpoint(
+                scope: target.scope, connectionName: target.connectionName, databaseType: type,
+                safeModeLevel: .silent, color: .blue
             ),
-            progress: Progress()
+            driver: driver,
+            host: PluginDriverAdapter(connection: TestFixtures.makeConnection(type: type), pluginDriver: driver),
+            progress: progress
         )
     }
 
@@ -149,8 +166,9 @@ struct CompareSyncExecutorTransactionOwnerTests {
         #expect(!result.rolledBack)
     }
 
+    // The connection is closed, so the server rolls the transaction back and the lease cannot hand it on.
     @Test
-    func aRollbackThatFailsIsReportedRatherThanCountedAsDone() async throws {
+    func aRollbackLostWithItsConnectionIsARollback() async throws {
         let driver = SessionStateDriver(state: .idle)
         driver.failing = ["INSERT B;"]
         driver.rollbackError = RollbackRefused()
@@ -158,8 +176,62 @@ struct CompareSyncExecutorTransactionOwnerTests {
         let result = try await apply(["INSERT A;", "INSERT B;"], on: driver)
 
         #expect(driver.events.last == "ROLLBACK")
-        #expect(!result.rolledBack)
-        #expect(result.rollbackFailure == "server closed the connection unexpectedly")
+        #expect(result.rolledBack)
+        #expect(result.rollbackFailure == nil)
+        #expect(result.writtenStatementCount == 0)
+    }
+
+    @Test
+    func aStopAfterTheFirstTableRollsBackAndCountsNothingWritten() async throws {
+        let driver = SessionStateDriver(state: .idle)
+        let progress = Progress()
+        driver.afterExecute = { if $0 == "INSERT A;" { progress.cancel() } }
+
+        let result = try await apply(["INSERT A;", "INSERT B;"], on: driver, progress: progress)
+
+        #expect(driver.events == ["BEGIN", "INSERT A;", "ROLLBACK"])
+        #expect(result.cancelled)
+        #expect(result.transactionOutcome == .rolledBack)
+        #expect(result.writtenStatementCount == 0)
+    }
+
+    @Test
+    func aStopDuringTheLastStatementIsReadBeforeTheCommit() async throws {
+        let driver = SessionStateDriver(state: .idle)
+        let progress = Progress()
+        driver.afterExecute = { _ in progress.cancel() }
+
+        let result = try await apply(["INSERT A;"], on: driver, progress: progress)
+
+        #expect(driver.events == ["BEGIN", "INSERT A;", "ROLLBACK"])
+        #expect(result.writtenStatementCount == 0)
+    }
+
+    @Test
+    func aRefusedCommitThatKeepsTheTransactionIsRolledBack() async throws {
+        let driver = SessionStateDriver(state: .idle)
+        driver.commitError = CommitRefused()
+
+        let result = try await apply(["INSERT A;"], on: driver, databaseType: .postgresql)
+
+        #expect(driver.events == ["BEGIN", "INSERT A;", "COMMIT", "ROLLBACK"])
+        #expect(result.rolledBack)
+        #expect(result.commitFailure == "could not serialize access")
+        #expect(result.writtenStatementCount == 0)
+    }
+
+    @Test(arguments: [ImportErrorHandling.skipAndContinue, .stopAndCommit])
+    func anUnwrappedTeradataAnsiRunCommitsEachStatement(errorHandling: ImportErrorHandling) async throws {
+        let driver = SessionStateDriver(state: .idle)
+        driver.opensImplicitly = true
+
+        let result = try await apply(
+            ["INSERT A;", "INSERT B;"], on: driver, errorHandling: errorHandling, wraps: false, databaseType: .teradata
+        )
+
+        #expect(driver.events == ["INSERT A;", "COMMIT", "INSERT B;", "COMMIT"])
+        #expect(driver.state == .idle)
+        #expect(result.writtenStatementCount == 2)
     }
 }
 

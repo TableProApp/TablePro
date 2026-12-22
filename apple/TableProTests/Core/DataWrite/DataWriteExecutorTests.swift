@@ -567,10 +567,8 @@ struct DataWriteExecutorTests {
         }
     }
 
-    /// A rollback that fails leaves the committed extent unknown, which is the same problem as
-    /// having no transaction at all.
-    @Test("A failed rollback is reported as a partial commit")
-    func failedRollbackIsPartial() async throws {
+    @Test("A refused ROLLBACK on a session that reports no transaction left nothing committed")
+    func refusedRollbackTheServerEnded() async throws {
         let counting = CountingDriver(affectedRows: 1, failOnStatement: 2, rollbackFails: true)
 
         do {
@@ -578,9 +576,47 @@ struct DataWriteExecutorTests {
                 plan(expectedRowCount: 1, statementCount: 3), commitMode: .automatic, on: driver(counting)
             )
             Issue.record("expected the run to throw")
-        } catch let error as DataWritePartialCommitError {
-            #expect(error.committed.count == 1)
+        } catch is DataWritePartialCommitError {
+            Issue.record("the server ended the transaction, so the first statement went with it")
+        } catch {
+            #expect(error is CountingDriver.Failure)
+            #expect(counting.didRollBack)
         }
+    }
+
+    @Test("A COMMIT and a ROLLBACK both unanswered report the save as unconfirmed, never written")
+    func lostCommitAndRollbackIsUnconfirmed() async throws {
+        let counting = CountingDriver(affectedRows: 1, losesConnectionOnCommit: true)
+        let host = driver(counting)
+        try await host.connect()
+
+        let error = await #expect(throws: DataWritePartialCommitError.self) {
+            try await DataWriteExecutor.run(plan(expectedRowCount: 1), commitMode: .automatic, on: host)
+        }
+
+        #expect(error?.disposition == .unconfirmed)
+        #expect(counting.trace.contains("disconnect"))
+    }
+
+    @Test("A save that takes IDENTITY_INSERT on Dameng turns it back on for the table the user had set it on")
+    func saveRestoresTheUsersIdentityInsertTable() async throws {
+        let counting = CountingDriver(affectedRows: 1)
+        let host = PluginDriverAdapter(connection: TestFixtures.makeConnection(type: .dameng), pluginDriver: counting)
+        try await host.connect()
+        _ = try await host.execute(query: "SET IDENTITY_INSERT \"S\".\"A\" ON")
+        let plan = DataWritePlan(
+            scope: DatabaseScope(connectionId: UUID(), database: "shop", schema: nil),
+            databaseType: .dameng,
+            steps: plan(expectedRowCount: 1).steps,
+            prologue: ["SET IDENTITY_INSERT \"S\".\"T\" ON"],
+            epilogue: ["SET IDENTITY_INSERT \"S\".\"T\" OFF"],
+            prologueIsRequired: true
+        )
+
+        _ = try await DataWriteExecutor.run(plan, commitMode: .automatic, on: host)
+
+        #expect(counting.trace.last == "SET IDENTITY_INSERT \"S\".\"A\" ON")
+        #expect(host.identityInsertHolder == .table("\"S\".\"A\""))
     }
 
     @Test("A statement whose row count carries no meaning is not held to one")

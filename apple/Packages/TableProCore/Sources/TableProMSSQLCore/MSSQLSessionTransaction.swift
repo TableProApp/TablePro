@@ -16,6 +16,13 @@ public enum MSSQLSessionTransaction {
     /// leaves the previous `@@ROWCOUNT` in place (Transact-SQL reference, @@ROWCOUNT).
     public static let probe = "EXEC sp_executesql N'SELECT @@TRANCOUNT, XACT_STATE()'"
 
+    /// Opens exactly one transaction. Under `SET IMPLICIT_TRANSACTIONS ON` a `BEGIN TRANSACTION` with none open is one
+    /// of the statements that start one first, so it opens two: measured on SQL Server 2022, `@@TRANCOUNT` read 2 after
+    /// it and 1 after one `COMMIT`, which left the outer one open with the rows in it. The inner level is committed
+    /// right away, which only lowers the count; inside a transaction already open it nests as before.
+    public static let begin =
+        "DECLARE @tablepro_open int = @@TRANCOUNT; BEGIN TRANSACTION; IF @tablepro_open = 0 AND @@TRANCOUNT > 1 COMMIT TRANSACTION"
+
     public enum State: Sendable, Equatable {
         case idle
         case open

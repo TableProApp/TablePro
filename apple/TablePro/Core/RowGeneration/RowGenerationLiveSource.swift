@@ -260,14 +260,24 @@ internal final class RowGenerationLiveSource: RowGenerationDataSource {
             try await sink.commitTransaction()
             return written
         } catch {
+            var underlying: (any Error)? = error is PluginImportCancellationError || error is CancellationError
+                ? nil : error
             do {
                 try await sink.rollbackTransaction()
             } catch {
+                // Still open on a connection the app cannot close: the rows wait in it, and the user has to end it.
                 logger.warning("Generate Rows rollback failed: \(error.publicLogShape, privacy: .public)")
+                underlying = error
             }
-            let kept = sink.transactionOutcome == .rolledBack ? 0 : written
-            let underlying: (any Error)? = error is PluginImportCancellationError ? nil : error
-            throw RowGenerationWriteError(underlying: underlying, keptRows: kept)
+            // Counted from what the transaction kept: a server that ended it, as for a deadlock victim, took them all.
+            switch sink.transactionOutcome {
+            case .rolledBack, .endedByServer:
+                throw RowGenerationWriteError(underlying: underlying, keptRows: 0)
+            case .unconfirmed:
+                throw RowGenerationWriteError(underlying: underlying, keptRows: 0, unconfirmedRows: written)
+            case .untracked, .committed, .committedBeforeRollback, .endedByFile:
+                throw RowGenerationWriteError(underlying: underlying, keptRows: written)
+            }
         }
     }
 
@@ -282,7 +292,8 @@ internal final class RowGenerationLiveSource: RowGenerationDataSource {
         case .success(let inserted): kept = inserted
         case .failure(let failure): kept = failure.keptRows
         }
-        if kept > 0 {
+        let mayHaveChanged = if case .failure(let failure) = result { failure.unconfirmedRows > 0 } else { false }
+        if kept > 0 || mayHaveChanged {
             AppCommands.shared.objectChanged.send(
                 DatabaseObjectChange(connectionId: connection.id, scope: scope, name: tableName, kind: .rows)
             )

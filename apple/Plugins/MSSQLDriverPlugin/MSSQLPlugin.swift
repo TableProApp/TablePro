@@ -592,7 +592,7 @@ final class MSSQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     // MARK: - Transaction Management
 
     func beginTransaction() async throws {
-        _ = try await execute(query: "BEGIN TRANSACTION")
+        _ = try await execute(query: MSSQLSessionTransaction.begin)
     }
 
     // executeInternal rather than execute, so the app's query cancellation and history never see the probe.

@@ -183,17 +183,20 @@ internal struct CompareRunner {
                         nonTransactionalObjects: nonTransactionalObjects
                     )
                 }
-                // Set from the result: a declined run must not flip the strip to written.
-                session.hasWrittenToTarget = session.hasWrittenToTarget || result.writtenStatementCount > 0
+                // Set from what the target kept: a declined, stopped or rolled-back run must not flip the strip to written.
+                let mayHaveWritten = result.writtenStatementCount > 0 || result.transactionOutcome == .unconfirmed
+                session.hasWrittenToTarget = session.hasWrittenToTarget || mayHaveWritten
                 // The fence if the setup changed anyway: the result describes the pair it ran against.
                 guard session.isCurrent(setupGeneration) else {
                     Self.announceCatalogChange(in: target)
                     return
                 }
                 session.runResult = result
-                session.lastAction = .applied(
-                    Date(), target: target.qualifiedDescription, statements: result.executedCount
-                )
+                if mayHaveWritten {
+                    session.lastAction = .applied(
+                        Date(), target: target.qualifiedDescription, statements: result.executedCount
+                    )
+                }
                 // The Apply sheet closed before the run, so the result is reported on the window.
                 session.reportRunResult(result, target: target)
                 if let problem = session.errorMessage {
@@ -208,7 +211,7 @@ internal struct CompareRunner {
                     )
                 }
                 // The script describes work the target already had; a second Apply would run it again.
-                session.markAppliedAndStale()
+                if mayHaveWritten { session.markAppliedAndStale() }
                 Self.announceCatalogChange(in: target)
             } catch is CancellationError {
                 Self.announceCatalogChange(in: target)

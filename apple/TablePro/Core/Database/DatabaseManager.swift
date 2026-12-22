@@ -196,6 +196,11 @@ final class DatabaseManager: ObservableObject {
         activeSessions[connectionId]?.driver
     }
 
+    // The browsed driver or one parked for another database: a connection holding the user's transaction and settings.
+    func isUserSession(_ driver: DatabaseDriver, for connectionId: UUID) -> Bool {
+        activeSessions[connectionId]?.driver === driver || sessionLanes.isParked(driver, for: connectionId)
+    }
+
     /// Resolve a session by explicit connection ID
     func session(for connectionId: UUID) -> ConnectionSession? {
         activeSessions[connectionId]

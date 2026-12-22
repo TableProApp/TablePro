@@ -96,6 +96,9 @@ internal struct CompareSyncRunResult {
     // Set when the run joined a transaction the session already held: that transaction's state once the run ended.
     internal let joinedSessionTransaction: PluginSessionTransactionState?
 
+    // What became of the run's transaction; committed for a run nothing wrapped.
+    internal let transactionOutcome: WriteTransactionOutcome
+
     internal init(
         outcomes: [SyncStatementOutcome],
         rolledBack: Bool,
@@ -103,7 +106,8 @@ internal struct CompareSyncRunResult {
         commitFailure: String? = nil,
         rollbackFailure: String? = nil,
         nonTransactionalObjects: [String] = [],
-        joinedSessionTransaction: PluginSessionTransactionState? = nil
+        joinedSessionTransaction: PluginSessionTransactionState? = nil,
+        transactionOutcome: WriteTransactionOutcome? = nil
     ) {
         self.outcomes = outcomes
         self.rolledBack = rolledBack
@@ -112,16 +116,20 @@ internal struct CompareSyncRunResult {
         self.rollbackFailure = rollbackFailure
         self.nonTransactionalObjects = nonTransactionalObjects
         self.joinedSessionTransaction = joinedSessionTransaction
+        self.transactionOutcome = transactionOutcome ?? (rolledBack ? .rolledBack : .committed)
     }
 
     internal var executedCount: Int {
         outcomes.filter { $0.succeeded }.count
     }
 
-    // Everything the target actually ran, refusals included, which is what says whether the target
-    // was written at all.
+    // What the target kept, refusals included, which is what says whether the target was written at all. A session
+    // setting writes nothing, and a rollback takes back everything but a table whose storage cannot roll back.
     internal var writtenStatementCount: Int {
-        outcomes.filter { $0.didExecute }.count
+        outcomes.filter { outcome in
+            outcome.didExecute && outcome.statement.sessionEffect == nil
+                && (transactionOutcome != .rolledBack || nonTransactionalObjects.contains(outcome.statement.objectName))
+        }.count
     }
 
     internal var failedCount: Int {
@@ -222,12 +230,18 @@ internal actor CompareSyncExecutor {
         progress: Progress,
         nonTransactionalObjects: Set<String>
     ) async throws -> CompareSyncRunResult {
-        let owner = await Self.transactionOwner(of: driver)
-        let usesTransaction = owner.sendsBegin && owner.commitsAtEnd
-            && settings.usesTransaction(for: mode, driver: driver)
-        if usesTransaction {
-            try await driver.beginTransaction()
-        }
+        // `.automatic`: a pooled lease is closed while idle, which would roll a held run back after it reported success.
+        let transaction = try await AppWriteTransaction.begin(
+            on: .plugin(driver, host: host),
+            commitMode: .automatic,
+            wraps: settings.usesTransaction(for: mode, driver: driver),
+            isStopped: { progress.isCancelled }
+        )
+        let owner = transaction.owner
+        let usesTransaction = transaction.isOpen
+        // Unwrapped, a Teradata ANSI session keeps each statement pending, so each is committed as it runs.
+        let committingEach: TransactionEngineFamily? = usesTransaction || owner == .session
+            ? nil : TransactionEngineFamily.of(host.connection.type)
 
         var outcomes = heldBack.map {
             SyncStatementOutcome(id: $0.id, statement: $0, error: nil, wasSkipped: true)
@@ -244,7 +258,7 @@ internal actor CompareSyncExecutor {
             }
             var didExecute = false
             do {
-                let result = try await Self.execute(statement, on: driver)
+                let result = try await Self.execute(statement, on: driver, committingEach: committingEach)
                 didExecute = true
                 try Self.verify(statement, rowsAffected: result.rowsAffected)
                 // A scope is only closed once its closing statement has actually run. Dropping it
@@ -281,42 +295,36 @@ internal actor CompareSyncExecutor {
 
         let stillOpen = await closeSessionScopes(openScopes, on: driver)
 
-        var shouldRollback = usesTransaction
-            && (cancelled || (stopped && settings.errorHandling == .stopAndRollback))
-        // PostgreSQL answers a COMMIT in an aborted transaction with ROLLBACK and no error, so Stop and keep what ran kept nothing.
-        if usesTransaction, !shouldRollback, await driver.sessionTransactionState() == .abortedTransaction {
-            shouldRollback = true
-        }
-        // A Stop during the last statement, the scope closes or the probe above meets no check in the loop, and the
-        // commit is shielded, so it is read here, last before the outcome is chosen.
+        var shouldRollback = cancelled || (stopped && settings.errorHandling == .stopAndRollback)
+        // A Stop during the last statement or the scope closes meets no check in the loop.
         if !cancelled, progress.isCancelled || Task.isCancelled {
             cancelled = true
-            shouldRollback = usesTransaction
+            shouldRollback = true
         }
+        // The owner rolls back an aborted PostgreSQL transaction, which a COMMIT would answer with ROLLBACK and no error.
+        let ended = await transaction.finish(keeping: !shouldRollback)
+        if ended.wasStopped { cancelled = true }
         var commitFailure: String?
         var rollbackFailure: String?
-        if usesTransaction {
-            if shouldRollback {
-                do {
-                    try await TaskCancellationShield.run { try await driver.rollbackTransaction() }
-                } catch {
-                    Self.logger.error("Sync rollback failed: \(error.publicLogShape, privacy: .public)")
-                    rollbackFailure = error.localizedDescription
-                }
-            } else {
-                // The failure belongs in the result, not instead of it: the outcomes say what already ran.
-                do {
-                    try await TaskCancellationShield.run { try await driver.commitTransaction() }
-                } catch {
-                    Self.logger.error("Sync commit failed: \(error.publicLogShape, privacy: .public)")
-                    commitFailure = error.localizedDescription
-                }
+        switch ended.outcome {
+        case .committed:
+            break
+        case .rolledBack:
+            if !shouldRollback, !ended.wasStopped, usesTransaction {
+                commitFailure = ended.failure?.localizedDescription
             }
+        case .stillOpen:
+            if let failure = ended.failure {
+                let text = WriteTransactionOutcomeError(outcome: .stillOpen, underlying: failure).localizedDescription
+                if shouldRollback || ended.wasStopped { rollbackFailure = text } else { commitFailure = text }
+            }
+        case .unconfirmed:
+            commitFailure = WriteTransactionOutcomeError(outcome: .unconfirmed, underlying: ended.failure).localizedDescription
         }
         var joined: PluginSessionTransactionState? = owner == .session
             ? await driver.sessionTransactionState()
             : nil
-        if case .closed(let loss) = await settleSessionScopes(stillOpen, on: driver, host: host) {
+        if case .closed(let loss) = await settleSessionScopes(stillOpen, on: driver, host: host, after: ended.outcome) {
             joined = nil
             if let loss, commitFailure == nil, rollbackFailure == nil {
                 commitFailure = IdentityInsertSessionClosedError(loss: loss).localizedDescription
@@ -328,26 +336,13 @@ internal actor CompareSyncExecutor {
         let written = Set(outcomes.filter { $0.didExecute }.map { $0.statement.objectName })
         return CompareSyncRunResult(
             outcomes: outcomes,
-            rolledBack: shouldRollback && rollbackFailure == nil,
+            rolledBack: ended.outcome == .rolledBack,
             cancelled: cancelled,
             commitFailure: commitFailure,
             rollbackFailure: rollbackFailure,
             nonTransactionalObjects: nonTransactionalObjects.intersection(written).sorted(),
-            joinedSessionTransaction: joined
-        )
-    }
-
-    // Asked inside the target's lease, which on DuckDB and PGlite is the session the user's own transaction may be open
-    // on: a BEGIN of the run's own aborts it on DuckDB, and its COMMIT commits their pending work on PGlite.
-    private static func transactionOwner(of driver: any PluginDatabaseDriver) async -> WriteTransactionOwner {
-        let state: PluginSessionTransactionState = driver.supportsTransactions
-            ? await driver.sessionTransactionState()
-            : .unknown
-        // `.automatic`: a pooled lease is closed while idle, which would roll a held run back after it reported success.
-        return WriteTransactionOwner.resolve(
-            supportsTransactions: driver.supportsTransactions,
-            sessionState: state,
-            commitMode: .automatic
+            joinedSessionTransaction: joined,
+            transactionOutcome: ended.outcome
         )
     }
 
@@ -375,21 +370,29 @@ internal actor CompareSyncExecutor {
     private func settleSessionScopes(
         _ scopes: [(scope: String, closingSQL: String)],
         on driver: any PluginDatabaseDriver,
-        host: DatabaseDriver
+        host: DatabaseDriver,
+        after ending: WriteTransactionOutcome
     ) async -> IdentityInsertSession.Settlement {
         guard await !closeSessionScopes(scopes, on: driver).isEmpty else { return .open }
         Self.logger.error("A sync session keeps a setting its script opened, so the session is closed")
-        return .closed(await host.closingUnsettledSession())
+        return .closed(await host.closingUnsettledSession(after: ending))
     }
 
     // A Stop can land after the server took an opening SET and before its answer is read. Unshielded, the scope was
     // never recorded and nothing closed it.
     private static func execute(
         _ statement: SyncStatement,
-        on driver: any PluginDatabaseDriver
+        on driver: any PluginDatabaseDriver,
+        committingEach family: TransactionEngineFamily?
     ) async throws -> PluginQueryResult {
-        guard case .opens = statement.sessionEffect else { return try await driver.execute(query: statement.sql) }
-        return try await TaskCancellationShield.run { try await driver.execute(query: statement.sql) }
+        let sql = statement.sql
+        let send: @Sendable () async throws -> PluginQueryResult = if case .opens = statement.sessionEffect {
+            { try await TaskCancellationShield.run { try await driver.execute(query: sql) } }
+        } else {
+            { try await driver.execute(query: sql) }
+        }
+        guard let family else { return try await send() }
+        return try await AppDefinitionCommit.run(on: driver, family: family, refusesOpenTransaction: false, body: send)
     }
 
     private static func verify(_ statement: SyncStatement, rowsAffected: Int) throws {

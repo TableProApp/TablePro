@@ -61,13 +61,15 @@ internal struct ObjectCopyRowCopier: Sendable {
         to targetDriver: any PluginDatabaseDriver,
         readContext: PluginStatementContext? = nil,
         identityInsert: IdentityInsertSession? = nil,
+        afterBatch: (@Sendable () async throws -> Void)? = nil,
         onProgress: @Sendable (Int) -> Void
     ) async throws -> Outcome {
         let scopes = await openSessionScopes(source: sourceDriver, target: targetDriver)
         do {
             let outcome = try await allowingIdentityValues(in: identityInsert) {
                 try await transfer(
-                    from: sourceDriver, to: targetDriver, readContext: readContext, onProgress: onProgress
+                    from: sourceDriver, to: targetDriver, readContext: readContext, afterBatch: afterBatch,
+                    onProgress: onProgress
                 )
             }
             await scopes?.close()
@@ -113,6 +115,7 @@ internal struct ObjectCopyRowCopier: Sendable {
         from sourceDriver: any PluginDatabaseDriver,
         to targetDriver: any PluginDatabaseDriver,
         readContext: PluginStatementContext?,
+        afterBatch: (@Sendable () async throws -> Void)?,
         onProgress: @Sendable (Int) -> Void
     ) async throws -> Outcome {
         if let statement = step.serverSideInsert {
@@ -142,7 +145,7 @@ internal struct ObjectCopyRowCopier: Sendable {
                     let values = try aligned(row)
                     let rowBytes = budget.byteCount(of: values)
                     guard let batch = filler.append(values, bytes: rowBytes) else { continue }
-                    inserted += try await write(batch, generator: generator, driver: targetDriver)
+                    inserted += try await write(batch, generator: generator, driver: targetDriver, afterBatch: afterBatch)
                     onProgress(inserted)
                     if Task.isCancelled { return Outcome(inserted: inserted, cancelled: true) }
                 }
@@ -154,7 +157,7 @@ internal struct ObjectCopyRowCopier: Sendable {
             /// table as copied.
             if Task.isCancelled { return Outcome(inserted: inserted, cancelled: true) }
             if let batch = filler.take() {
-                inserted += try await write(batch, generator: generator, driver: targetDriver)
+                inserted += try await write(batch, generator: generator, driver: targetDriver, afterBatch: afterBatch)
                 onProgress(inserted)
             }
             return Outcome(inserted: inserted, cancelled: Task.isCancelled, rowCut: cut.withLock { $0 })
@@ -209,7 +212,8 @@ internal struct ObjectCopyRowCopier: Sendable {
     private func write(
         _ batch: [[PluginCellValue]],
         generator: SQLStatementGenerator,
-        driver: any PluginDatabaseDriver
+        driver: any PluginDatabaseDriver,
+        afterBatch: (@Sendable () async throws -> Void)?
     ) async throws -> Int {
         guard !batch.isEmpty else { return 0 }
         guard let statement = generator.insertStatement(columns: step.columns, rows: batch) else {
@@ -225,6 +229,8 @@ internal struct ObjectCopyRowCopier: Sendable {
             parameters: statement.parameters.map(PluginDriverAdapter.cellValue(for:)),
             context: statement.context
         )
+        // Counted once it is kept: a batch whose commit fails is not.
+        try await afterBatch?()
         return batch.count
     }
 

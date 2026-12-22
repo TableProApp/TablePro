@@ -84,6 +84,8 @@ internal enum TransferResults {
                     """)
         case .untracked, .endedByServer, .endedByFile:
             return String(localized: "Anything already imported may stay.")
+        case .unconfirmed:
+            return String(localized: "The connection closed before the server answered the commit, so TablePro cannot tell whether the import was kept.")
         case .committed:
             template = isOne
                 ? String(localized: "%lld statement had already run and stays committed.")

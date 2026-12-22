@@ -8,6 +8,12 @@ struct MSSQLSessionTransactionTests {
         #expect(MSSQLSessionTransaction.probe == "EXEC sp_executesql N'SELECT @@TRANCOUNT, XACT_STATE()'")
     }
 
+    @Test("BEGIN takes back the extra level IMPLICIT_TRANSACTIONS adds only when nothing was open before it")
+    func beginOpensOneTransaction() {
+        #expect(MSSQLSessionTransaction.begin.hasPrefix("DECLARE @tablepro_open int = @@TRANCOUNT; BEGIN TRANSACTION;"))
+        #expect(MSSQLSessionTransaction.begin.hasSuffix("IF @tablepro_open = 0 AND @@TRANCOUNT > 1 COMMIT TRANSACTION"))
+    }
+
     @Test("No open transaction is idle")
     func zeroCountIsIdle() {
         #expect(MSSQLSessionTransaction.state(tranCount: "0", transactionState: "0") == .idle)

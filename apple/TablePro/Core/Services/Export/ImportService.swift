@@ -214,6 +214,7 @@ final class ImportService: ObservableObject {
                     source: source,
                     progress: progress,
                     targetTable: targetTable,
+                    targetSchema: targetTable == nil ? nil : scope.schema,
                     columnMapping: columnMapping,
                     sourceFields: sourceFields,
                     rowWriting: rowWriting
@@ -379,7 +380,7 @@ final class ImportService: ObservableObject {
             workload: .bulk,
             cancellation: .protectedWrite
         ) { driver in
-            try await self.runFiles(files, plugins: plugins, driver: driver, policy: policy)
+            try await self.runFiles(files, plugins: plugins, driver: driver, schema: scope.schema, policy: policy)
         }
         state.transactionOutcome = report.transaction
 
@@ -411,11 +412,12 @@ final class ImportService: ObservableObject {
         _ files: [RowImportRunItem],
         plugins: [any ImportFormatPlugin],
         driver: DatabaseDriver,
+        schema: String?,
         policy: RowImportBatchPolicy
     ) async throws -> RowImportBatchReport {
         let control = run
         return try await withTaskCancellationHandler {
-            try await self.runFilesControlled(files, plugins: plugins, driver: driver, policy: policy)
+            try await self.runFilesControlled(files, plugins: plugins, driver: driver, schema: schema, policy: policy)
         } onCancel: { control.stop(.rollBack) }
     }
 
@@ -423,6 +425,7 @@ final class ImportService: ObservableObject {
         _ files: [RowImportRunItem],
         plugins: [any ImportFormatPlugin],
         driver: DatabaseDriver,
+        schema: String?,
         policy: RowImportBatchPolicy
     ) async throws -> RowImportBatchReport {
         let started = Date()
@@ -433,6 +436,7 @@ final class ImportService: ObservableObject {
             importRun: run,
             fileIndex: nil
         )
+        let identityInsert = identityInsertSession(on: driver, writesRows: !files.isEmpty)
         var sessionScope: PluginSessionScope?
         var outcomes = [RowImportBatchReport.FileOutcome](repeating: .notRun, count: files.count)
         var ending = RowImportBatchReport.Ending.completed
@@ -444,7 +448,10 @@ final class ImportService: ObservableObject {
             for (index, file) in files.enumerated() {
                 currentIndex = index
                 try await owner.importCheckpoint()
-                let outcome = await runFile(file, plugin: plugins[index], index: index, driver: driver)
+                let outcome = await runFile(
+                    file, plugin: plugins[index], index: index, driver: driver, schema: schema,
+                    identityInsert: identityInsert
+                )
                 outcomes[index] = outcome
                 switch outcome {
                 case .stopped:
@@ -477,12 +484,20 @@ final class ImportService: ObservableObject {
             outcomes[currentIndex] = .failed(error, rowsBefore: submittedRows(for: currentIndex))
             ending = .failed(file: currentIndex)
         }
+        var transaction = owner.transactionOutcome
+        if let closed = await settleIdentityInsert(identityInsert, through: owner) {
+            transaction = closed.loss == .rolledBack ? .rolledBack : .unconfirmed
+            if ending == .completed, !files.isEmpty {
+                outcomes[currentIndex] = .failed(closed, rowsBefore: submittedRows(for: currentIndex))
+                ending = .failed(file: currentIndex)
+            }
+        }
         try? await owner.withImportSession { await self.closePreservingScope(sessionScope, on: driver) }
         await run.complete()
         syncStopState()
         if run.stopChoice != nil { ending = .stopped(file: currentIndex) }
         let report = RowImportBatchReport(
-            files: files, outcomes: outcomes, ending: ending, transaction: owner.transactionOutcome,
+            files: files, outcomes: outcomes, ending: ending, transaction: transaction,
             executionTime: Date().timeIntervalSince(started), stopResult: stopResult
         )
         return report
@@ -497,7 +512,9 @@ final class ImportService: ObservableObject {
         _ file: RowImportRunItem,
         plugin: any ImportFormatPlugin,
         index: Int,
-        driver: DatabaseDriver
+        driver: DatabaseDriver,
+        schema: String?,
+        identityInsert: IdentityInsertSession?
     ) async -> RowImportBatchReport.FileOutcome {
         state.fileIndex = index
         state.fileName = file.sourceName
@@ -518,12 +535,14 @@ final class ImportService: ObservableObject {
             driver: driver,
             databaseType: connection.type,
             targetTable: file.targetTable,
+            targetSchema: schema,
             columnMapping: file.columnMapping,
             sourceFields: file.sourceFields,
             binaryText: ImportBinaryText(formatId: file.formatId),
             joinsTransaction: true,
             importRun: run,
             fileIndex: index,
+            identityInsert: identityInsert,
             isCancelled: { progress.isCancelled }
         )
         do {
@@ -539,6 +558,32 @@ final class ImportService: ObservableObject {
             await sink.recordImportError(error)
             return .failed(error, rowsBefore: submittedRows(for: index))
         }
+    }
+
+    // SQL Server and Dameng refuse an identity value unless the session turned IDENTITY_INSERT on for the table.
+    private func identityInsertSession(on driver: DatabaseDriver, writesRows: Bool) -> IdentityInsertSession? {
+        guard writesRows, ExplicitIdentityInsert.style(for: connection.type) == .identityInsertSession else { return nil }
+        return IdentityInsertSession(driver)
+    }
+
+    // After the import's transaction ended, by a commit, a rollback, a Manual Commit hand-over or the answer to a Stop.
+    // Nil once the setting is off; otherwise the session was closed, and the error says what that did to the rows.
+    private func settleIdentityInsert(
+        _ session: IdentityInsertSession?,
+        through sink: ImportDataSinkAdapter
+    ) async -> IdentityInsertSessionClosedError? {
+        // Closed even when already off: a table the session held before is turned back on there.
+        guard let session else { return nil }
+        switch sink.transactionOutcome {
+        case .committed: session.record(.committed)
+        case .rolledBack: session.record(.rolledBack)
+        case .untracked, .committedBeforeRollback, .endedByServer, .endedByFile, .unconfirmed: break
+        }
+        try? await sink.withImportSession { await session.close() }
+        guard case .closed(let loss?) = await session.settle() else { return nil }
+        let closed = IdentityInsertSessionClosedError(loss: loss)
+        run.record { $0.recordCleanupError(closed); $0.uncertainHistory = true }
+        return closed
     }
 
     internal func finishOwner(_ owner: ImportDataSinkAdapter, commit: Bool) async -> (any Error)? {
@@ -638,6 +683,7 @@ final class ImportService: ObservableObject {
         source: any PluginImportSource,
         progress: PluginImportProgress,
         targetTable: String?,
+        targetSchema: String?,
         columnMapping: [String: String],
         sourceFields: Set<String>,
         rowWriting: ImportRowWriting
@@ -646,7 +692,8 @@ final class ImportService: ObservableObject {
         return try await withTaskCancellationHandler {
             try await self.runImportControlled(
                 plugin: plugin, driver: driver, source: source, progress: progress, targetTable: targetTable,
-                columnMapping: columnMapping, sourceFields: sourceFields, rowWriting: rowWriting
+                targetSchema: targetSchema, columnMapping: columnMapping, sourceFields: sourceFields,
+                rowWriting: rowWriting
             )
         } onCancel: { control.stop(.rollBack) }
     }
@@ -657,20 +704,27 @@ final class ImportService: ObservableObject {
         source: any PluginImportSource,
         progress: PluginImportProgress,
         targetTable: String?,
+        targetSchema: String?,
         columnMapping: [String: String],
         sourceFields: Set<String>,
         rowWriting: ImportRowWriting
     ) async throws -> PluginImportResult {
+        let identityInsert = identityInsertSession(on: driver, writesRows: targetTable != nil)
         let sink = ImportDataSinkAdapter(
-            driver: driver, databaseType: connection.type, targetTable: targetTable,
+            driver: driver, databaseType: connection.type, targetTable: targetTable, targetSchema: targetSchema,
             columnMapping: columnMapping, sourceFields: sourceFields, rowWriting: rowWriting,
             binaryText: ImportBinaryText(formatId: type(of: plugin).formatId),
             commitMode: DatabaseManager.shared.commitMode(for: connection.id),
-            importRun: run, isCancelled: { progress.isCancelled }
+            importRun: run, identityInsert: identityInsert, isCancelled: { progress.isCancelled }
         )
+        var closedLoss: SessionCloseLoss?
         defer {
             reportNameHazards(sink.nameHazardStatements)
-            state.transactionOutcome = sink.transactionOutcome
+            state.transactionOutcome = switch closedLoss {
+            case .rolledBack: .rolledBack
+            case .unconfirmed: .unconfirmed
+            case nil: sink.transactionOutcome
+            }
             state.rowTally = targetTable == nil ? nil : sink.rowTally
         }
         var sessionScope: PluginSessionScope?
@@ -690,6 +744,10 @@ final class ImportService: ObservableObject {
             }
         }
         if let error = await finishOwner(sink, commit: failure == nil), failure == nil { failure = error }
+        if let closed = await settleIdentityInsert(identityInsert, through: sink) {
+            closedLoss = closed.loss
+            if failure == nil { failure = closed }
+        }
         try? await sink.withImportSession { await self.closePreservingScope(sessionScope, on: driver) }
         await run.complete()
         syncStopState()

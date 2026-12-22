@@ -19,6 +19,7 @@ internal final class ImportSinkRun: @unchecked Sendable {
     private let lock = NSLock()
     private var ownsTransaction = false
     private var leavesTransactionOpen = false
+    private var transaction: AppWriteTransaction?
     private var disabledForeignKeys = false
     private var writesOutsideTransaction: Bool?
     private var finalized = false
@@ -275,25 +276,22 @@ internal final class ImportSinkRun: @unchecked Sendable {
     internal func begin() async throws {
         guard !joinsTransaction else { return }
         try await admitted(.begin) {
-            let state = await self.driver.heldSessionTransactionState()
+            let state = await self.driver.shieldedSessionTransactionState()
             if self.commitMode == .manual {
                 guard !self.lock.withLock({ self.disabledForeignKeys }) else { throw ManualCommitForeignKeyRefusal() }
                 try ManualCommit.refuseUnheldWrite(supportsTransactions: self.driver.supportsTransactions, sessionState: state)
             }
-            let owner = WriteTransactionOwner.resolve(
-                supportsTransactions: self.driver.supportsTransactions,
-                sessionState: state,
-                commitMode: self.commitMode
+            let opened = try await AppWriteTransaction.begin(
+                on: .host(self.driver), commitMode: self.commitMode, sessionState: state
             )
-            guard owner.sendsBegin else {
+            guard opened.isOpen else {
                 self.run.record { $0.currentState = ImportSessionState(state) }
                 return
             }
-            try await self.driver.beginTransaction(mode: .readWrite)
-            if owner == .held { ManualCommit.turnHold?.mark(true) }
             self.lock.withLock {
+                self.transaction = opened
                 self.ownsTransaction = true
-                self.leavesTransactionOpen = !owner.commitsAtEnd
+                self.leavesTransactionOpen = !opened.owner.commitsAtEnd
             }
             self.run.record { $0.holder = .owned; $0.ending = nil }
             await self.observe()
@@ -302,42 +300,76 @@ internal final class ImportSinkRun: @unchecked Sendable {
 
     internal func commit() async throws {
         guard mayFinalize else { return }
-        guard try await run.admit(.commit) == .proceed else { return }
-        defer { run.release() }
-        guard mayFinalize else { return }
-        let state = ImportSessionState(await driver.heldSessionTransactionState())
+        while true {
+            guard try await run.admit(.commit) == .proceed else { return }
+            let answered: Bool
+            do {
+                answered = try await commitAdmitted()
+            } catch {
+                run.release()
+                throw error
+            }
+            run.release()
+            if answered { return }
+        }
+    }
+
+    // False when a Stop came during the probe: the COMMIT waits for the answer instead, and a Roll Back refuses it.
+    private func commitAdmitted() async throws -> Bool {
+        guard mayFinalize, let transaction = lock.withLock({ transaction }) else { return true }
+        let read = await driver.shieldedSessionTransactionState()
+        let state = ImportSessionState(read)
+        guard Self.admitsCommit(run.currentPhase) else { return false }
         if state == .aborted {
             try await finishRollback()
-            return
+            return true
         }
         if state == .idle {
             run.record { $0.uncertainHistory = true; $0.currentState = .idle; $0.ending = .unknown }
+            _ = transaction.endedByServer()
             lock.withLock { acknowledgedEnding = .endedByServer }
             markFinalized()
-            return
+            return true
         }
         // Manual Commit: the rows stay pending in a transaction that is now the user's, as a joined one is.
         if lock.withLock({ leavesTransactionOpen }) {
+            _ = await transaction.commit()
             lock.withLock { ownsTransaction = false }
             run.record { $0.holder = .joinedUser; $0.currentState = state }
             markFinalized()
-            return
+            return true
         }
-        do {
-            try await driver.commitTransaction()
+        // The read above, which the pause gate covered: a second one would let a pause slip past it.
+        let ended = await transaction.commit(knownState: read)
+        markFinalized()
+        switch ended.outcome {
+        case .committed:
             await recordEnding(.committed)
             lock.withLock { acknowledgedEnding = .committed }
-            markFinalized()
-        } catch {
-            run.record { $0.recordCleanupError(error); $0.ending = .unknown }
-            let after = ImportSessionState(await driver.heldSessionTransactionState())
-            if after != .idle {
-                do { try await finishRollback() } catch { run.record { $0.recordCleanupError(error) } }
-            } else {
-                run.record { $0.currentState = after; $0.uncertainHistory = true }
+            return true
+        case .rolledBack:
+            run.record { $0.recordCleanupError(ended.failure ?? CancellationError()) }
+            await recordEnding(.rolledBack)
+            lock.withLock { acknowledgedEnding = .rolledBack }
+            throw ended.failure ?? CancellationError()
+        case .unconfirmed:
+            run.record {
+                $0.recordCleanupError(ended.failure ?? CancellationError())
+                $0.ending = .unknown
+                $0.uncertainHistory = true
             }
-            markFinalized()
-            throw error
+            lock.withLock { acknowledgedEnding = .unconfirmed }
+        case .stillOpen:
+            run.record { $0.recordCleanupError(ended.failure ?? CancellationError()); $0.ending = .unknown }
+            await observe(finalizing: true)
+        }
+        throw WriteTransactionOutcomeError(outcome: ended.outcome, underlying: ended.failure)
+    }
+
+    private static func admitsCommit(_ phase: ImportRunPhase) -> Bool {
+        switch phase {
+        case .running, .stopping(.commit), .finished: true
+        case .pausing, .paused, .stopping(.rollBack): false
         }
     }
 
@@ -354,24 +386,28 @@ internal final class ImportSinkRun: @unchecked Sendable {
     }
 
     private func finishRollback() async throws {
-        let state = ImportSessionState(await driver.heldSessionTransactionState())
+        guard let transaction = lock.withLock({ transaction }) else { return }
+        let state = ImportSessionState(await driver.shieldedSessionTransactionState())
         guard state != .idle else {
             run.record { $0.uncertainHistory = true; $0.currentState = .idle; $0.ending = .unknown }
+            _ = transaction.endedByServer()
             lock.withLock { acknowledgedEnding = .endedByServer }
             markFinalized()
             return
         }
-        do {
-            try await driver.rollbackTransaction()
-            ManualCommit.turnHold?.mark(false)
+        let ended = await transaction.rollback()
+        markFinalized()
+        switch ended.outcome {
+        case .rolledBack:
+            if let failure = ended.failure { run.record { $0.recordCleanupError(failure) } }
             await recordEnding(.rolledBack)
             lock.withLock { acknowledgedEnding = .rolledBack }
-            markFinalized()
-        } catch {
-            run.record { $0.recordCleanupError(error); $0.ending = .unknown }
+        case .committed, .unconfirmed:
+            lock.withLock { acknowledgedEnding = ended.outcome == .committed ? .committed : .unconfirmed }
+        case .stillOpen:
+            run.record { $0.recordCleanupError(ended.failure ?? CancellationError()); $0.ending = .unknown }
             await observe(finalizing: true)
-            markFinalized()
-            throw error
+            throw WriteTransactionOutcomeError(outcome: .stillOpen, underlying: ended.failure)
         }
     }
 
@@ -396,13 +432,16 @@ internal final class ImportSinkRun: @unchecked Sendable {
         let state = await sessionState()
         let previous = run.snapshot.currentState
         if !finalizing, previous.holdsTransaction, state == .idle {
-            let revoked = lock.withLock { () -> Bool in
-                guard ownsTransaction else { return false }
+            let revoked = lock.withLock { () -> AppWriteTransaction?? in
+                guard ownsTransaction else { return nil }
                 ownsTransaction = false
                 acknowledgedEnding = .endedByServer
-                return true
+                return .some(transaction)
             }
-            if revoked { run.record { $0.holder = .none } }
+            if let revoked {
+                _ = revoked?.endedByServer()
+                run.record { $0.holder = .none }
+            }
         }
         run.record { $0.observe(state, finalizing: finalizing) }
     }
