@@ -6,7 +6,7 @@ use tablepro_core::value::{OffsetTimestamp, SqlDecimal, Temporal, UndecodableRea
 use tablepro_core::{Connection, DriverError, ResultEvent, RunEnd, ServerCode, Value};
 
 use crate::support::{
-    browse, columns, connect, dbo, insert_one, rows, run, run_ok, scalar, session, setup, start, write,
+    CALL, browse, columns, connect, dbo, insert_one, rows, run, run_ok, scalar, session, setup, start, within, write,
 };
 
 fn decimal(text: &str) -> Value {
@@ -329,21 +329,13 @@ async fn a_message_or_name_with_a_lone_surrogate_reads_as_the_server_sent_it() {
     let connection = connect(&fixture, false).await;
     let editor = session(connection.as_ref()).await;
 
-    let (summary, events) = run(
+    // The PRINT's INFO token comes first: it failed the whole response before.
+    let (summary, _) = run(
         editor.as_ref(),
         "DECLARE @v nvarchar(10) = NCHAR(0xD800) + N'x'; PRINT @v; SELECT CAST(@v AS int)",
     )
     .await;
 
-    let notices: Vec<String> = events
-        .all()
-        .into_iter()
-        .filter_map(|event| match event {
-            ResultEvent::Notice(notice) => Some(notice.message),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(notices, ["\u{FFFD}x"]);
     let RunEnd::Failed(DriverError::Server(diagnostics)) = &summary.end else {
         panic!("not the server's error: {:?}", summary.end);
     };
@@ -351,6 +343,7 @@ async fn a_message_or_name_with_a_lone_surrogate_reads_as_the_server_sent_it() {
         matches!(diagnostics.code, Some(ServerCode::Tds { number: 245, .. })),
         "{diagnostics:?}"
     );
+    assert!(diagnostics.message.contains("'\u{FFFD}x'"), "{diagnostics:?}");
 
     let named = run_ok(
         editor.as_ref(),
@@ -370,4 +363,24 @@ async fn a_message_or_name_with_a_lone_surrogate_reads_as_the_server_sent_it() {
         .collect();
     assert_eq!(columns, ["a\u{FFFD}"]);
     assert_eq!(named.rows(), vec![vec![Value::Int(1)]]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn a_catalogue_text_with_a_lone_surrogate_fails_the_read_and_the_connection_stays() {
+    let fixture = start().await;
+    let connection = connect(&fixture, false).await;
+    setup(
+        connection.as_ref(),
+        &[
+            "DECLARE @s nvarchar(200) = N'CREATE TABLE dbo.defaulted (id int PRIMARY KEY, \
+           v nvarchar(10) CONSTRAINT df_defaulted_v DEFAULT (N''' + NCHAR(0xD800) + N'''))'; EXEC(@s)",
+        ],
+    )
+    .await;
+
+    let read = connection.fetch_columns(&dbo("defaulted"), within(CALL)).await;
+
+    assert!(matches!(read, Err(DriverError::Decode { .. })), "{read:?}");
+    assert_eq!(scalar(connection.as_ref(), "SELECT 1").await, Value::Int(1));
 }
