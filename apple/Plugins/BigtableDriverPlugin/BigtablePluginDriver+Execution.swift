@@ -153,7 +153,7 @@ extension BigtablePluginDriver {
     // passes it is the last one asked for. A body the pager cannot continue is read in one request.
     private func readRows(
         table: String,
-        body: [String: Any]?,
+        body: sending [String: Any]?,
         wanted: Int,
         client: BigtableClient,
         budget: inout PluginReadBudget?
