@@ -106,6 +106,7 @@ public sealed partial class DatabaseSession
     {
         ArgumentNullException.ThrowIfNull(scope);
         ArgumentException.ThrowIfNullOrEmpty(path);
+        Utf8Text.RequirePath(path);
         Native.DumpScopeArg native = scope switch
         {
             DumpScope.Schema named => new Native.DumpScopeArg.Schema(named.Name),

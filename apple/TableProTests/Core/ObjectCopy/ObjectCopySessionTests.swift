@@ -262,6 +262,63 @@ final class ObjectCopySessionTests: XCTestCase {
         XCTAssertEqual(subject.selectedObjects.map(\.name), ["orders"])
     }
 
+    func testAPreselectionTakesTheExactSpellingBeforeACaseFoldedOne() {
+        let subject = session(preselection: .objects([
+            ObjectCopySelection(kind: .table, name: "\u{212A}", schema: nil)
+        ]))
+        subject.availableObjects = [
+            ObjectCopySelection(kind: .table, name: "K", schema: nil),
+            ObjectCopySelection(kind: .table, name: "\u{212A}", schema: nil)
+        ]
+        subject.applyPreselectionForTesting()
+
+        XCTAssertEqual(subject.selectedObjects.count, 1)
+        XCTAssertTrue(subject.selectedObjects.first?.name.utf8.elementsEqual("\u{212A}".utf8) == true)
+    }
+
+    func testACaseFoldedPreselectionThatNamesTwoSpellingsSelectsNothing() {
+        let subject = session(preselection: .objects([
+            ObjectCopySelection(kind: .table, name: "k", schema: nil)
+        ]))
+        subject.availableObjects = [
+            ObjectCopySelection(kind: .table, name: "K", schema: nil),
+            ObjectCopySelection(kind: .table, name: "\u{212A}", schema: nil)
+        ]
+        subject.applyPreselectionForTesting()
+
+        XCTAssertTrue(subject.selectedObjectIds.isEmpty)
+    }
+
+    func testAFoldedPreselectionWeighsEveryUnicodeForm() {
+        let subject = session(preselection: .objects([
+            ObjectCopySelection(kind: .table, name: "caf\u{E9}", schema: nil)
+        ]))
+        subject.availableObjects = [
+            ObjectCopySelection(kind: .table, name: "CAF\u{C9}", schema: nil),
+            ObjectCopySelection(kind: .table, name: "cafe\u{301}", schema: nil)
+        ]
+        subject.applyPreselectionForTesting()
+
+        XCTAssertTrue(subject.selectedObjectIds.isEmpty)
+    }
+
+    func testAPreselectionOfKelvinDoesNotFallBackToTheLetterK() {
+        let subject = session(preselection: .objects([
+            ObjectCopySelection(kind: .table, name: "\u{212A}", schema: nil)
+        ]))
+        subject.availableObjects = [ObjectCopySelection(kind: .table, name: "K", schema: nil)]
+        subject.applyPreselectionForTesting()
+
+        XCTAssertTrue(subject.selectedObjectIds.isEmpty, "a dropped Kelvin table is not stood in for by K")
+    }
+
+    func testAnEmptyPlanNamesWhatWasLeftOutAndWhy() {
+        let orders = ObjectCopySelection(kind: .table, name: "orders", schema: "a")
+        let message = ObjectCopySession.emptyPlanMessage(skipped: [ObjectCopySkip(selection: orders, reason: "Taken.")])
+
+        XCTAssertTrue(message.hasSuffix("\na.orders: Taken."), message)
+    }
+
     func testAPreselectionThatMatchesNothingSelectsNothing() {
         let subject = session(preselection: .objects([
             ObjectCopySelection(kind: .table, name: "gone", schema: nil)

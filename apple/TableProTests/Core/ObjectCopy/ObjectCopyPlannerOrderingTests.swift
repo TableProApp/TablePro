@@ -108,6 +108,166 @@ struct ObjectCopyPlannerOrderingTests {
         #expect(ordered.map(\.qualifiedName) == ["core.users", "app.orders"])
     }
 
+    /// Two tables whose names differ only in Unicode form are two nodes: the child of the first goes after it, and
+    /// the second is no stand-in for either.
+    @Test
+    func twoSpellingsOfATableAreTwoNodes() {
+        let composed = selection("caf\u{E9}")
+        let decomposed = selection("cafe\u{301}")
+        let reads: [ObjectCopySelection: TableStructureRead] = [
+            decomposed: read("cafe\u{301}", referencing: ["caf\u{E9}"]),
+            composed: read("caf\u{E9}")
+        ]
+
+        let ordered = parentsFirst([decomposed, composed], reads: reads)
+
+        #expect(ordered.count == 2)
+        #expect(ordered.first?.name.utf8.elementsEqual("caf\u{E9}".utf8) == true)
+    }
+
+    /// PostgreSQL holds quoted `K` and Kelvin `\u{212A}` side by side; both fold to `k`.
+    @Test
+    func aFoldedMatchPairsOnlyOneToOne() {
+        let letter = selection("K")
+        let kelvin = selection("\u{212A}")
+
+        let intoOne = ObjectCopyPlanner.pairedByName([letter, kelvin], ["K"], name: { $0 })
+        #expect(intoOne.map(\.0) == [letter], "the Kelvin table does not land in K")
+
+        let both = ObjectCopyPlanner.pairedByName([kelvin], ["K", "\u{212A}"], name: { $0 })
+        #expect(both.count == 1)
+        #expect(both.first?.1.utf8.elementsEqual("\u{212A}".utf8) == true)
+
+        let folded = ObjectCopyPlanner.pairedByName([selection("Orders")], ["orders"], name: { $0 })
+        #expect(folded.map(\.1) == ["orders"], "a case fold still pairs one to one")
+
+        let ambiguous = ObjectCopyPlanner.pairedByName([selection("Foo"), selection("FOO")], ["Foo", "foo"], name: { $0 })
+        #expect(ambiguous.map(\.0.name) == ["Foo"], "FOO names neither Foo nor foo while both exist")
+
+        let owners = ObjectCopyPlanner.pairedByName(
+            [selection("audit", kind: .trigger, owner: "orders")],
+            [("audit", "Orders"), ("audit", "orders")],
+            name: { $0.0 },
+            fits: { selection, read, exactly in
+                exactly ? CatalogName.same(selection.owner, read.1) : ObjectCopyPlanner.foldsAlike(selection.owner ?? "", read.1)
+            }
+        )
+        #expect(owners.map(\.1.1) == ["orders"], "the trigger on the table selected, not the other spelling's")
+
+        let beside = ObjectCopyPlanner.pairedByName([kelvin], ["k"], name: { $0 }, rivals: [kelvin, selection("K")])
+        #expect(beside.isEmpty, "Kelvin beside an unselected K in the source does not land in the target's k")
+
+        let caseRival = ObjectCopyPlanner.pairedByName([selection("Foo")], ["FOO"], name: { $0 }, rivals: [selection("foo")])
+        #expect(caseRival.isEmpty, "Foo beside an unselected foo in the source names neither in the target's FOO")
+
+        let twoTriggers = ObjectCopyPlanner.pairedByName(
+            [selection("audit", kind: .trigger, owner: "Orders"), selection("audit", kind: .trigger, owner: "orders")],
+            [("audit", "ORDERS")],
+            name: { $0.0 },
+            fits: { selection, read, exactly in
+                exactly ? CatalogName.same(selection.owner, read.1) : ObjectCopyPlanner.foldsAlike(selection.owner ?? "", read.1)
+            }
+        )
+        #expect(twoTriggers.isEmpty, "two triggers on two spellings of a table do not share one target trigger")
+
+        let lowerAndUpper = ObjectCopyPlanner.pairedByName([kelvin], ["k", "K"], name: { $0 })
+        #expect(lowerAndUpper.isEmpty, "Kelvin names neither k nor K while both exist")
+
+        let targets = ObjectCopyTargetObjects([selection("audit", kind: .trigger, owner: "K")])
+        let kelvinOwner = selection("audit", kind: .trigger, owner: "\u{212A}")
+        #expect(targets.matched([kelvinOwner]).matches.isEmpty, "a trigger on Kelvin does not stand for the trigger on K")
+        let lowerOwner = selection("audit", kind: .trigger, owner: "k")
+        #expect(targets.matched([lowerOwner]).matches.count == 1, "a trigger on k still finds the one on K")
+
+        let besideItsTable = ObjectCopyTargetObjects([
+            selection("audit", kind: .trigger, owner: "orders"), selection("Orders"), selection("orders")
+        ])
+        let onUpper = selection("audit", kind: .trigger, owner: "Orders")
+        #expect(besideItsTable.matched([onUpper]).matches.isEmpty, "the target's Orders has no audit; orders' is another's")
+        let onShouted = selection("audit", kind: .trigger, owner: "ORDERS")
+        #expect(besideItsTable.matched([onShouted]).matches.isEmpty, "ORDERS names neither Orders nor orders")
+
+        let viewsApart = ObjectCopyTargetObjects([
+            selection("audit", kind: .trigger, owner: "orders"), selection("Orders", kind: .view), selection("orders", kind: .view)
+        ])
+        #expect(viewsApart.matched([onUpper]).matches.isEmpty, "a trigger on a view is weighed as on a table")
+
+        let lone = ObjectCopyTargetObjects([selection("audit", kind: .trigger, owner: "orders")])
+        let twoInSource = lone.matched([onUpper], rivals: [selection("Orders"), selection("orders")])
+        #expect(twoInSource.matches.isEmpty, "the source holds Orders and orders, so the fold names neither")
+
+        let targetView = ObjectCopyTargetObjects([selection("orders", kind: .view)])
+        let sourceView = selection("Orders", kind: .view)
+        #expect(targetView.matched([sourceView], rivals: [sourceView]).matches.count == 1)
+        #expect(
+            targetView.matched([sourceView], rivals: [sourceView, selection("orders")]).matches.isEmpty,
+            "a source table orders beside the view Orders leaves the fold unsettled"
+        )
+
+        let twoOwners = ObjectCopyTargetObjects([
+            selection("audit", kind: .trigger, owner: "K"), selection("audit", kind: .trigger, owner: "k")
+        ])
+        #expect(twoOwners.matched([kelvinOwner]).matches.isEmpty, "a trigger on Kelvin names neither the one on K nor on k")
+        #expect(twoOwners.matched([kelvinOwner]).ambiguous == [kelvinOwner], "and is not taken as absent from the target")
+
+        let rivalled = ObjectCopyPlanner.pairing([selection("Orders")], ["orders"], name: { $0 }, rivals: [selection("orders")])
+        #expect(rivalled.pairs.isEmpty)
+        #expect(rivalled.ambiguous.map(\.name) == ["Orders"], "a rivalled fold is held back, not read as a missing table")
+
+        let composed = ObjectCopyPlanner.pairing([selection("caf\u{E9}")], ["cafe\u{301}"], name: { $0 })
+        #expect(composed.pairs.isEmpty)
+        #expect(composed.ambiguous.count == 1, "a collation may equate the two spellings, so the table is not absent")
+
+        let view = selection("caf\u{E9}", kind: .view)
+        let decomposedView = ObjectCopyTargetObjects([selection("cafe\u{301}", kind: .view)]).matched([view])
+        #expect(decomposedView.matches.isEmpty && decomposedView.ambiguous == [view], "and neither is the view")
+
+        let onComposed = selection("audit", kind: .trigger, owner: "caf\u{E9}")
+        let onDecomposed = ObjectCopyTargetObjects([selection("audit", kind: .trigger, owner: "cafe\u{301}")])
+        #expect(onDecomposed.matched([onComposed]).ambiguous == [onComposed], "nor a trigger on the other spelling")
+
+        let upperAndTwin = ObjectCopyPlanner.pairing(
+            [selection("caf\u{E9}")], ["CAF\u{C9}", "cafe\u{301}"], name: { $0 }
+        )
+        #expect(upperAndTwin.pairs.isEmpty, "CAFÉ is not the one café meant while a decomposed café is there too")
+
+        let unknown = ObjectCopyPlanner.pairing([selection("Orders")], ["orders"], name: { $0 }, rivals: nil)
+        #expect(unknown.pairs.isEmpty && unknown.ambiguous.count == 1, "an unread source catalog settles no fold")
+    }
+
+    @Test
+    func twoScopesClaimingOneTargetTableAreBothRefused() {
+        func claim(_ scope: Int, _ table: String, schema: String = "public") -> (scope: Int, key: String, table: String) {
+            (scope, ObjectCopyPlanner.targetClaimKey(endpoint: "target", schema: schema, table: table), table)
+        }
+        #expect(claim(0, "orders").key == claim(0, "Orders").key, "a folding server puts Orders and orders in one table")
+
+        #expect(ObjectCopyPlanner.sharedClaims([claim(0, "orders"), claim(0, "items"), claim(1, "Orders")]) == [0, 2])
+        #expect(ObjectCopyPlanner.sharedClaims([claim(0, "orders"), claim(1, "items")]).isEmpty)
+        #expect(
+            ObjectCopyPlanner.sharedClaims([claim(0, "caf\u{E9}"), claim(0, "cafe\u{301}")]) == [0, 1],
+            "a collation may make one table of two Unicode forms, even from one schema"
+        )
+        #expect(ObjectCopyPlanner.sharedClaims([claim(0, "\u{212A}"), claim(0, "K")]) == [0, 1], "nor is Kelvin a K")
+        #expect(ObjectCopyPlanner.sharedClaims([claim(0, "Orders"), claim(0, "orders")]).isEmpty)
+        #expect(ObjectCopyPlanner.sharedClaims([claim(0, "orders"), claim(1, "orders", schema: "sales")]).isEmpty)
+    }
+
+    @Test
+    func aFoldMatchesCaseOnly() {
+        #expect(ObjectCopyPlanner.sameFolded("Orders", "orders"))
+        #expect(ObjectCopyPlanner.sameFolded("CAFE\u{301}", "cafe\u{301}"))
+        #expect(!ObjectCopyPlanner.sameFolded("\u{212A}EY", "Key"), "Kelvin is not a capital K")
+        #expect(!ObjectCopyPlanner.sameFolded("caf\u{E9}", "cafe\u{301}"))
+    }
+
+    @Test
+    func twoSpellingsOfASchemaAreTwoNamespaces() {
+        #expect(!ObjectCopyNamespace.isSame("caf\u{E9}", "cafe\u{301}"))
+        #expect(ObjectCopyNamespace.isSame("Public", "public"))
+        #expect(!ObjectCopyNamespace.isSame("K", "\u{212A}"), "PostgreSQL holds quoted K and Kelvin as two schemas")
+    }
+
     /// A case-sensitive MySQL server holds `Shop` and `shop` side by side, so a key into `shop` is
     /// no edge in `Shop`. Without one the tie-break puts `buildings` first.
     @Test
@@ -261,6 +421,17 @@ struct ObjectCopyPlannerOrderingTests {
 
         #expect(scopes.map(\.namespace) == ["sales", "logging"])
         #expect(scopes.first?.objects.map(\.name) == ["orders", "customers"])
+    }
+
+    @Test
+    func twoSchemasWhoseNamesDifferOnlyInUnicodeFormAreTwoScopes() {
+        let scopes = ObjectCopyPlanner.scopes(of: request([
+            selection("orders", schema: "caf\u{E9}"),
+            selection("orders", schema: "cafe\u{301}")
+        ]))
+
+        #expect(scopes.count == 2)
+        #expect(scopes.last?.namespace?.utf8.elementsEqual("cafe\u{301}".utf8) == true)
     }
 
     /// A duplicate keeps every schema name, so each schema's objects land in a schema of the same

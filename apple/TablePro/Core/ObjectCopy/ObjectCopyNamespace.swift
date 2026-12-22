@@ -41,8 +41,10 @@ internal enum ObjectCopyNamespace {
 
     /// Whether two endpoints put their objects in the same namespace, which is what decides
     /// whether a definition written against the source resolves the same way in the target.
+    /// Case folded as `ObjectCopyPlanner.sameFolded` folds a name: by bytes otherwise, and never across `K` and
+    /// Kelvin `\u{212A}`, which PostgreSQL keeps as two schemas.
     internal static func isSame(_ lhs: String?, _ rhs: String?) -> Bool {
-        (lhs ?? "").lowercased() == (rhs ?? "").lowercased()
+        ObjectCopyPlanner.sameFolded(lhs ?? "", rhs ?? "")
     }
 }
 

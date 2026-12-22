@@ -203,7 +203,9 @@ internal enum ObjectCopyEligibility {
         }
         guard let sourceSchema = source.schema?.nilIfEmpty,
               let targetSchema = target.schema?.nilIfEmpty else { return true }
-        return ObjectCopyNamespace.isSame(sourceSchema, targetSchema)
+        // As String compares, not by bytes: a collation can resolve two Unicode spellings of a schema to one,
+        // and a copy onto its own source drops what it copies. Refusing a copy between two real schemas costs less.
+        return sourceSchema.lowercased() == targetSchema.lowercased()
     }
 
     /// Whether a view, routine or trigger can be copied as it stands.

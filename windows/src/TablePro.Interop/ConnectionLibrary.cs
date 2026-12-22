@@ -196,6 +196,7 @@ public sealed class ConnectionLibrary : IDisposable
     public async Task<ImportSummary> ImportAsync(string path, Guid? projectId = null)
     {
         ArgumentNullException.ThrowIfNull(path);
+        Utf8Text.RequirePath(path);
         var summary = await CoreCall.RunAsync(() => _library.ImportFile(path, projectId?.ToString()))
             .ConfigureAwait(false);
         return new ImportSummary(
@@ -217,6 +218,7 @@ public sealed class ConnectionLibrary : IDisposable
     public async Task<int> ExportAsync(string path, Guid? projectId = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
+        Utf8Text.RequirePath(path);
         var count = await CoreCall.RunAsync(() => _library.ExportFile(path, projectId?.ToString()))
             .ConfigureAwait(false);
         return checked((int)count);

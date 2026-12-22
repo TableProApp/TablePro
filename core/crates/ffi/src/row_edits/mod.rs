@@ -16,7 +16,7 @@ use tablepro_core::meta::{RowIdentity, TableRef};
 use tablepro_core::save::{ChangeSet, SavePlan, plan_save};
 use tablepro_core::sql_syntax::StatementAccess;
 use tablepro_core::statement::Statement;
-use tablepro_core::value::same_value;
+use tablepro_core::value::{UndecodableReason, UndecodedValue, same_value};
 use tablepro_core::{
     CommitResolution, DriverError, ErrorCategory, SafeModeLevel, Value, WriteGate, WriteKind, WriteReport,
 };
@@ -509,25 +509,32 @@ impl TableEditor {
         self.columns.iter().map(new_draft_cell).collect()
     }
 
-    // A copy of `row`: its key and the columns the server computes start as a new row's; the rest copy its value or
-    // its pending edit.
-    fn duplicate_cells(&self, rows: &ResultSet, read: &[ResultColumn], key: &RowKey) -> Vec<CellInput> {
+    // A copy of the data row at `row`, or of a new row: its key and the columns the server computes start as a new
+    // row's; the rest copy its pending edit or its value, and a value no copy names exactly refuses the whole copy.
+    fn duplicate_cells(
+        &self,
+        rows: &ResultSet,
+        read: &[ResultColumn],
+        row: Option<u64>,
+        key: &RowKey,
+    ) -> Result<Vec<CellInput>, CoreError> {
         let tracker = self.tracker();
-        let row = self.position_of(rows, read, key);
         self.columns
             .iter()
             .enumerate()
             .map(|(index, column)| {
                 if column.primary_key || !editable_in_new_row(column) {
-                    return new_draft_cell(column);
+                    return Ok(new_draft_cell(column));
                 }
                 if let Some(input) = tracker.pending_input(key, index) {
-                    return input;
+                    return Ok(input);
                 }
-                match row.and_then(|row| self.stored(rows, read, row, index)) {
-                    Some(value) => CellInput::Value(value),
-                    None => new_draft_cell(column),
-                }
+                let Some(row) = row else {
+                    return Ok(new_draft_cell(column));
+                };
+                copied_value(read, &self.columns, rows, row, index)
+                    .map(CellInput::Value)
+                    .ok_or_else(|| not_copyable(&column.name, row))
             })
             .collect()
     }
@@ -642,13 +649,18 @@ impl TableEditor {
         }
     }
 
-    // Whether a copy of the row holds its values exactly. PostgreSQL's server text for a float, a time or money may not
-    // name the stored value (core ADR 0015), so such a query result row is not duplicated; a table page's are typed.
+    // Whether a copy of the row holds its values exactly, as `duplicate_rows` refuses one that does not. PostgreSQL's
+    // server text for a float, a time or money may not name the stored value (core ADR 0015), and a value the driver
+    // could not decode names none, on a table page as in a query result; a pending edit is copied instead.
     pub fn copies_exactly(&self, rows: Arc<ResultSet>, row: u64) -> bool {
-        match &self.layout {
-            Layout::Page => true,
-            Layout::Result { read, .. } => copies_exactly(read, &self.columns, &rows, row),
-        }
+        let read = rows.result_columns();
+        // A row whose key cannot be read holds no edit, and `duplicate_rows` refuses it for its key.
+        let key = self.row_key(&rows, &read, row).ok();
+        let tracker = self.tracker();
+        copies_exactly(&read, &self.columns, &rows, row, |index| {
+            key.as_ref()
+                .is_some_and(|key| tracker.pending_input(key, index).is_some())
+        })
     }
 
     // The table a save writes, as the result's driver named it; None while a query result is locked.
@@ -816,7 +828,7 @@ impl TableEditor {
             TrackerEdit::Cell {
                 row_key,
                 col: index,
-                original: original.unwrap_or(Value::Null),
+                original: original.unwrap_or_else(|| unread_original(&read, &self.columns, &rows, row, index)),
                 value,
             }
         } else {
@@ -851,16 +863,16 @@ impl TableEditor {
         let order = draft_ids(&self.tracker());
         let mut drafts = Vec::new();
         for place in places {
-            let key = if place < data_rows {
+            let (row, key) = if place < data_rows {
                 self.check_layout(&rows, &read)?;
-                self.row_key(&rows, &read, place)?
+                (Some(place), self.row_key(&rows, &read, place)?)
             } else {
                 match draft_at(&order, place - data_rows) {
-                    Some(id) => RowKey::Draft(id),
+                    Some(id) => (None, RowKey::Draft(id)),
                     None => continue,
                 }
             };
-            drafts.push(self.duplicate_cells(&rows, &read, &key));
+            drafts.push(self.duplicate_cells(&rows, &read, row, &key)?);
         }
         let mut tracker = self.tracker();
         let _ = tracker.apply(TrackerEdit::InsertDrafts { rows: drafts });
@@ -1170,18 +1182,102 @@ fn pending_cell(input: &CellInput) -> PendingCell {
     }
 }
 
-// The values a copy takes, as Duplicate copies them: every column but the key and what the server fills.
-fn copies_exactly(read: &[ResultColumn], columns: &[ColumnInfo], rows: &ResultSet, row: u64) -> bool {
+// The values a copy takes, as Duplicate copies them: every column but the key and what the server fills, each from its
+// pending edit where `edited` says the column has one.
+fn copies_exactly(
+    read: &[ResultColumn],
+    columns: &[ColumnInfo],
+    rows: &ResultSet,
+    row: u64,
+    edited: impl Fn(usize) -> bool,
+) -> bool {
     columns
         .iter()
         .enumerate()
         .filter(|(_, column)| !column.primary_key && editable_in_new_row(column))
-        .all(|(index, column)| match rows.stored_value(row, index) {
-            None | Some(Value::Null) => true,
-            Some(value) => read
-                .get(index)
-                .is_some_and(|read| value_for_column(&value, &read.column_type, &column.column_type).is_some()),
-        })
+        .all(|(index, _)| edited(index) || copied_value(read, columns, rows, row, index).is_some())
+}
+
+// The value a copy of `row` writes in column `index`, or None where none names the stored value exactly. A key matches
+// only what `stored_value` reads, but a copy also takes the text of a float or JSON value read typed, as typing it
+// would, where the column is of that type; server text a key could not match, a value of another type than its
+// column's (a document store's sampled schema), and a value the driver could not decode, copy as nothing.
+fn copied_value(
+    read: &[ResultColumn],
+    columns: &[ColumnInfo],
+    rows: &ResultSet,
+    row: u64,
+    index: usize,
+) -> Option<Value> {
+    let column = columns.get(index)?;
+    let read_type = &read.get(index)?.column_type;
+    if let Some(value) = rows.stored_value(row, index) {
+        return value_for_column(&value, read_type, &column.column_type);
+    }
+    let kind = rows.cell_kind(row, index)??;
+    if kind == ValueKind::Undecodable {
+        return None;
+    }
+    // A document store's JSON column has no declared type, and its text is extended JSON, where a document holding
+    // only `$numberLong` would save as a number: only a JSON type the server declared copies by its text.
+    let typed = match kind {
+        ValueKind::Float => matches!(column.column_type.kind, ColumnKind::Float(_)),
+        ValueKind::Json => {
+            matches!(column.column_type.kind, ColumnKind::Json { .. }) && column.column_type.catalog.is_some()
+        }
+        _ => false,
+    };
+    if !typed {
+        // Text typed into a column of no declared type binds as text, so a REAL would come back as TEXT: a float
+        // keeps the double it was read as, and any other value there has no copy that keeps its storage class.
+        let untyped = column.column_type.dynamic_storage && kind == ValueKind::Float;
+        return untyped.then(|| rows.copy_value(row, index));
+    }
+    let text = rows.full_text(row, index)??;
+    let read_value = rows.copy_value(row, index);
+    match parse_edit_text(&text, column, EditContext::InsertDraft, Some(&read_value)) {
+        Ok(CellInput::Value(value)) if !value.is_null() => {
+            (kind != ValueKind::Float || same_double(&value, &read_value)).then_some(value)
+        }
+        _ => None,
+    }
+}
+
+// Whether a float parsed from its text is the double it was read as, bit for bit: text names no NaN's sign or
+// payload, and a width the column no longer has can round.
+fn same_double(parsed: &Value, read: &Value) -> bool {
+    let Value::Float64(read) = read else {
+        return false;
+    };
+    match parsed {
+        Value::Float32(parsed) => f64::from(*parsed).to_bits() == read.to_bits(),
+        Value::Float64(parsed) => parsed.to_bits() == read.to_bits(),
+        _ => false,
+    }
+}
+
+// The original of an edit to a cell `stored` has no typed read for. A float or JSON value is not NULL, so a NULL set
+// over it is an edit: its exact copy where one names it, so typing it back drops the edit, the double it was read as
+// for a float, and otherwise a value equal to no edit, as its text may spell another type's (a document's `{}`).
+fn unread_original(read: &[ResultColumn], columns: &[ColumnInfo], rows: &ResultSet, row: u64, index: usize) -> Value {
+    if let Some(value) = copied_value(read, columns, rows, row, index) {
+        return value;
+    }
+    match rows.cell_kind(row, index).flatten() {
+        None => Value::Null,
+        Some(ValueKind::Float) => rows.copy_value(row, index),
+        Some(_) => Value::Undecodable(Box::new(UndecodedValue {
+            type_name: String::new(),
+            reason: UndecodableReason::UnsupportedType,
+        })),
+    }
+}
+
+fn not_copyable(column: &str, row: u64) -> CoreError {
+    CoreError::failed(
+        "edit.not_copyable",
+        format!("the value of {column} in row {row} cannot be copied exactly"),
+    )
 }
 
 // A NUL cannot be in an identifier, so no key lookup by name ever lands on this column, and no statement names it.
@@ -1331,7 +1427,10 @@ fn build_error(error: tablepro_core::dml::BuildSqlError) -> CoreError {
 
 #[cfg(test)]
 mod tests {
-    use tablepro_core::column::{ColumnKind, ColumnType, FloatWidth, IntegerKind, IntegerWidth, ReadForm};
+    use tablepro_core::column::{
+        CatalogType, ColumnKind, ColumnType, FloatWidth, IntegerKind, IntegerWidth, ReadForm, SqlTypeExpr, TextLength,
+    };
+    use tablepro_core::value::JsonText;
 
     use super::*;
     use crate::results::ResultStore;
@@ -1389,7 +1488,109 @@ mod tests {
         ]);
         let rows = ResultSet::new(0, store);
 
-        assert!(!copies_exactly(&read, &columns, &rows, 0));
-        assert!(copies_exactly(&read, &columns, &rows, 1));
+        assert!(!copies_exactly(&read, &columns, &rows, 0, |_| false));
+        assert!(copies_exactly(&read, &columns, &rows, 1, |_| false));
+    }
+
+    #[test]
+    fn a_typed_float_copies_by_its_text_and_an_undecodable_value_only_as_its_pending_edit() {
+        let columns = [
+            catalog("amount", ColumnKind::Float(FloatWidth::F64)),
+            catalog(
+                "note",
+                ColumnKind::Text {
+                    length: TextLength::Unbounded,
+                },
+            ),
+        ];
+        let read: Arc<[ResultColumn]> = columns
+            .iter()
+            .map(|column| ResultColumn::new(column.name.clone(), column.column_type.clone()))
+            .collect();
+        let undecodable = Value::Undecodable(Box::new(UndecodedValue {
+            type_name: "TEXT".to_owned(),
+            reason: UndecodableReason::InvalidEncoding,
+        }));
+        let store = Arc::new(ResultStore::new(read.clone()));
+        store.append_rows(vec![
+            vec![Value::Float64(0.1), Value::Text("kept".to_owned())],
+            vec![Value::Float64(2.5), undecodable],
+        ]);
+        let rows = ResultSet::new(0, store);
+
+        assert_eq!(copied_value(&read, &columns, &rows, 0, 0), Some(Value::Float64(0.1)));
+        assert!(copies_exactly(&read, &columns, &rows, 0, |_| false));
+        assert_eq!(copied_value(&read, &columns, &rows, 1, 1), None);
+        assert!(!copies_exactly(&read, &columns, &rows, 1, |_| false));
+        assert!(
+            copies_exactly(&read, &columns, &rows, 1, |index| index == 1),
+            "a pending edit is copied in its place"
+        );
+    }
+
+    #[test]
+    fn a_float_in_a_column_sampled_as_text_is_not_copied_as_text() {
+        let columns = [catalog(
+            "price",
+            ColumnKind::Text {
+                length: TextLength::Unbounded,
+            },
+        )];
+        let read: Arc<[ResultColumn]> = [ResultColumn::new(
+            "price".to_owned(),
+            catalog("price", ColumnKind::Float(FloatWidth::F64)).column_type,
+        )]
+        .into_iter()
+        .collect();
+        let store = Arc::new(ResultStore::new(read.clone()));
+        store.append_rows(vec![vec![Value::Float64(1.5)]]);
+        let rows = ResultSet::new(0, store);
+
+        assert_eq!(copied_value(&read, &columns, &rows, 0, 0), None);
+        assert!(!copies_exactly(&read, &columns, &rows, 0, |_| false));
+    }
+
+    // PostgreSQL and MySQL mark a JSON column as stored at the width of each value.
+    #[test]
+    fn a_json_value_in_a_column_of_dynamic_width_copies_by_its_text() {
+        let mut document = catalog("doc", ColumnKind::Json { binary: true });
+        document.column_type.dynamic_storage = true;
+        document.column_type.catalog = Some(CatalogType {
+            declaration: SqlTypeExpr::from_catalog_text("jsonb"),
+            cast_target: SqlTypeExpr::from_catalog_text("jsonb"),
+        });
+        let undeclared = catalog("doc", ColumnKind::Json { binary: false });
+        let columns = [document];
+        let read: Arc<[ResultColumn]> = columns
+            .iter()
+            .map(|column| ResultColumn::new(column.name.clone(), column.column_type.clone()))
+            .collect();
+        let json = JsonText::parse(r#"{"a":1}"#.to_owned()).unwrap();
+        let store = Arc::new(ResultStore::new(read.clone()));
+        store.append_rows(vec![vec![Value::Json(json)]]);
+        let rows = ResultSet::new(0, store);
+
+        assert!(copied_value(&read, &columns, &rows, 0, 0).is_some());
+        assert!(copies_exactly(&read, &columns, &rows, 0, |_| false));
+        assert_eq!(
+            copied_value(&read, &[undeclared], &rows, 0, 0),
+            None,
+            "a document store's JSON has no declared type, and its text can name another type"
+        );
+    }
+
+    #[test]
+    fn a_float_whose_text_names_other_bits_is_not_copied() {
+        let columns = [catalog("ratio", ColumnKind::Float(FloatWidth::F64))];
+        let read: Arc<[ResultColumn]> = columns
+            .iter()
+            .map(|column| ResultColumn::new(column.name.clone(), column.column_type.clone()))
+            .collect();
+        let store = Arc::new(ResultStore::new(read.clone()));
+        store.append_rows(vec![vec![Value::Float64(-f64::NAN)]]);
+        let rows = ResultSet::new(0, store);
+
+        assert_eq!(copied_value(&read, &columns, &rows, 0, 0), None);
+        assert!(!copies_exactly(&read, &columns, &rows, 0, |_| false));
     }
 }

@@ -22,6 +22,28 @@ public sealed class FileAccessTests : IDisposable
         }
     }
 
+    // The core would read the surrogate as U+FFFD and open or write the file of that name instead.
+    [Fact]
+    public async Task APathWithALoneSurrogateIsRefusedBeforeTheCoreSeesIt()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var lone = Path.Combine(_directory, "shop" + '\uD83D' + ".duckdb");
+        var replaced = Path.Combine(_directory, "shop\uFFFD.duckdb");
+        var export = Path.Combine(_directory, "people" + '\uDE00' + ".json");
+
+        var open = await Assert.ThrowsAsync<TableProException>(async () =>
+        {
+            await using var session = await _core.OpenFileAsync(new FileOpenOptions(lone, "duckdb", Create: true), cancellationToken);
+        });
+        var written = await Assert.ThrowsAsync<TableProException>(() => _core.Library.ExportAsync(export));
+
+        Assert.Equal("file.not_text", open.Code);
+        Assert.Equal(lone, open.Error.Path);
+        Assert.Equal("file.not_text", written.Code);
+        Assert.False(File.Exists(replaced));
+        Assert.False(File.Exists(Path.Combine(_directory, "people\uFFFD.json")));
+    }
+
     [Fact]
     public async Task ASavedDuckDbConnectionReadsAnotherFileOnlyOnceAllowed()
     {

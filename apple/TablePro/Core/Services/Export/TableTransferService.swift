@@ -87,11 +87,12 @@ final class TableTransferService: ObservableObject {
         let sourceType: DatabaseType
         let destinationType: DatabaseType
         let destinationSchema: String?
-        let columnMapping: [String: [String: String]]
+        // Per table by its bytes: two tables whose names String equates are two tables to the server.
+        let columnMapping: [CatalogName: [String: String]]
 
         // The source columns per table, so a mapping can be matched by name without re-reading the
         // source schema mid-transfer.
-        let sourceColumns: [String: [String]]
+        let sourceColumns: [CatalogName: [String]]
 
         let deleteExistingRows: Bool
         let wrapInTransaction: Bool
@@ -101,8 +102,8 @@ final class TableTransferService: ObservableObject {
             sourceType: DatabaseType,
             destinationType: DatabaseType,
             destinationSchema: String? = nil,
-            columnMapping: [String: [String: String]] = [:],
-            sourceColumns: [String: [String]] = [:],
+            columnMapping: [CatalogName: [String: String]] = [:],
+            sourceColumns: [CatalogName: [String]] = [:],
             deleteExistingRows: Bool = false,
             wrapInTransaction: Bool = true
         ) {
@@ -254,7 +255,7 @@ final class TableTransferService: ObservableObject {
                 targetTable: object.name,
                 targetSchema: request.destinationSchema,
                 columnMapping: mapping,
-                sourceFields: Set(request.sourceColumns[object.name] ?? []),
+                sourceFields: Set(request.sourceColumns[catalogName: object.name] ?? []),
                 identityInsert: identityInsert,
                 targetColumns: columnKinds?.targetColumns,
                 isCancelled: { [flag = cancellationFlag] in flag.isCancelled }
@@ -339,11 +340,11 @@ final class TableTransferService: ObservableObject {
     // column twice, and the server refuses it only after "Delete existing rows first" has already
     // emptied the table, permanently when the table is not wrapped in a transaction.
     nonisolated static func refuseContestedMappings(
-        _ mappings: [String: [String: String]],
+        _ mappings: [CatalogName: [String: String]],
         for objects: [ExportObjectItem]
     ) throws {
         for object in objects {
-            guard let mapping = mappings[object.name] else { continue }
+            guard let mapping = mappings[catalogName: object.name] else { continue }
             let contested = contestedDestinations(in: mapping)
             guard contested.isEmpty else {
                 throw TableTransferError.contestedDestination(table: object.name, columns: contested)
@@ -357,7 +358,7 @@ final class TableTransferService: ObservableObject {
         request: Request,
         destinationDriver: DatabaseDriver
     ) async throws -> [String: String] {
-        if let supplied = request.columnMapping[object.name], !supplied.isEmpty {
+        if let supplied = request.columnMapping[catalogName: object.name], !supplied.isEmpty {
             return supplied
         }
         guard let pluginDriver = destinationDriver.plugin else {
@@ -375,7 +376,7 @@ final class TableTransferService: ObservableObject {
             throw TableTransferError.targetMissing(table: object.name)
         }
 
-        let sourceColumns = request.sourceColumns[object.name] ?? []
+        let sourceColumns = request.sourceColumns[catalogName: object.name] ?? []
         let mapping = ImportColumnMatcher.nameMapping(fields: sourceColumns, columns: destinationColumns)
         guard !mapping.isEmpty else {
             throw TableTransferError.noMatchingColumns(table: object.name)

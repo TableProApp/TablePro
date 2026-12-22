@@ -67,6 +67,29 @@ struct MobileExportDataSourceTests {
         ])
     }
 
+    @Test("SQL Server tables whose schema and name join to the same dotted text are counted and named apart")
+    func unreadableTextQuotesDottedParts() async throws {
+        let driver = RecordingTransferDriver()
+        let header = PluginStreamHeader(columns: ["id", "note"], columnTypeNames: ["int", "varchar"])
+        driver.scriptedRows["SELECT * FROM \"a.b\".\"c\""] = (header, [[.text("1"), .text("\u{FFFD}")]])
+        driver.scriptedRows["SELECT * FROM \"a\".\"b.c\""] = (
+            header, [[.text("1"), .text("\u{FFFD}")], [.text("2"), .text("\u{FFFD}")]]
+        )
+        let unreadableText = UnreadableTextTally(databaseType: .mssql)
+        let source = MobileExportDataSource(
+            catalog: StubExportCatalog(), driver: driver, databaseType: .mssql, readOnly: false,
+            unreadableText: unreadableText
+        )
+
+        _ = try await collect(source.streamRows(for: table("c", schema: "a.b")))
+        _ = try await collect(source.streamRows(for: table("b.c", schema: "a")))
+
+        #expect(unreadableText.warnings() == [
+            UnreadableTextTally.warning(count: 1, table: "\"a.b\".c"),
+            UnreadableTextTally.warning(count: 2, table: "a.\"b.c\"")
+        ])
+    }
+
     @Test("Read-Only reads every row through the driver's read-only mode")
     func readOnlyReachesTheDriver() async throws {
         let driver = RecordingTransferDriver()

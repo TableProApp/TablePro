@@ -4,7 +4,8 @@ import TableProModels
 nonisolated enum TableSelectionResolver {
     static func resolve(pendingName: String?, in tables: [TableInfo]) -> TableInfo? {
         guard let pendingName else { return nil }
-        return tables.first { $0.name == pendingName }
+        // By bytes: Redis and most servers keep apart two spellings of a name String equates.
+        return tables.first { CatalogName.same($0.name, pendingName) }
     }
 
     static func keeping(_ selection: TableInfo?, in tables: [TableInfo]) -> TableInfo? {

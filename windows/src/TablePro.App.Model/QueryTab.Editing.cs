@@ -184,13 +184,7 @@ public sealed partial class QueryTab : IRowsClipboard
             return refused;
         }
 
-        if (_editing!.CopyRefusal(rows) is { } copy)
-        {
-            return copy;
-        }
-
-        last = _editing.DuplicateRows(rows);
-        return null;
+        return _editing!.DuplicateRows(rows, out last);
     }
 
     // A new row goes at once; a data row is marked for the save to delete.
@@ -202,8 +196,7 @@ public sealed partial class QueryTab : IRowsClipboard
             return refused;
         }
 
-        _editing!.Edits.DeleteRows(rows);
-        return null;
+        return _editing!.DeleteRows(rows);
     }
 
     public EditRefusal? RestoreRows(IReadOnlyList<int> rows)
@@ -214,8 +207,7 @@ public sealed partial class QueryTab : IRowsClipboard
             return refused;
         }
 
-        _editing!.Edits.RestoreRows(rows);
-        return null;
+        return _editing!.RestoreRows(rows);
     }
 
     public bool CanCopyAs(CopyAs format) =>

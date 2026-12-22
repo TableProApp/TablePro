@@ -352,19 +352,42 @@ internal final class ObjectCopySession: ObservableObject {
         case .wholeScope:
             selectedObjectIds = Set(availableObjects.map(\.id))
         case .objects(let objects):
-            let wanted = Set(objects.map { Self.preselectionKey($0) })
-            selectedObjectIds = Set(
-                availableObjects
-                    .filter { wanted.contains(Self.preselectionKey($0)) }
-                    .map(\.id)
-            )
+            let byKind = Dictionary(grouping: availableObjects, by: \.kind)
+            let indexes = byKind.mapValues { NameIndex($0) }
+            selectedObjectIds = Set(objects.flatMap { indexes[$0.kind]?.matches(for: $0.name) ?? [] }.map(\.id))
         }
     }
 
     // The sidebar knows the kind and the name; it does not know a routine's argument list. So the
-    // match uses what both sides can agree on and leaves everything else unselected.
-    private static func preselectionKey(_ selection: ObjectCopySelection) -> String {
-        "\(selection.kind.rawValue)\u{1F}\(selection.name.lowercased())"
+    // match uses what both sides can agree on and leaves everything else unselected. The name's own
+    // bytes first, and a case-folded match only while it names one spelling: PostgreSQL holds quoted
+    // `K` and `\u{212A}` (Kelvin) side by side, and both fold to `k`. Indexed once, as a sidebar can
+    // hand over thousands of tables.
+    private struct NameIndex {
+        let exact: [String: [ObjectCopySelection]]
+        let folded: [String: [ObjectCopySelection]]
+
+        init(_ objects: [ObjectCopySelection]) {
+            exact = Dictionary(grouping: objects) { CatalogName($0.name).exactKey }
+            // By String, which compares by canonical form, so CAFÉ and a decomposed café are both candidates.
+            folded = Dictionary(grouping: objects) { $0.name.lowercased() }
+        }
+
+        func matches(for name: String) -> [ObjectCopySelection] {
+            if let found = exact[CatalogName(name).exactKey] { return found }
+            let candidates = folded[name.lowercased()] ?? []
+            guard Set(candidates.map { CatalogName($0.name) }).count == 1,
+                  let only = candidates.first, ObjectCopyPlanner.sameFolded(only.name, name) else { return [] }
+            return candidates
+        }
+    }
+
+    // With the reasons, as a refusal such as two schemas claiming one target table is otherwise only on the review
+    // screen this message stands in for. The first few, so the message stays readable.
+    nonisolated internal static func emptyPlanMessage(skipped: [ObjectCopySkip]) -> String {
+        let lead = String(localized: "Nothing is left to copy once the target is taken into account.")
+        let reasons = skipped.prefix(5).map(\.listed)
+        return ([lead] + reasons).joined(separator: "\n")
     }
 
     // The catalog read is the only caller in the app, and it is the one thing a test cannot drive
@@ -434,11 +457,12 @@ internal final class ObjectCopySession: ObservableObject {
               engineRefusal(to: target) != nil else { return nil }
         let tables = selectedObjects.filter(\.kind.carriesRows)
         guard !tables.isEmpty else { return nil }
-        let schemas = Set(tables.map { $0.schema ?? source.scope.schema })
+        // By bytes: a server keeps apart two spellings of a schema String equates.
+        let schemas = Set(tables.map { ($0.schema ?? source.scope.schema).map { CatalogName($0) } })
         guard schemas.count == 1 else { return .spansSchemas }
         return .available(TableTransferLaunch(
-            tables: Set(tables.map(\.name)),
-            schema: schemas.first.flatMap { $0 },
+            tables: Set(tables.map { CatalogName($0.name) }),
+            schema: schemas.first.flatMap { $0?.text },
             sourceDatabase: source.scope.database,
             destination: target.scope
         ))
@@ -461,9 +485,7 @@ internal final class ObjectCopySession: ObservableObject {
                 let built = try await planner.plan(request)
                 guard !Task.isCancelled else { return }
                 guard !built.isEmpty || built.awaitsColumnPairing else {
-                    self.errorMessage = String(
-                        localized: "Nothing is left to copy once the target is taken into account."
-                    )
+                    self.errorMessage = Self.emptyPlanMessage(skipped: built.skipped)
                     self.step = .configuring
                     return
                 }

@@ -67,7 +67,8 @@ fn is_plain_column(sql: &str, grammar: SqlGrammar, width: usize, column: usize, 
         Some(Item::Named(item)) => same_name(item, name),
         // MySQL looks an ORDER BY name up in the select list before the FROM tables.
         Some(Item::Qualified(item)) => grammar == SqlGrammar::MySql && same_name(item, name),
-        Some(Item::Wildcard) => true,
+        // A driver puts U+FFFD where it could not decode a name, and the name it read then finds no column.
+        Some(Item::Wildcard) => !name.contains(char::REPLACEMENT_CHARACTER),
         _ => false,
     }
 }
@@ -192,6 +193,52 @@ mod tests {
         for grammar in NAMES_ONLY {
             assert_eq!(reference(grammar, sql, &["id", "id"], 1), None, "{grammar:?}");
         }
+    }
+
+    #[test]
+    fn a_name_read_with_a_replacement_character_behind_a_wildcard_is_ordered_by_its_position() {
+        let columns = ["id", "a\u{FFFD}"];
+        for grammar in POSITIONAL {
+            assert_eq!(
+                reference(grammar, "SELECT * FROM v", &columns, 1),
+                Some(SortReference::Position(2)),
+                "{grammar:?}"
+            );
+            assert_eq!(
+                reference(grammar, "SELECT * FROM v", &columns, 0),
+                Some(SortReference::Name),
+                "{grammar:?}: the readable name beside it"
+            );
+            assert_eq!(
+                reference(grammar, "SELECT id, * FROM v", &["id", "id", "a\u{FFFD}"], 2),
+                Some(SortReference::Position(3)),
+                "{grammar:?}: a wildcard after another item"
+            );
+        }
+        for grammar in NAMES_ONLY {
+            assert_eq!(reference(grammar, "SELECT * FROM v", &columns, 1), None, "{grammar:?}");
+        }
+    }
+
+    #[test]
+    fn a_replacement_character_the_text_spells_stays_a_name() {
+        for grammar in POSITIONAL.into_iter().chain([SqlGrammar::ClickHouse]) {
+            assert_eq!(
+                reference(grammar, "SELECT id AS \"a\u{FFFD}\" FROM v", &["a\u{FFFD}"], 0),
+                Some(SortReference::Name),
+                "{grammar:?}: an alias"
+            );
+        }
+        assert_eq!(
+            reference(SqlGrammar::MySql, "SELECT id AS `a\u{FFFD}` FROM v", &["a\u{FFFD}"], 0),
+            Some(SortReference::Name),
+            "an alias on an engine that cannot order by position"
+        );
+        assert_eq!(
+            reference(SqlGrammar::MySql, "SELECT `a\u{FFFD}` FROM v", &["a\u{FFFD}"], 0),
+            Some(SortReference::Name),
+            "a named column"
+        );
     }
 
     #[test]
