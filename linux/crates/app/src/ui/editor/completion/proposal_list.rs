@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use gtk4::gio;
 use gtk4::glib;
 use gtk4::prelude::*;
@@ -144,6 +142,7 @@ impl ProposalList {
 mod tests {
     use std::cell::RefCell;
     use std::rc::Rc;
+    use std::sync::Arc;
     use std::time::Duration;
 
     use tablepro_core::TableRef;
