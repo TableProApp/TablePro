@@ -259207,6 +259207,9 @@
     "The connection changed after this was approved, so nothing ran. Ask again." : {
 
     },
+    "The connection closed before the server answered a statement for %@, so TablePro cannot tell whether it ran. Compare again to check the target." : {
+
+    },
     "The connection closed before the server answered the commit, so TablePro cannot tell whether the change was kept." : {
 
     },
@@ -284676,6 +284679,9 @@
         }
       }
     },
+    "Transfer failed" : {
+
+    },
     "Transfer failed: %@" : {
       "localizations" : {
         "fr" : {
@@ -284731,6 +284737,9 @@
           }
         }
       }
+    },
+    "Transfer stopped" : {
+
     },
     "Transfer Tables" : {
       "localizations" : {
