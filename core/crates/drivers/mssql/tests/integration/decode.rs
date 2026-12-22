@@ -249,6 +249,10 @@ async fn a_byte_the_code_page_rejects_reads_as_undecodable() {
     assert_eq!(scalar(connection.as_ref(), "SELECT 1").await, Value::Int(1));
 }
 
+// An id SQL Server never hands to another login, as it can a freed @@SPID.
+const CONNECTION_ID: &str =
+    "SELECT CONVERT(nvarchar(36), connection_id) FROM sys.dm_exec_connections WHERE session_id = @@SPID";
+
 /// Text in many scripts, so each code page meets bytes it defines and
 /// characters it lacks. U+FFFD is text to a `*_UTF8` collation and a `?` to
 /// every other.
@@ -307,6 +311,7 @@ async fn a_lone_surrogate_reads_as_undecodable_and_the_connection_stays() {
     .await;
     let invalid = |value: &Value| matches!(value, Value::Undecodable(undecoded) if undecoded.reason == UndecodableReason::InvalidEncoding);
 
+    let before = scalar(connection.as_ref(), CONNECTION_ID).await;
     let browsed = browse(connection.as_ref(), &dbo("ucs2")).await.remove(0);
     let editor = session(connection.as_ref()).await;
     let ran = run_ok(editor.as_ref(), "SELECT * FROM dbo.ucs2").await.rows().remove(0);
@@ -315,7 +320,11 @@ async fn a_lone_surrogate_reads_as_undecodable_and_the_connection_stays() {
         assert!(row[1..6].iter().all(invalid), "{row:?}");
         assert_eq!(row[6], Value::Text("\u{FFFD}".to_owned()));
     }
-    assert_eq!(scalar(connection.as_ref(), "SELECT 1").await, Value::Int(1));
+    assert_eq!(
+        scalar(connection.as_ref(), CONNECTION_ID).await,
+        before,
+        "the pooled connection stayed"
+    );
     assert_eq!(
         run_ok(editor.as_ref(), "SELECT 2").await.rows(),
         vec![vec![Value::Int(2)]]
@@ -380,9 +389,9 @@ async fn a_catalogue_text_with_a_lone_surrogate_fails_the_read_and_the_connectio
     .await;
 
     // `w` follows the rejected row, so the read has a response left to finish.
-    let before = scalar(connection.as_ref(), "SELECT @@SPID").await;
+    let before = scalar(connection.as_ref(), CONNECTION_ID).await;
     let read = connection.fetch_columns(&dbo("defaulted"), within(CALL)).await;
-    let after = scalar(connection.as_ref(), "SELECT @@SPID").await;
+    let after = scalar(connection.as_ref(), CONNECTION_ID).await;
 
     assert!(matches!(read, Err(DriverError::Decode { .. })), "{read:?}");
     assert_eq!(before, after, "the rejected read left the connection reusable");
