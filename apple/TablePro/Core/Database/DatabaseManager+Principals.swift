@@ -87,6 +87,12 @@ extension DatabaseManager {
         if let notice = state.openTransactionNotice {
             throw DatabaseError.queryFailed(notice)
         }
+        // The app's own transaction would release the locks, so the save would run as the session's and never end.
+        if state == .holdsSessionLocks {
+            throw DatabaseError.queryFailed(
+                String(localized: "This connection holds table locks. Run UNLOCK TABLES, then save again.")
+            )
+        }
         if state == .unknown, session.driver.supportsTransactions, session.principals.reportsSessionTransactionState {
             throw DatabaseError.queryFailed(
                 String(
