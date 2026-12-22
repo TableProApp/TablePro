@@ -165,9 +165,10 @@ final class ImportDataSinkAdapter: PluginImportDataSink, @unchecked Sendable {
         // A BIT family and Oracle write wrong values without the types; elsewhere the import goes on as it did before
         // the types were read, and the error stays out of the run's list.
         let family = SQLTypeFamily.of(databaseType)
-        // Without the identity columns a transfer sends INSERTs the target refuses.
+        // Without the identity columns a transfer sends INSERTs the target refuses. An import reads them after its
+        // delete, so one that cannot goes on without IDENTITY_INSERT, as it did before, rather than stop there.
         let needsColumns = family.readsBitsAsDecimal || family == .oracle
-            || (identityInsert != nil && ExplicitIdentityInsert.style(for: databaseType) != nil)
+            || (identityInsert != nil && importControl == nil && ExplicitIdentityInsert.style(for: databaseType) != nil)
         let read: [ColumnInfo]? = if let knownTargetColumns {
             knownTargetColumns
         } else {
@@ -489,8 +490,6 @@ final class ImportDataSinkAdapter: PluginImportDataSink, @unchecked Sendable {
             throw PluginImportError.importFailed("No target table configured for row import")
         }
         let statement = try rowWriter.clearingStatement(using: rowGenerator.importStatements)
-        // After BEGIN and before the rows go: a column read that fails stops the run while the target still has them.
-        _ = try await targetColumnValues()
         try await importedData(writes: true, deletes: true) {
             _ = try await self.driver.execute(query: statement)
         }
