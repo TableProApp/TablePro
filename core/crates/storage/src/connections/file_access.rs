@@ -77,6 +77,7 @@ impl SavedConnection {
             }
             return Ok(());
         }
+        let held_remote_access = self.gives_access_on_ssh_host();
         let held = &self.details.additional_fields;
         let next = &details.additional_fields;
         let file = file.filter(|file| *file != self.database);
@@ -108,14 +109,17 @@ impl SavedConnection {
             // The mode can have changed, and with it the file the record opens.
             None => self.open_mac_file(),
         }
-        if !changes_access {
-            return Ok(());
+        if changes_access {
+            // Given for another file than the one it opens now, or for one on the SSH host.
+            if gives_access && (access_path.as_ref() != Some(&self.database) || self.opens_file_on_ssh_host()) {
+                return Err(StorageError::ConnectionFileMoved { id: self.id });
+            }
+            self.set_allows_file_access(gives_access);
         }
-        // Given for another file than the one it opens now, or for one on the SSH host.
-        if gives_access && (access_path.as_ref() != Some(&self.database) || self.opens_file_on_ssh_host()) {
+        // A mode change alone can open the file a grant held from before names again, on the SSH host.
+        if self.gives_access_on_ssh_host() && !held_remote_access {
             return Err(StorageError::ConnectionFileMoved { id: self.id });
         }
-        self.set_allows_file_access(gives_access);
         Ok(())
     }
 

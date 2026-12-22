@@ -608,6 +608,8 @@ fn duckdb_on_the_ssh_host_is_never_tested_as_a_local_file() {
     assert!(!imp.testing.get());
 }
 
+const FILE_MOVED: &str = "This connection no longer opens that file, so nothing was changed.";
+
 // A save keeps the file a sync moved the entry to, so a test of the file the form shows would answer for another one.
 #[gtk4::test]
 fn a_form_left_on_a_file_a_sync_moved_the_entry_off_is_not_tested() {
@@ -631,11 +633,91 @@ fn a_form_left_on_a_file_a_sync_moved_the_entry_off_is_not_tested() {
 
     imp.test_button.emit_clicked();
 
-    assert_eq!(
-        imp.toasts.borrow().as_slice(),
-        ["This connection no longer opens that file, so nothing was changed."]
-    );
+    assert_eq!(imp.toasts.borrow().as_slice(), [FILE_MOVED]);
     assert!(!imp.testing.get());
+}
+
+// The form names its file under the engine it was filled with; a sync that gave the entry another engine and file since
+// leaves nothing the form describes, so neither a test nor a save goes on, in either direction.
+#[gtk4::test]
+fn a_form_left_on_a_file_a_sync_gave_another_engine_is_neither_tested_nor_saved() {
+    for (shown, now) in [
+        (("duckdb", "/srv/sales.duckdb"), ("sqlite", "/srv/moved.sqlite3")),
+        (("sqlite", "/srv/sales.sqlite3"), ("duckdb", "/srv/moved.duckdb")),
+    ] {
+        let saved = SavedConnection {
+            driver_id: shown.0.to_owned(),
+            database: shown.1.to_owned(),
+            ..shop()
+        };
+        let harness = open(Options {
+            saved: vec![saved.clone()],
+            mode: ConnectDialogMode::Edit(Box::new(saved.clone())),
+            ..Options::default()
+        });
+        let imp = harness.dialog.imp();
+        harness
+            .store
+            .update_blocking(saved.id, |stored| {
+                now.0.clone_into(&mut stored.driver_id);
+                stored.set_database_file(now.1.to_owned());
+            })
+            .expect("a sync");
+        let synced = harness.store.load_blocking().expect("the list")[0].clone();
+        let log = SignalLog::connect(&harness.dialog, "saved", |_| ());
+
+        imp.test_button.emit_clicked();
+        let tested = imp.toasts.take();
+        imp.connect_button.emit_clicked();
+        wait_until(WAIT, || !imp.toasts.borrow().is_empty()).expect("the reason");
+
+        assert_eq!(tested, [FILE_MOVED], "{shown:?}");
+        assert!(!imp.testing.get(), "{shown:?}");
+        assert_eq!(imp.toasts.borrow().as_slice(), [FILE_MOVED], "{shown:?}");
+        assert_eq!(log.count(), 0, "{shown:?}");
+        assert_eq!(harness.store.load_blocking().expect("the list")[0], synced, "{shown:?}");
+    }
+}
+
+// A save keeps the tunnel the list holds for a file's form, so once a sync took away or switched off the tunnel to the
+// file on the SSH host, a local file the person chose is tested as the save would keep it.
+#[gtk4::test]
+fn a_local_file_is_tested_once_a_sync_took_away_the_tunnel_to_the_file_on_the_ssh_host() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let local = root.path().join("local.duckdb");
+    std::fs::write(&local, b"").expect("a file");
+    let synced: [fn(&mut SavedConnection); 2] = [
+        |stored| stored.ssh = None,
+        |stored| {
+            if let Some(ssh) = stored.ssh.as_mut() {
+                ssh.enabled = false;
+            }
+        },
+    ];
+    for sync in synced {
+        let mut saved = SavedConnection {
+            driver_id: "duckdb".to_owned(),
+            database: "/srv/sales.duckdb".to_owned(),
+            ..shop()
+        };
+        let mut ssh = tablepro_storage::SavedSshConfig::new("db.example.com", tablepro_storage::SavedSshAuth::Agent);
+        ssh.remote_file.path = Some(saved.database.clone());
+        saved.ssh = Some(ssh);
+        let harness = open(Options {
+            connector: FakeConnector::new([FakeEstablish::Connect(ConnectionScript::default())]),
+            saved: vec![saved.clone()],
+            mode: ConnectDialogMode::Edit(Box::new(saved.clone())),
+            ..Options::default()
+        });
+        let imp = harness.dialog.imp();
+        harness.store.update_blocking(saved.id, sync).expect("a sync");
+        imp.file_row.adopt_choice(local.clone(), FileOpenMode::OpenExisting);
+
+        imp.test_button.emit_clicked();
+        wait_until(WAIT, || !imp.toasts.borrow().is_empty()).expect("the test result");
+
+        assert_eq!(imp.toasts.borrow().as_slice(), ["Connection works"]);
+    }
 }
 
 // The save chooser asked only about a file there when it closed; a free name must not replace one made later.
