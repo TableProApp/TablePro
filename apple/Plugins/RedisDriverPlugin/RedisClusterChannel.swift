@@ -319,9 +319,7 @@ final class RedisClusterChannel: RedisCommandChannel, @unchecked Sendable {
                 nodeCursor: page.cursor,
                 orderedNodeIds: nodeIds
             )
-            return RedisKeyspacePage(
-                cursor: next, keys: page.keys, isIncomplete: restarted, keyBytes: RedisScanReply.keyBytes(reply)
-            )
+            return RedisKeyspacePage(cursor: next, keys: page.keys, isIncomplete: restarted)
         }
     }
 

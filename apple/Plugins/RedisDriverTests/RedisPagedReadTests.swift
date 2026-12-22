@@ -27,10 +27,6 @@ struct RedisPagedReadTests {
         .array(values.map(RedisReply.string))
     }
 
-    private static func cursorReply(_ cursor: String, _ items: [String]) -> RedisReply {
-        .array([.string(cursor), strings(items)])
-    }
-
     private static func entries(_ ids: ClosedRange<Int>) -> RedisReply {
         .array(ids.map { RedisReply.array([.string("1-\($0)"), strings(["f", "v"])]) })
     }
@@ -98,19 +94,6 @@ struct RedisPagedReadTests {
         #expect(result.isTruncated)
     }
 
-    @Test("HGETALL walks HSCAN and keeps a field the cursor returns twice once")
-    func hashReadByCursor() async throws {
-        let channel = StubRedisChannel([
-            Self.cursorReply("7", ["a", "1", "b", "2"]),
-            Self.cursorReply("0", ["b", "2", "c", "3"]),
-        ])
-        let result = try await Self.read("HGETALL h", on: channel)
-        #expect(channel.sentCommands == [["HSCAN", "h", "0", "COUNT", "16"], ["HSCAN", "h", "7", "COUNT", "1000"]])
-        #expect(result.columns == ["Field", "Value"])
-        #expect(result.rows == [[.text("a"), .text("1")], [.text("b"), .text("2")], [.text("c"), .text("3")]])
-        #expect(!result.isTruncated)
-    }
-
     @Test("HVALS is sent whole: a scan would hold every field name to drop the ones it returns twice")
     func hashValuesReadWhole() async throws {
         let channel = StubRedisChannel([Self.strings(["1", "2"])])
@@ -120,23 +103,23 @@ struct RedisPagedReadTests {
         #expect(result.rows == [[.text("1")], [.text("2")]])
     }
 
-    @Test("A first piece the server refuses runs the user's command as typed")
+    @Test("A first run the server refuses runs the user's command as typed")
     func refusedPieceFallsBack() async throws {
         let channel = StubRedisChannel([
-            .error("NOPERM User has no permissions to run the 'hscan' command"),
-            Self.strings(["a", "1"]),
+            .error("LOADING Redis is loading the dataset in memory"),
+            Self.strings(["a", "b"]),
         ])
-        let result = try await Self.read("HGETALL h", on: channel)
-        #expect(channel.sentCommands == [["HSCAN", "h", "0", "COUNT", "16"], ["HGETALL", "h"]])
-        #expect(result.rows == [[.text("a"), .text("1")]])
+        let result = try await Self.read("LRANGE k 0 -1", on: channel)
+        #expect(channel.sentCommands == [["LRANGE", "k", "0", "15"], ["LRANGE", "k", "0", "-1"]])
+        #expect(result.rows == [[.text("0"), .text("a")], [.text("1"), .text("b")]])
     }
 
     @Test("With the user's MULTI block open the command is sent whole and queued")
     func openBlockSendsTheCommandWhole() async throws {
         let channel = StubRedisChannel([.status("QUEUED")])
         channel.observeOpenBlock()
-        let result = try await Self.read("HGETALL h", on: channel)
-        #expect(channel.sentCommands == [["HGETALL", "h"]])
+        let result = try await Self.read("LRANGE k 0 -1", on: channel)
+        #expect(channel.sentCommands == [["LRANGE", "k", "0", "-1"]])
         #expect(result.rows.first?.first?.asText == "QUEUED")
     }
 
@@ -178,30 +161,6 @@ struct RedisPagedReadTests {
         #expect(result.isTruncated)
     }
 
-    @Test("HKEYS walks HSCAN with NOVALUES and keeps a field the cursor returns twice once")
-    func hashFieldsReadByCursorWithoutValues() async throws {
-        let channel = StubRedisChannel([
-            Self.cursorReply("7", ["a", "b"]),
-            Self.cursorReply("0", ["b", "c"]),
-        ])
-        let result = try await Self.read("HKEYS h", on: channel)
-        #expect(channel.sentCommands == [
-            ["HSCAN", "h", "0", "COUNT", "16", "NOVALUES"],
-            ["HSCAN", "h", "7", "COUNT", "1000", "NOVALUES"],
-        ])
-        #expect(result.columns == ["result"])
-        #expect(result.rows == [[.text("a")], [.text("b")], [.text("c")]])
-        #expect(!result.isTruncated)
-    }
-
-    @Test("A server older than Redis 7.4 refuses NOVALUES, so HKEYS runs as typed")
-    func refusedNoValuesFallsBack() async throws {
-        let channel = StubRedisChannel([.error("ERR syntax error"), Self.strings(["a", "b"])])
-        let result = try await Self.read("HKEYS h", on: channel)
-        #expect(channel.sentCommands == [["HSCAN", "h", "0", "COUNT", "16", "NOVALUES"], ["HKEYS", "h"]])
-        #expect(result.rows == [[.text("a")], [.text("b")]])
-    }
-
     @Test("MGET is sent whole, so its keys are read at one point in time")
     func valuesReadWhole() async throws {
         let keys = (0 ..< 20).map { "k\($0)" }
@@ -211,67 +170,26 @@ struct RedisPagedReadTests {
         #expect(result.rows.count == 20)
     }
 
-    @Test("KEYS walks SCAN, summarizes each key once and stops at the row cap")
-    func keysReadByScan() async throws {
-        let channel = StubRedisChannel([
-            Self.cursorReply("5", ["a", "b"]),
-            .null, .null, .null, .null,
-            Self.cursorReply("0", ["b", "c", "d"]),
-        ])
-        let result = try await Self.read("KEYS *", on: channel, rowCap: 3)
-        #expect(channel.sentCommands.filter { $0.first == "SCAN" } == [
-            ["SCAN", "0", "MATCH", "*", "COUNT", "1000"],
-            ["SCAN", "5", "MATCH", "*", "COUNT", "1000"],
-        ])
-        #expect(!channel.sentCommands.contains { $0.first == "KEYS" })
-        #expect(channel.pipelineSizes == [4, 2])
-        #expect(result.rows.map { $0[0] } == [.text("a"), .text("b"), .text("c")])
-        #expect(result.isTruncated)
-    }
-
-    @Test("KEYS keeps a composed and a decomposed spelling as two keys")
-    func keysDedupeByBytes() async throws {
-        let composed = "caf\u{E9}"
-        let decomposed = "cafe\u{301}"
-        let channel = StubRedisChannel([Self.cursorReply("0", [composed, decomposed])])
-        let result = try await Self.read("KEYS caf*", on: channel)
-        #expect(channel.pipelineSizes == [4])
-        let names = result.rows.compactMap { $0.first?.asText.map { Array($0.utf8) } }
-        #expect(names == [Array(composed.utf8), Array(decomposed.utf8)])
+    @Test("A command the server answers at one point in time, or one with no paged form, is sent whole", arguments: [
+        ["HGETALL", "h"],
+        ["SMEMBERS", "s"],
+        ["HKEYS", "h"],
+        ["SUNION", "s1", "s2"],
+    ])
+    func unpagedCommandIsWhole(_ words: [String]) async throws {
+        let channel = StubRedisChannel([Self.strings(["a", "b"])])
+        let result = try await Self.read(words.joined(separator: " "), on: channel)
+        #expect(channel.sentCommands == [words])
+        #expect(!result.rows.isEmpty)
         #expect(!result.isTruncated)
     }
 
-    @Test("KEYS read by SCAN shows a key that is not UTF-8 as the whole KEYS reply does")
-    func keysKeepAKeyThatIsNotUTF8() async throws {
-        let binary = Data([0xFF, 0xFE])
-        let scanned = StubRedisChannel([.array([.string("0"), .array([.data(binary), .string("a")])])])
-        let bounded = try await Self.read("KEYS *", on: scanned)
-        let whole = StubRedisChannel([.array([.data(binary), .string("a")])])
-        let unbounded = try await RedisPluginDriver(config: DriverConnectionConfig(
-            host: "127.0.0.1", port: 6_379, username: "", password: "", database: "0"
-        )).executeOperation(try RedisCommandParser.parse("KEYS *"), connection: whole, startTime: Date())
-        #expect(bounded.rows.map { $0[0] } == [.text(binary.base64EncodedString()), .text("a")])
-        #expect(bounded.rows == unbounded.rows)
-        #expect(!bounded.isTruncated)
-    }
-
-    @Test("KEYS runs as typed when the server refuses SCAN")
-    func refusedScanFallsBackToKeys() async throws {
-        let channel = StubRedisChannel([
-            .error("NOPERM User has no permissions to run the 'scan' command"),
-            Self.strings(["a"]),
-        ])
-        let result = try await Self.read("KEYS *", on: channel)
-        #expect(channel.sentCommands.first?.first == "SCAN")
-        #expect(channel.sentCommands.dropFirst().first == ["KEYS", "*"])
-        #expect(result.rows.map { $0[0] } == [.text("a")])
-    }
-
-    @Test("A command with no paged form is sent whole")
-    func unpagedCommandIsWhole() async throws {
+    @Test("KEYS is sent whole, then its keys are summarized")
+    func keysSentWhole() async throws {
         let channel = StubRedisChannel([Self.strings(["a", "b"])])
-        let result = try await Self.read("SUNION s1 s2", on: channel)
-        #expect(channel.sentCommands == [["SUNION", "s1", "s2"]])
-        #expect(result.rows.count == 2)
+        let result = try await Self.read("KEYS *", on: channel)
+        #expect(channel.sentCommands.first == ["KEYS", "*"])
+        #expect(!channel.sentCommands.contains { $0.first == "SCAN" })
+        #expect(result.rows.map { $0[0] } == [.text("a"), .text("b")])
     }
 }
