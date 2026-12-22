@@ -51,7 +51,7 @@ internal struct ObjectCopyPlanner {
         // The target catalog is one read per distinct target endpoint, not one per source scope.
         // A copy into a chosen target resolves every scope to the same endpoint, so a database
         // with twelve schemas read the same catalog twelve times.
-        var targetObjectsByEndpoint: [String: [String: ObjectCopySelection]] = [:]
+        var targetObjectsByEndpoint: [String: ObjectCopyTargetObjects] = [:]
         // Every scope is read and drafted before any index is named, because a table a later scope
         // replaces frees its index names for an earlier one: every drop runs before any create.
         var passes: [ScopePass] = []
@@ -73,7 +73,7 @@ internal struct ObjectCopyPlanner {
             let targetReads = try await existingTargetReads(
                 request, endpoint: targetEndpoint, connection: connections.target, names: names
             )
-            var targetObjects: [String: ObjectCopySelection] = [:]
+            var targetObjects = ObjectCopyTargetObjects([])
             // Only the definition steps and the index names read it, and only when structure takes
             // part, so a data-only copy never pays for a catalog it would discard unread.
             if request.content.includesStructure {
@@ -281,7 +281,7 @@ internal struct ObjectCopyPlanner {
         let sourceNamespace: String?
         let targetEndpoint: DatabaseEndpoint
         let sourceReads: [TableStructureRead]
-        let targetObjects: [String: ObjectCopySelection]
+        let targetObjects: ObjectCopyTargetObjects
         var drafts: [ObjectCopyTableDraft]
         let skipped: [ObjectCopySkip]
     }
@@ -370,13 +370,9 @@ internal struct ObjectCopyPlanner {
         _ request: ObjectCopyRequest,
         endpoint: DatabaseEndpoint,
         connection: DatabaseConnection
-    ) async throws -> [String: ObjectCopySelection] {
-        guard !request.destination.createsDatabase else { return [:] }
-        let found = try await catalog.objects(in: endpoint, connection: connection)
-        return Dictionary(
-            found.map { (Self.objectKey(for: $0), $0) },
-            uniquingKeysWith: { first, _ in first }
-        )
+    ) async throws -> ObjectCopyTargetObjects {
+        guard !request.destination.createsDatabase else { return ObjectCopyTargetObjects([]) }
+        return ObjectCopyTargetObjects(try await catalog.objects(in: endpoint, connection: connection))
     }
 
     // Index names a target schema holds, minus those a replaced table frees; read only when a named index is created.
@@ -384,11 +380,11 @@ internal struct ObjectCopyPlanner {
         _ request: ObjectCopyRequest,
         endpoint: DatabaseEndpoint,
         connection: DatabaseConnection,
-        targetObjects: [String: ObjectCopySelection],
+        targetObjects: ObjectCopyTargetObjects,
         drafts: [ObjectCopyTableDraft]
     ) async throws -> Set<String> {
         let occupied = ObjectCopyIndexNames.occupied(
-            by: Array(targetObjects.values), in: request.target.databaseType
+            by: targetObjects.all, in: request.target.databaseType
         )
         let namesAnIndex = drafts.contains { draft in
             draft.writesStructure && draft.targetStructure.indexes.contains { !$0.isPrimary }
@@ -424,6 +420,14 @@ internal struct ObjectCopyPlanner {
         return [family, selection.name, selection.signature ?? "", selection.owner ?? ""]
             .map { CatalogName($0.lowercased()).exactKey }
             .joined(separator: "\u{1F}")
+    }
+
+    // `objectKey` without the case fold, so `K` and Kelvin `\u{212A}`, which both fold to `k`, stay two objects.
+    nonisolated internal static func exactObjectKey(for selection: ObjectCopySelection) -> String {
+        let family = objectKey(for: selection).prefix { $0 != "\u{1F}" }
+        return ([String(family)] + [selection.name, selection.signature ?? "", selection.owner ?? ""].map {
+            CatalogName($0).exactKey
+        }).joined(separator: "\u{1F}")
     }
 
     // MARK: - Tables
@@ -953,7 +957,7 @@ internal struct ObjectCopyPlanner {
         sourceEndpoint: DatabaseEndpoint,
         targetEndpoint: DatabaseEndpoint,
         sourceReads: [TableStructureRead],
-        targetObjects: [String: ObjectCopySelection],
+        targetObjects: ObjectCopyTargetObjects,
         connection: DatabaseConnection,
         skipped: inout [ObjectCopySkip]
     ) async throws -> [ObjectCopyDefinitionStep] {
@@ -1019,7 +1023,7 @@ internal struct ObjectCopyPlanner {
             case .runnable(let runnable):
                 definition = runnable
             }
-            let existing = targetObjects[Self.objectKey(for: selection)]
+            let existing = targetObjects[selection]
             // Add rows promises the target's structure is kept, and these objects hold no rows at
             // all, so replacing one would be pure destruction with nothing to gain by it.
             if existing != nil, request.existingPolicy != .replace {
@@ -1247,9 +1251,7 @@ internal struct ObjectCopyPlanner {
         _ selections: [ObjectCopySelection],
         in reads: [TableStructureRead]
     ) -> [ObjectCopySelection: TableStructureRead] {
-        let paired = Self.pairedByName(
-            selections.filter { $0.kind.carriesRows }, reads, name: \.table.name, fits: { _, _ in true }
-        )
+        let paired = Self.pairedByName(selections.filter { $0.kind.carriesRows }, reads, name: \.table.name)
         return Dictionary(paired, uniquingKeysWith: { first, _ in first })
     }
 

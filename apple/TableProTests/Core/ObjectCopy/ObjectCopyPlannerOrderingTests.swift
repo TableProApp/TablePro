@@ -131,15 +131,27 @@ struct ObjectCopyPlannerOrderingTests {
         let letter = selection("K")
         let kelvin = selection("\u{212A}")
 
-        let intoOne = ObjectCopyPlanner.pairedByName([letter, kelvin], ["K"], name: { $0 }, fits: { _, _ in true })
+        let intoOne = ObjectCopyPlanner.pairedByName([letter, kelvin], ["K"], name: { $0 })
         #expect(intoOne.map(\.0) == [letter], "the Kelvin table does not land in K")
 
-        let both = ObjectCopyPlanner.pairedByName([kelvin], ["K", "\u{212A}"], name: { $0 }, fits: { _, _ in true })
+        let both = ObjectCopyPlanner.pairedByName([kelvin], ["K", "\u{212A}"], name: { $0 })
         #expect(both.count == 1)
         #expect(both.first?.1.utf8.elementsEqual("\u{212A}".utf8) == true)
 
-        let folded = ObjectCopyPlanner.pairedByName([selection("Orders")], ["orders"], name: { $0 }, fits: { _, _ in true })
+        let folded = ObjectCopyPlanner.pairedByName([selection("Orders")], ["orders"], name: { $0 })
         #expect(folded.map(\.1) == ["orders"], "a case fold still pairs one to one")
+
+        let ambiguous = ObjectCopyPlanner.pairedByName([selection("Foo"), selection("FOO")], ["Foo", "foo"], name: { $0 })
+        #expect(ambiguous.map(\.0.name) == ["Foo"], "FOO names neither Foo nor foo while both exist")
+
+        let owners = ObjectCopyPlanner.pairedByName(
+            [selection("audit", kind: .trigger, owner: "orders")],
+            [("audit", "Orders"), ("audit", "orders")],
+            name: { $0.0 }
+        ) { selection, read, exactly in
+            exactly ? CatalogName.same(selection.owner, read.1) : ObjectCopyPlanner.sameFolded(selection.owner ?? "", read.1)
+        }
+        #expect(owners.map(\.1.1) == ["orders"], "the trigger on the table selected, not the other spelling's")
     }
 
     @Test

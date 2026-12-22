@@ -88,7 +88,7 @@ internal extension ObjectCopyPlanner {
         let viewSelections = selections.filter { $0.kind == .view || $0.kind == .materializedView }
         if !viewSelections.isEmpty {
             let found = try await CompareMetadataService.readViewDefinitions(views, schema: schema, using: plugin)
-            for (selection, read) in pairedByName(viewSelections, found, name: \.name, fits: { _, _ in true }) {
+            for (selection, read) in pairedByName(viewSelections, found, name: \.name) {
                 reads[selection.id] = read
             }
         }
@@ -99,7 +99,7 @@ internal extension ObjectCopyPlanner {
                 let found = try await CompareMetadataService.readRoutineDefinitions(
                     schema: schema, endpointName: endpointName, readsCreationScopes: true, using: plugin
                 )
-                let paired = pairedByName(routines, found, name: \.name) { selection, read in
+                let paired = pairedByName(routines, found, name: \.name) { selection, read, _ in
                     selection.kind == read.kind && CatalogName.same(selection.signature ?? "", read.signature ?? "")
                 }
                 for (selection, read) in paired {
@@ -120,8 +120,12 @@ internal extension ObjectCopyPlanner {
                     readsCreationScopes: true,
                     using: plugin
                 )
-                let paired = pairedByName(triggers, found, name: \.name) { selection, read in
-                    selection.owner.map { Self.sameFolded($0, read.signature ?? "") } ?? true
+                let paired = pairedByName(triggers, found, name: \.name) { selection, read, exactly in
+                    selection.owner.map { owner in
+                        exactly
+                            ? CatalogName.same(owner, read.signature ?? "")
+                            : Self.sameFolded(owner, read.signature ?? "")
+                    } ?? true
                 }
                 for (selection, read) in paired {
                     reads[selection.id] = read
@@ -140,38 +144,40 @@ internal extension ObjectCopyPlanner {
         _ selections: [ObjectCopySelection],
         _ reads: [Read],
         name: (Read) -> String,
-        fits: (ObjectCopySelection, Read) -> Bool
+        fits: (ObjectCopySelection, Read, _ exactly: Bool) -> Bool = { _, _, _ in true }
     ) -> [(ObjectCopySelection, Read)] {
         var pairs: [(ObjectCopySelection, Read)] = []
-        var paired = [Bool](repeating: false, count: selections.count)
+        var pairedSelections = [Bool](repeating: false, count: selections.count)
+        var pairedReads = [Bool](repeating: false, count: reads.count)
         var exact: [String: [Int]] = [:]
         for (index, selection) in selections.enumerated() {
             exact[CatalogName(selection.name).exactKey, default: []].append(index)
         }
-        var unread: [Int] = []
         for (readIndex, read) in reads.enumerated() {
             let candidates = exact[CatalogName(name(read)).exactKey] ?? []
-            guard let index = candidates.first(where: { !paired[$0] && fits(selections[$0], read) }) else {
-                unread.append(readIndex)
-                continue
-            }
+            guard let index = candidates.first(where: { !pairedSelections[$0] && fits(selections[$0], read, true) })
+            else { continue }
             pairs.append((selections[index], read))
-            paired[index] = true
+            pairedSelections[index] = true
+            pairedReads[readIndex] = true
         }
-        var folded: [String: [Int]] = [:]
-        for index in selections.indices where !paired[index] {
-            folded[foldedKey(selections[index].name), default: []].append(index)
+        // Unique across the whole catalog, not only what the exact pass left: with `Foo` and `foo` both in the
+        // target, `FOO` names neither.
+        var foldedSelections: [String: [Int]] = [:]
+        for index in selections.indices {
+            foldedSelections[foldedKey(selections[index].name), default: []].append(index)
         }
         var foldedReads: [String: [Int]] = [:]
-        for readIndex in unread {
+        for readIndex in reads.indices {
             foldedReads[foldedKey(name(reads[readIndex])), default: []].append(readIndex)
         }
-        for (key, open) in folded {
-            for index in open {
-                let candidates = (foldedReads[key] ?? []).filter { fits(selections[index], reads[$0]) }
-                guard candidates.count == 1, let readIndex = candidates.first,
-                      open.filter({ fits(selections[$0], reads[readIndex]) }).count == 1 else { continue }
+        for (key, group) in foldedSelections {
+            for index in group where !pairedSelections[index] {
+                let candidates = (foldedReads[key] ?? []).filter { fits(selections[index], reads[$0], false) }
+                guard candidates.count == 1, let readIndex = candidates.first, !pairedReads[readIndex],
+                      group.filter({ fits(selections[$0], reads[readIndex], false) }).count == 1 else { continue }
                 pairs.append((selections[index], reads[readIndex]))
+                pairedReads[readIndex] = true
             }
         }
         return pairs
@@ -240,5 +246,25 @@ internal extension ObjectCopyPlanner {
             },
             uniquingKeysWith: { first, _ in first }
         )
+    }
+}
+
+// The objects a target holds, looked up by their own spelling first and by `objectKey`'s case fold only while one
+// object answers it: a Replace that dropped the folded match could drop an object nobody chose.
+internal struct ObjectCopyTargetObjects: Sendable {
+    let all: [ObjectCopySelection]
+    private let exact: [String: ObjectCopySelection]
+    private let folded: [String: [ObjectCopySelection]]
+
+    init(_ objects: [ObjectCopySelection]) {
+        all = objects
+        exact = Dictionary(objects.map { (ObjectCopyPlanner.exactObjectKey(for: $0), $0) }, uniquingKeysWith: { first, _ in first })
+        folded = Dictionary(grouping: objects) { ObjectCopyPlanner.objectKey(for: $0) }
+    }
+
+    subscript(selection: ObjectCopySelection) -> ObjectCopySelection? {
+        if let found = exact[ObjectCopyPlanner.exactObjectKey(for: selection)] { return found }
+        guard let candidates = folded[ObjectCopyPlanner.objectKey(for: selection)], candidates.count == 1 else { return nil }
+        return candidates[0]
     }
 }
