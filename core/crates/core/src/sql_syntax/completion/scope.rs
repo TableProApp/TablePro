@@ -2567,6 +2567,10 @@ mod tests {
             }),
             "an alias in an earlier statement of the batch"
         );
+    }
+
+    #[test]
+    fn a_set_operation_branch_reads_its_own_tables() {
         assert_eq!(
             scope("SELECT o.id FROM orders AS o UNION ALL SELECT orders.|"),
             Some(CompletionScope::Objects {
@@ -2604,6 +2608,10 @@ mod tests {
             }),
             "never an alias from another branch"
         );
+    }
+
+    #[test]
+    fn a_written_table_and_an_upsert_row_reach_their_clauses() {
         assert_eq!(
             scope("INSERT INTO users AS u (id) SELECT 1 UNION ALL SELECT 2 RETURNING u.|"),
             columns(vec![table(None, "users")]),
@@ -2642,6 +2650,10 @@ mod tests {
             columns(vec![table(None, "ledger")]),
             "a column named conflict"
         );
+    }
+
+    #[test]
+    fn a_statement_and_its_branches_bound_what_a_name_reaches() {
         assert_eq!(
             scope_in(SqlGrammar::ClickHouse, "SELECT a.|, * EXCEPT (id) FROM users AS a"),
             columns(vec![table(None, "users")]),
@@ -2682,6 +2694,10 @@ mod tests {
             }),
             "or a later one"
         );
+    }
+
+    #[test]
+    fn a_query_the_caret_is_not_in_reaches_nothing() {
         assert_eq!(
             scope("SELECT orders.| FROM customers WHERE EXISTS (SELECT 1 FROM orders AS o)"),
             Some(CompletionScope::Objects {
