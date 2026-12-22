@@ -11558,6 +11558,10 @@
     "%1$@ takes %2$lld dimensions, and the value has %3$lld." : {
 
     },
+    "%1$@ The search path could not be set back to %2$@: %3$@" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "%1$@ through the SSH server %2$@" : {
 
     },
@@ -274793,6 +274797,10 @@
           }
         }
       }
+    },
+    "This connection's search path names a schema that no longer exists, so reopening the file could not set it again." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "This connection's startup commands leave a transaction open, so rows added from Shortcuts could not be committed." : {
 
