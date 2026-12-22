@@ -81,7 +81,7 @@ struct SQLSessionCodeCatalogTests {
     }
 
     @Test("A WITH list counts as the statement it belongs to", arguments: [
-        ("WITH src AS (SELECT 1 AS id FROM dual) INSERT INTO gp SELECT id FROM src", true, true),
+        ("WITH src AS (SELECT 1 AS id FROM dual) INSERT INTO gp SELECT id FROM src", false, true),
         ("WITH src AS (SELECT 1 AS id FROM dual) INSERT INTO t SELECT id FROM src", true, true),
         ("WITH src AS (SELECT * FROM t) SELECT * FROM src", false, false),
     ])

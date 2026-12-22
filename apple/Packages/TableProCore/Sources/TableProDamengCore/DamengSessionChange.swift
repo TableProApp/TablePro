@@ -105,7 +105,12 @@ public struct DamengSessionChange: OptionSet, Sendable {
                 if SQLSessionCodeCatalog.createsSessionTable(statement, grammar: grammar) { createdSessionTable = true }
             }
             let head = DamengStatementClassifier.firstKeyword(statement)
-            if SQLSessionCodeCatalog.mayChange(afterStatementHeadedBy: head) { catalogChanged = true }
+            guard SQLSessionCodeCatalog.mayChange(afterStatementHeadedBy: head) else { continue }
+            catalogChanged = true
+            // A block goes whole, so code it creates may run later in the same piece.
+            if catalog != nil, DamengScriptSplitter.holdsBlock(statement, backslashEscapes: backslashEscapes == true) {
+                found = found.union(SQLCodeReach(runsCode: true, writesSessionRows: false))
+            }
         }
         return found
     }
