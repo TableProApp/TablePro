@@ -194,6 +194,21 @@ struct ObjectCopyPlannerOrderingTests {
     }
 
     @Test
+    func twoScopesClaimingOneTargetTableAreBothRefused() {
+        let orders = ObjectCopyPlanner.targetClaimKey(endpoint: "target", schema: "public", table: "orders")
+        let upper = ObjectCopyPlanner.targetClaimKey(endpoint: "target", schema: "public", table: "Orders")
+        let other = ObjectCopyPlanner.targetClaimKey(endpoint: "target", schema: "public", table: "items")
+        #expect(orders == upper, "a folding server puts Orders and orders in one table")
+
+        let claims = [(scope: 0, key: orders), (scope: 0, key: other), (scope: 1, key: upper)]
+        #expect(ObjectCopyPlanner.sharedClaims(claims) == [0, 2])
+        #expect(ObjectCopyPlanner.sharedClaims([(scope: 0, key: orders), (scope: 1, key: other)]).isEmpty)
+
+        let elsewhere = ObjectCopyPlanner.targetClaimKey(endpoint: "target", schema: "sales", table: "orders")
+        #expect(ObjectCopyPlanner.sharedClaims([(scope: 0, key: orders), (scope: 1, key: elsewhere)]).isEmpty)
+    }
+
+    @Test
     func twoSpellingsOfASchemaAreTwoNamespaces() {
         #expect(!ObjectCopyNamespace.isSame("caf\u{E9}", "cafe\u{301}"))
         #expect(ObjectCopyNamespace.isSame("Public", "public"))

@@ -108,6 +108,7 @@ internal struct ObjectCopyPlanner {
                 skipped: tableSkips
             ))
         }
+        Self.refuseSharedTargets(&passes)
         let parentsFirst = Self.orderAcrossScopes(&passes)
         let drafts = passes.flatMap(\.drafts)
         var keysInside = Self.keysInside(
@@ -283,7 +284,7 @@ internal struct ObjectCopyPlanner {
         let sourceReads: [TableStructureRead]
         let targetObjects: ObjectCopyTargetObjects
         var drafts: [ObjectCopyTableDraft]
-        let skipped: [ObjectCopySkip]
+        var skipped: [ObjectCopySkip]
     }
 
     nonisolated internal static func scopes(of request: ObjectCopyRequest) -> [Scope] {
@@ -1280,6 +1281,57 @@ internal struct ObjectCopyPlanner {
     }
 }
 
+// Two source scopes can land in one target schema, and each matched its target tables alone: two schemas each with
+// `orders`, copied into one, would both claim its `orders`, so Add rows mixed their rows and Replace dropped one
+// copy for the other. Every claim on such a table is refused, as neither scope's is the one meant.
+extension ObjectCopyPlanner {
+    private static func refuseSharedTargets(_ passes: inout [ScopePass]) {
+        guard passes.count > 1 else { return }
+        var claims: [(scope: Int, key: String)] = []
+        var owners: [(pass: Int, draft: Int)] = []
+        for (passIndex, pass) in passes.enumerated() {
+            for (draftIndex, draft) in pass.drafts.enumerated() {
+                claims.append((passIndex, targetClaimKey(
+                    endpoint: pass.targetEndpoint.id, schema: draft.targetSchema, table: draft.targetTable
+                )))
+                owners.append((passIndex, draftIndex))
+            }
+        }
+        let refused = sharedClaims(claims)
+        guard !refused.isEmpty else { return }
+        var dropped: [Int: Set<Int>] = [:]
+        for index in refused {
+            dropped[owners[index].pass, default: []].insert(owners[index].draft)
+        }
+        for (passIndex, draftIndexes) in dropped {
+            for draftIndex in draftIndexes.sorted() {
+                passes[passIndex].skipped.append(ObjectCopySkip(
+                    selection: passes[passIndex].drafts[draftIndex].selection, reason: sharedTarget
+                ))
+            }
+            passes[passIndex].drafts = passes[passIndex].drafts.enumerated()
+                .filter { !draftIndexes.contains($0.offset) }
+                .map(\.element)
+        }
+    }
+
+    // Case folded: a server that folds names puts `Orders` and `orders` in one table, and refusing both on one that
+    // does not costs a copy, never a table.
+    nonisolated static func targetClaimKey(endpoint: String, schema: String?, table: String) -> String {
+        [endpoint, schema ?? "", table.lowercased()].map { CatalogName($0).exactKey }.joined(separator: "\u{1F}")
+    }
+
+    // The claims whose key a claim from another scope shares.
+    nonisolated static func sharedClaims(_ claims: [(scope: Int, key: String)]) -> Set<Int> {
+        let grouped = Dictionary(grouping: claims.indices) { claims[$0].key }
+        var shared: Set<Int> = []
+        for indices in grouped.values where Set(indices.map { claims[$0].scope }).count > 1 {
+            shared.formUnion(indices)
+        }
+        return shared
+    }
+}
+
 // The reasons a plan gives for an object it leaves out.
 extension ObjectCopyPlanner {
     // Read from inside the scoped-driver closures, which run off the main actor.
@@ -1289,6 +1341,9 @@ extension ObjectCopyPlanner {
         localized: "The target has it, but its structure could not be read."
     )
     nonisolated private static let alreadyThere = String(localized: "Already in the target.")
+    nonisolated private static let sharedTarget = String(
+        localized: "A table from another source schema lands on the same target table."
+    )
     nonisolated private static let ambiguousInTarget = String(
         localized: "The target or the source has more than one object whose name differs from this one only in case or Unicode form."
     )
