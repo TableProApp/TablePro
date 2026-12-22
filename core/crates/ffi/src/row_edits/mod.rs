@@ -45,9 +45,9 @@ pub enum CellEdit {
     Null,
     // The server's value: an insert leaves the column out, an update sets it to DEFAULT.
     Default,
-    // The double this text names, as `PendingCell::float` marks one. In a column of no declared type text binds as
-    // text, so a REAL that went back as typed would come back as TEXT; any other column parses it as typed.
-    Float { text: String },
+    // The double this text names, where `PendingCell::float` marks one: there typed text binds as text, so a REAL put
+    // back as typed would come back as TEXT. Any other column parses it as typed.
+    Float { value: String },
 }
 
 // Why no row of the table, of the page or of the query result can be changed.
@@ -128,7 +128,7 @@ pub struct PendingCell {
     pub kind: PendingKind,
     // The whole value as text, empty for NULL and DEFAULT.
     pub text: String,
-    // A double in a column of no declared type, which its text would put back as TEXT: `CellEdit::Float` keeps it.
+    // A double where `keeps_float_storage` holds, which its text would put back as TEXT: `CellEdit::Float` keeps it.
     pub float: bool,
 }
 
@@ -468,10 +468,10 @@ impl TableEditor {
             CellEdit::Null if column.nullable => CellInput::Value(Value::Null),
             CellEdit::Null => return Err(parse_error(EditParseError::Required)),
             CellEdit::Default => CellInput::Default,
-            CellEdit::Float { text } if column.column_type.dynamic_storage => exact_float(text)
+            CellEdit::Float { value } if keeps_float_storage(column) => exact_float(value)
                 .map(|value| CellInput::Value(Value::Float64(value)))
                 .ok_or_else(|| parse_error(EditParseError::InvalidFloat))?,
-            CellEdit::Float { text } => parse_edit_text(text, column, context, read).map_err(parse_error)?,
+            CellEdit::Float { value } => parse_edit_text(value, column, context, read).map_err(parse_error)?,
         };
         Ok(input)
     }
@@ -1188,8 +1188,7 @@ fn pending_cell(input: &CellInput, column: Option<&ColumnInfo>) -> PendingCell {
         CellInput::Value(value) => PendingCell {
             kind: PendingKind::Value,
             text: value_to_text(value).unwrap_or_default(),
-            float: matches!(value, Value::Float64(_))
-                && column.is_some_and(|column| column.column_type.dynamic_storage),
+            float: matches!(value, Value::Float64(_)) && column.is_some_and(keeps_float_storage),
         },
         CellInput::Default | CellInput::Expression(_) => PendingCell {
             kind: PendingKind::Default,
@@ -1197,6 +1196,12 @@ fn pending_cell(input: &CellInput, column: Option<&ColumnInfo>) -> PendingCell {
             float: false,
         },
     }
+}
+
+// A column whose storage class follows each value and whose type is not a float, as SQLite's of no declared type: typed
+// text binds there as text, so a double read from it is copied, and put back, as the double.
+fn keeps_float_storage(column: &ColumnInfo) -> bool {
+    column.column_type.dynamic_storage && !matches!(column.column_type.kind, ColumnKind::Float(_))
 }
 
 // The double `value_to_text` wrote as this text, and no other text: Rust prints a finite double's shortest round trip.
@@ -1258,7 +1263,7 @@ fn copied_value(
     if !typed {
         // Text typed into a column of no declared type binds as text, so a REAL would come back as TEXT: a float
         // keeps the double it was read as, and any other value there has no copy that keeps its storage class.
-        let untyped = column.column_type.dynamic_storage && kind == ValueKind::Float;
+        let untyped = kind == ValueKind::Float && keeps_float_storage(column);
         return untyped.then(|| rows.copy_value(row, index));
     }
     let text = rows.full_text(row, index)??;
@@ -1497,7 +1502,9 @@ mod tests {
 
     #[test]
     fn only_a_double_in_a_column_of_no_declared_type_is_marked_as_a_float() {
-        let typed = catalog("ratio", ColumnKind::Float(FloatWidth::F64));
+        let mut typed = catalog("ratio", ColumnKind::Float(FloatWidth::F64));
+        // SQLite stores a value of a non-STRICT REAL column by its own storage class too.
+        typed.column_type.dynamic_storage = true;
         let mut loose = catalog("v", ColumnKind::Other);
         loose.column_type.dynamic_storage = true;
         let double = CellInput::Value(Value::Float64(1.5));

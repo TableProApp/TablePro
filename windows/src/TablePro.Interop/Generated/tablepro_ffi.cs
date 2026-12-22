@@ -53673,7 +53673,7 @@ internal record CellEdit {
     
     
     public record Float (
-        string Text
+        string Value
     ) : CellEdit {}
     
 
@@ -53716,7 +53716,7 @@ class FfiConverterTypeCellEdit : FfiConverterRustBuffer<CellEdit>{
                 return 4;
             case CellEdit.Float variant_value:
                 return 4
-                    + FfiConverterString.INSTANCE.AllocationSize(variant_value.Text);
+                    + FfiConverterString.INSTANCE.AllocationSize(variant_value.Value);
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeCellEdit.AllocationSize()", value));
         }
@@ -53736,7 +53736,7 @@ class FfiConverterTypeCellEdit : FfiConverterRustBuffer<CellEdit>{
                 break;
             case CellEdit.Float variant_value:
                 stream.WriteInt(4);
-                FfiConverterString.INSTANCE.Write(variant_value.Text, stream);
+                FfiConverterString.INSTANCE.Write(variant_value.Value, stream);
                 break;
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeCellEdit.Write()", value));

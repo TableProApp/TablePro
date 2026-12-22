@@ -820,7 +820,7 @@ async fn a_duplicated_float_in_a_column_of_no_declared_type_is_restored_as_a_rea
             1,
             1,
             CellEdit::Float {
-                text: copied.text.clone(),
+                value: copied.text.clone(),
             },
         )
         .unwrap();
@@ -830,7 +830,7 @@ async fn a_duplicated_float_in_a_column_of_no_declared_type_is_restored_as_a_rea
         .check(
             1,
             CellEdit::Float {
-                text: "1.50".to_owned(),
+                value: "1.50".to_owned(),
             },
             true,
         )
