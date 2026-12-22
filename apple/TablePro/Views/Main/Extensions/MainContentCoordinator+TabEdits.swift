@@ -79,12 +79,6 @@ extension MainContentCoordinator {
         selectedTabEdits.follow(tabManager.selectedTabId == tabId ? idleChangeManager : changeManager)
     }
 
-    func releaseEdits(exceptTabs openTabIds: Set<UUID>) {
-        for tabId in tabEdits.keys where !openTabIds.contains(tabId) {
-            releaseEdits(ofTab: tabId)
-        }
-    }
-
     func releaseAllTabEdits() {
         for tabId in Array(tabEdits.keys) {
             releaseEdits(ofTab: tabId)

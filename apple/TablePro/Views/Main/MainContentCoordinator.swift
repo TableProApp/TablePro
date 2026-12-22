@@ -957,7 +957,6 @@ final class MainContentCoordinator: ObservableObject {
         tableLoadTasks.removeAll()
         cancelAllRowCountTasks()
         cancelAllPhase2Work()
-        cancelCatalogPageReloads()
         // Only the activated owner set the hook; a throwaway instance sharing the manager must not take it away.
         if isActivated { tabManager.onPersistedStateChange = nil }
         draftSaveTask?.cancel()
@@ -969,19 +968,8 @@ final class MainContentCoordinator: ObservableObject {
         databaseSearchSession?.stop()
         databaseSearchSession = nil
 
-        releaseAllGridModels()
-
+        releaseStateOfAllTabs()
         tabSessionRegistry.removeAll()
-        // The session delegate holds view closures that capture this coordinator, so the wiring is released explicitly.
-        for session in structureSessions.values { session.releaseViewWiring() }
-        structureSessions.removeAll()
-        createTableDrafts.removeAll()
-        userTypeEditors.removeAll()
-        erDiagramModels.removeAll()
-        discardTableHealthModels(Array(tableHealthModels.keys))
-        displayFormatsCache.removeAll()
-        tableMetadataCache.removeAll()
-        tableMetadataFailures.removeAll()
         schemaColumns.removeAll()
         columnScopeRequeryTask?.cancel()
         definitionReloadTask?.cancel()
