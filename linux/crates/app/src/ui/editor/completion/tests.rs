@@ -195,6 +195,41 @@ fn populate_alias_dot_lists_columns_with_types() {
 }
 
 #[gtk4::test]
+fn a_subquery_alias_hides_the_outer_one_it_shares_a_name_with() {
+    let mut script = ConnectionScript::default();
+    script
+        .fetch_columns
+        .when_sql_contains("orders", FakeReply::ok(vec![column("total", "numeric")]));
+    script
+        .fetch_columns
+        .when_sql_contains("users", FakeReply::ok(vec![column("email", "text")]));
+    let harness = connected(
+        script,
+        vec![object("users", ObjectKind::Table), object("orders", ObjectKind::Table)],
+    );
+
+    let found = proposals(
+        &harness,
+        "SELECT * FROM users u WHERE EXISTS (SELECT 1 FROM orders u WHERE u.|)",
+    );
+
+    assert_eq!(labels(&found), ["total"]);
+}
+
+#[gtk4::test]
+fn a_table_named_like_a_keyword_keeps_its_alias() {
+    let mut script = ConnectionScript::default();
+    script
+        .fetch_columns
+        .when_sql_contains("count", FakeReply::ok(vec![column("hits", "integer")]));
+    let harness = connected(script, vec![object("count", ObjectKind::Table)]);
+
+    let found = proposals(&harness, "SELECT c.| FROM count c");
+
+    assert_eq!(labels(&found), ["hits"]);
+}
+
+#[gtk4::test]
 fn general_scope_offers_the_statements_columns_and_keywords() {
     let mut script = ConnectionScript::default();
     script

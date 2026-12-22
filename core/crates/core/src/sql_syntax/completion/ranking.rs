@@ -15,8 +15,8 @@ pub trait Ranked {
     }
 }
 
-// What leads first, then the closest match, then by kind, ties in the catalog's order, which lists a table's columns as
-// it defines them.
+// The word typed in full first, then what leads, then the closest match, then by kind, ties in the catalog's order,
+// which lists a table's columns as it defines them.
 #[derive(Debug)]
 pub struct Ranking<C> {
     candidates: Arc<[C]>,
@@ -28,7 +28,8 @@ impl<C: Ranked> Ranking<C> {
     // `needle` is casefolded. With nothing typed every candidate matches equally: the matcher would rank by length
     // alone and put every short keyword above the columns.
     pub fn new(candidates: Arc<[C]>, needle: &str) -> Self {
-        let mut scored: Vec<(bool, u32, u8, u32)> = candidates
+        let needle_length = needle.chars().count();
+        let mut scored: Vec<(bool, bool, u32, u8, u32)> = candidates
             .iter()
             .enumerate()
             .filter_map(|(at, candidate)| {
@@ -37,7 +38,10 @@ impl<C: Ranked> Ranking<C> {
                 } else {
                     fuzzy::fuzzy_match(candidate.label(), needle)?
                 };
+                // A match takes one character of the label for each of the needle's, so one as long is the same word.
+                let exact = needle_length > 0 && candidate.label().chars().count() == needle_length;
                 Some((
+                    !exact,
                     !candidate.leads(),
                     score,
                     candidate.kind_rank(),
@@ -47,7 +51,7 @@ impl<C: Ranked> Ranking<C> {
             .collect();
         scored.sort_unstable();
         Self {
-            ranked: scored.into_iter().map(|(_, _, _, at)| at).collect(),
+            ranked: scored.into_iter().map(|(_, _, _, _, at)| at).collect(),
             candidates,
             needle: needle.to_owned(),
         }
@@ -57,6 +61,11 @@ impl<C: Ranked> Ranking<C> {
 impl<C> Ranking<C> {
     pub fn candidates(&self) -> &Arc<[C]> {
         &self.candidates
+    }
+
+    // The candidates, the needle and the order, for a list that keeps them apart.
+    pub fn into_parts(self) -> (Arc<[C]>, String, Vec<u32>) {
+        (self.candidates, self.needle, self.ranked)
     }
 
     pub fn needle(&self) -> &str {
@@ -135,5 +144,17 @@ mod tests {
         let order = Ranking::new(candidates, &fuzzy::casefold("va")).ranked;
 
         assert_eq!(order, [1, 0, 2]);
+    }
+
+    #[test]
+    fn the_word_typed_in_full_leads_what_the_place_asks_for() {
+        let candidates: Arc<[Typed]> =
+            vec![Typed("DATETIMEOFFSET", true), Typed("ASCII", false), Typed("AS", false)].into();
+
+        let typed = |needle: &str| Ranking::new(candidates.clone(), &fuzzy::casefold(needle)).ranked;
+
+        assert_eq!(typed("AS"), [2, 0, 1]);
+        assert_eq!(typed("as"), [2, 0, 1], "a keyword typed in lower case");
+        assert_eq!(typed("A"), [0, 2, 1], "a word not yet typed in full");
     }
 }
