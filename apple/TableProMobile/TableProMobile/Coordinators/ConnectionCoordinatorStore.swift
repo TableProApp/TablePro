@@ -42,7 +42,8 @@ final class ConnectionCoordinatorStore {
     }
 
     func presentedRecord(for id: UUID, in connections: [DatabaseConnection]) -> DatabaseConnection? {
-        connections.first { $0.id == id } ?? coordinators[id]?.connection ?? removedRecords[id]
+        if let held = coordinators[id], held.holdsRedialedRecord { return held.connection }
+        return connections.first { $0.id == id } ?? coordinators[id]?.connection ?? removedRecords[id]
     }
 
     func discardRemovedRecords() {
@@ -55,6 +56,16 @@ final class ConnectionCoordinatorStore {
             return
         }
         rebuild(id, droppingSession: droppingSession)
+    }
+
+    // A closed window lets go of every connection it showed, an unsaved row edit's hold on a redial included.
+    func retireAll() {
+        let retired = coordinators.values
+        coordinators.removeAll()
+        heldRebuilds.removeAll()
+        for coordinator in retired {
+            coordinator.retire()
+        }
     }
 
     func holdRebuilds(_ isHolding: Bool) {
