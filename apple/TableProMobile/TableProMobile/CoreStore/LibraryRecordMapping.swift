@@ -282,18 +282,20 @@ nonisolated enum LibraryRecordMapping {
     }
 
     static func tlsSettings(_ ssl: SSLConfiguration?, keeping stored: TlsSettings?) -> TlsSettings {
-        if let stored {
-            let kept = sslConfiguration(stored, legacyRequire: ssl?.isLegacyRequire == true)
-            if kept == ssl, StoredFilePath.sameText(kept?.namedFiles ?? [], ssl?.namedFiles ?? []) {
-                return stored
-            }
+        let kept = stored.flatMap { sslConfiguration($0, legacyRequire: ssl?.isLegacyRequire == true) }
+        if let stored, kept == ssl, StoredFilePath.sameText(kept?.namedFiles ?? [], ssl?.namedFiles ?? []) {
+            return stored
         }
         let shown = ssl ?? SSLConfiguration()
-        let mode: TlsModeTag = switch shown.mode {
+        var mode: TlsModeTag = switch shown.mode {
         case .disable: .disable
         case .require: shown.isMacPreferred ? .prefer : .require
         case .verifyCa: .verifyCa
         case .verifyFull: .verifyFull
+        }
+        // A mode iOS shows as another, such as strict as verify-full, stays while the mode shown is unchanged.
+        if let stored, let kept, kept.mode == shown.mode, kept.isMacPreferred == shown.isMacPreferred {
+            mode = stored.mode
         }
         return TlsSettings(
             mode: mode,

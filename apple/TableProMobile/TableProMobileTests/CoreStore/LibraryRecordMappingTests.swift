@@ -128,6 +128,19 @@ struct LibraryRecordMappingTests {
         #expect(certificate.utf8.elementsEqual("/certs/cafe\u{301}.pem".utf8))
     }
 
+    @Test("A certificate saved in its other spelling of é keeps a TLS mode iOS shows as another")
+    func otherSpellingOfACertificateKeepsTheStoredMode() throws {
+        var stored = try #require(LibraryRecordMapping.record(fullConnection(), keeping: nil).withMacOnlyValues())
+        stored.connection.tls.caFile = "/certs/caf\u{E9}.pem"
+        var respelled = LibraryRecordMapping.connection(stored, isFavorite: false)
+        respelled.sslConfiguration?.caCertificatePath = "/certs/cafe\u{301}.pem"
+
+        let written = LibraryRecordMapping.record(respelled, keeping: stored).connection.tls
+
+        #expect(written.mode == .strict)
+        #expect(written.caFile?.utf8.elementsEqual("/certs/cafe\u{301}.pem".utf8) == true)
+    }
+
     @Test("Each Safe Mode level the core stores reads as its own level and writes back as the same tag")
     func safeModeLevels() {
         let expected: [(SafeModeTag, SafeModeLevel)] = [
