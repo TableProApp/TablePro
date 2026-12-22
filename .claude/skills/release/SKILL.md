@@ -32,7 +32,7 @@ gh api --paginate 'repos/TableProApp/TablePro/dependabot/alerts?state=open&per_p
 
 - The detector prints `true` when shipped source landed after the newest beta: promote only after beta.N+1.
 - `git grep -c '^## \[X.Y.Z\]' origin/main -- apple/CHANGELOG.md` finds the last stable's heading. Without it, the forward-port goes first.
-- A red Release Build job in the nightly is no gate, but the tag's `app` or `plugins` job likely fails the same way.
+- A red Release Build leg in the nightly is no gate, but the tag's `app` or `plugins` job likely fails the same way.
 
 ## 2. Decide what ships
 
