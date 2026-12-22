@@ -270844,6 +270844,9 @@
         }
       }
     },
+    "The target has an object whose name differs from this one only in case, and the source's catalog could not be read to tell whether it is this one." : {
+
+    },
     "The target has it, but its structure could not be read." : {
       "localizations" : {
         "fr" : {
@@ -270973,6 +270976,9 @@
           }
         }
       }
+    },
+    "The target or the source has more than one object whose name differs from this one only in case or Unicode form." : {
+
     },
     "The target returned a body rather than a statement that recreates it." : {
       "localizations" : {
