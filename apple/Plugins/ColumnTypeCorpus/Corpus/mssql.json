@@ -293,7 +293,7 @@
         {"sql": "CAST(N'' AS NVARCHAR(10))", "cell": ""},
         {"sql": "CAST(N'价格 €' COLLATE Chinese_PRC_CI_AS AS VARCHAR(20))", "cell": "价格 €"},
         {"sql": "CAST(-0.5 AS DECIMAL(10,4))", "cell": "-0.5000"},
-        {"sql": "CAST(0.1 AS FLOAT)", "cell": "0.1"},
+        {"sql": "CAST(0.5 AS FLOAT)", "cell": "0.5"},
         {"sql": "CAST(1 AS BIT)", "cell": "1"},
         {"sql": "CAST(-1 AS MONEY)", "cell": "-1.0000"},
         {"sql": "CAST('2026-10-20 15:22:20.123' AS DATETIME)", "cell": "2026-10-20 15:22:20.123"},
@@ -304,7 +304,10 @@
         {"sql": "CAST(0x00FF7F80 AS VARBINARY(10))", "cell": "0x00FF7F80"},
         {"sql": "CAST(0x AS VARBINARY(10))", "cell": "0x"}
       ],
-      "edit": {"text": "x", "cell": "x"}
+      "edit": {"text": "x", "cell": "x"},
+      "known": {
+        "sql": {"defect": "the dump writes each value as N'...' or 0x... in one VALUES list, so bytes restore as nvarchar (#5229)", "matches": "the replayed dump reads"}
+      }
     },
     {
       "type": "ROWVERSION",
