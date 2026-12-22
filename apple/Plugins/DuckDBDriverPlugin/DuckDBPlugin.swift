@@ -1438,7 +1438,9 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
     // like an attached database would keep the connection where it was: a landing off the catalog is redone onto its
     // `main`, and one that cannot be is undone before the throw.
     func switchDatabase(to database: String) async throws {
-        let (previousDatabase, previousSchema) = stateLock.withLock { (_currentDatabase, _currentSchema) }
+        let (previousDatabase, previousSchema, previousPath) = stateLock.withLock {
+            (_currentDatabase, _currentSchema, _searchPath)
+        }
         if mode == .local {
             try await connectionActor.refuseShadowedBuiltIns(
                 catalog: await canonicalCatalogName(matching: database) ?? database
@@ -1463,7 +1465,9 @@ nonisolated final class DuckDBPluginDriver: PluginDatabaseDriver, @unchecked Sen
                     ))
                 }
             } catch {
-                if let previousDatabase, !previousDatabase.isEmpty {
+                if let previousPath {
+                    _ = try? await executeOwn(DuckDBSchemaQueries.setSearchPath(previousPath))
+                } else if let previousDatabase, !previousDatabase.isEmpty {
                     _ = try? await executeOwn(DuckDBSchemaQueries.useSchema(previousSchema, in: previousDatabase))
                 }
                 throw error

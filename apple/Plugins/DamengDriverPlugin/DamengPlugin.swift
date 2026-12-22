@@ -427,13 +427,14 @@ final class DamengPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         )
     }
 
+    // Host cleanup takes no action of its own, so a Stop that lands late never holds it back.
     func execute(query: String, context: PluginStatementContext) async throws -> PluginQueryResult {
         try await executeWithReconnect(
             query: query,
             parameters: [],
             rowCap: nil,
             replay: replayPolicy(for: query),
-            followsCode: true,
+            followsCode: !context.isHostCleanup,
             hostSplit: context.hostSplit,
             byteLimit: context.resultByteLimit
         )

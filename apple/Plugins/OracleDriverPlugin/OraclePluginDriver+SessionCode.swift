@@ -16,11 +16,23 @@ nonisolated extension OraclePluginDriver {
         databaseTypeId: OraclePlugin.databaseTypeId, declared: nil, session: nil
     )
 
+    // Host cleanup after a Stop runs in the cancelled task and has to reach the server, so it skips the catalog and is
+    // read back. A Stop that lands during the catalog read stops the statement, which oracle-nio would otherwise send
+    // from the cancelled task.
+    func followsSchema(of query: String) async throws -> Bool {
+        guard !Task.isCancelled else { return true }
+        let follows = try await mayRunSchemaMovingCode(query)
+        try Task.checkCancellation()
+        return follows
+    }
+
     // Whether the statement may call a function, fire a trigger or read a view that moves the schema, by the catalog of
     // the schema it runs in. Only a read the server refused on a session that is still open leaves it usable; a
     // timeout, a Stop or a lost connection is the statement's failure too, so it never runs on a session redialed
-    // under it. ORA-00028 and ORA-00600 come back as refusals that closed the connection.
-    func mayRunSchemaMovingCode(_ query: String) async throws -> Bool {
+    // under it. ORA-00028 and ORA-00600 come back as refusals that closed the connection. A closed session is never
+    // redialed for the catalog: the statement's own redial reports a schema it could not restore.
+    private func mayRunSchemaMovingCode(_ query: String) async throws -> Bool {
+        guard core?.isConnected == true else { return true }
         let catalog: SQLSessionCodeCatalog
         do {
             catalog = try await codeCatalog.catalog(forSchema: currentSchema) {

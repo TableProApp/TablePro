@@ -67,7 +67,7 @@ nonisolated extension OraclePluginDriver {
         let bare = OracleExplainPlan.bare(statement)
         defer { forgetCodeCatalogIfChanged(by: bare) }
         do {
-            let follows = try await mayRunSchemaMovingCode(bare)
+            let follows = try await followsSchema(of: bare)
             answer = .success(
                 try await core.executeDiscardingRows(
                     bare,
