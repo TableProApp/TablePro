@@ -160,6 +160,9 @@ final class DamengPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     static let codeCatalogQuery = SQLSessionCodeCatalog.query(
         forDatabaseTypeId: "Dameng", systemSchemas: DamengSystemSchemas.listed
     )
+    static let codeCatalogMarkerQuery = SQLSessionCodeCatalog.markerQuery(
+        forDatabaseTypeId: "Dameng", systemSchemas: DamengSystemSchemas.listed
+    )
 
     // Concurrent callers await one rebuild: each starting its own would retire the connection the previous one adopted.
     var reconnectInFlight: Task<Void, any Error>?

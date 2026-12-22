@@ -63,7 +63,7 @@ struct OracleCloseRecordTests {
         var record = OracleCloseRecord()
         record.record(reason)
 
-        #expect(record.reportsLostSession(hasConnected: true, isConnected: false))
+        #expect(record.reportsLostSession(hasConnected: true, isConnected: false, sessionHeld: false))
     }
 
     @Test func testAReconnectEndsTheLoss() {
@@ -71,8 +71,8 @@ struct OracleCloseRecordTests {
         record.record(.transportError)
         record.clearOnConnect()
 
-        #expect(!record.reportsLostSession(hasConnected: true, isConnected: true))
-        #expect(!record.reportsLostSession(hasConnected: true, isConnected: false))
+        #expect(!record.reportsLostSession(hasConnected: true, isConnected: true, sessionHeld: false))
+        #expect(!record.reportsLostSession(hasConnected: true, isConnected: false, sessionHeld: false))
     }
 
     @Test(arguments: [
@@ -82,7 +82,24 @@ struct OracleCloseRecordTests {
         var record = OracleCloseRecord()
         record.record(reason)
 
-        #expect(!record.reportsLostSession(hasConnected: true, isConnected: false))
+        #expect(!record.reportsLostSession(hasConnected: true, isConnected: false, sessionHeld: false))
+    }
+
+    // A Stop closes the channel; the session it ends had set up what the next statement expects to find.
+    @Test(arguments: [OracleDisconnectReason.queryCancelled, .abandonedLoginAttempt])
+    func testAStopOnASessionHoldingStateIsALoss(_ reason: OracleDisconnectReason) {
+        var record = OracleCloseRecord()
+        record.record(reason)
+
+        #expect(record.reportsLostSession(hasConnected: true, isConnected: false, sessionHeld: true))
+    }
+
+    @Test(arguments: [OracleDisconnectReason.userRequested, .connectTimedOut, .connectCancelled])
+    func testATeardownIsNoLossWhateverTheSessionHeld(_ reason: OracleDisconnectReason) {
+        var record = OracleCloseRecord()
+        record.record(reason)
+
+        #expect(!record.reportsLostSession(hasConnected: true, isConnected: false, sessionHeld: true))
     }
 
     @Test func testATeardownAfterTheDropIsNoLoss() {
@@ -90,16 +107,16 @@ struct OracleCloseRecordTests {
         record.record(.transportError)
         record.record(.userRequested)
 
-        #expect(!record.reportsLostSession(hasConnected: true, isConnected: false))
+        #expect(!record.reportsLostSession(hasConnected: true, isConnected: false, sessionHeld: false))
     }
 
     @Test func testNoLossBeforeTheFirstSessionOrWhileConnected() {
         var record = OracleCloseRecord()
         record.record(.transportError)
 
-        #expect(!record.reportsLostSession(hasConnected: false, isConnected: false))
-        #expect(!record.reportsLostSession(hasConnected: true, isConnected: true))
-        #expect(!OracleCloseRecord().reportsLostSession(hasConnected: true, isConnected: false))
+        #expect(!record.reportsLostSession(hasConnected: false, isConnected: false, sessionHeld: false))
+        #expect(!record.reportsLostSession(hasConnected: true, isConnected: true, sessionHeld: false))
+        #expect(!OracleCloseRecord().reportsLostSession(hasConnected: true, isConnected: false, sessionHeld: false))
     }
 
     /// A connect clears the reason so the next failure reads its own, and leaves `isFinished`
