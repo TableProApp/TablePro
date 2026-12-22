@@ -16,6 +16,7 @@ use crate::keyspace::{KeyListing, KeyPage, KeyScan, KeyWindow};
 use crate::link_watch::LinkState;
 use crate::meta::{
     IndexInfo, ObjectDefinition, ObjectInfo, ObjectScope, RowIdentity, SchemaInfo, TableEstimate, TableInfo, TableRef,
+    TableStorage,
 };
 use crate::query_result::{QueryResult, QueryResultSink};
 use crate::read_statement::ReadStatement;
@@ -159,6 +160,14 @@ pub trait Connection: Send + Sync {
     /// caller shows what there is.
     async fn table_info(&self, _table: &TableRef, _options: CallOptions) -> Result<TableInfo, DriverError> {
         Ok(TableInfo::default())
+    }
+
+    /// How `table` keeps its rows, resolved as the engine resolves the
+    /// name: an unqualified one in the session's search order. A table
+    /// the engine does not find, or an engine with no storage that limits
+    /// a column's type, says nothing.
+    async fn table_storage(&self, _table: &TableRef, _options: CallOptions) -> Result<TableStorage, DriverError> {
+        Ok(TableStorage::default())
     }
 
     /// Run a generated read and keep at most `limit` rows, marking the
