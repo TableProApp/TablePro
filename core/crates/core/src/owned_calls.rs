@@ -321,9 +321,9 @@ impl<R, T> Settled<R, T> {
 }
 
 /// The close goes on its own tracked task, so it keeps running after the
-/// call has answered. The call waits for it until `answer_by`, the stop or
-/// the deadline plus the grace, or until the grace after its caller or a
-/// shutdown stops it meanwhile, whichever comes first.
+/// call has answered. The call waits for it the grace at most, and no
+/// later than `answer_by`, the stop or the deadline plus the grace, nor
+/// past the grace after its caller or a shutdown stops it meanwhile.
 async fn wait_for_close(
     tracker: &TaskTracker,
     close: Closing,
@@ -338,12 +338,8 @@ async fn wait_for_close(
         let _ = closed.send(());
     });
     let mut done = std::pin::pin!(done);
-    let bound = async {
-        match answer_by {
-            Some(at) => tokio::time::sleep_until(at).await,
-            None => std::future::pending().await,
-        }
-    };
+    let within = Instant::now() + grace;
+    let bound = tokio::time::sleep_until(answer_by.map_or(within, |at| at.min(within)));
     let stopped = async {
         tokio::select! {
             () = caller.cancelled() => {}
@@ -1178,6 +1174,33 @@ mod tests {
         assert!(
             returned - started <= Duration::from_millis(10) + grace,
             "the read waited on its close past the stop plus the grace"
+        );
+    }
+    #[tokio::test(start_paused = true)]
+    async fn a_read_with_no_deadline_waits_for_its_close_the_grace_at_most() {
+        let grace = Duration::from_millis(100);
+        let calls = OwnedCalls::new(grace);
+        let (connection, _abandon, _discarded) = Connection::new();
+        let (engine, _sent) = Engine::new(StopDelivery::InBand);
+        let cancel = CancellationToken::new();
+        let started = Instant::now();
+        let (close, ended) = closing(Duration::from_secs(600));
+
+        let answer = calls
+            .run_read_then_close(
+                options(None, &cancel),
+                connection,
+                engine,
+                |resource, _stop| async move { (resource, Ok(5)) },
+                close,
+            )
+            .await;
+
+        assert_eq!(answer.expect("the answer"), 5);
+        assert!(ended_at(&ended).is_none(), "the close ended sooner than it takes");
+        assert!(
+            started.elapsed() <= grace,
+            "the read waited on its close past the grace"
         );
     }
 }

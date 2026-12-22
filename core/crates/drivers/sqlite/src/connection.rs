@@ -226,6 +226,15 @@ impl SqliteConnection {
     /// made, a connection closes its file on its own thread after the
     /// probe has answered. A stop leaves them the cancel grace to finish.
     async fn probe_standalone(&self, options: &CallOptions) -> Result<(), DriverError> {
+        if options.cancel().is_cancelled() {
+            return Err(DriverError::Cancelled);
+        }
+        if options.deadline().is_some_and(|deadline| deadline <= Instant::now()) {
+            return Err(DriverError::Timeout {
+                phase: TimeoutPhase::Probe,
+                server_cancelled: false,
+            });
+        }
         let options_for_probe = self.options(true);
         let path = self.path.clone();
         let mut probing = self.calls.spawn_owned(async move {
