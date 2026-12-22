@@ -19,7 +19,9 @@ impl SavedConnection {
         let moved = is_left_alone && access.is_some() && self.database != file;
         // A connection the Mac opens on a server keeps its file and access as they are, whatever the form shows.
         let changes_file = !is_left_alone && self.database != file;
-        if moved || (self.opens_elsewhere() && (changes_file || access.is_some())) {
+        // A file on the SSH host is given no access: no app on the core opens it.
+        let gives_remote_access = access == Some(true) && self.opens_file_on_ssh_host();
+        if moved || gives_remote_access || (self.opens_elsewhere() && (changes_file || access.is_some())) {
             return Err(StorageError::ConnectionFileMoved { id: self.id });
         }
         if !is_left_alone {
@@ -31,19 +33,42 @@ impl SavedConnection {
         Ok(())
     }
 
-    // A form shows none of the details, the device's settings or what a newer build wrote, so those stay.
+    // A form shows none of the details, the device's settings or what a newer build wrote, so those stay. A file's form
+    // shows no tunnel to a file on the SSH host nor one switched off, so such a tunnel stays as stored now, or stays
+    // absent, whatever a sync did after the form was filled.
     pub fn with_form(&self, form: SavedConnection, file: Option<FileEdit>) -> Result<SavedConnection, StorageError> {
+        // A form is filled under its own engine, so a sync gave this entry another one since: the file it left alone
+        // is the other engine's database now, which this engine would open or name.
+        let changed_engine = self.driver_id != form.driver_id;
+        if changed_engine && file.as_ref().is_some_and(|edit| edit.from.as_ref() == Some(&edit.file)) {
+            return Err(StorageError::ConnectionFileMoved { id: self.id });
+        }
         let database = form.database.clone();
+        let left_as_stored = file.is_some()
+            && !changed_engine
+            && self
+                .ssh
+                .as_ref()
+                .is_none_or(|ssh| !ssh.enabled || ssh.opens_remote_file());
+        let ssh = match left_as_stored {
+            true => self.ssh.clone(),
+            false => form.ssh.clone(),
+        };
         let mut edited = SavedConnection {
             database: self.database.clone(),
             details: self.details.clone(),
             device: self.device.clone(),
             unknown: self.unknown.clone(),
+            ssh,
             ..form
         };
         match file {
             Some(edit) => edited.apply_file_edit(edit)?,
             None => edited.set_database_file(database),
+        }
+        // Access given for the local file does not follow it to the SSH host when this save turns that tunnel on.
+        if edited.gives_access_on_ssh_host() && !self.gives_access_on_ssh_host() {
+            edited.set_allows_file_access(false);
         }
         Ok(edited)
     }

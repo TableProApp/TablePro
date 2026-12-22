@@ -168,6 +168,27 @@ public struct TableInfo: Hashable, Sendable, Identifiable {
         self.dataSize = dataSize
         self.comment = comment
     }
+
+    // By the name's bytes: String equates two spellings of é a server keeps apart, Redis keys among them, so two
+    // such tables would be one selection and one browser.
+    public static func == (lhs: TableInfo, rhs: TableInfo) -> Bool {
+        lhs.name.utf8.elementsEqual(rhs.name.utf8)
+            && lhs.type == rhs.type
+            && lhs.rowCount == rhs.rowCount
+            && lhs.dataSize == rhs.dataSize
+            && lhs.comment == rhs.comment
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(nameBytes)
+        hasher.combine(type)
+        hasher.combine(rowCount)
+        hasher.combine(dataSize)
+        hasher.combine(comment)
+    }
+
+    /// The name's UTF-8 bytes, an identity for a list where `id`, a String, would merge two spellings of é.
+    public var nameBytes: Data { Data(name.utf8) }
 }
 
 public struct IndexInfo: Sendable {

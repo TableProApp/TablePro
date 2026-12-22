@@ -86,21 +86,23 @@ enum ForeignKeyLookupService {
                 return .termNotSearchable
             }
             let result = try await driver.execute(query: query)
-            return .rows(rows(from: result, key: key, labels: labels))
+            return .rows(rows(from: result, key: key, labels: labels, databaseType: databaseType))
         }
     }
 
-    /// The labels sit at every select position after the key, however many there are. A row keeps
-    /// a NULL as a NULL rather than dropping it here, because how a missing value reads beside the
-    /// ones around it is a rendering question that `ForeignKeyLabelText` answers.
-    nonisolated private static func rows(
+    // The labels sit at every select position after the key. A NULL label stays NULL: how it reads beside the others
+    // is `ForeignKeyLabelText`'s question. A SQL Server key read with U+FFFD is left out: written into the cell, it
+    // would name another row or none.
+    nonisolated static func rows(
         from result: QueryResult,
         key: ForeignKeyLookupColumn,
-        labels: [ForeignKeyLookupColumn]
+        labels: [ForeignKeyLookupColumn],
+        databaseType: DatabaseType
     ) -> [Row] {
         let labelIndices = ForeignKeyLookupQuery.selectedColumns(key: key, labels: labels).indices.dropFirst()
         return result.rows.enumerated().compactMap { index, values in
-            guard let keyValue = values.first?.asText else { return nil }
+            guard let keyValue = values.first?.asText,
+                  !RowMatchPolicy.holdsUnreadableText(.text(keyValue), databaseType: databaseType) else { return nil }
             let labelValues = labelIndices.map { values.indices.contains($0) ? values[$0].asText : nil }
             return Row(id: index, key: keyValue, labels: labelValues)
         }

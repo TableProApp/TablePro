@@ -453,6 +453,89 @@ struct ConnectionEditorStoreTests {
         #expect(store.isRecordMissing)
     }
 
+    // MARK: - Files
+
+    private func duckDB(_ file: String) -> DatabaseConnection {
+        DatabaseConnection(name: "Sales", type: .duckdb, additionalFields: ["duckdbFilePath": file, "duckdbMode": "local"])
+    }
+
+    @Test("Turning file access on after another device moved the connection to another file saves nothing and says so")
+    func switchOnForAMovedFileIsRefused() throws {
+        let fixture = try ConnectionEditorStoreFixture()
+        let connection = duckDB("/data/a.duckdb")
+        fixture.seed([connection])
+        let store = fixture.makeStore(.edit(connectionId: connection.id))
+        store.update { $0.setFieldValue("true", for: "duckdbAllowFileAccess") }
+        #expect(store.draft.fieldValues["duckdbAllowFileAccess"] == "true")
+
+        var elsewhere = try #require(fixture.storage.loadConnection(id: connection.id))
+        elsewhere.additionalFields["duckdbFilePath"] = "/data/b.duckdb"
+        fixture.seed([elsewhere])
+        let moved = try #require(fixture.storage.loadConnection(id: connection.id))
+        let writes = fixture.storage.fileWriteCount
+
+        #expect(store.save() == .failure(.fileMoved))
+        #expect(fixture.storage.fileWriteCount == writes)
+        #expect(fixture.storage.loadConnection(id: connection.id) == moved)
+    }
+
+    @Test("Test Connection on a form left on a file another device moved the connection off is refused before it dials", arguments: [
+        "moved", "remote"
+    ])
+    func testOnAMovedFileIsRefused(change: String) throws {
+        let fixture = try ConnectionEditorStoreFixture()
+        let connection = duckDB("/data/a.duckdb")
+        fixture.seed([connection])
+        let store = fixture.makeStore(.edit(connectionId: connection.id))
+        var elsewhere = try #require(fixture.storage.loadConnection(id: connection.id))
+        if change == "moved" {
+            elsewhere.additionalFields["duckdbFilePath"] = "/data/b.duckdb"
+        } else {
+            elsewhere.additionalFields["duckdbMode"] = "remote"
+        }
+        fixture.seed([elsewhere])
+
+        #expect(store.testsAFileTheSaveDrops(), "\(change)")
+        store.test()
+
+        guard case .failed(let failure) = store.testState else {
+            Issue.record("Test ran for \(change)")
+            return
+        }
+        #expect(failure.message == ConnectionEditorSaveError.fileMoved.errorDescription)
+        #expect(!store.isTesting)
+    }
+
+    @Test("Test Connection on a form whose file is where the stored record has it dials as before")
+    func testOnTheStoredFileGoesOn() throws {
+        let fixture = try ConnectionEditorStoreFixture()
+        let connection = duckDB("/data/a.duckdb")
+        fixture.seed([connection])
+        let store = fixture.makeStore(.edit(connectionId: connection.id))
+        var renamed = try #require(fixture.storage.loadConnection(id: connection.id))
+        renamed.name = "Renamed elsewhere"
+        fixture.seed([renamed])
+
+        #expect(!store.testsAFileTheSaveDrops())
+    }
+
+    @Test("Picking the other spelling of the file changes the draft, and Save stores that spelling")
+    func otherSpellingOfTheFileIsSaved() throws {
+        let decomposed = "/data/cafe\u{301}.duckdb"
+        let fixture = try ConnectionEditorStoreFixture()
+        let connection = duckDB("/data/caf\u{E9}.duckdb")
+        fixture.seed([connection])
+        let store = fixture.makeStore(.edit(connectionId: connection.id))
+
+        store.update { $0.setFieldValue(decomposed, for: "duckdbFilePath") }
+
+        #expect(store.draft.fieldValues["duckdbFilePath"].map { Array($0.utf8) } == Array(decomposed.utf8))
+        #expect(store.hasUnsavedChanges)
+        _ = try store.save().get()
+        let saved = try #require(fixture.storage.loadConnection(id: connection.id))
+        #expect(saved.additionalFields["duckdbFilePath"].map { Array($0.utf8) } == Array(decomposed.utf8))
+    }
+
     // MARK: - Profiles
 
     @Test("An SSH profile this Mac lacks stays linked through a Save, and no SSH secret is deleted")

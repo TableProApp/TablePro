@@ -46,6 +46,7 @@ struct ConnectionListView: View {
     @State private var importResult: MobileImportOutcomeMessage?
     @State private var scrollTarget: LibraryRowID?
     @State private var actionErrorMessage: String?
+    @State private var duplicateFailure: LibraryWriteFailure?
     @State private var iCloudAccountAvailable = false
     @State private var tips = ConnectionListTips.makeGroup()
 
@@ -285,6 +286,7 @@ struct ConnectionListView: View {
         } message: {
             Text(actionErrorMessage ?? "")
         }
+        .libraryWriteFailureAlert(duplicateFailure, onDismiss: { duplicateFailure = nil }, closeForm: {})
         .alert(refusal?.title ?? "", isPresented: refusalPresented, presenting: refusal) { _ in
             Button(String(localized: "OK")) { presenter.refusedConnectionId = nil }
         } message: { error in
@@ -656,7 +658,7 @@ struct ConnectionListView: View {
         if !connection.isSample {
             Button {
                 ConnectionListTips.connectionMenuUsed()
-                appState.duplicateConnection(connection)
+                duplicateFailure = LibraryWriteFailure(appState.duplicateConnection(connection.id), kind: .connection)
             } label: {
                 Label("Duplicate", systemImage: "doc.on.doc")
             }

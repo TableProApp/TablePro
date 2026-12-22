@@ -5,7 +5,7 @@ use std::time::Duration;
 use tablepro_core::credentials::CredentialInteraction;
 use tablepro_core::dialect::SqlDialect;
 use tablepro_core::dump::SqlTransfer;
-use tablepro_core::meta::{ObjectInfo, ObjectScope, SchemaInfo};
+use tablepro_core::meta::{ObjectInfo, ObjectScope, SchemaInfo, TableStorage};
 use tablepro_core::sql_syntax::SqlGrammar;
 use tablepro_core::{
     CallOptions, ColumnInfo, DriverError, EditorSession, EditorSessionOptions, FileEndpoint, SafeModeLevel, ServerInfo,
@@ -288,6 +288,10 @@ impl Session {
 
     pub async fn refresh_columns(&self, table: TableRef) -> Result<Arc<[ColumnInfo]>, Arc<OperationError>> {
         self.catalog.refresh_columns(table).await
+    }
+
+    pub async fn table_storage(&self, table: TableRef) -> Result<TableStorage, Arc<OperationError>> {
+        self.catalog.table_storage(table).await
     }
 
     pub fn invalidate_table(&self, table: &TableRef) {

@@ -8,6 +8,7 @@
 import AppKit
 import Foundation
 import os
+import TableProPluginKit
 
 private let fkNavigationLogger = Logger(subsystem: "com.TablePro", category: "FKNavigation")
 
@@ -35,6 +36,15 @@ extension MainContentCoordinator {
         let referencedColumn = fkInfo.referencedColumn
 
         fkNavigationLogger.debug("FK navigate: \(referencedTable).\(referencedColumn) = \(value) intent=\(String(describing: intent))")
+
+        guard !RowMatchPolicy.holdsUnreadableText(.text(value), databaseType: connection.type) else {
+            AlertHelper.showError(
+                ForeignKeyRowFetcher.FetchFailure.unreadableKey,
+                title: String(localized: "Couldn't Open Referenced Row"),
+                window: contentWindow
+            )
+            return
+        }
 
         let filter = TableFilter(
             columnName: referencedColumn,

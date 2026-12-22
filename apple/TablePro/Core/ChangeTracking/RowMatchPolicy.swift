@@ -30,6 +30,17 @@ struct RowMatchPolicy: Equatable, Sendable {
 
     var isEmpty: Bool { excludedColumns.isEmpty && textColumns.isEmpty }
 
+    // Such text could match another row, and written back it replaces what the server could not convert
+    // (`SchemaInfo.readsUnreadableTextAsReplacement`). The SQL Server plugin's save refuses the same.
+    static func holdsUnreadableText(_ value: PluginCellValue, databaseType: DatabaseType) -> Bool {
+        guard let text = value.asText, text.unicodeScalars.contains("\u{FFFD}") else { return false }
+        return readsUnreadableTextAsReplacement(databaseType)
+    }
+
+    static func readsUnreadableTextAsReplacement(_ databaseType: DatabaseType) -> Bool {
+        PluginMetadataRegistry.shared.snapshot(for: databaseType)?.schema.readsUnreadableTextAsReplacement ?? false
+    }
+
     /// What a keyless row match compares against for one column, already quoted.
     ///
     /// A keyed match never reaches here: it compares the primary key, which is the one thing the engine guarantees

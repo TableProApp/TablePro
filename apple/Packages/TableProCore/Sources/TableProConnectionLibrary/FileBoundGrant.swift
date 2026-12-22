@@ -70,8 +70,7 @@ public struct FileBoundGrant: Sendable, Equatable {
 
     public func isGranted(in fields: [String: String], for file: String?) -> Bool {
         guard let file, !file.isEmpty, let granted = fields[pathFieldId] else { return false }
-        // By its bytes, as the core compares it: `==` takes two spellings of é, which can name two files, as one.
-        return fields[fieldId] == "true" && granted.utf8.elementsEqual(file.utf8)
+        return fields[fieldId] == "true" && StoredFilePath.sameText(granted, file)
     }
 
     // Both fields in one write, so neither is ever stored for the other's file.

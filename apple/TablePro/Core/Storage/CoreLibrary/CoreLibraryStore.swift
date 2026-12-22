@@ -135,8 +135,10 @@ final class CoreLibraryStore {
     // The core's engine writes the library itself, so after its pass the file is read again when its digest moved. It
     // is tagged when the core reports that write as its own, made over a file this store vouched for; any other change
     // leaves it untrusted until a person's connection save rebuilds it.
+    // `onlyVerified` takes the file in only when the core reports it as its own write, as a pass's pull is, and leaves
+    // any other change for the pass's own read.
     @discardableResult
-    func readCoreWrites() -> Bool {
+    func readCoreWrites(onlyVerified: Bool = false) -> Bool {
         guard image != nil, !lastLoadFailed, let library else { return false }
         let landings = secretLandings.sequence
         let contents: LibraryContents
@@ -152,11 +154,13 @@ final class CoreLibraryStore {
             }
             return false
         }
+        let isOwnWrite = tagsTheCoresOwnWrite(digest)
+        guard isOwnWrite || !onlyVerified else { return false }
         landingsRead = landings
         readCount += 1
         let before = image
         let loaded: LibraryImage
-        if tagsTheCoresOwnWrite(digest) {
+        if isOwnWrite {
             let profilesWere = profilesTrusted
             loaded = adopt(contents, verdict: .trusted)
             profilesTrusted = profilesWere
@@ -219,6 +223,12 @@ final class CoreLibraryStore {
             case .failed:
                 return false
             case .changed:
+                // A sync pass wrote the file and its read has not come yet. A rebuild from what this store read would
+                // drop what the pass pulled, so the save is refused and the pass's read takes the file in.
+                if byUser, holdsUnreadPassWrite(library) {
+                    Self.logger.error("Refused a connection save over a sync pass's write that has not been read")
+                    return false
+                }
                 // The file changed since this store read it. Only a person's save goes on, rebuilding it from what this
                 // store read when it was trusted; anything else is refused, and the next read takes the file in.
                 isTrusted = false
@@ -228,6 +238,11 @@ final class CoreLibraryStore {
                 }
                 return rebuild(next, change, keepingStoredValues: true, in: library)
             }
+        }
+        // An untrusted store rebuilds on a person's save, and the same pull would go with it.
+        if holdsUnreadPassWrite(library) {
+            Self.logger.error("Refused to rebuild the library over a sync pass's write that has not been read")
+            return false
         }
         return rebuild(next, change, keepingStoredValues: false, in: library)
     }
@@ -647,6 +662,20 @@ final class CoreLibraryStore {
             connectionsFileExisted: mirror.holdsConnectionsFile,
             legacyBehind: legacyBehind
         )
+    }
+
+    // The file as it stands is a write the core reports as its own, such as a pass's pull, not yet taken in here.
+    private func holdsUnreadPassWrite(_ library: ConnectionLibrary) -> Bool {
+        do {
+            let core = try host.core()
+            let contents = try Self.blocking { try await library.libraryContents() }
+            guard let digest = contents.digest, digest != seenDigest else { return false }
+            let reports = try Self.blocking { try await core.peekLibraryWrites() }
+            return reports.contains { $0.digest == digest }
+        } catch {
+            Self.logger.error("Could not tell whether a sync pass wrote the library: \(LogRedaction.publicDescription(of: error), privacy: .public)")
+            return false
+        }
     }
 
     // Tags the file holding `digest` when the core reports it as its own write, made over a file this store vouched for

@@ -37,6 +37,25 @@ public sealed class ActivationRequestTests
     }
 
     [Fact]
+    public void AFileUriWhosePathHoldsALoneSurrogateIsRefusedByName()
+    {
+        // Built here, since a lone surrogate in a theory's arguments would reach the runner's report.
+        var escaped = "file:///C:/data/shop%ED%A0%80.sql";
+        var raw = "file:///C:/data/shop" + '\uD83D' + ".duckdb";
+        var text = Path.GetFullPath("caf\u00E9\uFFFD.sql");
+        // Uri's AbsoluteUri escapes the % of the U+FFFD it holds again, which names a file called café%EF%BF%BD.sql.
+        var textUri = new Uri(Path.GetFullPath("caf\u00E9.sql")).AbsoluteUri[..^".sql".Length] + "%EF%BF%BD.sql";
+        var fragment = new Uri(Path.GetFullPath("report.sql")).AbsoluteUri + "#%FF";
+
+        var request = ActivationRequest.FromArguments([escaped + "?token=secret", raw, textUri, fragment]);
+
+        Assert.Equal([escaped, raw], request.UnreadableFiles);
+        Assert.Equal([text, Path.GetFullPath("report.sql")], request.Files);
+        Assert.False(request.IsEmpty);
+        Assert.Null(ActivationRequest.WholePaths([escaped, raw], Path.GetFullPath(".")));
+    }
+
+    [Fact]
     public void ALaunchLineDropsTheProgramAndKeepsQuotedPathsWhole()
     {
         var request = ActivationRequest.FromCommandLine(
@@ -56,6 +75,22 @@ public sealed class ActivationRequestTests
 
         Assert.Equal(["--flag", Path.Combine(folder, "report.sql"), absolute, "tablepro://settings"], whole);
         Assert.Null(ActivationRequest.WholePaths([absolute, "postgresql://db/shop", "-x"], folder));
+    }
+
+    // Trimmed, a name that starts with a space or ends with a no-break space would open the file named without it.
+    [Fact]
+    public void AFileNameKeepsTheBlanksAtItsEnds()
+    {
+        var folder = Path.GetFullPath("launch-folder");
+        string[] names = [" lead.sqlite", "trail.sqlite\u00A0"];
+
+        var request = ActivationRequest.FromArguments([.. names, "\"quoted.sqlite\""]);
+        var whole = ActivationRequest.WholePaths(names, folder);
+
+        Assert.Equal(
+            [Path.GetFullPath(" lead.sqlite"), Path.GetFullPath("trail.sqlite\u00A0"), Path.GetFullPath("quoted.sqlite")],
+            request.Files);
+        Assert.Equal([Path.GetFullPath(" lead.sqlite", folder), Path.GetFullPath("trail.sqlite\u00A0", folder)], whole);
     }
 
     [Fact]

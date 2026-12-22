@@ -160,6 +160,16 @@ extension ConnectionEditorEngine {
         let secrets: [String]
         // Socket with no path writes what Host and Port did, yet a result earned on Host and Port no longer applies.
         var endpoint: ConnectionDraft.Endpoint?
+
+        // A file picked in its other spelling of é is another file, which `==` alone would read as this one.
+        static func == (lhs: TestFingerprint, rhs: TestFingerprint) -> Bool {
+            lhs.edits == rhs.edits
+                && StoredFilePath.sameText(lhs.edits.database, rhs.edits.database)
+                && StoredFilePath.sameText(lhs.edits.additionalFields, rhs.edits.additionalFields)
+                && StoredFilePath.sameText(lhs.edits.namedFiles, rhs.edits.namedFiles)
+                && lhs.secrets == rhs.secrets
+                && lhs.endpoint == rhs.endpoint
+        }
     }
 
     static func testFingerprint(

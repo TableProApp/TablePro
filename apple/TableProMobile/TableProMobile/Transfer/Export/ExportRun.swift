@@ -341,7 +341,10 @@ nonisolated final class ExportRun: ExportRunning, @unchecked Sendable {
         report: @escaping @Sendable (TransferProgress) -> Void
     ) async throws -> ExportOutcome {
         let readOnly = request.safeModeLevel.blocksWrites
-        let (dataSource, tables, total) = try await prepare(on: lease, readOnly: readOnly, report: report)
+        let unreadableText = UnreadableTextTally(databaseType: request.databaseType)
+        let (dataSource, tables, total) = try await prepare(
+            on: lease, readOnly: readOnly, unreadableText: unreadableText, report: report
+        )
         try throwIfStopped()
 
         let folder = try openFolder()
@@ -357,13 +360,21 @@ nonisolated final class ExportRun: ExportRunning, @unchecked Sendable {
                 folder: folder,
                 files: TransferFiles.writtenFiles(in: folder, primary: destination),
                 rowsWritten: result.rows,
-                warnings: result.format.warnings + (missesTransaction ? [Self.missedTransactionWarning] : []),
+                warnings: result.format.warnings
+                    + unreadableText.warnings(namingTables: namesTables)
+                    + (missesTransaction ? [Self.missedTransactionWarning] : []),
                 notes: result.format.notes
             )
         } catch {
             TransferFiles.remove(folder)
             throw error
         }
+    }
+
+    // Only objects are tables of their own; a query's rows go into one file named for the export.
+    private var namesTables: Bool {
+        if case .objects = request.source { return true }
+        return false
     }
 
     static var missedTransactionWarning: String {
@@ -387,6 +398,7 @@ nonisolated final class ExportRun: ExportRunning, @unchecked Sendable {
     private func prepare(
         on lease: TransferDriverLease?,
         readOnly: Bool,
+        unreadableText: UnreadableTextTally,
         report: @Sendable (TransferProgress) -> Void
     ) async throws -> (any PluginExportDataSource, [PluginExportTable], Int?) {
         switch request.source {
@@ -400,7 +412,8 @@ nonisolated final class ExportRun: ExportRunning, @unchecked Sendable {
                 driver: lease.driver,
                 databaseType: request.databaseType,
                 readOnly: readOnly,
-                skipsSnapshotStatements: lease.isSessionDriver
+                skipsSnapshotStatements: lease.isSessionDriver,
+                unreadableText: unreadableText
             )
             var counting = TransferProgress(stage: .counting)
             counting.objectCount = objects.count
@@ -427,7 +440,8 @@ nonisolated final class ExportRun: ExportRunning, @unchecked Sendable {
                 databaseType: request.databaseType,
                 readOnly: readOnly,
                 skipsSnapshotStatements: lease.isSessionDriver,
-                columnCatalog: columnCatalog
+                columnCatalog: columnCatalog,
+                unreadableText: unreadableText
             )
             return (source, [select.relation.map { relationTable($0, on: lease.driver) } ?? queryTable], nil)
         case .rerun(let query):
@@ -442,12 +456,14 @@ nonisolated final class ExportRun: ExportRunning, @unchecked Sendable {
                 driver: lease.driver,
                 databaseType: request.databaseType,
                 readOnly: true,
-                skipsSnapshotStatements: lease.isSessionDriver
+                skipsSnapshotStatements: lease.isSessionDriver,
+                unreadableText: unreadableText
             )
             return (source, [queryTable], nil)
         case .rows(let rows):
             let source = MobileRowsExportDataSource(
-                rows: rows, databaseType: request.databaseType, sessionDriver: request.sessionDriver
+                rows: rows, databaseType: request.databaseType, sessionDriver: request.sessionDriver,
+                unreadableText: unreadableText
             )
             return (source, [queryTable], rows.count)
         }

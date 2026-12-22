@@ -32,7 +32,8 @@ enum RowWriteOperationBuilder {
         containsTableOperation: Bool,
         rowsWithUnloadedValues: Set<RowID> = [],
         writesThroughView: Bool = false,
-        rowLocators: [RowID: String] = [:]
+        rowLocators: [RowID: String] = [:],
+        databaseType: DatabaseType? = nil
     ) -> [RowWriteOperation] {
         // The same steps the save runs, so the record matches what ran.
         let keyColumns = Set(primaryKeyColumns.compactMap { columns.firstIndex(of: $0) })
@@ -79,6 +80,10 @@ enum RowWriteOperationBuilder {
                     primaryKeyColumns: primaryKeyColumns,
                     containsTableOperation: containsTableOperation
                 )
+            }
+            // A case every shipped build refuses; RewindRecord.refusal(of:) names the reason.
+            if operation.refusal == nil, let databaseType, operation.holdsUnreadableText(databaseType: databaseType) {
+                operation.refusal = .valueTooLarge
             }
             operation.order = firstOrder(of: change)
             return operation

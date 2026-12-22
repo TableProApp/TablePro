@@ -63,6 +63,17 @@ tar xz -C "$BUILD_DIR" -f "$TARBALL"
 # authentication rides as a patch on the pinned release tarball. Upstream tracks the gap in
 # issues #360 and #509. Drop the patch once a release carries it.
 #
+# A byte the column's code page cannot convert reads as U+FFFD instead of '?', so the app can
+# tell it from a real '?' and refuse to find a row by it. Upstream lists it as a todo in tds_iconv.
+# So does a lead byte a value ends on, which failed a varchar(max) read and the whole row.
+#
+# Code page 936 reads through CP936, not GB18030, and the few sequences the system converter reads
+# differently from SQL Server read as the server does: 936's 0x80 as the euro sign, the rest as U+FFFD.
+# A refused lead byte in 932, 936, 949 and 950 is skipped with the byte after it, as the server reads them.
+#
+# db-lib has no call that names the type of the value a sql_variant holds, which dbconvert needs, and
+# read a value after a text one through the text's converter. Upstream has neither.
+#
 # Patches live in scripts/patches/<library>/ so each build applies only its own. Every slice
 # builds from this one source tree, so patching once here covers macOS and iOS.
 apply_patches() {
@@ -109,7 +120,6 @@ build_slice() {
         ac_cv_func_malloc_0_nonnull=yes \
         ac_cv_func_realloc_0_nonnull=yes \
         ac_cv_func_memcmp_working=yes \
-        ac_cv_func_iconv_open=yes \
         ac_cv_sizeof_int=4 \
         ac_cv_sizeof_long=8 \
         ac_cv_sizeof_long_long=8 \
@@ -121,7 +131,6 @@ build_slice() {
             --disable-shared \
             --enable-static \
             --disable-odbc \
-            --disable-libiconv \
             --with-tdsver=7.4 \
             --with-openssl="$OPENSSL_PREFIX" \
             ${KRB5_FLAG} \
@@ -140,7 +149,22 @@ build_slice() {
     popd > /dev/null
 
     cp "$PREFIX/lib/libsybdb.a" "$LIBS_DIR/libsybdb_${SLICE_LABEL}.a"
+    require_system_iconv "$LIBS_DIR/libsybdb_${SLICE_LABEL}.a"
     echo "    built libsybdb_${SLICE_LABEL}.a"
+}
+
+# Without iconv, FreeTDS converts only Latin-1, CP1252, UTF-8 and UTF-16, and reads a char or varchar column under
+# any other code page (Japanese, Chinese, Korean, Cyrillic, Vietnamese...) as ISO-8859-1. configure turns iconv off
+# without failing when it cannot link it, so the archive is checked: system iconv in, FreeTDS's fallback out.
+require_system_iconv() {
+    local archive=$1
+    local symbols
+    symbols="$(nm "$archive" 2> /dev/null)"
+    if ! grep -E ' U _iconv_open$' <<< "$symbols" > /dev/null || grep -E ' T _tds_sys_iconv_open$' <<< "$symbols" > /dev/null; then
+        echo "ERROR: $archive does not convert text through the system iconv." >&2
+        echo "       configure did not define HAVE_ICONV. Check config.log for the iconv test." >&2
+        exit 1
+    fi
 }
 
 # macOS slices use per-arch static OpenSSL from Libs/ to avoid brew's arm64-only dylib at the
@@ -234,6 +258,11 @@ cp "$STUB_HEADERS/sybfront.h" "$HEADERS_STAGE/"
 if ! grep -q 'dbsetlfedauthtoken' "$HEADERS_STAGE/sybdb.h"; then
     echo "ERROR: $STUB_HEADERS/sybdb.h does not declare dbsetlfedauthtoken." >&2
     echo "       The FEDAUTH patch is applied to the library but the stub header is stale." >&2
+    exit 1
+fi
+if ! grep -q 'dbvarianttype' "$HEADERS_STAGE/sybdb.h"; then
+    echo "ERROR: $STUB_HEADERS/sybdb.h does not declare dbvarianttype." >&2
+    echo "       The variant type patch is applied to the library but the stub header is stale." >&2
     exit 1
 fi
 

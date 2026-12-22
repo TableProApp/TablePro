@@ -106,6 +106,41 @@ struct LibraryRecordMappingTests {
         #expect(written.device.origin == "imported")
     }
 
+    @Test("A key or certificate saved in its other spelling of é writes the new spelling over the stored one")
+    func otherSpellingOfAFileIsWritten() throws {
+        var original = fullConnection()
+        original.sshConfiguration?.privateKeyPath = "/keys/caf\u{E9}"
+        original.sshConfiguration?.jumpHosts[1].macPrivateKeyPath = "/keys/hop-caf\u{E9}"
+        original.sslConfiguration?.caCertificatePath = "/certs/caf\u{E9}.pem"
+        let stored = LibraryRecordMapping.record(original, keeping: nil)
+        var respelled = LibraryRecordMapping.connection(stored, isFavorite: false)
+        respelled.sshConfiguration?.privateKeyPath = "/keys/cafe\u{301}"
+        respelled.sshConfiguration?.jumpHosts[1].macPrivateKeyPath = "/keys/hop-cafe\u{301}"
+        respelled.sslConfiguration?.caCertificatePath = "/certs/cafe\u{301}.pem"
+
+        let read = LibraryRecordMapping.connection(LibraryRecordMapping.record(respelled, keeping: stored), isFavorite: false)
+
+        let key = try #require(read.sshConfiguration?.privateKeyPath)
+        let hopKey = try #require(read.sshConfiguration?.jumpHosts.last?.macPrivateKeyPath)
+        let certificate = try #require(read.sslConfiguration?.caCertificatePath)
+        #expect(key.utf8.elementsEqual("/keys/cafe\u{301}".utf8))
+        #expect(hopKey.utf8.elementsEqual("/keys/hop-cafe\u{301}".utf8))
+        #expect(certificate.utf8.elementsEqual("/certs/cafe\u{301}.pem".utf8))
+    }
+
+    @Test("A certificate saved in its other spelling of é keeps a TLS mode iOS shows as another")
+    func otherSpellingOfACertificateKeepsTheStoredMode() throws {
+        var stored = try #require(LibraryRecordMapping.record(fullConnection(), keeping: nil).withMacOnlyValues())
+        stored.connection.tls.caFile = "/certs/caf\u{E9}.pem"
+        var respelled = LibraryRecordMapping.connection(stored, isFavorite: false)
+        respelled.sslConfiguration?.caCertificatePath = "/certs/cafe\u{301}.pem"
+
+        let written = LibraryRecordMapping.record(respelled, keeping: stored).connection.tls
+
+        #expect(written.mode == .strict)
+        #expect(written.caFile?.utf8.elementsEqual("/certs/cafe\u{301}.pem".utf8) == true)
+    }
+
     @Test("Each Safe Mode level the core stores reads as its own level and writes back as the same tag")
     func safeModeLevels() {
         let expected: [(SafeModeTag, SafeModeLevel)] = [

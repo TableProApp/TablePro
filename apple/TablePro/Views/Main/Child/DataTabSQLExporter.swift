@@ -54,10 +54,12 @@ final class DataTabSQLExporter: DataGridSQLExporting {
         return rows.hasAuthoritativeSchema
     }
 
-    // A table without a key is matched on every column, so one no match can compare leaves nothing to find the row by.
+    // A row is found by its key, or by every column without one, so a column no match can compare among them leaves
+    // nothing to find the row by.
     func canCopyAsUpdate(_ rows: TableRows) -> Bool {
         guard canCopyAsInsert(rows), let target else { return false }
-        return !target.primaryKeyColumns.isEmpty || rows.rowMatchPolicy.excludedColumns.isEmpty
+        let excluded = rows.rowMatchPolicy.excludedColumns
+        return target.primaryKeyColumns.isEmpty ? excluded.isEmpty : !target.primaryKeyColumns.contains(where: excluded.contains)
     }
 
     func insertStatements(for rowIDs: [RowID], columns: [DataGridColumn], in rows: TableRows) -> String? {

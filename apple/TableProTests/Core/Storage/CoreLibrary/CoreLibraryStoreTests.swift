@@ -160,6 +160,19 @@ struct CoreLibraryStoreTests {
         #expect(fixture.defaults.data(forKey: LegacyLibraryMirror.groupsKey) == junk)
     }
 
+    @Test("A mutation while the library cannot be read is refused")
+    func aMutationOverAnUnreadableLibraryIsRefused() throws {
+        let storage = fixture.launch()
+        let alpha = connection("alpha")
+        #expect(storage.addConnection(alpha))
+        fixture.defaults.set(Data("not a list".utf8), forKey: LegacyLibraryMirror.groupsKey)
+
+        let relaunched = fixture.launch()
+
+        #expect(relaunched.isLibraryUnreadable)
+        #expect(!relaunched.mutateConnections(ids: [alpha.id]) { $0.name = "renamed" })
+    }
+
     @Test("A core store that no longer parses is set aside and the library comes back from the mirror")
     func aDamagedCoreStoreComesBackFromTheMirror() throws {
         let storage = fixture.launch()
@@ -250,6 +263,37 @@ struct CoreLibraryStoreTests {
 
         #expect(relaunched.saveConnections(relaunched.loadConnections(), byUser: false, removingUnreadable: [heldId]))
         #expect(!fixture.launch().unreadableConnectionIds.contains(heldId))
+    }
+
+    @Test("A mutation that names a connection the core cannot read is refused and changes none of the others")
+    func aMutationOverAHeldConnectionIsRefused() throws {
+        let storage = fixture.launch()
+        let readable = connection("alpha")
+        #expect(storage.addConnection(readable))
+        let heldId = UUID()
+        try appendUnreadableCoreEntry(id: heldId, taggedByTablePro: true)
+        let relaunched = fixture.launch()
+        #expect(relaunched.unreadableConnectionIds.contains(heldId))
+        let before = try Data(contentsOf: fixture.coreURL)
+
+        #expect(!relaunched.mutateConnections(ids: [readable.id, heldId]) { $0.name = "renamed" })
+
+        #expect(relaunched.loadConnection(id: readable.id)?.name == "alpha")
+        #expect(try Data(contentsOf: fixture.coreURL) == before)
+    }
+
+    @Test("A mutation for an id the library never held, as a connection opened from a file, still succeeds beside a held one")
+    func aMutationForAnIdNeverHeldSucceeds() throws {
+        let storage = fixture.launch()
+        #expect(storage.addConnection(connection("alpha")))
+        try appendUnreadableCoreEntry(id: UUID(), taggedByTablePro: true)
+        let relaunched = fixture.launch()
+        #expect(!relaunched.unreadableConnectionIds.isEmpty)
+        let before = try Data(contentsOf: fixture.coreURL)
+
+        #expect(relaunched.mutateConnections(ids: [UUID()]) { $0.name = "renamed" })
+
+        #expect(try Data(contentsOf: fixture.coreURL) == before)
     }
 
     @Test("A connection a pull leaves unreadable here keeps its copy in the previous stable's file")
@@ -592,6 +636,62 @@ struct CoreLibraryStoreTests {
         let reopened = fixture.launch()
         #expect(reopened.loadConnections().map(\.name) == ["renamed by a pull"])
         #expect(reopened.storeIsTrusted)
+    }
+
+    @Test("The read a connection save makes first takes in a pass's write the core reports, and the save keeps it")
+    func aSaveReadsThePassFirst() async throws {
+        let storage = fixture.launch()
+        let alpha = connection("alpha")
+        var beta = connection("beta")
+        beta.sortOrder = 1
+        #expect(storage.saveConnections([alpha, beta]))
+        let engine = try fixture.core(reporting: true)
+        try await engine.library().renameConnection(id: alpha.id.uuidString, name: "renamed by a pull")
+
+        #expect(storage.readCoreWrites(onlyVerified: true))
+        #expect(storage.mutateConnections(ids: [beta.id]) { $0.name = "renamed here" })
+
+        #expect(storage.loadConnections().map(\.name) == ["renamed by a pull", "renamed here"])
+        #expect(storage.storeIsTrusted)
+        let reopened = fixture.launch()
+        #expect(reopened.loadConnections().map(\.name) == ["renamed by a pull", "renamed here"])
+    }
+
+    @Test("A person's save over a pass's write that has not been read is refused, and the pull stays")
+    func aSaveOverAnUnreadPassIsRefused() async throws {
+        let storage = fixture.launch()
+        let alpha = connection("alpha")
+        var beta = connection("beta")
+        beta.sortOrder = 1
+        #expect(storage.saveConnections([alpha, beta]))
+        let engine = try fixture.core(reporting: true)
+        try await engine.library().renameConnection(id: alpha.id.uuidString, name: "renamed by a pull")
+
+        #expect(!storage.mutateConnections(ids: [beta.id]) { $0.name = "renamed here" })
+        #expect(!storage.updateSafeModeLevel(.readOnly, for: alpha.id))
+        let held = try await engine.library().libraryContents()
+        #expect(held.connections.map(\.connection.name) == ["renamed by a pull", "beta"])
+
+        storage.readCoreWrites()
+        #expect(storage.storeIsTrusted)
+        #expect(storage.mutateConnections(ids: [beta.id]) { $0.name = "renamed here" })
+        #expect(storage.loadConnections().map(\.name) == ["renamed by a pull", "renamed here"])
+        #expect(storage.storeIsTrusted)
+    }
+
+    @Test("The read a connection save makes first leaves a write the core does not report for the pass's own read")
+    func aSaveLeavesAnUnreportedWrite() async throws {
+        let storage = fixture.launch()
+        #expect(storage.addConnection(connection("alpha")))
+        try await fixture.writeAsTheCore { $0.connections[0].connection.name = "renamed by a pull" }
+
+        #expect(!storage.readCoreWrites(onlyVerified: true))
+
+        #expect(storage.loadConnections().map(\.name) == ["alpha"])
+        #expect(storage.storeIsTrusted)
+        storage.readCoreWrites()
+        #expect(storage.loadConnections().map(\.name) == ["renamed by a pull"])
+        #expect(!storage.storeIsTrusted)
     }
 
     @Test("A stop between the tag and the acknowledgement hands the same writes over again, and tagging them again changes nothing")

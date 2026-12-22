@@ -387,7 +387,7 @@ public sealed partial class ConnectionFormWindow : Window
             {
                 SshExpander.IsExpanded = true;
             }
-            else if (error.Field is FormField.ClientKey)
+            else if (error.Field is FormField.CaFile or FormField.ClientCertificate or FormField.ClientKey)
             {
                 TlsExpander.IsExpanded = true;
             }
@@ -411,13 +411,16 @@ public sealed partial class ConnectionFormWindow : Window
         FormField.SshPort => SshPortBox,
         FormField.SshKey => SshKeyBox,
         FormField.JumpHosts => SshJumpHostsBox,
+        FormField.CaFile => CaFileBox,
+        FormField.ClientCertificate => ClientCertificateBox,
         FormField.ClientKey => ClientKeyBox,
         FormField.ConnectTimeout => ConnectTimeoutBox,
         _ => TimeoutBox,
     };
 
-    private static string Message(FieldError error) => (error.Field, error.Problem) switch
+    private string Message(FieldError error) => (error.Field, error.Problem) switch
     {
+        (_, FieldProblem.NotText) => Strings.Format("PathNotText", Field(error.Field).Text),
         (FormField.ClientKey, _) => Strings.Get("FieldClientPair"),
         (FormField.JumpHosts, _) => Strings.Get("FieldJumpHosts"),
         (_, FieldProblem.Required) => Strings.Get("FieldRequired"),
@@ -455,7 +458,8 @@ public sealed partial class ConnectionFormWindow : Window
     private void ClearErrors()
     {
         TextBox[] boxes =
-            [HostBox, PortBox, FileBox, SshHostBox, SshPortBox, SshKeyBox, SshJumpHostsBox, ClientKeyBox, TimeoutBox, ConnectTimeoutBox];
+            [HostBox, PortBox, FileBox, SshHostBox, SshPortBox, SshKeyBox, SshJumpHostsBox, CaFileBox, ClientCertificateBox, ClientKeyBox,
+                TimeoutBox, ConnectTimeoutBox];
         foreach (var box in boxes)
         {
             box.Description = null;
@@ -797,6 +801,14 @@ public sealed partial class ConnectionFormWindow : Window
             if (engine is null)
             {
                 UrlBox.Description = Strings.Get("Error_url_unknown_scheme");
+                return;
+            }
+
+            // The core parses a lone surrogate as U+FFFD, so a path the URL names, a file engine's database or a
+            // server's TLS file, would come back as another file. The URL is not shown, as it can hold a password.
+            if (!Utf8Text.CanEncode(UrlBox.Text))
+            {
+                UrlBox.Description = Strings.Get("UrlNotText");
                 return;
             }
 

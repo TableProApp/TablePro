@@ -51,7 +51,7 @@ internal struct ObjectCopyPlanner {
         // The target catalog is one read per distinct target endpoint, not one per source scope.
         // A copy into a chosen target resolves every scope to the same endpoint, so a database
         // with twelve schemas read the same catalog twelve times.
-        var targetObjectsByEndpoint: [String: [String: ObjectCopySelection]] = [:]
+        var targetObjectsByEndpoint: [String: ObjectCopyTargetObjects] = [:]
         // Every scope is read and drafted before any index is named, because a table a later scope
         // replaces frees its index names for an earlier one: every drop runs before any create.
         var passes: [ScopePass] = []
@@ -61,7 +61,8 @@ internal struct ObjectCopyPlanner {
             let names = Set(scope.objects.map(\.name))
             let sourceEndpoint = request.source.withSchema(scope.namespace)
             let targetEndpoint = request.target.withSchema(scope.targetNamespace(for: request))
-            if let namespace = targetEndpoint.schema?.nilIfEmpty, !targetNamespaces.contains(namespace) {
+            if let namespace = targetEndpoint.schema?.nilIfEmpty,
+               !targetNamespaces.contains(where: { CatalogName.same($0, namespace) }) {
                 targetNamespaces.append(namespace)
             }
 
@@ -72,17 +73,17 @@ internal struct ObjectCopyPlanner {
             let targetReads = try await existingTargetReads(
                 request, endpoint: targetEndpoint, connection: connections.target, names: names
             )
-            var targetObjects: [String: ObjectCopySelection] = [:]
+            var targetObjects = ObjectCopyTargetObjects([])
             // Only the definition steps and the index names read it, and only when structure takes
             // part, so a data-only copy never pays for a catalog it would discard unread.
             if request.content.includesStructure {
-                if let cached = targetObjectsByEndpoint[targetEndpoint.id] {
+                if let cached = targetObjectsByEndpoint[CatalogName(targetEndpoint.id).exactKey] {
                     targetObjects = cached
                 } else {
                     targetObjects = try await existingTargetObjects(
                         request, endpoint: targetEndpoint, connection: connections.target
                     )
-                    targetObjectsByEndpoint[targetEndpoint.id] = targetObjects
+                    targetObjectsByEndpoint[CatalogName(targetEndpoint.id).exactKey] = targetObjects
                 }
             }
 
@@ -107,6 +108,14 @@ internal struct ObjectCopyPlanner {
                 skipped: tableSkips
             ))
         }
+        Self.dropTriggers(
+            on: passes.flatMap { pass in
+                pass.skipped.filter { $0.reason == Self.ambiguousInTarget }
+                    .map { (namespace: pass.sourceNamespace, table: $0.selection.name) }
+            },
+            in: &passes, reason: Self.ambiguousInTarget
+        )
+        Self.refuseSharedTargets(&passes)
         let parentsFirst = Self.orderAcrossScopes(&passes)
         let drafts = passes.flatMap(\.drafts)
         var keysInside = Self.keysInside(
@@ -127,7 +136,7 @@ internal struct ObjectCopyPlanner {
         var indexNamesByEndpoint: [String: Set<String>] = [:]
         for pass in passes {
             skipped += pass.skipped
-            let endpoint = pass.targetEndpoint.id
+            let endpoint = CatalogName(pass.targetEndpoint.id).exactKey
             var indexNames: Set<String>
             if let allocated = indexNamesByEndpoint[endpoint] {
                 indexNames = allocated
@@ -137,7 +146,7 @@ internal struct ObjectCopyPlanner {
                     endpoint: pass.targetEndpoint,
                     connection: connections.target,
                     targetObjects: pass.targetObjects,
-                    drafts: passes.filter { $0.targetEndpoint.id == endpoint }.flatMap(\.drafts)
+                    drafts: passes.filter { CatalogName($0.targetEndpoint.id).exactKey == endpoint }.flatMap(\.drafts)
                 )
             }
             tableSteps += try await buildTableSteps(
@@ -272,7 +281,7 @@ internal struct ObjectCopyPlanner {
 
     // What one scope read and decided, held until every scope has been drafted.
     private struct ScopePass {
-        let scope: Scope
+        var scope: Scope
         let sourceEndpoint: DatabaseEndpoint
         // The engine's own namespace, not the endpoint's schema. MySQL reports no schema on a
         // table while its foreign keys carry the database name, so ordering by the schema alone
@@ -280,20 +289,21 @@ internal struct ObjectCopyPlanner {
         let sourceNamespace: String?
         let targetEndpoint: DatabaseEndpoint
         let sourceReads: [TableStructureRead]
-        let targetObjects: [String: ObjectCopySelection]
+        let targetObjects: ObjectCopyTargetObjects
         var drafts: [ObjectCopyTableDraft]
-        let skipped: [ObjectCopySkip]
+        var skipped: [ObjectCopySkip]
     }
 
     nonisolated internal static func scopes(of request: ObjectCopyRequest) -> [Scope] {
-        var order: [String] = []
-        var grouped: [String: [ObjectCopySelection]] = [:]
+        // By bytes: two spellings of a schema String equates are two schemas to the server.
+        var order: [CatalogName] = []
+        var grouped: [CatalogName: [ObjectCopySelection]] = [:]
         for object in request.objects {
-            let key = object.schema ?? ""
+            let key = CatalogName(object.schema ?? "")
             if grouped[key] == nil { order.append(key) }
             grouped[key, default: []].append(object)
         }
-        return order.map { Scope(namespace: $0.isEmpty ? nil : $0, objects: grouped[$0] ?? []) }
+        return order.map { Scope(namespace: $0.text.isEmpty ? nil : $0.text, objects: grouped[$0] ?? []) }
     }
 
     // MARK: - Refusals
@@ -368,13 +378,9 @@ internal struct ObjectCopyPlanner {
         _ request: ObjectCopyRequest,
         endpoint: DatabaseEndpoint,
         connection: DatabaseConnection
-    ) async throws -> [String: ObjectCopySelection] {
-        guard !request.destination.createsDatabase else { return [:] }
-        let found = try await catalog.objects(in: endpoint, connection: connection)
-        return Dictionary(
-            found.map { (Self.objectKey(for: $0), $0) },
-            uniquingKeysWith: { first, _ in first }
-        )
+    ) async throws -> ObjectCopyTargetObjects {
+        guard !request.destination.createsDatabase else { return ObjectCopyTargetObjects([]) }
+        return ObjectCopyTargetObjects(try await catalog.objects(in: endpoint, connection: connection))
     }
 
     // Index names a target schema holds, minus those a replaced table frees; read only when a named index is created.
@@ -382,11 +388,11 @@ internal struct ObjectCopyPlanner {
         _ request: ObjectCopyRequest,
         endpoint: DatabaseEndpoint,
         connection: DatabaseConnection,
-        targetObjects: [String: ObjectCopySelection],
+        targetObjects: ObjectCopyTargetObjects,
         drafts: [ObjectCopyTableDraft]
     ) async throws -> Set<String> {
         let occupied = ObjectCopyIndexNames.occupied(
-            by: Array(targetObjects.values), in: request.target.databaseType
+            by: targetObjects.all, in: request.target.databaseType
         )
         let namesAnIndex = drafts.contains { draft in
             draft.writesStructure && draft.targetStructure.indexes.contains { !$0.isPrimary }
@@ -420,8 +426,16 @@ internal struct ObjectCopyPlanner {
         default: family = selection.kind.rawValue
         }
         return [family, selection.name, selection.signature ?? "", selection.owner ?? ""]
-            .map { $0.lowercased() }
+            .map { CatalogName($0.lowercased()).exactKey }
             .joined(separator: "\u{1F}")
+    }
+
+    // `objectKey` without the case fold, so `K` and Kelvin `\u{212A}`, which both fold to `k`, stay two objects.
+    nonisolated internal static func exactObjectKey(for selection: ObjectCopySelection) -> String {
+        let family = objectKey(for: selection).prefix { $0 != "\u{1F}" }
+        return ([String(family)] + [selection.name, selection.signature ?? "", selection.owner ?? ""].map {
+            CatalogName($0).exactKey
+        }).joined(separator: "\u{1F}")
     }
 
     // MARK: - Tables
@@ -436,8 +450,20 @@ internal struct ObjectCopyPlanner {
         skipped: inout [ObjectCopySkip]
     ) -> [ObjectCopyTableDraft] {
         var reads: [ObjectCopySelection: TableStructureRead] = [:]
+        let sourceMatches = matches(scope.objects, in: sourceReads)
+        let targetPairing = Self.pairing(
+            scope.objects.filter { $0.kind.carriesRows }, targetReads, name: \.table.name,
+            rivals: sourceReads.map { ObjectCopySelection(kind: .table, name: $0.table.name, schema: nil) }
+        )
+        let targetMatches = Dictionary(targetPairing.pairs, uniquingKeysWith: { first, _ in first })
+        let ambiguousTargets = Set(targetPairing.ambiguous)
         for selection in scope.objects.filter({ $0.kind.carriesRows }) {
-            guard let read = match(selection, in: sourceReads) else {
+            // First, so the reason names the ambiguity and its triggers are left out with it.
+            if ambiguousTargets.contains(selection) {
+                skipped.append(ObjectCopySkip(selection: selection, reason: Self.ambiguousInTarget))
+                continue
+            }
+            guard let read = sourceMatches[selection] else {
                 skipped.append(ObjectCopySkip(selection: selection, reason: Self.missingInSource))
                 continue
             }
@@ -456,7 +482,7 @@ internal struct ObjectCopyPlanner {
         let targetServerVersion = manager.driver(for: request.target.connectionId)?.serverVersion
         for selection in scope.objects {
             guard let read = reads.removeValue(forKey: selection), let snapshot = read.sourceSnapshot else { continue }
-            let targetRead = match(selection, in: targetReads)
+            let targetRead = targetMatches[selection]
             let existsInTarget = targetRead != nil
             if existsInTarget, request.existingPolicy == .skip {
                 skipped.append(ObjectCopySkip(selection: selection, reason: Self.alreadyThere))
@@ -696,7 +722,7 @@ internal struct ObjectCopyPlanner {
                         table: input.table, schema: input.schema
                     )) ?? []
                     for sequence in found
-                    where claimedSequences.insert(sequence.name.lowercased()).inserted {
+                    where claimedSequences.insert(CatalogName(sequence.name).exactKey).inserted {
                         sequences += SQLStatementScanner.allStatements(
                             in: sequence.ddl, grammar: driver.connection.type.lexicalGrammar
                         )
@@ -851,13 +877,12 @@ internal struct ObjectCopyPlanner {
         schema: String? = nil
     ) -> TableStructureSnapshot {
         let placedSchema = schema ?? targetSchema
-        let source = (sourceSchema ?? "").lowercased()
         // Hoisted out of the map: it names neither the key nor the snapshot, so a copy that stays
         // in one namespace has nothing to move and can say so once instead of per foreign key.
-        let movesReferences = source != (targetSchema ?? "").lowercased()
+        let movesReferences = !ObjectCopyNamespace.isSame(sourceSchema, targetSchema)
         let foreignKeys = !movesReferences ? snapshot.foreignKeys : snapshot.foreignKeys.map { key in
-            let referenced = (key.referencedSchema ?? "").lowercased()
-            guard referenced.isEmpty || referenced == source else { return key }
+            let referenced = key.referencedSchema ?? ""
+            guard referenced.isEmpty || ObjectCopyNamespace.isSame(referenced, sourceSchema) else { return key }
             var moved = key
             moved.referencedSchema = targetSchema
             return moved
@@ -944,7 +969,7 @@ internal struct ObjectCopyPlanner {
         sourceEndpoint: DatabaseEndpoint,
         targetEndpoint: DatabaseEndpoint,
         sourceReads: [TableStructureRead],
-        targetObjects: [String: ObjectCopySelection],
+        targetObjects: ObjectCopyTargetObjects,
         connection: DatabaseConnection,
         skipped: inout [ObjectCopySkip]
     ) async throws -> [ObjectCopyDefinitionStep] {
@@ -994,6 +1019,18 @@ internal struct ObjectCopyPlanner {
                 for: request.target.databaseType, connectionId: request.target.connectionId
             )
         )
+        var targetMatch = targetObjects.matched(selections)
+        let ambiguousInTarget = Set(targetMatch.ambiguous)
+        var catalogUnread = false
+        // A folded pair is kept only while no unselected source object folds to the same name, which only the
+        // whole source catalog can say; read it only when a pair needed the fold.
+        if !ObjectCopyTargetObjects.allExact(targetMatch.matches) {
+            let sourceObjects = try? await catalog.objects(in: sourceEndpoint, connection: connection, complete: true)
+            catalogUnread = sourceObjects == nil
+            targetMatch = targetObjects.matched(selections, rivals: sourceObjects)
+        }
+        let existingTargets = targetMatch.matches
+        let ambiguousTargets = Set(targetMatch.ambiguous)
         var pending: [(
             selection: ObjectCopySelection, definition: String, read: RoutineSourceRead, target: ObjectCopySelection?
         )] = []
@@ -1010,7 +1047,18 @@ internal struct ObjectCopyPlanner {
             case .runnable(let runnable):
                 definition = runnable
             }
-            let existing = targetObjects[Self.objectKey(for: selection)]
+            // A trigger on a view held back here would be installed on whichever object the fold could not settle.
+            let onHeldView = selection.kind == .trigger && ambiguousTargets.contains { held in
+                (held.kind == .view || held.kind == .materializedView) && CatalogName.same(held.name, selection.owner)
+            }
+            if ambiguousTargets.contains(selection) || onHeldView {
+                let unverified = catalogUnread && !ambiguousInTarget.contains(selection)
+                skipped.append(ObjectCopySkip(
+                    selection: selection, reason: unverified ? Self.foldUnverified : Self.ambiguousInTarget
+                ))
+                continue
+            }
+            let existing = existingTargets[selection]
             // Add rows promises the target's structure is kept, and these objects hold no rows at
             // all, so replacing one would be pure destruction with nothing to gain by it.
             if existing != nil, request.existingPolicy != .replace {
@@ -1100,11 +1148,13 @@ internal struct ObjectCopyPlanner {
         let views = sourceReads.filter { read in
             selections.contains { selection in
                 (selection.kind == .view || selection.kind == .materializedView)
-                    && selection.name.lowercased() == read.table.name.lowercased()
+                    && Self.foldsAlike(selection.name, read.table.name)
             }
         }
-        let triggerTables = Set(selections.filter { $0.kind == .trigger }.compactMap(\.owner))
-            .union(sourceReads.map(\.table.name))
+        // By bytes, so two owners whose names differ only in Unicode form are both read.
+        var seenOwners: Set<CatalogName> = []
+        let triggerTables = (selections.filter { $0.kind == .trigger }.compactMap(\.owner) + sourceReads.map(\.table.name))
+            .filter { seenOwners.insert(CatalogName($0)).inserted }
         let schema = sourceEndpoint.schema
         let endpointName = sourceEndpoint.qualifiedDescription
         try await manager.ensureConnected(connection)
@@ -1115,7 +1165,7 @@ internal struct ObjectCopyPlanner {
             return try await Self.sourceDefinitionReads(
                 for: selections,
                 views: views,
-                triggerTables: Array(triggerTables),
+                triggerTables: triggerTables,
                 schema: schema,
                 endpointName: endpointName,
                 using: plugin
@@ -1141,7 +1191,7 @@ internal struct ObjectCopyPlanner {
                 guard let read = reads[selection] else { continue }
                 let node = sortNode(selection, read: read, namespace: scope.namespace)
                 nodes.append(node)
-                foreignKeysByTable[node.identifier] = read.foreignKeys
+                foreignKeysByTable[node.identifier] = read.foreignKeys.map(exactReference)
                 bySortKey[node.identifier] = selection
             }
         }
@@ -1184,8 +1234,9 @@ internal struct ObjectCopyPlanner {
             _ keys: [PluginForeignKeyInfo], from node: ForeignKeyTopologicalSort.Table, _ tables: Set<String>
         ) -> Bool {
             keys.allSatisfy { key in
-                tables.contains(ForeignKeyTopologicalSort.Table(
-                    name: key.referencedTable, schema: key.referencedSchema ?? node.schema
+                let reference = exactReference(key)
+                return tables.contains(ForeignKeyTopologicalSort.Table(
+                    name: reference.referencedTable, schema: reference.referencedSchema ?? node.schema
                 ).identifier)
             }
         }
@@ -1199,14 +1250,6 @@ internal struct ObjectCopyPlanner {
                 created.contains($0.selection) && pointsWithin($0.keys, from: $0.node, filled)
             }
         )
-    }
-
-    nonisolated private static func sortNode(
-        _ selection: ObjectCopySelection,
-        read: TableStructureRead,
-        namespace: String?
-    ) -> ForeignKeyTopologicalSort.Table {
-        ForeignKeyTopologicalSort.Table(name: read.table.name, schema: read.table.schema ?? selection.schema ?? namespace)
     }
 
     // A view selects from a table, a routine calls a view, and a trigger hangs off a table, so the
@@ -1236,34 +1279,102 @@ internal struct ObjectCopyPlanner {
         guard request.destination.createsDatabase else { return endpoint.scope }
         return DatabaseScope(connectionId: endpoint.connectionId, database: "", schema: nil)
     }
+}
 
-    // Exact spelling first, and a folded match only when it is unambiguous. PostgreSQL allows
-    // quoted `Orders` and `orders` side by side, and folding first resolved both selections to
-    // whichever the driver happened to list first.
-    private func match(_ selection: ObjectCopySelection, in reads: [TableStructureRead]) -> TableStructureRead? {
-        if let exact = reads.first(where: { $0.table.name == selection.name }) { return exact }
-        let folded = reads.filter { $0.table.name.lowercased() == selection.name.lowercased() }
-        return folded.count == 1 ? folded[0] : nil
+extension ObjectCopyPlanner {
+    // Exact spelling first, and a folded match only when it is one to one. PostgreSQL allows quoted `Orders` and
+    // `orders` side by side, and folding first resolved both selections to whichever the driver listed first.
+    private func matches(
+        _ selections: [ObjectCopySelection],
+        in reads: [TableStructureRead]
+    ) -> [ObjectCopySelection: TableStructureRead] {
+        let paired = Self.pairedByName(selections.filter { $0.kind.carriesRows }, reads, name: \.table.name)
+        return Dictionary(paired, uniquingKeysWith: { first, _ in first })
+    }
+}
+
+// Two source scopes can land in one target schema, and each matched its target tables alone: two schemas each with
+// `orders`, copied into one, would both claim its `orders`, so Add rows mixed their rows and Replace dropped one
+// copy for the other. Every claim on such a table is refused, as neither scope's is the one meant. One scope's two
+// Unicode spellings of a name are refused the same way, since a collation can make one table of them.
+extension ObjectCopyPlanner {
+    private static func refuseSharedTargets(_ passes: inout [ScopePass]) {
+        var claims: [(scope: Int, key: String, table: String)] = []
+        var owners: [(pass: Int, draft: Int)] = []
+        for (passIndex, pass) in passes.enumerated() {
+            for (draftIndex, draft) in pass.drafts.enumerated() {
+                claims.append((passIndex, targetClaimKey(
+                    endpoint: pass.targetEndpoint.id, schema: draft.targetSchema, table: draft.targetTable
+                ), draft.targetTable))
+                owners.append((passIndex, draftIndex))
+            }
+        }
+        let refused = sharedClaims(claims)
+        guard !refused.isEmpty else { return }
+        var dropped: [Int: Set<Int>] = [:]
+        for index in refused {
+            dropped[owners[index].pass, default: []].insert(owners[index].draft)
+        }
+        var refusedTables: [(namespace: String?, table: String)] = []
+        for (passIndex, draftIndexes) in dropped {
+            for draftIndex in draftIndexes.sorted() {
+                let selection = passes[passIndex].drafts[draftIndex].selection
+                refusedTables.append((passes[passIndex].sourceNamespace, selection.name))
+                passes[passIndex].skipped.append(ObjectCopySkip(selection: selection, reason: sharedTarget))
+            }
+            passes[passIndex].drafts = passes[passIndex].drafts.enumerated()
+                .filter { !draftIndexes.contains($0.offset) }
+                .map(\.element)
+        }
+        dropTriggers(on: refusedTables, in: &passes, reason: sharedTarget)
     }
 
-    // Read from inside the scoped-driver closures, which run off the main actor.
-    nonisolated private static let missingInSource = String(localized: "Not found in the source.")
-    nonisolated private static let unreadable = String(localized: "Its structure could not be read.")
-    nonisolated private static let targetUnreadable = String(
-        localized: "The target has it, but its structure could not be read."
-    )
-    nonisolated private static let alreadyThere = String(localized: "Already in the target.")
-    nonisolated private static let creationSettingsUnreadable = String(
-        localized: "The settings it was created with could not be read, so it gets the target's own."
-    )
-    nonisolated internal static let noDefinition = String(
-        localized: "The source reports no definition for it."
-    )
-    nonisolated private static let structureOnlyObject = String(
-        localized: "Views, routines and triggers hold no rows, so a data-only copy leaves them out."
-    )
-    nonisolated private static let noTargetDriver = String(
-        localized: "The target driver cannot generate statements."
-    )
-    nonisolated private static let noSourceDriver = String(localized: "The source driver cannot be read.")
+    // A trigger on a refused table would be created on a table the copy never writes, and a folded owner could
+    // pair it with, and so drop, a trigger on another table of the target. Across every pass, by the engine's own
+    // namespace: MySQL lists a table with no schema and its trigger under the database's name, two passes.
+    private static func dropTriggers(
+        on tables: [(namespace: String?, table: String)], in passes: inout [ScopePass], reason: String
+    ) {
+        guard !tables.isEmpty else { return }
+        for index in passes.indices {
+            let namespace = passes[index].sourceNamespace
+            let scope = passes[index].scope
+            let orphaned = scope.objects.filter { object in
+                guard object.kind == .trigger, let owner = object.owner else { return false }
+                return tables.contains { CatalogName.same($0.namespace, namespace) && CatalogName.same($0.table, owner) }
+            }
+            guard !orphaned.isEmpty else { continue }
+            passes[index].skipped += orphaned.map { ObjectCopySkip(selection: $0, reason: reason) }
+            passes[index].scope = Scope(namespace: scope.namespace, objects: scope.objects.filter { !orphaned.contains($0) })
+        }
+    }
+}
+
+// The dependency graph's nodes and the keys between them.
+extension ObjectCopyPlanner {
+    nonisolated private static func sortNode(
+        _ selection: ObjectCopySelection,
+        read: TableStructureRead,
+        namespace: String?
+    ) -> ForeignKeyTopologicalSort.Table {
+        let schema = read.table.schema ?? selection.schema ?? namespace
+        return ForeignKeyTopologicalSort.Table(
+            name: CatalogName(read.table.name).exactKey, schema: schema.map { CatalogName($0).exactKey }
+        )
+    }
+
+    // The graph keys nodes by a String identifier, which equates two spellings of é the server keeps apart as two
+    // tables, so nodes and the keys pointing at them name tables by `exactKey`. An ASCII name stays as it is.
+    nonisolated private static func exactReference(_ key: PluginForeignKeyInfo) -> PluginForeignKeyInfo {
+        PluginForeignKeyInfo(
+            name: key.name,
+            column: key.column,
+            referencedTable: CatalogName(key.referencedTable).exactKey,
+            referencedColumn: key.referencedColumn,
+            referencedDatabase: key.referencedDatabase,
+            referencedSchema: key.referencedSchema.map { CatalogName($0).exactKey },
+            onDelete: key.onDelete,
+            onUpdate: key.onUpdate
+        )
+    }
 }

@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import TableProConnectionLibrary
 import TableProDatabase
 import TableProModels
 import TableProSSHTransport
@@ -41,7 +42,8 @@ final class ConnectionCoordinatorStore {
     }
 
     func presentedRecord(for id: UUID, in connections: [DatabaseConnection]) -> DatabaseConnection? {
-        connections.first { $0.id == id } ?? coordinators[id]?.connection ?? removedRecords[id]
+        if let held = coordinators[id], held.holdsRedialedRecord { return held.connection }
+        return connections.first { $0.id == id } ?? coordinators[id]?.connection ?? removedRecords[id]
     }
 
     func discardRemovedRecords() {
@@ -56,6 +58,16 @@ final class ConnectionCoordinatorStore {
         rebuild(id, droppingSession: droppingSession)
     }
 
+    // A closed window lets go of every connection it showed, an unsaved row edit's hold on a redial included.
+    func retireAll() {
+        let retired = coordinators.values
+        coordinators.removeAll()
+        heldRebuilds.removeAll()
+        for coordinator in retired {
+            coordinator.retire()
+        }
+    }
+
     func holdRebuilds(_ isHolding: Bool) {
         isHoldingRebuilds = isHolding
         guard !isHolding else { return }
@@ -66,14 +78,21 @@ final class ConnectionCoordinatorStore {
         }
     }
 
+    // `AppState.redialRequests`, which every window's store follows. AppState ended the session already, so a rebuild
+    // here never ends the one another window opened since.
+    func redial(from old: [UUID: Int], to new: [UUID: Int]) {
+        for (id, count) in new where old[id] != count {
+            invalidate(id, droppingSession: false)
+        }
+    }
+
+    // A record that dials another way is rebuilt through `redial`, once AppState ended its session: each window ending it
+    // here would end the one another window opened since.
     func reconcile(from old: [DatabaseConnection], to new: [DatabaseConnection]) {
         for change in ConnectionRecordChange.changes(from: old, to: new) {
             switch change {
-            case .edited(let record):
+            case .edited(let record), .redialed(let record):
                 coordinators[record.id]?.adopt(record)
-            case .redialed(let record):
-                coordinators[record.id]?.adopt(record)
-                invalidate(record.id)
             case .removed(let id):
                 remove(id)
             }
@@ -127,7 +146,7 @@ nonisolated enum ConnectionRecordChange: Equatable, Sendable {
         return old.compactMap { previous in
             guard seen.insert(previous.id).inserted else { return nil }
             guard let record = current[previous.id] else { return .removed(previous.id) }
-            guard record != previous else { return nil }
+            guard !record.isSameRecord(as: previous) else { return nil }
             return record.dialsTheSameWay(as: previous) ? .edited(record) : .redialed(record)
         }
     }
@@ -139,12 +158,14 @@ nonisolated extension DatabaseConnection {
             && host == other.host
             && port == other.port
             && username == other.username
-            && database == other.database
+            && StoredFilePath.sameText(database, other.database)
             && sshEnabled == other.sshEnabled
             && sshConfiguration == other.sshConfiguration
             && (!sshEnabled || tunnelSignsInTheSameWay(as: other))
+            && (!sshEnabled || StoredFilePath.sameText(tunnelFiles, other.tunnelFiles))
             && sslDialed == other.sslDialed
-            && dialedFields == other.dialedFields
+            && StoredFilePath.sameText(sslDialed.files, other.sslDialed.files)
+            && StoredFilePath.sameText(dialedFields, other.dialedFields)
             && isSample == other.isSample
     }
 
@@ -162,5 +183,12 @@ nonisolated extension DatabaseConnection {
     // Compared as the driver dials, so a change that dials the same way keeps the session.
     private var sslDialed: DriverSSLConfiguration {
         DriverSSLConfiguration(sslEnabled: sslEnabled, configuration: sslConfiguration)
+    }
+}
+
+nonisolated private extension DriverSSLConfiguration {
+    // Compared by bytes, as `==` reads two spellings of é in a path, which can be two files, as one.
+    var files: [String?] {
+        mode == .disable ? [] : [caCertificatePath, clientCertificatePath, clientKeyPath]
     }
 }

@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import TableProConnectionLibrary
 import TableProFFI
 import TableProModels
 import TableProSSHTransport
@@ -281,15 +282,20 @@ nonisolated enum LibraryRecordMapping {
     }
 
     static func tlsSettings(_ ssl: SSLConfiguration?, keeping stored: TlsSettings?) -> TlsSettings {
-        if let stored, sslConfiguration(stored, legacyRequire: ssl?.isLegacyRequire == true) == ssl {
+        let kept = stored.flatMap { sslConfiguration($0, legacyRequire: ssl?.isLegacyRequire == true) }
+        if let stored, kept == ssl, StoredFilePath.sameText(kept?.namedFiles ?? [], ssl?.namedFiles ?? []) {
             return stored
         }
         let shown = ssl ?? SSLConfiguration()
-        let mode: TlsModeTag = switch shown.mode {
+        var mode: TlsModeTag = switch shown.mode {
         case .disable: .disable
         case .require: shown.isMacPreferred ? .prefer : .require
         case .verifyCa: .verifyCa
         case .verifyFull: .verifyFull
+        }
+        // A mode iOS shows as another, such as strict as verify-full, stays while the mode shown is unchanged.
+        if let stored, let kept, kept.mode == shown.mode, kept.isMacPreferred == shown.isMacPreferred {
+            mode = stored.mode
         }
         return TlsSettings(
             mode: mode,
@@ -350,8 +356,12 @@ nonisolated enum LibraryRecordMapping {
     private static func sshSettings(_ connection: DatabaseConnection, keeping kept: ConnectionRecord?) -> SshSettings? {
         guard let config = connection.sshConfiguration else { return nil }
         let stored = kept?.ssh
-        if let stored, sshConfiguration(stored, connectionId: connection.id.uuidString) == shownConfiguration(connection) {
-            return stored
+        if let stored {
+            let kept = sshConfiguration(stored, connectionId: connection.id.uuidString)
+            let shown = shownConfiguration(connection)
+            if kept == shown, StoredFilePath.sameText(kept.namedFiles, shown?.namedFiles ?? []) {
+                return stored
+            }
         }
         let auth: SshAuthTag
         switch config.authMethod {
@@ -441,7 +451,7 @@ nonisolated enum LibraryRecordMapping {
         _ hop: SSHJumpHost,
         keeping stored: (read: SSHJumpHost, record: SshJumpHostRecord)?
     ) -> SshJumpHostRecord {
-        if let stored, stored.read == hop {
+        if let stored, stored.read == hop, stored.read.macPrivateKeyPath.utf8.elementsEqual(hop.macPrivateKeyPath.utf8) {
             return stored.record
         }
         return SshJumpHostRecord(

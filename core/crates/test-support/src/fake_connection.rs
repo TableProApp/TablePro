@@ -5,7 +5,9 @@ use async_trait::async_trait;
 use tablepro_core::ddl::{CharacterSet, DatabaseChoices, InboundForeignKey, OutboundForeignKey, TableDefinition};
 use tablepro_core::dialect::SqlDialect;
 use tablepro_core::keyspace::{KeyListing, KeyPage, KeyScan, KeyWindow};
-use tablepro_core::meta::{ObjectDefinition, ObjectInfo, ObjectScope, RowIdentity, SchemaInfo, TableEstimate};
+use tablepro_core::meta::{
+    ObjectDefinition, ObjectInfo, ObjectScope, RowIdentity, SchemaInfo, TableEstimate, TableStorage,
+};
 use tablepro_core::statement::Statement;
 use tablepro_core::{
     CallOptions, ColumnInfo, CommitResolution, CommitToken, Connection, DriverError, EditorSession,
@@ -403,6 +405,20 @@ impl Connection for FakeConnection {
             "table_estimate",
             counter,
             |s| &mut s.table_estimate,
+            name,
+            &options,
+            TimeoutPhase::Statement,
+        )
+        .await
+    }
+
+    async fn table_storage(&self, table: &TableRef, options: CallOptions) -> Result<TableStorage, DriverError> {
+        let counter = &self.counters.table_storage;
+        let name = Some(table.name.as_str());
+        self.answer(
+            "table_storage",
+            counter,
+            |s| &mut s.table_storage,
             name,
             &options,
             TimeoutPhase::Statement,

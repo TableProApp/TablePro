@@ -77,7 +77,7 @@ public final class SQLCompletionProvider: Sendable {
         }
 
         // A suppressed request never reads the catalog: at a statement start that is every table.
-        if context.isInsideString || context.isInsideComment || Task.isCancelled
+        if context.isInsideString || context.isInsideComment || context.isInsideUserVariable || Task.isCancelled
             || suppressesEmptyPrefix && SQLCompletionTriggerPolicy.suppressesEmptyPrefix(context, isManualTrigger: false) {
             return SQLCompletionSession(items: [], candidates: [], context: context, candidatesTruncated: false)
         }
@@ -154,10 +154,20 @@ public final class SQLCompletionProvider: Sendable {
                     }
                 }
                 if let tableName = await catalog.resolveAlias(dotPrefix, in: context.tableReferences) {
-                    let schema = context.tableReferences.first {
-                        $0.tableName.caseInsensitiveCompare(tableName) == .orderedSame
-                    }?.schema
-                    items = await catalog.columnCompletionItems(for: tableName, schema: schema)
+                    // The reference the alias names, as the catalog resolved it, so `FROM archive.order a JOIN
+                    // live.order b` reads `b.` from live; then the table no alias renames, then any of that name.
+                    let named = { (reference: TableReference) in
+                        reference.tableName.caseInsensitiveCompare(tableName) == .orderedSame
+                    }
+                    let reference = context.tableReferences.first {
+                        $0.alias?.caseInsensitiveCompare(dotPrefix) == .orderedSame
+                    } ?? context.tableReferences.first {
+                        named($0) && $0.alias == nil
+                    } ?? context.tableReferences.first(where: named)
+                    // The reference's own spelling, since `archive."Orders"` and `live.orders` differ on PostgreSQL.
+                    items = await catalog.columnCompletionItems(
+                        for: reference?.tableName ?? tableName, schema: reference?.schema
+                    )
                 }
             }
             if items.isEmpty {

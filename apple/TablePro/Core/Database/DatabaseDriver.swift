@@ -23,6 +23,9 @@ protocol DatabaseDriver: AnyObject, Sendable {
 
     var hasLostConnection: Bool { get }
 
+    // The table this session holds IDENTITY_INSERT for, as far as the texts sent through this driver tell.
+    var identityInsertHolder: ExplicitIdentityInsert.Holder { get }
+
     // The raw string the server reported, which version checks parse. What people read is `serverIdentity`.
     var serverVersion: String? { get }
 
@@ -1154,6 +1157,8 @@ extension DatabaseDriver {
     var supportsTransactions: Bool { true }
 
     var hasLostConnection: Bool { false }
+
+    var identityInsertHolder: ExplicitIdentityInsert.Holder { .none }
 
     func cancelQuery() throws {
     }

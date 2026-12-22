@@ -208,7 +208,7 @@ final class ConnectionEditorStore: ObservableObject {
 
     func commit(_ next: ConnectionDraft) {
         let normalized = ConnectionEditorEngine.normalized(next, traits, context)
-        if normalized != draft {
+        if !normalized.isSameDraft(as: draft) {
             forgetSecretReadings(changedFrom: draft, to: normalized)
             draft = normalized
             if pastedURLSnapshot != nil, !isApplyingPaste {

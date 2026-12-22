@@ -167,8 +167,15 @@ impl<'a> Lexer<'a> {
             b';' if delimiter.is_none() => self.plain(ScriptTokenKind::Semicolon, start + 1),
             b'(' => self.plain(ScriptTokenKind::OpenParen, start + 1),
             b')' => self.plain(ScriptTokenKind::CloseParen, start + 1),
-            b if b.is_ascii_digit() => self.plain(ScriptTokenKind::Number, self.number_end(start, delimiter)),
-            b'.' if next.is_some_and(|b| b.is_ascii_digit()) && !self.follows_dot(start) => {
+            b'@' if self.syntax.user_variables => self.user_variable(start, delimiter),
+            b if b.is_ascii_digit() => match self.digit_led_name_end(start, delimiter) {
+                Some(end) => self.plain(ScriptTokenKind::Word, end),
+                None => self.plain(ScriptTokenKind::Number, self.number_end(start, delimiter)),
+            },
+            b'.' if next.is_some_and(|b| b.is_ascii_digit())
+                && !self.follows_dot(start)
+                && !self.qualifies_a_name(start) =>
+            {
                 self.plain(ScriptTokenKind::Number, self.number_end(start, delimiter))
             }
             b if self.is_word_start(b) => self.word(start, delimiter),
@@ -549,6 +556,32 @@ impl<'a> Lexer<'a> {
         Some(self.unterminated(start, OpenConstruct::DollarQuoted))
     }
 
+    /// After `@` MySQL reads a quoted name, a second `@` that opens a
+    /// system variable, or a run of ASCII letters, digits, `.`, `_` and
+    /// `$` (`MY_LEX_USER_END` and `MY_LEX_HOSTNAME` in `sql/sql_lex.cc`).
+    /// The run is one word read in one pass, so its dots never qualify a
+    /// name. A client DELIMITER ends it, as the client splits first.
+    fn user_variable(&self, start: usize, delimiter: Option<&str>) -> LexedToken {
+        let delimiter = delimiter.filter(|delimiter| !delimiter.is_empty());
+        let opens_system_variable = start
+            .checked_sub(1)
+            .is_some_and(|before| self.bytes.get(before) == Some(&b'@'));
+        let mut end = start + 1;
+        while !opens_system_variable
+            && let Some(&b) = self.bytes.get(end)
+            && (b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'$'))
+            && !delimiter.is_some_and(|delimiter| self.bytes[end..].starts_with(delimiter.as_bytes()))
+        {
+            end += 1;
+        }
+        let kind = if end > start + 1 {
+            ScriptTokenKind::Word
+        } else {
+            ScriptTokenKind::Punct
+        };
+        self.plain(kind, end)
+    }
+
     fn tagged_opener_end(&self, start: usize) -> Option<usize> {
         let mut index = start + 1;
         let first = *self.bytes.get(index)?;
@@ -732,6 +765,63 @@ impl<'a> Lexer<'a> {
     /// The second dot of a `1..2` range is punctuation, not the start of `.2`.
     fn follows_dot(&self, at: usize) -> bool {
         at.checked_sub(1).and_then(|before| self.bytes.get(before)) == Some(&b'.')
+    }
+
+    // The `.` at `dot` comes right after a bare name, so MySQL reads what follows it as a name, digits and all:
+    // `t.2fa`. After a quoted name MySQL starts afresh, so `` `t`.5 `` is a number.
+    fn qualifies_a_name(&self, dot: usize) -> bool {
+        self.syntax.digit_led_names
+            && dot
+                .checked_sub(1)
+                .and_then(|before| self.bytes.get(before))
+                .is_some_and(|&b| self.is_word_part(b))
+    }
+
+    // Where a MySQL name that starts with a digit ends, from `MY_LEX_NUMBER_IDENT` in `sql/sql_lex.cc`: digits glued to
+    // a name character are a name, unless they make `0x` hex, `0b` bits or an exponent with its digits.
+    fn digit_led_name_end(&self, start: usize, delimiter: Option<&str>) -> Option<usize> {
+        if !self.syntax.digit_led_names {
+            return None;
+        }
+        let name_end = || self.word_end(start, delimiter);
+        if start
+            .checked_sub(1)
+            .is_some_and(|dot| self.qualifies_a_name(dot) && self.follows_dot(start))
+        {
+            return Some(name_end());
+        }
+        let digits = |from: usize, is: fn(&u8) -> bool| {
+            from + self
+                .bytes
+                .get(from..)
+                .unwrap_or_default()
+                .iter()
+                .take_while(|b| is(b))
+                .count()
+        };
+        // A MySQL DELIMITER such as `$$` ends the number, not the name.
+        let name_byte = |at: usize| self.word_end(at, delimiter) > at;
+        if let Some(&marker @ (b'x' | b'b')) = self.bytes.get(start + 1)
+            && self.bytes[start] == b'0'
+        {
+            let end = if marker == b'x' {
+                digits(start + 2, u8::is_ascii_hexdigit)
+            } else {
+                digits(start + 2, |b: &u8| matches!(*b, b'0' | b'1'))
+            };
+            return (end == start + 2 || name_byte(end)).then(name_end);
+        }
+        let end = digits(start, u8::is_ascii_digit);
+        if !name_byte(end) {
+            return None;
+        }
+        if matches!(self.bytes.get(end), Some(b'e' | b'E')) {
+            let sign = usize::from(matches!(self.bytes.get(end + 1), Some(b'+' | b'-')));
+            if self.bytes.get(end + 1 + sign).is_some_and(u8::is_ascii_digit) {
+                return None;
+            }
+        }
+        Some(name_end())
     }
 
     fn is_word_start(&self, b: u8) -> bool {

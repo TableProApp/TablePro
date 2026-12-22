@@ -12,6 +12,8 @@ public enum FormField
     SshPort,
     SshKey,
     JumpHosts,
+    CaFile,
+    ClientCertificate,
     ClientKey,
     Timeout,
     ConnectTimeout,
@@ -23,6 +25,9 @@ public enum FieldProblem
     NotANumber,
     OutOfRange,
     NotAbsolute,
+
+    // A path with a lone surrogate, which the core cannot be handed (Utf8Text).
+    NotText,
 
     // The core refused the text, as a connect would.
     Invalid,
@@ -311,6 +316,10 @@ public sealed class ConnectionDraft
             {
                 errors.Add(new FieldError(FormField.File, FieldProblem.Required));
             }
+            else if (!Utf8Text.CanEncode(Database))
+            {
+                errors.Add(new FieldError(FormField.File, FieldProblem.NotText));
+            }
             else if (!System.IO.Path.IsPathFullyQualified(Database))
             {
                 errors.Add(new FieldError(FormField.File, FieldProblem.NotAbsolute));
@@ -338,11 +347,25 @@ public sealed class ConnectionDraft
             {
                 errors.Add(new FieldError(FormField.SshKey, FieldProblem.Required));
             }
+            else if (SshAuth == SshAuthMethod.PrivateKey)
+            {
+                CheckText(errors, FormField.SshKey, SshKeyPath);
+            }
+        }
+
+        if (VerifiesCertificate)
+        {
+            CheckText(errors, FormField.CaFile, CaFile);
         }
 
         if (UsesClientIdentity && (string.IsNullOrWhiteSpace(ClientCertificate) != string.IsNullOrWhiteSpace(ClientKey)))
         {
             errors.Add(new FieldError(FormField.ClientKey, FieldProblem.Required));
+        }
+        else if (UsesClientIdentity)
+        {
+            CheckText(errors, FormField.ClientCertificate, ClientCertificate);
+            CheckText(errors, FormField.ClientKey, ClientKey);
         }
 
         CheckTimeouts(errors);
@@ -490,6 +513,15 @@ public sealed class ConnectionDraft
         }
 
         return Blank(JumpHosts) is { } list ? [list] : [];
+    }
+
+    // A file the core reads by a name it cannot be handed would be another file (Utf8Text).
+    private static void CheckText(List<FieldError> errors, FormField field, string path)
+    {
+        if (!Utf8Text.CanEncode(path))
+        {
+            errors.Add(new FieldError(field, FieldProblem.NotText));
+        }
     }
 
     private static void CheckPort(List<FieldError> errors, FormField field, string text, bool required)

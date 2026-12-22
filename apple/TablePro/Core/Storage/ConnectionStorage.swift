@@ -173,16 +173,19 @@ final class ConnectionStorage {
     }
 
     // After a sync pass, what the core's engine wrote into the library.
-    func readCoreWrites() {
+    // `onlyVerified` takes in only a write the core reports as its own, as a person's save does before it merges.
+    @discardableResult
+    func readCoreWrites(onlyVerified: Bool = false) -> Bool {
         let before = library.current()
         let landingsRead = library.landingsRead
-        let changed = library.readCoreWrites()
+        let changed = library.readCoreWrites(onlyVerified: onlyVerified)
         if changed, let before, let after = library.current() {
             handOverPulledProfileDeletions(before: before, after: after)
         }
         // A secret can land with no record change, and an open editor that read the old one still has to hear of it.
-        guard changed || library.landingsRead > landingsRead else { return }
+        guard changed || library.landingsRead > landingsRead else { return changed }
         appEventsProvider().connectionUpdated.send(nil)
+        return changed
     }
 
     // A profile another device deleted hands its settings and secrets to the connections here still using it, as that
@@ -368,11 +371,16 @@ final class ConnectionStorage {
     ) -> Bool {
         guard !ids.isEmpty else { return true }
         var connections = loadConnections()
+        // True stays for an id the library never held, a connection opened from a file; one it cannot read was not changed.
+        guard !lastLoadFailed, library.unreadableIds.isDisjoint(with: ids) else {
+            Self.logger.error("Refused mutateConnections: the library or a record in it could not be read")
+            return false
+        }
         var changed: [DatabaseConnection] = []
         for index in connections.indices where ids.contains(connections[index].id) {
             let original = connections[index]
             mutate(&connections[index])
-            if connections[index] != original {
+            if !connections[index].isSameRecord(as: original) {
                 changed.append(connections[index])
             }
         }

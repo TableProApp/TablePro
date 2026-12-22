@@ -35,8 +35,11 @@ struct SceneRootView: View {
             .focusedSceneValue(\.connectionNavigatorActions, menuIsLive ? menuState.navigators : nil)
             .focusedSceneValue(\.tableMenuActions, menuIsLive ? menuState.table : nil)
             .focusedSceneValue(\.libraryMenuActions, menuIsLive ? menuState.library : nil)
-            .onChange(of: appState.connections) { previous, current in
-                coordinatorStore.reconcile(from: previous, to: current)
+            .onChange(of: ConnectionRecords(records: appState.connections)) { previous, current in
+                coordinatorStore.reconcile(from: previous.records, to: current.records)
+            }
+            .onChange(of: appState.redialRequests) { previous, current in
+                coordinatorStore.redial(from: previous, to: current)
             }
             .onChange(of: presenter.isHeldByEditor, initial: true) { _, isHeld in
                 coordinatorStore.holdRebuilds(isHeld)
@@ -54,8 +57,9 @@ struct SceneRootView: View {
             .onContinueUserActivity(SceneIntent.viewConnectionActivity, perform: receive)
             .onContinueUserActivity(SceneIntent.viewTableActivity, perform: receive)
             .onAppear {
-                sceneDelegate.onDisconnect = { [presenter, appState] in
+                sceneDelegate.onDisconnect = { [presenter, appState, coordinatorStore] in
                     presenter.releaseLaunchClaim(appState: appState)
+                    coordinatorStore.retireAll()
                 }
                 updateLockCover()
             }

@@ -6245,6 +6245,10 @@
         }
       }
     },
+    "%@ holds text the server sent in a form that could not be read, so the row cannot be found." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "%@ holds values that cannot be compared, so the row cannot be found again." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -6422,6 +6426,10 @@
       }
     },
     "%@ is a sparse vector, written as {\"indices\": [1, 5], \"values\": [0.2, 0.7]}." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "%@ is a sql_variant, which holds at most 4,000 characters or 8,000 bytes." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
@@ -9545,6 +9553,9 @@
         }
       }
     },
+    "%@: 1 value holds text the server sent in a form that could not be read. U+FFFD stands in for the unreadable part." : {
+
+    },
     "%@: decimal places run from 0 to 10." : {
 
     },
@@ -12233,6 +12244,9 @@
           }
         }
       }
+    },
+    "%1$@: %2$lld values hold text the server sent in a form that could not be read. U+FFFD stands in for the unreadable part." : {
+
     },
     "%1$@: more than one source column is mapped to %2$@." : {
       "localizations" : {
@@ -18048,6 +18062,9 @@
     "%lld Team Library conflicts" : {
 
     },
+    "%lld values hold text the server sent in a form that could not be read. U+FFFD stands in for the unreadable part." : {
+
+    },
     "%lld-%lld of ^[%lld row](inflect: true)" : {
       "localizations" : {
         "fr" : {
@@ -20585,6 +20602,9 @@
 
     },
     "1 Team Library conflict" : {
+
+    },
+    "1 value holds text the server sent in a form that could not be read. U+FFFD stands in for the unreadable part." : {
 
     },
     "1 visible row" : {
@@ -26016,6 +26036,12 @@
     "A value holds a NUL character, which a command line cannot carry." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
+    },
+    "A value holds a type of its own that the save did not record, so the row cannot be restored exactly." : {
+
+    },
+    "A value holds text the server sent in a form that could not be read, so the row cannot be restored exactly." : {
+
     },
     "A value in the file that means no value (NULL), for example \\N." : {
       "extractionState" : "manual",
@@ -36019,6 +36045,9 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "An object whose name differs from this one only in case or Unicode form makes it unclear which target object this is." : {
+
+    },
     "an object with latitude and longitude" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -36987,6 +37016,9 @@
       }
     },
     "Another selected row adds the same query." : {
+
+    },
+    "Another selected table lands on the same target table." : {
 
     },
     "Another session held its table locked, so its definition could not be read. Refresh once the lock is gone for a fix." : {
@@ -62977,6 +63009,9 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "Column %@ holds values of several types that read as the same text, so this table cannot be compared." : {
+
+    },
     "Column %@ is a generated column, which needs PostgreSQL 12 or later." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -78760,6 +78795,9 @@
     "Couldn't Open redis-cli" : {
 
     },
+    "Couldn't Open Referenced Row" : {
+
+    },
     "Couldn't Open sqlcmd" : {
 
     },
@@ -80570,6 +80608,9 @@
           }
         }
       }
+    },
+    "Couldn't Save" : {
+
     },
     "Couldn't Save “%@”" : {
       "localizations" : {
@@ -185397,6 +185438,9 @@
         }
       }
     },
+    "Per export, how many values hold text the server sent in a form that could not be read" : {
+
+    },
     "per second" : {
       "localizations" : {
         "fr" : {
@@ -200807,6 +200851,9 @@
         }
       }
     },
+    "Refresh the table to see whether the change was saved before you save again." : {
+
+    },
     "Refreshed %@" : {
 
     },
@@ -211455,6 +211502,26 @@
     "Row %@ already exists. Edit that row, or give the new one another key." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
+    },
+    "Row %@ in %@ holds text the server sent in a form that could not be read, so the target would get other text." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Row %1$@ in %2$@ holds text the server sent in a form that could not be read, so the target would get other text."
+          }
+        }
+      }
+    },
+    "Row %@ in %@ holds text the target server sent in a form that could not be read, so the update replaces it with the source's text." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Row %1$@ in %2$@ holds text the target server sent in a form that could not be read, so the update replaces it with the source's text."
+          }
+        }
+      }
     },
     "Row %@ is not an object." : {
       "localizations" : {
@@ -250313,6 +250380,9 @@
         }
       }
     },
+    "TablePro cannot tell whether the rows were inserted." : {
+
+    },
     "TablePro cannot tell whether this connection holds an open transaction, so it stays connected. Try again once its work is done, or disconnect in TablePro." : {
 
     },
@@ -259098,7 +259168,19 @@
     "The connection changed after this was approved, so nothing ran. Ask again." : {
 
     },
+    "The connection closed before the server answered the commit, so TablePro cannot tell whether the change was kept." : {
+
+    },
+    "The connection closed before the server answered the commit, so TablePro cannot tell whether the import was kept." : {
+
+    },
+    "The connection closed before the server answered the commit, so TablePro cannot tell whether the save was kept." : {
+
+    },
     "The connection closed." : {
+
+    },
+    "The connection could not be saved, so %@ is still off." : {
 
     },
     "The connection failed while Spanner was committing, so the changes may have been saved. Check the data before running it again." : {
@@ -263108,12 +263190,26 @@
         }
       }
     },
+    "The key %@ is a sql_variant, whose text does not say which value it holds, so the row cannot be found." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "The key %1$@ matched %2$@ rows, so the row was not written." : {
 
     },
     "The key changed on the server after it was read. Refresh and try again." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
+    },
+    "The key of row %@ in %@ holds text the server sent in a form that could not be read, so the statement could change another row." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The key of row %1$@ in %2$@ holds text the server sent in a form that could not be read, so the statement could change another row."
+          }
+        }
+      }
     },
     "The key reset ended without changing your keys." : {
 
@@ -268300,6 +268396,9 @@
     "The server refused the request. Try again in a moment." : {
 
     },
+    "The server refused the rollback, so the transaction is still open on this connection. Roll it back before you go on." : {
+
+    },
     "The server rejected TablePro's credential." : {
       "localizations" : {
         "fr" : {
@@ -268735,6 +268834,9 @@
       }
     },
     "The session that held this transaction has ended." : {
+
+    },
+    "The session's settings could not be put back after this object, so TablePro closed the connection and stopped the copy: %@" : {
 
     },
     "The settings it was created with could not be read, so it gets the target's own." : {
@@ -270681,6 +270783,9 @@
           }
         }
       }
+    },
+    "The target has an object whose name differs from this one only in case, and the source's catalog could not be read to tell whether it is this one." : {
+
     },
     "The target has it, but its structure could not be read." : {
       "localizations" : {
@@ -274129,6 +274234,9 @@
         }
       }
     },
+    "This connection no longer opens that file, so nothing was changed." : {
+
+    },
     "This connection reaches its database through a transport only TablePro speaks, so a client here would not reach the same database." : {
 
     },
@@ -274532,6 +274640,10 @@
           }
         }
       }
+    },
+    "This connection's Connection Type is “%@”, which TablePro on iPhone and iPad can't open." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "This connection's database cannot be searched table by table." : {
       "localizations" : {
@@ -277063,6 +277175,9 @@
       }
     },
     "This key change was already settled on this Mac." : {
+
+    },
+    "This key holds text the server sent in a form that could not be read, so its row cannot be found." : {
 
     },
     "This key is a %@, not binary data" : {
@@ -289170,6 +289285,9 @@
       }
     },
     "Unpin Tab" : {
+
+    },
+    "Unreadable text" : {
 
     },
     "unsaved changes" : {

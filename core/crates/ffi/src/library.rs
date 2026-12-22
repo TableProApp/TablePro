@@ -1306,6 +1306,7 @@ pub(crate) fn apply(
     saved: &mut SavedConnection,
 ) -> Result<(), StorageError> {
     let same_driver = saved.driver_id == record.driver_id;
+    let held_remote_access = saved.gives_access_on_ssh_host();
     let mode = match same_driver {
         true => TlsMode::edited(saved.tls.mode, tls.mode, offered_tls_modes(&record.driver_id)),
         false => tls.mode,
@@ -1314,6 +1315,15 @@ pub(crate) fn apply(
     saved.driver_id.clone_from(&record.driver_id);
     saved.host = record.host.trim().to_owned();
     saved.port = record.port;
+    // Before the file, whose access depends on whether the tunnel opens it on the SSH host.
+    saved.ssh = match &record.ssh {
+        Some(settings) => Some(edited_ssh(settings, saved.ssh.as_ref())),
+        // A form shows no tunnel to a database file on the SSH host, which only the Mac opens, so it stays as it is.
+        None => saved.ssh.take().map(|ssh| match ssh.opens_remote_file() {
+            true => ssh,
+            false => SavedSshConfig { enabled: false, ..ssh },
+        }),
+    };
     if opens_file(&record.driver_id) {
         saved.apply_file_edit(FileEdit {
             from: record.edited_from.clone().filter(|_| same_driver),
@@ -1322,6 +1332,10 @@ pub(crate) fn apply(
         })?;
     } else {
         saved.set_database_file(record.database.trim().to_owned());
+    }
+    // Access given for the local file does not follow it to the SSH host when this save turns that tunnel on.
+    if saved.gives_access_on_ssh_host() && !held_remote_access {
+        saved.set_allows_file_access(false);
     }
     saved.username = record.username.trim().to_owned();
     saved.auth_mode = match record.integrated_auth {
@@ -1333,14 +1347,6 @@ pub(crate) fn apply(
         mode,
         unknown,
         ..tls.clone()
-    };
-    saved.ssh = match &record.ssh {
-        Some(settings) => Some(edited_ssh(settings, saved.ssh.as_ref())),
-        // A form shows no tunnel to a database file on the SSH host, which only the Mac opens, so it stays as it is.
-        None => saved.ssh.take().map(|ssh| match ssh.opens_remote_file() {
-            true => ssh,
-            false => SavedSshConfig { enabled: false, ..ssh },
-        }),
     };
     saved.safe_mode = SafeModeLevel::edited(saved.safe_mode, record.safe_mode.into());
     saved.query_timeout_secs = record.query_timeout_secs;
@@ -1870,5 +1876,474 @@ mod tests {
             assert_eq!(allowed.database, "/Users/me/sales.duckdb");
             assert_eq!(allowed.allows_file_access, Some(true));
         });
+    }
+
+    type Edit = fn(&mut crate::library_contents::LibraryConnectionRecord);
+
+    // One whole-library write per edit, each over `seed` as the list holds it, and what the store holds after each.
+    fn write_each(
+        runtime: &tokio::runtime::Runtime,
+        store: &ConnectionStore,
+        seed: &SavedConnection,
+        edits: &[Edit],
+    ) -> Vec<(Result<(), String>, SavedConnection)> {
+        let library = library_over(store.clone(), runtime);
+        runtime.block_on(async {
+            let mut written = Vec::new();
+            for edit in edits {
+                store.upsert_blocking(seed.clone()).unwrap();
+                let read = library.library_contents().await.unwrap();
+                let mut connections = read.connections.clone();
+                edit(&mut connections[0]);
+                let write = crate::library_contents::LibraryWriteRecord {
+                    connections,
+                    groups: Vec::new(),
+                    tags: Vec::new(),
+                    favorites: Vec::new(),
+                    projects: Vec::new(),
+                    ssh_profiles: Vec::new(),
+                    credential_profiles: Vec::new(),
+                    removing: Vec::new(),
+                };
+                let outcome = library
+                    .replace_library(write, read.digest.clone())
+                    .await
+                    .map(drop)
+                    .map_err(|error| error.code().to_owned());
+                written.push((outcome, store.load_blocking().unwrap()[0].clone()));
+            }
+            written
+        })
+    }
+
+    fn set_field(record: &mut crate::library_contents::LibraryConnectionRecord, key: &str, value: &str) {
+        record
+            .details
+            .additional_fields
+            .insert(key.to_owned(), value.to_owned());
+    }
+
+    fn remote_file_tunnel(path: &str) -> SavedSshConfig {
+        let mut ssh = SavedSshConfig::new("db.example.com", SavedSshAuth::Agent);
+        ssh.remote_file.path = Some(path.to_owned());
+        ssh
+    }
+
+    // The Mac opens no file for a connection on a server or in MotherDuck, so its file and access stay as it left them.
+    #[test]
+    fn a_whole_library_write_refuses_a_file_or_access_change_to_a_connection_the_mac_opens_elsewhere() {
+        let (runtime, _dir, store) = runtime_and_store();
+        let seed = mac_duckdb("/home/me/old.duckdb", Some("motherduck"), "/Users/me/sales.duckdb");
+        store.upsert_blocking(seed.clone()).unwrap();
+        let before = store.load_blocking().unwrap()[0].clone();
+
+        let written = write_each(
+            &runtime,
+            &store,
+            &seed,
+            &[
+                |record| record.connection.database = "/home/me/other.duckdb".to_owned(),
+                |record| set_field(record, "duckdbFilePath", "/Users/me/other.duckdb"),
+                |record| {
+                    set_field(record, tablepro_storage::ALLOW_FILE_ACCESS_FIELD, "true");
+                    set_field(record, tablepro_storage::FILE_ACCESS_PATH_FIELD, "/home/me/old.duckdb");
+                },
+                |record| {
+                    record.connection.name = "renamed".to_owned();
+                    record.device.recorded_database = Some("/home/me/third.duckdb".to_owned());
+                },
+            ],
+        );
+
+        for (outcome, held) in &written[..3] {
+            assert_eq!(*outcome, Err("storage.connection_file_moved".to_owned()));
+            assert_eq!(*held, before);
+        }
+        let (outcome, renamed) = &written[3];
+        assert_eq!(*outcome, Ok(()));
+        assert_eq!(
+            SavedConnection {
+                name: "sales".to_owned(),
+                ..renamed.clone()
+            },
+            before
+        );
+    }
+
+    // The mode alone moves the connection back to the file the Mac named, never to the record's own `database`.
+    #[test]
+    fn a_whole_library_write_of_only_the_mode_opens_the_mac_s_file_again() {
+        let (runtime, _dir, store) = runtime_and_store();
+        let seed = mac_duckdb("/home/me/old.duckdb", Some("motherduck"), "/Users/me/sales.duckdb");
+
+        let written = write_each(
+            &runtime,
+            &store,
+            &seed,
+            &[|record| set_field(record, "duckdbMode", "local")],
+        );
+
+        let (outcome, held) = &written[0];
+        assert_eq!(*outcome, Ok(()));
+        assert_eq!(
+            (
+                held.database.as_str(),
+                held.recorded_database(),
+                held.details.additional_fields.get("duckdbFilePath").map(String::as_str),
+            ),
+            (
+                "/Users/me/sales.duckdb",
+                "/home/me/old.duckdb",
+                Some("/Users/me/sales.duckdb")
+            )
+        );
+    }
+
+    // `database` on disk is the record's own, which the Mac's file never replaces; an edit is not a way to change it.
+    #[test]
+    fn a_whole_library_write_keeps_the_record_s_own_database_as_stored() {
+        let (runtime, _dir, store) = runtime_and_store();
+        let seed = mac_duckdb("/home/me/old.duckdb", Some("local"), "/Users/me/sales.duckdb");
+        store.upsert_blocking(seed.clone()).unwrap();
+        let before = store.load_blocking().unwrap()[0].clone();
+
+        let written = write_each(
+            &runtime,
+            &store,
+            &seed,
+            &[|record| record.device.recorded_database = Some("/home/me/third.duckdb".to_owned())],
+        );
+
+        let (outcome, held) = &written[0];
+        assert_eq!(*outcome, Ok(()));
+        assert_eq!(
+            (held.database.as_str(), held.recorded_database()),
+            ("/Users/me/sales.duckdb", "/home/me/old.duckdb")
+        );
+        assert_eq!(*held, before);
+    }
+
+    // A SQLite entry opened its `database`; DuckDB fields it kept from before name another file and its access.
+    #[test]
+    fn a_whole_library_write_back_to_duckdb_opens_the_file_the_entry_names() {
+        let (runtime, _dir, store) = runtime_and_store();
+        let mut seed = mac_duckdb("/data/old", None, "/data/old");
+        seed.set_allows_file_access(true);
+        seed.driver_id = "sqlite".to_owned();
+        seed.database = "/data/new".to_owned();
+
+        let written = write_each(
+            &runtime,
+            &store,
+            &seed,
+            &[|record| {
+                record.connection.driver_id = "duckdb".to_owned();
+            }],
+        );
+
+        let (outcome, held) = &written[0];
+        assert_eq!(*outcome, Ok(()));
+        assert_eq!(
+            (
+                held.database.as_str(),
+                held.details.additional_fields.get("duckdbFilePath").map(String::as_str),
+            ),
+            ("/data/new", Some("/data/new"))
+        );
+        assert!(!held.allows_file_access(), "given for the file before");
+    }
+
+    // SQLite offers no access setting, so the DuckDB fields it kept from before refuse no tunnel to its file.
+    #[test]
+    fn a_whole_library_write_of_a_sqlite_entry_s_tunnel_ignores_the_duckdb_access_it_kept() {
+        let (runtime, _dir, store) = runtime_and_store();
+        let mut seed = mac_duckdb("/srv/old.sqlite", None, "/srv/old.sqlite");
+        seed.set_allows_file_access(true);
+        seed.driver_id = "sqlite".to_owned();
+        let mut tunnel = remote_file_tunnel("/srv/old.sqlite");
+        tunnel.enabled = false;
+        seed.ssh = Some(tunnel);
+
+        let written = write_each(
+            &runtime,
+            &store,
+            &seed,
+            &[|record| {
+                if let Some(ssh) = record.connection.ssh.as_mut() {
+                    ssh.enabled = Some(true);
+                }
+            }],
+        );
+
+        assert_eq!(written[0].0, Ok(()));
+        assert!(written[0].1.opens_file_on_ssh_host());
+    }
+
+    // The access goes only to the file the connection opens, never to one on the SSH host, and a move takes it back.
+    #[test]
+    fn a_whole_library_write_gives_access_only_through_the_store_s_setters() {
+        let (runtime, _host_dir, host_store) = runtime_and_store();
+        let mut on_the_host = mac_duckdb("/srv/sales.duckdb", None, "/srv/sales.duckdb");
+        on_the_host.ssh = Some(remote_file_tunnel("/srv/sales.duckdb"));
+        let (_, _local_dir, local_store) = runtime_and_store();
+        let mut local = mac_duckdb("/srv/sales.duckdb", None, "/srv/sales.duckdb");
+        local.set_allows_file_access(true);
+
+        let given_on_the_host = write_each(
+            &runtime,
+            &host_store,
+            &on_the_host,
+            &[|record| {
+                set_field(record, tablepro_storage::ALLOW_FILE_ACCESS_FIELD, "true");
+                set_field(record, tablepro_storage::FILE_ACCESS_PATH_FIELD, "/srv/sales.duckdb");
+            }],
+        );
+        let local_writes = write_each(
+            &runtime,
+            &local_store,
+            &local,
+            &[
+                |record| record.connection.database = "/srv/other.duckdb".to_owned(),
+                |record| set_field(record, "duckdbFilePath", "/srv/other.duckdb"),
+                |record| set_field(record, tablepro_storage::FILE_ACCESS_PATH_FIELD, "/srv/other.duckdb"),
+                |record| {
+                    record.connection.database = "/srv/other.duckdb".to_owned();
+                    set_field(record, tablepro_storage::FILE_ACCESS_PATH_FIELD, "/srv/other.duckdb");
+                },
+            ],
+        );
+
+        assert_eq!(given_on_the_host[0].0, Err("storage.connection_file_moved".to_owned()));
+        assert!(!given_on_the_host[0].1.allows_file_access());
+        for (outcome, held) in &local_writes[..2] {
+            assert_eq!(*outcome, Ok(()));
+            assert_eq!(held.database, "/srv/other.duckdb");
+            assert!(!held.allows_file_access(), "given for the file before");
+            assert_eq!(
+                held.details
+                    .additional_fields
+                    .get(tablepro_storage::FILE_ACCESS_PATH_FIELD),
+                None
+            );
+        }
+        assert_eq!(local_writes[2].0, Err("storage.connection_file_moved".to_owned()));
+        let (outcome, moved_and_given) = &local_writes[3];
+        assert_eq!(*outcome, Ok(()));
+        assert_eq!(moved_and_given.database, "/srv/other.duckdb");
+        assert!(moved_and_given.allows_file_access(), "given for the file it moved to");
+    }
+
+    // Access is the switch's and the question's to give for the file it opens, so a details write gives it no further.
+    #[test]
+    fn a_details_write_gives_access_only_for_the_file_it_opens_and_a_move_takes_it_back() {
+        let (runtime, _dir, store) = runtime_and_store();
+        let local = mac_duckdb("/home/me/sales.duckdb", None, "/home/me/sales.duckdb");
+        let id = local.id.to_string();
+        store.upsert_blocking(local).unwrap();
+        let library = library_over(store.clone(), &runtime);
+
+        runtime.block_on(async move {
+            let details = library.connection_details(id.clone()).await.unwrap();
+            let with = |pairs: &[(&str, &str)]| {
+                let mut details = details.clone();
+                for (key, value) in pairs {
+                    details.additional_fields.insert((*key).to_owned(), (*value).to_owned());
+                }
+                details
+            };
+            let for_another = with(&[
+                (tablepro_storage::ALLOW_FILE_ACCESS_FIELD, "true"),
+                (tablepro_storage::FILE_ACCESS_PATH_FIELD, "/home/me/other.duckdb"),
+            ]);
+            let for_its_file = with(&[
+                (tablepro_storage::ALLOW_FILE_ACCESS_FIELD, "true"),
+                (tablepro_storage::FILE_ACCESS_PATH_FIELD, "/home/me/sales.duckdb"),
+            ]);
+
+            let refused = library
+                .set_connection_details(id.clone(), for_another)
+                .await
+                .unwrap_err();
+            assert_eq!(refused.code(), "storage.connection_file_moved");
+            library
+                .set_connection_details(id.clone(), for_its_file.clone())
+                .await
+                .unwrap();
+            assert!(store.load_blocking().unwrap()[0].allows_file_access());
+
+            let mut moved = for_its_file.clone();
+            moved
+                .additional_fields
+                .insert("duckdbFilePath".to_owned(), "/home/me/other.duckdb".to_owned());
+            library.set_connection_details(id.clone(), moved).await.unwrap();
+            let held = store.load_blocking().unwrap()[0].clone();
+            assert_eq!(held.database, "/home/me/other.duckdb");
+            assert!(!held.allows_file_access());
+
+            let mut back = library.connection_details(id.clone()).await.unwrap();
+            back.additional_fields
+                .insert("duckdbFilePath".to_owned(), "/home/me/sales.duckdb".to_owned());
+            library.set_connection_details(id, back).await.unwrap();
+            let held = store.load_blocking().unwrap()[0].clone();
+            assert_eq!(held.database, "/home/me/sales.duckdb");
+            assert!(
+                !held.allows_file_access(),
+                "the grant for the file before does not come back"
+            );
+        });
+    }
+
+    // The Mac opens no file for a connection on a server or in MotherDuck, and no app on the core opens one on the SSH
+    // host, so a details write changes neither their file nor their access; other details still save.
+    #[test]
+    fn a_details_write_moves_no_file_and_gives_no_access_where_the_core_opens_none() {
+        let (runtime, _dir, store) = runtime_and_store();
+        let elsewhere = mac_duckdb("/home/me/old.duckdb", Some("motherduck"), "/Users/me/sales.duckdb");
+        let mut on_the_host = mac_duckdb("/srv/sales.duckdb", None, "/srv/sales.duckdb");
+        on_the_host.ssh = Some(remote_file_tunnel("/srv/sales.duckdb"));
+        let ids = [elsewhere.id.to_string(), on_the_host.id.to_string()];
+        store.upsert_blocking(elsewhere).unwrap();
+        store.upsert_blocking(on_the_host).unwrap();
+        let before = store.load_blocking().unwrap();
+        let library = library_over(store.clone(), &runtime);
+
+        runtime.block_on(async move {
+            let mut moved = library.connection_details(ids[0].clone()).await.unwrap();
+            moved
+                .additional_fields
+                .insert("duckdbFilePath".to_owned(), "/Users/me/other.duckdb".to_owned());
+            let mut given = library.connection_details(ids[1].clone()).await.unwrap();
+            given
+                .additional_fields
+                .insert(tablepro_storage::ALLOW_FILE_ACCESS_FIELD.to_owned(), "true".to_owned());
+            given.additional_fields.insert(
+                tablepro_storage::FILE_ACCESS_PATH_FIELD.to_owned(),
+                "/srv/sales.duckdb".to_owned(),
+            );
+            let mut startup = library.connection_details(ids[0].clone()).await.unwrap();
+            startup.startup_sql = Some("SET threads = 2".to_owned());
+
+            for (id, details) in [(&ids[0], moved), (&ids[1], given)] {
+                let refused = library.set_connection_details(id.clone(), details).await.unwrap_err();
+                assert_eq!(refused.code(), "storage.connection_file_moved");
+            }
+            assert_eq!(store.load_blocking().unwrap(), before);
+            library.set_connection_details(ids[0].clone(), startup).await.unwrap();
+            let held = store.load_blocking().unwrap();
+            let held = held.iter().find(|saved| saved.id.to_string() == ids[0]).unwrap();
+            assert_eq!(held.details.startup_sql.as_deref(), Some("SET threads = 2"));
+        });
+    }
+
+    // A grant kept from before MotherDuck names the Mac's file again once the mode is local, and with a tunnel to a file
+    // on the SSH host it would reach that file, so a details write that changes only the mode is refused as a whole-library
+    // write is.
+    #[test]
+    fn a_details_write_that_sets_the_mode_back_to_local_gives_no_access_on_the_ssh_host() {
+        let (runtime, _dir, store) = runtime_and_store();
+        let mut stored = mac_duckdb("/home/me/old.duckdb", Some("motherduck"), "/Users/me/sales.duckdb");
+        let fields = &mut stored.details.additional_fields;
+        fields.insert(tablepro_storage::ALLOW_FILE_ACCESS_FIELD.to_owned(), "true".to_owned());
+        fields.insert(
+            tablepro_storage::FILE_ACCESS_PATH_FIELD.to_owned(),
+            "/Users/me/sales.duckdb".to_owned(),
+        );
+        stored.ssh = Some(remote_file_tunnel("/Users/me/sales.duckdb"));
+        let mut local = stored.clone();
+        local.id = Uuid::new_v4();
+        local.ssh = None;
+        let ids = [stored.id.to_string(), local.id.to_string()];
+        store.upsert_blocking(stored).unwrap();
+        store.upsert_blocking(local).unwrap();
+        let before = store.load_blocking().unwrap();
+        let library = library_over(store.clone(), &runtime);
+
+        runtime.block_on(async move {
+            let mut on_the_host = library.connection_details(ids[0].clone()).await.unwrap();
+            let mut here = library.connection_details(ids[1].clone()).await.unwrap();
+            for details in [&mut on_the_host, &mut here] {
+                details
+                    .additional_fields
+                    .insert("duckdbMode".to_owned(), "local".to_owned());
+            }
+
+            let refused = library
+                .set_connection_details(ids[0].clone(), on_the_host)
+                .await
+                .unwrap_err();
+            assert_eq!(refused.code(), "storage.connection_file_moved");
+            assert_eq!(store.load_blocking().unwrap(), before);
+            library.set_connection_details(ids[1].clone(), here).await.unwrap();
+            let held = store.load_blocking().unwrap();
+            let held = held.iter().find(|saved| saved.id.to_string() == ids[1]).unwrap();
+            assert_eq!(held.database, "/Users/me/sales.duckdb");
+            assert!(
+                held.allows_file_access(),
+                "the grant was for that file, with no tunnel to the SSH host"
+            );
+        });
+    }
+
+    // The path names a file on the SSH host, so a form can take access away from it but never give it, also with the
+    // tunnel the same save turns on.
+    #[test]
+    fn a_form_gives_no_file_access_to_a_file_on_the_ssh_host() {
+        let mut stored = mac_duckdb("/home/me/sales.duckdb", None, "/home/me/sales.duckdb");
+        stored.ssh = Some(remote_file_tunnel("/home/me/sales.duckdb"));
+        let shown = ConnectionRecord {
+            edited_from: Some(stored.database.clone()),
+            ..ConnectionRecord::from(&stored)
+        };
+        let save = |stored: &SavedConnection, allowed: bool| {
+            let record = ConnectionRecord {
+                allows_file_access: Some(allowed),
+                ..shown.clone()
+            };
+            let mut saved = stored.clone();
+            apply(&record, &stored.tls, None, record.name.clone(), None, &mut saved).map(|()| saved)
+        };
+        let mut tunnel_off = stored.clone();
+        if let Some(ssh) = tunnel_off.ssh.as_mut() {
+            ssh.enabled = false;
+        }
+
+        let given = save(&stored, true);
+        let turned_on_with_the_tunnel = save(&tunnel_off, true);
+        let taken = save(&stored, false).unwrap();
+
+        for refused in [given, turned_on_with_the_tunnel] {
+            assert!(
+                matches!(refused, Err(StorageError::ConnectionFileMoved { .. })),
+                "{refused:?}"
+            );
+        }
+        assert!(!taken.allows_file_access());
+    }
+
+    // Access given for the local file does not follow it to the SSH host; access the entry already held there stays.
+    #[test]
+    fn a_form_that_turns_the_tunnel_to_the_file_on_the_ssh_host_on_takes_back_the_local_access() {
+        let mut held = mac_duckdb("/home/me/sales.duckdb", None, "/home/me/sales.duckdb");
+        held.ssh = Some(remote_file_tunnel("/home/me/sales.duckdb"));
+        held.set_allows_file_access(true);
+        let mut local = held.clone();
+        if let Some(ssh) = local.ssh.as_mut() {
+            ssh.enabled = false;
+        }
+        let shown = ConnectionRecord {
+            edited_from: Some(held.database.clone()),
+            allows_file_access: None,
+            ..ConnectionRecord::from(&held)
+        };
+        let save = |stored: &SavedConnection| {
+            let mut saved = stored.clone();
+            apply(&shown, &stored.tls, None, shown.name.clone(), None, &mut saved).map(|()| saved)
+        };
+
+        let turned_on = save(&local).unwrap();
+        let kept = save(&held).unwrap();
+
+        assert!(turned_on.opens_file_on_ssh_host() && !turned_on.allows_file_access());
+        assert!(kept.allows_file_access());
     }
 }

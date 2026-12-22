@@ -152,8 +152,9 @@ internal enum DatabaseTreeMenuSpec {
         targets: [DatabaseTreeTableRef],
         context: DatabaseTreeMenuContext
     ) -> [DatabaseTreeMenuItem] {
-        let sameScope = targets.filter { $0.qualifyingSchema == ref.qualifyingSchema }
-        let names = Set(sameScope.map(\.table.name))
+        // By bytes: a server keeps apart two spellings of a schema or table String equates.
+        let sameScope = targets.filter { CatalogName.same($0.qualifyingSchema, ref.qualifyingSchema) }
+        let names = Set(sameScope.map { CatalogName($0.table.name) })
         guard !isInAttachedDatabase(ref, context: context) else {
             return maintenanceItems(ref, context: context)
         }

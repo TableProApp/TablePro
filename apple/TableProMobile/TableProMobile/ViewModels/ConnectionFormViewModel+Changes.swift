@@ -1,4 +1,5 @@
 import Foundation
+import TableProConnectionLibrary
 import TableProModels
 
 nonisolated struct ConnectionFormSecrets: Equatable, Sendable {
@@ -24,6 +25,19 @@ nonisolated struct ConnectionFormSnapshot: Equatable, Sendable {
     var secrets: ConnectionFormSecrets
     var stagedCertificates: [CertificateRole: String]
     var removedStoredCertificates: Set<CertificateRole>
+    // A file picked again at the same path is an edit: it replaces the bookmark the connection opens through.
+    var pendingFile: ConnectionFormViewModel.PendingDatabaseFile?
+
+    // The other spelling of é in a path can be another file, which `==` alone would read as this one.
+    static func == (lhs: ConnectionFormSnapshot, rhs: ConnectionFormSnapshot) -> Bool {
+        lhs.edits == rhs.edits
+            && StoredFilePath.sameText(lhs.edits.database, rhs.edits.database)
+            && StoredFilePath.sameText(lhs.edits.sshTunnel?.privateKeyPath, rhs.edits.sshTunnel?.privateKeyPath)
+            && lhs.secrets == rhs.secrets
+            && lhs.stagedCertificates == rhs.stagedCertificates
+            && lhs.removedStoredCertificates == rhs.removedStoredCertificates
+            && lhs.pendingFile == rhs.pendingFile
+    }
 }
 
 extension ConnectionFormViewModel {
@@ -32,7 +46,8 @@ extension ConnectionFormViewModel {
             edits: edits,
             secrets: secretsAfterSave,
             stagedCertificates: pendingCertificates,
-            removedStoredCertificates: removedCertificates.intersection(storedCertificateRoles)
+            removedStoredCertificates: removedCertificates.intersection(storedCertificateRoles),
+            pendingFile: pendingFile
         )
     }
 
@@ -58,10 +73,13 @@ extension ConnectionFormViewModel {
         isEditing && changesSecrets
     }
 
-    // A changed secret reconnects the open screen, and a record that dials differently drops its session.
+    // A changed secret or a bookmark replaced at the same path reconnects the open screen, and a record that dials
+    // differently drops its session. Read against the record as stored now, which another window can have moved.
     func redialsAfterSave(over current: DatabaseConnection) -> Bool {
         guard isEditing else { return false }
-        return reconnectsAfterSave || !applyingEdits(to: current).dialsTheSameWay(as: current)
+        return reconnectsAfterSave
+            || replacesBookmark(over: current)
+            || !applyingEdits(to: current).dialsTheSameWay(as: current)
     }
 
     var secretWrites: ConnectionFormSecretWrites {

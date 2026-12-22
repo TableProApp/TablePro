@@ -79,7 +79,7 @@ nonisolated enum ConnectionLibraryEditing {
                 .movingConnections([id], toGroup: targetGroup, connections: connections, groups: groups)
                 .connectionProjectId(id, current: stored.projectId)
         }
-        if updated != stored {
+        if !updated.isSameRecord(as: stored) {
             updated.projectId = LibraryProjectNormalizer.connectionProjectId(
                 updated.projectId,
                 groupId: updated.groupId,
@@ -93,7 +93,7 @@ nonisolated enum ConnectionLibraryEditing {
                 validGroupIds: validGroupIds
             )
         }
-        guard updated != stored else {
+        guard !updated.isSameRecord(as: stored) else {
             return ConnectionLibraryChange(connections: connections, changedConnectionIds: [])
         }
         var result = connections
@@ -376,7 +376,7 @@ nonisolated enum ConnectionLibraryEditing {
         let result = connections.map { connection -> DatabaseConnection in
             var updated = connection
             mutate(&updated)
-            if updated != connection {
+            if !updated.isSameRecord(as: connection) {
                 changed.append(connection.id)
             }
             return updated

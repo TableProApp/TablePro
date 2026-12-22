@@ -12,27 +12,29 @@
 import Foundation
 
 enum RewindRefusal: String, Codable, Sendable, Equatable, CaseIterable {
-    /// The table has no primary key, so the pre-image cannot name one row.
+    // The table has no primary key, so the pre-image cannot name one row.
     case noPrimaryKey
-    /// The save also truncated or dropped a table, which no record of rows can undo.
+    // The save also truncated or dropped a table, which no record of rows can undo.
     case destructiveTableOperation
-    /// A column was written with `DEFAULT` or a function like `NOW()`, so the value the server
-    /// stored was never read back and the row's after-state is unknown.
+    // A column was written with `DEFAULT` or a function like `NOW()`, so the value the server
+    // stored was never read back and the row's after-state is unknown.
     case serverComputedValue
-    /// The row was inserted and the server chose its key, which the app never read back.
+    // The row was inserted and the server chose its key, which the app never read back.
     case serverAssignedKey
-    /// The value was larger than the capture limit, so it was never stored.
+    // The value was larger than the capture limit, so it was never stored.
     case valueTooLarge
-    /// The driver writes its own statements and cannot insert a row with the key it used to have.
+    // The driver writes its own statements and cannot insert a row with the key it used to have.
     case identityNotPreservable
-    /// The connection or table the record names is not reachable any more.
+    // The connection or table the record names is not reachable any more.
     case targetUnavailable
-    /// The key is binary or otherwise cannot be written as a filter, so the row cannot be read
-    /// back and checked before writing to it.
+    // The key is binary or otherwise cannot be written as a filter, so the row cannot be read
+    // back and checked before writing to it.
     case keyNotComparable
     // Never stored: RewindRecord.refusal(of:) and the planner derive these, so older builds still decode the record.
     case deletedThroughView
     case rowLeftView
+    case unreadableText
+    case typedValue
 
     var explanation: String {
         switch self {
@@ -56,6 +58,10 @@ enum RewindRefusal: String, Codable, Sendable, Equatable, CaseIterable {
             return String(localized: "The row was deleted through a view, which may not show every column of its table.")
         case .rowLeftView:
             return String(localized: "The row no longer shows through the view, so it cannot be checked before writing.")
+        case .unreadableText:
+            return String(localized: "A value holds text the server sent in a form that could not be read, so the row cannot be restored exactly.")
+        case .typedValue:
+            return String(localized: "A value holds a type of its own that the save did not record, so the row cannot be restored exactly.")
         }
     }
 }

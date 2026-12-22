@@ -39,6 +39,10 @@ impl SqlDialect for SqliteDialect {
         true
     }
 
+    fn storage_limits_column_types(&self) -> bool {
+        true
+    }
+
     fn capabilities(&self) -> DialectCapabilities {
         DialectCapabilities {
             exact_row_counts: true,

@@ -1,5 +1,8 @@
+using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Text.Unicode;
+using TablePro.Interop;
 
 namespace TablePro.App.Model;
 
@@ -8,7 +11,11 @@ public sealed partial record ActivationRequest(IReadOnlyList<string> Links, IRea
 {
     public static ActivationRequest None { get; } = new([], []);
 
-    public bool IsEmpty => Links.Count == 0 && Files.Count == 0;
+    // file: URIs whose path no string can carry to the core, which the app refuses by name instead of opening another
+    // file.
+    public IReadOnlyList<string> UnreadableFiles { get; init; } = [];
+
+    public bool IsEmpty => Links.Count == 0 && Files.Count == 0 && UnreadableFiles.Count == 0;
 
     // A word with a URL scheme is a link, an option is left for the CLI, and any other word names a file.
     public static ActivationRequest FromArguments(IEnumerable<string> arguments)
@@ -16,6 +23,7 @@ public sealed partial record ActivationRequest(IReadOnlyList<string> Links, IRea
         ArgumentNullException.ThrowIfNull(arguments);
         var links = new List<string>();
         var files = new List<string>();
+        var unreadable = new List<string>();
         foreach (var raw in arguments)
         {
             var argument = raw.Trim().Trim('"').Trim();
@@ -24,7 +32,12 @@ public sealed partial record ActivationRequest(IReadOnlyList<string> Links, IRea
                 continue;
             }
 
-            if (FileUriPath(argument) is { } local)
+            if (IsUnreadableFileUri(argument))
+            {
+                // Named in an error, so only the part that names the file: a query or a fragment says nothing of it.
+                unreadable.Add(argument[..PathEnd(argument)]);
+            }
+            else if (FileUriPath(argument) is { } local)
             {
                 AddFile(files, local);
             }
@@ -34,11 +47,11 @@ public sealed partial record ActivationRequest(IReadOnlyList<string> Links, IRea
             }
             else
             {
-                AddFile(files, argument);
+                AddFile(files, FileArgument(raw));
             }
         }
 
-        return new ActivationRequest(links, files);
+        return new ActivationRequest(links, files) { UnreadableFiles = unreadable };
     }
 
     // Relative file paths made whole, since a second launch hands them to an app in another folder; null when none is.
@@ -51,8 +64,9 @@ public sealed partial record ActivationRequest(IReadOnlyList<string> Links, IRea
         foreach (var raw in arguments)
         {
             var argument = raw.Trim().Trim('"').Trim();
-            if (argument.Length > 0 && !argument.StartsWith('-') && FileUriPath(argument) is null && !IsLink(argument)
-                && !Path.IsPathFullyQualified(argument) && FullPath(argument, directory) is { } full)
+            if (argument.Length > 0 && !argument.StartsWith('-') && !IsUnreadableFileUri(argument)
+                && FileUriPath(argument) is null && !IsLink(argument)
+                && !Path.IsPathFullyQualified(argument) && FullPath(FileArgument(raw), directory) is { } full)
             {
                 whole.Add(full);
                 changed = true;
@@ -180,12 +194,57 @@ public sealed partial record ActivationRequest(IReadOnlyList<string> Links, IRea
         return words;
     }
 
+    // A file's name can start or end with a space or another blank, so only the quotes it cannot hold come off.
+    private static string FileArgument(string raw)
+    {
+        var outer = raw.Trim();
+        return outer.StartsWith('"') || outer.EndsWith('"') ? outer.Trim('"') : raw;
+    }
+
     private static string? FileUriPath(string text) =>
-        text.StartsWith("file:", StringComparison.OrdinalIgnoreCase)
-        && Uri.TryCreate(text, UriKind.Absolute, out var uri)
-        && uri.IsFile
-            ? uri.LocalPath
-            : null;
+        IsFileUri(text) && Uri.TryCreate(text, UriKind.Absolute, out var uri) && uri.IsFile ? uri.LocalPath : null;
+
+    private static bool IsFileUri(string text) => text.StartsWith("file:", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsUnreadableFileUri(string text) => IsFileUri(text) && !SpellsItsPath(text);
+
+    private static int PathEnd(string uri)
+    {
+        var end = uri.AsSpan().IndexOfAny('?', '#');
+        return end < 0 ? uri.Length : end;
+    }
+
+    // Uri reads a lone surrogate, raw or escaped as bytes that are no UTF-8, as U+FFFD: a name for another file. Only
+    // the part before a query or a fragment names the file.
+    private static bool SpellsItsPath(string uri)
+    {
+        var text = uri[..PathEnd(uri)];
+        if (!Utf8Text.CanEncode(text))
+        {
+            return false;
+        }
+
+        var escaped = new List<byte>();
+        for (var index = 0; index < text.Length; index++)
+        {
+            if (text[index] == '%' && index + 2 < text.Length
+                && byte.TryParse(text.AsSpan(index + 1, 2), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var value))
+            {
+                escaped.Add(value);
+                index += 2;
+                continue;
+            }
+
+            if (escaped.Count > 0 && !Utf8.IsValid(escaped.ToArray()))
+            {
+                return false;
+            }
+
+            escaped.Clear();
+        }
+
+        return escaped.Count == 0 || Utf8.IsValid(escaped.ToArray());
+    }
 
     private static string? FullPath(string path, string directory)
     {

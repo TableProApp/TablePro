@@ -89,6 +89,8 @@ targets:
       - ../TablePro/Theme/MotionAccessibility.swift
       # A connection's environment, stored in additionalFields and read the same in both apps.
       - ../TablePro/Models/Connection/ConnectionEnvironment.swift
+      # Object names compared and keyed by their bytes, so both apps keep apart the spellings a server does.
+      - ../TablePro/Models/Schema/CatalogName.swift
       # The PostHog client and what it may collect, the same in both apps.
       - ../TablePro/Core/Services/Telemetry/PostHogTelemetryClient.swift
       # The account's adapter over the core, its Keychain host secrets and its sign-in sheet, the same in both apps.

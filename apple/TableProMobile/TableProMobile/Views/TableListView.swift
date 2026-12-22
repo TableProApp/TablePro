@@ -131,7 +131,8 @@ struct TableListView: View {
         List(selection: tableSelection) {
             ForEach(tableSections, id: \.0) { sectionTitle, items in
                 Section {
-                    ForEach(items) { table in
+                    // By bytes: `id` is the name, which merges two Redis keys spelled é two ways.
+                    ForEach(items, id: \.nameBytes) { table in
                         TableRow(table: table)
                         .tag(table)
                         .contextMenu {

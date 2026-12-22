@@ -108,20 +108,25 @@ struct ConnectionFormEdits: Equatable {
         let theirs = baseline.applied(to: fresh)
         var result = fresh
 
-        func merge<Value: Equatable>(_ keyPath: WritableKeyPath<DatabaseConnection, Value>) {
-            if mine[keyPath: keyPath] != theirs[keyPath: keyPath] {
+        // By bytes for the files a setting names: `==` reads two spellings of é, which can be two files, as one.
+        func merge<Value: Equatable>(
+            _ keyPath: WritableKeyPath<DatabaseConnection, Value>,
+            files: (DatabaseConnection) -> [String] = { _ in [] }
+        ) {
+            if mine[keyPath: keyPath] != theirs[keyPath: keyPath]
+                || !StoredFilePath.sameText(files(mine), files(theirs)) {
                 result[keyPath: keyPath] = mine[keyPath: keyPath]
             }
         }
         merge(\.name)
         merge(\.host)
         merge(\.port)
-        if !Self.sameBytes(mine.database, theirs.database) {
+        if !StoredFilePath.sameText(mine.database, theirs.database) {
             result.database = mine.database
         }
         merge(\.username)
         merge(\.type)
-        merge(\.sslConfig)
+        merge(\.sslConfig, files: \.sslConfig.namedFiles)
         merge(\.color)
         merge(\.iconName)
         merge(\.tagIds)
@@ -141,14 +146,15 @@ struct ConnectionFormEdits: Equatable {
         if mine.switchedOnTransports != theirs.switchedOnTransports {
             result.takeTransports(from: mine)
         } else if fresh.switchedOnTransports.first == theirs.switchedOnTransports.first {
-            merge(\.cloudflareTunnelMode)
-            merge(\.cloudSQLProxyMode)
+            merge(\.cloudflareTunnelMode, files: \.cloudflareTunnelMode.namedFiles)
+            merge(\.cloudSQLProxyMode, files: \.cloudSQLProxyMode.namedFiles)
             merge(\.socksProxyMode)
-            merge(\.tunnelCommandMode)
+            merge(\.tunnelCommandMode, files: \.tunnelCommandMode.namedFiles)
             // One tunnel description: a half-merged trio would name a profile with another tunnel's settings.
             if mine.sshConfig != theirs.sshConfig
                 || mine.sshProfileId != theirs.sshProfileId
-                || mine.sshTunnelMode != theirs.sshTunnelMode {
+                || mine.sshTunnelMode != theirs.sshTunnelMode
+                || !StoredFilePath.sameText(mine.sshFiles, theirs.sshFiles) {
                 result.sshConfig = mine.sshConfig
                 result.sshProfileId = mine.sshProfileId
                 result.sshTunnelMode = mine.sshTunnelMode
@@ -160,7 +166,7 @@ struct ConnectionFormEdits: Equatable {
         // By bytes: two spellings of é can be two files, and a path field holding the other one would be dropped.
         for key in Set(mine.additionalFields.keys).union(theirs.additionalFields.keys)
             where !Self.grantFieldIds.contains(key)
-            && !Self.sameBytes(mine.additionalFields[key], theirs.additionalFields[key]) {
+            && !StoredFilePath.sameText(mine.additionalFields[key], theirs.additionalFields[key]) {
             result.additionalFields[key] = mine.additionalFields[key]
         }
         for grant in FileBoundGrant.all {
@@ -173,13 +179,35 @@ struct ConnectionFormEdits: Equatable {
 
     private static let grantFieldIds = Set(FileBoundGrant.all.flatMap { [$0.fieldId, $0.pathFieldId] })
 
-    private static func sameBytes(_ lhs: String?, _ rhs: String?) -> Bool {
-        guard let lhs, let rhs else { return lhs == nil && rhs == nil }
-        return lhs.utf8.elementsEqual(rhs.utf8)
+    // Whether the save would drop a file or switch edit: the record opens another file by now, or none, as after a move
+    // to Remote on another device. The core refuses that save as `storage.connection_file_moved`.
+    func movesFileAway(from fresh: DatabaseConnection, since baseline: ConnectionFormEdits?) -> Bool {
+        guard let baseline else { return false }
+        let mine = applied(to: fresh)
+        let theirs = baseline.applied(to: fresh)
+        let merged = applied(to: fresh, since: baseline)
+        return FileBoundGrant.all.contains { grant in
+            merged.type.rawValue == grant.typeId
+                && Self.isFileBoundGrantEdited(grant, mine: mine, theirs: theirs)
+                && !StoredFilePath.sameText(merged.openedFile(of: grant), mine.openedFile(of: grant))
+        }
+    }
+
+    private static func isFileBoundGrantEdited(
+        _ grant: FileBoundGrant,
+        mine: DatabaseConnection,
+        theirs: DatabaseConnection
+    ) -> Bool {
+        mine.type != theirs.type
+            || !StoredFilePath.sameText(mine.openedFile(of: grant), theirs.openedFile(of: grant))
+            || [grant.fieldId, grant.pathFieldId].contains {
+                !StoredFilePath.sameText(mine.additionalFields[$0], theirs.additionalFields[$0])
+            }
     }
 
     // One setting in two fields, merged as a pair. The form's pair is for the file the form opens, so it is taken only
-    // where the merged record opens that file too; a file another device chose meanwhile keeps that device's pair.
+    // where the merged record opens that file too; a file another device chose meanwhile keeps that device's pair, and
+    // the save refuses first (`movesFileAway`).
     private func mergeFileBoundGrant(
         _ grant: FileBoundGrant,
         into result: inout DatabaseConnection,
@@ -187,7 +215,7 @@ struct ConnectionFormEdits: Equatable {
         theirs: DatabaseConnection
     ) {
         let keys = [grant.fieldId, grant.pathFieldId]
-        let isSwitchEdited = keys.contains { !Self.sameBytes(mine.additionalFields[$0], theirs.additionalFields[$0]) }
+        let isSwitchEdited = keys.contains { !StoredFilePath.sameText(mine.additionalFields[$0], theirs.additionalFields[$0]) }
         func takeMine() {
             for key in keys {
                 result.additionalFields[key] = mine.additionalFields[key]
@@ -197,10 +225,8 @@ struct ConnectionFormEdits: Equatable {
             if isSwitchEdited { takeMine() }
             return
         }
-        let isFileEdited = mine.type != theirs.type
-            || !Self.sameBytes(mine.openedFile(of: grant), theirs.openedFile(of: grant))
-        guard isFileEdited || isSwitchEdited,
-              Self.sameBytes(result.openedFile(of: grant), mine.openedFile(of: grant))
+        guard Self.isFileBoundGrantEdited(grant, mine: mine, theirs: theirs),
+              StoredFilePath.sameText(result.openedFile(of: grant), mine.openedFile(of: grant))
         else { return }
         takeMine()
         result.settleFileBoundGrant()

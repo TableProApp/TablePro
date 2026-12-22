@@ -41,11 +41,18 @@ nonisolated final class MobileRowsExportDataSource: PluginExportDataSource, @unc
     private let rowSet: ExportRowSet
     private let databaseType: DatabaseType
     private let sessionDriver: (any DatabaseDriver)?
+    private let unreadableText: UnreadableTextTally
 
     private static let rowsPerElement = 500
 
-    init(rows: ExportRowSet, databaseType: DatabaseType, sessionDriver: (any DatabaseDriver)?) {
+    init(
+        rows: ExportRowSet,
+        databaseType: DatabaseType,
+        sessionDriver: (any DatabaseDriver)?,
+        unreadableText: UnreadableTextTally = UnreadableTextTally(holdsUnreadableText: nil)
+    ) {
         self.rowSet = rows
+        self.unreadableText = unreadableText
         self.databaseType = databaseType
         self.sessionDriver = sessionDriver
         self.databaseTypeId = databaseType.rawValue
@@ -58,7 +65,7 @@ nonisolated final class MobileRowsExportDataSource: PluginExportDataSource, @unc
     func streamRows(table: String, databaseName: String) -> AsyncThrowingStream<PluginStreamElement, Error> {
         let rowSet = rowSet
         let cursor = RowSliceCursor(total: rowSet.rows.count, sliceSize: Self.rowsPerElement)
-        return AsyncThrowingStream(unfolding: {
+        let rows = AsyncThrowingStream<PluginStreamElement, Error>(unfolding: {
             switch cursor.next() {
             case nil:
                 return nil
@@ -72,6 +79,7 @@ nonisolated final class MobileRowsExportDataSource: PluginExportDataSource, @unc
                 return .rows(Array(rowSet.rows[range]))
             }
         })
+        return unreadableText.counting(rows, table: table)
     }
 
     func fetchApproximateRowCount(table: String, databaseName: String) async throws -> Int? {

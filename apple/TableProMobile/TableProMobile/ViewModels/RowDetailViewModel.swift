@@ -105,7 +105,7 @@ final class RowDetailViewModel {
     private var currentLocator: RowLocator? {
         RowLocator.locate(
             cells: cells(at: currentIndex), columns: columns, columnDetails: columnDetails, identity: rowIdentity,
-            documentLocator: documentLocator(at: currentIndex)
+            databaseType: databaseType, documentLocator: documentLocator(at: currentIndex)
         )
     }
 
@@ -114,13 +114,17 @@ final class RowDetailViewModel {
     }
 
     private func primaryKeyValues(at rowIndex: Int) -> [(column: String, value: String)]? {
-        Self.primaryKeyValues(cells: cells(at: rowIndex), columns: columns, columnDetails: columnDetails)
+        Self.primaryKeyValues(
+            cells: cells(at: rowIndex), columns: columns, columnDetails: columnDetails, databaseType: databaseType
+        )
     }
 
     static func primaryKeyValues(
-        cells: [Cell], columns: [ColumnInfo], columnDetails: [ColumnInfo]
+        cells: [Cell], columns: [ColumnInfo], columnDetails: [ColumnInfo], databaseType: DatabaseType
     ) -> [(column: String, value: String)]? {
-        RowLocator.locate(cells: cells, columns: columns, columnDetails: columnDetails, identity: .keyColumns)?.keyValues
+        RowLocator.locate(
+            cells: cells, columns: columns, columnDetails: columnDetails, identity: .keyColumns, databaseType: databaseType
+        )?.keyValues
     }
 
     var supportsLazyLoading: Bool { loadFullValueProvider != nil }
@@ -387,7 +391,9 @@ final class RowDetailViewModel {
         isSaving = true
         defer { isSaving = false }
 
-        guard RowLocator.canLocate(identity: rowIdentity, columns: columns, columnDetails: columnDetails) else {
+        guard RowLocator.canLocate(
+            identity: rowIdentity, columns: columns, columnDetails: columnDetails, databaseType: databaseType
+        ) else {
             operationError = AppError(
                 category: .config,
                 title: String(localized: "Cannot Save"),
@@ -430,6 +436,10 @@ final class RowDetailViewModel {
             return false
         }
 
+        if let keys = locator.keyValues, let unreadable = SharedRowKey.unreadableKeyError(key: keys, type: databaseType) {
+            operationError = unreadable
+            return false
+        }
         if let keys = locator.keyValues, let shared = await SharedRowKey.error(
             table: table.name, schema: schema, key: keys,
             columns: columnDetails, type: databaseType, driver: session.driver

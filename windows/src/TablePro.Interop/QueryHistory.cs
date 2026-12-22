@@ -198,6 +198,7 @@ public sealed class QueryHistory : IDisposable
     {
         ArgumentNullException.ThrowIfNull(ids);
         ArgumentException.ThrowIfNullOrEmpty(path);
+        Utf8Text.RequirePath(path);
         long[] native = [.. ids];
         var tag = format == HistoryExportFormat.Csv ? Native.HistoryExportFormat.Csv : Native.HistoryExportFormat.Sql;
         return CoreCall.RunAsync(() => _store.Export(native, tag, path));

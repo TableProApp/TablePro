@@ -14,6 +14,13 @@ public enum MSSQLRowMatch {
         return characterTypes.contains(base)
     }
 
+    // A byte the column's code page cannot convert, or an invalid byte under a *_UTF8 collation, reads as U+FFFD, the
+    // same text a real U+FFFD reads as, so that text could match another row. Scalars, since a combining mark after it
+    // makes one Character that is not U+FFFD.
+    public static func identifiesRow(_ value: String) -> Bool {
+        !value.unicodeScalars.contains("\u{FFFD}")
+    }
+
     // `value` is the placeholder or literal the row match already compares the column with.
     public static func exactText(_ quotedColumn: String, equals value: String) -> String {
         "CAST(\(quotedColumn) AS NVARCHAR(MAX)) COLLATE Latin1_General_100_BIN2 = \(value)"

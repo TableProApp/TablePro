@@ -20,7 +20,8 @@ struct RowWriteOperationBuilderTests {
         primaryKeyColumns: [String] = ["id"],
         generatedColumns: Set<String> = [],
         containsTableOperation: Bool = false,
-        writesThroughView: Bool = false
+        writesThroughView: Bool = false,
+        databaseType: DatabaseType? = nil
     ) -> [RowWriteOperation] {
         RowWriteOperationBuilder.operations(
             from: changes,
@@ -32,7 +33,8 @@ struct RowWriteOperationBuilderTests {
             primaryKeyColumns: primaryKeyColumns,
             generatedColumns: generatedColumns,
             containsTableOperation: containsTableOperation,
-            writesThroughView: writesThroughView
+            writesThroughView: writesThroughView,
+            databaseType: databaseType
         )
     }
 
@@ -47,6 +49,81 @@ struct RowWriteOperationBuilderTests {
             ],
             originalRow: ["7", "Ada", "2026-01-01"]
         )
+    }
+
+    @Test("A SQL Server row read with U+FFFD stores a refusal every build reads, and the record names why")
+    func unreadableTextStoresAReadableRefusal() throws {
+        let edit = RowChange(
+            rowID: .existing(0),
+            type: .update,
+            cellChanges: [
+                CellChange(columnIndex: 1, columnName: "name", oldValue: "Ren\u{FFFD}", newValue: "Grace", newIsExpression: false),
+            ],
+            originalRow: ["7", "Ren\u{FFFD}", "2026-01-01"]
+        )
+        let stored = operations(changes: [edit], databaseType: .mssql)
+        #expect(stored.first?.refusal == .valueTooLarge)
+        #expect(operations(changes: [edit], databaseType: .postgresql).first?.refusal == nil)
+        let unrelated = RowChange(
+            rowID: .existing(0),
+            type: .update,
+            cellChanges: [
+                CellChange(columnIndex: 2, columnName: "updated_at", oldValue: "2026-01-01", newValue: "2026-02-01", newIsExpression: false),
+            ],
+            originalRow: ["7", "Ren\u{FFFD}", "2026-01-01"]
+        )
+        #expect(operations(changes: [unrelated], databaseType: .mssql).first?.refusal == nil)
+
+        let record = RewindRecord(
+            id: UUID(),
+            historyId: nil,
+            connectionId: UUID(),
+            databaseType: .mssql,
+            target: target,
+            capturedAt: Date(timeIntervalSince1970: 0),
+            generatedColumns: [],
+            identityColumns: [],
+            operations: stored,
+            writtenThroughView: nil
+        )
+        let operation = try #require(stored.first)
+        #expect(record.refusal(of: operation) == .unreadableText)
+        let text = try #require(String(bytes: try JSONEncoder().encode(record), encoding: .utf8))
+        #expect(!text.contains("unreadableText"))
+    }
+
+    @Test("A row with a sql_variant value is not rewound, since its text does not say which type the value holds")
+    func typedValueIsNotRewound() throws {
+        let variantEdit = cellEdit(column: "name", index: 1, from: "Ada", to: "1")
+        let otherEdit = cellEdit(column: "updated_at", index: 2, from: "2026-01-01", to: "2026-02-01")
+        let variantTypeNames = ["id": "int", "name": "sql_variant", "updated_at": "datetime2"]
+        let plainTypeNames = ["id": "int", "name": "nvarchar", "updated_at": "datetime2"]
+        func record(
+            _ databaseType: DatabaseType, _ operations: [RowWriteOperation], typeNames: [String: String]? = nil
+        ) -> RewindRecord {
+            RewindRecord(
+                id: UUID(),
+                historyId: nil,
+                connectionId: UUID(),
+                databaseType: databaseType,
+                target: target,
+                capturedAt: Date(timeIntervalSince1970: 0),
+                generatedColumns: [],
+                identityColumns: [],
+                columnTypeNames: typeNames ?? variantTypeNames,
+                operations: operations,
+                writtenThroughView: nil
+            )
+        }
+
+        let variant = try #require(operations(changes: [variantEdit], databaseType: .mssql).first)
+        let other = try #require(operations(changes: [otherEdit], databaseType: .mssql).first)
+        let postgres = try #require(operations(changes: [variantEdit], databaseType: .postgresql).first)
+
+        #expect(record(.mssql, [variant]).refusal(of: variant) == .typedValue)
+        #expect(record(.mssql, [other]).refusal(of: other) == .typedValue)
+        #expect(record(.mssql, [other], typeNames: plainTypeNames).refusal(of: other) == nil)
+        #expect(record(.postgresql, [postgres]).refusal(of: postgres) == nil)
     }
 
     @Test("An edit records the row on both sides and names only the column it wrote")

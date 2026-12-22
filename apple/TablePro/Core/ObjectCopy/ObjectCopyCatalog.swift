@@ -35,9 +35,12 @@ internal struct ObjectCopyCatalog {
     /// SQL Server, so a whole-database copy taken that way carried one schema and reported success
     /// over the rest. Each selection keeps the schema it was found in, which is what lets the
     /// planner read and write them one namespace at a time.
+    /// `complete` makes a routine or trigger listing failure an error rather than an empty list, for a caller that
+    /// weighs what the catalog lacks as well as what it holds.
     internal func objects(
         in endpoint: DatabaseEndpoint,
-        connection: DatabaseConnection
+        connection: DatabaseConnection,
+        complete: Bool = false
     ) async throws -> [ObjectCopySelection] {
         try await manager.ensureConnected(connection)
         let scopes = try await namespaces(of: endpoint, connection: connection)
@@ -47,7 +50,7 @@ internal struct ObjectCopyCatalog {
                 scope: endpoint.withSchema(scope).scope, workload: .bulk
             ) { driver in
                 guard let plugin = CompareMetadataService.pluginDriver(from: driver) else { return [] }
-                return try await Self.read(from: plugin, schema: scope)
+                return try await Self.read(from: plugin, schema: scope, complete: complete)
             }
         }
         return found
@@ -68,7 +71,8 @@ internal struct ObjectCopyCatalog {
 
     nonisolated private static func read(
         from plugin: any PluginDatabaseDriver,
-        schema: String?
+        schema: String?,
+        complete: Bool = false
     ) async throws -> [ObjectCopySelection] {
         var found: [ObjectCopySelection] = []
 
@@ -83,7 +87,9 @@ internal struct ObjectCopyCatalog {
 
         /// A driver that does not report routines or triggers answers with an empty list rather
         /// than an error, and one that fails is not a reason to offer no tables either.
-        let routines = (try? await plugin.fetchRoutines(schema: schema)) ?? []
+        let routines = complete
+            ? try await plugin.fetchRoutines(schema: schema)
+            : (try? await plugin.fetchRoutines(schema: schema)) ?? []
         for routine in routines {
             found.append(ObjectCopySelection(
                 kind: routine.kind == .procedure ? .procedure : .function,
@@ -93,7 +99,9 @@ internal struct ObjectCopyCatalog {
             ))
         }
 
-        let triggers = (try? await plugin.fetchAllTriggers(schema: schema)) ?? []
+        let triggers = complete
+            ? try await plugin.fetchAllTriggers(schema: schema)
+            : (try? await plugin.fetchAllTriggers(schema: schema)) ?? []
         for trigger in triggers {
             found.append(ObjectCopySelection(
                 kind: .trigger,

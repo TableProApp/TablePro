@@ -5,6 +5,7 @@
 
 import Foundation
 import TableProPluginKit
+import Testing
 import XCTest
 
 @testable import TablePro
@@ -28,6 +29,8 @@ private func makeDiffEngine(
     valueKinds: [String: ValueComparisonKind] = [:],
     digest: [String] = ["id", "name"],
     defersOneSidedRows: Bool = false,
+    sourceDatabaseType: DatabaseType? = nil,
+    targetDatabaseType: DatabaseType? = nil,
     configure: (inout DataCompareOptions) -> Void = { _ in }
 ) -> DataDiffEngine {
     var options = DataCompareOptions()
@@ -41,7 +44,9 @@ private func makeDiffEngine(
             valueKinds: valueKinds,
             digestColumns: digest,
             defersOneSidedRows: defersOneSidedRows
-        )
+        ),
+        sourceDatabaseType: sourceDatabaseType,
+        targetDatabaseType: targetDatabaseType
     )
 }
 
@@ -1116,5 +1121,51 @@ final class CellValueComparatorTests: XCTestCase {
         XCTAssertEqual(ValueComparisonKind(columnType: .text(rawType: "varchar(20)")), .other)
         XCTAssertEqual(ValueComparisonKind(columnType: .blob(rawType: "blob")), .other)
         XCTAssertEqual(ValueComparisonKind(columnType: nil), .unknown)
+    }
+}
+
+struct DataDiffUnreadableTextTests {
+    @Test("SQL Server text read with U+FFFD on either side is a difference, never the same row")
+    func sqlServerSides() async throws {
+        let unreadable = [DataRow(values: ["id": .text("1"), "name": .text("A\u{FFFD}B")])]
+        for (source, target) in [(DatabaseType.mssql, DatabaseType.mssql), (.postgresql, .mssql), (.mssql, .postgresql)] {
+            let engine = makeDiffEngine(sourceDatabaseType: source, targetDatabaseType: target)
+            let summary = try await runDiff(source: unreadable, target: unreadable, engine: engine)
+            #expect(summary.updateCount == 1)
+            #expect(summary.entries.first?.cellDifferences.map(\.rule) == [.unreadableText])
+        }
+    }
+
+    @Test("A key SQL Server read with U+FFFD is a difference on that key")
+    func sqlServerKey() async throws {
+        let row = [DataRow(values: ["code": .text("A\u{FFFD}"), "name": .text("n")])]
+        let engine = makeDiffEngine(
+            key: ["code"], orders: [.caseSensitiveText], digest: ["code", "name"],
+            sourceDatabaseType: .mssql, targetDatabaseType: .mssql
+        )
+        let summary = try await runDiff(source: row, target: row, engine: engine)
+        #expect(summary.updateCount == 1)
+        #expect(summary.entries.first?.cellDifferences.map(\.column) == ["code"])
+    }
+
+    @Test("A one-sided SQL Server key read with U+FFFD is not looked up, and stays one-sided")
+    func filteredKeyIsNotResolved() async throws {
+        let source = [DataRow(values: ["code": .text("A\u{FFFD}"), "name": .text("n")])]
+        let resolver = ScriptedKeyResolver(targetRows: [DataRow(values: ["code": .text("A\u{FFFD}"), "name": .text("other")])])
+        let engine = makeDiffEngine(
+            key: ["code"], orders: [.caseSensitiveText], digest: ["code", "name"], defersOneSidedRows: true,
+            sourceDatabaseType: .mssql, targetDatabaseType: .mssql
+        )
+        let summary = try await runDiff(source: source, target: [], engine: engine, resolver: resolver)
+        #expect(resolver.calls.isEmpty)
+        #expect(summary.insertCount == 1)
+    }
+
+    @Test("Other engines keep U+FFFD as text that compares equal")
+    func otherEngines() async throws {
+        let row = [DataRow(values: ["id": .text("1"), "name": .text("A\u{FFFD}B")])]
+        let engine = makeDiffEngine(sourceDatabaseType: .postgresql, targetDatabaseType: .sqlite)
+        let summary = try await runDiff(source: row, target: row, engine: engine)
+        #expect(summary.identicalCount == 1)
     }
 }

@@ -90,7 +90,9 @@ final class DataBrowserViewModel {
     var hasPrimaryKeys: Bool { columnDetails.contains(where: \.isPrimaryKey) }
 
     var canLocateRows: Bool {
-        RowLocator.canLocate(identity: rowIdentity, columns: columns, columnDetails: columnDetails)
+        RowLocator.canLocate(
+            identity: rowIdentity, columns: columns, columnDetails: columnDetails, databaseType: databaseType
+        )
     }
 
     private var rowIdentity: RowIdentity { RowLocator.identity(of: session?.driver) }
@@ -241,7 +243,9 @@ final class DataBrowserViewModel {
             }
 
             // A full value read by key would return another row's value where the key is not unique.
-            let pkColumns = rowIdentity == .keyColumns ? columnDetails.filter(\.isPrimaryKey).map(\.name) : []
+            let readsByKey = rowIdentity == .keyColumns
+                && RowLocator.keyIdentifiesRows(columnDetails, databaseType: databaseType)
+            let pkColumns = readsByKey ? columnDetails.filter(\.isPrimaryKey).map(\.name) : []
             let lazyContext = pkColumns.isEmpty ? nil : LazyContext(table: table.name, primaryKeyColumns: pkColumns)
             let driver = session.driver
             let builder = driver as? any DriverQueryBuilding
@@ -612,6 +616,10 @@ final class DataBrowserViewModel {
         guard let session, let table else { return (false, false) }
         let schema = schema
         let database = database
+        if let keys = locator.keyValues, let unreadable = SharedRowKey.unreadableKeyError(key: keys, type: databaseType) {
+            operationError = unreadable
+            return (false, false)
+        }
         if let keys = locator.keyValues, let shared = await SharedRowKey.error(
             table: table.name, schema: schema, key: keys,
             columns: columnDetails, type: databaseType, driver: session.driver
@@ -718,7 +726,8 @@ final class DataBrowserViewModel {
         if readsAgain, let table, let driver = session?.driver, databaseType.speaksSQL, !(driver is any DriverQueryBuilding),
            let locators = rowLocators(at: indices) {
             let keys = locators.compactMap(\.keyValues).filter { !$0.isEmpty }
-            if !keys.isEmpty, keys.count == locators.count {
+            if !keys.isEmpty, keys.count == locators.count,
+               keys.allSatisfy({ SharedRowKey.unreadableKeyError(key: $0, type: databaseType) == nil }) {
                 return .query(Self.rowsSelect(
                     table: table.name, schema: schema, database: database, type: databaseType,
                     keys: keys, columns: columnDetails
@@ -755,7 +764,7 @@ final class DataBrowserViewModel {
         guard rows.indices.contains(index) else { return nil }
         return RowLocator.locate(
             cells: rows[index].cells, columns: columns, columnDetails: columnDetails, identity: rowIdentity,
-            documentLocator: rows[index].locator
+            databaseType: databaseType, documentLocator: rows[index].locator
         )
     }
 
@@ -795,18 +804,22 @@ final class DataBrowserViewModel {
         driver: DatabaseDriver, ref: CellRef, databaseType: DatabaseType, schema: String?, database: String?,
         ofOneRow: Bool
     ) async throws -> String? {
+        let key = ref.primaryKey.map { (column: $0.column, value: $0.value) }
+        if let unreadable = SharedRowKey.unreadableKeyError(key: key, type: databaseType) {
+            throw unreadable
+        }
         if let builder = driver as? any DriverQueryBuilding {
             return try await builder.storedValue(
                 table: ref.table,
                 schema: schema,
                 column: ref.column,
-                key: ref.primaryKey.map { (column: $0.column, value: $0.value) },
+                key: key,
                 locator: ref.locator
             )
         }
         let table = SQLBuilder.qualifiedIdentifier(table: ref.table, schema: schema, database: database, for: databaseType)
         let predicate = SQLBuilder.keyPredicate(
-            ref.primaryKey.map { (column: $0.column, value: $0.value) },
+            key,
             columns: columnDetails,
             type: databaseType,
             driver: driver,

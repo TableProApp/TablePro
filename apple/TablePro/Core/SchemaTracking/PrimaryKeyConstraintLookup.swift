@@ -1,8 +1,3 @@
-//
-//  PrimaryKeyConstraintLookup.swift
-//  TablePro
-//
-
 import Foundation
 import os
 import TableProPluginKit
@@ -17,12 +12,13 @@ enum PrimaryKeyConstraintLookup {
     ) async -> String? {
         guard changes.contains(where: dropsExistingPrimaryKey) else { return nil }
         guard let schema = (driver as? SchemaSwitchable)?.escapedSchema else { return nil }
+        let prefix = SQLStringLiteralPrefix.forDatabaseType(driver.connection.type)
 
         let query = """
             SELECT CONSTRAINT_NAME
             FROM INFORMATION_SCHEMA.TABLE_CONSTRAINTS
-            WHERE TABLE_SCHEMA = '\(schema)'
-              AND TABLE_NAME = '\(driver.escapeStringLiteral(tableName))'
+            WHERE TABLE_SCHEMA = \(prefix)'\(schema)'
+              AND TABLE_NAME = \(prefix)'\(driver.escapeStringLiteral(tableName))'
               AND CONSTRAINT_TYPE = 'PRIMARY KEY'
             """
 

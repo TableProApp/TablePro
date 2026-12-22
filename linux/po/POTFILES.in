@@ -375,8 +375,6 @@ crates/app/src/ui/discard_alert.rs
 crates/app/src/ui/dump_dialog.rs
 crates/app/src/ui/editor/assistant_actions.rs
 crates/app/src/ui/editor/buffer_edit.rs
-crates/app/src/ui/editor/completion/catalog_read.rs
-crates/app/src/ui/editor/completion/completion_scope.rs
 crates/app/src/ui/editor/completion/fuzzy.rs
 crates/app/src/ui/editor/completion/mod.rs
 crates/app/src/ui/editor/completion/proposal_kind.rs

@@ -87,11 +87,12 @@ final class TableTransferService: ObservableObject {
         let sourceType: DatabaseType
         let destinationType: DatabaseType
         let destinationSchema: String?
-        let columnMapping: [String: [String: String]]
+        // Per table by its bytes: two tables whose names String equates are two tables to the server.
+        let columnMapping: [CatalogName: [String: String]]
 
         // The source columns per table, so a mapping can be matched by name without re-reading the
         // source schema mid-transfer.
-        let sourceColumns: [String: [String]]
+        let sourceColumns: [CatalogName: [String]]
 
         let deleteExistingRows: Bool
         let wrapInTransaction: Bool
@@ -101,8 +102,8 @@ final class TableTransferService: ObservableObject {
             sourceType: DatabaseType,
             destinationType: DatabaseType,
             destinationSchema: String? = nil,
-            columnMapping: [String: [String: String]] = [:],
-            sourceColumns: [String: [String]] = [:],
+            columnMapping: [CatalogName: [String: String]] = [:],
+            sourceColumns: [CatalogName: [String]] = [:],
             deleteExistingRows: Bool = false,
             wrapInTransaction: Bool = true
         ) {
@@ -197,8 +198,10 @@ final class TableTransferService: ObservableObject {
         let source = ExportDataSourceAdapter(
             driver: sourceDriver,
             databaseType: request.sourceType,
-            safeModeIsReadOnly: ExecutionGateProvider.runsAtReadOnly(sourceDriver.connection.id)
+            safeModeIsReadOnly: ExecutionGateProvider.runsAtReadOnly(sourceDriver.connection.id),
+            countsUnreadableText: false
         )
+        let unreadableText = UnreadableTextTally(databaseType: request.sourceType)
         // The destination can be the user's own editor session, so the scopes close on every exit.
         try await IdentityInsertSession.withSession(on: destinationDriver) { identityInsert in
             let scopes = await openSessionScopes(
@@ -206,7 +209,7 @@ final class TableTransferService: ObservableObject {
             do {
                 try await transferEach(
                     rowObjects, from: source, request: request, destinationDriver: destinationDriver,
-                    identityInsert: identityInsert)
+                    identityInsert: identityInsert, unreadableText: unreadableText)
             } catch {
                 await scopes?.close()
                 throw error
@@ -214,6 +217,7 @@ final class TableTransferService: ObservableObject {
             await scopes?.close()
         }
         state.warnings.append(contentsOf: source.cappedTableWarnings)
+        state.warnings.append(contentsOf: unreadableText.warnings())
     }
 
     private func openSessionScopes(
@@ -233,7 +237,8 @@ final class TableTransferService: ObservableObject {
         from source: ExportDataSourceAdapter,
         request: Request,
         destinationDriver: DatabaseDriver,
-        identityInsert: IdentityInsertSession
+        identityInsert: IdentityInsertSession,
+        unreadableText: UnreadableTextTally
     ) async throws {
         for (index, object) in rowObjects.enumerated() {
             try checkCancellation()
@@ -250,7 +255,7 @@ final class TableTransferService: ObservableObject {
                 targetTable: object.name,
                 targetSchema: request.destinationSchema,
                 columnMapping: mapping,
-                sourceFields: Set(request.sourceColumns[object.name] ?? []),
+                sourceFields: Set(request.sourceColumns[catalogName: object.name] ?? []),
                 identityInsert: identityInsert,
                 targetColumns: columnKinds?.targetColumns,
                 isCancelled: { [flag = cancellationFlag] in flag.isCancelled }
@@ -263,7 +268,8 @@ final class TableTransferService: ObservableObject {
                     object: object, from: source, into: sink, request: request,
                     coercerFor: { @MainActor header in
                         Self.crossEngineCoercer(for: header, mapping: mapping, request: request, kinds: columnKinds)
-                    }
+                    },
+                    unreadableText: unreadableText
                 )
             } catch {
                 await sink.closeIdentityInsert()
@@ -334,11 +340,11 @@ final class TableTransferService: ObservableObject {
     // column twice, and the server refuses it only after "Delete existing rows first" has already
     // emptied the table, permanently when the table is not wrapped in a transaction.
     nonisolated static func refuseContestedMappings(
-        _ mappings: [String: [String: String]],
+        _ mappings: [CatalogName: [String: String]],
         for objects: [ExportObjectItem]
     ) throws {
         for object in objects {
-            guard let mapping = mappings[object.name] else { continue }
+            guard let mapping = mappings[catalogName: object.name] else { continue }
             let contested = contestedDestinations(in: mapping)
             guard contested.isEmpty else {
                 throw TableTransferError.contestedDestination(table: object.name, columns: contested)
@@ -352,7 +358,7 @@ final class TableTransferService: ObservableObject {
         request: Request,
         destinationDriver: DatabaseDriver
     ) async throws -> [String: String] {
-        if let supplied = request.columnMapping[object.name], !supplied.isEmpty {
+        if let supplied = request.columnMapping[catalogName: object.name], !supplied.isEmpty {
             return supplied
         }
         guard let pluginDriver = destinationDriver.plugin else {
@@ -370,7 +376,7 @@ final class TableTransferService: ObservableObject {
             throw TableTransferError.targetMissing(table: object.name)
         }
 
-        let sourceColumns = request.sourceColumns[object.name] ?? []
+        let sourceColumns = request.sourceColumns[catalogName: object.name] ?? []
         let mapping = ImportColumnMatcher.nameMapping(fields: sourceColumns, columns: destinationColumns)
         guard !mapping.isEmpty else {
             throw TableTransferError.noMatchingColumns(table: object.name)
@@ -399,7 +405,8 @@ final class TableTransferService: ObservableObject {
         from source: ExportDataSourceAdapter,
         into sink: ImportDataSinkAdapter,
         request: Request,
-        coercerFor: @escaping @MainActor @Sendable (PluginStreamHeader) -> CrossEngineValueCoercer?
+        coercerFor: @escaping @MainActor @Sendable (PluginStreamHeader) -> CrossEngineValueCoercer?,
+        unreadableText: UnreadableTextTally
     ) async throws {
         let exportTable = PluginExportTable(
             name: object.name,
@@ -414,7 +421,12 @@ final class TableTransferService: ObservableObject {
         )
 
         if request.wrapInTransaction {
-            try await sink.beginTransaction()
+            do {
+                try await sink.beginTransaction()
+            } catch is CancellationError {
+                // A Stop during BEGIN, which the owner rolled back: the sheet reports it as a stop.
+                throw PluginImportCancellationError()
+            }
         }
         let written = TransferRowCount()
         let startingCount = state.transferredRows
@@ -434,6 +446,8 @@ final class TableTransferService: ObservableObject {
         }
         var wroteAnything = false
         do {
+            // A Stop during BEGIN, which is shielded, lands before the delete.
+            try checkCancellation()
             if request.deleteExistingRows {
                 try await sink.deleteAllRowsFromTargetTable()
                 // The delete is the destructive half. A Stop arriving while it ran, or while an
@@ -443,7 +457,7 @@ final class TableTransferService: ObservableObject {
             }
             wroteAnything = try await Self.copyRows(
                 of: exportTable, from: source, into: sink,
-                coercerFor: coercerFor, cancellation: cancellationFlag, written: written
+                coercerFor: coercerFor, cancellation: cancellationFlag, written: written, unreadableText: unreadableText
             )
             // The throttle can hold back the last batches, and the commit below can take a while.
             state.transferredRows = startingCount + written.total
@@ -457,9 +471,16 @@ final class TableTransferService: ObservableObject {
             if request.wrapInTransaction {
                 do {
                     try await sink.rollbackTransaction()
-                } catch {
-                    Self.logger.warning("Rollback after a failed transfer also failed: \(error.localizedDescription)")
+                } catch let rollbackError {
+                    // The transaction outlived the Stop or the failure on a connection the app cannot close.
+                    Self.logger.warning("Rollback after a failed transfer also failed: \(rollbackError.publicLogShape, privacy: .public)")
+                    state.errorMessage = rollbackError.localizedDescription
+                    throw TableTransferError.transferFailed(rollbackError.localizedDescription)
                 }
+            }
+            if let outcome = error as? WriteTransactionOutcomeError {
+                state.errorMessage = outcome.localizedDescription
+                throw TableTransferError.transferFailed(outcome.localizedDescription)
             }
             // A Stop stays a stop, so the sheet reports it as cancelled rather than as a failure.
             if isCancelled || error is PluginImportCancellationError || error is CancellationError {
@@ -484,8 +505,17 @@ final class TableTransferService: ObservableObject {
         into sink: ImportDataSinkAdapter,
         coercerFor: @escaping @MainActor @Sendable (PluginStreamHeader) -> CrossEngineValueCoercer?,
         cancellation: TransferCancellationFlag,
-        written: TransferRowCount
+        written: TransferRowCount,
+        unreadableText: UnreadableTextTally
     ) async throws -> Bool {
+        let table = UnreadableTextTally.tableName(of: exportTable)
+        // Only the values the mapping writes: a column it leaves out never reaches the destination.
+        func insert(_ batch: [[String: PluginCellValue]]) async throws {
+            try await sink.insertRows(batch)
+            unreadableText.record(batch.lazy.map { sink.mappedColumnsAndValues($0).1 }, table: table)
+            written.add(batch.count)
+        }
+
         var columns: [String] = []
         var coercer: CrossEngineValueCoercer?
         var filler = SQLWriteBatchFiller<[String: PluginCellValue]>(budget: batchBudget)
@@ -501,15 +531,13 @@ final class TableTransferService: ObservableObject {
                     let keyed = dictionary(columns: columns, row: coercer?.coerce(row) ?? row)
                     let bytes = batchBudget.byteCount(of: keyed.values)
                     guard let batch = filler.append(keyed, bytes: bytes) else { continue }
-                    try await sink.insertRows(batch)
-                    written.add(batch.count)
+                    try await insert(batch)
                     wroteAnything = true
                 }
             }
         }
         if let batch = filler.take() {
-            try await sink.insertRows(batch)
-            written.add(batch.count)
+            try await insert(batch)
             wroteAnything = true
         }
         return wroteAnything

@@ -931,7 +931,8 @@ final class DataChangeManager: ObservableObject, ChangeManaging {
             containsTableOperation: containsTableOperation,
             rowsWithUnloadedValues: rowsWithUnloadedValues,
             writesThroughView: writesThroughView,
-            rowLocators: rowLocators
+            rowLocators: rowLocators,
+            databaseType: databaseType
         )
 
         let steps = try writeSteps(

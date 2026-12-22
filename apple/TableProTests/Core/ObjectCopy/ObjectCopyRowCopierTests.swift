@@ -21,6 +21,8 @@ private final class CopyDriver: PluginDriverStub, @unchecked Sendable {
     var quote: (String) -> String = { "`\($0)`" }
     var declaredParameterStyle: ParameterStyle = .questionMark
     var transactionEvents: [String] = []
+    // The INSERTs it takes before refusing the rest; nil takes every one.
+    var acceptedStatements: Int?
 
     var parameterStyle: ParameterStyle { declaredParameterStyle }
 
@@ -30,6 +32,9 @@ private final class CopyDriver: PluginDriverStub, @unchecked Sendable {
     }
 
     func executeParameterized(query: String, parameters: [PluginCellValue]) async throws -> PluginQueryResult {
+        if let acceptedStatements, executedParameters.count >= acceptedStatements {
+            throw DatabaseError.queryFailed("The target refused the INSERT")
+        }
         executedQueries.append(query)
         executedParameters.append(parameters)
         return PluginQueryResult(columns: [], columnTypeNames: [], rows: [], rowsAffected: 0, executionTime: 0)
@@ -121,6 +126,38 @@ struct ObjectCopyRowCopierTests {
         #expect(target.executedParameters.flatMap { $0 }.count == 10)
     }
 
+    @Test("A copy writes U+FFFD as read and counts it only for a SQL Server source", arguments: [DatabaseType.mssql, .mysql])
+    func unreadableTextIsCounted(sourceType: DatabaseType) async throws {
+        let source = CopyDriver()
+        source.streamed = [[.text("1"), .text("a\u{FFFD}b")], [.text("2"), .text("plain")], [.text("3"), .text("\u{FFFD}")]]
+        let target = CopyDriver()
+
+        let outcome = try await ObjectCopyRowCopier(step: step(), sourceDatabaseType: sourceType, targetDatabaseType: .mysql)
+            .copy(from: source, to: target) { _ in }
+
+        #expect(outcome.inserted == 3)
+        #expect(target.executedParameters.flatMap { $0 }.contains(.text("a\u{FFFD}b")))
+        #expect(outcome.unreadableValues == (sourceType == .mssql ? 2 : 0))
+    }
+
+    @Test("A table that fails after a batch was written still carries that batch's count of unreadable values")
+    func aPartialFailureKeepsTheCount() async throws {
+        let source = CopyDriver()
+        // 1,000 rows fill the first INSERT, so the last row goes into a second one.
+        source.streamed = [[.text("a"), .text("a\u{FFFD}b")], [.text("b"), .text("\u{FFFD}")]] + rows(999)
+        let target = CopyDriver()
+        target.acceptedStatements = 1
+
+        do {
+            _ = try await ObjectCopyRowCopier(step: step(), sourceDatabaseType: .mssql, targetDatabaseType: .mysql)
+                .copy(from: source, to: target) { _ in }
+            Issue.record("The refused second INSERT must fail the table")
+        } catch let failure as ObjectCopyRowCopier.PartialFailure {
+            #expect(failure.written == 1_000)
+            #expect(failure.unreadableValues == 2)
+        }
+    }
+
     // A source session holding a transaction runs the copy's SELECT in it at Read-Only, which needs the call check.
     @Test
     func aReadOnlySourceReadSaysItCallsNoUnlistedFunction() async throws {
@@ -134,8 +171,8 @@ struct ObjectCopyRowCopierTests {
         #expect(source.streamContexts.map { $0.callsUnlistedFunction } == [false])
     }
 
-    /// One multi-row INSERT per batch, not one per row: that is the whole reason the copy is
-    /// faster than exporting to a file and importing it back.
+    // One multi-row INSERT per batch, not one per row: that is the whole reason the copy is
+    // faster than exporting to a file and importing it back.
     @Test
     func rowsAreWrittenInBatchesRatherThanOneAtATime() async throws {
         let source = CopyDriver()
@@ -149,8 +186,8 @@ struct ObjectCopyRowCopierTests {
         #expect(target.executedQueries.allSatisfy { $0.hasPrefix("INSERT INTO `public`.`orders`") })
     }
 
-    /// The generator flattens its rows in row-major order, and the copier hands the same
-    /// sequence to the driver. If those two ever disagree, values land in the wrong columns.
+    // The generator flattens its rows in row-major order, and the copier hands the same
+    // sequence to the driver. If those two ever disagree, values land in the wrong columns.
     @Test
     func parametersArriveInPlaceholderOrder() async throws {
         let source = CopyDriver()
@@ -202,8 +239,8 @@ struct ObjectCopyRowCopierTests {
         #expect(target.executedQueries.isEmpty)
     }
 
-    /// A row of the wrong width means the source answered a different question from the one the
-    /// plan asked, and writing it would put values in the wrong columns.
+    // A row of the wrong width means the source answered a different question from the one the
+    // plan asked, and writing it would put values in the wrong columns.
     @Test
     func aMisalignedRowStopsTheTable() async {
         let source = CopyDriver()
@@ -234,9 +271,9 @@ struct ObjectCopyRowCopierTests {
 
     // MARK: - Batch bounds
 
-    /// A bind-parameter count is not a size: six rows of 400,000 characters sit well inside the row
-    /// cap and used to go out as one statement no server would take. The sizing arithmetic itself
-    /// moved to SQLWriteBatchBudgetTests, onto the type that now owns it.
+    // A bind-parameter count is not a size: six rows of 400,000 characters sit well inside the row
+    // cap and used to go out as one statement no server would take. The sizing arithmetic itself
+    // moved to SQLWriteBatchBudgetTests, onto the type that now owns it.
     @Test
     func aByteHeavyCopyIsSplitAcrossStatements() async throws {
         let source = CopyDriver()
@@ -257,8 +294,8 @@ struct ObjectCopyRowCopierTests {
         }
     }
 
-    /// A row over the budget on its own cannot be split, so it goes out alone rather than being
-    /// dropped or looping forever.
+    // A row over the budget on its own cannot be split, so it goes out alone rather than being
+    // dropped or looping forever.
     @Test
     func aRowOverTheBudgetIsStillWritten() async throws {
         let source = CopyDriver()
@@ -275,8 +312,8 @@ struct ObjectCopyRowCopierTests {
 
     // MARK: - Crossing engines
 
-    /// A `t` from PostgreSQL bound into a MySQL `TINYINT(1)` is 0 outside strict mode, so every
-    /// `true` in the table would arrive as `false` with nothing reported.
+    // A `t` from PostgreSQL bound into a MySQL `TINYINT(1)` is 0 outside strict mode, so every
+    // `true` in the table would arrive as `false` with nothing reported.
     @Test
     func valuesAreReshapedForTheTarget() async throws {
         let source = CopyDriver()
@@ -467,7 +504,7 @@ struct ObjectCopyRowCopierTests {
 
     // MARK: - The server-side path
 
-    /// One statement instead of a stream, and the source driver is never read from at all.
+    // One statement instead of a stream, and the source driver is never read from at all.
     @Test
     func aServerSideCopyRunsOneStatementAndReadsNothing() async throws {
         let source = CopyDriver()
@@ -490,10 +527,10 @@ struct ObjectCopyRowCopierTests {
         #expect(!outcome.cancelled)
     }
 
-    /// The server's own count and never the plan's estimate. `rowsAffected` cannot tell "the driver
-    /// reported nothing" from "the statement matched nothing", so standing the estimate in for zero
-    /// told the user a copy of an empty table had written however many rows a stale table statistic
-    /// had guessed at.
+    // The server's own count and never the plan's estimate. `rowsAffected` cannot tell "the driver
+    // reported nothing" from "the statement matched nothing", so standing the estimate in for zero
+    // told the user a copy of an empty table had written however many rows a stale table statistic
+    // had guessed at.
     @Test
     func theServerCountIsReportedRatherThanTheEstimate() async throws {
         let outcome = try await ObjectCopyRowCopier(

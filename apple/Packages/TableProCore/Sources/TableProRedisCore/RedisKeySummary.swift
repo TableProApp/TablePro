@@ -53,12 +53,7 @@ nonisolated public enum RedisKeySummary {
     }
 
     public static func jsonObject(flatPairs: [String]) -> String? {
-        var object: [String: String] = [:]
-        object.reserveCapacity(flatPairs.count / 2)
-        for pair in pairs(from: flatPairs) {
-            object[pair.first] = pair.second
-        }
-        return encode(object)
+        encodeObject(pairs(from: flatPairs))
     }
 
     public static func jsonArray(elements: [String]) -> String? {
@@ -70,15 +65,15 @@ nonisolated public enum RedisKeySummary {
     }
 
     public static func jsonStreamEntries(_ entries: [(id: String, flatFields: [String])]) -> String? {
-        let encoded = entries.map { entry -> [Any] in
-            var fields: [String: String] = [:]
-            fields.reserveCapacity(entry.flatFields.count / 2)
-            for pair in pairs(from: entry.flatFields) {
-                fields[pair.first] = pair.second
+        var encoded: [String] = []
+        encoded.reserveCapacity(entries.count)
+        for entry in entries {
+            guard let id = encodeText(entry.id), let fields = encodeObject(pairs(from: entry.flatFields)) else {
+                return nil
             }
-            return [entry.id, fields]
+            encoded.append("[\(id),\(fields)]")
         }
-        return encode(encoded)
+        return "[" + encoded.joined(separator: ",") + "]"
     }
 
     public static func pairs(from flat: [String]) -> [(first: String, second: String)] {
@@ -90,6 +85,45 @@ nonisolated public enum RedisKeySummary {
             index += 2
         }
         return result
+    }
+
+    // A [String: String] equates the NFC and NFD spellings of a field name, which Redis keeps apart, so the object is
+    // written member by member, one per field's bytes, the last value of a repeated field winning as a dictionary's
+    // would.
+    private static func encodeObject(_ members: [(first: String, second: String)]) -> String? {
+        var fields: [(name: String, value: String)] = []
+        fields.reserveCapacity(members.count)
+        var positions: [Data: Int] = [:]
+        for member in members {
+            let bytes = Data(member.first.utf8)
+            if let position = positions[bytes] {
+                fields[position].value = member.second
+            } else {
+                positions[bytes] = fields.count
+                fields.append((name: member.first, value: member.second))
+            }
+        }
+        // Two spellings String equates keep the order Redis returned them in.
+        let ordered = fields.indices.sorted { lhs, rhs in
+            fields[lhs].name != fields[rhs].name ? fields[lhs].name < fields[rhs].name : lhs < rhs
+        }.map { fields[$0] }
+        var encoded: [String] = []
+        encoded.reserveCapacity(ordered.count)
+        for field in ordered {
+            guard let name = encodeText(field.name), let value = encodeText(field.value) else { return nil }
+            encoded.append(name + ":" + value)
+        }
+        return "{" + encoded.joined(separator: ",") + "}"
+    }
+
+    private static func encodeText(_ text: String) -> String? {
+        guard let data = try? JSONSerialization.data(
+            withJSONObject: text,
+            options: [.fragmentsAllowed, .withoutEscapingSlashes]
+        ) else {
+            return nil
+        }
+        return RedisWireText.decode(data)
     }
 
     private static func encode(_ object: Any) -> String? {

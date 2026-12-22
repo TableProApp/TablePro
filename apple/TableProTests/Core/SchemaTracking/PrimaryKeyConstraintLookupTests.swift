@@ -1,8 +1,3 @@
-//
-//  PrimaryKeyConstraintLookupTests.swift
-//  TableProTests
-//
-
 import Foundation
 @testable import TablePro
 import TableProPluginKit
@@ -117,6 +112,24 @@ struct PrimaryKeyConstraintLookupTests {
         )
 
         #expect(driver.executedQueries.first?.contains("TABLE_NAME = 'o''rders'") == true)
+    }
+
+    // A plain literal converts to the database's code page, so on SQL_Latin1_General_CP1_CI_AS a Japanese name
+    // matched nothing and the save wrote DROP CONSTRAINT /* unknown constraint */.
+    @Test("Names a SQL Server table and schema in N'' literals")
+    func nationalLiteralsOnSQLServer() async {
+        let driver = LookupDriver(currentSchema: "販売")
+        let adapter = PluginDriverAdapter(connection: TestFixtures.makeConnection(type: .mssql), pluginDriver: driver)
+
+        _ = await PrimaryKeyConstraintLookup.constraintName(
+            tableName: "日本語テーブル",
+            changes: [.modifyPrimaryKey(old: ["id"], new: ["id", "b"])],
+            driver: adapter
+        )
+
+        let query = driver.executedQueries.first ?? ""
+        #expect(query.contains("TABLE_SCHEMA = N'販売'"))
+        #expect(query.contains("TABLE_NAME = N'日本語テーブル'"))
     }
 
     @Test("Asks nothing when no existing key is dropped")

@@ -24,6 +24,7 @@ struct QueryEditorView: View {
 
     @State private var query = ""
     @State private var fileAccessOffer: FileAccessOffer?
+    @State private var fileAccessFailure: LibraryWriteFailure?
     @State private var editorFocused = false
     @State private var editorHandle = SQLEditorHandle()
     @State private var completion = QueryCompletionController()
@@ -297,11 +298,25 @@ struct QueryEditorView: View {
                 presenting: fileAccessOffer
             ) { offer in
                 Button("Turn On and Reconnect") {
-                    appState.mutateConnection(connectionId) { offer.turnOn(in: &$0) }
+                    let outcome = appState.mutateConnection(connectionId, refusingIf: { !offer.isForFile(of: $0) }) {
+                        offer.turnOn(in: &$0)
+                    }
+                    fileAccessFailure = LibraryWriteFailure(outcome, kind: .connection)
                 }
                 Button("Cancel", role: .cancel) {}
             } message: { offer in
                 Text("SQL on this connection, including the database's own views and macros, can then read and write files outside “\(offer.fileName)”. Turn it on only for a database you trust.")
+            }
+            .alert(
+                fileAccessFailure?.title ?? "",
+                isPresented: gate(
+                    Binding(get: { fileAccessFailure != nil }, set: { if !$0 { fileAccessFailure = nil } }), inResultsSheet
+                ),
+                presenting: fileAccessFailure
+            ) { _ in
+                Button("OK", role: .cancel) {}
+            } message: { failure in
+                Text(failure.message)
             }
             .alert(String(localized: "Write Query Blocked"), isPresented: gate($showWriteBlockedAlert, inResultsSheet)) {
                 Button("OK", role: .cancel) {}
