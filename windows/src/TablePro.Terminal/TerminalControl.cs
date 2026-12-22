@@ -227,7 +227,7 @@ public sealed partial class TerminalControl : UserControl, IDisposable
     // Thread-safe: the open's callback, which runs on the core's thread, schedules one drain on the UI thread.
     public void EventsPending()
     {
-        if (Interlocked.Exchange(ref _drainQueued, 1) == 0 && !_dispatcher.TryEnqueue(Drain))
+        if (Interlocked.Exchange(ref _drainQueued, 1) == 0 && !_dispatcher.TryEnqueueUi(Drain))
         {
             Interlocked.Exchange(ref _drainQueued, 0);
         }
@@ -297,7 +297,7 @@ public sealed partial class TerminalControl : UserControl, IDisposable
         }
 
         _renderQueued = true;
-        _dispatcher.TryEnqueue(DispatcherQueuePriority.Normal, Render);
+        _dispatcher.TryEnqueueUi(DispatcherQueuePriority.Normal, Render);
     }
 
     public void Dispose()
@@ -540,7 +540,7 @@ public sealed partial class TerminalControl : UserControl, IDisposable
     }
 
     private void OnColorValuesChanged(Windows.UI.ViewManagement.UISettings sender, object args) =>
-        _dispatcher.TryEnqueue(ApplyColors);
+        _dispatcher.TryEnqueueUi(ApplyColors);
 
     private unsafe void EnsureRenderer()
     {

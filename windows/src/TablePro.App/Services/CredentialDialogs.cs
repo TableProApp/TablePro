@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using TablePro.Graphics;
 using TablePro.Interop;
 
 namespace TablePro.App.Services;
@@ -138,7 +139,7 @@ internal sealed class CredentialDialogs(FrameworkElement owner) : ICredentialPro
             };
             AutomationProperties.SetAutomationId(dialog, "CredentialDialog");
             var shown = WindowDialogs.ShowAsync(dialog, owner, cancellationToken);
-            using var registration = cancellationToken.Register(() => owner.DispatcherQueue.TryEnqueue(dialog.Hide));
+            using var registration = cancellationToken.Register(() => owner.DispatcherQueue.TryEnqueueUi(dialog.Hide));
             var result = await shown;
             cancellationToken.ThrowIfCancellationRequested();
             return result == ContentDialogResult.Primary
