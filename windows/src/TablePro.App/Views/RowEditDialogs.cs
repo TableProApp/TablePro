@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -6,7 +5,6 @@ using Microsoft.UI.Xaml.Media;
 using TablePro.App.Model;
 using TablePro.App.Services;
 using TablePro.Interop;
-using Windows.ApplicationModel.DataTransfer;
 
 namespace TablePro.App.Views;
 
@@ -172,20 +170,7 @@ internal static class RowEditDialogs
     {
         var button = new Button { Content = Strings.Get("CopyAllButton") };
         AutomationProperties.SetAutomationId(button, "CopyAllStatements");
-        button.Click += (_, _) =>
-        {
-            var package = new DataPackage();
-            package.SetText(Text(statements));
-            try
-            {
-                Clipboard.SetContent(package);
-                Clipboard.Flush();
-            }
-            catch (COMException)
-            {
-                // Another program holds the clipboard open; pressing the button again copies once it lets go.
-            }
-        };
+        button.Click += (_, _) => AppClipboard.Copy(Text(statements), button);
         return button;
     }
 

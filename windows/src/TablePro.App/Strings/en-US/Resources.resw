@@ -3793,6 +3793,9 @@ New fingerprint: {2}</value>
   <data name="ShareLinkCopied" xml:space="preserve">
     <value>Link copied</value>
   </data>
+  <data name="ShareLinkNotCopied" xml:space="preserve">
+    <value>Link not copied: another app is holding the clipboard</value>
+  </data>
   <data name="ShareCopy" xml:space="preserve">
     <value>Copy</value>
   </data>

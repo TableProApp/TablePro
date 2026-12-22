@@ -48,6 +48,7 @@
 
   <ItemGroup>
     <Compile Include="../Shared/WinUiApp.cs" Link="WinUiApp.cs" />
+    <Compile Include="../Shared/HeldClipboard.cs" Link="HeldClipboard.cs" />
   </ItemGroup>
 
   <ItemGroup>

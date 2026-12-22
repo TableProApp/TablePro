@@ -21,6 +21,7 @@
     <Using Include="Xunit" />
     <Compile Include="../Shared/SshTestEnvironment.cs" Link="SshTestEnvironment.cs" />
     <Compile Include="../Shared/FakeAiServer.cs" Link="FakeAiServer.cs" />
+    <Compile Include="../Shared/HeldClipboard.cs" Link="HeldClipboard.cs" />
   </ItemGroup>
 
 </Project>

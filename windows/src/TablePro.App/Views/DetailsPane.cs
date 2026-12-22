@@ -7,7 +7,6 @@ using TablePro.App.Services;
 using TablePro.DataGrid;
 using TablePro.Graphics;
 using TablePro.Interop;
-using Windows.ApplicationModel.DataTransfer;
 using Windows.System;
 
 namespace TablePro.App.Views;
@@ -349,13 +348,7 @@ internal sealed partial class DetailsPane : UserControl
 
         menu.Items.Add(new MenuFlyoutSeparator());
         var copy = new MenuFlyoutItem { Text = Strings.Get("DetailsCopyValue"), Icon = new SymbolIcon(Symbol.Copy) };
-        copy.Click += (_, _) =>
-        {
-            var package = new DataPackage();
-            package.SetText(entry.Shown ?? string.Empty);
-            Clipboard.SetContent(package);
-            Clipboard.Flush();
-        };
+        copy.Click += (_, _) => AppClipboard.Copy(entry.Shown ?? string.Empty, menu.Target ?? this);
         menu.Items.Add(copy);
         menu.Opening += (_, _) =>
         {
