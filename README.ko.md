@@ -65,10 +65,10 @@ TablePro는 네 번째 선택지입니다. 모든 플랫폼에서 네이티브�
 |---|---|---|
 | macOS 13+ | 안정 버전 | `brew install --cask tablepro` 또는 [GitHub Releases](https://github.com/TableProApp/TablePro/releases) |
 | iPhone / iPad, iOS / iPadOS 18+ | 안정 버전 | [iPhone 및 iPad 가이드](https://docs.tablepro.app/ios) |
-| Linux, amd64 / arm64 | 공개 베타 | [Ubuntu 베타 PPA, Fedora 베타 COPR 또는 베타 Flatpak 저장소](https://docs.tablepro.app/linux/install) |
+| Linux, amd64 / arm64 | 안정 버전 | [Ubuntu PPA, Fedora COPR 또는 Flatpak 저장소](https://docs.tablepro.app/linux/install) |
 | Windows | 개발 중 | [소스 및 빌드 가이드](windows/AGENTS.md#commands) |
 
-Linux 네이티브 패키지에는 GNOME 50 라이브러리가 필요합니다. Ubuntu 26.04 / 26.10은 `ppa:tablepro/tablepro-beta`를, Fedora 44 / 45는 `@tablepro/tablepro-beta`를 사용합니다. 다른 배포판은 베타 Flatpak 저장소를 사용합니다. 설치와 업데이트는 [Linux 설치 가이드](https://docs.tablepro.app/linux/install)를 따르세요. 패키지는 [GitHub Releases](https://github.com/TableProApp/TablePro/releases)에서도 받을 수 있습니다.
+Linux 네이티브 패키지에는 GNOME 50 라이브러리가 필요합니다. Ubuntu 26.04 / 26.10은 `ppa:tablepro/tablepro`를, Fedora 44 / 45는 `@tablepro/tablepro`를 사용합니다. 다른 배포판은 베타 Flatpak 저장소를 사용합니다. 설치와 업데이트는 [Linux 설치 가이드](https://docs.tablepro.app/linux/install)를 따르세요. 패키지는 [GitHub Releases](https://github.com/TableProApp/TablePro/releases)에서도 받을 수 있습니다.
 
 ## 지원 데이터베이스
 
