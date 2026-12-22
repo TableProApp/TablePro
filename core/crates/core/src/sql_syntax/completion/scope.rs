@@ -744,7 +744,8 @@ impl QuerySpan {
 }
 
 fn statement_span(before: &[Lexeme<'_>], after: &[Lexeme<'_>]) -> QuerySpan {
-    const SET_OPERATORS: [&str; 4] = ["UNION", "INTERSECT", "EXCEPT", "MINUS"];
+    // No grammar here reads MINUS as a set operator, and PostgreSQL takes it as a column name.
+    const SET_OPERATORS: [&str; 3] = ["UNION", "INTERSECT", "EXCEPT"];
     let semicolon = |lexeme: &Lexeme<'_>| lexeme.kind == ScriptTokenKind::Semicolon;
     let start = before.iter().rposition(semicolon).map_or(0, |at| at + 1);
     let end = before.len() + after.iter().position(semicolon).unwrap_or(after.len());
@@ -2475,6 +2476,11 @@ mod tests {
             scope("SELECT * FROM customers c WHERE EXISTS (SELECT 1 FROM orders c WHERE c.minus > 0 AND c.|)"),
             columns(vec![table(None, "orders")]),
             "a column named like a set operator"
+        );
+        assert_eq!(
+            scope("SELECT * FROM customers c WHERE EXISTS (SELECT 1 FROM orders c WHERE minus > 0 AND c.|)"),
+            columns(vec![table(None, "orders")]),
+            "a column named MINUS"
         );
         assert_eq!(
             scope("SELECT orders.| FROM archive.orders AS o UNION ALL SELECT id FROM live.orders"),
