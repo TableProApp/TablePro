@@ -658,8 +658,8 @@ final class MainContentCommandActions: ObservableObject {
     @discardableResult
     func closeWindowAwaiting(asBatchSurvivor: Bool? = nil) async -> WindowCloseOutcome {
         let seq = MainContentCoordinator.nextSwitchSeq()
-        coordinator?.commitActiveGridEdit()
-        Self.logger.info("[close] closeWindowAwaiting seq=\(seq) hasUnsavedWork=\(self.hasUnsavedWorkInWindow)")
+        let hasUnsavedWork = commitsEditsThenHasUnsavedWorkInWindow()
+        Self.logger.info("[close] closeWindowAwaiting seq=\(seq) hasUnsavedWork=\(hasUnsavedWork)")
 
         let work = workInWindow
         guard !work.isEmpty || hasUnsavedWorkInWindow else {
@@ -1405,7 +1405,7 @@ final class MainContentCommandActions: ObservableObject {
 
 extension MainContentCommandActions {
     // This connection's first.
-    private var coordinatorsInWindow: [MainContentCoordinator] {
+    var coordinatorsInWindow: [MainContentCoordinator] {
         guard let host = window?.contentViewController as? MainSplitViewController else {
             return [coordinator].compactMap { $0 }
         }

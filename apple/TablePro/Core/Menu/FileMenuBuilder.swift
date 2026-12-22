@@ -89,8 +89,9 @@ enum FileMenuBuilder {
                 keyboard: keyboard
             ),
             MenuItemFactory.item(
-                String(localized: "Close Connection"),
-                action: #selector(MainSplitViewController.closeConnection(_:))
+                .closeConnection,
+                action: #selector(MainSplitViewController.closeConnection(_:)),
+                keyboard: keyboard
             ),
             MenuItemFactory.item(
                 .reopenClosedTab,

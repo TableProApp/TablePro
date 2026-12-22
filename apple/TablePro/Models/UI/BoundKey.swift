@@ -224,7 +224,9 @@ struct BoundKey: Codable, Equatable, Hashable {
         case .delete: return .delete
         case .forwardDelete: return .deleteForward
         case .escape: return .escape
-        case .return, .enter: return .return
+        case .return: return .return
+        // AppKit never matches keypad Enter to a Return equivalent, nor Return to this one.
+        case .enter: return KeyEquivalent("\u{3}")
         case .tab: return .tab
         case .space: return .space
         case .upArrow: return .upArrow
