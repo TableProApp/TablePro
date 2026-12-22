@@ -68,40 +68,4 @@ struct ThemeResolverTests {
         #expect(ThemePair.builtIn.dark == .defaultDark)
         #expect(ThemePair.builtIn[.dark] == .defaultDark)
     }
-
-    // MARK: - Eligible themes
-
-    @Test("A theme fits only the slot of its own appearance")
-    func fitsMatchesAppearance() {
-        #expect(ThemeSlotValidation.fits(.light, slot: .light))
-        #expect(ThemeSlotValidation.fits(.dark, slot: .dark))
-        #expect(!ThemeSlotValidation.fits(.dark, slot: .light))
-        #expect(!ThemeSlotValidation.fits(.light, slot: .dark))
-    }
-
-    @Test("Only fitting themes are listed")
-    func listIsFiltered() {
-        let eligible = ThemeSlotValidation.eligibleThemes(Self.catalog, slot: .light, keeping: nil)
-        #expect(eligible.map(\.id) == [ThemeDefinition.defaultLight.id, "user.light"])
-    }
-
-    /// The row the user is standing on is never filtered away, because the alternative was to
-    /// rewrite their saved theme so the filter came out true.
-    @Test("A misfit theme stays listed while it is the one selected")
-    func selectedMisfitIsKept() {
-        let eligible = ThemeSlotValidation.eligibleThemes(Self.sample, slot: .light, keeping: "user.dark")
-        #expect(eligible.map(\.id) == ["user.light", "user.dark"])
-    }
-
-    @Test("Keeping a fitting selection does not list it twice")
-    func keptSelectionIsNotDuplicated() {
-        let eligible = ThemeSlotValidation.eligibleThemes(Self.sample, slot: .light, keeping: "user.light")
-        #expect(eligible.map(\.id) == ["user.light"])
-    }
-
-    @Test("An unknown selected id adds nothing")
-    func unknownSelectionAddsNothing() {
-        let eligible = ThemeSlotValidation.eligibleThemes(Self.sample, slot: .dark, keeping: "user.missing")
-        #expect(eligible.map(\.id) == ["user.dark"])
-    }
 }

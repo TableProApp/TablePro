@@ -42,27 +42,6 @@ struct DiscardChangesCancelButton: View {
     }
 }
 
-struct DiscardChangesButton<Label: View>: View {
-    let hasChanges: Bool
-    let discard: () -> Void
-    @ViewBuilder let label: () -> Label
-
-    @State private var isConfirmingDiscard = false
-
-    var body: some View {
-        Button {
-            guard hasChanges else {
-                discard()
-                return
-            }
-            isConfirmingDiscard = true
-        } label: {
-            label()
-        }
-        .discardChangesDialog(isPresented: $isConfirmingDiscard, discard: discard)
-    }
-}
-
 extension View {
     func discardChangesDialog(isPresented: Binding<Bool>, discard: @escaping () -> Void) -> some View {
         confirmationDialog("Discard Changes?", isPresented: isPresented, titleVisibility: .hidden) {

@@ -1,10 +1,9 @@
 //
-//  SidebarAddButton.swift
+//  SidebarCreationMenuBuilder.swift
 //  TablePro
 //
 
 import AppKit
-import SwiftUI
 
 @MainActor
 internal enum SidebarCreationMenuBuilder {
@@ -48,34 +47,5 @@ internal enum SidebarCreationMenuBuilder {
     private static func makeItem(_ item: DatabaseTreeMenuItem) -> NSMenuItem? {
         guard case .command(let entry) = item, let action = selector(for: entry.command) else { return nil }
         return NSMenuItem(title: entry.title, action: action, keyEquivalent: "")
-    }
-}
-
-internal struct SidebarAddButton: NSViewRepresentable {
-    let sections: @MainActor () -> [DatabaseTreeMenuSection]
-    let isEnabled: Bool
-
-    func makeNSView(context: Context) -> SidebarPullDownButton {
-        let button = SidebarPullDownButton(
-            symbolName: "plus",
-            label: String(localized: "Add"),
-            identifier: "sidebar-add"
-        ) { _ in }
-        configure(button)
-        return button
-    }
-
-    func updateNSView(_ button: SidebarPullDownButton, context: Context) {
-        configure(button)
-    }
-
-    func sizeThatFits(_ proposal: ProposedViewSize, nsView: SidebarPullDownButton, context: Context) -> CGSize? {
-        nsView.intrinsicContentSize
-    }
-
-    private func configure(_ button: SidebarPullDownButton) {
-        let sections = sections
-        button.fill = { menu in SidebarCreationMenuBuilder.fill(menu, with: sections()) }
-        button.isEnabled = isEnabled
     }
 }
