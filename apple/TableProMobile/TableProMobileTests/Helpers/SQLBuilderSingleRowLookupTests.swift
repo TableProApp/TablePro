@@ -233,6 +233,7 @@ struct SQLBuilderSingleRowLookupTests {
 
     @Test("A SQL Server sql_variant edit keeps the type the row holds, and its SET options stay in its own scope")
     func sqlServerVariantEdit() {
+        let sqlDriver = MSSQLDriver(connection: DatabaseConnection(name: "test", type: .mssql), password: nil)
         let columns = [ColumnInfo(name: "id", typeName: "int"), ColumnInfo(name: "v", typeName: "sql_variant")]
         func update(_ value: String?) -> String {
             SQLBuilder.buildUpdate(
