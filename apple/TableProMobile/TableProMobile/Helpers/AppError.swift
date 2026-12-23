@@ -98,10 +98,14 @@ nonisolated struct ErrorContext: Sendable {
         self.signsInWithIAM = signsInWithIAM
     }
 
+    var isConnecting: Bool {
+        ["connect", "reconnect", "testConnection"].contains(operation)
+    }
+
     // For an error no rule below names: at least what was being done.
     var failureTitle: String {
-        switch operation {
-        case "connect", "reconnect", "testConnection": String(localized: "Couldn't Connect")
+        if isConnecting { return String(localized: "Couldn't Connect") }
+        return switch operation {
         case "loadRows", "loadData", "loadPage": String(localized: "Couldn't Load the Rows")
         case "loadKeyContents": String(localized: "Couldn't Load the Key")
         case "loadStructure": String(localized: "Couldn't Load the Structure")
@@ -230,8 +234,8 @@ nonisolated enum ErrorClassifier {
             return network(error, context: context)
         }
 
-        // Query errors
-        if message.contains("syntax") || message.contains("no such table") ||
+        // Query errors. A dial runs no query of the person's: there, a database or a role is what "does not exist".
+        if !context.isConnecting, message.contains("syntax") || message.contains("no such table") ||
             message.contains("does not exist") || message.contains("constraint") ||
             message.contains("duplicate") || message.contains("violation") ||
             message.contains("unknown column")

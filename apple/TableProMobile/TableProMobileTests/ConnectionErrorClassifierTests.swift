@@ -38,6 +38,27 @@ struct ConnectionErrorClassifierTests {
         #expect(error.message == "Out of memory")
     }
 
+    @Test("A database the server doesn't have is a failed connection, not a missing table", arguments: [
+        "connect", "reconnect", "testConnection"
+    ])
+    func missingDatabaseIsAFailedConnection(operation: String) {
+        let refusal = PostgreSQLError.connectionFailed("FATAL:  database \"shop\" does not exist\n")
+        let refused = ErrorClassifier.classify(refusal, context: ErrorContext(operation: operation, databaseType: .postgresql))
+        let queried = ErrorClassifier.classify(refusal, context: ErrorContext(operation: "executeQuery"))
+
+        #expect(refused.title == String(localized: "Couldn't Connect"))
+        #expect(refused.recovery == nil)
+        #expect(refused.message == "PostgreSQL connection failed: FATAL:  database \"shop\" does not exist")
+        #expect(queried.category == .query)
+    }
+
+    @Test("A server's message shows without the line breaks and tabs a terminal needs")
+    func serverMessageIsLaidOutForTheScreen() {
+        let refusal = PostgreSQLError.connectionFailed("Connection refused\n\tIs the server running on that host?\n")
+
+        #expect(refusal.localizedDescription == "PostgreSQL connection failed: Connection refused\nIs the server running on that host?")
+    }
+
     private struct UnnamedFailure: LocalizedError {
         var errorDescription: String? { "Out of memory" }
     }

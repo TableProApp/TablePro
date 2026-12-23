@@ -1,6 +1,8 @@
 import SwiftUI
+import TableProOracleCore
 
 struct ConnectionTestBar: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let viewModel: ConnectionFormViewModel
     let runTest: () -> Void
 
@@ -26,6 +28,8 @@ struct ConnectionTestBar: View {
         }
         .padding(.horizontal)
         .padding(.vertical, 8)
+        // Twice the usual size, as far as text has to grow: larger, the bar covers the form it tests.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility3)
     }
 
     private var testButton: some View {
@@ -35,6 +39,9 @@ struct ConnectionTestBar: View {
                     ProgressView()
                         .controlSize(.small)
                     Text("Testing...")
+                } else if dynamicTypeSize.isAccessibilitySize {
+                    // The symbol would cost the name a line, and the form the room of one.
+                    Text("Test Connection")
                 } else {
                     Label("Test Connection", systemImage: "antenna.radiowaves.left.and.right")
                 }
