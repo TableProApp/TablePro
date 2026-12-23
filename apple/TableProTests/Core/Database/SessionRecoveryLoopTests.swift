@@ -121,6 +121,8 @@ struct SessionRecoveryLoopTests {
 
         edited.additionalFields["databaseUrl"] = "https://two.example.com"
         #expect(fixture.manager.dialsAnotherServer(than: edited))
+        fixture.manager.updateSession(fixture.id) { $0.liveness = .recovering }
+        #expect(fixture.manager.dialsAnotherServer(than: edited))
 
         fixture.manager.updateSession(fixture.id) { $0.liveness = .unreachable(nil) }
         #expect(!fixture.manager.dialsAnotherServer(than: edited))

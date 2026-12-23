@@ -994,9 +994,11 @@ extension DatabaseManager {
             }
     }
 
-    // An edit reaches the next dial only, so a live session can still be on the server its saved row named before.
+    // An edit reaches the next connect only: a session keeps the server its saved row named before, and its recovery
+    // redials that one.
     func dialsAnotherServer(than saved: DatabaseConnection) -> Bool {
-        guard let session = activeSessions[saved.id], session.driver != nil, session.liveness == .live else { return false }
+        guard let session = activeSessions[saved.id], session.driver != nil else { return false }
+        if case .unreachable = session.liveness { return false }
         return session.connection.linkedServer != saved.linkedServer
             || session.connection.destinationTunnel != saved.dialedDestination.tunnel
     }
