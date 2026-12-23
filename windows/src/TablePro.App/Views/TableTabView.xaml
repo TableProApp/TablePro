@@ -52,12 +52,15 @@
                 <CommandBar.Content>
                     <TextBlock
                         x:Name="StatusText"
+                        local:CutText.Tip="{x:Bind StatusText.Text, Mode=OneWay}"
                         Margin="12,0"
                         VerticalAlignment="Center"
                         AutomationProperties.AutomationId="TableStatus"
                         AutomationProperties.LiveSetting="Polite"
                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                        Style="{StaticResource CaptionTextBlockStyle}" />
+                        Style="{StaticResource CaptionTextBlockStyle}"
+                        TextTrimming="CharacterEllipsis"
+                        TextWrapping="NoWrap" />
                 </CommandBar.Content>
                 <!-- Labels are set as the page changes; the menus and the flyout are built each time they open. -->
                 <AppBarButton x:Uid="PageSizeButton" x:Name="PageSizeButton" AutomationProperties.AutomationId="PageSizeButton" Click="OnPageSize">

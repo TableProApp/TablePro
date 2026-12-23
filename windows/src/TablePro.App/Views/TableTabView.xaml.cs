@@ -734,7 +734,7 @@ public sealed partial class TableTabView
         if (_model.StartEdit(e.Row, source, out var text) is { } refusal)
         {
             e.Cancel = true;
-            ShowRefusal(refusal);
+            ShowCellRefusal(refusal);
             return;
         }
 
@@ -762,7 +762,7 @@ public sealed partial class TableTabView
 
         CellEditorFlyouts.Open(
             editor,
-            new CellEditRequest(grid, info, text, IsCurrent, value => ShowRefusal(_model.CommitEdit(row, column, value))));
+            new CellEditRequest(grid, info, text, IsCurrent, value => ShowCellRefusal(_model.CommitEdit(row, column, value))));
     }
 
     // A refusal keeps the editor open with the reason on it; on a focus loss the editor closes, so the status says it too.
@@ -782,6 +782,16 @@ public sealed partial class TableTabView
         if (refusal is not null && RefusalText(refusal) is { } text)
         {
             StatusText.Text = text;
+        }
+    }
+
+    // Said at the cell too, since the status is far from it.
+    private void ShowCellRefusal(EditRefusal? refusal)
+    {
+        ShowRefusal(refusal);
+        if (refusal is not null && RefusalText(refusal) is { } text)
+        {
+            Results.GridView.ShowRefusal(text);
         }
     }
 
@@ -1037,7 +1047,7 @@ public sealed partial class TableTabView
     }
 
     private MenuFlyoutItem ValueItem(string text, int row, int column, CellValueKind kind) =>
-        MenuItem(text, _model.CanSetValue(row, column, kind), () => ShowRefusal(_model.SetValue(row, column, kind)));
+        MenuItem(text, _model.CanSetValue(row, column, kind), () => ShowCellRefusal(_model.SetValue(row, column, kind)));
 
     private static MenuFlyoutItem MenuItem(string text, bool enabled, Action invoke)
     {
