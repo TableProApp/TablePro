@@ -127,6 +127,34 @@ extension DatabaseManager {
         )
     }
 
+    // The connection's SSH server alone, for a shell while its database is down. Asks what a connect asks before it signs
+    // in, but never runs the pre-connect script, which the user starts by connecting. A question answered with no, or a
+    // cancelled sign-in, is a cancel and not a failure.
+    internal func openServerShell(for requested: DatabaseConnection) async throws -> LibSSH2Shell {
+        let connection = SSHProfileStorage.shared.refreshingLinkedProfile(resolvedConnectionDefinition(for: requested))
+        do {
+            return try await DialedSecrets.$source.withValue(connection) {
+                let approved = try await localCredentialConsent.check(connection, trigger: .request)
+                let resolved = try await envVarReferenceConsent.resolve(connection, trigger: .request)
+                let routed = try routedThroughLinkedProfile(resolved, pinnedSSHRoute: nil)
+                let credentials = await sshCredentials(for: routed, passwordOverride: nil)
+                let chain = try await sshChain(for: routed, approved: approved)
+                try Task.checkCancellation()
+                return try await SSHTunnelManager.shared.openShell(
+                    connectionId: routed.id,
+                    chain: chain,
+                    credentials: credentials,
+                    destination: routed.sshForwardDestination,
+                    deadline: ConnectionDeadline(configuredSeconds: routed.connectTimeoutSeconds)
+                )
+            }
+        } catch LocalCredentialConsentError.declined, EnvVarReferenceConsentError.declined {
+            throw CancellationError()
+        } catch let error as SSHTunnelError where error.isUserCancelledAuthentication {
+            throw CancellationError()
+        }
+    }
+
     // A shared row dials the chain its approval read, and only while its SSH profile still gives the configuration that
     // chain came from. Called after the SSH secrets are read, which suspends: a profile edited meanwhile may have handed
     // over its new secrets, and they must never reach the server nobody approved. Any other row reads `~/.ssh/config`.

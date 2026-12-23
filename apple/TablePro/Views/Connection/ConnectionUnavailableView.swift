@@ -13,12 +13,27 @@ internal struct ConnectionUnavailableView: View {
     internal let onPrimaryAction: () -> Void
     internal let onRetry: () -> Void
     internal let onShowConnections: () -> Void
+    @ObservedObject internal var shell: ServerShell
+    // Nil where the connection has no SSH server to open one on.
+    internal var onOpenSSHShell: (() -> Void)?
 
+    @ObservedObject private var modules = AppModuleSettings.shared
     @State private var showsDetails = false
 
     internal var body: some View {
         if let work = activity.work {
             ConnectionPaneActivityView(work: work, activity: activity)
+        } else if shell.isShown {
+            ServerShellPane(
+                shell: shell,
+                headline: headline,
+                severity: Self.offersSSHShell(for: reason) ? .error : .info,
+                recovery: PaneAction(
+                    Self.primaryActionTitle(for: reason, canEditConnection: canEditConnection),
+                    identifier: "connection-unavailable-primary",
+                    perform: onPrimaryAction
+                )
+            )
         } else {
             reasonPane
                 .task(id: reason) { loadDownloadSizeIfNeeded() }
@@ -98,6 +113,15 @@ internal struct ConnectionUnavailableView: View {
             }
             .secondaryActionStyle()
             .accessibilityIdentifier("connection-unavailable-retry")
+        }
+
+        if Self.offersSSHShell(for: reason), modules.isEnabled(.terminal), let onOpenSSHShell {
+            Button(action: onOpenSSHShell) {
+                Text(TerminalSSHShellLauncher.title)
+            }
+            .secondaryActionStyle()
+            .help(String(localized: "Open a shell on the connection's SSH server, whatever its database does"))
+            .accessibilityIdentifier("connection-unavailable-ssh-shell")
         }
 
         Button(action: onShowConnections) {
@@ -213,6 +237,22 @@ internal struct ConnectionUnavailableView: View {
         case .actionRequired(_, let action):
             return action.offersRetry
         default:
+            return false
+        }
+    }
+
+    // Where the database or its server is what failed. A connection that was never dialed, or that the user ended, offers
+    // the shell from the menu alone.
+    internal static func offersSSHShell(for reason: ConnectionUnavailableReason) -> Bool {
+        switch reason {
+        case .failed, .disconnected:
+            return true
+        case .actionRequired(_, let action):
+            switch action {
+            case .installPlugin, .openPluginSettings: return false
+            case .editConnection, .editSignIn, .openLocalNetworkSettings, .signIn: return true
+            }
+        case .notConnected, .cancelled, .declined, .disconnectedByUser:
             return false
         }
     }

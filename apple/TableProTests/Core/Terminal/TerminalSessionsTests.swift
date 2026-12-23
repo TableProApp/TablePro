@@ -57,6 +57,134 @@ struct TerminalSessionsTests {
         #expect(!sessions.hasPendingLaunches)
     }
 
+    @Test("A launch's opening is found by its tab and its program until the launch ends, and ends once")
+    func openingsFollowTheirLaunch() {
+        let sessions = TerminalSessions(events: AppEvents())
+        let owner = UUID()
+        let tab = UUID()
+        var ends = 0
+        let request = TerminalOpening.Request.client(database: "shop", script: nil)
+        func begin() -> UUID? {
+            sessions.beginLaunch(
+                owner: owner, connectionId: UUID(), tabId: tab,
+                opening: TerminalOpening(request: request, title: "Opening psql…") { ends += 1 }
+            )
+        }
+        let landed = begin()
+        #expect(sessions.opening(forTab: tab)?.title == "Opening psql…")
+        #expect(sessions.openingTab(owner: owner, for: request) == tab)
+        #expect(sessions.openingTab(owner: UUID(), for: request) == nil)
+        #expect(sessions.openingTab(owner: owner, for: .client(database: "other", script: nil)) == nil)
+        #expect(begin() == nil, "asked again while it starts")
+
+        if let landed { sessions.finishLaunch(landed) }
+        #expect(ends == 1)
+        #expect(sessions.opening(forTab: tab) == nil)
+
+        let cancelled = begin()
+        sessions.cancelLaunch(tabId: tab)
+        #expect(ends == 2)
+        #expect(cancelled.map(sessions.isLaunchCurrent) == false)
+        if let cancelled { sessions.finishLaunch(cancelled) }
+        #expect(ends == 2)
+    }
+
+    @Test("A launch that brought no program takes its tab with it and goes back to the tab it was asked from")
+    func openingTabClosesWithoutAProgram() throws {
+        let tabManager = QueryTabManager()
+        let coordinator = MainContentCoordinator(
+            connection: TestFixtures.makeConnection(database: "shop", type: .postgresql),
+            tabManager: tabManager,
+            toolbarState: ConnectionToolbarState()
+        )
+        defer { coordinator.teardown() }
+        let asked = tabManager.addTerminalTab(title: "first")
+        let last = tabManager.addTerminalTab(title: "last")
+        tabManager.selectedTabId = asked
+
+        let tab = UUID()
+        let opening = coordinator.terminalOpening(.sshShell, title: "", tabId: tab)
+        tabManager.addTerminalTab(id: tab, title: "psql")
+        #expect(tabManager.selectedTabId == tab)
+        opening.onEnd()
+        #expect(tabManager.tabs.map(\.id) == [asked, last])
+        #expect(tabManager.selectedTabId == asked)
+    }
+
+    @Test("A shell opened because the database is down outlives a failed connect, and ends with the connection once in a tab")
+    func shellOpenedAloneOutlivesAFailedConnect() async throws {
+        let registry = TerminalSessions(events: AppEvents())
+        defer { registry.endAll() }
+        let connection = UUID()
+        let channel = FakeSSHShellChannel()
+        let session = TerminalTabSession(
+            tabId: UUID(), kind: .sshShell(connectionId: connection, server: "deploy@bastion"),
+            core: try await channel.opened(), wake: TerminalWake()
+        )
+        session.standsAlone = true
+        registry.register(session)
+        let opening = registry.beginLaunch(connectionId: connection, tabId: UUID(), isSSHShell: true, standsAlone: true)
+
+        registry.end(connectionId: connection)
+        #expect(session.endCause == nil)
+        #expect(!channel.isClosed)
+        #expect(opening.map(registry.isLaunchCurrent) == true)
+
+        session.standsAlone = false
+        registry.register(session)
+        #expect(!channel.isClosed, "the move to a tab keeps the shell")
+        registry.end(connectionId: connection)
+        #expect(session.endCause == .disconnect)
+        #expect(channel.isClosed)
+    }
+
+    @Test("An ended program keeps its output on screen under the bar, whatever it was")
+    func exitKeepsTheOutput() async throws {
+        let session = TerminalTabSession(
+            tabId: UUID(), kind: .sshShell(connectionId: UUID(), server: "deploy@bastion"),
+            core: try await FakeSSHShellChannel().opened(), wake: TerminalWake()
+        )
+        defer { session.end() }
+        let controller = TerminalTabController(session: session, onReopen: {}, onClose: {})
+        defer { controller.teardown() }
+        let stack = try #require(controller.view.subviews.first as? NSStackView)
+        let terminal = try #require(stack.arrangedSubviews.first as? TerminalScrollView)
+        #expect(stack.arrangedSubviews.count == 1)
+
+        session.handle(.exited(exitCode: 1, exitSignal: nil))
+        #expect(!terminal.isHidden)
+        #expect(stack.arrangedSubviews.count == 2)
+        #expect(controller.view.subviews.count == 1, "nothing covers the output")
+    }
+
+    @Test("A shell's exit code is its last command's, so only a client's or a death it did not choose reads as an error")
+    func exitSeverity() {
+        let client = TerminalTabSession.Kind.client(TerminalCLIRegistry.psql, connectionId: UUID(), database: "shop")
+        #expect(TerminalTabController.exitSeverity(kind: .shell, code: 127, endedByItself: true) == .info)
+        #expect(TerminalTabController.exitSeverity(kind: client, code: 0, endedByItself: true) == .info)
+        #expect(TerminalTabController.exitSeverity(kind: client, code: 2, endedByItself: true) == .error)
+        #expect(TerminalTabController.exitSeverity(kind: .shell, code: nil, endedByItself: false) == .error)
+    }
+
+    @Test("A local shell's place is its shell until it reports a folder, and a connection's program has none")
+    func placeOfALocalShell() async throws {
+        let shell = TerminalTabSession(
+            tabId: UUID(), kind: .shell, core: try await FakeSSHShellChannel().opened(), wake: TerminalWake()
+        )
+        defer { shell.end() }
+        #expect(shell.place == TerminalTabSession.shellName())
+        let remote = TerminalTabSession(
+            tabId: UUID(), kind: .sshShell(connectionId: UUID(), server: "deploy@bastion"),
+            core: try await FakeSSHShellChannel().opened(), wake: TerminalWake()
+        )
+        defer { remote.end() }
+        #expect(remote.place == nil)
+
+        let home = NSHomeDirectory()
+        #expect(TerminalTabSession.placeName(folder: home + "/Projects", shell: "fish") == "~/Projects")
+        #expect(TerminalTabSession.placeName(folder: nil, shell: "fish") == "fish")
+    }
+
     @Test("Withdrawing a launch cancels the token its open was given; one that finished keeps its token as it was")
     func withdrawalCancelsTheOpen() {
         let sessions = TerminalSessions(events: AppEvents())
@@ -468,6 +596,7 @@ extension GlobalStateSuites {
             session.selectLastCommandOutput()
             #expect(!session.hasPromptMarks)
             #expect(core.selectionText() == nil)
+            #expect(session.findableSelection == nil)
 
             let command = "\\033]133;A\\007$ \\033]133;B\\007ls\\r\\n\\033]133;C\\007one\\r\\ntwo\\r\\n\\033]133;D;0\\007"
             printEscaped(command + "\\033]133;A\\007$ ", to: core)
@@ -476,6 +605,7 @@ extension GlobalStateSuites {
                 return core.selectionText() == "one\ntwo"
             }
             #expect(session.hasPromptMarks)
+            #expect(session.findableSelection == "one", "the find field holds one line")
 
             session.handle(.exited(exitCode: 0, exitSignal: nil))
             #expect(core.hasPromptMarks())

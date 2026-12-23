@@ -15,6 +15,8 @@ enum TerminalLaunchFailure: Error {
     case denied(reason: String, readOnly: Bool)
     case cancelled
     case failed(String)
+    // A file that may have written before it was stopped: the user runs it again themselves, never one click from the alert.
+    case fileStopped(String)
     case sshShell(TerminalSSHShellFailure)
 }
 
@@ -180,7 +182,7 @@ struct TerminalCLILauncher {
                 do {
                     opened = try await open(request, approvedLevel: approvedLevel, on: saved, attempt: attempt, stillWanted: stillWanted)
                 } catch OpenInterruption.startedAcrossAChange where runsFile {
-                    throw TerminalLaunchFailure.failed(Self.stoppedFileMessage(for: client))
+                    throw TerminalLaunchFailure.fileStopped(Self.stoppedFileMessage(for: client))
                 } catch is OpenInterruption {
                     approvedLevel = try await reconfirm(
                         approvedLevel, client: client, runsFile: runsFile, on: saved, stillWanted: stillWanted
@@ -434,6 +436,8 @@ extension TerminalLaunchFailure {
                 actions: readOnly ? [.changeSafeMode] : []
             )
         case .failed(let message):
+            return ErrorPresentation(title: title, message: message, actions: [.retry])
+        case .fileStopped(let message):
             return ErrorPresentation(title: title, message: message)
         case .refused(let info):
             return Self.refusal(info, title: title)
@@ -480,25 +484,29 @@ extension TerminalLaunchFailure {
                 message: String(
                     localized: "The client speaks ClickHouse's native protocol, whose port TablePro knows only for a direct connection on HTTP port 8123, 8443 or 443."
                 ),
-                details: details
+                details: details,
+                actions: [.editConnection]
             )
         case "cli.client_identity_unsupported":
             return ErrorPresentation(
                 title: title,
                 message: String(localized: "The client cannot send this connection's client certificate."),
-                details: details
+                details: details,
+                actions: [.editConnection]
             )
         case "cli.ca_file_unsupported":
             return ErrorPresentation(
                 title: title,
                 message: String(localized: "The client checks certificates against the system's trusted roots and cannot use this connection's CA file."),
-                details: details
+                details: details,
+                actions: [.editConnection]
             )
         case "cli.hosts_not_relayed":
             return ErrorPresentation(
                 title: title,
                 message: String(localized: "The client reaches one server through the tunnel, and this connection names several hosts or a DNS seed list."),
-                details: details
+                details: details,
+                actions: [.editConnection]
             )
         case "cli.host_list_unsupported", "cli.host_unsupported", "cli.control_character", "cli.missing_field",
              "cli.not_absolute", "cli.missing_file":

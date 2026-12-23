@@ -35,6 +35,31 @@ struct ConnectionRecoveryPresentationTests {
         #expect(!ConnectionUnavailableView.offersRetry(for: reason))
     }
 
+    @Test("A failed connection offers its server's shell, and one that lacks a driver or was never dialed does not")
+    func failurePaneOffersTheSSHShell() {
+        let offering: [ConnectionUnavailableReason] = [
+            .failed(Self.failure), .disconnected(nil), .actionRequired(Self.failure, .editSignIn),
+        ]
+        let without: [ConnectionUnavailableReason] = [
+            .notConnected, .cancelled, .disconnectedByUser, .declined(.localCredential),
+            .actionRequired(Self.failure, .installPlugin),
+        ]
+        for reason in offering { #expect(ConnectionUnavailableView.offersSSHShell(for: reason)) }
+        for reason in without { #expect(!ConnectionUnavailableView.offersSSHShell(for: reason)) }
+    }
+
+    @Test("The shell needs an SSH tunnel, and is not offered once the user kept this Mac's credentials from the connection")
+    func sshShellNeedsATunnel() {
+        var connection = DatabaseConnection(
+            name: "Shop", host: "db.internal", port: 5_432, database: "shop", username: "postgres", type: .postgresql
+        )
+        #expect(!ServerShell.isOffered(for: .failed(Self.failure), on: connection))
+        connection.sshTunnelMode = .inline(SSHConfiguration(enabled: true, host: "bastion.example.com"))
+        #expect(ServerShell.isOffered(for: .failed(Self.failure), on: connection))
+        #expect(ServerShell.isOffered(for: .notConnected, on: connection))
+        #expect(!ServerShell.isOffered(for: .declined(.localCredential), on: connection))
+    }
+
     @Test("Declining a question before the dial says what was not allowed and where to review it")
     func declinedConsentPane() {
         for kind in [ConnectConsentKind.localCredential, .envVarReferences, .preConnectScript, .extensions] {

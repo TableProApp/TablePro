@@ -13,6 +13,14 @@ protocol TerminalTabSessionObserver: AnyObject {
     func terminalSessionDidRing(_ session: TerminalTabSession)
 }
 
+// The find bar of the terminal on screen, as the Edit menu's find commands reach it from anywhere in the window.
+@MainActor
+protocol TerminalFinding: AnyObject {
+    func showFind()
+    func stepFind(older: Bool)
+    func useSelectionForFind()
+}
+
 // Hops each wake to the main actor once, however many come before it drains. Made before the open, since a wake can
 // arrive before openTerminal returns, so the owner drains once it attaches.
 final class TerminalWake: TerminalListener, @unchecked Sendable {
@@ -124,13 +132,32 @@ final class TerminalTabSession {
     // The client dials the relay the app holds for its connection's tunnel or proxy.
     private(set) var relayed: Bool
     weak var observer: TerminalTabSessionObserver?
+    // An SSH shell opened while its connection's database is down, on its own SSH session: no connect or disconnect of
+    // the database ends it.
+    var standsAlone = false
+    // The view's find bar, while the tab is on screen, for the Edit menu's find commands.
+    weak var finder: TerminalFinding?
+    // What was last searched for, which Find Next looks for again once the bar closed.
+    var findTerm = ""
     var onTitleChange: ((String) -> Void)?
+    // The folder a local shell last reported it was in, or the shell's name until one does. Nil for a client or an SSH
+    // shell, which are the connection's.
+    private(set) var place: String?
+    var onPlaceChange: (() -> Void)?
+    // The Reopen under way. A running program has none to show.
+    var opening: TerminalOpening? {
+        didSet {
+            guard !isRunning else { return }
+            observer?.terminalSessionDidChangeState(self)
+        }
+    }
 
     private var wake: TerminalWake
     private var trustAnchors: SystemTrustAnchorFile?
     // An SSH shell's, asked once it ended.
     private var connectionLost: () -> Bool
     private let notifier: TerminalNotifier
+    private var placeLookup: Task<Void, Never>?
 
     init(
         tabId: UUID,
@@ -151,6 +178,7 @@ final class TerminalTabSession {
         self.connectionLost = connectionLost
         self.notifier = notifier
         title = kind.tabTitle(program: "")
+        place = kind == .shell ? Self.shellName() : nil
         attach()
     }
 
@@ -189,6 +217,9 @@ final class TerminalTabSession {
         self.kind = kind ?? self.kind
         state = .running
         endCause = nil
+        opening = nil
+        placeLookup?.cancel()
+        setPlace(self.kind == .shell ? Self.shellName() : nil)
         notifier.withdraw(tabId: tabId)
         title = self.kind.tabTitle(program: "")
         onTitleChange?(title)
@@ -225,6 +256,8 @@ final class TerminalTabSession {
     func end() {
         wake.detach()
         onTitleChange = nil
+        onPlaceChange = nil
+        placeLookup?.cancel()
         observer = nil
         core.close()
         releaseTrustAnchors()
@@ -245,8 +278,7 @@ final class TerminalTabSession {
             self.title = kind.tabTitle(program: title)
             onTitleChange?(self.title)
         case .workingDirectory:
-            // Read when a new tab opens from this one, through the core's check that the folder is on this Mac.
-            break
+            followPlace()
         case .bell:
             observer?.terminalSessionDidRing(self)
         case .clipboardWrite(let text, let primary):
@@ -281,10 +313,46 @@ final class TerminalTabSession {
         return answer ?? nil
     }
 
-    // The shell marks its prompts (OSC 133) and its primary screen shows. An ended program's screen is replaced by the
-    // exit pane, though the core keeps its marks.
+    // Only a local shell's folder names its window. One on another machine, as over ssh, is no folder here, so the shell's
+    // name comes back.
+    private func followPlace() {
+        guard kind == .shell else { return }
+        placeLookup?.cancel()
+        placeLookup = Task { [weak self] in
+            let folder = await self?.startingDirectoryForNewTab()
+            guard !Task.isCancelled else { return }
+            self?.setPlace(Self.placeName(folder: folder, shell: Self.shellName()))
+        }
+    }
+
+    private func setPlace(_ place: String?) {
+        guard self.place != place else { return }
+        self.place = place
+        onPlaceChange?()
+    }
+
+    nonisolated static func placeName(folder: String?, shell: String) -> String {
+        folder.map { ($0 as NSString).abbreviatingWithTildeInPath } ?? shell
+    }
+
+    // The account's login shell, which is what the core starts.
+    nonisolated static func shellName() -> String {
+        guard let account = getpwuid(getuid()), let shell = account.pointee.pw_shell else { return "zsh" }
+        return (String(cString: shell) as NSString).lastPathComponent.nilIfEmpty ?? "zsh"
+    }
+
+    // The shell marks its prompts (OSC 133) and its primary screen shows. An ended program takes no command, so its
+    // prompts lead nowhere, though the core keeps its marks.
     var hasPromptMarks: Bool {
         isRunning && core.hasPromptMarks()
+    }
+
+    // The find field holds one line, so a longer selection is looked for by its first line with text.
+    var findableSelection: String? {
+        core.selectionText()?
+            .split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .first { !$0.isEmpty }
     }
 
     func jumpToPrompt(by count: Int32) {
