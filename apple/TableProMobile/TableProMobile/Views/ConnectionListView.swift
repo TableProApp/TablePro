@@ -97,8 +97,8 @@ struct ConnectionListView: View {
         editMode == .active
     }
 
-    // The title menu takes the room of one bar item, so Edit moves into More and "+" stays on the bar.
-    private var foldsEditIntoMore: Bool {
+    // The title menu takes the room of one bar item on a phone. Edit and "+" are used more, so they stay on the bar.
+    private var foldsSettingsIntoMore: Bool {
         !appState.projects.isEmpty
     }
 
@@ -175,8 +175,7 @@ struct ConnectionListView: View {
                 .modifier(ProjectTitleModifier(
                     activeProject: appState.activeProject,
                     projects: appState.orderedProjects,
-                    selection: activeProjectBinding,
-                    manage: { presenter.present(.projects) }
+                    selection: activeProjectBinding
                 ))
                 .toolbar { toolbarContent }
                 .onChange(of: libraryMenuSignature, initial: true) { publishLibraryMenu() }
@@ -701,20 +700,21 @@ struct ConnectionListView: View {
 
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
-        ToolbarItem(placement: .topBarLeading) {
-            Button {
-                presenter.present(.settings)
-            } label: {
-                Label("Settings", systemImage: "gear")
+        if !foldsSettingsIntoMore {
+            ToolbarItem(placement: .topBarLeading) {
+                settingsButton
             }
         }
-        ToolbarItemGroup(placement: .topBarTrailing) {
-            if !(foldsEditIntoMore && isEditing) {
-                moreMenu
-            }
-            if hasLibraryItems, !foldsEditIntoMore || isEditing {
+        ToolbarItem(placement: .topBarTrailing) {
+            moreMenu
+        }
+        if hasLibraryItems {
+            ToolbarItem(placement: .topBarTrailing) {
                 editButton
             }
+            .keptOnBar()
+        }
+        ToolbarItem(placement: .topBarTrailing) {
             Button {
                 presenter.present(.addConnection)
             } label: {
@@ -723,6 +723,7 @@ struct ConnectionListView: View {
             .keyboardShortcut("n", modifiers: .command)
             .disabled(!appState.isLibraryWritable)
         }
+        .keptOnBar()
         if isEditing {
             ToolbarItemGroup(placement: .bottomBar) {
                 let ids = selectedConnectionIds
@@ -816,6 +817,14 @@ struct ConnectionListView: View {
         )
     }
 
+    private var settingsButton: some View {
+        Button {
+            presenter.present(.settings)
+        } label: {
+            Label("Settings", systemImage: "gear")
+        }
+    }
+
     private var editButton: some View {
         Button {
             withMotion {
@@ -832,12 +841,6 @@ struct ConnectionListView: View {
 
     private var moreMenu: some View {
         Menu {
-            if foldsEditIntoMore, hasLibraryItems {
-                Section {
-                    editButton
-                }
-            }
-
             Picker(selection: sortModeBinding) {
                 ForEach(LibrarySortMode.allCases, id: \.self) { mode in
                     Text(mode.mobileTitle).tag(mode)
@@ -889,6 +892,12 @@ struct ConnectionListView: View {
                     Label("Export Connections", systemImage: "square.and.arrow.up")
                 }
                 .disabled(!appState.scopedConnections.contains(where: \.participatesInSync))
+            }
+
+            if foldsSettingsIntoMore {
+                Section {
+                    settingsButton
+                }
             }
         } label: {
             Label("More", systemImage: ToolbarSymbols.more())
@@ -1314,13 +1323,24 @@ struct ConnectionListView: View {
     }
 }
 
+private extension ToolbarContent {
+    // A long project name pushes items into the system's overflow menu, and Done must not be the one that goes.
+    @ToolbarContentBuilder
+    func keptOnBar() -> some ToolbarContent {
+        if #available(iOS 27.0, *) {
+            visibilityPriority(.high)
+        } else {
+            self
+        }
+    }
+}
+
 // The title names the scope and its menu switches it. With no project the screen keeps its large "Connections" title
 // and no menu: a title menu opens from an inline title.
 private struct ProjectTitleModifier: ViewModifier {
     let activeProject: ConnectionProject?
     let projects: [ConnectionProject]
     let selection: Binding<UUID?>
-    let manage: () -> Void
 
     func body(content: Content) -> some View {
         if projects.isEmpty {
@@ -1338,9 +1358,6 @@ private struct ProjectTitleModifier: ViewModifier {
                         }
                     }
                     .pickerStyle(.inline)
-                    Button(action: manage) {
-                        Label("Manage Projects…", systemImage: "square.stack")
-                    }
                 }
         }
     }
