@@ -217,14 +217,16 @@ mod tests {
     #[test]
     fn an_icons_color_is_made_legible_and_gives_way_to_high_contrast() {
         let css = include_str!("../../../../data/resources/style.css");
-        let (normal, high) = css
-            .split_once("@media (prefers-contrast: more) {")
-            .expect("the high contrast rules");
+        let mut high_contrast = css
+            .split("@media (prefers-contrast: more) {\n")
+            .skip(1)
+            .filter_map(|rest| rest.split_once("\n}\n").map(|(block, _)| block));
 
-        assert!(normal.contains(
-            ".tp-connection-icon {\n  color: oklab(from var(--tp-connection-color) var(--standalone-color-oklab));"
+        // At the start of a line, so in no media block.
+        assert!(css.contains(
+            "\n.tp-connection-icon {\n  color: oklab(from var(--tp-connection-color) var(--standalone-color-oklab));"
         ));
-        assert!(high.contains(".tp-connection-icon {\n    color: inherit;"));
+        assert!(high_contrast.any(|block| block.contains("  .tp-connection-icon {\n    color: inherit;")));
     }
 
     #[test]
