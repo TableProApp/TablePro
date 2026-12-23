@@ -9,48 +9,49 @@ internal static class PaletteSettings
 {
     private const string DataFolder = "DataFolderCard";
 
+    // Each card with the string of the section it is under, or of its page where the page has only one.
     private static readonly (string CardKey, string SectionKey)[] Entries =
     [
-        ("AccountCard", "AccountHeader"),
-        ("ThemeCard", "AppearanceHeader"),
-        ("ReopenCard", "StartupHeader"),
-        ("FontSizeCard", "EditorHeader"),
-        ("FontFamilyCard", "EditorHeader"),
-        ("WordWrapCard", "EditorHeader"),
-        ("StatementCard", "EditorHeader"),
-        ("FoldingCard", "EditorHeader"),
-        ("VimCard", "EditorHeader"),
-        ("ShortcutsCard", "EditorHeader"),
-        ("LightSchemeCard", "EditorHeader"),
-        ("DarkSchemeCard", "EditorHeader"),
-        ("TerminalCard", "TerminalHeader"),
-        ("GridFontCard", "GridHeader"),
-        ("GridFontSizeCard", "GridHeader"),
-        ("GridRowHeightCard", "GridHeader"),
-        ("GridAlternateRowsCard", "GridHeader"),
-        ("GridWrapCard", "GridHeader"),
-        ("GridDateFormatCard", "GridHeader"),
-        ("NullDisplayCard", "GridHeader"),
-        ("RowLimitCard", "QueriesHeader"),
-        ("ResultsKeptCard", "QueriesHeader"),
-        ("ScriptErrorCard", "QueriesHeader"),
-        ("TimeoutCard", "QueriesHeader"),
-        ("PageSizeCard", "PaginationHeader"),
-        ("CountThresholdCard", "PaginationHeader"),
-        ("HistoryRetentionCard", "HistoryHeader"),
-        ("HistoryMaxCard", "HistoryHeader"),
-        ("ClearHistoryCard", "HistoryHeader"),
-        ("NotifyCard", "NotificationsHeader"),
-        ("NotifyAfterCard", "NotificationsHeader"),
-        ("AiProviderCard", "AiHeader"),
-        ("AiAddressCard", "AiHeader"),
-        ("AiKeyCard", "AiHeader"),
-        ("AiModelCard", "AiHeader"),
-        ("McpServerCard", "McpHeader"),
-        ("McpPortCard", "McpHeader"),
-        ("UpdateChannelCard", "UpdatesHeader"),
-        ("SyncProviderCard", "SyncHeader"),
-        (DataFolder, "AboutHeader"),
+        ("AccountCard", "AccountPage/Content"),
+        ("ThemeCard", "AppearancePage/Content"),
+        ("ReopenCard", "StartupHeader/Text"),
+        ("FontSizeCard", "EditorPage/Content"),
+        ("FontFamilyCard", "EditorPage/Content"),
+        ("WordWrapCard", "EditorPage/Content"),
+        ("StatementCard", "EditorPage/Content"),
+        ("FoldingCard", "EditorPage/Content"),
+        ("VimCard", "EditorPage/Content"),
+        ("ShortcutsCard", "EditorPage/Content"),
+        ("LightSchemeCard", "EditorPage/Content"),
+        ("DarkSchemeCard", "EditorPage/Content"),
+        ("TerminalCard", "TerminalHeader/Text"),
+        ("GridFontCard", "GridHeader/Text"),
+        ("GridFontSizeCard", "GridHeader/Text"),
+        ("GridRowHeightCard", "GridHeader/Text"),
+        ("GridAlternateRowsCard", "GridHeader/Text"),
+        ("GridWrapCard", "GridHeader/Text"),
+        ("GridDateFormatCard", "GridHeader/Text"),
+        ("NullDisplayCard", "GridHeader/Text"),
+        ("RowLimitCard", "QueriesHeader/Text"),
+        ("ResultsKeptCard", "QueriesHeader/Text"),
+        ("ScriptErrorCard", "QueriesHeader/Text"),
+        ("TimeoutCard", "QueriesHeader/Text"),
+        ("PageSizeCard", "PaginationHeader/Text"),
+        ("CountThresholdCard", "PaginationHeader/Text"),
+        ("HistoryRetentionCard", "HistoryHeader/Text"),
+        ("HistoryMaxCard", "HistoryHeader/Text"),
+        ("ClearHistoryCard", "HistoryHeader/Text"),
+        ("NotifyCard", "NotificationsPage/Content"),
+        ("NotifyAfterCard", "NotificationsPage/Content"),
+        ("AiProviderCard", "AssistantPage/Content"),
+        ("AiAddressCard", "AssistantPage/Content"),
+        ("AiKeyCard", "AssistantPage/Content"),
+        ("AiModelCard", "AssistantPage/Content"),
+        ("McpServerCard", "McpPage/Content"),
+        ("McpPortCard", "McpPage/Content"),
+        ("UpdateChannelCard", "UpdatesHeader/Text"),
+        ("SyncProviderCard", "SyncPage/Content"),
+        (DataFolder, "AboutHeader/Text"),
     ];
 
     public static IReadOnlyList<PaletteItem> Build(AppSettings settings)
@@ -66,7 +67,7 @@ internal static class PaletteSettings
                 continue;
             }
 
-            var section = Strings.Get(sectionKey + "/Text");
+            var section = Strings.Get(sectionKey);
             var description = Strings.Get(cardKey + "/Description");
             items.Add(new PaletteItem
             {
@@ -85,7 +86,7 @@ internal static class PaletteSettings
     public static void Show(SettingsView settings, string cardKey)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        // Its card is in a section that starts closed.
+        // Its card is in an expander that starts closed.
         if (cardKey == DataFolder)
         {
             settings.ShowAbout();

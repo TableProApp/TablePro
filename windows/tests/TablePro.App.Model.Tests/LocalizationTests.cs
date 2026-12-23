@@ -177,6 +177,13 @@ public sealed partial class LocalizationTests
         Assert.Empty(missing);
     }
 
+    // This app has no table or database favorites, so a switch that doesn't say so looks like one that does nothing.
+    [Theory]
+    [InlineData("SyncTableFavoritesCard.Description")]
+    [InlineData("SyncDatabaseFavoritesCard.Description")]
+    public void AFavoritesSwitchSaysWhereItsFavoritesComeFrom(string name) =>
+        Assert.Contains("Mac app", s_strings.Value.GetValueOrDefault(name), StringComparison.Ordinal);
+
     // The core refuses these connections here, since this PC cannot run what they open through.
     [Theory]
     [InlineData("config.duckdb_not_a_file")]

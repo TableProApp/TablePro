@@ -122,6 +122,7 @@ public sealed partial class ShellTests
         }
 
         Assert.DoesNotContain("\"reopenSession\": false", File.ReadAllText(path), StringComparison.Ordinal);
+        app.ShowSettingsPage("Updates");
         app.Find("AboutExpander");
         app.Close();
         Assert.Contains("\"reopenSession\": false", File.ReadAllText(path), StringComparison.Ordinal);

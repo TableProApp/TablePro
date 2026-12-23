@@ -17,13 +17,17 @@ public sealed partial class ShellTests
 
     [Theory]
     [MemberData(nameof(Themes))]
-    public void TheSettingsPagePassesAnAxeScan(string theme)
+    public void EverySettingsPagePassesAnAxeScan(string theme)
     {
         using var app = AppSession.Launch(theme);
         app.Find("SettingsButton").AsButton().Invoke();
-        app.Find("SettingsPage");
-        var errors = app.ScanAccessibility();
-        Assert.Empty(errors);
+        foreach (var page in SettingsPageControls.Keys)
+        {
+            app.ShowSettingsPage(page);
+            app.Find(SettingsPageControls[page]);
+            var errors = app.ScanAccessibility();
+            Assert.True(errors.Count == 0, page + ": " + string.Join(Environment.NewLine, errors));
+        }
     }
 
     [Theory]

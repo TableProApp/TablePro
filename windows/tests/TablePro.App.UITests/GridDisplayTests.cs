@@ -78,7 +78,7 @@ public sealed partial class ShellTests
         {
             app.Click(app.Find("FileMenu"), () => app.TryFindMenuItem("Settings") is not null);
             app.FindMenuItem("Settings").Patterns.Invoke.Pattern.Invoke();
-            app.Find("SettingsPage");
+            app.ShowSettingsPage("Data");
         }
     }
 }

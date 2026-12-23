@@ -384,11 +384,41 @@
   <data name="NoResultsText.Text" xml:space="preserve">
     <value>No connection matches the search</value>
   </data>
-  <data name="SettingsTitle.Text" xml:space="preserve">
+  <data name="SettingsPageList.PaneTitle" xml:space="preserve">
     <value>Settings</value>
   </data>
-  <data name="AppearanceHeader.Text" xml:space="preserve">
+  <data name="SettingsPageList.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Settings</value>
+  </data>
+  <data name="GeneralPage.Content" xml:space="preserve">
+    <value>General</value>
+  </data>
+  <data name="AppearancePage.Content" xml:space="preserve">
     <value>Appearance</value>
+  </data>
+  <data name="NotificationsPage.Content" xml:space="preserve">
+    <value>Notifications</value>
+  </data>
+  <data name="EditorPage.Content" xml:space="preserve">
+    <value>Editor</value>
+  </data>
+  <data name="DataPage.Content" xml:space="preserve">
+    <value>Data</value>
+  </data>
+  <data name="AssistantPage.Content" xml:space="preserve">
+    <value>AI assistant</value>
+  </data>
+  <data name="McpPage.Content" xml:space="preserve">
+    <value>MCP server</value>
+  </data>
+  <data name="SyncPage.Content" xml:space="preserve">
+    <value>Sync</value>
+  </data>
+  <data name="AccountPage.Content" xml:space="preserve">
+    <value>Account</value>
+  </data>
+  <data name="UpdatesPage.Content" xml:space="preserve">
+    <value>Updates and about</value>
   </data>
   <data name="ThemeCard.Header" xml:space="preserve">
     <value>App theme</value>
@@ -422,9 +452,6 @@
   </data>
   <data name="ReopenSwitch.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Reopen the previous session</value>
-  </data>
-  <data name="EditorHeader.Text" xml:space="preserve">
-    <value>Editor</value>
   </data>
   <data name="FontSizeCard.Header" xml:space="preserve">
     <value>Font size</value>
@@ -3250,9 +3277,6 @@ New fingerprint: {2}</value>
   </data>
   <data name="AccountCallbackUnknown" xml:space="preserve">
     <value>TablePro is not waiting for this sign-in. Start it again from TablePro.</value>
-  </data>
-  <data name="AccountHeader.Text" xml:space="preserve">
-    <value>Account</value>
   </data>
   <data name="AccountTitle" xml:space="preserve">
     <value>TablePro account</value>
@@ -6230,9 +6254,6 @@ New fingerprint: {2}</value>
   <data name="LinkNoConnection" xml:space="preserve">
     <value>No saved connection with ID "{0}".</value>
   </data>
-  <data name="NotificationsHeader.Text" xml:space="preserve">
-    <value>Notifications</value>
-  </data>
   <data name="NotifyCard.Header" xml:space="preserve">
     <value>Show notifications</value>
   </data>
@@ -6426,9 +6447,6 @@ New fingerprint: {2}</value>
   <data name="PlanDetailSchema" xml:space="preserve">
     <value>Schema: {0}</value>
     <comment>{0} is the node's schema name.</comment>
-  </data>
-  <data name="AiHeader.Text" xml:space="preserve">
-    <value>AI assistant</value>
   </data>
   <data name="AiProviderCard.Header" xml:space="preserve">
     <value>Provider</value>
@@ -6799,9 +6817,6 @@ New fingerprint: {2}</value>
   </data>
   <data name="MenuExplainPlan.AccessKey" xml:space="preserve">
     <value>P</value>
-  </data>
-  <data name="McpHeader.Text" xml:space="preserve">
-    <value>MCP server</value>
   </data>
   <data name="McpServerCard.Header" xml:space="preserve">
     <value>Enable MCP server</value>
@@ -7949,9 +7964,6 @@ New fingerprint: {2}</value>
   <data name="PaletteSection_Setting" xml:space="preserve">
     <value>Settings</value>
   </data>
-  <data name="SyncHeader.Text" xml:space="preserve">
-    <value>Sync</value>
-  </data>
   <data name="SyncProviderCard.Header" xml:space="preserve">
     <value>Sync this computer with</value>
   </data>
@@ -8003,11 +8015,17 @@ New fingerprint: {2}</value>
   <data name="SyncTableFavoritesCard.Header" xml:space="preserve">
     <value>Table favorites</value>
   </data>
+  <data name="SyncTableFavoritesCard.Description" xml:space="preserve">
+    <value>Carries the favorites you made in the Mac app. This app doesn't show them yet.</value>
+  </data>
   <data name="SyncTableFavoritesSwitch.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Sync table favorites</value>
   </data>
   <data name="SyncDatabaseFavoritesCard.Header" xml:space="preserve">
     <value>Database favorites</value>
+  </data>
+  <data name="SyncDatabaseFavoritesCard.Description" xml:space="preserve">
+    <value>Carries the favorites you made in the Mac app. This app doesn't show them yet.</value>
   </data>
   <data name="SyncDatabaseFavoritesSwitch.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Sync database favorites</value>
