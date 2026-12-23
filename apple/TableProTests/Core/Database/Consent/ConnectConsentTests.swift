@@ -211,6 +211,17 @@ struct ConnectConsentTests {
         #expect(ConnectConsentPrompt.items(for: request).allSatisfy { !$0.message.contains("\u{202E}") })
     }
 
+    @Test("A name too long for the title says it was cut")
+    func cutNameSaysSo() async throws {
+        var connection = askingForEverything()
+        let shown = String(repeating: "a", count: ConnectConsentPrompt.maximumNameLength)
+        connection.name = shown + " - PRODUCTION"
+        #expect(ConnectConsentPrompt.title(for: try await request(connection)).contains(shown + "…"))
+
+        connection.name = shown
+        #expect(!ConnectConsentPrompt.title(for: try await request(connection)).contains("…"))
+    }
+
     private func press(_ characters: String, keyCode: UInt16, in window: NSWindow) throws {
         let event = try #require(NSEvent.keyEvent(
             with: .keyDown,

@@ -21,7 +21,10 @@ internal enum ConnectConsentPrompt {
     internal static let maximumNameLength = 60
 
     internal static func title(for request: ConnectConsentRequest) -> String {
-        let name = LoadableExtensionPrompt.singleLine(String(request.connection.name.prefix(maximumNameLength)))
+        let whole = request.connection.name
+        // A cut name says so, or it could pass for another connection's.
+        let shown = whole.count > maximumNameLength ? String(whole.prefix(maximumNameLength)) + "…" : whole
+        let name = LoadableExtensionPrompt.singleLine(shown)
         return String(format: String(localized: "Allow “%@” to Connect?"), RevealedText(name).plainText)
     }
 
