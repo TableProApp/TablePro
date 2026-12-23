@@ -99,20 +99,20 @@
                 <ComboBoxItem x:Uid="FilterMatchAny" AutomationProperties.AutomationId="FilterMatchAny" />
             </ComboBox>
             <Button
-                x:Uid="ClearFilterButton"
-                x:Name="ClearButton"
-                Grid.Column="2"
-                AutomationProperties.AutomationId="ClearFilterButton"
-                Click="OnClear"
-                IsEnabled="False" />
-            <Button
                 x:Uid="ApplyFilterButton"
                 x:Name="ApplyButton"
-                Grid.Column="3"
+                Grid.Column="2"
                 AutomationProperties.AutomationId="ApplyFilterButton"
                 Click="OnApply"
                 IsEnabled="False"
                 Style="{StaticResource AccentButtonStyle}" />
+            <Button
+                x:Uid="ClearFilterButton"
+                x:Name="ClearButton"
+                Grid.Column="3"
+                AutomationProperties.AutomationId="ClearFilterButton"
+                Click="OnClear"
+                IsEnabled="False" />
         </Grid>
     </Grid>
 </UserControl>

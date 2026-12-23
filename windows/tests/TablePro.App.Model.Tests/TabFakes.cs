@@ -997,6 +997,11 @@ internal sealed class FakeTableView : ITableTabView
 
     public void ShowFilterChoicesFailed(CoreError failure) => ChoicesFailures.Add(failure);
 
+    // What the last failed read offered.
+    public Func<Task>? ReadAgain { get; set; }
+
+    public void OfferReadAgain(Func<Task> readAgain) => ReadAgain = readAgain;
+
     public List<CoreError> InfoFailures { get; } = [];
 
     public void ShowTableInfoFailed(CoreError failure) => InfoFailures.Add(failure);

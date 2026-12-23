@@ -27,7 +27,7 @@ The app opened only `tablepro://share` links and only the files File > Open pick
 - A query result that edits (one keyed table's rows) opens the same editors as a table tab.
 - The core's edit columns say what each holds, an enum's or a set's labels and whether a typed time needs its offset (`EditColumnInfo.kind`, `labels`, `multiple`, `needs_offset`), so the table tab picks an editor per column (`CellEditors`), as macOS does:
   - a boolean toggles where it is on Enter, F2 or a double-click: NULL and false become true, true becomes false, in the spelling the value had (`1`/`0` or `true`/`false`);
-  - an enum with 1 to 100 labels opens a menu of them with the value checked; a MySQL SET opens one with a check per label, and each pick adds or takes out that label;
+  - an enum with 1 to 100 labels opens a menu of them with the value checked; a MySQL SET opens a flyout with a check box per label, and Done writes the ones ticked;
   - a date opens a calendar, a time a time picker with Set, a timestamp both. They replace the date or the hour and minute and keep the seconds, the fraction and the offset the value had; a new value in a column the core says needs an offset takes this machine's on the day and hour picked, and one in a named zone, as ClickHouse's `DateTime('UTC')`, takes none.
 - Each menu and flyout has Edit as text, and Tab or a new row opens the text box as before (`GridEditStartingEventArgs.InPlace`, `DataGridView.BeginTextEdit`). Escape or a click elsewhere changes nothing, and a pick after the page or the focused cell changed is dropped.
 - JSON is checked by the core when the edit is kept (`edit.invalid_json`), shown on the editor as any refused value is.
