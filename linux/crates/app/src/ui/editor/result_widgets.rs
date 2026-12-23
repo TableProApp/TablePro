@@ -2,7 +2,7 @@ use gtk4::prelude::*;
 use libadwaita as adw;
 
 use super::results_pane::ResultPage;
-use super::run_log::{EntryKind, RunLogEntry};
+use super::run_log::{EntryKind, RunLogEntry, TimeLimit};
 use crate::ui::export::ExportSource;
 use crate::ui::icons;
 use crate::ui::result_pane::{ResultGrid, ResultGridDeps, result_set_page};
@@ -88,23 +88,15 @@ where
             icons::PROCESS_STOP,
         )
         .upcast(),
-        EntryKind::TimedOut { server_cancelled } => {
-            let description = if *server_cancelled {
-                crate::i18n::gettext(
-                    "The statement ran past the time limit set in Preferences, so the server stopped it.",
-                )
-            } else {
-                crate::i18n::gettext(
-                    "The statement ran past the time limit set in Preferences. The server may still be running it.",
-                )
-            };
-            status_page(
-                &crate::i18n::gettext("Query Timed Out"),
-                &description,
-                icons::DIALOG_WARNING,
-            )
-            .upcast()
-        }
+        EntryKind::TimedOut {
+            limit,
+            server_cancelled,
+        } => status_page(
+            &crate::i18n::gettext("Query Timed Out"),
+            &timed_out_text(*limit, *server_cancelled),
+            icons::DIALOG_WARNING,
+        )
+        .upcast(),
         EntryKind::NotRun => status_page(
             &crate::i18n::gettext("Not Run"),
             &crate::i18n::gettext("Skipped because an earlier statement failed or the run was stopped."),
@@ -113,6 +105,29 @@ where
         .upcast(),
     };
     ResultPage::plain(widget)
+}
+
+fn timed_out_text(limit: TimeLimit, server_cancelled: bool) -> String {
+    match (limit, server_cancelled) {
+        (TimeLimit::Connection, true) => crate::i18n::gettext(
+            "The statement ran past this connection's Custom Query Timeout, so the server stopped it.",
+        ),
+        (TimeLimit::Connection, false) => crate::i18n::gettext(
+            "The statement ran past this connection's Custom Query Timeout. The server may still be running it.",
+        ),
+        (TimeLimit::Preferences, true) => {
+            crate::i18n::gettext("The statement ran past the query timeout in Preferences, so the server stopped it.")
+        }
+        (TimeLimit::Preferences, false) => crate::i18n::gettext(
+            "The statement ran past the query timeout in Preferences. The server may still be running it.",
+        ),
+        (TimeLimit::Other, true) => {
+            crate::i18n::gettext("The statement ran past its time limit, so the server stopped it.")
+        }
+        (TimeLimit::Other, false) => {
+            crate::i18n::gettext("The statement ran past its time limit. The server may still be running it.")
+        }
+    }
 }
 
 /// A failed statement's page: Go to Error where the server says where,
@@ -188,6 +203,22 @@ mod tests {
     use super::*;
     use crate::runtime::AppRuntime;
     use crate::test_support::MemorySettings;
+
+    #[test]
+    fn a_timeout_names_the_limit_and_says_stopped_only_when_the_server_confirmed() {
+        for (limit, names) in [
+            (TimeLimit::Connection, "past this connection's Custom Query Timeout"),
+            (TimeLimit::Preferences, "past the query timeout in Preferences"),
+            (TimeLimit::Other, "past its time limit"),
+        ] {
+            let (stopped, unknown) = (timed_out_text(limit, true), timed_out_text(limit, false));
+
+            assert!(stopped.contains(names), "{stopped}");
+            assert!(stopped.ends_with("so the server stopped it."), "{stopped}");
+            assert!(unknown.contains(names), "{unknown}");
+            assert!(unknown.ends_with("The server may still be running it."), "{unknown}");
+        }
+    }
 
     /// What a result grid reads, and what keeps it alive for the test.
     struct GridDeps {

@@ -3085,22 +3085,6 @@ msgid "The running query was stopped."
 msgstr "Truy vấn đang chạy đã bị dừng."
 
 #: crates/app/src/ui/editor/result_widgets.rs
-msgid ""
-"The statement ran past the time limit set in Preferences, so the server "
-"stopped it."
-msgstr ""
-"Câu lệnh chạy quá giới hạn thời gian đặt trong Tùy chỉnh, nên máy chủ đã "
-"dừng nó."
-
-#: crates/app/src/ui/editor/result_widgets.rs
-msgid ""
-"The statement ran past the time limit set in Preferences. The server may "
-"still be running it."
-msgstr ""
-"Câu lệnh chạy quá giới hạn thời gian đặt trong Tùy chỉnh. Máy chủ có thể vẫn "
-"đang chạy nó."
-
-#: crates/app/src/ui/editor/result_widgets.rs
 msgid "Query Timed Out"
 msgstr "Truy vấn hết thời gian chờ"
 
@@ -3112,6 +3096,49 @@ msgstr "Chưa chạy"
 #: crates/app/src/ui/editor/result_widgets.rs
 msgid "Skipped because an earlier statement failed or the run was stopped."
 msgstr "Bị bỏ qua vì một câu lệnh trước đó thất bại hoặc lượt chạy đã bị dừng."
+
+#: crates/app/src/ui/editor/result_widgets.rs
+msgid ""
+"The statement ran past this connection's Custom Query Timeout, so the server "
+"stopped it."
+msgstr ""
+"Câu lệnh chạy quá thời gian chờ truy vấn riêng của kết nối này, nên máy chủ "
+"đã dừng nó."
+
+#: crates/app/src/ui/editor/result_widgets.rs
+msgid ""
+"The statement ran past this connection's Custom Query Timeout. The server "
+"may still be running it."
+msgstr ""
+"Câu lệnh chạy quá thời gian chờ truy vấn riêng của kết nối này. Máy chủ có "
+"thể vẫn đang chạy nó."
+
+#: crates/app/src/ui/editor/result_widgets.rs
+msgid ""
+"The statement ran past the query timeout in Preferences, so the server "
+"stopped it."
+msgstr ""
+"Câu lệnh chạy quá thời gian chờ truy vấn trong Tùy chỉnh, nên máy chủ đã "
+"dừng nó."
+
+#: crates/app/src/ui/editor/result_widgets.rs
+msgid ""
+"The statement ran past the query timeout in Preferences. The server may "
+"still be running it."
+msgstr ""
+"Câu lệnh chạy quá thời gian chờ truy vấn trong Tùy chỉnh. Máy chủ có thể vẫn "
+"đang chạy nó."
+
+#: crates/app/src/ui/editor/result_widgets.rs
+#: crates/app/src/ui/error_text/driver.rs
+msgid "The statement ran past its time limit, so the server stopped it."
+msgstr "Câu lệnh chạy quá giới hạn thời gian, nên máy chủ đã dừng nó."
+
+#: crates/app/src/ui/editor/result_widgets.rs
+#: crates/app/src/ui/error_text/driver.rs
+msgid ""
+"The statement ran past its time limit. The server may still be running it."
+msgstr "Câu lệnh chạy quá giới hạn thời gian. Máy chủ có thể vẫn đang chạy nó."
 
 #: crates/app/src/ui/editor/result_widgets.rs
 msgid "Statement Failed"
@@ -3138,8 +3165,17 @@ msgid "Timed Out"
 msgstr "Hết thời gian chờ"
 
 #: crates/app/src/ui/editor/run_history.rs
-msgid "The statement ran past the time limit set in Preferences."
-msgstr "Câu lệnh chạy quá giới hạn thời gian đặt trong Tùy chỉnh."
+msgid "The statement ran past this connection's Custom Query Timeout."
+msgstr "Câu lệnh chạy quá thời gian chờ truy vấn riêng của kết nối này."
+
+#: crates/app/src/ui/editor/run_history.rs
+msgid "The statement ran past the query timeout in Preferences."
+msgstr "Câu lệnh chạy quá thời gian chờ truy vấn trong Tùy chỉnh."
+
+#: crates/app/src/ui/editor/run_history.rs
+#: crates/app/src/ui/history_dialog/history_formatting.rs
+msgid "The statement ran past its time limit."
+msgstr "Câu lệnh chạy quá giới hạn thời gian."
 
 #: crates/app/src/ui/editor/run_log.rs
 #, rust-format
@@ -4097,11 +4133,11 @@ msgstr "Máy chủ đã từ chối thao tác ghi: {message}"
 
 #: crates/app/src/ui/error_text/driver.rs
 msgid ""
-"Safe Mode is Read-Only on this connection. Choose another level in the main "
-"menu to make changes."
+"Safe Mode is Read-Only on this connection. Choose another level under Safe "
+"Mode in the Session Menu to make changes."
 msgstr ""
-"Chế độ an toàn trên kết nối này là Chỉ đọc. Hãy chọn mức khác trong menu "
-"chính để thực hiện thay đổi."
+"Chế độ an toàn trên kết nối này là Chỉ đọc. Hãy chọn mức khác trong mục Chế "
+"độ an toàn của Menu phiên làm việc để thực hiện thay đổi."
 
 #: crates/app/src/ui/error_text/driver.rs
 #, rust-format
@@ -4183,15 +4219,6 @@ msgid ""
 "Another session holds a lock this needs. Try again when it has finished."
 msgstr ""
 "Một phiên khác đang giữ khóa mà thao tác này cần. Hãy thử lại khi nó đã xong."
-
-#: crates/app/src/ui/error_text/driver.rs
-msgid "The statement ran past its time limit, so the server stopped it."
-msgstr "Câu lệnh chạy quá giới hạn thời gian, nên máy chủ đã dừng nó."
-
-#: crates/app/src/ui/error_text/driver.rs
-msgid ""
-"The statement ran past its time limit. The server may still be running it."
-msgstr "Câu lệnh chạy quá giới hạn thời gian. Máy chủ có thể vẫn đang chạy nó."
 
 #: crates/app/src/ui/error_text/driver.rs
 msgid "The server did not answer a check in time."
@@ -6113,6 +6140,10 @@ msgstr "Khoảng thời gian"
 #: crates/app/src/ui/history_dialog/history_formatting.rs
 msgid "cancelled"
 msgstr "đã hủy"
+
+#: crates/app/src/ui/history_dialog/history_formatting.rs
+msgid "The statement ran past the time limit set in Preferences."
+msgstr "Câu lệnh chạy quá giới hạn thời gian đặt trong Tùy chỉnh."
 
 #: crates/app/src/ui/history_dialog/history_formatting.rs
 #: crates/app/src/ui/preferences_dialog/account_view.rs
@@ -13370,8 +13401,8 @@ msgid "Devices"
 msgstr "Thiết bị"
 
 #: data/resources/ui/preferences-account-page.ui
-msgid "A license covers 3 devices at a time, Mac or Linux."
-msgstr "Một giấy phép dùng được trên 3 thiết bị cùng lúc, Mac hoặc Linux."
+msgid "A license covers 3 devices at a time."
+msgstr "Một giấy phép dùng được trên 3 thiết bị cùng lúc."
 
 #: data/resources/ui/preferences-account-page.ui
 msgid "Manage…"

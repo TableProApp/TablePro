@@ -8,13 +8,15 @@ use tablepro_core::script_run::{
 };
 use tablepro_core::sql_syntax::SqlGrammar;
 use tablepro_core::sql_syntax::script::{BatchErrorPolicy, ScriptDiagnostic};
-use tablepro_core::{DriverError, EditorSession, EditorSessionState, ReadOnlyRefusal, TransactionState, UserSql};
+use tablepro_core::{
+    DriverError, EditorSession, EditorSessionState, QueryTimeout, ReadOnlyRefusal, TransactionState, UserSql,
+};
 use tablepro_session::{MonitorSignal, Session};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 use super::editor_session_slot::{AcquireError, EditorSessionSlot, close_quietly, transaction_open};
-use super::run_log::{BatchReport, EntryKind, ResultViews, RunEvent, Verdict, continues, entry_kind};
+use super::run_log::{BatchReport, EntryKind, ResultViews, RunEvent, TimeLimit, Verdict, continues, entry_kind};
 use super::run_scope::ScopedText;
 
 // The planner, the batch loop, the error policy, the run-wide budget and
@@ -60,11 +62,13 @@ pub fn sql_preview(sql: &str) -> String {
 
 /// Send each batch in turn on the tab's editor session, reporting each
 /// one as it ends. Rows go to the `ResultViews` the reports draw from.
-/// `transaction` is where the session's transaction stood before the run;
+/// `editor_timeout` is where the run's statement timeout came from, and
+/// `transaction` where the session's transaction stood before the run;
 /// the caller says `Finished` once the tab knows where the run left it.
 pub async fn run_batches(
     editor: &Arc<dyn EditorSession>,
     run: &ScriptRun,
+    editor_timeout: QueryTimeout,
     cancel: &CancellationToken,
     events: &mpsc::Sender<RunEvent>,
     transaction: Option<TransactionState>,
@@ -73,6 +77,7 @@ pub async fn run_batches(
     let store: Arc<dyn ScriptResultStore> = views.clone();
     let mut reporter = EditorReporter {
         run,
+        editor_timeout,
         views,
         events: events.clone(),
     };
@@ -83,6 +88,7 @@ pub async fn run_batches(
 // sends it on the run's channel.
 struct EditorReporter<'a> {
     run: &'a ScriptRun,
+    editor_timeout: QueryTimeout,
     views: Arc<ResultViews>,
     events: mpsc::Sender<RunEvent>,
 }
@@ -95,10 +101,11 @@ impl BatchReporter for EditorReporter<'_> {
                 .get(report.batch)
                 .map_or("", |batch| batch.text.as_str()),
         );
+        let limit = TimeLimit::behind(self.editor_timeout, self.run.statement_timeout, report.elapsed_ms);
         let entries: Vec<EntryKind> = report
             .entries
             .into_iter()
-            .map(|entry| entry_kind(entry, &self.views, &statement))
+            .map(|entry| entry_kind(entry, &self.views, &statement, limit))
             .collect();
         let batch_report = BatchReport {
             batch: report.batch,
@@ -172,7 +179,8 @@ pub async fn run_in_tab(
         }
     };
     let before = slot.transaction(&editor);
-    let after = run_batches(&editor, &run, &cancel, &events, before).await;
+    let editor_timeout = session.workspace_settings().editor_timeout;
+    let after = run_batches(&editor, &run, editor_timeout, &cancel, &events, before).await;
     slot.follow(&editor);
     if editor.state() != EditorSessionState::Lost {
         slot.note_transaction(&editor, after.transaction);
@@ -305,7 +313,7 @@ mod tests {
             log
         };
         let running = async {
-            run_batches(&session, run, cancel, &events, None).await;
+            run_batches(&session, run, QueryTimeout::Preference, cancel, &events, None).await;
             let _ = events.send(RunEvent::Finished).await;
         };
         let (_, log) = tokio::join!(running, collect);
