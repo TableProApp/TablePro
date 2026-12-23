@@ -1,6 +1,7 @@
 import Foundation
 import TableProQdrantClient
 import TableProQdrantCore
+import TableProWireIO
 
 // Measures, against a live node, the Qdrant behavior TableProQdrantCore and TableProQdrantClient hard-code.
 // Run through check-qdrant.sh, which builds it against this checkout's TableProCore.
@@ -12,13 +13,21 @@ var failures = 0
 }
 
 final class ProbeTransport: QdrantTransport, @unchecked Sendable {
-    func send(_ request: QdrantHTTPRequest) async throws -> QdrantHTTPResponse {
+    func send(_ request: QdrantHTTPRequest, limit: JSONReplyLimit?) async throws -> QdrantHTTPResponse {
         var urlRequest = URLRequest(url: request.url)
         urlRequest.httpMethod = request.method
         urlRequest.httpBody = request.body
         request.headers.forEach { urlRequest.setValue($1, forHTTPHeaderField: $0) }
         let (data, response) = try await URLSession.shared.data(for: urlRequest)
-        return QdrantHTTPResponse(statusCode: (response as? HTTPURLResponse)?.statusCode ?? 0, body: data)
+        let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard let limit else { return QdrantHTTPResponse(statusCode: statusCode, body: data) }
+        var reader = JSONReplyReader(limit)
+        reader.read(data)
+        let reply = reader.reply()
+        return QdrantHTTPResponse(
+            statusCode: statusCode, body: reply.body,
+            limited: QdrantLimitedRead(isCut: reply.isCut, rows: reply.rows, bytes: reply.bytes)
+        )
     }
 
     func cancelAll() {}
@@ -130,7 +139,7 @@ func sorted(_ offset: Int, _ limit: Int, ascending: Bool = false) async throws -
     try await client.sortedPage(
         collection: name, filter: nil, column: "n", key: "\"n\"", ascending: ascending,
         offset: offset, limit: limit, cache: cache
-    ).map { $0.idText ?? "" }
+    ).points.map { $0.idText ?? "" }
 }
 check(try await sorted(5, 3) == ["195", "194", "193"], "order_by with offset")
 check(try await sorted(198, 4) == ["2", "1", "201", "202"], "points without the key follow the ordered ones")
@@ -139,7 +148,7 @@ let byDate = { (offset: Int, limit: Int) in
     try await client.sortedPage(
         collection: name, filter: nil, column: "when", key: "\"when\"", ascending: false,
         offset: offset, limit: limit, cache: cache
-    ).map { $0.idText ?? "" }
+    ).points.map { $0.idText ?? "" }
 }
 check(try await byDate(0, 2) == ["100", "99"], "datetime sort orders by date")
 check(try await byDate(99, 3) == ["1", "101", "102"], "datetime sort puts undated points after")

@@ -20,8 +20,7 @@ extension InfluxDBPluginDriver {
         }
     }
 
-    // InfluxQL on 2.x names its columns by the union of every series, so it comes whole. A Flux read cut short has the
-    // columns of the tables it read.
+    // An InfluxQL read cut short has the columns of the series it read, as a Flux read has those of its tables.
     func executeUserQuery(
         query: String,
         rowCap: Int?,
@@ -48,8 +47,36 @@ extension InfluxDBPluginDriver {
         case (_, .flux):
             return try await boundedFluxRead(statement, rowLimit: rowLimit, byteLimit: byteLimit)
         default:
-            return PluginBoundedStream.trimmed(try await execute(query: query), rowCap: rowCap, byteLimit: byteLimit)
+            return try await boundedInfluxQLRead(statement, rowLimit: rowLimit, byteLimit: byteLimit)
         }
+    }
+
+    // The body is the same one JSON document `execute` reads. `chunked` would split a series over several.
+    private func boundedInfluxQLRead(
+        _ statement: InfluxStatement,
+        rowLimit: Int,
+        byteLimit: Int
+    ) async throws -> PluginQueryResult {
+        let started = Date()
+        let (connection, _, request) = try await queryRequest(statement)
+        var reader = InfluxBoundedJSON(statement: statement.text, rowLimit: rowLimit, byteLimit: byteLimit)
+        do {
+            try await connection.stream(request) { chunk in
+                reader.consume(chunk)
+                if reader.isFinished { throw InfluxReadIsFull() }
+            }
+        } catch is InfluxReadIsFull {}
+        let table = try reader.finish()
+        let result = PluginQueryResult(
+            columns: table.columns,
+            columnTypeNames: table.typeNames,
+            rows: Self.cells(table.rows),
+            rowsAffected: 0,
+            timing: PluginQueryTiming(total: Date().timeIntervalSince(started)),
+            isTruncated: reader.isTruncated,
+            columnMeta: Self.columnMeta(columns: table.columns, typeNames: table.typeNames)
+        )
+        return PluginBoundedStream.trimmed(result, rowCap: rowLimit, byteLimit: byteLimit)
     }
 
     // Flux streams its CSV whether or not the request asks for chunks.

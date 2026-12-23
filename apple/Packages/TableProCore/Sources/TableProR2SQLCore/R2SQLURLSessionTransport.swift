@@ -1,6 +1,8 @@
 import Foundation
+import TableProHTTP
+import TableProWireIO
 
-/// Sends R2 SQL requests with `URLSession.data(for:delegate:)`, so cancelling the Swift task that
+/// Sends R2 SQL requests with a per-task delegate, so cancelling the Swift task that
 /// awaits a request cancels its URL task, and keeps every task in flight so `cancelAll` stops each
 /// one. A single stored task handle cancelled whichever request started last, which on a live
 /// connection is as often a sidebar metadata read as the query the user stopped.
@@ -24,7 +26,7 @@ public final class URLSessionR2SQLTransport: R2SQLTransport, @unchecked Sendable
         tasks.forEach { $0.cancel() }
     }
 
-    public func send(_ request: R2SQLHTTPRequest) async throws -> R2SQLHTTPResponse {
+    public func send(_ request: R2SQLHTTPRequest, limit: JSONReplyLimit?) async throws -> R2SQLHTTPResponse {
         var urlRequest = URLRequest(url: request.url)
         urlRequest.httpMethod = "POST"
         urlRequest.httpBody = request.body
@@ -36,11 +38,23 @@ public final class URLSessionR2SQLTransport: R2SQLTransport, @unchecked Sendable
         let tracker = TaskTracker(transport: self)
         defer { tracker.finish() }
         do {
-            let (data, response) = try await session.data(for: urlRequest, delegate: tracker)
+            let body: Data
+            let response: URLResponse
+            var isCut = false
+            if let limit {
+                let reply: LimitedJSONReply
+                (reply, response) = try await session.limitedJSONReply(
+                    for: urlRequest, delegate: tracker, startGate: tracker.startGate, limit: limit
+                )
+                body = reply.body
+                isCut = reply.isCut
+            } else {
+                (body, response) = try await session.data(for: urlRequest, delegate: tracker, startGate: tracker.startGate)
+            }
             guard let httpResponse = response as? HTTPURLResponse else {
                 throw R2SQLError.transport("R2 SQL answered with something other than HTTP.")
             }
-            return R2SQLHTTPResponse(statusCode: httpResponse.statusCode, body: data)
+            return R2SQLHTTPResponse(statusCode: httpResponse.statusCode, body: body, isCut: isCut)
         } catch let error as URLError where error.code == .cancelled {
             throw R2SQLError.cancelled
         } catch let error as URLError {
@@ -62,6 +76,7 @@ public final class URLSessionR2SQLTransport: R2SQLTransport, @unchecked Sendable
 }
 
 private final class TaskTracker: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    let startGate = RequestStartGate()
     private weak var transport: URLSessionR2SQLTransport?
     private let lock = NSLock()
     private var task: URLSessionTask?
@@ -71,6 +86,7 @@ private final class TaskTracker: NSObject, URLSessionTaskDelegate, @unchecked Se
     }
 
     func urlSession(_ session: URLSession, didCreateTask task: URLSessionTask) {
+        startGate.adopt(task)
         lock.withLock { self.task = task }
         transport?.register(task)
     }

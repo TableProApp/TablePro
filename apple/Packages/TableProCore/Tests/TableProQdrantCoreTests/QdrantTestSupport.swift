@@ -1,6 +1,7 @@
 import Foundation
 @testable import TableProQdrantClient
 @testable import TableProQdrantCore
+import TableProWireIO
 
 final class RecordingTransport: QdrantTransport, @unchecked Sendable {
     private let lock = NSLock()
@@ -11,9 +12,17 @@ final class RecordingTransport: QdrantTransport, @unchecked Sendable {
         self.handler = handler
     }
 
-    func send(_ request: QdrantHTTPRequest) async throws -> QdrantHTTPResponse {
+    func send(_ request: QdrantHTTPRequest, limit: JSONReplyLimit?) async throws -> QdrantHTTPResponse {
         lock.withLock { requests.append(request) }
-        return try handler(request)
+        let whole = try handler(request)
+        guard let limit else { return whole }
+        var reader = JSONReplyReader(limit)
+        reader.read(whole.body)
+        let reply = reader.reply()
+        return QdrantHTTPResponse(
+            statusCode: whole.statusCode, body: reply.body,
+            limited: QdrantLimitedRead(isCut: reply.isCut, rows: reply.rows, bytes: reply.bytes)
+        )
     }
 
     func cancelAll() {}

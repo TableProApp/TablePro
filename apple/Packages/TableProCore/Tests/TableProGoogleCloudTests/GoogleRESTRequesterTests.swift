@@ -1,5 +1,6 @@
 import Foundation
 @testable import TableProGoogleCloud
+import TableProWireIO
 import Testing
 
 private final class ScriptedTransport: GoogleRESTTransport, @unchecked Sendable {
@@ -15,7 +16,7 @@ private final class ScriptedTransport: GoogleRESTTransport, @unchecked Sendable 
         lock.withLock { sent }
     }
 
-    func send(_ request: GoogleRESTRequest) async throws -> GoogleRESTResponse {
+    func send(_ request: GoogleRESTRequest, limit: JSONReplyLimit?) async throws -> GoogleRESTResponse {
         let status = lock.withLock {
             sent.append(request)
             return statuses.isEmpty ? 200 : statuses.removeFirst()

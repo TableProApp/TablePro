@@ -107,7 +107,7 @@ struct QdrantSortedPagerTests {
         try await client.sortedPage(
             collection: "docs", filter: nil, column: "price", key: "\"price\"", ascending: true,
             offset: offset, limit: limit, cache: cache
-        ).compactMap(\.idText)
+        ).points.compactMap(\.idText)
     }
 
     @Test("Points with a value come first in order, then the points without one, and every point is reachable")
