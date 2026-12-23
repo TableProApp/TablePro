@@ -134,17 +134,22 @@ impl TreeInner {
             .map(|branch| (branch.view.affordances(), Some(Rc::clone(&branch.client))))
             .unwrap_or_default();
         let client = client.filter(|_| state == InWindow::Open).and_then(|client| client());
-        let lead = session_section(&key, state, affordances, client);
+        let (lead, danger) = session_section(&key, state, affordances, client);
         let saved = match &key {
             SessionKey::Saved(id) => self.saved.get(*id),
             SessionKey::SavedIn { .. } | SessionKey::File(_) => None,
         };
         let Some(saved) = saved else {
-            if lead.n_items() == 0 {
+            if lead.n_items() == 0 && danger.n_items() == 0 {
                 return None;
             }
             let menu = gio::Menu::new();
-            menu.append_section(None, &lead);
+            if lead.n_items() > 0 {
+                menu.append_section(None, &lead);
+            }
+            if danger.n_items() > 0 {
+                menu.append_section(None, &danger);
+            }
             return Some(menu);
         };
         let tags = self.saved.tags();
@@ -158,8 +163,10 @@ impl TreeInner {
             move || list.outline(),
             &tags,
         );
+        let extra_danger = (danger.n_items() > 0).then_some(&danger);
         Some(crate::ui::picker::connection_menu_with(
             &lead,
+            extra_danger,
             saved.id,
             section,
             &self.saved.outline(),

@@ -178,21 +178,27 @@ fn cell_menu(grid: &DataGrid, references: &gio::Menu, expressions: &gio::Menu) -
             item(&gettext("Show Row as _JSON"), "grid.show-row-json"),
         ]),
     );
+    if editable {
+        menu.append_section(
+            None,
+            &section([
+                item(&gettext("_Insert Row"), "grid.insert-row"),
+                item(&gettext("D_uplicate"), "grid.duplicate-rows"),
+                item(&gettext("_Delete"), "grid.delete-rows"),
+            ]),
+        );
+    }
     let wraps = config.as_ref().is_some_and(|config| config.wrap_text);
     menu.append_section(None, &column_section(sorts, wraps));
+    // Keep Export and Share here until both browse and result toolbars offer them.
     let export = item(&gettext("E_xport…"), "grid.export");
     // The window's Export Results key reaches the grid of the tab in front.
     crate::application::keymap::show_key_of(&export, "win.export-results");
-    let rows = section([export]);
+    let transfer = section([export]);
     if config.as_ref().is_some_and(|config| config.share) {
-        rows.append_item(&item(&gettext("_Share Result…"), "grid.share"));
+        transfer.append_item(&item(&gettext("_Share Result…"), "grid.share"));
     }
-    if editable {
-        rows.append_item(&item(&gettext("_Insert Row"), "grid.insert-row"));
-        rows.append_item(&item(&gettext("D_uplicate"), "grid.duplicate-rows"));
-        rows.append_item(&item(&gettext("_Delete"), "grid.delete-rows"));
-    }
-    menu.append_section(None, &rows);
+    menu.append_section(None, &transfer);
     menu
 }
 

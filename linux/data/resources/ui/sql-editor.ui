@@ -11,12 +11,12 @@
         <attribute name="tablepro-key-of">editor.open-file</attribute>
       </item>
       <item>
-        <attribute name="label" translatable="yes">_Save</attribute>
+        <attribute name="label" translatable="yes">_Save to File</attribute>
         <attribute name="action">editor.save</attribute>
         <attribute name="tablepro-key-of">editor.save</attribute>
       </item>
       <item>
-        <attribute name="label" translatable="yes">Save _As…</attribute>
+        <attribute name="label" translatable="yes">Save to File _As…</attribute>
         <attribute name="action">editor.save-as</attribute>
         <attribute name="tablepro-key-of">editor.save-as</attribute>
       </item>
@@ -30,7 +30,7 @@
     </section>
     <section>
       <item>
-        <attribute name="label" translatable="yes">Save _Query…</attribute>
+        <attribute name="label" translatable="yes">Save as Saved _Query…</attribute>
         <attribute name="action">win.save-query</attribute>
       </item>
       <item>
@@ -45,6 +45,8 @@
         <attribute name="label" translatable="yes">Share Res_ult…</attribute>
         <attribute name="action">editor.share-result</attribute>
       </item>
+    </section>
+    <section>
       <item>
         <attribute name="label" translatable="yes">Forma_t</attribute>
         <attribute name="action">editor.format</attribute>

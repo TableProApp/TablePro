@@ -43,23 +43,36 @@
         <attribute name="action">win.import-from-app</attribute>
       </item>
       <item>
-        <attribute name="label" translatable="yes">_Setup Guide</attribute>
-        <attribute name="action">win.setup-guide</attribute>
-      </item>
-      <item>
         <attribute name="label" translatable="yes">_Export Connections…</attribute>
         <attribute name="action">win.export-connections</attribute>
-      </item>
-      <item>
-        <attribute name="label" translatable="yes">_Manage Tags…</attribute>
-        <attribute name="action">win.manage-tags</attribute>
       </item>
     </section>
     <section>
       <item>
+        <attribute name="label" translatable="yes">_Manage Tags…</attribute>
+        <attribute name="action">win.manage-tags</attribute>
+      </item>
+      <item>
+        <attribute name="label" translatable="yes">Manage Pr_ojects…</attribute>
+        <attribute name="action">win.manage-projects</attribute>
+      </item>
+      <item>
         <attribute name="label" translatable="yes">Manage Shared _Links…</attribute>
         <attribute name="action">app.manage-shared-links</attribute>
       </item>
+    </section>
+    <section>
+      <item>
+        <attribute name="label" translatable="yes">_Setup Guide</attribute>
+        <attribute name="action">win.setup-guide</attribute>
+      </item>
+      <item>
+        <attribute name="label" translatable="yes">Support _TablePro</attribute>
+        <attribute name="action">app.support</attribute>
+        <attribute name="target">app-support</attribute>
+      </item>
+    </section>
+    <section>
       <item>
         <attribute name="label" translatable="yes">_Preferences</attribute>
         <attribute name="action">app.preferences</attribute>
@@ -69,9 +82,8 @@
         <attribute name="action">app.shortcuts</attribute>
       </item>
       <item>
-        <attribute name="label" translatable="yes">Support _TablePro</attribute>
-        <attribute name="action">app.support</attribute>
-        <attribute name="target">app-support</attribute>
+        <attribute name="label" translatable="yes">_Help</attribute>
+        <attribute name="action">app.help</attribute>
       </item>
       <item>
         <attribute name="label" translatable="yes">_About TablePro</attribute>
@@ -96,6 +108,8 @@
         <attribute name="action">win.show-saved-queries</attribute>
         <attribute name="hidden-when">action-missing</attribute>
       </item>
+    </section>
+    <section>
       <item>
         <attribute name="label" translatable="yes">E_xport Database…</attribute>
         <attribute name="action">win.export-database</attribute>
@@ -106,6 +120,8 @@
         <attribute name="action">win.import-sql-file</attribute>
         <attribute name="hidden-when">action-missing</attribute>
       </item>
+    </section>
+    <section>
       <item>
         <attribute name="label" translatable="yes">New _Terminal Tab</attribute>
         <attribute name="action">win.new-terminal</attribute>
@@ -121,6 +137,8 @@
         <attribute name="action">win.open-ssh-shell</attribute>
         <attribute name="hidden-when">action-disabled</attribute>
       </item>
+    </section>
+    <section>
       <item>
         <attribute name="label" translatable="yes">_Disconnect</attribute>
         <attribute name="action">win.disconnect</attribute>

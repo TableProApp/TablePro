@@ -71,11 +71,12 @@ pub(crate) fn connection_menu(
 ) -> gio::Menu {
     let open = gio::Menu::new();
     open.append_item(&connect_item(id));
-    connection_menu_with(&open, id, section, outline, tags)
+    connection_menu_with(&open, None, id, section, outline, tags)
 }
 
 pub(crate) fn connection_menu_with(
     lead: &gio::Menu,
+    extra_danger: Option<&gio::Menu>,
     id: Uuid,
     section: LibrarySection,
     outline: &LibraryOutline,
@@ -88,25 +89,37 @@ pub(crate) fn connection_menu_with(
     change.append_item(&item(&crate::i18n::gettext("_Edit…"), PICKER, EDIT, &target));
     change.append_item(&item(&crate::i18n::gettext("D_uplicate"), PICKER, DUPLICATE, &target));
     menu.append_section(None, &change);
-    let file = gio::Menu::new();
-    file.append_item(&favourite_item(id, outline.favourites().contains(&id)));
-    file.append_submenu(Some(&crate::i18n::gettext("Colou_r")), &color_menu());
-    file.append_submenu(Some(&crate::i18n::gettext("Tag_s")), &tag_menu(&target, tags));
-    file.append_submenu(
+    // Keep Colour, Tags, Group and Project as direct submenus so dynamic user names
+    // do not turn one page into a long scrolling list with conflicting access keys.
+    let organize = gio::Menu::new();
+    organize.append_item(&favourite_item(id, outline.favourites().contains(&id)));
+    organize.append_submenu(Some(&crate::i18n::gettext("Colou_r")), &color_menu());
+    organize.append_submenu(Some(&crate::i18n::gettext("Tag_s")), &tag_menu(&target, tags));
+    organize.append_submenu(
         Some(&crate::i18n::gettext("_Move to Group")),
         &move_to_group_menu(&target, outline),
     );
     if let Some(projects) = move_to_project_menu(LibraryItem::Connection(id), outline) {
-        file.append_submenu(Some(&crate::i18n::gettext("Move to Pro_ject")), &projects);
+        organize.append_submenu(Some(&crate::i18n::gettext("Move to Pro_ject")), &projects);
     }
-    menu.append_section(None, &file);
     // Recent is ordered by the last connect, which a move cannot change.
     if section != LibrarySection::Recent {
-        menu.append_section(None, &order_section());
+        append_order_items(&organize);
     }
+    menu.append_section(Some(&crate::i18n::gettext("Organize")), &organize);
     let danger = gio::Menu::new();
-    // Named as the dialog it opens names it.
-    danger.append_item(&item(&crate::i18n::gettext("Dele_te…"), PICKER, DELETE, &target));
+    if let Some(extra) = extra_danger {
+        for position in 0..extra.n_items() {
+            danger.append_item(&gio::MenuItem::from_model(extra, position));
+        }
+    }
+    // Keep `t` so this never clashes with Connect (`c`) or Disconnect (`d`).
+    danger.append_item(&item(
+        &crate::i18n::gettext("Dele_te Connection…"),
+        PICKER,
+        DELETE,
+        &target,
+    ));
     menu.append_section(None, &danger);
     menu
 }
@@ -134,15 +147,19 @@ fn favourite_item(id: Uuid, favourite: bool) -> gio::MenuItem {
 
 pub(super) fn order_section() -> gio::Menu {
     let order = gio::Menu::new();
-    order.append(
+    append_order_items(&order);
+    order
+}
+
+fn append_order_items(menu: &gio::Menu) {
+    menu.append(
         Some(&crate::i18n::gettext("Move U_p")),
         Some(&format!("{ROW}.{ROW_MOVE_UP}")),
     );
-    order.append(
+    menu.append(
         Some(&crate::i18n::gettext("Move Do_wn")),
         Some(&format!("{ROW}.{ROW_MOVE_DOWN}")),
     );
-    order
 }
 
 /// The colour choices, as a radio group. "No Colour" leads because it
@@ -324,7 +341,7 @@ pub(super) mod tests {
         assert_eq!(first.0, "_Connect");
         assert_eq!(first.1.as_deref(), Some("picker.connect"));
         let last = found.last().expect("an item");
-        assert_eq!(last.0, "Dele_te…");
+        assert_eq!(last.0, "Dele_te Connection…");
         assert_eq!(last.1.as_deref(), Some("picker.delete"));
         for (label, action, target) in &found {
             if action.as_deref().is_some_and(|action| action.starts_with("picker.")) {
@@ -374,13 +391,14 @@ pub(super) mod tests {
             shown("_Connect"),
             shown("_Edit…"),
             shown("D_uplicate"),
+            shown("Organize"),
             shown("_Add to Favourites"),
             shown("Colou_r"),
             shown("Tag_s"),
             shown("_Move to Group"),
             shown("Move U_p"),
             shown("Move Do_wn"),
-            shown("Dele_te…"),
+            shown("Dele_te Connection…"),
         ];
 
         assert!(order.windows(2).all(|pair| pair[0] < pair[1]), "{labels:?}");
@@ -390,13 +408,22 @@ pub(super) mod tests {
     fn a_lead_section_takes_the_place_of_connect() {
         let id = Uuid::new_v4();
         let lead = gio::Menu::new();
-        lead.append(Some("Disconnect"), Some("win.disconnect-session"));
+        lead.append(Some("_Disconnect"), Some("win.disconnect-session"));
+        let extra_danger = gio::Menu::new();
+        extra_danger.append(Some("Drop Data_base…"), Some("win.drop-database-in"));
 
-        let labels = labels(&connection_menu_with(&lead, id, LibrarySection::Tree, &empty(), &[]));
+        let menu = connection_menu_with(&lead, Some(&extra_danger), id, LibrarySection::Tree, &empty(), &[]);
+        let labels = labels(&menu);
 
-        assert_eq!(labels.first().map(String::as_str), Some("Disconnect"));
+        assert_eq!(labels.first().map(String::as_str), Some("_Disconnect"));
         assert!(!labels.contains(&"_Connect".to_owned()), "{labels:?}");
-        assert_eq!(labels.last().map(String::as_str), Some("Dele_te…"));
+        assert_eq!(labels.last().map(String::as_str), Some("Dele_te Connection…"));
+        let danger = menu
+            .item_link(menu.n_items() - 1, gio::MENU_LINK_SECTION)
+            .expect("the final danger section");
+        let danger_labels: Vec<String> = items(&danger).into_iter().map(|(label, ..)| label).collect();
+        assert_eq!(danger_labels, ["Drop Data_base…", "Dele_te Connection…"]);
+        assert_access_keys(&menu);
         let (action, target) = connect_action(id);
         assert_eq!(action, "picker.connect");
         assert_eq!(target.get::<String>(), Some(id.to_string()));

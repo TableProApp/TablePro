@@ -481,3 +481,32 @@ fn a_grid_whose_host_shares_offers_share_result_with_the_columns_on_screen_in_th
         [vec![Value::Text("A".into())], vec![Value::Text("B".into())]]
     );
 }
+
+#[gtk4::test]
+fn the_cell_menu_orders_rows_column_and_export_sections() {
+    let table = two_text_rows();
+    let table_menu = cell_menu(&table);
+    let table_actions = action_names(&table_menu);
+    let position = |action: &str| {
+        table_actions
+            .iter()
+            .position(|candidate| candidate == action)
+            .unwrap_or_else(|| panic!("{action} missing from {table_actions:?}"))
+    };
+
+    assert!(position("grid.show-details") < position("grid.insert-row"));
+    assert!(position("grid.insert-row") < position("grid.duplicate-rows"));
+    assert!(position("grid.duplicate-rows") < position("grid.delete-rows"));
+    assert!(position("grid.delete-rows") < position("grid.hide-column"));
+    assert!(position("grid.hide-column") < position("grid.export"));
+    let last_actions = |menu: &gtk::gio::MenuModel| {
+        let last = menu
+            .item_link(menu.n_items() - 1, gtk::gio::MENU_LINK_SECTION)
+            .expect("the final section");
+        action_names(&last)
+    };
+    assert_eq!(last_actions(&table_menu), ["grid.export"]);
+
+    let shown = Grid::build(GridSpec::results(two_text_columns()), results(&two_text_values()));
+    assert_eq!(last_actions(&cell_menu(&shown)), ["grid.export", "grid.share"]);
+}
