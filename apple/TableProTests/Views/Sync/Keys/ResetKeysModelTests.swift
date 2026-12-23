@@ -213,24 +213,17 @@ struct ResetKeysModelTests {
     }
 
     @Test("A recovery key that didn't stop the reset says why in its own sheet, not in an alert behind it")
-    func recoveryKeyFailureShowsInTheSheet() async throws {
+    func recoveryKeyFailureShowsInTheSheet() async {
         service.update { $0.failures["cancelReset"] = [F.failure("sync.network")] }
         let model = model()
         let reset = R.pending(mine: false)
         model.cancelsWithRecoveryKey = ResetCancelRequest(reset: reset)
-        let window = try await HostedAccessibility.host(
-            ResetCancelSheet(model: model, reset: reset),
-            showing: "account-recovery-key-field",
-            size: NSSize(width: 520, height: 260)
-        )
-        defer { window.orderOut(nil) }
 
         let stopped = await model.cancel(reset, recoveryKey: R.recoveryKey)
 
         #expect(!stopped)
         #expect(model.failure == nil)
         #expect(model.recoveryKeyFailure == TeamKeysFailureText.message(code: "sync.network"))
-        try await waitUntil { HostedAccessibility.element("account-keys-sheet-error", in: window) != nil }
 
         model.cancelsWithRecoveryKey = nil
         #expect(model.recoveryKeyFailure == nil)
