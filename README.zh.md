@@ -66,7 +66,7 @@ TablePro 补上缺失的第四类:每个平台都原生、多数据库、开源�
 | macOS 13+ | 稳定版 | `brew install --cask tablepro` 或 [GitHub Releases](https://github.com/TableProApp/TablePro/releases) |
 | iPhone / iPad，iOS / iPadOS 18+ | 稳定版 | [iPhone 和 iPad 指南](https://docs.tablepro.app/ios) |
 | Linux，amd64 / arm64 | 稳定版 | [Ubuntu PPA、Fedora COPR 或 Flatpak 仓库](https://docs.tablepro.app/linux/install) |
-| Windows | 开发中 | [源码与构建指南](windows/AGENTS.md#commands) |
+| Windows | 开发中 | [源码与构建指南](windows/CONTRIBUTING.md) |
 
 Linux 原生安装包需要 GNOME 50 库：Ubuntu 26.04 / 26.10 使用 `ppa:tablepro/tablepro`，Fedora 44 / 45 使用 `@tablepro/tablepro`。其他发行版使用 Flatpak 仓库。安装和更新步骤见 [Linux 安装指南](https://docs.tablepro.app/linux/install)。安装包也可从 [GitHub Releases](https://github.com/TableProApp/TablePro/releases) 获取。
 
@@ -103,7 +103,7 @@ Linux 原生安装包需要 GNOME 50 库：Ubuntu 26.04 / 26.10 使用 `ppa:tabl
 
 - [macOS 和 iOS](apple/CONTRIBUTING.md)。
 - [Linux](linux/README.md#quickstart)。
-- [Windows](windows/AGENTS.md#commands)，以及[打包和发布说明](windows/RELEASING.md)。
+- [Windows](windows/CONTRIBUTING.md)，以及[打包和发布说明](windows/RELEASING.md)。
 - [共享 Rust 核心](core/AGENTS.md#commands)与[架构](core/ARCHITECTURE.md)。
 
 提交 pull request 前请阅读 [CONTRIBUTING.md](CONTRIBUTING.md)。

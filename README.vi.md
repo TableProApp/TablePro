@@ -66,7 +66,7 @@ TablePro là mảnh thứ tư còn thiếu: native trên từng nền tảng, đ
 | macOS 13+ | Ổn định | `brew install --cask tablepro` hoặc [GitHub Releases](https://github.com/TableProApp/TablePro/releases) |
 | iPhone / iPad, iOS / iPadOS 18+ | Ổn định | [Hướng dẫn iPhone và iPad](https://docs.tablepro.app/ios) |
 | Linux, amd64 / arm64 | Ổn định | [Ubuntu PPA, Fedora COPR hoặc kho Flatpak](https://docs.tablepro.app/linux/install) |
-| Windows | Đang phát triển | [Mã nguồn và hướng dẫn build](windows/AGENTS.md#commands) |
+| Windows | Đang phát triển | [Mã nguồn và hướng dẫn build](windows/CONTRIBUTING.md) |
 
 Gói native trên Linux cần thư viện GNOME 50: Ubuntu 26.04 / 26.10 dùng `ppa:tablepro/tablepro`, Fedora 44 / 45 dùng `@tablepro/tablepro`. Các bản phân phối khác dùng kho Flatpak. Xem [hướng dẫn cài Linux](https://docs.tablepro.app/linux/install) để cài đặt và cập nhật. Các gói cũng có trên [GitHub Releases](https://github.com/TableProApp/TablePro/releases).
 
@@ -103,7 +103,7 @@ Mỗi nền tảng giữ hướng dẫn thiết lập, build và kiểm thử c�
 
 - [macOS và iOS](apple/CONTRIBUTING.md).
 - [Linux](linux/README.md#quickstart).
-- [Windows](windows/AGENTS.md#commands), cùng [hướng dẫn đóng gói và phát hành](windows/RELEASING.md).
+- [Windows](windows/CONTRIBUTING.md), cùng [hướng dẫn đóng gói và phát hành](windows/RELEASING.md).
 - [Lõi Rust chung](core/AGENTS.md#commands) và [kiến trúc](core/ARCHITECTURE.md).
 
 Đọc [CONTRIBUTING.md](CONTRIBUTING.md) trước khi mở pull request.

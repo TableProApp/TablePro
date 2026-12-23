@@ -1,43 +1,42 @@
 # TablePro shared core
 
-The Rust crates every platform's app builds on: the domain types and the driver contract, one crate per database engine, the network and SSH transports, sessions, storage, the MCP server and the AI client. None has a GUI. The Linux app (`linux/`) uses them directly, the Windows app through `crates/ffi`, and the macOS app through the same crate one slice at a time ([ADR 0001](docs/decisions/0001-shared-core.md), [ADR 0010](docs/decisions/0010-macos-on-the-core.md)).
+The Rust crates behind the apps: drivers, connections and SSH, sessions, storage, sync, the account, AI and the MCP server. The Linux app uses them directly. The Windows and Apple apps load them through `crates/ffi`.
 
-## Principles
+`ARCHITECTURE.md` lists the crates and how they depend on each other.
 
-1. **Tests define behavior**, as in the root `AGENTS.md`.
-2. **No GUI, no platform service.** A core crate depends on no GUI toolkit and on no platform crate. What a platform does its own way comes in as a value or a trait the app passes in, or sits behind a `cfg` split; `ARCHITECTURE.md`, Platforms, lists both.
-3. **Every target builds.** A change keeps the crates building for Linux, Windows (x64 and Arm64) and macOS. `std::os::unix`, `rustix`, `/proc` and Unix sockets go behind `cfg(unix)` or `cfg(target_os = "linux")`, with the other platforms' answer beside them.
-4. **One-directional crates.** `ARCHITECTURE.md` has the graph. Linux and Windows link their drivers at compile time for good (`docs/decisions/0025-linux-and-windows-link-their-drivers.md`); the driver ABI in `docs/decisions/0004-driver-plugin-abi.md` is for macOS.
-5. **Errors carry a code, not a sentence.** Each boundary error has a stable `code()` and typed fields; an app words it. No translation catalog lives here.
-6. **Decisions are recorded.** One that holds for every platform goes in `docs/decisions/` (`docs/decisions/README.md`).
+## Rules
 
-## Map
+- **No windows, no platform services.** What a platform does its own way comes in as a value or a trait from the app, or sits behind `cfg`.
+- **Everything builds for Linux, Windows and macOS.** Put Unix code behind `cfg(unix)`, with the Windows version next to it.
+- **An error has a stable `code()` and typed fields.** The app writes the sentence.
+- **A database is one crate** in `crates/drivers/`: `docs/adding-drivers.md`.
+- **If you reverse a decision in `docs/decisions/`**, add a new record that replaces it.
 
-- `crates/core`, `crates/net`, `crates/ssh`, `crates/storage`, `crates/session`, `crates/ai`, `crates/mcp`, `crates/cloud-api`, `crates/account`, `crates/keys`, `crates/records`, `crates/sync`, `crates/sync-host`, `crates/cli`, `crates/terminal`: the libraries. `crates/ghostty-vt-sys`: libghostty-vt, which the terminal links ([ADR 0132](docs/decisions/0132-the-core-s-terminal-runs-on-libghostty-vt-built-from-source.md)). `crates/drivers/*`: one crate per engine. `crates/ffi`: the library the Windows and Apple apps load (`ARCHITECTURE.md`, Bindings). `crates/bindgen`: the Swift binding generator. `crates/test-fixtures`, `crates/test-support` and `crates/sync/testing`: test-only.
-- `ARCHITECTURE.md`: the crates, the graph, the platform seams and the driver layer. `docs/decisions/`: the cross-platform decisions.
-- `docs/` holds the core's contracts for every app: `docs/adding-drivers.md`, `docs/drivers/`, `docs/error-handling.md`, `docs/testing.md` and `docs/storage.md`.
+Storage, errors and tests each have a page in `docs/`.
 
 ## Commands
 
-The Linux wrapper builds and tests the whole workspace (`linux/AGENTS.md`, Commands). For another target, name the packages, since the workspace also holds the GTK app:
+The Linux steps in `linux/AGENTS.md` build and test the whole workspace. For another system, name the packages, because the workspace also has the GTK app:
 
 ```bash
-cargo check --locked --target x86_64-pc-windows-msvc -p tablepro-core -p tablepro-storage ...
 cargo test --locked -p tablepro-core --lib
+cargo check --locked --target x86_64-pc-windows-msvc -p tablepro-core -p tablepro-storage
 ```
 
-From macOS, `cargo xwin check` with LLVM's `clang-cl` on `PATH` checks the Windows targets. `.github/workflows/core.yml` runs the same on Windows and macOS runners, with the package list.
+From a Mac, check Windows with `cargo xwin check`. It needs LLVM's `clang-cl` on your `PATH`. `.github/workflows/core.yml` has the full list of packages.
 
-`ghostty-vt-sys` builds libghostty-vt with Zig 0.17.x and never downloads, and a workspace build includes it. Once per clone, and after a change to `core/crates/ghostty-vt-sys/ghostty-vt.lock`:
+The terminal needs a library built with Zig. Get it once per clone, and again when `crates/ghostty-vt-sys/ghostty-vt.lock` changes:
 
 ```bash
-scripts/ghostty-vt/fetch.sh    # Windows: scripts\ghostty-vt\fetch.ps1
+scripts/ghostty-vt/fetch.sh    # on Windows, scripts\ghostty-vt\fetch.ps1
 ```
 
-It puts the checked tarballs and this host's Zig in `.cache/ghostty-vt`, where `build.rs` finds them. The first build of the crate takes about 3 to 5 minutes per target. `GHOSTTY_VT_LIB_DIR` names a prefix already built, such as `prefix` in a build's `OUT_DIR` or the one CI caches, and skips Zig. A Windows target builds the library only on Windows, so a check from macOS leaves out `-p tablepro-terminal -p ghostty-vt-sys` or sets `GHOSTTY_VT_LIB_DIR`.
+The first build takes 3 to 5 minutes. To skip it, set `GHOSTTY_VT_LIB_DIR` to one you've already built. The Windows version only builds on Windows, so leave out `tablepro-terminal` and `ghostty-vt-sys` when you check from a Mac.
 
 ## Every change
 
-- Code style, tests and lint follow `linux/AGENTS.md`, Code style and Every change: the workspace lints, no `unwrap` outside tests, `tracing` for logs, comments that say why.
-- A user-visible change adds a fragment to each app that shows it, in that app's `changelog.d/`. A change no app shows adds none.
-- Commit scope: `core` or `core-<area>`.
+These come on top of the list in the root `AGENTS.md`.
+
+- Code style, tests and lint are the same as in `linux/AGENTS.md`.
+- Add a changelog fragment to each app that shows the change.
+- **Scope** is `core`, or `core-<area>`.

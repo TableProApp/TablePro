@@ -37,7 +37,7 @@ env:
   CARGO_SHEAR_VERSION: 1.13.4
   LYCHEE_VERSION: 0.24.2
   LYCHEE_SHA256: 1f4e0ef7f6554a6ed33dd7ac144fb2e1bbed98598e7af973042fc5cd43951c9a
-  # The fixtures' Docker Hub images, as the job images below (.claude/rules/ci.md, Writing workflow and lint code).
+  # The fixtures' Docker Hub images, as the job images below (.claude/rules/ci.md, Writing a workflow).
   TABLEPRO_TEST_DOCKER_HUB_MIRROR: mirror.gcr.io
 
 jobs:

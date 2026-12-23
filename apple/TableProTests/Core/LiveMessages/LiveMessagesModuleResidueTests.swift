@@ -3,7 +3,7 @@ import Foundation
 @testable import TablePro
 import Testing
 
-// An off module leaves nothing behind (apple/AGENTS.md, Scope): no Live Messages… command anywhere in the menu bar.
+// An off module leaves nothing behind (apple/AGENTS.md, Where a feature belongs): no Live Messages… command anywhere in the menu bar.
 @MainActor
 struct LiveMessagesModuleResidueTests {
     private func liveItems(in menu: NSMenu) -> [NSMenuItem] {

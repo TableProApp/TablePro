@@ -60,7 +60,7 @@ final class TableTabController: NSViewController {
 
     init(input: TableTabInput) {
         super.init(nibName: nil, bundle: nil)
-        // The grid fills what it is offered; measuring it would pin the window's dividers (split-views.md).
+        // The grid fills what it is offered; measuring it would pin the window's dividers (design.md).
         contentHost.sizingOptions = []
         contentHost.setContentHuggingPriority(.defaultLow, for: .vertical)
         contentHost.setContentCompressionResistancePriority(.defaultLow, for: .vertical)

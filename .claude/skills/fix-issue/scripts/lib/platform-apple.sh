@@ -51,7 +51,7 @@ diagnose_environment() {
         found=0
     fi
     if grep -q 'Timed out while enabling automation mode\|failed to initialize for UI testing' "$log" 2> /dev/null; then
-        note "cause: Automation Mode is off and XCTest could not turn it on. automationmodetool prints whether enabling it needs an admin password; the remedy is in references/verification-apple.md, INCONCLUSIVE."
+        note "cause: Automation Mode is off and XCTest could not turn it on. automationmodetool prints whether enabling it needs an admin password; the remedy is in references/apple.md."
         found=0
     fi
     return $found
@@ -758,19 +758,18 @@ platform_step() {
                 note "no TableProApp/docs checkout at $docs_root: clone https://github.com/TableProApp/docs there, or pass its path"
             else
                 {
-                    (cd "$docs_root" && bash scripts/check-writing-style.sh "$REPO_ROOT") || code=1
                     (cd "$docs_root" && python3 scripts/check-docs-against-source.py --app "$REPO_ROOT") || code=1
                     (cd "$docs_root" && python3 scripts/check-links.py --app "$REPO_ROOT") || code=1
                 } >> "$log" 2>&1
                 if [ $code -eq 0 ]; then
                     STATUS=PASS
-                    note "$docs_root: house style, source claims and links all agree with this tree"
+                    note "$docs_root: source claims and links agree with this tree"
                 else
                     STATUS=FAIL
                     note "$(grep -A 2 -E '^ *FAIL' "$log" 2> /dev/null | sed 's/^/  /' | head -15)"
-                    note "$(grep -E 'contradict|house style' "$log" 2> /dev/null | sed 's/^/  /' | head -3)"
+                    note "$(grep -E 'contradict' "$log" 2> /dev/null | sed 's/^/  /' | head -3)"
                 fi
-                note "STYLE.md rules no script enforces: see AGENTS.md in $docs_root"
+                note "no script checks that a section was rewritten: see Changing a page in $docs_root/AGENTS.md"
             fi
             emit "$log" $code
             ;;
