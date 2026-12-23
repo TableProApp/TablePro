@@ -37,7 +37,7 @@ internal struct ResetNotice: Identifiable, Equatable {
 
     var text: String {
         switch kind {
-        case .ended(.cancelled): String(localized: "The key reset was cancelled.")
+        case .ended(.cancelled): String(localized: "The key reset was stopped.")
         case .ended(.superseded): String(localized: "The key reset ended without changing your keys.")
         case .ended(.active): String(localized: "Your keys were reset.")
         case .ended(.pending): String(localized: "A key reset is waiting.")

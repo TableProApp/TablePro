@@ -58,7 +58,7 @@ internal struct AccountKeysPage: View {
             Section {
                 AccountKeysStatusRow(
                     symbol: "lock",
-                    title: String(localized: "Not included in your plan"),
+                    title: String(localized: "Not Included in Your Plan"),
                     message: String(
                         localized: """
                             End-to-end encryption protects everything TablePro Sync carries and Team Library's passwords. \
@@ -86,7 +86,7 @@ internal struct AccountKeysPage: View {
             Section {
                 AccountKeysStatusRow(
                     symbol: "lock.slash",
-                    title: String(localized: "This Mac can't keep keys"),
+                    title: String(localized: "This Mac Can't Keep Keys"),
                     message: String(localized: "Without a place to keep keys, TablePro Sync carries only team records without their secrets here.")
                 )
             }

@@ -101,12 +101,12 @@ internal enum AccountKeysText {
 
     static func lockTitle(_ cause: LockCauseTag) -> String {
         switch cause {
-        case .deviceRemoved: String(localized: "This Mac was removed from your account")
-        case .leftOutOfRotation: String(localized: "Your keys changed without this Mac")
-        case .ownAccountReset: String(localized: "Your account was reset on another device")
-        case .accountEnded: String(localized: "Your keys could not be restored")
-        case .unanchored: String(localized: "This Mac's keys can't be checked")
-        case .personalStopped: String(localized: "Your personal keys can't be checked")
+        case .deviceRemoved: String(localized: "This Mac Was Removed from Your Account")
+        case .leftOutOfRotation: String(localized: "Your Keys Changed Without This Mac")
+        case .ownAccountReset: String(localized: "Your Account Was Reset on Another Device")
+        case .accountEnded: String(localized: "Your Keys Could Not Be Restored")
+        case .unanchored: String(localized: "This Mac's Keys Can't Be Checked")
+        case .personalStopped: String(localized: "Your Personal Keys Can't Be Checked")
         }
     }
 

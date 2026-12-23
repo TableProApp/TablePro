@@ -25,23 +25,29 @@ internal struct ResetCancelSheet: View {
                 Text("Type your recovery key. Hyphens and spaces don't matter.")
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                SecureField(String(localized: "Recovery key"), text: $recoveryKey)
-                    .font(.body.monospaced())
-                    .autocorrectionDisabled()
+                AccountRecoveryKeyField(text: $recoveryKey, onSubmit: stopReset)
                     .disabled(model.work != nil)
             }
         } actions: {
             Button(String(localized: "Cancel"), role: .cancel) { dismiss() }
                 .keyboardShortcut(.cancelAction)
-            Button(String(localized: "Stop Reset")) {
-                Task {
-                    let key = recoveryKey
-                    recoveryKey = ""
-                    if await model.cancel(reset, recoveryKey: key) { dismiss() }
-                }
-            }
-            .keyboardShortcut(.defaultAction)
-            .disabled(recoveryKey.trimmingCharacters(in: .whitespaces).isEmpty || model.work != nil)
+            Button(String(localized: "Stop Reset"), action: stopReset)
+                .keyboardShortcut(.defaultAction)
+                .disabled(!canStop)
+        }
+    }
+
+    private var canStop: Bool {
+        !recoveryKey.trimmingCharacters(in: .whitespaces).isEmpty && model.work == nil
+    }
+
+    // Return reaches both the field and the default button, so the key leaves the field before the first one waits.
+    private func stopReset() {
+        guard canStop else { return }
+        let key = recoveryKey
+        recoveryKey = ""
+        Task {
+            if await model.cancel(reset, recoveryKey: key) { dismiss() }
         }
     }
 }

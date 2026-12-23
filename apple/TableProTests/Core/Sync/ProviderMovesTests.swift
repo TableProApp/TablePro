@@ -42,6 +42,10 @@ private final class FakeMoveEngine: SyncMoveEngine, @unchecked Sendable {
         var openMoveError: CoreError?
         var openMoveGate: AsyncGate?
         var openMoveReads = 0
+        // What the next reads of the plan for another account throw, one each, then what they answer.
+        var newIdentityReadFailures = 0
+        var newIdentityUnsent: UInt64 = 2
+        var newIdentityChoiceError: CoreError?
     }
 
     let opened: SyncProviderTag
@@ -167,11 +171,22 @@ private final class FakeMoveEngine: SyncMoveEngine, @unchecked Sendable {
 
     func planNewIdentity() async throws -> NewIdentityPlanInfo {
         log.append("\(name) planNewIdentity")
-        return NewIdentityPlanInfo(unsent: 2, account: "acct-new")
+        let fails = state.withLockUnchecked { state in
+            guard state.newIdentityReadFailures > 0 else { return false }
+            state.newIdentityReadFailures -= 1
+            return true
+        }
+        if fails {
+            throw ScriptedFailure()
+        }
+        return NewIdentityPlanInfo(unsent: read { $0.newIdentityUnsent }, account: "acct-new")
     }
 
     func chooseForNewIdentity(choice: NewIdentityChoiceTag, account: String) async throws {
         log.append("\(name) chooseForNewIdentity \(choice) \(account)")
+        if let error = read({ $0.newIdentityChoiceError }) {
+            throw error
+        }
     }
 
     func deleteIcloudZone() async throws {
@@ -1031,6 +1046,76 @@ struct ProviderMovesTests {
                 "\(name) planNewIdentity", "\(name) chooseForNewIdentity startEmpty acct-new", "\(name) syncNow",
             ])
         }
+    }
+
+    @Test("A plan for another account that did not read offers Try Again, which reads it and turns the choices on")
+    func newIdentityReadIsTriedAgain() async {
+        let fixture = Fixture(provider: .tableproSync, open: .tableproSync)
+        fixture.opened?.update { $0.newIdentityReadFailures = 2 }
+        let model = SyncNewIdentityModel(moves: fixture.moves)
+        let question = SyncNewIdentityNotice.message(nil)
+
+        await model.readPlan()
+        #expect(model.offersTryAgain)
+        #expect(!model.canChoose)
+        #expect(model.message != question)
+
+        await model.tryAgain()
+        #expect(model.offersTryAgain)
+
+        await model.tryAgain()
+        #expect(!model.offersTryAgain)
+        #expect(model.canChoose)
+        #expect(model.message.hasPrefix(question))
+    }
+
+    @Test("Start Empty asks first when changes were never uploaded, and chooses only once confirmed")
+    func startEmptyAsksBeforeLosingChanges() async throws {
+        let fixture = Fixture(provider: .tableproSync, open: .tableproSync)
+        let model = SyncNewIdentityModel(moves: fixture.moves)
+        await model.readPlan()
+
+        await model.startEmpty()
+        let asked = try #require(model.pendingStartEmpty)
+        #expect(asked.unsent == 2)
+        #expect(SyncNewIdentityNotice.startEmptyMessage(asked).contains("2"))
+        #expect(!fixture.log.all.contains { $0.contains("chooseForNewIdentity") })
+
+        await model.choose(.startEmpty, for: asked)
+        #expect(fixture.log.all.contains("tablepro-sync chooseForNewIdentity startEmpty acct-new"))
+    }
+
+    @Test("Start Empty with everything uploaded, and Move My Data, ask nothing")
+    func choicesThatLoseNothingAskNothing() async {
+        let uploaded = Fixture(provider: .tableproSync, open: .tableproSync)
+        uploaded.opened?.update { $0.newIdentityUnsent = 0 }
+        let empty = SyncNewIdentityModel(moves: uploaded.moves)
+        await empty.readPlan()
+        await empty.startEmpty()
+
+        let unsent = Fixture(provider: .tableproSync, open: .tableproSync)
+        let move = SyncNewIdentityModel(moves: unsent.moves)
+        await move.readPlan()
+        await move.moveMyData()
+
+        #expect(empty.pendingStartEmpty == nil)
+        #expect(uploaded.log.all.contains("tablepro-sync chooseForNewIdentity startEmpty acct-new"))
+        #expect(move.pendingStartEmpty == nil)
+        #expect(unsent.log.all.contains("tablepro-sync chooseForNewIdentity moveMyData acct-new"))
+    }
+
+    @Test("A choice that failed says why, and reads the plan again so it can be made again")
+    func aFailedChoiceKeepsItsReason() async {
+        let fixture = Fixture(provider: .tableproSync, open: .tableproSync)
+        fixture.opened?.update { $0.newIdentityChoiceError = Self.failure("sync.changed") }
+        let model = SyncNewIdentityModel(moves: fixture.moves)
+        await model.readPlan()
+
+        await model.moveMyData()
+
+        #expect(model.message == ProviderMoves.message(forCode: "sync.changed"))
+        #expect(model.canChoose)
+        #expect(!model.offersTryAgain)
     }
 
     // MARK: - iCloud data
