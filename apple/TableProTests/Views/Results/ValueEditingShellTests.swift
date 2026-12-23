@@ -92,8 +92,9 @@ struct ValueEditingShellTests {
         defer { decodable.close() }
         let group = try #require(decodable.toolbar?.items.compactMap { $0 as? NSToolbarItemGroup }.first)
         #expect(group.subitems.map(\.label) == BinaryValueViewerView.modeTitles)
-        try await waitUntil { group.subitems.allSatisfy(\.isEnabled) }
-        #expect(group.subitems.allSatisfy(\.isEnabled))
+        group.validate()
+        #expect(group.subitems.allSatisfy { !$0.isEnabled })
+        try await waitUntil { group.subitems.allSatisfy { $0.isEnabled } }
     }
 
     @Test("A secondary window's toolbar follows the condition its commands wait for")

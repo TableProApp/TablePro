@@ -125,14 +125,14 @@ internal final class SecondaryWindowToolbar: NSObject, NSToolbarDelegate, NSTool
     }
 
     // Every command follows one condition. AppKit validates a toolbar after events, and a value that finishes loading
-    // is none, so a change asks for it.
+    // is none, so a change asks for it. Each item is asked: validateVisibleItems() skips one in the overflow menu.
     func enableCommands(while condition: CurrentValueSubject<Bool, Never>) {
         isCommandEnabled = { _ in condition.value }
         condition
             .removeDuplicates()
             .dropFirst()
             .receive(on: DispatchQueue.main)
-            .sink { [weak toolbar = self.toolbar] _ in toolbar?.validateVisibleItems() }
+            .sink { [weak toolbar = self.toolbar] _ in toolbar?.items.forEach { $0.validate() } }
             .store(in: &subscriptions)
     }
 
