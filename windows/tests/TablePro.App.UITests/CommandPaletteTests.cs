@@ -58,6 +58,6 @@ public sealed partial class ShellTests
 
         app.Click(Row(), () => app.TryFind("SettingsPage") is not null);
         Assert.NotNull(Retry.WhileNull(
-            () => app.TryFind("DataFolderCard"), AppSession.Wait, throwOnTimeout: false).Result);
+            () => app.TryFind("DataFolderCard") is { IsOffscreen: false } card ? card : null, AppSession.Wait, throwOnTimeout: false).Result);
     }
 }

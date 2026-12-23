@@ -7837,6 +7837,9 @@ New fingerprint: {2}</value>
   <data name="PaletteHintClose.Text" xml:space="preserve">
     <value>Esc Close</value>
   </data>
+  <data name="PaletteResultsHeader" xml:space="preserve">
+    <value>Results</value>
+  </data>
   <data name="PaletteRecent" xml:space="preserve">
     <value>Recent</value>
   </data>

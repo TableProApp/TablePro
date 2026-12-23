@@ -25,7 +25,7 @@ public sealed record TablePage(long Offset, int Size, long Rows, long? Total, bo
     // The server that pages the table said no row follows this page, however full it is.
     public bool EndsTable { get; init; }
 
-    // The core's byte limit cut the page before it filled, so rows follow its last one (core ADR 0096).
+    // The core's byte limit, or a read that stopped, cut the page before it filled, so rows follow its last one (core ADR 0096).
     public bool CutForSize { get; init; }
 
     public long FirstRow => Rows == 0 ? 0 : Offset + 1;

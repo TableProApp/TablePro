@@ -214,7 +214,7 @@ public sealed partial class CommandPalette : UserControl
     {
         PaletteGroupHeader.RecentHeader => Strings.Get("PaletteRecent"),
         PaletteGroupHeader.SectionHeader section => Strings.Get("PaletteSection_" + section.Kind),
-        _ => string.Empty,
+        _ => Strings.Get("PaletteResultsHeader"),
     };
 }
 
@@ -222,8 +222,6 @@ public sealed partial class CommandPalette : UserControl
 internal sealed partial class PaletteSection(string title, IReadOnlyList<PaletteRowView> rows) : List<PaletteRowView>(rows)
 {
     public string Title { get; } = title;
-
-    public Visibility HeaderVisibility => Title.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
 }
 
 // One row's display, bound by the item template.

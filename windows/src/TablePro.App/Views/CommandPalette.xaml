@@ -86,7 +86,6 @@
                             <DataTemplate x:DataType="views:PaletteSection">
                                 <TextBlock
                                     Text="{x:Bind Title}"
-                                    Visibility="{x:Bind HeaderVisibility}"
                                     AutomationProperties.HeadingLevel="Level2"
                                     Style="{ThemeResource BodyStrongTextBlockStyle}"
                                     Foreground="{ThemeResource TextFillColorSecondaryBrush}" />

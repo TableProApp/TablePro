@@ -155,12 +155,13 @@ public sealed partial class ShellTests
         app.Find("AppearanceExpander", form).Patterns.ScrollItem.PatternOrDefault?.ScrollIntoView();
         app.Click(
             app.Find("AppearanceExpander", form), () => app.TryFind("ColorBox", form) is not null, form);
-        app.Find("GroupBox", form).Patterns.ScrollItem.PatternOrDefault?.ScrollIntoView();
         var color = app.Find("ColorBox", form);
         app.Screenshot("425-narrow-form-card", form);
-        // Under its header, the field takes the card's whole width.
-        Assert.True(color.BoundingRectangle.Width > 300, $"The field is {color.BoundingRectangle.Width} wide.");
-        AssertInside(form, color, app.Find("GroupBox", form));
+        // Under its header, the field takes the card's whole width. Beside one, it keeps its own.
+        var tls = app.Find("TlsModeBox", form);
+        Assert.True(tls.BoundingRectangle.Width > 300, $"The TLS field is {tls.BoundingRectangle.Width} wide.");
+        Assert.True(color.BoundingRectangle.Width >= 240, $"The color field is {color.BoundingRectangle.Width} wide.");
+        AssertInside(form, tls, color);
     }
 
     [Theory]

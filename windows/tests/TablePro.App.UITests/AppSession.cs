@@ -708,13 +708,20 @@ internal sealed class AppSession : IDisposable
             foreach (var error in windowOutput.Errors)
             {
                 var rule = error.Rule;
-                var name = error.Element?.Properties?.GetValueOrDefault("Name") ?? "(unknown)";
-                errors.Add($"[{rule.ID}] {rule.Description} at {name}");
+                errors.Add($"[{rule.ID}] {rule.Description} at {Describe(error.Element)} in {Describe(error.Element?.Parent)}");
             }
         }
 
         return errors;
     }
+
+    private static readonly string[] ScannedProperties =
+        ["Name", "AutomationId", "ClassName", "ControlType", "BoundingRectangle"];
+
+    private static string Describe(Axe.Windows.Automation.ElementInfo? element) =>
+        element?.Properties is { } properties
+            ? string.Join(' ', ScannedProperties.Select(key => $"{key}={properties.GetValueOrDefault(key)}"))
+            : "(unknown)";
 
     public void Close()
     {

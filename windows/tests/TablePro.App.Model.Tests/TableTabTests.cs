@@ -300,6 +300,23 @@ public sealed class TableTabTests
     }
 
     [Fact]
+    public async Task ASortStoppedAfterItsFirstRowsIsOnThePageOfThoseRows()
+    {
+        await _tab.RunAsync();
+        await _tab.NextPageAsync();
+        var sort = new GridSort(1, SortDirection.Descending);
+        _session.StopsAfter = 40;
+
+        await _tab.SortAsync(sort);
+
+        Assert.Equal(0, _tab.Page.Offset);
+        Assert.Equal(40, _tab.Page.Rows);
+        Assert.Equal(40, _tab.Page.NextOffset);
+        Assert.True(_tab.Page.HasNext);
+        Assert.Equal(sort, _tab.ShownSort);
+    }
+
+    [Fact]
     public async Task ACopiedTabReadsItsPageInTheOrderOfTheFirst()
     {
         var sort = new GridSort(1, SortDirection.Descending);

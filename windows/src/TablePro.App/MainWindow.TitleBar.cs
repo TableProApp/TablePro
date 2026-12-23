@@ -56,6 +56,14 @@ public sealed partial class MainWindow
             : Visibility.Collapsed;
     }
 
+    // TabView shares its width between its tabs only when that width changes, so it misses a name or a tag beside them
+    // that comes or goes. Setting the width mode shares it again.
+    private void OnTitleBarPartSizeChanged(object sender, SizeChangedEventArgs args)
+    {
+        TitleBarTabs.TabWidthMode = TabViewWidthMode.SizeToContent;
+        TitleBarTabs.TabWidthMode = TabViewWidthMode.Equal;
+    }
+
     private void OnTitleBarAddTab(TabView sender, object args)
     {
         if (Workspace is { } workspace)
