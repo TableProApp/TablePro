@@ -1,3 +1,4 @@
+import AppKit
 import Combine
 import Foundation
 import os
@@ -30,6 +31,7 @@ private final class PublishCounter {
 
 @MainActor
 private final class OutsideEffects {
+    var dockIcons: [DockIcon] = []
     var historyRetentionApplies = 0
     var outsideResets = 0
 }
@@ -83,8 +85,11 @@ private final class ManagerFixture {
 
     var storage: AppSettingsStorage { AppSettingsStorage(userDefaults: storageSuite.defaults) }
 
-    init() throws {
+    init(savedDockIcon: String? = nil) throws {
         storageSuite = try EphemeralDefaults()
+        if let savedDockIcon {
+            storageSuite.defaults.set(savedDockIcon, forKey: DockIcon.preferenceKey)
+        }
         localSuite = try EphemeralDefaults()
         root = FileManager.default.temporaryDirectory
             .appendingPathComponent("SettingsSliceTests-\(UUID().uuidString)", isDirectory: true)
@@ -104,6 +109,7 @@ private final class ManagerFixture {
             appEvents: AppEvents(),
             connectionListPreferences: ConnectionListPreferences(defaults: localSuite.defaults, appEvents: AppEvents()),
             passwordSyncDefaults: localSuite.defaults,
+            applyDockIcon: { effects.dockIcons.append($0) },
             switchSync: { _ in },
             changeSyncCategories: {},
             applyHistoryRetention: { effects.historyRetentionApplies += 1 },
@@ -118,6 +124,45 @@ private final class ManagerFixture {
 
 @MainActor
 struct SettingsSliceTests {
+    @Test("The saved Dock icon applies at launch, changes immediately and resets without syncing")
+    func dockIconStaysLocal() throws {
+        let fixture = try ManagerFixture(savedDockIcon: "blue")
+        let selection = fixture.manager.dockIconSlice
+        #expect(selection.value == .blue)
+        #expect(fixture.effects.dockIcons == [.blue])
+
+        selection.value = .purple
+        selection.value = .purple
+        #expect(fixture.storage.loadDockIcon() == .purple)
+        #expect(fixture.effects.dockIcons == [.blue, .purple])
+
+        fixture.manager.resetToDefaults()
+        #expect(selection.value == .system)
+        #expect(fixture.storage.loadDockIcon() == .system)
+        #expect(fixture.effects.dockIcons == [.blue, .purple, .system])
+        #expect(fixture.tracker.dirtyIds(for: .settings).isEmpty)
+    }
+
+    @Test("An unknown icon leaves the system in control without overwriting the saved choice")
+    func unknownDockIcon() throws {
+        let fixture = try ManagerFixture(savedDockIcon: "future")
+        #expect(fixture.manager.dockIconSlice.value == .system)
+        #expect(fixture.effects.dockIcons.isEmpty)
+        #expect(fixture.storageSuite.defaults.string(forKey: DockIcon.preferenceKey) == "future")
+    }
+
+    @Test("Every alternative ships in the app and the pinned tile has a loadable plug-in")
+    func dockIconResources() throws {
+        #expect(DockIcon.system.overrideImage(in: .main) == nil)
+        for icon in DockIcon.allCases where icon != .system {
+            #expect(icon.overrideImage(in: .main)?.isValid == true)
+        }
+        let name = try #require(Bundle.main.object(forInfoDictionaryKey: "NSDockTilePlugIn") as? String)
+        let url = try #require(Bundle.main.builtInPlugInsURL).appendingPathComponent(name)
+        let plugin = try #require(Bundle(url: url))
+        #expect(plugin.principalClass is NSDockTilePlugIn.Type)
+    }
+
     nonisolated private static func clampingMaxEntries(_ settings: HistorySettings) -> HistorySettings {
         var clamped = settings
         clamped.maxEntries = max(0, settings.maxEntries)

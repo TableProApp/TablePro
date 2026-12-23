@@ -32,5 +32,11 @@ extension SettingsRow {
         aliases: ["font", "family", "size", "data grid"]
     )
 
-    static let appearanceRows: [SettingsRow] = [appearanceMode, lightTheme, darkTheme, editorFont, gridFont]
+    static let dockIcon = SettingsRow(
+        "appearance.dock-icon", .root(.appearance), String(localized: "App icon"),
+        detail: String(localized: "The Dock keeps this icon even after you quit TablePro. Applies to this Mac."),
+        aliases: ["app icon", "dock icon"]
+    )
+
+    static let appearanceRows: [SettingsRow] = [appearanceMode, lightTheme, darkTheme, dockIcon, editorFont, gridFont]
 }

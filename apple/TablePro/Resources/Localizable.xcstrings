@@ -37961,6 +37961,46 @@
         }
       }
     },
+    "App icon" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Icône de l’app"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "앱 아이콘"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uygulama simgesi"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Biểu tượng ứng dụng"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "应用图标"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "應用程式圖示"
+          }
+        }
+      }
+    },
     "App Profile ID" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -261318,6 +261358,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "La déconnexion a été annulée."
+          }
+        }
+      }
+    },
+    "The Dock keeps this icon even after you quit TablePro. Applies to this Mac." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le Dock conserve cette icône même après la fermeture de TablePro. Ce réglage s’applique uniquement à ce Mac."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TablePro를 종료한 후에도 Dock에 이 아이콘이 표시됩니다. 이 Mac에만 적용됩니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TablePro’dan çıktıktan sonra da Dock’ta bu simge görünür. Bu ayar yalnızca bu Mac için geçerlidir."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dock vẫn hiển thị biểu tượng này sau khi bạn thoát TablePro. Cài đặt này chỉ áp dụng cho máy Mac này."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "退出 TablePro 后，程序坞仍会显示所选图标。此设置仅适用于这台 Mac。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "結束 TablePro 後，Dock 仍會顯示所選圖示。此設定僅適用於這部 Mac。"
           }
         }
       }

@@ -461,6 +461,34 @@ extension GlobalStateSuites {
             await host.tearDown()
         }
 
+        @Test("Pressing a Dock icon applies it immediately and the first button restores the default")
+        func dockIconButtonsApplySelection() async throws {
+            let host = try Host()
+            let (controller, window) = try host.makeController()
+            let choice = AppSettingsManager.shared.dockIconSlice
+            let original = choice.value
+            defer { choice.value = original }
+            choice.value = .system
+            let initialImage = try #require(NSApp.applicationIconImage.tiffRepresentation)
+            controller.prepareToShow(.root(.appearance))
+            window.orderFront(nil)
+            window.layoutIfNeeded()
+
+            try await waitUntil { Self.settingsElement("appearance-icon-dark") != nil }
+            let dark = try #require(Self.settingsElement("appearance-icon-dark"))
+            #expect(AXUIElementPerformAction(dark, kAXPressAction as CFString) == .success)
+            try await waitUntil { choice.value == .dark }
+            // AppKit returns one rendered size, while the bundled icon has several resolutions.
+            #expect(NSApp.applicationIconImage.tiffRepresentation != initialImage)
+
+            let reset = try #require(Self.settingsElement("appearance-icon-system"))
+            #expect(AXUIElementPerformAction(reset, kAXPressAction as CFString) == .success)
+            try await waitUntil { choice.value == .system }
+            #expect(AppSettingsStorage.shared.loadDockIcon() == .system)
+            #expect(NSApp.applicationIconImage.tiffRepresentation == initialImage)
+            await host.tearDown()
+        }
+
         @Test("Only Keyboard and Extensions put a filter in the toolbar")
         func paneFilterFollowsThePane() async throws {
             let host = try Host()

@@ -446,6 +446,10 @@ targets:
       - target: CSVImport
         embed: true
         copy: { destination: plugins }
+      - target: TableProDockTile
+        embed: true
+        codeSign: true
+        copy: { destination: plugins }
       - package: TableProEditor
         products: [TableProEditorKit, TableProTextEngine]
       - package: TableProGrammars
@@ -518,6 +522,23 @@ targets:
           COPY_PHASE_STRIP: YES
           # Debug keeps its exports: the test bundle links against the app.
           EXPORTED_SYMBOLS_FILE: $(SRCROOT)/Configs/NoExportedSymbols.exp
+
+  # Loaded by macOS, independently of the app and its database plugins.
+  TableProDockTile:
+    type: bundle
+    platform: macOS
+    sources:
+      - TableProDockTile
+      - TablePro/Models/Settings/DockIcon.swift
+    settings:
+      base:
+        DEVELOPMENT_TEAM: $(TABLEPRO_DEVELOPMENT_TEAM)
+        ENABLE_HARDENED_RUNTIME: YES
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_NSPrincipalClass: $(PRODUCT_MODULE_NAME).TableProDockTile
+        PRODUCT_BUNDLE_IDENTIFIER: $(TABLEPRO_APP_BUNDLE_IDENTIFIER).DockTile
+        SKIP_INSTALL: YES
+        WRAPPER_EXTENSION: docktileplugin
 
   # ─── Plugin ABI ───────────────────────────────────────────────────────────────
 

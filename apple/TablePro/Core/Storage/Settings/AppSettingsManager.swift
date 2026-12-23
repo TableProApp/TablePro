@@ -11,6 +11,7 @@ final class AppSettingsManager {
     let appearanceSlice: SettingsSlice<AppearanceSettings>
     // Device-local, like typography: each Mac picks Auto, Light or Dark for itself.
     let appearanceModeSlice: SettingsSlice<AppAppearanceMode>
+    let dockIconSlice: SettingsSlice<DockIcon>
     let editorSlice: SettingsSlice<EditorSettings>
     let formatterSlice: SettingsSlice<SQLFormatterSettings>
     // Device-local, absent from `AppSettingsCategory.synced`: a zoom press never pushes a record an older build could reset.
@@ -129,6 +130,15 @@ final class AppSettingsManager {
         copilotService: CopilotService = .shared,
         connectionListPreferences: ConnectionListPreferences = .shared,
         passwordSyncDefaults: UserDefaults = AppStorageEnvironment.shared.defaults,
+        applyDockIcon: @escaping @MainActor (DockIcon) -> Void = { icon in
+            NSApp.applicationIconImage = icon.overrideImage(in: .main)
+            // A sandbox or device profile must never change the real user's pinned tile.
+            guard AppStorageEnvironment.shared.isProductionStore else { return }
+            DistributedNotificationCenter.default().postNotificationName(
+                DockIcon.didChange, object: Bundle.main.bundleIdentifier,
+                userInfo: [DockIcon.preferenceKey: icon.rawValue], deliverImmediately: true
+            )
+        },
         switchSync: @escaping @MainActor (Bool) -> Void = { enabled in
             // Read at call time, so building the shared settings never builds the coordinator.
             if enabled {
@@ -168,6 +178,7 @@ final class AppSettingsManager {
         generalSlice = SettingsSlice(storage.loadGeneral())
         appearanceSlice = SettingsSlice(storage.loadAppearance())
         appearanceModeSlice = SettingsSlice(storage.loadAppearanceMode())
+        dockIconSlice = SettingsSlice(storage.loadDockIcon())
         editorSlice = SettingsSlice(storage.loadEditor())
         formatterSlice = SettingsSlice(storage.loadFormatter())
         dataGridSlice = SettingsSlice(storage.loadDataGrid(), normalize: { $0.normalized })
@@ -195,6 +206,14 @@ final class AppSettingsManager {
         dateFormattingService.updateFormat(dataGridSlice.value.dateFormat)
 
         attachCommits()
+        // AppKit owns the default. Only a custom icon needs restoring when the process starts.
+        if dockIconSlice.value != .system {
+            applyDockIcon(dockIconSlice.value)
+        }
+        dockIconSlice.attach { _, icon in
+            storage.saveDockIcon(icon)
+            applyDockIcon(icon)
+        }
     }
 
     // Settings saved before there was an active provider would otherwise read as AI turned off.
@@ -216,6 +235,7 @@ final class AppSettingsManager {
         general = resetGeneral
         appearance = .default
         appearanceMode = .auto
+        dockIconSlice.value = .system
         editor = .default
         formatter = .default
         notifications = .default
