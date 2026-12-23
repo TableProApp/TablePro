@@ -1399,7 +1399,7 @@ mod tests {
             descendants(&shell.toast_overlay())
                 .iter()
                 .filter_map(|widget| widget.downcast_ref::<gtk::Label>())
-                .any(|label| label.label() == "That name is already used by another saved query.")
+                .any(|label| label.label() == "That name is already used by another saved query")
         })
         .expect("name conflict explained");
         wait_until(WAIT, || test.hold.live() == 0).expect("hold ended after failure");
