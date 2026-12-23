@@ -18,7 +18,7 @@ struct FilterBar: View {
     @State private var showSQLSheet = false
     @State private var generatedSQL = ""
     @State private var showSaveFilterSheet = false
-    @State private var presetError: String?
+    @State private var deleteError: ErrorPresentation?
     @State private var focusedFilterId: UUID?
     @State private var filterRowsHeight: CGFloat = 0
     @State private var patternDraft = BrowseSearchState()
@@ -83,10 +83,7 @@ struct FilterBar: View {
                 }
             }
         }
-        .errorAlert(Binding(
-            get: { presetError.map { ErrorPresentation(title: String(localized: "Couldn't Save Filters"), message: $0) } },
-            set: { if $0 == nil { presetError = nil } }
-        ))
+        .errorAlert($deleteError)
     }
 
     // MARK: - Conditions
@@ -628,7 +625,10 @@ struct FilterBar: View {
         do {
             try presetStore.deletePreset(preset)
         } catch {
-            presetError = error.localizedDescription
+            deleteError = ErrorPresentation(
+                title: String(format: String(localized: "Couldn't Delete “%@”"), preset.name),
+                message: error.localizedDescription
+            )
         }
     }
 }
