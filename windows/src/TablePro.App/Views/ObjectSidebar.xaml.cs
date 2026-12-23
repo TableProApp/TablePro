@@ -97,7 +97,8 @@ public sealed partial class ObjectSidebar : UserControl
         // The list was read from the catalog the refresh dropped; a load another took over leaves the list to that one.
         if (await LoadTreeAsync(refresh: true).ConfigureAwait(true) && ObjectFilter.Text.Length > 0)
         {
-            await FilterAsync(ObjectFilter.Text).ConfigureAwait(true);
+            // Not waited for: whoever asked for the refresh needs the tree, and this can read every schema.
+            _ = FilterAsync(ObjectFilter.Text);
         }
     }
 

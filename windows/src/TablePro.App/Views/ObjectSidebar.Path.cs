@@ -16,10 +16,14 @@ public sealed partial class ObjectSidebar
         SelectFollowed();
     }
 
-    // A tab that names no schema is in the default one, and another schema can hold the same name.
-    private ShownObject? Followed => _followed is { Schema: null } shown && !SingleSchema
-        ? shown with { Schema = _defaultSchema }
-        : _followed;
+    private ShownObject? Followed => _followed is { } shown
+        ? shown with { Schema = SchemaOf(shown.Schema, shown.Kind) }
+        : null;
+
+    // What names no schema is in the default one, and another schema can hold the same name. A function that names
+    // none belongs to the server.
+    private string? SchemaOf(string? schema, ObjectKind? kind) =>
+        schema ?? (SingleSchema || kind == ObjectKind.Function ? null : _defaultSchema);
 
     private void SelectFollowed()
     {
@@ -103,12 +107,12 @@ public sealed partial class ObjectSidebar
     private List<BreadcrumbItem> PathOf(ObjectNode node)
     {
         List<BreadcrumbItem> path = [];
-        if (!SingleSchema && node.Schema is { } schema)
+        var entry = node.Entry ?? node.Owner;
+        if (!SingleSchema && SchemaOf(node.Schema, entry?.Kind) is { } schema)
         {
             path.Add(new BreadcrumbItem(schema, BreadcrumbPlace.Schema, schema, null));
         }
 
-        var entry = node.Entry ?? node.Owner;
         if (FolderOf(node, entry) is { } folder)
         {
             path.Add(new BreadcrumbItem(folder.Title, BreadcrumbPlace.Row, folder.Schema, folder));
@@ -131,7 +135,7 @@ public sealed partial class ObjectSidebar
 
         var folders = SingleSchema
             ? Objects
-            : Objects.FirstOrDefault(schema => schema.Schema == node.Schema)?.Children ?? [];
+            : Objects.FirstOrDefault(schema => schema.Schema == SchemaOf(node.Schema, entry?.Kind))?.Children ?? [];
         return entry is null
             ? folders.FirstOrDefault(folder => folder.Folder is { } listed && ReferenceEquals(listed, node.Folder))
             : folders.FirstOrDefault(folder => folder.Folder?.Objects.Contains(entry) == true);

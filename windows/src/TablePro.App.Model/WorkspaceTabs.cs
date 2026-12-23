@@ -123,9 +123,9 @@ public sealed class WorkspaceTabs<TItem>
 
     public bool HasToTheRight(TItem item) => ToTheRightOf(item).Count > 0;
 
-    public Task CloseOthersAsync(TItem item) => CloseEachAsync(OthersOf(item));
+    public Task CloseOthersAsync(TItem item) => CloseEachAsync(OthersOf(item), item);
 
-    public Task CloseToTheRightAsync(TItem item) => CloseEachAsync(ToTheRightOf(item));
+    public Task CloseToTheRightAsync(TItem item) => CloseEachAsync(ToTheRightOf(item), item);
 
     // The table the tab shows was dropped: nothing is asked, since its changes have nowhere to go, and the tab is not
     // kept to reopen.
@@ -242,13 +242,19 @@ public sealed class WorkspaceTabs<TItem>
     }
 
     // One at a time, since each may ask; a tab that stays ends the rest. One already closing, or gone meanwhile, is passed.
-    private async Task CloseEachAsync(List<TItem> items)
+    private async Task CloseEachAsync(List<TItem> items, TItem kept)
     {
         _closed.KeepRoomFor(items.Count);
         try
         {
             foreach (var item in items)
             {
+                // Another command took the tab this one keeps, so the rest stay.
+                if (!Stays(kept))
+                {
+                    return;
+                }
+
                 if (_closing.Contains(item) || IndexOf(item) < 0)
                 {
                     continue;

@@ -334,6 +334,23 @@ public sealed class WorkspaceTabsTests
     }
 
     [Fact]
+    public async Task TwoCommandsThatEachKeepATabLeaveOne()
+    {
+        var closing = new Gate();
+        var first = new FakeTab("Query 1");
+        var slow = new FakeTab("Query 2") { Closing = closing };
+        var last = new FakeTab("Query 3");
+        _strip.Tabs.AddRange([first, slow, last]);
+
+        var earlier = _tabs.CloseOthersAsync(first);
+        await _tabs.CloseOthersAsync(last);
+        closing.Open();
+        await earlier;
+
+        Assert.Same(last, Assert.Single(_strip.Tabs));
+    }
+
+    [Fact]
     public async Task ATabAlreadyClosingDoesNotStopTheRest()
     {
         var closing = new Gate();
