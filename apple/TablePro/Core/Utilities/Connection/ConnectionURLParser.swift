@@ -457,7 +457,7 @@ struct ConnectionURLParser {
         }
     }
 
-    private static func resolveDBType(from scheme: String) -> DatabaseType? {
+    static func resolveDBType(from scheme: String) -> DatabaseType? {
         switch scheme {
         case "postgresql", "postgres":
             return .postgresql

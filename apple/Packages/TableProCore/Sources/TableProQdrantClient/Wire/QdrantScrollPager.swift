@@ -1,4 +1,5 @@
 import Foundation
+import TableProWireIO
 
 // The sort checks a sorted browse has already passed, so only its first page pays for them.
 public final class QdrantPagingCache: @unchecked Sendable {
@@ -28,12 +29,23 @@ public extension QdrantClient {
     // at the wrong row once another client added or removed a point before it. A node older than 1.10
     // has no Query API, so its pages walk the ids from the start.
     func pointPage(collection: String, filter: [String: Any]?, offset: Int, limit: Int) async throws -> [QdrantPoint] {
+        try await pointPage(collection: collection, filter: filter, offset: offset, limit: limit, replyLimit: nil).points
+    }
+
+    // Under `replyLimit`, the leading points of that page.
+    func pointPage(
+        collection: String,
+        filter: [String: Any]?,
+        offset: Int,
+        limit: Int,
+        replyLimit: JSONReplyLimit?
+    ) async throws -> QdrantPointPage {
         if QdrantServerVersion.hasQueryAPI(serverVersion) {
             var body: [String: Any] = ["limit": limit, "offset": offset, "with_payload": true, "with_vector": true]
             if let filter {
                 body["filter"] = filter
             }
-            return try await query(collection: collection, body: body)
+            return try await query(collection: collection, body: body, limit: replyLimit)
         }
         var position = 0
         var cursor: Any?
@@ -43,14 +55,16 @@ public extension QdrantClient {
                 collection: collection,
                 body: Self.scrollBody(filter: filter, limit: min(offset - position, Self.walkBatchSize), cursor: cursor, withData: false)
             )
-            guard let next = page.nextCursor else { return [] }
+            guard let next = page.nextCursor else { return QdrantPointPage(points: [], limited: nil, limit: replyLimit) }
             position += page.points.count
             cursor = next
         }
-        return try await scroll(
+        let page = try await scroll(
             collection: collection,
-            body: Self.scrollBody(filter: filter, limit: limit, cursor: cursor, withData: true)
-        ).points
+            body: Self.scrollBody(filter: filter, limit: limit, cursor: cursor, withData: true),
+            limit: replyLimit
+        )
+        return QdrantPointPage(points: page.points, limited: page.limited, limit: replyLimit)
     }
 
     // Without vectors this reads payloads only, which is how an export learns every key before its header. A page is

@@ -1,6 +1,7 @@
 import Foundation
 import TableProFirebaseCore
 import TableProGoogleCloud
+import TableProWireIO
 
 public final class FirestoreClient: @unchecked Sendable {
     public let projectId: String
@@ -72,16 +73,48 @@ public final class FirestoreClient: @unchecked Sendable {
     // MARK: - Reads
 
     public func runQuery(parent: String, body: FirebaseJSON, operation: String) async throws -> [FirestoreDocument] {
+        try await runQuery(parent: parent, body: body, operation: operation, limit: nil).documents
+    }
+
+    // The leading documents of the same query, and whether the reply held more.
+    public func runQuery(
+        parent: String,
+        body: FirebaseJSON,
+        operation: String,
+        limit: JSONReplyLimit?
+    ) async throws -> (documents: [FirestoreDocument], isCut: Bool) {
         let response = try await requester.send(
             method: "POST",
             url: try url(documentName(parent) + ":runQuery"),
-            body: body.data()
+            body: body.data(),
+            limit: limit
         )
         try response.requireSuccess(operation)
         let root = documentRoot
-        return try (response.json().arrayValue ?? []).compactMap { item in
-            guard let document = item["document"] else { return nil }
-            return try FirestoreDocument(rest: document, documentRoot: root)
+        let documents = try (response.json().arrayValue ?? []).compactMap { item in
+            // The query streams its results, so one that fails partway has already answered 200 and says so here.
+            if let error = item["error"] {
+                var status = 500
+                if case .int(let code)? = error["code"] { status = Int(code) }
+                throw FirebaseError.from(status: status, body: item.data(), operation: operation)
+            }
+            return try FirestoreDocument(queryResult: item, documentRoot: root)
+        }
+        return (documents, response.isCut)
+    }
+
+    // For `runQuery`, whose reply is an array of one result per document. `target` decides the name cell a row shows.
+    public func queryLimit(
+        rowCap: Int?,
+        byteLimit: Int,
+        target: FirestoreCollectionTarget
+    ) -> JSONReplyLimit {
+        let root = documentRoot
+        return JSONReplyLimit(rowArrays: [[]], rowCap: rowCap, byteLimit: byteLimit) { item in
+            guard let json = try? FirebaseJSON.parse(item),
+                  let document = try? FirestoreDocument(queryResult: json, documentRoot: root)
+            else { return nil }
+            return document.cellBytes(in: target)
         }
     }
 

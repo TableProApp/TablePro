@@ -7,18 +7,18 @@ publish.workspace = true
 
 [dependencies]
 rcgen.workspace = true
+rustls.workspace = true
 tablepro-test-support.workspace = true
 tempfile.workspace = true
 testcontainers.workspace = true
 testcontainers-modules = { workspace = true, features = ["postgres", "mssql_server"] }
 thiserror.workspace = true
-tokio = { workspace = true, features = ["fs", "io-util"] }
+tokio = { workspace = true, features = ["fs", "io-util", "net", "rt"] }
+tokio-rustls.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
-rustls.workspace = true
 tiberius.workspace = true
-tokio-rustls.workspace = true
 tokio-util = { workspace = true, features = ["compat"] }
 
 [lints]

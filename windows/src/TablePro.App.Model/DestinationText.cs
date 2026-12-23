@@ -49,6 +49,27 @@ public static class DestinationText
         return database.Length == 0 ? server : server + "/" + database;
     }
 
+    // Tells one destination from another where the text a question shows leaves parts out. Never shown.
+    public static string Key(SavedConnection connection)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        var ssh = connection.Ssh;
+        IEnumerable<string?> parts =
+        [
+            connection.EngineId, connection.Host, connection.Port.ToString(CultureInfo.InvariantCulture), connection.Database,
+            ssh?.Host, ssh?.Port?.ToString(CultureInfo.InvariantCulture), .. ssh?.JumpHosts ?? [],
+        ];
+        return string.Join('\n', parts);
+    }
+
+    // The SSH server a tunnel goes through, with its port when the connection sets one.
+    public static string Ssh(SshSettings ssh)
+    {
+        ArgumentNullException.ThrowIfNull(ssh);
+        var host = Shown(ssh.Host);
+        return ssh.Port is { } port ? host + ":" + port.ToString(CultureInfo.InvariantCulture) : host;
+    }
+
     // From the root, the home folder, a drive or a share. //host is a URL without its scheme.
     private static bool IsLocalPath(string text)
     {

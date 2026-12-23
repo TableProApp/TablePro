@@ -1210,6 +1210,41 @@ fn a_search_for_a_tag_lists_every_connection_that_has_it() {
 }
 
 #[gtk4::test]
+fn an_abbreviation_finds_a_connection_only_when_none_contains_the_text() {
+    let pickers = Pickers::new();
+    let view = &pickers.views[0];
+    let mut library = NestedLibrary::default();
+    library.connection("Prod Analytics", None);
+    pickers.show(library.list());
+
+    view.set_search("pay");
+    assert_eq!(view.sections(), [section("", &["Prod Analytics"])]);
+
+    library.connection("payments-dev", None);
+    pickers.show(library.list());
+    assert_eq!(view.sections(), [section("", &["payments-dev"])]);
+
+    view.set_search("panl");
+    assert_eq!(view.sections(), [section("", &["Prod Analytics"])]);
+    view.set_search("psql");
+    assert_eq!(view.sections(), [section("", &["Prod Analytics", "payments-dev"])]);
+
+    let mut library = NestedLibrary::default();
+    library.connection("Service Registry", None);
+    library.add(SavedConnection {
+        driver_id: "mssql".to_owned(),
+        ..saved_connection("orders")
+    });
+    pickers.show(library.list());
+    view.set_search("server");
+    assert_eq!(
+        view.sections(),
+        [section("", &["orders"])],
+        "SQL Server contains the word, so nothing is read as an abbreviation"
+    );
+}
+
+#[gtk4::test]
 fn revealing_imported_connections_clears_a_search_that_hides_them() {
     let pickers = Pickers::new();
     let view = &pickers.views[0];

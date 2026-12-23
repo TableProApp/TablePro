@@ -1,4 +1,6 @@
 import Foundation
+import TableProHTTP
+import TableProWireIO
 
 public struct GoogleRESTRequest: Sendable, Equatable {
     public let method: String
@@ -20,11 +22,14 @@ public struct GoogleRESTResponse: Sendable, Equatable {
     public let statusCode: Int
     public let headers: [String: String]
     public let body: Data
+    // The read stopped at its row or byte limit, so the body ends after the last row kept.
+    public let isCut: Bool
 
-    public init(statusCode: Int, headers: [String: String] = [:], body: Data) {
+    public init(statusCode: Int, headers: [String: String] = [:], body: Data, isCut: Bool = false) {
         self.statusCode = statusCode
         self.headers = headers
         self.body = body
+        self.isCut = isCut
     }
 
     public var isSuccess: Bool {
@@ -37,7 +42,8 @@ public struct GoogleRESTResponse: Sendable, Equatable {
 }
 
 public protocol GoogleRESTTransport: Sendable {
-    func send(_ request: GoogleRESTRequest) async throws -> GoogleRESTResponse
+    // `limit` nil reads the whole reply.
+    func send(_ request: GoogleRESTRequest, limit: JSONReplyLimit?) async throws -> GoogleRESTResponse
     func cancelAll()
 }
 
@@ -65,7 +71,7 @@ public final class URLSessionGoogleRESTTransport: GoogleRESTTransport, @unchecke
         tasks.forEach { $0.cancel() }
     }
 
-    public func send(_ request: GoogleRESTRequest) async throws -> GoogleRESTResponse {
+    public func send(_ request: GoogleRESTRequest, limit: JSONReplyLimit?) async throws -> GoogleRESTResponse {
         var urlRequest = URLRequest(url: request.url)
         urlRequest.httpMethod = request.method
         urlRequest.httpBody = request.body
@@ -76,7 +82,19 @@ public final class URLSessionGoogleRESTTransport: GoogleRESTTransport, @unchecke
         let tracker = GoogleRESTTaskTracker(transport: self)
         defer { tracker.finish() }
         do {
-            let (data, response) = try await session.data(for: urlRequest, delegate: tracker)
+            let body: Data
+            let response: URLResponse
+            var isCut = false
+            if let limit {
+                let reply: LimitedJSONReply
+                (reply, response) = try await session.limitedJSONReply(
+                    for: urlRequest, delegate: tracker, startGate: tracker.startGate, limit: limit
+                )
+                body = reply.body
+                isCut = reply.isCut
+            } else {
+                (body, response) = try await session.data(for: urlRequest, delegate: tracker, startGate: tracker.startGate)
+            }
             guard let http = response as? HTTPURLResponse else {
                 throw transportError(String(localized: "The server answered with something other than HTTP."))
             }
@@ -84,7 +102,7 @@ public final class URLSessionGoogleRESTTransport: GoogleRESTTransport, @unchecke
             for (key, value) in http.allHeaderFields {
                 if let key = key as? String, let value = value as? String { headers[key] = value }
             }
-            return GoogleRESTResponse(statusCode: http.statusCode, headers: headers, body: data)
+            return GoogleRESTResponse(statusCode: http.statusCode, headers: headers, body: body, isCut: isCut)
         } catch let error as URLError where error.code == .cancelled {
             throw CancellationError()
         } catch let error as URLError {
@@ -102,6 +120,7 @@ public final class URLSessionGoogleRESTTransport: GoogleRESTTransport, @unchecke
 }
 
 private final class GoogleRESTTaskTracker: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    let startGate = RequestStartGate()
     private weak var transport: URLSessionGoogleRESTTransport?
     private let lock = NSLock()
     private var task: URLSessionTask?
@@ -111,6 +130,7 @@ private final class GoogleRESTTaskTracker: NSObject, URLSessionTaskDelegate, @un
     }
 
     func urlSession(_ session: URLSession, didCreateTask task: URLSessionTask) {
+        startGate.adopt(task)
         lock.withLock { self.task = task }
         transport?.register(task)
     }

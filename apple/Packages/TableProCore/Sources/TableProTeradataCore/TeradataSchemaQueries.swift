@@ -31,7 +31,7 @@ public enum TeradataSchemaQueries {
     public static func columns(database: String, table: String) -> String {
         """
         SELECT ColumnName, ColumnType, ColumnLength, DecimalTotalDigits, \
-        DecimalFractionalDigits, Nullable, DefaultValue, ColumnId \
+        DecimalFractionalDigits, Nullable, DefaultValue, ColumnId, CommentString \
         FROM DBC.ColumnsV \
         WHERE DatabaseName = \(quoteLiteral(database)) AND TableName = \(quoteLiteral(table)) \
         ORDER BY ColumnId
@@ -102,8 +102,12 @@ public enum TeradataSchemaQueries {
     ) -> [String] {
         comments.compactMap { entry in
             guard let comment = entry.comment, !comment.isEmpty else { return nil }
-            return "COMMENT ON COLUMN \(qualifiedTable).\(quoteIdentifier(entry.column)) IS \(quoteLiteral(comment))"
+            return columnCommentStatement(qualifiedTable: qualifiedTable, column: entry.column, comment: comment)
         }
+    }
+
+    public static func columnCommentStatement(qualifiedTable: String, column: String, comment: String?) -> String {
+        "COMMENT ON COLUMN \(qualifiedTable).\(quoteIdentifier(column)) IS \(quoteLiteral(comment ?? ""))"
     }
 
     public static func currentDatabase() -> String {

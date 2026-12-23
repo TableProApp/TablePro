@@ -23,6 +23,9 @@ internal enum CompareObjectKind: String, Codable, Hashable, Sendable, CaseIterab
     case trigger
     case sequence
 
+    /// What a comparison reads, and so what its options offer. A sequence is only a name an object copy steps around.
+    internal static let compared = allCases.filter { $0 != .sequence }
+
     internal var displayName: String {
         switch self {
         case .table: return String(localized: "Table")
