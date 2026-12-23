@@ -619,7 +619,7 @@ struct AccountSettingsModelTests {
         await model.signOut()
 
         #expect(!fixture.account.services.isSignedIn)
-        #expect(model.actionFailure?.title == String(localized: "Team Library data is still on this Mac"))
+        #expect(model.actionFailure?.title == String(localized: "Team Library Data Is Still on This Mac"))
     }
 
     @Test("Signed out another way while Sign Out asks: the question closes and the data stays with the account")
