@@ -110,10 +110,10 @@ enum TypesenseApiKeys {
         return parts.isEmpty ? nil : parts.joined(separator: "; ")
     }
 
-    // Requests outside `/collections/<name>`, which the server answers whatever collections a key names.
+    // Only these live in a collection. The server answers any other request, `keys:delete` for one, whatever collections
+    // the key names.
     static func ignoresCollections(_ action: String) -> Bool {
-        action == "collections:list"
-            || ["aliases:", "keys:", "metrics.json:", "stats.json:", "debug:"].contains(where: action.hasPrefix)
+        action != "*" && !["documents:", "collections:", "synonyms:", "overrides:"].contains(where: action.hasPrefix)
     }
 
     /// A Typesense key carries actions and a collection list, and the pair is the grant: every
@@ -128,12 +128,9 @@ enum TypesenseApiKeys {
             let held = ignoresCollections(action) ? [.server] : scopes
             grants += held.map { PluginGrantInfo(privilege: action, scope: $0, isGrantable: false) }
         }
-        guard scopes != [.server] else { return grants }
-        // A wildcard limited to some collections still reaches the requests that ignore collections.
-        let everywhere = actionCatalog.map(\.name).filter { action in
-            ignoresCollections(action) && !key.actions.contains(action)
-                && (key.actions.contains("*") || (action == "collections:list" && key.actions.contains("collections:*")))
-        }
+        guard scopes != [.server], key.actions.contains("*") else { return grants }
+        // `*` limited to some collections still reaches every request that ignores collections.
+        let everywhere = actionCatalog.map(\.name).filter { ignoresCollections($0) && !key.actions.contains($0) }
         return grants + everywhere.map { PluginGrantInfo(privilege: $0, scope: .server, isGrantable: false) }
     }
 
