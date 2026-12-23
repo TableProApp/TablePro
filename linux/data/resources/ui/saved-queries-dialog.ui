@@ -39,7 +39,7 @@
                     <property name="name">empty</property>
                     <property name="child">
                       <object class="AdwStatusPage" id="status_page">
-                        <property name="icon-name">document-open-recent-symbolic</property>
+                        <property name="icon-name">text-x-generic-symbolic</property>
                         <property name="title" translatable="yes">No Saved Queries</property>
                         <property name="description" translatable="yes">Save a query from the editor and it will be listed here.</property>
                       </object>

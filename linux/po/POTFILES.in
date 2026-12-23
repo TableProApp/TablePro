@@ -553,13 +553,16 @@ crates/app/src/ui/result_pane/result_set_view.rs
 crates/app/src/ui/result_pane/result_summary.rs
 crates/app/src/ui/safe_mode.rs
 crates/app/src/ui/saved_queries_dialog/imp.rs
-crates/app/src/ui/saved_queries_dialog/keyword_prompt.rs
 crates/app/src/ui/saved_queries_dialog/mod.rs
 crates/app/src/ui/saved_queries_dialog/saved_query_listing.rs
 crates/app/src/ui/saved_queries_dialog/saved_query_object.rs
 crates/app/src/ui/saved_queries_dialog/saved_query_object_imp.rs
 crates/app/src/ui/saved_queries_dialog/saved_query_row.rs
 crates/app/src/ui/saved_queries_dialog/tests.rs
+crates/app/src/ui/saved_query_commands/keyword_prompt.rs
+crates/app/src/ui/saved_query_commands/mod.rs
+crates/app/src/ui/saved_query_commands/prompts.rs
+crates/app/src/ui/saved_query_commands/query_change.rs
 crates/app/src/ui/session_target.rs
 crates/app/src/ui/session_window/application_notification_sink.rs
 crates/app/src/ui/session_window/connect_failed_page.rs

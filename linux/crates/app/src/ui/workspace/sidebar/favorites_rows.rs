@@ -1,5 +1,6 @@
 use super::*;
 use crate::i18n::gettext_f;
+use crate::ui::saved_query_commands::{COPY, DELETE, KEYWORD, MOVE, OPEN, RENAME, REPLACE, SHARE, query_menu};
 
 pub(super) fn factory(index: SharedIndex) -> gtk::SignalListItemFactory {
     let factory = gtk::SignalListItemFactory::new();
@@ -71,8 +72,8 @@ fn bind(item: &glib::Object, index: &SharedIndex) {
     row.set_widget_name(&node.key().target());
     if let Some(icon) = row.first_child().and_downcast::<gtk::Image>() {
         icon.set_icon_name(Some(match node {
-            Node::Folder(_) => "folder-symbolic",
-            Node::Query(_) => "text-x-generic-symbolic",
+            Node::Folder(_) => crate::ui::icons::FOLDER,
+            Node::Query(_) => crate::ui::icons::SAVED_QUERY,
         }));
     }
     if let Some(labels) = row.first_child().and_then(|icon| icon.next_sibling()) {
@@ -167,7 +168,7 @@ pub(super) fn install_menu(
     asked: &Asked,
 ) -> gtk::PopoverMenu {
     let actions = gio::SimpleActionGroup::new();
-    for name in [RENAME, DELETE, MOVE, SHARE, NEW_FOLDER] {
+    for name in [OPEN, REPLACE, COPY, RENAME, KEYWORD, MOVE, SHARE, DELETE, NEW_FOLDER] {
         let action = gio::SimpleAction::new(name, Some(glib::VariantTy::STRING));
         let (tree, index, asked) = (tree.clone(), index.clone(), asked.clone());
         action.connect_activate(move |_, target| {
@@ -187,7 +188,7 @@ pub(super) fn install_menu(
         });
         actions.add_action(&action);
     }
-    list.insert_action_group("favorite", Some(&actions));
+    list.insert_action_group(ACTIONS, Some(&actions));
     let menu = crate::ui::context_menu::context_menu(None::<&gio::MenuModel>);
     menu.set_parent(list);
     let click = gtk::GestureClick::builder().button(gtk::gdk::BUTTON_SECONDARY).build();
@@ -217,6 +218,10 @@ pub(super) fn install_menu(
 
 fn request(asked: &Asked, name: &str, node: Node) {
     let action = match (name, node) {
+        (OPEN, Node::Query(query)) => FavoriteAction::Open(query.query),
+        (REPLACE, Node::Query(query)) => FavoriteAction::Replace(query.query),
+        (COPY, Node::Query(query)) => FavoriteAction::Copy(query.query),
+        (KEYWORD, Node::Query(query)) => FavoriteAction::Keyword(query),
         (RENAME, Node::Query(query)) => FavoriteAction::Rename(query),
         (DELETE, Node::Query(query)) => FavoriteAction::Delete(query),
         (MOVE, Node::Query(query)) => FavoriteAction::MoveTo(query),
@@ -289,23 +294,18 @@ fn install_keys(
 }
 
 pub(super) fn menu_of(key: Key) -> gio::Menu {
+    let target = key.target().to_variant();
+    if matches!(key, Key::Query(_)) {
+        return query_menu(ACTIONS, Some(&target));
+    }
     let menu = gio::Menu::new();
-    let entries = match key {
-        Key::Query(_) => vec![
-            (gettext("_Rename…"), RENAME),
-            (gettext("_Move to Folder…"), MOVE),
-            (gettext("_Share…"), SHARE),
-            (gettext("_Delete…"), DELETE),
-        ],
-        Key::Folder(_) => vec![
-            (gettext("New _Subfolder…"), NEW_FOLDER),
-            (gettext("_Rename…"), RENAME),
-            (gettext("_Delete…"), DELETE),
-        ],
-    };
-    for (label, action) in entries {
+    for (label, action) in [
+        (gettext("New _Subfolder…"), NEW_FOLDER),
+        (gettext("_Rename…"), RENAME),
+        (gettext("_Delete…"), DELETE),
+    ] {
         let item = gio::MenuItem::new(Some(&label), None);
-        item.set_action_and_target_value(Some(&format!("favorite.{action}")), Some(&key.target().to_variant()));
+        item.set_action_and_target_value(Some(&format!("{ACTIONS}.{action}")), Some(&target));
         menu.append_item(&item);
     }
     menu

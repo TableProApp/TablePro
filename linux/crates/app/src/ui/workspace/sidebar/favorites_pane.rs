@@ -18,22 +18,23 @@ use tablepro_storage::saved_queries::{SavedQueriesSnapshot, SavedQuery, SavedQue
 use uuid::Uuid;
 
 use crate::i18n::gettext;
+pub(crate) use index::folder_destinations;
 use index::{Index, Key, Node};
 
 const LIST: &str = "list";
 const EMPTY: &str = "empty";
 const ROW: &str = "favorite-row";
 const KEYS: &str = "favorite-keys";
-const RENAME: &str = "rename";
-const DELETE: &str = "delete";
-const MOVE: &str = "move";
-const SHARE: &str = "share";
+const ACTIONS: &str = "favorite";
 const NEW_FOLDER: &str = "new-folder";
 
 #[derive(Debug, Clone)]
 pub(crate) enum FavoriteAction {
     Open(String),
+    Replace(String),
+    Copy(String),
     Rename(SavedQuery),
+    Keyword(SavedQuery),
     Delete(SavedQuery),
     MoveTo(SavedQuery),
     Share(SavedQuery),
@@ -92,7 +93,7 @@ impl FavoritesPane {
         });
         list.add_css_class("navigation-sidebar");
         list.set_single_click_activate(true);
-        list.update_property(&[gtk::accessible::Property::Label(&gettext("Favorites"))]);
+        list.update_property(&[gtk::accessible::Property::Label(&gettext("Saved Queries"))]);
         list.connect_activate({
             let (tree, index, asked) = (tree.clone(), index.clone(), asked.clone());
             move |_, position| {
@@ -223,8 +224,8 @@ impl FavoritesPane {
             .set_visible_child_name(if items.is_empty() { EMPTY } else { LIST });
     }
 
-    pub(crate) fn folder_destinations(&self) -> Vec<(Uuid, String)> {
-        self.index.borrow().destinations()
+    pub(crate) fn folder_destinations(&self, owner: Option<Uuid>) -> Vec<(Uuid, String)> {
+        self.index.borrow().destinations(owner)
     }
 
     #[cfg(test)]
@@ -256,13 +257,13 @@ fn status_pages(list: &gtk::ListView, retry: Rc<dyn Fn()>) -> (gtk::Stack, adw::
         move |_| retry()
     });
     let error = adw::StatusPage::builder()
-        .title(gettext("Favorites Unavailable"))
+        .title(gettext("Saved Queries Unavailable"))
         .icon_name("dialog-warning-symbolic")
         .child(&retry_button)
         .build();
     error.add_css_class("compact");
     let stale = adw::Banner::builder()
-        .title(gettext("Favorites could not be refreshed."))
+        .title(gettext("Saved queries could not be refreshed."))
         .button_label(gettext("Try Again"))
         .build();
     stale.connect_button_clicked(move |_| retry());
@@ -276,10 +277,10 @@ fn status_pages(list: &gtk::ListView, retry: Rc<dyn Fn()>) -> (gtk::Stack, adw::
             .build(),
     );
     let empty = adw::StatusPage::builder()
-        .title(gettext("No Favorites"))
-        .icon_name("starred-symbolic")
+        .title(gettext("No Saved Queries"))
+        .icon_name(crate::ui::icons::SAVED_QUERY)
         .description(gettext(
-            "Save a query from the SQL editor or create a folder to organize favorites.",
+            "Save a query from the SQL editor, or create a folder for saved queries.",
         ))
         .build();
     empty.add_css_class("compact");
@@ -287,7 +288,7 @@ fn status_pages(list: &gtk::ListView, retry: Rc<dyn Fn()>) -> (gtk::Stack, adw::
     stack.add_named(&content, Some(LIST));
     stack.add_named(&error, Some("error"));
     let loading = adw::StatusPage::builder()
-        .title(gettext("Loading Favorites"))
+        .title(gettext("Loading Saved Queries"))
         .child(&adw::Spinner::new())
         .build();
     loading.add_css_class("compact");
@@ -295,7 +296,7 @@ fn status_pages(list: &gtk::ListView, retry: Rc<dyn Fn()>) -> (gtk::Stack, adw::
     let disconnected = adw::StatusPage::builder()
         .title(gettext("No Connection Selected"))
         .description(gettext("Open a connection to see its saved queries."))
-        .icon_name("starred-symbolic")
+        .icon_name(crate::ui::icons::SAVED_QUERY)
         .build();
     disconnected.add_css_class("compact");
     stack.add_named(&disconnected, Some("disconnected"));

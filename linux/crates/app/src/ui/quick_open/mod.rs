@@ -704,7 +704,7 @@ fn factory() -> gtk::SignalListItemFactory {
                     object.schema.as_deref().unwrap_or_default().to_owned(),
                 ),
             },
-            Candidate::SavedQuery { .. } => ("document-edit-symbolic", gettext("Saved Query"), gettext("Saved Query")),
+            Candidate::SavedQuery { .. } => (icons::SAVED_QUERY, gettext("Saved Query"), gettext("Saved Query")),
             Candidate::PastQuery { .. } => (
                 "document-open-recent-symbolic",
                 gettext("Past Query"),

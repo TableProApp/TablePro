@@ -905,7 +905,7 @@ fn the_sidebar_add_menu_makes_objects_in_the_session_in_front() {
     );
 
     imp.scope_toggle.set_active_name(Some("favorites"));
-    assert!(!bar.is_revealed(), "the bar makes tables under Favorites");
+    assert!(!bar.is_revealed(), "the bar makes tables under Saved Queries");
     imp.scope_toggle.set_active_name(Some("tables"));
     assert!(bar.is_revealed());
 
