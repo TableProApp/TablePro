@@ -95,6 +95,7 @@ public sealed partial class MainWindow
                 Title = Strings.Get("UpdateInstallFailedTitle"),
                 Content = new TextBlock { Text = failed.Reason, TextWrapping = TextWrapping.Wrap },
                 CloseButtonText = Strings.Get("UpdateRestartButton"),
+                DefaultButton = ContentDialogButton.Close,
             };
             await WindowDialogs.ShowAsync(dialog, Root);
         }

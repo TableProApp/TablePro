@@ -461,11 +461,8 @@ internal static class SaveQueryDialog
         var dialog = new ContentDialog
         {
             RequestedTheme = owner.ActualTheme,
-            Content = new TextBlock
-            {
-                Text = Strings.Format("ReplaceSavedQueryMessage", name),
-                TextWrapping = TextWrapping.Wrap,
-            },
+            Title = Strings.Format("ReplaceSavedQueryTitle", name),
+            Content = new TextBlock { Text = Strings.Get("ReplaceSavedQueryMessage"), TextWrapping = TextWrapping.Wrap },
             PrimaryButtonText = Strings.Get("ReplaceButton"),
             CloseButtonText = Strings.Get("Cancel"),
             DefaultButton = ContentDialogButton.Close,
