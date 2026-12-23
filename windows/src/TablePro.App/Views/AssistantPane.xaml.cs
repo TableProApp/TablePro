@@ -448,7 +448,7 @@ public sealed partial class AssistantPane : UserControl
         using var registration = withdrawn.Register(() => DispatcherQueue.TryEnqueueUi(dialog.Hide));
         try
         {
-            var answer = await WindowDialogs.ShowAsync(dialog, this, withdrawn).ConfigureAwait(true);
+            var answer = await WindowDialogs.ShowWhenFreeAsync(dialog, this, withdrawn).ConfigureAwait(true);
             return answer == ContentDialogResult.Primary;
         }
         catch (OperationCanceledException)
@@ -462,6 +462,13 @@ public sealed partial class AssistantPane : UserControl
     private Task<bool> ApproveConnectionAsync(AiConnectionRequest request, CancellationToken withdrawn) =>
         _access.PermitOtherAsync(request.ConnectionId, async settings =>
         {
+            // Names can repeat, so the question says where the connection goes too.
+            var library = await _workbench.Library.GetSnapshotAsync().ConfigureAwait(true);
+            if (library.Connections.FirstOrDefault(saved => saved.Id == request.ConnectionId) is not { } wanted)
+            {
+                return false;
+            }
+
             try
             {
                 return await AskConsentAsync(
@@ -469,6 +476,7 @@ public sealed partial class AssistantPane : UserControl
                     Strings.Format(
                         "AssistantOtherConsentMessage",
                         request.ConnectionName,
+                        DestinationText.Connection(wanted, _workbench.IsFileEngine(wanted.EngineId)),
                         AssistantText.Destination(settings),
                         _hooks.ConnectionName),
                     withdrawn).ConfigureAwait(true);
@@ -621,7 +629,7 @@ public sealed partial class AssistantPane : UserControl
         };
         // A request stopped while it asks takes the question down with it.
         using var registration = cancellationToken.Register(() => DispatcherQueue.TryEnqueueUi(dialog.Hide));
-        var answer = await WindowDialogs.ShowAsync(dialog, this, cancellationToken).ConfigureAwait(true);
+        var answer = await WindowDialogs.ShowWhenFreeAsync(dialog, this, cancellationToken).ConfigureAwait(true);
         cancellationToken.ThrowIfCancellationRequested();
         return answer == ContentDialogResult.Primary;
     }

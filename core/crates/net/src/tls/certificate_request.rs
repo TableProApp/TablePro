@@ -13,20 +13,23 @@ use tablepro_core::{DriverError, LossPhase, TlsFailure};
 /// missing certificate, and the socket the server then closes can take
 /// its alert with it. What reaches the driver is a connection that was
 /// lost right after a handshake that worked, so the request is what tells
-/// a refusal apart from a drop.
+/// a refusal apart from a drop. A server may also ask and take no for an
+/// answer, so one of these is good for one attempt to connect.
 #[derive(Debug, Clone, Default)]
 pub struct CertificateRequest(Arc<AtomicBool>);
 
 impl CertificateRequest {
-    /// Watches every handshake made with `config` from now on. A config
-    /// that holds a certificate is left as it is: a server that hangs up
-    /// on one does not want for it.
-    pub fn watch(config: &mut Arc<ClientConfig>) -> Self {
+    /// `config` for one attempt, and what its handshakes were asked. A
+    /// config that holds a certificate is used as it is: a server that
+    /// hangs up on one does not want for it.
+    pub fn watch(config: &Arc<ClientConfig>) -> (Arc<ClientConfig>, Self) {
         let request = Self::default();
-        if !config.client_auth_cert_resolver.has_certs() {
-            Arc::make_mut(config).client_auth_cert_resolver = Arc::new(NoCertificate(request.clone()));
+        if config.client_auth_cert_resolver.has_certs() {
+            return (config.clone(), request);
         }
-        request
+        let mut watched = ClientConfig::clone(config);
+        watched.client_auth_cert_resolver = Arc::new(NoCertificate(request.clone()));
+        (Arc::new(watched), request)
     }
 
     /// A connect that was lost, as the refusal it most likely is when the
@@ -66,7 +69,10 @@ impl ResolvesClientCert for NoCertificate {
 
 #[cfg(test)]
 mod tests {
+    use tablepro_core::TlsConfig;
+
     use super::*;
+    use crate::tls::build_client_config;
 
     fn lost(during: LossPhase) -> DriverError {
         DriverError::ConnectionLost { during }
@@ -88,5 +94,20 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    #[test]
+    fn what_one_attempt_was_asked_says_nothing_of_the_next() {
+        let config = build_client_config(&TlsConfig::verify_full()).unwrap().unwrap();
+        let (first, asked) = CertificateRequest::watch(&config);
+        first.client_auth_cert_resolver.resolve(&[], &[]);
+
+        let (_, next) = CertificateRequest::watch(&config);
+
+        assert!(matches!(
+            asked.explain(lost(LossPhase::Connect)),
+            DriverError::Tls { .. }
+        ));
+        assert_eq!(next.explain(lost(LossPhase::Connect)), lost(LossPhase::Connect));
     }
 }

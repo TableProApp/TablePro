@@ -131,8 +131,11 @@ pub(crate) fn base_client(
     environment: &ConnectEnvironment,
 ) -> Result<(clickhouse::Client, CertificateRequest), DriverError> {
     let connector = TransportConnector::new(target.transport.clone(), liveness.connect_timeout);
-    let mut tls = build_client_config(&target.tls).map_err(setup_error)?;
-    let certificate_request = tls.as_mut().map(CertificateRequest::watch).unwrap_or_default();
+    let (tls, certificate_request) = build_client_config(&target.tls)
+        .map_err(setup_error)?
+        .as_ref()
+        .map(CertificateRequest::watch)
+        .unzip();
     let mut builder = HyperClient::builder(TokioExecutor::new());
     builder.pool_idle_timeout(POOL_IDLE_TIMEOUT);
     let scheme = if tls.is_some() { "https" } else { "http" };
@@ -160,7 +163,7 @@ pub(crate) fn base_client(
     if let Some(database) = target.database.as_deref().filter(|name| !name.is_empty()) {
         client = client.with_database(database);
     }
-    Ok((client, certificate_request))
+    Ok((client, certificate_request.unwrap_or_default()))
 }
 
 /// The URL names the service the transport reaches, not the socket it

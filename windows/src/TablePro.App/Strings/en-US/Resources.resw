@@ -6478,7 +6478,7 @@ New fingerprint: {2}</value>
     <value>AI assistant</value>
   </data>
   <data name="AiPolicyCard.Description" xml:space="preserve">
-    <value>The assistant asks before it first sends anything from this connection, and your answer lasts until you disconnect. MCP clients aren't asked about: External clients decides for them.</value>
+    <value>The assistant asks before it first sends this connection's table structure or rows, and your answer lasts until you disconnect. Agent mode can see its name and address before that. MCP clients aren't asked about: External clients decides for them.</value>
   </data>
   <data name="AiPolicyBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>AI assistant policy</value>
@@ -6493,7 +6493,7 @@ New fingerprint: {2}</value>
     <value>Never</value>
   </data>
   <data name="AiPolicyAskDescription" xml:space="preserve">
-    <value>The assistant asks before it first sends anything from this connection, and your answer lasts until you disconnect. MCP clients aren't asked about: External clients decides for them.</value>
+    <value>The assistant asks before it first sends this connection's table structure or rows, and your answer lasts until you disconnect. Agent mode can see its name and address before that. MCP clients aren't asked about: External clients decides for them.</value>
   </data>
   <data name="AiPolicyAllowDescription" xml:space="preserve">
     <value>The assistant sends this connection's table structure and your SQL to the provider without asking, and in Agent mode the rows it reads.</value>
@@ -6600,7 +6600,7 @@ New fingerprint: {2}</value>
     <value>Let the assistant use “{0}”?</value>
   </data>
   <data name="AssistantOtherConsentMessage" xml:space="preserve">
-    <value>The assistant wants to use another of your connections, “{0}”. What it reads there, rows included, goes to {1}. Your answer lasts until “{2}” disconnects.</value>
+    <value>The assistant wants to use another of your connections, “{0}” ({1}). What it reads there, rows included, goes to {2}. Your answer lasts until “{3}” disconnects.</value>
   </data>
   <data name="AssistantAgentToggle.Label" xml:space="preserve">
     <value>Agent mode</value>

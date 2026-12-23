@@ -1,5 +1,6 @@
 using System.Text.Json;
 using FlaUI.Core.AutomationElements;
+using FlaUI.Core.Definitions;
 using FlaUI.Core.Tools;
 using TablePro.Testing;
 
@@ -180,7 +181,7 @@ public sealed partial class ShellTests
         app.PressDialogButton("Allow");
         var question = Retry.WhileFalse(
             () => app.TryFind("AssistantConsentText") is { } text
-                && AppSession.TextOf(text).StartsWith("The assistant wants to use another of your connections, “Payroll”.", StringComparison.Ordinal),
+                && AppSession.TextOf(text).StartsWith("The assistant wants to use another of your connections, “Payroll” (", StringComparison.Ordinal),
             AppSession.Wait,
             throwOnTimeout: false);
         Assert.True(question.Success, "The assistant used Payroll without asking.");

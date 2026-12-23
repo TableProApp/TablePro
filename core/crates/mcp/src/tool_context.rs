@@ -64,15 +64,16 @@ impl ToolContext {
     /// The saved connection a tool names, once the host lets the caller
     /// use it.
     pub async fn connection(&self, id: &str, cancel: &CancellationToken) -> Result<SavedConnection, ToolError> {
-        let named = self.named(id)?;
-        if !self.host.may_use(&named, cancel).await {
+        let allowed = self.host.may_use(&self.named(id)?, cancel).await;
+        // A level the user changed while the question was open applies to the answer, a no included.
+        let connection = self.named(id)?;
+        if !allowed {
             return Err(ToolError::UserCancelled(format!(
                 "the user did not let you use “{}”; do not ask for it again",
-                named.name
+                connection.name
             )));
         }
-        // A level the user changed while the question was open applies to the answer.
-        self.named(id)
+        Ok(connection)
     }
 
     // Read again for each call, so a level or a project the user changed a moment ago applies.

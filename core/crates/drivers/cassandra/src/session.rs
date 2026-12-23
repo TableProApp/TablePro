@@ -55,7 +55,6 @@ pub(crate) struct CqlEndpoint {
     transport: Arc<dyn Transport>,
     login: Option<(String, SecretString)>,
     tls: Option<Arc<rustls::ClientConfig>>,
-    certificate_request: CertificateRequest,
     tls_server_name: String,
     keyspace: Option<String>,
     liveness: LivenessPolicy,
@@ -76,14 +75,12 @@ impl CqlEndpoint {
         let tls_server_name = target.tls_server_name().to_owned();
         let name = rustls_pki_types::ServerName::try_from(tls_server_name.clone())
             .map_err(|_| DriverError::Config(ConfigError::InvalidServerName))?;
-        let mut tls =
+        let tls =
             set_up_off_runtime(move || build_client_config_checking(&tls_config, name).map_err(setup_error)).await?;
-        let certificate_request = tls.as_mut().map(CertificateRequest::watch).unwrap_or_default();
         Ok(Self {
             transport: target.transport.clone(),
             login,
             tls,
-            certificate_request,
             tls_server_name,
             keyspace: target.database.clone().filter(|keyspace| !keyspace.is_empty()),
             liveness,
@@ -118,6 +115,7 @@ impl CqlEndpoint {
         let identity = SelfIdentity::new()
             .with_application_name(APPLICATION_NAME)
             .with_application_version(self.client_version.clone());
+        let (tls, certificate_request) = self.tls.as_ref().map(CertificateRequest::watch).unzip();
         let mut builder = SessionBuilder::new()
             .known_node_addr(relay.address())
             .host_filter(pin.clone())
@@ -130,7 +128,7 @@ impl CqlEndpoint {
             .fetch_schema_metadata(false)
             .default_execution_profile_handle(profile)
             .custom_identity(identity)
-            .tls_context(self.tls.clone());
+            .tls_context(tls);
         if let Some((username, password)) = &self.login {
             builder = builder.user(username.as_str(), password.expose_secret());
         }
@@ -160,7 +158,7 @@ impl CqlEndpoint {
                     });
                 }
                 let failed = self.explain(&relay, new_session_error(error)).await;
-                let failed = self.certificate_request.explain(failed);
+                let failed = certificate_request.unwrap_or_default().explain(failed);
                 return Err(tokio::select! {
                     () = cancel.cancelled() => DriverError::Cancelled,
                     refused = self.refused_in_the_clear(failed, until) => refused,
