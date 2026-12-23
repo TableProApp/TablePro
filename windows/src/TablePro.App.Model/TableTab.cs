@@ -1211,7 +1211,7 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHost
             _shownSort = _sort;
             _shownFilter = filter;
             // A filter the server failed on after some rows would fail again for every tab that opens the table.
-            if (_results.Outcome is not QueryOutcome.Failed)
+            if (filter is null || _results.Outcome is not QueryOutcome.Failed)
             {
                 _filters?.Remember(Table, filter);
             }

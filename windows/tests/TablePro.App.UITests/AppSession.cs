@@ -705,7 +705,7 @@ internal sealed class AppSession : IDisposable
         var errors = new List<string>();
         foreach (var windowOutput in output.WindowScanOutputs)
         {
-            foreach (var error in windowOutput.Errors)
+            foreach (var error in windowOutput.Errors.Where(error => !IsPopupInputPane(error)))
             {
                 var rule = error.Rule;
                 errors.Add($"[{rule.ID}] {rule.Description} at {Describe(error.Element)} in {Describe(error.Element?.Parent)}");
@@ -714,6 +714,15 @@ internal sealed class AppSession : IDisposable
 
         return errors;
     }
+
+    // WinUI puts a pane as large as the screen in the window of each popup that can leave its app's window.
+    private static bool IsPopupInputPane(Axe.Windows.Automation.ScanResult error) =>
+        error.Rule.ID.ToString() == "BoundingRectangleCompletelyObscuresContainer"
+        && ClassOf(error.Element) == "InputSiteWindowClass"
+        && ClassOf(error.Element?.Parent) == "Microsoft.UI.Content.PopupWindowSiteBridge";
+
+    private static string? ClassOf(Axe.Windows.Automation.ElementInfo? element) =>
+        element?.Properties?.GetValueOrDefault("ClassName");
 
     private static readonly string[] ScannedProperties =
         ["Name", "AutomationId", "ClassName", "ControlType", "BoundingRectangle"];

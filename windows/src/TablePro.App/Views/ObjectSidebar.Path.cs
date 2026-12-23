@@ -26,11 +26,18 @@ public sealed partial class ObjectSidebar
         schema ?? (SingleSchema || kind == ObjectKind.Function ? null : _defaultSchema);
 
     // The filter's list, or a whole folder's, stands in for the tree.
-    private void SelectFollowedInList() =>
-        ObjectList.SelectedItem = Followed is { } shown && ObjectList.ItemsSource is IEnumerable<ObjectNode> listed
+    private void SelectFollowedInList()
+    {
+        var row = Followed is { } shown && ObjectList.ItemsSource is IEnumerable<ObjectNode> listed
             ? listed.FirstOrDefault(node => node.Entry is { } entry && shown.Is(entry)
                 && (SingleSchema || SchemaOf(entry.Schema, entry.Kind) == shown.Schema))
             : null;
+        ObjectList.SelectedItem = row;
+        if (row is not null)
+        {
+            ObjectList.ScrollIntoView(row);
+        }
+    }
 
     private void SelectFollowed()
     {
@@ -60,9 +67,10 @@ public sealed partial class ObjectSidebar
         {
             path.Add(new BreadcrumbItem(folder.Title, BreadcrumbPlace.Row, shown.Schema, folder));
         }
-        else if (path.Count > 0)
+        else if (path.Count > 0 || shown.Kind == ObjectKind.Function)
         {
-            // Its schema has not been read, so there is no folder to go to yet, only the schema that has it.
+            // Its schema has not been read, so there is no folder to go to yet, only the schema that has it. A
+            // server's own function has no schema either.
             var title = Strings.Get("Folder_" + ObjectFolders.Folder(shown.Listed));
             path.Add(new BreadcrumbItem(title, BreadcrumbPlace.Schema, shown.Schema, null));
         }

@@ -437,13 +437,16 @@ public sealed class TableTabFilterTests
         Assert.Null(New(filters: memory).Filter);
     }
 
-    [Fact]
-    public async Task AClearStoppedAfterItsFirstRowsIsRemembered()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AClearCutShortAfterItsFirstRowsIsRemembered(bool failed)
     {
         var memory = new MemoryFilters();
         var tab = New(filters: memory);
         await tab.ApplyFilterAsync(ByName);
         _session.StopsAfter = 40;
+        _session.StoppedAs = failed ? new QueryOutcome.Failed(Errors.Of("operation.sql")) : new QueryOutcome.Cancelled();
 
         await tab.ApplyFilterAsync(null);
 
