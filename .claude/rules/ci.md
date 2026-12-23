@@ -34,6 +34,8 @@ Each workflow file says what it runs and when. Read it before you change it.
 
 - Pin actions by commit SHA, and check out with `persist-credentials: false` unless the job pushes.
 - Save Cargo caches from `main` only. All caches share 10 GB, and a pull request's would push out the ones everybody uses.
+- Add a cache only when it saves many minutes for its size. The Docker test jobs, the macOS core jobs and the Swift packages have none, so that the Windows and Linux core caches stay in.
+- Xcode's compilation cache stays off in CI. One changed line in the app recompiles the app and its tests, so it saved 15% of a build for 1.35 GB.
 - Pull Docker Hub images through `mirror.gcr.io`, or a runner hits the anonymous limit. Test fixtures use `TABLEPRO_TEST_DOCKER_HUB_MIRROR`.
 - Xcode jobs use `xcode-27`. We're on GitHub's free runners: 5 macOS jobs and 20 in all at once.
 - Use `build-core.sh --no-lto` in test jobs. The full link takes about 20 minutes.

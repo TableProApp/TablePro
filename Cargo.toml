@@ -284,6 +284,11 @@ ignore_without_reason = "deny"
 too_many_lines = "deny"
 self_named_module_files = "deny"
 
+# No debug info for the crates we depend on: it made each CI cache about a fifth larger. A backtrace
+# still names their functions, and our own crates keep their lines.
+[profile.dev.package."*"]
+debug = false
+
 # Unoptimised with debug info, DuckDB's archive is 2.6 GB, which every
 # test binary of the app links, and the engine runs the suites at debug
 # speed. The SDK's CXXFLAGS carry -g, so the Flatpak manifest adds -g0.
