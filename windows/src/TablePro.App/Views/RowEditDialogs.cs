@@ -136,7 +136,7 @@ internal static class RowEditDialogs
         {
             Title = Strings.Get(incomplete ? "SaveIncompleteTitle" : "SaveFailedTitle"),
             Content = content,
-            CloseButtonText = Strings.Get("PreviewSqlDone"),
+            CloseButtonText = Strings.Get("Close"),
             DefaultButton = ContentDialogButton.Close,
         });
     }

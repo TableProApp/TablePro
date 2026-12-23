@@ -521,6 +521,7 @@ public sealed partial class WorkspaceView : UserControl
                 Title = Strings.Format("FileOpenFailedTitle", Path.GetFileName(path)),
                 Content = exception.Message,
                 CloseButtonText = Strings.Get("Close"),
+                DefaultButton = ContentDialogButton.Close,
             };
             await WindowDialogs.ShowAsync(dialog, this).ConfigureAwait(true);
             return true;

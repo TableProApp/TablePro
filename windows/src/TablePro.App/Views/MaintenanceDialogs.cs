@@ -81,13 +81,7 @@ internal static class MaintenanceDialogs
             }
         }
 
-        var statements = new TextBlock
-        {
-            FontFamily = new FontFamily(MonoFont),
-            TextWrapping = TextWrapping.Wrap,
-            IsTextSelectionEnabled = true,
-        };
-        AutomationProperties.SetAutomationId(statements, "MaintenanceStatements");
+        var preview = new PlanPreview("Maintenance");
         var dialog = new ContentDialog
         {
             RequestedTheme = owner.ActualTheme,
@@ -98,7 +92,7 @@ internal static class MaintenanceDialogs
             DefaultButton = ContentDialogButton.Primary,
         };
         content.Children.Add(new TextBlock { Text = Strings.Get("MaintenanceMessage"), TextWrapping = TextWrapping.Wrap });
-        content.Children.Add(statements);
+        content.Children.Add(preview.Root);
         MaintenancePlan? planned = null;
         void Refresh()
         {
@@ -109,18 +103,18 @@ internal static class MaintenanceDialogs
             {
                 var next = session.PlanMaintenance(operation, asked, target);
                 planned = next;
-                statements.Text = string.Join("\n\n", next.Statements.Select(statement => statement + ";"));
+                preview.Show(next.Statements);
                 dialog.IsPrimaryButtonEnabled = next.Gate != SaveGate.Refuse;
             }
             catch (TableProException exception)
             {
-                statements.Text = Strings.Error(exception.Error);
+                preview.Fail(Strings.Error(exception.Error));
                 dialog.IsPrimaryButtonEnabled = false;
             }
             catch (ObjectDisposedException)
             {
                 // The window let go of its session while the question was open.
-                statements.Text = string.Empty;
+                preview.Clear();
                 dialog.IsPrimaryButtonEnabled = false;
             }
         }
