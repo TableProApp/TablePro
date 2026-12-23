@@ -428,14 +428,18 @@ public sealed partial class TableTabView
         grid.ScrollIntoView(row, column);
     }
 
-    Task<bool> ITableTabView.ConfirmDiscardForReloadAsync(ReloadReason reason) =>
-        RowEditDialogs.ConfirmReloadAsync(Owner, Strings.Get(reason switch
-        {
-            ReloadReason.Refresh => "ReloadDiscardRefresh",
-            ReloadReason.Sort => "ReloadDiscardSort",
-            ReloadReason.Filter => "ReloadDiscardFilter",
-            _ => "ReloadDiscardPage",
-        }));
+    Task<SaveBeforeClose> ITableTabView.AskSaveBeforeReloadAsync(ReloadReason reason, string table, bool offerSave) =>
+        RowEditDialogs.AskSaveBeforeReloadAsync(
+            Owner,
+            table,
+            Strings.Get(reason switch
+            {
+                ReloadReason.Refresh => "SaveBeforeRefresh",
+                ReloadReason.Sort => "SaveBeforeSort",
+                ReloadReason.Filter => "SaveBeforeFilter",
+                _ => "SaveBeforePage",
+            }),
+            offerSave);
 
     Task<bool> IRowEditView.ConfirmDiscardAsync() => RowEditDialogs.ConfirmDiscardAsync(Owner);
 

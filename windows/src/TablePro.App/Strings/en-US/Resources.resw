@@ -2326,20 +2326,17 @@ New fingerprint: {2}</value>
   <data name="DiscardChangesAction" xml:space="preserve">
     <value>Discard changes</value>
   </data>
-  <data name="ReloadDiscardTitle" xml:space="preserve">
-    <value>Discard unsaved changes?</value>
+  <data name="SaveBeforeRefresh" xml:space="preserve">
+    <value>Refreshing reads the rows again.</value>
   </data>
-  <data name="ReloadDiscardRefresh" xml:space="preserve">
-    <value>Refreshing will discard all unsaved changes.</value>
+  <data name="SaveBeforeSort" xml:space="preserve">
+    <value>Sorting reads the rows again.</value>
   </data>
-  <data name="ReloadDiscardSort" xml:space="preserve">
-    <value>Sorting will reload data and discard all unsaved changes.</value>
+  <data name="SaveBeforePage" xml:space="preserve">
+    <value>Changing the page reads the rows again.</value>
   </data>
-  <data name="ReloadDiscardPage" xml:space="preserve">
-    <value>Navigating to another page will discard all unsaved changes.</value>
-  </data>
-  <data name="ReloadDiscardAction" xml:space="preserve">
-    <value>Discard</value>
+  <data name="SaveBeforeFilter" xml:space="preserve">
+    <value>Filtering reads the rows again.</value>
   </data>
   <data name="SaveBeforeCloseTitle" xml:space="preserve">
     <value>Do you want to save changes?</value>
@@ -2377,7 +2374,10 @@ New fingerprint: {2}</value>
     <value>Runs on {0}, which asks before every change to the database.</value>
   </data>
   <data name="SaveReviewAction" xml:space="preserve">
-    <value>Execute</value>
+    <value>Save</value>
+  </data>
+  <data name="RunReviewAction" xml:space="preserve">
+    <value>Run</value>
   </data>
   <data name="StatementCount_one" xml:space="preserve">
     <value>{0:N0} statement</value>
@@ -2962,9 +2962,6 @@ New fingerprint: {2}</value>
   </data>
   <data name="FilterButton.Label" xml:space="preserve">
     <value>Filter</value>
-  </data>
-  <data name="ReloadDiscardFilter" xml:space="preserve">
-    <value>Applying or clearing filters will reload data and discard all unsaved changes.</value>
   </data>
   <data name="FilterPanel.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Filter rows</value>
@@ -5518,6 +5515,15 @@ New fingerprint: {2}</value>
   <data name="CreateAction" xml:space="preserve">
     <value>Create</value>
   </data>
+  <data name="CreateSchemaReviewTitle" xml:space="preserve">
+    <value>Create schema “{0}”?</value>
+  </data>
+  <data name="CreateDatabaseReviewTitle" xml:space="preserve">
+    <value>Create database “{0}”?</value>
+  </data>
+  <data name="CreateKeyspaceReviewTitle" xml:space="preserve">
+    <value>Create keyspace “{0}”?</value>
+  </data>
   <data name="CreateSchemaFailed" xml:space="preserve">
     <value>Could not create schema</value>
   </data>
@@ -5972,11 +5978,11 @@ New fingerprint: {2}</value>
   <data name="ResultEditPreviewButton.Label" xml:space="preserve">
     <value>Preview SQL</value>
   </data>
-  <data name="ResultEditDiscardRun" xml:space="preserve">
-    <value>Running the query will discard all unsaved changes.</value>
+  <data name="SaveBeforeRun" xml:space="preserve">
+    <value>Running the query replaces these rows.</value>
   </data>
-  <data name="ResultEditDiscardDatabase" xml:space="preserve">
-    <value>Switching the database will discard all unsaved changes.</value>
+  <data name="SaveBeforeDatabase" xml:space="preserve">
+    <value>These rows can't be edited after you switch the database.</value>
   </data>
   <data name="ResultEditNotCopyable" xml:space="preserve">
     <value>Rows of this result can't be duplicated, since some values can't be read back exactly.</value>
@@ -10321,8 +10327,8 @@ New fingerprint: {2}</value>
   <data name="DesignCannotSaveTitle" xml:space="preserve">
     <value>Cannot save</value>
   </data>
-  <data name="DesignRefreshDiscards" xml:space="preserve">
-    <value>Refreshing reads the table structure again and discards its unsaved changes.</value>
+  <data name="SaveBeforeStructureRefresh" xml:space="preserve">
+    <value>Refreshing reads the table structure again.</value>
   </data>
   <data name="DesignMarkAdded" xml:space="preserve">
     <value>Added</value>

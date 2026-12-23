@@ -27,11 +27,12 @@ public sealed partial class WorkspaceView
             return;
         }
 
-        // Safe Mode's question, asked with the statements, as a save is; Read-only never opened the dialog.
+        // Safe Mode's question, asked with the statements; Read-only never opened the dialog.
         if (plan.Gate == SaveGate.Confirm)
         {
             var statements = plan.Statements.Select(statement => new PlannedStatement(statement, [])).ToList();
-            if (!await RowEditDialogs.ConfirmSaveAsync(this, session.Name, statements).ConfigureAwait(true))
+            var title = MaintenanceDialogs.Title(info.Operation, subject);
+            if (!await RowEditDialogs.ConfirmRunAsync(this, title, session.Name, statements).ConfigureAwait(true))
             {
                 return;
             }

@@ -70,7 +70,7 @@ public sealed class TableTabFilterTests
     {
         await _tab.RunAsync();
         _tab.CommitEdit(0, 1, "changed");
-        _view.DiscardsForReload = false;
+        _view.ReloadAnswer = SaveBeforeClose.Cancel;
 
         await _tab.ApplyFilterAsync(ByName);
 
@@ -79,7 +79,7 @@ public sealed class TableTabFilterTests
         Assert.Single(_session.Queries);
         Assert.True(_tab.HasUnsavedChanges);
 
-        _view.DiscardsForReload = true;
+        _view.ReloadAnswer = SaveBeforeClose.DontSave;
         await _tab.ApplyFilterAsync(ByName);
 
         Assert.Same(ByName, _tab.Filter);
@@ -456,7 +456,7 @@ public sealed class TableTabFilterTests
     {
         await _tab.RunAsync();
         _tab.CommitEdit(0, 1, "changed");
-        _view.DiscardsForReload = false;
+        _view.ReloadAnswer = SaveBeforeClose.Cancel;
 
         var applied = await _tab.FilterByAsync(new FilterRule("Name", FilterOperator.Equal, new FilterValue.One("AC/DC")));
 

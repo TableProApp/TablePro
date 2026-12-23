@@ -238,7 +238,7 @@ public sealed partial class WorkspaceView
         if (truncated.Count > 0)
         {
             // A cascade empties the tables pointing at an emptied one, so every table tab reads again; one holding
-            // edits comes forward first, since the question names no table.
+            // edits comes forward first, so its question is asked over its own rows.
             foreach (var item in _tabManager.TabItems.Where(item => _tabManager.ContentOf(item) is TableTabView).ToList())
             {
                 if (_tabManager.ContentOf(item) is TableTabView view && _tabManager.IndexOf(item) >= 0)
