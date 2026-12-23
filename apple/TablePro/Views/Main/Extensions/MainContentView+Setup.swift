@@ -76,7 +76,7 @@ extension MainContentView {
 
     // MARK: - Command Actions Setup
 
-    // One resolution of what is staged, so commit, its verb and Preview SQL agree; staged principals once left Cmd+S dim.
+    // One resolution of what is staged, so commit, its verb and Review Changes agree; staged principals once left Cmd+S dim.
     func updateToolbarPendingState() {
         let selectedTab = tabManager.selectedTab
         let stagedObjectCount = coordinator.stagedObjectOperations.count
