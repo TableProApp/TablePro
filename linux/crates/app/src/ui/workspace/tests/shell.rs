@@ -524,9 +524,8 @@ fn application_and_session_commands_have_separate_native_menus() {
     let primary = test.app.menu_by_id("primary_menu").expect("the primary menu");
     let mut app_actions = Vec::new();
     collect_actions(primary.upcast_ref(), &mut app_actions);
-    // New Project… and Manage Projects… in the submenu, All Connections above them,
-    // plus Manage Projects… and Help at the top level.
-    assert_eq!(app_actions.len(), 18);
+    // The Project submenu's New Project…, and the radio item of All Connections above it, are two of them.
+    assert_eq!(app_actions.len(), 17);
     assert!(
         app_actions.iter().any(|action| action == "win.setup-guide"),
         "the menu has the Setup Guide"
