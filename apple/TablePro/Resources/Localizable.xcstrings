@@ -12915,7 +12915,7 @@
         }
       }
     },
-    "%1$lld of %2$lld bulk operations failed." : {
+    "%1$lld of %2$lld bulk operations failed: %3$@" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
@@ -237194,6 +237194,10 @@
           }
         }
       }
+    },
+    "Some bulk operations failed." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "Some Changes Are Incomplete" : {
       "localizations" : {
