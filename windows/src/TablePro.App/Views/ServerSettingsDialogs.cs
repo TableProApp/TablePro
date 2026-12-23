@@ -2,7 +2,6 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media;
 using TablePro.App.Services;
 using TablePro.Interop;
 
@@ -42,8 +41,6 @@ internal static class ServerSettingsDialogs
         await new ServerSettingsDialog(owner, session, support).ShowAsync().ConfigureAwait(true);
     }
 
-    private static Brush SecondaryBrush => (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"];
-
     private static Grid Columns()
     {
         var grid = new Grid { ColumnSpacing = 8 };
@@ -80,8 +77,7 @@ internal static class ServerSettingsDialogs
         };
         if (caption)
         {
-            block.Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"];
-            block.Foreground = SecondaryBrush;
+            block.Style = (Style)Application.Current.Resources["SecondaryCaptionTextBlockStyle"];
         }
 
         Grid.SetColumn(block, column);
@@ -197,7 +193,7 @@ internal static class ServerSettingsDialogs
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
                 Margin = new Thickness(24),
-                Foreground = SecondaryBrush,
+                Style = (Style)Application.Current.Resources["SecondaryTextBlockStyle"],
                 Visibility = Visibility.Collapsed,
             };
             AutomationProperties.SetAutomationId(_empty, AutomationId("Empty"));
