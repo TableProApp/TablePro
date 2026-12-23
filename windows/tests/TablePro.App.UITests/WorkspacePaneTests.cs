@@ -108,6 +108,25 @@ public sealed partial class ShellTests
         app.FindByName("Album", app.Find("ObjectBreadcrumb"));
     }
 
+    [Theory]
+    [MemberData(nameof(Themes))]
+    public void F6MovesBetweenThePanesAndShiftF6GoesBack(string theme)
+    {
+        using var app = AppSession.Launch(theme);
+        app.OpenSampleFromHelp();
+        app.FindByName("Album", app.Find("ObjectTree"));
+        var editor = app.FindEditor("Query 1");
+        app.Click(editor, () => editor.Properties.HasKeyboardFocus.ValueOrDefault);
+
+        app.Chord(() => HoldsKeyboard(app, "ObjectTree"), VirtualKeyShort.SHIFT, VirtualKeyShort.F6);
+        app.Screenshot("434-f6-object-pane");
+        app.Chord(() => editor.Properties.HasKeyboardFocus.ValueOrDefault, VirtualKeyShort.F6);
+    }
+
+    private static bool HoldsKeyboard(AppSession app, string automationId) =>
+        AppSession.Holds(() => app.Find(automationId).FindAllDescendants()
+            .Any(element => element.Properties.HasKeyboardFocus.ValueOrDefault));
+
     private static bool IsSelected(AppSession app, string table) =>
         AppSession.Holds(() => app.FindByName(table, app.Find("ObjectTree"))
             .Patterns.SelectionItem.Pattern.IsSelected.Value);

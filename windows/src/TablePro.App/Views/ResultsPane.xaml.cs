@@ -119,6 +119,19 @@ public sealed partial class ResultsPane : UserControl, IResultsView
     // JSON and the plan hide the grid, so Copy and Select All must not reach its selection.
     internal bool ShowsGrid => ResultGrid.Visibility == Visibility.Visible;
 
+    // What shows: the grid, or the messages, the JSON or the plan in its place.
+    internal void FocusContent()
+    {
+        if (ShownText is { } text)
+        {
+            text.Focus(FocusState.Programmatic);
+        }
+        else if (ShowsGrid)
+        {
+            ResultGrid.Focus(FocusState.Programmatic);
+        }
+    }
+
     // The columns of the set the grid shows.
     public IReadOnlyList<ResultColumn> Columns { get; private set; } = [];
 

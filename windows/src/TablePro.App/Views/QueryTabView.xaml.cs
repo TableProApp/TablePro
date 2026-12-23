@@ -296,6 +296,8 @@ public sealed partial class QueryTabView
 
     public void FocusContent() => SqlText.Focus(FocusState.Programmatic);
 
+    IReadOnlyList<WindowPane> ITabContent.MorePanes => [new WindowPane(ResultsPart, Results.FocusContent)];
+
     public void Rename(string name) => _model.Rename(name);
 
     // Null with no statement at the caret, which the status line then says.

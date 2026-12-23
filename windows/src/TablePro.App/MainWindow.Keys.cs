@@ -36,32 +36,43 @@ public sealed partial class MainWindow
             }
         }
 
-        // A submenu's items are not in the tree until it opens, so the window's content holds their keys and runs them.
-        foreach (var accelerator in _submenuKeys)
+        // A submenu's items are not in the tree until it opens, and the panes' keys have no item, so the window's content
+        // holds them and runs them.
+        foreach (var accelerator in _rootKeys)
         {
             Root.KeyboardAccelerators.Remove(accelerator);
         }
 
-        _submenuKeys.Clear();
+        _rootKeys.Clear();
         Root.KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
         foreach (var (item, action) in SubmenuAcceleratedItems())
         {
-            foreach (var accelerator in Accelerators(keymap, action))
+            AddRootKeys(keymap, action, () => item.IsEnabled, () => PaletteCommands.Run(item));
+        }
+
+        AddRootKeys(keymap, "focusNextPane", () => NothingOver, () => StepPane(1));
+        AddRootKeys(keymap, "focusPreviousPane", () => NothingOver, () => StepPane(-1));
+    }
+
+    private void AddRootKeys(EffectiveKeymap keymap, string action, Func<bool> canRun, Action run)
+    {
+        foreach (var accelerator in Accelerators(keymap, action))
+        {
+            accelerator.Invoked += (_, args) =>
             {
-                var target = item;
-                accelerator.Invoked += (_, args) =>
+                if (canRun())
                 {
-                    if (target.IsEnabled)
-                    {
-                        args.Handled = true;
-                        PaletteCommands.Run(target);
-                    }
-                };
-                Root.KeyboardAccelerators.Add(accelerator);
-                _submenuKeys.Add(accelerator);
-            }
+                    args.Handled = true;
+                    run();
+                }
+            };
+            Root.KeyboardAccelerators.Add(accelerator);
+            _rootKeys.Add(accelerator);
         }
     }
+
+    // The palette and a dialog keep the keyboard until they close.
+    private bool NothingOver => _palette is not { IsOpen: true } && !WindowDialogs.IsOpen(Root.XamlRoot);
 
     // TabView answers these only while the focus is in its strip. The window's content answers them from anywhere, and
     // TabView's own go, so one press never runs twice.
@@ -84,9 +95,7 @@ public sealed partial class MainWindow
         var accelerator = new KeyboardAccelerator { Key = key, Modifiers = modifiers };
         accelerator.Invoked += (_, args) =>
         {
-            if (TitleBarTabs.Visibility == Visibility.Visible
-                && _palette is not { IsOpen: true }
-                && !WindowDialogs.IsOpen(Root.XamlRoot))
+            if (TitleBarTabs.Visibility == Visibility.Visible && NothingOver)
             {
                 args.Handled = true;
                 run();

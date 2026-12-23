@@ -253,6 +253,9 @@ public sealed partial class TableTabView
         Results.GridView.Focus(FocusState.Programmatic);
     }
 
+    IReadOnlyList<WindowPane> ITabContent.MorePanes =>
+        !_showsStructure && DetailsHost.Visibility == Visibility.Visible ? [new WindowPane(DetailsHost)] : [];
+
     // The workspace's Show structure opens a table here. A tab not shown yet takes it as it loads, since its view bar
     // starts on Data when it does.
     public void ShowStructure()

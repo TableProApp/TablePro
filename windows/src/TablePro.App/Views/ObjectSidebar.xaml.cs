@@ -104,6 +104,25 @@ public sealed partial class ObjectSidebar : UserControl
 
     internal bool FocusFilter() => ObjectFilter.Focus(FocusState.Keyboard);
 
+    // The row picked, else the first; the filter while neither is there to focus.
+    internal void FocusRows()
+    {
+        DependencyObject? row = null;
+        if (ObjectList.Visibility == Visibility.Visible)
+        {
+            row = ObjectList.ContainerFromIndex(Math.Max(0, ObjectList.SelectedIndex));
+        }
+        else if ((ObjectTree.SelectedItem ?? Objects.FirstOrDefault()) is { } item)
+        {
+            row = ObjectTree.ContainerFromItem(item);
+        }
+
+        if (row is not Control control || !control.Focus(FocusState.Keyboard))
+        {
+            FocusFilter();
+        }
+    }
+
     internal void ShowPendingMarks()
     {
         MarkPending(Objects);

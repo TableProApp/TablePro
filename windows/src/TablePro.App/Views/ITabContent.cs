@@ -43,4 +43,7 @@ internal interface ITabContent : IWorkspaceTab
     void Stop();
 
     void FocusContent();
+
+    // The parts after the one FocusContent reaches, for F6.
+    IReadOnlyList<WindowPane> MorePanes => [];
 }
