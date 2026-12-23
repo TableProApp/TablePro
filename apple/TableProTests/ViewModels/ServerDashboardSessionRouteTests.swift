@@ -169,6 +169,81 @@ struct ServerDashboardSessionRouteTests {
         #expect(viewModel.actionError != nil)
     }
 
+    private static let runningSession = DashboardSession(
+        id: "42", user: "app", database: "shop", state: "executing", durationSeconds: 3, duration: "3s",
+        query: "SELECT SLEEP(3)"
+    )
+
+    @Test("At Read-Only Terminate and Cancel Query send nothing and say why, and both are unavailable")
+    func readOnlyStopsSessionActions() async throws {
+        let fixture = makeServerScopedFixture()
+        let manager = DatabaseManager.shared
+        defer { manager.removeSession(for: fixture.connection.id) }
+        let viewModel = fixture.viewModel
+        #expect(viewModel.canKill(Self.runningSession))
+        #expect(viewModel.canCancel(Self.runningSession))
+
+        // The level changes under an open dashboard, as the toolbar's Safe Mode list changes it.
+        var session = try #require(manager.session(for: fixture.connection.id))
+        session.connection.preferredSafeModeLevel = .readOnly
+        manager.setSession(session, for: fixture.connection.id)
+
+        #expect(viewModel.isReadOnly)
+        #expect(!viewModel.canKill(Self.runningSession))
+        #expect(!viewModel.canCancel(Self.runningSession))
+
+        viewModel.confirmKillSession(Self.runningSession)
+        await viewModel.executeKillSession()
+        #expect(viewModel.actionError == DefaultExecutionGate.readOnlyWriteRefusal)
+        viewModel.actionError = nil
+        viewModel.confirmCancelQuery(Self.runningSession)
+        await viewModel.executeCancelQuery()
+        #expect(viewModel.actionError == DefaultExecutionGate.readOnlyWriteRefusal)
+        #expect(!fixture.driver.executedQueries.contains { $0.hasPrefix("KILL") })
+    }
+
+    @Test("The gate gets the statement as a write the person already confirmed, once per action")
+    func sessionActionsAskTheGateOnce() async throws {
+        let connection = TestFixtures.makeConnection(database: "", type: .mysql)
+        let driver = MockDatabaseDriver(connection: connection)
+        var session = ConnectionSession(connection: connection, driver: driver)
+        session.status = .connected
+        DatabaseManager.shared.injectSession(session, for: connection.id)
+        defer { DatabaseManager.shared.removeSession(for: connection.id) }
+        let gate = RequestRecordingGate(allows: true)
+        let viewModel = ServerDashboardViewModel(
+            connectionId: connection.id, databaseType: .mysql, services: .live, gate: gate
+        )
+
+        viewModel.confirmKillSession(Self.runningSession)
+        await viewModel.executeKillSession()
+
+        let requests = await gate.requests
+        #expect(requests.map(\.sql) == ["KILL 42"])
+        #expect(requests.first?.kind.declaresWrite == true)
+        #expect(requests.first?.capabilities.contains(.confirmationPreCleared) == true)
+        #expect(requests.first?.capabilities.contains(.preCleared) == false)
+        #expect(driver.executedQueries.contains("KILL 42"))
+    }
+
+    @Test("Cancel Query stops nothing once the session runs another query than the one confirmed")
+    func cancelLeavesAnotherQueryAlone() async throws {
+        let fixture = makeServerScopedFixture()
+        defer { DatabaseManager.shared.removeSession(for: fixture.connection.id) }
+        let viewModel = fixture.viewModel
+        viewModel.board.sessions = [Self.runningSession]
+        viewModel.confirmCancelQuery(Self.runningSession)
+        viewModel.board.sessions = [DashboardSession(
+            id: "42", user: "app", database: "shop", state: "executing", durationSeconds: 0, duration: "0s",
+            query: "UPDATE orders SET total = 0 WHERE id = 7"
+        )]
+
+        await viewModel.executeCancelQuery()
+
+        #expect(!fixture.driver.executedQueries.contains("KILL QUERY 42"))
+        #expect(viewModel.actionError?.contains("42") == true)
+    }
+
     @Test("A PostgreSQL session that ended before Terminate reached it is reported, not counted as stopped")
     func terminateReportsASessionThatHadEnded() async throws {
         let connection = TestFixtures.makeConnection(database: "", type: .postgresql)

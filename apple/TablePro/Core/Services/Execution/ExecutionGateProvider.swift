@@ -3,6 +3,7 @@
 //  TablePro
 //
 
+import Combine
 import Foundation
 import TableProPluginKit
 import TableProSQLGrammar
@@ -37,6 +38,20 @@ internal enum ExecutionGateProvider {
     @MainActor
     static func runsAtReadOnly(_ connectionId: UUID, in manager: DatabaseManager? = nil) -> Bool {
         effectiveSafeModeLevel(for: connectionId, in: manager).blocksAllWrites
+    }
+
+    // For a control the gate would refuse: its state now, then again whenever the session changes, its level included,
+    // or a configuration profile changes the minimum. The policy's publisher sends its value at once.
+    @MainActor
+    static func readOnlyUpdates(for connectionId: UUID, services: AppServices) -> AnyPublisher<Bool, Never> {
+        let manager = services.databaseManager
+        return services.appEvents.connectionStatusChanged
+            .filter { $0.connectionId == connectionId }
+            .map { _ in () }
+            .merge(with: ManagedPolicyCenter.shared.$snapshot.map { _ in () })
+            .map { runsAtReadOnly(connectionId, in: manager) }
+            .removeDuplicates()
+            .eraseToAnyPublisher()
     }
 
     @MainActor
