@@ -88,8 +88,8 @@ struct SessionRecoveryLoopTests {
         }
     }
 
-    @Test("A link's password that signs in drops the older prompt answer, and a redial keeps it to its connection")
-    func linkPasswordOutlivesAnOlderAnswer() async throws {
+    @Test("A redial uses the link's password again and leaves the prompt's own answer alone")
+    func linkPasswordStaysWithItsSession() async throws {
         let fixture = makeFixture { $0.promptForPassword = true }
         let key = DatabaseManager.promptCacheKey(for: fixture.connection)
         fixture.manager.promptedPasswords[key] = "typed-before"
@@ -97,16 +97,33 @@ struct SessionRecoveryLoopTests {
 
         do {
             try await fixture.manager.ensureConnected(fixture.connection, passwordOverride: "from-link")
-            #expect(fixture.manager.promptedPasswords[key] == nil)
+            #expect(fixture.manager.promptedPasswords[key] == "typed-before")
 
             fixture.manager.updateSession(fixture.id) { $0.liveness = .unreachable(nil) }
             try await fixture.manager.ensureConnected(fixture.connection)
             #expect(fixture.session?.cachedPassword == "from-link")
-            #expect(fixture.manager.promptedPasswords[key] == nil)
+            #expect(fixture.manager.promptedPasswords[key] == "typed-before")
         } catch {
             await cleanUp(fixture)
             throw error
         }
+        await cleanUp(fixture)
+    }
+
+    @Test("A live session whose saved row was edited to another server is not the one a link to that server opens")
+    func editedRowDialsAnotherServer() async {
+        let fixture = makeFixture {
+            $0.type = .libsql
+            $0.additionalFields["databaseUrl"] = "https://one.example.com"
+        }
+        var edited = fixture.connection
+        #expect(!fixture.manager.dialsAnotherServer(than: edited))
+
+        edited.additionalFields["databaseUrl"] = "https://two.example.com"
+        #expect(fixture.manager.dialsAnotherServer(than: edited))
+
+        fixture.manager.updateSession(fixture.id) { $0.liveness = .unreachable(nil) }
+        #expect(!fixture.manager.dialsAnotherServer(than: edited))
         await cleanUp(fixture)
     }
 

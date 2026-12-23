@@ -313,7 +313,9 @@ internal final class TabRouter {
         }
 
         let connections = ConnectionStorage.shared.loadConnections()
-        let matched = connections.first { DatabaseURLConnectionMatch.matches(saved: $0, parsed: parsed) }
+        let matched = connections.first {
+            DatabaseURLConnectionMatch.matches(saved: $0, parsed: parsed) && !DatabaseManager.shared.dialsAnotherServer(than: $0)
+        }
 
         let connection: DatabaseConnection
         let isTransient: Bool
