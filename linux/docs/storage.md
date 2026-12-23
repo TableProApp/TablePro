@@ -138,6 +138,7 @@ The schema id is the application id and the path follows it: `app.tablepro.Table
 | `show-invisible-characters` | `b` | `true` | |
 | `grid-wrap-text` | `b` | `false` | What a new tab's grid opens with; an open tab keeps its own |
 | `auto-show-inspector` | `b` | `false` | |
+| `filter-mode` | `s` | `rules` | rules, typed; what a table tab's filter was last switched to |
 | `row-copy-format` | `s` | `rows` | rows, rows-headers, json, csv, csv-headers, markdown |
 | `default-sort` | `s` | `none` | `none`, `primary-key`, `first-column` |
 | `default-sort-direction` | `s` | `ascending` | `ascending`, `descending` |

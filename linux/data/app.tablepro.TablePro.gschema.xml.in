@@ -96,6 +96,16 @@
       <description>How much room a data grid row takes around its text.</description>
     </key>
 
+    <key name="filter-mode" type="s">
+      <choices>
+        <choice value="rules"/>
+        <choice value="typed"/>
+      </choices>
+      <default>"rules"</default>
+      <summary>How a table is filtered</summary>
+      <description>What the filter of a table tab opens on: rules on columns, or a filter typed as SQL. It is what the user last chose.</description>
+    </key>
+
     <key name="row-copy-format" type="s">
       <choices>
         <choice value="rows"/>

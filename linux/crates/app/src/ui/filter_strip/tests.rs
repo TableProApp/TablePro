@@ -126,7 +126,7 @@ fn escape_closes_the_strip_through_the_table() {
 }
 
 #[gtk4::test]
-fn toggle_opens_onto_the_sql_field_and_closes_again() {
+fn toggle_opens_the_strip_and_closes_it_again() {
     let strip = strip_with(Vec::new());
 
     strip.toggle();
@@ -276,7 +276,8 @@ fn every_field_of_the_strip_is_named() {
         .into_iter()
         .filter(|widget| widget.is::<gtk::Entry>() || widget.is::<gtk::DropDown>() || widget.is::<FilterRuleRow>())
         .collect();
-    assert_eq!(fields.len(), 1 + 1 + 3 * 3 + 1 + 2 + 1, "the strip's fields");
+    // The SQL field, then three rules of a row, a column and an operator, with one, two and one value fields.
+    assert_eq!(fields.len(), 1 + 3 * 3 + 1 + 2 + 1, "the strip's fields");
 
     for field in fields {
         assert_eq!(assert_labelled(&field), Ok(()), "{}", field.type_().name());
@@ -296,10 +297,81 @@ fn an_applied_filter_rebuilds_the_rule_list() {
     assert_eq!(rows(&strip).len(), 1);
 }
 
+fn shows(strip: &FilterStrip) -> (bool, bool) {
+    let imp = strip.imp();
+    (imp.rules_box.get_visible(), imp.typed_box.get_visible())
+}
+
 #[gtk4::test]
-fn a_saved_filter_opens_the_rule_editor_and_an_empty_one_does_not() {
-    assert!(strip_with(vec![rule("a")]).imp().rules_expander.is_expanded());
-    assert!(!strip_with(Vec::new()).imp().rules_expander.is_expanded());
+fn a_strip_opens_on_its_rules_and_switches_to_sql() {
+    let strip = strip_with(Vec::new());
+    assert_eq!(shows(&strip), (true, false));
+
+    strip.imp().mode_toggle.set_active_name(Some("typed"));
+    assert_eq!(shows(&strip), (false, true));
+
+    strip.imp().mode_toggle.set_active_name(Some("rules"));
+    assert_eq!(shows(&strip), (true, false));
+}
+
+/// Both parts filter together, so neither mode may hide a clause.
+#[gtk4::test]
+fn a_clause_of_the_other_mode_stays_in_view() {
+    let strip = new_strip(
+        vec![placeholder_column("a")],
+        &FilterSet {
+            rules: vec![rule("a")],
+            extra_sql: Some("id > 3".to_owned()),
+            ..FilterSet::default()
+        },
+    );
+    assert_eq!(shows(&strip), (true, true), "the saved SQL is hidden behind the rules");
+
+    strip.imp().mode_toggle.set_active_name(Some("typed"));
+    assert_eq!(shows(&strip), (true, true), "the saved rule is hidden behind the SQL");
+
+    strip.set_filter(&FilterSet::default());
+    assert_eq!(shows(&strip), (false, true));
+}
+
+#[gtk4::test]
+fn the_field_being_emptied_stays_while_it_has_the_focus() {
+    let strip = new_strip(
+        vec![placeholder_column("a")],
+        &FilterSet {
+            extra_sql: Some("id > 3".to_owned()),
+            ..FilterSet::default()
+        },
+    );
+    strip.set_revealed(true);
+    let _window = crate::test_support::OwnedWindow::presented(gtk::Window::builder().child(&strip).build());
+    let entry = strip.imp().raw_entry.get();
+    assert!(entry.grab_focus());
+
+    entry.set_text("");
+    assert!(
+        strip.imp().typed_box.get_visible(),
+        "the field went while it was typed in"
+    );
+
+    strip.imp().mode_toggle.set_active_name(Some("typed"));
+    strip.imp().mode_toggle.set_active_name(Some("rules"));
+    assert!(!strip.imp().typed_box.get_visible());
+    assert!(crate::ui::a11y::holds_focus(&strip.imp().add_rule_button.get()));
+}
+
+#[gtk4::test]
+fn the_mode_last_chosen_is_the_one_every_strip_uses() {
+    let settings = crate::test_support::MemorySettings::new();
+    let first = strip_with(Vec::new());
+    first.remember_mode(settings.get().gio());
+
+    first.imp().mode_toggle.set_active_name(Some("typed"));
+
+    let second = strip_with(Vec::new());
+    second.remember_mode(settings.get().gio());
+    assert_eq!(second.imp().mode_toggle.active_name().as_deref(), Some("typed"));
+    assert_eq!(shows(&second), (false, true));
 }
 
 /// A blob compares for equality on its hex form, so it is a column like
@@ -311,9 +383,6 @@ fn add_rule_appends_a_row_for_the_first_column() {
         &FilterSet::default(),
     ));
     assert!(!strip.imp().rule_list.get_visible(), "an empty rule list is shown");
-    // A collapsed expander holds its content out of the window, so the
-    // button is reached the way the user reaches it.
-    strip.imp().rules_expander.set_expanded(true);
 
     strip.imp().add_rule_button.emit_clicked();
 
@@ -339,7 +408,7 @@ fn apply_emits_the_rules_and_sql_as_edited() {
         .find_map(|widget| widget.downcast::<gtk::Entry>().ok())
         .expect("the second rule's value");
     value.set_text("2");
-    strip.imp().combinator_dropdown.set_selected(1);
+    strip.imp().match_toggle.set_active_name(Some("any"));
     strip.imp().raw_entry.set_text("id > 3");
 
     strip.imp().apply_button.emit_clicked();
@@ -376,7 +445,7 @@ fn a_rule_added_from_a_cell_applies_with_the_others_and_shows_the_strip() {
         }]
     );
     assert!(strip.revealed(), "the strip that says why the rows changed is hidden");
-    assert!(strip.imp().rules_expander.is_expanded());
+    assert!(strip.imp().rules_box.get_visible());
     assert_eq!(rows(&strip).len(), 2);
 }
 
@@ -456,8 +525,8 @@ fn a_cql_table_offers_what_the_server_filters_and_joins_rules_with_and() {
     assert_eq!(column_choices(&row), ["id", "name"], "CQL filters no collection");
     assert_eq!(operator_count(&row) as usize, compared);
     strip.imp().add_rule_button.emit_clicked();
-    assert!(!strip.imp().match_revealer.reveals_child(), "CQL has no OR");
-    strip.imp().combinator_dropdown.set_selected(1);
+    assert!(!strip.imp().match_toggle.get_visible(), "CQL has no OR");
+    strip.imp().match_toggle.set_active_name(Some("any"));
     assert_eq!(strip.filter().combinator, Combinator::And);
 
     strip.set_dialect(None);
@@ -468,7 +537,7 @@ fn a_cql_table_offers_what_the_server_filters_and_joins_rules_with_and() {
 #[gtk4::test]
 fn the_match_row_shows_once_two_clauses_meet() {
     let strip = Hosted::new(strip_with(vec![rule("a")]));
-    let shown = || strip.imp().match_revealer.reveals_child();
+    let shown = || strip.imp().match_toggle.get_visible();
     assert!(!shown(), "one rule has nothing to combine with");
 
     strip.imp().raw_entry.set_text("id > 3");
@@ -482,7 +551,7 @@ fn the_match_row_shows_once_two_clauses_meet() {
 #[gtk4::test]
 fn set_filter_shows_its_combinator_and_sql() {
     let strip = strip_with(Vec::new());
-    strip.imp().combinator_dropdown.set_selected(1);
+    strip.imp().match_toggle.set_active_name(Some("any"));
 
     strip.set_filter(&FilterSet {
         combinator: Combinator::And,
@@ -490,7 +559,7 @@ fn set_filter_shows_its_combinator_and_sql() {
         extra_sql: Some("id > 3".to_owned()),
     });
 
-    assert_eq!(strip.imp().combinator_dropdown.selected(), 0);
+    assert_eq!(strip.imp().match_toggle.active_name().as_deref(), Some("all"));
     assert_eq!(strip.imp().raw_entry.text(), "id > 3");
     assert_eq!(strip.filter().combinator, Combinator::And);
 }

@@ -376,7 +376,7 @@ impl HighlightDialog {
             let empty = adw::StatusPage::builder()
                 .title(gettext("No Highlight Rules"))
                 .description(gettext("Add a rule to color matching rows or cells."))
-                .icon_name("document-edit-symbolic")
+                .icon_name(crate::ui::icons::COLOR_SELECT)
                 .build();
             list.append(&empty);
         }

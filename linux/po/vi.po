@@ -291,11 +291,6 @@ msgstr ""
 "dạng văn bản"
 
 #: crates/app/src/services/grid/edit_policy.rs
-#, rust-format
-msgid "{n} selected · press Delete to remove"
-msgstr "Đã chọn {n} · bấm Delete để gỡ"
-
-#: crates/app/src/services/grid/edit_policy.rs
 #: crates/app/src/ui/history_dialog/mod.rs
 #, rust-format
 msgid "{n} selected"
@@ -967,18 +962,16 @@ msgstr "_Lọc dòng"
 
 #: crates/app/src/ui/browse_tab/layout.rs
 #: crates/app/src/ui/data_grid/grid_menu.rs
+#: data/resources/ui/results-pane.ui
 msgid "Col_umns…"
 msgstr "_Cột…"
-
-#: data/resources/ui/browse-tab.ui
-msgid "_Columns"
-msgstr "_Cột"
 
 #: crates/app/src/ui/browse_tab/layout.rs
 msgid "_Count Rows"
 msgstr "Đế_m dòng"
 
 #: crates/app/src/ui/browse_tab/layout.rs
+#: data/resources/ui/results-pane.ui
 msgid "_Highlight Rules…"
 msgstr "_Quy tắc tô sáng…"
 
@@ -2184,7 +2177,6 @@ msgid "{from} to {to}"
 msgstr "{from} đến {to}"
 
 #: crates/app/src/ui/data_grid/highlight_dialog.rs
-#: data/resources/ui/browse-tab.ui data/resources/ui/results-pane.ui
 msgid "Highlight Rules"
 msgstr "Quy tắc tô sáng"
 
@@ -6032,6 +6024,10 @@ msgstr ""
 msgid "Could not show the file in Files"
 msgstr "Không hiện được tệp trong Tệp"
 
+#: crates/app/src/ui/filter_strip/mod.rs
+msgid "Document"
+msgstr "Tài liệu"
+
 #: crates/app/src/ui/filter_strip/mod.rs data/resources/ui/browse-tab.ui
 msgid "Filter"
 msgstr "Bộ lọc"
@@ -6039,10 +6035,6 @@ msgstr "Bộ lọc"
 #: data/resources/ui/browse-tab.ui
 msgid "_Filter"
 msgstr "_Bộ lọc"
-
-#: crates/app/src/ui/filter_strip/mod.rs
-msgid "e.g. { qty: { $gt: 1 }, status: 'A' }"
-msgstr "ví dụ: { qty: { $gt: 1 }, status: 'A' }"
 
 #: crates/app/src/ui/filter_strip/rule_row.rs
 msgid "Filter Rule"
@@ -9154,8 +9146,7 @@ msgstr ""
 
 #: crates/app/src/ui/share_dialog/share_columns.rs
 #: crates/app/src/ui/structure_tab/foreign_key_dialog.rs
-#: data/resources/ui/browse-tab.ui data/resources/ui/column-chooser.ui
-#: data/resources/ui/import-csv-dialog.ui data/resources/ui/results-pane.ui
+#: data/resources/ui/column-chooser.ui data/resources/ui/import-csv-dialog.ui
 #: data/resources/ui/structure-tab.ui
 msgid "Columns"
 msgstr "Cột"
@@ -11239,7 +11230,6 @@ msgstr "Chế độ an toàn"
 msgid "Show Sidebar"
 msgstr "Hiện thanh bên"
 
-#: crates/app/src/ui/workspace/workspace_shell.rs
 #: data/resources/ui/pending-changes-bar.ui
 msgid "Save Changes"
 msgstr "Lưu thay đổi"
@@ -11753,6 +11743,18 @@ msgstr "Chiều cao dòng của lưới dữ liệu"
 #: data/app.tablepro.TablePro.gschema.xml.in
 msgid "How much room a data grid row takes around its text."
 msgstr "Khoảng trống quanh văn bản trong mỗi dòng của lưới dữ liệu."
+
+#: data/app.tablepro.TablePro.gschema.xml.in
+msgid "How a table is filtered"
+msgstr "Cách lọc một bảng"
+
+#: data/app.tablepro.TablePro.gschema.xml.in
+msgid ""
+"What the filter of a table tab opens on: rules on columns, or a filter typed "
+"as SQL. It is what the user last chose."
+msgstr ""
+"Bộ lọc của tab bảng mở bằng gì: quy tắc trên cột, hay bộ lọc gõ bằng SQL. Đó "
+"là lựa chọn gần nhất của người dùng."
 
 #: data/app.tablepro.TablePro.gschema.xml.in
 msgid "Format of copied rows"
@@ -12722,14 +12724,6 @@ msgstr "Thao tác JSON khác"
 msgid "More Structure Actions"
 msgstr "Thao tác cấu trúc khác"
 
-#: data/resources/ui/browse-tab.ui
-msgid "Rows:"
-msgstr "Số dòng:"
-
-#: data/resources/ui/browse-tab.ui data/resources/ui/results-pane.ui
-msgid "Choose Columns"
-msgstr "Chọn cột"
-
 #: data/resources/ui/column-chooser.ui
 msgid "Search columns…"
 msgstr "Tìm cột…"
@@ -12940,34 +12934,28 @@ msgid "Operator"
 msgstr "Toán tử"
 
 #: data/resources/ui/filter-strip.ui
+msgid "Filter With"
+msgstr "Lọc bằng"
+
+#: data/resources/ui/filter-strip.ui
+msgid "Rules"
+msgstr "Quy tắc"
+
+#: data/resources/ui/filter-strip.ui
 msgid "Match"
 msgstr "Khớp"
 
 #: data/resources/ui/filter-strip.ui
-msgctxt "filter operator"
-msgid "all"
-msgstr "tất cả"
+msgid "Match All"
+msgstr "Khớp tất cả"
 
 #: data/resources/ui/filter-strip.ui
-msgctxt "filter operator"
-msgid "any"
-msgstr "một trong"
-
-#: data/resources/ui/filter-strip.ui
-msgid "of these rules"
-msgstr "các quy tắc này"
+msgid "Match Any"
+msgstr "Khớp một trong"
 
 #: data/resources/ui/filter-strip.ui
 msgid "C_lear All"
 msgstr "_Xóa tất cả"
-
-#: data/resources/ui/filter-strip.ui
-msgid "e.g. created_at > now() - interval '1 day'"
-msgstr "ví dụ: created_at > now() - interval '1 day'"
-
-#: data/resources/ui/filter-strip.ui
-msgid "Or use the rule editor"
-msgstr "Hoặc dùng trình soạn quy tắc"
 
 #: data/resources/ui/find-bar.ui
 msgid "Match _Case"

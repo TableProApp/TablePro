@@ -18,7 +18,7 @@
               <class name="inline-toolbar"/>
             </style>
             <child>
-              <!-- The buttons wrap under the Match line in a tab too
+              <!-- The buttons wrap under the switch in a tab too
                    narrow for both. -->
               <object class="AdwWrapBox">
                 <property name="child-spacing">6</property>
@@ -29,43 +29,23 @@
                 <property name="margin-start">12</property>
                 <property name="margin-end">12</property>
                 <child>
-                  <object class="GtkRevealer" id="match_revealer">
-                    <property name="transition-type">none</property>
-                    <property name="child">
-                      <object class="GtkBox">
-                        <property name="spacing">6</property>
-                        <child>
-                          <object class="GtkLabel">
-                            <property name="label" translatable="yes">Match</property>
-                            <property name="mnemonic-widget">combinator_dropdown</property>
-                            <style>
-                              <class name="dimmed"/>
-                            </style>
-                          </object>
-                        </child>
-                        <child>
-                          <object class="GtkDropDown" id="combinator_dropdown">
-                            <property name="valign">center</property>
-                            <property name="model">
-                              <object class="GtkStringList">
-                                <items>
-                                  <item translatable="yes" context="filter operator">all</item>
-                                  <item translatable="yes" context="filter operator">any</item>
-                                </items>
-                              </object>
-                            </property>
-                          </object>
-                        </child>
-                        <child>
-                          <object class="GtkLabel">
-                            <property name="label" translatable="yes">of these rules</property>
-                            <style>
-                              <class name="dimmed"/>
-                            </style>
-                          </object>
-                        </child>
+                  <object class="AdwToggleGroup" id="mode_toggle">
+                    <property name="valign">center</property>
+                    <accessibility>
+                      <property name="label" translatable="yes">Filter With</property>
+                    </accessibility>
+                    <child>
+                      <object class="AdwToggle">
+                        <property name="name">rules</property>
+                        <property name="label" translatable="yes">Rules</property>
                       </object>
-                    </property>
+                    </child>
+                    <child>
+                      <object class="AdwToggle" id="typed_toggle">
+                        <property name="name">typed</property>
+                        <property name="label">SQL</property>
+                      </object>
+                    </child>
                   </object>
                 </child>
                 <child>
@@ -119,10 +99,53 @@
                     <property name="margin-start">12</property>
                     <property name="margin-end">12</property>
                     <child>
-                      <!-- Raw SQL comes first: the strip is for people who
-                           already think in WHERE clauses, and the rule
-                           editor is one click further for the rest. -->
-                      <object class="GtkBox">
+                      <object class="AdwToggleGroup" id="match_toggle">
+                        <property name="halign">start</property>
+                        <property name="visible">false</property>
+                        <accessibility>
+                          <property name="label" translatable="yes">Match</property>
+                        </accessibility>
+                        <child>
+                          <object class="AdwToggle">
+                            <property name="name">all</property>
+                            <property name="label" translatable="yes">Match All</property>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="AdwToggle">
+                            <property name="name">any</property>
+                            <property name="label" translatable="yes">Match Any</property>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkBox" id="rules_box">
+                        <property name="orientation">vertical</property>
+                        <property name="spacing">8</property>
+                        <child>
+                          <object class="GtkListBox" id="rule_list">
+                            <property name="selection-mode">none</property>
+                            <style>
+                              <class name="boxed-list"/>
+                            </style>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkButton" id="add_rule_button">
+                            <property name="label" translatable="yes">Add _Rule</property>
+                            <property name="use-underline">true</property>
+                            <property name="halign">start</property>
+                            <property name="action-name">filter.add-rule</property>
+                            <style>
+                              <class name="flat"/>
+                            </style>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkBox" id="typed_box">
                         <property name="spacing">8</property>
                         <child>
                           <object class="GtkLabel" id="raw_label">
@@ -136,44 +159,13 @@
                         </child>
                         <child>
                           <object class="GtkEntry" id="raw_entry">
-                            <property name="placeholder-text" translatable="yes">e.g. created_at &gt; now() - interval '1 day'</property>
+                            <property name="placeholder-text">created_at &gt; now() - interval '1 day'</property>
                             <property name="hexpand">true</property>
                             <style>
                               <class name="monospace"/>
                             </style>
                           </object>
                         </child>
-                      </object>
-                    </child>
-                    <child>
-                      <object class="GtkExpander" id="rules_expander">
-                        <property name="label" translatable="yes">Or use the rule editor</property>
-                        <property name="child">
-                          <object class="GtkBox">
-                            <property name="orientation">vertical</property>
-                            <property name="spacing">8</property>
-                            <property name="margin-top">8</property>
-                            <child>
-                              <object class="GtkListBox" id="rule_list">
-                                <property name="selection-mode">none</property>
-                                <style>
-                                  <class name="boxed-list"/>
-                                </style>
-                              </object>
-                            </child>
-                            <child>
-                              <object class="GtkButton" id="add_rule_button">
-                                <property name="label" translatable="yes">Add _Rule</property>
-                                <property name="use-underline">true</property>
-                                <property name="halign">start</property>
-                                <property name="action-name">filter.add-rule</property>
-                                <style>
-                                  <class name="flat"/>
-                                </style>
-                              </object>
-                            </child>
-                          </object>
-                        </property>
                       </object>
                     </child>
                   </object>

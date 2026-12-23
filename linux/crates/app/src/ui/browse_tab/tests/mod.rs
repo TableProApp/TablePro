@@ -1152,7 +1152,7 @@ fn browse_actions_follow_the_tab() {
     assert!(harness.grid_enabled("copy"));
     assert!(harness.grid_enabled("clear-selection"));
     assert!(label.is_visible());
-    assert_eq!(label.label(), "2 selected · press Delete to remove");
+    assert_eq!(label.label(), "2 selected");
     harness.activate_grid("clear-selection");
     assert!(
         !harness.grid_enabled("clear-selection"),
@@ -1207,6 +1207,13 @@ mod real_keys {
                 .expect("the filter strip")
         };
 
+        harness
+            .stores
+            .settings
+            .get()
+            .gio()
+            .set_string(tablepro_linux_platform::settings::keys::FILTER_MODE, "typed")
+            .expect("a mode the schema has");
         harness.tab().send(PagingInput::ToggleFilterStrip);
         let mut field = None;
         wait_until(Duration::from_secs(2), || {
@@ -1317,7 +1324,7 @@ fn the_compact_menu_reaches_row_commands_only_in_data() {
     assert!(!imp.details_toggle.is_mapped());
     assert!(!imp.pager_bar.imp().first_button.is_visible());
     assert!(!imp.pager_bar.imp().last_button.is_visible());
-    let menu = imp.more_button.menu_model().expect("the overflow menu");
+    let menu = imp.more_button.menu_model().expect("the More menu");
     let actions: Vec<String> = (0..menu.n_items())
         .filter_map(|index| menu.item_link(index, "section"))
         .flat_map(|section| {
@@ -1379,7 +1386,6 @@ fn browse_buttons_announce_their_keys() {
     for (name, button) in [
         ("insert row", imp.insert_button.get().upcast::<gtk4::Widget>()),
         ("delete rows", imp.delete_button.get().upcast()),
-        ("export rows", imp.export_button.get().upcast()),
         ("row details", imp.details_toggle.get().upcast()),
         ("filter", imp.filter_button.get().upcast()),
         ("previous page", imp.pager_bar.imp().prev_button.get().upcast()),
@@ -1915,19 +1921,18 @@ fn the_bottom_bar_offers_the_column_chooser() {
     let window = libadwaita::Window::builder().content(tab).build();
     hold_size(&window, tab, 1_200, 500);
     let window = crate::test_support::OwnedWindow::presented(window);
-    let button = crate::test_support::find_by_action_name(tab, "grid.columns")
-        .and_downcast::<gtk4::Button>()
-        .expect("a Columns button");
+    let options = tab.imp().options_button.get();
     // A pending initial surface configure can otherwise overwrite the later resize.
     wait_until(WAIT, || {
         window.is_mapped() && tab.width() >= 1_200 && !harness.shown().is_empty()
     })
     .expect("the wide window is allocated");
     assert!(tab.current_breakpoint().is_none());
-    assert!(button.is_visible(), "the wide bar shows Columns");
-    assert_eq!(button.label().as_deref(), Some("_Columns"));
-    assert!(button.is_focusable());
-    button.emit_clicked();
+    assert!(options.is_visible(), "the wide bar offers its options");
+    assert!(menu_actions(&options.menu_model().expect("the options")).contains(&"grid.columns".to_owned()));
+    options
+        .activate_action("grid.columns", None)
+        .expect("the options reach the grid");
     wait_until(WAIT, || window.visible_dialog().is_some()).expect("Columns opens a dialog");
     let chooser = window.visible_dialog().expect("the chooser");
     assert!(chooser.is::<crate::ui::data_grid::ColumnChooser>());
@@ -1941,7 +1946,7 @@ fn the_bottom_bar_offers_the_column_chooser() {
         window.width(),
         tab.width(),
     );
-    assert!(!button.is_visible(), "the narrow bar hides Columns");
+    assert!(!options.is_visible(), "the narrow bar shows two menus");
     assert!(tab.imp().more_button.is_visible(), "the narrow bar offers More");
     let menu = tab.imp().more_button.menu_model().expect("More menu");
     let actions = menu
@@ -1958,6 +1963,31 @@ fn the_bottom_bar_offers_the_column_chooser() {
         .expect("More reaches the grid");
     wait_until(WAIT, || window.visible_dialog().is_some()).expect("More opens Columns");
     window.visible_dialog().expect("the chooser").close();
+}
+
+#[gtk4::test]
+fn the_options_set_the_page_size_and_show_it() {
+    use gtk4::subclass::prelude::ObjectSubclassIsExt;
+
+    let mut script = serving_table();
+    script.query_bound.always(FakeReply::ok(rows(&["Ada"])));
+    let harness = Harness::open(script, []);
+    wait_until(WAIT, || harness.shown().len() == 1).expect("the first page");
+    let tab = harness.tab();
+    let shown_size = || {
+        tab.read(|model| model.actions.page_size.state().and_then(|state| state.get::<u64>()))
+            .flatten()
+    };
+    assert_eq!(shown_size(), Some(tab.page_size()));
+
+    tab.imp()
+        .options_button
+        .activate_action("browse.page-size", Some(&500_u64.to_variant()))
+        .expect("the options reach the page size");
+
+    wait_until(WAIT, || !tab.is_loading()).expect("the page read again");
+    assert_eq!(tab.page_size(), 500);
+    assert_eq!(shown_size(), Some(500));
 }
 
 #[gtk4::test]
@@ -2038,9 +2068,6 @@ fn the_view_switch_keeps_its_names_in_a_1200_px_window() {
     hold_size(&window, tab, 1_200, 400);
     let window = crate::test_support::OwnedWindow::presented(window);
     let imp = tab.imp();
-    let columns = crate::test_support::find_by_action_name(tab, "grid.columns")
-        .and_downcast::<gtk4::Button>()
-        .expect("a Columns button");
     wait_until(WAIT, || {
         window.is_mapped() && tab.width() >= 1_200 && harness.shown().len() == 1
     })
@@ -2055,13 +2082,22 @@ fn the_view_switch_keeps_its_names_in_a_1200_px_window() {
         "{:?}",
         bar_shortfall(tab)
     );
-    assert!(columns.is_visible() && imp.export_button.is_visible() && imp.page_size_dropdown.is_mapped());
-    assert!(!imp.overflow_button.is_visible());
+    let bar = || {
+        [
+            imp.insert_button.is_mapped(),
+            imp.delete_button.is_mapped(),
+            imp.filter_button.is_mapped(),
+            imp.options_button.is_mapped(),
+            imp.details_toggle.is_mapped(),
+            !imp.more_button.is_visible(),
+        ]
+    };
+    assert_eq!(bar(), [true; 6]);
 
     // What a 1200 px window leaves the tab beside the sidebar at its widest.
     hold_size(&*window, tab, 920, 400);
     wait_until(WAIT, || {
-        tab.width() > 0 && tab.width() <= 920 && imp.overflow_button.is_mapped()
+        tab.width() > 0 && tab.width() <= 920 && imp.options_button.is_mapped()
     })
     .expect("the tab beside the sidebar");
     assert!(
@@ -2073,15 +2109,7 @@ fn the_view_switch_keeps_its_names_in_a_1200_px_window() {
         imp.view_toggle.display_mode(),
         libadwaita::InlineViewSwitcherDisplayMode::Labels
     );
-    assert!(!columns.is_visible() && !imp.export_button.is_visible() && !imp.page_size_dropdown.is_mapped());
-    assert!(!imp.more_button.is_visible());
-    let moved = menu_actions(&imp.overflow_button.menu_model().expect("the overflow menu"));
-    for action in ["grid.columns", "browse.export", "browse.page-size"] {
-        assert!(
-            moved.iter().any(|found| found == action),
-            "the overflow menu lacks {action}"
-        );
-    }
+    assert_eq!(bar(), [true; 6], "the default window hides controls the wide one shows");
 
     let structure = StructureTab::new(StructureTabInit {
         tracker: crate::services::structure_tracker_handle::StructureTrackerHandle::default(),

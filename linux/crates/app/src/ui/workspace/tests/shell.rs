@@ -96,6 +96,35 @@ fn each_pane_owns_its_header_bar() {
     );
 }
 
+/// The two did the same thing by the look of them: one reads the
+/// selected tab again, the other the table list.
+#[gtk4::test]
+fn each_refresh_sits_with_what_it_reads_again() {
+    let test = TestWindow::connected("TwoRefreshes");
+    let shell = shell_of(&test.workspace());
+    let imp = shell.imp();
+
+    assert!(imp.refresh_tables_button.is_ancestor(&imp.sidebar_bar.get()));
+    assert!(
+        crate::test_support::find_by_action_name(&imp.sidebar_header.get(), "win.refresh-tables").is_none(),
+        "a second Refresh in the sidebar's header"
+    );
+}
+
+#[gtk4::test]
+fn the_header_leaves_save_to_the_tab() {
+    let test = TestWindow::connected("HeaderWithoutSave");
+    let shell = shell_of(&test.workspace());
+
+    let icons: Vec<String> = descendants(&shell.imp().content_header.get())
+        .into_iter()
+        .filter_map(|widget| widget.downcast::<gtk::Button>().ok())
+        .filter_map(|button| button.icon_name().map(String::from))
+        .collect();
+    assert!(!icons.is_empty(), "no header button was read");
+    assert!(!icons.iter().any(|icon| icon.starts_with("document-save")), "{icons:?}");
+}
+
 #[gtk4::test]
 fn tab_overview_is_the_window_content() {
     let test = TestWindow::connected("OverviewRoot");
@@ -274,22 +303,6 @@ fn wide_window_shows_tab_bar() {
     assert!(imp.tab_bar.is_visible());
     assert!(!imp.tab_button.is_visible());
     assert!(!imp.split_view.is_collapsed());
-}
-
-#[gtk4::test]
-fn save_changes_leaves_the_narrow_header() {
-    for (name, width, height, shown) in [("NarrowSave", 360, 294, false), ("WideSave", 1200, 760, true)] {
-        let test = sized(name, width, height);
-        let workspace = test.workspace();
-        let shell = shell_of(&workspace);
-        let imp = shell.imp();
-        let narrow = (!shown).then(|| imp.narrow_breakpoint.get());
-        wait_until(Duration::from_secs(2), || {
-            imp.breakpoint_bin.width() > 0 && imp.breakpoint_bin.current_breakpoint() == narrow
-        })
-        .expect("the breakpoint for the width");
-        assert_eq!(imp.save_changes_button.is_visible(), shown, "{name}");
-    }
 }
 
 fn fits_the_floor(root: &gtk::Widget) {
@@ -888,7 +901,8 @@ fn the_sidebar_add_menu_makes_objects_in_the_session_in_front() {
     let shell = shell_of(&test.workspace());
     let imp = shell.imp();
     let (bar, button) = (imp.sidebar_bar.get(), imp.sidebar_add_button.get());
-    wait_until(WAIT, || bar.is_revealed()).expect("the bar under the tree");
+    wait_until(WAIT, || button.is_visible()).expect("the Add button under the tree");
+    assert!(bar.is_revealed());
     crate::test_support::assert_labelled(&button).expect("the Add button is named");
     let target = crate::ui::session_target::to_variant(&test.key());
     let offered = button
@@ -975,7 +989,8 @@ fn a_read_only_connection_has_no_add_menu() {
 
     assert_eq!(test.workspace().creation_menu().map(|menu| menu.n_items()), Some(0));
     assert!(!imp.sidebar_add_button.is_visible());
-    assert!(!imp.sidebar_bar.is_revealed());
+    assert!(imp.sidebar_bar.is_revealed(), "the bar went with its Refresh");
+    assert!(imp.refresh_tables_button.is_visible());
 }
 
 #[gtk4::test]
