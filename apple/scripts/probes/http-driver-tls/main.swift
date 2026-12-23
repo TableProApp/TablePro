@@ -91,6 +91,12 @@ for name in ports.keys.sorted() {
                 check(false, "Elasticsearch accepts \(endpoint): \(error.localizedDescription)")
             }
         }
+        do {
+            _ = try await driver.execute(query: "POST /refused/_bulk\n{\"index\":{\"_id\":\"1\"}}\n{\"total\":\"many\"}")
+            check(false, "Elasticsearch reports a bulk operation that failed")
+        } catch {
+            check(error.localizedDescription.contains("refused/1"), "Elasticsearch reports: \(error.localizedDescription)")
+        }
     }
 }
 exit(failures == 0 ? 0 : 1)

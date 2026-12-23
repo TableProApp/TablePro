@@ -12915,6 +12915,10 @@
         }
       }
     },
+    "%1$lld of %2$lld bulk operations failed." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "%1$lld of %2$lld columns" : {
       "localizations" : {
         "fr" : {

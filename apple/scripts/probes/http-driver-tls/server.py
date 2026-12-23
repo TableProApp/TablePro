@@ -15,6 +15,11 @@ DRIVERS = ["Elasticsearch", "InfluxDB", "SurrealDB", "Typesense", "Weaviate"]
 LOG = open(os.path.join(FOLDER, "requests"), "a", buffering=1)
 REPLIES = {
     ("Elasticsearch", "/"): {"version": {"number": "8.17.0"}},
+    ("Elasticsearch", "/refused/_bulk"): {
+        "errors": True,
+        "items": [{"index": {"_index": "refused", "_id": "1", "status": 400,
+                             "error": {"type": "document_parsing_exception", "reason": "failed to parse field [total]"}}}],
+    },
     ("Typesense", "/debug"): {"version": "27.1", "state": 1},
     ("Weaviate", "/v1/meta"): {"version": "1.27.0"},
     ("Weaviate", "/v1/schema"): {"classes": []},

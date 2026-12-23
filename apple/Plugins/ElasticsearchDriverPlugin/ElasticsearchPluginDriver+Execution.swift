@@ -533,6 +533,15 @@ extension ElasticsearchPluginDriver {
         }
         if ElasticsearchOperations.changesMapping(method: request.method) {
             invalidateMappingCache()
+            // A failure, so the statements after it don't run as if every document had been saved.
+            if let failure = ElasticsearchBulkFailure(reply: response.json) {
+                let summary = String(
+                    format: String(localized: "%1$lld of %2$lld bulk operations failed."),
+                    Int64(failure.failedCount),
+                    Int64(failure.operationCount)
+                )
+                throw ElasticsearchError.serverError(([summary] + failure.reasons).joined(separator: "\n"))
+            }
         }
 
         if let json = response.json as? [String: Any],
