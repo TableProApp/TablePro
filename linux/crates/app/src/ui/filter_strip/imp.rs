@@ -20,9 +20,11 @@ pub struct FilterStrip {
     #[template_child]
     pub revealer: TemplateChild<gtk::Revealer>,
     #[template_child]
-    pub match_revealer: TemplateChild<gtk::Revealer>,
+    pub mode_toggle: TemplateChild<adw::ToggleGroup>,
     #[template_child]
-    pub combinator_dropdown: TemplateChild<gtk::DropDown>,
+    pub typed_toggle: TemplateChild<adw::Toggle>,
+    #[template_child]
+    pub match_toggle: TemplateChild<adw::ToggleGroup>,
     #[template_child]
     pub clear_button: TemplateChild<gtk::Button>,
     #[template_child]
@@ -30,11 +32,13 @@ pub struct FilterStrip {
     #[template_child]
     pub close_button: TemplateChild<gtk::Button>,
     #[template_child]
+    pub typed_box: TemplateChild<gtk::Box>,
+    #[template_child]
     pub raw_label: TemplateChild<gtk::Label>,
     #[template_child]
     pub raw_entry: TemplateChild<gtk::Entry>,
     #[template_child]
-    pub rules_expander: TemplateChild<gtk::Expander>,
+    pub rules_box: TemplateChild<gtk::Box>,
     #[template_child]
     pub rule_list: TemplateChild<gtk::ListBox>,
     #[template_child]

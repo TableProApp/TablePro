@@ -68,6 +68,7 @@ async fn defaults_match_schema() -> TestResult {
     assert_eq!(fixture.settings.license_ask_day(), "");
     assert_eq!(fixture.settings.completed_queries(), 0);
     assert!(fixture.settings.license_ask_days().is_empty());
+    assert_eq!(fixture.settings.gio().string(keys::FILTER_MODE), "rules");
     assert_eq!(fixture.settings.license_ask_usage_days(), 0);
     Ok(())
 }

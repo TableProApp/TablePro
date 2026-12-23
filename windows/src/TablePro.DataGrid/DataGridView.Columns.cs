@@ -65,6 +65,7 @@ public sealed partial class DataGridView
         }
         CancelColumnMove();
         ClearCellTip();
+        CloseRefusal();
         // The host maps the editor's column with the new order now, so its text would land in another column.
         Cancel(EditorFocused);
         // A copy's range names display columns, which are other columns now.

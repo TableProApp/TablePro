@@ -882,7 +882,10 @@ internal sealed class FakeTableView : ITableTabView
 
     public bool? OffersSave { get; private set; }
 
-    public bool DiscardsForReload { get; set; } = true;
+    public SaveBeforeClose ReloadAnswer { get; set; } = SaveBeforeClose.DontSave;
+
+    // Whether each question before a reload offered Save.
+    public List<bool> ReloadsOfferSave { get; } = [];
 
     public bool Discards { get; set; } = true;
 
@@ -946,10 +949,11 @@ internal sealed class FakeTableView : ITableTabView
 
     public void FocusRow(int row) => Focused.Add(row);
 
-    public Task<bool> ConfirmDiscardForReloadAsync(ReloadReason reason)
+    public Task<SaveBeforeClose> AskSaveBeforeReloadAsync(ReloadReason reason, string table, bool offerSave)
     {
         ReloadsAsked.Add(reason);
-        return Task.FromResult(DiscardsForReload);
+        ReloadsOfferSave.Add(offerSave);
+        return Task.FromResult(ReloadAnswer);
     }
 
     public Task<bool> ConfirmDiscardAsync() => Task.FromResult(Discards);
@@ -996,6 +1000,11 @@ internal sealed class FakeTableView : ITableTabView
     public void ShowStructureFailed(CoreError failure) => StructureFailures.Add(failure);
 
     public void ShowFilterChoicesFailed(CoreError failure) => ChoicesFailures.Add(failure);
+
+    // What the last failed read offered.
+    public Func<Task>? ReadAgain { get; set; }
+
+    public void OfferReadAgain(Func<Task> readAgain) => ReadAgain = readAgain;
 
     public List<CoreError> InfoFailures { get; } = [];
 
@@ -1396,7 +1405,10 @@ internal sealed class FakeResultEditView : IResultEditView
     // What keeping the open editor's text does, as the grid raises CellEditCommitting.
     public Action? OnCommit { get; set; }
 
-    public bool DiscardsForReplace { get; set; } = true;
+    public SaveBeforeClose ReplaceAnswer { get; set; } = SaveBeforeClose.DontSave;
+
+    // The table each question before a replacement named, and whether it offered Save.
+    public List<(string Table, bool OffersSave)> ReplacesNamed { get; } = [];
 
     public bool Discards { get; set; } = true;
 
@@ -1444,10 +1456,11 @@ internal sealed class FakeResultEditView : IResultEditView
 
     public void FocusRow(int row) => Focused.Add(row);
 
-    public Task<bool> ConfirmDiscardForReplaceAsync(ResultReplacement reason)
+    public Task<SaveBeforeClose> AskSaveBeforeReplaceAsync(ResultReplacement reason, string table, bool offerSave)
     {
         ReplacesAsked.Add(reason);
-        return Task.FromResult(DiscardsForReplace);
+        ReplacesNamed.Add((table, offerSave));
+        return Task.FromResult(ReplaceAnswer);
     }
 
     public Task<bool> ConfirmDiscardAsync() => Task.FromResult(Discards);

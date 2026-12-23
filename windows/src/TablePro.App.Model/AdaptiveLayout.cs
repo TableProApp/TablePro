@@ -12,6 +12,8 @@ public static class AdaptiveLayout
     private const double DetailsBesideFrom = 680;
     private const double FilterRuleOnOneLineFrom = 640;
     private const double FormStatusBesideFrom = 680;
+    // The list is 280 wide, and a page's cards need about 400 with their margins.
+    private const double SettingsListBesideFrom = 760;
     private const double TwoLineRuleHeight = 72;
     private const double PaletteWidth = 640;
     private const double PaletteHeight = 460;
@@ -27,6 +29,25 @@ public static class AdaptiveLayout
     public static double FilterRulesHeight(double tabHeight) => Math.Max(TwoLineRuleHeight, tabHeight / 3);
 
     public static bool FormStatusBeside(double footerWidth) => footerWidth >= FormStatusBesideFrom;
+
+    public static bool SettingsListBeside(double width) => width >= SettingsListBesideFrom;
+
+    // Each part as wide as it asks while they all fit; past that, the widest ones share what the others leave.
+    public static IReadOnlyList<double> ShareWidth(double available, IReadOnlyList<double> wanted)
+    {
+        ArgumentNullException.ThrowIfNull(wanted);
+        var widths = new double[wanted.Count];
+        var left = Math.Max(0, available);
+        var waiting = wanted.Count;
+        foreach (var part in Enumerable.Range(0, wanted.Count).OrderBy(part => wanted[part]))
+        {
+            widths[part] = Math.Min(wanted[part], left / waiting);
+            left -= widths[part];
+            waiting--;
+        }
+
+        return widths;
+    }
 
     public static PalettePlace Palette(double windowWidth, double windowHeight)
     {

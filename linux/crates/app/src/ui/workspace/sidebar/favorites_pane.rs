@@ -287,10 +287,7 @@ fn status_pages(list: &gtk::ListView, retry: Rc<dyn Fn()>) -> (gtk::Stack, adw::
     let stack = gtk::Stack::builder().vexpand(true).build();
     stack.add_named(&content, Some(LIST));
     stack.add_named(&error, Some("error"));
-    let loading = adw::StatusPage::builder()
-        .title(gettext("Loading Saved Queries"))
-        .child(&adw::Spinner::new())
-        .build();
+    let loading = crate::ui::loading_page::loading_page(&gettext("Loading Saved Queries"));
     loading.add_css_class("compact");
     stack.add_named(&loading, Some("loading"));
     let disconnected = adw::StatusPage::builder()

@@ -1,6 +1,7 @@
 using Microsoft.UI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using TablePro.App.Model;
 using TablePro.App.Services;
 using TablePro.App.Views;
 
@@ -27,6 +28,13 @@ public sealed partial class MainWindow
         {
             Show(Settings());
         }
+    }
+
+    // Settings on one of its pages; without one it opens on the page it last showed.
+    public void ShowSettings(SettingsPage page)
+    {
+        ShowSettings();
+        _primary.Settings().ShowPage(page);
     }
 
     // A sub-page of Settings: it leads back there, as Settings leads back to the Connections page.

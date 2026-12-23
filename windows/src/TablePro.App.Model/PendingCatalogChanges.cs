@@ -9,9 +9,25 @@ public enum PendingObjectChange
     Drop,
 }
 
-// An object the tree lists, by what names it to the server; a table and a view of one name are two objects.
-public readonly record struct PendingObject(string? Schema, string Name, ObjectKind Kind)
+// What holds objects and is dropped whole; a keyspace is a database here.
+public enum PendingContainer
 {
+    Schema,
+    Database,
+}
+
+// An object the tree lists, by what names it to the server; a table and a view of one name are two objects, as a schema
+// and a database of one name are. A schema or database has no kind.
+public readonly record struct PendingObject(
+    string? Schema,
+    string Name,
+    ObjectKind? Kind,
+    PendingContainer? Container = null)
+{
+    public static PendingObject OfSchema(string name) => new(null, name, null, PendingContainer.Schema);
+
+    public static PendingObject OfDatabase(string name) => new(null, name, null, PendingContainer.Database);
+
     public static PendingObject Of(ObjectEntry entry)
     {
         ArgumentNullException.ThrowIfNull(entry);
@@ -24,8 +40,8 @@ public readonly record struct PendingObject(string? Schema, string Name, ObjectK
 // A held change a save ran.
 public readonly record struct PendingLanded(PendingObject Target, PendingObjectChange Change);
 
-// Emptying and dropping held until Save, one change per object, as the Mac holds them in its sidebar. The core
-// orders and runs them as one write (PlanCatalogChanges).
+// Emptying and dropping held until Save, one change per object, schema or database, as the Mac holds them in its
+// sidebar. The core orders and runs them as one change (PlanCatalogChanges).
 public sealed class PendingCatalogChanges
 {
     private readonly List<(PendingObject Object, CatalogOperation Operation)> _staged = [];
@@ -142,7 +158,8 @@ public sealed class PendingCatalogChanges
     private static PendingObjectChange Change(CatalogOperation operation) => operation switch
     {
         CatalogOperation.TruncateTable => PendingObjectChange.Truncate,
-        CatalogOperation.DropTable or CatalogOperation.DropObject => PendingObjectChange.Drop,
+        CatalogOperation.DropTable or CatalogOperation.DropObject or CatalogOperation.DropSchema
+            or CatalogOperation.DropDatabase => PendingObjectChange.Drop,
         _ => PendingObjectChange.None,
     };
 }

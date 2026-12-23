@@ -64,7 +64,7 @@ internal static class DesignDialogs
         {
             Title = title,
             Content = Paragraph(message),
-            CloseButtonText = Strings.Get("PreviewSqlDone"),
+            CloseButtonText = Strings.Get("Close"),
             DefaultButton = ContentDialogButton.Close,
         });
 

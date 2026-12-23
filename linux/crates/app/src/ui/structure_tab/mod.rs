@@ -3,35 +3,38 @@
 //!
 //! Layout (adw::ToolbarView, no internal HeaderBar):
 //!
-//!   ┌─ Content ────────────────────────────────────────────────┐
+//!   ┌─ Top bar ────────────────────────────────────────────────┐
 //!   │   (New mode) AdwPreferencesGroup { name entry }          │
-//!   │   Centred AdwViewSwitcher: Columns | Indexes | FKs |     │
-//!   │                            Options | SQL                 │
+//!   │   AdwInlineViewSwitcher: Columns | Indexes | FKs |       │
+//!   │                          Options | Changes               │
+//!   ├─ Content ────────────────────────────────────────────────┤
 //!   │ ┌─ ViewStack ─────────────────────────────────────────┐  │
-//!   │ │ Columns: boxed-list of AdwExpanderRow (per column,  │  │
-//!   │ │   header = Name + summary, body = Name/Type/Charset/│  │
-//!   │ │   Collation/Null/Default/PK/AutoInc rows), then an  │  │
-//!   │ │   Add Column row                                    │  │
+//!   │ │ Columns: GtkColumnView with a line per column (Name,│  │
+//!   │ │   Type, Null, Default, PK, trash), an Add Column    │  │
+//!   │ │   row, then the selected column's Charset,          │  │
+//!   │ │   Collation, AutoInc and Comment                    │  │
 //!   │ │ Indexes: boxed-list (Name, Cols, Unique, trash)     │  │
 //!   │ │ FKs: boxed-list (Name, Cols, Refs, RefCols, trash)  │  │
 //!   │ │ Options (where the engine has them): Character Set, │  │
 //!   │ │   Collation, Convert, Next Auto Increment           │  │
 //!   │ │ Changes: SourceView5 (read-only, sql highlight)     │  │
 //!   │ └─────────────────────────────────────────────────────┘  │
-//!   ├─ ActionBar { pending count | Discard | Save | Drop } ────┤
+//!   ├─ ActionBar { pending count | Discard | More | Save } ────┤
 //!   └──────────────────────────────────────────────────────────┘
 //!
 //! The tab edits a draft started from the table's definition as one
 //! read returned it. The draft's columns, indexes and foreign keys are
 //! the items of three list stores, each shown by a list bound to it, so
-//! an edit changes one item and its row, and every other row stays as
-//! it is. Every edit diffs the draft against the definition, plans the
-//! change through the connection's `DdlDialect` for the preview, and
-//! hands the pending structure to the tab's tracker, where the window's
-//! close and save paths read it. Each control is on only where the
-//! dialect allows its change, with the reason in its tooltip where it
-//! does not. Discard puts the definition's items back in the stores;
-//! there is no per-change undo.
+//! an edit changes one item and its line, and every other line stays as
+//! it is. A key column's Nullable and Auto Increment follow the key in
+//! the draft, and the controls follow the draft. Every edit diffs the
+//! draft against the definition, plans the change through the
+//! connection's `DdlDialect` for the preview, and hands the pending
+//! structure to the tab's tracker, where the window's close and save
+//! paths read it. Each control is on only where the dialect allows its
+//! change, with the reason in its tooltip where it does not. Discard
+//! puts the definition's items back in the stores; there is no
+//! per-change undo.
 //!
 //! The tab reads the table's definition itself, one request at a time,
 //! and reads it again once the session reconnects if the last read
@@ -48,8 +51,9 @@
 
 mod character_set_choices;
 mod character_set_fetch;
+mod column_detail;
 mod column_handlers;
-mod columns;
+mod column_table;
 mod columns_input;
 mod context;
 mod draft_column_object;
@@ -192,7 +196,6 @@ impl StructureTab {
                 table: &init.table,
                 schema: init.schema.clone(),
                 mode: init.mode,
-                read_only,
                 session: &init.session,
                 tasks: &init.tasks,
             },
@@ -204,6 +207,7 @@ impl StructureTab {
             },
         );
         tab.install_actions();
+        tab.offer_drop(init.mode == StructureMode::Edit && !read_only);
 
         let link_changes = init.session.link_changes();
         let model = StructureModel {
@@ -381,7 +385,6 @@ impl StructureTab {
         imp.action_bar.set_visible(false);
         for (control, target) in [
             (imp.pending_label.get().upcast::<gtk::Widget>(), details),
-            (imp.drop_button.get().upcast(), details),
             (imp.stop_button.get().upcast(), secondary),
             (imp.discard_button.get().upcast(), secondary),
             (imp.saving_spinner.get().upcast(), primary),
@@ -599,12 +602,19 @@ impl StructureModel {
         self.show_table_options();
     }
 
-    /// The lists build every row again, keeping the items, for rows
-    /// whose controls depend on a context that changed.
+    /// The columns show again and the other lists build every row again,
+    /// keeping the items, where a control depends on a context that
+    /// changed.
     fn rebuild_rows(&self) {
-        replace_items(&self.columns, items::<DraftColumnObject>(&self.columns));
+        self.restore_columns();
         replace_items(&self.indexes, items::<IndexObject>(&self.indexes));
         replace_items(&self.foreign_keys, items::<ForeignKeyObject>(&self.foreign_keys));
+    }
+
+    fn restore_columns(&self) {
+        for column in items::<DraftColumnObject>(&self.columns) {
+            column.restore();
+        }
     }
 
     fn update(&mut self, msg: StructureTabInput, fx: &mut StructureEffects) {

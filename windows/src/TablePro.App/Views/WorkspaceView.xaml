@@ -68,7 +68,7 @@
                     </Grid>
                 </SplitView.Pane>
 
-                <Grid AutomationProperties.LandmarkType="Main">
+                <Grid x:Name="TabsPart" AutomationProperties.LandmarkType="Main">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />

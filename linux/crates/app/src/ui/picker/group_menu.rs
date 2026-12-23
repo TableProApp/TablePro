@@ -3,7 +3,7 @@ use gtk4::prelude::*;
 use uuid::Uuid;
 
 use super::connection_menu::{
-    DELETE_GROUP, NEW_GROUP, NONE, PICKER, RENAME_GROUP, ROW, ROW_PARENT, item, move_to_project_menu, order_section,
+    DELETE_GROUP, NEW_GROUP, NONE, PICKER, RENAME_GROUP, ROW, ROW_PARENT, item, order_section, project_section,
 };
 use crate::services::library_outline::{LibraryItem, LibraryOutline};
 use crate::ui::menu_label;
@@ -27,7 +27,7 @@ pub(crate) fn group_menu(id: Uuid, outline: &LibraryOutline) -> gio::Menu {
     if let Some(parents) = parent_menu(id, outline) {
         order.append_submenu(Some(&crate::i18n::gettext("Move Group _To")), &parents);
     }
-    if let Some(projects) = move_to_project_menu(LibraryItem::Group(id), outline) {
+    if let Some(projects) = project_section(LibraryItem::Group(id), outline) {
         order.append_submenu(Some(&crate::i18n::gettext("Move to Pro_ject")), &projects);
     }
     menu.append_section(None, &order);
@@ -113,7 +113,7 @@ mod tests {
             [
                 ("New _Subgroup…", Some("picker.new-group")),
                 ("_Rename…", Some("picker.rename-group")),
-                ("Move U_p", Some("picker-row.move-up")),
+                ("Mo_ve Up", Some("picker-row.move-up")),
                 ("Move Do_wn", Some("picker-row.move-down")),
                 ("Move Group _To", None),
                 ("_Delete Group…", Some("picker.delete-group")),

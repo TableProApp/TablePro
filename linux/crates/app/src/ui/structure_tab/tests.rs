@@ -1,12 +1,10 @@
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
 use gtk4::subclass::prelude::ObjectSubclassIsExt;
-use libadwaita::prelude::{
-    ActionRowExt, AdwDialogExt, AdwWindowExt, AlertDialogExt, ComboRowExt, ExpanderRowExt, PreferencesRowExt,
-};
+use libadwaita::prelude::{ActionRowExt, AdwDialogExt, AdwWindowExt, AlertDialogExt, ComboRowExt, PreferencesRowExt};
 use tablepro_core::column::{ColumnDefault, ColumnType};
 use tablepro_core::ddl::{
     CharacterSet, CollationName, ColumnAttributes, ColumnDefinition, ColumnKeyRoles, DraftColumn, DraftTableOptions,
@@ -18,6 +16,7 @@ use tablepro_core::meta::{ObjectInfo, ObjectKind, TableRef};
 use tablepro_core::{ColumnInfo, DriverError, LossPhase, ServerInfo};
 use tablepro_session::fakes::FakeEstablish;
 use tablepro_test_support::{CallCounters, ConnectionScript, FakeReply};
+use tokio_util::sync::CancellationToken;
 
 use super::*;
 use crate::test_support::{
@@ -28,6 +27,7 @@ const WAIT: Duration = Duration::from_secs(10);
 
 struct Harness {
     tab: Option<StructureTab>,
+    window: OnceCell<OwnedWindow<adw::Window>>,
     fake: FakeSession,
     runtime: Option<crate::runtime::AppRuntime>,
 }
@@ -53,6 +53,7 @@ impl Harness {
         });
         Self {
             tab: Some(tab),
+            window: OnceCell::new(),
             fake,
             runtime: Some(runtime),
         }
@@ -116,6 +117,7 @@ impl Harness {
 impl Drop for Harness {
     fn drop(&mut self) {
         self.tab.take();
+        self.window.take();
         drain_main_context();
         if let Some(runtime) = self.runtime.take() {
             runtime.shutdown();
@@ -242,9 +244,9 @@ fn structure_tab_freed_after_drop() {
     let mut harness = Harness::open(StructureMode::New, ConnectionScript::default(), []);
     harness.tab().send(ColumnsInput::AddColumn);
     drain_main_context();
-    let row = first_descendant_of_type::<adw::ExpanderRow>(harness.tab())
-        .expect("the added column's row")
-        .downgrade();
+    in_window(&harness);
+    let name = column_widget(harness.tab(), 0, "col-name").downgrade();
+    let comment = column_widget(harness.tab(), 0, "col-comment").downgrade();
     let widgets: Vec<glib::WeakRef<gtk::Widget>> = {
         let imp = harness.tab().imp();
         [
@@ -259,9 +261,11 @@ fn structure_tab_freed_after_drop() {
     };
 
     harness.tab.take();
+    harness.window.take();
     drain_main_context();
 
-    assert!(row.upgrade().is_none(), "a column row outlived its tab");
+    assert!(name.upgrade().is_none(), "a cell of the table outlived its tab");
+    assert!(comment.upgrade().is_none(), "a row of the column pane outlived its tab");
     let alive = widgets.iter().filter(|widget| widget.upgrade().is_some()).count();
     assert_eq!(alive, 0, "parts of the structure tab outlived it");
 }
@@ -352,9 +356,89 @@ fn drop_asks_the_window_with_the_table_it_shows() {
         .tab()
         .connect_drop_table_requested(move |_, schema, table| sink.borrow_mut().push((schema, table)));
 
-    harness.tab().imp().drop_button.emit_clicked();
+    let imp = harness.tab().imp();
+    assert!(imp.more_button.is_visible());
+    assert!(
+        descendants(harness.tab())
+            .iter()
+            .filter_map(|widget| widget.downcast_ref::<gtk::Button>())
+            .all(|button| button.label().is_none_or(|label| !label.contains("Drop"))),
+        "Drop Table is a button beside Save"
+    );
+    imp.more_button
+        .activate_action("structure.drop", None)
+        .expect("the menu's Drop Table");
 
     assert_eq!(*asked.borrow(), [(None, "users".to_owned())]);
+}
+
+/// A new table is there to drop once its first save has made it.
+#[gtk4::test]
+fn a_new_table_offers_drop_after_its_first_save() {
+    let mut script = postgres_script();
+    script.fetch_table_definition.always(FakeReply::ok(definition("id")));
+    let harness = Harness::open(StructureMode::New, script, []);
+    let more = harness.tab().imp().more_button.get();
+    let actions = harness.tab().command_actions().expect("Structure commands");
+    assert!(!actions.is_action_enabled("drop") && !more.is_visible());
+
+    harness.tab().send(SaveInput::SaveCompleted {
+        new_table_name: Some("users".to_owned()),
+    });
+
+    assert!(actions.is_action_enabled("drop") && more.is_visible());
+    wait_until(WAIT, || !harness.tab().is_loading()).expect("the read after the save");
+}
+
+#[gtk4::test]
+fn a_new_table_on_a_read_only_connection_never_offers_drop() {
+    let mut script = ConnectionScript {
+        read_only: true,
+        ..postgres_script()
+    };
+    script.fetch_table_definition.always(FakeReply::ok(definition("id")));
+    let harness = Harness::open(StructureMode::New, script, []);
+    let actions = harness.tab().command_actions().expect("Structure commands");
+    assert!(!actions.is_action_enabled("drop"));
+
+    harness.tab().send(SaveInput::SaveCompleted {
+        new_table_name: Some("users".to_owned()),
+    });
+
+    assert!(!actions.is_action_enabled("drop"));
+    wait_until(WAIT, || !harness.tab().is_loading()).expect("the read after the save");
+}
+
+/// The sections are toggles over a structure that was read, and nothing
+/// to switch between on the error page.
+#[gtk4::test]
+fn the_sections_show_over_a_loaded_structure() {
+    let mut failing = ConnectionScript::default();
+    failing
+        .fetch_table_definition
+        .always(FakeReply::err(DriverError::server("missing")));
+    let failed = Harness::open(StructureMode::Edit, failing, []);
+    wait_until(WAIT, || failed.page().as_deref() == Some("error")).expect("the error page");
+    in_window(&failed);
+    let error = failed.tab().imp().error_status.get();
+    wait_until(WAIT, || error.is_mapped()).expect("the error page on screen");
+    assert!(!section_switcher(failed.tab()).is_mapped());
+
+    let harness = open_edit(postgres(), keyed_users());
+    let switcher = section_switcher(harness.tab());
+    wait_until(WAIT, || switcher.is_mapped()).expect("the sections");
+    let stack = switcher.stack().expect("the pages it switches");
+    let pages = stack.pages();
+    let shown: Vec<String> = (0..pages.n_items())
+        .filter_map(|position| pages.item(position).and_downcast::<adw::ViewStackPage>())
+        .filter(|page| page.is_visible())
+        .filter_map(|page| page.name().map(|name| name.to_string()))
+        .collect();
+    assert_eq!(shown, ["columns", "indexes", "fks", "sql"]);
+}
+
+fn section_switcher(tab: &StructureTab) -> adw::InlineViewSwitcher {
+    first_descendant_of_type(tab).expect("the section switcher")
 }
 
 /// The driver refuses the DROP on a read-only connection, so the tab
@@ -375,7 +459,9 @@ fn a_read_only_connection_offers_no_drop() {
         .tab()
         .connect_drop_table_requested(move |_, _, _| sink.set(sink.get() + 1));
 
-    assert!(!harness.tab().imp().drop_button.is_visible());
+    assert!(!harness.tab().imp().more_button.is_visible());
+    let actions = harness.tab().command_actions().expect("Structure commands");
+    assert!(!actions.is_action_enabled("drop"));
     harness.tab().send(TableInput::DropTableRequested);
     assert_eq!(asked.get(), 0, "the tab asked to drop the table");
 }
@@ -512,7 +598,7 @@ fn retrying_a_failed_structure_refresh_asks_before_replacing_a_new_draft() {
     });
 
     banner(&harness).emit_by_name::<()>("button-clicked", &[]);
-    answer_discard(&window, "cancel");
+    answer_discard(window, "cancel");
 
     assert_eq!(harness.comments(), [Some("new draft".to_owned())]);
     assert_eq!(
@@ -520,7 +606,7 @@ fn retrying_a_failed_structure_refresh_asks_before_replacing_a_new_draft() {
         2
     );
     banner(&harness).emit_by_name::<()>("button-clicked", &[]);
-    answer_discard(&window, "discard");
+    answer_discard(window, "discard");
     wait_until(WAIT, || harness.column_names() == ["server_id"]).expect("the confirmed replacement definition");
     assert_eq!(harness.tracker().pending_state(), crate::workspace::PendingState::Clean);
 }
@@ -569,7 +655,7 @@ fn reconnect_keeps_edits_made_after_a_failed_structure_refresh() {
     );
 
     harness.tab().send(SaveInput::ConfirmDiscard);
-    answer_discard(&window, "discard");
+    answer_discard(window, "discard");
     wait_until(WAIT, || harness.column_names() == ["server_id"]).expect("discard reads the replacement connection");
     assert_eq!(
         CallCounters::get(&harness.fake.replacement().counters().fetch_table_definition),
@@ -659,6 +745,28 @@ fn structure_first_load_failure_shows_error_page() {
 }
 
 #[gtk4::test]
+fn stop_ends_the_first_read_of_the_structure() {
+    let mut script = ConnectionScript::default();
+    let release = CancellationToken::new();
+    script.fetch_table_definition.always(FakeReply::UntilReleased {
+        release: release.clone(),
+        outcome: Ok(definition("id")),
+    });
+    let harness = Harness::open(StructureMode::Edit, script, []);
+    wait_until(WAIT, || harness.tab().is_loading()).expect("the read to start");
+    let imp = harness.tab().imp();
+
+    imp.stop_loading_button.emit_clicked();
+
+    wait_until(WAIT, || harness.page().as_deref() == Some("error")).expect("the tab says the read stopped");
+    assert_eq!(imp.error_status.title(), "Reading Stopped");
+    assert!(!harness.tab().is_loading());
+    release.cancel();
+    drain_main_context();
+    assert_eq!(harness.page().as_deref(), Some("error"), "a stopped read landed");
+}
+
+#[gtk4::test]
 fn index_fetch_failure_keeps_loaded_indexes() {
     let indexed = TableDefinition {
         indexes: vec![tablepro_core::IndexInfo {
@@ -735,6 +843,7 @@ fn schema_save_shows_new_column_list() {
         }));
     let harness = Harness::open(StructureMode::Edit, script, []);
     wait_until(WAIT, || harness.page().as_deref() == Some("editor")).expect("the structure");
+    in_window(&harness);
     let loading = Rc::new(RefCell::new(Vec::new()));
     let sink = loading.clone();
     harness
@@ -748,7 +857,7 @@ fn schema_save_shows_new_column_list() {
         Some("editor"),
         "the read after the save blanked the tab"
     );
-    wait_until(WAIT, || column_rows(harness.tab()).len() == 3).expect("the columns the save left");
+    wait_until(WAIT, || names_shown(harness.tab()) == ["id", "name", "email"]).expect("the columns the save left");
     assert_eq!(harness.column_names(), ["id", "name", "email"]);
     assert_eq!(
         CallCounters::get(&harness.fake.connection.counters().fetch_table_definition),
@@ -757,18 +866,38 @@ fn schema_save_shows_new_column_list() {
     assert_eq!(*loading.borrow(), [true, false]);
 }
 
-/// The control named `name` in the row the Columns list shows at
-/// `position`.
-fn column_widget(tab: &StructureTab, position: i32, name: &str) -> gtk::Widget {
-    let row = tab
-        .imp()
-        .columns_list
-        .row_at_index(position)
-        .unwrap_or_else(|| panic!("no column row at {position}"));
-    descendants(&row)
+fn named(root: &impl IsA<gtk::Widget>, name: &str) -> Vec<gtk::Widget> {
+    descendants(root)
         .into_iter()
-        .find(|widget| widget.widget_name() == name)
-        .unwrap_or_else(|| panic!("no widget named {name} in row {position}"))
+        .filter(|widget| widget.widget_name() == name)
+        .collect()
+}
+
+/// The cells of the table named `name`, a line after another. The table
+/// builds them only in a window.
+fn cells(tab: &StructureTab, name: &str) -> Vec<gtk::Widget> {
+    let view = tab.imp().column_view.get();
+    let lines = usize::try_from(columns_store(tab).n_items()).expect("a small table");
+    wait_until(WAIT, || named(&view, name).len() == lines).unwrap_or_else(|_| panic!("not every line has a {name}"));
+    named(&view, name)
+}
+
+fn names_shown(tab: &StructureTab) -> Vec<String> {
+    cells(tab, "col-name")
+        .into_iter()
+        .map(|cell| cell.downcast::<gtk::Entry>().expect("an entry").text().to_string())
+        .collect()
+}
+
+/// Select the column at `position` and give back its control named
+/// `name`, from the pane under the table or from its line.
+fn column_widget(tab: &StructureTab, position: u32, name: &str) -> gtk::Widget {
+    super::column_table::select_column(&tab.imp().column_view, position);
+    if let Some(control) = named(&tab.imp().column_detail.get(), name).pop() {
+        return control;
+    }
+    let line = usize::try_from(position).expect("a small table");
+    cells(tab, name).swap_remove(line)
 }
 
 fn integer_column(name: &str, primary_key: bool) -> ColumnDefinition {
@@ -812,6 +941,7 @@ fn clickhouse_key_column_rename_is_insensitive_with_reason() {
     wait_until(WAIT, || harness.page().as_deref() == Some("editor")).expect("the structure");
     drain_main_context();
 
+    in_window(&harness);
     let key_name = column_widget(harness.tab(), 0, "col-name");
     let plain_name = column_widget(harness.tab(), 1, "col-name");
 
@@ -854,6 +984,7 @@ fn referenced_primary_key_switch_is_insensitive_with_foreign_key_names() {
     wait_until(WAIT, || harness.page().as_deref() == Some("editor")).expect("the structure");
     drain_main_context();
 
+    in_window(&harness);
     for position in [0, 1] {
         let switch = column_widget(harness.tab(), position, "col-pk");
         assert!(!switch.is_sensitive(), "column {position} could move a referenced key");
@@ -887,6 +1018,7 @@ fn a_computed_column_takes_no_comment_where_the_comment_restates_it() {
     let harness = Harness::open(StructureMode::Edit, script, []);
     harness.wait_for_structure();
 
+    in_window(&harness);
     let computed = column_widget(harness.tab(), 0, "col-comment");
 
     assert!(!computed.is_sensitive(), "a generated column's comment could be set");
@@ -1102,9 +1234,8 @@ fn renaming_existing_column_enables_save_and_previews_rename() {
     let imp = harness.tab().imp();
     assert!(!imp.save_button.is_sensitive());
 
-    let name = column_widget(harness.tab(), 1, "col-name")
-        .downcast::<adw::EntryRow>()
-        .expect("the Name entry");
+    in_window(&harness);
+    let name = entry(harness.tab(), 1, "col-name");
     assert!(name.is_sensitive(), "an existing column's name could not be edited");
     name.set_text("points");
     drain_main_context();
@@ -1125,8 +1256,14 @@ fn renaming_existing_column_enables_save_and_previews_rename() {
     );
 }
 
-fn switch_row(tab: &StructureTab, position: i32, name: &str) -> adw::SwitchRow {
+fn check(tab: &StructureTab, position: u32, name: &str) -> gtk::CheckButton {
     column_widget(tab, position, name)
+        .downcast::<gtk::CheckButton>()
+        .expect("a check button")
+}
+
+fn auto_increment(tab: &StructureTab, position: u32) -> adw::SwitchRow {
+    column_widget(tab, position, "col-auto")
         .downcast::<adw::SwitchRow>()
         .expect("a switch row")
 }
@@ -1145,6 +1282,7 @@ fn open_edit(dialect: Arc<dyn SqlDialect>, table: TableDefinition) -> Harness {
     script.fetch_table_definition.always(FakeReply::ok(table));
     let harness = Harness::open(StructureMode::Edit, script, []);
     harness.wait_for_structure();
+    in_window(&harness);
     harness
 }
 
@@ -1152,9 +1290,9 @@ fn open_edit(dialect: Arc<dyn SqlDialect>, table: TableDefinition) -> Harness {
 fn the_primary_key_holds_a_column_not_null_until_it_leaves() {
     let harness = open_edit(postgres(), keyed_users());
     let tab = harness.tab();
-    let (key, nullable) = (switch_row(tab, 1, "col-pk"), switch_row(tab, 1, "col-nullable"));
+    let (key, nullable) = (check(tab, 1, "col-pk"), check(tab, 1, "col-nullable"));
     assert!(
-        !switch_row(tab, 0, "col-nullable").is_sensitive(),
+        !check(tab, 0, "col-nullable").is_sensitive(),
         "a key column could take NULL"
     );
     assert!(nullable.is_sensitive() && nullable.is_active());
@@ -1180,7 +1318,26 @@ fn the_primary_key_holds_a_column_not_null_until_it_leaves() {
     assert_eq!(preview(tab), "-- No pending changes.");
 }
 
-/// The Nullable switch shows what the draft holds, so a column whose
+/// What Nullable was before the key stays with the column while the table
+/// and the pane show another one.
+#[gtk4::test]
+fn a_column_takes_null_again_as_it_leaves_the_key_after_another_was_shown() {
+    let harness = open_edit(postgres(), keyed_users());
+    let tab = harness.tab();
+    check(tab, 1, "col-pk").set_active(true);
+    assert!(!harness.draft_column(1).nullable);
+
+    super::column_table::select_column(&tab.imp().column_view, 0);
+    assert_eq!(tab.imp().column_detail_title.label(), "id");
+    harness.column(1).restore();
+    check(tab, 1, "col-pk").set_active(false);
+
+    assert!(check(tab, 1, "col-nullable").is_active());
+    assert!(harness.draft_column(1).nullable);
+    assert_eq!(preview(tab), "-- No pending changes.");
+}
+
+/// The Nullable box shows what the draft holds, so a column whose
 /// nullability cannot be restated stays nullable in the key, and the
 /// preview says what holds the save.
 #[gtk4::test]
@@ -1189,10 +1346,10 @@ fn a_held_nullable_column_joins_the_key_as_it_is() {
     table.columns[1].attributes.unmodeled = vec![UnmodeledAttribute::new("STORAGE EXTERNAL")];
     let harness = open_edit(postgres(), table);
     let tab = harness.tab();
-    let nullable = switch_row(tab, 1, "col-nullable");
+    let nullable = check(tab, 1, "col-nullable");
     assert!(!nullable.is_sensitive());
 
-    switch_row(tab, 1, "col-pk").set_active(true);
+    check(tab, 1, "col-pk").set_active(true);
     drain_main_context();
 
     assert!(nullable.is_active());
@@ -1212,13 +1369,13 @@ fn a_postgres_identity_keeps_numbering_outside_the_key() {
     table.columns[0].attributes.identity = IdentityStyle::GeneratedAlways;
     let harness = open_edit(postgres(), table);
     let tab = harness.tab();
-    let auto = switch_row(tab, 0, "col-auto");
     assert!(
-        switch_row(tab, 1, "col-auto").is_sensitive(),
+        auto_increment(tab, 1).is_sensitive(),
         "a column outside the key could not number itself"
     );
+    let auto = auto_increment(tab, 0);
 
-    switch_row(tab, 0, "col-pk").set_active(false);
+    check(tab, 0, "col-pk").set_active(false);
     drain_main_context();
 
     assert!(auto.is_active() && auto.is_sensitive());
@@ -1239,11 +1396,11 @@ fn a_mysql_column_stops_numbering_as_it_leaves_the_key() {
     table.columns[0].info.is_auto_increment = true;
     let harness = open_edit(mysql, table);
     let tab = harness.tab();
-    let auto = switch_row(tab, 0, "col-auto");
+    assert!(!auto_increment(tab, 1).is_sensitive());
+    let auto = auto_increment(tab, 0);
     assert!(auto.is_active());
-    assert!(!switch_row(tab, 1, "col-auto").is_sensitive());
 
-    switch_row(tab, 0, "col-pk").set_active(false);
+    check(tab, 0, "col-pk").set_active(false);
     drain_main_context();
 
     assert!(!auto.is_active() && !auto.is_sensitive());
@@ -1343,23 +1500,25 @@ fn a_readable_sqlite_table_offers_a_foreign_key() {
     assert_eq!(sqlite_users("CREATE TABLE users (body text)"), ["Add Foreign Key…"]);
 }
 
-fn column_row(tab: &StructureTab, position: i32) -> adw::ExpanderRow {
-    tab.imp()
-        .columns_list
-        .row_at_index(position)
-        .and_downcast()
-        .unwrap_or_else(|| panic!("no column row at {position}"))
-}
-
-fn column_rows(tab: &StructureTab) -> Vec<gtk::ListBoxRow> {
-    let list = &tab.imp().columns_list;
-    (0..).map_while(|position| list.row_at_index(position)).collect()
-}
-
-fn entry(tab: &StructureTab, position: i32, name: &str) -> adw::EntryRow {
+fn entry(tab: &StructureTab, position: u32, name: &str) -> gtk::Entry {
     column_widget(tab, position, name)
+        .downcast::<gtk::Entry>()
+        .expect("an entry")
+}
+
+fn comment(tab: &StructureTab, position: u32) -> adw::EntryRow {
+    column_widget(tab, position, "col-comment")
         .downcast::<adw::EntryRow>()
         .expect("an entry row")
+}
+
+fn selected_position(tab: &StructureTab) -> u32 {
+    tab.imp()
+        .column_view
+        .model()
+        .and_downcast::<gtk::SingleSelection>()
+        .expect("one column is selected at a time")
+        .selected()
 }
 
 fn columns_store(tab: &StructureTab) -> gio::ListStore {
@@ -1387,21 +1546,156 @@ fn table_name_edit_is_not_dropped() {
     assert!(preview(tab).contains("\"people\""), "{}", preview(tab));
 }
 
+/// Typing in a cell keeps the entry the user is in, whatever else the
+/// edit changes.
 #[gtk4::test]
-fn expanded_row_stays_expanded_after_editing_another_column() {
+fn an_edit_keeps_every_cell_and_the_selection() {
     let harness = open_edit(postgres(), keyed_users());
     let tab = harness.tab();
-    let first = column_row(tab, 0);
-    first.set_expanded(true);
-
     tab.send(ColumnsInput::AddColumn);
+    let before = cells(tab, "col-name");
+
     entry(tab, 2, "col-name").set_text("points");
     entry(tab, 1, "col-type").set_text("bigint");
     drain_main_context();
 
-    assert_eq!(column_row(tab, 0), first, "the expanded row was built again");
-    assert!(first.is_expanded());
+    assert_eq!(cells(tab, "col-name"), before, "a line was built again");
+    assert_eq!(selected_position(tab), 1);
     assert_eq!(harness.column_names(), ["id", "score", "points"]);
+}
+
+/// The pane under the table shows the column whose cell has the focus,
+/// so the keyboard alone reaches every field.
+#[gtk4::test]
+fn focusing_a_cell_shows_the_other_fields_of_its_column() {
+    let harness = open_edit(postgres(), keyed_users());
+    let tab = harness.tab();
+    let imp = tab.imp();
+    tab.send(ColumnsInput::ColumnEdited {
+        column: harness.column(1),
+        field: ColumnField::Comment(Some("points won".to_owned())),
+    });
+    let second = entry(tab, 1, "col-name");
+    assert_eq!(comment(tab, 0).text(), "");
+    assert_eq!(imp.column_detail_title.label(), "id");
+
+    assert!(second.grab_focus());
+
+    wait_until(WAIT, || selected_position(tab) == 1).expect("the focused line is selected");
+    assert_eq!(imp.column_detail_title.label(), "score");
+    let shown = named(&imp.column_detail.get(), "col-comment")
+        .pop()
+        .and_downcast::<adw::EntryRow>()
+        .expect("the comment");
+    assert_eq!(shown.text(), "points won");
+}
+
+/// The pane is under the table at every width, so it is never closed.
+#[gtk4::test]
+fn the_column_pane_shows_in_a_narrow_window_and_a_wide_one() {
+    let mut script = postgres_script();
+    script.fetch_table_definition.always(FakeReply::ok(keyed_users()));
+    let harness = Harness::open(StructureMode::Edit, script, []);
+    harness.wait_for_structure();
+    in_window_of(&harness, 360);
+    let tab = harness.tab();
+    let imp = tab.imp();
+    let pane = imp.column_detail.get();
+    wait_until(WAIT, || pane.is_mapped()).expect("the pane of the first column");
+    assert!(imp.columns_scroller.is_mapped());
+
+    assert!(entry(tab, 1, "col-name").grab_focus());
+    wait_until(WAIT, || imp.column_detail_title.label() == "score").expect("the pane of the focused column");
+    // On the tab, since a window's own size counts its border too.
+    tab.set_size_request(1_000, 600);
+    wait_until(WAIT, || tab.width() >= 1_000).expect("the wide window");
+
+    assert!(pane.is_mapped() && imp.columns_scroller.is_mapped());
+    assert_eq!(imp.column_detail_title.label(), "score");
+}
+
+#[gtk4::test]
+fn removing_the_last_column_leaves_only_add_column() {
+    let harness = open_edit(postgres(), definition("id"));
+    let tab = harness.tab();
+    let imp = tab.imp();
+    assert!(imp.column_detail.is_visible());
+
+    column_widget(tab, 0, "col-remove")
+        .downcast::<gtk::Button>()
+        .expect("the remove button")
+        .emit_clicked();
+
+    assert!(harness.column_names().is_empty());
+    assert!(!imp.columns_scroller.is_visible() && !imp.column_detail.is_visible());
+    assert!(imp.add_column_row.is_visible());
+
+    tab.send(ColumnsInput::AddColumn);
+
+    assert!(imp.columns_scroller.is_visible() && imp.column_detail.is_visible());
+    assert_eq!(imp.column_detail_title.label(), "column_1");
+}
+
+/// The draft holds still while a save has it, so a cell edited then
+/// shows the draft again.
+#[gtk4::test]
+fn a_refused_edit_puts_the_cell_back() {
+    let harness = open_edit(postgres(), keyed_users());
+    let tab = harness.tab();
+    let name = entry(tab, 1, "col-name");
+    let key = check(tab, 1, "col-pk");
+    tab.send(SaveInput::SaveStarted);
+
+    name.set_text("points");
+    key.set_active(true);
+
+    assert_eq!(name.text(), "score");
+    assert!(!key.is_active());
+    assert_eq!(harness.column_names(), ["id", "score"]);
+    tab.send(SaveInput::SaveFailed("rolled back".to_owned()));
+}
+
+/// Every column of a wide table keeps its own values as the table
+/// scrolls its lines past the same cells, and scrolling edits nothing.
+#[gtk4::test]
+fn a_wide_table_scrolls_without_editing() {
+    let columns: Vec<ColumnDefinition> = (0..200).map(|n| integer_column(&format!("field_{n}"), false)).collect();
+    let harness = Harness::open(
+        StructureMode::Edit,
+        {
+            let mut script = postgres_script();
+            script.fetch_table_definition.always(FakeReply::ok(TableDefinition {
+                columns,
+                ..definition("id")
+            }));
+            script
+        },
+        [],
+    );
+    harness.wait_for_structure();
+    let window = in_window(&harness);
+    let tab = harness.tab();
+    let view = tab.imp().column_view.get();
+    let shows = |name: &str| {
+        named(&view, "col-name")
+            .into_iter()
+            .filter_map(|cell| cell.downcast::<gtk::Entry>().ok())
+            .any(|entry| entry.is_mapped() && entry.text() == name)
+    };
+
+    // A table with no size yet has nowhere to scroll.
+    wait_until(WAIT, || shows("field_0") && view.height() > 0).expect("the first line");
+    after_next_frame(window);
+
+    for position in [199, 100, 0] {
+        super::column_table::select_column(&view, position);
+        after_next_frame(window);
+        wait_until(WAIT, || shows(&format!("field_{position}")))
+            .unwrap_or_else(|_| panic!("field_{position} did not scroll into view"));
+    }
+
+    assert_eq!(preview(tab), "-- No pending changes.");
+    assert!(!tab.imp().save_button.is_sensitive());
 }
 
 #[gtk4::test]
@@ -1422,14 +1716,14 @@ fn remove_by_identity_after_reorder_removes_right_column() {
         .emit_clicked();
 
     assert_eq!(harness.column_names(), ["column_1", "id"]);
-    assert_eq!(column_rows(tab).len(), 2);
+    assert_eq!(names_shown(tab), ["column_1", "id"]);
 }
 
 #[gtk4::test]
 fn add_column_changes_one_item() {
     let harness = open_edit(postgres(), keyed_users());
     let tab = harness.tab();
-    let rows = column_rows(tab);
+    let before = cells(tab, "col-name");
     let changes = Rc::new(RefCell::new(Vec::new()));
     let sink = changes.clone();
     columns_store(tab).connect_items_changed(move |_, position, removed, added| {
@@ -1439,10 +1733,11 @@ fn add_column_changes_one_item() {
     tab.send(ColumnsInput::AddColumn);
 
     assert_eq!(*changes.borrow(), [(2, 0, 1)]);
-    let after = column_rows(tab);
-    assert_eq!(after.len(), 3);
-    assert_eq!(after[..2], rows[..], "the rows already there were built again");
-    assert_eq!(column_row(tab, 2).title(), "column_1");
+    let after = cells(tab, "col-name");
+    assert_eq!(after[..2], before[..], "the lines already there were built again");
+    assert_eq!(names_shown(tab), ["id", "score", "column_1"]);
+    assert_eq!(selected_position(tab), 2, "the added column is not the one shown");
+    assert_eq!(tab.imp().column_detail_title.label(), "column_1");
 }
 
 /// Building the restored rows sets every control, which is no edit, and
@@ -1457,12 +1752,12 @@ fn discard_restores_without_phantom_ops() {
     let sink = dirty.clone();
     tab.connect_dirty_changed(move |_, value| sink.borrow_mut().push(value));
     entry(tab, 1, "col-name").set_text("points");
-    entry(tab, 0, "col-comment").set_text("key");
+    comment(tab, 0).set_text("key");
     tab.send(ColumnsInput::AddColumn);
     assert_eq!(imp.pending_label.label(), "3 unsaved changes");
 
     imp.discard_button.emit_clicked();
-    answer_discard(&window, "discard");
+    answer_discard(window, "discard");
 
     assert_eq!(harness.column_names(), ["id", "score"]);
     assert_eq!(harness.comments(), [None, None]);
@@ -1487,7 +1782,7 @@ fn a_discard_not_confirmed_keeps_every_change() {
     entry(harness.tab(), 1, "col-name").set_text("points");
 
     imp.discard_button.emit_clicked();
-    answer_discard(&window, "cancel");
+    answer_discard(window, "cancel");
 
     assert_eq!(harness.column_names(), ["id", "points"]);
     assert_eq!(imp.pending_label.label(), "1 unsaved change");
@@ -1521,12 +1816,14 @@ fn cancelling_structure_refresh_keeps_the_draft_and_does_not_read() {
 
     harness.tab().request_refresh();
 
-    let alert = shown_form(&window)
+    let alert = shown_form(window)
         .downcast::<adw::AlertDialog>()
         .expect("the refresh prompt");
+    assert_eq!(alert.heading().as_deref(), Some("Discard Changes?"));
+    assert!(alert.has_response("save"), "the prompt offers no way to save");
     assert_eq!(alert.default_response().as_deref(), Some("cancel"));
     assert_eq!(alert.close_response(), "cancel");
-    answer_discard(&window, "cancel");
+    answer_discard(window, "cancel");
     assert_eq!(harness.comments(), [Some("pending comment".to_owned())]);
     assert_eq!(
         harness.tracker().pending_state(),
@@ -1544,7 +1841,7 @@ fn confirming_structure_refresh_discards_the_draft_and_reads_the_server() {
     let window = in_window(&harness);
 
     harness.tab().request_refresh();
-    answer_discard(&window, "discard");
+    answer_discard(window, "discard");
 
     wait_until(WAIT, || harness.column_names() == ["server_id"]).expect("the current server definition");
     assert_eq!(harness.comments(), [None]);
@@ -1553,6 +1850,50 @@ fn confirming_structure_refresh_discards_the_draft_and_reads_the_server() {
         CallCounters::get(&harness.fake.connection.counters().fetch_table_definition),
         2
     );
+}
+
+#[gtk4::test]
+fn saving_from_the_structure_refresh_prompt_keeps_the_draft_and_asks_for_the_save() {
+    let harness = refreshable_structure();
+    let window = in_window(&harness);
+    let saves = crate::test_support::SignalLog::connect(harness.tab(), "save-requested", |_| ());
+
+    harness.tab().request_refresh();
+    answer_discard(window, "save");
+
+    assert_eq!(saves.count(), 1);
+    assert_eq!(harness.comments(), [Some("pending comment".to_owned())]);
+    assert_eq!(
+        CallCounters::get(&harness.fake.connection.counters().fetch_table_definition),
+        1,
+        "the table was read before its changes were saved"
+    );
+}
+
+#[gtk4::test]
+fn a_refresh_prompt_does_not_save_again_over_a_new_unknown_outcome() {
+    let harness = refreshable_structure();
+    let window = in_window(&harness);
+    let saves = crate::test_support::SignalLog::connect(harness.tab(), "save-requested", |_| ());
+    harness.tab().request_refresh();
+    let _alert = shown_form(window);
+    let tracker = harness.tracker();
+    let _pending = tracker
+        .begin_save()
+        .expect("the draft can save")
+        .expect("a pending draft");
+    tracker.settle_save(&crate::workspace::SaveOutcome::Unknown(
+        crate::workspace::UnknownCause::Interrupted,
+    ));
+
+    answer_discard(window, "save");
+
+    assert_eq!(saves.count(), 0);
+    let warning = shown_form(window)
+        .downcast::<adw::AlertDialog>()
+        .expect("the warning about the unknown save");
+    assert!(warning.body().contains("may have changed the database"));
+    answer_discard(window, "cancel");
 }
 
 #[gtk4::test]
@@ -1570,13 +1911,15 @@ fn structure_refresh_warns_about_an_unknown_save_before_discarding_it() {
 
     harness.tab().request_refresh();
 
-    let alert = shown_form(&window)
+    let alert = shown_form(window)
         .downcast::<adw::AlertDialog>()
         .expect("the refresh prompt");
     assert!(alert.body().contains("The last save may have changed the database."));
     assert!(alert.body().contains("discard this draft"));
+    assert_eq!(alert.heading().as_deref(), Some("Discard Changes?"));
+    assert!(!alert.has_response("save"), "an unknown save can run again");
     assert_eq!(alert.default_response().as_deref(), Some("cancel"));
-    answer_discard(&window, "cancel");
+    answer_discard(window, "cancel");
     assert!(matches!(
         tracker.pending_state(),
         crate::workspace::PendingState::OutcomeUnknown(_)
@@ -1588,7 +1931,7 @@ fn structure_refresh_warns_about_an_unknown_save_before_discarding_it() {
     );
 
     harness.tab().request_refresh();
-    answer_discard(&window, "discard");
+    answer_discard(window, "discard");
 
     wait_until(WAIT, || harness.column_names() == ["server_id"]).expect("the server definition after the unknown save");
     assert_eq!(tracker.pending_state(), crate::workspace::PendingState::Clean);
@@ -1610,7 +1953,7 @@ fn structure_refresh_during_a_save_keeps_the_draft_without_a_read_or_prompt() {
     harness.tab().send(SaveInput::SaveStarted);
 
     harness.tab().request_refresh();
-    after_next_frame(&*window);
+    after_next_frame(window);
 
     assert!(window.visible_dialog().is_none());
     assert_eq!(harness.comments(), [Some("pending comment".to_owned())]);
@@ -1626,7 +1969,7 @@ fn a_refresh_prompt_cannot_discard_a_structure_save_started_since_it_opened() {
     let harness = refreshable_structure();
     let window = in_window(&harness);
     harness.tab().request_refresh();
-    let _alert = shown_form(&window);
+    let _alert = shown_form(window);
     let tracker = harness.tracker();
     let _pending = tracker
         .begin_save()
@@ -1634,7 +1977,7 @@ fn a_refresh_prompt_cannot_discard_a_structure_save_started_since_it_opened() {
         .expect("a pending draft");
     harness.tab().send(SaveInput::SaveStarted);
 
-    answer_discard(&window, "discard");
+    answer_discard(window, "discard");
 
     assert_eq!(harness.comments(), [Some("pending comment".to_owned())]);
     assert_eq!(tracker.pending_state(), crate::workspace::PendingState::Saving);
@@ -1659,13 +2002,13 @@ fn structure_discard_warns_that_an_unknown_save_is_not_undone() {
 
     harness.tab().send(SaveInput::ConfirmDiscard);
 
-    let alert = shown_form(&window)
+    let alert = shown_form(window)
         .downcast::<adw::AlertDialog>()
         .expect("the discard prompt");
     assert!(alert.body().contains("may have changed the database"));
     assert!(alert.body().contains("does not undo"));
     assert_eq!(alert.default_response().as_deref(), Some("cancel"));
-    answer_discard(&window, "cancel");
+    answer_discard(window, "cancel");
     assert!(matches!(
         tracker.pending_state(),
         crate::workspace::PendingState::OutcomeUnknown(_)
@@ -1673,7 +2016,7 @@ fn structure_discard_warns_that_an_unknown_save_is_not_undone() {
     assert_eq!(harness.comments(), [Some("pending comment".to_owned())]);
 
     harness.tab().send(SaveInput::ConfirmDiscard);
-    answer_discard(&window, "discard");
+    answer_discard(window, "discard");
 
     assert_eq!(tracker.pending_state(), crate::workspace::PendingState::Clean);
     assert_eq!(harness.column_names(), ["id"]);
@@ -1689,14 +2032,14 @@ fn structure_discard_rechecks_the_tracker_before_the_save_notification_arrives()
     let harness = refreshable_structure();
     let window = in_window(&harness);
     harness.tab().send(SaveInput::ConfirmDiscard);
-    let _alert = shown_form(&window);
+    let _alert = shown_form(window);
     let tracker = harness.tracker();
     let _pending = tracker
         .begin_save()
         .expect("the draft can save")
         .expect("a pending draft");
 
-    answer_discard(&window, "discard");
+    answer_discard(window, "discard");
 
     assert_eq!(tracker.pending_state(), crate::workspace::PendingState::Saving);
     assert!(tracker.has_pending());
@@ -1719,20 +2062,7 @@ fn answer_discard(window: &adw::Window, response: &str) {
     after_next_frame(window);
 }
 
-#[gtk4::test]
-fn subtitle_updates_on_type_edit() {
-    let harness = open_edit(postgres(), keyed_users());
-    let tab = harness.tab();
-    let row = column_row(tab, 1);
-    let before = row.subtitle();
-
-    entry(tab, 1, "col-type").set_text("bigint");
-
-    assert_eq!(row.subtitle(), "bigint · nullable", "was {before}");
-    assert!(harness.column(1).summary().starts_with("bigint"));
-}
-
-/// The header shows a name as typed, never as Pango markup.
+/// The pane's heading shows a name as typed, never as Pango markup.
 #[gtk4::test]
 fn a_column_name_with_markup_characters_shows_as_typed() {
     let harness = open_edit(postgres(), keyed_users());
@@ -1740,13 +2070,7 @@ fn a_column_name_with_markup_characters_shows_as_typed() {
 
     entry(tab, 1, "col-name").set_text("<b>a & b</b>");
 
-    let shown: Vec<String> = descendants(&column_row(tab, 1))
-        .into_iter()
-        .filter_map(|widget| widget.downcast::<gtk::Label>().ok())
-        .filter(|label| label.is_visible() && label.text() == "<b>a & b</b>")
-        .map(|label| label.text().to_string())
-        .collect();
-    assert_eq!(shown.len(), 1, "the name was not shown as typed");
+    assert_eq!(tab.imp().column_detail_title.text(), "<b>a & b</b>");
 }
 
 #[gtk4::test]
@@ -1772,16 +2096,47 @@ fn a_default_the_parser_refuses_is_marked_until_it_parses() {
     default.set_text("42");
 
     assert!(!default.has_css_class("error"));
-    assert!(default.tooltip_text().is_none());
+    assert_eq!(default.tooltip_text().as_deref(), Some("42"));
     assert!(tab.imp().save_button.is_sensitive());
 }
 
-/// The tab in a window of its own, which the add rows open their forms
-/// on.
-fn in_window(harness: &Harness) -> OwnedWindow<adw::Window> {
-    let window = crate::ui::form_dialog::tests::window();
-    window.set_content(Some(harness.tab()));
-    window
+/// A cell can be narrower than its type or default, so its tooltip has
+/// the whole text.
+#[gtk4::test]
+fn a_type_and_a_default_show_whole_in_a_tooltip() {
+    let harness = open_edit(postgres(), keyed_users());
+    let tab = harness.tab();
+    let (column_type, default) = (entry(tab, 1, "col-type"), entry(tab, 1, "col-default"));
+    assert_eq!(column_type.tooltip_text(), Some(column_type.text()));
+    assert_eq!(default.tooltip_text(), None);
+
+    column_type.set_text("character varying(255)");
+    default.set_text("'unknown'");
+
+    assert_eq!(column_type.tooltip_text().as_deref(), Some("character varying(255)"));
+    assert_eq!(default.tooltip_text().as_deref(), Some("'unknown'"));
+
+    default.set_text("");
+
+    assert_eq!(default.tooltip_text(), None);
+}
+
+/// The tab in a window of its own, where the table builds its cells and
+/// the add rows open their forms.
+fn in_window(harness: &Harness) -> &adw::Window {
+    in_window_of(harness, 1_000)
+}
+
+fn in_window_of(harness: &Harness, width: i32) -> &adw::Window {
+    harness.window.get_or_init(|| {
+        OwnedWindow::presented(
+            adw::Window::builder()
+                .default_width(width)
+                .default_height(800)
+                .content(harness.tab())
+                .build(),
+        )
+    })
 }
 
 fn shown_form(window: &adw::Window) -> adw::Dialog {
@@ -1809,7 +2164,7 @@ fn add_index_from_the_tab_adds_the_index() {
     let window = in_window(&harness);
 
     harness.tab().imp().add_index_row.emit_by_name::<()>("activated", &[]);
-    let form = shown_form(&window);
+    let form = shown_form(window);
     let name: adw::EntryRow = rows_titled(&form, "Name").expect("the Name row");
     wait_until(WAIT, || name.is_mapped()).expect("the form on screen");
     name.set_text("by_score");
@@ -1831,7 +2186,6 @@ fn add_index_from_the_tab_adds_the_index() {
         ["score"]
     );
     assert!(harness.tab().imp().save_button.is_sensitive());
-    window.destroy();
 }
 
 #[gtk4::test]
@@ -1853,7 +2207,7 @@ fn add_foreign_key_from_the_tab_adds_the_key() {
     let window = in_window(&harness);
 
     harness.tab().imp().add_fk_row.emit_by_name::<()>("activated", &[]);
-    let form = shown_form(&window);
+    let form = shown_form(window);
     let name: adw::EntryRow = rows_titled(&form, "Name").expect("the Name row");
     wait_until(WAIT, || name.is_mapped()).expect("the form on screen");
     name.set_text("fk_account");
@@ -1878,7 +2232,6 @@ fn add_foreign_key_from_the_tab_adds_the_key() {
         (key.columns, key.ref_columns),
         (vec!["id".to_owned()], vec!["id".to_owned()])
     );
-    window.destroy();
 }
 
 /// Ctrl+S saves as the Save button does, and only while the button could.
@@ -1973,20 +2326,16 @@ fn icon_buttons_are_labelled_without_accelerator_hints() {
     let harness = Harness::open(StructureMode::Edit, script, []);
     wait_until(WAIT, || harness.page().as_deref() == Some("editor")).expect("the structure");
     drain_main_context();
+    in_window(&harness);
     let tab = harness.tab();
-    for row in descendants(tab)
-        .into_iter()
-        .filter_map(|widget| widget.downcast::<adw::ExpanderRow>().ok())
-    {
-        row.set_expanded(true);
-    }
+    assert_eq!(cells(tab, "col-remove").len(), 2);
     let removes = descendants(tab)
         .into_iter()
         .filter(|widget| ["col-remove", "index-remove", "fk-remove"].contains(&widget.widget_name().as_str()))
         .count();
     let suggestions = descendants(tab)
         .into_iter()
-        .filter(|widget| widget.is::<gtk::MenuButton>())
+        .filter(|widget| widget.widget_name() == "col-type-suggestions" && widget.is_visible())
         .count();
 
     assert_eq!(removes, 4, "a column, index or foreign key row is missing");
@@ -2052,6 +2401,7 @@ fn open_mysql(table: TableDefinition, sets: FakeReply<Vec<CharacterSet>>) -> Har
     script.fetch_character_sets.always(sets);
     let harness = Harness::open(StructureMode::Edit, script, []);
     harness.wait_for_structure();
+    in_window(&harness);
     harness
 }
 
@@ -2069,7 +2419,7 @@ fn picked(row: &adw::ComboRow) -> Option<String> {
         .map(|item| item.string().to_string())
 }
 
-fn combo(tab: &StructureTab, position: i32, name: &str) -> adw::ComboRow {
+fn combo(tab: &StructureTab, position: u32, name: &str) -> adw::ComboRow {
     column_widget(tab, position, name)
         .downcast::<adw::ComboRow>()
         .expect("a combo row")
@@ -2186,7 +2536,7 @@ fn discard_restores_the_table_options() {
     assert_eq!(table_options(&harness).next_auto_increment, Some(100));
 
     imp.discard_button.emit_clicked();
-    answer_discard(&window, "discard");
+    answer_discard(window, "discard");
 
     assert_eq!(
         table_options(&harness),
@@ -2309,7 +2659,7 @@ fn the_next_auto_increment_takes_only_what_the_column_numbers() {
     assert!(imp.save_button.is_sensitive());
     assert!(preview(tab).contains("AUTO_INCREMENT"), "{}", preview(tab));
 
-    switch_row(tab, 0, "col-auto").set_active(false);
+    auto_increment(tab, 0).set_active(false);
     drain_main_context();
 
     assert!(!imp.auto_increment_group.is_visible());
@@ -2338,7 +2688,7 @@ fn a_failed_character_set_read_leaves_the_tab_editable() {
     }
     assert!(!banner(&harness).is_revealed());
 
-    entry(tab, 1, "col-comment").set_text("headline");
+    comment(tab, 1).set_text("headline");
     imp.auto_increment_row.set_text("100");
 
     assert!(imp.save_button.is_sensitive());

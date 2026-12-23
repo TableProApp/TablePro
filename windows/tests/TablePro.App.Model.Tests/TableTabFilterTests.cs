@@ -1,3 +1,4 @@
+using TablePro.DataGrid.Model;
 using TablePro.Interop;
 
 namespace TablePro.App.Model.Tests;
@@ -69,7 +70,7 @@ public sealed class TableTabFilterTests
     {
         await _tab.RunAsync();
         _tab.CommitEdit(0, 1, "changed");
-        _view.DiscardsForReload = false;
+        _view.ReloadAnswer = SaveBeforeClose.Cancel;
 
         await _tab.ApplyFilterAsync(ByName);
 
@@ -78,7 +79,7 @@ public sealed class TableTabFilterTests
         Assert.Single(_session.Queries);
         Assert.True(_tab.HasUnsavedChanges);
 
-        _view.DiscardsForReload = true;
+        _view.ReloadAnswer = SaveBeforeClose.DontSave;
         await _tab.ApplyFilterAsync(ByName);
 
         Assert.Same(ByName, _tab.Filter);
@@ -134,6 +135,48 @@ public sealed class TableTabFilterTests
         await _tab.RefreshAsync();
 
         Assert.Equal(FilterText.Of(ByName), FilterText.Of(_session.PageFilters[^1]));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AReadThatFailedIsOfferedAgainWithItsOwnFilterAndSort(bool timedOut)
+    {
+        await _tab.ApplyFilterAsync(ByName);
+        Assert.Null(_view.ReadAgain);
+        _session.FilteredReadEnds = timedOut
+            ? new QueryOutcome.TimedOut(ServerCancelled: true)
+            : new QueryOutcome.Failed(Errors.Of("operation.sql"));
+        var raw = new TableFilter(FilterCombinator.And, [], "length(Name) > 3");
+        await _tab.ApplyFilterAsync(raw);
+        Assert.Same(ByName, _tab.Filter);
+
+        _session.FilteredReadEnds = null;
+        await _view.ReadAgain!();
+
+        Assert.Same(raw, _tab.Filter);
+        Assert.Same(raw, _session.PageFilters[^1]);
+        Assert.Same(raw, _session.CountFilters[^1]);
+
+        _session.QueryFailure = Errors.Of("ffi.not_connected");
+        var sort = new GridSort(1, SortDirection.Descending);
+        await _tab.SortAsync(sort);
+        _session.QueryFailure = null;
+        await _view.ReadAgain!();
+
+        Assert.Equal(new ColumnSort(1, false), _session.Queries[^1].Sort);
+        Assert.Equal(sort, _results.RunSort);
+        Assert.Same(raw, _tab.Filter);
+    }
+
+    [Fact]
+    public async Task AReadThatWasStoppedIsNotOfferedAgain()
+    {
+        _session.FilteredReadEnds = new QueryOutcome.Cancelled();
+
+        await _tab.ApplyFilterAsync(ByName);
+
+        Assert.Null(_view.ReadAgain);
     }
 
     [Fact]
@@ -413,7 +456,7 @@ public sealed class TableTabFilterTests
     {
         await _tab.RunAsync();
         _tab.CommitEdit(0, 1, "changed");
-        _view.DiscardsForReload = false;
+        _view.ReloadAnswer = SaveBeforeClose.Cancel;
 
         var applied = await _tab.FilterByAsync(new FilterRule("Name", FilterOperator.Equal, new FilterValue.One("AC/DC")));
 

@@ -1,6 +1,6 @@
 # 0004: The app shell: one window, a rail of connections, a page per surface
 
-- **Status**: Accepted; packaging amended by [0005](0005-distribution.md), table reads by [0007](0007-browsing-a-connection.md), the execution alias by [0019](0019-mcp-server-and-command-line.md), strings by [0021](0021-localization.md), the Connections page's project switcher by [0027](0027-connection-projects.md); the first run and Commands and keys superseded by [0025](0025-setup-guide-and-shortcut-presets.md)
+- **Status**: Accepted; packaging amended by [0005](0005-distribution.md), table reads by [0007](0007-browsing-a-connection.md), the execution alias by [0019](0019-mcp-server-and-command-line.md), strings by [0021](0021-localization.md), the Connections page's project switcher by [0027](0027-connection-projects.md), Settings by [0060](0060-settings-has-pages-with-their-own-list.md); the first run and Commands and keys superseded by [0025](0025-setup-guide-and-shortcut-presets.md)
 - **Date**: 2026-11-02
 
 ## Context
@@ -62,7 +62,7 @@ On 2026-11-14 the roadmap's Phase 2 added a production cue (W-08), a database sw
 
 ### Commands and keys
 
-- MenuBar File, Edit, View, Database, Query, Help, each with an access key from the resources ([Access keys](https://learn.microsoft.com/en-us/windows/apps/develop/input/access-keys)). Menu items carry their `KeyboardAccelerator`, which the menu shows.
+- MenuBar File, Edit, View, Database, Query, Help. Each menu and every item in it has an access key from the resources, unique in its menu ([Access keys](https://learn.microsoft.com/en-us/windows/apps/develop/input/access-keys)). Menu items carry their `KeyboardAccelerator`, which the menu shows.
 - The SQL editor handles its own editing keys, so Edit's items show them with `KeyboardAcceleratorTextOverride` and send the same key to the editor through `SqlEditor.HandleKey`: a menu command and its key cannot do different things.
 - Each tab has a `CommandBar` (Run and Stop; Refresh and Stop) with its status in `CommandBar.Content` ([Command bar](https://learn.microsoft.com/en-us/windows/apps/develop/ui/controls/command-bar)).
 
@@ -77,6 +77,7 @@ On 2026-11-14 the roadmap's Phase 2 added a production cue (W-08), a database sw
 | Ctrl+Enter, Ctrl+Shift+Enter, Shift+F5 | Run the selection or the whole text, run the statement at the cursor, stop |
 | F5 | Refresh the object tree |
 | Ctrl+B, Ctrl+P | Show or hide the object tree, filter objects |
+| F6, Shift+F6 | The next pane, the previous one: the rail, the object pane, the tab (a query's results and a table's details are panes of their own) and the side pane. One with nothing to focus is passed over, and a terminal keeps the key ([0048](0048-terminal-tabs.md)) |
 | Ctrl+K | The database menu of the object pane (Database, Switch database) |
 | Ctrl+F, Ctrl+H, F3 | Find, Find and Replace, next match (Edit menu, the editor's own keys) |
 | Ctrl+Shift+F, Ctrl+Space | Format query (Query menu) and completion, the editor's own keys ([0002](0002-sql-editor-control.md)); in a table tab Ctrl+Shift+F is Filter rows |
@@ -110,7 +111,9 @@ On 2026-11-14 the roadmap's Phase 2 added a production cue (W-08), a database sw
 - Its own `Window`, owned by the main one and not modal, so the workspace remains usable while the form stays open. WinUI 2.6.4 tracks open dialogs per XamlRoot, so separate windows can each show one ([ContentDialog source](https://github.com/microsoft/microsoft-ui-xaml/blob/winui3/release/2.6.4/src/dxaml/xcp/dxaml/lib/ContentDialog_Partial.cpp#L700)). `AppWindow.OwnerWindowId` is read-only and set only by `AppWindow.Create`, so the owner is set the Win32 way, `GWLP_HWNDPARENT`, which keeps the form above the main window, minimizes it with it and gives it no taskbar button. One form per connection; asking again brings it forward.
 - Page one is the engine chooser: a `GridView` grouped through a `CollectionViewSource`, a search box, and "From connection URL..." with a flyout. The groups are the macOS app's families, in its order: Relational, Document, Key-value, Analytical, Wide-column. Each engine's family comes from the core (`DatabaseDriver::category`, which follows the data model unless the driver names one: ClickHouse and DuckDB are analytical, Cassandra wide-column), and each card shows the engine's artwork. The core parses the URL (`parse_connection_url`). `EngineGroup` carries `GeneratedBindableCustomProperty`, since the view reads `Items` by name.
 - Page two scrolls: the basic fields, then `SettingsExpander`s for SSH, SSL/TLS, Options and Appearance, each with a summary in its description while folded. A file engine shows File with Browse and New file; a new file is made when Connect runs.
-- Test on the left with its result beside it; Connect, Save and Cancel on the right. Connect is the accent button for a new connection, Save for an edit. Escape closes.
+- Test on the left, with Testing and success on one line beside it; Connect, Save and Cancel on the right. While a test runs its button stops it, and so does going back to the engines. A failed test or save is an Error `InfoBar` over the buttons, whose action is the encryption setting to change where there is one. Connect is the accent button for a new connection, Save for an edit.
+- Cancel, Escape and the title bar's close button ask Save, Don't save or Cancel once anything in the form differs from what it opened with, in the dialog a tab with unsaved edits uses. Exiting the app closes the form without asking.
+- The core says which engines need a database named (`DriverInfo.database_required`), so the form asks for one there and calls it optional elsewhere.
 - Errors sit under their field in `TextBox.Description`, with the same text as the field's `AutomationProperties.FullDescription`, and the expander holding the field opens.
 - A new connection stores the password as typed, empty included, for a server that takes none; an edit keeps the stored one unless something is typed.
 

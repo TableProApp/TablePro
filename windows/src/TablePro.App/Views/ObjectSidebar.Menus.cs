@@ -126,13 +126,12 @@ public sealed partial class ObjectSidebar
                     async () => await _commands.NewDatabaseAsync().ConfigureAwait(true)));
             }
 
-            if (abilities.DropDatabase && Droppable(session, schema))
-            {
-                menu.Items.Add(NamedMenuItem(
-                    abilities.Keyspaces ? "ObjectMenuDropKeyspace" : "ObjectMenuDropDatabase",
-                    schema,
-                    async () => await _commands.DropDatabaseAsync(schema).ConfigureAwait(true)));
-            }
+            AddContainerDrop(
+                menu,
+                ContainerOf(schema),
+                abilities.DropDatabase && Droppable(session, schema),
+                abilities.Keyspaces ? "ObjectMenuDropKeyspace" : "ObjectMenuDropDatabase",
+                async () => await _commands.DropDatabaseAsync(schema).ConfigureAwait(true));
         }
         else if (_session is { } other)
         {
@@ -141,11 +140,12 @@ public sealed partial class ObjectSidebar
                 menu.Items.Add(ObjectMenuItem("ObjectMenuNewSchema", Symbol.Add, async () => await _commands.NewSchemaAsync().ConfigureAwait(true)));
             }
 
-            if (abilities.DropSchema && !other.ProtectsSchema(schema))
-            {
-                menu.Items.Add(NamedMenuItem(
-                    "ObjectMenuDropSchema", schema, async () => await _commands.DropSchemaAsync(schema).ConfigureAwait(true)));
-            }
+            AddContainerDrop(
+                menu,
+                ContainerOf(schema),
+                abilities.DropSchema && !other.ProtectsSchema(schema),
+                "ObjectMenuDropSchema",
+                async () => await _commands.DropSchemaAsync(schema).ConfigureAwait(true));
         }
 
         menu.Items.Add(ObjectMenuItem("ObjectMenuERDiagram", Symbol.PreviewLink, () => _commands.OpenDiagram(schema)));
@@ -201,6 +201,36 @@ public sealed partial class ObjectSidebar
         {
             menu.Items.Add(ObjectMenuItem("ObjectMenuDrop", Symbol.Delete, async () => await _commands.DropAsync(entry).ConfigureAwait(true)));
         }
+    }
+
+    // A schema's or database's drop, or taking it back once it waits; neither while Save runs.
+    private void AddContainerDrop(MenuFlyout menu, PendingObject target, bool offered, string text, Action drop)
+    {
+        if (_commands.IsSavingPending)
+        {
+            return;
+        }
+
+        if (_pending.StateOf(target) == PendingObjectChange.Drop)
+        {
+            menu.Items.Add(CancelDropItem(target));
+        }
+        else if (offered)
+        {
+            menu.Items.Add(NamedMenuItem(text, target.Name, drop));
+        }
+    }
+
+    // Named, since the menu can be a folder's or the database button's rather than the schema's own row.
+    private MenuFlyoutItem CancelDropItem(PendingObject target)
+    {
+        var item = new MenuFlyoutItem
+        {
+            Text = Strings.Format("ObjectMenuCancelDropNamed", target.Name),
+            Icon = new SymbolIcon(Symbol.Undo),
+        };
+        item.Click += (_, _) => _pending.Unstage(target);
+        return item;
     }
 
     // An operation that names an object is offered on the kinds it names; one for the whole database is offered from

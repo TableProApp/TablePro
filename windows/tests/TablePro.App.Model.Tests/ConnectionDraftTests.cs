@@ -16,6 +16,7 @@ public sealed class ConnectionDraftTests
         SupportedTlsModes = [TlsMode.Disable, TlsMode.Prefer, TlsMode.Require, TlsMode.VerifyFull],
         DefaultTlsMode = TlsMode.Prefer,
         ServerNameOverride = ServerNameOverride.SshForwardOnly,
+        DatabaseRequired = true,
     };
     private static readonly DatabaseEngine ClickHouse = new("clickhouse", "ClickHouse", DataModel.Relational, 8123, [])
     {
@@ -191,6 +192,104 @@ public sealed class ConnectionDraftTests
                 new FieldError(FormField.Timeout, FieldProblem.NotANumber),
             ],
             errors);
+    }
+
+    [Fact]
+    public void OnlyAnEngineThatNeedsADatabaseRequiresOne()
+    {
+        var required = new FieldError(FormField.Database, FieldProblem.Required);
+        var fresh = ConnectionDraft.New(MySql);
+        var empty = fresh.Validate();
+        fresh.Database = " ";
+        var blank = fresh.Validate();
+        fresh.Database = "shop";
+        var saved = new SavedConnection(
+            Guid.NewGuid(), "shop", "mysql", "db", 3306, string.Empty, "app", TlsSettings.Disabled);
+        var fromUrl = ConnectionDraft.New(Postgres);
+        fromUrl.Apply(new ParsedConnectionUrl("mysql", "db", null, "app", null, string.Empty, null), MySql);
+
+        Assert.Equal([required], empty);
+        Assert.Equal([required], blank);
+        Assert.Empty(fresh.Validate());
+        Assert.Equal([required], ConnectionDraft.From(saved, MySql).Validate());
+        Assert.Equal([required], fromUrl.Validate());
+        Assert.Empty(ConnectionDraft.New(Postgres).Validate());
+    }
+
+    [Fact]
+    public void AnEditToAnyFieldIsSomethingACloseWouldLose()
+    {
+        var edits = new Dictionary<string, Action<ConnectionDraft>>
+        {
+            ["Name"] = draft => draft.Name = "other",
+            ["Host"] = draft => draft.Host = "other",
+            ["Port"] = draft => draft.Port = "x",
+            ["Database"] = draft => draft.Database = "other",
+            ["User name"] = draft => draft.UserName = "other",
+            ["Authentication"] = draft => draft.IntegratedAuth = true,
+            ["Password"] = draft => draft.Password = "other",
+            ["SSH"] = draft => draft.UseSsh = true,
+            ["SSH host"] = draft => draft.SshHost = "other",
+            ["SSH port"] = draft => draft.SshPort = "x",
+            ["SSH user name"] = draft => draft.SshUserName = "other",
+            ["SSH authentication"] = draft => draft.SshAuth = SshAuthMethod.Password,
+            ["SSH key"] = draft => draft.SshKeyPath = "other",
+            ["SSH password"] = draft => draft.SshPassword = "other",
+            ["Jump hosts"] = draft => draft.JumpHosts = "other",
+            ["TLS mode"] = draft => draft.TlsMode = TlsMode.VerifyFull,
+            ["CA file"] = draft => draft.CaFile = "other",
+            ["Server name"] = draft => draft.ServerName = "other",
+            ["Client certificate"] = draft => draft.ClientCertificate = "other",
+            ["Client key"] = draft => draft.ClientKey = "other",
+            ["Safe Mode"] = draft => draft.SafeMode = SafeMode.ReadOnly,
+            ["AI policy"] = draft => draft.AiPolicy = AiPolicy.Never,
+            ["External access"] = draft => draft.ExternalAccess = ExternalAccess.Blocked,
+            ["Local only"] = draft => draft.LocalOnly = true,
+            ["File access"] = draft => draft.AllowsFileAccess = true,
+            ["Query timeout"] = draft => draft.Timeout = "x",
+            ["Connect timeout"] = draft => draft.ConnectTimeout = "x",
+            ["Color"] = draft => draft.Color = "red",
+        };
+
+        foreach (var (field, edit) in edits)
+        {
+            var opened = ConnectionDraft.New(Postgres);
+            var typed = ConnectionDraft.New(Postgres);
+            Assert.True(typed.HoldsTheSameAs(opened), field);
+
+            edit(typed);
+
+            Assert.False(typed.HoldsTheSameAs(opened), field);
+        }
+    }
+
+    [Fact]
+    public void AFieldPutBackAsItWasLosesNothing()
+    {
+        var opened = ConnectionDraft.New(Postgres);
+        var typed = ConnectionDraft.New(Postgres);
+
+        typed.Host = "db.example.com";
+        typed.Host = opened.Host;
+
+        Assert.True(typed.HoldsTheSameAs(opened));
+    }
+
+    [Theory]
+    [InlineData(SshAuthMethod.Password, true)]
+    [InlineData(SshAuthMethod.PrivateKey, false)]
+    [InlineData(SshAuthMethod.Agent, false)]
+    public void OnlyAConnectionSavedWithAnSshPasswordKeepsOne(SshAuthMethod saved, bool keeps)
+    {
+        var connection = new SavedConnection(
+            Guid.NewGuid(), "shop", "postgres", "db", 5432, "shop", "app", TlsSettings.Disabled,
+            Ssh: new SshSettings("bastion", 22, "ops", [], saved));
+        var draft = ConnectionDraft.From(connection, Postgres);
+        draft.SshAuth = SshAuthMethod.Password;
+
+        Assert.Equal(keeps, draft.KeepsSshPassword);
+        Assert.False(ConnectionDraft.From(connection with { Ssh = null }, Postgres).KeepsSshPassword);
+        Assert.False(ConnectionDraft.New(Postgres).KeepsSshPassword);
     }
 
     [Fact]

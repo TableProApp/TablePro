@@ -8,7 +8,7 @@
     <property name="visible">false</property>
     <property name="child">
       <object class="GtkMenuButton" id="menu_button">
-        <property name="icon-name">document-save-symbolic</property>
+        <property name="icon-name">folder-download-symbolic</property>
         <property name="tooltip-text" translatable="yes">Exports</property>
         <accessibility>
           <property name="label" translatable="yes">Exports</property>

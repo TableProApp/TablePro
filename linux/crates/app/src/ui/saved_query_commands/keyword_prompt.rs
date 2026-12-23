@@ -1,7 +1,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use gtk4 as gtk;
+use gtk4::glib;
 use gtk4::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
@@ -13,6 +13,7 @@ use uuid::Uuid;
 
 use crate::i18n::{gettext, gettext_f, ngettext_f};
 use crate::runtime::spawn_and_deliver;
+use crate::ui::form_dialog::{FormDialog, give_state, mark_invalid};
 
 // The macOS app's keyword field checks, in its wording.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -59,74 +60,70 @@ fn invalid_text(max: usize) -> String {
     )
 }
 
-// The handlers hold the widgets weakly, so the alert goes once it closes.
-#[derive(Clone)]
+// A name prompt's frame, but the check asks the store and may only warn.
 pub(crate) struct KeywordPrompt {
-    pub(crate) alert: adw::AlertDialog,
+    pub(crate) form: Rc<FormDialog>,
+    pub(crate) dialog: adw::Dialog,
     pub(crate) entry: adw::EntryRow,
-    pub(crate) message: gtk::Label,
 }
-
-pub(crate) const SET: &str = "set";
 
 impl KeywordPrompt {
     pub(crate) fn new(current: &str) -> Self {
-        let alert = adw::AlertDialog::new(
-            Some(&gettext("Set Keyword")),
-            Some(&gettext_f(
-                "Type the keyword in the SQL editor to write this query. After keyword expansion, Tab moves \
-                 through fields such as {field}, and {marker} marks where the cursor ends up.",
-                &[("field", "${1:name}"), ("marker", CARET_MARKER)],
-            )),
-        );
-        let entry = adw::EntryRow::builder()
-            .title(gettext("Keyword"))
-            .activates_default(true)
-            .build();
+        let (form, dialog) = FormDialog::prompt(&gettext("Set Keyword"), &gettext("_Set"));
+        let entry = FormDialog::entry_row(&gettext("Keyword"));
         entry.set_text(current);
-        let group = adw::PreferencesGroup::new();
+        let description = gettext_f(
+            "Type the keyword in the SQL editor to write this query. After keyword expansion, Tab moves \
+             through fields such as {field}, and {marker} marks where the cursor ends up.",
+            &[("field", "${1:name}"), ("marker", CARET_MARKER)],
+        );
+        // The group reads its description as markup.
+        let group = adw::PreferencesGroup::builder()
+            .description(glib::markup_escape_text(&description))
+            .build();
         group.add(&entry);
-        let message = gtk::Label::builder().xalign(0.0).wrap(true).visible(false).build();
-        let content = gtk::Box::new(gtk::Orientation::Vertical, 6);
-        content.append(&group);
-        content.append(&message);
-        alert.set_extra_child(Some(&content));
-        alert.add_response("cancel", &gettext("_Cancel"));
-        alert.add_response(SET, &gettext("_Set"));
-        alert.set_response_appearance(SET, adw::ResponseAppearance::Suggested);
-        alert.set_default_response(Some(SET));
-        alert.set_close_response("cancel");
-        Self { alert, entry, message }
+        form.page.add(&group);
+        dialog.set_focus(Some(&entry));
+        let form = Rc::new(form);
+        give_state(&dialog, form.clone());
+        Self { form, dialog, entry }
+    }
+
+    // A blank keyword takes the query's away.
+    pub(crate) fn connect_set(&self, set: impl Fn(String) + 'static) {
+        let (closing, entry) = (self.dialog.downgrade(), self.entry.downgrade());
+        self.form.submit.connect_clicked(move |submit| {
+            let (Some(dialog), Some(entry)) = (closing.upgrade(), entry.upgrade()) else {
+                return;
+            };
+            // The dialog is still on screen while it closes, and answers once.
+            submit.set_sensitive(false);
+            dialog.close();
+            set(keyword_in(&entry));
+        });
     }
 
     pub(crate) fn follow(&self, store: SavedQueries, tasks: Tasks, connection: Option<Uuid>, id: Uuid) {
         let checks = Rc::new(Cell::new(0_u64));
-        let (alert, message) = (self.alert.downgrade(), self.message.downgrade());
+        let form = Rc::downgrade(&self.form);
         let check = move |entry: &adw::EntryRow| {
-            let (Some(alert), Some(message)) = (alert.upgrade(), message.upgrade()) else {
+            let Some(shown) = form.upgrade() else {
                 return;
             };
             let check = checks.get().wrapping_add(1);
             checks.set(check);
             let keyword = keyword_in(entry);
             if !asks_availability(&keyword) {
-                show(&alert, entry, &message, &keyword_check(&keyword, true));
+                show(&shown, entry, &keyword_check(&keyword, true));
                 return;
             }
-            let (alert, entry, message, checks) = (
-                alert.downgrade(),
-                entry.downgrade(),
-                message.downgrade(),
-                checks.clone(),
-            );
+            let (form, entry, checks) = (form.clone(), entry.downgrade(), checks.clone());
             let (store, asked) = (store.clone(), keyword.clone());
             drop(spawn_and_deliver(
                 &tasks,
                 async move { store.keyword_available(&asked, connection, Some(id)).await },
                 move |answer| {
-                    let (Some(alert), Some(entry), Some(message)) =
-                        (alert.upgrade(), entry.upgrade(), message.upgrade())
-                    else {
+                    let (Some(form), Some(entry)) = (form.upgrade(), entry.upgrade()) else {
                         return;
                     };
                     if checks.get() != check {
@@ -134,24 +131,14 @@ impl KeywordPrompt {
                     }
                     // A read that failed leaves the answer to the save, which checks again.
                     let available = !matches!(answer, Ok(Ok(false)));
-                    show(&alert, &entry, &message, &keyword_check(&keyword, available));
+                    show(&form, &entry, &keyword_check(&keyword, available));
                 },
             ));
         };
+        // A blank keyword, or the query's own, can be set until a check says otherwise.
+        self.form.show_state(true, None);
         check(&self.entry);
         self.entry.connect_changed(check);
-    }
-
-    // A blank keyword takes the query's away.
-    pub(crate) fn connect_set(&self, set: impl Fn(String) + 'static) {
-        let entry = self.entry.downgrade();
-        self.alert.connect_response(None, move |_, response| {
-            if response == SET
-                && let Some(entry) = entry.upgrade()
-            {
-                set(keyword_in(&entry));
-            }
-        });
     }
 }
 
@@ -159,26 +146,21 @@ fn keyword_in(entry: &adw::EntryRow) -> String {
     entry.text().trim().to_owned()
 }
 
-fn show(alert: &adw::AlertDialog, entry: &adw::EntryRow, message: &gtk::Label, check: &KeywordCheck) {
-    for class in ["error", "warning"] {
-        message.remove_css_class(class);
-    }
-    entry.remove_css_class("error");
+fn show(form: &FormDialog, entry: &adw::EntryRow, check: &KeywordCheck) {
     match check {
-        KeywordCheck::Valid => message.set_visible(false),
+        KeywordCheck::Valid => {
+            mark_invalid(entry, None);
+            form.show_state(true, None);
+        }
         KeywordCheck::Error(text) => {
-            message.set_label(text);
-            message.add_css_class("error");
-            message.set_visible(true);
-            entry.add_css_class("error");
+            mark_invalid(entry, Some(text));
+            form.show_state(false, Some(text.clone()));
         }
         KeywordCheck::Warning(text) => {
-            message.set_label(text);
-            message.add_css_class("warning");
-            message.set_visible(true);
+            mark_invalid(entry, None);
+            form.show_warning(text);
         }
     }
-    alert.set_response_enabled(SET, !matches!(check, KeywordCheck::Error(_)));
 }
 
 #[cfg(test)]

@@ -333,7 +333,7 @@ struct RowDetailView: View {
                                     Text("\(fk.referencedTable).\(fk.referencedColumn)")
                                         .font(.footnote)
                                 }
-                                .foregroundStyle(.blue)
+                                .foregroundStyle(.tint)
                             }
                             .buttonStyle(.plain)
                         }
@@ -380,7 +380,7 @@ struct RowDetailView: View {
                     Text("Load full value")
                         .font(.footnote)
                 }
-                .foregroundStyle(.blue)
+                .foregroundStyle(.tint)
             }
             .buttonStyle(.plain)
             .disabled(viewModel.loadingCell != nil)

@@ -11,6 +11,7 @@ public sealed class AppKeysTests
     private const ushort Tab = 0x09;
     private const ushort F4 = 0x73;
     private const ushort F5 = 0x74;
+    private const ushort F6 = 0x75;
     private const ushort F10 = 0x79;
     private const ushort PageUp = 0x21;
     private const ushort Left = 0x25;
@@ -31,6 +32,8 @@ public sealed class AppKeysTests
     [InlineData(KeyT, KeyModifiers.LeftControl)]
     [InlineData(KeyF, KeyModifiers.LeftControl)]
     [InlineData(F5, KeyModifiers.None)]
+    [InlineData(F6, KeyModifiers.None)]
+    [InlineData(F6, KeyModifiers.LeftShift)]
     [InlineData(F10, KeyModifiers.None)]
     [InlineData(KeyX, KeyModifiers.LeftAlt)]
     [InlineData(PageUp, KeyModifiers.None)]

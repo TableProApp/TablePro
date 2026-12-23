@@ -122,6 +122,11 @@ impl SessionWindow {
             return;
         }
         let context = &state.context;
+        let filed_in = match (&mode, &prefill) {
+            (ConnectDialogMode::Edit(saved), _) => saved.group_id,
+            (ConnectDialogMode::Create, Some(prefill)) => prefill.connection.group_id,
+            (ConnectDialogMode::Create, None) => None,
+        };
         let dialog = ConnectDialog::new(ConnectDialogInit {
             drivers: context.drivers.clone(),
             connector: context.connector.clone(),
@@ -134,6 +139,7 @@ impl SessionWindow {
                 .active_project()
                 .map(|project| project.id),
             tags: state.services.saved_connections.tags(),
+            groups: state.services.saved_connections.groups_offered(filed_in),
             remembered_driver: state.services.settings.connect_dialog_driver(),
             ai_assistant: state.services.settings.ai_provider().is_some(),
             ssh_environment: ssh,
@@ -360,11 +366,18 @@ impl SessionWindow {
     }
 
     /// Open the connect dialog on the saved connection `id` to change
-    /// it, as the list holds it now.
-    pub(super) fn on_edit_saved_connection(&self, id: Uuid) {
+    /// it, as the list holds it now, with the focus on `focus`.
+    pub(super) fn on_edit_saved_connection(&self, id: Uuid, focus: Option<FormField>) {
         match self.saved_connection(id) {
-            Some(saved) => self.present_connect_dialog(ConnectDialogMode::Edit(Box::new(saved)), None, None),
+            Some(saved) => self.present_connect_dialog(ConnectDialogMode::Edit(Box::new(saved)), None, focus),
             None => self.show_toast(&crate::i18n::gettext("The connection was deleted.")),
+        }
+    }
+
+    pub(super) fn on_edit_assistant_setting(&self, key: SessionKey) {
+        // Only a saved connection has the setting.
+        if let SessionKey::Saved(id) | SessionKey::SavedIn { id, .. } = key {
+            self.on_edit_saved_connection(id, Some(FormField::AiPolicy));
         }
     }
 

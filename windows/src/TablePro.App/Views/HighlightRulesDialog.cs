@@ -43,7 +43,7 @@ internal sealed class HighlightRulesDialog
         {
             Text = Strings.Get("HighlightRulesDescription"),
             TextWrapping = TextWrapping.Wrap,
-            Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
+            Style = (Style)Application.Current.Resources["SecondaryTextBlockStyle"],
         });
         content.Children.Add(add);
         content.Children.Add(editor._list);
@@ -148,8 +148,7 @@ internal sealed class HighlightRulesDialog
         {
             Text = Summary(rule),
             TextWrapping = TextWrapping.Wrap,
-            Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
-            Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
+            Style = (Style)Application.Current.Resources["SecondaryCaptionTextBlockStyle"],
         };
         _summaries[rule.Id] = summary;
         var header = new StackPanel { Spacing = 2 };

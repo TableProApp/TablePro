@@ -54,7 +54,9 @@ public sealed partial class ShellTests
         app.RightClick(app.FindByName("Genre", tree), () => app.TryFindMenuItem("Truncate...") is not null);
         app.Click(
             app.FindMenuItem("Truncate..."),
-            () => app.Window.FindFirstDescendant(condition => condition.ByName("Cannot truncate table")) is not null);
+            () => app.Window.FindFirstDescendant(condition => condition.ByName("Can't truncate table")) is not null);
+        Assert.NotNull(app.Window.FindFirstDescendant(condition =>
+            condition.ByAutomationId("CloseButton").And(condition.ByName("Close"))));
         app.Screenshot("101-truncate-refused");
         app.CloseDialog();
 
@@ -80,7 +82,7 @@ public sealed partial class ShellTests
         app.Click(app.Find("PendingSaveButton"), () => app.TryFind("SaveReviewStatements") is not null);
         Assert.Equal("DROP TABLE \"PlaylistTrack\";", app.Find("SaveReviewStatements").Name);
         app.Screenshot("263-pending-save-review");
-        app.PressDialogButton("Execute");
+        app.PressDialogButton("Save");
 
         Assert.True(Retry.WhileFalse(
             () => tree.FindFirstDescendant(condition => condition.ByName("PlaylistTrack")) is null
@@ -196,7 +198,7 @@ public sealed partial class ShellTests
 
     [Theory]
     [MemberData(nameof(Themes))]
-    public void ASchemaIsCreatedAndDroppedFromTheDatabaseMenuAndItsRow(string theme)
+    public void ASchemaIsCreatedFromTheDatabaseMenuAndItsDropWaitsForSave(string theme)
     {
         Assert.SkipUnless(SshTestEnvironment.Available, "Requires the Windows PostgreSQL fixture.");
         using var app = AppSession.Launch(theme);
@@ -229,12 +231,20 @@ public sealed partial class ShellTests
 
         app.Click(app.Find("DatabaseMenu"), () => app.TryFindMenuItem("New schema...") is not null);
         app.Click(app.FindMenuItem("New schema..."), () => app.TryFind("CatalogName") is not null);
+        // PostgreSQL keeps 63 bytes of a name, so nothing is planned and a bar says so in place of the statement.
+        app.Find("CatalogName").AsTextBox().Text = new string('x', 64);
+        app.Find("CatalogPlanError");
+        Assert.False(app.Find("PrimaryButton").IsEnabled);
+        Assert.True(app.TryFind("CatalogStatements") is not { } empty || AppSession.TextOf(empty).Length == 0);
         app.Find("CatalogName").AsTextBox().Text = "tablepro_sales";
         Assert.Equal(
             "CREATE SCHEMA \"tablepro_sales\";",
             AppSession.WaitForText(app.Find("CatalogStatements"), text => text.Length > 0));
+        Assert.True(app.TryFind("CatalogPlanError") is null or { IsOffscreen: true });
         app.Screenshot("107-new-schema");
-        app.PressDialogButton("Create");
+        // Enter creates, from the name it was typed in.
+        app.Find("CatalogName").Focus();
+        app.Chord(() => app.TryFind("CatalogName") is null, VirtualKeyShort.RETURN);
         var sales = Retry.WhileNull(
                 () => tree.FindFirstDescendant(condition => condition.ByName("tablepro_sales")),
                 AppSession.Wait,
@@ -246,8 +256,24 @@ public sealed partial class ShellTests
         Assert.Equal("DROP SCHEMA \"tablepro_sales\";", app.Find("CatalogStatements").Name);
         app.Screenshot("108-drop-schema");
         app.PressDialogButton("Drop");
+
+        // Nothing ran yet: the row says it waits, and its menu takes the drop back.
+        var waiting = app.FindByName("tablepro_sales, dropped on save", tree);
+        app.RightClick(waiting, () => app.TryFindMenuItem("Cancel drop of “tablepro_sales”") is not null);
+        app.Click(app.FindMenuItem("Cancel drop of “tablepro_sales”"));
+        app.RightClick(
+            app.FindByName("tablepro_sales", tree),
+            () => app.TryFindMenuItem("Drop schema “tablepro_sales”...") is not null);
+        app.Click(app.FindMenuItem("Drop schema “tablepro_sales”..."), () => app.TryFind("CatalogStatements") is not null);
+        app.PressDialogButton("Drop");
+        app.FindByName("tablepro_sales, dropped on save", tree);
+
+        app.Click(app.Find("PendingSaveButton"), () => app.TryFind("SaveReviewStatements") is not null);
+        Assert.Equal("DROP SCHEMA \"tablepro_sales\";", app.Find("SaveReviewStatements").Name);
+        app.PressDialogButton("Save");
         Assert.True(Retry.WhileFalse(
-            () => tree.FindFirstDescendant(condition => condition.ByName("tablepro_sales")) is null,
+            () => tree.FindFirstDescendant(condition => condition.ByName("tablepro_sales, dropped on save")) is null
+                && tree.FindFirstDescendant(condition => condition.ByName("tablepro_sales")) is null,
             AppSession.Wait,
             throwOnTimeout: false).Success);
     }

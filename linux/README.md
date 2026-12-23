@@ -523,7 +523,7 @@ says where the realm, the KDC and the tickets come from there.
 ## SQL Server with strict encryption
 
 A server set to Force Strict Encryption takes only TDS 8.0 logins, which
-start with TLS. Pick **Encryption → Strict** in the connect dialog. It
+start with TLS. Pick **Network → Encryption → Strict** in the connect dialog. It
 needs SQL Server 2022 or later on Windows, or 2025 or later on Linux, and
 checks the server's certificate as Verify full does, so a self-signed
 certificate works once you choose it as the connection's CA certificate.
@@ -545,7 +545,7 @@ Each request bills to your own account with that provider. The key is kept in th
 
 **Suggest While Typing**, off by default, asks for a completion when you pause at the end of a line and shows it dimmed after the cursor: Tab accepts it, Escape or typing on drops it. Each pause sends the text around the cursor.
 
-Each connection's **AI Assistant** setting, under Options in its connect dialog, decides what leaves it:
+Each connection's **AI Assistant** setting, on the Safety page of its connect dialog, decides what leaves it:
 
 | Setting | The assistant |
 |---|---|
@@ -557,9 +557,9 @@ The assistant reads no rows: the structure comes from the catalog, and a stateme
 
 ## MCP server
 
-MCP clients on this computer, such as Claude Code, can use your saved connections through TablePro ([ADR 0022](docs/decisions/0022-ai-assistant-and-mcp-server.md)). The server is off until you turn on **Preferences > MCP > Enable MCP Server**, and runs while TablePro is open. It listens on `127.0.0.1` only, on port 23508 unless you change it there, and answers only programs running as your user: another account on the computer is refused even with the access token.
+MCP clients on this computer, such as Claude Code, can use your saved connections through TablePro ([ADR 0022](docs/decisions/0022-ai-assistant-and-mcp-server.md)). The server is off until you turn on **Preferences > AI > Enable MCP Server**, and runs while TablePro is open. It listens on `127.0.0.1` only, on port 23508 unless you change it there, and answers only programs running as your user: another account on the computer is refused even with the access token.
 
-**Clients** on that page lists the clients TablePro knows, the ones set up or found on this computer first, each with its state, such as Not set up, Set up, or set up with an old access token:
+**MCP Clients** on that page lists the clients TablePro knows, the ones set up or found on this computer first, each with its state, such as Not set up, Set up, or set up with an old access token:
 
 - **Install** and **Update** write TablePro's entry into the client's own configuration file and keep the rest of it, comments included. **Update** changes only what TablePro sets in its entry and keeps your other settings there. The file as it was is kept beside it as `<file>.tablepro-backup`, and a file that holds the token is readable only by you.
 - Claude Code is set up through its own `claude mcp add` command, which TablePro runs without a shell. The Flatpak cannot start it, so there you copy the command instead.
@@ -577,7 +577,7 @@ claude mcp add --scope user --transport http tablepro http://127.0.0.1:23508/mcp
 
 **Regenerate Access Token** on that page, with the server on or off, turns the old token away from the next request. While the server runs, the clients set up with the old token show **Update**.
 
-Each connection's **MCP Clients** level, under Options in its connect dialog, decides what a client may do there:
+Each connection's **MCP Clients** level, on the Safety page of its connect dialog, decides what a client may do there:
 
 | Level | A client |
 |---|---|

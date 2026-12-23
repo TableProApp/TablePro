@@ -41,6 +41,21 @@ struct ResultCommandHomesTests {
         #expect(highlight.title == String(localized: "Highlight Rules…"))
     }
 
+    @Test("Data holds Review Changes just above Discard Changes, on Shift-Command-P, and Query no longer does")
+    func dataMenuHoldsReviewChanges() throws {
+        let data = try #require(topMenu(DataMenuBuilder.title))
+        let query = try #require(topMenu(String(localized: "Query")))
+        let action = #selector(MainSplitViewController.previewSQL(_:))
+        let index = try #require(data.items.firstIndex { $0.action == action })
+        let review = data.items[index]
+
+        #expect(review.title == String(localized: "Review Changes"))
+        #expect(review.keyEquivalent.lowercased() == "p")
+        #expect(review.keyEquivalentModifierMask == [.command, .shift])
+        #expect(data.items[index + 1].action == #selector(MainSplitViewController.discardChanges(_:)))
+        #expect(!query.items.contains { $0.action == action })
+    }
+
     @Test("Query holds Fetch All Rows")
     func queryMenuHoldsFetchAll() throws {
         let query = try #require(topMenu(String(localized: "Query")))
@@ -131,6 +146,18 @@ struct ResultCommandHomesTests {
         #expect(!enabled(#selector(MainSplitViewController.fetchAllRows(_:)), context))
         #expect(!enabled(#selector(MainSplitViewController.showHighlightRules(_:)), context))
         #expect(enabled(#selector(MainSplitViewController.countRowsExactly(_:)), context))
+    }
+
+    @Test("Review Changes needs a connection and staged work it can show")
+    func reviewChangesNeedsStagedWork() {
+        let selector = #selector(MainSplitViewController.previewSQL(_:))
+        var context = MenuValidationContext()
+        context.hasDataPendingChanges = true
+        #expect(!enabled(selector, context))
+        context.isConnected = true
+        #expect(enabled(selector, context))
+        context.hasDataPendingChanges = false
+        #expect(!enabled(selector, context))
     }
 
     // Edit > Delete also drops the tables selected in the sidebar; Data > Delete Rows only ever deletes rows.

@@ -83,15 +83,15 @@ struct ToolbarHiddenSetTests {
     @Test("An item added from the palette keeps its place and stays visible through a pass")
     func paletteItemSurvivesAPass() throws {
         let (owner, toolbar) = makeOwner()
-        toolbar.insertItem(withItemIdentifier: MainWindowToolbar.previewSQL, at: 3)
+        toolbar.insertItem(withItemIdentifier: MainWindowToolbar.results, at: 3)
         let before = toolbar.items.map(\.itemIdentifier)
 
-        owner.apply(ToolbarVisibility(hidden: [MainWindowToolbar.previewSQL, MainWindowToolbar.saveChanges]))
+        owner.apply(ToolbarVisibility(hidden: [MainWindowToolbar.results, MainWindowToolbar.saveChanges]))
 
-        let preview = try #require(item(MainWindowToolbar.previewSQL, in: toolbar))
-        #expect(preview.isHidden == false)
+        let results = try #require(item(MainWindowToolbar.results, in: toolbar))
+        #expect(results.isHidden == false)
         #expect(toolbar.items.map(\.itemIdentifier) == before)
-        #expect(toolbar.items.firstIndex { $0.itemIdentifier == MainWindowToolbar.previewSQL } == 3)
+        #expect(toolbar.items.firstIndex { $0.itemIdentifier == MainWindowToolbar.results } == 3)
         #expect(item(MainWindowToolbar.saveChanges, in: toolbar)?.isHidden == true)
     }
 

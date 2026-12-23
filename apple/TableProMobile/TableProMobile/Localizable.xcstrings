@@ -1569,6 +1569,34 @@
     "%2$lld rows do not fit a %1$@ INSERT on their own, so their statements pass that size." : {
 
     },
+    "%d connections" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%d개 연결"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%d kết nối"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%d 个连接"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%d 個連線"
+          }
+        }
+      }
+    },
     "%d connections imported." : {
       "extractionState" : "stale",
       "localizations" : {
@@ -2013,6 +2041,34 @@
     },
     "1 change could not be uploaded to iCloud. It stays on this device and goes again on the next sync." : {
 
+    },
+    "1 connection" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1개 연결"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 kết nối"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 个连接"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 個連線"
+          }
+        }
+      }
     },
     "1 connection imported." : {
       "extractionState" : "stale",
@@ -5975,6 +6031,34 @@
     },
     "bulkWrite does not know this operation: %@" : {
 
+    },
+    "Built-in" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "내장"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tích hợp sẵn"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "内置"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "內建"
+          }
+        }
+      }
     },
     "Bus" : {
       "extractionState" : "manual",

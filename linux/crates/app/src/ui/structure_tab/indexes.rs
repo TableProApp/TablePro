@@ -9,7 +9,7 @@ use tablepro_core::IndexInfo;
 use tablepro_core::ddl::Permission;
 use tablepro_core::meta::IndexKey;
 
-use super::columns::gate;
+use super::column_detail::gate;
 use super::index_object::IndexObject;
 use super::{IndexesInput, StructureTab, StructureTabOutput, StructureTabSender};
 

@@ -13,6 +13,7 @@ use crate::i18n::{gettext, gettext_f, ngettext_f};
 use crate::ui::clipboard::{ClipboardFormat, ClipboardPayload, copy_payload};
 use crate::ui::data_grid::{DataGrid, JsonPreview, JsonPreviewRequest, json_preview};
 use crate::ui::handler_guard::HandlerGuard;
+use crate::ui::loading_page::{loading_page, stop_button};
 use crate::ui::tab_load::{ContentPage, LoadPresentation, StaleBanner};
 
 pub(super) struct JsonView {
@@ -23,6 +24,7 @@ struct State {
     root: adw::ToolbarView,
     stack: gtk::Stack,
     view: sourceview5::View,
+    stop: gtk::Button,
     error: adw::StatusPage,
     stale: StaleBanner,
     notice: adw::Banner,
@@ -55,7 +57,11 @@ impl JsonView {
         view.update_property(&[gtk::accessible::Property::Label(&gettext("Rows as JSON"))]);
         let stack = gtk::Stack::new();
         stack.add_named(&gtk::ScrolledWindow::builder().child(&view).build(), Some("content"));
-        stack.add_named(&loading_page(), Some("loading"));
+        let loading = loading_page(&gettext("Loading Rows"));
+        let stop = stop_button();
+        stop.set_visible(false);
+        loading.set_child(Some(&stop));
+        stack.add_named(&loading, Some("loading"));
         let error = error_page(retry.clone());
         stack.add_named(&error, Some("error"));
         stack.set_visible_child_name("loading");
@@ -73,6 +79,7 @@ impl JsonView {
             root,
             stack,
             view,
+            stop,
             error,
             stale: StaleBanner::new(stale, move || retry()),
             notice,
@@ -93,6 +100,10 @@ impl JsonView {
             }
         });
         Self { state }
+    }
+
+    pub(super) fn connect_stop(&self, stop: impl Fn() + 'static) {
+        self.state.stop.connect_clicked(move |_| stop());
     }
 
     pub(super) fn widget(&self) -> &gtk::Widget {
@@ -118,17 +129,23 @@ impl JsonView {
         state.copy.set_enabled(false);
         state.pending.take();
         state.stale.show(presentation.stale.as_ref());
+        // The page also stands while the JSON is made, which has no Stop.
+        let can_stop = presentation.tab_loading && matches!(presentation.page, ContentPage::Spinner);
         match presentation.page {
             ContentPage::Spinner => {
                 state.clear();
                 state.stack.set_visible_child_name("loading");
             }
-            ContentPage::Error(failure) => state.show_error(&gettext("Could Not Load Rows"), &failure.message()),
+            ContentPage::Error(failure) => {
+                state.show_error(&failure.title(gettext("Could Not Load Rows")), &failure.message());
+            }
             ContentPage::Content => {
                 state.pending.replace(Some((generation, json_preview(grid))));
                 state.start_next();
             }
         }
+        // Last, so the error page takes the focus from Stop while Stop still has it.
+        state.stop.set_visible(can_stop);
     }
 
     pub(super) fn shutdown(&self) {
@@ -269,13 +286,6 @@ impl Drop for State {
     }
 }
 
-fn loading_page() -> adw::StatusPage {
-    adw::StatusPage::builder()
-        .title(gettext("Loading…"))
-        .child(&adw::Spinner::builder().width_request(32).height_request(32).build())
-        .build()
-}
-
 fn error_page(retry: Rc<impl Fn() + 'static>) -> adw::StatusPage {
     let button = gtk::Button::with_mnemonic(&gettext("_Try Again"));
     button.add_css_class("suggested-action");
@@ -321,6 +331,20 @@ mod tests {
     fn text(view: &JsonView) -> String {
         let buffer = view.view().buffer();
         buffer.text(&buffer.start_iter(), &buffer.end_iter(), false).to_string()
+    }
+
+    #[gtk4::test]
+    fn stop_shows_only_while_the_rows_are_read() {
+        let grid = Grid::open(two_text_columns(), two_text_values());
+        let view = JsonView::new(&grid.grid, || {});
+        assert!(!view.state.stop.is_visible(), "Stop with no read to stop");
+
+        view.refresh(&grid.grid, ContentLoad::Loading.presentation());
+        assert!(view.state.stop.is_visible());
+
+        view.refresh(&grid.grid, ContentLoad::Failed(LoadFailure::Stopped).presentation());
+        assert!(!view.state.stop.is_visible());
+        assert_eq!(view.state.error.title(), "Reading Stopped");
     }
 
     #[gtk4::test]

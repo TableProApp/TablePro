@@ -189,68 +189,68 @@
                             Padding="0,4"
                             AllowDrop="{x:Bind AllowDrop}"
                             Background="Transparent"
-                            ColumnSpacing="12"
                             DragEnter="OnRowDragOver"
                             DragLeave="OnRowDragLeave"
                             DragOver="OnRowDragOver"
                             Drop="OnRowDrop">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <Viewbox Width="16" Height="16" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw">
-                                <ContentPresenter Content="{x:Bind Glyph}" />
-                            </Viewbox>
-                            <TextBlock
-                                Grid.Column="1"
-                                Text="{x:Bind Title}"
-                                VerticalAlignment="Center"
-                                Style="{x:Bind TitleStyle}"
-                                Visibility="{x:Bind TitleVisibility, Mode=OneWay}" />
-                            <TextBox
-                                x:Uid="RenameBox"
-                                Grid.Column="1"
-                                MinWidth="220"
-                                AutomationProperties.AutomationId="RenameBox"
-                                KeyDown="OnRenameKeyDown"
-                                LostFocus="OnRenameLostFocus"
-                                Text="{x:Bind Title}"
-                                Visibility="{x:Bind RenameVisibility, Mode=OneWay}" />
-                            <!-- Not a cloud glyph: Local only means the same whichever service syncs. -->
-                            <FontIcon
-                                x:Uid="LocalOnlyMark"
-                                Grid.Column="2"
-                                FontSize="12"
-                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                Glyph="&#xE7F8;"
-                                VerticalAlignment="Center"
-                                Visibility="{x:Bind LocalOnlyVisibility}" />
-                            <TextBlock
-                                Grid.Column="3"
-                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                Text="{x:Bind Detail}"
-                                TextTrimming="CharacterEllipsis"
-                                VerticalAlignment="Center" />
-                            <ItemsRepeater Grid.Column="4" VerticalAlignment="Center" ItemsSource="{x:Bind Tags}" Visibility="{x:Bind TagsVisibility}">
-                                <ItemsRepeater.Layout>
-                                    <StackLayout Orientation="Horizontal" Spacing="12" />
-                                </ItemsRepeater.Layout>
-                                <ItemsRepeater.ItemTemplate>
-                                    <DataTemplate x:DataType="local:TagChip">
-                                        <StackPanel Orientation="Horizontal" Spacing="6">
-                                            <Ellipse Width="8" Height="8" VerticalAlignment="Center" Fill="{x:Bind Fill}" />
-                                            <TextBlock
-                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                                Style="{StaticResource CaptionTextBlockStyle}"
-                                                Text="{x:Bind Name}"
-                                                VerticalAlignment="Center" />
-                                        </StackPanel>
-                                    </DataTemplate>
-                                </ItemsRepeater.ItemTemplate>
-                            </ItemsRepeater>
+                            <!-- Its children in the order the panel lays them out in. -->
+                            <local:LibraryRowPanel>
+                                <Viewbox Width="16" Height="16" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw">
+                                    <ContentPresenter Content="{x:Bind Glyph}" />
+                                </Viewbox>
+                                <TextBlock
+                                    local:CutText.Tip="{x:Bind Title}"
+                                    Text="{x:Bind Title}"
+                                    TextTrimming="CharacterEllipsis"
+                                    TextWrapping="NoWrap"
+                                    VerticalAlignment="Center"
+                                    Style="{x:Bind TitleStyle}"
+                                    Visibility="{x:Bind TitleVisibility, Mode=OneWay}" />
+                                <TextBox
+                                    x:Uid="RenameBox"
+                                    MinWidth="220"
+                                    MaxWidth="320"
+                                    AutomationProperties.AutomationId="RenameBox"
+                                    KeyDown="OnRenameKeyDown"
+                                    LostFocus="OnRenameLostFocus"
+                                    Text="{x:Bind Title}"
+                                    Visibility="{x:Bind RenameVisibility, Mode=OneWay}" />
+                                <!-- Not a cloud glyph: Local only means the same whichever service syncs. -->
+                                <FontIcon
+                                    x:Uid="LocalOnlyMark"
+                                    FontSize="12"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    Glyph="&#xE7F8;"
+                                    VerticalAlignment="Center"
+                                    Visibility="{x:Bind LocalOnlyVisibility}" />
+                                <TextBlock
+                                    local:CutText.Tip="{x:Bind Detail}"
+                                    Margin="12,0,0,0"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    Text="{x:Bind Detail}"
+                                    TextTrimming="CharacterEllipsis"
+                                    VerticalAlignment="Center" />
+                                <ItemsRepeater VerticalAlignment="Center" ItemsSource="{x:Bind Tags}" Visibility="{x:Bind TagsVisibility}">
+                                    <ItemsRepeater.Layout>
+                                        <StackLayout Orientation="Horizontal" Spacing="12" />
+                                    </ItemsRepeater.Layout>
+                                    <ItemsRepeater.ItemTemplate>
+                                        <DataTemplate x:DataType="local:TagChip">
+                                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                                <Grid Width="8" Height="8" VerticalAlignment="Center">
+                                                    <Ellipse Fill="{ThemeResource TextFillColorSecondaryBrush}" Visibility="{x:Bind PlainDotVisibility}" />
+                                                    <Ellipse Fill="{x:Bind Fill}" />
+                                                </Grid>
+                                                <TextBlock
+                                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                    Style="{StaticResource CaptionTextBlockStyle}"
+                                                    Text="{x:Bind Name}"
+                                                    VerticalAlignment="Center" />
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ItemsRepeater.ItemTemplate>
+                                </ItemsRepeater>
+                            </local:LibraryRowPanel>
                         </Grid>
                     </TreeViewItem>
                 </DataTemplate>

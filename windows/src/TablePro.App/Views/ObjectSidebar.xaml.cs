@@ -15,6 +15,7 @@ namespace TablePro.App.Views;
 public sealed partial class ObjectSidebar : UserControl
 {
     private readonly ObservableCollection<BreadcrumbItem> _path = [];
+    private readonly ObjectReads _reads = new();
 
     // Schemas a refresh reads again, the next time each one opens.
     private readonly HashSet<string> _stale = [];
@@ -37,6 +38,9 @@ public sealed partial class ObjectSidebar : UserControl
     private ShownObject? _followed;
     private string? _defaultSchema;
 
+    // The one whose folders are the tree, where there is one schema.
+    private string? _onlySchema;
+
     // Above zero while the tree clears or opens rebuilt rows, whose collapses are not the user's.
     private int _treeRebuilds;
 
@@ -45,6 +49,7 @@ public sealed partial class ObjectSidebar : UserControl
         InitializeComponent();
         ObjectBreadcrumb.ItemsSource = _path;
         ObjectList.ContainerContentChanging += OnObjectContainerChanging;
+        _reads.Changed += (_, _) => ShowReads();
         DisplaySettings.FollowKeys(
             this,
             () => ToolTipService.SetToolTip(DatabaseButton, DisplaySettings.Tip(Strings.Get("DatabaseButtonTip"), "openDatabase")));
@@ -82,6 +87,7 @@ public sealed partial class ObjectSidebar : UserControl
         _listingDatabases = null;
         _followed = null;
         ClearRows(Objects);
+        _reads.Reset();
         ObjectFilter.Text = string.Empty;
         ShowTree();
         _path.Clear();
@@ -103,6 +109,25 @@ public sealed partial class ObjectSidebar : UserControl
     }
 
     internal bool FocusFilter() => ObjectFilter.Focus(FocusState.Keyboard);
+
+    // The row picked, else the first; the filter while neither is there to focus.
+    internal void FocusRows()
+    {
+        DependencyObject? row = null;
+        if (ObjectList.Visibility == Visibility.Visible)
+        {
+            row = ObjectList.ContainerFromIndex(Math.Max(0, ObjectList.SelectedIndex));
+        }
+        else if ((ObjectTree.SelectedItem ?? Objects.FirstOrDefault()) is { } item)
+        {
+            row = ObjectTree.ContainerFromItem(item);
+        }
+
+        if (row is not Control control || !control.Focus(FocusState.Keyboard))
+        {
+            FocusFilter();
+        }
+    }
 
     internal void ShowPendingMarks()
     {
@@ -137,6 +162,7 @@ public sealed partial class ObjectSidebar : UserControl
         _loadingTree?.Cancel();
         using var loading = new CancellationTokenSource();
         _loadingTree = loading;
+        using var read = _reads.Begin();
         try
         {
             // A refresh reads the schemas again too, so one made or dropped in the editor shows.
@@ -160,6 +186,7 @@ public sealed partial class ObjectSidebar : UserControl
             var listedSchema = Objects.FirstOrDefault()?.Schema;
             ClearRows(Objects);
             SingleSchema = shown.Count <= 1;
+            _onlySchema = SingleSchema ? shown.FirstOrDefault()?.Name : null;
             // A filter typed while the schemas were read may have read the other scope.
             ForgetCatalog();
             if (SingleSchema)
@@ -184,6 +211,7 @@ public sealed partial class ObjectSidebar : UserControl
 
                 OpenRows(Objects);
                 SelectFollowed();
+                _reads.TreeRead(isEmpty: Objects.Count == 0);
                 return true;
             }
 
@@ -209,9 +237,11 @@ public sealed partial class ObjectSidebar : UserControl
                     HasUnrealizedChildren = true,
                 };
                 node.StartsExpanded = refresh ? _openRows.Contains(RowKey(node)) : schema.IsDefault;
-                Objects.Add(node);
+                Objects.Add(MarkPending(node));
             }
 
+            // Before the rows open, whose own reads can fail.
+            _reads.TreeRead(isEmpty: false);
             OpenRows(Objects);
             SelectFollowed();
             return true;
@@ -223,7 +253,8 @@ public sealed partial class ObjectSidebar : UserControl
         }
         catch (TableProException exception)
         {
-            ShowListMessage(Strings.Error(exception.Error));
+            _reads.Fail(new ObjectReadFailure(
+                ObjectReadKind.Tree, null, Strings.Error(exception.Error), refresh ? RefreshAsync : LoadAsync));
         }
         finally
         {
@@ -323,19 +354,43 @@ public sealed partial class ObjectSidebar : UserControl
 
     private async Task RealizeSchemaAsync(ObjectNode node)
     {
-        if (_session is null || node.Schema is null)
+        if (_session is not { } session || node.Schema is not { } schema)
         {
             return;
         }
 
         node.HasUnrealizedChildren = false;
-        var scope = ObjectScope.Schema(node.Schema);
-        var objects = _stale.Remove(node.Schema)
-            ? await _session.RefreshObjectsAsync(scope).ConfigureAwait(true)
-            : await _session.GetObjectsAsync(scope).ConfigureAwait(true);
+        var scope = ObjectScope.Schema(schema);
+        var stale = _stale.Remove(schema);
+        using var read = _reads.Begin();
+        IReadOnlyList<ObjectEntry> objects;
+        try
+        {
+            objects = stale
+                ? await session.RefreshObjectsAsync(scope).ConfigureAwait(true)
+                : await session.GetObjectsAsync(scope).ConfigureAwait(true);
+        }
+        catch (TableProException exception)
+        {
+            // A refresh since then reads the schema on a row of its own.
+            if (Holds(session) && Objects.Contains(node))
+            {
+                if (stale)
+                {
+                    _stale.Add(schema);
+                }
+
+                node.HasUnrealizedChildren = true;
+                _reads.Fail(new ObjectReadFailure(
+                    ObjectReadKind.Schema, schema, Strings.Error(exception.Error), () => RetrySchemaAsync(node)));
+            }
+
+            return;
+        }
+
         var folders = await GroupAsync(objects).ConfigureAwait(true);
         ClearRows(node.Children);
-        AddFolders(node.Children, node.Schema, folders);
+        AddFolders(node.Children, schema, folders);
         foreach (var folder in node.Children.Where(folder => _openRows.Contains(RowKey(folder))))
         {
             RealizeFolder(folder);
@@ -344,6 +399,27 @@ public sealed partial class ObjectSidebar : UserControl
 
         OpenRows(node.Children);
         SelectFollowedIn(node);
+        if (Objects.Contains(node))
+        {
+            _reads.Succeed(ObjectReadKind.Schema, schema);
+        }
+    }
+
+    // A row closed since the read failed opens, which reads it; one still open is read under it.
+    private async Task RetrySchemaAsync(ObjectNode node)
+    {
+        if (!node.HasUnrealizedChildren)
+        {
+            return;
+        }
+
+        if (ObjectTree.ContainerFromItem(node) is TreeViewItem { IsExpanded: false } closed)
+        {
+            closed.IsExpanded = true;
+            return;
+        }
+
+        await RealizeSchemaAsync(node).ConfigureAwait(true);
     }
 
     // A schema can hold tens of thousands of objects, and a culture-aware sort of them would stall the UI thread.
@@ -430,15 +506,7 @@ public sealed partial class ObjectSidebar : UserControl
 
         if (node.Kind == ObjectNodeKind.Schema)
         {
-            try
-            {
-                await RealizeSchemaAsync(node).ConfigureAwait(true);
-            }
-            catch (TableProException exception)
-            {
-                node.HasUnrealizedChildren = true;
-                ShowListMessage(Strings.Error(exception.Error));
-            }
+            await RealizeSchemaAsync(node).ConfigureAwait(true);
         }
         else if (node.Kind == ObjectNodeKind.Item)
         {
@@ -524,9 +592,17 @@ public sealed partial class ObjectSidebar : UserControl
 
     private ObjectNode MarkPending(ObjectNode node)
     {
-        node.Pending = node is { Kind: ObjectNodeKind.Item, Entry: { } entry }
-            ? _pending.StateOf(PendingObject.Of(entry))
-            : PendingObjectChange.None;
+        node.Pending = node switch
+        {
+            { Kind: ObjectNodeKind.Item, Entry: { } entry } => _pending.StateOf(PendingObject.Of(entry)),
+            { Kind: ObjectNodeKind.Schema, Schema: { } schema } => _pending.StateOf(ContainerOf(schema)),
+            _ => PendingObjectChange.None,
+        };
         return node;
     }
+
+    // A schema row is a database where the server's databases are its schemas.
+    private PendingObject ContainerOf(string schema) => _session is { Layout: DatabaseLayout.AsSchemas }
+        ? PendingObject.OfDatabase(schema)
+        : PendingObject.OfSchema(schema);
 }

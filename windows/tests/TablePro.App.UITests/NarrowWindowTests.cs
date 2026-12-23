@@ -133,6 +133,28 @@ public sealed partial class ShellTests
 
     [Theory]
     [MemberData(nameof(Themes))]
+    public void TheSettingsListSitsOverThePageInANarrowWindow(string theme)
+    {
+        using var app = AppSession.Launch(theme);
+        app.Find("SettingsButton").AsButton().Invoke();
+        app.ShowSettingsPage("Appearance");
+        var title = app.Find("SettingsPageTitle");
+        Assert.True(title.BoundingRectangle.Left >= app.Find("SettingsPage_Appearance").BoundingRectangle.Right);
+
+        Resize(app.Window, NarrowWidth, 760);
+
+        var over = Retry.WhileFalse(
+            () => AppSession.Holds(() => app.Find("SettingsPageTitle").BoundingRectangle.Top
+                >= app.Find("SettingsPage_Appearance").BoundingRectangle.Bottom),
+            AppSession.Wait,
+            throwOnTimeout: false).Success;
+        app.Screenshot("439-narrow-settings");
+        Assert.True(over);
+        AssertInside(app.Window, app.Find("SettingsPageTitle"), app.Find("ThemeBox"));
+    }
+
+    [Theory]
+    [MemberData(nameof(Themes))]
     public void TheConnectionFormFitsItsNarrowestWidth(string theme)
     {
         using var app = AppSession.Launch(theme);
@@ -162,6 +184,58 @@ public sealed partial class ShellTests
         Assert.True(tls.BoundingRectangle.Width > 300, $"The TLS field is {tls.BoundingRectangle.Width} wide.");
         Assert.True(color.BoundingRectangle.Width >= 240, $"The color field is {color.BoundingRectangle.Width} wide.");
         AssertInside(form, tls, color);
+    }
+
+    [Theory]
+    [MemberData(nameof(Themes))]
+    public void TheEditorsFindBarFitsANarrowWindow(string theme)
+    {
+        using var app = AppSession.Launch(theme);
+        app.OpenSampleFromHelp();
+        app.FindByName("Track", app.Find("ObjectTree"));
+        app.TypeInto("Query 1", "select 1 as one, 2 as two");
+
+        Resize(app.Window, NarrowWidth, 760);
+        app.FindEditor("Query 1").Focus();
+        app.Chord(
+            () => app.TryFind("ReplaceBox") is { IsOffscreen: false }, VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_H);
+        app.Find("FindBox").AsTextBox().Text = "as";
+
+        app.Screenshot("428-narrow-editor-find");
+        AssertInside(
+            app.Window,
+            app.Find("FindReplaceToggle"),
+            app.Find("FindBox"),
+            app.FindByName("Next match (F3)"),
+            app.FindByName("Close (Esc)"),
+            app.Find("ReplaceBox"),
+            app.Find("ReplaceAllButton"));
+    }
+
+    [Theory]
+    [MemberData(nameof(Themes))]
+    public void TheTerminalsFindBarFitsANarrowWindow(string theme)
+    {
+        using var app = LaunchWithTerminal(theme);
+        OpenSample(app);
+        app.Click(app.Find("FileMenu"), () => app.TryFind("MenuNewTerminalTab") is { IsEnabled: true });
+        app.Click(app.Find("MenuNewTerminalTab"), () => app.TryFind("TerminalView") is not null);
+
+        Resize(app.Window, NarrowWidth, 760);
+        app.Find("TerminalView").Focus();
+        app.Chord(
+            () => app.TryFind("TerminalFindBox") is { IsOffscreen: false },
+            VirtualKeyShort.CONTROL,
+            VirtualKeyShort.SHIFT,
+            VirtualKeyShort.KEY_F);
+
+        app.Screenshot("429-narrow-terminal-find");
+        AssertInside(
+            app.Window,
+            app.Find("TerminalFindBox"),
+            app.Find("TerminalFindOlder"),
+            app.Find("TerminalFindNewer"),
+            app.Find("TerminalFindClose"));
     }
 
     [Theory]

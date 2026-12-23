@@ -168,6 +168,39 @@ public sealed partial class WorkspaceView
         ApplyLayout();
     }
 
+    // What F6 moves between, as they show from the leading edge. The bars over the tab count as the tab's first part.
+    internal IEnumerable<WindowPane> Panes()
+    {
+        if (ObjectsVisible)
+        {
+            yield return new WindowPane(ObjectsSplit.Pane, Sidebar.FocusRows);
+        }
+
+        if (ActiveTab is { } tab)
+        {
+            yield return InTab(new WindowPane(TabsPart, tab.FocusContent));
+            foreach (var pane in tab.MorePanes)
+            {
+                yield return InTab(pane);
+            }
+        }
+
+        if (_layout.Side.IsOpen)
+        {
+            yield return new WindowPane(SideSplit.Pane, SidePane.FocusContent);
+        }
+    }
+
+    // A pane over the tab would hide where the focus went.
+    private WindowPane InTab(WindowPane pane) => pane with
+    {
+        Focus = () =>
+        {
+            UncoverTabs();
+            pane.Focus?.Invoke();
+        },
+    };
+
     private void ShowSidePane(UserControl pane) => SidePane.Show(pane);
 
     private void OnSidePaneShown(object? sender, EventArgs e)

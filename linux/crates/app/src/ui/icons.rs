@@ -28,21 +28,25 @@ pub const CLIENT_WARP: &str = "warp-symbolic";
 pub const CLIENT_WINDSURF: &str = "windsurf-symbolic";
 pub const CLIENT_ZED: &str = "zed-symbolic";
 pub const CHANGES_PREVENT: &str = "changes-prevent-symbolic";
+/// Colors rows and cells, for Highlight Rules.
+pub const COLOR_SELECT: &str = "color-select-symbolic";
 pub const COMPUTER: &str = "computer-symbolic";
 pub const DIALOG_ERROR: &str = "dialog-error-symbolic";
 pub const DIALOG_WARNING: &str = "dialog-warning-symbolic";
+/// A change that is not saved yet, and nothing else.
 pub const DOCUMENT_EDIT: &str = "document-edit-symbolic";
 /// Not in Adwaita; the app's resources carry it, as GNOME Text Editor's do.
 pub const DOCUMENT_MODIFIED: &str = "document-modified-symbolic";
 pub const DOCUMENT_OPEN: &str = "document-open-symbolic";
 pub const DOCUMENT_OPEN_RECENT: &str = "document-open-recent-symbolic";
-pub const DOCUMENT_SAVE: &str = "document-save-symbolic";
 pub const DRIVE_HARDDISK: &str = "drive-harddisk-symbolic";
 pub const EDIT_CLEAR: &str = "edit-clear-symbolic";
 pub const EDIT_COPY: &str = "edit-copy-symbolic";
 pub const EDIT_DELETE: &str = "edit-delete-symbolic";
 pub const EDIT_FIND_REPLACE: &str = "edit-find-replace-symbolic";
 pub const FOLDER: &str = "folder-symbolic";
+/// Files being written, for the header's Exports.
+pub const FOLDER_DOWNLOAD: &str = "folder-download-symbolic";
 pub const GO_DOWN: &str = "go-down-symbolic";
 pub const GO_FIRST: &str = "go-first-symbolic";
 pub const GO_LAST: &str = "go-last-symbolic";
@@ -50,6 +54,7 @@ pub const GO_NEXT: &str = "go-next-symbolic";
 pub const GO_PREVIOUS: &str = "go-previous-symbolic";
 pub const GO_UP: &str = "go-up-symbolic";
 pub const LIST_ADD: &str = "list-add-symbolic";
+pub const LIST_DRAG_HANDLE: &str = "list-drag-handle-symbolic";
 pub const LIST_REMOVE: &str = "list-remove-symbolic";
 pub const MEDIA_EJECT: &str = "media-eject-symbolic";
 pub const MEDIA_PLAYBACK_STOP: &str = "media-playback-stop-symbolic";
@@ -134,6 +139,7 @@ pub const ALL: &[&str] = &[
     CLIENT_WARP,
     CLIENT_WINDSURF,
     CLIENT_ZED,
+    COLOR_SELECT,
     COMPUTER,
     DIALOG_ERROR,
     DIALOG_WARNING,
@@ -141,13 +147,13 @@ pub const ALL: &[&str] = &[
     DOCUMENT_MODIFIED,
     DOCUMENT_OPEN,
     DOCUMENT_OPEN_RECENT,
-    DOCUMENT_SAVE,
     DRIVE_HARDDISK,
     EDIT_CLEAR,
     EDIT_COPY,
     EDIT_DELETE,
     EDIT_FIND_REPLACE,
     FOLDER,
+    FOLDER_DOWNLOAD,
     GO_DOWN,
     GO_FIRST,
     GO_LAST,
@@ -155,6 +161,7 @@ pub const ALL: &[&str] = &[
     GO_PREVIOUS,
     GO_UP,
     LIST_ADD,
+    LIST_DRAG_HANDLE,
     LIST_REMOVE,
     MEDIA_EJECT,
     MEDIA_PLAYBACK_STOP,

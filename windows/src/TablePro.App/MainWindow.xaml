@@ -265,11 +265,11 @@
                     <MenuFlyoutItem.Icon><SymbolIcon Symbol="List" /></MenuFlyoutItem.Icon>
                 </MenuFlyoutItem>
                 <!-- Its text names the connection's client, set in code. -->
-                <MenuFlyoutItem x:Name="MenuOpenClient" AutomationProperties.AutomationId="MenuOpenClient" Click="OnOpenClient" Visibility="Collapsed">
+                <MenuFlyoutItem x:Uid="MenuOpenClientItem" x:Name="MenuOpenClient" AutomationProperties.AutomationId="MenuOpenClient" Click="OnOpenClient" Visibility="Collapsed">
                     <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE756;" /></MenuFlyoutItem.Icon>
                 </MenuFlyoutItem>
                 <!-- Its text names the SSH server, set in code. -->
-                <MenuFlyoutItem x:Name="MenuOpenSshShell" AutomationProperties.AutomationId="MenuOpenSshShell" Click="OnOpenSshShell" Visibility="Collapsed">
+                <MenuFlyoutItem x:Uid="MenuOpenSshShellItem" x:Name="MenuOpenSshShell" AutomationProperties.AutomationId="MenuOpenSshShell" Click="OnOpenSshShell" Visibility="Collapsed">
                     <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE756;" /></MenuFlyoutItem.Icon>
                 </MenuFlyoutItem>
                 <MenuFlyoutSeparator />
@@ -283,7 +283,7 @@
                 </MenuFlyoutItem>
                 <MenuFlyoutItem x:Uid="MenuRunStatement" x:Name="MenuRunStatement" Click="OnRunStatement" IsEnabled="False" />
                 <!-- Its text names the connection's client, set in code. -->
-                <MenuFlyoutItem x:Name="MenuRunFile" AutomationProperties.AutomationId="MenuRunFile" Click="OnRunFile" Visibility="Collapsed" />
+                <MenuFlyoutItem x:Uid="MenuRunFileItem" x:Name="MenuRunFile" AutomationProperties.AutomationId="MenuRunFile" Click="OnRunFile" Visibility="Collapsed" />
                 <MenuFlyoutItem x:Uid="MenuStop" x:Name="MenuStop" Click="OnStop" IsEnabled="False">
                     <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE15B;" /></MenuFlyoutItem.Icon>
                 </MenuFlyoutItem>
@@ -322,7 +322,7 @@
                 <MenuFlyoutItem x:Uid="MenuSample" x:Name="MenuSample" AutomationProperties.AutomationId="MenuSample" Click="OnOpenSample" />
                 <MenuFlyoutSeparator />
                 <MenuFlyoutItem x:Uid="MenuSupportTablePro" x:Name="MenuSupportTablePro" AutomationProperties.AutomationId="MenuSupportTablePro" Click="OnSupportTablePro" />
-                <MenuFlyoutItem x:Name="MenuCheckForUpdates" AutomationProperties.AutomationId="MenuCheckForUpdates" Click="OnCheckForUpdates" />
+                <MenuFlyoutItem x:Uid="MenuCheckForUpdatesItem" x:Name="MenuCheckForUpdates" AutomationProperties.AutomationId="MenuCheckForUpdates" Click="OnCheckForUpdates" />
                 <MenuFlyoutItem x:Uid="MenuAbout" x:Name="MenuAbout" Click="OnAbout" />
             </MenuBarItem>
         </MenuBar>

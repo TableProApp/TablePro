@@ -14,7 +14,7 @@ public enum AssistantAvailability
 
 // What one workspace's assistant may send: the provider Settings names and the connection's policy, both read again
 // before every request, and the answer under Ask each time, which holds for the place it named until the workspace
-// disconnects. Agent mode's other connections are answered for one by one.
+// disconnects. The other connections of Full access are answered for one by one.
 public sealed class AssistantAccess(Func<AiSettings?> settings, Func<AiPolicy> policy)
 {
     private readonly HashSet<(Guid Connection, string Server, Destination Destination)> _others = [];
@@ -87,7 +87,7 @@ public sealed class AssistantAccess(Func<AiSettings?> settings, Func<AiPolicy> p
         return Destination.Of(first) == Destination.Of(second);
     }
 
-    // Agent mode wants another connection that asks first. The answer is for that connection to that server and for
+    // Full access wants another connection that asks first. The answer is for that connection to that server and for
     // the place the question named, so the grant of this one says nothing about it.
     public async Task<bool> PermitOtherAsync(Guid connection, string server, Func<AiSettings, Task<bool>> ask)
     {

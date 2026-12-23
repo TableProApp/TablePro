@@ -112,7 +112,7 @@ private struct ResetExplainStep: View {
                 Text("Reset Your Keys")
                     .font(.title2.bold())
                 paragraph(String(localized: "Use this when you lost your recovery key and this Mac still has your keys. You get a new recovery key now."))
-                paragraph(String(localized: "The reset waits 7 days. Any of your devices, or your old recovery key if you find it, can cancel it in that time."))
+                paragraph(String(localized: "The reset waits 7 days. Any of your devices, or your old recovery key if you find it, can stop it in that time."))
                 paragraph(String(localized: "Then your other devices sign out and join again from this Mac. Your passwords and query history stay."))
                 paragraph(String(localized: "Teammates see that your keys changed. An owner or admin of each team confirms you again before you get its passwords."))
             case .startEmpty:
@@ -120,7 +120,7 @@ private struct ResetExplainStep: View {
                     .font(.title2.bold())
                 NoticeLabel(String(localized: "Use this only when you have no other device and no recovery key."))
                 paragraph(String(localized: "You confirm it's you with your passkey first. Then you get a new recovery key."))
-                paragraph(String(localized: "The reset waits 7 days. Your other devices, or your recovery key if you find it, can cancel it in that time."))
+                paragraph(String(localized: "The reset waits 7 days. Your other devices, or your recovery key if you find it, can stop it in that time."))
                 paragraph(String(localized: "Then TablePro Sync deletes everything you synced to it, passwords and query history included. Team libraries stay."))
                 paragraph(String(localized: "Teammates see that your keys changed. An owner or admin of each team confirms you again before you get its passwords."))
             }
@@ -213,7 +213,7 @@ private struct ResetProposedStep: View {
             if let proposed {
                 Text(String(
                     format: String(localized: """
-                        It can finish on %@, unless one of your devices or your old recovery key cancels it first. Come back to this \
+                        It can finish on %@, unless one of your devices or your old recovery key stops it first. Come back to this \
                         Mac then to finish it.
                         """),
                     ResetKeysModel.date(proposed.heldUntilUs).formatted(date: .long, time: .shortened)

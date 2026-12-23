@@ -63,6 +63,22 @@ internal sealed partial class SidePaneHost : UserControl
         ShowRequested?.Invoke(this, EventArgs.Empty);
     }
 
+    internal void FocusContent()
+    {
+        switch (Content)
+        {
+            case HistoryPane history:
+                history.FocusSearch();
+                break;
+            case SavedQueriesPane saved:
+                saved.FocusTree();
+                break;
+            case AssistantPane assistant:
+                assistant.FocusComposer();
+                break;
+        }
+    }
+
     internal void SetHeld(bool held)
     {
         _held = held;

@@ -23,6 +23,7 @@ private final class PrincipalServerStub: PluginDriverStub, PluginPrincipalManage
     private var principals: [PluginPrincipalInfo]
     private var refusalsLeft = 0
     private var principalFetches = 0
+    private var refusedGrants: Set<PluginPrincipalRef> = []
     private var currentPrincipalHold: Hold?
 
     init(principals: [PluginPrincipalInfo]) {
@@ -39,6 +40,16 @@ private final class PrincipalServerStub: PluginDriverStub, PluginPrincipalManage
 
     func refuseNextPrincipalFetch() {
         lock.withLock { refusalsLeft += 1 }
+    }
+
+    func setGrantsRefused(_ isRefused: Bool, for ref: PluginPrincipalRef) {
+        lock.withLock {
+            if isRefused {
+                refusedGrants.insert(ref)
+            } else {
+                refusedGrants.remove(ref)
+            }
+        }
     }
 
     /// The next `currentPrincipalRef()` opens `reached`, then waits for `release`.
@@ -72,7 +83,10 @@ private final class PrincipalServerStub: PluginDriverStub, PluginPrincipalManage
         )
     }
 
-    func fetchGrants(for principal: PluginPrincipalRef) async throws -> [PluginGrantInfo] { [] }
+    func fetchGrants(for principal: PluginPrincipalRef) async throws -> [PluginGrantInfo] {
+        guard !lock.withLock({ refusedGrants.contains(principal) }) else { throw PrincipalFetchRefused() }
+        return []
+    }
 
     func currentPrincipalRef() async throws -> PluginPrincipalRef? {
         let hold: Hold? = lock.withLock {
@@ -176,21 +190,88 @@ struct UsersRolesViewModelReappearanceTests {
     }
 
     @Test("A failed first load is retried by the next appearance")
-    func failedFirstLoadIsRetried() async {
+    func failedFirstLoadIsRetried() async throws {
         let server = PrincipalServerStub(principals: [PluginPrincipalInfo(ref: alice)])
         server.refuseNextPrincipalFetch()
         let (viewModel, connection) = makeViewModel(server: server)
         defer { DatabaseManager.shared.removeSession(for: connection.id) }
 
+        #expect(viewModel.listState == .loading)
         await viewModel.load()
-        #expect(viewModel.loadError != nil)
+        let error = try #require(viewModel.loadError)
         #expect(viewModel.changeManager.principals.isEmpty)
+        #expect(viewModel.listState == .failed(error))
+        #expect(viewModel.refreshError == nil)
 
         await viewModel.load()
 
         #expect(server.principalFetchCount == 2)
         #expect(viewModel.loadError == nil)
         #expect(viewModel.changeManager.principals.map(\.ref) == [alice])
+    }
+
+    @Test("A failed refresh keeps the rows and says so until one succeeds")
+    func failedRefreshKeepsTheRows() async {
+        let server = PrincipalServerStub(principals: [PluginPrincipalInfo(ref: alice)])
+        let (viewModel, connection) = makeViewModel(server: server)
+        defer { DatabaseManager.shared.removeSession(for: connection.id) }
+        await viewModel.load()
+
+        server.refuseNextPrincipalFetch()
+        await viewModel.load(forceReload: true)
+
+        #expect(viewModel.refreshError != nil)
+        #expect(viewModel.listState == .loaded)
+        #expect(viewModel.principalRows.map(\.ref) == [alice])
+
+        viewModel.principalFilter = "zzz"
+        #expect(viewModel.listState == .noMatches)
+        #expect(viewModel.allPrincipalRows.map(\.ref) == [alice], "Copy Privileges From offers the accounts this filter hides")
+        viewModel.principalFilter = ""
+
+        await viewModel.load(forceReload: true)
+
+        #expect(viewModel.refreshError == nil)
+        #expect(viewModel.listState == .loaded)
+    }
+
+    @Test("A list read by Review Changes takes away the notice of a refresh that failed before it")
+    func reviewReadClearsTheRefreshError() async throws {
+        let server = PrincipalServerStub(principals: [PluginPrincipalInfo(ref: alice)])
+        let (viewModel, connection) = makeViewModel(server: server)
+        defer { DatabaseManager.shared.removeSession(for: connection.id) }
+        await viewModel.load()
+        server.refuseNextPrincipalFetch()
+        await viewModel.load(forceReload: true)
+        #expect(viewModel.refreshError != nil)
+
+        let loader = try #require(viewModel.loader)
+        let snapshot = try await PrincipalListLoader.load(connectionId: connection.id, databaseManager: .shared)
+        await viewModel.commit(snapshot, loader: loader, databases: [], connectedPrincipal: nil)
+
+        #expect(viewModel.refreshError == nil)
+    }
+
+    @Test("Privileges that can't be read are an error of their own account, until a retry reads them")
+    func grantsErrorBelongsToItsAccount() async {
+        let server = PrincipalServerStub(principals: [PluginPrincipalInfo(ref: alice), PluginPrincipalInfo(ref: bob)])
+        server.setGrantsRefused(true, for: bob)
+        let (viewModel, connection) = makeViewModel(server: server)
+        defer { DatabaseManager.shared.removeSession(for: connection.id) }
+        await viewModel.load()
+        await viewModel.loadGrants(for: alice)
+
+        await viewModel.loadGrants(for: bob)
+
+        #expect(viewModel.grantsError(for: bob) != nil)
+        #expect(viewModel.grantsError(for: alice) == nil)
+        #expect(!viewModel.changeManager.hasLoadedGrants(for: bob))
+
+        server.setGrantsRefused(false, for: bob)
+        await viewModel.loadGrants(for: bob)
+
+        #expect(viewModel.grantsError(for: bob) == nil)
+        #expect(viewModel.changeManager.hasLoadedGrants(for: bob))
     }
 
     /// The view's task is cancelled when it disappears, but the fetch it awaits is not, so a load

@@ -154,8 +154,8 @@ struct ResultStatusModel: Equatable {
         controls.showsExecution = viewMode.reportsExecution
         controls.showsStop = controls.showsExecution && snapshot.tabType != .query
 
-        // A plan keeps the bar so it stays choosable, and says nothing about rows: it has none.
-        guard !snapshot.isQueryPlan else { return controls }
+        // A plan keeps the bar so it stays choosable, and says nothing about rows: it has none. Nor does a view that shows none.
+        guard !snapshot.isQueryPlan, !snapshot.isContentWithheld else { return controls }
 
         // A table tab is decided by what it is, never by its buffer, which a retarget empties before the refetch.
         let describesAResult = isTable ? snapshot.hasTableName : snapshot.hasColumns

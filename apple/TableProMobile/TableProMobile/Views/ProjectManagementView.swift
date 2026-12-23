@@ -8,6 +8,7 @@ struct ProjectManagementView: View {
     @State private var editingProject: ConnectionProject?
     @State private var showingAddProject = false
     @State private var projectPendingDeletion: ConnectionProject?
+    @State private var editMode: EditMode = .inactive
 
     var body: some View {
         let projects = appState.orderedProjects
@@ -29,6 +30,7 @@ struct ProjectManagementView: View {
                                 .font(.subheadline)
                         }
                     }
+                    .tint(.primary)
                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                         Button {
                             projectPendingDeletion = project
@@ -59,6 +61,11 @@ struct ProjectManagementView: View {
                     ordered.move(fromOffsets: source, toOffset: destination)
                     appState.reorderProjects(ordered)
                 }
+            }
+            .environment(\.editMode, $editMode)
+            .onChange(of: projects.count) { _, count in
+                guard count < 2 else { return }
+                editMode = .inactive
             }
             .confirmationDialog(
                 deletionTitle,
@@ -96,6 +103,13 @@ struct ProjectManagementView: View {
             .navigationTitle("Projects")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                // Edit brings up the reorder handles, so one project alone has nothing to edit.
+                if projects.count > 1 {
+                    ToolbarItem(placement: .topBarLeading) {
+                        editButton
+                            .disabled(!appState.areProjectsWritable)
+                    }
+                }
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button {
                         showingAddProject = true
@@ -111,6 +125,20 @@ struct ProjectManagementView: View {
             }
             .sheet(item: $editingProject) { project in
                 ProjectFormSheet(editing: project)
+            }
+        }
+    }
+
+    private var editButton: some View {
+        Button {
+            withMotion {
+                editMode = editMode == .active ? .inactive : .active
+            }
+        } label: {
+            if editMode == .active {
+                Text("Done")
+            } else {
+                Text("Edit")
             }
         }
     }

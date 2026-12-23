@@ -957,6 +957,27 @@ fn a_connection_shows_its_colour() {
 }
 
 #[gtk4::test]
+fn high_contrast_moves_a_connections_color_to_a_dot() {
+    let mut red = connection("Production", None);
+    red.color = Some(ConnectionColor::Red);
+    let shown = Shown::new(&[red, connection("Staging", None)]);
+
+    let production = shown.row_widget("Production");
+    production.show_color("tp-tag-red", false);
+    assert!(!production.status().dot.is_visible());
+    production.show_color("tp-tag-red", true);
+    assert!(production.status().dot.is_visible());
+    assert!(production.status().dot.has_css_class("tp-tag-red"));
+
+    let staging = shown.row_widget("Staging");
+    staging.show_color("", true);
+    assert!(
+        !staging.status().dot.is_visible(),
+        "a connection with no color shows a dot"
+    );
+}
+
+#[gtk4::test]
 fn a_search_finds_connections_by_tag_host_and_group() {
     let shown = Shown::new(&[connection("Delta", None)]);
     let tag = shown
@@ -2866,6 +2887,21 @@ fn a_connections_row_makes_and_drops_databases_and_a_databases_row_drops_its_own
             ("win.new-database-in".to_owned(), target(&sibling)),
             ("win.drop-database-in".to_owned(), target(&sibling)),
         ]
+    );
+    shown.menu("Alpha");
+    let last_section = popover
+        .menu_model()
+        .and_then(|menu| menu.item_link(menu.n_items() - 1, gio::MENU_LINK_SECTION))
+        .map(|section| {
+            menu_items(&section)
+                .into_iter()
+                .map(|(action, _)| action)
+                .collect::<Vec<_>>()
+        });
+    popover.popdown();
+    assert_eq!(
+        last_section,
+        Some(vec!["win.drop-database-in".to_owned(), "picker.delete".to_owned()])
     );
     view.set_affordances(SidebarAffordances {
         read_only: true,

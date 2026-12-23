@@ -228,9 +228,19 @@ internal sealed partial class DetailsPane : UserControl
             Text = field.Name,
             Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"],
             TextTrimming = TextTrimming.CharacterEllipsis,
+            TextWrapping = TextWrapping.NoWrap,
         };
-        var type = new TextBlock { VerticalAlignment = VerticalAlignment.Center };
-        var title = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        CutText.SetTip(name, field.Name);
+        var type = new TextBlock
+        {
+            VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            TextWrapping = TextWrapping.NoWrap,
+        };
+        var title = new Grid { ColumnSpacing = 8, HorizontalAlignment = HorizontalAlignment.Left };
+        title.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        title.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(type, 1);
         title.Children.Add(name);
         title.Children.Add(type);
 
@@ -290,7 +300,9 @@ internal sealed partial class DetailsPane : UserControl
             VerticalAlignment = VerticalAlignment.Top,
             Flyout = FieldMenu(entry),
         };
-        AutomationProperties.SetName(more, Strings.Format("DetailsFieldMenu", field.Name));
+        var moreName = Strings.Format("DetailsFieldMenu", field.Name);
+        AutomationProperties.SetName(more, moreName);
+        ToolTipService.SetToolTip(more, moreName);
         AutomationProperties.SetAutomationId(more, "DetailsFieldMenu_" + id);
         var line = new Grid { ColumnSpacing = 4 };
         line.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -302,6 +314,8 @@ internal sealed partial class DetailsPane : UserControl
         var view = new StackPanel { Spacing = 4 };
         view.Children.Add(title);
         view.Children.Add(line);
+        // An enum's type lists its values, which would leave the name no room.
+        view.SizeChanged += (_, e) => type.MaxWidth = e.NewSize.Width / 2;
         return view;
     }
 
@@ -311,6 +325,7 @@ internal sealed partial class DetailsPane : UserControl
         var edited = _model.Edits is { } edits && !edits.IsAdded(entry.Row)
             && edits.GetCell(entry.Row, entry.Field.Column) is not null;
         entry.Type.Text = edited ? Strings.Format("DetailsTypeEdited", entry.Field.TypeName) : entry.Field.TypeName;
+        CutText.SetTip(entry.Type, entry.Type.Text);
         entry.Type.Style = (Style)Application.Current.Resources[
             edited ? "AccentCaptionTextBlockStyle" : "SecondaryCaptionTextBlockStyle"];
     }
