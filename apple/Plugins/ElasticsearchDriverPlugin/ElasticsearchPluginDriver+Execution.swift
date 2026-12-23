@@ -531,17 +531,14 @@ extension ElasticsearchPluginDriver {
         guard (200..<300).contains(response.statusCode) else {
             throw mapWriteError(response)
         }
-        if ElasticsearchOperations.changesMapping(method: request.method) {
+        // By endpoint as well: a GET with a body is sent as a POST, so `GET /_bulk` writes too.
+        if ElasticsearchOperations.changesMapping(method: request.method)
+            || ElasticsearchBulkFailure.isBulk(path: request.path) {
             invalidateMappingCache()
-            // A failure, so the statements after it don't run as if every document had been saved.
-            if let failure = ElasticsearchBulkFailure(reply: response.json) {
-                let summary = String(
-                    format: String(localized: "%1$lld of %2$lld bulk operations failed."),
-                    Int64(failure.failedCount),
-                    Int64(failure.operationCount)
-                )
-                throw ElasticsearchError.serverError(([summary] + failure.reasons).joined(separator: "\n"))
-            }
+        }
+        // A failure, so the statements after it don't run as if every document had been saved.
+        if let failure = ElasticsearchBulkFailure(path: request.path, reply: response.json) {
+            throw ElasticsearchError.serverError(Self.message(for: failure))
         }
 
         if let json = response.json as? [String: Any],
@@ -557,6 +554,22 @@ extension ElasticsearchPluginDriver {
             return renderObjects(rows, length: length, startTime: startTime)
         }
         return renderRawJson(response, startTime: startTime)
+    }
+
+    private static func message(for failure: ElasticsearchBulkFailure) -> String {
+        guard let operationCount = failure.operationCount else {
+            let summary = failure.failedCount == 0
+                ? String(localized: "Some bulk operations failed.")
+                : String(format: String(localized: "Bulk operations that failed: %lld"), Int64(failure.failedCount))
+            return ([summary] + failure.reasons).joined(separator: "\n")
+        }
+        let summary = String(
+            format: String(localized: "%1$lld of %2$lld bulk operations failed: %3$@"),
+            Int64(failure.failedCount),
+            Int64(operationCount),
+            failure.positions
+        )
+        return ([summary] + failure.reasons).joined(separator: "\n")
     }
 
     // MARK: - Rendering
