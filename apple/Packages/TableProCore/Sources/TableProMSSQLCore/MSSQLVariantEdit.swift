@@ -64,13 +64,17 @@ public struct MSSQLVariantEdit: Equatable, Sendable {
             .map { "CAST(SQL_VARIANT_PROPERTY(\(column), '\($0.0)') AS \($0.2)) AS [\($0.1)]" }
             .joined(separator: ", ")
             + " FROM \(table) WHERE \(match)"
+        // The server goes on to the UPDATE after most errors, so the THROW is what keeps a failed save from writing the row.
         preparation = [
             "DECLARE \(input) \(type) = \(value), \(variable) SQL_VARIANT, \(cast) NVARCHAR(2000);",
             "SET \(variable) = \(input);",
-            "SET \(cast) = (SELECT TOP (1) N'SET @value = ISNULL(' + CASE \(branches.joined(separator: " ")) END "
-                + "+ N', @value)' FROM (\(held)) AS [held]);",
-            "IF \(cast) IS NOT NULL EXEC sp_executesql \(cast), N'@input \(type), @value SQL_VARIANT OUTPUT', "
-                + "\(input), \(variable) OUTPUT;",
+            "BEGIN TRY",
+            "SET \(cast) = (SELECT TOP (1) CASE \(branches.joined(separator: " ")) END FROM (\(held)) AS [held]);",
+            "IF \(cast) IS NOT NULL BEGIN",
+            "SET \(cast) = N'SET @value = ISNULL(' + \(cast) + N', @value)';",
+            "EXEC sp_executesql \(cast), N'@input \(type), @value SQL_VARIANT OUTPUT', \(input), \(variable) OUTPUT;",
+            "END;",
+            "END TRY BEGIN CATCH THROW; END CATCH;",
         ].joined(separator: " ")
     }
 
@@ -82,9 +86,11 @@ public struct MSSQLVariantEdit: Equatable, Sendable {
                 + "THEN N'CAST(TRY_CAST(@input AS ' + [base] + N') AS SQL_VARIANT)'")
         }
         if !text.languageReadTypes.isEmpty {
-            let input = "LEFT(@input, \(text.withoutFractionZeros.utf16.count))"
+            // `yyyymmdd hh:mm:ss` reads alike in every language. A style would need TRY_CONVERT, which a database at
+            // compatibility level 100 does not have.
+            let digits = "LEFT(@input, \(text.withoutFractionZeros.utf16.count))"
             branches.append("WHEN [base] IN (\(list(text.languageReadTypes))) "
-                + "THEN N'CAST(TRY_CONVERT(' + [base] + N', REPLACE(\(input), N''T'', N'' ''), 121) AS SQL_VARIANT)'")
+                + "THEN N'CAST(TRY_CAST(REPLACE(REPLACE(\(digits), N''-'', N''''), N''T'', N'' '') AS ' + [base] + N') AS SQL_VARIANT)'")
         }
         if let scaled = text.scaledType {
             branches.append("WHEN [base] = N'\(scaled.name)' "

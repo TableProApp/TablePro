@@ -202,6 +202,19 @@ struct ExportDataSourceAdapterRowLimitTests {
         #expect(rows == 1)
     }
 
+    @Test("The items a format adds keep their aliases behind the chosen names")
+    func headerKeepsAddedItems() async throws {
+        let upstream = AsyncThrowingStream<PluginExportStreamElement, Error> { continuation in
+            continuation.yield(.header(PluginStreamHeader(columns: ["id", "tablepro_1", "added"], columnTypeNames: [])))
+            continuation.finish()
+        }
+        var columns: [String] = []
+        for try await element in ExportHeaderNaming.naming(["id", "ID"], adding: 1, in: upstream) {
+            if case .header(let header) = element { columns = header.columns }
+        }
+        #expect(columns == ["id", "ID", "added"])
+    }
+
     @Test("A scoped MySQL export keeps LIMIT")
     func mysqlScopedExport() {
         let query = streamedQuery(

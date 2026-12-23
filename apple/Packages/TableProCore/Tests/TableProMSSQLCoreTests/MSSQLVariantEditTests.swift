@@ -76,11 +76,28 @@ struct MSSQLVariantEditTests {
         #expect(try batch("15:22:20.1200000").contains("CASE WHEN [scale] > 2 THEN [scale] ELSE 2 END"))
     }
 
-    @Test("A datetime is read by a style, without the fraction zeros it refuses")
+    // `yyyy-mm-dd` is read by the login's language, and TRY_CONVERT, which takes a style, needs compatibility level 110.
+    @Test("A datetime is read alike in every language, without the fraction zeros it refuses")
     func datetimeText() throws {
-        #expect(try batch("2026-10-20 15:22:20.1230000").contains("REPLACE(LEFT(@input, 23), N''T'', N'' ''), 121)"))
+        let sql = try batch("2026-10-20T15:22:20.1230000")
+        #expect(sql.contains("TRY_CAST(REPLACE(REPLACE(LEFT(@input, 23), N''-'', N''''), N''T'', N'' '') AS ' + [base]"))
+        #expect(!sql.contains("TRY_CONVERT"))
         #expect(try batch("2026-10-20 15:22:20.0000000").contains("LEFT(@input, 19)"))
         #expect(try batch("2026-10-20").contains("LEFT(@input, 10)"))
+    }
+
+    // The server runs the statement after a failed one, so the row would change under a save reported as failed.
+    @Test("An error while the value is prepared stops the batch before the update")
+    func stopsAtAnError() throws {
+        #expect(try batch("42").contains("END TRY BEGIN CATCH THROW; END CATCH; SET NOCOUNT OFF; UPDATE"))
+    }
+
+    // A NULL joined to text is empty text in a session at SET CONCAT_NULL_YIELDS_NULL OFF.
+    @Test("No branch taken is told from a NULL before any text is joined to it")
+    func readsNoBranchBeforeJoining() throws {
+        #expect(try batch("abc").contains(
+            "IF @__tablepro_cast1 IS NOT NULL BEGIN SET @__tablepro_cast1 = N'SET @value = ISNULL(' + @__tablepro_cast1"
+        ))
     }
 
     // `é` into a varchar whose code page lacks it is stored as `?` with no error.
