@@ -19,14 +19,16 @@ struct ServerDashboardSessionRouteTests {
 
     // No database chosen, so the metadata route is the session itself, where a plain read would otherwise
     // move an open transaction's confirmation.
-    private func makeServerScopedFixture() -> Fixture {
+    private func makeServerScopedFixture(gate: any ExecutionGate = AlwaysAllowGate()) -> Fixture {
         let connection = TestFixtures.makeConnection(database: "", type: .mysql)
         let driver = MockDatabaseDriver(connection: connection)
         driver.sessionTransactionStateToReturn = .inTransaction
         var session = ConnectionSession(connection: connection, driver: driver)
         session.status = .connected
         DatabaseManager.shared.injectSession(session, for: connection.id)
-        let viewModel = ServerDashboardViewModel(connectionId: connection.id, databaseType: .mysql, services: .live)
+        let viewModel = ServerDashboardViewModel(
+            connectionId: connection.id, databaseType: .mysql, services: .live, gate: gate
+        )
         viewModel.refreshInterval = .off
         return Fixture(connection: connection, driver: driver, viewModel: viewModel)
     }
@@ -103,6 +105,7 @@ struct ServerDashboardSessionRouteTests {
             connectionId: fixture.connection.id,
             databaseType: .mysql,
             services: .live,
+            gate: AlwaysAllowGate(),
             openDedicatedDriver: { _ in openedDedicated = true; return MockDatabaseDriver(connection: fixture.connection) }
         )
 
@@ -127,6 +130,7 @@ struct ServerDashboardSessionRouteTests {
             connectionId: fixture.connection.id,
             databaseType: .mysql,
             services: .live,
+            gate: AlwaysAllowGate(),
             openDedicatedDriver: { _ in dedicated }
         )
 
@@ -154,6 +158,7 @@ struct ServerDashboardSessionRouteTests {
             connectionId: fixture.connection.id,
             databaseType: .mysql,
             services: .live,
+            gate: AlwaysAllowGate(),
             openDedicatedDriver: { _ in throw NoSpareConnection() }
         )
 
@@ -176,7 +181,8 @@ struct ServerDashboardSessionRouteTests {
 
     @Test("At Read-Only Terminate and Cancel Query send nothing and say why, and both are unavailable")
     func readOnlyStopsSessionActions() async throws {
-        let fixture = makeServerScopedFixture()
+        // Read-Only refuses before the gate would ask anything.
+        let fixture = makeServerScopedFixture(gate: ExecutionGateProvider.shared)
         let manager = DatabaseManager.shared
         defer { manager.removeSession(for: fixture.connection.id) }
         let viewModel = fixture.viewModel
@@ -252,7 +258,7 @@ struct ServerDashboardSessionRouteTests {
         session.status = .connected
         DatabaseManager.shared.injectSession(session, for: connection.id)
         defer { DatabaseManager.shared.removeSession(for: connection.id) }
-        let viewModel = ServerDashboardViewModel(connectionId: connection.id, databaseType: .postgresql, services: .live)
+        let viewModel = ServerDashboardViewModel(connectionId: connection.id, databaseType: .postgresql, services: .live, gate: AlwaysAllowGate())
         driver.executeResultToReturn = QueryResult(
             columns: ["pg_terminate_backend"],
             columnTypes: [],
