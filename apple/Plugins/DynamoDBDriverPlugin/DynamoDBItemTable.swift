@@ -104,13 +104,19 @@ struct DynamoDBItemTable: Sendable {
     /// values sort first, and ties keep DynamoDB's order.
     static func sorted(_ items: [DynamoDBItem], by order: [DynamoDBOrderTerm]) -> [DynamoDBItem] {
         items.enumerated().sorted { lhs, rhs in
-            for term in order {
-                let comparison = compare(lhs.element[term.attribute], rhs.element[term.attribute])
-                guard comparison != .orderedSame else { continue }
-                return term.descending ? comparison == .orderedDescending : comparison == .orderedAscending
-            }
-            return lhs.offset < rhs.offset
+            precedes(lhs.element, rhs.element, by: order)
+                || (!precedes(rhs.element, lhs.element, by: order) && lhs.offset < rhs.offset)
         }.map(\.element)
+    }
+
+    /// Whether `lhs` sorts ahead of `rhs`. False both ways for a tie.
+    static func precedes(_ lhs: DynamoDBItem, _ rhs: DynamoDBItem, by order: [DynamoDBOrderTerm]) -> Bool {
+        for term in order {
+            let comparison = compare(lhs[term.attribute], rhs[term.attribute])
+            guard comparison != .orderedSame else { continue }
+            return term.descending ? comparison == .orderedDescending : comparison == .orderedAscending
+        }
+        return false
     }
 
     private static func typeRank(_ value: DynamoDBAttributeValue) -> Int {
