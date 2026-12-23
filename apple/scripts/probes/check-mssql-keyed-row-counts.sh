@@ -305,6 +305,7 @@ enum Check {
     static let variantEdits: [(held: String, typed: String, type: String, text: String)] = [
         ("CAST(1 AS INT)", "42", "int|10|0|4|", "42"),
         ("CAST(1 AS INT)", "abc", "nvarchar|0|0|8000|", "abc"),
+        ("CAST(1 AS INT)", "00123", "nvarchar|0|0|8000|", "00123"),
         ("CAST(1 AS INT)", "", "nvarchar|0|0|8000|", ""),
         ("CAST(1 AS TINYINT)", "300", "nvarchar|0|0|8000|", "300"),
         ("CAST(1 AS BIT)", "0", "bit|1|0|1|", "0"),

@@ -137,11 +137,13 @@ struct MSSQLVariantText {
         return Array(mantissa.filter { (zero...UInt8(ascii: "9")).contains($0) }.drop { $0 == zero })
     }
 
+    // `00123` and `+5` are codes a number would strip, so they stay text.
     private static func number(in text: String) -> Number? {
         var cursor = Cursor(text)
         var number = Number()
-        cursor.takeSign()
+        _ = cursor.take("-")
         let whole = cursor.takeDigits()
+        guard whole.count <= 1 || whole.first != UInt8(ascii: "0") else { return nil }
         number.integerDigits = whole.drop { $0 == UInt8(ascii: "0") }.count
         var hasDigits = !whole.isEmpty
         if cursor.take(".") {
