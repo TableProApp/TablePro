@@ -281,6 +281,25 @@ public sealed class WorkspaceTabsTests
     }
 
     [Fact]
+    public async Task ATabThatIsClosingClosesNoOthers()
+    {
+        var held = new FakeTab("Query 1") { Transaction = TransactionState.InTransaction };
+        _strip.Tabs.AddRange([held, new FakeTab("Query 2")]);
+        bool? offered = null;
+        _strip.Answer = _ =>
+        {
+            offered = _tabs.HasOthers(held) || _tabs.HasToTheRight(held);
+            return true;
+        };
+
+        await _tabs.CloseAsync(held);
+        await _tabs.CloseOthersAsync(held);
+
+        Assert.False(offered);
+        Assert.Single(_strip.Tabs);
+    }
+
+    [Fact]
     public async Task ACancelledQuestionEndsClosingTheRest()
     {
         var kept = new FakeTab("Query 1");

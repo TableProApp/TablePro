@@ -165,6 +165,13 @@ public sealed partial class ObjectSidebar
                 ObjectFilter.Text = string.Empty;
                 ShowTree();
                 _followed = null;
+                if (Objects.FirstOrDefault(schema => schema.Children.Contains(row)) is { } parent
+                    && ObjectTree.ContainerFromItem(parent) is TreeViewItem { IsExpanded: false } closed)
+                {
+                    closed.IsExpanded = true;
+                    ObjectTree.UpdateLayout();
+                }
+
                 Select(row);
                 ShowPath(PathOf(row));
                 break;

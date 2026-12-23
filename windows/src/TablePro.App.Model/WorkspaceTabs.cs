@@ -259,10 +259,14 @@ public sealed class WorkspaceTabs<TItem>
         }
     }
 
-    private List<TItem> OthersOf(TItem item) => [.. _view.Items.Where(other => !ReferenceEquals(other, item))];
+    // None once the tab they are counted from is closing, or the close would leave no tab at all.
+    private List<TItem> OthersOf(TItem item) =>
+        Stays(item) ? [.. _view.Items.Where(other => !ReferenceEquals(other, item))] : [];
+
+    private bool Stays(TItem item) => !_closing.Contains(item) && IndexOf(item) >= 0;
 
     private List<TItem> ToTheRightOf(TItem item) =>
-        IndexOf(item) is >= 0 and var at ? [.. _view.Items.Skip(at + 1)] : [];
+        Stays(item) && IndexOf(item) is var at ? [.. _view.Items.Skip(at + 1)] : [];
 
     // A window a tab was moved into still closes with its last tab when a listener to the end throws.
     private void EndClosing(bool removed)

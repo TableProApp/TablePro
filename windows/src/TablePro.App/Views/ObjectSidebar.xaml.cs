@@ -167,6 +167,8 @@ public sealed partial class ObjectSidebar : UserControl
                     : await session.GetObjectsAsync(ObjectScope.DefaultSchema, loading.Token).ConfigureAwait(true);
                 // The core may answer after the cancel, and its answer then is the replaced load's.
                 loading.Token.ThrowIfCancellationRequested();
+                // The filter reads the same list where there is one schema.
+                _staleCatalog = false;
                 var folders = await GroupAsync(objects).ConfigureAwait(true);
                 loading.Token.ThrowIfCancellationRequested();
                 AddFolders(Objects, shown.FirstOrDefault()?.Name, folders);

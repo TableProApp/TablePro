@@ -125,11 +125,10 @@ public sealed partial class WorkspaceView
             _applyingLayout = false;
         }
 
-        // What it lists may have changed while there was no room for it; one shown by a command reads its list itself.
+        // What it lists, and its connection, may have changed while there was no room for it; one shown by a command reads its list itself.
         if (!side && SideSplit.IsPaneOpen && !_showingSide)
         {
-            OnHistoryRecorded(this, EventArgs.Empty);
-            OnSavedQueriesChanged(this, EventArgs.Empty);
+            _ = SidePane.CatchUpAsync();
         }
 
         if (objects != ObjectsSplit.IsPaneOpen || side != SideSplit.IsPaneOpen)

@@ -286,6 +286,20 @@ public sealed class TableTabTests
     }
 
     [Fact]
+    public async Task ARefusedSortStaysOnThePageShown()
+    {
+        await _tab.RunAsync();
+        await _tab.NextPageAsync();
+        var shown = _tab.Page.Offset;
+        _session.RefusesSort = true;
+
+        await _tab.SortAsync(new GridSort(0, SortDirection.Ascending));
+
+        Assert.True(shown > 0);
+        Assert.Equal(shown, _tab.Page.Offset);
+    }
+
+    [Fact]
     public async Task ACopiedTabReadsItsPageInTheOrderOfTheFirst()
     {
         var sort = new GridSort(1, SortDirection.Descending);

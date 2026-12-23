@@ -767,8 +767,7 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHost
         }
 
         _sort = sort;
-        _page = _page.At(0);
-        await LoadAsync(_page.Offset).ConfigureAwait(true);
+        await LoadAsync(0).ConfigureAwait(true);
     }
 
     public Task FirstPageAsync() => PageToAsync(_ => 0, keepsResumes: true);

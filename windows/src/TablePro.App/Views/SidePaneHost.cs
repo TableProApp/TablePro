@@ -76,6 +76,14 @@ internal sealed partial class SidePaneHost : UserControl
 
     internal Task RefreshSavedQueriesAsync() => _savedPane?.RefreshAsync() ?? Task.CompletedTask;
 
+    // The pane shows again after a time out of sight.
+    internal Task CatchUpAsync() => Content switch
+    {
+        HistoryPane => ShowHistoryAsync(focus: false),
+        SavedQueriesPane => ShowSavedQueriesAsync(focus: false),
+        _ => Task.CompletedTask,
+    };
+
     internal bool ListsEveryConnection => _historyPane is { ListsEveryConnection: true };
 
     // One connection's pane is its own whatever the project; only the every-connection list follows the scope,
