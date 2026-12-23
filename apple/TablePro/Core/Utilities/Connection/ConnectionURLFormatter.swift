@@ -15,7 +15,7 @@ struct ConnectionURLFormatter {
     static func canFormat(_ connection: DatabaseConnection) -> Bool {
         ConnectionURLParser.resolveDBType(from: urlScheme(for: connection.type)) == connection.type
             && !connection.reachesItsServerAnotherWay
-            && addressed(connection) != nil
+            && connection.withServerInHost != nil
     }
 
     static func format(
@@ -26,7 +26,7 @@ struct ConnectionURLFormatter {
     ) -> String {
         // The profile as it stands, or its password would go out with the server of a stale snapshot.
         let routed = sshProfile?.applied(to: record) ?? record
-        let connection = addressed(routed) ?? routed
+        let connection = routed.withServerInHost ?? routed
         let scheme = urlScheme(for: connection.type)
 
         if connection.type == .duckdb {
@@ -53,29 +53,6 @@ struct ConnectionURLFormatter {
     }
 
     // MARK: - Private
-
-    // libSQL and Cloudflare D1 keep their server in a field of their own and leave Host at its default. Importing a URL
-    // fills the same fields with an HTTPS address and no path, so a libSQL file or any other address has no URL.
-    private static func addressed(_ connection: DatabaseConnection) -> DatabaseConnection? {
-        var addressed = connection
-        switch connection.type.pluginTypeId {
-        case "libSQL":
-            let field = connection.additionalFields["databaseUrl"]?.trimmingCharacters(in: .whitespaces) ?? ""
-            guard connection.additionalFields["libsqlMode"] != "local",
-                  let url = URLComponents(string: field), ["https", "libsql"].contains(url.scheme?.lowercased()),
-                  ["", "/"].contains(url.path), let host = url.host, !host.isEmpty else { return nil }
-            addressed.host = host
-            addressed.port = url.port ?? connection.type.defaultPort
-        case "Cloudflare D1":
-            let account = connection.additionalFields["cfAccountId"]?.trimmingCharacters(in: .whitespaces) ?? ""
-            guard !account.isEmpty else { return nil }
-            addressed.host = account
-            addressed.port = connection.type.defaultPort
-        default:
-            break
-        }
-        return addressed
-    }
 
     // The port the parser fills in for a URL that names none. A TLS URL can get another one, as ClickHouse's 8443, and
     // then the default port has to be written.

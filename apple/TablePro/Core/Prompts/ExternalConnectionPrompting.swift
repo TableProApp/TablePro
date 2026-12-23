@@ -47,7 +47,7 @@ internal struct ExternalConnectionAlertPrompt: ExternalConnectionPrompting {
         filter: ConnectionURLFilter? = nil,
         offerAlwaysAllow: Bool
     ) -> NSAlert {
-        let server = connection.localSocketFile ?? connection.serverEndpoint.host
+        let server = connection.localSocketFile ?? connection.linkedServer.host
         let alert = AlertHelper.makeAlert(AlertContent(
             title: String(
                 format: String(localized: "Connect to “%@” from a Link?"),
@@ -76,10 +76,9 @@ internal struct ExternalConnectionAlertPrompt: ExternalConnectionPrompting {
     }
 
     private static func details(for connection: DatabaseConnection) -> [String] {
-        let server = connection.serverEndpoint
         var details: [String] = [
             connection.localSocketFile.map { String(format: String(localized: "Socket: %@"), $0) }
-                ?? String(format: String(localized: "Host: %@"), "\(server.host):\(server.port)")
+                ?? serverDetail(for: connection)
         ]
         if !connection.username.isEmpty {
             details.append(String(format: String(localized: "User: %@"), connection.username))
@@ -90,6 +89,18 @@ internal struct ExternalConnectionAlertPrompt: ExternalConnectionPrompting {
         details.append(contentsOf: sshDetails(for: connection))
         details.append(contentsOf: transportDetails(for: connection))
         return details
+    }
+
+    // An engine reached by a URL or an account has no default port, and its port is 0 unless the address names one.
+    private static func serverDetail(for connection: DatabaseConnection) -> String {
+        let server = connection.linkedServer
+        guard connection.type.pluginTypeId != "Cloudflare D1" else {
+            return String(format: String(localized: "%1$@: %2$@"), String(localized: "Account ID"), server.host)
+        }
+        return String(
+            format: String(localized: "Host: %@"),
+            server.port == 0 ? server.host : "\(server.host):\(server.port)"
+        )
     }
 
     // Behind a tunnel the database host is its far end, usually localhost, so the alert names every server the

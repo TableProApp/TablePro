@@ -48,6 +48,8 @@ struct ConnectionSession: Identifiable {
 
     // Never persisted.
     var cachedPassword: String?
+    // A link carried it, so it stays with this session and its server.
+    var cachesLinkPassword = false
 
     var resolvedBrowseDatabase: String {
         browseDatabase ?? connection.database
