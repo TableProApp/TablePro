@@ -11,6 +11,8 @@ import SwiftUI
 // token's menu holds Finder's tag commands; the pull-down beside the field turns tags on and off.
 struct ConnectionTagEditor: View {
     @Binding var tagIds: [UUID]
+    // Rename asks for a name in a sheet, which is the window's to present.
+    let onRename: (ConnectionTag) -> Void
     @State private var allTags: [ConnectionTag] = []
     @State private var pendingDeletion: TagDeletion?
     @State private var focusRequest = 0
@@ -122,7 +124,7 @@ struct ConnectionTagEditor: View {
             update(tag) { $0.color = color }
         case .rename(let name):
             guard let tag = allTags.first(where: { $0.name == name }) else { return }
-            Task { await rename(tag) }
+            onRename(tag)
         case .delete(let name):
             guard let tag = allTags.first(where: { $0.name == name }) else { return }
             confirmDeletion(of: tag)
@@ -136,11 +138,6 @@ struct ConnectionTagEditor: View {
             AlertHelper.showError(error, title: String(format: String(localized: "Couldn't Change the Tag “%@”"), tag.name), window: NSApp.keyWindow)
         }
         allTags = tagStorage.loadTags()
-    }
-
-    private func rename(_ tag: ConnectionTag) async {
-        guard let name = await TagRenamePrompt.ask(for: tag.name, window: NSApp.keyWindow), name != tag.name else { return }
-        update(tag) { $0.name = name }
     }
 
     // The tag goes from every connection at once and Cancel in the editor cannot bring it back.
@@ -159,29 +156,6 @@ struct ConnectionTagEditor: View {
 private struct TagDeletion {
     let tag: ConnectionTag
     let connectionCount: Int
-}
-
-// Finder's Rename Tag edits the name in place; a token field has no place to edit a tag every connection shares.
-@MainActor
-private enum TagRenamePrompt {
-    static func ask(for name: String, window: NSWindow?) async -> String? {
-        let field = NSTextField(string: name)
-        field.placeholderString = String(localized: "Tag name")
-        field.frame = NSRect(x: 0, y: 0, width: 240, height: field.fittingSize.height)
-        let result = await AlertHelper.ask(
-            AlertContent(
-                title: String(format: String(localized: "Rename Tag “%@”"), LoadableExtensionPrompt.singleLine(name)),
-                message: String(localized: "Every connection with this tag shows the new name."),
-                kind: .command(String(localized: "Rename")),
-                accessory: field,
-                style: .informational
-            ),
-            in: window
-        )
-        guard result.answer == 0 else { return nil }
-        let renamed = ConnectionTagTokens.normalized(field.stringValue)
-        return renamed.isEmpty ? nil : renamed
-    }
 }
 
 // A pull-down whose items carry a checkmark for a tag on this connection and the tag's color, as Finder's Tags menu does.
@@ -273,7 +247,7 @@ private struct TagPullDownButton: NSViewRepresentable {
 
         var body: some View {
             VStack(spacing: 20) {
-                ConnectionTagEditor(tagIds: $tagIds)
+                ConnectionTagEditor(tagIds: $tagIds, onRename: { _ in })
                 Text("Selected: \(tagIds.count)")
             }
             .padding()

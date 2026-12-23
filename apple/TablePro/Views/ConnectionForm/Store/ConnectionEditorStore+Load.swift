@@ -84,7 +84,7 @@ extension ConnectionEditorStore {
         secrets.passwordState = storage.passwordState(for: id)
         secrets.password = storage.loadPassword(for: id)
         if case .profile(let profileId, _) = record.sshTunnelMode {
-            // Shown so a switch to Inline Configuration carries them; the connection's own namespace stays as it is.
+            // Shown so a switch to Enter Below carries them; the connection's own namespace stays as it is.
             let profiles = services.sshProfileStorage
             secrets.sshPassword = profiles.loadSSHPassword(for: profileId)
             secrets.sshKeyPassphrase = profiles.loadKeyPassphrase(for: profileId)
@@ -203,12 +203,12 @@ extension ConnectionEditorStore {
         return context
     }
 
-    // Every change to the library or its profiles comes through here. The profile sheet's own save moves the
-    // connection on the person's word, so its readings are renewed before the check, once the sheet is done.
+    // Every change to the library or its profiles comes through here. The SSH profile page's own save moves the
+    // connection on the person's word, so its readings are renewed before the check, once the page is done.
     func refreshContext() {
         context = makeContext()
         refreshDerivedState()
-        if sshProfileSheet == nil {
+        if profilePage?.isSSH != true {
             clearSecretsReadingAsMissing()
         }
     }

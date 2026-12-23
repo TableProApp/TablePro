@@ -112,6 +112,26 @@ struct ConnectionEditorQuitTests {
         #expect(asked.isEmpty)
     }
 
+    @Test("A changed profile page stops the quit, since the editor's question doesn't cover it")
+    func changedProfileStopsTheQuit() async throws {
+        let fixture = try ConnectionEditorStoreFixture()
+        let connection = postgres(name: "Orders")
+        fixture.seed([connection])
+        let controller = editor(fixture, connection)
+        defer { controller.close() }
+        controller.formStore.presentSSHProfileCreation()
+        try await waitUntil { controller.step == .profile }
+        controller.updateProfileChanges(true)
+
+        let approved = await ConnectionEditorSheetController.prepareToTerminate({ [controller] }, review: neverReviewed) { _, _ in
+            Issue.record("The quit asked over the profile page")
+            return .dontSave
+        }
+
+        #expect(!approved)
+        #expect(controller.step == .profile)
+    }
+
     @Test("Cancel stops the quit and writes nothing")
     func cancelStopsTheQuit() async throws {
         let fixture = try ConnectionEditorStoreFixture()

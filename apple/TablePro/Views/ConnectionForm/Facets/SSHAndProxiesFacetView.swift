@@ -42,7 +42,7 @@ private struct SSHAndProxiesSectionView: View {
 
     var body: some View {
         if section.id == "sshJumpHosts" {
-            SSHAndProxiesJumpHostSections(rows: section.rows, store: store)
+            SSHAndProxiesJumpHostSections(store: store)
         } else if !isHidden {
             Section {
                 ForEach(inlineRows, id: \.self) { row in
