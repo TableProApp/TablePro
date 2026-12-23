@@ -86,6 +86,9 @@ final class DataBrowserViewModel {
 
     var hasActiveSearch: Bool { !activeSearchText.isEmpty }
     var hasActiveFilters: Bool { filters.contains { $0.isEnabled && $0.isValid } }
+    var emptyRowsState: EmptyRowsState {
+        .resolve(searchText: activeSearchText, hasActiveFilters: hasActiveFilters)
+    }
     var activeFilterCount: Int { filters.filter { $0.isEnabled && $0.isValid }.count }
     var hasPrimaryKeys: Bool { columnDetails.contains(where: \.isPrimaryKey) }
 

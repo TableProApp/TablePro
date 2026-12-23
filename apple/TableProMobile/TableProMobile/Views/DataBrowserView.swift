@@ -68,10 +68,6 @@ struct DataBrowserView: View {
         return coordinator.tableDatabase
     }
 
-    private var displaySchema: String? {
-        reference?.displaySchema(current: activeSchema)
-    }
-
     // Asked of the kind rather than compared against the two view cases, so a MariaDB sequence,
     // which refuses UPDATE and DELETE with ERROR 1031, is read-only here as it is on Mac.
     private var allowsRowEditing: Bool { table.type.allowsRowEditing }
@@ -451,21 +447,51 @@ struct DataBrowserView: View {
                 }
                 .buttonStyle(.borderedProminent)
             }
-        } else if rows.isEmpty, viewModel.hasActiveSearch {
-            ContentUnavailableView.search(text: viewModel.activeSearchText)
         } else if rows.isEmpty {
+            emptyRows
+        } else {
+            rowsView
+        }
+    }
+
+    @ViewBuilder
+    private var emptyRows: some View {
+        switch viewModel.emptyRowsState {
+        case .noSearchMatch(let search):
+            ContentUnavailableView.search(text: search)
+        case .noFilterMatch:
+            noMatchingRows(Text("No row matches the filter."))
+        case .noFilterOrSearchMatch(let search):
+            noMatchingRows(Text("No row matches both the filter and “\(search)”."), clearsSearch: true)
+        case .emptyTable:
             ContentUnavailableView {
                 Label("No Data", systemImage: "tray")
             } description: {
-                Text("This table is empty.")
+                Text(verbatim: coordinator.objectNoun.emptyMessage)
             } actions: {
                 if canInsertRow {
                     Button("Add Row") { showInsertSheet = true }
                         .buttonStyle(.borderedProminent)
                 }
             }
-        } else {
-            rowsView
+        }
+    }
+
+    private func noMatchingRows(_ message: Text, clearsSearch: Bool = false) -> some View {
+        ContentUnavailableView {
+            Label("No Matching Rows", systemImage: "line.3.horizontal.decrease.circle")
+        } description: {
+            message
+        } actions: {
+            Button("Clear Filter") {
+                Task { await viewModel.clearFilters() }
+            }
+            .buttonStyle(.borderedProminent)
+            if clearsSearch {
+                // The field's own clear button does the same: emptying the text ends the search.
+                Button("Clear Search") { searchText = "" }
+            }
+            Button("Edit Filter") { showFilterSheet = true }
         }
     }
 
@@ -483,10 +509,8 @@ struct DataBrowserView: View {
     }
 
     private func titled(_ view: some View) -> some View {
-        view.tableTitle(
-            table.name,
-            schema: displaySchema,
-            replacement: isSelecting ? Text("^[\(viewModel.selection.count) Row](inflect: true) Selected") : nil
+        view.navigationTitle(
+            isSelecting ? Text("^[\(viewModel.selection.count) Row](inflect: true) Selected") : Text(verbatim: table.name)
         )
     }
 

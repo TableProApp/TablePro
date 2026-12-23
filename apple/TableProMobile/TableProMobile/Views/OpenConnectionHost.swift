@@ -68,9 +68,17 @@ private struct OpenConnectionHost: ViewModifier {
         EditorHoldTarget(coordinator: coordinator.map(ObjectIdentifier.init), isHeld: presenter.isHeldByEditor)
     }
 
+    // Before the session is up the database is only the one remembered from last time, so the connection stands alone.
+    private var windowTitle: String? {
+        guard let connection else { return nil }
+        guard isConnected, let coordinator else { return connection.name.isEmpty ? connection.host : connection.name }
+        return coordinator.location.windowTitle
+    }
+
     func body(content: Content) -> some View {
         content
             .task(id: request) { await open() }
+            .onChange(of: windowTitle, initial: true) { _, title in presenter.windowTitle = title }
             .onChange(of: presenter.pendingTable) { _, _ in
                 guard let coordinator, let connectionId, let table = presenter.takeTable(for: connectionId) else { return }
                 coordinator.pendingTableName = table

@@ -129,6 +129,23 @@ struct ConnectionCoordinatorSwitchTests {
         #expect(coordinator.failureAlertMessage == ScriptedFailure.refused.localizedDescription)
     }
 
+    @Test("A list that could not be read is not an empty database until a refresh reads it")
+    func unreadTablesAreNotAnEmptyDatabase() async throws {
+        let first = driver(tables: ["orders"])
+        let coordinator = try await attachedCoordinator(to: connection, on: first)
+        #expect(!coordinator.tablesUnread)
+
+        first.fetchTablesError = ScriptedFailure.refused
+        await coordinator.switchDatabase(to: "app_staging")
+        #expect(coordinator.tablesUnread)
+
+        first.fetchTablesError = nil
+        first.scriptedTables = []
+        await coordinator.refreshTables()
+        #expect(tableNames(coordinator).isEmpty)
+        #expect(!coordinator.tablesUnread)
+    }
+
     @Test("A refused switch keeps the database and its tables, and says why")
     func refusedSwitchKeepsThePlacement() async throws {
         let first = driver(tables: ["orders"])
