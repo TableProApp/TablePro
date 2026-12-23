@@ -183,8 +183,22 @@ struct MainEditorContentView: View {
         case .liveMessages:
             liveMessagesContent(tab: tab)
         case .terminal:
-            // Reached only when the module went off under the tab, which then closes.
-            EmptyView()
+            terminalOpeningContent(tab: tab)
+        }
+    }
+
+    // A terminal tab with no program yet. With no launch either, the module went off under the tab, which then closes.
+    @ViewBuilder
+    private func terminalOpeningContent(tab: QueryTab) -> some View {
+        if let opening = TerminalSessions.shared.opening(forTab: tab.id) {
+            let tabId = tab.id
+            StatePane(.loading(PaneState.Loading(
+                title: opening.title,
+                cancel: PaneAction(String(localized: "Cancel"), identifier: "terminal.cancelOpening") {
+                    TerminalSessions.shared.cancelLaunch(tabId: tabId)
+                }
+            )))
+            .id(tabId)
         }
     }
 

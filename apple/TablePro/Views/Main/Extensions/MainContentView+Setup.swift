@@ -139,7 +139,8 @@ extension MainContentView {
             toolbarNamesDatabase: coordinator.splitViewController?.toolbarNamesDatabase(for: connection) ?? false,
             tab: selectedTab,
             hasTabs: !tabManager.visibleTabs.isEmpty,
-            queryLanguageName: PluginManager.shared.queryLanguageName(for: connection.type)
+            queryLanguageName: PluginManager.shared.queryLanguageName(for: connection.type),
+            terminalPlace: coordinator.selectedTerminalPlace
         )
         windowTitle = resolved.title
         windowSubtitle = resolved.subtitle

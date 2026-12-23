@@ -487,11 +487,12 @@ struct TerminalCLILauncherTests {
         dependencies.discard = { $0.close() }
         let error = await launch(dependencies, session(.postgresql), script: Self.script)
 
-        guard case .failed(let message) = error as? TerminalLaunchFailure else {
-            Issue.record("expected a failure, got \(String(describing: error))")
+        guard case .fileStopped(let message) = error as? TerminalLaunchFailure else {
+            Issue.record("expected a stopped file, got \(String(describing: error))")
             return
         }
         #expect(message == TerminalCLILauncher.stoppedFileMessage(for: TerminalCLIRegistry.psql))
+        #expect(TerminalLaunchFailure.fileStopped(message).presentation(for: TerminalCLIRegistry.psql)?.actions.isEmpty == true)
         #expect(calls.opens == 1)
         #expect(late.isClosed())
     }
@@ -657,6 +658,24 @@ struct TerminalCLILauncherTests {
         #expect(!calls.log.contains("secret"))
         let presentation = (error as? TerminalLaunchFailure)?.presentation(for: TerminalCLIRegistry.mysql)
         #expect(presentation?.actions == [.editConnection])
+    }
+
+    @Test("A refusal a connection setting causes offers the connection, and one no setting changes offers only OK", arguments: [
+        ("cli.client_identity_unsupported", true), ("cli.ca_file_unsupported", true), ("cli.hosts_not_relayed", true),
+        ("cli.no_native_port", true), ("cli.route_unsupported", false),
+    ])
+    func refusalsOfferTheirSetting(code: String, isFixable: Bool) {
+        let info = ErrorInfo(
+            code: code, codes: [code], message: "", server: nil, path: nil, secret: nil, hostKey: nil, tlsFailure: nil,
+            ai: nil, sync: nil, stepUp: nil
+        )
+        let presentation = TerminalLaunchFailure.refused(info).presentation(for: TerminalCLIRegistry.psql)
+        #expect(presentation?.actions == (isFixable ? [.editConnection] : []))
+    }
+
+    @Test("A client or shell that failed to start offers Try Again")
+    func failureOffersTryAgain() {
+        #expect(TerminalLaunchFailure.failed("no pty").presentation(for: nil)?.actions == [.retry])
     }
 
     @Test("A Safe Mode cancel shows nothing")

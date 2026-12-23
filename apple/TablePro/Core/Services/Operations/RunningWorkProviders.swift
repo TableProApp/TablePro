@@ -10,6 +10,7 @@ internal enum RunningWorkProviders {
     internal static let live: [@MainActor () -> [RunningWork]] = [
         { queries(in: WindowManager.shared.hostedCoordinators()) },
         { terminals(in: WindowManager.shared.hostedCoordinators()) },
+        { WindowManager.shared.hostedWorkspaces().compactMap(\.serverShell.runningWork) },
         { agentReplies(in: AgentSessionRegistry.shared.sessions) },
         { CompareSyncRunRegistry.shared.runningWork() }
     ]

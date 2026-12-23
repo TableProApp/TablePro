@@ -60546,6 +60546,9 @@
         }
       }
     },
+    "Close Shell" : {
+
+    },
     "Close Tab" : {
       "localizations" : {
         "fr" : {
@@ -79271,6 +79274,9 @@
           }
         }
       }
+    },
+    "Couldn't Paste the Text" : {
+
     },
     "Couldn't Prepare the Restore" : {
       "localizations" : {
@@ -177539,6 +177545,9 @@
         }
       }
     },
+    "Open a shell on the connection's SSH server, whatever its database does" : {
+
+    },
     "Open a shell, or a connection in its own command-line client, in a tab." : {
 
     },
@@ -179938,6 +179947,9 @@
     "Open-source vector search engine" : {
 
     },
+    "Opening %@…" : {
+      "comment" : "A database client is starting in a terminal"
+    },
     "Opening Shared Link" : {
       "localizations" : {
         "fr" : {
@@ -179977,6 +179989,9 @@
           }
         }
       }
+    },
+    "Opening the client…" : {
+
     },
     "Opening the connection" : {
       "localizations" : {
@@ -180057,6 +180072,9 @@
           }
         }
       }
+    },
+    "Opening the SSH shell…" : {
+
     },
     "Opening your browser to sign in…" : {
       "localizations" : {
@@ -240720,6 +240738,9 @@
         }
       }
     },
+    "SSH Shell" : {
+
+    },
     "SSH Tunnel" : {
       "localizations" : {
         "fr" : {
@@ -266585,6 +266606,9 @@
       }
     },
     "The Program Is Not Reading Input" : {
+
+    },
+    "The program isn't reading its input. Paste again once it has read what it was given." : {
 
     },
     "The provider configuration and stored API key will be deleted." : {
