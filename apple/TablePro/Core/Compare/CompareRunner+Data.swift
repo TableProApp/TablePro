@@ -233,6 +233,8 @@ internal extension CompareRunner {
         matching sourceColumns: [PluginColumnInfo],
         in targetColumns: [PluginColumnInfo]
     ) -> [String: PluginColumnInfo] {
+        let sourceColumns = sourceColumns.filter(\.isReadable)
+        let targetColumns = targetColumns.filter(\.isReadable)
         let exact = Dictionary(targetColumns.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
         let folded = Dictionary(grouping: targetColumns) { $0.name.lowercased() }
         var matched: [String: PluginColumnInfo] = [:]

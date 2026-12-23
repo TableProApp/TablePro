@@ -982,26 +982,34 @@ nonisolated final class ClickHousePluginDriver: PluginDatabaseDriver, @unchecked
         return sql + ";"
     }
 
-    // `system.columns` spells a nullable column's type `Nullable(…)`, so a column that stops allowing NULL still carries
-    // the wrapper in its type: `unwrapsNullable` takes it off.
-    private func clickhouseColumnDefinition(_ col: PluginColumnDefinition, unwrapsNullable: Bool = false) -> String {
-        var dataType = col.dataType
-        let wrapper = "Nullable("
-        let isWrapped = dataType.uppercased().hasPrefix(wrapper.uppercased()) && dataType.hasSuffix(")")
-        if col.isNullable, !isWrapped {
-            dataType = "\(wrapper)\(dataType))"
-        } else if !col.isNullable, unwrapsNullable, isWrapped {
-            dataType = String(dataType.dropFirst(wrapper.count).dropLast())
-        }
+    private func clickhouseColumnDefinition(_ col: PluginColumnDefinition) -> String {
+        clickhouseColumnDefinition(col, dataType: clickhouseDataType(col), value: ClickHouseColumnValue(col)?.clause)
+    }
 
+    private func clickhouseColumnDefinition(_ col: PluginColumnDefinition, dataType: String, value: String?) -> String {
         var def = "\(quoteIdentifier(col.name)) \(dataType)"
-        if let defaultValue = col.defaultValue {
-            def += " DEFAULT \(defaultValue)"
+        if let value {
+            def += " \(value)"
         }
         if let comment = col.comment, !comment.isEmpty {
             def += " COMMENT '\(escapeStringLiteral(comment))'"
         }
         return def
+    }
+
+    // `system.columns` spells a nullable column's type `Nullable(…)`, so a column that stops allowing NULL still carries
+    // the wrapper in its type: `unwrapsNullable` takes it off.
+    private func clickhouseDataType(_ col: PluginColumnDefinition, unwrapsNullable: Bool = false) -> String {
+        let dataType = col.dataType
+        let wrapper = "Nullable("
+        let isWrapped = dataType.uppercased().hasPrefix(wrapper.uppercased()) && dataType.hasSuffix(")")
+        if col.isNullable, !isWrapped {
+            return "\(wrapper)\(dataType))"
+        }
+        if !col.isNullable, unwrapsNullable, isWrapped {
+            return String(dataType.dropFirst(wrapper.count).dropLast())
+        }
+        return dataType
     }
 
     // MARK: - ALTER TABLE DDL
@@ -1025,15 +1033,25 @@ nonisolated final class ClickHousePluginDriver: PluginDatabaseDriver, @unchecked
         }
         let oldComment = oldColumn.comment ?? ""
         let newComment = newColumn.comment ?? ""
+        let oldValue = ClickHouseColumnValue(oldColumn)
+        let newValue = ClickHouseColumnValue(newColumn)
+        let dataType = clickhouseDataType(newColumn, unwrapsNullable: oldColumn.isNullable)
+        // MODIFY COLUMN changes only the properties it spells out, so an omitted expression or comment stays, and one the
+        // edit leaves alone is not restated: the catalog hides a secret in it, which would be written back as `[HIDDEN]`.
+        var value = newValue == oldValue ? nil : newValue?.clause
+        var removed = newValue == nil ? oldValue?.keyword : nil
+        // There is no REMOVE EPHEMERAL, so the column passes through a DEFAULT, which can be removed.
+        if removed == ClickHouseColumnValue.keyword(for: .ephemeral) {
+            value = "DEFAULT defaultValueOfTypeName('\(escapeStringLiteral(dataType))')"
+            removed = "DEFAULT"
+        }
         if oldColumn.dataType != newColumn.dataType || oldColumn.isNullable != newColumn.isNullable
-            || (newColumn.defaultValue != nil && oldColumn.defaultValue != newColumn.defaultValue)
-            || (!newComment.isEmpty && oldComment != newComment) {
-            let definition = clickhouseColumnDefinition(newColumn, unwrapsNullable: oldColumn.isNullable)
+            || value != nil || (!newComment.isEmpty && oldComment != newComment) {
+            let definition = clickhouseColumnDefinition(newColumn, dataType: dataType, value: value)
             stmts.append("ALTER TABLE \(tableName) MODIFY COLUMN \(definition)")
         }
-        // MODIFY COLUMN changes only the properties it spells out, so an omitted default or comment stays.
-        if oldColumn.defaultValue != nil, newColumn.defaultValue == nil {
-            stmts.append("ALTER TABLE \(tableName) MODIFY COLUMN \(column) REMOVE DEFAULT")
+        if let removed {
+            stmts.append("ALTER TABLE \(tableName) MODIFY COLUMN \(column) REMOVE \(removed)")
         }
         if !oldComment.isEmpty, newComment.isEmpty {
             stmts.append("ALTER TABLE \(tableName) MODIFY COLUMN \(column) REMOVE COMMENT")

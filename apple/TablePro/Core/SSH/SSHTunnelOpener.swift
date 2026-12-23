@@ -71,6 +71,44 @@ internal enum SSHTunnelOpener {
         }
     }
 
+    // A shell on the route's session with no tunnel, so a database that does not answer is never asked for. The lease goes
+    // back at once: the shell keeps the session until it ends (core ADR 0144).
+    static func openShell(
+        connectionId: UUID,
+        chain: ResolvedSSHChain,
+        credentials: SSHTunnelCredentials,
+        destination: SSHForwardDestination,
+        sessions: SSHSessions,
+        deadline: ConnectionDeadline
+    ) async throws -> LibSSH2Shell {
+        let route = try SSHSessionRoute(chain: chain, credentials: credentials, destination: destination)
+        while true {
+            let lease = try await acquireSession(
+                route: route,
+                connectionId: connectionId,
+                chain: chain,
+                credentials: credentials,
+                sessions: sessions,
+                deadline: deadline
+            )
+            let shell = lease.session.makeShell()
+            if shell == nil {
+                await sessions.forget(route, session: lease.session)
+            } else {
+                await sessions.release(route, token: lease.token)
+            }
+            do {
+                try Task.checkCancellation()
+            } catch {
+                shell?.close()
+                throw error
+            }
+            if let shell { return shell }
+            // A session others hold can have died unnoticed; a fresh one is signed in once, as a tunnel's is.
+            guard lease.reused, !deadline.isExpired else { throw SSHShellError.connectionLost }
+        }
+    }
+
     // Another destination on the tunnel's own session: no route is resolved and nothing signs in again.
     static func addForward(
         on tunnel: LibSSH2Tunnel,

@@ -63,7 +63,9 @@ internal final class DatabaseSearchLiveReader: DatabaseSearchReading {
             scope: scope, route: manager.metadataRoute(for: scope), sessionWork: .independent
         ) { driver in
             let classifier = ColumnTypeClassifier(family: family)
-            let columns = try await driver.fetchColumns(table: target.name, schema: target.schema).map { info in
+            let readable = try await driver.fetchColumns(table: target.name, schema: target.schema)
+                .filter(\.isReadable)
+            let columns = readable.map { info in
                 let type = classifier.classify(rawTypeName: info.typeNameForClassification)
                 guard let labels = info.allowedValues, !labels.isEmpty else {
                     return DatabaseSearchColumnPlanner.Column(name: info.name, type: type)

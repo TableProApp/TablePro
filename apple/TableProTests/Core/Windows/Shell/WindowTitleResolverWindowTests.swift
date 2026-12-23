@@ -183,6 +183,39 @@ struct WindowTitleResolverWindowTests {
         #expect(WindowTitleResolver.subtitle(connectionName: " ", databaseName: "main").isEmpty)
     }
 
+    // MARK: - Terminal
+
+    @Test("A local shell's window names its folder or shell, and a client's still names the connection", arguments: [
+        ("~/Projects", "~/Projects"), ("zsh", ""), (nil, "Prod DB, shop"),
+    ] as [(String?, String)])
+    func terminalSubtitle(place: String?, subtitle: String) {
+        let resolved = WindowTitleResolver.resolveWindow(
+            pane: .content,
+            connection: Self.connection(),
+            databaseName: "shop",
+            tab: QueryTab(title: "zsh", tabType: .terminal),
+            hasTabs: true,
+            queryLanguageName: "PostgreSQL",
+            terminalPlace: place
+        )
+        #expect(resolved.title == "zsh")
+        #expect(resolved.subtitle == subtitle)
+    }
+
+    @Test("A shell's place never names another kind of tab")
+    func placeIsTheTerminalTabsOnly() {
+        let resolved = WindowTitleResolver.resolveWindow(
+            pane: .content,
+            connection: Self.connection(),
+            databaseName: "shop",
+            tab: Self.fileTab(),
+            hasTabs: true,
+            queryLanguageName: "PostgreSQL",
+            terminalPlace: "~/Projects"
+        )
+        #expect(resolved.subtitle == "Prod DB, shop")
+    }
+
     // MARK: - Proxy icon
 
     @Test("The file behind the named tab is the window's proxy icon")
