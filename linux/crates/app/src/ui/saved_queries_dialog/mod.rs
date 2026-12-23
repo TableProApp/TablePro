@@ -114,10 +114,7 @@ impl SavedQueriesDialog {
         });
         dialog.setup_list();
         dialog.connect_controls();
-        let loading = adw::StatusPage::builder()
-            .title(gettext("Loading Saved Queries"))
-            .paintable(&adw::SpinnerPaintable::new(Some(&dialog)))
-            .build();
+        let loading = crate::ui::loading_page::loading_page(&gettext("Loading Saved Queries"));
         dialog.imp().stack.add_named(&loading, Some("loading"));
         dialog.imp().stack.set_visible_child_name("loading");
         if let Some(changes) = changes {

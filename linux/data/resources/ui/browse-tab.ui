@@ -79,12 +79,20 @@
                             <property name="name">loading</property>
                             <property name="child">
                               <object class="AdwStatusPage" id="loading_page">
-                                <property name="title" translatable="yes">Loading…</property>
+                                <property name="paintable">
+                                  <object class="AdwSpinnerPaintable">
+                                    <property name="widget">loading_page</property>
+                                  </object>
+                                </property>
+                                <property name="title" translatable="yes">Loading Rows</property>
                                 <property name="child">
-                                  <object class="AdwSpinner">
-                                    <property name="width-request">32</property>
-                                    <property name="height-request">32</property>
+                                  <object class="GtkButton" id="stop_button">
+                                    <property name="label" translatable="yes">_Stop</property>
+                                    <property name="use-underline">true</property>
                                     <property name="halign">center</property>
+                                    <style>
+                                      <class name="pill" />
+                                    </style>
                                   </object>
                                 </property>
                               </object>

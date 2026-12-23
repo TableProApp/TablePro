@@ -16,4 +16,6 @@ pub(crate) enum LoadInput {
     SchemaChanged,
     /// Try Again, on the error page or on the banner.
     Retry,
+    /// The loading page's Stop.
+    Stop,
 }

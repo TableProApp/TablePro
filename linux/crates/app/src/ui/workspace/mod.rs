@@ -461,7 +461,7 @@ impl Workspace {
         );
         let _ = imp.index.set(tabs.index.clone());
         imp.factory.replace(Some(tabs.factory.clone()));
-        let assistant = assistant::install(&tabs, &input);
+        let assistant = assistant::install(&key, &tabs, &input);
         let _ = imp.assistant_pane.set(assistant.pane());
         let watches = SessionWatches::new(&session, &services.saved_connections, &input);
         let draft_failures = draft_failure_watch(&drafts, &input);

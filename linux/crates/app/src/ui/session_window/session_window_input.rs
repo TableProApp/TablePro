@@ -78,6 +78,9 @@ pub(crate) enum SessionWindowInput {
     ForgetConnectFailure(SessionKey),
     /// Open the connect dialog on a saved connection to change it.
     EditSavedConnection(Uuid),
+    /// The assistant is off for the session's connection: open the
+    /// connect dialog at the setting that says so.
+    EditAssistantSetting(SessionKey),
     /// The connect dialog saved its changes to a saved connection.
     ConnectionSaved(Uuid),
     /// Close the session in front through its prompts.

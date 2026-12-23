@@ -49,9 +49,9 @@ const ACTIONS: [(&str, ActionInput); 15] = [
     }),
 ];
 
-/// The actions a connection tree row or a toast fires for its own
+/// The actions a connection tree row, a pane or a toast fires for its own
 /// session, which take the session as their target (`session_target`).
-const SESSION_ACTIONS: [(&str, SessionInput); 12] = [
+const SESSION_ACTIONS: [(&str, SessionInput); 13] = [
     ("show-session", SessionWindowInput::ShowSession),
     ("disconnect-session", SessionWindowInput::DisconnectSession),
     ("stop-connecting", SessionWindowInput::StopConnecting),
@@ -64,6 +64,7 @@ const SESSION_ACTIONS: [(&str, SessionInput); 12] = [
     ("drop-database-in", SessionWindowInput::DropDatabaseIn),
     ("show-connect-failure", SessionWindowInput::ShowConnectFailure),
     ("forget-connect-failure", SessionWindowInput::ForgetConnectFailure),
+    ("edit-assistant-setting", SessionWindowInput::EditAssistantSetting),
 ];
 
 pub(super) fn install(window: &adw::ApplicationWindow, input: &InputSender<SessionWindowInput>) {

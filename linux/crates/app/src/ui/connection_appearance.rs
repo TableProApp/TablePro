@@ -205,13 +205,26 @@ mod tests {
 
         for color in ConnectionColor::ALL {
             let class = color_class(color);
-            for widget in ["tp-connection-tag", "tp-tag-pill"] {
+            for widget in ["tp-connection-tag", "tp-connection-icon", "tp-tag-pill"] {
                 assert!(
                     css.contains(&format!(".{widget}.{class} {{")),
                     "{widget}.{class} has no rule in style.css"
                 );
             }
         }
+    }
+
+    #[test]
+    fn an_icons_color_is_made_legible_and_gives_way_to_high_contrast() {
+        let css = include_str!("../../../../data/resources/style.css");
+        let (normal, high) = css
+            .split_once("@media (prefers-contrast: more) {")
+            .expect("the high contrast rules");
+
+        assert!(normal.contains(
+            ".tp-connection-icon {\n  color: oklab(from var(--tp-connection-color) var(--standalone-color-oklab));"
+        ));
+        assert!(high.contains(".tp-connection-icon {\n    color: inherit;"));
     }
 
     #[test]

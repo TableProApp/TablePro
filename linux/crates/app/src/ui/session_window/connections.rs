@@ -360,11 +360,18 @@ impl SessionWindow {
     }
 
     /// Open the connect dialog on the saved connection `id` to change
-    /// it, as the list holds it now.
-    pub(super) fn on_edit_saved_connection(&self, id: Uuid) {
+    /// it, as the list holds it now, with the focus on `focus`.
+    pub(super) fn on_edit_saved_connection(&self, id: Uuid, focus: Option<FormField>) {
         match self.saved_connection(id) {
-            Some(saved) => self.present_connect_dialog(ConnectDialogMode::Edit(Box::new(saved)), None, None),
+            Some(saved) => self.present_connect_dialog(ConnectDialogMode::Edit(Box::new(saved)), None, focus),
             None => self.show_toast(&crate::i18n::gettext("The connection was deleted.")),
+        }
+    }
+
+    pub(super) fn on_edit_assistant_setting(&self, key: SessionKey) {
+        // Only a saved connection has the setting.
+        if let SessionKey::Saved(id) | SessionKey::SavedIn { id, .. } = key {
+            self.on_edit_saved_connection(id, Some(FormField::AiPolicy));
         }
     }
 

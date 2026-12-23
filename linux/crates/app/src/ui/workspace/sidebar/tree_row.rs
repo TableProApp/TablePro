@@ -15,6 +15,7 @@ use super::tree_node::{NodeKind, TreeNode};
 /// The class every connection's icon carries, which its colour's rule
 /// in style.css needs beside the colour's class.
 const CONNECTION_ICON: &str = "tp-connection-icon";
+const COLOR_DOT: &str = "tp-connection-tag";
 
 mod imp {
     use super::*;
@@ -32,6 +33,8 @@ mod imp {
         pub(super) watched: RefCell<Option<(TreeNode, Vec<glib::SignalHandlerId>)>>,
         pub(super) bindings: RefCell<Vec<glib::Binding>>,
         pub(super) expansion: RefCell<Option<(gtk::TreeListRow, glib::SignalHandlerId)>>,
+        /// Follows high contrast while the row shows a connection.
+        pub(super) contrast: RefCell<Option<glib::SignalHandlerId>>,
         pub(super) emptiness: RefCell<Option<(gtk::gio::ListStore, glib::SignalHandlerId)>>,
         // A new list changes the count of a kind's group whose row stays bound.
         pub(super) counted: RefCell<Option<(SidebarList, glib::SignalHandlerId)>>,
@@ -59,6 +62,7 @@ mod imp {
                 watched: RefCell::new(None),
                 bindings: RefCell::new(Vec::new()),
                 expansion: RefCell::new(None),
+                contrast: RefCell::new(None),
                 emptiness: RefCell::new(None),
                 counted: RefCell::new(None),
                 stated: Cell::new(false),
@@ -101,6 +105,9 @@ mod imp {
 /// most rows show tables, and opening a schema makes two hundred rows at
 /// once.
 pub(super) struct Status {
+    /// The connection's color in high contrast, where the icon is in the
+    /// text's color.
+    pub(super) dot: gtk::Box,
     pub(super) spinner: adw::Spinner,
     /// Disconnects an open connection, as GNOME Files ejects a mount.
     pub(super) eject: gtk::Button,
@@ -121,6 +128,7 @@ impl Status {
         eject.set_action_target_value(Some(&String::new().to_variant()));
         eject.set_action_name(Some(DISCONNECT_SESSION));
         Self {
+            dot: crate::ui::connection_appearance::color_dot(None),
             spinner: adw::Spinner::builder().visible(false).build(),
             eject,
             problem: gtk::Image::builder()
@@ -181,6 +189,7 @@ impl TreeRow {
     pub(super) fn status(&self) -> &Status {
         self.imp().status.get_or_init(|| {
             let status = Status::new();
+            self.append(&status.dot);
             self.append(&status.spinner);
             self.append(&status.eject);
             self.append(&status.problem);
@@ -211,6 +220,13 @@ impl TreeRow {
             for watch in watches {
                 node.disconnect(watch);
             }
+        }
+        if let Some(watch) = imp.contrast.take() {
+            adw::StyleManager::default().disconnect(watch);
+        }
+        // The next thing the row shows may have no color.
+        if let Some(status) = imp.status.get() {
+            status.dot.set_visible(false);
         }
         if let Some((row, watch)) = imp.expansion.take() {
             row.disconnect(watch);
@@ -366,17 +382,37 @@ impl TreeRow {
             }));
         }
         imp.watched.replace(Some((node.clone(), watches)));
+        let (row, shown) = (self.downgrade(), node.downgrade());
+        imp.contrast
+            .replace(Some(adw::StyleManager::default().connect_high_contrast_notify(
+                move |style| {
+                    if let (Some(row), Some(node)) = (row.upgrade(), shown.upgrade()) {
+                        row.show_color(&node.color_class(), style.is_high_contrast());
+                    }
+                },
+            )));
         self.follow(node);
+    }
+
+    /// The connection's color, on its icon or, in high contrast, on the
+    /// dot after its name.
+    pub(super) fn show_color(&self, color: &str, high_contrast: bool) {
+        let classes: &[&str] = if color.is_empty() {
+            &[]
+        } else {
+            &[CONNECTION_ICON, color]
+        };
+        set_classes(&self.imp().icon, classes);
+        let dot = &self.status().dot;
+        if !color.is_empty() {
+            set_classes(dot, &[COLOR_DOT, color]);
+        }
+        dot.set_visible(high_contrast && !color.is_empty());
     }
 
     fn follow(&self, node: &TreeNode) {
         let imp = self.imp();
-        let color = node.color_class();
-        if color.is_empty() {
-            set_classes(&imp.icon, &[]);
-        } else {
-            set_classes(&imp.icon, &[CONNECTION_ICON, color.as_str()]);
-        }
+        self.show_color(&node.color_class(), adw::StyleManager::default().is_high_contrast());
         let problem = node.problem();
         let (open, busy, failed) = (node.open(), node.busy(), !problem.is_empty());
         self.show_suffix(busy, open && !busy && !failed, !busy && failed);

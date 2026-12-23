@@ -540,6 +540,12 @@ impl BrowseTab {
                     tab.send(PagingInput::RequestRefresh);
                 }
             });
+            let weak = self.downgrade();
+            view.connect_stop(move || {
+                if let Some(tab) = weak.upgrade() {
+                    tab.send(DataInput::Stop);
+                }
+            });
             libadwaita::prelude::BinExt::set_child(&*imp.json_host, Some(view.widget()));
             let group = gtk::gio::SimpleActionGroup::new();
             group.add_action(view.copy_action());

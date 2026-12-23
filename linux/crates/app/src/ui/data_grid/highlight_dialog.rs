@@ -2,7 +2,7 @@ use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
 
 use gtk4 as gtk;
-use gtk4::{gdk, gio, glib};
+use gtk4::{gio, glib};
 use libadwaita as adw;
 use libadwaita::prelude::*;
 use libadwaita::subclass::prelude::*;
@@ -121,7 +121,6 @@ fn operand_for(op: FilterOp, value: &Option<FilterValue>) -> Option<FilterValue>
 mod imp {
     use super::*;
 
-    #[derive(Default)]
     pub struct HighlightDialog {
         pub(super) grid: glib::WeakRef<DataGrid>,
         pub(super) list: OnceCell<gtk::Box>,
@@ -130,7 +129,23 @@ mod imp {
         pub(super) watches: RefCell<Vec<HandlerGuard>>,
         pub(super) updating: Cell<bool>,
         pub(super) queued: Cell<bool>,
-        pub(super) drag_id: OnceCell<Uuid>,
+        /// Which dialog a dragged rule is from.
+        pub(super) drag_id: Uuid,
+    }
+
+    impl Default for HighlightDialog {
+        fn default() -> Self {
+            Self {
+                grid: glib::WeakRef::new(),
+                list: OnceCell::new(),
+                add: OnceCell::new(),
+                rows: RefCell::new(HashMap::new()),
+                watches: RefCell::new(Vec::new()),
+                updating: Cell::new(false),
+                queued: Cell::new(false),
+                drag_id: Uuid::new_v4(),
+            }
+        }
     }
 
     #[glib::object_subclass]
@@ -174,15 +189,14 @@ pub(crate) fn present(grid: &DataGrid) {
 impl HighlightDialog {
     fn setup(&self, grid: &DataGrid) {
         self.imp().grid.set(Some(grid));
-        let _ = self.imp().drag_id.set(Uuid::new_v4());
         self.set_title(&gettext("Highlight Rules"));
         self.set_content_width(480);
         self.set_content_height(600);
         let header = adw::HeaderBar::new();
-        let add = gtk::Button::with_mnemonic(&gettext("Add _Rule"));
-        add.add_css_class("suggested-action");
+        let add = gtk::Button::from_icon_name(crate::ui::icons::LIST_ADD);
+        crate::ui::a11y::describe_icon_button(&add, &gettext("Add Rule"), None);
         add.set_sensitive(!grid.grid_columns().is_empty());
-        header.pack_end(&add);
+        header.pack_start(&add);
         let list = gtk::Box::new(gtk::Orientation::Vertical, 18);
         list.set_margin_top(18);
         list.set_margin_bottom(18);
@@ -369,8 +383,9 @@ impl HighlightDialog {
             return;
         };
         let rules = grid.highlight_rules();
+        let colorable = !grid.grid_columns().is_empty();
         if let Some(add) = self.imp().add.get() {
-            add.set_sensitive(!grid.grid_columns().is_empty());
+            add.set_sensitive(colorable);
         }
         if rules.is_empty() {
             let empty = adw::StatusPage::builder()
@@ -378,6 +393,19 @@ impl HighlightDialog {
                 .description(gettext("Add a rule to color matching rows or cells."))
                 .icon_name(crate::ui::icons::COLOR_SELECT)
                 .build();
+            let add = gtk::Button::builder()
+                .label(gettext("Add _Rule"))
+                .use_underline(true)
+                .halign(gtk::Align::Center)
+                .sensitive(colorable)
+                .build();
+            add.set_css_classes(&["pill", "suggested-action"]);
+            add.connect_clicked(glib::clone!(
+                #[weak(rename_to = dialog)]
+                self,
+                move |_| dialog.add_rule()
+            ));
+            empty.set_child(Some(&add));
             list.append(&empty);
         }
         for (index, rule) in rules.iter().enumerate() {
@@ -422,17 +450,11 @@ impl HighlightDialog {
             return false;
         };
         let mut rules = grid.highlight_rules();
-        let (Some(from), Some(to)) = (
-            rules.iter().position(|rule| rule.id == id),
-            rules.iter().position(|rule| rule.id == before),
-        ) else {
+        let ids: Vec<Uuid> = rules.iter().map(|rule| rule.id).collect();
+        let Some(order) = crate::ui::reorder::dropped(&ids, id, before) else {
             return false;
         };
-        if from == to {
-            return false;
-        }
-        let rule = rules.remove(from);
-        rules.insert(to, rule);
+        rules.sort_by_key(|rule| order.iter().position(|held| *held == rule.id));
         self.publish(&grid, rules);
         self.rebuild(Some(id));
         true
@@ -702,9 +724,9 @@ impl HighlightDialog {
 
     fn order_controls(&self, row: &adw::ExpanderRow, id: Uuid, index: usize, count: usize) {
         let menu = gio::Menu::new();
-        menu.append(Some(&gettext("Move Up")), Some("rule.up"));
-        menu.append(Some(&gettext("Move Down")), Some("rule.down"));
-        menu.append(Some(&gettext("Remove Rule")), Some("rule.remove"));
+        menu.append(Some(&gettext("Move _Up")), Some("rule.up"));
+        menu.append(Some(&gettext("Move D_own")), Some("rule.down"));
+        menu.append(Some(&gettext("_Remove Rule")), Some("rule.remove"));
         let actions = gio::SimpleActionGroup::new();
         for (name, enabled) in [("up", index > 0), ("down", index + 1 < count), ("remove", true)] {
             let action = gio::SimpleAction::new(name, None);
@@ -724,46 +746,26 @@ impl HighlightDialog {
         }
         row.insert_action_group("rule", Some(&actions));
         let button = gtk::MenuButton::builder()
-            .icon_name("view-more-symbolic")
+            .icon_name(crate::ui::icons::VIEW_MORE)
             .menu_model(&menu)
             .valign(gtk::Align::Center)
-            .tooltip_text(gettext("Rule Actions"))
             .build();
         button.add_css_class("flat");
+        crate::ui::a11y::describe_icon_button(&button, &gettext("Rule Actions"), None);
         row.add_suffix(&button);
-        let handle = gtk::Image::from_icon_name("list-drag-handle-symbolic");
-        handle.set_tooltip_text(Some(&gettext("Drag to Reorder")));
+        let handle = crate::ui::reorder::drag_handle(
+            row,
+            self.imp().drag_id,
+            id,
+            glib::clone!(
+                #[weak(rename_to = dialog)]
+                self,
+                #[upgrade_or]
+                false,
+                move |from| dialog.move_rule(from, id)
+            ),
+        );
         row.add_prefix(&handle);
-        let source = gtk::DragSource::builder().actions(gdk::DragAction::MOVE).build();
-        let Some(drag_id) = self.imp().drag_id.get() else {
-            return;
-        };
-        let token = format!("{drag_id}:{id}");
-        source.connect_prepare(move |_, _, _| Some(gdk::ContentProvider::for_value(&token.to_value())));
-        handle.add_controller(source);
-        let target = gtk::DropTarget::new(String::static_type(), gdk::DragAction::MOVE);
-        target.connect_drop(glib::clone!(
-            #[weak(rename_to = dialog)]
-            self,
-            #[upgrade_or]
-            false,
-            move |_, value, _, _| {
-                let Ok(token) = value.get::<String>() else {
-                    return false;
-                };
-                let Some((owner, rule)) = token.split_once(':') else {
-                    return false;
-                };
-                if Uuid::parse_str(owner).ok().as_ref() != dialog.imp().drag_id.get() {
-                    return false;
-                }
-                let Ok(from) = Uuid::parse_str(rule) else {
-                    return false;
-                };
-                dialog.move_rule(from, id)
-            }
-        ));
-        row.add_controller(target);
     }
 }
 
@@ -828,6 +830,29 @@ mod tests {
             grid.grid.highlight_rules()[0].value,
             Some(FilterValue::Single("1".to_owned()))
         );
+    }
+
+    #[gtk4::test]
+    fn the_empty_page_offers_a_rule_while_there_is_a_column_to_color() {
+        let offered = |dialog: &HighlightDialog| {
+            controls(dialog)
+                .into_iter()
+                .filter_map(|widget| widget.downcast::<gtk::Button>().ok())
+                .find(|button| button.label().as_deref() == Some("Add _Rule"))
+        };
+        let grid = Grid::open(two_text_columns(), two_text_values());
+        let dialog = editor(&grid);
+
+        let add = offered(&dialog).expect("the empty page's button");
+        assert!(add.is_sensitive());
+        add.emit_clicked();
+        assert_eq!(grid.grid.highlight_rules().len(), 1);
+        assert!(offered(&dialog).is_none(), "a list of rules still shows the empty page");
+
+        grid.grid.set_highlight_rules(Vec::new());
+        grid.grid.set_columns(Arc::from([]), GridSorting::Client, None);
+        drain_main_context();
+        assert!(!offered(&dialog).expect("the empty page").is_sensitive());
     }
 
     #[test]

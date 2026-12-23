@@ -54,6 +54,7 @@ pub const GO_NEXT: &str = "go-next-symbolic";
 pub const GO_PREVIOUS: &str = "go-previous-symbolic";
 pub const GO_UP: &str = "go-up-symbolic";
 pub const LIST_ADD: &str = "list-add-symbolic";
+pub const LIST_DRAG_HANDLE: &str = "list-drag-handle-symbolic";
 pub const LIST_REMOVE: &str = "list-remove-symbolic";
 pub const MEDIA_EJECT: &str = "media-eject-symbolic";
 pub const MEDIA_PLAYBACK_STOP: &str = "media-playback-stop-symbolic";
@@ -160,6 +161,7 @@ pub const ALL: &[&str] = &[
     GO_PREVIOUS,
     GO_UP,
     LIST_ADD,
+    LIST_DRAG_HANDLE,
     LIST_REMOVE,
     MEDIA_EJECT,
     MEDIA_PLAYBACK_STOP,
