@@ -1967,8 +1967,6 @@ fn the_bottom_bar_offers_the_column_chooser() {
 
 #[gtk4::test]
 fn the_options_set_the_page_size_and_show_it() {
-    use gtk4::subclass::prelude::ObjectSubclassIsExt;
-
     let mut script = serving_table();
     script.query_bound.always(FakeReply::ok(rows(&["Ada"])));
     let harness = Harness::open(script, []);
@@ -1980,9 +1978,7 @@ fn the_options_set_the_page_size_and_show_it() {
     };
     assert_eq!(shown_size(), Some(tab.page_size()));
 
-    tab.imp()
-        .options_button
-        .activate_action("browse.page-size", Some(&500_u64.to_variant()))
+    tab.activate_action("browse.page-size", Some(&500_u64.to_variant()))
         .expect("the options reach the page size");
 
     wait_until(WAIT, || !tab.is_loading()).expect("the page read again");

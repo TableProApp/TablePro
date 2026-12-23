@@ -37,13 +37,15 @@
                     <child>
                       <object class="AdwToggle">
                         <property name="name">rules</property>
-                        <property name="label" translatable="yes">Rules</property>
+                        <property name="label" translatable="yes">R_ules</property>
+                        <property name="use-underline">true</property>
                       </object>
                     </child>
                     <child>
                       <object class="AdwToggle" id="typed_toggle">
                         <property name="name">typed</property>
-                        <property name="label">SQL</property>
+                        <property name="label">S_QL</property>
+                        <property name="use-underline">true</property>
                       </object>
                     </child>
                   </object>
@@ -108,13 +110,15 @@
                         <child>
                           <object class="AdwToggle">
                             <property name="name">all</property>
-                            <property name="label" translatable="yes">Match All</property>
+                            <property name="label" translatable="yes">_Match All</property>
+                            <property name="use-underline">true</property>
                           </object>
                         </child>
                         <child>
                           <object class="AdwToggle">
                             <property name="name">any</property>
-                            <property name="label" translatable="yes">Match Any</property>
+                            <property name="label" translatable="yes">Match An_y</property>
+                            <property name="use-underline">true</property>
                           </object>
                         </child>
                       </object>

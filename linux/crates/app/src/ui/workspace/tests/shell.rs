@@ -115,14 +115,10 @@ fn each_refresh_sits_with_what_it_reads_again() {
 fn the_header_leaves_save_to_the_tab() {
     let test = TestWindow::connected("HeaderWithoutSave");
     let shell = shell_of(&test.workspace());
+    let header = shell.imp().content_header.get();
 
-    let icons: Vec<String> = descendants(&shell.imp().content_header.get())
-        .into_iter()
-        .filter_map(|widget| widget.downcast::<gtk::Button>().ok())
-        .filter_map(|button| button.icon_name().map(String::from))
-        .collect();
-    assert!(!icons.is_empty(), "no header button was read");
-    assert!(!icons.iter().any(|icon| icon.starts_with("document-save")), "{icons:?}");
+    assert!(crate::test_support::find_by_action_name(&header, "win.refresh-page").is_some());
+    assert!(crate::test_support::find_by_action_name(&header, "win.save-changes").is_none());
 }
 
 #[gtk4::test]

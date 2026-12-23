@@ -297,6 +297,15 @@ fn an_applied_filter_rebuilds_the_rule_list() {
     assert_eq!(rows(&strip).len(), 1);
 }
 
+#[gtk4::test]
+fn every_button_of_the_strip_has_an_access_key() {
+    let strip = strip_with(vec![rule("a"), rule("b")]);
+    crate::test_support::assert_button_access_keys(&strip);
+
+    strip.take_documents();
+    crate::test_support::assert_button_access_keys(&strip);
+}
+
 fn shows(strip: &FilterStrip) -> (bool, bool) {
     let imp = strip.imp();
     (imp.rules_box.get_visible(), imp.typed_box.get_visible())

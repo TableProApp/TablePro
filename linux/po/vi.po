@@ -6025,8 +6025,8 @@ msgid "Could not show the file in Files"
 msgstr "Không hiện được tệp trong Tệp"
 
 #: crates/app/src/ui/filter_strip/mod.rs
-msgid "Document"
-msgstr "Tài liệu"
+msgid "D_ocument"
+msgstr "Tài _liệu"
 
 #: crates/app/src/ui/filter_strip/mod.rs data/resources/ui/browse-tab.ui
 msgid "Filter"
@@ -12938,20 +12938,20 @@ msgid "Filter With"
 msgstr "Lọc bằng"
 
 #: data/resources/ui/filter-strip.ui
-msgid "Rules"
-msgstr "Quy tắc"
+msgid "R_ules"
+msgstr "Quy _tắc"
 
 #: data/resources/ui/filter-strip.ui
 msgid "Match"
 msgstr "Khớp"
 
 #: data/resources/ui/filter-strip.ui
-msgid "Match All"
-msgstr "Khớp tất cả"
+msgid "_Match All"
+msgstr "Khớp tất _cả"
 
 #: data/resources/ui/filter-strip.ui
-msgid "Match Any"
-msgstr "Khớp một trong"
+msgid "Match An_y"
+msgstr "Khớp _một trong"
 
 #: data/resources/ui/filter-strip.ui
 msgid "C_lear All"

@@ -68,7 +68,7 @@ impl FilterStrip {
     /// filters, rather than as a WHERE clause.
     pub fn take_documents(&self) {
         let imp = self.imp();
-        imp.typed_toggle.set_label(Some(&crate::i18n::gettext("Document")));
+        imp.typed_toggle.set_label(Some(&crate::i18n::gettext("D_ocument")));
         imp.raw_label.set_label(&crate::i18n::gettext("Filter"));
         imp.raw_entry
             .set_placeholder_text(Some("{ qty: { $gt: 1 }, status: 'A' }"));
