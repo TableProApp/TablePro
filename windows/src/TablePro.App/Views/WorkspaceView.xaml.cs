@@ -3110,6 +3110,19 @@ public sealed partial class WorkspaceView : UserControl
         void OnLoaded(object sender, RoutedEventArgs args)
         {
             view.Loaded -= OnLoaded;
+            // The tab's menu closes when the focus leaves it, so a menu opened before the tab loaded keeps it.
+            if (_tabManager.OpenMenu is { } menu)
+            {
+                menu.Closed += (_, _) => FocusTab();
+            }
+            else
+            {
+                FocusTab();
+            }
+        }
+
+        void FocusTab()
+        {
             if (ReferenceEquals(ActiveTab, tab))
             {
                 tab.FocusContent();

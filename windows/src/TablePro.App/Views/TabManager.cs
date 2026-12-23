@@ -412,6 +412,8 @@ internal sealed class TabManager : IWorkspaceTabsView<TabViewItem>
         return null;
     }
 
+    internal MenuFlyout? OpenMenu { get; private set; }
+
     internal void ShowContextMenuFor(
         TabViewItem item,
         Windows.Foundation.Point? position,
@@ -463,7 +465,14 @@ internal sealed class TabManager : IWorkspaceTabsView<TabViewItem>
         // A close that starts or ends while the menu is open changes whether the tab can move.
         void RefreshMove(object? sender, EventArgs e) => move.IsEnabled = canMove(item);
         ClosingChanged += RefreshMove;
-        menu.Closed += (_, _) => ClosingChanged -= RefreshMove;
+        menu.Closed += (_, _) =>
+        {
+            ClosingChanged -= RefreshMove;
+            if (ReferenceEquals(OpenMenu, menu))
+            {
+                OpenMenu = null;
+            }
+        };
         var close = new MenuFlyoutItem { Text = Strings.Get("MenuCloseThisTab"), Icon = new SymbolIcon(Symbol.Cancel) };
         close.Click += async (_, _) =>
         {
@@ -483,6 +492,8 @@ internal sealed class TabManager : IWorkspaceTabsView<TabViewItem>
         {
             menu.ShowAt(item);
         }
+
+        OpenMenu = menu;
     }
 
     internal void StartRenameSoon(TabViewItem item) =>
