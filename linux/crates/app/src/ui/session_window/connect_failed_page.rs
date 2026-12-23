@@ -174,7 +174,7 @@ mod tests {
             can_edit: true,
             heading: heading.map(str::to_owned),
         };
-        ConnectFailedPage::new(&view, "Edit Connection…", reenter, None)
+        ConnectFailedPage::new(&view, "E_dit Connection…", reenter, None)
     }
 
     #[gtk4::test]

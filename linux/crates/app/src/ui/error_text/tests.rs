@@ -830,8 +830,8 @@ fn a_refused_character_set_change_says_which_one() {
     let table = build_error_text(&BuildDdlError::Unsupported(DdlOperation::AlterTableOptions));
     let column = build_error_text(&BuildDdlError::Unsupported(DdlOperation::AlterColumnCollation));
 
-    assert!(table.contains("table's character set"), "{table}");
-    assert!(column.contains("column's character set"), "{column}");
+    assert!(table.contains("table’s character set"), "{table}");
+    assert!(column.contains("column’s character set"), "{column}");
 }
 
 #[test]

@@ -838,7 +838,7 @@ fn an_image_that_could_not_be_drawn_leaves_no_file_and_says_why() {
     );
     assert!(!path.exists(), "a half-made image was left behind");
     let alert = visible_alert(&harness.window).expect("an alert");
-    assert!(alert.body().contains("couldn't be drawn"), "{}", alert.body());
+    assert!(alert.body().contains("couldn’t be drawn"), "{}", alert.body());
 }
 
 #[gtk4::test]

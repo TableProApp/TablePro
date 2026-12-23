@@ -154,7 +154,7 @@ mod tests {
         for error in errors {
             let text = history_export_failure_text(&error);
             assert!(!text.contains(&error.to_string()), "{text}");
-            assert!(text.starts_with("The selected entries couldn't"), "{text}");
+            assert!(text.starts_with("The selected entries couldn’t"), "{text}");
         }
     }
 }
