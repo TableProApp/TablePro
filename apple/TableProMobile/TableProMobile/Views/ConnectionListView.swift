@@ -220,7 +220,9 @@ struct ConnectionListView: View {
                 }
         } content: {
             if let connection = presentedConnection {
-                ConnectedView(connection: connection) { disconnect(connection.id) }
+                ConnectedView(connection: connection, isCollapsed: horizontalSizeClass == .compact) {
+                    disconnect(connection.id)
+                }
                     .id(connection.id)
             } else {
                 ContentUnavailableView {

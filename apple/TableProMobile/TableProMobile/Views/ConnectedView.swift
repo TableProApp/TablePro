@@ -10,8 +10,10 @@ struct ConnectedView: View {
     @Environment(AppState.self) private var appState
     @Environment(ConnectionCoordinatorStore.self) private var coordinatorStore
     @Environment(ScenePresenter.self) private var presenter
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     let connection: DatabaseConnection
+    // Side by side, the detail column shows the connection's state, its status and the transaction bar. Passed in,
+    // because this column's own width class reads compact in a wide window too.
+    let isCollapsed: Bool
     let disconnect: () -> Void
 
     @State private var databaseSwitchAwaitingRollBack: String?
@@ -43,9 +45,6 @@ struct ConnectedView: View {
             .navigationBarTitleDisplayMode(.inline)
         }
     }
-
-    // Side by side, the detail column shows the connection's state, its status and the transaction bar.
-    private var isCollapsed: Bool { horizontalSizeClass == .compact }
 
     // MARK: - Navigators
 

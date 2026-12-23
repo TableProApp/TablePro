@@ -6,7 +6,7 @@ import TableProPluginKit
 // URL, which the substring rules would file as an SSH or password failure.
 nonisolated extension ErrorClassifier {
     static func signInFailure(_ error: Error, context: ErrorContext) -> AppError? {
-        // Test Connection's result has no Retry button, so it gets no recovery that asks for one.
+        // Test Connection has no Try Again beside its result, so it gets no recovery that asks to connect again.
         let retries = context.operation != "testConnection"
         switch error {
         case let iamError as IAMSignInError:

@@ -19,6 +19,8 @@ final class ConnectionCoordinator {
     private(set) var isAttached = false
     // The person stopped the open, rather than the session being closed under the window.
     private var didCancelConnect = false
+    // The redial of a lost session this window stopped waiting on, while another window still does.
+    private var leftRedial: ConnectionAttempt?
     // What the window showed when the session moved under its unsaved edit; it stays there until the edit ends.
     private var pin: ConnectionSnapshot?
 
@@ -27,7 +29,7 @@ final class ConnectionCoordinator {
     var holdsRedialedRecord: Bool { model.holdsRedialedRecord }
     var session: ConnectionSession? { isAttached ? shownState.session : nil }
     var phase: ConnectionPhase { isAttached ? shownState.phase : .notConnected }
-    var isReconnecting: Bool { isAttached && shownState.isReconnecting }
+    var isReconnecting: Bool { isAttached && shownState.isReconnecting && shownState.attempt !== leftRedial }
     var tables: [TableInfo] { shownCatalog.tables }
     var tablesUnread: Bool { shownCatalog.tablesUnread }
     var databases: [String] { shownCatalog.databases }
@@ -193,6 +195,7 @@ final class ConnectionCoordinator {
         prompts.expectScreen()
         isAttached = true
         didCancelConnect = false
+        leftRedial = nil
         let joiner = joiners.join()
         await withTaskCancellationHandler {
             await model.connect(from: self)
@@ -240,6 +243,7 @@ final class ConnectionCoordinator {
         if isLost, isReconnecting {
             leaveDial()
             model.leave(self)
+            leftRedial = model.state.attempt
             return
         }
         guard model.state.isOpening else { return }
@@ -277,6 +281,7 @@ final class ConnectionCoordinator {
     @discardableResult
     private func restoreSession(after loss: SessionLoss) async -> Bool {
         guard isAttached else { return false }
+        leftRedial = nil
         let settled = await model.restoreSession(after: loss, from: self)
         await model.runHeldBackWork(from: self)
         return settled

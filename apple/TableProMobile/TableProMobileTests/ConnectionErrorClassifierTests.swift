@@ -1,4 +1,5 @@
 import Foundation
+import TableProCoreTypes
 import TableProDatabase
 @testable import TableProMobile
 import TableProPluginKit

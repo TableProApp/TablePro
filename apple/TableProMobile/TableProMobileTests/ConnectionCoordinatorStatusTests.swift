@@ -276,6 +276,34 @@ struct ConnectionCoordinatorStatusTests {
         #expect(coordinator.session?.driver === next)
     }
 
+    @Test("Cancel in one window during another window's redial shows the lost session there, and the redial goes on")
+    func cancelLeavesAnotherWindowsRedial() async throws {
+        let first = driver(tables: ["orders"])
+        let redialing = try await attachedCoordinator(on: first)
+        let leaving = ConnectionCoordinator(connection: connection, appState: appState)
+        await leaving.connect()
+        first.pingError = MockDatabaseDriver.MockError.scripted
+        factory.queue(refusingDriver())
+        await redialing.reconnectIfNeeded()
+        let next = driver(tables: ["orders"])
+        let dialing = TestGate()
+        next.beforeConnect = { await dialing.enter() }
+        factory.queue(next)
+        let recovery = Task { await redialing.reconnect() }
+        await dialing.waitUntilEntered()
+        #expect(leaving.isReconnecting)
+
+        leaving.cancelConnect()
+
+        #expect(leaving.displayStatus == .lost(cause: ScriptedFailure.unreachable.localizedDescription))
+        #expect(redialing.isReconnecting)
+
+        await dialing.open()
+        await recovery.value
+        #expect(redialing.session?.driver === next)
+        #expect(leaving.session?.driver === next)
+    }
+
     @Test("Reconnect on a lost session redials it in place")
     func reconnectRedialsALostSession() async throws {
         let coordinator = try await lostCoordinator(on: driver(tables: ["orders"]))

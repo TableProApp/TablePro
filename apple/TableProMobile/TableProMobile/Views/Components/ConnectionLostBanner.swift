@@ -28,6 +28,8 @@ struct ConnectionLostBanner: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
+        // Twice the usual size, as far as text has to grow: larger, the banner leaves a phone no row to read.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility3)
     }
 
     private var summary: some View {
