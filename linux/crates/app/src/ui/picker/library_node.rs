@@ -135,7 +135,7 @@ impl LibraryNode {
         let (saved, path) = (imp.saved.borrow(), imp.path.borrow());
         saved
             .as_ref()
-            .is_some_and(|saved| search.matches(saved, path.as_deref(), tags))
+            .is_some_and(|saved| search.matches(saved, &imp.engine.borrow(), path.as_deref(), tags))
     }
 
     pub(crate) fn matches_abbreviated(&self, search: &ConnectionSearch, tags: &[ConnectionTag]) -> bool {

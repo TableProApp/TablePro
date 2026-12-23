@@ -1228,6 +1228,20 @@ fn an_abbreviation_finds_a_connection_only_when_none_contains_the_text() {
     assert_eq!(view.sections(), [section("", &["Prod Analytics"])]);
     view.set_search("psql");
     assert_eq!(view.sections(), [section("", &["Prod Analytics", "payments-dev"])]);
+
+    let mut library = NestedLibrary::default();
+    library.connection("Service Registry", None);
+    library.add(SavedConnection {
+        driver_id: "mssql".to_owned(),
+        ..saved_connection("orders")
+    });
+    pickers.show(library.list());
+    view.set_search("server");
+    assert_eq!(
+        view.sections(),
+        [section("", &["orders"])],
+        "SQL Server contains the word, so nothing is read as an abbreviation"
+    );
 }
 
 #[gtk4::test]

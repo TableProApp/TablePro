@@ -28,11 +28,17 @@ impl ConnectionSearch {
     }
 
     /// Whether every word is in the connection's name, where it
-    /// connects, its driver, its group's label or one of its tags' names,
-    /// in any case. `tags` is the list's, to read the names of `saved`'s
-    /// from.
-    pub(crate) fn matches(&self, saved: &SavedConnection, group: Option<&str>, tags: &[ConnectionTag]) -> bool {
-        let fields = fields(saved, group, tags);
+    /// connects, its driver or that `engine`'s name, its group's label or
+    /// one of its tags' names, in any case. `tags` is the list's, to read
+    /// the names of `saved`'s from.
+    pub(crate) fn matches(
+        &self,
+        saved: &SavedConnection,
+        engine: &str,
+        group: Option<&str>,
+        tags: &[ConnectionTag],
+    ) -> bool {
+        let fields = fields(saved, engine, group, tags);
         self.terms.iter().all(|term| contained(term, &fields))
     }
 
@@ -47,7 +53,7 @@ impl ConnectionSearch {
         group: Option<&str>,
         tags: &[ConnectionTag],
     ) -> bool {
-        let fields = fields(saved, group, tags);
+        let fields = fields(saved, engine, group, tags);
         self.terms.iter().all(|term| {
             contained(term, &fields)
                 || abbreviates(term, &saved.name)
@@ -63,13 +69,14 @@ fn tags_of<'a>(saved: &'a SavedConnection, tags: &'a [ConnectionTag]) -> impl It
         .map(|tag| tag.name.as_str())
 }
 
-fn fields(saved: &SavedConnection, group: Option<&str>, tags: &[ConnectionTag]) -> Vec<String> {
+fn fields(saved: &SavedConnection, engine: &str, group: Option<&str>, tags: &[ConnectionTag]) -> Vec<String> {
     [
         Some(saved.name.as_str()),
         Some(saved.host.as_str()),
         Some(saved.database.as_str()),
         Some(saved.username.as_str()),
         Some(saved.driver_id.as_str()),
+        Some(engine),
         group,
     ]
     .into_iter()
@@ -117,9 +124,9 @@ mod tests {
         let acme = saved("acme-prod", &[]);
         let path = Some("Clients / Acme");
 
-        assert!(ConnectionSearch::new("acme clients").matches(&acme, path, &[]));
-        assert!(ConnectionSearch::new("clients").matches(&acme, path, &[]));
-        assert!(!ConnectionSearch::new("clients").matches(&acme, None, &[]));
+        assert!(ConnectionSearch::new("acme clients").matches(&acme, "PostgreSQL", path, &[]));
+        assert!(ConnectionSearch::new("clients").matches(&acme, "PostgreSQL", path, &[]));
+        assert!(!ConnectionSearch::new("clients").matches(&acme, "PostgreSQL", None, &[]));
     }
 
     fn tag(name: &str) -> ConnectionTag {
@@ -166,9 +173,9 @@ mod tests {
 
         let search = ConnectionSearch::new("Production");
 
-        assert!(search.matches(&acme, CLIENTS, &tags));
-        assert!(search.matches(&globex, CLIENTS, &tags));
-        assert!(!search.matches(&dev, CLIENTS, &tags));
+        assert!(search.matches(&acme, "PostgreSQL", CLIENTS, &tags));
+        assert!(search.matches(&globex, "PostgreSQL", CLIENTS, &tags));
+        assert!(!search.matches(&dev, "PostgreSQL", CLIENTS, &tags));
     }
 
     #[test]
@@ -176,7 +183,7 @@ mod tests {
         let production = tag("production");
         let untagged = saved("acme", &[]);
 
-        assert!(!ConnectionSearch::new("production").matches(&untagged, CLIENTS, &[production]));
+        assert!(!ConnectionSearch::new("production").matches(&untagged, "PostgreSQL", CLIENTS, &[production]));
     }
 
     #[test]
@@ -189,13 +196,14 @@ mod tests {
             ("acme production", true),
             ("ORDERS deploy", true),
             ("clients postgres", true),
+            ("PostgreSQL", true),
             ("db.acme", true),
             ("acme staging", false),
             ("", true),
             ("   ", true),
         ] {
             assert_eq!(
-                ConnectionSearch::new(text).matches(&acme, CLIENTS, &tags),
+                ConnectionSearch::new(text).matches(&acme, "PostgreSQL", CLIENTS, &tags),
                 shown,
                 "{text:?}"
             );
@@ -233,7 +241,7 @@ mod tests {
                 "{text:?}"
             );
         }
-        assert!(!ConnectionSearch::new("odb").matches(&database, path, &tags));
+        assert!(!ConnectionSearch::new("odb").matches(&database, "PostgreSQL", path, &tags));
         assert!(!ConnectionSearch::new("odb").matches_name("Orders DB"));
     }
 

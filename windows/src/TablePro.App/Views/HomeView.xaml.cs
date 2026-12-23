@@ -420,10 +420,16 @@ public sealed partial class HomeView : UserControl
     // Enter in the search box connects to the first match, as on Linux and macOS.
     private void OnSearchSubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args)
     {
-        var first = Flatten(Items).FirstOrDefault(item => item.Node.Connection is not null);
-        if (first?.Node.Connection is { } connection)
+        var first = Flatten(Items)
+            .Select(item => item.Node)
+            .FirstOrDefault(node => node.Connection is not null || node.TeamConnection is not null);
+        if (first?.Connection is { } connection)
         {
             _shell.Connect(connection);
+        }
+        else if (first?.TeamConnection is { } row)
+        {
+            _shell.Connect(row);
         }
     }
 
