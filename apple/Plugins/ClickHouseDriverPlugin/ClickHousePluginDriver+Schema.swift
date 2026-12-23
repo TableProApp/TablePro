@@ -48,6 +48,10 @@ nonisolated extension ClickHousePluginDriver {
         let written: PluginColumnDefinition
         switch operation {
         case .addColumn(let column):
+            // A copy of a computed column keeps its kind, and a default typed on it would be left out.
+            if let kind = column.generationKind, column.defaultValue != nil {
+                return Self.defaultRefusal(on: column.name, kind: ClickHouseColumnValue.keyword(for: kind))
+            }
             written = column
         case .modifyColumn(let old, let new) where ClickHouseColumnValue(old) != ClickHouseColumnValue(new):
             written = new
@@ -82,7 +86,9 @@ nonisolated extension ClickHousePluginDriver {
         for case .modifyColumn(let old, let new) in operations {
             guard let value = new.defaultValue, value != old.defaultValue else { continue }
             if let kind = new.generationKind {
-                return Self.refusingDefault(on: old.name, kind: ClickHouseColumnValue.keyword(for: kind))
+                return PluginSchemaChangeReview(
+                    refusal: Self.defaultRefusal(on: old.name, kind: ClickHouseColumnValue.keyword(for: kind))
+                )
             }
             if old.generationKind == nil { given.append(old.name) }
         }
@@ -97,13 +103,13 @@ nonisolated extension ClickHousePluginDriver {
         guard let name = computed?[safe: 0]?.asText, let kind = computed?[safe: 1]?.asText else {
             return PluginSchemaChangeReview()
         }
-        return Self.refusingDefault(on: name, kind: kind)
+        return PluginSchemaChangeReview(refusal: Self.defaultRefusal(on: name, kind: kind))
     }
 
-    private static func refusingDefault(on column: String, kind: String) -> PluginSchemaChangeReview {
-        PluginSchemaChangeReview(refusal: String(
+    private static func defaultRefusal(on column: String, kind: String) -> String {
+        String(
             format: String(localized: "%1$@ is a column of the kind %2$@, so it cannot also have a default."), column, kind
-        ))
+        )
     }
 
     func fetchColumns(table: String, schema: String?) async throws -> [PluginColumnInfo] {

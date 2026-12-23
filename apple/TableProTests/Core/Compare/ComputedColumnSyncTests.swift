@@ -140,7 +140,7 @@ struct ComputedColumnSyncTests {
         #expect(TableDefinitionRenderer.lines(for: ephemeral)[1] == "  COLUMN e String NOT NULL EPHEMERAL 'x'")
     }
 
-    @Test("A column that stops storing its values is held back, and one that starts storing them is not")
+    @Test("A column change that can lose values is held back")
     func storedValuesAreAHazard() {
         func isHeldBack(_ old: PluginColumnInfo, _ new: PluginColumnInfo) -> Bool {
             SyncSafetyClassifier()
@@ -156,7 +156,9 @@ struct ComputedColumnSyncTests {
         #expect(isHeldBack(plain, alias))
         #expect(isHeldBack(stored, ephemeral))
         #expect(!isHeldBack(alias, stored))
-        #expect(!isHeldBack(stored, plain))
+        #expect(isHeldBack(alias, plain))
+        #expect(isHeldBack(stored, plain))
+        #expect(!isHeldBack(alias, Self.info("m", defaultValue: "upper(a)")))
         #expect(!isHeldBack(stored, Self.info("m", kind: .stored, expression: "lower(a)")))
     }
 
@@ -245,13 +247,17 @@ struct ComputedColumnSyncTests {
         #expect(draft.columnChoices?.targetColumns == ["a", "e", "f"])
     }
 
-    @Test("An ephemeral column pasted into another kind of database is an ordinary one")
+    @Test("A column pasted into another kind of database keeps an expression only where it can be corrected")
     func pasteElsewhere() {
         let ephemeral = Self.column(Self.info("e", kind: .ephemeral, expression: "'x'"))
-        let elsewhere = ephemeral.pasted(from: .clickhouse, into: .postgresql)
+        let elsewhere = ephemeral.pasted(from: .clickhouse, into: .postgresql, showsExpression: true)
         #expect(elsewhere.generationKind == nil)
         #expect(elsewhere.generationExpression == nil)
-        #expect(ephemeral.pasted(from: .clickhouse, into: .clickhouse).generationKind == .ephemeral)
+        #expect(ephemeral.pasted(from: .clickhouse, into: .clickhouse, showsExpression: false).generationKind == .ephemeral)
+
+        let stored = Self.column(Self.info("m", kind: .stored, expression: "json_unquote(a)"))
+        #expect(stored.pasted(from: .mysql, into: .postgresql, showsExpression: true).generationKind == .stored)
+        #expect(stored.pasted(from: .mysql, into: .clickhouse, showsExpression: false).generationExpression == nil)
     }
 
     @Test("Another kind of database gets the computed values, and no column for what was never stored")

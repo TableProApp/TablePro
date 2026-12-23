@@ -155,6 +155,7 @@ struct ClickHouseColumnKindTests {
             table: "events", schema: nil, operations: [.modifyColumn(old: computed, new: both)]
         )
         #expect(refused.refusal?.contains("MATERIALIZED") == true)
+        #expect(driver.schemaOperationRefusal(.addColumn(both))?.contains("MATERIALIZED") == true)
 
         let turned = try await driver.reviewSchemaChange(
             table: "events", schema: nil, operations: [.modifyColumn(old: computed, new: column("m", defaultValue: "'x'"))]

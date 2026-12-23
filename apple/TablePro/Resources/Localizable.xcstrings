@@ -6674,6 +6674,9 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "%@ is no longer computed, so a row that never stored its value loses it." : {
+
+    },
     "%@ is not a consistency level this connection can use. Pick one in the connection's Consistency setting." : {
       "extractionState" : "manual",
       "generatesSymbol" : false

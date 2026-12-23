@@ -210,6 +210,19 @@ internal struct SyncSafetyClassifier {
             ))
         }
 
+        // An ALIAS stores nothing, and a MATERIALIZED column nothing for the rows older than it.
+        if typeFamily == .clickhouse, old.isComputed, new.generationKind == nil,
+           new.defaultValue != old.generationExpression {
+            hazards.append(SyncHazard(
+                kind: .dataLoss,
+                severity: .refusedByDefault,
+                explanation: String(
+                    format: String(localized: "%@ is no longer computed, so a row that never stored its value loses it."),
+                    old.name
+                )
+            ))
+        }
+
         if old.isNullable, !new.isNullable {
             hazards.append(SyncHazard(
                 kind: .dataLoss,

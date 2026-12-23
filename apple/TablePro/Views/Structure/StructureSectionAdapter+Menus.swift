@@ -240,8 +240,12 @@ extension StructureSectionAdapter {
         switch section {
         case .columns:
             guard let columns = try? decoder.decode([EditableColumnDefinition].self, from: data) else { return }
+            let showsExpression = PluginManager.shared.structureColumnFields(for: context.databaseType)
+                .contains(.generationExpression)
             for column in columns {
-                manager.addColumn(column.pasted(from: source, into: context.databaseType))
+                manager.addColumn(
+                    column.pasted(from: source, into: context.databaseType, showsExpression: showsExpression)
+                )
             }
         case .indexes:
             guard let indexes = try? decoder.decode([EditableIndexDefinition].self, from: data) else { return }
