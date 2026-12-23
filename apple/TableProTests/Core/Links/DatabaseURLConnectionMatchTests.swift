@@ -5,6 +5,7 @@
 
 import Foundation
 import TableProPluginKit
+import TableProRedisCore
 import Testing
 
 @testable import TablePro
@@ -80,6 +81,89 @@ struct DatabaseURLConnectionMatchTests {
         #expect(DatabaseURLConnectionMatch.matches(saved: connection, parsed: try parsed("mysql://root@db.example.com/local")))
         #expect(!DatabaseURLConnectionMatch.matches(saved: connection, parsed: try parsed("mysql://root@db.example.com:3308/local")))
         #expect(!DatabaseURLConnectionMatch.matches(saved: connection, parsed: try parsed("mysql://root@other.example.com/local")))
+    }
+
+    @Test("A Redis link with a password opens only the server on its port", arguments: [
+        "redis://:s3cret@localhost:6379", "redis://:s3cret@localhost", "rediss://:s3cret@localhost:6379"
+    ])
+    func redisPasswordKeepsToItsPort(url: String) throws {
+        let link = try parsed(url)
+        let own = DatabaseConnection(name: "", host: "localhost", port: 6_379, database: "", username: "", type: .redis)
+        let neighbor = DatabaseConnection(name: "", host: "localhost", port: 6_380, database: "", username: "", type: .redis)
+        #expect(DatabaseURLConnectionMatch.matches(saved: own, parsed: link))
+        #expect(!DatabaseURLConnectionMatch.matches(saved: neighbor, parsed: link))
+        #expect(DatabaseURLConnectionMatch.matches(saved: neighbor, parsed: try parsed("redis://localhost")))
+    }
+
+    @Test("A Redis link with a password opens no Sentinel or Cluster row, whose host and port are unused", arguments: [
+        "sentinel", "cluster"
+    ])
+    func redisPasswordSkipsNodeLists(mode: String) throws {
+        let row = DatabaseConnection(
+            name: "", host: "localhost", port: 6_379, database: "", username: "", type: .redis,
+            additionalFields: [RedisConnectionMode.fieldId: mode]
+        )
+        #expect(!DatabaseURLConnectionMatch.matches(saved: row, parsed: try parsed("redis://:s3cret@localhost:6379")))
+    }
+
+    @Test("A link with a password opens only the server on its port, written or not", arguments: [
+        "mysql://root:pw@localhost:3306/local", "mysql://root:pw@localhost/local"
+    ])
+    func passwordKeepsToItsPort(url: String) throws {
+        #expect(DatabaseURLConnectionMatch.matches(saved: saved(), parsed: try parsed(url)))
+        #expect(!DatabaseURLConnectionMatch.matches(saved: saved(port: 3_307), parsed: try parsed(url)))
+    }
+
+    @Test("A link with a password skips a saved connection whose proxy picks the server")
+    func passwordSkipsAProxiedRow() throws {
+        let row = DatabaseConnection(
+            name: "", host: "localhost", port: 5_432, database: "shop", username: "app", type: .postgresql,
+            cloudSQLProxyMode: .inline(CloudSQLProxyConfiguration(instanceConnectionName: "shop:europe-west1:db"))
+        )
+        #expect(!DatabaseURLConnectionMatch.matches(saved: row, parsed: try parsed("postgresql://app:pw@localhost:5432/shop")))
+        #expect(DatabaseURLConnectionMatch.matches(saved: row, parsed: try parsed("postgresql://app@localhost:5432/shop")))
+    }
+
+    @Test("A quack link through SSH opens only a Quack row through the same SSH server")
+    func quackSSHLinkKeepsToItsServer() throws {
+        func row(_ sshHost: String) -> DatabaseConnection {
+            var ssh = SSHConfiguration()
+            ssh.enabled = true
+            ssh.host = sshHost
+            ssh.username = "deploy"
+            var row = quackRow()
+            row.sshTunnelMode = .inline(ssh)
+            return row
+        }
+        let link = try parsed("quack+ssh://deploy@one.example.com/quack.internal:9500/analytics")
+        #expect(link.sshHost == "one.example.com")
+        #expect(DatabaseURLConnectionMatch.matches(saved: row("one.example.com"), parsed: link))
+        #expect(!DatabaseURLConnectionMatch.matches(saved: row("two.example.com"), parsed: link))
+    }
+
+    @Test("A link through SSH opens only a connection through the same SSH server")
+    func sshLinkKeepsToItsServer() throws {
+        func row(_ sshHost: String?, port: Int? = nil, username: String = "deploy") -> DatabaseConnection {
+            var ssh = SSHConfiguration()
+            ssh.enabled = sshHost != nil
+            ssh.host = sshHost ?? ""
+            ssh.port = port
+            ssh.username = username
+            return DatabaseConnection(
+                name: "", host: "localhost", port: 3_306, database: "local", username: "root", type: .mysql, sshConfig: ssh
+            )
+        }
+        let link = try parsed("mysql+ssh://deploy@one.example.com/root:pw@localhost/local")
+        #expect(link.sshHost == "one.example.com")
+        #expect(DatabaseURLConnectionMatch.matches(saved: row("one.example.com"), parsed: link))
+        #expect(DatabaseURLConnectionMatch.matches(saved: row("one.example.com", port: 22), parsed: link))
+        for other in [row("two.example.com"), row("one.example.com", port: 2_222), row("one.example.com", username: "admin"), row(nil)] {
+            #expect(!DatabaseURLConnectionMatch.matches(saved: other, parsed: link))
+        }
+
+        let onPort = try parsed("mysql+ssh://deploy@one.example.com:2222/root:pw@localhost/local")
+        #expect(DatabaseURLConnectionMatch.matches(saved: row("one.example.com", port: 2_222), parsed: onPort))
+        #expect(!DatabaseURLConnectionMatch.matches(saved: row("one.example.com"), parsed: onPort))
     }
 
     // The form saves a file connection with the default host and port, which a file URL never carries.
