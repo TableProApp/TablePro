@@ -768,7 +768,6 @@ fn a_test_keeps_file_access_off_once_a_sync_took_it_away() {
         mode: ConnectDialogMode::Edit(Box::new(saved.clone())),
         ..Options::default()
     });
-    let imp = harness.dialog.imp();
     assert!(harness.dialog.form().allows_file_access);
     harness
         .store
