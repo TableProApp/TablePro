@@ -104,7 +104,8 @@ nonisolated final class MobileExportDataSource: PluginExportDataSource, @uncheck
                 object.name
             ))
         }
-        let projection = scope.columns.isEmpty ? "*" : scope.columns.map { catalog.quoteIdentifier($0) }.joined(separator: ", ")
+        let columns = scope.columns.isEmpty ? ["*"] : scope.columns.map { catalog.quoteIdentifier($0) }
+        let projection = (columns + object.addedSelectItems).joined(separator: ", ")
         var sql = "SELECT \(projection) FROM \(source?.from ?? qualifiedName(of: object))"
         let conditions = [source?.condition, scope.sanitizedFilter.isEmpty ? nil : scope.sanitizedFilter].compactMap { $0 }
         if conditions.count > 1 {

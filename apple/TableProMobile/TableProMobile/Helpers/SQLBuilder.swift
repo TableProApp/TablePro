@@ -220,13 +220,25 @@ nonisolated enum SQLBuilder {
         columns: [ColumnInfo]
     ) -> String {
         let quotedTable = qualifiedIdentifier(table: table, schema: schema, database: database, for: type)
+        let predicate = keyPredicate(primaryKeys, columns: columns, type: type, driver: driver, uniqueIn: quotedTable)
+        var variantEdits: [MSSQLVariantEdit] = []
         let assignments = changes.map { col, val in
             let qcol = quoteIdentifier(col, for: type)
-            if let val { return "\(qcol) = \(stringLiteral(val, for: type, driver: driver))" }
-            return "\(qcol) = NULL"
+            guard let val else { return "\(qcol) = NULL" }
+            let literal = stringLiteral(val, for: type, driver: driver)
+            let info = FilterColumnKind.column(named: col, in: columns)
+            guard type == .mssql, let info, MSSQLVariantValue.isVariant(typeName: info.typeName),
+                  let edit = MSSQLVariantEdit(
+                      text: val, value: literal, column: qcol, table: quotedTable, match: predicate,
+                      position: variantEdits.count + 1
+                  ) else { return "\(qcol) = \(literal)" }
+            variantEdits.append(edit)
+            return "\(qcol) = \(edit.variable)"
         }.joined(separator: ", ")
-        let predicate = keyPredicate(primaryKeys, columns: columns, type: type, driver: driver, uniqueIn: quotedTable)
-        return "UPDATE \(quotedTable) SET \(assignments) WHERE \(predicate)"
+        let update = "UPDATE \(quotedTable) SET \(assignments) WHERE \(predicate)"
+        guard !variantEdits.isEmpty else { return update }
+        // A SET inside `sp_executesql` reverts when the call returns.
+        return "EXEC sp_executesql \(MSSQLStringLiteral.quoted(MSSQLVariantEdit.batch(variantEdits, update: update)))"
     }
 
     // `firstWritableColumn` is the column Oracle names in a row of only defaults.

@@ -106,7 +106,7 @@ ln -s "$PROBES/export-twin-names-probe.swift" "$SOURCES/probe_Probe.swift"
 printf 'typealias EnginePlugin = %s\n' "$CLASS" > "$SOURCES/probe_Engine.swift"
 
 dependencies=""
-for product in TableProPluginKit TableProGzip TableProSQLGrammar TableProProcess $PRODUCTS; do
+for product in TableProPluginKit TableProGzip TableProMSSQLCore TableProSQLGrammar TableProProcess $PRODUCTS; do
     dependencies="$dependencies .product(name: \"$product\", package: \"TableProCore\"),"
 done
 system_target=""
