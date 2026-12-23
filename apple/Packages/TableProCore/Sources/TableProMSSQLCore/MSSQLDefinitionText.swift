@@ -39,6 +39,16 @@ public enum MSSQLDefinitionText {
         return isParenthesizedExpression(wrapped) ? wrapped : nil
     }
 
+    // The catalog stores `a > 0` as `([a]>(0))`; only the pair around the whole expression is removed.
+    public static func unwrappedExpression(_ definition: String) -> String {
+        let trimmed = definition.trimmingCharacters(in: .whitespacesAndNewlines)
+        var scalars = trimmed.unicodeScalars
+        guard scalars.first == "(", scalars.last == ")", isParenthesizedExpression(trimmed) else { return trimmed }
+        scalars.removeFirst()
+        scalars.removeLast()
+        return String(scalars).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     // `int`, `nvarchar(max)`, `decimal(18,2)`, `[dbo].[Money]`: a second word outside the group would start a statement.
     public static func isColumnType(_ text: String) -> Bool {
         let source = text as NSString
@@ -189,6 +199,16 @@ public struct MSSQLDefinitionRefusal: Error, LocalizedError, Sendable, Equatable
     public static func computedColumn(_ column: String) -> MSSQLDefinitionRefusal {
         MSSQLDefinitionRefusal(reason: String(
             format: String(localized: "The computed expression of column %@ is not one SQL expression, so it cannot be written."),
+            column
+        ))
+    }
+
+    public static func unreadComputedColumn(_ column: String) -> MSSQLDefinitionRefusal {
+        MSSQLDefinitionRefusal(reason: String(
+            format: String(localized: """
+                The formula of computed column %@ could not be read, so the column cannot be written. Reading it needs \
+                the VIEW DEFINITION permission on the table.
+                """),
             column
         ))
     }

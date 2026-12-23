@@ -74,8 +74,9 @@ internal enum TableDefinitionRenderer {
         guard column.isReadable else {
             return [GenerationKind.ephemeral.rawValue, expression].compactMap { $0 }.joined(separator: " ")
         }
-        guard let expression else { return nil }
-        return "GENERATED ALWAYS AS (\(expression))" + (column.generationKind.map { " \($0.rawValue)" } ?? "")
+        guard column.isComputed else { return nil }
+        return ["GENERATED ALWAYS", expression.map { "AS (\($0))" }, column.generationKind?.rawValue]
+            .compactMap { $0 }.joined(separator: " ")
     }
 
     private static func columnAttributes(_ column: EditableColumnDefinition) -> String {

@@ -198,8 +198,10 @@ internal struct SyncSafetyClassifier {
             ))
         }
 
-        // MySQL recomputes every row at once, and ClickHouse on the next merge or never.
-        if old.isStored, new.generationKind != nil, old.generationKind != new.generationKind {
+        // MySQL recomputes every row at once, and ClickHouse on the next merge or never. SQL Server persists only a
+        // formula that gives the same value again, so a column it already computed loses nothing.
+        let recomputesTheSame = typeFamily == .mssql && old.isComputed
+        if old.isStored, new.generationKind != nil, old.generationKind != new.generationKind, !recomputesTheSame {
             hazards.append(SyncHazard(
                 kind: .dataLoss,
                 severity: .refusedByDefault,

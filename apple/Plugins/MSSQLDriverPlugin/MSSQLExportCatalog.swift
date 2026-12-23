@@ -636,8 +636,9 @@ nonisolated extension MSSQLColumnRow {
             comment: comment,
             identityKind: isIdentity ? .always : nil,
             isGenerated: isGenerated,
-            generationExpression: nil,
-            generationKind: nil,
+            generationExpression: isComputed ? computedDefinition.map(MSSQLDefinitionText.unwrappedExpression) : nil,
+            // Set without an expression where the formula could not be read: the writer refuses such a column.
+            generationKind: isComputed ? (isPersisted ? .stored : .virtual) : nil,
             ddlSpelling: nil,
             ddlDefault: nil,
             ddlGenerationExpression: nil,
