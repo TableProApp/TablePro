@@ -19,7 +19,8 @@ struct PrincipalCreateDraft {
     }
 
     func definition(for capabilities: UsersRolesViewModel.Capabilities) -> PluginPrincipalDefinition {
-        let typedHost = Self.trimmed(host)
+        // MySQL and MariaDB store a host in lower case, so the staged account is spelled as the server will list it.
+        let typedHost = Self.trimmed(host).lowercased()
         return PluginPrincipalDefinition(
             ref: PluginPrincipalRef(
                 name: Self.trimmed(name),

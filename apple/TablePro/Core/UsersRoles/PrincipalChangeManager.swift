@@ -585,7 +585,7 @@ final class PrincipalChangeManager: ObservableObject {
         guard let connected else { return nil }
 
         let matches = { (ref: PluginPrincipalRef) in
-            ref.name.compare(connected.name, options: .caseInsensitive) == .orderedSame && ref.hasSameHost(as: connected)
+            ref.name.compare(connected.name, options: .caseInsensitive) == .orderedSame && ref.host == connected.host
         }
 
         if pendingDrops.keys.contains(where: matches) {
@@ -620,8 +620,7 @@ final class PrincipalChangeManager: ObservableObject {
     // MARK: - Bookkeeping
 
     func isListedOrStaged(_ ref: PluginPrincipalRef) -> Bool {
-        let isSame = { (other: PluginPrincipalRef) in other.name == ref.name && other.hasSameHost(as: ref) }
-        return principals.contains { isSame($0.ref) } || pendingCreates.contains { isSame($0.ref) }
+        principals.contains { $0.ref == ref } || pendingCreates.contains { $0.ref == ref }
     }
 
     // While the manager is undoing or redoing, NSUndoManager has already opened a group for the inverse registration,

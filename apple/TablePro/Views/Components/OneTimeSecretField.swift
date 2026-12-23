@@ -1,6 +1,7 @@
 import SwiftUI
 
-// A secret shown right after it was made, for the last time: hidden until asked for, and copied without showing it.
+// A secret shown right after it was made, for the last time: hidden until asked for, and copied without showing it. The
+// text cannot be selected, since a copy of a selection is not marked concealed and clipboard managers would keep it.
 struct OneTimeSecretField: View {
     struct Labels {
         let reveal: String
@@ -19,7 +20,6 @@ struct OneTimeSecretField: View {
         HStack(spacing: 8) {
             Text(verbatim: shown)
                 .font(.body.monospaced())
-                .textSelection(.enabled)
                 .lineLimit(1)
                 .truncationMode(.middle)
 

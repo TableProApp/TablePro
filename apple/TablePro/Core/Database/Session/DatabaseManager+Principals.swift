@@ -196,10 +196,9 @@ extension DatabaseManager {
         do {
             for statement in statements {
                 let result = try await driver.execute(query: statement.sql)
-                if let principal = Self.change(at: appliedCount, in: steps)?.principal,
-                   let secret = session.principals.issuedSecret(
-                       of: statement.sql, columns: result.columns, rows: result.rows
-                   ) {
+                if let secret = session.principals.issuedSecret(
+                    of: statement.sql, columns: result.columns, rows: result.rows
+                ), let principal = Self.change(at: appliedCount, in: steps)?.principal {
                     issued.append(IssuedPrincipalSecret(principal: principal, value: secret))
                 }
                 appliedCount += 1

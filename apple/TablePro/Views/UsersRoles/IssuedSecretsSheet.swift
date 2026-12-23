@@ -34,7 +34,7 @@ struct IssuedSecretsSheet: View {
                 .primaryActionStyle()
                 .accessibilityIdentifier("usersroles-issued-done")
         }
-        .fittedSheet(minWidth: 480, idealWidth: 520)
+        .fittedSheet(minWidth: 520, idealWidth: 600)
         .interactiveDismissDisabled()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("usersroles-issued-sheet")
