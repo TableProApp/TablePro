@@ -116,7 +116,11 @@ struct SQLReviewSheet: View {
         }
         .frame(width: Self.width)
         .background(Color(nsColor: .windowBackgroundColor))
-        .onExitCommand { isPresented = false }
+        // Cancel is off while the statements run, and so is Escape: what they answer shows up here.
+        .onExitCommand {
+            guard !isExecuting else { return }
+            isPresented = false
+        }
         .task { await prepare() }
     }
 

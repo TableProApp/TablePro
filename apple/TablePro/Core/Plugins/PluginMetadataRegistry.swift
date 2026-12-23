@@ -174,6 +174,9 @@ struct PluginMetadataSnapshot: Sendable {
 
         var supportsPrincipalConnectionLimit: Bool = true
 
+        // False where the server makes the secret itself, so there is no password to type for a new principal.
+        var supportsPrincipalPassword: Bool = true
+
         // False where users and roles are different kinds: there a role never logs in, and Can log in is a user's lock.
         var supportsRoleLogin: Bool = true
 
@@ -889,6 +892,7 @@ final class PluginMetadataRegistry: @unchecked Sendable {
                     .supportsRemoteDatabaseSession ?? false,
                 supportsPrincipalConnectionLimit: existingSnapshot?.capabilities
                     .supportsPrincipalConnectionLimit ?? true,
+                supportsPrincipalPassword: existingSnapshot?.capabilities.supportsPrincipalPassword ?? true,
                 supportsRoleLogin: existingSnapshot?.capabilities.supportsRoleLogin ?? true,
                 largeValueFunctions: existingSnapshot?.capabilities.largeValueFunctions,
                 readsCheckListsFromDDL: existingSnapshot?.capabilities.readsCheckListsFromDDL ?? true,

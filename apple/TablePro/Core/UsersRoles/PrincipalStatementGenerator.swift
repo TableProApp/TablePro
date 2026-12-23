@@ -137,8 +137,12 @@ struct PrincipalStatementGenerator {
             )
         }
         if !changeSet.grantsToAdd.isEmpty {
+            let grants = driver.generateGrantSQL(changeSet: changeSet)
+            if grants == nil, let reason = driver.grantRefusal(changeSet: changeSet) {
+                throw DatabaseError.queryFailed(reason)
+            }
             statements += try wrap(
-                driver.generateGrantSQL(changeSet: changeSet),
+                grants,
                 description: String(
                     format: String(localized: "Grant privileges to %@"),
                     changeSet.principal.displayName
