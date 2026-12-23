@@ -2,6 +2,7 @@ import Combine
 import Foundation
 import os
 import TableProPluginKit
+import TableProUIModels
 
 @MainActor
 final class ServerDashboardViewModel: ObservableObject {
@@ -12,7 +13,7 @@ final class ServerDashboardViewModel: ObservableObject {
     let connectionId: UUID
     let databaseType: DatabaseType
     @Published private(set) var provider: ServerDashboardQueryProvider?
-    // Terminate and Cancel Query change the server, so Read-Only turns both off.
+    // Terminate and Stop Query change the server, so Read-Only turns both off.
     @Published private(set) var isReadOnly = false
 
     // MARK: - Data
@@ -43,13 +44,13 @@ final class ServerDashboardViewModel: ObservableObject {
         KeyPathComparator(\DashboardSession.durationSeconds, order: .reverse),
     ]
 
-    // MARK: - Kill / Cancel Confirmation
+    // MARK: - Terminate / Stop Confirmation
 
     @Published var showKillConfirmation: Bool = false
     @Published var pendingKillSession: DashboardSession?
     @Published var showCancelConfirmation: Bool = false
     @Published var pendingCancelSession: DashboardSession?
-    @Published var actionError: String?
+    @Published var actionError: ErrorPresentation?
 
     // MARK: - Selection
 
@@ -63,7 +64,7 @@ final class ServerDashboardViewModel: ObservableObject {
     // MARK: - Private
 
     nonisolated(unsafe) private var refreshTask: Task<Void, Never>?
-    // What Refresh Now, Terminate or Cancel Query asked for and has not run, forcing the tiles when any of them did.
+    // What Refresh Now, Terminate or Stop Query asked for and has not run, forcing the tiles when any of them did.
     private var requestedRefresh: Bool?
     // Held for the whole pass. The spinner is not the lock: stopAutoRefresh clears it while a pass may still be finishing.
     private var isPassRunning = false
@@ -398,13 +399,19 @@ final class ServerDashboardViewModel: ObservableObject {
         if let denial = decision.denialError { throw denial }
     }
 
-    private func reportSessionGone(_ processId: String) {
+    private func reportSessionGone(_ processId: String, title: String) {
         Self.logger.notice("Session \(processId) had ended before the action reached it")
-        actionError = String(
-            format: String(localized: "Session %@ had already ended, so there was nothing to stop."),
-            processId
+        actionError = ErrorPresentation(
+            title: title,
+            message: String(
+                format: String(localized: "Session %@ had already ended, so there was nothing to stop."),
+                processId
+            )
         )
     }
+
+    private static var terminateFailureTitle: String { String(localized: "Couldn't Terminate the Session") }
+    private static var stopFailureTitle: String { String(localized: "Couldn't Stop the Query") }
 
     // No turn held and no query in flight, so a statement submitted now reaches the connection before any the UI
     // starts next; the check and the submit run without an await between them, so no tab can slip in.
@@ -441,16 +448,16 @@ final class ServerDashboardViewModel: ObservableObject {
             if provider.reachedSession(try await runSessionAction(sql)) {
                 Self.logger.info("Killed session \(processId)")
             } else {
-                reportSessionGone(processId)
+                reportSessionGone(processId, title: Self.terminateFailureTitle)
             }
             await requestRefresh(forcingTiles: false)
         } catch {
             Self.logger.error("Failed to kill session \(processId): \(error.localizedDescription)")
-            actionError = error.localizedDescription
+            actionError = ErrorPresentation(title: Self.terminateFailureTitle, message: error.localizedDescription)
         }
     }
 
-    // MARK: - Cancel Query
+    // MARK: - Stop Query
 
     func confirmCancelQuery(_ session: DashboardSession) {
         pendingCancelSession = session
@@ -459,10 +466,10 @@ final class ServerDashboardViewModel: ObservableObject {
 
     static func cancelConfirmationMessage(for session: DashboardSession) -> String {
         guard !session.user.isEmpty else {
-            return String(format: String(localized: "Cancel the running query for session %@?"), session.id)
+            return String(format: String(localized: "Stop the running query for session %@?"), session.id)
         }
         return String(
-            format: String(localized: "Cancel the running query for session %1$@ (user %2$@)?"),
+            format: String(localized: "Stop the running query for session %1$@ (user %2$@)?"),
             session.id,
             session.user
         )
@@ -477,25 +484,28 @@ final class ServerDashboardViewModel: ObservableObject {
         guard let provider, let sql = provider.cancelQuerySQL(processId: processId) else { return }
 
         do {
-            try await authorizeSessionAction(sql, title: String(localized: "Cancel Query"))
+            try await authorizeSessionAction(sql, title: String(localized: "Stop Query"))
             // The server cancels whatever the session runs now, and the list kept refreshing while the alert and Touch ID
             // waited.
             guard board.sessions.first(where: { $0.id == processId })?.query ?? confirmed.query == confirmed.query else {
-                actionError = String(
-                    format: String(localized: "Session %@ has moved on to another query, so nothing was stopped."),
-                    processId
+                actionError = ErrorPresentation(
+                    title: Self.stopFailureTitle,
+                    message: String(
+                        format: String(localized: "Session %@ has moved on to another query, so nothing was stopped."),
+                        processId
+                    )
                 )
                 return
             }
             if provider.reachedSession(try await runSessionAction(sql)) {
                 Self.logger.info("Cancelled query for process \(processId)")
             } else {
-                reportSessionGone(processId)
+                reportSessionGone(processId, title: Self.stopFailureTitle)
             }
             await requestRefresh(forcingTiles: false)
         } catch {
             Self.logger.error("Failed to cancel query for process \(processId): \(error.localizedDescription)")
-            actionError = error.localizedDescription
+            actionError = ErrorPresentation(title: Self.stopFailureTitle, message: error.localizedDescription)
         }
     }
 }

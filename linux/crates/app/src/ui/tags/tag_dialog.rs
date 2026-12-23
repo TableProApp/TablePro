@@ -40,8 +40,8 @@ pub(super) struct TagForm {
 impl TagForm {
     pub(super) fn new(existing: &[ConnectionTag], editing: Option<&ConnectionTag>) -> Self {
         let (heading, confirm) = match editing {
-            Some(_) => (crate::i18n::gettext("Edit Tag"), crate::i18n::gettext("Save")),
-            None => (crate::i18n::gettext("New Tag"), crate::i18n::gettext("Create")),
+            Some(_) => (crate::i18n::gettext("Edit Tag"), crate::i18n::gettext("_Save")),
+            None => (crate::i18n::gettext("New Tag"), crate::i18n::gettext("C_reate")),
         };
         let dialog = adw::AlertDialog::new(Some(&heading), None);
         let name = adw::EntryRow::builder()
@@ -55,7 +55,7 @@ impl TagForm {
         rows.append(&name);
         rows.append(&color);
         dialog.set_extra_child(Some(&rows));
-        dialog.add_response(CANCEL, &crate::i18n::gettext("Cancel"));
+        dialog.add_response(CANCEL, &crate::i18n::gettext("_Cancel"));
         dialog.add_response(SAVE, &confirm);
         dialog.set_response_appearance(SAVE, adw::ResponseAppearance::Suggested);
         dialog.set_default_response(Some(SAVE));
@@ -136,7 +136,7 @@ fn color_row() -> adw::ComboRow {
         },
     );
     adw::ComboRow::builder()
-        .title(crate::i18n::gettext("Colour"))
+        .title(crate::i18n::gettext("Color"))
         .model(&names)
         .factory(&factory)
         .expression(gtk::PropertyExpression::new(

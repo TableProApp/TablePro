@@ -547,7 +547,7 @@ fn download_row(
     limits: &ShareLimits,
     draft: Option<&ShareForm>,
 ) -> Option<adw::SwitchRow> {
-    let title = gettext("Allow viewers to download");
+    let title = gettext("Allow Viewers to Download");
     if !limits.disable_download {
         let switch = gtk::Switch::builder()
             .active(true)
@@ -610,7 +610,7 @@ fn pro_tag(dialog: &ShareDialog, option: &str) -> gtk::Button {
     let tag = gtk::Button::builder()
         .label(gettext("Pro"))
         .valign(gtk::Align::Center)
-        .tooltip_text(gettext("Show the Pro plan in your browser"))
+        .tooltip_text(gettext("Show the Pro Plan in Your Browser"))
         .css_classes(["flat", "accent", "caption-heading"])
         .build();
     tag.update_property(&[gtk::accessible::Property::Description(&gettext_f(

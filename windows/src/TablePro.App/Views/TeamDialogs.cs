@@ -608,7 +608,6 @@ internal static class TeamDialogs
     {
         Text = text,
         TextWrapping = TextWrapping.Wrap,
-        Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
-        Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
+        Style = (Style)Application.Current.Resources["SecondaryCaptionTextBlockStyle"],
     };
 }

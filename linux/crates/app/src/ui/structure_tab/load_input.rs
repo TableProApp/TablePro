@@ -14,6 +14,8 @@ pub(crate) enum LoadInput {
     LinkChanged(LinkGeneration),
     /// The table's definition changed elsewhere.
     SchemaChanged,
-    /// Try Again on the error page, or Retry on the banner.
+    /// Try Again, on the error page or on the banner.
     Retry,
+    /// The loading page's Stop.
+    Stop,
 }

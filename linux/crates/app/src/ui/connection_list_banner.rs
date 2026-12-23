@@ -14,7 +14,7 @@ pub(crate) fn banner_content(state: &ConnectionListState) -> Option<BannerConten
     };
     Some(BannerContent {
         title: title_for(problem),
-        button_label: crate::i18n::gettext("Reset…"),
+        button_label: crate::i18n::gettext("_Reset…"),
     })
 }
 
@@ -68,7 +68,7 @@ mod tests {
         }))
         .expect("a banner for a corrupt file");
         assert_eq!(corrupt.title, "Saved connections could not be read");
-        assert_eq!(corrupt.button_label, "Reset…");
+        assert_eq!(corrupt.button_label, "_Reset…");
 
         let newer = banner_content(&problem(DocumentProblemKind::NewerVersion { found: 2, expected: 1 }))
             .expect("a banner for a newer file");

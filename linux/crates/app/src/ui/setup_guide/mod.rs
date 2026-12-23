@@ -641,7 +641,7 @@ impl SetupGuide {
         let label = match ending {
             SetupEnding::Open(_) => gettext("_Open Connection"),
             SetupEnding::Select(_) => gettext("_Show Connections"),
-            SetupEnding::NewConnection => gettext("_Add Connection"),
+            SetupEnding::NewConnection => gettext("_New Connection"),
             SetupEnding::Sample => gettext("_Open Sample"),
             SetupEnding::Stay => gettext("_Done"),
         };

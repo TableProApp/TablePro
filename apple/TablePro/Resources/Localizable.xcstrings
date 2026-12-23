@@ -24120,6 +24120,9 @@
     "A profile not on this Mac" : {
 
     },
+    "a program in a terminal" : {
+
+    },
     "A project named “%@” already exists." : {
 
     },
@@ -60113,6 +60116,9 @@
         }
       }
     },
+    "Close All Results" : {
+
+    },
     "Close All Tabs" : {
       "localizations" : {
         "fr" : {
@@ -60909,6 +60915,9 @@
           }
         }
       }
+    },
+    "Closing all results removes their rows." : {
+
     },
     "Closing now stops the run between statements. Statements that already ran stay applied." : {
       "localizations" : {
@@ -81545,6 +81554,9 @@
     "Couldn't Start the Team Key Over" : {
 
     },
+    "Couldn't Stop the Query" : {
+
+    },
     "Couldn't Stop the Reset" : {
       "localizations" : {
         "fr" : {
@@ -81664,6 +81676,9 @@
           }
         }
       }
+    },
+    "Couldn't Terminate the Session" : {
+
     },
     "Couldn't Uninstall" : {
       "localizations" : {
@@ -102315,6 +102330,9 @@
           }
         }
       }
+    },
+    "Editing a Sent Message" : {
+
     },
     "Editor" : {
       "extractionState" : "manual",
@@ -179122,6 +179140,9 @@
     "Open SSH Shell" : {
 
     },
+    "Open SSH shell “%@”" : {
+
+    },
     "Open Structure" : {
       "localizations" : {
         "fr" : {
@@ -192467,6 +192488,9 @@
           }
         }
       }
+    },
+    "Program running in the terminal “%@”" : {
+
     },
     "Progress estimated (%d table(s) could not be counted)" : {
       "extractionState" : "stale",
@@ -224567,6 +224591,9 @@
     "Send Values" : {
 
     },
+    "Sending it replaces the message and the replies after it." : {
+
+    },
     "Sending this Mac's environment variables to the server was not approved." : {
 
     },
@@ -244123,6 +244150,9 @@
         }
       }
     },
+    "Stop query for session %@" : {
+
+    },
     "Stop Reconnecting" : {
 
     },
@@ -244495,6 +244525,12 @@
           }
         }
       }
+    },
+    "Stop the running query for session %@?" : {
+
+    },
+    "Stop the running query for session %1$@ (user %2$@)?" : {
+
     },
     "Stop Transfer" : {
 

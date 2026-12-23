@@ -378,7 +378,7 @@ pub(crate) fn present(init: ExportDialogInit<'_>) {
         csv_group.set_visible(pick(formats, row.selected()) == Format::Csv);
     });
 
-    let export_button = gtk::Button::builder().label(crate::i18n::gettext("Export…")).build();
+    let export_button = gtk::Button::with_mnemonic(&crate::i18n::gettext("_Export…"));
     export_button.add_css_class("suggested-action");
     let footer = footer(&reset_button(&rows, settings), &export_button);
 
@@ -412,7 +412,8 @@ pub(crate) fn present(init: ExportDialogInit<'_>) {
 
 fn reset_button(rows: &Rc<CsvRows>, settings: &Rc<tablepro_linux_platform::AppSettings>) -> gtk::Button {
     let button = gtk::Button::builder()
-        .label(crate::i18n::gettext("Reset to Defaults"))
+        .label(crate::i18n::gettext("_Reset to Defaults"))
+        .use_underline(true)
         .build();
     button.add_css_class("flat");
     let rows = rows.clone();
@@ -639,7 +640,7 @@ mod tests {
         assert_eq!(
             rows.subtitle().as_deref(),
             Some(
-                "Runs the statement again on a separate read-only connection, without this editor's USE or SET changes"
+                "Runs the statement again on a separate read-only connection, without this editor’s USE or SET changes"
             )
         );
     }

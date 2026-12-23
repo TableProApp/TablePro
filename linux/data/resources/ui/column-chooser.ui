@@ -20,9 +20,9 @@
             <child>
               <object class="GtkSearchEntry" id="search_entry">
                 <property name="hexpand">true</property>
-                <property name="placeholder-text" translatable="yes">Search Columns</property>
+                <property name="placeholder-text" translatable="yes">Search columns…</property>
                 <accessibility>
-                  <property name="label" translatable="yes">Search Columns</property>
+                  <property name="label" translatable="yes">Search columns</property>
                 </accessibility>
               </object>
             </child>
@@ -71,12 +71,14 @@
           <object class="GtkActionBar">
             <child type="start">
               <object class="GtkButton" id="reset_button">
-                <property name="label" translatable="yes">Reset Columns</property>
+                <property name="label" translatable="yes">_Reset Columns</property>
+                <property name="use-underline">true</property>
               </object>
             </child>
             <child type="end">
               <object class="GtkButton" id="show_all_button">
-                <property name="label" translatable="yes">Show All</property>
+                <property name="label" translatable="yes">Show _All</property>
+                <property name="use-underline">true</property>
               </object>
             </child>
           </object>

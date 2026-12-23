@@ -31,7 +31,11 @@ struct TableListView: View {
     /// to a list that never shows it.
     @SceneStorage private var searchText: String
 
-    init(connectionId: UUID) {
+    // Asks first where the switch ends an open transaction, as the title menu does.
+    private let switchDatabase: (String) -> Void
+
+    init(connectionId: UUID, switchDatabase: @escaping (String) -> Void) {
+        self.switchDatabase = switchDatabase
         _searchText = SceneStorage(wrappedValue: "", "tableList.searchText.\(connectionId.uuidString)")
     }
 
@@ -103,13 +107,13 @@ struct TableListView: View {
         let grouped = Dictionary(grouping: filteredTables, by: \.type.listSection)
         return TableInfo.TableKind.ListSection.allCases.compactMap { section in
             guard let items = grouped[section], !items.isEmpty else { return nil }
-            return (Self.sectionTitle(section), items)
+            return (sectionTitle(section), items)
         }
     }
 
-    private static func sectionTitle(_ section: TableInfo.TableKind.ListSection) -> String {
+    private func sectionTitle(_ section: TableInfo.TableKind.ListSection) -> String {
         switch section {
-        case .tables: return String(localized: "Tables")
+        case .tables: return coordinator.objectNoun.plural
         case .views: return String(localized: "Views")
         }
     }
@@ -133,7 +137,7 @@ struct TableListView: View {
                 Section {
                     // By bytes: `id` is the name, which merges two Redis keys spelled é two ways.
                     ForEach(items, id: \.nameBytes) { table in
-                        TableRow(table: table)
+                        TableRow(table: table, noun: coordinator.objectNoun)
                         .tag(table)
                         .contextMenu {
                             Button {
@@ -203,7 +207,7 @@ struct TableListView: View {
             .environment(appState)
             .environment(coordinator)
         }
-        .searchable(text: $searchText, prompt: "Search tables")
+        .searchable(text: $searchText, prompt: Text(verbatim: coordinator.objectNoun.searchPrompt))
         .searchFocused($searchFocused)
         .textInputAutocapitalization(.never)
         .refreshable {
@@ -224,11 +228,7 @@ struct TableListView: View {
         }
         .overlay {
             if tables.isEmpty {
-                ContentUnavailableView(
-                    "No Tables",
-                    systemImage: "tablecells",
-                    description: Text("This database has no tables.")
-                )
+                emptyObjects
             } else if filteredTables.isEmpty && !searchText.isEmpty {
                 ContentUnavailableView.search(text: searchText)
             }
@@ -258,10 +258,13 @@ struct TableListView: View {
             }
         } message: {
             if let action = tableToTruncate {
-                Text(ddlConfirmation(String(
-                    format: String(localized: "All data in \"%@\" will be permanently deleted."),
-                    action.table.name
-                )))
+                Text(ddlConfirmation(
+                    String(
+                        format: String(localized: "All data in \"%@\" will be permanently deleted."),
+                        action.table.name
+                    ),
+                    at: action.placement
+                ))
             }
         }
         .confirmationDialog(
@@ -290,10 +293,13 @@ struct TableListView: View {
             }
         } message: {
             if let action = tableToDrop {
-                Text(ddlConfirmation(String(
-                    format: String(localized: "The table \"%@\" and all its data will be permanently deleted."),
-                    action.table.name
-                )))
+                Text(ddlConfirmation(
+                    String(
+                        format: String(localized: "The table \"%@\" and all its data will be permanently deleted."),
+                        action.table.name
+                    ),
+                    at: action.placement
+                ))
             }
         }
         .onChange(of: coordinator.tablePlacement) {
@@ -315,6 +321,66 @@ struct TableListView: View {
             showError = true
         }
         return outcome == .passed
+    }
+
+    private var emptyState: EmptyObjectsState {
+        EmptyObjectsState(
+            noun: coordinator.objectNoun,
+            listsOneSchema: coordinator.supportsSchemas,
+            listFailed: coordinator.tablesUnread,
+            offers: EmptyObjectsState.Offers(
+                otherDatabases: coordinator.offersOtherDatabases,
+                otherSchemas: coordinator.offersOtherSchemas,
+                runsSQLFile: canRunSQLFile,
+                importsFiles: !importFormats.isEmpty
+            )
+        )
+    }
+
+    private var emptyObjects: some View {
+        let state = emptyState
+        return ContentUnavailableView {
+            Label(state.title, systemImage: "tablecells")
+        } description: {
+            Text(verbatim: state.message)
+        } actions: {
+            ForEach(state.actions, id: \.self) { action in
+                if action == state.actions.first {
+                    emptyObjectsButton(action)
+                        .buttonStyle(.borderedProminent)
+                } else {
+                    emptyObjectsButton(action)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func emptyObjectsButton(_ action: EmptyObjectsState.Action) -> some View {
+        switch action {
+        case .tryAgain:
+            Button("Try Again") {
+                Task { await coordinator.refreshTables() }
+            }
+        case .switchDatabase:
+            Menu("Switch Database") {
+                DatabasePicker(coordinator: coordinator, select: switchDatabase)
+                    .pickerStyle(.inline)
+                    .labelsHidden()
+            }
+            .menuStyle(.button)
+        case .switchSchema:
+            Menu("Switch Schema") {
+                SchemaPicker(coordinator: coordinator)
+                    .pickerStyle(.inline)
+                    .labelsHidden()
+            }
+            .menuStyle(.button)
+        case .runSQLFile:
+            Button("Run SQL File…") { pickFile(for: [MobileImportFormats.sql]) }
+        case .importFile:
+            Button("Import…") { pickFile(for: importFormats) }
+        }
     }
 
     @ToolbarContentBuilder
@@ -399,9 +465,9 @@ struct TableListView: View {
         return driver
     }
 
-    private func ddlConfirmation(_ message: String) -> String {
+    private func ddlConfirmation(_ message: String, at placement: ConnectionCoordinator.TablePlacement) -> String {
         OpenTransactionWarning.ddlConfirmation(
-            message,
+            coordinator.location(database: placement.database, schema: placement.schema).confirming(message),
             type: connection.type,
             holdsTransaction: coordinator.transactionHold != nil
         )
@@ -415,6 +481,7 @@ private struct PendingTableAction {
 
 private struct TableRow: View {
     let table: TableInfo
+    let noun: DatabaseObjectNoun
 
     var body: some View {
         RowItemLabel(title: table.name) {
@@ -428,11 +495,11 @@ private struct TableRow: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibilityLabel)
-        .accessibilityHint(Text("Opens table data"))
+        .accessibilityHint(Text(verbatim: noun.openHint))
     }
 
     private var accessibilityLabel: Text {
-        let kind = TableKindPresentation.accessibilityKind(for: table.type)
+        let kind = TableKindPresentation.accessibilityKind(for: table.type, noun: noun)
         if let rowCount = table.rowCount {
             return Text("\(kind), \(table.name), \(rowCount) rows")
         }

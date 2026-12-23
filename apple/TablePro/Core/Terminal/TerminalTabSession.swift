@@ -158,6 +158,11 @@ final class TerminalTabSession {
         state == .running
     }
 
+    // Closing it now would end something: a command, a script or a statement, not an idle prompt.
+    var isAtWork: Bool {
+        isRunning && TerminalProgramActivity.isAtWork(kind, pid: pid_t(bitPattern: core.pid()))
+    }
+
     var exitedTitle: String {
         if case .sshShell = kind, endCause != nil { return String(localized: "Connection Lost") }
         return TerminalCLIRegistry.exitedTitle(for: kind.client)

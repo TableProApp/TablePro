@@ -261,7 +261,7 @@ public sealed partial class HomeView : UserControl
         }
 
         ConnectionTree.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
-        LibrarySearch.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
+        SearchHost.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
         foreach (var command in new UIElement[] { TagsButton, SelectButton })
         {
             command.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;

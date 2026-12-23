@@ -54,7 +54,7 @@ fn hold_not_null(row: &adw::SwitchRow, key: bool) {
     row.set_sensitive(!key);
     let widget = row.upcast_ref::<gtk::Widget>();
     if key {
-        let text = crate::i18n::gettext("A primary key column can't take NULL.");
+        let text = crate::i18n::gettext("A primary key column can’t take NULL.");
         row.set_tooltip_text(Some(&text));
         widget.update_property(&[gtk::accessible::Property::Description(&text)]);
     } else {
@@ -477,7 +477,7 @@ fn character_set_rows(
 ) -> (adw::ComboRow, adw::ComboRow) {
     let catalog = context.character_set_catalog();
     let character_set_row = adw::ComboRow::builder()
-        .title(crate::i18n::gettext("Character Set"))
+        .title(crate::i18n::gettext("Character set"))
         .build();
     character_set_row.set_widget_name("col-charset");
     let collation_row = adw::ComboRow::builder()

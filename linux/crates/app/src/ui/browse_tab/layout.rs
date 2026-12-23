@@ -1,7 +1,6 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use gtk4 as gtk;
 use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
 use gtk4::{gio, glib};
@@ -16,7 +15,9 @@ use tablepro_session::runtime::Tasks;
 use super::browse_tab_widgets::BrowseTabWidgets;
 use super::pager_bar::PagerRequest;
 use super::pending_changes_bar::PendingChangesRequest;
-use super::{BrowseTab, BrowseTabInput, GridInput, PAGE_SIZE_OPTIONS, PagingInput, SaveInput, loading_description};
+use super::{
+    BrowseTab, BrowseTabInput, DataInput, GridInput, PAGE_SIZE_OPTIONS, PagingInput, SaveInput, loading_description,
+};
 use crate::i18n::gettext;
 use crate::persistence::ColumnLayoutStore;
 use crate::services::tab_tracker_handle::TabTrackerHandle;
@@ -45,16 +46,16 @@ pub(super) fn build(tab: &BrowseTab, init: &LayoutInit<'_>) -> BrowseTabWidgets 
         .set_description(Some(&loading_description(init.table_label)));
     imp.inner_stack.set_visible_child_name("loading");
     imp.read_only_banner.set_revealed(init.read_only);
-    let page_sizes = page_size_choices(&imp.page_size_dropdown, init.page_size);
+    let page_sizes = page_sizes_with(init.page_size);
     for (button, menu) in [
-        (&imp.overflow_button, overflow_menu(&page_sizes)),
+        (&imp.options_button, options_menu(&page_sizes)),
         (&imp.more_button, more_menu(&page_sizes)),
         (&imp.json_more, json_menu(&page_sizes)),
     ] {
         crate::application::keymap::follow_menu(&menu);
         button.set_menu_model(Some(&menu));
     }
-    connect_controls(tab, page_sizes.clone());
+    connect_controls(tab);
     BrowseTabWidgets {
         inner_stack: imp.inner_stack.get(),
         loading_page: imp.loading_page.get(),
@@ -71,18 +72,17 @@ pub(super) fn build(tab: &BrowseTab, init: &LayoutInit<'_>) -> BrowseTabWidgets 
         delete_button: imp.delete_button.get(),
         pager_bar: imp.pager_bar.get(),
         pending_bar: imp.pending_bar.get(),
-        page_size_dropdown: imp.page_size_dropdown.get(),
-        page_sizes,
     }
 }
 
+/// The options, and what a narrow tab takes off the bar.
 fn more_menu(page_sizes: &[u64]) -> gio::Menu {
     let actions = gio::Menu::new();
     actions.append(Some(&gettext("_Filter Rows")), Some("browse.filter"));
     actions.append(Some(&gettext("Col_umns…")), Some("grid.columns"));
+    actions.append(Some(&gettext("_Highlight Rules…")), Some("grid.highlight-rules"));
     actions.append_item(&export_item());
     actions.append(Some(&gettext("_Count Rows")), Some("browse.count-rows"));
-    actions.append(Some(&gettext("_Highlight Rules…")), Some("grid.highlight-rules"));
     let rows = gio::Menu::new();
     rows.append(Some(&gettext("_Insert Row")), Some("grid.insert-row"));
     rows.append(Some(&gettext("_Delete Selected Rows")), Some("grid.delete-rows"));
@@ -101,13 +101,16 @@ fn more_menu(page_sizes: &[u64]) -> gio::Menu {
     menu
 }
 
-// Holds only what the medium breakpoint takes off the bar.
-fn overflow_menu(page_sizes: &[u64]) -> gio::Menu {
+fn options_menu(page_sizes: &[u64]) -> gio::Menu {
     let actions = gio::Menu::new();
     actions.append(Some(&gettext("Col_umns…")), Some("grid.columns"));
+    actions.append(Some(&gettext("_Highlight Rules…")), Some("grid.highlight-rules"));
     actions.append_item(&export_item());
+    let view = gio::Menu::new();
+    view.append(Some(&gettext("_Wrap Text")), Some("grid.wrap-text"));
     let menu = gio::Menu::new();
     menu.append_section(None, &actions);
+    menu.append_section(None, &view);
     menu.append_section(Some(&gettext("Rows per Page")), &page_size_menu(page_sizes));
     menu
 }
@@ -145,8 +148,14 @@ fn page_size_menu(page_sizes: &[u64]) -> gio::Menu {
 /// the SQL editor. It offers what the connection's engine evaluates, and
 /// its typed filter is a query document on an engine of documents and a
 /// WHERE clause on the rest.
-pub(super) fn filter_strip(tab: &BrowseTab, initial: &FilterSet, dialect: Option<Arc<dyn SqlDialect>>) -> FilterStrip {
+pub(super) fn filter_strip(
+    tab: &BrowseTab,
+    initial: &FilterSet,
+    dialect: Option<Arc<dyn SqlDialect>>,
+    settings: &AppSettings,
+) -> FilterStrip {
     let strip = FilterStrip::new(Vec::new(), initial);
+    strip.remember_mode(settings.gio());
     if dialect.as_ref().map(|dialect| dialect.grammar()) == Some(SqlGrammar::Mongo) {
         strip.take_documents();
     }
@@ -245,18 +254,7 @@ fn connect_grid(tab: &BrowseTab, grid: &DataGrid) {
 }
 
 /// The usual sizes, and the tab's own when Preferences or a saved tab
-/// set another, so the dropdown always shows the size the tab reads.
-/// Gives back the size at each position.
-fn page_size_choices(dropdown: &gtk::DropDown, page_size: u64) -> Vec<u64> {
-    let sizes = page_sizes_with(page_size);
-    let labels: Vec<String> = sizes.iter().map(|n| format_thousands(*n)).collect();
-    let strs: Vec<&str> = labels.iter().map(String::as_str).collect();
-    dropdown.set_model(Some(&gtk::StringList::new(&strs)));
-    let selected = sizes.iter().position(|n| *n == page_size).unwrap_or_default();
-    dropdown.set_selected(u32::try_from(selected).unwrap_or_default());
-    sizes
-}
-
+/// set another, so the menu always shows the size the tab reads.
 fn page_sizes_with(page_size: u64) -> Vec<u64> {
     let mut sizes = PAGE_SIZE_OPTIONS.to_vec();
     if !sizes.contains(&page_size) {
@@ -276,7 +274,7 @@ fn sender<I: Into<BrowseTabInput> + 'static>(tab: &BrowseTab, msg: fn() -> I) ->
     }
 }
 
-fn connect_controls(tab: &BrowseTab, page_sizes: Vec<u64>) {
+fn connect_controls(tab: &BrowseTab) {
     let imp = tab.imp();
     for (request, send) in [
         (PagerRequest::First, sender(tab, || PagingInput::FirstPage)),
@@ -297,17 +295,10 @@ fn connect_controls(tab: &BrowseTab, page_sizes: Vec<u64>) {
     ] {
         imp.pending_bar.connect_request(request, move |_| send());
     }
-    let export = sender(tab, || GridInput::Export);
-    imp.export_button.connect_clicked(move |_| export());
     let retry = sender(tab, || PagingInput::Refresh);
     imp.retry_button.connect_clicked(move |_| retry());
-    let tab = tab.downgrade();
-    imp.page_size_dropdown.connect_selected_notify(move |dropdown| {
-        let index = usize::try_from(dropdown.selected()).unwrap_or(usize::MAX);
-        if let (Some(tab), Some(&size)) = (tab.upgrade(), page_sizes.get(index)) {
-            tab.send(PagingInput::PageSizeChanged(size));
-        }
-    });
+    let stop = sender(tab, || DataInput::Stop);
+    imp.stop_button.connect_clicked(move |_| stop());
 }
 
 /// The top-bar slot draws a thin strip even when every banner in it is
@@ -351,40 +342,28 @@ mod tests {
     fn every_action_in_the_more_menu_has_an_access_key_of_its_own() {
         // A page size is a number, which takes no key.
         crate::test_support::assert_access_keys(&more_menu(&[]));
-        crate::test_support::assert_access_keys(&overflow_menu(&[]));
+        crate::test_support::assert_access_keys(&options_menu(&[]));
     }
 
     #[test]
-    fn the_more_menus_export_shows_the_export_results_key() {
-        let actions = more_menu(&[]).item_link(0, "section").expect("the menu's actions");
-        let read = |item: i32, attribute: &str| {
-            actions
-                .item_attribute_value(item, attribute, None)
-                .and_then(|value| value.get::<String>())
-        };
-        let export = (0..actions.n_items())
-            .find(|&item| read(item, "action").as_deref() == Some("browse.export"))
-            .expect("Export Rows in the More menu");
+    fn export_shows_the_export_results_key_in_every_menu() {
+        for menu in [options_menu(&[]), more_menu(&[])] {
+            let actions = menu.item_link(0, "section").expect("the menu's actions");
+            let read = |item: i32, attribute: &str| {
+                actions
+                    .item_attribute_value(item, attribute, None)
+                    .and_then(|value| value.get::<String>())
+            };
+            let export = (0..actions.n_items())
+                .find(|&item| read(item, "action").as_deref() == Some("browse.export"))
+                .expect("Export Rows");
 
-        assert_eq!(read(export, "accel").as_deref(), Some("<Primary><Shift>e"));
+            assert_eq!(read(export, "accel").as_deref(), Some("<Primary><Shift>e"));
+        }
     }
 
-    #[test]
-    fn the_narrow_menu_keeps_highlight_rules_available() {
-        let actions = more_menu(&[]).item_link(0, "section").expect("actions");
-        assert!((0..actions.n_items()).any(|item| {
-            actions
-                .item_attribute_value(item, "action", None)
-                .and_then(|value| value.get::<String>())
-                .as_deref()
-                == Some("grid.highlight-rules")
-        }));
-    }
-
-    #[test]
-    fn the_more_menu_offers_wrap_text() {
-        let menu = more_menu(&[]);
-        let offered = (0..menu.n_items())
+    fn offers(menu: &gio::Menu, action: &str) -> bool {
+        (0..menu.n_items())
             .filter_map(|section| menu.item_link(section, "section"))
             .any(|section| {
                 (0..section.n_items()).any(|item| {
@@ -392,22 +371,29 @@ mod tests {
                         .item_attribute_value(item, "action", None)
                         .and_then(|value| value.get::<String>())
                         .as_deref()
-                        == Some("grid.wrap-text")
+                        == Some(action)
                 })
-            });
-
-        assert!(offered);
+            })
     }
 
-    #[gtk4::test]
-    fn the_dropdown_shows_a_page_size_set_in_preferences() {
-        let dropdown = gtk::DropDown::default();
+    #[test]
+    fn every_width_offers_the_same_options() {
+        for action in [
+            "grid.columns",
+            "grid.highlight-rules",
+            "browse.export",
+            "grid.wrap-text",
+            "browse.page-size",
+        ] {
+            for menu in [options_menu(&[1_000]), more_menu(&[1_000])] {
+                assert!(offers(&menu, action), "a menu lacks {action}");
+            }
+        }
+    }
 
-        let sizes = page_size_choices(&dropdown, 2_500);
-
-        assert_eq!(sizes, [100, 500, 1_000, 2_500, 5_000, 10_000]);
-        assert_eq!(sizes.get(dropdown.selected() as usize), Some(&2_500));
-        assert_eq!(page_size_choices(&dropdown, 1_000), PAGE_SIZE_OPTIONS);
-        assert_eq!(sizes.len(), PAGE_SIZE_OPTIONS.len() + 1);
+    #[test]
+    fn the_page_sizes_hold_one_set_in_preferences() {
+        assert_eq!(page_sizes_with(2_500), [100, 500, 1_000, 2_500, 5_000, 10_000]);
+        assert_eq!(page_sizes_with(1_000), PAGE_SIZE_OPTIONS);
     }
 }

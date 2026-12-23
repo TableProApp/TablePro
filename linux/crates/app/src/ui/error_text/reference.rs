@@ -8,15 +8,15 @@ pub fn reference_message(error: &ReferenceError) -> String {
     match error {
         ReferenceError::NullKey => gettext("The key is empty in this row"),
         ReferenceError::MissingColumn { column } => gettext_f("This row has no column {column}", &[("column", column)]),
-        ReferenceError::UnevenKey { key } => gettext_f("Can't read the columns of the key {key}", &[("key", key)]),
+        ReferenceError::UnevenKey { key } => gettext_f("Can’t read the columns of the key {key}", &[("key", key)]),
         ReferenceError::UnknownSchema { table } => {
-            gettext_f("Can't tell which schema {table} is in", &[("table", table)])
+            gettext_f("Can’t tell which schema {table} is in", &[("table", table)])
         }
         ReferenceError::NoFilterText { column } => {
-            gettext_f("Can't filter {column} on this value", &[("column", column)])
+            gettext_f("Can’t filter {column} on this value", &[("column", column)])
         }
         ReferenceError::ComparedOtherwise { table } => gettext_f(
-            "Can't filter {table} on this key: its columns differ in type or collation",
+            "Can’t filter {table} on this key: its columns differ in type or collation",
             &[("table", table)],
         ),
     }

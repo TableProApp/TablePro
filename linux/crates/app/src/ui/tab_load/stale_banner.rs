@@ -14,7 +14,7 @@ pub(crate) struct StaleBanner {
 impl StaleBanner {
     pub(crate) fn new(banner: adw::Banner, retry: impl Fn() + 'static) -> Self {
         banner.set_use_markup(false);
-        banner.set_button_label(Some(&crate::i18n::gettext("Retry")));
+        banner.set_button_label(Some(&crate::i18n::gettext("_Try Again")));
         banner.connect_button_clicked(move |_| retry());
         Self { banner }
     }

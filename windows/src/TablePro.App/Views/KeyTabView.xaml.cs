@@ -87,6 +87,8 @@ public sealed partial class KeyTabView : UserControl, IPaneContent, IKeyTabView
 
     public TextBox? MessagesTarget => null;
 
+    internal string Key => _model.Key;
+
     public bool Shows(string key) => string.Equals(_model.Key, key, StringComparison.Ordinal);
 
     public async void Load() => await _model.LoadAsync().ConfigureAwait(true);

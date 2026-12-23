@@ -23,13 +23,16 @@ mod posthog_collector;
 pub(crate) mod settings_schema;
 pub(crate) mod shortcut_keys;
 mod signal_log;
+mod source_files;
 mod stall_probe;
 mod tests;
 mod unlabelled_widget;
 mod wait_timed_out;
 mod widget_lookup;
 
-pub(crate) use access_keys::{access_key_problems, assert_access_keys, menu_pages};
+pub(crate) use access_keys::{
+    access_key_problems, access_keys, assert_access_keys, assert_button_access_keys, menu_pages,
+};
 pub(crate) use accessible_label::{assert_labelled, test_backend_records_properties};
 pub(crate) use account_fakes::{Approving, MemoryKeyring, deliver, development_account, licensed_sign_in};
 pub(crate) use alert_response::{click_response, respond};
@@ -57,6 +60,7 @@ pub(crate) use memory_settings::MemorySettings;
 pub(crate) use owned_window::{OwnedWindow, drop_focus};
 pub(crate) use posthog_collector::PostHogCollector;
 pub(crate) use signal_log::SignalLog;
+pub(crate) use source_files::rust_sources;
 pub(crate) use stall_probe::StallProbe;
 pub(crate) use unlabelled_widget::UnlabelledWidget;
 pub(crate) use wait_timed_out::WaitTimedOut;

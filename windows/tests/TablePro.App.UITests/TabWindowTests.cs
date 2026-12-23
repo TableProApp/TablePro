@@ -463,6 +463,120 @@ public sealed partial class ShellTests
             throwOnTimeout: false).Success);
     }
 
+    // TabView's own keys answer only while the focus is in its strip.
+    [Theory]
+    [MemberData(nameof(Themes))]
+    public void TheTabKeysWorkFromTheEditorAndCloseOneTabAtATime(string theme)
+    {
+        using var app = AppSession.Launch(theme);
+        app.OpenSampleFromHelp();
+        app.FindByName("Track", app.Find("ObjectTree"));
+        var tabs = app.Find("Tabs");
+        app.TypeInto("Query 1", "SELECT 1;");
+        app.Chord(() => Tab(tabs, "Query 2") is not null, VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_T);
+        app.TypeInto("Query 2", "SELECT 2;");
+        app.Chord(() => Tab(tabs, "Query 3") is not null, VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_T);
+        app.TypeInto("Query 3", "SELECT 3;");
+
+        app.Chord(() => IsSelected(tabs, "Query 1"), VirtualKeyShort.CONTROL, VirtualKeyShort.TAB);
+        app.FindEditor("Query 1").Focus();
+        app.Chord(
+            () => IsSelected(tabs, "Query 3"), VirtualKeyShort.CONTROL, VirtualKeyShort.SHIFT, VirtualKeyShort.TAB);
+        app.FindEditor("Query 3").Focus();
+        app.Chord(() => Tab(tabs, "Query 3") is null, VirtualKeyShort.CONTROL, VirtualKeyShort.F4);
+        app.FindEditor("Query 2");
+        Assert.NotNull(Tab(tabs, "Query 1"));
+        Assert.NotNull(Tab(tabs, "Query 2"));
+    }
+
+    [Theory]
+    [MemberData(nameof(Themes))]
+    public void ATabsMenuDuplicatesItAndClosesTheTabsAroundIt(string theme)
+    {
+        using var app = AppSession.Launch(theme);
+        app.OpenSampleFromHelp();
+        app.FindByName("Track", app.Find("ObjectTree"));
+        var tabs = app.Find("Tabs");
+        app.TypeInto("Query 1", "SELECT 42;");
+        app.RightClick(Tab(tabs, "Query 1")!, () => app.TryFindMenuItem("Duplicate tab") is not null);
+        Assert.False(app.FindMenuItem("Close other tabs").IsEnabled);
+        Assert.False(app.FindMenuItem("Close tabs to the right").IsEnabled);
+        app.FindMenuItem("Duplicate tab").Patterns.Invoke.Pattern.Invoke();
+        Assert.Equal("SELECT 42;", AppSession.EditorText(app.FindEditor("Query 2")).Trim());
+
+        app.Chord(() => Tab(tabs, "Query 3") is not null, VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_T);
+        app.RightClick(Tab(tabs, "Query 2")!, () => app.TryFindMenuItem("Close tabs to the right") is not null);
+        app.Screenshot("37-tab-menu");
+        app.FindMenuItem("Close tabs to the right").Patterns.Invoke.Pattern.Invoke();
+        Assert.True(Retry.WhileFalse(() => Tab(tabs, "Query 3") is null, AppSession.Wait, throwOnTimeout: false).Success);
+        Assert.NotNull(Tab(tabs, "Query 1"));
+
+        app.RightClick(Tab(tabs, "Query 2")!, () => app.TryFindMenuItem("Close other tabs") is not null);
+        app.FindMenuItem("Close other tabs").Patterns.Invoke.Pattern.Invoke();
+        Assert.True(Retry.WhileFalse(() => Tab(tabs, "Query 1") is null, AppSession.Wait, throwOnTimeout: false).Success);
+        app.FindEditor("Query 2");
+    }
+
+    // The tab left behind stayed selected in the shared strip, so a click on it changed nothing.
+    [Theory]
+    [MemberData(nameof(Themes))]
+    public void ATabAnswersAClickFromAConnectionThatFailedWithNoTabs(string theme)
+    {
+        using var app = LaunchTwoConnections(theme, folder => Path.Combine(folder, "missing", "second.sqlite"));
+        app.FindEditor("FirstQuery");
+        app.Find("Rail_Second").Patterns.SelectionItem.Pattern.Select();
+        var tabs = app.Find("Tabs");
+        Assert.True(Retry.WhileFalse(
+            () => !IsSelected(tabs, "FirstQuery"), AppSession.Wait, throwOnTimeout: false).Success);
+
+        app.Click(Tab(tabs, "FirstQuery")!, () => AppSession.Holds(
+            () => app.Find("Rail_First").Patterns.SelectionItem.Pattern.IsSelected.Value));
+        Assert.Equal("SELECT 1", AppSession.EditorText(app.FindEditor("FirstQuery")));
+    }
+
+    // TabView picks the nearest tab as one leaves, which was the other connection's.
+    [Theory]
+    [MemberData(nameof(Themes))]
+    public void ClosingAConnectionsLastTabKeepsItInFront(string theme)
+    {
+        using var app = LaunchTwoConnections(theme, folder =>
+        {
+            var second = Path.Combine(folder, "second.sqlite");
+            File.Copy(AppSession.SampleDatabase(folder), second, overwrite: true);
+            return second;
+        });
+        app.FindEditor("FirstQuery");
+        app.Find("Rail_Second").Patterns.SelectionItem.Pattern.Select();
+        app.FindEditor("SecondQuery");
+        var tabs = app.Find("Tabs");
+
+        app.Chord(() => Tab(tabs, "SecondQuery") is null, VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_W);
+
+        Assert.True(app.Find("Rail_Second").Patterns.SelectionItem.Pattern.IsSelected.Value);
+        Assert.False(IsSelected(tabs, "FirstQuery"));
+    }
+
+    private static bool IsSelected(AutomationElement tabs, string name) => AppSession.Holds(
+        () => Tab(tabs, name)?.Patterns.SelectionItem.Pattern.IsSelected.Value == true);
+
+    private static AppSession LaunchTwoConnections(string theme, Func<string, string> second)
+    {
+        var folder = AppSession.NewDataFolder(theme);
+        var state = new
+        {
+            connections = new[]
+            {
+                new { filePath = AppSession.SampleDatabase(folder), name = "First", engineId = "sqlite",
+                    tabs = new[] { new { kind = "Query", title = "FirstQuery", sql = "SELECT 1" } } },
+                new { filePath = second(folder), name = "Second", engineId = "sqlite",
+                    tabs = new[] { new { kind = "Query", title = "SecondQuery", sql = "SELECT 2" } } },
+            },
+            front = 0,
+        };
+        File.WriteAllText(Path.Combine(folder, "session.json"), JsonSerializer.Serialize(state));
+        return AppSession.Relaunch(folder, theme);
+    }
+
     private static void OpenTrack(AppSession app)
     {
         app.OpenSampleFromHelp();

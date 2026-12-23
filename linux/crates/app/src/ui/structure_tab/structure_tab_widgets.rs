@@ -15,6 +15,7 @@ pub(super) struct StructureTabWidgets {
     /// The status page shown when the read fails, with the driver's
     /// error as its description.
     pub(super) error_status: adw::StatusPage,
+    pub(super) retry_button: gtk::Button,
     pub(super) stale_banner: StaleBanner,
     pub(super) name_entry: adw::EntryRow,
     /// The group around `name_entry`, visible only in New mode.

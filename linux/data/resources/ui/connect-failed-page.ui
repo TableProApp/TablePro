@@ -21,13 +21,14 @@
                     <child>
                       <!-- Shown when the server refused a secret the user
                            can type again, labelled with that secret. It
-                           takes the suggested style from Retry, which
+                           takes the suggested style from Try Again, which
                            would only send the refused secret again. Its
                            action takes the secret's kind, so the code
                            names it once it has set that target. -->
                       <object class="GtkButton" id="reenter_button">
                         <property name="visible">false</property>
-                        <property name="label" translatable="yes">Enter Password…</property>
+                        <property name="label" translatable="yes">_Enter Password…</property>
+                        <property name="use-underline">true</property>
                         <style>
                           <class name="pill"/>
                           <class name="suggested-action"/>
@@ -36,7 +37,8 @@
                     </child>
                     <child>
                       <object class="GtkButton" id="retry_button">
-                        <property name="label" translatable="yes">Retry</property>
+                        <property name="label" translatable="yes">_Try Again</property>
+                        <property name="use-underline">true</property>
                         <property name="action-name">win.retry-connect</property>
                         <style>
                           <class name="pill"/>
@@ -50,7 +52,8 @@
                            failure when there is one. -->
                       <object class="GtkButton" id="edit_button">
                         <property name="visible">false</property>
-                        <property name="label" translatable="yes">Edit Connection…</property>
+                        <property name="label" translatable="yes">E_dit Connection…</property>
+                        <property name="use-underline">true</property>
                         <property name="action-name">win.edit-connection</property>
                         <style>
                           <class name="pill"/>
@@ -61,7 +64,8 @@
                       <!-- The way back rather than a way on, so it does
                            not compete with the buttons above. -->
                       <object class="GtkButton" id="choose_button">
-                        <property name="label" translatable="yes">Choose Connection</property>
+                        <property name="label" translatable="yes">_Choose Connection</property>
+                        <property name="use-underline">true</property>
                         <property name="action-name">win.cancel-connect</property>
                         <style>
                           <class name="pill"/>

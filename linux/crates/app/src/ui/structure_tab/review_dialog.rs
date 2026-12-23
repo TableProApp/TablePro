@@ -47,8 +47,8 @@ pub(crate) fn build(
 ) -> adw::AlertDialog {
     let count = review.operations;
     let heading = crate::i18n::ngettext_f(
-        "Apply {count} Change to “{table}”?",
-        "Apply {count} Changes to “{table}”?",
+        "Save {count} Change to “{table}”?",
+        "Save {count} Changes to “{table}”?",
         count,
         &[("count", &count.to_string()), ("table", table)],
     );
@@ -57,7 +57,13 @@ pub(crate) fn build(
     dialog.set_heading_use_markup(false);
     dialog.set_body_use_markup(false);
     dialog.add_response(CANCEL, &crate::i18n::gettext("_Cancel"));
-    dialog.add_response(APPLY, &crate::i18n::gettext("_Apply"));
+    let save = crate::i18n::ngettext_f(
+        "_Save {n} Change",
+        "_Save {n} Changes",
+        count,
+        &[("n", &count.to_string())],
+    );
+    dialog.add_response(APPLY, &save);
     let appearance = match review.destructive.is_empty() {
         true => adw::ResponseAppearance::Suggested,
         false => adw::ResponseAppearance::Destructive,
@@ -92,7 +98,7 @@ fn destructive_text(change: &DestructiveChange) -> String {
             crate::i18n::gettext_f("Drops column “{column}” and the data in it.", &[("column", column)])
         }
         DestructiveChange::ChangeColumnType { column, from, to } => crate::i18n::gettext_f(
-            "Changes column “{column}” from {from} to {to}. A value the new type can't hold is converted or refused.",
+            "Changes column “{column}” from {from} to {to}. A value the new type can’t hold is converted or refused.",
             &[("column", column), ("from", from), ("to", to)],
         ),
         DestructiveChange::SetNotNull { column } => crate::i18n::gettext_f(
@@ -100,7 +106,7 @@ fn destructive_text(change: &DestructiveChange) -> String {
             &[("column", column)],
         ),
         DestructiveChange::ConvertCharacterSet => crate::i18n::gettext(
-            "Converts the text in every column to the new character set. A character it lacks is changed or refused, and a column's type can grow to hold longer characters.",
+            "Converts the text in every column to the new character set. A character it lacks is changed or refused, and a column’s type can grow to hold longer characters.",
         ),
         DestructiveChange::ChangeColumnCharacterSet { column } => crate::i18n::gettext_f(
             "Converts the text in column “{column}” to its new character set. A character that set lacks is changed or refused.",
@@ -235,7 +241,8 @@ mod tests {
 
         let dialog = build("<b>a & b</b>", &reviewed, &engine(WriteAtomicity::Transactional), None);
 
-        assert_eq!(dialog.heading().as_deref(), Some("Apply 1 Change to “<b>a & b</b>”?"));
+        assert_eq!(dialog.heading().as_deref(), Some("Save 1 Change to “<b>a & b</b>”?"));
+        assert_eq!(dialog.response_label(APPLY), "_Save 1 Change");
         assert!(!dialog.is_heading_use_markup());
         assert!(!dialog.is_body_use_markup());
         assert_eq!(dialog.body(), "Drops column “<i>” and the data in it.");

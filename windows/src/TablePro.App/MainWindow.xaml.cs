@@ -63,6 +63,9 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
     private SetupView? _setup;
     private bool _launchGateAsked;
     private bool _choosingRail;
+
+    // TabView selects the nearest tab as one leaves, which can be another connection's.
+    private bool _removingTabs;
     private EffectiveKeymap? _keysShown;
     private readonly List<KeyboardAccelerator> _submenuKeys = [];
 
@@ -205,6 +208,7 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         TitleBarTabs.TabTearOutRequested += OnTitleBarTabTearOutRequested;
         TitleBarTabs.ExternalTornOutTabsDropping += OnTitleBarExternalTornOutTabsDropping;
         TitleBarTabs.ExternalTornOutTabsDropped += OnTitleBarExternalTornOutTabsDropped;
+        AddTabKeys();
         TitleBarTabs.LayoutUpdated += (_, _) => _front?.View.TabStripLayoutUpdated();
         var tabContextMenu = new WindowContextMenu(
             this,
@@ -228,12 +232,6 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
             height));
         Themes.Apply(this, _workbench.Settings.Theme);
         Root.ActualThemeChanged += (_, _) => ShowCue(_cue);
-        Root.SizeChanged += (_, args) =>
-        {
-            Rail.PaneDisplayMode = args.NewSize.Width < 640
-                ? NavigationViewPaneDisplayMode.LeftMinimal
-                : NavigationViewPaneDisplayMode.LeftCompact;
-        };
         // Another program may have changed an open .sql file while the window was in the background.
         Activated += async (_, args) =>
         {

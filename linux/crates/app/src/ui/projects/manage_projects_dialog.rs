@@ -2,8 +2,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use gtk4 as gtk;
-use gtk4::glib;
 use gtk4::prelude::*;
+use gtk4::{gio, glib};
 use libadwaita as adw;
 use libadwaita::prelude::*;
 use tablepro_storage::{ConnectionProject, ConnectionProjectName};
@@ -12,7 +12,8 @@ use uuid::Uuid;
 use super::project_name_dialog::{ask_new_project, ask_project_rename};
 use crate::runtime::{DeliverInput, InputSender};
 use crate::services::saved_connection_list::SavedConnectionList;
-use crate::ui::a11y::describe_icon_button;
+use crate::ui::a11y::{describe_icon_button, holds_focus};
+use crate::ui::reorder::{drag_handle, dropped};
 use crate::ui::{LibraryEdit, SessionWindowInput};
 
 const CANCEL: &str = "cancel";
@@ -26,6 +27,8 @@ pub(crate) struct ManageProjectsDialog {
     list: Rc<SavedConnectionList>,
     sender: InputSender<SessionWindowInput>,
     rows: RefCell<Vec<adw::ActionRow>>,
+    // Which dialog a dragged project is from.
+    drag_id: Uuid,
     // What the rows show, so a write that changed no project keeps them and the focus on them.
     shown: RefCell<Option<Vec<(ConnectionProject, usize)>>>,
 }
@@ -45,7 +48,8 @@ impl ManageProjectsDialog {
             ))
             .build();
         let new_project = gtk::Button::builder()
-            .label(crate::i18n::gettext("New Project"))
+            .label(crate::i18n::gettext("_New Project"))
+            .use_underline(true)
             .halign(gtk::Align::Center)
             .build();
         new_project.set_css_classes(&["pill", "suggested-action"]);
@@ -71,6 +75,7 @@ impl ManageProjectsDialog {
             list,
             sender,
             rows: RefCell::new(Vec::new()),
+            drag_id: Uuid::new_v4(),
             shown: RefCell::new(None),
         });
         for button in [&add, &new_project] {
@@ -119,6 +124,7 @@ impl ManageProjectsDialog {
         if self.shown.borrow().as_ref() == Some(&wanted) {
             return;
         }
+        let focused = self.focused();
         for row in self.rows.take() {
             self.group.remove(&row);
         }
@@ -133,8 +139,19 @@ impl ManageProjectsDialog {
         }
         self.stack
             .set_visible_child_name(if rows.is_empty() { "empty" } else { "projects" });
+        // A project moved from its menu keeps the focus where it lands.
+        if let Some(at) = focused.and_then(|id| wanted.iter().position(|(project, _)| project.id == id))
+            && let Some(row) = rows.get(at)
+        {
+            row.grab_focus();
+        }
         self.rows.replace(rows);
         self.shown.replace(Some(wanted));
+    }
+
+    fn focused(&self) -> Option<Uuid> {
+        let at = self.rows.borrow().iter().position(holds_focus)?;
+        self.shown.borrow().as_ref()?.get(at).map(|(project, _)| project.id)
     }
 
     fn row(self: &Rc<Self>, project: &ConnectionProject, count: usize, up: bool, down: bool) -> adw::ActionRow {
@@ -145,27 +162,6 @@ impl ManageProjectsDialog {
             .activatable(true)
             .build();
         let id = project.id;
-        for (icon, label, enabled, step) in [
-            (crate::ui::icons::GO_UP, crate::i18n::gettext("Move Up"), up, Step::Up),
-            (
-                crate::ui::icons::GO_DOWN,
-                crate::i18n::gettext("Move Down"),
-                down,
-                Step::Down,
-            ),
-        ] {
-            let button = flat_button(icon, &label);
-            button.set_sensitive(enabled);
-            let weak = Rc::downgrade(self);
-            button.connect_clicked(move |_| {
-                if let Some(this) = weak.upgrade() {
-                    this.step(id, step);
-                }
-            });
-            row.add_suffix(&button);
-        }
-        let delete = flat_button(crate::ui::icons::USER_TRASH, &crate::i18n::gettext("Delete Project"));
-        row.add_suffix(&delete);
         let weak = Rc::downgrade(self);
         row.connect_activated(move |_| {
             if let Some(this) = weak.upgrade() {
@@ -173,12 +169,52 @@ impl ManageProjectsDialog {
             }
         });
         let weak = Rc::downgrade(self);
-        delete.connect_clicked(move |_| {
-            if let Some(this) = weak.upgrade() {
-                this.delete(id);
-            }
-        });
+        row.add_prefix(&drag_handle(&row, self.drag_id, id, move |from| {
+            weak.upgrade().is_some_and(|this| this.drop_on(from, id))
+        }));
+        self.add_menu(&row, id, up, down);
         row
+    }
+
+    fn add_menu(self: &Rc<Self>, row: &adw::ActionRow, id: Uuid, up: bool, down: bool) {
+        let naming = gio::Menu::new();
+        naming.append(Some(&crate::i18n::gettext("_Rename…")), Some("project.rename"));
+        let moves = gio::Menu::new();
+        moves.append(Some(&crate::i18n::gettext("Move _Up")), Some("project.move-up"));
+        moves.append(Some(&crate::i18n::gettext("Move D_own")), Some("project.move-down"));
+        let removal = gio::Menu::new();
+        removal.append(Some(&crate::i18n::gettext("_Delete…")), Some("project.delete"));
+        let menu = gio::Menu::new();
+        for section in [&naming, &moves, &removal] {
+            menu.append_section(None, section);
+        }
+        let actions = gio::SimpleActionGroup::new();
+        let offered: [(&str, bool, fn(&Rc<Self>, Uuid)); 4] = [
+            ("rename", true, Self::rename),
+            ("move-up", up, |this, id| this.step(id, Step::Up)),
+            ("move-down", down, |this, id| this.step(id, Step::Down)),
+            ("delete", true, Self::delete),
+        ];
+        for (name, enabled, run) in offered {
+            let action = gio::SimpleAction::new(name, None);
+            action.set_enabled(enabled);
+            let weak = Rc::downgrade(self);
+            action.connect_activate(move |_, _| {
+                if let Some(this) = weak.upgrade() {
+                    run(&this, id);
+                }
+            });
+            actions.add_action(&action);
+        }
+        row.insert_action_group("project", Some(&actions));
+        let button = gtk::MenuButton::builder()
+            .icon_name(crate::ui::icons::VIEW_MORE)
+            .menu_model(&menu)
+            .valign(gtk::Align::Center)
+            .build();
+        button.add_css_class("flat");
+        describe_icon_button(&button, &crate::i18n::gettext("Project Actions"), None);
+        row.add_suffix(&button);
     }
 
     fn names(&self, except: Option<Uuid>) -> Vec<ConnectionProjectName> {
@@ -225,6 +261,20 @@ impl ManageProjectsDialog {
         }
     }
 
+    fn drop_on(&self, id: Uuid, onto: Uuid) -> bool {
+        let ids: Vec<Uuid> = self.list.projects().iter().map(|project| project.id).collect();
+        let Some(order) = dropped(&ids, id, onto) else {
+            return false;
+        };
+        let before = order
+            .iter()
+            .position(|held| *held == id)
+            .and_then(|at| order.get(at + 1))
+            .copied();
+        self.deliver(LibraryEdit::MoveProject { id, before });
+        true
+    }
+
     // A delete keeps the connections, so it asks first and says so.
     fn delete(self: &Rc<Self>, id: Uuid) {
         let Some(project) = self.list.projects().into_iter().find(|project| project.id == id) else {
@@ -254,13 +304,9 @@ impl ManageProjectsDialog {
     }
 
     #[cfg(test)]
-    fn button(&self, row: usize, label: &str) -> gtk::Button {
+    fn choose(&self, row: usize, action: &str) {
         let row = self.rows.borrow()[row].clone();
-        crate::test_support::descendants(&row)
-            .into_iter()
-            .filter_map(|widget| widget.downcast::<gtk::Button>().ok())
-            .find(|button| button.tooltip_text().as_deref() == Some(label))
-            .expect("the row's button")
+        WidgetExt::activate_action(&row, action, None).expect("the row's menu has the action");
     }
 }
 
@@ -283,16 +329,6 @@ fn stepped(ids: &[Uuid], id: Uuid, step: Step) -> Option<Option<Uuid>> {
     }
 }
 
-fn flat_button(icon: &str, label: &str) -> gtk::Button {
-    let button = gtk::Button::builder()
-        .icon_name(icon)
-        .valign(gtk::Align::Center)
-        .build();
-    button.add_css_class("flat");
-    describe_icon_button(&button, label, None);
-    button
-}
-
 fn holding(count: usize) -> String {
     if count == 0 {
         return crate::i18n::gettext("No connections");
@@ -310,8 +346,8 @@ pub(super) fn delete_alert(project: &ConnectionProject) -> adw::AlertDialog {
             "Its connections and groups are kept. They stay in All Connections.",
         )),
     );
-    dialog.add_response(CANCEL, &crate::i18n::gettext("Cancel"));
-    dialog.add_response(DELETE, &crate::i18n::gettext("Delete"));
+    dialog.add_response(CANCEL, &crate::i18n::gettext("_Cancel"));
+    dialog.add_response(DELETE, &crate::i18n::gettext("_Delete"));
     dialog.set_response_appearance(DELETE, adw::ResponseAppearance::Destructive);
     dialog.set_default_response(Some(CANCEL));
     dialog.set_close_response(CANCEL);
@@ -400,16 +436,6 @@ mod tests {
             ]
         );
         assert_eq!(manage.page().as_deref(), Some("projects"));
-        assert!(
-            !manage.button(0, "Move Up").is_sensitive(),
-            "the first project moves up"
-        );
-        assert!(manage.button(0, "Move Down").is_sensitive());
-        assert!(manage.button(1, "Move Up").is_sensitive());
-        assert!(
-            !manage.button(1, "Move Down").is_sensitive(),
-            "the last project moves down"
-        );
         list.apply(ConnectionListState::Ready(
             ConnectionList::default().with_projects(vec![acme]),
         ));
@@ -419,7 +445,7 @@ mod tests {
     }
 
     #[gtk4::test]
-    fn the_arrows_send_the_move_the_store_takes() {
+    fn the_menu_and_a_drop_send_the_move_the_store_takes() {
         let _ = adw::init();
         let (list, _dir) = list();
         let (library, acme, side) = library();
@@ -427,12 +453,17 @@ mod tests {
         let (sender, mut receiver) = crate::runtime::input_queue::<SessionWindowInput>();
         let manage = ManageProjectsDialog::new(list, sender);
 
-        manage.button(0, "Move Down").emit_clicked();
+        manage.choose(0, "project.move-up");
+        assert!(sent(&mut receiver).is_none(), "the first project moves up");
+        manage.choose(1, "project.move-down");
+        assert!(sent(&mut receiver).is_none(), "the last project moves down");
+
+        manage.choose(0, "project.move-down");
         assert!(
             matches!(sent(&mut receiver), Some(LibraryEdit::MoveProject { id, before: None }) if id == acme.id),
             "the first of two did not go last"
         );
-        manage.button(1, "Move Up").emit_clicked();
+        manage.choose(1, "project.move-up");
         assert!(
             matches!(
                 sent(&mut receiver),
@@ -440,6 +471,21 @@ mod tests {
             ),
             "the second did not go before the first"
         );
+
+        assert!(manage.drop_on(acme.id, side.id));
+        assert!(
+            matches!(sent(&mut receiver), Some(LibraryEdit::MoveProject { id, before: None }) if id == acme.id),
+            "a project dropped on the last one did not take its place"
+        );
+        assert!(manage.drop_on(side.id, acme.id));
+        assert!(
+            matches!(
+                sent(&mut receiver),
+                Some(LibraryEdit::MoveProject { id, before: Some(before) }) if id == side.id && before == acme.id
+            ),
+            "a project dropped on the first one did not take its place"
+        );
+        assert!(!manage.drop_on(acme.id, acme.id), "a project was dropped on itself");
     }
 
     #[gtk4::test]
@@ -482,7 +528,7 @@ mod tests {
         assert_eq!(alert.default_response().as_deref(), Some(CANCEL));
         assert_eq!(alert.response_appearance(DELETE), adw::ResponseAppearance::Destructive);
 
-        manage.button(0, "Delete Project").emit_clicked();
+        manage.choose(0, "project.delete");
         let mut asking = None;
         wait_until(WAIT, || {
             asking = crate::workspace::visible_alert(&*window);

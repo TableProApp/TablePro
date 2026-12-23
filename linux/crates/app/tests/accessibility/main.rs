@@ -142,7 +142,7 @@ fn setup_guide() -> Result<Vec<Finding>, String> {
     Ok(findings)
 }
 
-// The empty library the guide leaves after Skip, with its Add Connection and Set Up… buttons.
+// The empty library the guide leaves after Skip, with its New Connection and Setup Guide buttons.
 fn empty_library() -> Result<Vec<Finding>, String> {
     let world = World::start_empty("EmptyLibrary", fake_driver(), FakeConnector::new([]))?;
     let window = world.open(WindowLaunch::Picker)?;
@@ -344,7 +344,7 @@ fn open_structure(window: &adw::ApplicationWindow) -> Result<(), String> {
     })
 }
 
-/// The table tab's filter strip, open on its rule editor with one rule.
+/// The table tab's filter strip, open with one rule and its SQL field.
 fn open_filter_strip(window: &adw::ApplicationWindow) -> Result<(), String> {
     let tab = widgets_of(window.upcast_ref(), "TableProBrowseTab")
         .pop()
@@ -355,12 +355,12 @@ fn open_filter_strip(window: &adw::ApplicationWindow) -> Result<(), String> {
     strip
         .activate_action("filter.add-rule", None)
         .map_err(|error| format!("filter.add-rule: {error}"))?;
-    for expander in descendants(&strip)
+    let mode = descendants(&strip)
         .into_iter()
-        .filter_map(|widget| widget.downcast::<gtk4::Expander>().ok())
-    {
-        expander.set_expanded(true);
-    }
+        .filter_map(|widget| widget.downcast::<adw::ToggleGroup>().ok())
+        .find(|group| group.toggle_by_name("typed").is_some())
+        .ok_or("no switch to SQL")?;
+    mode.set_active_name(Some("typed"));
     wait_until("the filter rule", || {
         !widgets_of(&strip, "TableProFilterRuleRow").is_empty()
     })

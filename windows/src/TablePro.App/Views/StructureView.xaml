@@ -19,34 +19,41 @@
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
-            <SelectorBar
-                x:Name="Sections"
-                x:Uid="StructureSections"
-                AutomationProperties.AutomationId="StructureSections"
-                SelectionChanged="OnSectionChanged">
-                <SelectorBarItem
-                    x:Name="ColumnsItem"
-                    x:Uid="StructureColumnsItem"
-                    AutomationProperties.AutomationId="StructureColumnsItem"
-                    IsSelected="True" />
-                <SelectorBarItem
-                    x:Name="IndexesItem"
-                    x:Uid="StructureIndexesItem"
-                    AutomationProperties.AutomationId="StructureIndexesItem" />
-                <SelectorBarItem
-                    x:Name="ForeignKeysItem"
-                    x:Uid="StructureForeignKeysItem"
-                    AutomationProperties.AutomationId="StructureForeignKeysItem" />
-                <SelectorBarItem
-                    x:Name="OptionsItem"
-                    x:Uid="StructureOptionsItem"
-                    AutomationProperties.AutomationId="StructureOptionsItem"
-                    Visibility="Collapsed" />
-                <SelectorBarItem
-                    x:Name="DdlItem"
-                    x:Uid="StructureDdlItem"
-                    AutomationProperties.AutomationId="StructureDdlItem" />
-            </SelectorBar>
+            <!-- The sections do not wrap, so a narrow tab scrolls them. -->
+            <ScrollViewer
+                HorizontalScrollBarVisibility="Auto"
+                HorizontalScrollMode="Auto"
+                VerticalScrollBarVisibility="Disabled"
+                VerticalScrollMode="Disabled">
+                <SelectorBar
+                    x:Name="Sections"
+                    x:Uid="StructureSections"
+                    AutomationProperties.AutomationId="StructureSections"
+                    SelectionChanged="OnSectionChanged">
+                    <SelectorBarItem
+                        x:Name="ColumnsItem"
+                        x:Uid="StructureColumnsItem"
+                        AutomationProperties.AutomationId="StructureColumnsItem"
+                        IsSelected="True" />
+                    <SelectorBarItem
+                        x:Name="IndexesItem"
+                        x:Uid="StructureIndexesItem"
+                        AutomationProperties.AutomationId="StructureIndexesItem" />
+                    <SelectorBarItem
+                        x:Name="ForeignKeysItem"
+                        x:Uid="StructureForeignKeysItem"
+                        AutomationProperties.AutomationId="StructureForeignKeysItem" />
+                    <SelectorBarItem
+                        x:Name="OptionsItem"
+                        x:Uid="StructureOptionsItem"
+                        AutomationProperties.AutomationId="StructureOptionsItem"
+                        Visibility="Collapsed" />
+                    <SelectorBarItem
+                        x:Name="DdlItem"
+                        x:Uid="StructureDdlItem"
+                        AutomationProperties.AutomationId="StructureDdlItem" />
+                </SelectorBar>
+            </ScrollViewer>
 
             <Button
                 x:Uid="CopyDdlButton"

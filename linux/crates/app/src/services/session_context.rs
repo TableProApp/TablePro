@@ -87,7 +87,7 @@ impl SessionContext {
         self.credentials.for_connection(saved, session_only)
     }
 
-    /// What a started session reconnects with. A Retry the user presses
+    /// What a started session reconnects with. A Try Again the user presses
     /// may prompt again; the monitor's own retries never do.
     pub fn session_deps(&self, credentials: Arc<dyn CredentialSource>) -> SessionDeps {
         SessionDeps {

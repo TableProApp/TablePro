@@ -76,7 +76,7 @@ internal static class DesignDialogs
         var taken = design.IndexNames(editing);
         var start = editing?.Current;
         var keys = start?.Keys.ToList() ?? [];
-        var content = new StackPanel { Spacing = 12, MinWidth = 420 };
+        var content = new StackPanel { Spacing = 12 };
         var name = Field("DesignIndexName", start?.Name ?? string.Empty, "DesignIndexName");
         var unique = new CheckBox { Content = Strings.Get("DesignIndexUnique"), IsChecked = start?.Unique == true };
         AutomationProperties.SetAutomationId(unique, "DesignIndexUnique");
@@ -105,7 +105,7 @@ internal static class DesignDialogs
         var dialog = new ContentDialog
         {
             Title = Strings.Get(editing is null ? "DesignAddIndexTitle" : "DesignEditIndexTitle"),
-            Content = new ScrollViewer { Content = content, MaxHeight = 520 },
+            Content = Scrolling(content, 520),
             PrimaryButtonText = Strings.Get(editing is null ? "DesignAddAction" : "DesignApplyAction"),
             CloseButtonText = Strings.Get("Cancel"),
             DefaultButton = ContentDialogButton.Primary,
@@ -155,12 +155,13 @@ internal static class DesignDialogs
 
         FrameworkElement KeyRow(int at)
         {
-            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            var row = new Grid { ColumnSpacing = 8 };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             var position = at;
             switch (keys[at])
             {
                 case DraftIndexKey.Column column:
-                    var pick = new ComboBox { MinWidth = 200 };
+                    var pick = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch };
                     foreach (var candidate in columns.Where(candidate =>
                         candidate == column.Name || !keys.Any(key => key is DraftIndexKey.Column used && used.Name == candidate)))
                     {
@@ -188,7 +189,6 @@ internal static class DesignDialogs
                     var sql = new TextBox
                     {
                         Text = expression.Sql,
-                        MinWidth = 200,
                         FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Cascadia Mono, Consolas, Courier New"),
                         IsSpellCheckEnabled = false,
                     };
@@ -217,12 +217,12 @@ internal static class DesignDialogs
                         var other => other,
                     };
                 };
-                row.Children.Add(descending);
+                AddAuto(row, descending);
             }
 
-            row.Children.Add(Small("", "DesignKeyUp", position > 0, () => Swap(position, position - 1)));
-            row.Children.Add(Small("", "DesignKeyDown", position < keys.Count - 1, () => Swap(position, position + 1)));
-            row.Children.Add(Small("", "DesignKeyRemove", true, () =>
+            AddAuto(row, Small("", "DesignKeyUp", position > 0, () => Swap(position, position - 1)));
+            AddAuto(row, Small("", "DesignKeyDown", position < keys.Count - 1, () => Swap(position, position + 1)));
+            AddAuto(row, Small("", "DesignKeyRemove", true, () =>
             {
                 keys.RemoveAt(position);
                 ShowKeys();
@@ -278,7 +278,7 @@ internal static class DesignDialogs
         var columns = design.ColumnNames();
         var taken = design.ForeignKeyNames(editing);
         var start = editing?.Current;
-        var content = new StackPanel { Spacing = 12, MinWidth = 460 };
+        var content = new StackPanel { Spacing = 12 };
         var name = Field("DesignForeignKeyName", start?.Name ?? string.Empty, "DesignForeignKeyName");
         var schema = Field("DesignForeignKeySchema", start?.RefSchema ?? design.Schema ?? string.Empty, "DesignForeignKeySchema");
         schema.Visibility = abilities.ReferencesOtherSchemas ? Visibility.Visible : Visibility.Collapsed;
@@ -286,7 +286,7 @@ internal static class DesignDialogs
         {
             Header = Strings.Get("DesignForeignKeyTable"),
             IsEditable = true,
-            MinWidth = 260,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
             Text = start?.RefTable ?? string.Empty,
         };
         AutomationProperties.SetAutomationId(table, "DesignForeignKeyTable");
@@ -306,7 +306,7 @@ internal static class DesignDialogs
         var dialog = new ContentDialog
         {
             Title = Strings.Get(editing is null ? "DesignAddForeignKeyTitle" : "DesignEditForeignKeyTitle"),
-            Content = new ScrollViewer { Content = content, MaxHeight = 560 },
+            Content = Scrolling(content, 560),
             PrimaryButtonText = Strings.Get(editing is null ? "DesignAddAction" : "DesignApplyAction"),
             CloseButtonText = Strings.Get("Cancel"),
             DefaultButton = ContentDialogButton.Primary,
@@ -387,9 +387,17 @@ internal static class DesignDialogs
             pairs.Children.Clear();
             foreach (var column in columns)
             {
-                var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-                var tick = new CheckBox { Content = column, MinWidth = 180, IsChecked = chosen.ContainsKey(column) };
-                var partner = new ComboBox { MinWidth = 200, IsEditable = referenced.Count == 0, IsEnabled = tick.IsChecked == true };
+                var row = new Grid { ColumnSpacing = 8 };
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                var tick = new CheckBox { Content = column, IsChecked = chosen.ContainsKey(column) };
+                var partner = new ComboBox
+                {
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    IsEditable = referenced.Count == 0,
+                    IsEnabled = tick.IsChecked == true,
+                };
+                Grid.SetColumn(partner, 1);
                 AutomationProperties.SetName(partner, Strings.Format("DesignForeignKeyPartner", column));
                 foreach (var candidate in referenced)
                 {
@@ -594,6 +602,17 @@ internal static class DesignDialogs
         var box = new TextBox { Header = Strings.Get(header), Text = text, IsSpellCheckEnabled = false };
         AutomationProperties.SetAutomationId(box, automationId);
         return box;
+    }
+
+    // As wide as the dialog lets it be, so a narrow window shrinks the fields instead of cutting them off.
+    private static ScrollViewer Scrolling(StackPanel content, double maxHeight) =>
+        new() { Content = new FieldGrid { Children = { content } }, MaxHeight = maxHeight };
+
+    private static void AddAuto(Grid row, FrameworkElement element)
+    {
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(element, row.ColumnDefinitions.Count - 1);
+        row.Children.Add(element);
     }
 
     private static Button Small(string glyph, string text, bool enabled, Action invoke)

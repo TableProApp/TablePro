@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::time::SystemTime;
 
 use tablepro_storage::query_history::Entry;
@@ -31,9 +32,9 @@ pub(super) fn subtitle(entry: &Entry, now: SystemTime) -> String {
         parts.push(duration_text(micros));
     }
     if entry.cancelled {
-        parts.push(gettext("cancelled"));
+        parts.push(gettext("stopped"));
     } else if let Some(error) = &entry.error {
-        parts.push(truncated(error, ERROR_CHARS));
+        parts.push(truncated(&error_text(error), ERROR_CHARS));
     } else if let Some(rows) = entry.rows_affected {
         let rows = u64::try_from(rows).unwrap_or(0);
         parts.push(ngettext_f(
@@ -44,6 +45,18 @@ pub(super) fn subtitle(entry: &Entry, now: SystemTime) -> String {
         ));
     }
     parts.join(" · ")
+}
+
+/// Version 0.2.0 and earlier recorded this for every timeout, whichever
+/// limit ended the statement, in the app's language at the time.
+const OLD_TIMEOUT: &str = "The statement ran past the time limit set in Preferences.";
+
+fn error_text(error: &str) -> Cow<'_, str> {
+    // xgettext reads only a literal, so the text is here again.
+    if error == OLD_TIMEOUT || error == gettext("The statement ran past the time limit set in Preferences.") {
+        return Cow::Owned(gettext("The statement ran past its time limit."));
+    }
+    Cow::Borrowed(error)
 }
 
 // As the Mac's history reads a run: under a millisecond as `<1 ms`, else in whole milliseconds.
@@ -58,7 +71,7 @@ fn duration_text(micros: i64) -> String {
 /// What the status icon stands for, for a screen reader.
 pub(super) fn outcome_label(entry: &Entry) -> String {
     if entry.cancelled {
-        gettext("Cancelled")
+        gettext("Stopped")
     } else if entry.success {
         gettext("Succeeded")
     } else {
@@ -171,6 +184,22 @@ mod tests {
 
         assert_eq!(text, "local · postgres · 2 minutes ago · <1 ms · 2 rows");
         assert_eq!(duration_text(1_500), "2 ms");
+    }
+
+    #[test]
+    fn an_old_timeout_blames_no_setting() {
+        let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_800_000_000);
+        let shown = |error: &str| {
+            let mut timed_out = entry(now);
+            timed_out.success = false;
+            timed_out.error = Some(error.to_owned());
+            subtitle(&timed_out, now)
+        };
+
+        let old = shown(OLD_TIMEOUT);
+        assert!(old.ends_with("The statement ran past its time limit."), "{old}");
+        let named = shown("The statement ran past the query timeout in Preferences.");
+        assert!(named.contains("the query timeout in Pref"), "{named}");
     }
 
     #[test]
