@@ -585,13 +585,13 @@ final class PrincipalChangeManager: ObservableObject {
         guard let connected else { return nil }
 
         let matches = { (ref: PluginPrincipalRef) in
-            ref.name.compare(connected.name, options: .caseInsensitive) == .orderedSame
+            ref.name.compare(connected.name, options: .caseInsensitive) == .orderedSame && ref.host == connected.host
         }
 
         if pendingDrops.keys.contains(where: matches) {
             return String(
                 format: String(localized: "These changes drop %@, the account this connection uses."),
-                connected.name
+                connected.displayName
             )
         }
         if pendingAlters.keys.contains(where: matches) {
@@ -599,7 +599,7 @@ final class PrincipalChangeManager: ObservableObject {
                 format: String(
                     localized: "These changes alter %@, the account this connection uses."
                 ),
-                connected.name
+                connected.displayName
             )
         }
         let losesEverything = grantChangeSets().contains { changeSet in
@@ -613,13 +613,13 @@ final class PrincipalChangeManager: ObservableObject {
             format: String(
                 localized: "These changes revoke every privilege from %@, the account this connection uses."
             ),
-            connected.name
+            connected.displayName
         )
     }
 
     // MARK: - Bookkeeping
 
-    private func isListedOrStaged(_ ref: PluginPrincipalRef) -> Bool {
+    func isListedOrStaged(_ ref: PluginPrincipalRef) -> Bool {
         principals.contains { $0.ref == ref } || pendingCreates.contains { $0.ref == ref }
     }
 

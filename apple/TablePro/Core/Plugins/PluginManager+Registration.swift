@@ -681,6 +681,11 @@ extension PluginManager {
             .capabilities.supportsPrincipalConnectionLimit ?? true
     }
 
+    func supportsPrincipalPassword(for databaseType: DatabaseType) -> Bool {
+        PluginMetadataRegistry.shared.snapshot(for: databaseType)?
+            .capabilities.supportsPrincipalPassword ?? true
+    }
+
     func supportsRoleLogin(for databaseType: DatabaseType) -> Bool {
         PluginMetadataRegistry.shared.snapshot(for: databaseType)?.capabilities.supportsRoleLogin ?? true
     }

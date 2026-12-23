@@ -95,10 +95,12 @@ struct ConnectionEditorFooter: View {
                 }
                 .accessibilityIdentifier("connection-form-duplicate")
             }
-            Button(action: actions.copyURL) {
-                Label(String(localized: "Copy URL"), systemImage: "link")
+            if store.canCopyURL {
+                Button(action: actions.copyURL) {
+                    Label(String(localized: "Copy URL"), systemImage: "link")
+                }
+                .accessibilityIdentifier("connection-form-copy-url")
             }
-            .accessibilityIdentifier("connection-form-copy-url")
             if store.canActOnSavedRecord {
                 Button(action: actions.export) {
                     Label(String(localized: "Export…"), systemImage: "square.and.arrow.up")

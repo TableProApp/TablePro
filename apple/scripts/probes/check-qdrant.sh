@@ -37,7 +37,8 @@ let package = Package(
     dependencies: [.package(path: "$CORE")],
     targets: [.executableTarget(name: "probe", dependencies: [
         .product(name: "TableProQdrantCore", package: "TableProCore"),
-        .product(name: "TableProQdrantClient", package: "TableProCore")
+        .product(name: "TableProQdrantClient", package: "TableProCore"),
+        .product(name: "TableProWireIO", package: "TableProCore")
     ])]
 )
 MANIFEST

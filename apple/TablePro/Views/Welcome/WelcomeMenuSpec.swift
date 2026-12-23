@@ -284,13 +284,11 @@ internal enum WelcomeMenuSpec {
         guard ids.count == 1, let id = ids.first else {
             return .submenu(title: Titles.share, sections: [WelcomeMenuSection(publish)])
         }
-        return .submenu(title: Titles.share, sections: [
-            WelcomeMenuSection([
-                .command(Titles.copyConnectionString, .copyConnectionString(id)),
-                .command(Titles.copyTableProLink, .copyTableProLink(id)),
-            ]),
-            WelcomeMenuSection(publish),
-        ])
+        var copy: [WelcomeMenuItem] = [.command(Titles.copyTableProLink, .copyTableProLink(id))]
+        if let connection = context.connections[id], ConnectionURLFormatter.canFormat(connection) {
+            copy.insert(.command(Titles.copyConnectionString, .copyConnectionString(id)), at: 0)
+        }
+        return .submenu(title: Titles.share, sections: [WelcomeMenuSection(copy), WelcomeMenuSection(publish)])
     }
 
     private static func moveToGroupSubmenu(_ ids: [UUID], currentGroupId: UUID?, groups: [ConnectionGroup]) -> WelcomeMenuItem {

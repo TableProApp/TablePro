@@ -110,6 +110,26 @@ public sealed class DestinationTextTests
         Assert.Equal("report#old.sqlite", DestinationText.Connection(connection with { Database = "report#old.sqlite" }, isFileEngine: true));
     }
 
+    [Fact]
+    public void TwoDestinationsShownAlikeHaveKeysOfTheirOwn()
+    {
+        var ssh = new SshSettings("gateway", null, null, ["first"], SshAuthMethod.Agent);
+        var test = Connection("pg.example.com", 5432, "orders#test") with { Ssh = ssh };
+
+        Assert.Equal(DestinationText.Key(test), DestinationText.Key(test with { Name = "Renamed" }));
+        Assert.NotEqual(DestinationText.Key(test), DestinationText.Key(test with { Database = "orders#prod" }));
+        Assert.NotEqual(DestinationText.Key(test), DestinationText.Key(test with { Ssh = ssh with { JumpHosts = ["second"] } }));
+    }
+
+    [Fact]
+    public void ATunnelNamesItsServerAndThePortTheConnectionSets()
+    {
+        var ssh = new SshSettings("ops@gateway", 2222, "ops", [], SshAuthMethod.Agent);
+
+        Assert.Equal("gateway:2222", DestinationText.Ssh(ssh));
+        Assert.Equal("gateway", DestinationText.Ssh(ssh with { Port = null }));
+    }
+
     private static SavedConnection Connection(string host, int port, string database) =>
         new(null, "Orders", "postgres", host, port, database, string.Empty, TlsSettings.Disabled);
 }

@@ -38,28 +38,67 @@ public enum MCPSubscriptionNotification {
     }
 }
 
+// One open `subscriptions/listen` request. Clients pick their own request ids, and two of them can share a token, so
+// only the stream itself tells their subscriptions apart.
+public struct MCPSubscriptionStream: Sendable, Hashable {
+    public let subscriptionId: MCPSubscriptionId
+    private let streamId = UUID()
+
+    public init(subscriptionId: MCPSubscriptionId) {
+        self.subscriptionId = subscriptionId
+    }
+}
+
+// What a client reads about an open connection in `resources/list`: the titles there carry its name.
+struct MCPListedConnection: Sendable, Hashable {
+    let id: UUID
+    let name: String
+}
+
 public actor MCPSubscriptionRegistry {
-    public typealias ConnectedConnectionsProvider = @Sendable () async -> Set<UUID>
+    typealias ListedConnectionsProvider = @Sendable () async -> Set<MCPListedConnection>
 
     private struct Entry {
         let filter: MCPSubscriptionFilter
         let responder: MCPResponder
         let principal: MCPPrincipal
-        var visibleConnections: Set<UUID>
+        var visibleConnections: Set<MCPListedConnection>
+
+        // No request comes in on an open stream, so nothing else would notice that its token has expired.
+        func hasEnded() async -> Bool {
+            if let expiresAt = principal.metadata.expiresAt, expiresAt <= Date.now { return true }
+            return await responder.clientDisconnected()
+        }
+    }
+
+    private struct Visibility {
+        let listed: Set<MCPListedConnection>
+        let activeProject: Set<UUID>?
+
+        func connections(for principal: MCPPrincipal) -> Set<MCPListedConnection> {
+            listed.filter { connection in
+                guard principal.connectionAccess.allows(connection.id) else { return false }
+                guard principal.followsActiveProject, let activeProject else { return true }
+                return activeProject.contains(connection.id)
+            }
+        }
     }
 
     private static let logger = Logger(subsystem: "com.TablePro", category: "MCP.Subscriptions")
     private static let livenessSweepInterval: Duration = .seconds(15)
 
-    private let connectedConnections: ConnectedConnectionsProvider
-    private var entries: [MCPSubscriptionId: Entry] = [:]
-    private var closureWaiters: [MCPSubscriptionId: [CheckedContinuation<Void, Never>]] = [:]
+    private let listedConnections: ListedConnectionsProvider
+    private let activeProjectScope: MCPActiveProjectScopeProvider
+    private var entries: [MCPSubscriptionStream: Entry] = [:]
+    private var closureWaiters: [MCPSubscriptionStream: [CheckedContinuation<Void, Never>]] = [:]
     private var livenessTask: Task<Void, Never>?
 
-    public init(
-        connectedConnections: @escaping ConnectedConnectionsProvider = MCPSubscriptionVisibility.connectedConnections
+    init(
+        listedConnections: @escaping ListedConnectionsProvider,
+        activeProjectScope: @escaping MCPActiveProjectScopeProvider
     ) {
-        self.connectedConnections = connectedConnections
+        self.listedConnections = listedConnections
+        self.activeProjectScope = activeProjectScope
     }
 
     public var count: Int {
@@ -68,44 +107,40 @@ public actor MCPSubscriptionRegistry {
 
     @discardableResult
     public func open(
-        id: JsonRpcId,
+        _ stream: MCPSubscriptionStream,
         filter: MCPSubscriptionFilter,
         responder: MCPResponder,
         principal: MCPPrincipal
     ) async -> MCPSubscriptionFilter {
         let honoured = filter.honoured(for: principal)
-        guard let key = MCPSubscriptionId(requestId: id) else { return honoured }
-        let visible = await visibleConnections(for: principal)
-        entries[key] = Entry(
+        entries[stream] = Entry(
             filter: honoured,
             responder: responder,
             principal: principal,
-            visibleConnections: visible
+            visibleConnections: await currentVisibility().connections(for: principal)
         )
         startLivenessSweep()
-        Self.logger.debug("Subscription opened id=\(key.description, privacy: .public)")
+        Self.logger.debug("Subscription opened id=\(stream.subscriptionId.description, privacy: .public)")
         return honoured
     }
 
-    public func close(id: JsonRpcId) async {
-        guard let key = MCPSubscriptionId(requestId: id) else { return }
-        finish(key)
+    public func close(_ stream: MCPSubscriptionStream) async {
+        finish(stream)
     }
 
     public func closeAll() async {
-        for key in Array(entries.keys) {
-            finish(key)
+        for stream in Array(entries.keys) {
+            finish(stream)
         }
     }
 
-    public func awaitClosure(id: JsonRpcId) async {
-        guard let key = MCPSubscriptionId(requestId: id) else { return }
+    public func awaitClosure(_ stream: MCPSubscriptionStream) async {
         await withCheckedContinuation { continuation in
-            guard entries[key] != nil else {
+            guard entries[stream] != nil else {
                 continuation.resume()
                 return
             }
-            closureWaiters[key, default: []].append(continuation)
+            closureWaiters[stream, default: []].append(continuation)
         }
     }
 
@@ -127,19 +162,19 @@ public actor MCPSubscriptionRegistry {
         method: String,
         matches: (MCPSubscriptionFilter) -> Bool
     ) async {
-        for (key, entry) in entries.filter({ matches($0.value.filter) }) {
-            await emit(key: key, entry: entry, method: method, params: [:])
+        for (stream, entry) in entries.filter({ matches($0.value.filter) }) {
+            await emit(stream: stream, entry: entry, method: method, params: [:])
         }
     }
 
     private func deliverResourcesListChanged() async {
-        let connected = await connectedConnections()
-        for (key, entry) in entries.filter({ $0.value.filter.resourcesListChanged }) {
-            let visible: Set<UUID> = connected.filter { entry.principal.connectionAccess.allows($0) }
+        let visibility = await currentVisibility()
+        for (stream, entry) in entries.filter({ $0.value.filter.resourcesListChanged }) {
+            let visible = visibility.connections(for: entry.principal)
             guard visible != entry.visibleConnections else { continue }
-            entries[key]?.visibleConnections = visible
+            entries[stream]?.visibleConnections = visible
             await emit(
-                key: key,
+                stream: stream,
                 entry: entry,
                 method: MCPSubscriptionNotification.resourcesListChanged,
                 params: [:]
@@ -152,14 +187,14 @@ public actor MCPSubscriptionRegistry {
             Self.logger.debug("Dropping update for unsubscribable resource")
             return
         }
-        /// The visible set leaves out Blocked connections and those hidden from AI, whose ids a
-        /// display listing hands out.
-        guard await connectedConnections().contains(resource.connectionId) else { return }
+        /// Leaves out Blocked connections and those hidden from AI, whose ids a display listing hands out.
+        let visibility = await currentVisibility()
         let canonical = resource.uri
-        for (key, entry) in entries.filter({ $0.value.filter.includes(resourceUri: canonical) }) {
-            guard entry.principal.connectionAccess.allows(resource.connectionId) else { continue }
+        for (stream, entry) in entries.filter({ $0.value.filter.includes(resourceUri: canonical) }) {
+            guard visibility.connections(for: entry.principal).contains(where: { $0.id == resource.connectionId })
+            else { continue }
             await emit(
-                key: key,
+                stream: stream,
                 entry: entry,
                 method: MCPSubscriptionNotification.resourceUpdated,
                 params: ["uri": .string(canonical)]
@@ -167,33 +202,40 @@ public actor MCPSubscriptionRegistry {
         }
     }
 
-    private func emit(key: MCPSubscriptionId, entry: Entry, method: String, params: [String: JsonValue]) async {
-        guard entries[key] != nil else { return }
-        let disconnected = await entry.responder.clientDisconnected()
-        guard !disconnected else {
-            finish(key)
+    private func emit(
+        stream: MCPSubscriptionStream,
+        entry: Entry,
+        method: String,
+        params: [String: JsonValue]
+    ) async {
+        guard entries[stream] != nil else { return }
+        guard await !entry.hasEnded() else {
+            finish(stream)
             return
         }
         await entry.responder.emit(
-            MCPSubscriptionNotification.message(method: method, subscriptionId: key, params: params)
+            MCPSubscriptionNotification.message(
+                method: method,
+                subscriptionId: stream.subscriptionId,
+                params: params
+            )
         )
     }
 
-    private func visibleConnections(for principal: MCPPrincipal) async -> Set<UUID> {
-        let connected = await connectedConnections()
-        return connected.filter { principal.connectionAccess.allows($0) }
+    private func currentVisibility() async -> Visibility {
+        Visibility(listed: await listedConnections(), activeProject: await activeProjectScope())
     }
 
-    private func finish(_ key: MCPSubscriptionId) {
-        guard entries.removeValue(forKey: key) != nil else { return }
-        let waiters = closureWaiters.removeValue(forKey: key) ?? []
+    private func finish(_ stream: MCPSubscriptionStream) {
+        guard entries.removeValue(forKey: stream) != nil else { return }
+        let waiters = closureWaiters.removeValue(forKey: stream) ?? []
         for waiter in waiters {
             waiter.resume()
         }
         if entries.isEmpty {
             stopLivenessSweep()
         }
-        Self.logger.debug("Subscription closed id=\(key.description, privacy: .public)")
+        Self.logger.debug("Subscription closed id=\(stream.subscriptionId.description, privacy: .public)")
     }
 
     private func startLivenessSweep() {
@@ -202,7 +244,7 @@ public actor MCPSubscriptionRegistry {
             while !Task.isCancelled {
                 try? await Task.sleep(for: Self.livenessSweepInterval)
                 guard !Task.isCancelled, let self else { return }
-                await self.evictDisconnected()
+                await self.closeEnded()
             }
         }
     }
@@ -212,36 +254,27 @@ public actor MCPSubscriptionRegistry {
         livenessTask = nil
     }
 
-    private func evictDisconnected() async {
+    private func closeEnded() async {
         let snapshot = entries
-        var disconnected: [MCPSubscriptionId] = []
-        for (key, entry) in snapshot {
-            if await entry.responder.clientDisconnected() {
-                disconnected.append(key)
-            }
-        }
-        for key in disconnected {
-            finish(key)
+        for (stream, entry) in snapshot {
+            guard await entry.hasEnded() else { continue }
+            finish(stream)
         }
     }
 }
 
-public enum MCPSubscriptionVisibility {
-    public static let connectedConnections: MCPSubscriptionRegistry.ConnectedConnectionsProvider = {
-        await MainActor.run { MCPSubscriptionVisibility.visibleConnectedConnectionIds() }
+enum MCPSubscriptionVisibility {
+    static let listedConnections: MCPSubscriptionRegistry.ListedConnectionsProvider = {
+        let listings = await MainActor.run { ExternalConnectionDirectory.listings() }
+        return listed(listings)
     }
 
-    @MainActor
-    static func visibleConnectedConnectionIds() -> Set<UUID> {
-        let defaultPolicy = AppSettingsManager.shared.ai.defaultConnectionPolicy
-        let sessions = DatabaseManager.shared.activeSessions
-        var visible: Set<UUID> = []
-        for connection in ConnectionStorage.shared.loadConnections() {
-            guard connection.externalAccess != .blocked else { continue }
-            guard (connection.aiPolicy ?? defaultPolicy) != .never else { continue }
-            guard sessions[connection.id]?.reportedStatus.isConnected == true else { continue }
-            visible.insert(connection.id)
-        }
-        return visible
+    // The directory already leaves out Blocked connections.
+    static func listed(_ listings: [ExternalConnectionListing]) -> Set<MCPListedConnection> {
+        Set(
+            listings
+                .filter { $0.isConnected && $0.aiPolicy != .never }
+                .map { MCPListedConnection(id: $0.id, name: $0.name) }
+        )
     }
 }

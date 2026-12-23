@@ -53,6 +53,11 @@ internal final class WelcomeOutlineItem: NSObject {
         if case .section = row { return true }
         return false
     }
+
+    internal var isConnection: Bool {
+        if case .connection = row { return true }
+        return false
+    }
 }
 
 internal final class WelcomeOutlineCellView: RenamableSidebarCellView<WelcomeOutlineRow> {

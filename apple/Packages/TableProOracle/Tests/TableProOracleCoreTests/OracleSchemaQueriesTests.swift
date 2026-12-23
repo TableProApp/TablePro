@@ -405,9 +405,16 @@ struct OracleSchemaQueriesTests {
             let bulk = projection(of: OracleSchemaQueries.allColumns(schema: "HR", release: release))
             #expect(bulk.first == "c.TABLE_NAME")
             #expect(Array(bulk.dropFirst()) == single, "release \(release)")
-            #expect(single.count == 19, "release \(release)")
-            #expect(single.last == "c.OWNER", "release \(release)")
+            #expect(single.count == 20, "release \(release)")
+            #expect(single.suffix(2) == ["c.OWNER", "cm.COMMENTS"], "release \(release)")
         }
+    }
+
+    @Test func testParseColumnRowReadsTheCommentAfterTheOwner() {
+        let cells: [OracleRawCell] = [.string("QTY"), .string("NUMBER")] + Array(repeating: .null, count: 16) + [.string("HR")]
+        #expect(OracleSchemaQueries.parseColumnRow(cells + [.string("how many")])?.comment == "how many")
+        #expect(OracleSchemaQueries.parseColumnRow(cells + [.null])?.comment == nil)
+        #expect(OracleSchemaQueries.parseColumnRow(cells)?.comment == nil)
     }
 
     private static let releases = [

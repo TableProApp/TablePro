@@ -602,11 +602,11 @@ msgstr ""
 
 #: crates/app/src/ui/ai_policy.rs
 msgid ""
-"Nothing from this connection is sent to the AI provider, and the assistant "
-"is off here."
+"The assistant is off here and sends nothing from this connection. MCP "
+"clients and the tablepro command do not see it either."
 msgstr ""
-"Không có dữ liệu nào từ kết nối này được gửi đến nhà cung cấp AI và trợ lý "
-"bị tắt ở đây."
+"Trợ lý bị tắt ở đây và không gửi gì từ kết nối này. Client MCP và lệnh "
+"tablepro cũng không thấy kết nối này."
 
 #: crates/app/src/ui/assistant/assistant_access.rs
 msgid "Use the AI Assistant Here?"
@@ -5306,8 +5306,11 @@ msgstr ""
 "nghiêm ngặt có hành vi này. Hãy đặt Mã hóa thành Nghiêm ngặt."
 
 #: crates/app/src/ui/error_text/tls.rs
-msgid "The server ended the secure handshake."
-msgstr "Máy chủ đã kết thúc quá trình bắt tay bảo mật."
+msgid ""
+"The server ended the secure handshake. It may require a client certificate."
+msgstr ""
+"Máy chủ đã kết thúc quá trình bắt tay bảo mật. Máy chủ có thể yêu cầu chứng "
+"chỉ máy khách."
 
 #: crates/app/src/ui/error_text/tls.rs
 msgid "The chosen CA certificate file could not be read."
@@ -13737,10 +13740,12 @@ msgstr "MCP Server"
 #: data/resources/ui/preferences-mcp-page.ui
 msgid ""
 "AI clients on this computer can use your saved connections while TablePro is "
-"open. Each connection’s External Clients level decides what they may do."
+"open. Each connection’s External Clients level decides what they may do, and "
+"one whose AI Assistant setting is Never is hidden from them."
 msgstr ""
 "Client AI trên máy tính này có thể dùng các kết nối đã lưu khi TablePro đang "
-"mở. Mức Client bên ngoài của từng kết nối quyết định quyền thao tác."
+"mở. Mức Client bên ngoài của từng kết nối quyết định quyền thao tác, và kết "
+"nối đặt Trợ lý AI thành Không bao giờ sẽ bị ẩn khỏi chúng."
 
 #: data/resources/ui/preferences-mcp-page.ui
 msgid "Enable MCP Server"

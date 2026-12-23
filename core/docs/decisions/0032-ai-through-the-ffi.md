@@ -1,6 +1,6 @@
 # 0032: The AI assistant crosses the FFI
 
-- **Status**: Accepted; the model list amended by 0049
+- **Status**: Accepted; the model list amended by 0049; the policy's reach amended by 0148
 - **Date**: 2026-11-18
 
 ## Context

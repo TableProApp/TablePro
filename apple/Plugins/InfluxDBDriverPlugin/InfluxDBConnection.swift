@@ -31,25 +31,26 @@ internal final class InfluxDBConnection: @unchecked Sendable {
     private var streamSession: URLSession?
     private let inFlight = PluginURLSessionTaskRegistry()
     private let queryTimeout: HttpQueryTimeoutBox
+    private let tlsDelegate: PluginServerTrustDelegate
 
     init(
         baseURL: URL,
         credentials: InfluxCredentials,
-        skipTLSVerify: Bool,
+        tlsDelegate: PluginServerTrustDelegate,
         connectTimeout: TimeInterval,
         queryTimeout: HttpQueryTimeoutBox
     ) {
         self.baseURL = baseURL
         self.credentials = credentials
         self.queryTimeout = queryTimeout
+        self.tlsDelegate = tlsDelegate
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = connectTimeout
         configuration.timeoutIntervalForResource = HttpQueryTimeout.sessionResourceTimeout
-        let delegate = PluginServerTrustDelegate(skipsVerification: skipTLSVerify, serverTrust: nil)
-        session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
+        session = URLSession(configuration: configuration, delegate: tlsDelegate, delegateQueue: nil)
         // The session made its own copy of the configuration above.
         configuration.timeoutIntervalForResource = URLSessionConfiguration.default.timeoutIntervalForResource
-        streamSession = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
+        streamSession = URLSession(configuration: configuration, delegate: tlsDelegate, delegateQueue: nil)
     }
 
     func close() {
@@ -82,11 +83,12 @@ internal final class InfluxDBConnection: @unchecked Sendable {
         try await withCheckedThrowingContinuation { continuation in
             // Made under the lock `close()` invalidates with: a task asked of an invalidated session raises.
             let task: URLSessionDataTask? = lock.withLock {
-                session?.dataTask(with: request) { data, response, error in
+                session?.dataTask(with: request) { [tlsDelegate] data, response, error in
                     taskBox.finish()
                     if let error {
                         let cancelled = (error as? URLError)?.code == .cancelled
-                        continuation.resume(throwing: cancelled ? CancellationError() : error)
+                        let refusal: Error? = cancelled ? tlsDelegate.takeRefusal() : nil
+                        continuation.resume(throwing: refusal ?? (cancelled ? CancellationError() : error))
                         return
                     }
                     guard let http = response as? HTTPURLResponse else {
@@ -121,12 +123,13 @@ internal final class InfluxDBConnection: @unchecked Sendable {
             throw InfluxError.notConnected
         }
         let chunks = InfluxDBHTTPChunks(task: task)
-        taskBox.set(task)
-        task.resume()
         try await withTaskCancellationHandler {
+            taskBox.set(task)
+            task.resume()
             do {
                 try await chunks.forEachChunk(body)
             } catch let error as URLError where error.code == .cancelled {
+                if let refusal = tlsDelegate.takeRefusal() { throw refusal }
                 throw CancellationError()
             }
             // A cancelled reader ends the chunk sequence without an error.

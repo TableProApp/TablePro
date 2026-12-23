@@ -93,9 +93,10 @@ pub use account::{
     support_purchase_signed_out, support_referrer_code,
 };
 pub use ai::{
-    AiActionTag, AiApprover, AiAssistant, AiChatArg, AiConversationArg, AiConversationStart, AiFailureInfo,
-    AiMessageArg, AiModelInfo, AiProviderInfo, AiProviderTag, AiReply, AiReplyEvent, AiReplyListener, AiRoleTag,
-    AiSettingsArg, AiStopTag, AiWriteRequest, ai_action_message, ai_address_is_valid, ai_host_of, ai_providers,
+    AiActionTag, AiApprover, AiAssistant, AiChatArg, AiConnectionRequest, AiConversationArg, AiConversationStart,
+    AiFailureInfo, AiMessageArg, AiModelInfo, AiProviderInfo, AiProviderTag, AiReply, AiReplyEvent, AiReplyListener,
+    AiRoleTag, AiSettingsArg, AiStopTag, AiWriteRequest, ai_action_message, ai_address_is_valid, ai_host_of,
+    ai_providers,
 };
 pub use app_link::{AppLinkInfo, parse_app_link};
 pub use cancel_token::CancelToken;

@@ -81,7 +81,8 @@ struct PluginMetadataSnapshot: Sendable {
         // A URL or port that asks for TLS without naming a mode gets Verify Identity rather than Required. Kept apart from
         // `verifiesServerWithSystemTrust`: a libpq server on a private CA that connects with `ssl=true` today would stop.
         var requestedTLSVerifiesIdentity: Bool = false
-        // Whether the form offers a client certificate and key. FreeTDS sends neither, so SQL Server has none.
+        // Whether the form offers a client certificate and key. SQL Server's FreeTDS and Teradata's
+        // driver send neither.
         var supportsClientCertificates: Bool = true
         var supportsClientKeyPassphrase: Bool = false
         var supportsConnectionPooling: Bool = true
@@ -175,6 +176,9 @@ struct PluginMetadataSnapshot: Sendable {
         var supportsRemoteDatabaseSession: Bool = false
 
         var supportsPrincipalConnectionLimit: Bool = true
+
+        // False where the server makes the secret itself, so there is no password to type for a new principal.
+        var supportsPrincipalPassword: Bool = true
 
         // False where users and roles are different kinds: there a role never logs in, and Can log in is a user's lock.
         var supportsRoleLogin: Bool = true
@@ -892,6 +896,7 @@ final class PluginMetadataRegistry: @unchecked Sendable {
                     .supportsRemoteDatabaseSession ?? false,
                 supportsPrincipalConnectionLimit: existingSnapshot?.capabilities
                     .supportsPrincipalConnectionLimit ?? true,
+                supportsPrincipalPassword: existingSnapshot?.capabilities.supportsPrincipalPassword ?? true,
                 supportsRoleLogin: existingSnapshot?.capabilities.supportsRoleLogin ?? true,
                 largeValueFunctions: existingSnapshot?.capabilities.largeValueFunctions,
                 readsCheckListsFromDDL: existingSnapshot?.capabilities.readsCheckListsFromDDL ?? true,

@@ -125,6 +125,25 @@ struct WelcomeMenuSpecTests {
         #expect(!all.flatMap { $0 }.contains("Exclude from iCloud Sync"))
     }
 
+    @Test("Share offers Copy Connection String only for a database with a URL TablePro can import")
+    func copyConnectionStringNeedsAURLScheme() throws {
+        func shareTitles(_ type: DatabaseType) throws -> [String] {
+            let connection = DatabaseConnection(name: "Prod", type: type)
+            let sections = WelcomeMenuSpec.sections(for: context(
+                rows: [.connection(connection.id, section: .connections)],
+                connections: [connection]
+            ))
+            return titles(try #require(submenu("Share", in: sections))).flatMap { $0 }
+        }
+
+        #expect(try shareTitles(.mysql).prefix(2) == ["Copy Connection String", "Copy TablePro Link"])
+        for type in [DatabaseType.dynamodb, .databend] {
+            let titles = try shareTitles(type)
+            #expect(!titles.contains("Copy Connection String"), "\(type.rawValue)")
+            #expect(titles.first == "Copy TablePro Link", "\(type.rawValue)")
+        }
+    }
+
     @Test("Only the sample connection offers Reset Sample Database, with the commands that manage it")
     func sampleConnectionResets() {
         let sample = DatabaseConnection(name: "Chinook (Sample)", type: .sqlite, isSample: true)

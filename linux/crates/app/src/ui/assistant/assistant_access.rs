@@ -155,7 +155,9 @@ impl AssistantAccess {
         {
             self.granted.replace(Some(asked_for));
         }
-        self.is_granted()
+        // A policy that opened up while the question was does not turn a
+        // no into a yes.
+        allowed && self.is_granted()
     }
 
     fn consent_dialog(&self) -> adw::AlertDialog {
@@ -407,6 +409,16 @@ mod tests {
 
         assert!(!allowed);
         assert!(!access.is_granted());
+    }
+
+    #[gtk4::test]
+    fn a_cancel_stands_when_the_policy_opens_up_while_it_is_asked() {
+        let settings = MemorySettings::new();
+        settings.get().set_ai_provider(Some(AiProvider::Anthropic)).unwrap();
+        let policy = Rc::new(Cell::new(AiPolicy::Ask));
+        let (access, _runtime) = access(&settings, policy.clone());
+
+        assert!(!answer(&access, CANCEL, || policy.set(AiPolicy::Allow)));
     }
 
     #[gtk4::test]

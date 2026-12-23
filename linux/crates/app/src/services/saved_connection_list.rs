@@ -340,6 +340,13 @@ impl SavedConnectionList {
         }
     }
 
+    /// The engine's own name, or the driver's id where no driver has it.
+    pub(crate) fn engine_name(&self, driver_id: &str) -> String {
+        self.drivers
+            .get(driver_id)
+            .map_or_else(|| driver_id.to_owned(), |driver| driver.display_name().to_owned())
+    }
+
     fn object(&self, saved: &SavedConnection) -> SavedConnectionObject {
         let file_based = self
             .drivers

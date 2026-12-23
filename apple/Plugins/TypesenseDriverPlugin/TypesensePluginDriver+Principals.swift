@@ -20,13 +20,14 @@ extension TypesensePluginDriver: PluginPrincipalManagement {
     var supportsRoleMembership: Bool { false }
     var supportsGrantableScopeSearch: Bool { false }
     var rollsBackPrincipalStatements: Bool { false }
+    var returnsIssuedSecrets: Bool { true }
 
     func fetchPrincipals() async throws -> [PluginPrincipalInfo] {
         try await apiKeys().map(TypesenseApiKeys.principal(for:))
     }
 
     func fetchPrivilegeCatalog() async throws -> PluginPrivilegeCatalog {
-        TypesenseApiKeys.catalog
+        TypesenseApiKeys.catalog(for: try await apiKeys())
     }
 
     func fetchGrants(for principal: PluginPrincipalRef) async throws -> [PluginGrantInfo] {
@@ -37,9 +38,11 @@ extension TypesensePluginDriver: PluginPrincipalManagement {
     }
 
     func fetchGrantableChildren(of scope: PluginPrivilegeScope) async throws -> [PluginPrivilegeScope] {
-        guard case .server = scope else { return [] }
-        return try await fetchTables(schema: nil).map {
-            .table(database: TypesensePlugin.defaultGroupName, schema: nil, table: $0.name)
+        // The tree lists the databases itself and never asks for the server's children.
+        guard case .database = scope else { return [] }
+        let listed = try await fetchTables(schema: nil).map(\.name)
+        return TypesenseApiKeys.collectionNames(listed: listed, in: try await apiKeys()).map {
+            .table(database: TypesensePlugin.defaultGroupName, schema: nil, table: $0)
         }
     }
 
@@ -48,8 +51,11 @@ extension TypesensePluginDriver: PluginPrincipalManagement {
     func principalOwnsObjects(_ principal: PluginPrincipalRef) async throws -> Bool { false }
 
     func privilegeCascades(from ancestor: PluginPrivilegeScope, to descendant: PluginPrivilegeScope) -> Bool {
-        if case .server = ancestor { return true }
-        return ancestor == descendant
+        switch ancestor {
+        case .server: true
+        case .database: descendant != .server
+        default: ancestor == descendant
+        }
     }
 
     // MARK: - Statements
@@ -59,7 +65,7 @@ extension TypesensePluginDriver: PluginPrincipalManagement {
             description: definition.ref.name,
             actions: definition.attributes.filter(\.isEnabled).map(\.key),
             collections: []
-        ).map { [TypesenseStatementGenerator.encode($0)] }
+        ).map { [$0] }
     }
 
     func generateDropPrincipalSQL(
@@ -67,7 +73,7 @@ extension TypesensePluginDriver: PluginPrincipalManagement {
         options: PluginPrincipalDropOptions
     ) -> [String]? {
         guard let id = TypesenseApiKeys.id(fromDisplayName: principal.name) else { return nil }
-        return [TypesenseStatementGenerator.encode(TypesenseApiKeys.deleteRequest(id: id))]
+        return [TypesenseApiKeys.deleteRequest(id: id)]
     }
 
     /// Typesense has no endpoint that changes a key. Returning nil keeps the app from composing
@@ -83,11 +89,23 @@ extension TypesensePluginDriver: PluginPrincipalManagement {
 
     func generateRevokeSQL(changeSet: PluginPrincipalChangeSet) -> [String]? { nil }
 
+    func grantRefusal(changeSet: PluginPrincipalChangeSet) -> String? { Self.privilegesRefusal }
+
+    func revokeRefusal(changeSet: PluginPrincipalChangeSet) -> String? { Self.privilegesRefusal }
+
+    private static var privilegesRefusal: String {
+        String(localized: "A key's privileges can't be changed here. To make a key with other privileges, run POST /keys in a query tab.")
+    }
+
+    func issuedSecret(of statement: String, columns: [String], rows: [[PluginCellValue]]) -> String? {
+        TypesenseApiKeys.createdValue(from: statement, answer: rows.first?.first?.asText)
+    }
+
     // MARK: - Reading
 
     private func apiKeys() async throws -> [TypesenseApiKey] {
         let connection = try requireConnection()
-        let response = try await connection.request(method: "GET", path: "/keys")
+        let response = try await connection.request(method: "GET", path: TypesenseApiKeys.path)
         guard response.isSuccess else {
             throw connection.mapError(response, fallback: "Failed to list API keys")
         }

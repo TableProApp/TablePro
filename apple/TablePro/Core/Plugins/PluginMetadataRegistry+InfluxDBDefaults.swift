@@ -34,6 +34,7 @@ extension PluginMetadataRegistry {
                     supportsDropIndex: false,
                     supportsModifyPrimaryKey: false,
                     supportsOpportunisticTLS: false,
+                    verifiesServerWithSystemTrust: true,
                     supportsRawFilter: false,
                     supportsPrincipalConnectionLimit: false
                 ),

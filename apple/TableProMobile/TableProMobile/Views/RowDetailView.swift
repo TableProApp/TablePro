@@ -3,8 +3,6 @@ import TableProDatabase
 import TableProModels
 
 struct RowDetailView: View {
-    // Tracks writes and shows the transaction; `coordinator` is set only where a referenced table can be opened.
-    @Environment(ConnectionCoordinator.self) private var connectionCoordinator
     @State private var viewModel: RowDetailViewModel
     @State private var fkPreviewItem: FKPreviewItem?
     @State private var showShareSheet = false
@@ -16,7 +14,9 @@ struct RowDetailView: View {
     @State private var jsonEditorField: IndexedRow<String>?
     @State private var jsonViewerRoute: JSONValueViewer.Route?
     @State private var fullValueRoute: FullValueRoute?
-    private let coordinator: ConnectionCoordinator?
+    // Passed in, not read from the environment: on iPhone the collapsed split view pushes this screen without the
+    // objects set on the detail column's stack (scripts/probes/check-collapsed-split-environment.sh).
+    private let coordinator: ConnectionCoordinator
 
     init(
         columns: [ColumnInfo],
@@ -32,7 +32,7 @@ struct RowDetailView: View {
         foreignKeys: @escaping @autoclosure () -> [ForeignKeyInfo] = [],
         onSaved: (() -> Void)? = nil,
         loadFullValue: ((CellRef) async throws -> String?)? = nil,
-        coordinator: ConnectionCoordinator? = nil
+        coordinator: ConnectionCoordinator
     ) {
         self.coordinator = coordinator
         _viewModel = State(wrappedValue: RowDetailViewModel(
@@ -49,7 +49,7 @@ struct RowDetailView: View {
             foreignKeys: foreignKeys(),
             onSaved: onSaved,
             loadFullValue: loadFullValue,
-            liveSession: coordinator.map { coordinator in { coordinator.writableSession } }
+            liveSession: table == nil ? nil : { coordinator.writableSession }
         ))
     }
 
@@ -84,8 +84,8 @@ struct RowDetailView: View {
                 rowNavigator
             }
         }
-        .transactionBar(for: connectionCoordinator)
-        .leavesAfterRollBack(of: connectionCoordinator, isTableRow: viewModel.table != nil, isEditing: viewModel.isEditing)
+        .transactionBar(for: coordinator)
+        .leavesAfterRollBack(of: coordinator, isTableRow: viewModel.table != nil, isEditing: viewModel.isEditing)
         .navigationBarBackButtonHidden(viewModel.isEditing)
         .holdsScene(withUnsavedChanges: viewModel.hasUnsavedEdits)
         .navigationTitle(viewModel.table?.name ?? String(format: String(localized: "Row %d of %d"), viewModel.currentIndex + 1, viewModel.rows.count))
@@ -102,7 +102,7 @@ struct RowDetailView: View {
         }
         .toolbar { rowDetailToolbar }
         // An unsaved edit keeps this screen up over a lost session, so the state and Reconnect show here.
-        .connectionStatusToolbar(for: connectionCoordinator)
+        .connectionStatusToolbar(for: coordinator)
         .sensoryFeedback(.success, trigger: hapticSuccess)
         .sensoryFeedback(.error, trigger: hapticError)
         .sensoryFeedback(.selection, trigger: hapticSelection)
@@ -132,7 +132,8 @@ struct RowDetailView: View {
         .foreignKeyPreview(
             item: $fkPreviewItem,
             session: viewModel.session,
-            coordinator: coordinator,
+            // A query result's row opens no referenced table.
+            coordinator: viewModel.table == nil ? nil : coordinator,
             databaseType: viewModel.databaseType,
             allowsOpen: !viewModel.isEditing
         )
@@ -145,6 +146,7 @@ struct RowDetailView: View {
                 viewModel.setEditedValue(text, at: field.id)
             })
         }
+        .environment(coordinator)
     }
 
     @ToolbarContentBuilder
@@ -454,7 +456,7 @@ struct RowDetailView: View {
     private func handleSave() async {
         let success: Bool
         do {
-            success = try await connectionCoordinator.track(failed: { _ in viewModel.operationError != nil }) {
+            success = try await coordinator.track(failed: { _ in viewModel.operationError != nil }) {
                 await viewModel.saveChanges()
             }
         } catch {
@@ -475,7 +477,7 @@ struct RowDetailView: View {
     private func executePendingSave() async {
         let success: Bool
         do {
-            success = try await connectionCoordinator.track(failed: { _ in viewModel.operationError != nil }) {
+            success = try await coordinator.track(failed: { _ in viewModel.operationError != nil }) {
                 await viewModel.executePendingSave()
             }
         } catch {

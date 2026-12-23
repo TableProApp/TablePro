@@ -174,7 +174,11 @@ internal struct ConnectionBundleExporter {
         guard let profileId = connection.sshProfileId, let profile = sshProfiles.profile(for: profileId) else {
             return connection.sshConfig
         }
-        return profile.toSSHConfiguration()
+        // The file on the server is the connection's own, which a profile doesn't hold.
+        var config = profile.toSSHConfiguration()
+        config.remoteFilePath = connection.sshConfig.remoteFilePath
+        config.remoteFileAccess = connection.sshConfig.remoteFileAccess
+        return config
     }
 
     private func shareableAdditionalFields(

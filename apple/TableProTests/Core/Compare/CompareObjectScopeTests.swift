@@ -55,6 +55,14 @@ struct CompareTableKindClassifierTests {
     }
 }
 
+struct CompareObjectKindOptionTests {
+    /// Every kind is a toggle in the comparison's options, so each one has to be something a comparison reads.
+    @Test
+    func theOptionsOfferOnlyWhatAComparisonReads() {
+        #expect(CompareObjectKind.compared == [.table, .view, .materializedView, .procedure, .function, .trigger])
+    }
+}
+
 struct DataComparePlanColumnTests {
     private func plan(
         generated: Set<String>,

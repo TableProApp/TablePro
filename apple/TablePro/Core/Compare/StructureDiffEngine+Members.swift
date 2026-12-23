@@ -133,7 +133,13 @@ private extension StructureDiffEngine {
         replacing existing: EditableColumnDefinition
     ) -> EditableColumnDefinition {
         // Before the type check: an engine that can retype an identity column still cannot change its seed.
-        let column = options.ignoreAutoIncrementSeed ? source.keepingIdentitySeed(of: existing) : source
+        var column = options.ignoreAutoIncrementSeed ? source.keepingIdentitySeed(of: existing) : source
+        // A driver writes every part of the new definition that differs, so a comment that does not count as a difference
+        // stays the target's.
+        if options.ignoreCommentsAndOwners
+            || options.normalizedText(column.comment) == options.normalizedText(existing.comment) {
+            column.comment = existing.comment
+        }
         guard options.normalizedType(column.dataType) == options.normalizedType(existing.dataType) else {
             return column
         }

@@ -152,6 +152,10 @@ extension ConnectionEditorStore {
 
     // MARK: - Copy as URL
 
+    var canCopyURL: Bool {
+        ConnectionURLFormatter.canFormat(testRecord(testId: connectionId))
+    }
+
     // Built from the stripped edits, with no password of either kind.
     func connectionURLForCopy() -> String {
         var record = testRecord(testId: connectionId)

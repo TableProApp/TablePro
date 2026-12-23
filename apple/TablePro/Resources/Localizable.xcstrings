@@ -11155,6 +11155,10 @@
         }
       }
     },
+    "%1$@ is a column of the kind %2$@, so it cannot also have a default." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "%1$@ is a dark theme, so %2$@ is used." : {
       "localizations" : {
         "fr" : {
@@ -12913,6 +12917,10 @@
           }
         }
       }
+    },
+    "%1$lld of %2$lld bulk operations failed." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "%1$lld of %2$lld columns" : {
       "localizations" : {
@@ -23289,6 +23297,10 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "A key's privileges can't be changed here. To make a key with other privileges, run POST /keys in a query tab." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "A Kubernetes resource is required, such as service/postgres" : {
       "localizations" : {
         "fr" : {
@@ -26001,6 +26013,9 @@
     "A user with ALTER SYSTEM can find its session in V$SESSION and end it with ALTER SYSTEM KILL SESSION." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
+    },
+    "A user with this name and host already exists." : {
+
     },
     "A Value" : {
       "localizations" : {
@@ -43587,6 +43602,10 @@
         }
       }
     },
+    "Auto Increment on %@ cannot be changed, because the column already exists." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "Auto Refresh" : {
 
     },
@@ -52765,6 +52784,10 @@
     },
     "Changing the column type rewrites the table and its indexes under an exclusive lock." : {
 
+    },
+    "Changing the expression of a generated column needs PostgreSQL 17 or later." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "Changing the primary key rebuilds the table and can fail on duplicate values." : {
       "localizations" : {
@@ -72301,6 +72324,9 @@
         }
       }
     },
+    "Copy key" : {
+
+    },
     "Copy Key" : {
       "localizations" : {
         "fr" : {
@@ -73315,6 +73341,12 @@
       }
     },
     "Copy the setup into %@" : {
+
+    },
+    "Copy these keys now. The server won't show them again." : {
+
+    },
+    "Copy this key now. The server won't show it again." : {
 
     },
     "Copy this token now. TablePro won't show it again." : {
@@ -125310,6 +125342,9 @@
         }
       }
     },
+    "Hide key" : {
+
+    },
     "Hide Others" : {
       "localizations" : {
         "fr" : {
@@ -126957,6 +126992,10 @@
           }
         }
       }
+    },
+    "How %@ is calculated cannot be changed, because the column already exists." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "How are %1$@ and %2$@ related?" : {
       "localizations" : {
@@ -139019,6 +139058,9 @@
         }
       }
     },
+    "Key Created" : {
+
+    },
     "Key File" : {
       "localizations" : {
         "fr" : {
@@ -139543,6 +139585,9 @@
 
     },
     "Keys Couldn't Be Restored" : {
+
+    },
+    "Keys Created" : {
 
     },
     "Keys listed with lru_crawler metadump" : {
@@ -176674,6 +176719,10 @@
         }
       }
     },
+    "Only the name of %@ can be changed here. The rest needs the table to be created again." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "Only the owner of %@ or a superuser can debug it." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -189532,6 +189581,10 @@
           }
         }
       }
+    },
+    "Presto cannot change the comment of %@ once the column exists." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "PrestoDB distributed SQL query engine" : {
 
@@ -210012,6 +210065,9 @@
           }
         }
       }
+    },
+    "Reveal key" : {
+
     },
     "Reveal Masked Values…" : {
 
@@ -251977,6 +252033,9 @@
     "TablePro is turned off in %1$@. Turn it on in %1$@'s MCP settings to use it." : {
 
     },
+    "TablePro lists the RDS and Aurora databases a profile can reach in the regions you choose." : {
+
+    },
     "TablePro lists the RDS, Aurora and Redshift databases a profile can reach in the regions you choose." : {
       "localizations" : {
         "fr" : {
@@ -254749,6 +254808,10 @@
     },
     "temporary tables" : {
 
+    },
+    "Teradata cannot remove the default of %@ while the column refuses NULL." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "Teradata uses TLS on its HTTPS port, which the tunnel does not forward. Set SSL Mode to Disabled or Preferred to connect through the tunnel, or turn the tunnel off." : {
       "extractionState" : "manual",
@@ -261022,6 +261085,10 @@
           }
         }
       }
+    },
+    "The default of %@ cannot be changed here." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "The default of column %@ cannot be written as SQL." : {
       "extractionState" : "manual",
@@ -272118,6 +272185,10 @@
     "The type changed on the server since it was read. Reload it, then save again." : {
 
     },
+    "The type of %@ allows NULL, but the column does not. Change one of them." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "The type of column %@ cannot be written as SQL." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -278374,6 +278445,9 @@
     "This Memcached server requires a username and password" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
+    },
+    "This model can't read images. Choose another model or remove the image." : {
+
     },
     "This offline file has expired. Create a new one in your account." : {
 
@@ -285281,6 +285355,10 @@
         }
       }
     },
+    "Trino cannot make %@ refuse NULL once the column exists." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "Trophy" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -290856,6 +290934,9 @@
           }
         }
       }
+    },
+    "Update this plugin in Settings > Plugins first. This version can't show you the new key." : {
+
     },
     "Update…" : {
 

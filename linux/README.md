@@ -551,7 +551,7 @@ Each connection's **AI Assistant** setting, under Options in its connect dialog,
 |---|---|
 | Ask Each Time, the default | asks before its first request in a window, naming the provider and its address; the answer lasts until the window disconnects |
 | Allow | sends without asking |
-| Never | sends nothing from the connection: not its structure, its SQL or a question asked beside it |
+| Never | sends nothing from the connection: not its structure, its SQL or a question asked beside it. MCP clients and the `tablepro` command don't see the connection either |
 
 The assistant reads no rows: the structure comes from the catalog, and a statement it writes runs only when you run it, under the connection's Safe Mode. What leaves the computer is what you type, the SQL it acts on, that structure, and for **Fix with AI** the server's error message, which can quote a value.
 
@@ -584,6 +584,8 @@ Each connection's **External Clients** level, under Options in its connect dialo
 | Blocked | does not see the connection |
 | Read Only, the default | reads the schema and the data |
 | Read & Write | also writes, each statement after you approve it |
+
+Two settings hide a connection from clients and from the `tablepro` command: **External Clients** on **Blocked**, and **AI Assistant** on **Never**. The other **AI Assistant** choices are for the assistant alone, and a client is not asked about under **Ask Each Time**.
 
 Read Only stops statements that write. A function the connection's login may call that reads files on the server still runs, so give such a connection a login without that privilege.
 

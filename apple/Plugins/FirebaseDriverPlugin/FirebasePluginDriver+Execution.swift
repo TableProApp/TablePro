@@ -2,6 +2,7 @@ import Foundation
 import TableProFirebaseClient
 import TableProFirebaseCore
 import TableProPluginKit
+import TableProWireIO
 
 extension FirebasePluginDriver {
     static let consolePageSize = 100
@@ -36,7 +37,8 @@ extension FirebasePluginDriver {
     static let boundedPageCeiling = 10_000
 
     // A browse in document name or key order under a byte limit is read a page at a time, each page after the last row,
-    // and stops at the row that crosses it. Any other request is answered in one reply, which is read whole and cut.
+    // and stops at the row that crosses it. Any other Firestore query takes one reply, which is read only up to that
+    // row. A Realtime Database node answers its children in no order, so it is read whole, sorted and cut.
     func executeUserQuery(
         query: String,
         rowCap: Int?,
@@ -82,23 +84,31 @@ extension FirebasePluginDriver {
             if request.method == .get, let spec = Self.firestoreCollectionSpec(request) {
                 return try await boundedBrowseFirestore(spec, rowCap: rowCap, byteLimit: byteLimit, started: started)
             }
-            return nil
+            guard request.method == .query else { return nil }
+            let client = try requireFirestore()
+            let limit = client.queryLimit(rowCap: rowCap, byteLimit: byteLimit, target: try Self.pathTarget([]))
+            let result = try await queryFirestore(request, client: client, started: started, limit: limit)
+            return PluginBoundedStream.trimmed(result, rowCap: rowCap, byteLimit: byteLimit)
         case (.request, .realtimeDatabase):
             return nil
         }
     }
 
-    // Nil for a filtered or sorted browse, which only an offset could page. Offsets are charged as reads, so a browse
-    // in `__name__` order continues from its last document instead.
+    // Only an offset could page a filtered or sorted browse, and offsets are charged as reads, so that one stops
+    // partway through its reply. A browse in `__name__` order continues from its last document instead.
     private func boundedBrowseFirestore(
         _ spec: FirebaseBrowseSpec,
         rowCap: Int?,
         byteLimit: Int,
         started: Date
-    ) async throws -> PluginQueryResult? {
-        guard spec.filters.isEmpty, spec.sorts.isEmpty else { return nil }
+    ) async throws -> PluginQueryResult {
         let client = try requireFirestore()
         let target = try FirestoreCollectionTarget(table: spec.table)
+        guard spec.filters.isEmpty, spec.sorts.isEmpty else {
+            let limit = client.queryLimit(rowCap: rowCap, byteLimit: byteLimit, target: target)
+            let result = try await browseFirestore(spec, started: started, limit: limit)
+            return PluginBoundedStream.trimmed(result, rowCap: rowCap, byteLimit: byteLimit)
+        }
         let types = columnTypes(spec.table)
         let sorts = [FirebaseSortSpec(column: FirestoreQueryBuilder.nameField, ascending: true)]
         var window = FirebaseReadWindow<FirestoreDocument, PluginReadBudget>(
@@ -184,7 +194,11 @@ extension FirebasePluginDriver {
         }
     }
 
-    private func browseFirestore(_ spec: FirebaseBrowseSpec, started: Date) async throws -> PluginQueryResult {
+    private func browseFirestore(
+        _ spec: FirebaseBrowseSpec,
+        started: Date,
+        limit: JSONReplyLimit? = nil
+    ) async throws -> PluginQueryResult {
         let client = try requireFirestore()
         let target = try FirestoreCollectionTarget(table: spec.table)
         if !spec.filters.isEmpty, columnTypes(spec.table).isEmpty {
@@ -193,14 +207,19 @@ extension FirebasePluginDriver {
         let types = columnTypes(spec.table)
         let body = try FirestoreQueryBuilder.structuredQuery(spec: spec, target: target, documentRoot: client.documentRoot,
                                                              typeOf: { types[$0] })
-        let documents = try await client.runQuery(parent: target.parentPath, body: body,
-                                                  operation: String(format: String(localized: "read %@"), spec.table))
+        let (documents, isCut) = try await client.runQuery(
+            parent: target.parentPath, body: body, operation: String(format: String(localized: "read %@"), spec.table),
+            limit: limit
+        )
         let sorted = FirestoreQueryBuilder.sortedFields(spec)
         let notice = sorted.isEmpty ? nil : String(
             format: String(localized: "Sorted by %@. Documents without that field are not shown."),
             sorted.joined(separator: ", ")
         )
-        return firestoreResult(FirestoreRowSet(documents: documents, target: target), table: spec.table, started: started, notice: notice)
+        return firestoreResult(
+            FirestoreRowSet(documents: documents, target: target), table: spec.table, started: started, notice: notice,
+            isTruncated: isCut
+        )
     }
 
     func firestoreResult(
@@ -279,12 +298,7 @@ extension FirebasePluginDriver {
         case .get:
             return try await firestoreGet(request, client: client, started: started)
         case .query:
-            let body = try FirebaseJSON.parse(request.body ?? "")
-            guard body["structuredQuery"] != nil else {
-                throw FirebaseError.configuration(String(localized: "QUERY needs a JSON body with a structuredQuery."))
-            }
-            let documents = try await client.runQuery(parent: request.path, body: body, operation: "QUERY")
-            return firestoreResult(FirestoreRowSet(documents: documents, target: try Self.pathTarget(documents)), table: nil, started: started)
+            return try await queryFirestore(request, client: client, started: started)
         case .post:
             let fields = try FirestoreDocumentJSON.fields(from: request.body ?? "")
             let created = try await client.createDocument(collectionPath: request.path, documentId: request.queryValue("documentId"), fields: fields)
@@ -306,6 +320,25 @@ extension FirebasePluginDriver {
         case .put:
             throw FirebaseError.unsupported(String(localized: "Firestore has no PUT. Use POST to create a document and PATCH to change one."))
         }
+    }
+
+    private func queryFirestore(
+        _ request: FirebaseRequest,
+        client: FirestoreClient,
+        started: Date,
+        limit: JSONReplyLimit? = nil
+    ) async throws -> PluginQueryResult {
+        let body = try FirebaseJSON.parse(request.body ?? "")
+        guard body["structuredQuery"] != nil else {
+            throw FirebaseError.configuration(String(localized: "QUERY needs a JSON body with a structuredQuery."))
+        }
+        let (documents, isCut) = try await client.runQuery(
+            parent: request.path, body: body, operation: "QUERY", limit: limit
+        )
+        return firestoreResult(
+            FirestoreRowSet(documents: documents, target: try Self.pathTarget(documents)), table: nil, started: started,
+            isTruncated: isCut
+        )
     }
 
     private func firestoreGet(_ request: FirebaseRequest, client: FirestoreClient, started: Date) async throws -> PluginQueryResult {

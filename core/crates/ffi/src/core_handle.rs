@@ -307,7 +307,7 @@ impl Core {
                     prompter,
                 },
             );
-            open_sessions.add(id, database.filter(|name| !name.is_empty()), &session);
+            open_sessions.add(saved, database.filter(|name| !name.is_empty()), &session);
             let stamped = tasks
                 .spawn_blocking_task(move || store.touch_last_opened_blocking(id))
                 .await;

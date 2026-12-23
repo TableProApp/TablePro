@@ -238,6 +238,12 @@ extension UsersRolesViewModel {
         return false
     }
 
+    // The one copy of a secret the server never gives out again, so nothing else closes the sheet that shows it.
+    var showsIssuedSecrets: Bool {
+        if case .issuedSecrets = activeSheet { return true }
+        return false
+    }
+
     func requestApply() async {
         guard hasChanges, !isPreparingReview, !isResolvingDrop else { return }
         guard databaseManager.principalDriver(for: connectionId) != nil else {
@@ -377,13 +383,13 @@ extension UsersRolesViewModel {
             return
         }
         do {
-            try await databaseManager.executePrincipalChanges(
+            let issued = try await databaseManager.executePrincipalChanges(
                 review,
                 databaseType: databaseType,
                 connectionId: connectionId,
                 gate: gate
             )
-            activeSheet = nil
+            activeSheet = issued.isEmpty ? nil : .issuedSecrets(issued, failure: nil)
             review.steps = []
             changeManager.discardChanges()
             // The reload is driven by AppCommands.refreshPrincipals, which executePrincipalChanges
@@ -401,6 +407,10 @@ extension UsersRolesViewModel {
             // What ran is on the server, and staging it again would run it twice: a password change among it.
             review = .empty
             changeManager.discardChanges()
+            // On screen before the list is read again, which can take a while.
+            if !error.issuedSecrets.isEmpty {
+                activeSheet = .issuedSecrets(error.issuedSecrets, failure: error.reason)
+            }
             let report: String
             if error.readsListAgain {
                 await load(forceReload: true)
@@ -409,7 +419,9 @@ extension UsersRolesViewModel {
                 report = error.report(listReadAgain: false)
             }
             // A list read in another place, or the user, can close the review sheet, and the report must still be read.
-            if isReviewOpen {
+            if showsIssuedSecrets {
+                activeSheet = .issuedSecrets(error.issuedSecrets, failure: report)
+            } else if isReviewOpen {
                 applyFailure = report
             } else {
                 actionError = report
