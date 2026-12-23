@@ -11050,6 +11050,9 @@
         }
       }
     },
+    "%1$@ from %2$@ to %3$@" : {
+
+    },
     "%1$@ has never been scanned. It takes %2$@." : {
 
     },
@@ -32729,6 +32732,9 @@
           }
         }
       }
+    },
+    "All Changes" : {
+
     },
     "All clients" : {
 
@@ -73312,6 +73318,9 @@
           }
         }
       }
+    },
+    "Copy SQL" : {
+
     },
     "Copy Statement" : {
       "localizations" : {
@@ -161027,6 +161036,9 @@
     "New UUIDv7" : {
 
     },
+    "New Value" : {
+
+    },
     "New View" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -175923,6 +175935,9 @@
     "Old setup in a project" : {
 
     },
+    "Old Value" : {
+
+    },
     "Older requests are still in the log." : {
       "localizations" : {
         "fr" : {
@@ -182152,6 +182167,9 @@
     "Other sessions using the package lose its state, and their next call to it fails once with ORA-04068." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
+    },
+    "Other Statements" : {
+
     },
     "Other Ways to Import" : {
 
@@ -229861,6 +229879,9 @@
           }
         }
       }
+    },
+    "Show All of “%@”" : {
+
     },
     "Show All Routines" : {
       "localizations" : {
@@ -281618,6 +281639,9 @@
       }
     },
     "This SQL is a preview. TablePro never runs it; review it in the editor and run it yourself." : {
+
+    },
+    "This SQL writes %lld rows together." : {
 
     },
     "This SQLite extension wasn’t added on this Mac." : {
