@@ -6,7 +6,7 @@ import TableProPluginKit
 // URL, which the substring rules would file as an SSH or password failure.
 nonisolated extension ErrorClassifier {
     static func signInFailure(_ error: Error, context: ErrorContext) -> AppError? {
-        // Test Connection's result has no Retry button, so it gets no recovery that names one.
+        // Test Connection's result has no Retry button, so it gets no recovery that asks for one.
         let retries = context.operation != "testConnection"
         switch error {
         case let iamError as IAMSignInError:
@@ -250,7 +250,7 @@ nonisolated extension ErrorClassifier {
                 error,
                 .auth,
                 title: String(localized: "Microsoft Entra ID Sign-In Required"),
-                recovery: retries ? String(localized: "Tap Retry to sign in again.") : nil
+                recovery: retries ? String(localized: "Connect again to sign in.") : nil
             )
         case .network:
             return unreachable(error, title: String(localized: "Can't Reach Microsoft Entra ID"))
@@ -321,7 +321,7 @@ nonisolated extension ErrorClassifier {
             .auth,
             title: String(localized: "AWS SSO Sign-In Required"),
             message: message,
-            recovery: retries ? String(localized: "Tap Retry to sign in to IAM Identity Center.") : nil
+            recovery: retries ? String(localized: "Connect again to sign in to IAM Identity Center.") : nil
         )
     }
 
@@ -331,7 +331,7 @@ nonisolated extension ErrorClassifier {
             .auth,
             title: String(localized: "Sign-In Timed Out"),
             recovery: retries
-                ? String(localized: "Tap Retry, then approve the sign-in in the browser before the code expires.")
+                ? String(localized: "Connect again, then approve the sign-in in the browser before the code expires.")
                 : nil
         )
     }
@@ -341,7 +341,7 @@ nonisolated extension ErrorClassifier {
             error,
             .auth,
             title: String(localized: "Sign-In Denied"),
-            recovery: retries ? String(localized: "Tap Retry to sign in again.") : nil
+            recovery: retries ? String(localized: "Connect again to sign in.") : nil
         )
     }
 

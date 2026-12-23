@@ -235,7 +235,7 @@ struct ConnectionListView: View {
                 }
             }
         } detail: {
-            ConnectionDetailColumn(connectionId: presentedConnection?.id)
+            ConnectionDetailColumn(connection: presentedConnection)
         }
         .openConnectionHost(presentedConnection, close: closeConnection)
         .onChange(of: presentedConnection?.id, initial: true) { _, id in

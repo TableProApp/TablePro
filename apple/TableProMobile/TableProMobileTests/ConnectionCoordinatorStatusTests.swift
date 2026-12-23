@@ -183,9 +183,47 @@ struct ConnectionCoordinatorStatusTests {
         #expect(presentation.primaryAction == .connect)
         #expect(presentation.symbol == nil)
         #expect(coordinator.session == nil)
+        #expect(coordinator.notConnectedReason == String(localized: "The connection attempt was cancelled."))
+    }
+
+    @Test("A session closed under a window says so, not that the person cancelled")
+    func closedSessionSaysClosed() async throws {
+        let coordinator = try await attachedCoordinator(on: driver(tables: ["orders"]))
+
+        coordinator.dropSession()
+
+        #expect(coordinator.displayStatus == .notConnected)
+        #expect(coordinator.notConnectedReason == String(localized: "The connection was closed."))
     }
 
     // MARK: - Lost session
+
+    @Test("A lost session keeps the tables and the open table on screen")
+    func lostSessionKeepsWhatWasRead() async throws {
+        let first = driver(tables: ["orders"])
+        let coordinator = try await attachedCoordinator(on: first)
+        coordinator.selectedTable = TableInfo(name: "orders")
+        first.pingError = MockDatabaseDriver.MockError.scripted
+        factory.queue(refusingDriver())
+        await coordinator.reconnectIfNeeded()
+
+        #expect(coordinator.isLost)
+        #expect(ConnectedScreen.resolve(coordinator, isHeldByEditor: false).showsNavigators)
+        #expect(coordinator.tables.map { $0.name } == ["orders"])
+        #expect(coordinator.selectedTable?.name == "orders")
+    }
+
+    @Test("Refreshing the table list of a lost session dials again")
+    func refreshOnALostSessionRedials() async throws {
+        let coordinator = try await lostCoordinator(on: driver(tables: ["orders"]))
+        let second = driver(tables: ["orders", "customers"])
+        factory.queue(second)
+
+        await coordinator.refreshTables()
+
+        #expect(coordinator.session?.driver === second)
+        #expect(coordinator.tables.map { $0.name } == ["orders", "customers"])
+    }
 
     @Test("A failed reconnect leaves a lost session naming its cause, and the next trigger dials the database it was on")
     func lostSessionRedialsOnTheNextTrigger() async throws {
@@ -210,7 +248,7 @@ struct ConnectionCoordinatorStatusTests {
         #expect(coordinator.displayStatus == .connected)
     }
 
-    @Test("Cancel during a lost session's redial ends it, and a dial that returns late is not adopted")
+    @Test("Cancel during a lost session's redial goes back to the lost session, and a dial that returns late is not adopted")
     func cancelStopsALostSessionsRedial() async throws {
         let coordinator = try await lostCoordinator(on: driver(tables: ["orders"]))
         let late = driver(tables: ["orders"])
@@ -219,24 +257,23 @@ struct ConnectionCoordinatorStatusTests {
         factory.queue(late)
         let recovery = Task { await coordinator.reconnectIfNeeded() }
         await dialing.waitUntilEntered()
-        guard case .connecting = ConnectedScreen.resolve(
-            phase: coordinator.phase, isReconnecting: coordinator.isReconnecting, isHeldByEditor: false
-        ) else {
-            Issue.record("Expected the connecting screen while the lost session redials")
-            return
-        }
+        #expect(coordinator.isReconnecting)
+        #expect(ConnectedScreen.resolve(coordinator, isHeldByEditor: false).showsNavigators)
 
         coordinator.cancelConnect()
         await dialing.open()
         await recovery.value
 
         #expect(coordinator.session == nil)
-        #expect(coordinator.displayStatus == .notConnected)
+        #expect(coordinator.displayStatus == .lost(cause: ScriptedFailure.unreachable.localizedDescription))
         #expect(!coordinator.isReconnecting)
+        #expect(coordinator.tables.map { $0.name } == ["orders"])
         #expect(late.connectSawCancellation)
 
-        await coordinator.reconnectIfNeeded()
-        #expect(coordinator.session == nil)
+        let next = driver(tables: ["orders"])
+        factory.queue(next)
+        await coordinator.reconnect()
+        #expect(coordinator.session?.driver === next)
     }
 
     @Test("Reconnect on a lost session redials it in place")
@@ -251,7 +288,7 @@ struct ConnectionCoordinatorStatusTests {
         #expect(isConnected(coordinator))
     }
 
-    // The lost screen's Reconnect calls this too, so neither reopens the saved database and switches back.
+    // The lost banner's Reconnect calls this too, so neither reopens the saved database and switches back.
     @Test("Reconnect on a lost PostgreSQL window redials the database and schema it was on, in one dial")
     func reconnectRedialsWhereTheWindowWas() async {
         let warehouse = DatabaseConnection(
@@ -317,7 +354,7 @@ struct ConnectionCoordinatorStatusTests {
         #expect(appState.sessionTransactions.rollBackCount(for: connection.id) == 1)
     }
 
-    @Test("Cancel in a window opening a lost connection leaves another window on its lost screen")
+    @Test("Cancel in a window opening a lost connection leaves another window on its lost session")
     func cancelledOpenKeepsAnotherWindowLost() async throws {
         let lost = try await lostCoordinator(on: driver(tables: ["orders"]))
         let opening = ConnectionCoordinator(connection: connection, appState: appState)

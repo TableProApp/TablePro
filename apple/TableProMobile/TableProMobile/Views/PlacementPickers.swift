@@ -13,7 +13,7 @@ struct DatabasePicker: View {
         } label: {
             Label("Database", systemImage: "cylinder.split.1x2")
         }
-        .disabled(coordinator.isSwitching || coordinator.anotherWindowHoldsEditor)
+        .disabled(coordinator.isSwitching || coordinator.isLost || coordinator.anotherWindowHoldsEditor)
     }
 }
 
@@ -31,6 +31,6 @@ struct SchemaPicker: View {
         } label: {
             Label("Schema", systemImage: "square.3.layers.3d")
         }
-        .disabled(coordinator.isSwitching)
+        .disabled(coordinator.isSwitching || coordinator.isLost)
     }
 }

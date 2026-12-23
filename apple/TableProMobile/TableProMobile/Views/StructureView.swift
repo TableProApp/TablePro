@@ -6,7 +6,6 @@ import TableProModels
 struct StructureView: View {
     @Environment(ConnectionCoordinator.self) private var coordinator
     let table: TableInfo
-    let session: ConnectionSession?
     let databaseType: DatabaseType
     let schema: String?
     let database: String?
@@ -40,9 +39,8 @@ struct StructureView: View {
                 ProgressView("Loading structure...")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let appError {
-                ErrorView(error: appError) {
-                    await loadStructure()
-                }
+                // Over a lost session the banner has the way back.
+                ErrorView(error: appError, onRetry: coordinator.isLost ? nil : { await loadStructure() })
             } else {
                 switch selectedTab {
                 case .columns:
@@ -66,8 +64,19 @@ struct StructureView: View {
         }
         .navigationTitle(table.name)
         .navigationBarTitleDisplayMode(.inline)
-        .refreshable { await loadStructure() }
+        .refreshable {
+            // A lost session keeps what was read, and the one its redial lands reads again.
+            if coordinator.isLost {
+                await coordinator.reconnect()
+            } else {
+                await loadStructure()
+            }
+        }
         .task { await loadStructure() }
+        .onChange(of: coordinator.session.map { ObjectIdentifier($0.driver) }) { _, driver in
+            guard driver != nil else { return }
+            Task { await loadStructure() }
+        }
     }
 
     // MARK: - Columns Tab
@@ -227,12 +236,12 @@ struct StructureView: View {
     // MARK: - Data Loading
 
     private func loadStructure() async {
-        guard let session else {
+        guard let session = coordinator.session else {
             appError = AppError(
                 category: .config,
                 title: String(localized: "Not Connected"),
                 message: String(localized: "No active database session."),
-                recovery: String(localized: "Go back and reconnect to the database."),
+                recovery: String(localized: "Reconnect and try again."),
                 underlying: nil
             )
             isLoading = false

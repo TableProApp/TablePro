@@ -850,6 +850,12 @@ struct ConnectionFormView: View {
                             .foregroundStyle(.secondary)
                             .padding(.leading, 28)
                     }
+                    if testResult.localNetwork != nil {
+                        OpenSettingsButton()
+                            .buttonStyle(.borderless)
+                            .font(.caption)
+                            .padding(.leading, 28)
+                    }
                     if let suggested = testResult.suggestedOracleMode {
                         Button(suggested == .sid
                             ? String(localized: "Use SID Instead")

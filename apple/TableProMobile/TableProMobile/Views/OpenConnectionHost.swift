@@ -71,7 +71,9 @@ private struct OpenConnectionHost: ViewModifier {
     // Before the session is up the database is only the one remembered from last time, so the connection stands alone.
     private var windowTitle: String? {
         guard let connection else { return nil }
-        guard isConnected, let coordinator else { return connection.name.isEmpty ? connection.host : connection.name }
+        guard let coordinator, isConnected || coordinator.isLost else {
+            return connection.name.isEmpty ? connection.host : connection.name
+        }
         return coordinator.location.windowTitle
     }
 
@@ -106,7 +108,7 @@ private struct OpenConnectionHost: ViewModifier {
             }
             .onChange(of: editorHold, initial: true) { syncEditorHold() }
             .onChange(of: coordinator.map(ObjectIdentifier.init), initial: true) { publishNavigators() }
-            .onChange(of: [isConnected, presenter.isHeldByEditor]) { publishNavigators() }
+            .onChange(of: [showsNavigators, presenter.isHeldByEditor]) { publishNavigators() }
             .onChange(of: isRemoved, initial: true) { _, removed in
                 guard removed else { return }
                 showDeletedAlert = true
@@ -151,7 +153,7 @@ private struct OpenConnectionHost: ViewModifier {
             .sensoryFeedback(.error, trigger: hapticError)
     }
 
-    // Retry runs here too, so closing the connection abandons it the way it abandons the first attempt.
+    // Try Again runs here too, so closing the connection abandons it the way it abandons the first attempt.
     private func open() async {
         guard let connectionId, let record = liveRecord else { return }
         let resolved = coordinatorStore.coordinator(for: record, appState: appState)
@@ -209,7 +211,7 @@ private struct OpenConnectionHost: ViewModifier {
         }
         menuState?.publishNavigators(ConnectionNavigatorActions(
             // A row with unsaved edits holds the detail column, and an unconnected one shows no editor.
-            canShowQueryEditor: isConnected && !presenter.isHeldByEditor,
+            canShowQueryEditor: showsNavigators && !presenter.isHeldByEditor,
             select: { [presenter] navigator in
                 coordinator.navigator = navigator
                 presenter.compactColumn = .content
@@ -220,6 +222,10 @@ private struct OpenConnectionHost: ViewModifier {
                 presenter.showDetail()
             }
         ), from: menuOwner)
+    }
+
+    private var showsNavigators: Bool {
+        ConnectedScreen.resolve(coordinator, isHeldByEditor: presenter.isHeldByEditor).showsNavigators
     }
 
     private var isConnected: Bool {

@@ -164,6 +164,7 @@ struct TableListView: View {
                                     } label: {
                                         Label("Truncate Table", systemImage: "trash.slash")
                                     }
+                                    .disabled(session == nil)
                                 }
 
                                 if table.type.allowsDrop {
@@ -172,6 +173,7 @@ struct TableListView: View {
                                     } label: {
                                         Label("Drop Table", systemImage: "trash")
                                     }
+                                    .disabled(session == nil)
                                 }
                             }
                         }
