@@ -1,6 +1,6 @@
 //! The connect dialog. It checks what the user typed and hands the
-//! window a `ConnectSubmission`; the window connects and saves. The
-//! Test button is the one place it connects, and it disconnects again.
+//! window a `ConnectSubmission`; the window connects and saves. Test
+//! Connection is the one place it connects, and it disconnects again.
 
 mod appearance;
 mod connect_dialog_mode;
@@ -10,8 +10,10 @@ mod database_file_row;
 mod form_errors;
 mod form_field;
 mod imp;
+mod pages;
 mod pem_validation;
 mod row_problem;
+mod test_result;
 #[cfg(test)]
 mod tests;
 mod tls_section;
@@ -28,9 +30,9 @@ use secrecy::SecretString;
 use tablepro_core::connection_url::ConnectionUrl;
 use tablepro_core::credentials::CredentialInteraction;
 use tablepro_core::{
-    AuthMode, ConfigError, DataModel, DatabaseDriver, DriverCapabilities, DriverError, DriverRegistry, ExternalAccess,
-    FileOpenMode, LocalSocket, NetworkOption, NetworkOptions, QueryTimeout, SafeModeLevel, TlsConfig, TlsMode,
-    TransportClass, WorkspaceSettings, is_local_socket_host,
+    AuthMode, ConfigError, DatabaseDriver, DriverCapabilities, DriverRegistry, ExternalAccess, FileOpenMode,
+    LocalSocket, NetworkOption, NetworkOptions, QueryTimeout, SafeModeLevel, TlsConfig, TlsMode, TransportClass,
+    WorkspaceSettings, is_local_socket_host,
 };
 use tablepro_session::runtime::{ProcessHold, Tasks};
 use tablepro_session::{
@@ -46,6 +48,7 @@ pub use self::connect_submission::ConnectSubmission;
 pub(crate) use self::database_file_row::{DatabaseFiles, database_file_dialog};
 pub use self::form_errors::FormErrors;
 pub use self::form_field::FormField;
+use self::pages::Page;
 use self::pem_validation::{PemState, PemValidation};
 pub use self::row_problem::show_problem;
 pub(crate) use self::tls_section::mode_label as tls_mode_label;
@@ -74,8 +77,8 @@ pub struct ConnectDialogInit {
     pub new_project: Option<Uuid>,
     /// The tags the Appearance group offers.
     pub tags: Arc<[ConnectionTag]>,
-    /// The groups the Appearance group offers, as `(id, label)`.
-    pub groups: Arc<[(Uuid, String)]>,
+    /// The groups it offers, each with its path.
+    pub groups: Vec<(Uuid, String)>,
     pub remembered_driver: String,
     /// Whether a provider answers the AI assistant, which is when its
     /// policy row is shown.
@@ -183,7 +186,6 @@ impl ConnectDialog {
         });
         imp.ssh_section.apply_environment(&init.ssh_environment);
         let tags = init.tags;
-        let groups = init.groups;
 
         // An Edit opens on what is saved; a Create reopened after a
         // failed connect opens on what was typed.
@@ -194,7 +196,6 @@ impl ConnectDialog {
             }),
             ConnectDialogMode::Create => init.prefill,
         };
-        let has_prefill = prefill.is_some();
         let wanted = prefill.as_ref().map_or(init.remembered_driver.as_str(), |prefill| {
             prefill.connection.driver_id.as_str()
         });
@@ -202,12 +203,15 @@ impl ConnectDialog {
         imp.prefill_id
             .set(prefill.as_ref().map(|prefill| prefill.connection.id));
         imp.drivers.replace(drivers);
-        dialog.populate_engine_page();
+        dialog.fill_engines(prefill.is_none().then_some(index));
         imp.updating.set(true);
         imp.driver_row.set_selected(index as u32);
         imp.updating.set(false);
-        dialog.show_mode(&init.mode, has_prefill);
+        dialog.show_mode(&init.mode);
         imp.mode.replace(init.mode);
+        if prefill.is_some() {
+            dialog.show_page(Page::Form);
+        }
 
         let form = match (prefill, dialog.entry_at(index)) {
             (Some(prefill), Some(entry)) => {
@@ -221,7 +225,7 @@ impl ConnectDialog {
             (_, None) => ConnectForm::new("", &NO_DRIVER),
         };
         dialog.show_driver(index, &form);
-        dialog.show_appearance(&tags, &groups, form.icon, form.color, form.group_id, &form.tags);
+        dialog.show_appearance(&tags, init.groups, &form);
         dialog.connect_handlers();
         dialog.recheck_files();
         dialog.refresh();
@@ -259,184 +263,33 @@ impl ConnectDialog {
         self.services().and_then(|services| services.editor.stored(id))
     }
 
-    /// An Edit saves where a Create connects, skips the engine picker,
-    /// and says the password rows may stay empty. A reopened Create
-    /// skips straight to the form while keeping the engine picker behind Back.
-    fn show_mode(&self, mode: &ConnectDialogMode, has_prefill: bool) {
+    /// An Edit saves where a Create connects, and says the password rows
+    /// may stay empty.
+    fn show_mode(&self, mode: &ConnectDialogMode) {
         let imp = self.imp();
-        if mode.editing().is_some() {
-            // A URL describes a new connection, as on macOS and Windows.
-            imp.url_group.set_visible(false);
-            imp.connect_button.set_label(&crate::i18n::gettext("_Save"));
-            imp.auth_group.set_description(Some(&crate::i18n::gettext(
-                "Leave password fields empty to keep the saved passwords.",
-            )));
-            imp.navigation.replace_with_tags(&["main"]);
-        } else if has_prefill {
-            imp.navigation.replace_with_tags(&["engine", "main"]);
-        }
-    }
-
-    fn visible_page_tag(&self) -> Option<String> {
-        self.imp()
-            .navigation
-            .visible_page()
-            .and_then(|page| page.tag())
-            .map(|tag| tag.to_string())
-    }
-
-    fn show_main_page(&self) {
-        if self.visible_page_tag().as_deref() == Some("main") {
+        imp.driver_row.set_visible(mode.editing().is_some());
+        if mode.editing().is_none() {
             return;
         }
-        let imp = self.imp();
-        if self.editing().is_some() {
-            imp.navigation.replace_with_tags(&["main"]);
-        } else {
-            imp.navigation.replace_with_tags(&["engine", "main"]);
-        }
+        self.set_title(&crate::i18n::gettext("Edit Connection"));
+        // A URL describes a new connection, as on macOS and Windows.
+        imp.url_group.set_visible(false);
+        imp.connect_button.set_label(&crate::i18n::gettext("_Save"));
+        imp.auth_group.set_description(Some(&crate::i18n::gettext(
+            "Leave password fields empty to keep the saved passwords.",
+        )));
     }
 
-    fn show_subpage(&self, tag: &str) {
-        if self.visible_page_tag().as_deref() == Some(tag) {
-            return;
-        }
-        self.show_main_page();
-        self.imp().navigation.push_by_tag(tag);
-    }
-
-    fn populate_engine_page(&self) {
-        let imp = self.imp();
-        let drivers = imp.drivers.borrow();
-        let (mut sql_count, mut file_count, mut other_count) = (0usize, 0usize, 0usize);
-        let mut engine_rows = Vec::with_capacity(drivers.len());
-        for (index, entry) in drivers.iter().enumerate() {
-            let caps = entry.capabilities();
-            let (group, icon_name, subtitle) = if caps.is_file_based() {
-                file_count += 1;
-                (
-                    &imp.file_engines_group,
-                    crate::ui::icons::TEXT_X_GENERIC,
-                    crate::i18n::gettext("Local database file"),
-                )
-            } else if matches!(caps.data_model, DataModel::Document | DataModel::KeyValue) {
-                other_count += 1;
-                (
-                    &imp.other_engines_group,
-                    crate::ui::icons::NETWORK_SERVER,
-                    network_engine_subtitle(caps),
-                )
-            } else {
-                sql_count += 1;
-                (
-                    &imp.sql_engines_group,
-                    crate::ui::icons::NETWORK_SERVER,
-                    network_engine_subtitle(caps),
-                )
-            };
-            let leading = gtk4::Image::builder()
-                .icon_name(icon_name)
-                .accessible_role(gtk4::AccessibleRole::Presentation)
-                .build();
-            let chevron = gtk4::Image::builder()
-                .icon_name(crate::ui::icons::GO_NEXT)
-                .valign(gtk4::Align::Center)
-                .accessible_role(gtk4::AccessibleRole::Presentation)
-                .build();
-            let row = adw::ActionRow::builder()
-                .title(&entry.display_name)
-                .subtitle(&subtitle)
-                .use_markup(false)
-                .activatable(true)
-                .build();
-            row.add_prefix(&leading);
-            row.add_suffix(&chevron);
-            let is_file = caps.is_file_based();
-            let weak = self.downgrade();
-            row.connect_activated(move |_| {
-                if let Some(dialog) = weak.upgrade() {
-                    let imp = dialog.imp();
-                    if imp.driver_row.selected() != index as u32 {
-                        imp.driver_row.set_selected(index as u32);
-                    } else {
-                        dialog.clear_test_error();
-                    }
-                    dialog.show_main_page();
-                    if is_file {
-                        imp.file_row.grab_focus();
-                    } else {
-                        imp.host_row.grab_focus();
-                    }
-                }
-            });
-            group.add(&row);
-            engine_rows.push((entry.id.clone(), row));
-        }
-        imp.sql_engines_group.set_visible(sql_count > 0);
-        imp.file_engines_group.set_visible(file_count > 0);
-        imp.other_engines_group.set_visible(other_count > 0);
-        imp.engine_rows.replace(engine_rows);
-    }
-
-    fn update_nav_summaries(&self) {
-        let imp = self.imp();
-        let entry = self.current_entry();
-        let caps = entry.as_ref().map_or(&NO_DRIVER, DriverEntry::capabilities);
-        let form = self.form();
-
-        let network_summary = if self.socket_host() {
-            if self.current_socket().is_some_and(|socket| socket.takes_tls()) {
-                format!(
-                    "{} · {}",
-                    tls_mode_label(form.tls.mode),
-                    crate::i18n::gettext("Unix socket")
-                )
-            } else {
-                crate::i18n::gettext("Unix socket")
-            }
-        } else {
-            let mut parts = Vec::new();
-            if caps.tls.is_some() {
-                parts.push(tls_mode_label(form.tls.mode));
-            }
-            if imp.ssh_section.is_enabled() {
-                parts.push(crate::i18n::gettext("SSH tunnel"));
-            }
-            parts.join(" · ")
-        };
-        imp.network_nav_row.set_subtitle(&network_summary);
-
-        let mut safety_parts = vec![crate::ui::safe_mode::label(form.safe_mode)];
-        if caps.is_file_based()
-            && entry
-                .as_ref()
-                .is_some_and(|entry| tablepro_storage::offers_file_access(&entry.id))
-            && form.allows_file_access
-        {
-            safety_parts.push(crate::i18n::gettext("File access allowed"));
-        }
-        imp.safety_nav_row.set_subtitle(&safety_parts.join(" · "));
-
-        let advanced_summary = match form.query_timeout_secs {
-            None => crate::i18n::gettext("Follows Preferences"),
-            Some(0) => crate::i18n::gettext("No query timeout"),
-            Some(seconds) => crate::i18n::gettext_f("{seconds} s query timeout", &[("seconds", &seconds.to_string())]),
-        };
-        imp.advanced_nav_row.set_subtitle(&advanced_summary);
-    }
-
-    /// Show a row and put the focus in it, for an error that names the
-    /// setting that fixes it.
+    /// Open the page a row is on and put the focus in the row, for an
+    /// error that names the setting that fixes it.
     pub fn reveal_field(&self, field: FormField) {
+        self.show_page(Page::holding(field));
         let imp = self.imp();
         if field.is_tls() {
-            self.show_subpage("network");
             imp.tls_section.reveal(field);
         } else if field.is_ssh() {
-            self.show_subpage("network");
             imp.ssh_section.reveal(field);
         } else {
-            self.show_main_page();
             let row: gtk4::Widget = match field {
                 FormField::Port => imp.port_row.get().upcast(),
                 FormField::Database => imp.database_row.get().upcast(),
@@ -471,7 +324,6 @@ impl ConnectDialog {
             if let Some(dialog) = weak.upgrade()
                 && !dialog.imp().updating.get()
             {
-                dialog.clear_test_error();
                 dialog.show_seed_list_rows();
                 dialog.follow_tls_default();
                 dialog.refresh();
@@ -485,7 +337,6 @@ impl ConnectDialog {
             if let Some(dialog) = weak.upgrade()
                 && !dialog.imp().updating.get()
             {
-                dialog.clear_test_error();
                 dialog.imp().port_edited.set(true);
                 dialog.follow_tls_default();
                 dialog.refresh();
@@ -495,13 +346,8 @@ impl ConnectDialog {
 
     fn connect_text_rows(&self) {
         let imp = self.imp();
-        let weak = self.downgrade();
-        imp.name_row.connect_changed(move |_| {
-            if let Some(dialog) = weak.upgrade() {
-                dialog.refresh();
-            }
-        });
-        let entries: [&adw::EntryRow; 5] = [
+        let entries: [&adw::EntryRow; 6] = [
+            &imp.name_row,
             &imp.database_row,
             &imp.username_row,
             &imp.auth_database_row,
@@ -511,10 +357,7 @@ impl ConnectDialog {
         for row in entries {
             let weak = self.downgrade();
             row.connect_changed(move |_| {
-                if let Some(dialog) = weak.upgrade()
-                    && !dialog.imp().updating.get()
-                {
-                    dialog.clear_test_error();
+                if let Some(dialog) = weak.upgrade() {
                     dialog.refresh();
                 }
             });
@@ -539,7 +382,6 @@ impl ConnectDialog {
             if let Some(dialog) = weak.upgrade()
                 && !dialog.imp().updating.get()
             {
-                dialog.clear_test_error();
                 dialog.flip_socket(row.is_active());
             }
         });
@@ -548,7 +390,6 @@ impl ConnectDialog {
             if let Some(dialog) = weak.upgrade()
                 && !dialog.imp().updating.get()
             {
-                dialog.clear_test_error();
                 // Typing a path in, or a host over one, changes the transport as the switch does.
                 let socket = dialog.socket_host();
                 if dialog.imp().shown_socket.get().is_some() != socket {
@@ -623,12 +464,10 @@ impl ConnectDialog {
         imp.driver_row.set_selected(index as u32);
         imp.updating.set(false);
         self.show_driver(index, &form);
+        self.forget_test();
+        self.show_page(Page::Form);
         if default_socket && self.socket_host() {
             self.look_up_default_socket();
-        }
-        self.clear_test_error();
-        if self.visible_page_tag().as_deref() == Some("engine") {
-            self.show_main_page();
         }
         self.recheck_files();
         self.refresh();
@@ -669,7 +508,6 @@ impl ConnectDialog {
         }
         self.swap_tls(on);
         self.show_socket_rows();
-        self.clear_test_error();
         self.recheck_files();
         self.refresh();
     }
@@ -730,7 +568,6 @@ impl ConnectDialog {
 
     fn connect_handlers(&self) {
         let imp = self.imp();
-        self.connect_navigation_and_error_handlers();
         let weak = self.downgrade();
         imp.driver_row.connect_selected_notify(move |_| {
             if let Some(dialog) = weak.upgrade()
@@ -740,46 +577,63 @@ impl ConnectDialog {
             }
         });
         self.connect_port_row();
-        self.connect_option_handlers();
+        let weak = self.downgrade();
+        imp.safe_mode_row.connect_selected_notify(move |_| {
+            if let Some(dialog) = weak.upgrade() {
+                dialog.show_safe_mode_subtitle();
+                dialog.show_safety_row();
+            }
+        });
+        let weak = self.downgrade();
+        imp.external_access_row.connect_selected_notify(move |_| {
+            if let Some(dialog) = weak.upgrade() {
+                dialog.show_external_access_subtitle();
+                dialog.show_safety_row();
+            }
+        });
+        let weak = self.downgrade();
+        imp.ai_policy_row.connect_selected_notify(move |_| {
+            if let Some(dialog) = weak.upgrade() {
+                dialog.show_ai_policy_subtitle();
+                dialog.show_safety_row();
+            }
+        });
+        let weak = self.downgrade();
+        imp.auth_mode_row.connect_selected_notify(move |_| {
+            if let Some(dialog) = weak.upgrade()
+                && !dialog.imp().updating.get()
+            {
+                dialog.show_auth_rows();
+                dialog.refresh();
+            }
+        });
         self.connect_seed_list_row();
         self.connect_url_row();
         self.connect_socket_rows();
         self.connect_text_rows();
         let weak = self.downgrade();
         imp.password_row.connect_changed(move |_| {
-            if let Some(dialog) = weak.upgrade()
-                && !dialog.imp().updating.get()
-            {
-                dialog.clear_test_error();
+            if let Some(dialog) = weak.upgrade() {
                 dialog.refresh();
             }
         });
         let weak = self.downgrade();
         imp.file_row.connect_changed(move |_| {
-            if let Some(dialog) = weak.upgrade()
-                && !dialog.imp().updating.get()
-            {
-                dialog.clear_test_error();
+            if let Some(dialog) = weak.upgrade() {
                 dialog.follow_file();
                 dialog.refresh();
             }
         });
         let weak = self.downgrade();
         imp.tls_section.connect_changed(move |_| {
-            if let Some(dialog) = weak.upgrade()
-                && !dialog.imp().updating.get()
-            {
-                dialog.clear_test_error();
+            if let Some(dialog) = weak.upgrade() {
                 dialog.recheck_files();
                 dialog.refresh();
             }
         });
         let weak = self.downgrade();
         imp.ssh_section.connect_changed(move |_| {
-            if let Some(dialog) = weak.upgrade()
-                && !dialog.imp().updating.get()
-            {
-                dialog.clear_test_error();
+            if let Some(dialog) = weak.upgrade() {
                 dialog.imp().tls_section.set_route(dialog.route());
                 dialog.recheck_files();
                 dialog.refresh();
@@ -792,130 +646,13 @@ impl ConnectDialog {
             }
         });
         let weak = self.downgrade();
-        imp.test_button.connect_clicked(move |_| {
+        imp.cancel_button.connect_clicked(move |_| {
             if let Some(dialog) = weak.upgrade() {
-                dialog.toggle_test();
+                dialog.close();
             }
         });
-    }
-
-    fn connect_navigation_and_error_handlers(&self) {
-        let imp = self.imp();
-        let weak = self.downgrade();
-        imp.engine_url_row.connect_activated(move |_| {
-            if let Some(dialog) = weak.upgrade() {
-                dialog.show_main_page();
-                dialog.imp().url_row.grab_focus();
-            }
-        });
-        for (row, tag) in [
-            (&imp.network_nav_row, "network"),
-            (&imp.safety_nav_row, "safety"),
-            (&imp.advanced_nav_row, "advanced"),
-        ] {
-            let weak = self.downgrade();
-            row.connect_activated(move |_| {
-                if let Some(dialog) = weak.upgrade() {
-                    dialog.show_subpage(tag);
-                }
-            });
-        }
-        let weak = self.downgrade();
-        imp.group_row.connect_selected_notify(move |_| {
-            if let Some(dialog) = weak.upgrade()
-                && !dialog.imp().updating.get()
-            {
-                dialog.imp().missing_group.set(None);
-            }
-        });
-        let weak = self.downgrade();
-        imp.test_error_details_button.connect_toggled(move |button| {
-            if let Some(dialog) = weak.upgrade() {
-                dialog
-                    .imp()
-                    .test_error_details_revealer
-                    .set_reveal_child(button.is_active());
-            }
-        });
-        let weak = self.downgrade();
-        imp.test_error_remedy_button.connect_clicked(move |_| {
-            if let Some(dialog) = weak.upgrade()
-                && let Some(remedy) = dialog.imp().test_error_remedy.get()
-            {
-                dialog.reveal_field(remedy_field(remedy));
-            }
-        });
-    }
-
-    fn connect_option_handlers(&self) {
-        let imp = self.imp();
-        let weak = self.downgrade();
-        imp.safe_mode_row.connect_selected_notify(move |_| {
-            if let Some(dialog) = weak.upgrade() {
-                if !dialog.imp().updating.get() {
-                    dialog.clear_test_error();
-                }
-                dialog.show_safe_mode_subtitle();
-                dialog.update_nav_summaries();
-            }
-        });
-        let weak = self.downgrade();
-        imp.external_access_row.connect_selected_notify(move |_| {
-            if let Some(dialog) = weak.upgrade() {
-                dialog.show_external_access_subtitle();
-            }
-        });
-        let weak = self.downgrade();
-        imp.ai_policy_row.connect_selected_notify(move |_| {
-            if let Some(dialog) = weak.upgrade() {
-                dialog.show_ai_policy_subtitle();
-            }
-        });
-        let weak = self.downgrade();
-        imp.query_timeout_row.connect_enable_expansion_notify(move |_| {
-            if let Some(dialog) = weak.upgrade()
-                && !dialog.imp().updating.get()
-            {
-                dialog.clear_test_error();
-                dialog.update_nav_summaries();
-            }
-        });
-        let weak = self.downgrade();
-        imp.query_timeout_seconds_row.connect_value_notify(move |_| {
-            if let Some(dialog) = weak.upgrade()
-                && !dialog.imp().updating.get()
-            {
-                dialog.clear_test_error();
-                dialog.update_nav_summaries();
-            }
-        });
-        let weak = self.downgrade();
-        imp.auth_mode_row.connect_selected_notify(move |_| {
-            if let Some(dialog) = weak.upgrade()
-                && !dialog.imp().updating.get()
-            {
-                dialog.clear_test_error();
-                dialog.show_auth_rows();
-                dialog.refresh();
-            }
-        });
-        let weak = self.downgrade();
-        imp.binding_row.connect_active_notify(move |_| {
-            if let Some(dialog) = weak.upgrade()
-                && !dialog.imp().updating.get()
-            {
-                dialog.clear_test_error();
-            }
-        });
-        let weak = self.downgrade();
-        imp.file_access_row.connect_active_notify(move |_| {
-            if let Some(dialog) = weak.upgrade()
-                && !dialog.imp().updating.get()
-            {
-                dialog.clear_test_error();
-                dialog.update_nav_summaries();
-            }
-        });
+        self.connect_test_rows();
+        self.connect_pages();
     }
 
     /// The form as the rows hold it now.
@@ -963,9 +700,9 @@ impl ConnectDialog {
                 .flatten(),
             file: imp.file_row.endpoint(),
             allows_file_access: imp.file_access_row.is_active(),
-            tags: self.picked_tags(),
             color: self.picked_color(),
-            group_id: self.picked_group(),
+            group: self.picked_group(),
+            tags: self.picked_tags(),
             icon: self.picked_icon(),
             options: NetworkOptions {
                 dns_seed_list: imp.seed_list_row.is_active(),
@@ -1045,10 +782,10 @@ impl ConnectDialog {
             }
         }
         self.show_driver(index, &form);
+        self.forget_test();
         if moved && socket_after.is_some() {
             self.look_up_default_socket();
         }
-        self.clear_test_error();
         self.recheck_files();
         self.refresh();
     }
@@ -1149,19 +886,7 @@ impl ConnectDialog {
         self.show_auth_rows();
         self.show_seed_list_rows();
         self.show_socket_rows();
-        self.show_driver_title(&entry.display_name);
-    }
-
-    fn show_driver_title(&self, display_name: &str) {
-        let imp = self.imp();
-        let title = if imp.mode.borrow().editing().is_some() {
-            crate::i18n::gettext("Edit Connection")
-        } else {
-            crate::i18n::gettext_f("Connect to {name}", &[("name", display_name)])
-        };
-        self.set_title(&title);
-        imp.main_page.set_title(&title);
-        self.update_nav_summaries();
+        self.show_form_title(&entry);
     }
 
     fn show_safe_mode_subtitle(&self) {
@@ -1215,6 +940,7 @@ impl ConnectDialog {
         imp.port_row
             .set_visible(!caps.is_file_based() && !seed_list && !socket_file);
         let host_list = !caps.is_file_based() && caps.offers(NetworkOption::HostList);
+        imp.hosts_group.set_visible(host_list);
         imp.replica_set_row.set_visible(host_list);
         imp.more_hosts_row.set_visible(host_list && !seed_list);
     }
@@ -1247,11 +973,6 @@ impl ConnectDialog {
                 .apply(caps.tls.as_ref(), self.route(), &imp.tls_section.form_state());
         }
         imp.tls_section.set_route(self.route());
-        let network_shown = !caps.is_file_based() && !self.socket_without_tls();
-        imp.network_nav_row.set_visible(network_shown);
-        if !network_shown && self.visible_page_tag().as_deref() == Some("network") {
-            imp.navigation.pop_to_tag("main");
-        }
         self.show_seed_list_rows();
     }
 
@@ -1355,7 +1076,7 @@ impl ConnectDialog {
         }
         let Some(entry) = self.current_entry() else {
             imp.connect_button.set_sensitive(false);
-            imp.test_button.set_sensitive(false);
+            imp.test_row.set_sensitive(false);
             return;
         };
         let errors = self.form().validate(entry.capabilities()).err().unwrap_or_default();
@@ -1376,6 +1097,9 @@ impl ConnectDialog {
         };
         imp.tls_section.show_problems(&errors, file_problem);
         imp.ssh_section.show_problems(&errors);
+        self.show_network_row(&errors, &pem);
+        self.show_safety_row();
+        self.show_advanced_row();
 
         let blocker = match (&pem, errors.message()) {
             _ if imp.creating_tag.get() => Some(creating_tag_text()),
@@ -1386,8 +1110,7 @@ impl ConnectDialog {
         };
         imp.connect_button.set_sensitive(blocker.is_none() && !imp.saving.get());
         imp.connect_button.set_tooltip_text(blocker.as_deref());
-        imp.test_button.set_sensitive(blocker.is_none() || imp.testing.get());
-        self.update_nav_summaries();
+        imp.test_row.set_sensitive(blocker.is_none() || imp.testing.get());
     }
 
     /// The form, checked, or the reason it cannot be used yet.
@@ -1561,11 +1284,11 @@ impl ConnectDialog {
             self.stop_test();
             return;
         }
-        self.clear_test_error();
+        self.clear_test_result();
         let (request, kept) = match self.test_request() {
             Ok(test) => test,
             Err(message) => {
-                self.show_test_failure(&message, None, None);
+                self.show_test_problem(&message, None);
                 return;
             }
         };
@@ -1576,8 +1299,8 @@ impl ConnectDialog {
         let ticket = imp.tests.begin();
         let generation = ticket.generation();
         imp.testing.set(true);
-        imp.test_button.set_label(&crate::i18n::gettext("St_op"));
-        imp.test_button
+        imp.test_row.set_title(&crate::i18n::gettext("Sto_p Test"));
+        imp.test_row
             .set_tooltip_text(Some(&crate::i18n::gettext("Stop the Test")));
         self.refresh();
 
@@ -1629,19 +1352,15 @@ impl ConnectDialog {
                     {
                         imp.file_row.set_endpoint(Some(file.for_reopen()));
                     }
-                    dialog.clear_test_error();
                     dialog.show_toast(&crate::i18n::gettext("Connection works"));
                 }
                 Ok(Err(ConnectError::Cancelled)) => {}
-                Ok(Err(error)) => {
-                    let message = crate::ui::error_text::connect_error_message(&error);
-                    let detail = test_error_detail(&error, &message);
-                    let remedy = crate::ui::error_text::connect_remedy(&error, dialog.shows_server_name());
-                    dialog.show_test_failure(&message, detail.as_deref(), remedy);
-                }
+                Ok(Err(error)) => dialog.show_test_problem(
+                    &crate::ui::error_text::connect_error_message(&error),
+                    crate::ui::error_text::connect_remedy(&error, dialog.shows_server_name()),
+                ),
                 Err(failure) => {
-                    let message = crate::ui::error_text::task_failure_message(&failure);
-                    dialog.show_test_failure(&message, None, None);
+                    dialog.show_test_problem(&crate::ui::error_text::task_failure_message(&failure), None);
                 }
             }
         });
@@ -1653,59 +1372,16 @@ impl ConnectDialog {
         if !imp.testing.replace(false) {
             return;
         }
-        imp.test_button.set_label(&crate::i18n::gettext("_Test"));
-        imp.test_button
+        imp.test_row.set_title(&crate::i18n::gettext("_Test Connection"));
+        imp.test_row
             .set_tooltip_text(Some(&crate::i18n::gettext("Connect Once to Check the Settings")));
         self.refresh();
     }
 
-    fn show_test_failure(&self, message: &str, detail: Option<&str>, remedy: Option<TlsRemedy>) {
-        let imp = self.imp();
-        imp.test_error_row.set_subtitle(message);
-        let full = match detail {
-            Some(detail) if !detail.trim().is_empty() && !message.contains(detail.trim()) => {
-                format!("{message}\n\n{detail}")
-            }
-            _ => message.to_owned(),
-        };
-        imp.test_error_details_label.set_label(&full);
-        imp.test_error_details_button.set_active(false);
-        imp.test_error_details_revealer.set_reveal_child(false);
-        imp.test_error_remedy.set(remedy);
-        match remedy {
-            Some(remedy) => {
-                imp.test_error_remedy_button.set_label(&remedy.label());
-                imp.test_error_remedy_button.set_visible(true);
-            }
-            None => imp.test_error_remedy_button.set_visible(false),
-        }
-        imp.test_error_group.set_visible(true);
-        crate::ui::a11y::announce(
-            &*imp.test_error_row,
-            message,
-            gtk4::AccessibleAnnouncementPriority::Medium,
-        );
-    }
-
-    fn clear_test_error(&self) {
-        let imp = self.imp();
-        if !imp.test_error_group.is_visible() {
-            return;
-        }
-        imp.test_error_group.set_visible(false);
-        imp.test_error_row.set_subtitle("");
-        imp.test_error_details_label.set_label("");
-        imp.test_error_details_button.set_active(false);
-        imp.test_error_details_revealer.set_reveal_child(false);
-        imp.test_error_remedy_button.set_visible(false);
-        imp.test_error_remedy.set(None);
-    }
-
     fn show_toast(&self, message: &str) {
-        let toast = crate::ui::plain_toast(message);
         #[cfg(test)]
         self.imp().toasts.borrow_mut().push(message.to_owned());
-        self.imp().toast_overlay.add_toast(toast);
+        self.imp().toast_overlay.add_toast(crate::ui::plain_toast(message));
     }
 }
 
@@ -1803,24 +1479,6 @@ static NO_DRIVER: DriverCapabilities = DriverCapabilities {
 
 fn creating_tag_text() -> String {
     crate::i18n::gettext("Creating the tag…")
-}
-
-fn network_engine_subtitle(caps: &DriverCapabilities) -> String {
-    match caps.default_port() {
-        Some(port) => crate::i18n::gettext_f("Default port {port}", &[("port", &port.to_string())]),
-        None => crate::i18n::gettext("Network server"),
-    }
-}
-
-fn test_error_detail(error: &ConnectError, message: &str) -> Option<String> {
-    match error {
-        ConnectError::Driver(DriverError::Tls { detail, .. })
-            if !detail.trim().is_empty() && !message.contains(detail.trim()) =>
-        {
-            Some(detail.trim().to_owned())
-        }
-        _ => None,
-    }
 }
 
 fn auth_mode_label(mode: AuthMode) -> String {

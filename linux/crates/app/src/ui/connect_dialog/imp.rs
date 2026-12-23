@@ -16,43 +16,36 @@ use super::database_file_row::DatabaseFileRow;
 use super::pem_validation::PemValidation;
 use super::tls_section::TlsSection;
 use super::{DialogServices, DriverEntry};
+use crate::ui::error_text::TlsRemedy;
 use crate::ui::ssh_section::SshSection;
 
 #[derive(Default, gtk4::CompositeTemplate)]
 #[template(resource = "/app/tablepro/TablePro/ui/connect-dialog.ui")]
 pub struct ConnectDialog {
     #[template_child]
-    pub toast_overlay: TemplateChild<adw::ToastOverlay>,
-    #[template_child]
     pub navigation: TemplateChild<adw::NavigationView>,
     #[template_child]
-    pub engine_page: TemplateChild<adw::NavigationPage>,
+    pub engine_group: TemplateChild<adw::PreferencesGroup>,
     #[template_child]
-    pub engine_url_row: TemplateChild<adw::ActionRow>,
+    pub form_page: TemplateChild<adw::NavigationPage>,
     #[template_child]
-    pub sql_engines_group: TemplateChild<adw::PreferencesGroup>,
-    #[template_child]
-    pub file_engines_group: TemplateChild<adw::PreferencesGroup>,
-    #[template_child]
-    pub other_engines_group: TemplateChild<adw::PreferencesGroup>,
-    #[template_child]
-    pub main_page: TemplateChild<adw::NavigationPage>,
-    #[template_child]
-    pub test_button: TemplateChild<gtk4::Button>,
+    pub cancel_button: TemplateChild<gtk4::Button>,
     #[template_child]
     pub connect_button: TemplateChild<gtk4::Button>,
     #[template_child]
-    pub test_error_group: TemplateChild<adw::PreferencesGroup>,
+    pub network_row: TemplateChild<adw::ActionRow>,
     #[template_child]
-    pub test_error_row: TemplateChild<adw::ActionRow>,
+    pub safety_row: TemplateChild<adw::ActionRow>,
     #[template_child]
-    pub test_error_remedy_button: TemplateChild<gtk4::Button>,
+    pub advanced_row: TemplateChild<adw::ActionRow>,
     #[template_child]
-    pub test_error_details_button: TemplateChild<gtk4::ToggleButton>,
+    pub test_result_row: TemplateChild<adw::ActionRow>,
     #[template_child]
-    pub test_error_details_revealer: TemplateChild<gtk4::Revealer>,
+    pub test_fix_row: TemplateChild<adw::ButtonRow>,
     #[template_child]
-    pub test_error_details_label: TemplateChild<gtk4::Label>,
+    pub test_row: TemplateChild<adw::ButtonRow>,
+    #[template_child]
+    pub toast_overlay: TemplateChild<adw::ToastOverlay>,
     #[template_child]
     pub url_group: TemplateChild<adw::PreferencesGroup>,
     #[template_child]
@@ -69,6 +62,8 @@ pub struct ConnectDialog {
     pub host_row: TemplateChild<adw::EntryRow>,
     #[template_child]
     pub seed_list_row: TemplateChild<adw::SwitchRow>,
+    #[template_child]
+    pub hosts_group: TemplateChild<adw::PreferencesGroup>,
     #[template_child]
     pub more_hosts_row: TemplateChild<adw::EntryRow>,
     #[template_child]
@@ -93,6 +88,8 @@ pub struct ConnectDialog {
     pub auth_database_row: TemplateChild<adw::EntryRow>,
     #[template_child]
     pub remember_row: TemplateChild<adw::SwitchRow>,
+    #[template_child]
+    pub binding_group: TemplateChild<adw::PreferencesGroup>,
     #[template_child]
     pub binding_row: TemplateChild<adw::SwitchRow>,
     #[template_child]
@@ -125,18 +122,6 @@ pub struct ConnectDialog {
     pub icon_row: TemplateChild<adw::ComboRow>,
     #[template_child]
     pub tags_row: TemplateChild<adw::ExpanderRow>,
-    #[template_child]
-    pub network_nav_row: TemplateChild<adw::ActionRow>,
-    #[template_child]
-    pub safety_nav_row: TemplateChild<adw::ActionRow>,
-    #[template_child]
-    pub advanced_nav_row: TemplateChild<adw::ActionRow>,
-    #[template_child]
-    pub network_page: TemplateChild<adw::NavigationPage>,
-    #[template_child]
-    pub safety_page: TemplateChild<adw::NavigationPage>,
-    #[template_child]
-    pub advanced_page: TemplateChild<adw::NavigationPage>,
 
     pub(super) services: OnceCell<DialogServices>,
     pub(super) drivers: RefCell<Vec<DriverEntry>>,
@@ -174,20 +159,19 @@ pub struct ConnectDialog {
     /// cancels it, and its late answer is dropped.
     pub tests: ConnectAttempts,
     pub testing: Cell<bool>,
+    /// The setting that fixes the failed Test the form shows.
+    pub test_remedy: Cell<Option<TlsRemedy>>,
+    /// The groups the Group row offers, after its None.
+    pub groups: RefCell<Vec<uuid::Uuid>>,
+    /// A group the list cannot name yet, as one a sync has still to
+    /// bring, kept until the user picks another.
+    pub unlisted_group: Cell<Option<uuid::Uuid>>,
     /// Each tag the Tags row offers, with its check button.
     pub tag_checks: RefCell<Vec<(tablepro_storage::ConnectionTag, gtk4::CheckButton)>>,
     /// The Tags row's last row, which makes a tag.
     pub new_tag_row: RefCell<Option<adw::ButtonRow>>,
     /// A tag made from the dialog is being written.
     pub creating_tag: Cell<bool>,
-    /// The engine picker rows by driver id.
-    pub engine_rows: RefCell<Vec<(String, adw::ActionRow)>>,
-    /// The group ids offered in `group_row`, after the leading None entry.
-    pub group_ids: RefCell<Vec<uuid::Uuid>>,
-    /// Keeps an existing connection's group when it is absent from `group_ids` until the user picks another.
-    pub missing_group: Cell<Option<uuid::Uuid>>,
-    /// Remedy action attached to the inline Test failure banner, if any.
-    pub test_error_remedy: Cell<Option<crate::ui::error_text::TlsRemedy>>,
     #[cfg(test)]
     pub toasts: RefCell<Vec<String>>,
 }

@@ -13,6 +13,16 @@ pub(crate) fn show_whole_value(row: &adw::ComboRow) {
     row.set_factory(Some(&value_factory()));
 }
 
+/// For values the user named, such as a group's path, whose length has no limit: the row shows the
+/// picked one under its title, where it wraps, and the popup wraps each. Neither asks the window for
+/// more width. Call it before the row gets its model: libadwaita fills the subtitle when the item
+/// changes, not when the subtitle is turned on.
+pub(crate) fn wrap_value(row: &adw::ComboRow) {
+    row.set_use_markup(false);
+    row.set_use_subtitle(true);
+    row.set_list_factory(Some(&wrapped_factory(row)));
+}
+
 fn value_factory() -> gtk::SignalListItemFactory {
     let factory = gtk::SignalListItemFactory::new();
     factory.connect_setup(|_, item| {
@@ -33,6 +43,61 @@ fn value_factory() -> gtk::SignalListItemFactory {
         }
     });
     factory
+}
+
+/// The popup items of libadwaita, a name and a check mark on the picked one, with a name that wraps.
+fn wrapped_factory(row: &adw::ComboRow) -> gtk::SignalListItemFactory {
+    let factory = gtk::SignalListItemFactory::new();
+    let weak = row.downgrade();
+    factory.connect_setup(move |_, item| {
+        let (Some(item), Some(row)) = (item.downcast_ref::<gtk::ListItem>(), weak.upgrade()) else {
+            return;
+        };
+        let label = gtk::Label::builder()
+            .xalign(0.0)
+            .hexpand(true)
+            .wrap(true)
+            .wrap_mode(gtk::pango::WrapMode::WordChar)
+            .max_width_chars(40)
+            .build();
+        let check = gtk::Image::builder()
+            .icon_name(crate::ui::icons::SUCCESS)
+            .accessible_role(gtk::AccessibleRole::Presentation)
+            .build();
+        let line = gtk::Box::builder().build();
+        line.append(&label);
+        line.append(&check);
+        item.set_child(Some(&line));
+        let item = item.downgrade();
+        row.connect_selected_item_notify(move |row| {
+            if let Some(item) = item.upgrade() {
+                mark_picked(row, &item);
+            }
+        });
+    });
+    let weak = row.downgrade();
+    factory.connect_bind(move |_, item| {
+        let (Some(item), Some(row)) = (item.downcast_ref::<gtk::ListItem>(), weak.upgrade()) else {
+            return;
+        };
+        if let (Some(label), Some(choice)) = (
+            item.child()
+                .and_then(|line| line.first_child())
+                .and_downcast::<gtk::Label>(),
+            item.item().and_downcast::<gtk::StringObject>(),
+        ) {
+            label.set_label(&choice.string());
+        }
+        mark_picked(&row, item);
+    });
+    factory
+}
+
+fn mark_picked(row: &adw::ComboRow, item: &gtk::ListItem) {
+    if let Some(check) = item.child().and_then(|line| line.last_child()) {
+        let is_picked = item.item().is_some_and(|shown| row.selected_item() == Some(shown));
+        check.set_opacity(if is_picked { 1.0 } else { 0.0 });
+    }
 }
 
 /// The label that shows the selected value in the row, not one in the
@@ -57,7 +122,7 @@ mod tests {
     use libadwaita as adw;
     use libadwaita::prelude::*;
 
-    use super::{show_whole_value, shown_value};
+    use super::{show_whole_value, shown_value, wrap_value};
     use crate::test_support::wait_until;
 
     const WAIT: Duration = Duration::from_secs(10);
@@ -81,6 +146,52 @@ mod tests {
 
         assert_eq!(value.label(), "Verify full");
         assert_eq!(minimum, natural, "the value can be squeezed into an ellipsis");
+    }
+
+    #[gtk4::test]
+    fn a_long_value_shows_whole_and_fits_the_narrowest_window() {
+        let _ = adw::init();
+        let long = "Customers & partners / ".repeat(20);
+        let row = adw::ComboRow::builder().title("Group").build();
+        wrap_value(&row);
+        row.set_model(Some(&gtk::StringList::new(&["None", &long])));
+        assert_eq!(row.subtitle().as_deref(), Some("None"));
+
+        row.set_selected(1);
+
+        assert_eq!(row.subtitle().as_deref(), Some(long.as_str()));
+        assert!(!row.uses_markup(), "the user's text was read as markup");
+        let (minimum, ..) = row.measure(gtk::Orientation::Horizontal, -1);
+        assert!(minimum <= 360, "{minimum}");
+    }
+
+    #[gtk4::test]
+    fn the_popup_of_wrapped_values_marks_the_picked_one() {
+        let _ = adw::init();
+        let row = adw::ComboRow::builder().title("Group").build();
+        wrap_value(&row);
+        row.set_model(Some(&gtk::StringList::new(&["None", "Work"])));
+        let group = adw::PreferencesGroup::new();
+        group.add(&row);
+        let _window = crate::test_support::OwnedWindow::presented(adw::Window::builder().content(&group).build());
+        ActionRowExt::activate(&row);
+        let marked = || -> Vec<String> {
+            crate::test_support::descendants(&row)
+                .into_iter()
+                .filter_map(|widget| widget.downcast::<gtk::Label>().ok())
+                .filter(|label| {
+                    label.ancestor(gtk::Popover::static_type()).is_some()
+                        && label.ancestor(gtk::ListView::static_type()).is_some()
+                })
+                .filter(|label| label.next_sibling().is_some_and(|check| check.opacity() > 0.0))
+                .map(|label| label.label().to_string())
+                .collect()
+        };
+        wait_until(WAIT, || marked() == ["None"]).expect("the popup marks the picked value");
+
+        row.set_selected(1);
+
+        assert_eq!(marked(), ["Work"]);
     }
 
     #[gtk4::test]

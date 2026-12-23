@@ -68,11 +68,11 @@ impl SavedConnectionEditor {
 
     /// Save `connection` over the entry with its id, applying `changes`
     /// to its secrets. The id stays, so a rename or a new host keeps
-    /// every secret the edit does not change. Its tags and icon are the
-    /// dialog's. Colour, group, project and the last-opened time are
-    /// taken from the list as it is at the write, since the connect
-    /// dialog shows none of them. `file` is what the form did to a
-    /// database file, which can have moved since the form was filled.
+    /// every secret the edit does not change. Its project, its place in
+    /// the list and the last-opened time are taken from the list as it
+    /// is at the write, since the connect dialog shows none of them.
+    /// `file` is what the form did to a database file, which can have
+    /// moved since the form was filled.
     pub async fn update(
         &self,
         connection: SavedConnection,
@@ -1000,20 +1000,17 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn update_takes_colour_and_group_and_keeps_recency_from_the_list() {
+    async fn update_takes_the_color_and_group_the_dialog_shows_and_recency_from_the_list() {
         let fixture = fixture().await;
-        let archive = fixture
-            .store
-            .create_group_blocking(ConnectionGroup::new(group_name("Archive"), None))
-            .expect("a group");
         let edited = SavedConnection {
             host: "db2.example.com".to_owned(),
             last_opened_at: None,
-            color: Some(ConnectionColor::Blue),
-            group_id: Some(archive.id),
-            order: 0,
+            color: Some(ConnectionColor::Teal),
+            group_id: None,
             ..fixture.saved.clone()
         };
+        assert_ne!(fixture.saved.color, edited.color);
+        assert!(fixture.saved.group_id.is_some());
 
         let saved = fixture
             .editor
@@ -1023,8 +1020,9 @@ mod tests {
 
         assert_eq!(saved.host, "db2.example.com");
         assert_eq!(saved.last_opened_at, fixture.saved.last_opened_at);
-        assert_eq!(saved.color, Some(ConnectionColor::Blue));
-        assert_eq!(saved.group_id, Some(archive.id));
+        assert_eq!(saved.color, Some(ConnectionColor::Teal));
+        assert_eq!(saved.group_id, None);
+        assert_eq!(stored(&fixture.store)[0], saved);
     }
 
     #[tokio::test]

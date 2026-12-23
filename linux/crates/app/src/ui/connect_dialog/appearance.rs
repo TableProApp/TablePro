@@ -1,4 +1,5 @@
-//! The Appearance group: the connection's colour, group, icon and tags.
+//! The Appearance group: the connection's color, icon and tags, and the
+//! group the list files it in.
 
 use gtk4 as gtk;
 use gtk4::glib;
@@ -9,42 +10,22 @@ use libadwaita::prelude::*;
 use tablepro_storage::{ConnectionColor, ConnectionIcon, ConnectionTag};
 use uuid::Uuid;
 
-use super::ConnectDialog;
+use super::{ConnectDialog, ConnectForm};
 use crate::ui::connection_appearance::{color_dot, color_name, dot_classes, icon_label, leading_factory, show_icon};
 
 impl ConnectDialog {
-    /// Fill the colour, group, icon and tag choices, selected from the form.
-    pub(super) fn show_appearance(
-        &self,
-        tags: &[ConnectionTag],
-        groups: &[(Uuid, String)],
-        icon: Option<ConnectionIcon>,
-        color: Option<ConnectionColor>,
-        group_id: Option<Uuid>,
-        carried: &[Uuid],
-    ) {
+    /// Fill the choices, with what `form` carries picked.
+    pub(super) fn show_appearance(&self, tags: &[ConnectionTag], groups: Vec<(Uuid, String)>, form: &ConnectForm) {
         let imp = self.imp();
-        imp.updating.set(true);
         fill_color_row(&imp.color_row);
-        imp.color_row.set_selected(color_position(color));
-        fill_group_row(&imp.group_row, groups);
-        let group_ids: Vec<Uuid> = groups.iter().map(|(id, _)| *id).collect();
-        let group_pos = group_id.and_then(|id| group_ids.iter().position(|candidate| *candidate == id));
-        imp.group_row
-            .set_selected(group_pos.and_then(|at| u32::try_from(at + 1).ok()).unwrap_or(0));
-        imp.group_row.set_sensitive(!groups.is_empty());
-        imp.group_row.set_subtitle(&if groups.is_empty() {
-            crate::i18n::gettext("No groups yet")
-        } else {
-            String::new()
-        });
-        imp.missing_group.set(group_id.filter(|_| group_pos.is_none()));
-        imp.group_ids.replace(group_ids);
+        imp.color_row
+            .set_selected(place_after_none(&ConnectionColor::ALL, form.color));
         fill_icon_row(&imp.icon_row);
-        imp.icon_row.set_selected(icon_position(icon));
-        imp.updating.set(false);
+        imp.icon_row
+            .set_selected(place_after_none(&ConnectionIcon::ALL, form.icon));
+        self.show_groups(groups, form.group);
         for tag in tags {
-            self.add_tag_row(tag, carried.contains(&tag.id));
+            self.add_tag_row(tag, form.tags.contains(&tag.id));
         }
         let new_tag = adw::ButtonRow::builder()
             .title(crate::i18n::gettext("New Tag…"))
@@ -60,29 +41,39 @@ impl ConnectDialog {
         self.show_tags_subtitle();
     }
 
+    /// The Group row, gone while there is no group to pick.
+    fn show_groups(&self, groups: Vec<(Uuid, String)>, held: Option<Uuid>) {
+        let imp = self.imp();
+        let none = crate::i18n::pgettext("no group", "None");
+        let (ids, paths): (Vec<Uuid>, Vec<String>) = groups.into_iter().unzip();
+        let names: Vec<&str> = std::iter::once(none.as_str())
+            .chain(paths.iter().map(String::as_str))
+            .collect();
+        crate::ui::combo_value::wrap_value(&imp.group_row);
+        imp.group_row.set_model(Some(&gtk::StringList::new(&names)));
+        imp.group_row.set_selected(place_after_none(&ids, held));
+        imp.group_row.set_visible(!ids.is_empty());
+        imp.unlisted_group.set(held.filter(|id| !ids.contains(id)));
+        imp.groups.replace(ids);
+        let weak = self.downgrade();
+        imp.group_row.connect_selected_notify(move |_| {
+            if let Some(dialog) = weak.upgrade() {
+                dialog.imp().unlisted_group.set(None);
+            }
+        });
+    }
+
     pub(super) fn picked_color(&self) -> Option<ConnectionColor> {
-        let selected = usize::try_from(self.imp().color_row.selected()).ok()?;
-        selected
-            .checked_sub(1)
-            .and_then(|at| ConnectionColor::ALL.get(at).copied())
+        picked_after_none(&self.imp().color_row, &ConnectionColor::ALL)
     }
 
     pub(super) fn picked_group(&self) -> Option<Uuid> {
         let imp = self.imp();
-        if let Some(missing) = imp.missing_group.get() {
-            return Some(missing);
-        }
-        let selected = usize::try_from(imp.group_row.selected()).ok()?;
-        selected
-            .checked_sub(1)
-            .and_then(|at| imp.group_ids.borrow().get(at).copied())
+        picked_after_none(&imp.group_row, &imp.groups.borrow()).or(imp.unlisted_group.get())
     }
 
     pub(super) fn picked_icon(&self) -> Option<ConnectionIcon> {
-        let selected = usize::try_from(self.imp().icon_row.selected()).ok()?;
-        selected
-            .checked_sub(1)
-            .and_then(|at| ConnectionIcon::ALL.get(at).copied())
+        picked_after_none(&self.imp().icon_row, &ConnectionIcon::ALL)
     }
 
     /// The ticked tags, in the list's order.
@@ -201,17 +192,22 @@ impl ConnectDialog {
     }
 }
 
-fn color_position(color: Option<ConnectionColor>) -> u32 {
-    color
-        .and_then(|color| ConnectionColor::ALL.iter().position(|candidate| *candidate == color))
+/// Where `held` is in a row that lists None and then `choices`.
+fn place_after_none<T: PartialEq>(choices: &[T], held: Option<T>) -> u32 {
+    held.and_then(|held| choices.iter().position(|choice| *choice == held))
         .and_then(|at| u32::try_from(at + 1).ok())
         .unwrap_or(0)
 }
 
-/// None, then each palette colour shown as its dot and name.
+fn picked_after_none<T: Copy>(row: &adw::ComboRow, choices: &[T]) -> Option<T> {
+    let selected = usize::try_from(row.selected()).ok()?;
+    choices.get(selected.checked_sub(1)?).copied()
+}
+
+/// None, then each color with its name, its dot shown beside it.
 fn fill_color_row(row: &adw::ComboRow) {
     let names = gtk::StringList::new(&[]);
-    names.append(&crate::i18n::pgettext("no colour", "None"));
+    names.append(&crate::i18n::pgettext("no color", "None"));
     for color in ConnectionColor::ALL {
         names.append(&color_name(color));
     }
@@ -226,34 +222,7 @@ fn fill_color_row(row: &adw::ComboRow) {
             dot.set_visible(color.is_some());
         },
     );
-    row.set_model(Some(&names));
-    row.set_factory(Some(&factory));
-    row.set_expression(Some(gtk::PropertyExpression::new(
-        gtk::StringObject::static_type(),
-        None::<gtk::Expression>,
-        "string",
-    )));
-}
-
-/// None, then each group path in the library's order.
-fn fill_group_row(row: &adw::ComboRow, groups: &[(Uuid, String)]) {
-    let names = gtk::StringList::new(&[]);
-    names.append(&crate::i18n::pgettext("no group", "None"));
-    for (_, label) in groups {
-        names.append(label);
-    }
-    row.set_model(Some(&names));
-    row.set_expression(Some(gtk::PropertyExpression::new(
-        gtk::StringObject::static_type(),
-        None::<gtk::Expression>,
-        "string",
-    )));
-}
-
-fn icon_position(icon: Option<ConnectionIcon>) -> u32 {
-    icon.and_then(|icon| ConnectionIcon::ALL.iter().position(|candidate| *candidate == icon))
-        .and_then(|at| u32::try_from(at + 1).ok())
-        .unwrap_or(0)
+    show_names(row, &names, &factory);
 }
 
 /// None, then each icon with its name, the icon shown beside it.
@@ -280,8 +249,12 @@ fn fill_icon_row(row: &adw::ComboRow) {
             }
         },
     );
-    row.set_model(Some(&names));
-    row.set_factory(Some(&factory));
+    show_names(row, &names, &factory);
+}
+
+fn show_names(row: &adw::ComboRow, names: &gtk::StringList, factory: &gtk::SignalListItemFactory) {
+    row.set_model(Some(names));
+    row.set_factory(Some(factory));
     row.set_expression(Some(gtk::PropertyExpression::new(
         gtk::StringObject::static_type(),
         None::<gtk::Expression>,
