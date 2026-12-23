@@ -106,7 +106,8 @@ struct SQLReviewSheet: View {
         ) {
             VStack(alignment: .leading) {
                 if let failure {
-                    InlineErrorBanner(message: failure, title: failureTitle)
+                    // The reason can be all the sheet has to show, with a line for each table that failed.
+                    InlineErrorBanner(message: failure, title: failureTitle, detailLineLimit: 12)
                 }
                 if !statements.isEmpty {
                     statementSection

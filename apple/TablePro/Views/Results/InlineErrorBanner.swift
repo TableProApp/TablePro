@@ -9,6 +9,7 @@ import SwiftUI
 struct InlineErrorBanner: View {
     let message: String
     var title = String(localized: "Couldn't Run the Statement")
+    var detailLineLimit = 3
     var onFixWithAI: (@MainActor () -> Void)?
     var onShowDetails: (@MainActor () -> Void)?
     var onDismiss: (() -> Void)?
@@ -19,7 +20,7 @@ struct InlineErrorBanner: View {
             message: title,
             detail: RevealedText(message).plainText,
             actions: actions,
-            detailLineLimit: 3,
+            detailLineLimit: detailLineLimit,
             detailIdentifier: "query-error-message",
             onDismiss: onDismiss
         )
