@@ -89,7 +89,7 @@ public sealed class CatalogChangeTests
         await using var database = await SqliteDatabase.CreateAsync();
 
         var error = Assert.Throws<TableProException>(
-            () => database.Session.PlanCatalogChanges([new CatalogOperation.DropSchema("main", Cascade: false)]));
+            () => database.Session.PlanCatalogChanges([new CatalogOperation.CreateSchema("sales", null)]));
 
         Assert.Equal("catalog.not_batchable", error.Code);
     }

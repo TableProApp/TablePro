@@ -66,3 +66,4 @@ The Status line of each page says what later decisions changed.
 | [0056](0056-snippets-with-tab-stops.md) | Snippets with tab stops |
 | [0057](0057-a-crash-writes-one-report-and-the-next-launch-offers-it.md) | A crash writes one report and the next launch offers it |
 | [0058](0058-the-million-row-cases-bounds-on-windows.md) | The million-row case's bounds on Windows |
+| [0059](0059-dropping-a-schema-or-database-waits-for-save.md) | Dropping a schema or database waits for Save |

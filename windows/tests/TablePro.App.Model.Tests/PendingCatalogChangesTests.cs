@@ -58,7 +58,31 @@ public sealed class PendingCatalogChangesTests
         var pending = new PendingCatalogChanges();
 
         Assert.Throws<ArgumentException>(() =>
-            pending.Stage(Orders, new CatalogOperation.DropSchema("public", Cascade: false)));
+            pending.Stage(PendingObject.OfSchema("sales"), new CatalogOperation.CreateSchema("sales", null)));
+        Assert.True(pending.IsEmpty);
+    }
+
+    [Fact]
+    public void ASchemaAndADatabaseOfOneNameWaitForSaveBesideTheTables()
+    {
+        var pending = new PendingCatalogChanges();
+        var schema = PendingObject.OfSchema("orders");
+        var database = PendingObject.OfDatabase("orders");
+        CatalogOperation dropSchema = new CatalogOperation.DropSchema("orders", Cascade: true);
+        CatalogOperation dropDatabase = new CatalogOperation.DropDatabase("orders", Force: false, Cluster: null);
+
+        pending.Stage(Orders, Truncate(Orders));
+        pending.Stage(schema, dropSchema);
+        pending.Stage(database, dropDatabase);
+
+        Assert.Equal([Truncate(Orders), dropSchema, dropDatabase], pending.Operations);
+        Assert.Equal([schema, database], pending.Dropped);
+        Assert.Equal(PendingObjectChange.Truncate, pending.StateOf(Orders));
+        Assert.Equal(PendingObjectChange.Drop, pending.StateOf(schema));
+        Assert.True(pending.Unstage(database));
+        Assert.Equal(PendingObjectChange.None, pending.StateOf(database));
+        Assert.Equal([new PendingLanded(schema, PendingObjectChange.Drop)], pending.ForgetLanded([dropSchema]));
+        pending.Clear();
         Assert.True(pending.IsEmpty);
     }
 

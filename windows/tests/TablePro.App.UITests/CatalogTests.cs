@@ -198,7 +198,7 @@ public sealed partial class ShellTests
 
     [Theory]
     [MemberData(nameof(Themes))]
-    public void ASchemaIsCreatedAndDroppedFromTheDatabaseMenuAndItsRow(string theme)
+    public void ASchemaIsCreatedFromTheDatabaseMenuAndItsDropWaitsForSave(string theme)
     {
         Assert.SkipUnless(SshTestEnvironment.Available, "Requires the Windows PostgreSQL fixture.");
         using var app = AppSession.Launch(theme);
@@ -256,8 +256,24 @@ public sealed partial class ShellTests
         Assert.Equal("DROP SCHEMA \"tablepro_sales\";", app.Find("CatalogStatements").Name);
         app.Screenshot("108-drop-schema");
         app.PressDialogButton("Drop");
+
+        // Nothing ran yet: the row says it waits, and its menu takes the drop back.
+        var waiting = app.FindByName("tablepro_sales, dropped on save", tree);
+        app.RightClick(waiting, () => app.TryFindMenuItem("Cancel drop of “tablepro_sales”") is not null);
+        app.Click(app.FindMenuItem("Cancel drop of “tablepro_sales”"));
+        app.RightClick(
+            app.FindByName("tablepro_sales", tree),
+            () => app.TryFindMenuItem("Drop schema “tablepro_sales”...") is not null);
+        app.Click(app.FindMenuItem("Drop schema “tablepro_sales”..."), () => app.TryFind("CatalogStatements") is not null);
+        app.PressDialogButton("Drop");
+        app.FindByName("tablepro_sales, dropped on save", tree);
+
+        app.Click(app.Find("PendingSaveButton"), () => app.TryFind("SaveReviewStatements") is not null);
+        Assert.Equal("DROP SCHEMA \"tablepro_sales\";", app.Find("SaveReviewStatements").Name);
+        app.PressDialogButton("Execute");
         Assert.True(Retry.WhileFalse(
-            () => tree.FindFirstDescendant(condition => condition.ByName("tablepro_sales")) is null,
+            () => tree.FindFirstDescendant(condition => condition.ByName("tablepro_sales, dropped on save")) is null
+                && tree.FindFirstDescendant(condition => condition.ByName("tablepro_sales")) is null,
             AppSession.Wait,
             throwOnTimeout: false).Success);
     }
