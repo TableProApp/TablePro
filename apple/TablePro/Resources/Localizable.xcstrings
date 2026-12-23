@@ -60113,6 +60113,9 @@
         }
       }
     },
+    "Close All Results" : {
+
+    },
     "Close All Tabs" : {
       "localizations" : {
         "fr" : {
@@ -60909,6 +60912,9 @@
           }
         }
       }
+    },
+    "Closing all results removes their rows." : {
+
     },
     "Closing now stops the run between statements. Statements that already ran stay applied." : {
       "localizations" : {
@@ -81545,6 +81551,9 @@
     "Couldn't Start the Team Key Over" : {
 
     },
+    "Couldn't Stop the Query" : {
+
+    },
     "Couldn't Stop the Reset" : {
       "localizations" : {
         "fr" : {
@@ -81664,6 +81673,9 @@
           }
         }
       }
+    },
+    "Couldn't Terminate the Session" : {
+
     },
     "Couldn't Uninstall" : {
       "localizations" : {
@@ -244123,6 +244135,9 @@
         }
       }
     },
+    "Stop query for session %@" : {
+
+    },
     "Stop Reconnecting" : {
 
     },
@@ -244495,6 +244510,12 @@
           }
         }
       }
+    },
+    "Stop the running query for session %@?" : {
+
+    },
+    "Stop the running query for session %1$@ (user %2$@)?" : {
+
     },
     "Stop Transfer" : {
 
