@@ -198,6 +198,31 @@ internal struct SyncSafetyClassifier {
             ))
         }
 
+        // MySQL recomputes every row at once, and ClickHouse on the next merge or never.
+        if old.isStored, new.generationKind != nil, old.generationKind != new.generationKind {
+            hazards.append(SyncHazard(
+                kind: .dataLoss,
+                severity: .refusedByDefault,
+                explanation: String(
+                    format: String(localized: "%@ no longer keeps its own values, so the ones it holds can be lost."),
+                    old.name
+                )
+            ))
+        }
+
+        // An ALIAS stores nothing, and a MATERIALIZED column nothing for the rows older than it.
+        if typeFamily == .clickhouse, old.isComputed, new.generationKind == nil,
+           new.defaultValue != old.generationExpression {
+            hazards.append(SyncHazard(
+                kind: .dataLoss,
+                severity: .refusedByDefault,
+                explanation: String(
+                    format: String(localized: "%@ is no longer computed, so a row that never stored its value loses it."),
+                    old.name
+                )
+            ))
+        }
+
         if old.isNullable, !new.isNullable {
             hazards.append(SyncHazard(
                 kind: .dataLoss,

@@ -6608,6 +6608,9 @@
         }
       }
     },
+    "%@ is left out" : {
+
+    },
     "%@ is left with no unique index a concurrent refresh can use, so REFRESH MATERIALIZED VIEW CONCURRENTLY fails on it." : {
       "localizations" : {
         "fr" : {
@@ -6673,6 +6676,9 @@
     "%@ is no longer a view, so it was not renamed." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
+    },
+    "%@ is no longer computed, so a row that never stored its value loses it." : {
+
     },
     "%@ is not a consistency level this connection can use. Pick one in the connection's Consistency setting." : {
       "extractionState" : "manual",
@@ -7569,6 +7575,9 @@
           }
         }
       }
+    },
+    "%@ no longer keeps its own values, so the ones it holds can be lost." : {
+
     },
     "%@ no longer stores its INCLUDE columns" : {
       "localizations" : {
@@ -59196,6 +59205,10 @@
     "clickhouse Exited" : {
 
     },
+    "ClickHouse hides a secret in the expression of %@, so the column cannot be written from it. Create the column in SQL instead." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "ClickHouse returned HTTP %lld." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -60532,6 +60545,9 @@
           }
         }
       }
+    },
+    "Close Shell" : {
+
     },
     "Close Tab" : {
       "localizations" : {
@@ -79258,6 +79274,9 @@
           }
         }
       }
+    },
+    "Couldn't Paste the Text" : {
+
     },
     "Couldn't Prepare the Restore" : {
       "localizations" : {
@@ -136607,6 +136626,9 @@
     "It now has your keys." : {
 
     },
+    "It only passes a value on while a row is written, so the table holds nothing to copy." : {
+
+    },
     "It runs on its own connection, so it can wait until you commit or roll back the open transaction." : {
       "localizations" : {
         "fr" : {
@@ -177523,6 +177545,9 @@
         }
       }
     },
+    "Open a shell on the connection's SSH server, whatever its database does" : {
+
+    },
     "Open a shell, or a connection in its own command-line client, in a tab." : {
 
     },
@@ -179922,6 +179947,9 @@
     "Open-source vector search engine" : {
 
     },
+    "Opening %@…" : {
+      "comment" : "A database client is starting in a terminal"
+    },
     "Opening Shared Link" : {
       "localizations" : {
         "fr" : {
@@ -179961,6 +179989,9 @@
           }
         }
       }
+    },
+    "Opening the client…" : {
+
     },
     "Opening the connection" : {
       "localizations" : {
@@ -180041,6 +180072,9 @@
           }
         }
       }
+    },
+    "Opening the SSH shell…" : {
+
     },
     "Opening your browser to sign in…" : {
       "localizations" : {
@@ -240704,6 +240738,9 @@
         }
       }
     },
+    "SSH Shell" : {
+
+    },
     "SSH Tunnel" : {
       "localizations" : {
         "fr" : {
@@ -266571,6 +266608,9 @@
     "The Program Is Not Reading Input" : {
 
     },
+    "The program isn't reading its input. Paste again once it has read what it was given." : {
+
+    },
     "The provider configuration and stored API key will be deleted." : {
       "localizations" : {
         "fr" : {
@@ -268615,6 +268655,9 @@
     "the server closed the connection" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
+    },
+    "The server computes %@ again for every copied row, so a value such as now() changes." : {
+
     },
     "The server computes this column, so it is left out." : {
 

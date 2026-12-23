@@ -202,8 +202,10 @@ extension DatabaseManager {
             session.recovery = nil
             disconnectReasons.removeValue(forKey: connection.id)
             markSessionVerified(connection.id)
+            // Of this dial alone: one an earlier link carried could belong to a server the row has since left.
+            session.cachedPassword = connection.usesIAMToken ? nil : passwordOverride
+            session.cachesLinkPassword = !promptsForPassword
             if let passwordOverride, !connection.usesIAMToken {
-                session.cachedPassword = passwordOverride
                 // Only once it authenticated: a mistyped answer shared with the profile locked every connection out.
                 if promptsForPassword {
                     promptedPasswords[promptCacheKey] = passwordOverride
@@ -246,21 +248,27 @@ extension DatabaseManager {
         }
     }
 
-    private func resolvePasswordOverride(
+    // The flag says the password may become the prompt's answer. One a link carries was approved for that link's server
+    // alone, and a credential profile would hand it to every connection on it.
+    internal func resolvePasswordOverride(
         for connection: DatabaseConnection,
         incoming: String?,
         attempt: Int
     ) async throws -> (String?, Bool, PromptedPasswordKey) {
         let promptsForPassword = ConnectionCredentialResolver.promptsForPassword(connection)
         let promptCacheKey = Self.promptCacheKey(for: connection)
-        guard incoming == nil, promptsForPassword, !pluginManager.hidesPassword(for: connection) else {
-            return (incoming, promptsForPassword, promptCacheKey)
+        guard incoming == nil else { return (incoming, false, promptCacheKey) }
+        guard promptsForPassword, !pluginManager.hidesPassword(for: connection) else {
+            return (nil, promptsForPassword, promptCacheKey)
         }
         // A session's answer is reused only while the connection still dials where it was typed for.
         let session = activeSessions[connection.id]
         let sessionPassword = session?.connection.destination.digest == connection.dialedDestination.digest
             ? session?.cachedPassword
             : nil
+        if let sessionPassword, session?.cachesLinkPassword == true {
+            return (sessionPassword, false, promptCacheKey)
+        }
         if let cached = promptedPasswords[promptCacheKey] ?? sessionPassword {
             return (cached, promptsForPassword, promptCacheKey)
         }
@@ -984,6 +992,15 @@ extension DatabaseManager {
             .sink { [weak self] connectionId in
                 self?.reconcileStoredRecord(for: connectionId)
             }
+    }
+
+    // An edit reaches the next connect only: a session keeps the server its saved row named before, and its recovery
+    // redials that one.
+    func dialsAnotherServer(than saved: DatabaseConnection) -> Bool {
+        guard let session = activeSessions[saved.id], session.driver != nil else { return false }
+        if case .unreachable = session.liveness { return false }
+        return session.connection.linkedServer != saved.linkedServer
+            || session.connection.destinationTunnel != saved.dialedDestination.tunnel
     }
 
     func reconcileStoredRecord(for connectionId: UUID?) {

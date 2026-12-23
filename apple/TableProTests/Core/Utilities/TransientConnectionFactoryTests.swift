@@ -133,6 +133,19 @@ struct TransientConnectionFactoryTests {
         #expect(connection.serverEndpoint.port == 9_500)
     }
 
+    @Test("A libsql, turso or d1 link fills the field its driver reads its server from", arguments: [
+        ("libsql://:tok@shop.example.com", "databaseUrl", "https://shop.example.com"),
+        ("libsql://:tok@shop.example.com:8443/", "databaseUrl", "https://shop.example.com:8443"),
+        ("libsql://[::1]:8443", "databaseUrl", "https://[::1]:8443"),
+        ("turso://:tok@shop.turso.io", "databaseUrl", "https://shop.turso.io"),
+        ("d1://:tok@abc123/shop", "cfAccountId", "abc123")
+    ])
+    func ownServerFieldIsFilled(url: String, fieldId: String, value: String) throws {
+        let connection = TransientConnectionFactory.build(from: try parse(url))
+
+        #expect(connection.additionalFields[fieldId] == value)
+    }
+
     @Test("A quack link with no port or path dials the default port and attaches the default alias, not an empty database")
     func bareQuackLinkUsesTheDefaults() throws {
         let connection = TransientConnectionFactory.build(from: try parse("quack://quack.example.com"))

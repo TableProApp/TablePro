@@ -1262,4 +1262,28 @@ struct ConnectionURLParserTests {
         #expect(parsed.usePrivateKey == true)
         #expect(parsed.useSSHAgent == true)
     }
+
+    // MARK: - libSQL and Cloudflare D1
+
+    // Decoded, each of these names one server to the person reading it and another one inside an address.
+    @Test("A libSQL URL is refused when its host would open another server", arguments: [
+        "libsql://:tok@one.example%2F.shop.example.com",
+        "libsql://:tok@shop.example.com%40one.example",
+        "libsql://:tok@one.example%23.shop.example.com",
+        "libsql://:tok@one.example%3F.shop.example.com"
+    ])
+    func libSQLRefusesAHostThatSplits(url: String) {
+        guard case .failure(let error) = ConnectionURLParser.parse(url) else {
+            Issue.record("Expected a refusal"); return
+        }
+        #expect(error == .invalidURL)
+    }
+
+    @Test("libSQL and Cloudflare D1 dial no SSH tunnel, so an SSH URL for them is refused", arguments: ["libsql", "turso", "d1"])
+    func ownServerFieldRefusesSSH(scheme: String) {
+        guard case .failure(let error) = ConnectionURLParser.parse("\(scheme)+ssh://ops@bastion.example.com/:tok@shop.example.com") else {
+            Issue.record("Expected a refusal"); return
+        }
+        #expect(error == .unsupportedScheme("\(scheme)+ssh"))
+    }
 }

@@ -69,6 +69,15 @@ internal enum TableDefinitionRenderer {
         return "AUTO_INCREMENT\(options)" + (identity.kind.map { " GENERATED \($0.rawValue)" } ?? "")
     }
 
+    private static func generationAttribute(_ column: EditableColumnDefinition) -> String? {
+        let expression = column.generationExpression?.nilIfEmpty
+        guard column.isReadable else {
+            return [GenerationKind.ephemeral.rawValue, expression].compactMap { $0 }.joined(separator: " ")
+        }
+        guard let expression else { return nil }
+        return "GENERATED ALWAYS AS (\(expression))" + (column.generationKind.map { " \($0.rawValue)" } ?? "")
+    }
+
     private static func columnAttributes(_ column: EditableColumnDefinition) -> String {
         var parts: [String] = []
         if column.unsigned { parts.append("UNSIGNED") }
@@ -76,6 +85,7 @@ internal enum TableDefinitionRenderer {
         if let defaultValue = column.defaultValue, !defaultValue.isEmpty {
             parts.append("DEFAULT \(defaultValue)")
         }
+        if let generation = generationAttribute(column) { parts.append(generation) }
         if column.autoIncrement {
             parts.append(identityAttribute(column.identity))
         }

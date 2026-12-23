@@ -111,7 +111,7 @@ internal struct ObjectCopyTableDraft {
             guard request.content.includesData, keepsTargetStructure, let targetSnapshot else { return nil }
             let sources = Self.writableColumnPairs(columns: read.columns, snapshot: snapshot, targetSnapshot: nil)
                 .map(\.source)
-            let targets = targetSnapshot.columns.filter { $0.generationExpression == nil }.map(\.name)
+            let targets = targetSnapshot.columns.filter { !$0.isComputed }.map(\.name)
             return ObjectCopyColumnChoices(
                 sourceColumns: sources,
                 targetColumns: targets,
@@ -173,8 +173,24 @@ internal struct ObjectCopyTableDraft {
         } else if request.content.includesData, pairs.isEmpty {
             self.note = String(localized: "The source and the target share no writable column.")
         } else {
-            self.note = nil
+            self.note = copiesData
+                ? Self.recomputedNote(
+                    for: writesStructure ? created : targetSnapshot, databaseType: request.target.databaseType
+                )
+                : nil
         }
+    }
+
+    // Other engines refuse a stored expression that gives a different answer later. ClickHouse takes `now()`, and has
+    // no copied value to keep, since a MATERIALIZED column refuses one.
+    private static func recomputedNote(for table: TableStructureSnapshot?, databaseType: DatabaseType) -> String? {
+        guard SQLTypeFamily.of(databaseType) == .clickhouse else { return nil }
+        let names = (table?.columns ?? []).filter { $0.generationKind == .stored }.map(\.name)
+        guard !names.isEmpty else { return nil }
+        return String(
+            format: String(localized: "The server computes %@ again for every copied row, so a value such as now() changes."),
+            names.joined(separator: ", ")
+        )
     }
 
     // An ALWAYS identity refuses the source's keys where the target has no form that overrides it.
@@ -194,7 +210,7 @@ internal struct ObjectCopyTableDraft {
         )
     }
 
-    // Source order, without generated columns. Without a structure write, only columns both sides have, matched case-insensitively.
+    // Source order, without generated columns and ones a SELECT cannot name. Without a structure write, only columns both sides have, matched case-insensitively.
     static func writableColumnPairs(
         columns: [PluginColumnInfo],
         snapshot: TableStructureSnapshot,
@@ -205,7 +221,7 @@ internal struct ObjectCopyTableDraft {
             ? Set<String>()
             : Set(columns.filter(\.isGenerated).map { $0.name.lowercased() })
         let sourceColumns = snapshot.columns
-            .filter { $0.generationExpression == nil && !generated.contains($0.name.lowercased()) }
+            .filter { !$0.isComputed && $0.isReadable && !generated.contains($0.name.lowercased()) }
             .map(\.name)
         guard let targetSnapshot else { return sourceColumns.map { ($0, $0) } }
 
@@ -213,7 +229,7 @@ internal struct ObjectCopyTableDraft {
         // folding case unconditionally resolved either to whichever row came back first.
         var exact: [String: String] = [:]
         var folded: [String: [String]] = [:]
-        for column in targetSnapshot.columns where column.generationExpression == nil {
+        for column in targetSnapshot.columns where !column.isComputed {
             exact[column.name] = column.name
             folded[column.name.lowercased(), default: []].append(column.name)
         }

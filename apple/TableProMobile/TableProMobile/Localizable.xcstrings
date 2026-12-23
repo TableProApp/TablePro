@@ -7425,6 +7425,9 @@
     "ClickHouse ended the result partway through a row, so the rows that arrived are incomplete." : {
 
     },
+    "ClickHouse hides a secret in the expression of %@, so the column cannot be written from it. Create the column in SQL instead." : {
+
+    },
     "ClickHouse returned HTTP %lld." : {
 
     },

@@ -170,8 +170,12 @@ internal enum SchemaChangeOrdering {
         for change in changes {
             buckets[bucket(for: change)].append(change)
         }
-        return buckets.flatMap { $0 }
+        let columns = ColumnChangeOrdering.ordered(buckets[columnBuckets].flatMap { $0 })
+        return buckets[..<columnBuckets.lowerBound].flatMap { $0 } + columns
+            + buckets[columnBuckets.upperBound...].flatMap { $0 }
     }
+
+    private static let columnBuckets = 3..<7
 
     private static func bucket(for change: SchemaChange) -> Int {
         switch change {

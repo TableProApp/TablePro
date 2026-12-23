@@ -145,7 +145,7 @@ final class StructureRowProvider {
 
     static let notGeneratedOption = String(localized: "Not generated")
 
-    static let generationOptions = [notGeneratedOption] + GenerationKind.allCases.map(\.rawValue)
+    static let generationOptions = [notGeneratedOption] + [GenerationKind.stored, .virtual].map(\.rawValue)
 
     var typePickerColumns: Set<Int> {
         switch tab {

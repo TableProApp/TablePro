@@ -16,15 +16,21 @@ final class TerminalSessions {
         let connectionId: UUID?
         let tabId: UUID?
         let isSSHShell: Bool
+        let standsAlone: Bool
+        let opening: TerminalOpening?
         // One per open the launch makes; the core's open stops on it, its client's --version probe included, so a
         // withdrawn launch starts nothing.
         var tokens: [CancelToken] = []
 
-        init(owner: UUID?, connectionId: UUID?, tabId: UUID?, isSSHShell: Bool) {
+        init(
+            owner: UUID?, connectionId: UUID?, tabId: UUID?, isSSHShell: Bool, standsAlone: Bool, opening: TerminalOpening?
+        ) {
             self.owner = owner
             self.connectionId = connectionId
             self.tabId = tabId
             self.isSSHShell = isSSHShell
+            self.standsAlone = standsAlone
+            self.opening = opening
         }
     }
 
@@ -51,15 +57,24 @@ final class TerminalSessions {
         statusChanges != nil
     }
 
-    // Nil while the tab already has a Reopen running: one at a time, so a second cannot close the first's program.
+    // Nil while the tab already has a launch running: one at a time, so a second cannot close the first's program.
+    // `opening` is what the tab says until the launch ends, and `standsAlone` as on the session.
     func beginLaunch(
-        owner: UUID? = nil, connectionId: UUID? = nil, tabId: UUID? = nil, isSSHShell: Bool = false
+        owner: UUID? = nil,
+        connectionId: UUID? = nil,
+        tabId: UUID? = nil,
+        isSSHShell: Bool = false,
+        standsAlone: Bool = false,
+        opening: TerminalOpening? = nil
     ) -> UUID? {
         if let tabId, launches.values.contains(where: { $0.tabId == tabId }) {
             return nil
         }
         let ticket = UUID()
-        launches[ticket] = PendingLaunch(owner: owner, connectionId: connectionId, tabId: tabId, isSSHShell: isSSHShell)
+        launches[ticket] = PendingLaunch(
+            owner: owner, connectionId: connectionId, tabId: tabId, isSSHShell: isSSHShell, standsAlone: standsAlone,
+            opening: opening
+        )
         followConnectionsWhileClientsRun()
         return ticket
     }
@@ -83,12 +98,28 @@ final class TerminalSessions {
     }
 
     func finishLaunch(_ ticket: UUID) {
-        launches.removeValue(forKey: ticket)
+        let finished = launches.removeValue(forKey: ticket)
         withdrawn.remove(ticket)
         followConnectionsWhileClientsRun()
+        finished?.opening?.onEnd()
     }
 
+    func opening(forTab tabId: UUID) -> TerminalOpening? {
+        launches.values.first { $0.tabId == tabId }?.opening
+    }
+
+    // The tab one window already opened for the same program, while that program still starts.
+    func openingTab(owner: UUID, for request: TerminalOpening.Request) -> UUID? {
+        launches.values.first { $0.owner == owner && $0.opening?.request == request }?.tabId
+    }
+
+    func cancelLaunch(tabId: UUID) {
+        withdraw { $0.tabId == tabId }
+    }
+
+    // The openings end last, since ending one closes its tab.
     private func withdraw(where matches: (PendingLaunch) -> Bool) {
+        var ended: [TerminalOpening] = []
         for (ticket, launch) in launches where matches(launch) {
             launches.removeValue(forKey: ticket)
             if !launch.tokens.isEmpty {
@@ -97,8 +128,14 @@ final class TerminalSessions {
             for token in launch.tokens {
                 token.cancel()
             }
+            if let opening = launch.opening {
+                ended.append(opening)
+            }
         }
         followConnectionsWhileClientsRun()
+        for opening in ended {
+            opening.onEnd()
+        }
     }
 
     // A program no tab will show, such as one an open returned after its launch was withdrawn. It may be in its grace
@@ -117,7 +154,9 @@ final class TerminalSessions {
     }
 
     func register(_ session: TerminalTabSession) {
-        retire(entries[session.tabId])
+        if let replaced = entries[session.tabId], replaced !== session {
+            retire(replaced)
+        }
         entries[session.tabId] = session
         followConnectionsWhileClientsRun()
     }
@@ -142,10 +181,11 @@ final class TerminalSessions {
         }
     }
 
-    // Before the connection's transport goes. The tab stays, showing that its client ended.
+    // Before the connection's transport goes. The tab stays, showing that its client ended. A connect that failed comes
+    // through here too, so a shell opened because the database is down stays.
     func end(connectionId: UUID) {
-        withdraw { $0.connectionId == connectionId }
-        for session in sessions(forConnection: connectionId) {
+        withdraw { $0.connectionId == connectionId && !$0.standsAlone }
+        for session in sessions(forConnection: connectionId) where !session.standsAlone {
             session.end(because: .disconnect)
         }
     }
@@ -195,6 +235,9 @@ final class TerminalSessions {
         if closingTabs {
             for coordinator in MainContentCoordinator.activeCoordinators.values {
                 coordinator.closeTerminalTabs()
+            }
+            for workspace in WindowManager.shared.hostedWorkspaces() {
+                workspace.serverShell.close()
             }
         }
         let ending = Array(entries.values)
