@@ -7,13 +7,16 @@ import SwiftUI
 
 // The filter bar's Preview Query: the WHERE clause the conditions build, read-only.
 struct SQLPreviewSheet: View {
+    // The menu command that opens the sheet reads this too, so the two keep one name.
+    static let title = String(localized: "Preview Query")
+
     let sql: String
     let databaseType: DatabaseType
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         DialogScaffold(
-            String(localized: "WHERE Clause"),
+            Self.title,
             lead: String(localized: "The conditions in the filter bar, as the query sends them.")
         ) {
             if sql.isEmpty {
