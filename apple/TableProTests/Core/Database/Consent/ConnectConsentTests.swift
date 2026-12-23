@@ -7,7 +7,7 @@ import AppKit
 import SwiftUI
 @testable import TablePro
 import TableProPluginKit
-import TableProSSHConfig
+@testable import TableProSSHConfig
 import Testing
 
 @MainActor
