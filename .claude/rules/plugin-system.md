@@ -1,6 +1,7 @@
 ---
 paths:
   - "apple/Plugins/**/*"
+  - "apple/Native/**/*"
   - "apple/Packages/TableProCore/Sources/TableProPluginKit/**/*"
   - "apple/Packages/TableProCore/Sources/TableProMySQLCore/**/*"
   - "apple/Packages/TableProCore/Sources/TableProPostgreSQLCore/**/*"
@@ -11,31 +12,31 @@ paths:
   - "apple/Configs/PluginKit.xcconfig"
   - ".github/plugin-registry.json"
   - "apple/scripts/*plugin*"
+  - "apple/scripts/build-dameng.sh"
+  - "apple/scripts/build-hana.sh"
 ---
 
 # Plugins and PluginKit
 
-TableProPluginKit is built with Library Evolution, so an already-built plugin keeps loading under a newer app.
+A plugin that's already built has to keep loading in a newer app, so PluginKit is built with Library Evolution.
 
 ## ABI
 
-- Never remove or change a published requirement or public signature. A plugin references its symbols by name and fails to load ("Bundle failed to load executable") when one disappears, even a requirement that defaulted to `nil`.
-- To add a field to a transfer struct, add an initializer overload and mark the old one `@_disfavoredOverload`.
-- Add a requirement only with a default implementation, then bridge it in `PluginDriverAdapter`.
-- Also additive: a new case on a non-`@frozen` enum, a reordering. Also breaking: a new case on a `@frozen` enum, a change to a frozen type's layout.
-- Every ABI change sets `TABLEPRO_PLUGINKIT_VERSION` in `apple/Configs/PluginKit.xcconfig` to one past the highest kit a `v*` tag shipped, including a tag on a `release/*` branch HEAD cannot reach; later changes before the next tag reuse it. A `release/*` line never bumps it.
-- The build stamps that value into `TableProPluginKitVersion` of the app and of every plugin. A plugin's `Info.plist` holds `<integer>TABLEPRO_PLUGINKIT_VERSION</integer>` and is preprocessed, because every shipped app reads the key with `as? Int`; the source file therefore fails `plutil -lint`.
-- After an additive change the bump makes an older app refuse a plugin rebuilt against the new API instead of failing its load.
-- A breaking change also raises `TABLEPRO_PLUGINKIT_MINIMUM_VERSION`. Every tag ships every registry plugin built against its own kit, so the release that carries the change carries plugins in its range.
-- `apple/scripts/check-pluginkit-abi.sh [--frozen] [base]` (`verify.sh abi [base]`) builds PluginKit at the base, by default the `v*` tag that shipped the highest kit (with `--frozen`, the newest one reachable from HEAD), and at HEAD with Xcode's ABI checker (`RUN_SWIFT_ABI_CHECKER_TOOL`). CI runs it in `.github/workflows/macos-tests.yml` when the `plugins` suite is true, `--frozen` on a PR into or a push to `release/*`.
-- A checker error is a breaking change: the kit and the minimum must both be one past the base's kit, so the host refuses every plugin built before it. A baseline that changed with no error needs the kit one past the base's and the base's minimum; an identical one needs the base's kit and minimum. `--frozen` fails on any ABI change.
-- Mark a public enum `@frozen` only when its case set is closed. `PluginCapability` and the transfer structs stay non-frozen so they can grow.
-- PluginKit code with no callers stays: removing it is an ABI change.
+- **Don't remove or change a published symbol**, even one nothing calls. A plugin that uses it stops loading.
+- **What you can add:** a requirement with a default implementation (bridge it in `PluginDriverAdapter`), an initializer overload for a new field (mark the old one `@_disfavoredOverload`), or a case on an enum that isn't `@frozen`. Only freeze an enum whose cases will never grow.
+- **Every ABI change raises `TABLEPRO_PLUGINKIT_VERSION`** in `apple/Configs/PluginKit.xcconfig` to one past the highest kit a `v*` tag shipped, including tags on `release/*`. Later changes before the next tag share that number. A `release/*` line never raises it.
+- **A breaking change also raises `TABLEPRO_PLUGINKIT_MINIMUM_VERSION`** to the same number. Then the app refuses every plugin built before it.
+- `verify.sh abi [base]` compares the ABI with the tag that shipped the highest kit and says what the versions should be. CI runs it on a plugin change. On a `release/*` line, for a pull request or a push, it allows no change at all.
+- `TableProPluginKitVersion` stays an `<integer>` in each `Info.plist`, because shipped apps read it as one. That's why the source file fails `plutil -lint`.
 
 ## One PluginKit per process
 
-- R1 (the rule is in `apple/AGENTS.md`, Invariants that apply everywhere): a plugin that linked a package product depending on the `TableProPluginKit` package would carry its own copy of PluginKit's types, and the host's casts across that boundary fail. Products a plugin and the iOS app share stay PluginKit-free for that reason.
-- The R1 check runs per binary (each plugin, each plugin test bundle, the app) and must print nothing. A Release binary keeps no symbols, so run it on a Debug build, or on the dSYM's `Contents/Resources/DWARF/<name>` for a Release one:
+A package product that depends on the `TableProPluginKit` package gives a plugin its own copy of PluginKit's types, and the app's casts to them fail. Code a plugin shares with the iOS app goes in a TableProCore product without PluginKit, such as `TableProMySQLCore`.
+
+No CI job checks this. After you change a package manifest, a dependency or how a plugin links, check a Debug build:
+
+- `<DerivedData>/Build/Products/Debug/TableProPluginKit.swiftmodule` doesn't exist.
+- This prints nothing for the app, each plugin and each plugin test bundle:
 
   ```bash
   nm -m "$BIN" | grep -v undefined | grep -E '_\$s17TableProPluginKit[0-9A-Za-z_]*Mn$' \
@@ -43,32 +44,30 @@ TableProPluginKit is built with Library Evolution, so an already-built plugin ke
     | awk '!/\(extension in / || /\(extension in TableProPluginKit\)/'
   ```
 
-- Without the demangle filter, `TablePro.debug.dylib` prints one false positive: an extension the app declares on a PluginKit type. `TableProPluginKit.framework` itself prints many lines, which makes it the positive control.
-- R2: `<DerivedData>/Build/Products/Debug/TableProPluginKit.swiftmodule` must not exist. The only PluginKit module is inside `TableProPluginKit.framework`.
-- No CI check runs R1 or R2. Run both after changing a package manifest, a package dependency or a plugin's linkage.
-- A bundled plugin and its test bundle share one linkage template in `apple/project.yml`, so they never link differently.
-
 ## Building
 
-- The `TablePro` scheme builds only the bundled plugins, and a registry plugin's compile error still ends in `BUILD SUCCEEDED`. Run `verify.sh plugins` (the `AllPlugins` aggregate) after any change under `apple/Plugins/`.
-- `apple/scripts/ci/verify-plugin-loads.sh <dir>...` dlopens every built `.tableplugin` and names any that will not load. It does not instantiate the principal class.
-- The curated entry in `PluginMetadataRegistry` answers for a type until its plugin's code loads, so it declares what the plugin declares. `PluginMetadataCuratedParityTests` (Unit plan) loads every driver plugin built beside the test host, builds its snapshot as registration does and fails on each field that differs from the curated entry. CI builds `AllPlugins` before the Unit plan when the `plugins` suite runs, so the registry plugins are compared then; locally, run `verify.sh plugins` first. A variant keeps its own curated entry and is not compared.
+- The `TablePro` scheme builds only the bundled plugins. Run `verify.sh plugins` after any change under `apple/Plugins/`, or a registry plugin's compile error goes unnoticed.
+- `PluginMetadataRegistry` answers for a type until its plugin loads, so its entry has to match what the plugin declares. `PluginMetadataCuratedParityTests` compares them for the plugins you've built.
+- The engines in `apple/Plugins/ColumnTypeCorpus/Corpus/` have a test table with a column for each type. Add a column when you add a type to `columnTypesByCategory`, and run `apple/scripts/probes/check-column-type-corpus.sh <engine>` after you change how a driver reads or writes values. SQLite's runs in `SQLiteDriverTests`. Fix a wrong cell in the driver, not in the corpus.
 
-## Column type corpus
+## Adding a driver
 
-- PostgreSQL, MySQL, MariaDB, ClickHouse, DuckDB, SQL Server, Oracle and SQLite each have a corpus in `apple/Plugins/ColumnTypeCorpus/Corpus/`: a column per type the driver lists, its values and the cell each reads as. A type added to `columnTypesByCategory` needs a column there; Repo Hygiene checks it.
-- After changing how one of those drivers reads, writes or exports a value, run `apple/scripts/probes/check-column-type-corpus.sh <engine>`. SQLite's corpus runs in `SQLiteDriverTests`.
-- A wrong cell is fixed in the driver, never in the corpus. A defect left for later is a `known` entry naming it, which fails the run once it passes.
+1. Add its target to `apple/project.yml` and to `RegistryPlugins`. A bundled one goes in `BundledPlugins` and the app's `copy: { destination: plugins }` instead.
+2. Add a `DatabaseType` constant and its entry in `PluginMetadataRegistry`. Without the entry it never shows in New Connection.
+3. For a registry plugin, add an entry with a `name` to `.github/plugin-registry.json`, keyed by the target.
+4. Run `apple/scripts/ci/check-plugin-provides.py --write` to fill in the `TableProProvides*` keys that let the app load the plugin on first use.
+5. Add its page and its row in the docs.
 
-## Structure
+A plugin and its test bundle share a linkage template in `apple/project.yml`. Where its tests go: `.claude/rules/tests.md`.
 
-- PluginKit-free logic a plugin shares with the iOS app lives in a TableProCore product, such as `TableProMySQLCore`, `TableProPostgreSQLCore` or `TableProRedisCore`.
-- A new driver needs: its `apple/project.yml` target and a `RegistryPlugins` entry (`BundledPlugins` and the app's `copy: { destination: plugins }` dependency for a bundled one), a `DatabaseType` constant, for a registry one an entry in `.github/plugin-registry.json` keyed by its target, with `name` (a bundled one stays out of it), a curated snapshot in `PluginMetadataRegistry` (without it the type never appears in the New Connection picker), its `TableProProvides*` keys (below), a row in `../tablepro-docs/databases/index.mdx` through a paired docs PR, and a changelog fragment.
-- `PluginManager` registers a plugin from the `TableProProvidesDatabaseTypeIds`, `TableProProvidesExportFormatIds` and `TableProProvidesImportFormatIds` arrays in its `Info.plist` and loads its code on first use. A plugin with none of them loads at launch. The first database type id is the primary one.
-- `apple/scripts/ci/check-plugin-provides.py` checks those arrays against the class's `databaseTypeId`, `additionalDatabaseTypeIds` and `formatId` in CI's Lint job; `--write` stamps them.
-- Where a plugin's tests go, and how a test target is added in `apple/project.yml`: `.claude/rules/tests.md`, Where a test goes and Adding a test target.
+## Rust and Go bridges
+
+- Bridge code lives in `apple/Native/<X>Bridge`, built by `apple/scripts/build-<x>.sh`. The output stays beside the source and out of git.
+- Rust can run inside the app. Wrap every export that does driver work in `catch_unwind`.
+- Go can't, because nothing catches a panic on a goroutine the library starts. SAP HANA runs in its own process, `tablepro-hana-helper`, one per session.
+- Toolchains and dependencies are pinned. A Dameng protocol change goes to the [rust-dameng](https://github.com/TableProApp/rust-dameng) fork first, then the pinned `rev` moves.
+- Every executable inside a plugin is signed with Developer ID, the hardened runtime and a timestamp, or notarization fails.
 
 ## Releases
 
-- Registry plugins have no tags of their own: each app tag builds and publishes all of them at the app's version (`apple/RELEASING.md`, Plugins).
-- A driver fix reaches stable users through a patch on `release/<X.Y>`.
+Each app tag builds and publishes every registry plugin at the app's version. A driver fix reaches stable users through a patch on `release/<X.Y>`.

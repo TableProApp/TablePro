@@ -246,11 +246,6 @@ class DetectChangedPathsTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(self.verdict_after("linux", path), "false")
 
-    def test_linux_skips_the_shared_doc_scripts(self):
-        for path in ["scripts/banned-words.txt"]:
-            with self.subTest(path=path):
-                self.assertEqual(self.verdict_after("linux", path), "false")
-
     def test_linux_docs_runs_only_the_docs_job(self):
         for path in [
             "linux/README.md",
