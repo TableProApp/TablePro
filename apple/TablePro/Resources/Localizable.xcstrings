@@ -146660,6 +146660,9 @@
         }
       }
     },
+    "Load Table" : {
+
+    },
     "Load the rows the row cap left behind." : {
       "localizations" : {
         "fr" : {
@@ -146749,6 +146752,9 @@
           }
         }
       }
+    },
+    "Loading “%@” was canceled." : {
+
     },
     "Loading %@…" : {
       "localizations" : {
@@ -229826,6 +229832,9 @@
     "Show Ignored" : {
 
     },
+    "Show in Editor" : {
+
+    },
     "Show in Finder" : {
       "localizations" : {
         "fr" : {
@@ -233290,6 +233299,9 @@
       }
     },
     "Showing the last %1$@ of %2$@ results that returned rows." : {
+
+    },
+    "Showing the previous result." : {
 
     },
     "Shown beside each key" : {
@@ -249596,6 +249608,9 @@
           }
         }
       }
+    },
+    "Table Not Loaded" : {
+
     },
     "Table or column names to quote" : {
       "localizations" : {
@@ -286378,6 +286393,9 @@
           }
         }
       }
+    },
+    "Turn loaded rows into native bar, line, area, and scatter charts." : {
+
     },
     "Turn Off" : {
 

@@ -20,6 +20,7 @@ struct GridStandInBackgroundTests {
         let cases: [(QueryResultContent, Bool)] = [
             (.idle, true),
             (.executing, true),
+            (.notLoaded, true),
             (.noRows(executionTime: 0.1), true),
             (.statementSucceeded(rowsAffected: 1, executionTime: nil, statusMessage: nil, serverOutput: .none), true),
             (.serverOutput(output), true),

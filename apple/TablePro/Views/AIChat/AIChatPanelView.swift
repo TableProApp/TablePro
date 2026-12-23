@@ -148,13 +148,14 @@ struct AIChatPanelView: View {
     private static let setUpDetail = String(localized: "Choose a provider in Settings to start.")
 
     private var setUpState: some View {
-        StatePane(.unavailable(PaneState.Unavailable(
+        // Not prominent: the pane sits beside a query tab, whose Run is the window's one prominent button.
+        StatePane(.empty(PaneState.Empty(
             title: Self.setUpTitle,
             message: Self.setUpDetail,
             systemImage: "sparkles",
-            action: PaneAction(String(localized: "Open Settings")) {
+            secondary: [PaneAction(String(localized: "Open Settings")) {
                 WindowOpener.shared.openSettings(tab: .ai)
-            }
+            }]
         )))
     }
 

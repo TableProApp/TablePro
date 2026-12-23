@@ -506,6 +506,8 @@ final class FilterCoordinator: ObservableObject {
     }
 
     func showFilterPanel() {
+        // A bar that is already open sees no change, so it is asked to take the keyboard.
+        parent.filterFocusRequests += 1
         withMotion(.easeInOut(duration: 0.15)) {
             mutateSelectedTabFilterState { state in
                 state.isVisible = true

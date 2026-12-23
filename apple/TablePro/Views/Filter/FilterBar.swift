@@ -60,6 +60,7 @@ struct FilterBar: View {
         .focusSection()
         .onExitCommand(perform: cancelEdit)
         .onAppear { prepareForEditing() }
+        .onChange(of: configuration.focusRequests) { _ in prepareForEditing(keepingMode: true) }
         .onChange(of: configuration.columns) { _ in
             guard state.isVisible else { return }
             prepareForEditing()

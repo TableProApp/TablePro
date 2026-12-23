@@ -343,6 +343,8 @@ struct QueryResultPresentationTests {
         let failed = ResultSet(label: "Error")
         failed.errorMessage = "relation \"nope\" does not exist"
         failed.failedQuery = "SELECT * FROM nope"
+        let anchor = StatementAnchor(range: NSRange(location: 10, length: 18), preview: "SELECT * FROM nope")
+        failed.statementAnchor = anchor
         var tab = QueryTab(title: "Query", query: "SELECT 1;\nSELECT * FROM nope;", tabType: .query)
         tab.display.resultSets = [ResultSet(label: "Result 1"), failed]
         tab.display.activeResultSetId = failed.id
@@ -351,6 +353,7 @@ struct QueryResultPresentationTests {
         #expect(resultError.message == "relation \"nope\" does not exist")
         #expect(resultError.query == "SELECT * FROM nope")
         #expect(resultError.isDismissible == false)
+        #expect(resultError.anchor == anchor)
 
         tab.execution.errorMessage = "syntax error"
         tab.execution.errorQuery = "SELEC 2"
@@ -358,6 +361,7 @@ struct QueryResultPresentationTests {
         #expect(newer.message == "syntax error")
         #expect(newer.query == "SELEC 2")
         #expect(newer.isDismissible)
+        #expect(newer.anchor == nil)
     }
 
     @Test("A sibling of an Error result shows no banner, and Fix with AI still finds the failure")
@@ -373,6 +377,65 @@ struct QueryResultPresentationTests {
 
         #expect(tab.shownError == nil)
         #expect(try #require(tab.latestError).query == "SELECT * FROM nope")
+    }
+
+    @Test("A canceled first table load is its own state in every mode that shows rows, not a failure or an empty grid")
+    func declinedTableLoad() {
+        for mode in [ResultsViewMode.data, .json, .chart, .map] {
+            var inputs = QueryResultInputs()
+            inputs.tabType = .table
+            inputs.tableName = "orders"
+            inputs.viewMode = mode
+            inputs.isLoadDeclined = true
+            #expect(QueryResultPresentation(inputs: inputs).content == .notLoaded, "\(mode)")
+            #expect(!QueryResultPresentation(inputs: inputs).showsErrorBanner)
+
+            inputs.isExecuting = true
+            #expect(QueryResultPresentation(inputs: inputs).content != .notLoaded, "\(mode) while it loads")
+        }
+    }
+
+    @Test("Rows from the last run are named as such while a query reruns, never on a first run or a table page")
+    func rerunNamesThePreviousResult() {
+        var inputs = QueryResultInputs()
+        inputs.isExecuting = true
+        #expect(!QueryResultPresentation(inputs: inputs).showsPreviousResultWhileRunning)
+
+        inputs.loadedColumnCount = 2
+        #expect(QueryResultPresentation(inputs: inputs).showsPreviousResultWhileRunning)
+
+        inputs.isExecuting = false
+        #expect(!QueryResultPresentation(inputs: inputs).showsPreviousResultWhileRunning)
+
+        inputs.isExecuting = true
+        inputs.tabType = .table
+        #expect(!QueryResultPresentation(inputs: inputs).showsPreviousResultWhileRunning)
+    }
+
+    @Test("A failed run over old rows says they are old; a failed save over current rows does not")
+    func failedRunNamesThePreviousResult() {
+        var inputs = QueryResultInputs()
+        inputs.hasExecuted = true
+        inputs.loadedColumnCount = 2
+        inputs.loadedRowCount = 3
+        inputs.executionErrorMessage = "boom"
+        #expect(QueryResultPresentation(inputs: inputs).showsErrorBanner)
+        #expect(!QueryResultPresentation(inputs: inputs).errorKeepsPreviousResult)
+
+        inputs.executionErrorIsFromRun = true
+        #expect(QueryResultPresentation(inputs: inputs).errorKeepsPreviousResult)
+
+        inputs.loadedColumnCount = 0
+        #expect(!QueryResultPresentation(inputs: inputs).errorKeepsPreviousResult)
+    }
+
+    @Test("A later message with no run behind it drops the earlier failure's origin")
+    func newMessageDropsTheOrigin() {
+        var state = TabExecutionState()
+        state.errorMessage = "load failed"
+        state.errorOrigin = .tableLoad
+        state.errorMessage = "save failed"
+        #expect(state.errorOrigin == nil)
     }
 
     @Test("The tab's newer message shows ahead of the active result's own")

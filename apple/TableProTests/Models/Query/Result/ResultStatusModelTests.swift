@@ -117,6 +117,22 @@ struct ResultStatusModelTests {
         #expect(!model(snapshot, viewMode: .structure).controls.showsStop)
     }
 
+    @Test("A view that shows none of the table's rows offers no count and no pager, and keeps the execution slot")
+    func withheldContentOffersNoReadout() {
+        let tab = QueryTab(title: "users", query: "", tabType: .table, tableName: "users")
+        let shown = model(StatusBarSnapshot(tab: tab, tableRows: Self.resultRows), viewMode: .chart)
+        #expect(shown.controls.showsReadout)
+        #expect(shown.controls.showsPagination)
+
+        let withheld = model(
+            StatusBarSnapshot(tab: tab, tableRows: Self.resultRows, isContentWithheld: true), viewMode: .chart
+        )
+        #expect(!withheld.controls.showsReadout)
+        #expect(!withheld.controls.showsPagination)
+        #expect(!withheld.controls.showsPageNavigation)
+        #expect(withheld.controls.showsExecution)
+    }
+
     @Test("Structure mode never offers the execution slot, running or idle")
     func structureModeNeverOffersTheExecutionSlot() {
         let tab = QueryTab(title: "users", query: "", tabType: .table, tableName: "users")

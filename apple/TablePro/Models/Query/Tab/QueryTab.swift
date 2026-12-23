@@ -93,7 +93,7 @@ struct QueryTab: Identifiable, Equatable {
     var restoredCursorLength: Int?
 
     // Not restoredCursorOffset, which the editor refuses once mounted; an anchor because the tab's binding can lag the editor.
-    var pendingStatementJump: StatementAnchor?
+    var pendingStatementJump: StatementJump?
 
     // The editor is a view onto this, not its owner.
     var collapsedFoldRanges: [Range<Int>]?
