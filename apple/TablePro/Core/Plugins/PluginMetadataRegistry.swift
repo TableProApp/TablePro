@@ -112,6 +112,9 @@ struct PluginMetadataSnapshot: Sendable {
         var supportsColumnSort: Bool = true
         // Whether filters can ask for rows matching any one of several conditions. CQL has no `OR`.
         var supportsMatchAnyFilters: Bool = true
+        // Who writes a regex filter. An engine whose dialect has none is offered no regex operator unless its driver
+        // writes one of its own.
+        var regexFilters: RegexFilterSyntax = .dialect
         // Whether a filter row can hold a condition written in the engine's own query language. A
         // driver that answers one with an error, such as etcd or DynamoDB, or reads it as a column
         // name, is not offered the row at all.
@@ -877,6 +880,7 @@ final class PluginMetadataRegistry: @unchecked Sendable {
                 exactRowCountIsFullScan: existingSnapshot?.capabilities.exactRowCountIsFullScan ?? false,
                 supportsColumnSort: existingSnapshot?.capabilities.supportsColumnSort ?? true,
                 supportsMatchAnyFilters: existingSnapshot?.capabilities.supportsMatchAnyFilters ?? true,
+                regexFilters: existingSnapshot?.capabilities.regexFilters ?? .dialect,
                 supportsRawFilter: existingSnapshot?.capabilities.supportsRawFilter ?? true,
                 columnsAreSampled: existingSnapshot?.capabilities.columnsAreSampled ?? false,
                 patternFiltersReadAnyColumn: existingSnapshot?.capabilities.patternFiltersReadAnyColumn ?? false,

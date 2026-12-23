@@ -15,6 +15,8 @@ public struct KafkaConsumeQuery: Sendable, Equatable {
     public var topic: String
     public var start: KafkaStartMode = .newest
     public var limit: Int = 100
+    // `LIMIT ALL`: an export or a copy streams every message from the start position on. A page still stops at `limit`.
+    public var takesEveryMessage = false
     public var skip: Int = 0
     public var partitions: [Int32]?
     // The grid tab whose pages this is, so each tab keeps a window of its own.

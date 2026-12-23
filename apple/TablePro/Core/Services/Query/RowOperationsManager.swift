@@ -7,8 +7,6 @@ import TableProPluginKit
 final class RowOperationsManager {
     nonisolated private static let logger = Logger(subsystem: "com.TablePro", category: "RowOperationsManager")
 
-    static let maxClipboardRows = 50_000
-
     struct AddNewRowResult {
         let rowID: RowID
         let values: [PluginCellValue]

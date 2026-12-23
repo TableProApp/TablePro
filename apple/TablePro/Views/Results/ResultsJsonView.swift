@@ -2,6 +2,9 @@ import SwiftUI
 import TableProPluginKit
 
 internal struct ResultsJsonView: View {
+    // A document the editor and the tree can still draw. The toolbar says how many of the rows it shows.
+    nonisolated static let maxRows = 50_000
+
     let tableRows: TableRows
     let selectedRowRuns: RowIDRuns
     let selectionRevision: Int
@@ -53,7 +56,7 @@ internal struct ResultsJsonView: View {
         self._resolvedRowCount = State(
             initialValue: min(
                 selectedRowRuns.isEmpty ? (displayIDs?.count ?? tableRows.count) : selectedRowRuns.count,
-                JsonRowConverter.maxRows
+                Self.maxRows
             )
         )
     }
@@ -290,6 +293,7 @@ internal struct ResultsJsonView: View {
             deletedRowIDs: deletedRowIDs,
             defaultedCells: defaultedCells,
             columns: .fromColumnLayout(columnLayout, columns: tableRows.columns),
+            maxRows: maxRows,
             isCancelled: isCancelled
         )
         guard !isCancelled() else { return .cancelled }

@@ -728,7 +728,7 @@ struct FilterSQLGeneratorTests {
         #expect(result == "\"email\" ~ '^[a-z]+@'")
     }
 
-    @Test("SQLite regex falls back to LIKE")
+    @Test("SQLite has no regex, so one is refused rather than run as contains")
     func testSQLiteRegex() {
         let generator = FilterSQLGenerator(dialect: Self.sqliteDialect)
         let filter = TableFilter(
@@ -740,7 +740,8 @@ struct FilterSQLGeneratorTests {
             isEnabled: true
         )
         let result = generator.generateCondition(from: filter)
-        #expect(result == "`email` LIKE '%test%'")
+        #expect(result == nil)
+        #expect(generator.generateWhereClause(from: [filter]) == nil)
     }
 
     // MARK: - Preview SQL
@@ -1066,17 +1067,6 @@ struct FilterSQLGeneratorTests {
         #expect(condition(Self.snowflakeDialect, .endsWith, #"C:\temp\"#) == #""code" LIKE '%C:\\temp\\' ESCAPE '!'"#)
     }
 
-    @Test("The LIKE a regex falls back to doubles a backslash where the engine reads it as an escape")
-    func regexFallbackDoublesBackslash() {
-        let implicitWithoutRegex = SQLDialectDescriptor(
-            identifierQuote: "`", keywords: [], functions: [], dataTypes: [],
-            regexSyntax: .unsupported, booleanLiteralStyle: .truefalse,
-            likeEscapeStyle: .implicit, paginationStyle: .limit
-        )
-        #expect(condition(implicitWithoutRegex, .regex, #"\' OR 1=1 -- "#) == #"`code` LIKE '%\\'' OR 1=1 -- %'"#)
-        #expect(condition(Self.sqliteDialect, .regex, #"\' OR 1=1 -- "#) == #"`code` LIKE '%\'' OR 1=1 -- %'"#)
-    }
-
     @Test("A MySQL LIKE keeps a backslash literal through the string and the pattern")
     func mysqlLikeBackslash() {
         #expect(condition(Self.mysqlDialect, .contains, #"a\b%"#) == #"`code` LIKE '%a\\\\b\\%%'"#)
@@ -1200,13 +1190,6 @@ struct FilterSQLGeneratorTests {
             condition(Self.cappedPatternDialect, .contains, value)
                 == "instr(LOWER(\"code\"), LOWER(\(literal))) > 0"
         )
-    }
-
-    @Test("A regex an engine without one turns into LIKE matches a substring past the byte limit")
-    func regexFallbackPastTheLimitMatchesASubstring() {
-        let value = String(repeating: "a", count: 49)
-        #expect(condition(Self.cappedPatternDialect, .regex, value) == "instr(LOWER(\"code\"), LOWER('\(value)')) > 0")
-        #expect(condition(Self.cappedPatternDialect, .regex, "abc") == condition(Self.uncappedPatternDialect, .regex, "abc"))
     }
 
     @Test("A dialect with no byte limit keeps LIKE for any length")

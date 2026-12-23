@@ -7,7 +7,7 @@ import Testing
 extension GlobalStateSuites {
     @Suite(.recordingClipboard)
     @MainActor
-    struct GridSelectionCopyTruncationTests {
+    struct GridRangeCopyTests {
         private func grid(rowCount: Int) -> CommandGrid {
             CommandGrid(TableRows.from(
                 queryRows: (0..<rowCount).map { [.text("\($0)"), .text("v\($0)")] },
@@ -24,24 +24,24 @@ extension GlobalStateSuites {
             )
         }
 
-        @Test("a cell copy cut at the row cap says how many rows it left out")
-        func copyPastTheCapSaysSo() throws {
+        @Test("a long cell copy holds every row and nothing but the rows")
+        func longCopyHoldsEveryRow() async throws {
             let clipboard = try #require(RecordingClipboard.current)
-            let cap = RowOperationsManager.maxClipboardRows
-            let rowCount = cap + 2
+            let rowCount = 50_002
 
             let commandGrid = grid(rowCount: rowCount)
             commandGrid.commands.copyRange(Self.block(rowCount: rowCount))
+            await GridRowsCopy.drainForTesting()
 
             let lines = clipboard.text?.components(separatedBy: "\n") ?? []
-            #expect(lines.count == cap + 1)
+            #expect(lines.count == rowCount)
             #expect(lines.first == "0\tv0")
-            #expect(lines.dropLast().last == "\(cap - 1)\tv\(cap - 1)")
-            #expect(lines.last == "(truncated, showing first \(cap) of \(rowCount) rows)")
+            #expect(lines.last == "\(rowCount - 1)\tv\(rowCount - 1)")
+            #expect(clipboard.gridCells?.fields.count == rowCount)
         }
 
-        @Test("a cell copy under the cap carries no notice")
-        func copyUnderTheCapHasNoNotice() throws {
+        @Test("a short cell copy is on the clipboard at once")
+        func shortCopyIsWrittenAtOnce() throws {
             let clipboard = try #require(RecordingClipboard.current)
 
             let commandGrid = grid(rowCount: 3)

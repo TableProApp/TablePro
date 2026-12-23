@@ -52,7 +52,7 @@ extension GridRowsClipboardPayload {
 ///
 /// The text alone loses two things a paste needs: a NULL copies as the text `NULL`, the same text a
 /// stored `'NULL'` copies as, and a value holding a tab or a line break splits into extra fields.
-struct GridCellsClipboardPayload: Codable, Equatable {
+struct GridCellsClipboardPayload: Codable, Equatable, Sendable {
     /// The text the copy wrote. A paste reads the fields only while the clipboard still holds it.
     let text: String
     /// The fields by line, in the order the copy wrote them, nil for a NULL.
@@ -79,8 +79,8 @@ protocol ClipboardProvider {
         lazyHTML: (@Sendable () -> String?)?,
         lazyGridRows: @escaping @Sendable () -> GridRowsClipboardPayload?
     )
-    func writeText(_ text: String, gridRows: GridRowsClipboardPayload)
-    func writeCsv(_ csv: String, gridRows: GridRowsClipboardPayload)
+    func writeText(_ text: String, lazyGridRows: @escaping @Sendable () -> GridRowsClipboardPayload?)
+    func writeCsv(_ csv: String, lazyGridRows: @escaping @Sendable () -> GridRowsClipboardPayload?)
     func writeCells(_ cells: GridCellsClipboardPayload)
     // Moves on every write, so a copy that built its text off the main actor can tell whether a newer copy landed first.
     var changeCount: Int { get }
@@ -98,13 +98,13 @@ extension ClipboardProvider {
 struct NSPasteboardClipboardProvider: ClipboardProvider {
     private static let tsvType = NSPasteboard.PasteboardType("public.utf8-tab-separated-values-text")
     private static let csvType = NSPasteboard.PasteboardType("public.comma-separated-values-text")
-    fileprivate static let gridRowsType = NSPasteboard.PasteboardType("com.TablePro.gridRows")
+    private static let gridRowsType = NSPasteboard.PasteboardType("com.TablePro.gridRows")
     private static let gridCellsType = NSPasteboard.PasteboardType("com.TablePro.gridCells")
 
     // Holds the one lazy provider the current clipboard reads from. AppKit asks it for the HTML and the private
     // payload when a paste wants them, so it has to outlive the copy call; the next copy replaces it. Written only
     // from the pasteboard writes below, which run on the main thread with the rest of NSPasteboard.
-    nonisolated(unsafe) private static var retainedDataProvider: GridRowsLazyDataProvider?
+    nonisolated(unsafe) private static var retainedDataProvider: LazyPasteboardDataProvider?
 
     var changeCount: Int { NSPasteboard.general.changeCount }
 
@@ -175,28 +175,44 @@ struct NSPasteboardClipboardProvider: ClipboardProvider {
         lazyHTML: (@Sendable () -> String?)?,
         lazyGridRows: @escaping @Sendable () -> GridRowsClipboardPayload?
     ) {
-        let item = NSPasteboardItem()
-        item.setString(tsv, forType: .string)
-        item.setString(tsv, forType: NSPasteboard.PasteboardType(UTType.utf8PlainText.identifier))
-        item.setString(tsv, forType: Self.tsvType)
-        let provider = GridRowsLazyDataProvider(html: lazyHTML, gridRows: lazyGridRows)
+        var promises: [NSPasteboard.PasteboardType: @Sendable () -> Data?] = [
+            Self.gridRowsType: { lazyGridRows().flatMap(GridRowsPasteboardCoding.encode) },
+        ]
         // Advertise HTML only when this copy can fill it, so a reader that prefers HTML does not get an empty type.
-        let types = lazyHTML == nil ? [Self.gridRowsType] : [.html, Self.gridRowsType]
-        item.setDataProvider(provider, forTypes: types)
+        if let lazyHTML {
+            promises[.html] = { lazyHTML().map { Data($0.utf8) } }
+        }
+        write(tsv, as: [Self.tsvType], promising: promises)
+    }
+
+    func writeText(_ text: String, lazyGridRows: @escaping @Sendable () -> GridRowsClipboardPayload?) {
+        write(text, promising: [Self.gridRowsType: { lazyGridRows().flatMap(GridRowsPasteboardCoding.encode) }])
+    }
+
+    func writeCsv(_ csv: String, lazyGridRows: @escaping @Sendable () -> GridRowsClipboardPayload?) {
+        write(
+            csv,
+            as: [Self.csvType],
+            promising: [Self.gridRowsType: { lazyGridRows().flatMap(GridRowsPasteboardCoding.encode) }]
+        )
+    }
+
+    // The text goes on at once, as plain text and as `types`. A promised type is built when a paste asks for it.
+    private func write(
+        _ text: String,
+        as types: [NSPasteboard.PasteboardType] = [],
+        promising promises: [NSPasteboard.PasteboardType: @Sendable () -> Data?]
+    ) {
+        let item = NSPasteboardItem()
+        for type in [.string, NSPasteboard.PasteboardType(UTType.utf8PlainText.identifier)] + types {
+            item.setString(text, forType: type)
+        }
+        let provider = LazyPasteboardDataProvider(promises)
+        item.setDataProvider(provider, forTypes: Array(promises.keys))
         Self.retainedDataProvider = provider
         let pb = NSPasteboard.general
         pb.clearContents()
         pb.writeObjects([item])
-    }
-
-    func writeText(_ text: String, gridRows: GridRowsClipboardPayload) {
-        writeText(text)
-        setGridRows(gridRows)
-    }
-
-    func writeCsv(_ csv: String, gridRows: GridRowsClipboardPayload) {
-        writeCsv(csv)
-        setGridRows(gridRows)
     }
 
     private func setGridRows(_ gridRows: GridRowsClipboardPayload) {
@@ -206,10 +222,7 @@ struct NSPasteboardClipboardProvider: ClipboardProvider {
     }
 
     func writeCells(_ cells: GridCellsClipboardPayload) {
-        writeText(cells.text)
-        if let data = try? JSONEncoder().encode(cells) {
-            NSPasteboard.general.setData(data, forType: Self.gridCellsType)
-        }
+        write(cells.text, promising: [Self.gridCellsType: { try? JSONEncoder().encode(cells) }])
     }
 
     var hasText: Bool {
@@ -221,18 +234,13 @@ struct NSPasteboardClipboardProvider: ClipboardProvider {
     }
 }
 
-// Builds the HTML and the private payload when AppKit asks for them, which is when a paste wants that type, so a
-// copy that only pastes as text never pays for them.
-private final class GridRowsLazyDataProvider: NSObject, NSPasteboardItemDataProvider {
-    private let html: (@Sendable () -> String?)?
-    private let gridRows: @Sendable () -> GridRowsClipboardPayload?
+// Builds the types beside the text when AppKit asks for them, which is when a paste wants that type, so a copy that
+// only pastes as text never pays for them.
+final class LazyPasteboardDataProvider: NSObject, NSPasteboardItemDataProvider {
+    private var promises: [NSPasteboard.PasteboardType: @Sendable () -> Data?]
 
-    init(
-        html: (@Sendable () -> String?)?,
-        gridRows: @escaping @Sendable () -> GridRowsClipboardPayload?
-    ) {
-        self.html = html
-        self.gridRows = gridRows
+    init(_ promises: [NSPasteboard.PasteboardType: @Sendable () -> Data?]) {
+        self.promises = promises
     }
 
     func pasteboard(
@@ -240,16 +248,13 @@ private final class GridRowsLazyDataProvider: NSObject, NSPasteboardItemDataProv
         item: NSPasteboardItem,
         provideDataForType type: NSPasteboard.PasteboardType
     ) {
-        switch type {
-        case .html:
-            if let html = html?() { item.setString(html, forType: .html) }
-        case NSPasteboardClipboardProvider.gridRowsType:
-            if let payload = gridRows(), let data = GridRowsPasteboardCoding.encode(payload) {
-                item.setData(data, forType: NSPasteboardClipboardProvider.gridRowsType)
-            }
-        default:
-            break
-        }
+        guard let data = promises[type]?() else { return }
+        item.setData(data, forType: type)
+    }
+
+    // Another copy, here or in another app, replaced this one. The promises hold the copied rows, so they go too.
+    func pasteboardFinishedWithDataProvider(_ pasteboard: NSPasteboard) {
+        promises = [:]
     }
 }
 

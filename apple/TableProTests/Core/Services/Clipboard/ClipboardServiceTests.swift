@@ -146,6 +146,33 @@ struct ClipboardServiceTests {
 
         #expect(provider.readGridCells() == nil)
     }
+
+    @Test("A promised type is built when it is read, and what it copied is let go once another copy replaces it")
+    func promisesEndWithTheCopy() {
+        final class CopiedRows: Sendable {
+            let data = Data("rows".utf8)
+        }
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        weak var copied: CopiedRows?
+        let provider: LazyPasteboardDataProvider = {
+            let rows = CopiedRows()
+            copied = rows
+            return LazyPasteboardDataProvider([Self.gridRowsType: { rows.data }, Self.csvType: { rows.data }])
+        }()
+        let item = NSPasteboardItem()
+        item.setDataProvider(provider, forTypes: [Self.gridRowsType, Self.csvType])
+        pasteboard.clearContents()
+        pasteboard.writeObjects([item])
+
+        #expect(pasteboard.data(forType: Self.gridRowsType) == Data("rows".utf8))
+        #expect(copied != nil)
+
+        pasteboard.clearContents()
+
+        #expect(copied == nil)
+        withExtendedLifetime(provider) {}
+    }
 }
 
 extension GlobalStateSuites {

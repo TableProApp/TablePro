@@ -162,6 +162,7 @@ struct FilterBar: View {
                     columnMenu: columnMenu,
                     completions: completionItems,
                     caseMatching: configuration.caseMatching,
+                    operators: configuration.operators,
                     enumValuesByColumn: configuration.enumValuesByColumn,
                     fieldPaths: configuration.fieldPaths,
                     columnOrder: filterSettings.settings.columnOrder,

@@ -192,18 +192,18 @@ final class RecordingSQLExporter: DataGridSQLExporting {
     func canCopyAsInsert(_ rows: TableRows) -> Bool { allowsInsert }
     func canCopyAsUpdate(_ rows: TableRows) -> Bool { allowsUpdate }
 
-    func insertStatements(for rowIDs: [RowID], columns: [DataGridColumn], in rows: TableRows) -> String? {
+    func insertStatements(for rowIDs: [RowID], columns: [DataGridColumn], in rows: TableRows) -> DataGridStatementBuilder? {
         requests.append((false, rowIDs, columns.map { $0.name }))
-        return "INSERT \(rowIDs.count)"
+        return { "INSERT \(rowIDs.count)" }
     }
 
-    func updateStatements(for rowIDs: [RowID], columns: [DataGridColumn], in rows: TableRows) -> String? {
+    func updateStatements(for rowIDs: [RowID], columns: [DataGridColumn], in rows: TableRows) -> DataGridStatementBuilder? {
         requests.append((true, rowIDs, columns.map { $0.name }))
-        return "UPDATE \(rowIDs.count)"
+        return { "UPDATE \(rowIDs.count)" }
     }
 
-    func inClause(values: [PluginCellValue], column: DataGridColumn) -> String? {
-        "IN " + values.compactMap { $0.asText }.joined(separator: ",")
+    func inClause(values: [PluginCellValue], column: DataGridColumn) -> DataGridStatementBuilder? {
+        { "IN " + values.compactMap { $0.asText }.joined(separator: ",") }
     }
 }
 
@@ -1187,6 +1187,27 @@ extension GlobalStateSuites {
 
             #expect(grid.owner.loadRequests.count == 1)
             #expect(clipboard.text == nil)
+        }
+
+        @Test("A copy still fetching its values gives way to one made meanwhile")
+        func laterCopyWinsOverAFetch() throws {
+            let clipboard = try #require(RecordingClipboard.current)
+            let grid = CommandGrid(TableRows.from(
+                queryRows: [[.text("1"), .null]],
+                columns: ["id", "body"],
+                columnTypes: [.integer(rawType: "INT"), .text(rawType: "TEXT")],
+                unloadedCells: [0: [1: 2_000_000]]
+            ))
+            grid.owner.loadableValues = [.existing(0): [1: .text("the whole body")]]
+            grid.owner.defersLoads = true
+            grid.selectCell(0, 1)
+            grid.controller.copy(nil)
+            #expect(clipboard.text == nil)
+
+            clipboard.writeText("copied since")
+            grid.owner.finishLoads()
+
+            #expect(clipboard.text == "copied since")
         }
 
         // The grid reuses one controller across tabs (G4b), so a load in flight when the user switches would otherwise

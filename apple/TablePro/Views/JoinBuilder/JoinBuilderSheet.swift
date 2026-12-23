@@ -220,10 +220,15 @@ private struct JoinBuilderDetails: View {
             }
             .labelsHidden()
             Menu {
-                FilterOperatorChoices(selection: Binding(
-                    get: { filter.filterOperator },
-                    set: { op in model.updateFilter(filter.id) { $0.filterOperator = op } }
-                ))
+                FilterOperatorChoices(
+                    selection: Binding(
+                        get: { filter.filterOperator },
+                        set: { op in model.updateFilter(filter.id) { $0.filterOperator = op } }
+                    ),
+                    operators: FilterOperator.choices(
+                        offeringRegex: PluginManager.shared.hostWritesRegexFilters(for: model.connection.type)
+                    )
+                )
             } label: {
                 Text(filter.filterOperator.displayName)
                     .accessibilityLabel(String(localized: "Filter operator"))
