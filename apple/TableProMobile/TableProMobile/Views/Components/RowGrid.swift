@@ -167,6 +167,8 @@ struct RowGrid<Line: View, CellMenu: View, RowPreview: View>: View {
     var selectedRows: Set<Int>?
     // Nil where the rows cannot be sorted again, as a query's result.
     var sort: RowGridSort?
+    // Counted from the first row of the table or the result, so the second page does not start at row 1 again.
+    let firstRowNumber: Int
     @Binding var columnWidths: [String: CGFloat]
     @ViewBuilder let cellMenu: (_ row: Int, _ column: Int) -> CellMenu
     @ViewBuilder let rowPreview: (_ row: Int) -> RowPreview
@@ -174,6 +176,8 @@ struct RowGrid<Line: View, CellMenu: View, RowPreview: View>: View {
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
+    @Environment(\.accessibilitySwitchControlEnabled) private var switchControlEnabled
     @ScaledMetric(relativeTo: .subheadline) private var minimumWidth: CGFloat = 72
     @ScaledMetric(relativeTo: .subheadline) private var maximumWidth: CGFloat = 320
     @ScaledMetric(relativeTo: .subheadline) private var horizontalPadding: CGFloat = 12
@@ -184,6 +188,9 @@ struct RowGrid<Line: View, CellMenu: View, RowPreview: View>: View {
     @State private var resizing: (column: String, startWidth: CGFloat)?
 
     private var rows: [Row] { window.rows }
+
+    // Only for those who move from cell to cell: a wide table would otherwise carry every cell twice.
+    private var offersCellElements: Bool { voiceOverEnabled || switchControlEnabled }
 
     private var layoutKey: LayoutKey {
         LayoutKey(
@@ -258,12 +265,26 @@ struct RowGrid<Line: View, CellMenu: View, RowPreview: View>: View {
             Section {
                 // Indices of the same array the closure reads, so a result that shrank cannot put one out of range.
                 ForEach(rows.indices, id: \.self) { index in
+                    let values = rows[index].displayValues()
                     row(index, RowGridLine(
-                        columns: columns, values: rows[index].displayValues(), layout: layout, width: width, style: style,
+                        columns: columns, values: values, rowNumber: firstRowNumber + index,
+                        layout: layout, width: width, style: style,
                         isSelected: selectedRows.map { $0.contains(index) },
                         menu: { column in cellMenu(index, column) },
                         preview: { rowPreview(index) }
                     ))
+                    // The row is read first, then its cells.
+                    .accessibilitySortPriority(1)
+                    // Beside the row and not inside it: a button makes one element of everything in its label.
+                    .overlay(alignment: .topLeading) {
+                        if offersCellElements {
+                            RowGridCellElements(
+                                columns: columns, cells: rows[index].cells, values: values, layout: layout, style: style,
+                                offersCommands: selectedRows == nil
+                            )
+                        }
+                    }
+                    .accessibilityElement(children: .contain)
                 }
             } header: {
                 header(layout, width: width, style: style)
@@ -426,9 +447,58 @@ struct RowGridLineStyle {
 // In the device space, as the perceptual one leaves a selected row almost black in Dark Mode.
 private let selectedRowFill = Color(.systemBackground).mix(with: .accentColor, by: 0.3, in: .device)
 
+// A cell's own commands, the same in its menu and in its accessibility actions.
+enum RowGridCellCommands {
+    @ViewBuilder
+    static func buttons(columns: [ColumnInfo], cells: [Cell], column: Int) -> some View {
+        if cells.indices.contains(column), case .text(let value) = cells[column] {
+            Button("Copy Value", systemImage: "doc.on.doc") {
+                ClipboardExporter.copyToClipboard(value)
+            }
+        }
+        if columns.indices.contains(column) {
+            Button("Copy Column Name", systemImage: "textformat") {
+                ClipboardExporter.copyToClipboard(columns[column].name)
+            }
+        }
+    }
+}
+
+// Draws nothing and takes no touch, so a tap still reaches the row under it.
+private struct RowGridCellElements: View {
+    let columns: [ColumnInfo]
+    let cells: [Cell]
+    let values: [String?]
+    let layout: RowGridLayout
+    let style: RowGridLineStyle
+    // In Select mode the cells offer no menu, so no actions either.
+    let offersCommands: Bool
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(layout.order.indices, id: \.self) { position in
+                let column = layout.order[position]
+                let isPinned = position == 0
+                Color.clear
+                    .frame(width: layout.widths[position] + (isPinned ? style.selectionWidth : 0))
+                    .accessibilityElement()
+                    .accessibilityLabel(Text(verbatim: columns.indices.contains(column) ? columns[column].name : ""))
+                    .accessibilityValue(Text(verbatim: (values.indices.contains(column) ? values[column] : nil) ?? "NULL"))
+                    .accessibilityActions {
+                        if offersCommands {
+                            RowGridCellCommands.buttons(columns: columns, cells: cells, column: column)
+                        }
+                    }
+                    .modifier(RowGridPin(isPinned: isPinned, inset: style.pinnedInset))
+            }
+        }
+    }
+}
+
 struct RowGridLine<CellMenu: View, RowPreview: View>: View {
     let columns: [ColumnInfo]
     let values: [String?]
+    let rowNumber: Int
     let layout: RowGridLayout
     let width: CGFloat
     let style: RowGridLineStyle
@@ -482,11 +552,10 @@ struct RowGridLine<CellMenu: View, RowPreview: View>: View {
             .frame(width: style.selectionWidth)
     }
 
+    // The key and the row number. The other values are read from the cells.
     private var accessibilityText: String {
-        layout.order
-            .filter { columns.indices.contains($0) }
-            .map { "\(columns[$0].name), \(value(at: $0) ?? "NULL")" }
-            .joined(separator: ", ")
+        guard let key = layout.order.first, columns.indices.contains(key) else { return String(rowNumber) }
+        return RowKey.accessibilityLabel(column: columns[key].name, value: value(at: key), rowNumber: rowNumber)
     }
 
     private func cell(_ value: String?) -> some View {
@@ -495,7 +564,7 @@ struct RowGridLine<CellMenu: View, RowPreview: View>: View {
                 Text(verbatim: value)
             } else {
                 Text(verbatim: "NULL")
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.secondary)
             }
         }
         .font(.subheadline)
@@ -539,14 +608,28 @@ private struct RowGridCell: ViewModifier {
 
     func body(content: Content) -> some View {
         if isPinned {
-            let inset = style.pinnedInset
-            // Offset in the render pass, so a sideways scroll moves no state and rebuilds no row.
             content
                 // Reaches over the leading inset, so cells scrolled past the key never show beside it.
-                .background(background.padding(.leading, -inset))
+                .background(background.padding(.leading, -style.pinnedInset))
                 .overlay(alignment: .trailing) {
                     Rectangle().fill(Color(.separator)).frame(width: style.hairline)
                 }
+                .modifier(RowGridPin(isPinned: true, inset: style.pinnedInset))
+        } else {
+            content
+        }
+    }
+}
+
+private struct RowGridPin: ViewModifier {
+    let isPinned: Bool
+    let inset: CGFloat
+
+    func body(content: Content) -> some View {
+        if isPinned {
+            let inset = inset
+            // Offset in the render pass, so a sideways scroll moves no state and rebuilds no row.
+            content
                 .visualEffect { content, proxy in
                     content.offset(x: max(0, -proxy.frame(in: .scrollView).minX))
                 }

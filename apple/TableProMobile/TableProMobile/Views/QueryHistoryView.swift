@@ -42,7 +42,7 @@ struct QueryHistoryView: View {
                         }
                         Text(item.timestamp, style: .relative)
                             .font(.caption2)
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(.secondary)
                     }
                 }
                 .contextMenu {
