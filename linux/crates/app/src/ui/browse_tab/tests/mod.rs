@@ -1832,11 +1832,14 @@ fn the_compact_structure_bar_fits_while_dirty_and_saving() {
     tab.set_structure(&structure);
     let imp = tab.imp();
     imp.view_stack.set_visible_child_name("structure");
-    wait_until(WAIT, || imp.structure_more.is_mapped()).expect("the compact Structure bar");
+    // The menu shows at every width, so the bar is compact once the rest is gone.
+    wait_until(WAIT, || {
+        imp.structure_more.is_mapped() && !imp.structure_details.is_visible() && !imp.structure_secondary.is_visible()
+    })
+    .expect("the compact Structure bar");
     let actions = structure.command_actions().expect("Structure commands");
     assert!(actions.is_action_enabled("save") && actions.is_action_enabled("discard"));
     assert!(!actions.is_action_enabled("drop") && !actions.is_action_enabled("stop"));
-    assert!(!imp.structure_details.is_visible() && !imp.structure_secondary.is_visible());
     assert!(structure.imp().save_button.is_mapped());
     let (dirty_width, ..) = imp.action_bar.measure(gtk4::Orientation::Horizontal, -1);
     assert!(dirty_width <= 360, "the dirty bar needs {dirty_width}px");
