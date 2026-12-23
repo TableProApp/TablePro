@@ -132,10 +132,15 @@ struct PluginServerTrustDelegateTests {
                 )
                 return answer(delegate, trust: try trust(TLSTestFixtures.databaseServerCertificate)).disposition
             }
-            #expect(try disposition(.verifyIdentity, ca: paths[0], serverName: "db.example.com") == .useCredential)
-            #expect(try disposition(.verifyCa, ca: paths[0], serverName: "other.example.com") == .useCredential)
-            #expect(try disposition(.verifyIdentity, ca: paths[0], serverName: "other.example.com") == .cancelAuthenticationChallenge)
-            #expect(try disposition(.verifyCa, ca: paths[1], serverName: "db.example.com") == .cancelAuthenticationChallenge)
+            let named = try disposition(.verifyIdentity, ca: paths[0], serverName: "db.example.com")
+            let unnamed = try disposition(.verifyCa, ca: paths[0], serverName: "other.example.com")
+            let misnamed = try disposition(.verifyIdentity, ca: paths[0], serverName: "other.example.com")
+            let otherCA = try disposition(.verifyCa, ca: paths[1], serverName: "db.example.com")
+
+            #expect(named == .useCredential)
+            #expect(unnamed == .useCredential)
+            #expect(misnamed == .cancelAuthenticationChallenge)
+            #expect(otherCA == .cancelAuthenticationChallenge)
         }
     }
 
