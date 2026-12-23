@@ -90,13 +90,13 @@
     <GeneratedDirectory>$(MSBuildProjectDirectory)/Generated</GeneratedDirectory>
   </PropertyGroup>
 
-  <!-- Writes Generated/ from the core this project builds; windows/AGENTS.md, Bindings, says when. -->
+  <!-- Writes Generated/ from the core this project builds; windows/CONTRIBUTING.md, says when. -->
   <Target Name="GenerateBindings" DependsOnTargets="BuildCore">
     <Exec Command="&quot;$(UniffiBindgenCs)&quot; --version" ConsoleToMSBuild="true" StandardOutputImportance="low">
       <Output TaskParameter="ConsoleOutput" PropertyName="UniffiBindgenCsReported" />
     </Exec>
     <Error Condition="!$(UniffiBindgenCsReported.EndsWith(' $(UniffiBindgenCsVersion)'))"
-           Text="uniffi-bindgen-cs $(UniffiBindgenCsVersion) is needed, found '$(UniffiBindgenCsReported)'. windows/AGENTS.md, Bindings, has the install command." />
+           Text="uniffi-bindgen-cs $(UniffiBindgenCsVersion) is needed, found '$(UniffiBindgenCsReported)'. windows/CONTRIBUTING.md, has the install command." />
     <Exec Command="&quot;$(UniffiBindgenCs)&quot; --library &quot;$(CoreLibraryPath)&quot; --config &quot;$(RepositoryRoot)core/crates/ffi/uniffi.toml&quot; --no-format --out-dir &quot;$(GeneratedDirectory)&quot;" />
     <Exec Command="cargo run --locked -p tablepro-ffi $(CoreFeatureArguments) $(CsbindgenCargoArguments) --example csbindgen -- &quot;$(GeneratedDirectory)/WindowMethods.g.cs&quot; &quot;$(GeneratedDirectory)/TerminalMethods.g.cs&quot;"
           WorkingDirectory="$(RepositoryRoot)"

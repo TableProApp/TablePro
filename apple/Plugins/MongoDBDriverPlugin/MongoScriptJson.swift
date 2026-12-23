@@ -81,15 +81,6 @@ nonisolated enum MongoScriptJson {
         return trimmed.isEmpty ? nil : trimmed
     }
 
-    static func options(_ value: Any?) -> [String: Any] {
-        guard let text = rawJson(value), text != "null",
-              let data = text.data(using: .utf8),
-              let parsed = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            return [:]
-        }
-        return parsed
-    }
-
     /// A numeric field of a command reply, whichever Extended JSON wrapper the server used.
     static func number(in replyJson: String, key: String) -> Int64? {
         guard let data = replyJson.data(using: .utf8),

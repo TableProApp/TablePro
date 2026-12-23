@@ -66,7 +66,7 @@ TablePro는 네 번째 선택지입니다. 모든 플랫폼에서 네이티브�
 | macOS 13+ | 안정 버전 | `brew install --cask tablepro` 또는 [GitHub Releases](https://github.com/TableProApp/TablePro/releases) |
 | iPhone / iPad, iOS / iPadOS 18+ | 안정 버전 | [iPhone 및 iPad 가이드](https://docs.tablepro.app/ios) |
 | Linux, amd64 / arm64 | 안정 버전 | [Ubuntu PPA, Fedora COPR 또는 Flatpak 저장소](https://docs.tablepro.app/linux/install) |
-| Windows | 개발 중 | [소스 및 빌드 가이드](windows/AGENTS.md#commands) |
+| Windows | 개발 중 | [소스 및 빌드 가이드](windows/CONTRIBUTING.md) |
 
 Linux 네이티브 패키지에는 GNOME 50 라이브러리가 필요합니다. Ubuntu 26.04 / 26.10은 `ppa:tablepro/tablepro`를, Fedora 44 / 45는 `@tablepro/tablepro`를 사용합니다. 다른 배포판은 Flatpak 저장소를 사용합니다. 설치와 업데이트는 [Linux 설치 가이드](https://docs.tablepro.app/linux/install)를 따르세요. 패키지는 [GitHub Releases](https://github.com/TableProApp/TablePro/releases)에서도 받을 수 있습니다.
 
@@ -103,7 +103,7 @@ Linux 네이티브 패키지에는 GNOME 50 라이브러리가 필요합니다. 
 
 - [macOS 및 iOS](apple/CONTRIBUTING.md).
 - [Linux](linux/README.md#quickstart).
-- [Windows](windows/AGENTS.md#commands), [패키징 및 릴리스 안내](windows/RELEASING.md).
+- [Windows](windows/CONTRIBUTING.md), [패키징 및 릴리스 안내](windows/RELEASING.md).
 - [공유 Rust 코어](core/AGENTS.md#commands)와 [아키텍처](core/ARCHITECTURE.md).
 
 Pull request를 열기 전에 [CONTRIBUTING.md](CONTRIBUTING.md)를 읽어 주세요.

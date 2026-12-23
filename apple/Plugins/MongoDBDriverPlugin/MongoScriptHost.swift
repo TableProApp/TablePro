@@ -573,13 +573,14 @@ nonisolated final class MongoScriptHost {
         let multi = !isReplace && (request["multi"] as? Bool ?? false)
         let filter = try requiredDocument(request, "filter")
         let change = try requiredDocument(request, "update")
+        try MongoScriptCommandBuilder.checkUpdate(change, method: (request["method"] as? String) ?? "")
         let concern = try writeConcern(for: request)
         let statement = MongoScriptCommandBuilder.update(
             collection: collectionName(request),
             filter: filter,
             update: change,
             multi: multi,
-            options: MongoScriptJson.options(request["options"]),
+            options: MongoScriptJson.rawJson(request["options"]),
             writeConcern: concern
         )
         return try write(
@@ -596,7 +597,7 @@ nonisolated final class MongoScriptHost {
             collection: collectionName(request),
             filter: filter,
             multi: multi,
-            options: MongoScriptJson.options(request["options"]),
+            options: MongoScriptJson.rawJson(request["options"]),
             writeConcern: concern
         )
         return try write(
@@ -609,13 +610,17 @@ nonisolated final class MongoScriptHost {
     /// its document and its count included, so its reply is read whatever the write concern.
     private func findAndModify(_ request: [String: Any]) throws -> String {
         let filter = try requiredDocument(request, "filter")
+        let change = MongoScriptJson.rawJson(request["update"])
+        if let change {
+            try MongoScriptCommandBuilder.checkUpdate(change, method: (request["method"] as? String) ?? "")
+        }
         let concern = try writeConcern(for: request)
         let statement = MongoScriptCommandBuilder.findAndModify(
             collection: collectionName(request),
             filter: filter,
-            update: MongoScriptJson.rawJson(request["update"]),
+            update: change,
             remove: request["remove"] as? Bool ?? false,
-            options: MongoScriptJson.options(request["options"]),
+            options: MongoScriptJson.rawJson(request["options"]),
             writeConcern: concern
         )
         return try write(.findAndModify, touchesMany: false, acknowledged: true, command: statement, request: request)
@@ -669,10 +674,10 @@ nonisolated final class MongoScriptHost {
     }
 
     private func dropIndex(_ request: [String: Any]) throws -> String {
-        try command(
+        let index = try requiredDocument(request, "index")
+        return try command(
             """
-            {"dropIndexes": \(MongoScriptJson.jsonString(collectionName(request))), \
-            "index": \(MongoScriptJson.rawJson(request["index"]) ?? "\"*\"")}
+            {"dropIndexes": \(MongoScriptJson.jsonString(collectionName(request))), "index": \(index)}
             """,
             request
         )

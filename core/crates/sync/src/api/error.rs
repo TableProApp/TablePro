@@ -5,7 +5,7 @@ use super::device_store::DeviceStoreError;
 use super::key_flows::LockCause;
 use super::transport::{RejectedCode, TransportError};
 
-// Every sync error with a stable `code()` (core/AGENTS.md, Principles). The keys' codes pass through as 0056 gives
+// Every sync error with a stable `code()` (core/AGENTS.md, Rules). The keys' codes pass through as 0056 gives
 // them; the server's refusals carry 0051's code under `sync.`.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum SyncError {

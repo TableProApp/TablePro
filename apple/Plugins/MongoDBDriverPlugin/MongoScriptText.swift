@@ -69,6 +69,17 @@ nonisolated enum MongoScriptText {
         String(localized: "Refused a pipeline with $out or $merge: an export only reads.")
     }
 
+    static func updateNeedsOperators(_ method: String) -> String {
+        String(
+            format: String(localized: "%@ needs an update operator such as $set. To replace the whole document, use a replace method."),
+            method
+        )
+    }
+
+    static func replacementTakesNoOperators(_ method: String) -> String {
+        String(format: String(localized: "%@ takes a whole document, not update operators such as $set."), method)
+    }
+
     static func missingArgument(_ name: String) -> String {
         String(format: String(localized: "Missing required argument: %@"), name)
     }

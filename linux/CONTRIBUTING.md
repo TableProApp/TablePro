@@ -1,6 +1,6 @@
 # Contributing to TablePro Linux
 
-This file governs the Linux subproject only. [AGENTS.md](AGENTS.md) is the short guide to it, and the repository-level [AGENTS.md](../AGENTS.md) holds the rules both apps share.
+How to set up, build and test the Linux app. What a change needs is in [AGENTS.md](AGENTS.md), and branches and pull requests are in the root [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 ## Dev environment
 
@@ -110,21 +110,20 @@ Conventions, beyond what `rustfmt` decides:
 
 ## Adding a database driver
 
-This is the most common substantive change. Follow [core/docs/adding-drivers.md](../core/docs/adding-drivers.md) end to end. It is short and the steps are mechanical. Skipping a step (most often the registry registration) breaks the app silently.
+Follow [core/docs/adding-drivers.md](../core/docs/adding-drivers.md) from start to end. If you forget to register the driver, the app builds but doesn't show it.
 
 ## Commits
 
-Conventional Commits, single line, same rule as the macOS app. The scope is `linux`, or `linux-<area>` for one area of the app: `linux-grid`, `linux-browse`, `linux-structure`, `linux-editor`, `linux-history`, `linux-export`, `linux-sidebar`, `linux-picker`, `linux-session`, `linux-storage`, `linux-ssh`, `linux-core`, `linux-flatpak`, or a driver as `linux-postgres`, `linux-mysql`, `linux-sqlite`, `linux-duckdb`, `linux-mssql`, `linux-clickhouse`.
+The scope is `linux`, or `linux-<area>`, such as `linux-grid`, `linux-editor` or `linux-postgres`:
 
 ```
 fix(linux-sidebar): keep the filter text when the catalog refreshes
 feat(linux-export): export the entire table from the table tab
-docs(linux): clarify the TLS step for a new driver
 ```
 
 ## Changelog
 
-A user-visible change adds one towncrier fragment, `changelog.d/<PR>.<type>.md` in this directory, which the release turns into a [CHANGELOG.md](CHANGELOG.md) section ([docs/releasing.md](docs/releasing.md)). `apple/CHANGELOG.md` and `apple/changelog.d/` are the macOS release notes; a Linux change never goes there. [`.claude/rules/changelog.md`](../.claude/rules/changelog.md) has the rules for both.
+If users will notice your change, add a file `changelog.d/<PR>.<type>.md` in this folder. [`.claude/rules/changelog.md`](../.claude/rules/changelog.md) says how to write it, and [docs/releasing.md](docs/releasing.md) how it becomes part of [CHANGELOG.md](CHANGELOG.md).
 
 ## Translations
 
@@ -132,26 +131,13 @@ Translations come in as pull requests against `po/<locale>.po`, one language per
 
 ## Pull requests
 
-1. Branch off `main` and open the PR against `main`, as the root [CONTRIBUTING.md](../CONTRIBUTING.md#branch-naming) says.
-2. PR title is the conventional commit message you intend to land.
-3. The PR description follows the repository's `.github/pull_request_template.md`.
-4. Run the [fast-job commands](#fast-job-commands) locally before pushing.
-5. A change to `Cargo.lock` commits what `build-aux/update-third-party-licenses.sh` rewrites: `data/licenses`, `build-aux/debian/copyright` and the spec's `License` tag and `bundled()` Provides ([Dependencies](#dependencies)).
-6. A new or removed file under `crates/app/src` regenerates `po/POTFILES.in` ([po/README.md](po/README.md)).
-7. A user-visible change has its [changelog](#changelog) fragment.
-8. UI changes include before and after screenshots in the PR description, light and dark when color is involved. A change to a window shown in the metainfo retakes its screenshot in `data/screenshots` ([README.md](README.md#screenshots)).
+On top of the root [CONTRIBUTING.md](../CONTRIBUTING.md):
 
-## What does not belong here
+- Run the [fast-job commands](#fast-job-commands) before you push.
+- If `Cargo.lock` changed, commit what `build-aux/update-third-party-licenses.sh` writes ([Dependencies](#dependencies)).
+- If you added or removed a file under `crates/app/src`, regenerate `po/POTFILES.in` ([po/README.md](po/README.md)).
+- If the change shows, add before and after pictures. When a window in `data/screenshots` looks different now, take that picture again ([README.md](README.md#screenshots)).
 
-- Documentation for end users (installation, FAQ, screenshots) lives in the [TableProApp/docs](https://github.com/TableProApp/docs) repository.
-- Cross-platform decisions (release cadence, branding, pricing) are not made in this subproject.
-- macOS plugin work, which lives in `apple/Plugins/`.
+## Where to start
 
-## Where to start as a contributor
-
-In rough order of impact:
-
-1. Read [ARCHITECTURE.md](ARCHITECTURE.md) and [docs/decisions/](docs/decisions/). 20 minutes, fixes most "why is it shaped like this" questions.
-2. Pick an issue labelled `platform-linux`, or `good first issue` among those.
-3. If adding a driver, start from the most recently merged driver crate and [core/docs/adding-drivers.md](../core/docs/adding-drivers.md).
-4. Open the PR small. We prefer five small PRs over one big one.
+Read [ARCHITECTURE.md](ARCHITECTURE.md), then pick an issue with the label `platform-linux` or `good first issue`. For a driver, start from the one that was added last.

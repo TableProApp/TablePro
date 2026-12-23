@@ -4,9 +4,6 @@
 #
 #     source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/openssh-fixture.sh"
 #
-# Every function here starts with openssh_, because scripts/ci/check-lib-sourcing.py claims a
-# library's function names for every script under apple/scripts.
-#
 # shellcheck shell=bash
 # shellcheck disable=SC2034  # the image names are read by the scripts that source this
 

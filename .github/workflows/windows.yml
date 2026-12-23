@@ -101,7 +101,7 @@ jobs:
           dotnet msbuild src/TablePro.Interop -t:GenerateBindings -p:UniffiBindgenCs="$HOME/.uniffi-bindgen-cs/bin/uniffi-bindgen-cs"
           if [ -n "$(git status --porcelain -- src/TablePro.Interop/Generated)" ]; then
             git status --short -- src/TablePro.Interop/Generated
-            echo "::error::the bindings in windows/src/TablePro.Interop/Generated are stale: run the GenerateBindings target and commit the result (windows/AGENTS.md, Bindings)"
+            echo "::error::the bindings in windows/src/TablePro.Interop/Generated are stale: run the GenerateBindings target and commit the result (windows/CONTRIBUTING.md)"
             exit 1
           fi
       # Stale bindings fail here, before the tests that build on them; the artifact holds the generated ones.
@@ -120,11 +120,11 @@ jobs:
         shell: pwsh
         run: windows/ci/ssh-postgres.ps1
       - name: Test the interop library
-        # The test build runs cargo for the core first (windows/AGENTS.md, Commands).
+        # The test build runs cargo for the core first (windows/CONTRIBUTING.md).
         working-directory: windows
         run: dotnet test --solution TablePro.slnx
 
-      # The app and its UI tests build on Windows only (windows/AGENTS.md, Commands). The UI tests run the
+      # The app and its UI tests build on Windows only (windows/CONTRIBUTING.md). The UI tests run the
       # Native AOT build that ships; CargoProfile=dev keeps the core the test step already built.
       - name: Publish the app with Native AOT
         if: matrix.app

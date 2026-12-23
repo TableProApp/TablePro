@@ -66,7 +66,7 @@ TablePro is the missing fourth: native on every platform, multi-database, and op
 | macOS 13+ | Stable | `brew install --cask tablepro` or [GitHub Releases](https://github.com/TableProApp/TablePro/releases) |
 | iPhone / iPad, iOS / iPadOS 18+ | Stable | [iPhone and iPad guide](https://docs.tablepro.app/ios) |
 | Linux, amd64 / arm64 | Stable | [Ubuntu PPA, Fedora COPR or Flatpak repository](https://docs.tablepro.app/linux/install) |
-| Windows | In development | [Source and build guide](windows/AGENTS.md#commands) |
+| Windows | In development | [Source and build guide](windows/CONTRIBUTING.md) |
 
 Linux native packages need GNOME 50 libraries: Ubuntu 26.04 / 26.10 uses `ppa:tablepro/tablepro`, and Fedora 44 / 45 uses `@tablepro/tablepro`. Other distributions use the Flatpak repository. Follow the [Linux install guide](https://docs.tablepro.app/linux/install) for setup and updates. Packages are also on [GitHub Releases](https://github.com/TableProApp/TablePro/releases).
 
@@ -103,7 +103,7 @@ Each platform keeps its setup, build and test instructions beside its source:
 
 - [macOS and iOS](apple/CONTRIBUTING.md).
 - [Linux](linux/README.md#quickstart).
-- [Windows](windows/AGENTS.md#commands), with [packaging and release instructions](windows/RELEASING.md).
+- [Windows](windows/CONTRIBUTING.md), with [packaging and release instructions](windows/RELEASING.md).
 - [Shared Rust core](core/AGENTS.md#commands) and [architecture](core/ARCHITECTURE.md).
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
