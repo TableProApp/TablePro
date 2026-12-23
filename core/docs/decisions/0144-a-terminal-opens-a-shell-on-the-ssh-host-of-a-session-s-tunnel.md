@@ -42,7 +42,7 @@ A connection through SSH already has a logged-in SSH session on its server. A us
 - The system ssh says how it ended only by its exit code: 255 with its session closed within a second reads as a lost connection, any other 255 as the shell's own exit. A russh shell that reported no status is read the same way.
 - A server that allows one session per connection (`MaxSessions 1`) refuses the shell; on Linux the tab shows ssh's message and code 255.
 - A server whose account has a forced command or no shell shows what that server answers.
-- On macOS a shell is usable while the app retries the database. Once it gives up, the window shows the connection as unavailable in place of its tabs until Retry, and the shell runs on behind it.
+- On macOS a shell is usable while the app retries the database. Once it gives up, the window shows the connection as unavailable in place of its tabs until Retry, and the shell runs on behind it. That window and the menu open a shell of their own there, on the route's SSH session when one is up, else signed in as the tunnel signs in, with the same approvals and host key check but no pre-connect script. It ends with neither a failed retry nor the lost database, and moves to a tab once the database connects.
 - On macOS a shell keeps its SSH session up after the last tunnel lets it go, and that session opens no other shell.
 - libssh2 reports code 0 for a shell that sent no status. On macOS that counts as an exit only once the server closed the channel.
 

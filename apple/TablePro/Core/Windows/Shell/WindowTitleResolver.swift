@@ -28,7 +28,8 @@ enum WindowTitleResolver {
 
     // A window that is not showing content names its connection, never a tab it stopped showing. Wherever the title is
     // not the connection, the subtitle names it, so it stays named with the rail hidden, and its database or file only
-    // where the toolbar's centre has no database menu to show it.
+    // where the toolbar's centre has no database menu to show it. A local shell has no connection to name, so
+    // `terminalPlace`, its folder or shell, is the subtitle instead.
     static func resolveWindow(
         pane: ConnectionWindowPane,
         connection: DatabaseConnection?,
@@ -36,7 +37,8 @@ enum WindowTitleResolver {
         toolbarNamesDatabase: Bool = false,
         tab: QueryTab?,
         hasTabs: Bool,
-        queryLanguageName: String?
+        queryLanguageName: String?,
+        terminalPlace: String? = nil
     ) -> ResolvedWindowTitle {
         let connectionName = connection?.name ?? ""
         let location = subtitle(connectionName: connectionName, databaseName: toolbarNamesDatabase ? nil : databaseName)
@@ -49,6 +51,9 @@ enum WindowTitleResolver {
         }
 
         let title = resolveTitle(tab: tab, connection: connection, queryLanguageName: queryLanguageName)
+        if tab?.tabType == .terminal, let terminalPlace {
+            return ResolvedWindowTitle(title: title, subtitle: terminalPlace == title ? "" : terminalPlace)
+        }
         return ResolvedWindowTitle(title: title, subtitle: location, representedURL: tab?.content.sourceFileURL)
     }
 

@@ -31,14 +31,14 @@ extension TerminalSurfaceView: NSMenuItemValidation {
         switch info.code {
         case "terminal.paste_too_large":
             AlertHelper.showError(
-                title: String(localized: "The Text Is Too Large to Paste"),
+                title: String(localized: "Couldn't Paste the Text"),
                 message: String(localized: "A terminal takes at most 4 MB in one paste. Save the text to a file and have the program read it."),
                 window: window
             )
         case "terminal.input_full":
             AlertHelper.showError(
-                title: String(localized: "The Program Is Not Reading Input"),
-                message: String(localized: "Nothing was pasted. Paste again once the program reads the input it has."),
+                title: String(localized: "Couldn't Paste the Text"),
+                message: String(localized: "The program isn't reading its input. Paste again once it has read what it was given."),
                 window: window
             )
         default:
