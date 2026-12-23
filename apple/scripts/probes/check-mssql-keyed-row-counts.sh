@@ -18,6 +18,9 @@
 #   - A keyless write counts the rows its own match finds and writes only when it finds one, so with two rows alike
 #     and no lookup ahead of it the update and the delete count 0 and change nothing. Inside an open transaction it
 #     holds back no insert from another session (MSSQLSingleRowWrite).
+#   - An update of a sql_variant counts 1 too, though its batch reads the row's type first (MSSQLVariantEdit). The new
+#     value keeps that type, with a length, precision or scale that grew to hold it, or is nvarchar when the type does
+#     not hold it whole. The literal an SQL export writes for each value restores the same type (MSSQLVariantType).
 #
 # So this builds a harness from the real Plugins/MSSQLDriverPlugin sources, the TableProCore package and the shipped
 # Libs/libsybdb.a, writes each statement with MSSQLStatementGenerator, runs it through MSSQLPluginDriver, and fails
@@ -98,6 +101,7 @@ MANIFEST
 
 cat > "$WORK/Sources/Check/Check.swift" << 'SWIFT'
 import Foundation
+import TableProMSSQLCore
 import TableProPluginKit
 
 @main
@@ -296,6 +300,73 @@ enum Check {
         _ = try await driver.execute(query: "DROP TABLE dbo.rc_s")
     }
 
+    // What the row holds, the text typed over it, then the type and the text it holds after the save. A type with no
+    // collation here takes the database's.
+    static let variantEdits: [(held: String, typed: String, type: String, text: String)] = [
+        ("CAST(1 AS INT)", "42", "int|10|0|4|", "42"),
+        ("CAST(1 AS INT)", "abc", "nvarchar|0|0|8000|", "abc"),
+        ("CAST(1 AS INT)", "", "nvarchar|0|0|8000|", ""),
+        ("CAST(1 AS TINYINT)", "300", "nvarchar|0|0|8000|", "300"),
+        ("CAST(1 AS BIT)", "0", "bit|1|0|1|", "0"),
+        ("CAST(1.5 AS DECIMAL(5,2))", "2.5", "decimal|5|2|5|", "2.50"),
+        ("CAST(1.5 AS DECIMAL(5,2))", "1234.567", "decimal|7|3|5|", "1234.567"),
+        ("CAST(1 AS MONEY)", "5.25", "money|19|4|8|", "5.2500"),
+        ("CAST(0.5 AS REAL)", "16777217", "nvarchar|0|0|8000|", "16777217"),
+        ("CAST(0.5 AS FLOAT)", "1e5", "float|53|0|8|", "100000"),
+        ("CAST('2026-10-20' AS DATE)", "2000-02-29", "date|10|0|3|", "2000-02-29"),
+        ("CONVERT(DATETIME, '2026-10-20 15:22:20.123', 121)", "1999-02-01 23:59:59", "datetime|23|3|8|", "1999-02-01 23:59:59.000"),
+        ("CONVERT(DATETIME, '2026-10-20', 121)", "2026-10-20T23:59:59.9970000", "datetime|23|3|8|", "2026-10-20 23:59:59.997"),
+        ("CONVERT(DATETIME, '2026-10-20', 121)", "2026-10-20 23:59:59.999", "nvarchar|0|0|8000|", "2026-10-20 23:59:59.999"),
+        ("CONVERT(SMALLDATETIME, '2026-10-20 15:22:00', 121)", "2000-01-12 12:30:00.000", "smalldatetime|16|0|4|", "2000-01-12 12:30:00.000"),
+        ("CAST('2026-10-20 15:22:20.123' AS DATETIME2(3))", "2000-01-01 00:00:00.5", "datetime2|23|3|7|", "2000-01-01 00:00:00.5000000"),
+        ("CAST('2026-10-20 15:22:20 +05:30' AS DATETIMEOFFSET(0))", "2000-01-01T00:00:00-08:00", "datetimeoffset|26|0|8|", "2000-01-01T00:00:00.0000000-08:00"),
+        ("CAST('12:00' AS TIME(2))", "23:59:59", "time|11|2|3|", "23:59:59.0000000"),
+        ("CAST('a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11' AS UNIQUEIDENTIFIER)", "A0EEBC99-9C0B-4EF8-BB6D-6BB9BD380A12",
+         "uniqueidentifier|0|0|16|", "A0EEBC99-9C0B-4EF8-BB6D-6BB9BD380A12"),
+        ("CAST(N'text' AS NVARCHAR(4))", "longer", "nvarchar|0|0|12|", "longer"),
+        ("CAST('ab' AS CHAR(5))", "xyz", "char|0|0|5|", "xyz  "),
+        ("CAST(N'价格' COLLATE Chinese_PRC_CI_AS AS VARCHAR(20))", "€", "varchar|0|0|20|Chinese_PRC_CI_AS", "€"),
+        ("CAST(N'price' COLLATE Greek_CI_AS AS VARCHAR(20))", "价格", "nvarchar|0|0|8000|", "价格"),
+    ]
+
+    static func variant(_ id: Int, _ driver: MSSQLPluginDriver) async throws -> (type: String?, value: PluginCellValue) {
+        let type = MSSQLVariantType.propertiesExpression(ofColumn: "[a]")
+        let row = try await driver.execute(query: "SELECT \(type), [a] FROM dbo.rc_v WHERE id = \(id)").rows.first
+        return (row?.first?.asText, row?.last ?? .null)
+    }
+
+    static func checkVariantTypes(_ driver: MSSQLPluginDriver) async throws {
+        _ = try await driver.execute(query: "IF OBJECT_ID(N'dbo.rc_v') IS NOT NULL DROP TABLE dbo.rc_v")
+        _ = try await driver.execute(query: "CREATE TABLE dbo.rc_v (id INT PRIMARY KEY, a SQL_VARIANT)")
+        var generator = MSSQLStatementGenerator(qualifiedTable: "[dbo].[rc_v]", columns: columns, primaryKeyColumns: ["id"])
+        generator.context.columnTypeNames = ["id": "int", "a": "sql_variant"]
+        for (id, edit) in variantEdits.enumerated() {
+            _ = try await driver.execute(query: "INSERT INTO dbo.rc_v VALUES (\(id), \(edit.held))")
+            let held = try await variant(id, driver)
+            let literal = held.type.flatMap(MSSQLVariantType.init(properties:))?.literal(for: held.value.asText ?? "")
+            _ = try await driver.execute(query: "UPDATE dbo.rc_v SET a = \(literal ?? "NULL") WHERE id = \(id)")
+            let restored = try await variant(id, driver)
+            expect(literal != nil && restored == held, "\(edit.held) restores from an export's literal",
+                   "\(literal ?? "no literal"): \(restored), was \(held)")
+
+            let change = PluginRowChange(
+                rowIndex: 0, type: .update,
+                cellChanges: [(columnIndex: 1, columnName: "a", oldValue: held.value, newValue: .text(edit.typed))],
+                originalRow: [.text(String(id)), held.value]
+            )
+            let writes = try generator.rowWrites(
+                for: [change], insertedRowData: [:], deletedRowIndices: [], insertedRowIndices: []
+            )
+            guard let write = writes.first else { throw CocoaError(.featureUnsupported) }
+            let counted = try await count(write, on: driver)
+            let saved = try await variant(id, driver)
+            expect(counted == 1, "\(edit.typed) over \(edit.held) counts 1", "got \(counted)")
+            expect(saved.type?.hasPrefix(edit.type) == true && saved.value.asText == edit.text,
+                   "\(edit.typed) over \(edit.held) is stored as \(edit.type)", "got \(saved)")
+        }
+        _ = try await driver.execute(query: "DROP TABLE dbo.rc_v")
+    }
+
     static func run(_ driver: MSSQLPluginDriver) async throws {
         try await reset(driver, trigger: nil)
         try await checkCounts(driver, "no trigger")
@@ -330,6 +401,7 @@ enum Check {
 
         try await checkRowsReadAlike(driver)
         try await checkSingleRowWrite(driver)
+        try await checkVariantTypes(driver)
 
         let audit = "INSERT INTO dbo.rc_audit SELECT id FROM inserted UNION ALL SELECT id FROM deleted"
         try await reset(driver, trigger: "CREATE TRIGGER dbo.rc_trg ON dbo.rc_t AFTER UPDATE, DELETE AS \(audit)")

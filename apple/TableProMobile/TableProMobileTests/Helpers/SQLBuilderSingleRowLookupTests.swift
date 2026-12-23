@@ -231,6 +231,24 @@ struct SQLBuilderSingleRowLookupTests {
         ) == "DELETE FROM [dbo].[t] WHERE [k] = 5")
     }
 
+    @Test("A SQL Server sql_variant edit keeps the type the row holds, and its SET options stay in its own scope")
+    func sqlServerVariantEdit() {
+        let columns = [ColumnInfo(name: "id", typeName: "int"), ColumnInfo(name: "v", typeName: "sql_variant")]
+        func update(_ value: String?) -> String {
+            SQLBuilder.buildUpdate(
+                table: "t", schema: "dbo", type: .mssql, driver: sqlDriver,
+                changes: [("v", value)], primaryKeys: [("id", "5")], columns: columns
+            )
+        }
+        let edit = update("42")
+        #expect(edit.hasPrefix("EXEC sp_executesql N'SET NOCOUNT ON; DECLARE @__tablepro_input1 NVARCHAR(4000) = N''42''"))
+        #expect(edit.contains("SQL_VARIANT_PROPERTY([v], ''BaseType'')"))
+        #expect(edit.hasSuffix(
+            "SET NOCOUNT OFF; UPDATE [dbo].[t] SET [v] = @__tablepro_variant1 WHERE [id] = 5'"
+        ))
+        #expect(update(nil) == "UPDATE [dbo].[t] SET [v] = NULL WHERE [id] = 5")
+    }
+
     // A foreign key's `abc` refers to a parent `ABC` under a case-insensitive collation.
     @Test("A SQL Server foreign key lookup keeps the column's collation")
     func sqlServerLookupKeepsCollation() {

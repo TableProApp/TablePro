@@ -94,7 +94,7 @@ final class ExportDataSourceAdapter: PluginExportDataSource, @unchecked Sendable
 
     func streamExportRows(table: String, databaseName: String) -> AsyncThrowingStream<PluginExportStreamElement, Error> {
         countingUnreadableText(
-            in: wholeTableRows(table: table, databaseName: databaseName),
+            in: wholeTableRows(table: table, databaseName: databaseName, adding: []),
             of: PluginExportTable(
                 name: table, databaseName: databaseName, tableType: "table", schema: exportSchema(for: databaseName), kind: .table
             )
@@ -113,7 +113,11 @@ final class ExportDataSourceAdapter: PluginExportDataSource, @unchecked Sendable
         )
     }
 
-    private func wholeTableRows(table: String, databaseName: String) -> AsyncThrowingStream<PluginExportStreamElement, Error> {
+    private func wholeTableRows(
+        table: String,
+        databaseName: String,
+        adding items: [String]
+    ) -> AsyncThrowingStream<PluginExportStreamElement, Error> {
         guard let pluginDriver else {
             return AsyncThrowingStream { $0.finish(throwing: PluginExportError.exportFailed("No plugin driver available")) }
         }
@@ -130,7 +134,7 @@ final class ExportDataSourceAdapter: PluginExportDataSource, @unchecked Sendable
             )
         }
         let query = leadingRowsQuery(
-            columns: "*",
+            columns: (["*"] + items).joined(separator: ", "),
             from: qualifiedTableRef(table: table, databaseName: databaseName),
             where: nil,
             limit: nil,
@@ -214,7 +218,7 @@ final class ExportDataSourceAdapter: PluginExportDataSource, @unchecked Sendable
     ) -> AsyncThrowingStream<PluginExportStreamElement, Error> {
         let scope = object.rowScope
         if scope.isUnrestricted, source == nil {
-            return wholeTableRows(table: object.name, databaseName: object.databaseName)
+            return wholeTableRows(table: object.name, databaseName: object.databaseName, adding: object.addedSelectItems)
         }
         guard scope.isUnrestricted || appliesRowScope else {
             let reason = String(
@@ -226,20 +230,18 @@ final class ExportDataSourceAdapter: PluginExportDataSource, @unchecked Sendable
         guard let pluginDriver else {
             return AsyncThrowingStream { $0.finish(throwing: PluginExportError.exportFailed("No plugin driver available")) }
         }
-        let projection = scope.columns.isEmpty
-            ? "*"
-            : scope.columns.map { driver.quoteIdentifier($0) }.joined(separator: ", ")
+        let columns = scope.columns.isEmpty ? ["*"] : scope.columns.map { driver.quoteIdentifier($0) }
         let conditions = [source?.condition, scope.sanitizedFilter.nilIfEmpty].compactMap { $0 }
         let aliased = SQLRowLimitClause.distinctlyNamedList(scope.columns, quote: driver.quoteIdentifier)
         let query = leadingRowsQuery(
-            columns: projection,
+            columns: (columns + object.addedSelectItems).joined(separator: ", "),
             from: source?.from ?? qualifiedTableRef(table: object.name, databaseName: object.databaseName),
             where: conditions.count > 1
                 ? conditions.map { "(\(SQLRowLimitClause.closedCondition($0)))" }.joined(separator: " AND ")
                 : conditions.first,
             limit: scope.rowLimit,
             driver: pluginDriver,
-            windowedColumns: aliased
+            windowedColumns: aliased.map { ([$0] + object.addedSelectItems).joined(separator: ", ") }
         )
         let rows = streamLeadingRows(query: query, table: object.name)
         return aliased == nil ? rows : ExportHeaderNaming.naming(scope.columns, in: rows)
