@@ -52,13 +52,6 @@ public protocol PluginPrincipalManagement: AnyObject, Sendable {
     // reads nothing more.
     func revokeBasis(for principal: PluginPrincipalRef) -> Data?
 
-    // Makes a principal together with its first grants, for a server that takes both in one request and never changes them
-    // after. Nil where the grants run as statements of their own. Throws when no single request can hold `grants`.
-    func generateCreatePrincipalSQL(
-        definition: PluginPrincipalDefinition,
-        grants: [PluginGrantInfo]
-    ) throws -> [String]?
-
     // Whether `issuedSecret` reads what the server makes for a new principal. A driver built before it says no, and the
     // host then refuses to make one nobody could use.
     var returnsIssuedSecrets: Bool { get }
@@ -83,10 +76,6 @@ public extension PluginPrincipalManagement {
     func principalStatementsRefusal() async throws -> String? { nil }
     func revokeRefusal(changeSet: PluginPrincipalChangeSet) -> String? { nil }
     func revokeBasis(for principal: PluginPrincipalRef) -> Data? { nil }
-    func generateCreatePrincipalSQL(
-        definition: PluginPrincipalDefinition,
-        grants: [PluginGrantInfo]
-    ) throws -> [String]? { nil }
     var returnsIssuedSecrets: Bool { false }
     func issuedSecret(of statement: String, columns: [String], rows: [[PluginCellValue]]) -> String? { nil }
 

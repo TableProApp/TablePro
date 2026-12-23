@@ -60,20 +60,11 @@ extension TypesensePluginDriver: PluginPrincipalManagement {
     // MARK: - Statements
 
     func generateCreatePrincipalSQL(definition: PluginPrincipalDefinition) -> [String]? {
-        TypesenseApiKeys.createRequest(description: definition.ref.name, access: .searchEverything).map { [$0] }
-    }
-
-    func generateCreatePrincipalSQL(
-        definition: PluginPrincipalDefinition,
-        grants: [PluginGrantInfo]
-    ) throws -> [String]? {
-        guard !grants.isEmpty else { return generateCreatePrincipalSQL(definition: definition) }
-        guard let access = TypesenseApiKeys.access(from: grants) else {
-            throw TypesenseError.unsupported(
-                String(localized: "A key allows the same actions in every collection it covers. Choose the same privileges for each.")
-            )
-        }
-        return TypesenseApiKeys.createRequest(description: definition.ref.name, access: access).map { [$0] }
+        TypesenseApiKeys.createRequest(
+            description: definition.ref.name,
+            actions: definition.attributes.filter(\.isEnabled).map(\.key),
+            collections: []
+        ).map { [$0] }
     }
 
     func generateDropPrincipalSQL(

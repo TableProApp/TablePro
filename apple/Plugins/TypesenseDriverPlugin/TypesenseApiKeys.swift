@@ -23,16 +23,6 @@ struct TypesenseApiKey: Equatable {
     }
 }
 
-// What a key may do: every action, in every collection.
-struct TypesenseKeyAccess: Equatable {
-    static let searchEverything = TypesenseKeyAccess(
-        actions: ["documents:search"], collections: [TypesenseApiKeys.allCollections]
-    )
-
-    let actions: [String]
-    let collections: [String]
-}
-
 enum TypesenseApiKeys {
     static let allCollections = "*"
     static let path = "/keys"
@@ -148,36 +138,17 @@ enum TypesenseApiKeys {
     // MARK: - Requests
 
     // Written as the console takes them, so the review shows what a new key may do before it exists.
-    static func createRequest(description: String, access: TypesenseKeyAccess) -> String? {
+    static func createRequest(description: String, actions: [String], collections: [String]) -> String? {
         let payload: [String: Any] = [
             "description": description,
-            "actions": access.actions,
-            "collections": access.collections,
+            "actions": actions.isEmpty ? ["documents:search"] : actions,
+            "collections": collections.isEmpty ? [allCollections] : collections,
         ]
         guard JSONSerialization.isValidJSONObject(payload),
               let data = try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]),
               let body = String(data: data, encoding: .utf8)
         else { return nil }
         return "POST \(path)\n\(body)"
-    }
-
-    // Nil when the grants differ between collections, which one key cannot hold.
-    static func access(from grants: [PluginGrantInfo]) -> TypesenseKeyAccess? {
-        var everywhere: Set<String> = []
-        var byCollection: [String: Set<String>] = [:]
-        for grant in grants {
-            if case let .table(_, _, collection) = grant.scope {
-                byCollection[collection, default: []].insert(grant.privilege)
-            } else {
-                everywhere.insert(grant.privilege)
-            }
-        }
-        if !everywhere.isEmpty {
-            guard byCollection.values.allSatisfy(everywhere.isSuperset(of:)) else { return nil }
-            return TypesenseKeyAccess(actions: everywhere.sorted(), collections: [allCollections])
-        }
-        guard let actions = byCollection.values.first, byCollection.values.allSatisfy({ $0 == actions }) else { return nil }
-        return TypesenseKeyAccess(actions: actions.sorted(), collections: byCollection.keys.sorted())
     }
 
     static func deleteRequest(id: Int) -> String {
