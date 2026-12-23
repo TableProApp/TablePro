@@ -488,25 +488,40 @@ internal sealed class TabManager : IWorkspaceTabsView<TabViewItem>
                 _owner.DuplicateTab(item);
             }
         };
+        // Another window's menu opens over a question this workspace waits on, which holds its tabs as they are.
+        bool CanCloseOthers() => !_owner.EditingHeld && _tabs.HasOthers(item);
+        bool CanCloseRight() => !_owner.EditingHeld && _tabs.HasToTheRight(item);
         var closeOthers = new MenuFlyoutItem
         {
             Text = BulkCloseText("MenuCloseOtherTabs"),
-            IsEnabled = _tabs.HasOthers(item),
+            IsEnabled = CanCloseOthers(),
         };
-        closeOthers.Click += async (_, _) => await _tabs.CloseOthersAsync(item).ConfigureAwait(true);
+        closeOthers.Click += async (_, _) =>
+        {
+            if (CanCloseOthers())
+            {
+                await _tabs.CloseOthersAsync(item).ConfigureAwait(true);
+            }
+        };
         var closeRight = new MenuFlyoutItem
         {
             Text = BulkCloseText("MenuCloseTabsToTheRight"),
-            IsEnabled = _tabs.HasToTheRight(item),
+            IsEnabled = CanCloseRight(),
         };
-        closeRight.Click += async (_, _) => await _tabs.CloseToTheRightAsync(item).ConfigureAwait(true);
+        closeRight.Click += async (_, _) =>
+        {
+            if (CanCloseRight())
+            {
+                await _tabs.CloseToTheRightAsync(item).ConfigureAwait(true);
+            }
+        };
         // A read that ends, or a close, while the menu is open changes what the tab and its neighbours can do.
         void Refresh(object? sender, EventArgs e)
         {
             move.IsEnabled = canMove(item);
             duplicate.IsEnabled = _owner.CanDuplicate(item);
-            closeOthers.IsEnabled = _tabs.HasOthers(item);
-            closeRight.IsEnabled = _tabs.HasToTheRight(item);
+            closeOthers.IsEnabled = CanCloseOthers();
+            closeRight.IsEnabled = CanCloseRight();
         }
 
         var content = ContentOf(item);

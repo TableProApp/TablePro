@@ -49,6 +49,7 @@ public sealed class WorkspaceTabs<TItem>
 {
     private readonly IWorkspaceTabsView<TItem> _view;
     private readonly ClosedTabs _closed = new();
+    private bool _closingEach;
     private readonly HashSet<TItem> _closing = [];
 
     public WorkspaceTabs(IWorkspaceTabsView<TItem> view)
@@ -244,12 +245,18 @@ public sealed class WorkspaceTabs<TItem>
     // One at a time, since each may ask; a tab that stays ends the rest. One already closing, or gone meanwhile, is passed.
     private async Task CloseEachAsync(List<TItem> items, TItem kept)
     {
+        if (items.Count == 0)
+        {
+            return;
+        }
+
+        _closingEach = true;
         _closed.KeepRoomFor(items.Count);
         try
         {
             foreach (var item in items)
             {
-                // Another command took the tab this one keeps, so the rest stay.
+                // The tab this command keeps was closed meanwhile, so the rest stay.
                 if (!Stays(kept))
                 {
                     return;
@@ -270,17 +277,20 @@ public sealed class WorkspaceTabs<TItem>
         finally
         {
             _closed.KeepUsualRoom();
+            _closingEach = false;
+            ClosingChanged?.Invoke(this, EventArgs.Empty);
         }
     }
 
-    // None once the tab they are counted from is closing, or the close would leave no tab at all.
+    // None while another such command runs, whose tabs these are too, nor once the tab they are counted from is closing,
+    // or the close would leave no tab at all.
     private List<TItem> OthersOf(TItem item) =>
-        Stays(item) ? [.. _view.Items.Where(other => !ReferenceEquals(other, item))] : [];
+        !_closingEach && Stays(item) ? [.. _view.Items.Where(other => !ReferenceEquals(other, item))] : [];
 
     private bool Stays(TItem item) => !_closing.Contains(item) && IndexOf(item) >= 0;
 
     private List<TItem> ToTheRightOf(TItem item) =>
-        Stays(item) && IndexOf(item) is var at ? [.. _view.Items.Skip(at + 1)] : [];
+        !_closingEach && Stays(item) && IndexOf(item) is var at ? [.. _view.Items.Skip(at + 1)] : [];
 
     // A window a tab was moved into still closes with its last tab when a listener to the end throws.
     private void EndClosing(bool removed)

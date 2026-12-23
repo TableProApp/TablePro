@@ -701,7 +701,8 @@ public sealed partial class WorkspaceView : UserControl
     // A copy on its own connection: a file stays with the tab that has it open, and edits and transactions stay behind.
     // A tab moved here can still run on the session it came from, whose server an edited connection may have left.
     internal bool CanDuplicate(TabViewItem item) =>
-        _tabManager.ContentOf(item) is IPaneContent { Share: { } share } content
+        !EditingHeld
+        && _tabManager.ContentOf(item) is IPaneContent { Share: { } share } content
         && ReferenceEquals(share, _share)
         // Until its page is read, a table's page and order are of two reads.
         && content is not TableTabView { IsRunning: true }

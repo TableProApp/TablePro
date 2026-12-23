@@ -6,9 +6,15 @@ namespace TablePro.App.Views;
 // What a table or definition tab shows; a table tab's kind is left open, since everything that has rows reads alike.
 internal readonly record struct ShownObject(string? Schema, string Name, ObjectKind? Kind, string? ParentTable)
 {
+    // The kind its folder in the tree is for.
+    public ObjectKind Listed { get; private init; } = Kind ?? ObjectKind.Table;
+
     public static ShownObject? Of(object? content) => content switch
     {
-        TableTabView table => new ShownObject(table.Model.Table.Schema, table.Model.Table.Name, null, null),
+        TableTabView table => new ShownObject(table.Model.Table.Schema, table.Model.Table.Name, null, null)
+        {
+            Listed = table.Model.ObjectKind,
+        },
         DefinitionTabView definition =>
             new ShownObject(definition.Entry.Schema, definition.Entry.Name, definition.Entry.Kind, definition.Entry.ParentTable),
         _ => null,

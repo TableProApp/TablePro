@@ -52,6 +52,12 @@ public sealed partial class ObjectSidebar
         {
             path.Add(new BreadcrumbItem(folder.Title, BreadcrumbPlace.Row, shown.Schema, folder));
         }
+        else if (path.Count > 0)
+        {
+            // Its schema has not been read, so there is no folder to go to yet, only the schema that has it.
+            var title = Strings.Get("Folder_" + ObjectFolders.Folder(shown.Listed));
+            path.Add(new BreadcrumbItem(title, BreadcrumbPlace.Schema, shown.Schema, null));
+        }
 
         path.Add(new BreadcrumbItem(shown.Name, BreadcrumbPlace.Object, shown.Schema, null));
         ShowPath(path);
