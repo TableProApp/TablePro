@@ -61,7 +61,7 @@ public sealed partial class SettingsPagesTests
 
     // The palette says where each setting is, and opens the page its card is on.
     [Fact]
-    public void EverySettingInThePaletteIsUnderTheSectionItNames()
+    public void EverySettingInThePaletteIsOnThePageAndUnderTheSectionItNames()
     {
         var entries = PaletteEntry().Matches(File.ReadAllText(Path.Combine(AppSources, "Services", "PaletteSettings.cs")));
         var problems = new List<string>();
@@ -81,6 +81,11 @@ public sealed partial class SettingsPagesTests
                             .Any(inner => inner.Attribute(Xaml + "Name")?.Value == card))
                         .Select(element => element.Attribute(Xaml + "Uid")?.Value + "/Text")
                         .LastOrDefault(uid => uid.EndsWith(HeaderSuffix, StringComparison.Ordinal));
+            if (Tag(page) != entry.Groups["page"].Value)
+            {
+                problems.Add($"{card} is on {Tag(page) ?? "no page"}, not {entry.Groups["page"].Value}");
+            }
+
             if (names != section)
             {
                 problems.Add($"{card} is under {names ?? "no page"}, not {section}");
@@ -97,8 +102,8 @@ public sealed partial class SettingsPagesTests
     private static IEnumerable<XElement> Pages() =>
         View.Descendants().Single(element => element.Attribute(Xaml + "Name")?.Value == "PagesHost").Elements();
 
-    private static string? Tag(XElement element) => element.Attribute("Tag")?.Value;
+    private static string? Tag(XElement? element) => element?.Attribute("Tag")?.Value;
 
-    [GeneratedRegex(@"^\s*\((?<card>""\w+Card""|DataFolder), ""(?<section>[^""]+)""\),", RegexOptions.Multiline)]
+    [GeneratedRegex(@"^\s*\((?<card>""\w+Card""|DataFolder), SettingsPage\.(?<page>\w+), ""(?<section>[^""]+)""\),", RegexOptions.Multiline)]
     private static partial Regex PaletteEntry();
 }
