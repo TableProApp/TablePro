@@ -6600,7 +6600,7 @@ New fingerprint: {2}</value>
     <value>Let the assistant use “{0}”?</value>
   </data>
   <data name="AssistantOtherConsentMessage" xml:space="preserve">
-    <value>The assistant wants to use another of your connections, “{0}” ({1}). What it reads there, rows included, goes to {2}. Your answer lasts until “{3}” disconnects.</value>
+    <value>The assistant wants to use another of your connections, “{0}” ({1}). It can read every database you have open there, and what it reads goes to {2}, rows included. Your answer lasts until “{3}” disconnects.</value>
   </data>
   <data name="AssistantAddressThroughSsh" xml:space="preserve">
     <value>{0} through {1}</value>
