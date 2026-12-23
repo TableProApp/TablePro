@@ -95,6 +95,8 @@ internal sealed class FakeSession : ITabSession
     // The rows a read brings before it is stopped.
     public long? StopsAfter { get; set; }
 
+    public QueryOutcome StoppedAs { get; set; } = new QueryOutcome.Cancelled();
+
     public FilterChoices Choices { get; set; } = new(
         [
             new FilterColumn(
@@ -259,7 +261,7 @@ internal sealed class FakeSession : ITabSession
 
         if (StopsAfter is { } arrived)
         {
-            var stopped = FakeRun.Partial(arrived, new QueryOutcome.Cancelled());
+            var stopped = FakeRun.Partial(arrived, StoppedAs);
             Pages.Add(stopped);
             return new TablePageRead(stopped, 2, CanSeek: true, ViewSql);
         }

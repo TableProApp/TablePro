@@ -423,6 +423,21 @@ public sealed class TableTabFilterTests
     }
 
     [Fact]
+    public async Task AFilterThatFailsAfterItsFirstRowsIsNotRemembered()
+    {
+        var memory = new MemoryFilters();
+        var tab = New(filters: memory);
+        await tab.RunAsync();
+        _session.StopsAfter = 40;
+        _session.StoppedAs = new QueryOutcome.Failed(Errors.Of("operation.sql"));
+
+        await tab.ApplyFilterAsync(ByName);
+
+        Assert.Same(ByName, tab.Filter);
+        Assert.Null(New(filters: memory).Filter);
+    }
+
+    [Fact]
     public async Task AClearStoppedAfterItsFirstRowsIsRemembered()
     {
         var memory = new MemoryFilters();

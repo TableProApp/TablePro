@@ -1210,7 +1210,12 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHost
 
             _shownSort = _sort;
             _shownFilter = filter;
-            _filters?.Remember(Table, filter);
+            // A filter the server failed on after some rows would fail again for every tab that opens the table.
+            if (_results.Outcome is not QueryOutcome.Failed)
+            {
+                _filters?.Remember(Table, filter);
+            }
+
             // Rows came before the read stopped, and the grid shows them, so the tab is on their page.
             if (_results.Outcome is not QueryOutcome.Completed)
             {
