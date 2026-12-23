@@ -192,11 +192,12 @@ structure only for objects and dialects that support it.
 - `<Thing>Output`: only the messages a parent should react to.
 - `<Thing>Init`: what the parent hands a view when it builds it (`SessionWindowInit`, `WorkspaceInit`).
 
-## Alert dialogs
+## Dialogs that ask
 
 - `AdwAlertDialog` closes itself before it emits `response`. A response handler that calls `close()` again finds the dialog gone, and libadwaita logs a critical when animations are off.
 - That close emits `closed` before the `response` the click chose. A `closed` handler that answers at once turns every click into the close response. `workspace::respond` defers its close response to an idle callback, so the click's response comes first.
-- To wait for an answer, use `workspace::respond`, which also answers when the dialog goes without a response, its window destroyed under it included. `choose_future` is not used: it never resolves in that case, and its callback aborts the process when the call is cancelled ([toolkit-workarounds.md](toolkit-workarounds.md#adwalertdialogchoose)).
+- To wait for an answer to an alert, use `workspace::respond`, which also answers when the dialog goes without a response, its window destroyed under it included. `choose_future` is not used: it never resolves in that case, and its callback aborts the process when the call is cancelled ([toolkit-workarounds.md](toolkit-workarounds.md#adwalertdialogchoose)).
+- An alert only confirms. A name is asked for with `ui::name_prompt::NamePrompt`, and other values with `ui::form_dialog::FormDialog`, whose `submitted` answers as `respond` does.
 
 ## Anti-patterns to flag in review
 

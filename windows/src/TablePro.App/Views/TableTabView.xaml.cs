@@ -461,6 +461,24 @@ public sealed partial class TableTabView
     // Only the structure view asks for a read, so there is one to say it in.
     void ITableTabView.ShowStructureFailed(CoreError failure) => _structure?.ShowFailure(failure);
 
+    // A filter applied this time shows in the bar, as one from a cell's menu does.
+    void ITableTabView.OfferReadAgain(Func<Task> readAgain) => Results.OfferTryAgain(async () =>
+    {
+        var before = _model.Filter;
+        await readAgain().ConfigureAwait(true);
+        if (ReferenceEquals(_model.Filter, before))
+        {
+            return;
+        }
+
+        if (_model.Filter is not null)
+        {
+            ShowFilter(true, focus: false);
+        }
+
+        _filters?.ShowApplied();
+    });
+
     void ITableTabView.ShowTableInfoFailed(CoreError failure) => Results.ShowNotice(Strings.Error(failure));
 
     void ITableTabView.ShowFilterChoicesFailed(CoreError failure) => _filters?.ShowChoicesFailed(failure);

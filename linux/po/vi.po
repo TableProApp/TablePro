@@ -5758,6 +5758,12 @@ msgstr[0] "Đã xuất {tables} bảng vào {name}"
 
 #: crates/app/src/ui/export/export_failure_text.rs
 #, rust-format
+msgid "Exported {tables} table to {name}, with warnings"
+msgid_plural "Exported {tables} tables to {name}, with warnings"
+msgstr[0] "Đã xuất {tables} bảng vào {name}, có cảnh báo"
+
+#: crates/app/src/ui/export/export_failure_text.rs
+#, rust-format
 msgid ""
 "{count} value in {table}.{column} has no SQL form and was written as NULL."
 msgid_plural ""
@@ -5990,6 +5996,11 @@ msgstr "Đã xuất kèm cảnh báo"
 #, rust-format
 msgid "Exported {name}"
 msgstr "Đã xuất {name}"
+
+#: crates/app/src/ui/export/export_failure_text.rs
+#, rust-format
+msgid "Could not export {name}"
+msgstr "Không xuất được {name}"
 
 #: crates/app/src/ui/export/export_failure_text.rs
 #: crates/app/src/ui/history_dialog/history_export.rs
@@ -7183,6 +7194,15 @@ msgstr "Nhóm con mới"
 #, rust-format
 msgid "In “{path}”"
 msgstr "Trong “{path}”"
+
+#: crates/app/src/ui/picker/new_group_dialog.rs
+msgid "A group name cannot contain control characters."
+msgstr "Tên nhóm không được chứa ký tự điều khiển."
+
+#: crates/app/src/ui/picker/new_group_dialog.rs
+#, rust-format
+msgid "A group named “{name}” already exists here."
+msgstr "Ở đây đã có một nhóm tên “{name}”."
 
 #: crates/app/src/ui/picker/new_group_dialog.rs
 msgid "New Group"
@@ -10026,15 +10046,9 @@ msgstr ""
 
 #: crates/app/src/ui/structure_tab/save_handlers.rs
 msgid ""
-"Refreshing reloads the table structure from the database and discards its "
-"unsaved changes."
-msgstr ""
-"Làm mới sẽ tải lại cấu trúc bảng từ cơ sở dữ liệu và loại bỏ các thay đổi "
-"chưa lưu."
-
-#: crates/app/src/ui/structure_tab/save_handlers.rs
-msgid "Discard Structure Changes?"
-msgstr "Loại bỏ thay đổi cấu trúc?"
+"Refreshing reads the table structure from the database again. Changes you do "
+"not save are lost, and Undo cannot bring them back."
+msgstr "Làm mới sẽ đọc lại cấu trúc bảng từ cơ sở dữ liệu. Các thay đổi bạn không lưu sẽ bị mất và Hoàn tác không khôi phục được."
 
 #: crates/app/src/ui/structure_tab/save_handlers.rs
 #: crates/app/src/ui/workspace/workspace_tabs.rs
@@ -10151,6 +10165,21 @@ msgstr "Xóa “{tag}”?"
 #: crates/app/src/ui/tags/tag_dialog.rs
 msgid "Edit Tag"
 msgstr "Sửa thẻ"
+
+#: crates/app/src/ui/tags/tag_dialog.rs
+#, rust-format
+msgid "A tag named “{name}” already exists."
+msgstr "Đã có một thẻ tên “{name}”."
+
+#: crates/app/src/ui/tags/tag_dialog.rs
+#, rust-format
+msgid "A tag name can be at most {max} character long."
+msgid_plural "A tag name can be at most {max} characters long."
+msgstr[0] "Tên thẻ dài tối đa {max} ký tự."
+
+#: crates/app/src/ui/tags/tag_dialog.rs
+msgid "A tag name cannot contain control characters."
+msgstr "Tên thẻ không được chứa ký tự điều khiển."
 
 #: crates/app/src/ui/welcome_view.rs
 msgid "Recent"
@@ -11462,15 +11491,9 @@ msgstr ""
 
 #: crates/app/src/ui/workspace/workspace_tabs.rs
 msgid ""
-"Refreshing reloads the table from the database and drops every unsaved edit "
-"on this tab."
-msgstr ""
-"Làm mới sẽ tải lại bảng từ cơ sở dữ liệu và bỏ mọi chỉnh sửa chưa lưu trên "
-"tab này."
-
-#: crates/app/src/ui/workspace/workspace_tabs.rs
-msgid "Discard Pending Changes?"
-msgstr "Loại bỏ các thay đổi đang chờ?"
+"Refreshing reads the table from the database again. Changes you do not save "
+"are lost, and Undo cannot bring them back."
+msgstr "Làm mới sẽ đọc lại bảng từ cơ sở dữ liệu. Các thay đổi bạn không lưu sẽ bị mất và Hoàn tác không khôi phục được."
 
 #: crates/app/src/ui/write_confirmation.rs
 #, rust-format

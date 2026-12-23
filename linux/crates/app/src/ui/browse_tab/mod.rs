@@ -219,6 +219,7 @@ impl BrowseTab {
             filter_strip,
             actions,
             saving: Cell::new(false),
+            refresh_after_save: Cell::new(false),
             widgets,
         };
         tab.imp().model.replace(Some(model));
@@ -701,6 +702,8 @@ pub(crate) struct BrowseModel {
     actions: BrowseActions,
     /// Between the save starting and settling.
     saving: Cell<bool>,
+    /// The save was asked for on the way to a refresh.
+    refresh_after_save: Cell<bool>,
     widgets: BrowseTabWidgets,
 }
 

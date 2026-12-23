@@ -31,6 +31,7 @@ public sealed partial class ResultsPane : UserControl, IResultsView
     private bool _messagesQueued;
     private GridSort _sort = GridSort.None;
     private CancellationTokenSource? _summing;
+    private Action? _tryAgain;
     private Action? _goToError;
     private bool _offersFileAccess;
     private Action? _fix;
@@ -310,6 +311,13 @@ public sealed partial class ResultsPane : UserControl, IResultsView
         Status(Strings.Get("StatusRunFailed"));
     }
 
+    // Only for a read of rows: a statement that failed may still have run, so its bar never offers to run it again.
+    internal void OfferTryAgain(Action tryAgain)
+    {
+        _tryAgain = tryAgain;
+        ShowErrorActions();
+    }
+
     // On the failed run's bar, which every later message replaces along with its buttons.
     internal void OfferGoToError(Action go)
     {
@@ -325,6 +333,7 @@ public sealed partial class ResultsPane : UserControl, IResultsView
 
     private void ClearErrorActions()
     {
+        _tryAgain = null;
         _goToError = null;
         _fix = null;
         _offersFileAccess = false;
@@ -334,7 +343,12 @@ public sealed partial class ResultsPane : UserControl, IResultsView
     // One action is the bar's own button; more sit side by side under the message, as the Linux app shows them.
     private void ShowErrorActions()
     {
-        var buttons = new List<Button>(3);
+        var buttons = new List<Button>(4);
+        if (_tryAgain is { } tryAgain)
+        {
+            buttons.Add(ErrorAction("ResultsTryAgain", "ResultsTryAgainButton", tryAgain));
+        }
+
         if (_offersFileAccess)
         {
             buttons.Add(ErrorAction(

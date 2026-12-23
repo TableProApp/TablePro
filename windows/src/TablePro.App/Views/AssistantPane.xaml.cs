@@ -699,6 +699,7 @@ public sealed partial class AssistantPane : UserControl
         private readonly StackPanel _reply = new() { Spacing = 8 };
         private readonly StackPanel _footer = new() { Spacing = 8 };
         private readonly StringBuilder _text = new();
+        private StackPanel? _failure;
         private Button? _retry;
         private int _painted;
 
@@ -769,6 +770,7 @@ public sealed partial class AssistantPane : UserControl
         {
             _text.Clear();
             _painted = 0;
+            _failure = null;
             _retry = null;
             _cards.Clear();
             _tools.Children.Clear();
@@ -816,24 +818,40 @@ public sealed partial class AssistantPane : UserControl
         public void Failed(string message, Action? retry)
         {
             _footer.Children.Clear();
-            var text = new TextBlock { Text = message, Style = _pane.Named("AssistantErrorStyle") };
-            AutomationProperties.SetAutomationId(text, "AssistantError");
-            _footer.Children.Add(text);
+            // In the bar's content rather than its Message, whose text cannot be selected to copy.
+            _failure = new StackPanel { Spacing = 12, Margin = new Thickness(0, 0, 0, 16) };
+            _failure.Children.Add(new TextBlock
+            {
+                Text = message,
+                TextWrapping = TextWrapping.Wrap,
+                IsTextSelectionEnabled = true,
+            });
             if (retry is not null)
             {
-                var button = new Button { Content = Strings.Get("AssistantRetry") };
-                AutomationProperties.SetAutomationId(button, "AssistantRetryButton");
-                button.Click += (_, _) => retry();
-                _footer.Children.Add(button);
-                _retry = button;
+                _retry = new Button { Content = Strings.Get("AssistantTryAgain") };
+                AutomationProperties.SetAutomationId(_retry, "AssistantTryAgainButton");
+                _retry.Click += (_, _) => retry();
+                _failure.Children.Add(_retry);
             }
+
+            var bar = new InfoBar
+            {
+                Title = Strings.Get("AssistantFailedTitle"),
+                Content = _failure,
+                IsClosable = false,
+                IsOpen = true,
+                Severity = InfoBarSeverity.Error,
+            };
+            AutomationProperties.SetAutomationId(bar, "AssistantError");
+            _footer.Children.Add(bar);
+            _pane.FollowEnd();
         }
 
         public void DropRetry()
         {
             if (_retry is { } retry)
             {
-                _footer.Children.Remove(retry);
+                _failure?.Children.Remove(retry);
                 _retry = null;
             }
         }

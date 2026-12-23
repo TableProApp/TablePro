@@ -232,27 +232,27 @@
                 IsActive="False"
                 Visibility="Collapsed" />
             <Button
+                x:Name="SaveButton"
+                x:Uid="DesignSaveButton"
+                Grid.Column="2"
+                AutomationProperties.AutomationId="DesignSave"
+                Click="OnSave"
+                IsEnabled="False"
+                Style="{StaticResource AccentButtonStyle}" />
+            <Button
                 x:Name="PreviewButton"
                 x:Uid="DesignPreviewButton"
-                Grid.Column="2"
+                Grid.Column="3"
                 AutomationProperties.AutomationId="DesignPreview"
                 Click="OnPreview"
                 IsEnabled="False" />
             <Button
                 x:Name="DiscardButton"
                 x:Uid="DesignDiscardButton"
-                Grid.Column="3"
+                Grid.Column="4"
                 AutomationProperties.AutomationId="DesignDiscard"
                 Click="OnDiscard"
                 IsEnabled="False" />
-            <Button
-                x:Name="SaveButton"
-                x:Uid="DesignSaveButton"
-                Grid.Column="4"
-                AutomationProperties.AutomationId="DesignSave"
-                Click="OnSave"
-                IsEnabled="False"
-                Style="{StaticResource AccentButtonStyle}" />
         </Grid>
     </Grid>
 </UserControl>

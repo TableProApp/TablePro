@@ -290,7 +290,9 @@ internal sealed partial class DetailsPane : UserControl
             VerticalAlignment = VerticalAlignment.Top,
             Flyout = FieldMenu(entry),
         };
-        AutomationProperties.SetName(more, Strings.Format("DetailsFieldMenu", field.Name));
+        var moreName = Strings.Format("DetailsFieldMenu", field.Name);
+        AutomationProperties.SetName(more, moreName);
+        ToolTipService.SetToolTip(more, moreName);
         AutomationProperties.SetAutomationId(more, "DetailsFieldMenu_" + id);
         var line = new Grid { ColumnSpacing = 4 };
         line.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
