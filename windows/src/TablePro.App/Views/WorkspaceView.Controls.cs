@@ -84,6 +84,9 @@ public sealed partial class WorkspaceView : IObjectCommands
             UncoverTabs();
             OpenKey(entry);
         }
+
+        // Its tab can be in front already, while the tree shows a row picked since.
+        FollowActiveTab();
     }
 
     void IObjectCommands.OpenInNewTab(ObjectEntry entry)

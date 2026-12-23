@@ -208,8 +208,11 @@ public sealed partial class DataGridView
             case VirtualKey.Enter when control || !_editor.AcceptsReturn:
                 Commit(refocus: true);
                 return true;
-            // Ctrl+Tab is the window's, for the next tab.
-            case VirtualKey.Tab when !control:
+            // Ctrl+Tab is the window's, for the next tab, once the host takes the text. The editor stays, since the window
+            // hears the key from it, and closes as the grid leaves.
+            case VirtualKey.Tab when control:
+                return !Apply();
+            case VirtualKey.Tab:
                 // As NSTableView moves a field editor on: the next cell in the row is edited.
                 var next = edit.Column + (shift ? -1 : 1);
                 if (Commit(refocus: true) && Contains(edit.Row, next))
@@ -288,6 +291,21 @@ public sealed partial class DataGridView
 
     private bool Commit(bool refocus)
     {
+        var session = _editSession;
+        if (!Apply())
+        {
+            return false;
+        }
+        if (session == _editSession && IsEditing)
+        {
+            CloseEditor(refocus);
+        }
+        return true;
+    }
+
+    // Hands the host the editor's text, and leaves the editor open.
+    private bool Apply()
+    {
         if (_editor is null || _edit is not { } edit)
         {
             return true;
@@ -300,7 +318,6 @@ public sealed partial class DataGridView
         // Text the editor opened with is no change: a NULL cell stays NULL.
         if (string.Equals(text, _editText, StringComparison.Ordinal))
         {
-            CloseEditor(refocus);
             return true;
         }
         var session = _editSession;
@@ -323,7 +340,7 @@ public sealed partial class DataGridView
             ShowEditError(args.Error);
             return false;
         }
-        CloseEditor(refocus);
+        _editText = text;
         return true;
     }
 

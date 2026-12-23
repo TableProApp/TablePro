@@ -252,6 +252,34 @@ public sealed class EditingTests
         Assert.Equal(0, commits);
     });
 
+    // The window moves to the next tab on a key the grid leaves alone.
+    [Fact]
+    public Task ControlTabIsTheWindowsOnceTheHostTakesTheText() => WinUiHost.RunAsync(async () =>
+    {
+        var grid = await ShowEditableAsync(new SyntheticData());
+        var refused = true;
+        List<string> texts = [];
+        grid.CellEditCommitting += (_, e) =>
+        {
+            texts.Add(e.Text);
+            e.Error = refused ? "Not a number" : null;
+        };
+        grid.SelectCell(1, 2, extend: false);
+        grid.BeginEdit();
+        await SettleAsync(grid);
+
+        grid.Editor!.Text = "typed";
+        Assert.True(grid.HandleEditorKey(VirtualKey.Tab, control: true, shift: false));
+        Assert.True(grid.IsEditing);
+
+        refused = false;
+        Assert.False(grid.HandleEditorKey(VirtualKey.Tab, control: true, shift: false));
+        Assert.True(grid.CommitEdit());
+
+        Assert.False(grid.IsEditing);
+        Assert.Equal<string>(["typed", "typed"], texts);
+    });
+
     [Fact]
     public Task AnErrorFromTheHostKeepsTheEditorOpenAndShowsIt() => WinUiHost.RunAsync(async () =>
     {

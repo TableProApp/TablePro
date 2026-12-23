@@ -168,9 +168,12 @@ public sealed partial class WorkspaceView : UserControl
             TabContentHost.Child = null;
         }
 
-        // A tab moved here can show another server's rows than the tree lists.
-        Sidebar.Follow(ActiveTab is IPaneContent pane && ReferenceEquals(pane.Share, _share) ? ShownObject.InTree(pane) : null);
+        FollowActiveTab();
     }
+
+    // A tab moved here can show another server's rows than the tree lists.
+    private void FollowActiveTab() =>
+        Sidebar.Follow(ActiveTab is IPaneContent pane && ReferenceEquals(pane.Share, _share) ? ShownObject.InTree(pane) : null);
 
     // The tab this connection shows when it next comes to the front.
     internal void RememberTab(TabViewItem item) => _lastSelectedTab = item;

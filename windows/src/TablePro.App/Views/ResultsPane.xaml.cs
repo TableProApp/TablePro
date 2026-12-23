@@ -77,7 +77,6 @@ public sealed partial class ResultsPane : UserControl, IResultsView
         DisplaySettings.Follow(ResultGrid);
         _waitTimer = DispatcherQueue.CreateTimer();
         _waitTimer.IsRepeating = false;
-        _waitTimer.Tick += (_, _) => FollowWait();
         _wait.Changed += (_, _) => FollowWait();
         // A tab out of view keeps no timer, and finds its run's wait again when it comes back.
         Loaded += (_, _) => FollowWait();
@@ -379,6 +378,8 @@ public sealed partial class ResultsPane : UserControl, IResultsView
     private void FollowWait()
     {
         _waitTimer.Stop();
+        // The timer holds its handler, and through it a closed tab's pane.
+        _waitTimer.Tick -= OnWaitOver;
         // Read once: a second look could pass the delay, with the bar still hidden and no timer to show it.
         var left = _wait.Left;
         var shows = left == TimeSpan.Zero;
@@ -387,9 +388,12 @@ public sealed partial class ResultsPane : UserControl, IResultsView
         if (IsLoaded && !shows && left is { } wait)
         {
             _waitTimer.Interval = wait;
+            _waitTimer.Tick += OnWaitOver;
             _waitTimer.Start();
         }
     }
+
+    private void OnWaitOver(DispatcherQueueTimer sender, object args) => FollowWait();
 
     // A run that ended with nothing to show and nothing to say of it, as one cancelled or lost, leaves no "Running...".
     private void SettlePlaceholder()
