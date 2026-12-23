@@ -4633,9 +4633,15 @@
         }
       }
     },
+    "%@ (searches all columns, only in data files)" : {
+
+    },
     "%@ (specification)" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
+    },
+    "%@ (written condition can't run here)" : {
+
     },
     "%@ (You)" : {
       "localizations" : {
@@ -10097,6 +10103,9 @@
         }
       }
     },
+    "%1$@ (%2$d missing columns)" : {
+
+    },
     "%1$@ (%2$d)" : {
       "localizations" : {
         "fr" : {
@@ -10286,6 +10295,9 @@
           }
         }
       }
+    },
+    "%1$@ (no column “%2$@”)" : {
+
     },
     "%1$@ (ORA-%2$ld)." : {
       "extractionState" : "manual",
@@ -77316,6 +77328,9 @@
           }
         }
       }
+    },
+    "Couldn't Delete “%@”" : {
+
     },
     "Couldn't Delete Profile" : {
       "localizations" : {
@@ -293343,6 +293358,9 @@
       }
     },
     "Use IAM Database Authentication" : {
+
+    },
+    "Use it on any table, from the filter bar's menu." : {
 
     },
     "Use it only when no other device of yours is at hand. This Mac gets new keys, and your other devices ask it for approval again." : {
